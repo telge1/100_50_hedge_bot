@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -638,13 +639,16 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
 
     @router.post("/api/research/pane")
     async def api_research_pane(
+        request: Request,
         user: dict = Depends(require_auth),
         body: dict[str, Any] = Body(default_factory=dict),
     ):
         tf = str(body.get("timeframe") or "5m")
         if tf not in SUPPORTED_TIMEFRAMES:
             return _error(400, "invalid_timeframe", f"unsupported timeframe {tf}")
+        diag_hdr = request.headers.get("x-mc-load-diag", "").strip() == "1"
         try:
+            t0 = time.perf_counter() if diag_hdr else None
             payload = await asyncio.to_thread(
                 pane_bundle,
                 str(body.get("symbol") or ""),
@@ -659,6 +663,11 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
                 allow_stale=bool(body.get("allow_stale")),
                 liquidity_location_as_of=body.get("liquidity_location_as_of"),
             )
+            if diag_hdr and t0 is not None and isinstance(payload, dict):
+                payload["_diag"] = {
+                    "pane_bundle_wall_ms": round((time.perf_counter() - t0) * 1000, 2),
+                    "measured_scope": "pane_bundle_total_including_ch_lld",
+                }
         except KeyError:
             return _error(404, "unknown_symbol", "no 1m candles for symbol")
         except ValueError as exc:
