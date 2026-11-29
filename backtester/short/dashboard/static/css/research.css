@@ -294,6 +294,64 @@
     color: #d1d4dc;
     font-family: Inter, "Segoe UI", Ubuntu, system-ui, sans-serif;
     font-size: 12px;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+.trp-toolbar-p17 {
+    border-top: 1px solid #2a2e39;
+    background: #131820;
+    padding-top: 6px;
+    padding-bottom: 6px;
+}
+
+.research-p17-signal-pick {
+    min-width: 280px;
+    max-width: min(560px, 52vw);
+    flex: 1 1 280px;
+}
+
+.research-p17-nav-hint {
+    font-size: 11px;
+    flex: 0 1 auto;
+}
+
+.research-archive-panel {
+    border-top: 1px solid #2a2e39;
+    background: #12161e;
+}
+
+.research-archive-panel > summary {
+    cursor: pointer;
+    padding: 6px 14px;
+    color: #8b93a7;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    list-style: none;
+}
+
+.research-archive-panel > summary::-webkit-details-marker { display: none; }
+
+.research-archive-body {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    padding: 0 14px 10px;
+    max-width: 100%;
+}
+
+.research-archive-panel-nested {
+    border-top: 1px solid #2a2e39;
+}
+
+.research-indicators-panel > summary {
+    padding-left: 0;
+}
+
+.research-archive-footer {
+    border-top: none;
 }
 
 .trp-footerbar {
@@ -323,6 +381,17 @@
     min-width: 168px;
     max-width: 280px;
     flex: 0 0 auto;
+}
+.research-p17aq-dock {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+}
+.research-p17aq-select {
+    min-width: 220px;
+    max-width: min(420px, 42vw);
 }
 #researchVpRows { width: 70px; }
 #researchVpDisplay { min-width: 96px; }
@@ -501,7 +570,70 @@
     font-size: 12px;
     flex: 0 0 30px;
 }
+.trp-view-mode-group {
+    display: inline-flex;
+    gap: 2px;
+    border: 1px solid #2d3548;
+    border-radius: 4px;
+    overflow: hidden;
+}
+.trp-view-mode-btn {
+    min-width: 4.5rem;
+    height: 22px;
+    padding: 0 8px;
+    background: #1c2330;
+    border: 0;
+    color: #8b93a7;
+    font-size: 11px;
+    cursor: pointer;
+}
+.trp-view-mode-btn.active {
+    background: #243049;
+    color: #5b8def;
+}
+.research-multi-guard {
+    margin: 6px 0 0;
+    padding: 8px 10px;
+    border: 1px solid #b45309;
+    border-radius: 6px;
+    background: rgba(180, 83, 9, 0.12);
+    color: #fcd34d;
+    font-size: 12px;
+    line-height: 1.35;
+}
+.research-multi-guard[hidden] {
+    display: none !important;
+}
 .trp-pane-symbol { font-weight: 600; }
+.trp-pane-symbol-select {
+    max-width: 12rem;
+    font-weight: 600;
+    background: #1c2330;
+    border: 1px solid #2d3548;
+    color: #d1d4dc;
+    border-radius: 4px;
+    font-size: 12px;
+    height: 22px;
+}
+body.research-multi-manual .research-trp-shell {
+    min-height: calc(100vh - 7rem);
+}
+body.research-multi-manual .trp-workspace.layout-4 {
+    min-height: min(78vh, 920px);
+}
+body.research-multi-manual #researchP17NavRow,
+body.research-multi-manual #researchArchivePanel,
+body.research-multi-manual .trp-toolbar-p17,
+body.research-multi-manual .research-archive-panel {
+    display: none !important;
+}
+body.research-multi-manual .trp-chrome .trp-toolbar:not(.trp-toolbar-main) {
+    display: none;
+}
+body.research-multi-manual #researchSymbolLabel,
+body.research-multi-manual #researchSymbol {
+    display: none;
+}
 .trp-pane-sep { color: #8b93a7; }
 .trp-reset,
 .trp-fs {
@@ -517,9 +649,67 @@
     border-color: #5b8def;
     color: #5b8def;
 }
+body.research-multi-manual .trp-pane-toolbar .trp-fs {
+    min-width: 30px;
+    height: 24px;
+    border-color: #4a7bc8;
+    background: #243044;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1;
+    box-shadow: 0 0 0 1px rgba(91, 141, 239, 0.15);
+}
+body.research-multi-manual .trp-pane-toolbar .trp-fs:hover {
+    border-color: #5b8def;
+    color: #fff;
+    background: #2d3d58;
+}
+body.research-multi-manual .trp-pane-toolbar .trp-fs.active {
+    color: #fff;
+    background: #1e3a5f;
+}
 .trp-workspace.pane-fs {
     grid-template-columns: 1fr !important;
     grid-template-rows: 1fr !important;
+}
+body.research-multi-tile-fs {
+    overflow: hidden;
+}
+body.research-multi-tile-fs .dashboard-header,
+body.research-multi-tile-fs .dashboard-navigation {
+    display: none !important;
+}
+body.research-multi-tile-fs .research-live-bar,
+body.research-multi-tile-fs .research-banner,
+body.research-multi-tile-fs .research-status,
+body.research-multi-tile-fs .research-selected,
+body.research-multi-tile-fs #researchMultiTradingGuard,
+body.research-multi-tile-fs .trp-footerbar {
+    display: none !important;
+}
+body.research-multi-tile-fs .dashboard-content.research-trp-shell {
+    position: fixed;
+    inset: 0;
+    z-index: 350;
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    height: 100vh;
+    margin: 0;
+    padding: 8px;
+    background: #0f1218;
+    box-sizing: border-box;
+}
+body.research-multi-tile-fs .trp-chrome {
+    flex: 0 0 auto;
+}
+body.research-multi-tile-fs .trp-workspace {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: auto;
+}
+body.research-multi-tile-fs.research-multi-manual .trp-workspace.layout-4 {
+    min-height: 0;
 }
 body.research-browser-fs {
     overflow: hidden;
@@ -562,6 +752,37 @@ body.research-browser-fs .trp-workspace {
     color: #5b8def;
 }
 .trp-pane-status { margin-left: auto; color: #8b93a7; font-size: 11px; }
+.trp-pane-pool-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 10px;
+    font-weight: 600;
+    color: #a8b4cc;
+    cursor: pointer;
+    user-select: none;
+}
+.trp-pane-pool-status {
+    font-size: 10px;
+    color: #8b93a7;
+    max-width: 9rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.trp-pane-pool-status-loading { color: #d4a84b; }
+.trp-pane-pool-status-ready { color: #5bc98a; }
+.trp-pane-pool-status-error { color: #e07070; }
+.trp-pane-pool-status-unsupported { color: #9a9aaa; }
+body.research-multi-manual .trp-pane.trp-pane-pool-focus .trp-pane-header {
+    box-shadow: inset 0 0 0 1px rgba(91, 141, 239, 0.65);
+    border-radius: 4px;
+}
+body.research-multi-manual .trp-exact-origin-focus-pane {
+    color: #5b8def;
+    font-size: 11px;
+    font-weight: 600;
+}
 .trp-pane-frame {
     flex: 1 1 auto;
     width: 100%;

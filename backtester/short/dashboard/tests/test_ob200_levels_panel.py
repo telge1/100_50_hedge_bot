@@ -121,11 +121,11 @@ def test_normalize_orderbook_levels():
     assert n["mode"] == "raw"
     assert n["scale"] == "log"
     assert n["width_px"] == 220
-    assert n["depth"] == 1000
+    assert n["depth"] == 0
     assert normalize_orderbook_levels({"depth": 1000})["depth"] == 1000
     assert normalize_orderbook_levels({"depth": 0})["depth"] == 0
     assert normalize_orderbook_levels({"depth": 200})["depth"] == 200
-    assert normalize_orderbook_levels({"depth": 50})["depth"] == 1000  # invalid → default
+    assert normalize_orderbook_levels({"depth": 50})["depth"] == 0  # invalid → default FULL
 
 
 def test_api_route_registered():

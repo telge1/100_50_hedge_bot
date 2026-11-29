@@ -21,6 +21,7 @@ from research_charts.historical_lmv2_pd_contract_v1 import (
     membership_slot_minutes,
     resolve_viewer_historical_scope,
 )
+from research_charts.viewer_scope_v1 import resolve_landscape_viewer_config
 from research_charts.historical_pool_state_batch_reader_v1 import (
     historical_lmv2_batch_reader_enabled,
 )
@@ -29,6 +30,7 @@ from research_charts.historical_pool_state_v1 import (
     get_published_decision_closes,
     load_historical_pool_state_at_close,
     static_timeline_import_bounds,
+    viewer_timeline_import_bounds,
 )
 from research_charts.live_micro_lld_v2_ch_test.active_snapshot.published_reader import PublishedActiveReader
 from collections import defaultdict
@@ -151,28 +153,70 @@ def _published_for(hcfg: HistoricalPdConfig) -> list[datetime]:
 
 def _scope_bounds(hcfg: HistoricalPdConfig) -> tuple[datetime, datetime]:
     published = _published_for(hcfg)
-    return static_timeline_import_bounds(published)
+    if hcfg.symbol != SYMBOL:
+        if not published:
+            raise HistoricalPoolStateError(
+                "NO_PUBLICATIONS",
+                f"no publishes for viewer line {hcfg.pipeline_line_id!r}",
+                {"symbol": hcfg.symbol, "pipeline_line_id": hcfg.pipeline_line_id},
+            )
+        return published[0], published[-1]
+    return viewer_timeline_import_bounds(
+        published,
+        timeframe=hcfg.timeframe,
+        pool_detail=hcfg.pool_detail,
+        symbol=hcfg.symbol,
+    )
 
 
-def landscape_capabilities() -> dict[str, Any]:
-    default = resolve_viewer_historical_scope(timeframe="15m", pool_detail=PD1_POOL_DETAIL)
+def landscape_capabilities(
+    *,
+    symbol: str | None = None,
+    pipeline_line_id: str | None = None,
+) -> dict[str, Any]:
+    sym = (symbol or SYMBOL).strip().upper()
+    if symbol or pipeline_line_id:
+        tf_default = "5m" if sym != SYMBOL else "15m"
+        default = resolve_landscape_viewer_config(
+            symbol=sym,
+            timeframe=tf_default,
+            pool_detail=PD1_POOL_DETAIL,
+            pipeline_line_id=pipeline_line_id,
+        )
+    else:
+        default = resolve_viewer_historical_scope(timeframe="15m", pool_detail=PD1_POOL_DETAIL)
     lo, hi = _scope_bounds(default)
     fill, borders = _load_style()
     supported: list[dict[str, Any]] = []
     for tf, pd in sorted(ALLOWED_VIEWER_SCOPES):
-        hcfg = resolve_viewer_historical_scope(timeframe=tf, pool_detail=pd)
-        slo, shi = _scope_bounds(hcfg)
-        supported.append(
-            {
-                **hcfg.to_api_dict(),
-                "data_available_from": _iso(slo),
-                "data_available_to": _iso(shi),
-                "membership_slot_minutes": membership_slot_minutes(tf),
-            }
-        )
+        try:
+            hcfg = resolve_viewer_historical_scope(timeframe=tf, pool_detail=pd)
+            slo, shi = _scope_bounds(hcfg)
+            supported.append(
+                {
+                    **hcfg.to_api_dict(),
+                    "data_available_from": _iso(slo),
+                    "data_available_to": _iso(shi),
+                    "membership_slot_minutes": membership_slot_minutes(tf),
+                }
+            )
+        except HistoricalPoolStateError as exc:
+            try:
+                hcfg = resolve_viewer_historical_scope(timeframe=tf, pool_detail=pd)
+                base = hcfg.to_api_dict()
+            except HistoricalPoolStateError:
+                base = {"timeframe": tf, "pool_detail": pd, "symbol": sym}
+            supported.append(
+                {
+                    **base,
+                    "scope_error": exc.code,
+                    "scope_error_message": exc.message,
+                }
+            )
     return {
         "version": "pd1_landscape_historical_window_v1",
-        "symbol": SYMBOL,
+        "symbol": default.symbol,
+        "viewer_symbol_param": sym,
         "pool_detail": PD1_POOL_DETAIL,
         "timeframe": default.timeframe,
         "timeframe_5m": TIMEFRAME_5M,
@@ -266,6 +310,9 @@ def _load_members(
         load_kw: dict[str, Any] = {
             "pool_detail": hcfg.pool_detail,
             "timeframe": hcfg.timeframe,
+            "symbol": hcfg.symbol,
+            "cfg_hash": hcfg.config_hash,
+            "pipeline_line_id": hcfg.pipeline_line_id,
             "client": client,
             "database": db,
         }
@@ -400,6 +447,8 @@ def build_landscape_window(
     from_utc: str | datetime,
     to_utc: str | datetime,
     *,
+    symbol: str | None = None,
+    pipeline_line_id: str | None = None,
     timeframe: str = "15m",
     pool_detail: int = PD1_POOL_DETAIL,
     client: Any | None = None,
@@ -410,7 +459,15 @@ def build_landscape_window(
 ) -> dict[str, Any]:
     global _LAST_PROFILE, _profile_ctx
     try:
-        hcfg = resolve_viewer_historical_scope(timeframe=timeframe, pool_detail=pool_detail)
+        if symbol or pipeline_line_id:
+            hcfg = resolve_landscape_viewer_config(
+                symbol=(symbol or SYMBOL).strip().upper(),
+                timeframe=timeframe,
+                pool_detail=pool_detail,
+                pipeline_line_id=pipeline_line_id,
+            )
+        else:
+            hcfg = resolve_viewer_historical_scope(timeframe=timeframe, pool_detail=pool_detail)
     except HistoricalPoolStateError as exc:
         raise LandscapeWindowError(exc.code, exc.message, exc.details) from exc
     slot_minutes = membership_slot_minutes(hcfg.timeframe)
@@ -430,14 +487,21 @@ def build_landscape_window(
         )
 
     published = _published_for(hcfg)
-    data_lo, data_hi = static_timeline_import_bounds(published)
-    if vis_from < data_lo or vis_to > data_hi:
+    data_lo, data_hi = viewer_timeline_import_bounds(
+        published,
+        timeframe=hcfg.timeframe,
+        pool_detail=hcfg.pool_detail,
+        symbol=hcfg.symbol,
+    )
+    export_hi = data_hi + timedelta(minutes=slot_minutes)
+    if vis_from < data_lo or vis_to > export_hi:
         raise LandscapeWindowError(
             "OUT_OF_SCOPE",
-            "request outside Apr–Sep imported publications",
+            "request outside published chart data window",
             {
                 "data_available_from": _iso(data_lo),
                 "data_available_to": _iso(data_hi),
+                "data_export_to_inclusive": _iso(export_hi),
                 "requested_from": _iso(vis_from),
                 "requested_to": _iso(vis_to),
             },
@@ -470,7 +534,9 @@ def build_landscape_window(
     bars: dict[datetime, dict] = {}
     if not density_only:
         src = ClickHouseResearchCandleSource()
-        bars_list = src.get_candles(SYMBOL, TIMEFRAME_5M, start=context_from, end=vis_to + timedelta(minutes=5))
+        bars_list = src.get_candles(
+            hcfg.symbol, TIMEFRAME_5M, start=context_from, end=vis_to + timedelta(minutes=5)
+        )
         bars = _resample_5m_from_candles(bars_list)
     t_ch_done = time.perf_counter()
 
@@ -486,8 +552,7 @@ def build_landscape_window(
             vis_to,
             client=client,
             database=db,
-            pool_detail=hcfg.pool_detail,
-            timeframe=hcfg.timeframe,
+            hcfg=hcfg,
         )
         if pre is not None:
             phase5s_prefill = {
@@ -544,6 +609,7 @@ def build_landscape_window(
         "events": [],
         "clusters_by_dc": clusters_by_dc,
         "provenance": {
+            "symbol": hcfg.symbol,
             "pipeline_line_id": hcfg.pipeline_line_id,
             "config_hash": hcfg.config_hash,
             "pool_detail": hcfg.pool_detail,

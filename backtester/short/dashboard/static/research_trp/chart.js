@@ -300,6 +300,9 @@
   let lldEmaFastSeries = null;
   let lldEmaSlowSeries = null;
   let lastPayload = null;
+  let cachedCandleTimeSet = null;
+  let cachedCandleTimeSetSource = null;
+  let lastClipOverlayStats = null;
   /** Keep the live tip in view unless the user scrolls away from the right edge. */
   let followLive = false;
   // After the user pans/zooms (or after the initial view is applied), never
@@ -407,7 +410,16 @@
   let vpHoverIndex = -1;
   let eodDensityPayload = null;
   const EOD_DENSITY_MAX_DRAW_SEGMENTS = 8000;
-  let eodDensityLastDraw = { ms: 0, segmentsDrawn: 0, segmentsTotal: 0 };
+  let eodDensityLastDraw = {
+    ms: 0,
+    segmentsDrawn: 0,
+    segmentsTotal: 0,
+    skipStrictCull: 0,
+    skipCoordNull: 0,
+    skipOffPlot: 0,
+    skipCanvasNotReady: 0,
+    skipNoPayload: 0,
+  };
   let obpPayload = null;
   let obpSettings = {
     enabled: false,
@@ -975,6 +987,7 @@
     chart.timeScale().subscribeVisibleLogicalRangeChange(function (range) {
       if (programmaticNavDepth > 0) return;
       syncOscLogicalFromMain(range);
+      if (window.OpiPane && OpiPane.sync) OpiPane.sync(range, false);
       // Any user-driven range change locks the view — no auto re-center.
       markViewManual();
     });
@@ -1003,6 +1016,7 @@
     if (ptbCanvas) ptbCanvas.style.pointerEvents = "none";
 
     initLowerSplit();
+    if (window.OpiPane && OpiPane.attach) OpiPane.attach(chart);
     const oscEl = $("oscillator");
     if (oscEl && typeof ResizeObserver !== "undefined") {
       const oscRo = new ResizeObserver(function () {
@@ -1064,6 +1078,7 @@
     scheduleTradeBubblesPaint(true);
     updateSelectedLine();
     resizeOsc();
+    if (window.OpiPane && OpiPane.resize) OpiPane.resize();
   }
 
   function fmt(n) {
@@ -1532,6 +1547,7 @@
         /* keep current view */
       }
       syncOscLogicalFromMain(savedRange);
+      syncOpiFromMain(true);
       resize();
     } else {
       if (replayViewLock && !replayViewLock.soft) enforceReplayViewLock();
@@ -1631,6 +1647,7 @@
   function setEmaOverlays(payload, opts) {
     lastEmaOverlays = payload || { series: [] };
     if (!chart) return;
+    lastClipOverlayStats = { in: 0, out: 0, droppedExtent: 0, droppedGrid: 0 };
     const skipRangeRestore = !!(opts && opts.skipRangeRestore);
     let savedTimeRange = null;
     if (!skipRangeRestore) {
@@ -1678,7 +1695,7 @@
       } else {
         series.applyOptions(seriesOpts);
       }
-      // Clip warmup-only points so overlays cannot expand the timescale past candles.
+      // Clip to candle extent and exact candle UTC grid (no off-grid union slots).
       series.setData(clipPointsToCandleExtent(spec.data || []));
     });
     if (replayViewLock) {
@@ -1697,12 +1714,14 @@
           /* ignore */
         }
         syncOscLogicalFromMain(chart.timeScale().getVisibleLogicalRange());
+        syncOpiFromMain(true);
       });
     }
     // EMA refresh must never re-fit price / recenter.
   }
 
   function setLldEma(payload) {
+    lastClipOverlayStats = { in: 0, out: 0, droppedExtent: 0, droppedGrid: 0 };
     const data = payload || {};
     if (lldEmaFastSeries) {
       lldEmaFastSeries.applyOptions({
@@ -2354,6 +2373,7 @@
       to: range.to + delta,
     });
     syncOscLogicalFromMain(chart.timeScale().getVisibleLogicalRange());
+    syncOpiFromMain(true);
     return true;
   }
 
@@ -2552,19 +2572,54 @@
     return { from: from, to: to };
   }
 
+  function candleTimeSet() {
+    const candles = (lastPayload && lastPayload.candles) || [];
+    if (!candles.length) return null;
+    if (cachedCandleTimeSet && cachedCandleTimeSetSource === candles) {
+      return cachedCandleTimeSet;
+    }
+    const set = new Set();
+    for (let i = 0; i < candles.length; i++) {
+      const t = Number(candles[i].time);
+      if (Number.isFinite(t)) set.add(t);
+    }
+    cachedCandleTimeSet = set;
+    cachedCandleTimeSetSource = candles;
+    return set;
+  }
+
   function clipPointsToCandleExtent(points) {
     const ext = candleTimeExtent();
     const list = points || [];
-    if (!ext || !list.length) return list;
+    if (!list.length) return list;
+    if (!ext) return list;
+    const times = candleTimeSet();
+    if (!times || !times.size) return [];
     const pad = estimateBarSec((lastPayload && lastPayload.candles) || []) || 60;
     const lo = ext.from - pad;
     const hi = ext.to + pad;
     const out = [];
+    let droppedExtent = 0;
+    let droppedGrid = 0;
     for (let i = 0; i < list.length; i++) {
       const p = list[i];
       const t = Number(p && p.time);
-      if (!Number.isFinite(t) || t < lo || t > hi) continue;
+      if (!Number.isFinite(t)) continue;
+      if (t < lo || t > hi) {
+        droppedExtent += 1;
+        continue;
+      }
+      if (!times.has(t)) {
+        droppedGrid += 1;
+        continue;
+      }
       out.push(p);
+    }
+    if (lastClipOverlayStats) {
+      lastClipOverlayStats.in += list.length;
+      lastClipOverlayStats.out += out.length;
+      lastClipOverlayStats.droppedExtent += droppedExtent;
+      lastClipOverlayStats.droppedGrid += droppedGrid;
     }
     return out;
   }
@@ -2642,6 +2697,7 @@
       programmaticNavDepth = Math.max(0, programmaticNavDepth - 1);
     }
     syncOscLogicalFromMain(chart.timeScale().getVisibleLogicalRange());
+    syncOpiFromMain(true);
     layoutOverlays();
     updateSelectedLine();
     scheduleFitPriceScaleToCandles(true);
@@ -3763,12 +3819,36 @@
 
   function applyObLevelsPanelLayout() {
     const panel = $("ob-levels-panel");
+    const priceMain = $("price-main");
     if (!panel) return;
     const enabled = !!(oblSettings && oblSettings.enabled);
     panel.hidden = !enabled;
-    const w = Math.max(100, Math.min(220, Number(oblSettings.width_px) || 140));
-    panel.style.flexBasis = w + "px";
-    panel.style.width = w + "px";
+    const tileSplit = oblSettings && oblSettings.tileSplit != null ? Number(oblSettings.tileSplit) : null;
+    if (enabled && tileSplit != null && Number.isFinite(tileSplit)) {
+      const frac = Math.max(0.15, Math.min(0.45, tileSplit));
+      const chartPct = (1 - frac) * 100;
+      const obPct = frac * 100;
+      if (priceMain) {
+        priceMain.style.flex = "1 1 " + chartPct + "%";
+        priceMain.style.maxWidth = chartPct + "%";
+        priceMain.style.minWidth = "0";
+      }
+      panel.style.flex = "0 0 " + obPct + "%";
+      panel.style.width = obPct + "%";
+      panel.style.maxWidth = obPct + "%";
+      panel.style.minWidth = "0";
+    } else {
+      if (priceMain) {
+        priceMain.style.flex = "";
+        priceMain.style.maxWidth = "";
+        priceMain.style.minWidth = "";
+      }
+      const w = Math.max(100, Math.min(220, Number(oblSettings.width_px) || 140));
+      panel.style.flexBasis = w + "px";
+      panel.style.width = w + "px";
+      panel.style.maxWidth = "";
+      panel.style.minWidth = "";
+    }
     // Chart ResizeObserver on #chart will fire after layout.
     if (typeof resize === "function") {
       try { resize(); } catch (e) {}
@@ -3987,14 +4067,18 @@
       }
     } catch (e) {}
 
-    // Aggregate sides separately on the full book, then filter by visible range.
+    // FULL responses are already the original 600-bar / ±50% aggregation.
+    // Paint those bars as delivered. Client bucketing stays for OB1000/OB200.
     let bids = rawBids;
     let asks = rawAsks;
     let bucketSize = null;
-    if (String(oblSettings.mode) === "aggregated") {
+    const serverFull = depth === 0 || String(oblPayload.book_mode || "") === "full" || oblPayload.aggregated === true;
+    if (!serverFull && String(oblSettings.mode) === "aggregated") {
       bucketSize = oblAutoBucket(tick, visLow, visHigh);
       bids = oblAggregate(bids, bucketSize, "bid");
       asks = oblAggregate(asks, bucketSize, "ask");
+    } else if (serverFull && oblPayload.bucket_size != null) {
+      bucketSize = Number(oblPayload.bucket_size);
     }
     const bidVis = oblFilterVisible(bids, visLow, visHigh);
     const askVis = oblFilterVisible(asks, visLow, visHigh);
@@ -4381,6 +4465,7 @@
       followLive = false;
       chart.timeScale().setVisibleRange({ from: from, to: to });
       syncOscLogicalFromMain(chart.timeScale().getVisibleLogicalRange());
+      syncOpiFromMain(true);
       layoutOverlays();
       updateSelectedLine();
       scheduleResearchMarkersPaint(true);
@@ -4519,6 +4604,7 @@
           to: toIdx + DEFAULT_RIGHT_OFFSET,
         });
         syncOscLogicalFromMain(chart.timeScale().getVisibleLogicalRange());
+        syncOpiFromMain(true);
         layoutOverlays();
         updateSelectedLine();
         scheduleFitPriceScaleToCandles(true);
@@ -4594,12 +4680,23 @@
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, boxW, boxH);
-    eodDensityLastDraw = { ms: 0, segmentsDrawn: 0, segmentsTotal: 0 };
+    eodDensityLastDraw = {
+      ms: 0,
+      segmentsDrawn: 0,
+      segmentsTotal: 0,
+      skipStrictCull: 0,
+      skipCoordNull: 0,
+      skipOffPlot: 0,
+      skipCanvasNotReady: 0,
+      skipNoPayload: 0,
+    };
     if (!eodDensityPayload || !eodDensityPayload.segments || !eodDensityPayload.segments.length) {
+      eodDensityLastDraw.skipNoPayload = 1;
       canvas.style.display = "none";
       return;
     }
     if (!chart || boxW < 16 || boxH < 16) {
+      eodDensityLastDraw.skipCanvasNotReady = 1;
       canvas.style.display = "none";
       return;
     }
@@ -4641,18 +4738,27 @@
     for (let i = 0; i < segments.length; i++) {
       const seg = segments[i];
       if (strictCull && tLo != null && tHi != null && pLo != null && pHi != null) {
-        if (!eodSegmentHitsViewport(seg, tLo, tHi, pLo, pHi)) continue;
+        if (!eodSegmentHitsViewport(seg, tLo, tHi, pLo, pHi)) {
+          eodDensityLastDraw.skipStrictCull += 1;
+          continue;
+        }
       }
       const x1 = xOf(seg.start_timestamp);
       const x2 = xOf(seg.end_timestamp != null ? seg.end_timestamp : seg.start_timestamp);
       const yTop = yOf(seg.top_price);
       const yBot = yOf(seg.bottom_price);
-      if (x1 == null || x2 == null || yTop == null || yBot == null) continue;
+      if (x1 == null || x2 == null || yTop == null || yBot == null) {
+        eodDensityLastDraw.skipCoordNull += 1;
+        continue;
+      }
       const left = Math.min(x1, x2);
       const right = Math.max(x1, x2);
       const top = Math.min(yTop, yBot);
       const bot = Math.max(yTop, yBot);
-      if (right < -8 || left > plotW + 8 || bot < -8 || top > plotH + 8) continue;
+      if (right < -8 || left > plotW + 8 || bot < -8 || top > plotH + 8) {
+        eodDensityLastDraw.skipOffPlot += 1;
+        continue;
+      }
       const w = Math.max(1, right - left);
       const h = Math.max(1, bot - top);
       const color = (seg.style && seg.style.color) || seg.color || "#7986cb";
@@ -4692,6 +4798,11 @@
       ms: eodDensityLastDraw.ms,
       segmentsDrawn: eodDensityLastDraw.segmentsDrawn,
       segmentsTotal: eodDensityLastDraw.segmentsTotal,
+      skipStrictCull: eodDensityLastDraw.skipStrictCull,
+      skipCoordNull: eodDensityLastDraw.skipCoordNull,
+      skipOffPlot: eodDensityLastDraw.skipOffPlot,
+      skipCanvasNotReady: eodDensityLastDraw.skipCanvasNotReady,
+      skipNoPayload: eodDensityLastDraw.skipNoPayload,
     };
   }
 
@@ -6857,6 +6968,12 @@
       && Math.abs(Number(a.to) - Number(b.to)) < 0.05;
   }
 
+  function syncOpiFromMain(immediate) {
+    if (window.OpiPane && OpiPane.sync) {
+      OpiPane.sync(null, !!immediate);
+    }
+  }
+
   function syncOscLogicalFromMain(range) {
     if (!oscChart || !lowerVisible || timeSyncLock || !range) return;
     if (programmaticNavDepth > TIME_SYNC_MAX_DEPTH) return;
@@ -6888,6 +7005,11 @@
       oscTimeBase.setData(data);
     } catch (err) {
       /* whitespace-only points rejected on some builds */
+    }
+    if (window.OpiPane && OpiPane.setTimeBase) {
+      const times = [];
+      for (let i = 0; i < candles.length; i++) times.push(Number(candles[i].time));
+      OpiPane.setTimeBase(times);
     }
   }
 
@@ -7175,6 +7297,38 @@
     rebuildLowerPane();
   }
 
+  function setOpiPane(payload) {
+    if (!window.OpiPane) return;
+    if (!payload || payload.visible === false) {
+      OpiPane.clear();
+      return;
+    }
+    if (payload.error) {
+      OpiPane.clear();
+      OpiPane.setError(String(payload.error));
+      return;
+    }
+    OpiPane.setError(null);
+    var candles = (lastPayload && lastPayload.candles) || [];
+    if (OpiPane.setTimeBase && candles.length) {
+      var times = [];
+      for (var i = 0; i < candles.length; i++) {
+        var t = Number(candles[i].time);
+        if (Number.isFinite(t)) times.push(t);
+      }
+      if (times.length) OpiPane.setTimeBase(times);
+    }
+    OpiPane.apply(payload);
+    syncOpiFromMain(true);
+    requestAnimationFrame(function () {
+      syncOpiFromMain(true);
+    });
+  }
+
+  function clearOpiPane() {
+    if (window.OpiPane) OpiPane.clear();
+  }
+
   function connectBridge() {
     if (window.bridge) {
       if (window.bridge.on_chart_ready) {
@@ -7234,6 +7388,7 @@
       emaOverlayPeriods: ((lastEmaOverlays && lastEmaOverlays.series) || []).map(function (s) {
         return s.period;
       }),
+      clipOverlayStats: lastClipOverlayStats,
       size: { w: el ? el.clientWidth : 0, h: el ? el.clientHeight : 0 },
       candleVisible: candleOpts ? candleOpts.visible : null,
       candleUpColor: candleOpts ? candleOpts.upColor : null,
@@ -7281,6 +7436,10 @@
       lowerOpen: !!(
         $("app") && $("app").classList.contains("lower-open")
       ),
+      opiLogical:
+        window.OpiPane && OpiPane.debugLogicalRanges
+          ? OpiPane.debugLogicalRanges()
+          : null,
     };
   }
 
@@ -7360,6 +7519,7 @@
       syncOscLogicalFromMain(
         chart ? chart.timeScale().getVisibleLogicalRange() : null
       );
+      syncOpiFromMain(true);
       return true;
     },
     layoutOverlays: layoutOverlays,
@@ -7392,6 +7552,8 @@
     setHostShift: setHostShift,
     setVolumeProfile: setVolumeProfile,
     clearVolumeProfile: clearVolumeProfile,
+    setOpiPane: setOpiPane,
+    clearOpiPane: clearOpiPane,
     setExactOriginDensity: setExactOriginDensity,
     clearExactOriginDensity: clearExactOriginDensity,
     getExactOriginDensityDrawStats: getExactOriginDensityDrawStats,

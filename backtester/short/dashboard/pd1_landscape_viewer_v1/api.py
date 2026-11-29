@@ -102,11 +102,8 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
     async def pd1_viewer_window(body: dict[str, Any], user: dict = Depends(require_auth)):
         from research_charts.historical_pool_state_v1 import HistoricalPoolStateError
 
-        from .historical_window_v1 import (
-            LandscapeWindowError,
-            build_landscape_window,
-            landscape_window_from_state_err,
-        )
+        from .historical_window_v1 import LandscapeWindowError, landscape_window_from_state_err
+        from .window_service_v1 import get_landscape_window_response
 
         try:
             from_utc = body.get("from_utc") or body.get("from")
@@ -116,11 +113,19 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
             timeframe = body.get("timeframe")
             pool_detail_raw = body.get("pool_detail")
             pool_detail = int(pool_detail_raw) if pool_detail_raw is not None else 1
-            return build_landscape_window(
-                str(from_utc),
-                str(to_utc),
+            response_mode = body.get("response_mode") or body.get("compute_mode")
+            client_trace_id = body.get("trace_id") or body.get("client_trace_id")
+            symbol_raw = body.get("symbol")
+            symbol = str(symbol_raw).strip().upper() if symbol_raw else None
+            return get_landscape_window_response(
+                from_utc=str(from_utc),
+                to_utc=str(to_utc),
                 timeframe=str(timeframe or "15m"),
                 pool_detail=pool_detail,
+                response_mode=response_mode,
+                request_id=str(client_trace_id) if client_trace_id else None,
+                client_trace_id=str(client_trace_id) if client_trace_id else None,
+                symbol=symbol,
             )
         except LandscapeWindowError as exc:
             return _window_error(exc.code, exc.message, exc.details)

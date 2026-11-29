@@ -1,0 +1,155 @@
+"""Canonical feature schema (freeze v1)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+
+def build_feature_schema() -> dict[str, Any]:
+    def f(
+        name: str,
+        dtype: str,
+        unit: str,
+        meaning: str,
+        definition: str,
+        deps: list[str],
+        missing: str,
+        pd: str = "PD10",
+    ) -> dict:
+        return {
+            "name": name,
+            "datatype": dtype,
+            "unit": unit,
+            "meaning": meaning,
+            "definition": definition,
+            "dependencies": deps,
+            "missing_policy": missing,
+            "pd_level": pd,
+        }
+
+    return {
+        "version": "feature_schema_v1",
+        "features": [
+            f(
+                "ALL_LANDSCAPE_GAPS",
+                "array<object>",
+                "price",
+                "Complete gap list between adjacent clusters on one side",
+                "From analyze_side cluster_gaps; no truncation in canonical context",
+                ["active pools at causal dc", "analyze_side"],
+                "empty array if no gaps",
+            ),
+            f(
+                "LANDSCAPE_MAX_GAP",
+                "object|null",
+                "price",
+                "Widest gap in full active landscape on side",
+                "max(gap_width) over ALL_LANDSCAPE_GAPS; never from display_top5",
+                ["ALL_LANDSCAPE_GAPS"],
+                "null if no gaps",
+            ),
+            f(
+                "NEAREST_RELEVANT_GAP",
+                "object|null",
+                "price",
+                "Gap interval with minimum distance to current price",
+                "min distance_to_gap over ALL_LANDSCAPE_GAPS",
+                ["price", "ALL_LANDSCAPE_GAPS"],
+                "null",
+            ),
+            f(
+                "LARGEST_LOCAL_GAP_VS_PRICE",
+                "object|null",
+                "price",
+                "Largest gap on price-relevant side of market",
+                "lower: gaps with gap_top < price; upper: gap_bottom > price; then max width",
+                ["price", "ALL_LANDSCAPE_GAPS"],
+                "null",
+            ),
+            f(
+                "GAP_AFTER_NEAREST_TARGET_CLUSTER",
+                "object|null",
+                "price",
+                "First gap beyond nearest substantial target cluster toward price",
+                "canonical_gap_side gap_after_target geometry",
+                ["clusters", "gaps", "price"],
+                "null",
+            ),
+            f(
+                "origin_logical_v2",
+                "string",
+                "id",
+                "Logical pool origin (micro/normal merged at same birth timestamp)",
+                "lldv2:SYMBOL:tf:side:origin_ts from pool_id parts 0,1,2,5,6",
+                ["pool_id SSOT"],
+                "pool_id if parse fails",
+            ),
+            f(
+                "active_logical_origin_count",
+                "integer",
+                "count",
+                "Distinct logical origins on side",
+                "len(unique origin_logical_v2)",
+                ["active pool_ids"],
+                "0",
+            ),
+            f(
+                "ema9/20/59/200",
+                "float|null",
+                "price",
+                "EMA on 5m close with warmup before grid",
+                "ema_5m_with_warmup over loaded bars; NOT ema_5m_on_grid window reset",
+                ["5m candles <= asof"],
+                "null until period satisfied; ema_ready false",
+            ),
+            f(
+                "target_zones_upper/lower",
+                "array<string>",
+                "zone_id",
+                "Target region ids at asof from landscape geometry",
+                "target_regions_from_landscape; hash of side|bottom|top",
+                ["clusters", "gaps", "price"],
+                "[]",
+            ),
+            f(
+                "first_detected_at",
+                "string",
+                "utc",
+                "When zone first seen in this run window",
+                "ZoneTracker on first update; window-dependent",
+                ["run window start"],
+                "n/a per zone export",
+            ),
+            f(
+                "rolling_*_30m/60m/120m",
+                "float|null",
+                "mixed",
+                "Delta vs N bars earlier on same 5m grid",
+                "rolling_delta_v2 vs metrics_history[i-N]",
+                ["prior grid bars in run"],
+                "null if insufficient bars in window",
+            ),
+            f(
+                "bridge_candidate",
+                "object",
+                "event",
+                "Bridge on 15m publication boundary",
+                "bridge_on_publication + detect_bridge_candidates",
+                ["prev_members", "cur_members", "regime"],
+                "no event",
+            ),
+            f(
+                "narrative_event",
+                "object",
+                "event",
+                "Deduped structure event for story",
+                "filter_events on births/touches/publications",
+                ["blind run events"],
+                "dropped by dedup",
+            ),
+        ],
+        "forbidden_aliases": {
+            "largest_gap_without_definition": "disallowed",
+            "max_of_display_top5": "must not label as LANDSCAPE_MAX_GAP",
+        },
+    }

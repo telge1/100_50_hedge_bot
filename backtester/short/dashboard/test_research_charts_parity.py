@@ -111,7 +111,9 @@ def test_lightweight_charts_423_not_v5():
     assert "createChart" not in host
     assert "destroyCharts" not in host
     assert "research_trp/pane.html" in host
-    assert "research_trp/chart.js" in PANE_HTML.read_text(encoding="utf-8")
+    pane = PANE_HTML.read_text(encoding="utf-8")
+    assert "research_trp/chart_time_utc.js" in pane
+    assert "research_trp/chart.js" in pane
     assert "qwebchannel" not in PANE_HTML.read_text(encoding="utf-8").lower()
     assert "#131722" in TRP_CSS.read_text(encoding="utf-8")
     assert "#3dcc91" in TRP_CSS.read_text(encoding="utf-8")

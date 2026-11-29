@@ -25,6 +25,44 @@ from .bt_d7_short_research_backtester import (
     STRATEGY_ID as BT_D7_STRATEGY_ID,
     build_drawing_specs,
 )
+from .ema59_pilot_overlay_v1 import (
+    SOURCE as EMA59_PILOT_SOURCE,
+    DRAWING_PREFIX as EMA59_PILOT_PREFIX,
+    STRATEGY_ID as EMA59_PILOT_STRATEGY_ID,
+    build_drawing_specs as ema59_build_drawing_specs,
+    load_overlay_bundle as load_ema59_pilot_overlay,
+)
+from .ema59_p17_ab_diagnostic_overlay_v1 import (
+    SOURCE as P17_AB_SOURCE,
+    DRAWING_PREFIX as P17_AB_PREFIX,
+    STRATEGY_ID as P17_AB_STRATEGY_ID,
+    LAYER_DISPLAY_NAME as P17_AB_LAYER_NAME,
+    build_drawing_specs as p17_ab_build_drawing_specs,
+    build_overlay_bundle as p17_ab_build_overlay_bundle,
+)
+from .ema59_p17_aq_chart_overlay_v1 import (
+    AUG_SOURCE as P17_AQ_AUG_SOURCE,
+    EXEC_SOURCE as P17_AQ_EXEC_SOURCE,
+    EXEC_PREFIX as P17_AQ_EXEC_PREFIX,
+    build_august_marker_specs as p17_aq_build_august_marker_specs,
+    build_executed_drawing_bundle as p17_aq_build_executed_bundle,
+    build_signal_catalog as p17_aq_build_signal_catalog,
+    is_p17aq_drawing as p17_aq_is_drawing,
+    is_p17aq_overlay_id as p17_aq_is_overlay_id,
+    marker_spec_to_overlay as p17_aq_marker_to_overlay,
+    write_csv_exports as p17_aq_write_csv_exports,
+)
+from .ema59_6m_current_backtests_v1 import (
+    DEFAULT_BACKTEST_ID as EMA59_DEFAULT_CURRENT_BACKTEST_ID,
+    JULY_2026_ZOOM,
+    STRATEGY_ID as EMA59_CURRENT_BT_STRATEGY_ID,
+    CATALOG as EMA59_CURRENT_BT_CATALOG,
+    build_drawing_specs as ema59_current_bt_build_specs,
+    get_spec as ema59_current_backtest_spec,
+    is_current_backtest_drawing,
+    list_catalog as ema59_current_bt_catalog,
+    load_overlay_bundle as load_ema59_current_backtest_bundle,
+)
 from .bt_d23_setup_scanner_backtester import (
     BACKTESTER_SOURCE as BT_D23_SOURCE,
     DRAWING_PREFIX as BT_D23_DRAWING_PREFIX,
@@ -72,7 +110,7 @@ DEFAULT_ORDERBOOK_PROFILE = {
 
 DEFAULT_ORDERBOOK_LEVELS = {
     "enabled": False,
-    "depth": 1000,  # research default: live OB1000; 0=FULL, 200=archive
+    "depth": 0,  # Orderbook Levels checkbox: FULL (600 bars, ±50%). 1000/200 stay selectable.
     "mode": "aggregated",
     "scale": "sqrt",
     "width_px": 140,
@@ -162,6 +200,7 @@ def normalize_open_interest(raw: dict | None) -> dict[str, Any]:
 USER_DATA_DIR = Path(__file__).resolve().parent / "user_data"
 DRAWINGS_PATH = USER_DATA_DIR / "drawings.json"
 SETTINGS_PATH = USER_DATA_DIR / "indicator_settings.json"
+OVERLAY_FLAGS_PATH = USER_DATA_DIR / "research_overlay_flags.json"
 TOOLS = (
     "select",
     "trend",
@@ -205,6 +244,13 @@ class ResearchWorkspace:
         self._selected_drawing_id: Optional[str] = None
         self._pending_draw = None
         self._overlay_test = False
+        self._ema59_pilot_visible = False
+        self._p17_ab_diagnostic_visible = False
+        self._p17_ab_filter_mode: str = "first_only"
+        self._p17aq_executed_visible = False
+        self._p17aq_august_visible = False
+        self._p17aq_catalog: dict[str, Any] | None = None
+        self._ema59_current_backtest_id: str | None = self._load_current_backtest_id()
         self._preview_anchor: Optional[dict[str, Any]] = None
         self.indicator_store = trp["IndicatorSettingsStore"](SETTINGS_PATH)
         self.indicator_store.load()
@@ -307,6 +353,13 @@ class ResearchWorkspace:
             "pending": self._pending_draw is not None,
             "preview_anchor": self._preview_anchor,
             "overlay_test": self._overlay_test,
+            "ema59_pilot_overlay": self._ema59_pilot_visible,
+            "p17_ab_diagnostic_overlay": self._p17_ab_diagnostic_visible,
+            "p17_ab_filter_mode": self._p17_ab_filter_mode,
+            "p17_ab_layer_name": P17_AB_LAYER_NAME,
+            "p17aq": self._p17aq_snapshot(),
+            "current_backtests_catalog": ema59_current_bt_catalog(),
+            "current_backtest_id": self._ema59_current_backtest_id,
             "position_settings": bool(
                 selected is not None and selected.drawing_type in trp["POSITION_TYPES"]
             ),
@@ -792,6 +845,494 @@ class ResearchWorkspace:
             "message": "Pool Landscape SHORT research overlays hidden",
         }
         snap["bt_d7_short_research"] = {"visible": False}
+        return snap
+
+    def _clear_ema59_pilot_drawings(self, symbol: str) -> int:
+        sym = str(symbol or "").strip().upper()
+        removed = 0
+        for drawing in list(self.drawings.get_drawings(sym, include_hidden=True)):
+            did = str(getattr(drawing, "drawing_id", "") or "")
+            meta = drawing.metadata or {}
+            if did.startswith(EMA59_PILOT_PREFIX) or meta.get("origin") == EMA59_PILOT_SOURCE:
+                self.drawings.remove_drawing(drawing.drawing_id)
+                removed += 1
+        return removed
+
+    def set_ema59_pilot_overlay(self, enabled: bool, symbol: str) -> dict[str, Any]:
+        sym = str(symbol or "").strip().upper()
+        self._ema59_pilot_visible = bool(enabled)
+        self._clear_ema59_pilot_drawings(sym)
+        loaded = 0
+        if self._ema59_pilot_visible:
+            bundle = load_ema59_pilot_overlay()
+            if bundle is None:
+                snap = self.snapshot()
+                snap["ema59_pilot"] = {"visible": False, "error": "overlay_file_missing"}
+                return snap
+            positions, hlines, markers = ema59_build_drawing_specs(bundle)
+            snap = self.import_ema59_pilot_drawings(sym, positions, markers)
+            loaded = int(snap.get("ema59_pilot", {}).get("loaded_positions") or 0)
+            return snap
+        self.persist_drawings()
+        snap = self.snapshot()
+        snap["ema59_pilot"] = {"visible": False, "loaded_positions": 0, "message": "EMA59 pilot overlay hidden"}
+        return snap
+
+    def import_ema59_pilot_drawings(
+        self,
+        symbol: str,
+        positions: list[dict[str, Any]],
+        markers: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        trp = self._trp
+        dc_replace = trp["dc_replace"]
+        sym = str(symbol or "").strip().upper()
+        loaded_pos = 0
+        loaded_aux = 0
+        for spec in positions:
+            if spec.get("symbol") != sym:
+                continue
+            factory = (
+                trp["make_long_position"]
+                if spec.get("drawing_type") == "long_position"
+                else trp["make_short_position"]
+            )
+            drawing = factory(
+                symbol=sym,
+                timestamp_a=spec["start"],
+                price_a=spec["entry"],
+                timestamp_b=spec["end"],
+                price_b=spec["target"],
+                created_on_timeframe=spec.get("timeframe") or "5m",
+                timeframe_scope="all",
+                drawing_id=spec.get("drawing_id") or None,
+                entry_price=spec["entry"],
+                stop_price=spec["stop"],
+                target_price=spec["target"],
+            )
+            drawing = dc_replace(
+                drawing,
+                metadata={
+                    "origin": EMA59_PILOT_SOURCE,
+                    "strategy_id": EMA59_PILOT_STRATEGY_ID,
+                    **(spec.get("metadata") or {}),
+                },
+            )
+            self.drawings.add_drawing(drawing)
+            loaded_pos += 1
+        for mk in markers:
+            if mk.get("symbol") != sym:
+                continue
+            ts = mk.get("timestamp")
+            if not ts:
+                continue
+            ts_dt = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+            drawing = trp["make_vline"](
+                symbol=sym,
+                timestamp=ts_dt,
+                created_on_timeframe="5m",
+                timeframe_scope="all",
+                drawing_id=mk.get("drawing_id"),
+            )
+            drawing = dc_replace(
+                drawing,
+                metadata={
+                    "origin": EMA59_PILOT_SOURCE,
+                    "marker_kind": mk.get("kind"),
+                    "label": mk.get("label"),
+                    **(mk.get("metadata") or {}),
+                },
+            )
+            self.drawings.add_drawing(drawing)
+            loaded_aux += 1
+        self.persist_drawings()
+        snap = self.snapshot()
+        snap["ema59_pilot"] = {
+            "visible": True,
+            "loaded_positions": loaded_pos,
+            "loaded_markers": loaded_aux,
+            "message": f"EMA59 July pilot: {loaded_pos} long boxes, {loaded_aux} markers",
+        }
+        return snap
+
+    def _clear_p17_ab_diagnostic_drawings(self, symbol: str) -> int:
+        sym = str(symbol or "").strip().upper()
+        removed = 0
+        for drawing in list(self.drawings.get_drawings(sym, include_hidden=True)):
+            did = str(getattr(drawing, "drawing_id", "") or "")
+            meta = drawing.metadata or {}
+            if did.startswith(P17_AB_PREFIX) or meta.get("origin") == P17_AB_SOURCE:
+                self.drawings.remove_drawing(drawing.drawing_id)
+                removed += 1
+        return removed
+
+    def set_p17_ab_diagnostic_overlay(
+        self,
+        enabled: bool,
+        symbol: str,
+        *,
+        filter_mode: str = "first_only",
+    ) -> dict[str, Any]:
+        sym = str(symbol or "").strip().upper()
+        mode = str(filter_mode or "first_only").strip()
+        if mode not in ("first_only", "all"):
+            mode = "first_only"
+        self._p17_ab_diagnostic_visible = bool(enabled)
+        self._p17_ab_filter_mode = mode
+        self._clear_p17_ab_diagnostic_drawings(sym)
+        snap = self.snapshot()
+        if not self._p17_ab_diagnostic_visible:
+            snap["p17_ab_diagnostic"] = {
+                "visible": False,
+                "filter_mode": mode,
+                "loaded_positions": 0,
+                "message": f"{P17_AB_LAYER_NAME} hidden",
+            }
+            return snap
+        try:
+            bundle = p17_ab_build_overlay_bundle(filter_mode=mode)  # type: ignore[arg-type]
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            snap["p17_ab_diagnostic"] = {
+                "visible": False,
+                "error": str(exc),
+                "message": "P17AA results missing or invalid",
+            }
+            return snap
+        positions, hlines, markers = p17_ab_build_drawing_specs(bundle)
+        snap = self.import_p17_ab_diagnostic_drawings(sym, positions, markers)
+        snap["p17_ab_diagnostic"]["filter_mode"] = mode
+        snap["p17_ab_diagnostic"]["candidate_count"] = len(bundle.get("candidates") or [])
+        snap["p17_ab_diagnostic"]["source_p17aa"] = bundle.get("source_p17aa")
+        return snap
+
+    def import_p17_ab_diagnostic_drawings(
+        self,
+        symbol: str,
+        positions: list[dict[str, Any]],
+        markers: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        trp = self._trp
+        dc_replace = trp["dc_replace"]
+        sym = str(symbol or "").strip().upper()
+        loaded_pos = 0
+        loaded_aux = 0
+        for spec in positions:
+            if spec.get("symbol") != sym:
+                continue
+            factory = trp["make_long_position"]
+            drawing = factory(
+                symbol=sym,
+                timestamp_a=spec["start"],
+                price_a=spec["entry"],
+                timestamp_b=spec["end"],
+                price_b=spec["target"],
+                created_on_timeframe=spec.get("timeframe") or "5m",
+                timeframe_scope="all",
+                drawing_id=spec.get("drawing_id") or None,
+                entry_price=spec["entry"],
+                stop_price=spec["stop"],
+                target_price=spec["target"],
+            )
+            drawing = dc_replace(
+                drawing,
+                metadata={
+                    "origin": P17_AB_SOURCE,
+                    "strategy_id": P17_AB_STRATEGY_ID,
+                    **(spec.get("metadata") or {}),
+                },
+            )
+            self.drawings.add_drawing(drawing)
+            loaded_pos += 1
+        for mk in markers:
+            if mk.get("symbol") != sym:
+                continue
+            ts = mk.get("timestamp")
+            if not ts:
+                continue
+            ts_dt = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+            drawing = trp["make_vline"](
+                symbol=sym,
+                timestamp=ts_dt,
+                created_on_timeframe="5m",
+                timeframe_scope="all",
+                drawing_id=mk.get("drawing_id"),
+            )
+            drawing = dc_replace(
+                drawing,
+                metadata={
+                    "origin": P17_AB_SOURCE,
+                    "marker_kind": mk.get("kind"),
+                    "label": mk.get("label"),
+                    **(mk.get("metadata") or {}),
+                },
+            )
+            self.drawings.add_drawing(drawing)
+            loaded_aux += 1
+        self.persist_drawings()
+        snap = self.snapshot()
+        snap["p17_ab_diagnostic"] = {
+            "visible": True,
+            "loaded_positions": loaded_pos,
+            "loaded_markers": loaded_aux,
+            "message": f"{P17_AB_LAYER_NAME}: {loaded_pos} diagnostic boxes",
+        }
+        return snap
+
+    def _p17aq_catalog_cached(self) -> dict[str, Any]:
+        if self._p17aq_catalog is None:
+            try:
+                csv_paths = p17_aq_write_csv_exports()
+                cat = p17_aq_build_signal_catalog()
+                cat["csv_paths"] = csv_paths
+                self._p17aq_catalog = cat
+            except (OSError, ValueError, json.JSONDecodeError) as exc:
+                self._p17aq_catalog = {"error": str(exc)}
+        return self._p17aq_catalog or {}
+
+    def _p17aq_snapshot(self) -> dict[str, Any]:
+        cat = self._p17aq_catalog_cached()
+        return {
+            "executed_visible": self._p17aq_executed_visible,
+            "august_visible": self._p17aq_august_visible,
+            **cat,
+        }
+
+    def _clear_p17aq_executed_drawings(self, symbol: str) -> int:
+        sym = str(symbol or "").strip().upper()
+        removed = 0
+        for drawing in list(self.drawings.get_drawings(sym, include_hidden=True)):
+            did = str(getattr(drawing, "drawing_id", "") or "")
+            meta = drawing.metadata or {}
+            if did.startswith(P17_AQ_EXEC_PREFIX) or meta.get("origin") == P17_AQ_EXEC_SOURCE:
+                self.drawings.remove_drawing(drawing.drawing_id)
+                removed += 1
+        return removed
+
+    def _clear_p17aq_overlays(self, symbol: str | None = None) -> int:
+        removed = 0
+        sym = str(symbol or "").strip().upper()
+        for oid in list(self.overlays.ids()):
+            if not p17_aq_is_overlay_id(oid):
+                continue
+            ov = self.overlays.get_overlay(oid)
+            if sym and getattr(ov, "symbol", "") != sym:
+                continue
+            self.overlays.remove_overlay(oid)
+            removed += 1
+        return removed
+
+    def set_p17aq_executed_overlay(self, enabled: bool, symbol: str) -> dict[str, Any]:
+        self._p17aq_executed_visible = bool(enabled)
+        return self._refresh_p17aq_layers(str(symbol or "").strip().upper())
+
+    def set_p17aq_august_diagnostic_overlay(self, enabled: bool, symbol: str) -> dict[str, Any]:
+        self._p17aq_august_visible = bool(enabled)
+        return self._refresh_p17aq_layers(str(symbol or "").strip().upper())
+
+    def _refresh_p17aq_layers(self, sym: str) -> dict[str, Any]:
+        self._clear_p17aq_executed_drawings(sym)
+        self._clear_p17aq_overlays(sym)
+        loaded_pos = loaded_exec_mk = loaded_aug = 0
+        err: str | None = None
+        trp = self._trp
+        dc_replace = trp["dc_replace"]
+        if self._p17aq_executed_visible:
+            try:
+                positions, marker_specs = p17_aq_build_executed_bundle()
+                for spec in positions:
+                    if spec.get("symbol") != sym:
+                        continue
+                    drawing = trp["make_long_position"](
+                        symbol=sym,
+                        timestamp_a=spec["start"],
+                        price_a=spec["entry"],
+                        timestamp_b=spec["end"],
+                        price_b=spec["target"],
+                        created_on_timeframe=spec.get("timeframe") or "5m",
+                        timeframe_scope="all",
+                        drawing_id=spec.get("drawing_id") or None,
+                        entry_price=spec["entry"],
+                        stop_price=spec["stop"],
+                        target_price=spec["target"],
+                    )
+                    drawing = dc_replace(
+                        drawing,
+                        metadata={**(spec.get("metadata") or {}), "origin": P17_AQ_EXEC_SOURCE},
+                    )
+                    self.drawings.add_drawing(drawing)
+                    loaded_pos += 1
+                for ms in marker_specs:
+                    if ms.get("symbol") != sym:
+                        continue
+                    self.overlays.add_overlay(p17_aq_marker_to_overlay(ms, trp))
+                    loaded_exec_mk += 1
+                self.persist_drawings()
+            except (OSError, ValueError, json.JSONDecodeError) as exc:
+                err = str(exc)
+        if self._p17aq_august_visible and not err:
+            try:
+                specs = p17_aq_build_august_marker_specs(
+                    skip_duplicate_with_executed=self._p17aq_executed_visible,
+                )
+                for ms in specs:
+                    if ms.get("symbol") != sym:
+                        continue
+                    self.overlays.add_overlay(p17_aq_marker_to_overlay(ms, trp))
+                    loaded_aug += 1
+            except (OSError, ValueError, json.JSONDecodeError) as exc:
+                err = str(exc)
+        snap = self.snapshot()
+        pq = snap.setdefault("p17aq", {})
+        pq["loaded_executed_positions"] = loaded_pos
+        pq["loaded_executed_markers"] = loaded_exec_mk
+        pq["loaded_august_markers"] = loaded_aug
+        pq["august_markers_skipped_duplicates"] = bool(
+            self._p17aq_executed_visible and self._p17aq_august_visible
+        )
+        if err:
+            pq["error"] = err
+        elif not self._p17aq_executed_visible and not self._p17aq_august_visible:
+            pq["message"] = "P17AQ layers hidden"
+        return snap
+
+    def _load_current_backtest_id(self) -> str | None:
+        try:
+            if OVERLAY_FLAGS_PATH.is_file():
+                raw = json.loads(OVERLAY_FLAGS_PATH.read_text(encoding="utf-8"))
+                cid = str(raw.get("current_backtest_id") or "").strip()
+                if cid:
+                    return cid
+        except (OSError, ValueError, TypeError):
+            pass
+        return EMA59_DEFAULT_CURRENT_BACKTEST_ID
+
+    def _persist_current_backtest_id(self, backtest_id: str | None) -> None:
+        try:
+            USER_DATA_DIR.mkdir(parents=True, exist_ok=True)
+            OVERLAY_FLAGS_PATH.write_text(
+                json.dumps({"current_backtest_id": backtest_id or ""}, indent=2),
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
+
+    def _clear_ema59_current_backtest_drawings(self, symbol: str) -> int:
+        sym = str(symbol or "").strip().upper()
+        removed = 0
+        for drawing in list(self.drawings.get_drawings(sym, include_hidden=True)):
+            did = str(getattr(drawing, "drawing_id", "") or "")
+            meta = drawing.metadata or {}
+            origin = meta.get("origin")
+            matched = any(is_current_backtest_drawing({"drawing_id": did, "metadata": meta}, spec) for spec in EMA59_CURRENT_BT_CATALOG)
+            if matched or origin in {s.source for s in EMA59_CURRENT_BT_CATALOG}:
+                self.drawings.remove_drawing(drawing.drawing_id)
+                removed += 1
+        return removed
+
+    def set_ema59_current_backtest(self, backtest_id: str, symbol: str) -> dict[str, Any]:
+        sym = str(symbol or "DOGEUSDT").strip().upper()
+        bid = str(backtest_id or "").strip()
+        self._clear_ema59_current_backtest_drawings(sym)
+        if not bid:
+            self._ema59_current_backtest_id = None
+            self._persist_current_backtest_id(None)
+            snap = self.snapshot()
+            snap["current_backtest"] = {"visible": False, "backtest_id": None, "message": "EMA59 current backtest cleared"}
+            return snap
+        bundle, errors = load_ema59_current_backtest_bundle(bid)
+        if bundle is None:
+            self._ema59_current_backtest_id = bid
+            self._persist_current_backtest_id(bid)
+            snap = self.snapshot()
+            snap["current_backtest"] = {"visible": False, "backtest_id": bid, "errors": errors}
+            return snap
+        positions, hlines, markers = ema59_current_bt_build_specs(bundle)
+        snap = self.import_ema59_current_backtest_drawings(sym, positions, markers, source=str(bundle.get("source") or ""))
+        self._ema59_current_backtest_id = bid
+        self._persist_current_backtest_id(bid)
+        cb = snap.setdefault("current_backtest", {})
+        cb["backtest_id"] = bid
+        cb["records_count"] = len(bundle.get("records") or [])
+        cb["overlay_source"] = bundle.get("source")
+        spec = ema59_current_backtest_spec(bid)
+        if spec and spec.zoom_july_2026:
+            cb["zoom_july_2026"] = dict(JULY_2026_ZOOM)
+        return snap
+
+    def import_ema59_current_backtest_drawings(
+        self,
+        symbol: str,
+        positions: list[dict[str, Any]],
+        markers: list[dict[str, Any]],
+        *,
+        source: str,
+    ) -> dict[str, Any]:
+        trp = self._trp
+        dc_replace = trp["dc_replace"]
+        sym = str(symbol or "").strip().upper()
+        loaded_pos = 0
+        loaded_aux = 0
+        for spec in positions:
+            if spec.get("symbol") != sym:
+                continue
+            factory = (
+                trp["make_long_position"]
+                if spec.get("drawing_type") == "long_position"
+                else trp["make_short_position"]
+            )
+            drawing = factory(
+                symbol=sym,
+                timestamp_a=spec["start"],
+                price_a=spec["entry"],
+                timestamp_b=spec["end"],
+                price_b=spec["target"],
+                created_on_timeframe=spec.get("timeframe") or "5m",
+                timeframe_scope="all",
+                drawing_id=spec.get("drawing_id") or None,
+                entry_price=spec["entry"],
+                stop_price=spec["stop"],
+                target_price=spec["target"],
+            )
+            meta = dict(spec.get("metadata") or {})
+            meta.setdefault("origin", source)
+            meta.setdefault("strategy_id", EMA59_CURRENT_BT_STRATEGY_ID)
+            drawing = dc_replace(drawing, metadata=meta)
+            self.drawings.add_drawing(drawing)
+            loaded_pos += 1
+        for mk in markers:
+            if mk.get("symbol") != sym:
+                continue
+            ts = mk.get("timestamp")
+            if not ts:
+                continue
+            ts_dt = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+            drawing = trp["make_vline"](
+                symbol=sym,
+                timestamp=ts_dt,
+                created_on_timeframe="5m",
+                timeframe_scope="all",
+                drawing_id=mk.get("drawing_id"),
+            )
+            drawing = dc_replace(
+                drawing,
+                metadata={
+                    "origin": source,
+                    "strategy_id": EMA59_CURRENT_BT_STRATEGY_ID,
+                    "marker_kind": mk.get("kind"),
+                    "label": mk.get("label"),
+                    **(mk.get("metadata") or {}),
+                },
+            )
+            self.drawings.add_drawing(drawing)
+            loaded_aux += 1
+        self.persist_drawings()
+        snap = self.snapshot()
+        snap["current_backtest"] = {
+            "visible": True,
+            "loaded_positions": loaded_pos,
+            "loaded_markers": loaded_aux,
+            "message": f"EMA59 6M research: {loaded_pos} long boxes, {loaded_aux} markers",
+        }
         return snap
 
     def import_bt_d7_short_research(

@@ -7,8 +7,8 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from research_charts.historical_lmv2_pd_contract_v1 import (
+    HistoricalPdConfig,
     membership_slot_minutes,
-    resolve_historical_pd_config,
 )
 from research_charts.historical_pool_state_batch_reader_v1 import (
     build_episode_walk_batch_cache,
@@ -95,8 +95,7 @@ def prefill_member_cache_phase5s(
     *,
     client: Any,
     database: str,
-    pool_detail: int = PD1_POOL_DETAIL,
-    timeframe: str = "15m",
+    hcfg: HistoricalPdConfig,
 ) -> Phase5sPrefillResult | None:
     """
     One-shot Phase 5S batch load for all decision closes in [context_from, vis_to].
@@ -104,7 +103,6 @@ def prefill_member_cache_phase5s(
     """
     if not historical_lmv2_batch_reader_enabled():
         return None
-    hcfg = resolve_historical_pd_config(pool_detail, timeframe=timeframe)
     slot_minutes = membership_slot_minutes(hcfg.timeframe)
     closes = unique_decision_closes_between(context_from, vis_to, slot_minutes=slot_minutes)
     if not closes:

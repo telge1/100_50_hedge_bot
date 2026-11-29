@@ -17,7 +17,9 @@
   const EOD_FIXED_TILE_48H_FLAG_KEY = "phase6xt_eod_fixed_tile_48h_v1";
   const MIN_ORIGINS_STORAGE_KEY = "phase6xt_eod_density_min_origins_v1";
   const MIN_ORIGINS_SLIDER_MAX = 10;
-  const VERSION = "pd1-p5n-live-tile-refresh-v1";
+  const VERSION = "pd1-mc4h-pool-render-lifecycle-v1";
+  /** MC4 — exact-origin 5m PD1 for live coins (no XRP/LINK/XAU). */
+  const MC4_5M_PD1_SYMBOLS = { DOGEUSDT: 1, SOLUSDT: 1, BNBUSDT: 1 };
   /** Viewer API release matrix (no silent fallbacks). */
   const RELEASED_VIEWER_SCOPES = [
     { timeframe: "15m", pool_detail: 1 },
@@ -56,9 +58,16 @@
     return T.newTraceId();
   }
 
+  function paneSymbolUpper(pane) {
+    if (deps && typeof deps.paneSymbol === "function" && pane) {
+      const s = deps.paneSymbol(pane);
+      if (s) return String(s).toUpperCase();
+    }
+    return currentSymbolUpper();
+  }
+
   function traceContext(pane) {
-    const sym =
-      deps && deps.state && deps.state.symbol ? String(deps.state.symbol).toUpperCase() : "?";
+    const sym = pane ? paneSymbolUpper(pane) : (currentSymbolUpper() || "?");
     const chart = pane ? paneChartTimeframe(pane) : "?";
     const pool = selectedPoolTimeframe();
     const T = eoTr();
@@ -107,7 +116,23 @@
     return Math.ceil(ms / STEP_MS) * STEP_MS;
   }
 
+  function isMultiManual() {
+    return !!(deps && deps.isMultiManualMode && deps.isMultiManualMode());
+  }
+
+  function isPaneExactOriginEnabled(pane) {
+    if (!pane) return false;
+    if (isMultiManual() && deps.exactOriginEnabledForPane) {
+      return deps.exactOriginEnabledForPane(pane);
+    }
+    const cb = deps && deps.$("researchIndExactOriginDensity");
+    return !!(cb && cb.checked);
+  }
+
   function isEnabled() {
+    if (isMultiManual() && deps.focusPaneForExactOrigin) {
+      return isPaneExactOriginEnabled(deps.focusPaneForExactOrigin());
+    }
     const cb = deps && deps.$("researchIndExactOriginDensity");
     return !!(cb && cb.checked);
   }
@@ -180,19 +205,23 @@
     return 900;
   }
 
-  function exactOriginScopeKeyForScope(sc) {
+  function exactOriginScopeKeyForScope(sc, symOpt) {
     const AD = window.PD1ExactDensityTrpAdapter;
-    if (!sc) return "none";
-    if (AD && AD.exactOriginScopeKey) return AD.exactOriginScopeKey(sc.timeframe, sc.pool_detail);
-    return sc.timeframe + "\x1f" + sc.pool_detail;
+    const sym = symOpt || currentSymbolUpper() || "DOGEUSDT";
+    if (!sc) return sym + "|none";
+    if (AD && AD.exactOriginScopeKey) {
+      return sym + "|" + AD.exactOriginScopeKey(sc.timeframe, sc.pool_detail);
+    }
+    return sym + "\x1f" + sc.timeframe + "\x1f" + sc.pool_detail;
   }
 
   function exactOriginScopeKeyForPane(pane) {
+    const sym = paneSymbolUpper(pane) || "DOGEUSDT";
     const scopes = activeScopesForPane(pane);
     if (!scopes.length) return "none";
     return scopes
       .map(function (sc) {
-        return exactOriginScopeKeyForScope(sc);
+        return exactOriginScopeKeyForScope(sc, sym);
       })
       .sort()
       .join("+");
@@ -262,6 +291,7 @@
       return stored;
     }
     if (
+      (currentSymbolUpper() || "DOGEUSDT") === "DOGEUSDT" &&
       deps &&
       deps.SC_HELPERS &&
       deps.SC_HELPERS.doge5mPd1ViewerBoundsActive &&
@@ -286,22 +316,49 @@
     return null;
   }
 
-  function scopeCaps(c, sc) {
+  function scopeCaps(c, sc, symOpt) {
     if (!sc) return c;
+    const sym = String(symOpt || currentSymbolUpper() || "").toUpperCase();
     let path = "root";
     let out = c;
     if (sc.timeframe === "5m" && Number(sc.pool_detail) === 1) {
-      const dogeIso = doge5mPd1BoundsPatch(c);
-      if (dogeIso && dogeIso.data_available_to) {
-        path = "doge_5m_pd1_patch";
-        out = Object.assign({}, c, {
-          data_available_from: dogeIso.data_available_from,
-          data_available_to: dogeIso.data_available_to,
-          timeframe: "5m",
-          pool_detail: 1,
-          pipeline_line_id: dogeIso.pipeline_line_id || (c && c.pipeline_line_id),
-          config_hash: dogeIso.config_hash || (c && c.config_hash),
+      const scopes = (c && c.supported_viewer_scopes) || [];
+      if (sym && sym !== "DOGEUSDT") {
+        const symMatch = scopes.find(function (s) {
+          return (
+            s &&
+            s.timeframe === "5m" &&
+            Number(s.pool_detail) === 1 &&
+            String(s.symbol || "").toUpperCase() === sym
+          );
         });
+        if (symMatch && symMatch.data_available_to) {
+          path = "capabilities_scope_symbol_match";
+          out = Object.assign({}, c, {
+            data_available_from: symMatch.data_available_from,
+            data_available_to: symMatch.data_available_to,
+            pipeline_line_id: symMatch.pipeline_line_id,
+            config_hash: symMatch.config_hash,
+            timeframe: "5m",
+            pool_detail: 1,
+            symbol: sym,
+          });
+        }
+      }
+      if (path === "root") {
+        const dogeIso = doge5mPd1BoundsPatch(c);
+        if (dogeIso && dogeIso.data_available_to) {
+          path = "doge_5m_pd1_patch";
+          out = Object.assign({}, c, {
+            data_available_from: dogeIso.data_available_from,
+            data_available_to: dogeIso.data_available_to,
+            timeframe: "5m",
+            pool_detail: 1,
+            pipeline_line_id: dogeIso.pipeline_line_id || (c && c.pipeline_line_id),
+            config_hash: dogeIso.config_hash || (c && c.config_hash),
+            symbol: "DOGEUSDT",
+          });
+        }
       }
     }
     if (path === "root" && (sc.timeframe === "30m" || sc.timeframe === "1h") && Number(sc.pool_detail) === 1) {
@@ -367,12 +424,16 @@
 
   function referencePaneForPdUi() {
     if (!deps) return null;
+    if (isMultiManual() && deps.focusPaneForExactOrigin) {
+      const focus = deps.focusPaneForExactOrigin();
+      if (focus) return focus;
+    }
     let found = null;
     deps.visibleIds().forEach(function (pid) {
       const p = deps.state.panes[pid];
-      if (p && deps.state.symbol && String(deps.state.symbol).toUpperCase() === "DOGEUSDT") {
-        found = p;
-      }
+      if (!p) return;
+      const sym = paneSymbolUpper(p);
+      if (sym && MC4_5M_PD1_SYMBOLS[sym]) found = found || p;
     });
     return found;
   }
@@ -470,7 +531,7 @@
   }
 
   function windowStoreForScope(pane, sc) {
-    const sk = exactOriginScopeKeyForScope(sc);
+    const sk = exactOriginScopeKeyForScope(sc, paneSymbolUpper(pane));
     if (!pane.exactOriginWindowStores) pane.exactOriginWindowStores = {};
     if (!pane.exactOriginWindowStores[sk]) {
       pane.exactOriginWindowStores[sk] = { chunks: {}, order: [], replayGen: null };
@@ -589,10 +650,54 @@
     }
   }
 
+  function currentSymbolUpper() {
+    return deps && deps.state && deps.state.symbol ? String(deps.state.symbol).toUpperCase() : "";
+  }
+
+  function viewerBoundsUrl(sym) {
+    const s = String(sym || "").toUpperCase();
+    if (s === "DOGEUSDT") return "/api/research/doge-5m-pd1-viewer-bounds";
+    if (s === "SOLUSDT" || s === "BNBUSDT") {
+      return "/api/research/multicoin-5m-pd1-viewer-bounds?symbol=" + encodeURIComponent(s);
+    }
+    return null;
+  }
+
   function paneSupports(pane) {
-    if (!isEnabled() || !deps || !pane || !deps.state.symbol) return false;
-    if (String(deps.state.symbol).toUpperCase() !== "DOGEUSDT") return false;
+    if (!isPaneExactOriginEnabled(pane) || !deps || !pane) return false;
+    const sym = paneSymbolUpper(pane);
+    if (!sym || !MC4_5M_PD1_SYMBOLS[sym]) return false;
     return activeScopesForPane(pane).length > 0;
+  }
+
+  function paneExactOriginUnsupported(pane) {
+    if (!isPaneExactOriginEnabled(pane) || !pane) return false;
+    const sym = paneSymbolUpper(pane);
+    return !sym || !MC4_5M_PD1_SYMBOLS[sym];
+  }
+
+  function setPanePoolStatus(pane, kind, detail) {
+    if (deps && deps.setPaneExactOriginPoolStatus) {
+      deps.setPaneExactOriginPoolStatus(pane, kind, detail);
+    }
+  }
+
+  async function ensurePaneViewerBounds(pane) {
+    const sym = paneSymbolUpper(pane);
+    if (!sym || !MC4_5M_PD1_SYMBOLS[sym]) return;
+    const boundsUrl = viewerBoundsUrl(sym);
+    if (!boundsUrl) return;
+    try {
+      const bRes = await fetch(boundsUrl, { credentials: "same-origin" });
+      if (!bRes.ok) return;
+      const b = await bRes.json().catch(function () {
+        return null;
+      });
+      if (b && b.data_available_to) {
+        if (!caps) await loadCaps();
+        if (caps) applyDoge5mViewerBoundsToCaps(caps, b);
+      }
+    } catch (e) { /* ignore */ }
   }
 
   function maxChartZones() {
@@ -619,13 +724,19 @@
     deps.syncOverlays(pane, base.concat(zones || []));
   }
 
+  function stripPane(pane) {
+    if (!pane || !deps) return;
+    clearCanvasOnPane(pane);
+    deps.syncOverlays(pane, stripExact(pane.pendingOverlays || []));
+    setPanePoolStatus(pane, "off");
+  }
+
   function stripAllPanes() {
     if (!deps) return;
     deps.visibleIds().forEach((pid) => {
       const pane = deps.state.panes[pid];
       if (!pane) return;
-      clearCanvasOnPane(pane);
-      deps.syncOverlays(pane, stripExact(pane.pendingOverlays || []));
+      stripPane(pane);
     });
   }
 
@@ -662,7 +773,7 @@
     if (
       capRoot.timeframe === "5m" &&
       Number(capRoot.pool_detail) === 1 &&
-      String(capRoot.symbol || "").toUpperCase() === "DOGEUSDT"
+      MC4_5M_PD1_SYMBOLS[String(capRoot.symbol || b.symbol || "").toUpperCase()]
     ) {
       capRoot.data_available_from = b.data_available_from;
       capRoot.data_available_to = b.data_available_to;
@@ -671,12 +782,15 @@
 
   async function refreshDoge5mViewerBoundsIfStale(capRoot, traceId) {
     if (!capRoot || !capRoot._loadCapsReady) return capRoot;
+    const sym = String(capRoot.symbol || currentSymbolUpper() || "DOGEUSDT").toUpperCase();
+    const boundsUrl = viewerBoundsUrl(sym);
+    if (!boundsUrl) return capRoot;
     const now = Date.now();
     const last = capRoot._doge5mBoundsFetchedAt || 0;
     if (now - last < DOGE_5M_BOUNDS_REFRESH_MS) return capRoot;
     const T = eoTr();
     try {
-      const bRes = await fetch("/api/research/doge-5m-pd1-viewer-bounds", {
+      const bRes = await fetch(boundsUrl, {
         credentials: "same-origin",
       });
       if (T && T.enabled()) {
@@ -746,13 +860,16 @@
       });
     }
   try {
-    const bRes = await fetch("/api/research/doge-5m-pd1-viewer-bounds", {
+    const sym = currentSymbolUpper() || "DOGEUSDT";
+    const boundsUrl = viewerBoundsUrl(sym) || "/api/research/doge-5m-pd1-viewer-bounds";
+    const bRes = await fetch(boundsUrl, {
       credentials: "same-origin",
     });
     if (T && T.enabled()) {
       T.event(tid, "loadCaps", {
         doge_bounds_http: bRes.status,
         doge_bounds_ok: bRes.ok,
+        bounds_symbol: sym,
       });
     }
     if (bRes.ok) {
@@ -1063,7 +1180,7 @@
         const w = missing[idx];
         const ck = AD.exactOriginCacheKeyForWindow(w);
         try {
-          const data = await fetchWindow(w.fromMs, w.toMs, scope, traceIdForPane(pane));
+          const data = await fetchWindow(w.fromMs, w.toMs, scope, traceIdForPane(pane), pane);
           if (reqReplayGen != null && deps.state.replayGen !== reqReplayGen) return;
           if (loadSerial !== pane.exactOriginLoadSerial) return;
           AD.touchExactOriginWindowCache(store, ck, {
@@ -1111,8 +1228,8 @@
     return AD.mergeDensityPools(lists);
   }
 
-  function clipWindowMsToScopeDataBounds(fromMs, toMs, scope) {
-    const c = scopeCaps(caps, scope);
+  function clipWindowMsToScopeDataBounds(fromMs, toMs, scope, symOpt) {
+    const c = scopeCaps(caps, scope, symOpt);
     if (!c) return { ok: true, fromMs: fromMs, toMs: toMs, clipped: false };
     let from = fromMs;
     let to = toMs;
@@ -1135,14 +1252,16 @@
     return { ok: true, fromMs: from, toMs: to, clipped: clipped };
   }
 
-  async function fetchWindow(fromMs, toMs, scope, traceId) {
+  async function fetchWindow(fromMs, toMs, scope, traceId, pane) {
     const sc = scope;
     if (!sc) throw new Error("fetchWindow requires scope");
-    const clip = clipWindowMsToScopeDataBounds(fromMs, toMs, sc);
+    const sym =
+      (pane && paneSymbolUpper(pane)) || (sc && sc.symbol) || currentSymbolUpper() || "DOGEUSDT";
+    const clip = clipWindowMsToScopeDataBounds(fromMs, toMs, sc, sym);
     if (!clip.ok) throw new Error(clip.reason || "window empty after data bounds clip");
     fromMs = clip.fromMs;
     toMs = clip.toMs;
-    const key = exactOriginScopeKeyForScope(sc) + "-" + fromMs + "-" + toMs;
+    const key = sym + "|" + exactOriginScopeKeyForScope(sc, sym) + "-" + fromMs + "-" + toMs;
     if (inflight.has(key)) return inflight.get(key);
     const clientTraceId = traceId || ensureEoTrace(referencePaneForPdUi());
     const T = eoTr();
@@ -1172,6 +1291,7 @@
         to_utc: isoFromMs(toMs),
         timeframe: sc.timeframe,
         pool_detail: sc.pool_detail,
+        symbol: sym,
         response_mode: "exact_origin_v1",
         trace_id: clientTraceId,
       }),
@@ -1216,11 +1336,11 @@
     return { zones: zones.slice(0, cap), capped: true, dropped: zones.length - cap };
   }
 
-  function dataBoundsMsForScopes(capsRoot, scopes) {
+  function dataBoundsMsForScopes(capsRoot, scopes, symOpt) {
     let loMs = 0;
     let hiMs = Number.MAX_SAFE_INTEGER;
     scopes.forEach(function (sc) {
-      const c = scopeCaps(capsRoot, sc);
+      const c = scopeCaps(capsRoot, sc, symOpt);
       if (c && c.data_available_from) {
         const lo = Date.parse(c.data_available_from);
         if (Number.isFinite(lo)) loMs = loMs ? Math.max(loMs, lo) : lo;
@@ -1303,7 +1423,12 @@
   }
 
   async function refreshPaneImpl(pane, opts) {
-    if (!isEnabled()) return;
+    if (!isPaneExactOriginEnabled(pane)) return;
+    if (paneExactOriginUnsupported(pane)) {
+      setPanePoolStatus(pane, "unsupported");
+      return;
+    }
+    setPanePoolStatus(pane, "loading");
     const T = eoTr();
     const tid = ensureEoTrace(pane);
     if (T && T.enabled() && tid === pane._eoTraceId) {
@@ -1326,6 +1451,7 @@
       return;
     }
     if (!paneSupports(pane)) return;
+    await ensurePaneViewerBounds(pane);
     const loadSerial = (pane.exactOriginLoadSerial || 0) + 1;
     pane.exactOriginLoadSerial = loadSerial;
     const reqReplayGen =
@@ -1345,7 +1471,8 @@
       });
     }
     const capsRoot = await loadCaps();
-    const bounds = dataBoundsMsForScopes(capsRoot, scopes);
+    const paneSym = paneSymbolUpper(pane) || currentSymbolUpper() || "DOGEUSDT";
+    const bounds = dataBoundsMsForScopes(capsRoot, scopes, paneSym);
     const loMs = bounds.loMs;
     const hiMs = bounds.hiMs;
     if (T && T.enabled()) {
@@ -1374,7 +1501,7 @@
       const hint = deps.$("researchExactOriginDensityHint");
       if (hint) {
         hint.hidden = false;
-        const cap0 = scopeCaps(capsRoot, scopes[0]);
+        const cap0 = scopeCaps(capsRoot, scopes[0], paneSym);
         const loIso = cap0 && cap0.data_available_from ? cap0.data_available_from.slice(0, 10) : "?";
         const hiIso = cap0 && cap0.data_available_to ? cap0.data_available_to.slice(0, 10) : "?";
         hint.textContent =
@@ -1425,14 +1552,14 @@
     scopes.forEach(function (sc) {
       const store = windowStoreForScope(pane, sc);
       if (store.replayGen !== replayGenNow) {
-        const sk = exactOriginScopeKeyForScope(sc);
+        const sk = exactOriginScopeKeyForScope(sc, paneSym);
         pane.exactOriginWindowStores[sk] = { chunks: {}, order: [], replayGen: replayGenNow };
         pane.exactOriginSweepCache = null;
       }
     });
     const loadSpan = AD.computeDensityLoadSpanMs(hitFromMs, hitToMs, loMs, hiMs);
     const scopePlans = scopes.map(function (sc) {
-      const scopeKey = exactOriginScopeKeyForScope(sc);
+      const scopeKey = exactOriginScopeKeyForScope(sc, paneSym);
       const planner = exactOriginWindowPlannerForScope(sc);
       return {
         scope: sc,
@@ -1516,10 +1643,11 @@
     });
     if (!allPools.length && fetchStats.failed > 0 && fetchStats.fetched === 0) {
       const hintFail = deps.$("researchExactOriginDensityHint");
-      if (hintFail) {
+      if (hintFail && (!isMultiManual() || (deps.focusPaneForExactOrigin && pane === deps.focusPaneForExactOrigin()))) {
         hintFail.hidden = false;
         hintFail.textContent = "B – Exact Origin: window load failed (prior data retained)";
       }
+      setPanePoolStatus(pane, "error", "window load failed");
       if (pane.exactOriginSegmentCache && pane.exactOriginSegmentCache.segments) {
         pushCanvasDensity(pane, pane.exactOriginSegmentCache.segments, pane.exactOriginSegmentCache.metrics);
       }
@@ -1703,6 +1831,10 @@
         lastMetrics.canvasDrawMs = drawStats.ms;
         lastMetrics.canvasSegmentsDrawn = drawStats.segmentsDrawn;
         lastMetrics.canvasSegmentsTotal = drawStats.segmentsTotal;
+        lastMetrics.canvasSkipCoordNull = drawStats.skipCoordNull;
+        lastMetrics.canvasSkipStrictCull = drawStats.skipStrictCull;
+        lastMetrics.canvasSkipOffPlot = drawStats.skipOffPlot;
+        lastMetrics.canvasSkipCanvasNotReady = drawStats.skipCanvasNotReady;
       }
       pane.exactOriginSegmentCache = {
         key: renderKey,
@@ -1739,6 +1871,10 @@
         canvas: canvasOn,
         canvas_drawn: lastMetrics.canvasSegmentsDrawn,
         canvas_segments_total: lastMetrics.canvasSegmentsTotal,
+        canvas_skip_coord_null: lastMetrics.canvasSkipCoordNull,
+        canvas_skip_strict_cull: lastMetrics.canvasSkipStrictCull,
+        canvas_skip_off_plot: lastMetrics.canvasSkipOffPlot,
+        canvas_skip_canvas_not_ready: lastMetrics.canvasSkipCanvasNotReady,
       });
     }
 
@@ -1772,12 +1908,15 @@
           line += " · CAP " + cap + " (raw " + rawZoneCount + ")";
         }
       }
-      hint.textContent = line;
+      if (!isMultiManual() || (deps.focusPaneForExactOrigin && pane === deps.focusPaneForExactOrigin())) {
+        hint.textContent = line;
+      }
     }
+    setPanePoolStatus(pane, "ready", allPools.length + " pools");
   }
 
   async function refreshAll(opts) {
-    if (!isEnabled()) {
+    if (!isMultiManual() && !isEnabled()) {
       stripAllPanes();
       return;
     }
@@ -1787,13 +1926,15 @@
       if (p && paneSupports(p)) targets.push(p);
     });
     if (!targets.length) {
-      const hint = deps.$("researchExactOriginDensityHint");
-      if (hint) {
-        hint.hidden = false;
-        hint.textContent =
-          "B – Exact Origin: DOGEUSDT — Chart-Pane TF + freigegebenes PD (15m PD1/PD5/PD10; 5m PD1/PD5/PD10)";
+      if (!isMultiManual()) {
+        const hint = deps.$("researchExactOriginDensityHint");
+        if (hint) {
+          hint.hidden = false;
+          hint.textContent =
+            "B – Exact Origin: DOGEUSDT — Chart-Pane TF + freigegebenes PD (15m PD1/PD5/PD10; 5m PD1/PD5/PD10)";
+        }
+        stripAllPanes();
       }
-      stripAllPanes();
       return;
     }
     for (let i = 0; i < targets.length; i += 1) {
@@ -1813,7 +1954,7 @@
     if (pane.exactOriginSupersedeTimer) clearTimeout(pane.exactOriginSupersedeTimer);
     pane.exactOriginSupersedeTimer = setTimeout(function () {
       pane.exactOriginSupersedeTimer = null;
-      if (!isEnabled() || !paneSupports(pane)) return;
+      if (!isPaneExactOriginEnabled(pane) || !paneSupports(pane)) return;
       refreshPane(pane, Object.assign({ viewport: true }, opts || {})).catch(function (err) {
         if (!(err && err.name === "AbortError") && deps && deps.setStatus) {
           deps.setStatus("Exact Origin: " + (err.message || err), "error");
@@ -1823,8 +1964,9 @@
   }
 
   function scheduleViewport(pane, from, to) {
-    if (!isEnabled() || !paneSupports(pane)) return;
+    if (!isPaneExactOriginEnabled(pane) || !paneSupports(pane)) return;
     if (pane._suppressExactOriginViewport) return;
+    if (deps && deps.state && !deps.state.initialLoadDone) return;
     if (pane.exactOriginViewportTimer) clearTimeout(pane.exactOriginViewportTimer);
     pane.exactOriginViewportTimer = setTimeout(function () {
       pane.exactOriginViewportTimer = null;
@@ -1837,15 +1979,16 @@
   }
 
   function reapplyMinDepthFilterAllPanes() {
-    if (!isEnabled() || !deps) return;
+    if (!deps) return;
     deps.visibleIds().forEach(function (pid) {
       const pane = deps.state.panes[pid];
+      if (!pane || !isPaneExactOriginEnabled(pane)) return;
       repaintPaneFromCache(pane);
     });
   }
 
   function repaintPaneFromCache(pane) {
-    if (!isEnabled() || !pane || !paneSupports(pane)) return false;
+    if (!isPaneExactOriginEnabled(pane) || !pane || !paneSupports(pane)) return false;
     const cache = pane.exactOriginSegmentCache;
     if (!cache) return false;
     if (isCanvasPathEnabled() && cache.segments) {
@@ -1913,9 +2056,20 @@
   }
 
   function disableExactOrigin() {
-    const cb = deps.$("researchIndExactOriginDensity");
-    if (cb && cb.checked) cb.checked = false;
-    stripAllPanes();
+    if (isMultiManual()) {
+      deps.visibleIds().forEach(function (pid) {
+        const pane = deps.state.panes[pid];
+        if (!pane) return;
+        pane.exactOriginEnabled = false;
+        if (deps.persistPaneExactOriginFlag) deps.persistPaneExactOriginFlag(pane.id, false);
+        stripPane(pane);
+      });
+      if (deps.syncExactOriginToolbarFromFocusPane) deps.syncExactOriginToolbarFromFocusPane();
+    } else {
+      const cb = deps.$("researchIndExactOriginDensity");
+      if (cb && cb.checked) cb.checked = false;
+      stripAllPanes();
+    }
     updateUiChrome();
   }
 
@@ -1924,6 +2078,13 @@
     const cb = deps.$("researchIndExactOriginDensity");
     if (!cb) return;
     cb.addEventListener("change", async function () {
+      if (deps.suppressExactOriginToolbarEvent && deps.suppressExactOriginToolbarEvent()) return;
+      if (isMultiManual() && deps.setMultiPaneExactOriginEnabled) {
+        const pane = deps.focusPaneForExactOrigin && deps.focusPaneForExactOrigin();
+        if (!pane) return;
+        await deps.setMultiPaneExactOriginEnabled(pane, cb.checked, "toolbar");
+        return;
+      }
       updateUiChrome();
       if (isEnabled()) {
         disableHistoricalLmv2();
@@ -1964,11 +2125,14 @@
     }
     selectedPoolDetailInputs().forEach(function (el) {
       el.addEventListener("change", async function () {
-        if (!isEnabled()) return;
+        const focus = referencePaneForPdUi();
+        if (!focus || !isPaneExactOriginEnabled(focus)) return;
         invalidateScopeCaches();
-        stripAllPanes();
+        if (isMultiManual()) stripPane(focus);
+        else stripAllPanes();
         try {
-          await refreshAll({ force: true });
+          if (isMultiManual()) await refreshPane(focus, { force: true });
+          else await refreshAll({ force: true });
         } catch (err) {
           deps.setStatus("Exact Origin: " + (err.message || err), "error");
         }
@@ -1978,12 +2142,15 @@
       .call(document.querySelectorAll('input[name="researchExactOriginPoolTimeframe"]'))
       .forEach(function (el) {
         el.addEventListener("change", async function () {
-          if (!isEnabled()) return;
+          const focus = referencePaneForPdUi();
+          if (!focus || !isPaneExactOriginEnabled(focus)) return;
           invalidateScopeCaches();
-          stripAllPanes();
+          if (isMultiManual()) stripPane(focus);
+          else stripAllPanes();
           syncPoolDetailUi(referencePaneForPdUi());
           try {
-            await refreshAll({ force: true });
+            if (isMultiManual()) await refreshPane(focus, { force: true });
+            else await refreshAll({ force: true });
           } catch (err) {
             deps.setStatus("Exact Origin Pool-TF: " + (err.message || err), "error");
           }
@@ -1992,8 +2159,36 @@
     updateUiChrome();
   }
 
-  function onPaneTimeframeChange(pane) {
+  function onPaneSymbolChange(pane) {
+    if (!pane) return;
+    clearCanvasOnPane(pane);
+    pane.exactOriginSegmentCache = null;
+    pane.exactOriginSweepCache = null;
+    bumpExactOriginLoadSerial(pane, "pane_symbol_change");
+  }
+
+  function onSymbolSwitch() {
+    if (isMultiManual()) return;
     if (!isEnabled()) return;
+    const T = eoTr();
+    if (T && T.enabled()) {
+      T.event(null, "onSymbolSwitch", {
+        symbol: currentSymbolUpper(),
+      });
+    }
+    invalidateCapsCache();
+    invalidateScopeCaches();
+    stripAllPanes();
+    if (deps && deps.visibleIds) {
+      deps.visibleIds().forEach(function (pid) {
+        const pane = deps.state.panes[pid];
+        if (pane) bumpExactOriginLoadSerial(pane, "symbol_switch");
+      });
+    }
+  }
+
+  function onPaneTimeframeChange(pane) {
+    if (!isPaneExactOriginEnabled(pane)) return;
     const T = eoTr();
     if (pane) pane._eoTraceId = null;
     const tid = ensureEoTrace(pane);
@@ -2003,7 +2198,8 @@
     syncPoolDetailUi(pane);
     invalidateCapsCache();
     invalidateScopeCaches();
-    stripAllPanes();
+    if (isMultiManual()) stripPane(pane);
+    else stripAllPanes();
     if (paneSupports(pane)) {
       refreshPane(pane, { force: true }).catch(function (err) {
         if (deps.setStatus) deps.setStatus("Exact Origin: " + (err.message || err), "error");
@@ -2035,6 +2231,8 @@
     refreshPane: refreshPane,
     scheduleViewport: scheduleViewport,
     stripAllPanes: stripAllPanes,
+    stripPane: stripPane,
+    isPaneExactOriginEnabled: isPaneExactOriginEnabled,
     updateUiChrome: updateUiChrome,
     disableExactOrigin: disableExactOrigin,
     disableHistoricalLmv2: disableHistoricalLmv2,
@@ -2056,6 +2254,8 @@
     MIN_ORIGINS_STORAGE_KEY: MIN_ORIGINS_STORAGE_KEY,
     syncPoolDetailUi: syncPoolDetailUi,
     onPaneTimeframeChange: onPaneTimeframeChange,
+    onSymbolSwitch: onSymbolSwitch,
+    onPaneSymbolChange: onPaneSymbolChange,
     isScopeReleased: isScopeReleased,
     activeScopesForPane: activeScopesForPane,
     invalidateCapsCache: invalidateCapsCache,

@@ -17,6 +17,11 @@ def test_strategy_in_research_template():
     assert "researchBtStrategy" in html
     assert "Low-pool debug" in html
     assert "Backtest starten" in html
+    assert "researchEma59CurrentBacktest" in html
+    assert "Aktuelle Backtests" in html
+    assert "researchBtStrategy" in html
+    assert "Low-pool debug" in html
+    assert "Backtest starten" in html
 
 
 def test_stoch_backtester_source_unchanged():

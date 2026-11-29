@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, Body, Depends, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from .boundary import (
     INDICATOR_CONTRACTS,
@@ -74,6 +74,11 @@ from .ob1000_on_demand import (
     load_ob1000_levels,
     freshness_from_payload,
 )
+from .ob_full_lifecycle import (
+    FullCollectorStartError,
+    IncompatibleFullCollectorError,
+    ensure_full_collector_for_depth,
+)
 from .live_diag import clear_live_diag, record_live_diag, snapshot_live_diag
 from .public_trades_profile import (
     VolumeProfileQueryError,
@@ -81,6 +86,8 @@ from .public_trades_profile import (
 )
 from .trade_bubbles import load_bubbles_payload
 from .volume_profile import MAX_RANGE_SECONDS
+from .orderflow_indicators import load_orderflow
+from .orderflow_price_impact_v1 import load_orderflow_price_impact
 from .workspace_session import get_workspace
 
 FEED_MESSAGE = (
@@ -150,6 +157,10 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
             )
         )
 
+    @router.get("/live-charts/research-multi")
+    async def research_multi_charts_page(user: dict = Depends(require_auth)):
+        return RedirectResponse(url="/live-charts/research?view=multi", status_code=307)
+
     @router.get("/api/research/symbols")
     async def api_research_symbols(user: dict = Depends(require_auth)):
         rows = list_symbols()
@@ -161,6 +172,49 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
             "symbols": rows,
             "poll_interval_ms": POLL_INTERVAL_MS,
         }
+
+    @router.get("/api/research/doge-5m-pd1-viewer-bounds")
+    async def api_research_doge_5m_pd1_viewer_bounds(user: dict = Depends(require_auth)):
+        from .historical_pool_state_v1 import HistoricalPoolStateError, doge_5m_pd1_viewer_bounds
+
+        try:
+            bounds = await asyncio.to_thread(doge_5m_pd1_viewer_bounds)
+            return {"success": True, **bounds}
+        except HistoricalPoolStateError as exc:
+            return _error(422, exc.code, exc.message)
+
+    @router.get("/api/research/multicoin-5m-pd1-viewer-bounds")
+    async def api_research_multicoin_5m_pd1_viewer_bounds(
+        user: dict = Depends(require_auth),
+        symbol: str = Query(..., description="SOLUSDT or BNBUSDT"),
+    ):
+        from .historical_pool_state_v1 import HistoricalPoolStateError, multicoin_5m_pd1_viewer_bounds
+
+        try:
+            bounds = await asyncio.to_thread(multicoin_5m_pd1_viewer_bounds, symbol)
+            return {"success": True, **bounds}
+        except HistoricalPoolStateError as exc:
+            return _error(422, exc.code, exc.message)
+        except ValueError as exc:
+            return _error(400, "invalid_symbol", str(exc))
+
+    @router.get("/api/research/doge-pd1-on-demand-viewer-bounds")
+    async def api_research_doge_pd1_on_demand_viewer_bounds(
+        user: dict = Depends(require_auth),
+        timeframe: str = Query(..., description="Pool TF: 30m or 1h"),
+        pool_detail: int = Query(1, ge=1, le=10),
+    ):
+        from .historical_pool_state_v1 import HistoricalPoolStateError, doge_pd1_on_demand_viewer_bounds
+
+        try:
+            bounds = await asyncio.to_thread(
+                doge_pd1_on_demand_viewer_bounds,
+                timeframe=str(timeframe).strip(),
+                pool_detail=int(pool_detail),
+            )
+            return {"success": True, **bounds}
+        except HistoricalPoolStateError as exc:
+            return _error(422, exc.code, exc.message)
 
     @router.get("/api/research/candles")
     async def api_research_candles(
@@ -243,6 +297,88 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
             return _error(exc.status, exc.code, str(exc))
         except Exception as exc:
             return _error(500, "volume_profile_failed", str(exc))
+        return payload
+
+    @router.get("/api/research/orderflow")
+    async def api_research_orderflow(
+        user: dict = Depends(require_auth),
+        symbol: str = Query(...),
+        timeframe: str = Query("5m"),
+        start: int = Query(..., description="UTC unix seconds, inclusive"),
+        end: int = Query(..., description="UTC unix seconds, exclusive"),
+        as_of: Optional[int] = Query(None),
+        cvd_reset: str = Query("utc_day"),
+    ):
+        """Delta, print density and CVD from public_trades_canonical FINAL."""
+        try:
+            start_dt = datetime.fromtimestamp(int(start), tz=timezone.utc)
+            end_dt = datetime.fromtimestamp(int(end), tz=timezone.utc)
+            as_of_dt = (
+                datetime.fromtimestamp(int(as_of), tz=timezone.utc)
+                if as_of is not None
+                else datetime.now(timezone.utc)
+            )
+        except (TypeError, ValueError, OSError, OverflowError):
+            return _error(400, "invalid_time_range", "start/end/as_of must be UTC unix seconds")
+        try:
+            payload = await asyncio.to_thread(
+                load_orderflow,
+                str(symbol or ""),
+                str(timeframe or "5m"),
+                start_dt,
+                end_dt,
+                as_of=as_of_dt,
+                cvd_reset=str(cvd_reset or "utc_day"),
+            )
+        except ValueError as exc:
+            code = str(exc)
+            if code == "time_range_too_large":
+                return _error(400, code, "time range exceeds 7 days")
+            return _error(400, code, str(exc))
+        except Exception as exc:
+            return _error(500, "orderflow_failed", str(exc))
+        return payload
+
+    @router.get("/api/research/orderflow-price-impact")
+    async def api_research_orderflow_price_impact(
+        user: dict = Depends(require_auth),
+        symbol: str = Query(...),
+        timeframe: str = Query("5m"),
+        start: int = Query(..., description="UTC unix seconds, inclusive"),
+        end: int = Query(..., description="UTC unix seconds, exclusive"),
+        as_of: Optional[int] = Query(None),
+        window_minutes: int = Query(15, description="Rolling wall-clock minutes: 15, 30, or 60"),
+    ):
+        """Orderflow Price Impact for visible range (Single-Chart). Aggregated only."""
+        try:
+            start_dt = datetime.fromtimestamp(int(start), tz=timezone.utc)
+            end_dt = datetime.fromtimestamp(int(end), tz=timezone.utc)
+            as_of_dt = (
+                datetime.fromtimestamp(int(as_of), tz=timezone.utc)
+                if as_of is not None
+                else datetime.now(timezone.utc)
+            )
+        except (TypeError, ValueError, OSError, OverflowError):
+            return _error(400, "invalid_time_range", "start/end/as_of must be UTC unix seconds")
+        try:
+            payload = await asyncio.to_thread(
+                load_orderflow_price_impact,
+                str(symbol or ""),
+                str(timeframe or "5m"),
+                start_dt,
+                end_dt,
+                as_of=as_of_dt,
+                window_minutes=int(window_minutes),
+            )
+        except ValueError as exc:
+            code = str(exc)
+            if code == "time_range_too_large":
+                return _error(400, code, "visible range exceeds 6 hours")
+            if code == "no_public_trades":
+                return _error(400, code, "symbol has no public trade archive")
+            return _error(400, code, str(exc))
+        except Exception as exc:
+            return _error(500, "orderflow_price_impact_failed", str(exc))
         return payload
 
     @router.get("/api/research/trade-bubbles")
@@ -424,6 +560,7 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         op = str(body.get("op") or "acquire")
         try:
             if op == "acquire":
+                await asyncio.to_thread(ensure_full_collector_for_depth, body.get("depth"))
                 payload = await asyncio.to_thread(
                     lease_acquire,
                     symbol=str(body.get("symbol") or ""),
@@ -432,6 +569,7 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
                     depth=body.get("depth"),
                 )
             elif op == "heartbeat":
+                await asyncio.to_thread(ensure_full_collector_for_depth, body.get("depth"))
                 payload = await asyncio.to_thread(
                     lease_heartbeat,
                     lease_id=str(body.get("lease_id") or ""),
@@ -448,6 +586,10 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
                 return _error(400, "invalid_op", f"unknown op {op}")
         except Ob1000DisabledError:
             return _error(503, "disabled", "on-demand OB1000 disabled")
+        except IncompatibleFullCollectorError:
+            return _error(503, "collector_not_full_capable", "running collector has no FULL book")
+        except FullCollectorStartError as exc:
+            return _error(503, "collector_start_failed", str(exc))
         except Ob1000CollectorUnavailableError:
             return _error(503, "collector_unavailable", "collector socket unavailable")
         except Ob1000CapacityError:
@@ -469,10 +611,15 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
     ):
         sym = str(symbol or "").strip().upper()
         try:
+            await asyncio.to_thread(ensure_full_collector_for_depth, depth)
             payload = await asyncio.to_thread(load_ob1000_levels, sym, lease_id=lease_id, depth=depth)
             payload = freshness_from_payload(payload)
         except Ob1000DisabledError:
             return _error(503, "disabled", "on-demand OB1000 disabled")
+        except IncompatibleFullCollectorError:
+            return _error(503, "collector_not_full_capable", "running collector has no FULL book")
+        except FullCollectorStartError as exc:
+            return _error(503, "collector_start_failed", str(exc))
         except Ob1000CollectorUnavailableError:
             return _error(503, "collector_unavailable", "collector socket unavailable")
         except Ob1000CapacityError:
@@ -1173,6 +1320,81 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
     ):
         return get_workspace().set_overlay_test(
             bool(body.get("enabled")), str(body.get("symbol") or "").upper()
+        )
+
+    @router.post("/api/research/ema59-pilot-overlay")
+    async def api_research_ema59_pilot_overlay(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        return get_workspace().set_ema59_pilot_overlay(
+            bool(body.get("enabled")), str(body.get("symbol") or "DOGEUSDT").upper()
+        )
+
+    @router.get("/api/research/manual-long-box-v1/bundle")
+    async def api_research_manual_long_box_v1_bundle(
+        user: dict = Depends(require_auth),
+        symbol: str = "DOGEUSDT",
+    ):
+        from .manual_long_box_v1_overlay import load_bundle
+
+        sym = str(symbol or "DOGEUSDT").strip().upper()
+        bundle = load_bundle()
+        if bundle is None:
+            return {
+                "success": True,
+                "symbol": sym,
+                "available": False,
+                "message": "Kein Overlay — manuelle DOGE-Long-Box fehlt oder Runner nicht ausgeführt.",
+            }
+        if str(bundle.get("symbol") or "").upper() != sym:
+            return {
+                "success": True,
+                "symbol": sym,
+                "available": False,
+                "message": f"Bundle für {bundle.get('symbol')}, nicht {sym}",
+            }
+        return {"success": True, "symbol": sym, "available": True, "bundle": bundle}
+
+    @router.post("/api/research/p17-ab-diagnostic-overlay")
+    async def api_research_p17_ab_diagnostic_overlay(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        return get_workspace().set_p17_ab_diagnostic_overlay(
+            bool(body.get("enabled")),
+            str(body.get("symbol") or "DOGEUSDT").upper(),
+            filter_mode=str(body.get("filter_mode") or "first_only"),
+        )
+
+    @router.post("/api/research/p17aq-executed-overlay")
+    async def api_research_p17aq_executed_overlay(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        return get_workspace().set_p17aq_executed_overlay(
+            bool(body.get("enabled")),
+            str(body.get("symbol") or "DOGEUSDT").upper(),
+        )
+
+    @router.post("/api/research/p17aq-august-diagnostic-overlay")
+    async def api_research_p17aq_august_diagnostic_overlay(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        return get_workspace().set_p17aq_august_diagnostic_overlay(
+            bool(body.get("enabled")),
+            str(body.get("symbol") or "DOGEUSDT").upper(),
+        )
+
+    @router.post("/api/research/current-backtest")
+    async def api_research_ema59_current_backtest(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        return get_workspace().set_ema59_current_backtest(
+            str(body.get("backtest_id") or ""),
+            str(body.get("symbol") or "DOGEUSDT").upper(),
         )
 
     @router.get("/api/research/backtester/bt-d7/runs")
