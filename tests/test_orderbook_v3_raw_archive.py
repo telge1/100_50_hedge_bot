@@ -425,6 +425,17 @@ def test_raw_archive_only_config_fail_closed() -> None:
     with mock.patch.dict(os.environ, {"OB_V3_RAW_ARCHIVE_ENABLE": "true"}, clear=True):
         with pytest.raises(LiveCollectorConfigError, match="explicit --symbols"):
             load_raw_archive_only_settings(symbols_raw="")
+    with mock.patch.dict(
+        os.environ,
+        {"OB_V3_FULL_OB_RAW_ARCHIVE_ENABLED": "true"},
+        clear=True,
+    ):
+        cfg = load_raw_archive_only_settings(
+            symbols_raw="BTCUSDT",
+            confirm_raw_archive_symbols=True,
+        )
+    assert cfg.mode == "raw-archive-only"
+    assert cfg.symbols == ("BTCUSDT",)
 
 
 def test_raw_archive_only_multi_symbol_requires_confirm() -> None:

@@ -21,6 +21,8 @@ DEFAULT_LOCK = PROJECT_ROOT / "logs" / "orderbook_v3_live_collector.lock"
 DEFAULT_PID = PROJECT_ROOT / "logs" / "orderbook_v3_live_collector.pid"
 DEFAULT_RAW_ARCHIVE_ONLY_LOCK = PROJECT_ROOT / "logs" / "orderbook_v3_raw_archive_only.lock"
 DEFAULT_RAW_ARCHIVE_ONLY_PID = PROJECT_ROOT / "logs" / "orderbook_v3_raw_archive_only.pid"
+DEFAULT_RAM_ONLY_LOCK = PROJECT_ROOT / "logs" / "orderbook_v3_ram_only.lock"
+DEFAULT_RAM_ONLY_PID = PROJECT_ROOT / "logs" / "orderbook_v3_ram_only.pid"
 DEFAULT_WS = "wss://stream.bybit.com/v5/public/linear"
 
 
@@ -48,6 +50,7 @@ class LiveCollectorSettings:
     reconnect_initial_sec: float = 1.0
     reconnect_max_sec: float = 8.0
     depth: int = 200
+    primary_depth_enabled: bool = True  # False = do not subscribe orderbook.{depth}.*
     exchange: str = "bybit"
     market: str = "linear"
     ada_only_pilot: bool = True
@@ -60,6 +63,8 @@ class LiveCollectorSettings:
     shutdown_flush_timeout_sec: float = 10.0
 
     def orderbook_topics(self) -> list[str]:
+        if not self.primary_depth_enabled:
+            return []
         return [f"orderbook.{self.depth}.{s}" for s in self.symbols]
 
 
@@ -85,6 +90,80 @@ def _raw_archive_env_enabled() -> bool:
     }
 
 
+def _ob1000_archive_env_enabled() -> bool:
+    return (os.environ.get("OB_V3_OB1000_RAW_ARCHIVE_ENABLE") or "false").lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+
+
+def apply_ram_only_process_env() -> None:
+    """Force the live-display profile. Overrides dotenv and the parent environment.
+
+    Archive, keeper leases, flight recorder and the cache bridge stay off.
+    Does not delete or rewrite historical archive files.
+    """
+    forced = {
+        "OB_V3_ON_DEMAND_ENABLE": "true",
+        "OB_V3_ON_DEMAND_KEEPER": "false",
+        "OB_V3_FULL_BOOK_ENABLE": "true",
+        "OB_V3_RAW_ARCHIVE_ENABLE": "false",
+        "OB_V3_OB1000_RAW_ARCHIVE_ENABLE": "false",
+        "OB_V3_FULL_OB_RAW_ARCHIVE_ENABLED": "false",
+        "OB_V3_FULL_OB_RAW_ARCHIVE_ENABLE": "false",
+        "FULL_OB_CONTINUOUS_ARCHIVE_ENABLED": "false",
+        "OB_V3_FULL_OB_FLIGHT_RECORDER_ENABLE": "false",
+        "FULL_OB_CACHE_BRIDGE_ENABLED": "false",
+    }
+    os.environ.update(forced)
+
+
+def load_ram_only_settings(
+    *,
+    dotenv_path: Path | None = None,
+    health_path: Path | None = None,
+) -> LiveCollectorSettings:
+    """On-demand FULL book in RAM. No primary depth, no ClickHouse, no archive."""
+    path = dotenv_path if dotenv_path is not None else (PROJECT_ROOT / ".env")
+    if path.is_file():
+        load_dotenv(path, override=False)
+    apply_ram_only_process_env()
+    port_raw = os.environ.get("CLICKHOUSE_HTTP_PORT") or "8123"
+    return LiveCollectorSettings(
+        bybit_ws_url=os.environ.get("BYBIT_WS_URL") or DEFAULT_WS,
+        clickhouse_host=os.environ.get("CLICKHOUSE_HOST") or "127.0.0.1",
+        clickhouse_http_port=int(port_raw),
+        clickhouse_database=os.environ.get("CLICKHOUSE_DATABASE") or "orderbook_analysis",
+        clickhouse_user="",
+        clickhouse_password="",
+        symbols=(PILOT_SYMBOL,),
+        mode="ram-only",
+        lock_path=Path(os.environ.get("OB_V3_RAM_ONLY_LOCK_PATH") or DEFAULT_RAM_ONLY_LOCK),
+        pid_path=Path(os.environ.get("OB_V3_RAM_ONLY_PID_PATH") or DEFAULT_RAM_ONLY_PID),
+        health_path=health_path,
+        ada_only_pilot=False,
+        primary_depth_enabled=False,
+        subscribe_chunk_size=int(os.environ.get("OB_V3_SUBSCRIBE_CHUNK") or 10),
+        queue_capacity=int(os.environ.get("OB_V3_QUEUE_CAPACITY") or 2048),
+        insert_batch_size=int(os.environ.get("OB_V3_INSERT_BATCH") or 100),
+        flush_interval_sec=float(os.environ.get("OB_V3_FLUSH_SEC") or 0.5),
+        insert_retry_count=int(os.environ.get("OB_V3_INSERT_RETRIES") or 3),
+        shutdown_flush_timeout_sec=float(os.environ.get("OB_V3_SHUTDOWN_FLUSH_SEC") or 10),
+    )
+
+
+def _full_ob_continuous_archive_env_enabled() -> bool:
+    for key in (
+        "OB_V3_FULL_OB_RAW_ARCHIVE_ENABLED",
+        "OB_V3_FULL_OB_RAW_ARCHIVE_ENABLE",
+        "FULL_OB_CONTINUOUS_ARCHIVE_ENABLED",
+    ):
+        if (os.environ.get(key) or "").strip().lower() in {"1", "true", "yes", "on"}:
+            return True
+    return False
+
+
 def load_raw_archive_only_settings(
     *,
     dotenv_path: Path | None = None,
@@ -92,13 +171,18 @@ def load_raw_archive_only_settings(
     confirm_raw_archive_symbols: bool = False,
     health_path: Path | None = None,
 ) -> LiveCollectorSettings:
-    """Settings for archive-only mode: raw OB200 segments, no ClickHouse features."""
+    """Settings for archive-only mode: OB1000, OB200, and/or Full-OB raw, no CH features."""
     path = dotenv_path or (PROJECT_ROOT / ".env")
     if path.is_file():
         load_dotenv(path, override=False)
-    if not _raw_archive_env_enabled():
+    ob200_on = _raw_archive_env_enabled()
+    ob1000_on = _ob1000_archive_env_enabled()
+    full_ob_on = _full_ob_continuous_archive_env_enabled()
+    if not ob200_on and not ob1000_on and not full_ob_on:
         raise LiveCollectorConfigError(
-            "raw-archive-only requires OB_V3_RAW_ARCHIVE_ENABLE=true"
+            "raw-archive-only requires OB_V3_RAW_ARCHIVE_ENABLE=true "
+            "and/or OB_V3_OB1000_RAW_ARCHIVE_ENABLE=true "
+            "and/or OB_V3_FULL_OB_RAW_ARCHIVE_ENABLED=true"
         )
     if not symbols_raw or not symbols_raw.strip():
         raise LiveCollectorConfigError("raw-archive-only requires explicit --symbols")
@@ -132,6 +216,8 @@ def load_raw_archive_only_settings(
         ),
         health_path=health_path,
         ada_only_pilot=False,
+        # When OB200 archive is off, do not subscribe orderbook.200.* at all.
+        primary_depth_enabled=ob200_on,
         subscribe_chunk_size=int(os.environ.get("OB_V3_SUBSCRIBE_CHUNK") or 10),
         queue_capacity=int(os.environ.get("OB_V3_QUEUE_CAPACITY") or 2048),
         insert_batch_size=int(os.environ.get("OB_V3_INSERT_BATCH") or 100),
@@ -207,10 +293,12 @@ def redact_settings(settings: LiveCollectorSettings) -> dict[str, object]:
         "pid_path": str(settings.pid_path),
         "ada_only_pilot": settings.ada_only_pilot,
         "depth": settings.depth,
+        "primary_depth_enabled": settings.primary_depth_enabled,
         "subscribe_chunk_size": settings.subscribe_chunk_size,
         "queue_capacity": settings.queue_capacity,
         "insert_batch_size": settings.insert_batch_size,
         "raw_archive_enabled": _raw_archive_enabled(settings.symbols),
+        "ob1000_raw_archive_enabled": _ob1000_archive_env_enabled(),
     }
 
 

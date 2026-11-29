@@ -1,27 +1,14 @@
 -- Reproducible schema matching the currently deployed ClickHouse tables.
 -- Database: orderbook_analysis
 -- Do not DROP or ALTER existing tables unless a proven schema defect exists.
+--
+-- NOTE (2026-09-05): legacy `orderbook_deltas` was removed — see
+-- sql/005_drop_legacy_orderbook_deltas.sql. Do not recreate it.
 
 CREATE DATABASE IF NOT EXISTS orderbook_analysis;
 
-CREATE TABLE IF NOT EXISTS orderbook_analysis.orderbook_deltas
-(
-    `exchange_ts` DateTime64(3, 'UTC'),
-    `received_ts` DateTime64(6, 'UTC'),
-    `symbol` LowCardinality(String),
-    `side` Enum8('bid' = 1, 'ask' = 2),
-    `price` Decimal(18, 8),
-    `quantity` Decimal(18, 8),
-    `message_type` Enum8('snapshot' = 1, 'delta' = 2),
-    `update_id` UInt64,
-    `cross_sequence` UInt64,
-    `level_index` UInt16
-)
-ENGINE = MergeTree
-PARTITION BY toYYYYMMDD(exchange_ts)
-ORDER BY (symbol, exchange_ts, cross_sequence, update_id, side, price)
-TTL exchange_ts + toIntervalDay(30)
-SETTINGS index_granularity = 8192;
+-- RETIRED 2026-09-05: orderbook_deltas (broken legacy L2 table; unused by live collectors)
+-- CREATE TABLE IF NOT EXISTS orderbook_analysis.orderbook_deltas ( ... );
 
 CREATE TABLE IF NOT EXISTS orderbook_analysis.public_trades
 (
