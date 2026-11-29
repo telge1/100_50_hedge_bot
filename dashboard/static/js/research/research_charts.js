@@ -7,6 +7,16 @@
 (function () {
   "use strict";
 
+  function dashPrefix() {
+    return typeof window.DASH_URL_PREFIX === "string" ? window.DASH_URL_PREFIX : "";
+  }
+
+  function dashUrl(path) {
+    if (typeof path !== "string") return path;
+    const p = dashPrefix();
+    return path.charAt(0) === "/" && p ? p + path : path;
+  }
+
   const PANE_IDS = ["pane-0", "pane-1", "pane-2", "pane-3"];
   const PANE_COUNT = { 1: 1, "2H": 2, "2V": 2, 4: 4 };
   const DEFAULT_TFS = { "pane-0": "1m", "pane-1": "5m", "pane-2": "15m", "pane-3": "1h" };
@@ -5790,7 +5800,7 @@
       iframe.addEventListener("load", function () {
         attachBridge(pane);
       });
-      iframe.src = "/static/research_trp/pane.html?v=" + ASSET_V;
+      iframe.src = dashUrl("/static/research_trp/pane.html?v=" + ASSET_V);
       tfSel.addEventListener("change", function () {
         pane.tf = tfSel.value;
         abortStalePaneWork(pane);
