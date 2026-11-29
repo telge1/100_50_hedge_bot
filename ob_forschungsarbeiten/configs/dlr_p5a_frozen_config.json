@@ -1,0 +1,236 @@
+{
+  "activity_thresholds": {
+    "M1-CANDLE-CALIBRATED": {
+      "p33": 38.05011989318928,
+      "p67": 55.975228076858954
+    }
+  },
+  "calibration_days": [
+    "2026-10-27",
+    "2026-10-28",
+    "2026-10-29",
+    "2026-10-30",
+    "2026-10-31",
+    "2026-11-01",
+    "2026-11-02",
+    "2026-11-03",
+    "2026-11-04",
+    "2026-11-05"
+  ],
+  "clock": {
+    "candle_closed_rule": "1m bar usable only if open_time + 60 <= T (integer seconds since UTC midnight).",
+    "observation_end_t": "Second index T on UTC day; features use mid state through T inclusive in P4.",
+    "primary_delay_s": 5,
+    "primary_grid": "t >= 900 and (t - 900) % 900 == 0",
+    "primary_horizon_s": 900
+  },
+  "comparison_days": [
+    "2026-11-06",
+    "2026-11-07",
+    "2026-11-08",
+    "2026-11-09",
+    "2026-11-10",
+    "2026-11-11",
+    "2026-11-12",
+    "2026-11-13",
+    "2026-11-14",
+    "2026-11-15",
+    "2026-11-16",
+    "2026-11-17",
+    "2026-11-18",
+    "2026-11-19",
+    "2026-11-20",
+    "2026-11-21",
+    "2026-11-22",
+    "2026-11-23",
+    "2026-11-24",
+    "2026-11-25"
+  ],
+  "config_sha256": "06d3b8dc3b161533c85ecc1ee42463c115e5c8c95265c7c3de4e3a8d26860a6b",
+  "created_at_utc": "2026-11-29T14:03:34Z",
+  "feature_definitions": [
+    {
+      "file": "src/dlr_p4/features.py",
+      "formula": "(max(mid[t-W:t+1])/min(...) - 1) * 100",
+      "function": "_range_vol",
+      "name": "previous_price_range_5m / 15m",
+      "source": "orderbook mid per second",
+      "unit": "percent",
+      "window": "[t-W, t] inclusive of index t"
+    },
+    {
+      "file": "src/dlr_p4/features.py",
+      "formula": "np.std(np.diff(np.log(path)), ddof=1)",
+      "function": "_range_vol",
+      "name": "realized_volatility_5m / 15m",
+      "source": "orderbook mid per second",
+      "unit": "log-return std (dimensionless)",
+      "window": "W+1 mid samples"
+    },
+    {
+      "file": "src/dlr_p4/features.py",
+      "formula": "abs(pct_change(mid[t], mid[t-W]))",
+      "function": "_range_vol + abs",
+      "name": "absolute_price_return_5m / 15m",
+      "source": "orderbook mid",
+      "unit": "percent absolute"
+    }
+  ],
+  "m0_probability": 0.5106861642294713,
+  "m0_rolling_24h": {
+    "fallback_probability": 0.5106861642294713,
+    "min_outcomes": 8,
+    "window_s": 86400
+  },
+  "models": {
+    "M1-CANDLE-CALIBRATED": {
+      "coef": [
+        0.2396776123948935,
+        0.05554129865835745,
+        0.058923603043329054,
+        1.1167843876842087,
+        0.0851358638290793,
+        0.018366560877286355
+      ],
+      "columns": [
+        "candle_price_range_5m",
+        "candle_price_range_15m",
+        "candle_realized_volatility_5m",
+        "candle_realized_volatility_15m",
+        "candle_absolute_return_5m",
+        "candle_absolute_return_15m"
+      ],
+      "dropped": [],
+      "intercept": 0.21752802824267978,
+      "kept": [
+        "candle_price_range_5m",
+        "candle_price_range_15m",
+        "candle_realized_volatility_5m",
+        "candle_realized_volatility_15m",
+        "candle_absolute_return_5m",
+        "candle_absolute_return_15m"
+      ],
+      "mean": {
+        "candle_absolute_return_15m": 0.2107996585022521,
+        "candle_absolute_return_5m": 0.11025826844841184,
+        "candle_price_range_15m": 0.42912410096784015,
+        "candle_price_range_5m": 0.20965190605909234,
+        "candle_realized_volatility_15m": 0.00070695040267933,
+        "candle_realized_volatility_5m": 0.0005705419368991316
+      },
+      "std": {
+        "candle_absolute_return_15m": 0.262732246826798,
+        "candle_absolute_return_5m": 0.13276307797985817,
+        "candle_price_range_15m": 0.35224835854772263,
+        "candle_price_range_5m": 0.17389483665484598,
+        "candle_realized_volatility_15m": 0.0004888339902315629,
+        "candle_realized_volatility_5m": 0.0004506862132971119
+      }
+    },
+    "M1-CANDLE-DIRECT": {
+      "note": {
+        "checks": [
+          {
+            "feature": "previous_price_range_5m",
+            "median_rel_diff": 0.047680365254591725,
+            "pass": true,
+            "pearson": 0.9968751163399338
+          },
+          {
+            "feature": "previous_price_range_15m",
+            "median_rel_diff": 0.03233326612547588,
+            "pass": true,
+            "pearson": 0.9983479832965707
+          },
+          {
+            "feature": "realized_volatility_5m",
+            "median_rel_diff": 6.682739250997157,
+            "pass": false,
+            "pearson": 0.7510357292848325
+          },
+          {
+            "feature": "realized_volatility_15m",
+            "median_rel_diff": 7.421234921425022,
+            "pass": false,
+            "pearson": 0.9232941588337394
+          },
+          {
+            "feature": "absolute_price_return_5m",
+            "median_rel_diff": 9.442870969647765e-05,
+            "pass": true,
+            "pearson": 0.9979895968140712
+          },
+          {
+            "feature": "absolute_price_return_15m",
+            "median_rel_diff": 0.01574315561668483,
+            "pass": true,
+            "pearson": 0.9992961720290984
+          }
+        ],
+        "comparable": false
+      },
+      "status": "DIRECT_TRANSFER_NOT_COMPARABLE"
+    },
+    "M1-SIMPLE-RANGE15": {
+      "coef": [
+        1.2696633573857479
+      ],
+      "columns": [
+        "candle_price_range_15m"
+      ],
+      "dropped": [],
+      "intercept": 0.17488130045684294,
+      "kept": [
+        "candle_price_range_15m"
+      ],
+      "mean": {
+        "candle_price_range_15m": 0.42912410096784004
+      },
+      "std": {
+        "candle_price_range_15m": 0.3522483585477225
+      }
+    },
+    "M1-SIMPLE-RV15": {
+      "coef": [
+        1.4381759048083211
+      ],
+      "columns": [
+        "candle_realized_volatility_15m"
+      ],
+      "dropped": [],
+      "intercept": 0.21075870782059414,
+      "kept": [
+        "candle_realized_volatility_15m"
+      ],
+      "mean": {
+        "candle_realized_volatility_15m": 0.0007069504026793304
+      },
+      "std": {
+        "candle_realized_volatility_15m": 0.0004888339902315625
+      }
+    },
+    "M1-SIMPLE-RV5": {
+      "coef": [
+        0.8434417580483958
+      ],
+      "columns": [
+        "candle_realized_volatility_5m"
+      ],
+      "dropped": [],
+      "intercept": 0.10308766288628174,
+      "kept": [
+        "candle_realized_volatility_5m"
+      ],
+      "mean": {
+        "candle_realized_volatility_5m": 0.0005705419368991319
+      },
+      "std": {
+        "candle_realized_volatility_5m": 0.00045068621329711185
+      }
+    }
+  },
+  "phase": "DLR-P5A",
+  "pilot_tolerance": {
+    "max_relative_brier_worsening_vs_m1_mid": 0.05
+  }
+}

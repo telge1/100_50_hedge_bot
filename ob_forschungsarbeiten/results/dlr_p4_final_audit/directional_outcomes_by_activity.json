@@ -1,0 +1,40 @@
+{
+  "validation_primary_grid": [
+    {
+      "ambiguous": 0,
+      "distance": "\u00b10.25%",
+      "incomplete": 0,
+      "lower_first": 633,
+      "neither": 516,
+      "total": 1759,
+      "upper_first": 610
+    },
+    {
+      "ambiguous": 0,
+      "distance": "\u00b10.50%",
+      "incomplete": 0,
+      "lower_first": 242,
+      "neither": 1274,
+      "total": 1759,
+      "upper_first": 243
+    },
+    {
+      "ambiguous": 0,
+      "distance": "\u00b10.75%",
+      "incomplete": 0,
+      "lower_first": 123,
+      "neither": 1537,
+      "total": 1759,
+      "upper_first": 99
+    },
+    {
+      "ambiguous": 0,
+      "distance": "\u00b11.00%",
+      "incomplete": 0,
+      "lower_first": 71,
+      "neither": 1633,
+      "total": 1759,
+      "upper_first": 55
+    }
+  ]
+}

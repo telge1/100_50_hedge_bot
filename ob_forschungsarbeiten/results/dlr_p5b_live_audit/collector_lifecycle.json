@@ -1,0 +1,50 @@
+{
+  "activation": {
+    "trigger": "User enables orderbook layers (state.obl.enabled) AND depth is 0 (FULL) or 1000 AND not historical replay",
+    "frontend_gate": "research_charts.js isOnDemandBookMode()",
+    "backend_acquire": "POST /api/research/ob1000/lease op=acquire",
+    "full_spawn": "ensure_full_collector_for_depth(0) in ob_full_lifecycle.py only when depth=0",
+    "collector_subscribe": "FullBookOnDemandManager.subscribe_symbol after first FULL_DEPTH lease refcount"
+  },
+  "deactivation": {
+    "checkbox_off": "stopOb1000Lease, stopOrderbookLevelsRefresh, stopOb1000Heartbeat",
+    "release_api": "POST lease op=release (sendBeacon on beforeunload)",
+    "ttl_expiry": "LeaseManager.expire_due without heartbeat → WS unsubscribe when last lease for symbol"
+  },
+  "lease": {
+    "ttl_sec_default": 45,
+    "ttl_env": "OB_V3_ON_DEMAND_LEASE_TTL_SEC",
+    "heartbeat_frontend_ms": 15000,
+    "heartbeat_backend_sec": 15,
+    "renewal": "heartbeat extends expires_at = now + TTL",
+    "storage": "LeaseManager._leases in collector process (per depth manager instance)"
+  },
+  "capacity": {
+    "full_book_max_topics_code_default": 3,
+    "full_book_max_topics_env": "OB_V3_FULL_BOOK_MAX_ACTIVE (optional)",
+    "ob1000_on_demand_max_env": "OB_V3_ON_DEMAND_MAX_ACTIVE=8 in orderbook_analyse/.env",
+    "http_429": "Ob1000CapacityError → API 429 capacity_reached"
+  },
+  "ui_polling": {
+    "obl_refresh_ob200_ms": 5000,
+    "obl1000_refresh_ms": 2000,
+    "obl_full_refresh_ms": 2000,
+    "paused_when_document_hidden": true,
+    "note": "Polling fetches wall levels for rendering, not M1 features"
+  },
+  "scenarios": {
+    "orderbook_checkbox_off": "No lease heartbeat; collector drops subscription after TTL if no other leases",
+    "orderbook_enabled_not_visible": "Interval refresh still runs unless document.hidden",
+    "chart_open_continuous": "Yes while enabled: 2s level poll + 15s lease heartbeat",
+    "symbol_change": "stopOb1000Lease(old) then ensureOb1000Lease(new); pane oblGen incremented",
+    "browser_reload": "beforeunload release; new sessionStorage lease_id; ~15 min warmup lost unless collector retains ring (not implemented)",
+    "dashboard_closed": "Heartbeats stop; leases expire in ~45s",
+    "same_symbol_multiple_panes": "Separate lease_id per pane but shared WS topic via refcount on (symbol, depth)",
+    "multi_2x2": "isMultiManualMode forces obl.enabled true; per-pane ensureOb1000Lease"
+  },
+  "depth_modes": {
+    "0": "Live Full OB on-demand (Walls FULL setting)",
+    "1000": "Live OB1000 on-demand WS",
+    "200": "Historical ob200 shadow files only — no live collector lease"
+  }
+}

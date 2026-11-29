@@ -1,0 +1,38 @@
+{
+  "disclaimer": "THEORETICAL ESTIMATES ONLY — no load tests were run on production",
+  "per_symbol": {
+    "mid_ring_901_float64_bytes": 7208,
+    "mid_ring_900_seconds_with_metadata_bytes": "~8-12 KiB",
+    "feature_compute_per_score": "microseconds (6 features + logistic on CPU)",
+    "ws_load_delta": "zero additional (reuse existing book updates)"
+  },
+  "scaling": {
+    "1_active_symbol": {
+      "extra_ram_kib_order": 10,
+      "extra_cpu": "negligible vs existing OB parse"
+    },
+    "4_active_symbols": {
+      "extra_ram_kib_order": 40,
+      "note": "subject to FULL max topics cap (default 3 concurrent WS full books)"
+    },
+    "8_active_symbols": {
+      "extra_ram_kib_order": 80,
+      "blocker": "FULL_BOOK_MAX_ACTIVE and lease capacity may reject beyond cap before RAM"
+    }
+  },
+  "update_cadence_research_aligned": {
+    "second_sampling": "1 Hz tick aligned to UTC second from book updates",
+    "feature_recompute": "every 900s on non-overlapping grid OR every second if product requires (needs new validation)",
+    "dashboard_delivery": "15-60s poll recommended vs current 2s OB levels"
+  },
+  "warmup": {
+    "required_valid_seconds": 901,
+    "wall_clock_minutes": 15,
+    "after_symbol_switch": "new ring unless symbol retained with refcount>0",
+    "after_reconnect": "gap markers; may invalidate contiguous window"
+  },
+  "status_fsm_proposal": {
+    "states": ["NOT_SUBSCRIBED", "WARMUP", "READY", "STALE", "DATA_GAP", "RECONNECTING"],
+    "ready_condition": "901 contiguous finite mid samples ending at current second per P4 semantics"
+  }
+}

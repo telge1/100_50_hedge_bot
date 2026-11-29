@@ -1,0 +1,48 @@
+{
+  "calibration_days": [
+    "2026-10-27",
+    "2026-10-28",
+    "2026-10-29",
+    "2026-10-30",
+    "2026-10-31",
+    "2026-11-01",
+    "2026-11-02",
+    "2026-11-03",
+    "2026-11-04",
+    "2026-11-05"
+  ],
+  "calibration_row_count": 889,
+  "created_at_utc": "2026-11-29T10:49:41Z",
+  "development_days_not_in_frozen": [
+    "2026-11-26",
+    "2026-11-27"
+  ],
+  "matches_freeze_audit": true,
+  "matches_pipeline_state": true,
+  "path": "/home/telgenbuescher/projects/pools+ob+delta_bot/ob_forschungsarbeiten/configs/dlr_p4_frozen_validation_config.json",
+  "sha256_now": "eb7b1b8a55891ecf8c2ac24526ac82478bf01df5581d74e05aaf9ab7d7958a43",
+  "sha256_pipeline_state": "eb7b1b8a55891ecf8c2ac24526ac82478bf01df5581d74e05aaf9ab7d7958a43",
+  "sha256_recorded_freeze_audit": "eb7b1b8a55891ecf8c2ac24526ac82478bf01df5581d74e05aaf9ab7d7958a43",
+  "validation_days": [
+    "2026-11-06",
+    "2026-11-07",
+    "2026-11-08",
+    "2026-11-09",
+    "2026-11-10",
+    "2026-11-11",
+    "2026-11-12",
+    "2026-11-13",
+    "2026-11-14",
+    "2026-11-15",
+    "2026-11-16",
+    "2026-11-17",
+    "2026-11-18",
+    "2026-11-19",
+    "2026-11-20",
+    "2026-11-21",
+    "2026-11-22",
+    "2026-11-23",
+    "2026-11-24",
+    "2026-11-25"
+  ]
+}

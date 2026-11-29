@@ -1,0 +1,7 @@
+data_source,1s_mid_reconstructable,causal,gaps_detectable,original_m1_compatible,effort
+local P4 Bybit ob200 zips (dlr_p4/orderbook),YES,YES,YES,DIRECTLY_REUSABLE,REPLAY_PASS_DAY
+orderbook_analysis.orderbook_features_1s_v2,YES (stored mid_price),LIKELY (bucket_start),PARTIAL (per-second row count),PARTIALLY_COMPATIBLE,LOW — verify bucket semantics vs START_OF_SECOND
+btc_doge_research.research_ob1000_snapshots_1s,YES (stored mid),LIKELY,PARTIAL,PARTIALLY_COMPATIBLE,LOW — depth-1000 snapshot mid may differ from full-book mid
+research_full_ob_continuous_v1_3.raw_full_ob_events_v1_3,REPLAY_REQUIRED,YES after replay,YES (events/seq),REPLAY_REQUIRED,HIGH — only BTC/DOGE short windows
+Live orderbook_v2_live FullBookState.mid(),YES (sampler needed),YES,YES,DIRECTLY_REUSABLE,MEDIUM — new ring buffer (P5E)
+signal_generator.candles_1m close,NO,YES,YES,INSUFFICIENT_RESOLUTION,NOT_FOR_FROZEN_M1

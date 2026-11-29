@@ -1,0 +1,16 @@
+{
+  "aggregate_download_seconds": 50.821985924616456,
+  "aggregate_feature_seconds": 3.1043595876544714,
+  "aggregate_replay_seconds": 748.054920585826,
+  "aggregate_total_seconds": 1046.1326772822067,
+  "download_bytes_total": 1817705966,
+  "final_evaluation_time_seconds": "NOT_MEASURED_SEPARATELY",
+  "model_calibration_time_seconds": "NOT_MEASURED_SEPARATELY",
+  "peak_rss_bytes": 342429696,
+  "per_day_resource_csv": "results/dlr_p4/daily_resource_usage.csv",
+  "pipeline_elapsed_seconds": 1499,
+  "total_orderbook_deltas": 22637461,
+  "total_public_trades": 7198439,
+  "total_valid_seconds": 2591963,
+  "validation_scoring_time_seconds": "NOT_MEASURED_SEPARATELY"
+}

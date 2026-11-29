@@ -1,0 +1,73 @@
+{
+  "phase": "DLR-P5A",
+  "symbol": "DOGEUSDT",
+  "exchange": "bybit",
+  "interval": "1m",
+  "candle_source": "signal_generator.candles_1m via research_charts.clickhouse_source",
+  "calibration_days": [
+    "2026-10-27", "2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31",
+    "2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"
+  ],
+  "comparison_days": [
+    "2026-11-06", "2026-11-07", "2026-11-08", "2026-11-09", "2026-11-10",
+    "2026-11-11", "2026-11-12", "2026-11-13", "2026-11-14", "2026-11-15",
+    "2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20",
+    "2026-11-21", "2026-11-22", "2026-11-23", "2026-11-24", "2026-11-25"
+  ],
+  "p4_frozen_path": "configs/dlr_p4_frozen_validation_config.json",
+  "p4_results_dir": "results/dlr_p4",
+  "clock": {
+    "primary_delay_s": 5,
+    "primary_horizon_s": 900,
+    "observation_end_t": "Second index T on UTC day; features use mid state through T inclusive in P4.",
+    "candle_closed_rule": "1m bar usable only if open_time + 60 <= T (integer seconds since UTC midnight).",
+    "primary_grid": "t >= 900 and (t - 900) % 900 == 0"
+  },
+  "candle_features": {
+    "names": [
+      "candle_price_range_5m",
+      "candle_price_range_15m",
+      "candle_realized_volatility_5m",
+      "candle_realized_volatility_15m",
+      "candle_absolute_return_5m",
+      "candle_absolute_return_15m"
+    ],
+    "windows_s": [300, 900]
+  },
+  "model": {
+    "C": 1.0,
+    "penalty": "l2",
+    "solver": "lbfgs",
+    "max_iter": 2000,
+    "random_state": 42,
+    "minimum_class_count": 5,
+    "primary_label": "movement_025",
+    "log1p": []
+  },
+  "m0_rolling_24h": {
+    "window_s": 86400,
+    "min_outcomes": 8,
+    "fallback_probability": 0.5106861642294713
+  },
+  "pilot_tolerance": {
+    "max_relative_brier_worsening_vs_m1_mid": 0.05
+  },
+  "uncertainty": {
+    "iterations": 10000,
+    "seed": 20261129
+  },
+  "direct_transfer": {
+    "median_relative_diff_max": 0.35,
+    "min_pearson_per_feature": 0.85
+  },
+  "activity_thresholds": {
+    "rule": "P33 and P67 on calibration predicted scores per model",
+    "groups": ["LOW", "NORMAL", "HIGH"]
+  },
+  "outcome_secondary": {
+    "distances": {"025": 0.0025, "050": 0.005, "075": 0.0075, "100": 0.01},
+    "horizon_s": 900,
+    "delay_s": 5,
+    "candle_semantics": "Minute-grid decisions only; reference = close of last closed 1m bar at decision+delay."
+  }
+}

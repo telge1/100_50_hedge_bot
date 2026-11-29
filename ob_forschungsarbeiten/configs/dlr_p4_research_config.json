@@ -1,0 +1,164 @@
+{
+  "phase": "DLR-P4",
+  "symbol": "DOGEUSDT",
+  "category": "linear",
+  "written_before_new_market_days_are_opened": true,
+  "development_days_not_used_for_fitting": ["2026-11-26", "2026-11-27"],
+  "development_day_note": "These two days were already explored in DLR-P2C, DLR-P3 and DLR-P3A. They are not calibration and not validation.",
+  "calibration_days": [
+    "2026-10-27", "2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31",
+    "2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"
+  ],
+  "validation_days": [
+    "2026-11-06", "2026-11-07", "2026-11-08", "2026-11-09", "2026-11-10",
+    "2026-11-11", "2026-11-12", "2026-11-13", "2026-11-14", "2026-11-15",
+    "2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20",
+    "2026-11-21", "2026-11-22", "2026-11-23", "2026-11-24", "2026-11-25"
+  ],
+  "benchmark_day": "2026-10-27",
+  "previous_research_exposure": "P0/P1 listed the public orderbook directory through 2026-11-27. No DLR feature or outcome study used 2026-10-27 through 2026-11-25.",
+  "urls": {
+    "orderbook": "https://quote-saver.bycsi.com/orderbook/linear/DOGEUSDT/{date}_DOGEUSDT_ob200.data.zip",
+    "trades": "https://public.bybit.com/trading/DOGEUSDT/DOGEUSDT{date}.csv.gz",
+    "verified_by_head_on": "2026-10-27 before the worker start"
+  },
+  "clock": {
+    "primary_grid": "non_overlapping_900",
+    "offset_s": 900,
+    "step_s": 900,
+    "secondary_grid_s": 300,
+    "diagnostic_grid_s": 60,
+    "offset_rule": "Offset 900 is fixed. It is the same offset as DLR-P3A. It is not chosen after seeing P4 results.",
+    "primary_delay_s": 5,
+    "secondary_delays_s": [0, 30],
+    "primary_horizon_s": 900,
+    "secondary_horizons_s": [300, 600, 1800],
+    "within_utc_day_only": true,
+    "cross_midnight_rule": "A window that does not fit inside its UTC day is DATA_INCOMPLETE. The next day is not joined. This also keeps calibration labels out of the validation day."
+  },
+  "outcome": {
+    "primary": "MOVEMENT_025",
+    "primary_distance": 0.0025,
+    "distances": {"010": 0.001, "020": 0.002, "025": 0.0025, "050": 0.005, "075": 0.0075, "100": 0.01},
+    "primary_passage": "EVENT_LEVEL_MID",
+    "movement_rule": "1 if the event path touches either fixed target. AMBIGUOUS still counts as a movement because a target was touched. DATA_INCOMPLETE is not a zero. RANGE_NO_TARGET is 0.",
+    "direction_labels": ["UP_FIRST", "DOWN_FIRST", "RANGE_NO_TARGET", "AMBIGUOUS", "DATA_INCOMPLETE"]
+  },
+  "p3a_feature_verification": {
+    "source": "results/dlr_p3a/fingerprint_effect_sizes.csv",
+    "comparison": "MOVE_VERSUS_RANGE",
+    "grid": "nonoverlap_900",
+    "rows": {
+      "bin_300_180_repl_notional": {"2026-11-26": 0.5456266009726629, "2026-11-27": 0.47147472206070135},
+      "w300_repl_ask_notional": {"2026-11-26": 0.44446672815480265, "2026-11-27": 0.46360683544131215},
+      "w300_repl_bid_notional": {"2026-11-26": 0.5052956909955675, "2026-11-27": 0.43328374459422686},
+      "w60_sell_n": {"2026-11-26": 0.4425058502082547, "2026-11-27": 0.5224369528274749},
+      "w900_buy_n": {"2026-11-26": 0.5184112509081118, "2026-11-27": 0.4224373876979462},
+      "w900_range": {"2026-11-26": 0.3097599049786047, "2026-11-27": 0.4798624266316602},
+      "w900_total": {"2026-11-26": 0.3400756258557791, "2026-11-27": 0.4216048548175804},
+      "bin_600_300_buy": {"2026-11-26": 0.6767648572821813, "2026-11-27": 0.4078096475305077}
+    },
+    "note": "These match the external table after ordinary rounding. They are exploratory descriptions of two development days, not a forecast."
+  },
+  "features": {
+    "log1p": [
+      "total_trade_notional_1m", "total_trade_notional_5m", "total_trade_notional_15m",
+      "trade_count_1m", "trade_count_5m", "trade_count_15m",
+      "sell_trade_count_1m", "buy_trade_count_15m",
+      "buy_notional_lag_10m_to_5m", "sell_notional_lag_15m_to_10m",
+      "observed_bid_replenishment_notional_5m", "observed_ask_replenishment_notional_5m",
+      "observed_total_replenishment_notional_lag_5m_to_3m"
+    ],
+    "M1": [
+      "previous_price_range_5m", "previous_price_range_15m",
+      "realized_volatility_5m", "realized_volatility_15m",
+      "absolute_price_return_5m", "absolute_price_return_15m"
+    ],
+    "M2_extra": [
+      "total_trade_notional_1m", "total_trade_notional_5m", "total_trade_notional_15m",
+      "trade_count_1m", "trade_count_5m", "trade_count_15m",
+      "sell_trade_count_1m", "buy_trade_count_15m",
+      "buy_notional_lag_10m_to_5m", "sell_notional_lag_15m_to_10m"
+    ],
+    "M3_extra": [
+      "absolute_trade_imbalance_5m", "absolute_trade_imbalance_15m",
+      "cvd_change_5m", "cvd_change_15m",
+      "canonical_opi_15m"
+    ],
+    "not_available": ["canonical_opi_5m", "canonical_atr"],
+    "not_available_reason": {
+      "canonical_opi_5m": "compute_opi_metrics is window-agnostic, but the canonical loader only builds 15, 30 and 60 minute windows. A 5-minute OPI is not synthesized.",
+      "canonical_atr": "No canonical ATR function was found to call. None is invented."
+    },
+    "M4_extra": [
+      "observed_bid_replenishment_notional_5m",
+      "observed_ask_replenishment_notional_5m",
+      "observed_total_replenishment_notional_lag_5m_to_3m",
+      "bid_book_change_5m",
+      "ask_book_change_5m",
+      "total_book_change_5m"
+    ],
+    "book_change_definition": "Signed sum of the canonical P2B book_change over [T-300s, T) at the 1 percent band. P3A stored this signed sum and no absolute-activity column. The signed sum is reused. It can cancel. It is not a new decomposition.",
+    "diagnostic_not_in_M4": [
+      "bid_resistance_025", "ask_resistance_025", "bid_resistance_100", "ask_resistance_100"
+    ],
+    "direction_features_not_in_activity_models": [
+      "signed_return_lag_10m_to_5m", "signed_return_5m"
+    ]
+  },
+  "model": {
+    "method": "sklearn.linear_model.LogisticRegression",
+    "C": 1.0,
+    "penalty": "l2",
+    "solver": "lbfgs",
+    "max_iter": 2000,
+    "random_state": 20261129,
+    "class_weight": null,
+    "no_search": true,
+    "common_sample": "Rows where every M4 feature is finite. M0 through M4 are compared on this same set. A larger M1 or M2 sample is secondary only.",
+    "constant_feature_rule": "A feature with calibration standard deviation below 1e-12 is dropped before validation and listed in the frozen file. The drop uses calibration rows only.",
+    "minimum_class_count": 5
+  },
+  "activity": {
+    "score": "100 * P(MOVEMENT_025)",
+    "low": "score < calibration P33",
+    "normal": "calibration P33 <= score <= calibration P67",
+    "high": "score > calibration P67",
+    "ties": "A score equal to a boundary stays in NORMAL. M0 is constant, so its scores collapse to NORMAL. That is the tie rule, not a later adjustment.",
+    "quantiles_from": "calibration scores only"
+  },
+  "uncertainty": {
+    "method": "day_cluster_bootstrap",
+    "iterations": 10000,
+    "seed": 20261129,
+    "interval": 0.95,
+    "leave_one_day_out": "Metric sensitivity only. The model is not refit."
+  },
+  "decisions": {
+    "primary_metric": "OUT_OF_SAMPLE_BRIER_SCORE",
+    "orderbook_relative_brier_improvement_minimum": 0.02,
+    "movement_forecast_requires": [
+      "validation Brier below M0",
+      "HIGH observed MOVEMENT_025 rate above LOW",
+      "the Brier gain is not confined to one validation day"
+    ],
+    "if_brier_interval_includes_zero": "do not claim confirmed forecast power",
+    "orderbook_if_interval_includes_zero": "ORDERBOOK_INCREMENTAL_VALUE_UNCERTAIN",
+    "direction_minimum_reached_cases": 30,
+    "direction_minimum_per_class": 5
+  },
+  "limits": {
+    "max_replay_processes": 1,
+    "nice": 19,
+    "rss_hard_kib": 1572864,
+    "download_bytes": 3221225472,
+    "disk_bytes": 5368709120,
+    "download_retries": 3
+  },
+  "quality_bar": {
+    "minimum_valid_seconds": 80000,
+    "maximum_crossed_books": 0,
+    "maximum_identity_breaks": 0,
+    "symbol": "DOGEUSDT"
+  }
+}

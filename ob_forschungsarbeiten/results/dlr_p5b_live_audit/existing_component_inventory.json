@@ -1,0 +1,75 @@
+{
+  "audit_utc": "2026-11-29T16:34:00Z",
+  "mode": "READ_ONLY",
+  "dashboard": {
+    "app": "backtester/short/dashboard/app.py",
+    "research_ui": "backtester/short/dashboard/static/js/research/research_charts.js",
+    "trp_chart_binding": "backtester/short/dashboard/static/research_trp/chart.js (setOrderbookLevels)",
+    "market_profile_ui": "backtester/short/dashboard/static/market_profile_v1/app.js (duplicate lease pattern)"
+  },
+  "api_routes": [
+    {
+      "method": "POST",
+      "path": "/api/research/ob1000/lease",
+      "handler": "research_charts/api.py::api_research_ob1000_lease",
+      "ops": ["acquire", "heartbeat", "release"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/research/ob1000-levels",
+      "handler": "research_charts/api.py::api_research_ob1000_levels",
+      "note": "aggregated UI levels only; no mid history"
+    },
+    {
+      "method": "GET",
+      "path": "/api/research/ob200-levels",
+      "handler": "research_charts/api.py",
+      "note": "historical shadow replay when depth=200 selected"
+    }
+  ],
+  "bridge_modules": [
+    {
+      "module": "backtester/short/dashboard/research_charts/ob1000_on_demand.py",
+      "role": "Unix-socket client (acquire/heartbeat/snapshot)",
+      "socket_env": "OB_V3_ON_DEMAND_SOCKET_PATH"
+    },
+    {
+      "module": "backtester/short/dashboard/research_charts/ob_full_lifecycle.py",
+      "role": "spawn/reuse ram-only collector for depth=0 (FULL)"
+    },
+    {
+      "module": "backtester/short/dashboard/research_charts/ob200_walls.py",
+      "role": "OB200 historical walls (not live full OB)"
+    }
+  ],
+  "collector": {
+    "package": "orderbook_analyse",
+    "module": "orderbook_analyse.orderbook_v2_live",
+    "entry": "python -m orderbook_analyse.orderbook_v2_live --mode ram-only",
+    "socket_server": "orderbook_analyse/orderbook_v2_live/on_demand_socket.py",
+    "full_book_manager": "orderbook_analyse/orderbook_v2_live/on_demand_full.py::FullBookOnDemandManager",
+    "ob1000_manager": "orderbook_analyse/orderbook_v2_live/on_demand_ob1000.py (depth=1000 path)",
+    "book_state": "orderbook_analyse/orderbook_v2_live/full_book_state.py::FullBookState",
+    "lease_logic": "orderbook_analyse/orderbook_v2_live/on_demand_lease.py::LeaseManager"
+  },
+  "bybit": {
+    "ws_url_env": "BYBIT_WS_URL (default wss://stream.bybit.com/v5/public/linear)",
+    "full_topic": "orderbook.full.{SYMBOL}",
+    "full_rest": "https://api.bybit.com/v5/market/full_orderbook"
+  },
+  "m1_research": {
+    "features": "ob_forschungsarbeiten/src/dlr_p4/features.py::_range_vol",
+    "frozen_config": "ob_forschungsarbeiten/configs/dlr_p4_frozen_validation_config.json",
+    "historical_mid_pipeline": "ob_forschungsarbeiten/src/dlr_p3a/pass_day.py::stream",
+    "book_timing_doc": "ob_forschungsarbeiten/src/dlr_p2/replay.py book_state_timing=START_OF_SECOND"
+  },
+  "live_process_observed": {
+    "orderbook_v2_live_ram_only_pid": 2228739,
+    "socket_path_exists": true,
+    "status_probe_depth0": {"ok": true, "book_mode": "full", "subscription_state": "stopped"}
+  },
+  "not_used_for_m1_live": [
+    "orderbook_analysis.orderbook_features_1s_v2 (OB200 aggregate, stale since ~2026-08)",
+    "2s ob1000-levels HTTP poll as feature source"
+  ]
+}

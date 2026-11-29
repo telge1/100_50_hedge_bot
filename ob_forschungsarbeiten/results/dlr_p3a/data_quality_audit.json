@@ -1,0 +1,32 @@
+{
+  "day27_crosscheck": {
+    "max_abs_resistance_diff": 0.0,
+    "max_abs_book_diff": 0.0
+  },
+  "2026-11-27": {
+    "trade_source": "ClickHouse-normalized public trades already stored as CSV. No new query.",
+    "trade_rows": 221516,
+    "trade_gaps": 4,
+    "valid_seconds": 86399,
+    "events_seen": 804905,
+    "identity_breaks": 0,
+    "snapshots_applied": 1,
+    "deltas_applied": 804900,
+    "sequence_gaps": 0,
+    "crossed_books": 0,
+    "peak_kb": 179328
+  },
+  "2026-11-26": {
+    "trade_source": "Original Bybit historical trade CSV.",
+    "trade_rows": 138905,
+    "trade_gaps": 4,
+    "valid_seconds": 86399,
+    "events_seen": 745274,
+    "identity_breaks": 0,
+    "snapshots_applied": 1,
+    "deltas_applied": 745270,
+    "sequence_gaps": 0,
+    "crossed_books": 0,
+    "peak_kb": 306012
+  }
+}

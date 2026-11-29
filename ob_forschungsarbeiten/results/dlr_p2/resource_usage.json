@@ -1,0 +1,24 @@
+{
+  "elapsed_sec": 25.36985071003437,
+  "peak_rss_kb": 885664,
+  "peak_rss_gib": 0.844635009765625,
+  "rss_limit_gib": 1.5,
+  "archive_bytes": 55358544,
+  "parquet_bytes": 37530339,
+  "research_artifact_bytes": 115461187,
+  "artifact_limit_bytes": 2147483648,
+  "download_bytes": 55358544,
+  "download_limit_bytes": 262144000,
+  "estimates": {
+    "label": "ESTIMATE",
+    "basis": "This single day, streamed once. Not a census of other days.",
+    "sequential_30_days_zip_bytes": 1660756320,
+    "sequential_331_days_zip_bytes": 18323678064,
+    "sequential_30_days_elapsed_sec": 761.0955213010311,
+    "sequential_331_days_elapsed_sec": 8397.420585021377,
+    "ram_if_one_day_at_a_time_gib": 0.844635009765625,
+    "parquet_30_days_bytes": 1125910170,
+    "parquet_331_days_bytes": 12422542209,
+    "note": "Other 2026 orderbook days in the P1 HEAD sample ranged from about 28 MB to 66 MB. Scaling this 55 MB day is not the P1 mean. RSS climbed during the single pass and was not returned to the OS; replay further days in a fresh process."
+  }
+}

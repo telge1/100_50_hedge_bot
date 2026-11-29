@@ -1,0 +1,9 @@
+{
+  "current_step": "COMPLETE",
+  "elapsed_s": 0.0,
+  "peak_rss_bytes": 215621632,
+  "pipeline_status": "COMPLETE",
+  "started_at_utc": "2026-11-29T14:00:08Z",
+  "technical_status": "DLR_P5A_CANDLE_COMPARISON_COMPLETE_WITH_LIMITATIONS",
+  "updated_at_utc": "2026-11-29T14:04:14Z"
+}

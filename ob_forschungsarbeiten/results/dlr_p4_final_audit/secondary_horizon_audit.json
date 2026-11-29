@@ -1,0 +1,84 @@
+{
+  "activity_by_horizon": [
+    {
+      "activity_group": "LOW_ACTIVITY",
+      "horizon": "movement_025_h300",
+      "model": "M4",
+      "n": 426,
+      "rate": 0.1619718309859155
+    },
+    {
+      "activity_group": "LOW_ACTIVITY",
+      "horizon": "movement_025_h600",
+      "model": "M4",
+      "n": 426,
+      "rate": 0.2934272300469484
+    },
+    {
+      "activity_group": "LOW_ACTIVITY",
+      "horizon": "movement_025_h1800",
+      "model": "M4",
+      "n": 426,
+      "rate": 0.6971830985915493
+    },
+    {
+      "activity_group": "NORMAL_ACTIVITY",
+      "horizon": "movement_025_h300",
+      "model": "M4",
+      "n": 507,
+      "rate": 0.32938856015779094
+    },
+    {
+      "activity_group": "NORMAL_ACTIVITY",
+      "horizon": "movement_025_h600",
+      "model": "M4",
+      "n": 507,
+      "rate": 0.52465483234714
+    },
+    {
+      "activity_group": "NORMAL_ACTIVITY",
+      "horizon": "movement_025_h1800",
+      "model": "M4",
+      "n": 507,
+      "rate": 0.8579881656804734
+    },
+    {
+      "activity_group": "HIGH_ACTIVITY",
+      "horizon": "movement_025_h300",
+      "model": "M4",
+      "n": 826,
+      "rate": 0.5907990314769975
+    },
+    {
+      "activity_group": "HIGH_ACTIVITY",
+      "horizon": "movement_025_h600",
+      "model": "M4",
+      "n": 826,
+      "rate": 0.8135593220338984
+    },
+    {
+      "activity_group": "HIGH_ACTIVITY",
+      "horizon": "movement_025_h1800",
+      "model": "M4",
+      "n": 826,
+      "rate": 0.9769975786924939
+    }
+  ],
+  "delay_movement_rates": [
+    {
+      "n": 1759,
+      "outcome_label": "movement_025_delay_0",
+      "rate": 0.7072200113700966
+    },
+    {
+      "n": 1759,
+      "outcome_label": "movement_025_delay_30",
+      "rate": 0.7077885162023877
+    },
+    {
+      "n": 1759,
+      "outcome_label": "movement_025",
+      "rate": 0.7066515065378056
+    }
+  ]
+}

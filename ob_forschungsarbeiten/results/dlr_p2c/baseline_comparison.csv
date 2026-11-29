@@ -1,0 +1,23 @@
+n_input,n_up,n_down,n_flat,n_invalid,n_scored,n_hits,hit_rate,median_return_pct,mean_return_pct,p25_return_pct,p75_return_pct,std_return_pct,max_up_pct,max_down_pct,expected_direction,flat_is_not_a_hit,invalid_is_not_zero,note,baseline,n_events,delay_s,category,n_unmatched_total
+86394,20869,20077,45448,0,86394,20077,0.23238882329791422,0.0,0.0001335912308215557,0.0,0.0,0.027460399498526574,0.4443259575224401,-0.2792564796230024,down,True,True,"Hit rate here is the share of DOWN moves, the direction H1 expects. It is not a model.",A_unconditional_down,,,,
+86394,20869,20077,45448,0,86394,20869,0.24155612658286454,0.0,0.0001335912308215557,0.0,0.0,0.027460399498526574,0.4443259575224401,-0.2792564796230024,up,True,True,,A_unconditional_up,,,,
+,,,,,62,20,0.3225806451612903,,,,,,,,,,,,B_momentum_5s_delay_0,75,0,,
+,,,,,69,25,0.36231884057971014,,,,,,,,,,,,B_momentum_10s_delay_0,75,0,,
+,,,,,73,24,0.3287671232876712,,,,,,,,,,,,B_momentum_30s_delay_0,75,0,,
+,,,,,74,34,0.4594594594594595,,,,,,,,,,,,B_momentum_60s_delay_0,75,0,,
+,,,,,73,33,0.4520547945205479,,,,,,,,,,,,C_concurrent_delay_0,75,0,,
+,,,,,72,35,0.4861111111111111,,,,,,,,,,,"Sign of buy minus sell during [T0, T1). Known at T1 from the normalized trades.",D_trade_delta_delay_0,75,0,,
+,,,,,75,35,0.4666666666666667,,,,,,,,,,,,E_static_imbalance_delay_0,75,0,,
+,,,,,75,37,0.49333333333333335,,,,,,,,,,,,F_book_change_category_delay_0,75,0,,
+,,,,,67,27,0.40298507462686567,,,,,,,,,,,,B_momentum_5s_delay_1,75,1,,
+,,,,,71,26,0.36619718309859156,,,,,,,,,,,,B_momentum_10s_delay_1,75,1,,
+,,,,,72,24,0.3333333333333333,,,,,,,,,,,,B_momentum_30s_delay_1,75,1,,
+,,,,,70,22,0.3142857142857143,,,,,,,,,,,,B_momentum_60s_delay_1,75,1,,
+,,,,,73,30,0.410958904109589,,,,,,,,,,,,C_concurrent_delay_1,75,1,,
+,,,,,72,32,0.4444444444444444,,,,,,,,,,,"Sign of buy minus sell during [T0, T1). Known at T1 from the normalized trades.",D_trade_delta_delay_1,75,1,,
+,,,,,75,29,0.38666666666666666,,,,,,,,,,,,E_static_imbalance_delay_1,75,1,,
+,,,,,75,31,0.41333333333333333,,,,,,,,,,,,F_book_change_category_delay_1,75,1,,
+16,6,6,4,0,16,6,0.375,0.0,-0.02385705614770875,-0.04337794590605626,0.01723434618380315,0.08133701126097335,0.10641127959565289,-0.2072359899835896,down,True,True,,G_matched_controls,,,bid_decrease,10
+19,8,7,4,0,19,8,0.42105263157894735,0.0,0.014590893923890756,-0.017458123039798545,0.01746728741287562,0.056073210785312994,0.18924731182794474,-0.05236058992930115,up,True,True,,G_matched_controls,,,ask_decrease,10
+16,6,7,3,0,16,6,0.375,0.0,-0.009485589888907214,-0.017349176670689026,0.021676175908019735,0.06879351440629008,0.07065265389030184,-0.2397465536432941,up,True,True,,G_matched_controls,,,bid_increase,10
+14,1,6,7,0,14,6,0.42857142857142855,0.0,-0.02220802568641148,-0.035201281310001664,0.0,0.035432554433437964,0.017719500310087177,-0.10299545103424901,down,True,True,,G_matched_controls,,,ask_increase,10

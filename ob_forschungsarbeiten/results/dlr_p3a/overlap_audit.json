@@ -1,0 +1,16 @@
+{
+  "days": {
+    "2026-11-27": {
+      "minute": 1395,
+      "five_minute": 279,
+      "nonoverlap_900": 93,
+      "note": "Minute rows share future windows. They are not independent trials."
+    },
+    "2026-11-26": {
+      "minute": 1395,
+      "five_minute": 279,
+      "nonoverlap_900": 93,
+      "note": "Minute rows share future windows. They are not independent trials."
+    }
+  }
+}

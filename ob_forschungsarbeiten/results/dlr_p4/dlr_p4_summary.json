@@ -1,0 +1,202 @@
+{
+  "bootstrap_iterations": 10000,
+  "days_available": 30,
+  "days_better_than_m0": {
+    "M1": 20,
+    "M2": 20,
+    "M3": 20,
+    "M4": 17
+  },
+  "days_requested": 30,
+  "direction_note": "FIT. Brier 0.2516. NEITHER-Anteil aller Validierungszeilen 0.2933. Bedingte Richtung ist keine unbedingte Trefferquote.",
+  "download_bytes": 1817705966,
+  "elapsed_seconds": 1489,
+  "false_high_count": 93,
+  "forecast_model": "M1",
+  "forecast_status": "MARKET_ACTIVITY_FORECAST_PRELIMINARY_SUPPORT",
+  "gain_survives_best_day": false,
+  "high_025": 0.887409200968523,
+  "high_050": 0.4443099273607748,
+  "high_075": 0.2288135593220339,
+  "high_100": 0.13317191283292978,
+  "high_low": {
+    "M1": {
+      "high": 0.8437783832879201,
+      "low": 0.3049645390070922
+    },
+    "M2": {
+      "high": 0.8379120879120879,
+      "low": 0.3192771084337349
+    },
+    "M3": {
+      "high": 0.830948121645796,
+      "low": 0.3273809523809524
+    },
+    "M4": {
+      "high": 0.887409200968523,
+      "low": 0.4295774647887324
+    }
+  },
+  "high_lower": 0.43341404358353514,
+  "high_minus_low_025": 0.45783173617979067,
+  "high_n": 826,
+  "high_upper": 0.4539951573849879,
+  "incremental": {
+    "absolute_brier": -0.017437240512306496,
+    "brier_high": -0.006020663030663899,
+    "brier_includes_zero": false,
+    "brier_low": -0.03311849408697845,
+    "log_loss_contradicts": true,
+    "log_loss_difference": -0.04050147875778575,
+    "pr_auc_definition": "sklearn.metrics.average_precision_score",
+    "pr_auc_m3": 0.8970601577978623,
+    "pr_auc_m4": 0.8965784505481479,
+    "relative_brier": -0.10411552850683271,
+    "roc_auc_m3": 0.7802640523364952,
+    "roc_auc_m4": 0.77786924607258
+  },
+  "low_025": 0.4295774647887324,
+  "low_050": 0.07276995305164319,
+  "low_075": 0.01643192488262911,
+  "low_100": 0.009389671361502348,
+  "low_n": 426,
+  "m0_interval_includes_zero": false,
+  "missed_move_count": 183,
+  "next_step": "Die Orderbook-Zusatzsuche wird eingestellt. Eine sp\u00e4tere Pr\u00fcfung darf nur die einfacheren Quellen verwenden und braucht einen neuen Auftrag.",
+  "orderbook_status": "ORDERBOOK_INCREMENTAL_VALUE_NOT_OBSERVED",
+  "positive_days": 4,
+  "quality_note": "Qualit\u00e4tsgrenze eingehalten. 2026-10-27: g\u00fcltig 86399, fehlend 1, u_jump 0, Trade-L\u00fccken 0 | 2026-10-28: g\u00fcltig 86399, fehlend 1, u_jump 0, Trade-L\u00fccken 1 | 2026-10-29: g\u00fcltig 86399, fehlend 1, u_jump 0, Trade-L\u00fccken 0 | 2026-10-30: g\u00fcltig 86399, fehlend 1, u_jump 0, Trade-L\u00fccken 0 | 2026-10-31: g\u00fcltig 86399, fehlend 1, u_jump 0, Trade-L\u00fccken 18 | 2026-11-01: g\u00fcltig 86399, fehlend 1, u_jump 0, Trade-L\u00fccken 13 | 2026-11-02: g\u00fcltig 86399, fehlend 1, u_jump 0, Trade-L\u00fccken 2 | 2026-11-03: g\u00fcltig 86399, fehlend 1, u_jump 0, Trade-L\u00fccken 3 | 2026-11-04: g\u00fcltig 86399, fehlend 1, u_jump 0, Trade-L\u00fccken 0 | 2026-11-05: g\u00fcltig 86399, fehlend 1, u_jump 0, Trade-L\u00fccken 1 | 2026-11-06: g\u00fcltig 86399, fehlend 1, u_jump 0, Trade-L\u00fccken 3 | 2026-11-07: g\u00fcltig 86399, fehlend 1, u_jump 0, Trade-L\u00fccken 35 | 2026-11-08: g\u00fcltig 86399, fehlend 1, u_jump 0, Trade-L\u00fccken 28 | 2026-11-09: g\u00fcltig 86399, fehlend 1, u_jump 0, Trade-L\u00fccken 1 | 2026-11-10: g\u00fcltig 86399, fehlend 1, u_jump 0, Trade-L\u00fccken 3 | 2026-11-11: g\u00fcltig 86399, fehlend 1, u_jump 0, Trade-L\u00fccken 0 | 2026-11-12: g\u00fcltig 86399, fehlend 1, u_jump 0, Trade-L\u00fccken 0 | 2026-11-13: g\u00fcltig 86399, fehlend 1, u_jump 0, Trade-L\u00fccken 0 | 2026-11-14: g\u00fcltig 86399, fehlend 1, u_jump 0, Trade-L\u00fccken 0 | 2026-11-15: g\u00fcltig 86399, fehlend 1, u_jump 0, Trade-L\u00fccken 0 | 2026-11-16: g\u00fcltig 86399, fehlend 1, u_jump 0, Trade-L\u00fccken 1 | 2026-11-17: g\u00fcltig 86399, fehlend 1, u_jump 0, Trade-L\u00fccken 2 | 2026-11-18: g\u00fcltig 86398, fehlend 2, u_jump 0, Trade-L\u00fccken 2 | 2026-11-19: g\u00fcltig 86398, fehlend 2, u_jump 0, Trade-L\u00fccken 0 | 2026-11-20: g\u00fcltig 86398, fehlend 2, u_jump 0, Trade-L\u00fccken 0 | 2026-11-21: g\u00fcltig 86398, fehlend 2, u_jump 0, Trade-L\u00fccken 3 | 2026-11-22: g\u00fcltig 86398, fehlend 2, u_jump 0, Trade-L\u00fccken 4 | 2026-11-23: g\u00fcltig 86398, fehlend 2, u_jump 0, Trade-L\u00fccken 0 | 2026-11-24: g\u00fcltig 86398, fehlend 2, u_jump 0, Trade-L\u00fccken 2 | 2026-11-25: g\u00fcltig 86399, fehlend 1, u_jump 0, Trade-L\u00fccken 1",
+  "simpler_source_note": "Die einfacheren Quellen tragen die Bewegungssch\u00e4tzung. Das Orderbook hat keinen belegten Zusatz geliefert.",
+  "technical_status": "DLR_P4_VALIDATION_COMPLETE_WITH_LIMITATIONS",
+  "validation_base_rate": 0.7066515065378056,
+  "validation_days_scored": 20,
+  "validation_metrics": [
+    {
+      "brier_score": 0.24569757023167785,
+      "invalid_sample_count": 101,
+      "log_loss": 0.6845410278918714,
+      "mean_predicted_probability": 0.5106861642294714,
+      "model": "M0",
+      "negative_outcome_count": 516,
+      "observed_event_probability": 0.7066515065378056,
+      "positive_outcome_count": 1243,
+      "precision_recall_auc": 0.7066515065378056,
+      "roc_auc": 0.5,
+      "valid_sample_count": 1759
+    },
+    {
+      "brier_score": 0.16511302103422137,
+      "invalid_sample_count": 101,
+      "log_loss": 0.49382052702873375,
+      "mean_predicted_probability": 0.6746028088083663,
+      "model": "M1",
+      "negative_outcome_count": 516,
+      "observed_event_probability": 0.7066515065378056,
+      "positive_outcome_count": 1243,
+      "precision_recall_auc": 0.8989417894791004,
+      "roc_auc": 0.7857786550418779,
+      "valid_sample_count": 1759
+    },
+    {
+      "brier_score": 0.16743505660059885,
+      "invalid_sample_count": 101,
+      "log_loss": 0.49888623854817027,
+      "mean_predicted_probability": 0.6673927198573162,
+      "model": "M2",
+      "negative_outcome_count": 516,
+      "observed_event_probability": 0.7066515065378056,
+      "positive_outcome_count": 1243,
+      "precision_recall_auc": 0.8972237348507075,
+      "roc_auc": 0.7812650065171161,
+      "valid_sample_count": 1759
+    },
+    {
+      "brier_score": 0.1674797291276503,
+      "invalid_sample_count": 101,
+      "log_loss": 0.4992197783423199,
+      "mean_predicted_probability": 0.6736485162250061,
+      "model": "M3",
+      "negative_outcome_count": 516,
+      "observed_event_probability": 0.7066515065378056,
+      "positive_outcome_count": 1243,
+      "precision_recall_auc": 0.8970601577978623,
+      "roc_auc": 0.7802640523364952,
+      "valid_sample_count": 1759
+    },
+    {
+      "brier_score": 0.1849169696399568,
+      "invalid_sample_count": 101,
+      "log_loss": 0.539692168250494,
+      "mean_predicted_probability": 0.5925280183705098,
+      "model": "M4",
+      "negative_outcome_count": 516,
+      "observed_event_probability": 0.7066515065378056,
+      "positive_outcome_count": 1243,
+      "precision_recall_auc": 0.8965784505481479,
+      "roc_auc": 0.77786924607258,
+      "valid_sample_count": 1759
+    }
+  ],
+  "versus_m0": {
+    "M1": {
+      "brier": {
+        "high": 0.0988416067438189,
+        "includes_zero": false,
+        "low": 0.06265236386700702,
+        "mean": 0.08039282883127313
+      },
+      "iterations": 10000,
+      "log_loss": {
+        "high": 0.23715685662572544,
+        "includes_zero": false,
+        "low": 0.14418993079630027,
+        "mean": 0.1902633588931147
+      }
+    },
+    "M2": {
+      "brier": {
+        "high": 0.09743278725837858,
+        "includes_zero": false,
+        "low": 0.05918027851394768,
+        "mean": 0.07806823747081634
+      },
+      "iterations": 10000,
+      "log_loss": {
+        "high": 0.2341423275647578,
+        "includes_zero": false,
+        "low": 0.13657349392216764,
+        "mean": 0.1851943935426993
+      }
+    },
+    "M3": {
+      "brier": {
+        "high": 0.09766825343120153,
+        "includes_zero": false,
+        "low": 0.05876076520422305,
+        "mean": 0.07802027583823382
+      },
+      "iterations": 10000,
+      "log_loss": {
+        "high": 0.23470176043348792,
+        "includes_zero": false,
+        "low": 0.13559745105803078,
+        "mean": 0.1848530858791428
+      }
+    },
+    "M4": {
+      "brier": {
+        "high": 0.08744533930982565,
+        "includes_zero": false,
+        "low": 0.030145376394540263,
+        "mean": 0.06057882421819506
+      },
+      "iterations": 10000,
+      "log_loss": {
+        "high": 0.2106616860441369,
+        "includes_zero": false,
+        "low": 0.07151217413978815,
+        "mean": 0.14435160712135703
+      }
+    }
+  }
+}

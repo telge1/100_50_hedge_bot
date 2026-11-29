@@ -1,0 +1,16 @@
+{
+  "repo": "/home/telgenbuescher/projects/pools+ob+delta_bot",
+  "branch": "pools-ob-delta-bot",
+  "tracks_remote": "origin/pools-ob-delta-bot",
+  "ahead_of_remote_commits": 0,
+  "last_commit": "6cf36153 checkpoint: preserve publisher import closure missing from the pools disk candidate",
+  "uncommitted": "large dirty tree — dashboard/research_charts, pd1, tools, reports (see git status)",
+  "untracked_count_note": "not fully enumerated; includes ob_forschungsarbeiten DLR artifacts",
+  "recovery_tags_sample": [
+    "recovery-after-pd1-1h-20261110",
+    "recovery-before-pd1-1h-20261110",
+    "backup/live-pre-dashboard-perf-20260913T130206Z"
+  ],
+  "recommendation": "Before Market-Activity implementation: git stash or commit-on-feature-branch recovery-checkpoint; do not implement on pools-ob-delta-bot with 30+ unrelated dirty files",
+  "actions_taken_in_p5c": "none — no commit, push, branch switch"
+}

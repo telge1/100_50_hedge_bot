@@ -1,0 +1,24 @@
+{
+  "audit_status": "DLR_P4_FINAL_AUDIT_PASS_WITH_LIMITATIONS",
+  "best_model_by_brier": "M1",
+  "causality_status": "FINAL_CAUSALITY_AUDIT_PASS",
+  "forecast_status": "MARKET_ACTIVITY_FORECAST_PRELIMINARY_SUPPORT",
+  "high_minus_low_025_m4_pp": 0.45783173617979067,
+  "limitations": [
+    "20 validation days only; day-cluster bootstrap does not create independent observations inside a day.",
+    "gain_survives_best_day=false in original summary.",
+    "M4 worsens Brier and Log Loss versus M3.",
+    "Pipeline state field technical_status still DLR_P4_INCOMPLETE though run completed.",
+    "Secondary direction model exists but is conditional on reached targets."
+  ],
+  "m4_bootstrap_includes_zero": false,
+  "m4_negative_days": 16,
+  "m4_positive_days": 4,
+  "m4_relative_brier_improvement_vs_m3": -0.10411552850683271,
+  "metric_recomputation_match": true,
+  "movement_025_rate_validation": 0.7066515065378056,
+  "orderbook_status": "ORDERBOOK_INCREMENTAL_VALUE_NOT_OBSERVED",
+  "research_decision": "CONTINUE_WITHOUT_ORDERBOOK",
+  "secondary_decision": "PD1_TARGET_REACHABILITY_RESEARCH_JUSTIFIED",
+  "validation_windows_common_sample": 1759
+}

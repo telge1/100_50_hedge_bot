@@ -1,0 +1,89 @@
+{
+  "symbol_calibration": "DOGEUSDT",
+  "frozen_config_sha256": "eb7b1b8a55891ecf8c2ac24526ac82478bf01df5581d74e05aaf9ab7d7958a43",
+  "features": [
+    {
+      "name": "previous_price_range_5m",
+      "module": "src/dlr_p4/features.py",
+      "function": "_range_vol → span",
+      "window_s": 300,
+      "path_samples": 301,
+      "path_slice": "mid[t-300:t+1]",
+      "formula": "(max(path)/min(path) - 1) * 100",
+      "unit": "percent"
+    },
+    {
+      "name": "previous_price_range_15m",
+      "window_s": 900,
+      "path_samples": 901,
+      "path_slice": "mid[t-900:t+1]",
+      "formula": "(max(path)/min(path) - 1) * 100",
+      "unit": "percent"
+    },
+    {
+      "name": "realized_volatility_5m",
+      "formula": "np.std(np.diff(np.log(path)), ddof=1) on 301 points",
+      "unit": "log-return std (dimensionless)"
+    },
+    {
+      "name": "realized_volatility_15m",
+      "path_samples": 901,
+      "formula": "np.std(np.diff(np.log(path)), ddof=1)"
+    },
+    {
+      "name": "absolute_price_return_5m",
+      "formula": "abs(pct_change(mid[t], mid[t-300]))",
+      "unit": "percent absolute"
+    },
+    {
+      "name": "absolute_price_return_15m",
+      "formula": "abs(pct_change(mid[t], mid[t-900]))"
+    }
+  ],
+  "missing_data_rule": "Any non-finite in path → range/vol None; signed change may be None independently",
+  "historical_mid_source": {
+    "pipeline": "pass_day.stream",
+    "timing": "START_OF_SECOND — mid[idx] written at UTC second boundary before applying events in that second",
+    "mid_formula_ticks": "(max(bids)+min(asks))/(2*PRICE_SCALE_INT)",
+    "array_length_per_day": 86400
+  },
+  "live_mid_canonical": {
+    "module": "orderbook_analyse/orderbook_v2_live/full_book_state.py",
+    "method": "FullBookState.mid()",
+    "formula": "(max(bids)+min(asks))/2.0 as float USDT",
+    "note": "Live uses float prices; historical replay uses tick-scaled ints — parity check required before score"
+  },
+  "model_m1": {
+    "intercept": 0.28866303086600625,
+    "coef_order": [
+      "previous_price_range_5m",
+      "previous_price_range_15m",
+      "realized_volatility_5m",
+      "realized_volatility_15m",
+      "absolute_price_return_5m",
+      "absolute_price_return_15m"
+    ],
+    "coef": [
+      -0.3410976578698989,
+      -0.7063747705797164,
+      0.9449634155188603,
+      1.5544057404782954,
+      0.3904354193651906,
+      0.06586674162622395
+    ],
+    "calibration_mean_std": "see configs/dlr_p4_frozen_validation_config.json models.M1.mean/std",
+    "activity_thresholds_percent_scale": {
+      "p33": 35.69216821805334,
+      "p67": 58.16735458567348,
+      "note": "Groups use score*100 vs thresholds (P4/P5A convention)"
+    },
+    "validation_brier_doge": 0.16511302103422137
+  },
+  "primary_grid_semantics": {
+    "rule": "t >= 900 and (t-900) % 900 == 0",
+    "step_s": 900,
+    "label_delay_s": 5,
+    "horizon_s": 900,
+    "live_score_refresh_note": "Non-overlapping 15m grid is research validation semantics; live UI may use different cadence only after separate validation"
+  }
+}

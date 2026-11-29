@@ -1,0 +1,34 @@
+{
+  "technical_gate": "DLR_P2C_CAUSALITY_GATE_PASS",
+  "status": "DLR_P2C_REPLICATION_NO_OBSERVED_SUPPORT",
+  "pilot_day": "2026-11-27",
+  "replication_day": "2026-11-26",
+  "frozen_sha256": "f67dd60402ba18378bed47f12106012ab58a510db8709955e1e7fd249f2a8161",
+  "frozen_created_utc": "2026-11-28T17:07:55Z",
+  "original_returns_were_strictly_causal": false,
+  "original_formula": "post_h = mid[T0+h] / mid[T0] - 1, with T0 = idx - 1",
+  "corrected_formula": "Future_Return(h,d) = mid[T1+d+h] / mid[T1+d] - 1, T1 = idx",
+  "p2b_export_reproduced": true,
+  "max_abs_diff_vs_p2b_csv": 0.0,
+  "events_reproduced": 75,
+  "primary_cell": "absolute P99, horizon 5s, delay 1s, forward 60s decluster",
+  "day2_H1_bid_decrease": {"n": 54, "hit_rate": 0.2777777777777778, "median_return_pct": 0.0, "up": 17, "down": 15, "flat": 22},
+  "day2_H2_ask_increase": {"n": 84, "hit_rate": 0.2976190476190476, "median_return_pct": 0.0, "up": 16, "down": 25, "flat": 43},
+  "hypotheses": {
+    "H1": "NO_OBSERVED_SUPPORT",
+    "H2": "NO_OBSERVED_SUPPORT",
+    "H3": "MIXED_RESULTS",
+    "H4": "INSUFFICIENT_DATA"
+  },
+  "confirmations": [
+    "NO_PRODUCTION_CHANGES",
+    "NO_LIVE_ORDERS",
+    "NO_EXISTING_STRATEGY_CHANGES",
+    "NO_EXISTING_INDICATOR_CHANGES",
+    "NO_DASHBOARD_CHANGES",
+    "NO_DATABASE_WRITES",
+    "NO_THRESHOLD_OPTIMIZATION_ON_REPLICATION_DAY",
+    "NO_GIT_COMMIT",
+    "NO_GIT_PUSH"
+  ]
+}

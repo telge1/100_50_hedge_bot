@@ -1,0 +1,18 @@
+{
+  "calibration_days_only_for_fit": true,
+  "decision_time_rule": "T+5s",
+  "development_days_excluded": true,
+  "freeze_before_validation_downloads": true,
+  "frozen_sha_unchanged": true,
+  "future_window_rule": "[T+5, T+905)",
+  "leakage_tests_executed_now": false,
+  "leakage_tests_present_in_repo": true,
+  "notes": [
+    "Independent audit did not rerun leakage tests; prior unit tests passed at worker launch.",
+    "Cross-midnight windows excluded; next UTC day not joined."
+  ],
+  "observation_window_rule": "[T-W, T)",
+  "primary_grid_rule": "t>=900 and (t-900)%900==0",
+  "result": "FINAL_CAUSALITY_AUDIT_PASS",
+  "validation_not_used_in_scales": "mean/std taken from frozen file only"
+}

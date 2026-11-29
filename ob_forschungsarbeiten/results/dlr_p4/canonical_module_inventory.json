@@ -1,0 +1,9 @@
+{
+  "book_decomposition": "src/dlr_p2b decomposition via pass_day.prepare_side, limits, band_notional, decompose_side",
+  "cvd": "research_charts/orderflow_indicators.py apply_cvd, called by src/dlr_p3a/analyze.py cvd_line",
+  "first_passage": "src/dlr_p3a/analyze.py scan_distances and _carry",
+  "not_copied": "No OPI, CVD or book reconstruction was reimplemented.",
+  "opi": "research_charts/orderflow_price_impact_v1.py compute_opi_metrics, called only for the 15-minute window",
+  "orderbook_replay": "src/dlr_p3a/pass_day.py stream, which calls src/dlr_p2/replay.py _apply and ResearchBook",
+  "trades": "src/dlr_p3/series.py load_trade_tape"
+}

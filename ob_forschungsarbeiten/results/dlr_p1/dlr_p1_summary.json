@@ -1,0 +1,16 @@
+{
+  "phase": "DLR-P1",
+  "generated_at_utc": "2026-11-28T15:01:30.051011+00:00",
+  "doge_linear_archive": "AVAILABLE",
+  "archive_span": "2023-01-18 to 2026-11-27",
+  "files": 1410,
+  "missing_days_in_span": 0,
+  "static_1pct_2pct_on_one_snapshot": "COVERED",
+  "static_coverage_distribution": "NOT_MEASURED",
+  "dynamic_reconstruction": "FORMAT_SUPPORTS_IT_NOT_EXECUTED",
+  "trade_sync": "NOT_DEMONSTRATED",
+  "fresh_trade_counts": "BLOCKED_BY_CLICKHOUSE_MEMORY_LIMIT",
+  "bytes_downloaded": 8822921,
+  "download_cap_bytes": 104857600,
+  "production_changes": false
+}

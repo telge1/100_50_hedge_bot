@@ -1,0 +1,1016 @@
+[
+  {
+    "from_utc": "2026-11-27T21:15:35Z",
+    "decomposition": {
+      "bid": {
+        "complete": true,
+        "total": -853266.21884,
+        "window_shift": 0.0,
+        "book_change": -853266.21884,
+        "old_limit": 0.05712,
+        "new_limit": 0.05712,
+        "old_mid": 0.057695,
+        "new_mid": 0.057695
+      },
+      "ask": {
+        "complete": true,
+        "total": -23312.87995,
+        "window_shift": 0.0,
+        "book_change": -23312.87995,
+        "old_limit": 0.05827,
+        "new_limit": 0.05827,
+        "old_mid": 0.057695,
+        "new_mid": 0.057695
+      }
+    },
+    "levels": [
+      {
+        "side": "bid",
+        "price": 0.05745,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -661397.4912,
+        "distance_bps": 42.46468498136791,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 623122.86495
+      },
+      {
+        "side": "bid",
+        "price": 0.05768,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -59911.29312,
+        "distance_bps": 2.599878672328819,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 39258.27696
+      },
+      {
+        "side": "bid",
+        "price": 0.05759,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -52972.08826,
+        "distance_bps": 18.199150706300532,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 112573.93732
+      },
+      {
+        "side": "bid",
+        "price": 0.05755,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -28372.0349,
+        "distance_bps": 25.132160499177786,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 103180.8195
+      },
+      {
+        "side": "bid",
+        "price": 0.05767,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -19089.57738,
+        "distance_bps": 4.333131120548432,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 49564.71218
+      },
+      {
+        "side": "bid",
+        "price": 0.05769,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -17110.73862,
+        "distance_bps": 0.8666262241104081,
+        "present_prior_60s": 26,
+        "notional_60s_ago": 3341.63556
+      },
+      {
+        "side": "bid",
+        "price": 0.05754,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -17021.65542,
+        "distance_bps": 26.865412947396194,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 129891.42894
+      },
+      {
+        "side": "bid",
+        "price": 0.05692,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 9999.9902,
+        "distance_bps": 134.32706473697976,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 14256.4678
+      },
+      {
+        "side": "bid",
+        "price": 0.05729,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -9999.9695,
+        "distance_bps": 70.1967241528733,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 14881.19208
+      },
+      {
+        "side": "bid",
+        "price": 0.05701,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -8999.99767,
+        "distance_bps": 118.72779270300806,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 287.72947
+      },
+      {
+        "side": "bid",
+        "price": 0.05652,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 8999.9622,
+        "distance_bps": 203.65716266574267,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 16806.5046
+      },
+      {
+        "side": "bid",
+        "price": 0.05758,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 8582.18384,
+        "distance_bps": 19.932403154520145,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 70716.76184
+      },
+      {
+        "side": "ask",
+        "price": 0.0578,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -74421.6038,
+        "distance_bps": 18.19915070629933,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 173390.8098
+      },
+      {
+        "side": "ask",
+        "price": 0.05785,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -55705.6162,
+        "distance_bps": 26.865412947394994,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 168053.5558
+      },
+      {
+        "side": "ask",
+        "price": 0.05771,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 49206.08524,
+        "distance_bps": 2.5998786723276166,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 91064.12931
+      },
+      {
+        "side": "ask",
+        "price": 0.0577,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 40405.0597,
+        "distance_bps": 0.8666262241092055,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 21347.846
+      },
+      {
+        "side": "ask",
+        "price": 0.05777,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 16383.10984,
+        "distance_bps": 12.999393361642893,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 68576.05181
+      },
+      {
+        "side": "ask",
+        "price": 0.05779,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -14431.83891,
+        "distance_bps": 16.46589825808092,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 76396.18398
+      },
+      {
+        "side": "ask",
+        "price": 0.05879,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 8999.98473,
+        "distance_bps": 189.79114307998938,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 40119.11906
+      },
+      {
+        "side": "ask",
+        "price": 0.05896,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -8999.9492,
+        "distance_bps": 219.25643469971317,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 53.9484
+      },
+      {
+        "side": "ask",
+        "price": 0.05778,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 8577.55656,
+        "distance_bps": 14.732645809861305,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 77473.1574
+      },
+      {
+        "side": "ask",
+        "price": 0.05772,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 6681.32088,
+        "distance_bps": 4.333131120547231,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 95910.09168
+      },
+      {
+        "side": "ask",
+        "price": 0.05776,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 2967.88208,
+        "distance_bps": 11.26614091342328,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 99620.34704
+      },
+      {
+        "side": "ask",
+        "price": 0.05775,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -1122.94875,
+        "distance_bps": 9.532888465204868,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 62016.6855
+      }
+    ],
+    "reappear": {
+      "bid:5745:76535": {
+        "60": 629221.18245,
+        "180": 613406.34645
+      },
+      "bid:5768:76535": {
+        "60": 81662.59416,
+        "180": 74924.93568
+      },
+      "bid:5759:76535": {
+        "60": 268617.72808,
+        "180": 265770.99679
+      },
+      "bid:5755:76535": {
+        "60": 53508.2635,
+        "180": 51939.73825
+      },
+      "bid:5767:76535": {
+        "60": 69331.56604,
+        "180": 86264.86212
+      },
+      "bid:5769:76535": {
+        "60": 70245.19008,
+        "180": 70781.88015
+      },
+      "bid:5754:76535": {
+        "60": 55790.4963,
+        "180": 55790.4963
+      },
+      "bid:5729:76535": {
+        "60": 95925.28749,
+        "180": 95919.5012
+      },
+      "bid:5701:76535": {
+        "60": 287.72947,
+        "180": 287.72947
+      }
+    },
+    "trades_at_second": {
+      "buy": 0.0,
+      "sell": 0.0,
+      "buy_n": 0,
+      "sell_n": 0
+    },
+    "trades_prev": {
+      "buy": 0.0,
+      "sell": 0.0
+    },
+    "trades_next": {
+      "buy": 0.0,
+      "sell": 0.0
+    },
+    "price_after": {
+      "5": {
+        "return_pct": 0.0,
+        "direction": "flat",
+        "max_up_pct": 0.0,
+        "max_down_pct": 0.0,
+        "realized_vol": 0.0,
+        "buy_notional": 0.0,
+        "sell_notional": 0.0
+      },
+      "10": {
+        "return_pct": 0.017332524482194245,
+        "direction": "up",
+        "max_up_pct": 0.017332524482194245,
+        "max_down_pct": 0.0,
+        "realized_vol": 5.4805505512639765e-05,
+        "buy_notional": 54.122600000000006,
+        "sell_notional": 0.0
+      },
+      "30": {
+        "return_pct": 0.03466504896438849,
+        "direction": "up",
+        "max_up_pct": 0.03466504896438849,
+        "max_down_pct": 0.0,
+        "realized_vol": 6.32812999733557e-05,
+        "buy_notional": 752.2394599999999,
+        "sell_notional": 5311.53414
+      },
+      "60": {
+        "return_pct": 0.03466504896438849,
+        "direction": "up",
+        "max_up_pct": 0.03466504896438849,
+        "max_down_pct": 0.0,
+        "realized_vol": 4.474660234299802e-05,
+        "buy_notional": 776.48186,
+        "sell_notional": 5368.4362
+      },
+      "180": {
+        "return_pct": 0.05199757344656053,
+        "direction": "up",
+        "max_up_pct": 0.05199757344656053,
+        "max_down_pct": 0.0,
+        "realized_vol": 4.286047404294244e-05,
+        "buy_notional": 2400.76881,
+        "sell_notional": 12096.65985
+      }
+    }
+  },
+  {
+    "from_utc": "2026-11-27T21:18:59Z",
+    "decomposition": {
+      "bid": {
+        "complete": true,
+        "total": -753415.75679,
+        "window_shift": 0.0,
+        "book_change": -753415.75679,
+        "old_limit": 0.05716,
+        "new_limit": 0.05716,
+        "old_mid": 0.057735,
+        "new_mid": 0.057735
+      },
+      "ask": {
+        "complete": true,
+        "total": -16991.49583,
+        "window_shift": 0.0,
+        "book_change": -16991.49583,
+        "old_limit": 0.05831,
+        "new_limit": 0.05831,
+        "old_mid": 0.057735,
+        "new_mid": 0.057735
+      }
+    },
+    "levels": [
+      {
+        "side": "bid",
+        "price": 0.05749,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -628921.51332,
+        "distance_bps": 42.435264570884584,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 94758.35242
+      },
+      {
+        "side": "bid",
+        "price": 0.05772,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -46718.97204,
+        "distance_bps": 2.598077422707391,
+        "present_prior_60s": 26,
+        "notional_60s_ago": null
+      },
+      {
+        "side": "bid",
+        "price": 0.05766,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -34186.55634,
+        "distance_bps": 12.990387113535753,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 76399.2117
+      },
+      {
+        "side": "bid",
+        "price": 0.05763,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -29858.50641,
+        "distance_bps": 18.18654195895054,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 77805.91722
+      },
+      {
+        "side": "bid",
+        "price": 0.05771,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -18630.75014,
+        "distance_bps": 4.330129037846052,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 4509.74795
+      },
+      {
+        "side": "bid",
+        "price": 0.05773,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -10494.90989,
+        "distance_bps": 0.8660258075699316,
+        "present_prior_60s": 22,
+        "notional_60s_ago": null
+      },
+      {
+        "side": "bid",
+        "price": 0.05701,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 8999.99767,
+        "distance_bps": 125.5737420975151,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 9287.72714
+      },
+      {
+        "side": "bid",
+        "price": 0.05713,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -8999.97455,
+        "distance_bps": 104.78912271585718,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 19679.79962
+      },
+      {
+        "side": "bid",
+        "price": 0.05764,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 4666.01564,
+        "distance_bps": 16.454490343813077,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 117499.25528
+      },
+      {
+        "side": "bid",
+        "price": 0.05761,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 3311.13475,
+        "distance_bps": 21.65064518922666,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 118127.0006
+      },
+      {
+        "side": "bid",
+        "price": 0.05753,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 2618.24783,
+        "distance_bps": 35.507058110332345,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 59779.53806
+      },
+      {
+        "side": "bid",
+        "price": 0.05768,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 2169.0564,
+        "distance_bps": 9.526283883259634,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 80471.21376
+      },
+      {
+        "side": "ask",
+        "price": 0.05774,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 54443.45018,
+        "distance_bps": 0.8660258075687298,
+        "present_prior_60s": 56,
+        "notional_60s_ago": 83673.6323
+      },
+      {
+        "side": "ask",
+        "price": 0.05784,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -44432.57232,
+        "distance_bps": 18.18654195895054,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 293059.60536
+      },
+      {
+        "side": "ask",
+        "price": 0.05802,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -22509.20712,
+        "distance_bps": 49.36347103143682,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 44239.43772
+      },
+      {
+        "side": "ask",
+        "price": 0.05801,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 22494.71173,
+        "distance_bps": 47.63141941629817,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 59194.5642
+      },
+      {
+        "side": "ask",
+        "price": 0.05783,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -19492.23763,
+        "distance_bps": 16.454490343811877,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 105752.68006
+      },
+      {
+        "side": "ask",
+        "price": 0.05776,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 6668.79632,
+        "distance_bps": 4.33012903784485,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 89770.70752
+      },
+      {
+        "side": "ask",
+        "price": 0.05777,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -4724.19952,
+        "distance_bps": 6.062180652983512,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 66806.61448
+      },
+      {
+        "side": "ask",
+        "price": 0.05775,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -3602.50275,
+        "distance_bps": 2.598077422707391,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 61777.3695
+      },
+      {
+        "side": "ask",
+        "price": 0.05779,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -2669.43568,
+        "distance_bps": 9.526283883259634,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 85050.81438
+      },
+      {
+        "side": "ask",
+        "price": 0.0578,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -1979.939,
+        "distance_bps": 11.258335498397093,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 136126.9186
+      },
+      {
+        "side": "ask",
+        "price": 0.05778,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -1085.57064,
+        "distance_bps": 7.794232268120973,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 98635.9491
+      },
+      {
+        "side": "ask",
+        "price": 0.05789,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -946.15416,
+        "distance_bps": 26.84680003464024,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 53938.48649
+      }
+    ],
+    "reappear": {
+      "bid:5749:76739": {
+        "60": 94753.2933,
+        "180": 94753.2933
+      },
+      "bid:5772:76739": {
+        "60": 6919.185,
+        "180": null
+      },
+      "bid:5766:76739": {
+        "60": 96128.61858,
+        "180": 73779.83322
+      },
+      "bid:5763:76739": {
+        "60": 91459.04052,
+        "180": 79064.78694
+      },
+      "bid:5771:76739": {
+        "60": 60009.39724,
+        "180": 25946.64684
+      },
+      "bid:5773:76739": {
+        "60": null,
+        "180": null
+      },
+      "bid:5713:76739": {
+        "60": 19679.79962,
+        "180": 19679.79962
+      }
+    },
+    "trades_at_second": {
+      "buy": 0.0,
+      "sell": 0.0,
+      "buy_n": 0,
+      "sell_n": 0
+    },
+    "trades_prev": {
+      "buy": 0.0,
+      "sell": 0.0
+    },
+    "trades_next": {
+      "buy": 0.0,
+      "sell": 0.0
+    },
+    "price_after": {
+      "5": {
+        "return_pct": 0.0,
+        "direction": "flat",
+        "max_up_pct": 0.0,
+        "max_down_pct": 0.0,
+        "realized_vol": 0.0,
+        "buy_notional": 0.0,
+        "sell_notional": 0.0
+      },
+      "10": {
+        "return_pct": 0.0,
+        "direction": "flat",
+        "max_up_pct": 0.0,
+        "max_down_pct": 0.0,
+        "realized_vol": 0.0,
+        "buy_notional": 0.0,
+        "sell_notional": 0.0
+      },
+      "30": {
+        "return_pct": -0.017320516151386744,
+        "direction": "down",
+        "max_up_pct": 0.0,
+        "max_down_pct": -0.017320516151386744,
+        "realized_vol": 3.162553027737774e-05,
+        "buy_notional": 0.0,
+        "sell_notional": 1349.28544
+      },
+      "60": {
+        "return_pct": -0.017320516151386744,
+        "direction": "down",
+        "max_up_pct": 0.0,
+        "max_down_pct": -0.017320516151386744,
+        "realized_vol": 2.2362626917754282e-05,
+        "buy_notional": 951.33267,
+        "sell_notional": 1349.28544
+      },
+      "180": {
+        "return_pct": -0.03464103230276239,
+        "direction": "down",
+        "max_up_pct": 0.0,
+        "max_down_pct": -0.06928206460552477,
+        "realized_vol": 3.658248033961807e-05,
+        "buy_notional": 2640.58094,
+        "sell_notional": 4974.6534
+      }
+    }
+  },
+  {
+    "from_utc": "2026-11-27T21:27:25Z",
+    "decomposition": {
+      "bid": {
+        "complete": true,
+        "total": -772389.86613,
+        "window_shift": 0.0,
+        "book_change": -772389.86613,
+        "old_limit": 0.0571,
+        "new_limit": 0.0571,
+        "old_mid": 0.057675,
+        "new_mid": 0.057675
+      },
+      "ask": {
+        "complete": true,
+        "total": 65658.33966,
+        "window_shift": 0.0,
+        "book_change": 65658.33966,
+        "old_limit": 0.05825,
+        "new_limit": 0.05825,
+        "old_mid": 0.057675,
+        "new_mid": 0.057675
+      }
+    },
+    "levels": [
+      {
+        "side": "bid",
+        "price": 0.05743,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -615459.44927,
+        "distance_bps": 42.47941048981278,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 108476.82779
+      },
+      {
+        "side": "bid",
+        "price": 0.05765,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -73417.275,
+        "distance_bps": 4.334633723449891,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 68005.5542
+      },
+      {
+        "side": "bid",
+        "price": 0.05766,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -55721.52846,
+        "distance_bps": 2.6007802340692128,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 74748.46356
+      },
+      {
+        "side": "bid",
+        "price": 0.05752,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -36968.27656,
+        "distance_bps": 26.87472908539149,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 276642.44
+      },
+      {
+        "side": "bid",
+        "price": 0.05751,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 34986.09348,
+        "distance_bps": 28.60858257477217,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 49370.14962
+      },
+      {
+        "side": "bid",
+        "price": 0.05722,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -28637.40838,
+        "distance_bps": 78.8903337667962,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 29032.8558
+      },
+      {
+        "side": "bid",
+        "price": 0.05716,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 25408.24876,
+        "distance_bps": 89.29345470307666,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 635.44772
+      },
+      {
+        "side": "bid",
+        "price": 0.05758,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -12401.98346,
+        "distance_bps": 16.47160814911103,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 63686.76206
+      },
+      {
+        "side": "bid",
+        "price": 0.05767,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -12325.17473,
+        "distance_bps": 0.8669267446897375,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 61507.65015
+      },
+      {
+        "side": "bid",
+        "price": 0.05683,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 9999.97729,
+        "distance_bps": 146.5106198526222,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 11758.6953
+      },
+      {
+        "side": "bid",
+        "price": 0.05723,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -9999.96959,
+        "distance_bps": 77.15648027741553,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 41055.42848
+      },
+      {
+        "side": "bid",
+        "price": 0.05634,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 8999.97696,
+        "distance_bps": 231.46944083224898,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 3085.06572
+      },
+      {
+        "side": "ask",
+        "price": 0.05769,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 45198.61506,
+        "distance_bps": 2.6007802340704163,
+        "present_prior_60s": 53,
+        "notional_60s_ago": null
+      },
+      {
+        "side": "ask",
+        "price": 0.05768,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 28282.2344,
+        "distance_bps": 0.8669267446909408,
+        "present_prior_60s": 53,
+        "notional_60s_ago": null
+      },
+      {
+        "side": "ask",
+        "price": 0.05777,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -12247.58662,
+        "distance_bps": 16.47160814911223,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 82045.5317
+      },
+      {
+        "side": "ask",
+        "price": 0.0577,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 10038.3575,
+        "distance_bps": 4.334633723451094,
+        "present_prior_60s": 54,
+        "notional_60s_ago": null
+      },
+      {
+        "side": "ask",
+        "price": 0.05773,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -8084.45147,
+        "distance_bps": 9.536194191590724,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 43675.34285
+      },
+      {
+        "side": "ask",
+        "price": 0.05774,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 7168.36326,
+        "distance_bps": 11.270047680971402,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 85391.1086
+      },
+      {
+        "side": "ask",
+        "price": 0.05783,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -6548.90052,
+        "distance_bps": 26.874729085392698,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 50593.67427
+      },
+      {
+        "side": "ask",
+        "price": 0.05772,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 1796.88132,
+        "distance_bps": 7.802340702211248,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 108526.2984
+      },
+      {
+        "side": "ask",
+        "price": 0.05775,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -1047.4695,
+        "distance_bps": 13.00390117035208,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 52599.9705
+      },
+      {
+        "side": "ask",
+        "price": 0.05779,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 1024.38554,
+        "distance_bps": 19.93931512787239,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 72225.13294
+      },
+      {
+        "side": "ask",
+        "price": 0.05771,
+        "kind": "OBSERVED_INCREASE",
+        "notional_change": 168.91717,
+        "distance_bps": 6.068487212830569,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 26813.39333
+      },
+      {
+        "side": "ask",
+        "price": 0.05778,
+        "kind": "OBSERVED_DECREASE",
+        "notional_change": -74.65176,
+        "distance_bps": 18.20546163849171,
+        "present_prior_60s": 60,
+        "notional_60s_ago": 82608.12378
+      }
+    ],
+    "reappear": {
+      "bid:5743:77245": {
+        "60": 15279.8258,
+        "180": 86382.7602
+      },
+      "bid:5765:77245": {
+        "60": 43338.5028,
+        "180": null
+      },
+      "bid:5766:77245": {
+        "60": 8098.6353,
+        "180": null
+      },
+      "bid:5752:77245": {
+        "60": 262400.2004,
+        "180": 94002.86528
+      },
+      "bid:5722:77245": {
+        "60": 97074.5883,
+        "180": 306153.83618
+      },
+      "bid:5758:77245": {
+        "60": 95968.18294,
+        "180": 67614.40902
+      },
+      "bid:5767:77245": {
+        "60": null,
+        "180": null
+      },
+      "bid:5723:77245": {
+        "60": 43801.72449,
+        "180": 16852.11749
+      }
+    },
+    "trades_at_second": {
+      "buy": 0.0,
+      "sell": 0.0,
+      "buy_n": 0,
+      "sell_n": 0
+    },
+    "trades_prev": {
+      "buy": 0.0,
+      "sell": 0.0
+    },
+    "trades_next": {
+      "buy": 0.0,
+      "sell": 0.0
+    },
+    "price_after": {
+      "5": {
+        "return_pct": -0.017338534893795998,
+        "direction": "down",
+        "max_up_pct": 0.0,
+        "max_down_pct": -0.017338534893795998,
+        "realized_vol": 7.754700825744226e-05,
+        "buy_notional": 0.0,
+        "sell_notional": 3191.5154700000003
+      },
+      "10": {
+        "return_pct": -0.017338534893795998,
+        "direction": "down",
+        "max_up_pct": 0.0,
+        "max_down_pct": -0.017338534893795998,
+        "realized_vol": 5.483401539956663e-05,
+        "buy_notional": 178.31564,
+        "sell_notional": 3191.5154700000003
+      },
+      "30": {
+        "return_pct": 0.0,
+        "direction": "flat",
+        "max_up_pct": 0.0,
+        "max_down_pct": -0.017338534893795998,
+        "realized_vol": 4.5537171211643775e-05,
+        "buy_notional": 731.2556000000001,
+        "sell_notional": 3191.5154700000003
+      },
+      "60": {
+        "return_pct": -0.017338534893795998,
+        "direction": "down",
+        "max_up_pct": 0.0,
+        "max_down_pct": -0.017338534893795998,
+        "realized_vol": 3.8991948133986036e-05,
+        "buy_notional": 731.2556000000001,
+        "sell_notional": 5415.03999
+      },
+      "180": {
+        "return_pct": -0.1040312093628093,
+        "direction": "down",
+        "max_up_pct": 0.0,
+        "max_down_pct": -0.1040312093628093,
+        "realized_vol": 5.153273730612956e-05,
+        "buy_notional": 3797.4675599999996,
+        "sell_notional": 38538.233720000004
+      }
+    }
+  }
+]

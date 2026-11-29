@@ -1,0 +1,58 @@
+[
+  {
+    "requested_feature": "five observation windows in the state score",
+    "implemented_feature": "PRIMARY_W = 300 only",
+    "original_module": "src/dlr_p3/evaluate.py",
+    "original_function": "build_rows",
+    "status": "IMPLEMENTED_PARTIAL"
+  },
+  {
+    "requested_feature": "seven distances and four depth normalizations",
+    "implemented_feature": "state score uses dist_100 start depth",
+    "original_module": "src/dlr_p3/evaluate.py",
+    "original_function": "build_rows",
+    "status": "IMPLEMENTED_PARTIAL"
+  },
+  {
+    "requested_feature": "absorption without a one-sided contradiction",
+    "implemented_feature": "downward_impact = max(-price_return, 0)",
+    "original_module": "src/dlr_p3/measure.py",
+    "original_function": "directional_impact",
+    "status": "METHODOLOGICAL_LIMITATION"
+  },
+  {
+    "requested_feature": "replenishment with separation",
+    "implemented_feature": "count >= 1, true in every scored 5-minute window",
+    "original_module": "src/dlr_p3/evaluate.py",
+    "original_function": "build_rows",
+    "status": "METHODOLOGICAL_LIMITATION"
+  },
+  {
+    "requested_feature": "H1 and H6 as different developments",
+    "implemented_feature": "H1-A and H6-A are the same predicate",
+    "original_module": "src/dlr_p3/measure.py",
+    "original_function": "hypothesis_flags",
+    "status": "METHODOLOGICAL_LIMITATION"
+  },
+  {
+    "requested_feature": "event-level first passage",
+    "implemented_feature": "published labels use the 1-second mid",
+    "original_module": "src/dlr_p3/evaluate.py",
+    "original_function": "_future",
+    "status": "IMPLEMENTED_PARTIAL"
+  },
+  {
+    "requested_feature": "canonical OPI",
+    "implemented_feature": "compute_opi_metrics",
+    "original_module": "orderflow_price_impact_v1.py",
+    "original_function": "compute_opi_metrics",
+    "status": "IMPLEMENTED_VERIFIED"
+  },
+  {
+    "requested_feature": "causal book split",
+    "implemented_feature": "decompose_side",
+    "original_module": "src/dlr_p2b/decomposition.py",
+    "original_function": "decompose_side",
+    "status": "IMPLEMENTED_VERIFIED"
+  }
+]

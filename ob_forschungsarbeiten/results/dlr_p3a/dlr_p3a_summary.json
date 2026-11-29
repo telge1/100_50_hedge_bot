@@ -1,0 +1,94 @@
+{
+  "status": "DLR_P3A_EXPLORATORY_CANDIDATES_FOUND",
+  "reason": "At least one feature passed the frozen rule.",
+  "peak_kb": 373796,
+  "candidates": [
+    {
+      "feature": "bin_600_300_signed",
+      "family": "PRICE_VOLATILITY",
+      "effect_direction": "higher_before_UP_FIRST",
+      "day_1_d": 0.6358502955879789,
+      "day_2_d": 0.8442336972481436,
+      "day_1_n": [
+        28,
+        12
+      ],
+      "day_2_n": [
+        28,
+        23
+      ],
+      "min_abs_d": 0.6358502955879789
+    },
+    {
+      "feature": "w30_total",
+      "family": "TRADE_FLOW",
+      "effect_direction": "higher_before_DOWN_FIRST",
+      "day_1_d": -0.49792668099999393,
+      "day_2_d": -0.752004330813712,
+      "day_1_n": [
+        28,
+        12
+      ],
+      "day_2_n": [
+        28,
+        23
+      ],
+      "min_abs_d": 0.49792668099999393
+    },
+    {
+      "feature": "bin_900_600_rel_sell",
+      "family": "DEPTH_NORMALIZED_PRESSURE",
+      "effect_direction": "higher_before_DOWN_FIRST",
+      "day_1_d": -0.30567763332027326,
+      "day_2_d": -0.8172760537330116,
+      "day_1_n": [
+        28,
+        11
+      ],
+      "day_2_n": [
+        27,
+        23
+      ],
+      "min_abs_d": 0.30567763332027326
+    },
+    {
+      "feature": "bin_900_600_sell",
+      "family": "TRADE_FLOW",
+      "effect_direction": "higher_before_DOWN_FIRST",
+      "day_1_d": -0.30068327497518216,
+      "day_2_d": -0.8127100858543839,
+      "day_1_n": [
+        28,
+        11
+      ],
+      "day_2_n": [
+        27,
+        23
+      ],
+      "min_abs_d": 0.30068327497518216
+    },
+    {
+      "feature": "w180_d025_rel_sell_start",
+      "family": "DEPTH_NORMALIZED_PRESSURE",
+      "effect_direction": "higher_before_DOWN_FIRST",
+      "day_1_d": 0.23569774214850311,
+      "day_2_d": -0.6377803637681926,
+      "day_1_n": [
+        27,
+        12
+      ],
+      "day_2_n": [
+        28,
+        23
+      ],
+      "min_abs_d": 0.23569774214850311
+    }
+  ],
+  "effect_rows": 32880,
+  "prior_abs_d": {
+    "2026-11-27": 0.5752687466167403,
+    "2026-11-26": 0.07297498334503272
+  },
+  "volatility_features": 80,
+  "artifact_bytes": 32979825
+}

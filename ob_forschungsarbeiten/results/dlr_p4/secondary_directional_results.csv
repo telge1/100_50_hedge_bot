@@ -1,0 +1,2 @@
+valid_sample_count,positive_outcome_count,negative_outcome_count,brier_score,log_loss,mean_predicted_probability,observed_event_probability,roc_auc,precision_recall_auc,neither_share_of_all_validation_rows,note
+1243,610,633,0.25156306477961776,0.6980837943419146,0.47662635638631906,0.4907481898632341,0.5254862352057598,0.5131310473156863,0.29334849346219444,Direction metrics are conditional on a reached side. They are not an unconditional hit rate.

@@ -1,0 +1,157 @@
+{
+  "M0": {
+    "calibration_sample_count": 889,
+    "canonical_source_modules": {
+      "book_decomposition": "src/dlr_p2b decomposition via pass_day.prepare_side, limits, band_notional, decompose_side",
+      "cvd": "research_charts/orderflow_indicators.py apply_cvd, called by src/dlr_p3a/analyze.py cvd_line",
+      "first_passage": "src/dlr_p3a/analyze.py scan_distances and _carry",
+      "not_copied": "No OPI, CVD or book reconstruction was reimplemented.",
+      "opi": "research_charts/orderflow_price_impact_v1.py compute_opi_metrics, called only for the 15-minute window",
+      "orderbook_replay": "src/dlr_p3a/pass_day.py stream, which calls src/dlr_p2/replay.py _apply and ResearchBook",
+      "trades": "src/dlr_p3/series.py load_trade_tape"
+    },
+    "dropped_constant_features": [],
+    "feature_count": 0,
+    "feature_names": []
+  },
+  "M1": {
+    "calibration_sample_count": 889,
+    "canonical_source_modules": {
+      "book_decomposition": "src/dlr_p2b decomposition via pass_day.prepare_side, limits, band_notional, decompose_side",
+      "cvd": "research_charts/orderflow_indicators.py apply_cvd, called by src/dlr_p3a/analyze.py cvd_line",
+      "first_passage": "src/dlr_p3a/analyze.py scan_distances and _carry",
+      "not_copied": "No OPI, CVD or book reconstruction was reimplemented.",
+      "opi": "research_charts/orderflow_price_impact_v1.py compute_opi_metrics, called only for the 15-minute window",
+      "orderbook_replay": "src/dlr_p3a/pass_day.py stream, which calls src/dlr_p2/replay.py _apply and ResearchBook",
+      "trades": "src/dlr_p3/series.py load_trade_tape"
+    },
+    "dropped_constant_features": [],
+    "feature_count": 6,
+    "feature_names": [
+      "previous_price_range_5m",
+      "previous_price_range_15m",
+      "realized_volatility_5m",
+      "realized_volatility_15m",
+      "absolute_price_return_5m",
+      "absolute_price_return_15m"
+    ]
+  },
+  "M2": {
+    "calibration_sample_count": 889,
+    "canonical_source_modules": {
+      "book_decomposition": "src/dlr_p2b decomposition via pass_day.prepare_side, limits, band_notional, decompose_side",
+      "cvd": "research_charts/orderflow_indicators.py apply_cvd, called by src/dlr_p3a/analyze.py cvd_line",
+      "first_passage": "src/dlr_p3a/analyze.py scan_distances and _carry",
+      "not_copied": "No OPI, CVD or book reconstruction was reimplemented.",
+      "opi": "research_charts/orderflow_price_impact_v1.py compute_opi_metrics, called only for the 15-minute window",
+      "orderbook_replay": "src/dlr_p3a/pass_day.py stream, which calls src/dlr_p2/replay.py _apply and ResearchBook",
+      "trades": "src/dlr_p3/series.py load_trade_tape"
+    },
+    "dropped_constant_features": [],
+    "feature_count": 16,
+    "feature_names": [
+      "previous_price_range_5m",
+      "previous_price_range_15m",
+      "realized_volatility_5m",
+      "realized_volatility_15m",
+      "absolute_price_return_5m",
+      "absolute_price_return_15m",
+      "total_trade_notional_1m",
+      "total_trade_notional_5m",
+      "total_trade_notional_15m",
+      "trade_count_1m",
+      "trade_count_5m",
+      "trade_count_15m",
+      "sell_trade_count_1m",
+      "buy_trade_count_15m",
+      "buy_notional_lag_10m_to_5m",
+      "sell_notional_lag_15m_to_10m"
+    ]
+  },
+  "M3": {
+    "calibration_sample_count": 889,
+    "canonical_source_modules": {
+      "book_decomposition": "src/dlr_p2b decomposition via pass_day.prepare_side, limits, band_notional, decompose_side",
+      "cvd": "research_charts/orderflow_indicators.py apply_cvd, called by src/dlr_p3a/analyze.py cvd_line",
+      "first_passage": "src/dlr_p3a/analyze.py scan_distances and _carry",
+      "not_copied": "No OPI, CVD or book reconstruction was reimplemented.",
+      "opi": "research_charts/orderflow_price_impact_v1.py compute_opi_metrics, called only for the 15-minute window",
+      "orderbook_replay": "src/dlr_p3a/pass_day.py stream, which calls src/dlr_p2/replay.py _apply and ResearchBook",
+      "trades": "src/dlr_p3/series.py load_trade_tape"
+    },
+    "dropped_constant_features": [],
+    "feature_count": 21,
+    "feature_names": [
+      "previous_price_range_5m",
+      "previous_price_range_15m",
+      "realized_volatility_5m",
+      "realized_volatility_15m",
+      "absolute_price_return_5m",
+      "absolute_price_return_15m",
+      "total_trade_notional_1m",
+      "total_trade_notional_5m",
+      "total_trade_notional_15m",
+      "trade_count_1m",
+      "trade_count_5m",
+      "trade_count_15m",
+      "sell_trade_count_1m",
+      "buy_trade_count_15m",
+      "buy_notional_lag_10m_to_5m",
+      "sell_notional_lag_15m_to_10m",
+      "absolute_trade_imbalance_5m",
+      "absolute_trade_imbalance_15m",
+      "cvd_change_5m",
+      "cvd_change_15m",
+      "canonical_opi_15m"
+    ]
+  },
+  "M4": {
+    "calibration_sample_count": 889,
+    "canonical_source_modules": {
+      "book_decomposition": "src/dlr_p2b decomposition via pass_day.prepare_side, limits, band_notional, decompose_side",
+      "cvd": "research_charts/orderflow_indicators.py apply_cvd, called by src/dlr_p3a/analyze.py cvd_line",
+      "first_passage": "src/dlr_p3a/analyze.py scan_distances and _carry",
+      "not_copied": "No OPI, CVD or book reconstruction was reimplemented.",
+      "opi": "research_charts/orderflow_price_impact_v1.py compute_opi_metrics, called only for the 15-minute window",
+      "orderbook_replay": "src/dlr_p3a/pass_day.py stream, which calls src/dlr_p2/replay.py _apply and ResearchBook",
+      "trades": "src/dlr_p3/series.py load_trade_tape"
+    },
+    "dropped_constant_features": [],
+    "feature_count": 27,
+    "feature_names": [
+      "previous_price_range_5m",
+      "previous_price_range_15m",
+      "realized_volatility_5m",
+      "realized_volatility_15m",
+      "absolute_price_return_5m",
+      "absolute_price_return_15m",
+      "total_trade_notional_1m",
+      "total_trade_notional_5m",
+      "total_trade_notional_15m",
+      "trade_count_1m",
+      "trade_count_5m",
+      "trade_count_15m",
+      "sell_trade_count_1m",
+      "buy_trade_count_15m",
+      "buy_notional_lag_10m_to_5m",
+      "sell_notional_lag_15m_to_10m",
+      "absolute_trade_imbalance_5m",
+      "absolute_trade_imbalance_15m",
+      "cvd_change_5m",
+      "cvd_change_15m",
+      "canonical_opi_15m",
+      "observed_bid_replenishment_notional_5m",
+      "observed_ask_replenishment_notional_5m",
+      "observed_total_replenishment_notional_lag_5m_to_3m",
+      "bid_book_change_5m",
+      "ask_book_change_5m",
+      "total_book_change_5m"
+    ]
+  },
+  "notes": {
+    "canonical_opi_15m_used": true,
+    "canonical_opi_5m": "NOT_AVAILABLE",
+    "common_validation_sample": 1759,
+    "m4_equals_m3_plus_orderbook_features": true
+  }
+}

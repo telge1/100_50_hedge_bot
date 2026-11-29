@@ -1,0 +1,17 @@
+{
+  "generated_at_utc": "2026-11-29T16:23:00.510099+00:00",
+  "repositories": [
+    {
+      "name": "pools+ob+delta_bot",
+      "path": "/home/telgenbuescher/projects/pools+ob+delta_bot",
+      "branch": "pools-ob-delta-bot",
+      "status_line_count": 1121,
+      "uncommitted": true,
+      "log5": "6cf36153 checkpoint: preserve publisher import closure missing from the pools disk candidate\n8e60772d checkpoint: preserve live multi-coin publishers and PD1 scope modules\nb794a247 docs(mc-alert-p3): final recovery checkpoint and push verification\n230f7713 docs(research): finalize MC-ALERT integration and recovery checkpoint\n3cf6449f docs(mc-baseline-02): full live recovery checkpoint and backup map",
+      "remote": "origin\tgit@github.com:telge1/100_50_hedge_bot.git (fetch)\norigin\tgit@github.com:telge1/100_50_hedge_bot.git (push)"
+    }
+  ],
+  "recovery_checkpoint_recommended": true,
+  "feature_branch_recommended": true,
+  "notes": "Do not commit audit artifacts until user requests; working tree dirty on dashboard/research."
+}

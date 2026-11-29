@@ -1,0 +1,16 @@
+{
+  "calibration_days_completed": 10,
+  "current_phase": "COMPLETE",
+  "current_step_note": "REPLAY_RUNNING at COMPLETE is a stale last-step field; all 30 day checkpoints are DAY_COMPLETE.",
+  "current_step_reported": "REPLAY_RUNNING",
+  "error_count": 0,
+  "pipeline_status": "COMPLETE",
+  "stale_fields_detected": [
+    "current_step",
+    "technical_status_in_state"
+  ],
+  "technical_status_in_state": "DLR_P4_INCOMPLETE",
+  "technical_status_in_summary": "DLR_P4_VALIDATION_COMPLETE_WITH_LIMITATIONS",
+  "validation_days_completed": 20,
+  "worker_alive_at_audit": false
+}

@@ -1,0 +1,29 @@
+{
+  "phase": "DLR-P2B",
+  "symbol": "DOGEUSDT",
+  "day_utc": "2026-11-27",
+  "canonical_reconstruction": {
+    "book": "src/dlr_p2/book.py ResearchBook.apply_snapshot / apply_delta",
+    "parser": "src/dlr_p2/parse.py iter_archive",
+    "tick_bounds": "src/dlr_p2/resistance.py _bounds",
+    "clock": "cts < second start, same as DLR-P2 START_OF_SECOND",
+    "not_reimplemented": true
+  },
+  "decomposition": {
+    "total": "R(B1,W1) - R(B0,W0)",
+    "window_shift": "R(B0,W1) - R(B0,W0)",
+    "book_change": "R(B1,W1) - R(B0,W1)",
+    "identity": "total = window_shift + book_change",
+    "convention_note": "Exact additive split in this order. Not the only way to assign simultaneous effects."
+  },
+  "heatmap": {
+    "full_day": "book state at the start of each 30-second bin, not an average",
+    "detail": "book state at every second start",
+    "unobserved": "outside the visible bid-ask span, masked, not drawn as zero",
+    "observed_empty_tick": "inside the span but absent from the level map"
+  },
+  "decluster_seconds": 60,
+  "decluster_rule": "Keep the larger absolute book-change and drop later events within 60 seconds. Fixed before any return is computed.",
+  "trade_source": "normalized ClickHouse export, not raw Bybit payloads",
+  "no_strategy_thresholds": true
+}

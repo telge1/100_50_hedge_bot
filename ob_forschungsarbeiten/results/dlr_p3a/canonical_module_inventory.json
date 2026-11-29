@@ -1,0 +1,10 @@
+{
+  "book": "src/dlr_p2/book.py ResearchBook via src/dlr_p2/replay.py _apply",
+  "resistance": "src/dlr_p2b/decomposition.py band_notional and limits",
+  "split": "src/dlr_p2b/decomposition.py decompose_side. Total = window shift + book change.",
+  "opi": "backtester/short/dashboard/research_charts/orderflow_price_impact_v1.py compute_opi_metrics",
+  "cvd": "backtester/short/dashboard/research_charts/orderflow_indicators.py apply_cvd on one-second bars",
+  "price_ma": "NOT_AVAILABLE",
+  "absolute_order_lifetime": "METHODOLOGICAL_LIMITATION. The archive has aggregated levels, not order ids.",
+  "pools_and_market_structure": "Not used in the fingerprint groups."
+}

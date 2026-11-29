@@ -1,0 +1,74 @@
+{
+  "recommended": {
+    "id": "collector_mid_ring_api",
+    "label": "NEW_COMPONENT_REQUIRED + REUSABLE",
+    "location": "orderbook_analyse.orderbook_v2_live (inside existing WS handler)",
+    "rationale": [
+      "Single FullBookState already receives every delta",
+      "No extra Bybit connection",
+      "Avoids 2s HTTP poll + 429 pressure from per-pane level fetches",
+      "Independent of browser throttling"
+    ],
+    "steps": [
+      "Sample FullBookState.mid() once per UTC second per active symbol",
+      "Ring buffer length >= 901 valid seconds",
+      "Import or duplicate-free call into dlr_p4.features._range_vol semantics",
+      "Apply frozen DOGE scaler+coef OR per-symbol future models",
+      "Expose read-only Unix op or FastAPI route /api/research/market-activity"
+    ]
+  },
+  "not_recommended": [
+    {
+      "id": "frontend_ob1000_poll",
+      "reason": "2s snapshot has no history; reconstructing 901 points from polls is wrong semantics and amplifies 429"
+    },
+    {
+      "id": "second_collector_process",
+      "reason": "Duplicates WS and RAM book"
+    },
+    {
+      "id": "candles_warmup_substitute",
+      "reason": "P5A: worse RV vs mid; breaks frozen feature definition"
+    },
+    {
+      "id": "orderbook_features_1s_v2",
+      "reason": "Different product (OB200), not full-book mid series"
+    }
+  ],
+  "optional": [
+    {
+      "id": "persistent_mid_1s_table",
+      "when": "future historical research without archives",
+      "size_theory_per_symbol_per_day_bytes": 4193280,
+      "schema_sketch": ["timestamp_utc", "symbol", "best_bid", "best_ask", "mid_price", "data_quality_status"]
+    },
+    {
+      "id": "chart_overlay",
+      "poll_s": "15-60",
+      "note": "Display only; computation stays backend"
+    }
+  ],
+  "files_touch_later_implementation": {
+    "new_or_extend": [
+      "orderbook_analyse/.../on_demand_full.py or dedicated mid_sampler.py",
+      "orderbook_analyse/.../on_demand_socket.py (new operation)",
+      "backtester/short/dashboard/research_charts/api.py (read route)",
+      "backtester/short/dashboard/static/js/research/research_charts.js (overlay optional)"
+    ],
+    "must_not_change_without_review": [
+      "Frozen P4 configs and research outcomes",
+      "Bybit delta parser core",
+      "LeaseManager acquire/release protocol",
+      "Trading entry watchers, PD1, OPI, CVD collectors"
+    ]
+  },
+  "backend_vs_frontend": {
+    "decision": "backend",
+    "reasons": [
+      "Continuous sampling",
+      "Shared across panes",
+      "No timer throttling",
+      "Rate-limit safe"
+    ]
+  }
+}

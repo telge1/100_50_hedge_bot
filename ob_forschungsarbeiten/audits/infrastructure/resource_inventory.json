@@ -1,0 +1,61 @@
+{
+  "generated_at_utc": "2026-11-28T15:01:30.051011+00:00",
+  "label": "SNAPSHOT",
+  "loadavg": "3.32 3.35 2.36",
+  "mem_total_kib": 18410368,
+  "mem_available_kib": 6566428,
+  "swap_total_kib": 2097148,
+  "swap_free_kib": 24844,
+  "disk_avail": "151G of 916G on /dev/sda2, 83% used",
+  "clickhouse": {
+    "pid": 1572,
+    "rss_kib_at_snapshot": 992232,
+    "memory_limit_observed_gib": 6.44,
+    "fresh_trade_query": "killed by code 241"
+  },
+  "btc_pd1_worker": {
+    "pid": 3111246,
+    "elapsed": "6:01:54",
+    "cpu_percent": 86.7,
+    "rss_kib": 956964,
+    "state": "Rl",
+    "do_not_stop": true
+  },
+  "collectors": [
+    {
+      "pid": 2350340,
+      "role": "bybit 1m + public trades",
+      "port": 8787
+    },
+    {
+      "pid": 169835,
+      "role": "XAU 1m",
+      "port": 8788
+    },
+    {
+      "pid": 2226456,
+      "role": "QNT 1m",
+      "port": 8789
+    },
+    {
+      "pid": 2228739,
+      "role": "orderbook ram-only",
+      "mode": "ram-only"
+    }
+  ],
+  "local_orderbook_shadow_bytes_du": {
+    "ob200_v3": "3.8G",
+    "ob1000_v1": "14G",
+    "full_ob_v1": "6.0G",
+    "full_ob_edge_flight_recorder": "1.6G",
+    "full_ob_capacity_v1": "49M",
+    "full_ob_cache_bridge_dumps": "8.9M"
+  },
+  "later_dlr_estimates": {
+    "label": "ESTIMATE",
+    "raw_doge_2026_orderbook_zip_gib_if_four_day_mean_holds": 16.06,
+    "raw_full_history_not_a_point_estimate": "Sampled days 26 MB to 370 MB. 1410 days times an unmeasured mean.",
+    "derived_1s_feature_row_illustration": "One row per second for 331 days is about 28.6 million rows. At 200 bytes that is about 5.7 GB before compression. A 1-minute curve is about 60 times smaller.",
+    "do_not_start_bulk_download_now": "151G free, ClickHouse already at its memory cap, BTC PD1 worker using about 1 GB RSS and 87% of one core."
+  }
+}

@@ -1,0 +1,118 @@
+{
+  "phase": "DLR-P3",
+  "role": "Definitions fixed before any 15-minute outcome is scored. Not a trading parameter set.",
+  "symbol": "DOGEUSDT",
+  "market": "linear perpetual",
+  "days": ["2026-11-26", "2026-11-27"],
+  "day_roles": "Both days were already used in DLR-P2C. They are development and exploration data, not untouched out-of-sample data.",
+  "primary": {
+    "observation_window_s": 300,
+    "information_delay_s": 5,
+    "future_horizon_s": 900,
+    "decision_grid_s": 60,
+    "status_grid": "non_overlapping_future_windows_900s",
+    "resistance_distance": "100",
+    "first_passage_distance": 0.005,
+    "pressure_resistance_timing": "start_of_observation_window"
+  },
+  "observation_windows_s": [30, 60, 180, 300, 900],
+  "delays_s": [0, 1, 5, 10, 30],
+  "horizons_s": [300, 600, 900, 1800],
+  "first_passage_distances": [0.0025, 0.005, 0.01],
+  "flat_rule": "A price move is FLAT when the absolute mid change is at most 2 ticks of 0.00001. Same rule as DLR-P2C. Fixed before scoring.",
+  "percentile_bins": {
+    "LOW": "value <= P25",
+    "NORMAL": "P25 < value < P75",
+    "HIGH": "P75 <= value < P95",
+    "EXTREME": "value >= P95",
+    "high_for_hypotheses": "HIGH or EXTREME"
+  },
+  "causal_calibration": {
+    "minimum_prior_decision_points": 60,
+    "source": "Expanding set of earlier 60-second decision points on the same day. The current point and every later point are excluded. The 900-second status sample uses these past-only thresholds and does not estimate them from its own future.",
+    "insufficient_label": "INSUFFICIENT_CALIBRATION_HISTORY",
+    "no_full_day_normalization_in_the_causal_label": true
+  },
+  "retrospective_label": "RETROSPECTIVE_FULL_DAY_NOT_LIVE",
+  "volume_gate_usdt": 1000,
+  "volume_gate_source": "Same absolute-delta gate as compute_opi_metrics (MIN_ABS_DELTA_USDT = 1000). Below it, impact efficiency is invalid, not a large number. Zero notional is invalid, not infinity. No epsilon is added to a denominator.",
+  "opi": {
+    "module": "backtester/short/dashboard/research_charts/orderflow_price_impact_v1.py",
+    "function": "compute_opi_metrics",
+    "windows_allowed_by_the_live_loader": [15, 30, 60],
+    "use": "The pure function is called. The live loader is not called and does not read ClickHouse in this phase."
+  },
+  "replenishment": {
+    "band": "1.00 percent inclusive limit from the canonical _bounds",
+    "drop": "Mutually observed fixed tick, new qty <= 50 percent of previous qty, previous qty > 0",
+    "complete": "Later mutually observed qty >= 80 percent of the pre-drop qty, within 300 seconds, level stayed observable",
+    "feature_time": "Only completions whose completion second is inside [T-W, T)",
+    "meaning": "Observed refill of aggregated size. Not an order identity and not a cancel-versus-trade split."
+  },
+  "hypotheses": {
+    "H1": "Bullish absorption. Prior down move, then possibly up.",
+    "H2": "Bearish absorption. Prior up move, then possibly down.",
+    "H3": "Bullish exhaustion context. Prior down move losing sell pressure and downward progress. A reversal is not required by the wording.",
+    "H4": "Bearish exhaustion context. Mirror of H3.",
+    "H5": "Bullish continuation.",
+    "H6": "Bearish continuation."
+  },
+  "variants": {
+    "H1-A": "prior down AND relative sell pressure at 1 percent is high",
+    "H1-B": "H1-A AND downward price impact is low",
+    "H1-C": "H1-B AND at least one completed bid replenishment in the observation window",
+    "H1-D": "H1-B AND ask resistance at 1 percent ends below its start",
+    "H2-A": "prior up AND relative buy pressure at 1 percent is high",
+    "H2-B": "H2-A AND upward price impact is low",
+    "H2-C": "H2-B AND at least one completed ask replenishment",
+    "H2-D": "H2-B AND bid resistance ends below its start",
+    "H3-A": "prior down AND second-half sell notional < first-half sell notional",
+    "H3-B": "H3-A AND second-half downward impact < first-half downward impact",
+    "H3-C": "H3-B AND second-half sell impact efficiency < first-half, both valid",
+    "H3-D": "H3-B AND bid resistance ends above its start",
+    "H4-A": "prior up AND second-half buy notional < first-half buy notional",
+    "H4-B": "H4-A AND second-half upward impact < first-half upward impact",
+    "H4-C": "H4-B AND second-half buy impact efficiency < first-half, both valid",
+    "H4-D": "H4-B AND ask resistance ends above its start",
+    "H5-A": "prior up AND relative buy pressure is high",
+    "H5-B": "H5-A AND buy impact efficiency is high",
+    "H5-C": "H5-B AND ask resistance ends below its start",
+    "H5-D": "H5-B AND summed ask book-change is negative",
+    "H6-A": "prior down AND relative sell pressure is high",
+    "H6-B": "H6-A AND sell impact efficiency is high",
+    "H6-C": "H6-B AND bid resistance ends below its start",
+    "H6-D": "H6-B AND summed bid book-change is negative"
+  },
+  "status_rule": {
+    "grid": "step 900 seconds, forward, first eligible, no selection by future return or by event size",
+    "minimum_valid_cases_per_day": 20,
+    "lift_percentage_points": 10,
+    "bullish_outcome": "UPPER_FIRST probability at plus or minus 0.50 percent",
+    "bearish_outcome": "LOWER_FIRST probability at plus or minus 0.50 percent",
+    "comparison": "Same-grid decisions with the same prior direction and a valid first-passage label. Matched controls are reported separately and do not replace this comparison.",
+    "support_requires": "The directional probability exceeds that comparison by at least 10 percentage points on both days, and each day has at least 20 valid cases.",
+    "one_day_only": "MIXED_RESULTS",
+    "too_few_cases": "INSUFFICIENT_DATA",
+    "neither_day": "NO_OBSERVED_SUPPORT",
+    "overlapping_minute_grid_cannot_upgrade_the_status": true
+  },
+  "matched_controls": {
+    "seed": 20261128,
+    "same_prior_direction": true,
+    "return_tolerance_percentage_points": 0.1,
+    "volatility_ratio": [0.5, 2.0],
+    "trade_notional_ratio": [0.5, 2.0],
+    "spread_tolerance_ticks": 1,
+    "hour_tolerance": 2,
+    "minimum_separation_s": 900,
+    "exclude_the_state_under_test": true,
+    "no_future_returns_in_the_match": true
+  },
+  "forensic_case": {
+    "source": "results/dlr_p2b/crash_forensics.json utc 2026-11-27T14:39:00Z, 30-second bucket",
+    "window": "[2026-11-27T14:39:00Z, 2026-11-27T14:39:30Z)",
+    "role": "Retrospective diagnosis. Not an independent forecast."
+  },
+  "no_threshold_search_on_future_returns": true,
+  "no_new_downloads": true
+}

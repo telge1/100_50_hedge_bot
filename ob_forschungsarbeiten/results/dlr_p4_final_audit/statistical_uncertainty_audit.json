@@ -1,0 +1,77 @@
+{
+  "independent_m3_vs_m4_bootstrap": {
+    "high": -0.006020663030663899,
+    "includes_zero": false,
+    "iterations": 10000,
+    "low": -0.03311849408697845,
+    "mean": -0.017441451620038746
+  },
+  "independent_metric_recomputation_match": true,
+  "iterations": 10000,
+  "method": "day_cluster_bootstrap on paired validation rows",
+  "seed": 20261129,
+  "stored_incremental_orderbook": {
+    "absolute_brier": -0.017437240512306496,
+    "brier_high": -0.006020663030663899,
+    "brier_includes_zero": false,
+    "brier_low": -0.03311849408697845,
+    "log_loss_contradicts": true,
+    "log_loss_difference": -0.04050147875778575,
+    "pr_auc_definition": "sklearn.metrics.average_precision_score",
+    "pr_auc_m3": 0.8970601577978623,
+    "pr_auc_m4": 0.8965784505481479,
+    "relative_brier": -0.10411552850683271,
+    "roc_auc_m3": 0.7802640523364952,
+    "roc_auc_m4": 0.77786924607258
+  },
+  "stored_paired_comparison": [
+    {
+      "base": "M0",
+      "brier_difference": "0.08039282883127313",
+      "brier_high": "0.0988416067438189",
+      "brier_includes_zero": "False",
+      "brier_low": "0.06265236386700702",
+      "log_loss_difference": "0.1902633588931147",
+      "log_loss_high": "0.23715685662572544",
+      "log_loss_includes_zero": "False",
+      "log_loss_low": "0.14418993079630027",
+      "new": "M1"
+    },
+    {
+      "base": "M1",
+      "brier_difference": "-0.0023245913604567725",
+      "brier_high": "-0.00042807140269505376",
+      "brier_includes_zero": "False",
+      "brier_low": "-0.0043505359139663245",
+      "log_loss_difference": "-0.005068965350415411",
+      "log_loss_high": "-0.0006759548930837093",
+      "log_loss_includes_zero": "False",
+      "log_loss_low": "-0.009705057066310308",
+      "new": "M2"
+    },
+    {
+      "base": "M2",
+      "brier_difference": "-4.7961632582536073e-05",
+      "brier_high": "0.0009688756117476701",
+      "brier_includes_zero": "True",
+      "brier_low": "-0.0011626010137636927",
+      "log_loss_difference": "-0.00034130766355645995",
+      "log_loss_high": "0.002311694591401749",
+      "log_loss_includes_zero": "True",
+      "log_loss_low": "-0.003235610201325685",
+      "new": "M3"
+    },
+    {
+      "base": "M3",
+      "brier_difference": "-0.017441451620038746",
+      "brier_high": "-0.006020663030663899",
+      "brier_includes_zero": "False",
+      "brier_low": "-0.03311849408697845",
+      "log_loss_difference": "-0.04050147875778575",
+      "log_loss_high": "-0.012492834038402085",
+      "log_loss_includes_zero": "False",
+      "log_loss_low": "-0.07670867208937453",
+      "new": "M4"
+    }
+  ]
+}

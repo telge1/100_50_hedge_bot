@@ -1,0 +1,38 @@
+{
+  "source_file": "ob_forschungsarbeiten/src/dlr_p2b/summarize.py",
+  "functions": [
+    "largest_events",
+    "_event_row",
+    "_decluster",
+    "_window_stat",
+    "attach_paths"
+  ],
+  "call_chain": [
+    "pass_day.stream_day stores book_bid[idx] for the change from the book at idx-1 to the book at idx",
+    "largest_events selects the 20 most negative or positive book_change values per side",
+    "_event_row sets from_idx = idx - 1 and mid_before = mid[from_idx]",
+    "_decluster sorts by absolute book_change and drops events within 60 seconds, inside one category",
+    "_window_stat forward return is mid[from_idx + h] / mid[from_idx] - 1"
+  ],
+  "imports": [
+    "src.dlr_p2.book.ResearchBook",
+    "src.dlr_p2.parse.iter_archive",
+    "src.dlr_p2.replay._apply",
+    "src.dlr_p2.resistance._bounds via src.dlr_p2b.decomposition"
+  ],
+  "event_start": "T0 = from_utc = the second that contains the deltas. Book B0 is the book at the start of T0.",
+  "event_end": "T1 = T0 + 1 second. Book B1 is the book at the start of T1. The change is first known at T1.",
+  "mid_before": "mid of B0, at T0.",
+  "original_future_return": "Starts at T0, so it includes the concurrent move from T0 to T1 and ends at T0+h, which is only h-1 seconds after T1.",
+  "not_a_hidden_future_book": "The book feature itself uses only B0 and B1. The timing error is in the return base and the window, not in the liquidity feature.",
+  "reproduction": {
+    "events": 75,
+    "unique_t0": 74,
+    "inside_crash_14_15_15_15": 33,
+    "max_abs_diff_vs_p2b_csv": 0.0,
+    "p2b_returns_reproduced": true,
+    "original_reference": "P2B post_h uses mid[T0+h] / mid[T0] - 1. T0 is from_utc, one second before the book change is known.",
+    "corrected_reference": "Future_Return(h) uses mid[T1+h] / mid[T1] - 1. T1 = T0 + 1.",
+    "context_rule": "10s return ending at T0. FLAT if abs(change) <= 2 ticks. Fixed before scoring future returns."
+  }
+}

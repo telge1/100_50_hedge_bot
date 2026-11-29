@@ -1,0 +1,11 @@
+{
+  "window": "[2026-11-27T14:39:00Z, 2026-11-27T14:39:30Z)",
+  "sell_notional": 2153089.9268200006,
+  "buy_notional": null,
+  "stored_sell_notional": 2153089.92682,
+  "note": "Retrospective diagnosis of the already known 30-second window. Not a forecast proof.",
+  "sell_minus_stored": 4.656612873077393e-10,
+  "reference_after_5s": 0.057575,
+  "upper_050": 0.057862874999999994,
+  "lower_050": 0.057287125
+}

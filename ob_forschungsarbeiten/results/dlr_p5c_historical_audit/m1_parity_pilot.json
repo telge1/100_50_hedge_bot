@@ -1,0 +1,20 @@
+{
+  "pilot_scope": "2026-09-25 DOGEUSDT — single full calendar day in orderbook_features_1s_v2",
+  "mid_source": "orderbook_analysis.orderbook_features_1s_v2.mid_price (depth=200, is_valid=1)",
+  "rows_in_day": 86400,
+  "finite_seconds": 86400,
+  "_range_vol_smoke_t4500": {
+    "previous_price_range_5m": 0.4321475625823412,
+    "realized_volatility_5m": 0.00011537389325352394,
+    "signed_return_5m_pct": -0.377813926641124
+  },
+  "semantic_gap_vs_p4_archive": {
+    "p4_mid": "pass_day.stream START_OF_SECOND from Bybit ob200 archive ticks",
+    "ch_mid": "collector LiveSecondClock 1s bucket aggregate from OB200 stream",
+    "risk": "Depth 200 vs full book; timing may differ from START_OF_SECOND",
+    "p4_window_in_ch": false
+  },
+  "m1_logistic": "_range_vol outputs are finite on full days; frozen M1 apply requires outcome column in apply_frozen — use manual scaling for score-only pilot",
+  "full_reconstruction_without_ob_replay": true,
+  "condition": "86400 valid mid_price seconds per UTC day"
+}

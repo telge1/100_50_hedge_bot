@@ -1,0 +1,66 @@
+{
+  "phase": "DLR-P3A",
+  "role": "Definitions fixed before fingerprint scoring. Exploratory discovery on two already used days. Not a trading rule.",
+  "days": ["2026-11-26", "2026-11-27"],
+  "day_roles": "Both days were already explored in DLR-P2C and DLR-P3. They are not untouched validation data.",
+  "observation_windows_s": [30, 60, 180, 300, 900],
+  "decision_grid_s": 60,
+  "grids": {
+    "minute": 60,
+    "five_minute": 300,
+    "non_overlapping_900": {"step_s": 900, "offset_s": 900}
+  },
+  "diagnostic_offsets_s": [0, 300],
+  "offset_rule": "Only offset 900 is eligible for a fingerprint candidate. Other offsets are diagnostic and cannot be chosen after seeing the effect.",
+  "delays_s": [0, 1, 5, 10, 30],
+  "primary_delay_s": 5,
+  "horizons_s": [300, 600, 900, 1800],
+  "primary_horizon_s": 900,
+  "first_passage_distances": [0.001, 0.002, 0.0025, 0.005, 0.0075, 0.01],
+  "exploratory_group_distance": 0.0025,
+  "p3_comparison_distance": 0.005,
+  "group_distance_note": "0.25 percent is the exploratory grouping distance because these two days contain more 0.25 percent moves than 0.50 percent moves. That choice uses already known frequencies. It is not an independent validation.",
+  "trend_rule": "Prior direction uses the 300-second signed mid return ending at T. FLAT when the absolute change is at most 2 ticks of 0.00001. Same flat rule as DLR-P2C. Not refit.",
+  "reversal_rule": "DOWN_THEN_UP is a subset of DOWN_FIRST: the lower 0.25 percent bound is touched first and the upper bound is touched later inside the same horizon. UP_THEN_DOWN is the mirror subset of UP_FIRST. These subsets are not added as a fourth disjoint group.",
+  "price_impact": {
+    "signed_return": "(mid[T] / mid[T-W] - 1) * 100",
+    "clipped_downward_impact": "retained only as a descriptive column named clipped_downward_impact. It is not used to define a state.",
+    "signed_impact": "signed_return / (total_notional / 1e6). Invalid when total_notional < 1000 USDT. No epsilon.",
+    "volume_gate_usdt": 1000,
+    "volume_gate_source": "MIN_ABS_DELTA_USDT of compute_opi_metrics"
+  },
+  "impact_residual": {
+    "estimated_from": "Median signed return of earlier minute decisions in the same expanding notional quintile. The current point is excluded.",
+    "minimum_past_in_bin": 20,
+    "insufficient_label": "INSUFFICIENT_CALIBRATION_HISTORY",
+    "uses_future_returns": false
+  },
+  "replenishment": {
+    "drop": "Mutually observed fixed tick, new qty * 2 <= old qty",
+    "complete": "Later qty * 5 >= pre-drop qty * 4, within 300 seconds, tick stayed observable",
+    "counting": "Each completion is one event. The same tick can complete more than once. summed_notional can count the same displayed size more than once. It is not net unique liquidity.",
+    "binary_rule_not_used_as_a_state": true
+  },
+  "candidate_rule": {
+    "comparison": "UP_FIRST versus DOWN_FIRST at 0.25 percent, delay 5 seconds, horizon 900 seconds, non-overlapping offset 900",
+    "minimum_per_group_per_day": 8,
+    "minimum_abs_cohens_d_both_days": 0.2,
+    "same_sign_of_median_difference_on_both_days": true,
+    "same_sign_after_excluding_2026_11_27_14:15_15:15": true,
+    "must_exceed_prior_return_abs_d_by": 0.05,
+    "volatility_features_are_not_direction_candidates": true,
+    "maximum_candidates": 5,
+    "if_none": "NO_REASONABLE_FINGERPRINT_CANDIDATE"
+  },
+  "crash_window_utc": ["2026-11-27T14:15:00Z", "2026-11-27T15:15:00Z"],
+  "matched_control": {
+    "same_prior_direction": true,
+    "distance": "Sum of absolute differences of prior 300-second return, realized volatility and log total notional, each divided by the sample standard deviation of that feature. The scales use the feature values only.",
+    "maximum_distance": 3.0,
+    "pairing": "Each UP_FIRST case takes the nearest unused DOWN_FIRST case. Order is the decision time. This is deterministic.",
+    "uses_future_returns_to_choose_neighbors": false
+  },
+  "no_threshold_search_on_future_returns": true,
+  "no_new_downloads": true,
+  "p3_results_not_overwritten": true
+}

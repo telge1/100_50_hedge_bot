@@ -1,0 +1,1062 @@
+{
+  "all_match": true,
+  "missing": [],
+  "rows": [
+    {
+      "from_utc": "2026-11-27T14:33:53Z",
+      "captured": true,
+      "ask": {
+        "p2a_total": 629199.98007,
+        "p2b_total": 629199.98007,
+        "abs_diff": 0.0,
+        "p2b_window_shift": -387.85992,
+        "p2b_book_change": 629587.83999,
+        "p2a_window_shift_other_convention": -387.85992,
+        "old_mid": 0.058085,
+        "new_mid": 0.058075,
+        "old_limit": 0.05866,
+        "new_limit": 0.05865,
+        "levels": [
+          {
+            "side": "ask",
+            "price": 0.05832,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 615113.98704,
+            "distance_bps": 42.18682737838919,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 76225.34808
+          },
+          {
+            "side": "ask",
+            "price": 0.05833,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -72734.36018,
+            "distance_bps": 43.90873869995666,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 121074.9977
+          },
+          {
+            "side": "ask",
+            "price": 0.05823,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 60483.32631,
+            "distance_bps": 26.689625484286772,
+            "present_prior_60s": 34,
+            "notional_60s_ago": null
+          },
+          {
+            "side": "ask",
+            "price": 0.05809,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 46857.89187,
+            "distance_bps": 2.5828669823506023,
+            "present_prior_60s": 0,
+            "notional_60s_ago": null
+          },
+          {
+            "side": "ask",
+            "price": 0.05821,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -30104.23286,
+            "distance_bps": 23.24580284115303,
+            "present_prior_60s": 29,
+            "notional_60s_ago": null
+          },
+          {
+            "side": "ask",
+            "price": 0.0586,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -30088.0528,
+            "distance_bps": 90.40034438226391,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 25571.282
+          },
+          {
+            "side": "ask",
+            "price": 0.05824,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -29442.59136,
+            "distance_bps": 28.411536805854233,
+            "present_prior_60s": 42,
+            "notional_60s_ago": 9591.07968
+          },
+          {
+            "side": "ask",
+            "price": 0.05855,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 27150.1034,
+            "distance_bps": 81.79078777442898,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 16576.676
+          }
+        ]
+      },
+      "bid": {
+        "p2a_total": 2215683.30967,
+        "p2b_total": 2215683.30967,
+        "abs_diff": 0.0,
+        "p2b_window_shift": 1522170.7625,
+        "p2b_book_change": 693512.54717,
+        "p2a_window_shift_other_convention": 1522170.7625,
+        "old_mid": 0.058085,
+        "new_mid": 0.058075,
+        "old_limit": 0.05751,
+        "new_limit": 0.0575,
+        "levels": [
+          {
+            "side": "bid",
+            "price": 0.0578,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 587489.4306,
+            "distance_bps": 47.35256134309159,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 3081.029
+          },
+          {
+            "side": "bid",
+            "price": 0.05788,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 223485.21416,
+            "distance_bps": 33.577270770555444,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 155015.54724
+          },
+          {
+            "side": "bid",
+            "price": 0.05795,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -105285.878,
+            "distance_bps": 21.52389151958676,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 110325.4418
+          },
+          {
+            "side": "bid",
+            "price": 0.05794,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 77574.18574,
+            "distance_bps": 23.245802841154227,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 43849.80316
+          },
+          {
+            "side": "bid",
+            "price": 0.05776,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 68581.336,
+            "distance_bps": 54.240206629359065,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 59434.00032
+          },
+          {
+            "side": "bid",
+            "price": 0.05785,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -68362.32845,
+            "distance_bps": 38.74300473525665,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 356327.6535
+          },
+          {
+            "side": "bid",
+            "price": 0.05791,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -60792.81771,
+            "distance_bps": 28.411536805854233,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 54727.61386
+          },
+          {
+            "side": "bid",
+            "price": 0.05806,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -28492.19022,
+            "distance_bps": 2.5828669823506023,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 75425.04928
+          }
+        ]
+      }
+    },
+    {
+      "from_utc": "2026-11-27T14:38:35Z",
+      "captured": true,
+      "ask": {
+        "p2a_total": -1414341.02098,
+        "p2b_total": -1414341.02098,
+        "abs_diff": 0.0,
+        "p2b_window_shift": 23151.97122,
+        "p2b_book_change": -1437492.9922,
+        "p2a_window_shift_other_convention": 23151.97122,
+        "old_mid": 0.057675,
+        "new_mid": 0.057695,
+        "old_limit": 0.05825,
+        "new_limit": 0.05827,
+        "levels": [
+          {
+            "side": "ask",
+            "price": 0.05792,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -590334.48288,
+            "distance_bps": 38.998180084928684,
+            "present_prior_60s": 50,
+            "notional_60s_ago": null
+          },
+          {
+            "side": "ask",
+            "price": 0.05794,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -382314.01918,
+            "distance_bps": 42.46468498136671,
+            "present_prior_60s": 53,
+            "notional_60s_ago": null
+          },
+          {
+            "side": "ask",
+            "price": 0.05791,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 226700.68237,
+            "distance_bps": 37.26492763671027,
+            "present_prior_60s": 48,
+            "notional_60s_ago": null
+          },
+          {
+            "side": "ask",
+            "price": 0.05787,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -178123.2813,
+            "distance_bps": 30.331917843833015,
+            "present_prior_60s": 42,
+            "notional_60s_ago": null
+          },
+          {
+            "side": "ask",
+            "price": 0.0579,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -160452.48,
+            "distance_bps": 35.53167518849065,
+            "present_prior_60s": 44,
+            "notional_60s_ago": null
+          },
+          {
+            "side": "ask",
+            "price": 0.05807,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 86611.52114,
+            "distance_bps": 64.99696680821447,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 66769.35056
+          },
+          {
+            "side": "ask",
+            "price": 0.05796,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -75635.65548,
+            "distance_bps": 45.931189877804734,
+            "present_prior_60s": 58,
+            "notional_60s_ago": null
+          },
+          {
+            "side": "ask",
+            "price": 0.05803,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -68065.76623,
+            "distance_bps": 58.063957015338424,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 61774.50181
+          }
+        ]
+      },
+      "bid": {
+        "p2a_total": 2022074.06358,
+        "p2b_total": 2022074.06358,
+        "abs_diff": 0.0,
+        "p2b_window_shift": -28285.79311,
+        "p2b_book_change": 2050359.85669,
+        "p2a_window_shift_other_convention": -28285.79311,
+        "old_mid": 0.057675,
+        "new_mid": 0.057695,
+        "old_limit": 0.0571,
+        "new_limit": 0.05712,
+        "levels": [
+          {
+            "side": "bid",
+            "price": 0.05744,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 654319.48864,
+            "distance_bps": 44.19793742958752,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 27657.01536
+          },
+          {
+            "side": "bid",
+            "price": 0.05739,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 629946.21315,
+            "distance_bps": 52.864199670683185,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 20251.38147
+          },
+          {
+            "side": "bid",
+            "price": 0.05742,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 621258.38874,
+            "distance_bps": 47.664442326025544,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 2846.71134
+          },
+          {
+            "side": "bid",
+            "price": 0.05748,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -241324.14696,
+            "distance_bps": 37.26492763671027,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 96201.80436
+          },
+          {
+            "side": "bid",
+            "price": 0.05746,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -212270.34088,
+            "distance_bps": 40.731432533149494,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 27891.6586
+          },
+          {
+            "side": "bid",
+            "price": 0.0575,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 200545.6825,
+            "distance_bps": 33.798422740272244,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 1502896.8775
+          },
+          {
+            "side": "bid",
+            "price": 0.05747,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 158893.17094,
+            "distance_bps": 38.998180084929885,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 57893.61137
+          },
+          {
+            "side": "bid",
+            "price": 0.05738,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 85597.24618,
+            "distance_bps": 54.59745211890159,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 7286.91572
+          }
+        ]
+      }
+    },
+    {
+      "from_utc": "2026-11-27T14:43:01Z",
+      "captured": true,
+      "ask": {
+        "p2a_total": 1819744.4766,
+        "p2b_total": 1819744.4766,
+        "abs_diff": 0.0,
+        "p2b_window_shift": -2665.52815,
+        "p2b_book_change": 1822410.00475,
+        "p2a_window_shift_other_convention": -1227.21549,
+        "old_mid": 0.057315,
+        "new_mid": 0.057285,
+        "old_limit": 0.05788,
+        "new_limit": 0.05785,
+        "levels": [
+          {
+            "side": "ask",
+            "price": 0.05756,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 655742.97528,
+            "distance_bps": 48.00558610456445,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 669344.69108
+          },
+          {
+            "side": "ask",
+            "price": 0.05754,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 629514.41364,
+            "distance_bps": 44.51427075150532,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 24451.27776
+          },
+          {
+            "side": "ask",
+            "price": 0.05758,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -195613.82774,
+            "distance_bps": 51.49690145762357,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 25275.37438
+          },
+          {
+            "side": "ask",
+            "price": 0.05771,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 192768.713,
+            "distance_bps": 74.19045125250848,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 16107.32268
+          },
+          {
+            "side": "ask",
+            "price": 0.05752,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 181199.61904,
+            "distance_bps": 41.0229553984462,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 56329.68112
+          },
+          {
+            "side": "ask",
+            "price": 0.05733,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 114813.81639,
+            "distance_bps": 7.8554595443827235,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 109931.53626
+          },
+          {
+            "side": "ask",
+            "price": 0.05731,
+            "kind": "NEWLY_OBSERVABLE",
+            "notional_change": 80113.41976,
+            "distance_bps": 4.3641441913236,
+            "present_prior_60s": 59,
+            "notional_60s_ago": 23154.15696
+          },
+          {
+            "side": "ask",
+            "price": 0.05808,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 61253.72352,
+            "distance_bps": 138.7797852841053,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 19897.27872
+          }
+        ]
+      },
+      "bid": {
+        "p2a_total": -1177771.41796,
+        "p2b_total": -1177771.41796,
+        "abs_diff": 0.0,
+        "p2b_window_shift": 2528.59182,
+        "p2b_book_change": -1180300.00978,
+        "p2a_window_shift_other_convention": 2528.59182,
+        "old_mid": 0.057315,
+        "new_mid": 0.057285,
+        "old_limit": 0.05675,
+        "new_limit": 0.05672,
+        "levels": [
+          {
+            "side": "bid",
+            "price": 0.05704,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -658686.45496,
+            "distance_bps": 42.76861307497637,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 109299.36352
+          },
+          {
+            "side": "bid",
+            "price": 0.05706,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -621458.49096,
+            "distance_bps": 39.27729772191725,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 19244.79738
+          },
+          {
+            "side": "bid",
+            "price": 0.05712,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -235504.50336,
+            "distance_bps": 28.80335166273988,
+            "present_prior_60s": 58,
+            "notional_60s_ago": 489979.70112
+          },
+          {
+            "side": "bid",
+            "price": 0.05691,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 230295.30678,
+            "distance_bps": 65.46216286986127,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 98046.65367
+          },
+          {
+            "side": "bid",
+            "price": 0.05708,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 197393.54228,
+            "distance_bps": 35.78598236885813,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 68745.89624
+          },
+          {
+            "side": "bid",
+            "price": 0.05689,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -189969.3636,
+            "distance_bps": 68.9534782229204,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 255450.03805
+          },
+          {
+            "side": "bid",
+            "price": 0.05696,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 87494.832,
+            "distance_bps": 56.733874487214074,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 108162.71104
+          },
+          {
+            "side": "bid",
+            "price": 0.05729,
+            "kind": "NO_LONGER_OBSERVABLE",
+            "notional_change": -71316.3107,
+            "distance_bps": 0.8728288382644779,
+            "present_prior_60s": 5,
+            "notional_60s_ago": 14965.69483
+          }
+        ]
+      }
+    },
+    {
+      "from_utc": "2026-11-27T21:15:35Z",
+      "captured": true,
+      "ask": {
+        "p2a_total": -23312.87995,
+        "p2b_total": -23312.87995,
+        "abs_diff": 0.0,
+        "p2b_window_shift": 0.0,
+        "p2b_book_change": -23312.87995,
+        "p2a_window_shift_other_convention": 0.0,
+        "old_mid": 0.057695,
+        "new_mid": 0.057695,
+        "old_limit": 0.05827,
+        "new_limit": 0.05827,
+        "levels": [
+          {
+            "side": "ask",
+            "price": 0.0578,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -74421.6038,
+            "distance_bps": 18.19915070629933,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 173390.8098
+          },
+          {
+            "side": "ask",
+            "price": 0.05785,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -55705.6162,
+            "distance_bps": 26.865412947394994,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 168053.5558
+          },
+          {
+            "side": "ask",
+            "price": 0.05771,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 49206.08524,
+            "distance_bps": 2.5998786723276166,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 91064.12931
+          },
+          {
+            "side": "ask",
+            "price": 0.0577,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 40405.0597,
+            "distance_bps": 0.8666262241092055,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 21347.846
+          },
+          {
+            "side": "ask",
+            "price": 0.05777,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 16383.10984,
+            "distance_bps": 12.999393361642893,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 68576.05181
+          },
+          {
+            "side": "ask",
+            "price": 0.05779,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -14431.83891,
+            "distance_bps": 16.46589825808092,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 76396.18398
+          },
+          {
+            "side": "ask",
+            "price": 0.05879,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 8999.98473,
+            "distance_bps": 189.79114307998938,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 40119.11906
+          },
+          {
+            "side": "ask",
+            "price": 0.05896,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -8999.9492,
+            "distance_bps": 219.25643469971317,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 53.9484
+          }
+        ]
+      },
+      "bid": {
+        "p2a_total": -853266.21884,
+        "p2b_total": -853266.21884,
+        "abs_diff": 0.0,
+        "p2b_window_shift": 0.0,
+        "p2b_book_change": -853266.21884,
+        "p2a_window_shift_other_convention": 0.0,
+        "old_mid": 0.057695,
+        "new_mid": 0.057695,
+        "old_limit": 0.05712,
+        "new_limit": 0.05712,
+        "levels": [
+          {
+            "side": "bid",
+            "price": 0.05745,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -661397.4912,
+            "distance_bps": 42.46468498136791,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 623122.86495
+          },
+          {
+            "side": "bid",
+            "price": 0.05768,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -59911.29312,
+            "distance_bps": 2.599878672328819,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 39258.27696
+          },
+          {
+            "side": "bid",
+            "price": 0.05759,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -52972.08826,
+            "distance_bps": 18.199150706300532,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 112573.93732
+          },
+          {
+            "side": "bid",
+            "price": 0.05755,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -28372.0349,
+            "distance_bps": 25.132160499177786,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 103180.8195
+          },
+          {
+            "side": "bid",
+            "price": 0.05767,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -19089.57738,
+            "distance_bps": 4.333131120548432,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 49564.71218
+          },
+          {
+            "side": "bid",
+            "price": 0.05769,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -17110.73862,
+            "distance_bps": 0.8666262241104081,
+            "present_prior_60s": 26,
+            "notional_60s_ago": 3341.63556
+          },
+          {
+            "side": "bid",
+            "price": 0.05754,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -17021.65542,
+            "distance_bps": 26.865412947396194,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 129891.42894
+          },
+          {
+            "side": "bid",
+            "price": 0.05692,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 9999.9902,
+            "distance_bps": 134.32706473697976,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 14256.4678
+          }
+        ]
+      }
+    },
+    {
+      "from_utc": "2026-11-27T21:18:59Z",
+      "captured": true,
+      "ask": {
+        "p2a_total": -16991.49583,
+        "p2b_total": -16991.49583,
+        "abs_diff": 0.0,
+        "p2b_window_shift": 0.0,
+        "p2b_book_change": -16991.49583,
+        "p2a_window_shift_other_convention": 0.0,
+        "old_mid": 0.057735,
+        "new_mid": 0.057735,
+        "old_limit": 0.05831,
+        "new_limit": 0.05831,
+        "levels": [
+          {
+            "side": "ask",
+            "price": 0.05774,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 54443.45018,
+            "distance_bps": 0.8660258075687298,
+            "present_prior_60s": 56,
+            "notional_60s_ago": 83673.6323
+          },
+          {
+            "side": "ask",
+            "price": 0.05784,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -44432.57232,
+            "distance_bps": 18.18654195895054,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 293059.60536
+          },
+          {
+            "side": "ask",
+            "price": 0.05802,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -22509.20712,
+            "distance_bps": 49.36347103143682,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 44239.43772
+          },
+          {
+            "side": "ask",
+            "price": 0.05801,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 22494.71173,
+            "distance_bps": 47.63141941629817,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 59194.5642
+          },
+          {
+            "side": "ask",
+            "price": 0.05783,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -19492.23763,
+            "distance_bps": 16.454490343811877,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 105752.68006
+          },
+          {
+            "side": "ask",
+            "price": 0.05776,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 6668.79632,
+            "distance_bps": 4.33012903784485,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 89770.70752
+          },
+          {
+            "side": "ask",
+            "price": 0.05777,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -4724.19952,
+            "distance_bps": 6.062180652983512,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 66806.61448
+          },
+          {
+            "side": "ask",
+            "price": 0.05775,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -3602.50275,
+            "distance_bps": 2.598077422707391,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 61777.3695
+          }
+        ]
+      },
+      "bid": {
+        "p2a_total": -753415.75679,
+        "p2b_total": -753415.75679,
+        "abs_diff": 0.0,
+        "p2b_window_shift": 0.0,
+        "p2b_book_change": -753415.75679,
+        "p2a_window_shift_other_convention": 0.0,
+        "old_mid": 0.057735,
+        "new_mid": 0.057735,
+        "old_limit": 0.05716,
+        "new_limit": 0.05716,
+        "levels": [
+          {
+            "side": "bid",
+            "price": 0.05749,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -628921.51332,
+            "distance_bps": 42.435264570884584,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 94758.35242
+          },
+          {
+            "side": "bid",
+            "price": 0.05772,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -46718.97204,
+            "distance_bps": 2.598077422707391,
+            "present_prior_60s": 26,
+            "notional_60s_ago": null
+          },
+          {
+            "side": "bid",
+            "price": 0.05766,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -34186.55634,
+            "distance_bps": 12.990387113535753,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 76399.2117
+          },
+          {
+            "side": "bid",
+            "price": 0.05763,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -29858.50641,
+            "distance_bps": 18.18654195895054,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 77805.91722
+          },
+          {
+            "side": "bid",
+            "price": 0.05771,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -18630.75014,
+            "distance_bps": 4.330129037846052,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 4509.74795
+          },
+          {
+            "side": "bid",
+            "price": 0.05773,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -10494.90989,
+            "distance_bps": 0.8660258075699316,
+            "present_prior_60s": 22,
+            "notional_60s_ago": null
+          },
+          {
+            "side": "bid",
+            "price": 0.05701,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 8999.99767,
+            "distance_bps": 125.5737420975151,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 9287.72714
+          },
+          {
+            "side": "bid",
+            "price": 0.05713,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -8999.97455,
+            "distance_bps": 104.78912271585718,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 19679.79962
+          }
+        ]
+      }
+    },
+    {
+      "from_utc": "2026-11-27T21:27:25Z",
+      "captured": true,
+      "ask": {
+        "p2a_total": 65658.33966,
+        "p2b_total": 65658.33966,
+        "abs_diff": 0.0,
+        "p2b_window_shift": 0.0,
+        "p2b_book_change": 65658.33966,
+        "p2a_window_shift_other_convention": 0.0,
+        "old_mid": 0.057675,
+        "new_mid": 0.057675,
+        "old_limit": 0.05825,
+        "new_limit": 0.05825,
+        "levels": [
+          {
+            "side": "ask",
+            "price": 0.05769,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 45198.61506,
+            "distance_bps": 2.6007802340704163,
+            "present_prior_60s": 53,
+            "notional_60s_ago": null
+          },
+          {
+            "side": "ask",
+            "price": 0.05768,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 28282.2344,
+            "distance_bps": 0.8669267446909408,
+            "present_prior_60s": 53,
+            "notional_60s_ago": null
+          },
+          {
+            "side": "ask",
+            "price": 0.05777,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -12247.58662,
+            "distance_bps": 16.47160814911223,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 82045.5317
+          },
+          {
+            "side": "ask",
+            "price": 0.0577,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 10038.3575,
+            "distance_bps": 4.334633723451094,
+            "present_prior_60s": 54,
+            "notional_60s_ago": null
+          },
+          {
+            "side": "ask",
+            "price": 0.05773,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -8084.45147,
+            "distance_bps": 9.536194191590724,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 43675.34285
+          },
+          {
+            "side": "ask",
+            "price": 0.05774,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 7168.36326,
+            "distance_bps": 11.270047680971402,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 85391.1086
+          },
+          {
+            "side": "ask",
+            "price": 0.05783,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -6548.90052,
+            "distance_bps": 26.874729085392698,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 50593.67427
+          },
+          {
+            "side": "ask",
+            "price": 0.05772,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 1796.88132,
+            "distance_bps": 7.802340702211248,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 108526.2984
+          }
+        ]
+      },
+      "bid": {
+        "p2a_total": -772389.86613,
+        "p2b_total": -772389.86613,
+        "abs_diff": 0.0,
+        "p2b_window_shift": 0.0,
+        "p2b_book_change": -772389.86613,
+        "p2a_window_shift_other_convention": 0.0,
+        "old_mid": 0.057675,
+        "new_mid": 0.057675,
+        "old_limit": 0.0571,
+        "new_limit": 0.0571,
+        "levels": [
+          {
+            "side": "bid",
+            "price": 0.05743,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -615459.44927,
+            "distance_bps": 42.47941048981278,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 108476.82779
+          },
+          {
+            "side": "bid",
+            "price": 0.05765,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -73417.275,
+            "distance_bps": 4.334633723449891,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 68005.5542
+          },
+          {
+            "side": "bid",
+            "price": 0.05766,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -55721.52846,
+            "distance_bps": 2.6007802340692128,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 74748.46356
+          },
+          {
+            "side": "bid",
+            "price": 0.05752,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -36968.27656,
+            "distance_bps": 26.87472908539149,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 276642.44
+          },
+          {
+            "side": "bid",
+            "price": 0.05751,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 34986.09348,
+            "distance_bps": 28.60858257477217,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 49370.14962
+          },
+          {
+            "side": "bid",
+            "price": 0.05722,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -28637.40838,
+            "distance_bps": 78.8903337667962,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 29032.8558
+          },
+          {
+            "side": "bid",
+            "price": 0.05716,
+            "kind": "OBSERVED_INCREASE",
+            "notional_change": 25408.24876,
+            "distance_bps": 89.29345470307666,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 635.44772
+          },
+          {
+            "side": "bid",
+            "price": 0.05758,
+            "kind": "OBSERVED_DECREASE",
+            "notional_change": -12401.98346,
+            "distance_bps": 16.47160814911103,
+            "present_prior_60s": 60,
+            "notional_60s_ago": 63686.76206
+          }
+        ]
+      }
+    }
+  ]
+}

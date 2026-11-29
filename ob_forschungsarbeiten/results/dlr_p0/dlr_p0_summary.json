@@ -1,0 +1,26 @@
+{
+  "phase": "DLR-P0",
+  "generated_at_utc": "2026-11-28T15:01:30.051011+00:00",
+  "status": "DOCUMENTED_WITH_SOURCE_LIMITS",
+  "sources_verified_abstract": [
+    "1011.6402",
+    "2112.13213",
+    "1412.4503",
+    "1602.00731",
+    "1312.0563",
+    "1512.03492",
+    "2403.02572",
+    "2108.09750",
+    "2502.18625",
+    "2608.21888"
+  ],
+  "sources_unavailable": [
+    "2607.09230"
+  ],
+  "source_title_mismatch": {
+    "id": "2502.18625",
+    "cited_title": "To Make, or to Take, That Is the Question: Impact of LOB Mechanics on Natural Trading Strategies",
+    "arxiv_title": "The Market Maker's Dilemma: Navigating the Fill Probability vs. Post-Fill Returns Trade-Off"
+  },
+  "implementation": "NONE"
+}

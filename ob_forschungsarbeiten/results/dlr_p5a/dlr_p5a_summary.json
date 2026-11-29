@@ -1,0 +1,31 @@
+{
+  "candle_comparability": "CANDLE_MODEL_MATERIALLY_WORSE",
+  "m1_reproduction_pass": true,
+  "pilot_tolerance": {
+    "bootstrap_day_cluster": {
+      "high": -0.005633154447698777,
+      "includes_zero": false,
+      "iterations": 10000,
+      "low": -0.015448746676162573,
+      "mean": -0.010449895817631148
+    },
+    "paired_bootstrap": {
+      "brier": {
+        "high": -0.005633154447698777,
+        "includes_zero": false,
+        "low": -0.015448746676162573,
+        "mean": -0.010449895817631148
+      },
+      "iterations": 10000,
+      "log_loss": {
+        "high": -0.012914968958571716,
+        "includes_zero": false,
+        "low": -0.04132690258486026,
+        "mean": -0.02691297220207693
+      }
+    },
+    "relative_brier_worsening": 0.06338715256799589,
+    "within_5_percent_tolerance": false
+  },
+  "technical_status": "DLR_P5A_CANDLE_COMPARISON_COMPLETE_WITH_LIMITATIONS"
+}

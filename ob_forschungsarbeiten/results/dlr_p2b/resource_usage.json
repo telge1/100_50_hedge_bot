@@ -1,0 +1,9 @@
+{
+  "elapsed_s": 178.6385772228241,
+  "peak_rss_kb": 324328,
+  "peak_rss_gib": 0.30930328369140625,
+  "hard_limit_kib": 1572864,
+  "artifact_bytes": 110619800,
+  "heatmap": "SNAPSHOT_AT_BIN_START. Full day uses the book at each 30 s boundary. Detail windows use every second. A bin is not an average.",
+  "nice": 19
+}

@@ -1,0 +1,134 @@
+{
+  "2026-11-27": {
+    "10": {
+      "window_s": 10,
+      "bid": {
+        "moving": 3787,
+        "persistent": 42,
+        "uncertain": 82560,
+        "insufficient": 1
+      },
+      "ask": {
+        "moving": 3810,
+        "persistent": 32,
+        "uncertain": 82547,
+        "insufficient": 1
+      },
+      "rule": "Persistent: centroid stays within 3 ticks while mid moves more than 5. Moving: centroid follows mid within 3 ticks. Otherwise CLASSIFICATION_UNCERTAIN. No forced label."
+    },
+    "30": {
+      "window_s": 30,
+      "bid": {
+        "moving": 11594,
+        "persistent": 63,
+        "uncertain": 74712,
+        "insufficient": 1
+      },
+      "ask": {
+        "moving": 11609,
+        "persistent": 64,
+        "uncertain": 74696,
+        "insufficient": 1
+      },
+      "rule": "Persistent: centroid stays within 3 ticks while mid moves more than 5. Moving: centroid follows mid within 3 ticks. Otherwise CLASSIFICATION_UNCERTAIN. No forced label."
+    },
+    "60": {
+      "window_s": 60,
+      "bid": {
+        "moving": 21359,
+        "persistent": 113,
+        "uncertain": 64867,
+        "insufficient": 1
+      },
+      "ask": {
+        "moving": 21427,
+        "persistent": 76,
+        "uncertain": 64836,
+        "insufficient": 1
+      },
+      "rule": "Persistent: centroid stays within 3 ticks while mid moves more than 5. Moving: centroid follows mid within 3 ticks. Otherwise CLASSIFICATION_UNCERTAIN. No forced label."
+    },
+    "300": {
+      "window_s": 300,
+      "bid": {
+        "moving": 48925,
+        "persistent": 151,
+        "uncertain": 37023,
+        "insufficient": 1
+      },
+      "ask": {
+        "moving": 49429,
+        "persistent": 55,
+        "uncertain": 36615,
+        "insufficient": 1
+      },
+      "rule": "Persistent: centroid stays within 3 ticks while mid moves more than 5. Moving: centroid follows mid within 3 ticks. Otherwise CLASSIFICATION_UNCERTAIN. No forced label."
+    }
+  },
+  "2026-11-26": {
+    "10": {
+      "window_s": 10,
+      "bid": {
+        "moving": 1374,
+        "persistent": 19,
+        "uncertain": 84996,
+        "insufficient": 1
+      },
+      "ask": {
+        "moving": 1381,
+        "persistent": 11,
+        "uncertain": 84997,
+        "insufficient": 1
+      },
+      "rule": "Persistent: centroid stays within 3 ticks while mid moves more than 5. Moving: centroid follows mid within 3 ticks. Otherwise CLASSIFICATION_UNCERTAIN. No forced label."
+    },
+    "30": {
+      "window_s": 30,
+      "bid": {
+        "moving": 6425,
+        "persistent": 45,
+        "uncertain": 79899,
+        "insufficient": 1
+      },
+      "ask": {
+        "moving": 6438,
+        "persistent": 26,
+        "uncertain": 79905,
+        "insufficient": 1
+      },
+      "rule": "Persistent: centroid stays within 3 ticks while mid moves more than 5. Moving: centroid follows mid within 3 ticks. Otherwise CLASSIFICATION_UNCERTAIN. No forced label."
+    },
+    "60": {
+      "window_s": 60,
+      "bid": {
+        "moving": 13789,
+        "persistent": 40,
+        "uncertain": 72510,
+        "insufficient": 1
+      },
+      "ask": {
+        "moving": 13795,
+        "persistent": 30,
+        "uncertain": 72514,
+        "insufficient": 1
+      },
+      "rule": "Persistent: centroid stays within 3 ticks while mid moves more than 5. Moving: centroid follows mid within 3 ticks. Otherwise CLASSIFICATION_UNCERTAIN. No forced label."
+    },
+    "300": {
+      "window_s": 300,
+      "bid": {
+        "moving": 40939,
+        "persistent": 38,
+        "uncertain": 45122,
+        "insufficient": 1
+      },
+      "ask": {
+        "moving": 40941,
+        "persistent": 43,
+        "uncertain": 45115,
+        "insufficient": 1
+      },
+      "rule": "Persistent: centroid stays within 3 ticks while mid moves more than 5. Moving: centroid follows mid within 3 ticks. Otherwise CLASSIFICATION_UNCERTAIN. No forced label."
+    }
+  }
+}

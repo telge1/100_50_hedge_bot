@@ -1,0 +1,157 @@
+{
+  "generated_at_utc": "2026-11-28T15:00:44.012027+00:00",
+  "source": "https://quote-saver.bycsi.com/orderbook/linear/DOGEUSDT/",
+  "listing_bytes": 149822,
+  "officiality": "Public Bybit quote-saver host. Not a peer-reviewed dataset paper. Directory listing HTTP 200 from Amazon S3/CloudFront on 2026-11-28.",
+  "symbol": "DOGEUSDT",
+  "category": "linear",
+  "unique_files": 1410,
+  "unique_dates": 1410,
+  "missing_calendar_days_within_span": 0,
+  "first_date": "2023-01-18",
+  "last_date": "2026-11-27",
+  "depth_segments": [
+    {
+      "depth": 500,
+      "first": "2023-01-18",
+      "last": "2025-08-20",
+      "days": 946
+    },
+    {
+      "depth": 200,
+      "first": "2025-08-21",
+      "last": "2026-11-27",
+      "days": 464
+    }
+  ],
+  "days_with_both_depths": 0,
+  "format": {
+    "container": "zip",
+    "member_observed": "2026-11-27_DOGEUSDT_ob200.data",
+    "inner": "JSONL",
+    "record_types_observed_in_sample": [
+      "snapshot",
+      "delta"
+    ],
+    "fields_observed": [
+      "topic",
+      "type",
+      "ts",
+      "cts",
+      "data.s",
+      "data.b",
+      "data.a",
+      "data.u",
+      "data.seq"
+    ],
+    "timestamp_unit": "milliseconds",
+    "level_encoding": "[price_string, qty_string]"
+  },
+  "sample": {
+    "file": "2026-11-27_DOGEUSDT_ob200.data.zip",
+    "content_length_bytes": 55358544,
+    "bytes_downloaded": 8650832,
+    "method": "HTTP Range, first 8 MiB plus last 256 KiB. Full day not stored.",
+    "snapshot_ts_utc": "2026-11-27T00:00:00.305000+00:00",
+    "topic": "orderbook.200.DOGEUSDT",
+    "levels_per_side": 200,
+    "mid": 0.056435,
+    "best_bid": 0.05643,
+    "best_ask": 0.05644,
+    "bid_span_pct": 3.5350403118632023,
+    "ask_span_pct": 3.5350403118632023,
+    "covers_1pct_this_snapshot": true,
+    "covers_2pct_this_snapshot": true,
+    "levels_inside_1pct": {
+      "bid": 56,
+      "ask": 56
+    },
+    "levels_inside_2pct": {
+      "bid": 113,
+      "ask": 113
+    },
+    "visible_notional_usdt_this_snapshot": {
+      "ask_to_plus_1pct": 5375060.5,
+      "bid_to_minus_1pct": 5863864.65,
+      "ask_to_plus_2pct": 5986528.72,
+      "bid_to_minus_2pct": 6457292.22
+    },
+    "records_in_decompressed_prefix": {
+      "snapshot": 1,
+      "delta": 131835,
+      "u_breaks": 0
+    },
+    "coverage_claim_limit": "One snapshot at the day open. Not a distribution across the day or across symbols.",
+    "delete_convention": "Not observed in the first delta (all quantities positive). Bybit websocket docs describe size 0 as level removal. Not counted in this sample."
+  },
+  "head_content_lengths": [
+    {
+      "date": "2023-01-18",
+      "depth": 500,
+      "content_length_bytes": 70840755
+    },
+    {
+      "date": "2023-07-01",
+      "depth": 500,
+      "content_length_bytes": 32237199
+    },
+    {
+      "date": "2024-01-01",
+      "depth": 500,
+      "content_length_bytes": 25919989
+    },
+    {
+      "date": "2025-01-15",
+      "depth": 500,
+      "content_length_bytes": 370459250
+    },
+    {
+      "date": "2025-08-20",
+      "depth": 500,
+      "content_length_bytes": 214673477
+    },
+    {
+      "date": "2025-08-21",
+      "depth": 200,
+      "content_length_bytes": 176842514
+    },
+    {
+      "date": "2026-01-01",
+      "depth": 200,
+      "content_length_bytes": 58826499
+    },
+    {
+      "date": "2026-06-01",
+      "depth": 200,
+      "content_length_bytes": 66214688
+    },
+    {
+      "date": "2026-11-01",
+      "depth": 200,
+      "content_length_bytes": 27954174
+    },
+    {
+      "date": "2026-11-27",
+      "depth": 200,
+      "content_length_bytes": 55358544
+    }
+  ],
+  "storage_estimates": {
+    "label": "ESTIMATE",
+    "method": "Arithmetic on sampled Content-Length values. Not a sum of all 1410 files.",
+    "sampled_2026_ob200_mean_bytes": 52088476.25,
+    "days_2026_01_01_through_2026_11_27": 331,
+    "estimate_2026_bytes_if_mean_holds": 17241285638,
+    "estimate_2026_gib_if_mean_holds": 16.06,
+    "sampled_day_min_bytes": 25919989,
+    "sampled_day_max_bytes": 370459250,
+    "full_history_not_estimated_as_a_point": "Day size ranges from about 26 MB to 370 MB in the HEAD sample. Multiplying either extreme by 1410 would be misleading.",
+    "full_history_span_if_100MiB_typical_gib": 137.7,
+    "note": "The 100 MiB figure is a round illustration, not a measured mean."
+  },
+  "plus_minus_coverage": {
+    "level_count_is_not_sufficient": true,
+    "this_snapshot_span_exceeds_2pct": true,
+    "reliability_across_time": "NOT_SHOWN"
+  }
+}

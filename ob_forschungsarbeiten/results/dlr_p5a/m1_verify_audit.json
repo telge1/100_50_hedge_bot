@@ -1,0 +1,64 @@
+{
+  "activity_groups_recomputed": {
+    "HIGH_ACTIVITY": {
+      "movement_025": 0.8437783832879201,
+      "movement_050": 0.3851044504995459,
+      "movement_075": 0.18891916439600362,
+      "movement_100": 0.10717529518619437,
+      "n": 1101
+    },
+    "LOW_ACTIVITY": {
+      "movement_025": 0.3049645390070922,
+      "movement_050": 0.03546099290780142,
+      "movement_075": 0.0070921985815602835,
+      "movement_100": 0.0,
+      "n": 141
+    },
+    "NORMAL_ACTIVITY": {
+      "movement_025": 0.5241779497098646,
+      "movement_050": 0.10831721470019343,
+      "movement_075": 0.025145067698259187,
+      "movement_100": 0.015473887814313346,
+      "n": 517
+    }
+  },
+  "feature_definitions": [
+    {
+      "file": "src/dlr_p4/features.py",
+      "formula": "(max(mid[t-W:t+1])/min(...) - 1) * 100",
+      "function": "_range_vol",
+      "name": "previous_price_range_5m / 15m",
+      "source": "orderbook mid per second",
+      "unit": "percent",
+      "window": "[t-W, t] inclusive of index t"
+    },
+    {
+      "file": "src/dlr_p4/features.py",
+      "formula": "np.std(np.diff(np.log(path)), ddof=1)",
+      "function": "_range_vol",
+      "name": "realized_volatility_5m / 15m",
+      "source": "orderbook mid per second",
+      "unit": "log-return std (dimensionless)",
+      "window": "W+1 mid samples"
+    },
+    {
+      "file": "src/dlr_p4/features.py",
+      "formula": "abs(pct_change(mid[t], mid[t-W]))",
+      "function": "_range_vol + abs",
+      "name": "absolute_price_return_5m / 15m",
+      "source": "orderbook mid",
+      "unit": "percent absolute"
+    }
+  ],
+  "p4_audit_answers": {
+    "A_gain_survives_best_day": "gain_survives_best_day in dlr_p4_summary measures M3-vs-M4 daily gains after removing the best day, not M1-vs-M0. M1 beats M0 on all 20 validation days.",
+    "B_direction_training_data": "Direction model in frozen config uses calibration rows with reached movement and finite signed_return / sell_notional lag features (fit_n=454).",
+    "C_leakage_tests": "P4 shipped unit/synthetic leakage checks in tests/dlr_p4; no separate full-pipeline mutate-future archive artifact was stored.",
+    "D_feature_coef_prediction_consistency": "PASS"
+  },
+  "reproduced_m1_brier": 0.16511302103422137,
+  "reproduction_max_abs_diff": 1.1102230246251565e-16,
+  "reproduction_pass": true,
+  "stored_m1_brier": 0.16511302103422137,
+  "validation_n_reproduced": 1759
+}

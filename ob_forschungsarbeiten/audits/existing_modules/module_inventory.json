@@ -1,0 +1,104 @@
+{
+  "generated_at_utc": "2026-11-28T15:01:30.051011+00:00",
+  "rule": "Paths identified read-only. No function was copied or reimplemented.",
+  "orderbook": [
+    {
+      "name": "OB200 live collector",
+      "path": "/home/telgenbuescher/projects/orderbook_analyse/src/orderbook_analyse/orderbook_v2_live/collector.py",
+      "function": "OrderbookV3LiveCollector",
+      "exchange": "Bybit linear",
+      "topic": "orderbook.200.{SYMBOL}",
+      "depth": 200,
+      "persistence": "ClickHouse orderbook_analysis.orderbook_features_1s_v2 at 1 Hz, optional zst shadow ob200_v3",
+      "sequence": "update id u, seq informational, SequenceBreak resync",
+      "local_shadow": "ob200_v3 symbols BTCUSDT and DOGEUSDT, 3.8G"
+    },
+    {
+      "name": "OB1000 on demand",
+      "path": "/home/telgenbuescher/projects/orderbook_analyse/src/orderbook_analyse/orderbook_v2_live/on_demand_manager.py",
+      "dashboard_bridge": "/home/telgenbuescher/projects/pools+ob+delta_bot/backtester/short/dashboard/research_charts/ob1000_on_demand.py",
+      "depth": 1000,
+      "persistence": "RAM lease plus optional ob1000_v1 shadow, 14G, 56 symbol directories",
+      "limit": "Level count does not prove a percentage price span."
+    },
+    {
+      "name": "Full orderbook",
+      "path": "/home/telgenbuescher/projects/orderbook_analyse/src/orderbook_analyse/orderbook_v2_live/full_ob_sync.py",
+      "topic": "orderbook.full.{SYMBOL}",
+      "symbols_continuous": [
+        "BTCUSDT",
+        "DOGEUSDT"
+      ],
+      "persistence": "full_ob_v1 6.0G; full_ob_capacity_v1 49M, 15 symbols; edge flight recorder 1.6G",
+      "gap": "DeltaOutcome.GAP and U_RESET",
+      "running_process": "PID 2228739 ram-only mode"
+    },
+    {
+      "name": "Dashboard OB200 replay",
+      "path": "/home/telgenbuescher/projects/pools+ob+delta_bot/backtester/short/dashboard/research_charts/ob200_walls.py",
+      "functions": [
+        "MutableBook.apply_snapshot",
+        "MutableBook.apply_delta",
+        "replay_book_as_of"
+      ]
+    }
+  ],
+  "indicators": [
+    {
+      "name": "OPI",
+      "path": "/home/telgenbuescher/projects/pools+ob+delta_bot/backtester/short/dashboard/research_charts/orderflow_price_impact_v1.py",
+      "functions": [
+        "load_orderflow_price_impact",
+        "compute_opi_metrics"
+      ],
+      "formula": "price_change_pct / (notional_usdt/1e6); total uses total_usdt, delta uses abs(delta_usdt)",
+      "windows_minutes": [
+        15,
+        30,
+        60
+      ],
+      "floors": {
+        "MIN_TOTAL_USDT": 10000,
+        "MIN_ABS_DELTA_USDT": 1000
+      },
+      "inputs": "1m public trades via load_orderflow and 1m candles via load_candles",
+      "does_not_use_orderbook_depth": true,
+      "tests": "research_charts/tests/test_orderflow_price_impact_v1.py",
+      "reuse": "Later, only by calling this function. Not reimplemented in DLR."
+    },
+    {
+      "name": "Delta and CVD",
+      "path": "/home/telgenbuescher/projects/pools+ob+delta_bot/backtester/short/dashboard/research_charts/orderflow_indicators.py",
+      "functions": [
+        "load_orderflow",
+        "apply_cvd",
+        "classify_empty"
+      ],
+      "source_table": "orderbook_analysis.public_trades_canonical",
+      "empty_policy": "GAP, UNKNOWN, FORMING. Missing flow is not numeric zero."
+    },
+    {
+      "name": "Orderbook imbalance features",
+      "path": "/home/telgenbuescher/projects/orderbook_analyse/src/orderbook_analyse/orderbook_v2/features.py",
+      "formula": "(bid-ask)/(bid+ask) at L5/L10/L25/L50 and bps bands",
+      "table": "orderbook_analysis.orderbook_features_1s_v2"
+    },
+    {
+      "name": "PD1",
+      "path": "/home/telgenbuescher/projects/pools+ob+delta_bot/backtester/short/dashboard/research_charts/live_micro_lld_v2_ch_test/active_snapshot/rolling_runner.py",
+      "function": "process_rolling_close",
+      "config_hash_5m": "4aeb36fe22ef3ab24fc65c8e7bc33b6ca499dd51759d07936c96fee781c641c9",
+      "reuse": "Read-only later for active pool prices as of decision time. Not modified."
+    },
+    {
+      "name": "Market structure",
+      "path": "/home/telgenbuescher/projects/pools+ob+delta_bot/tools/phase3b_two_pool_market_structure_detector_v1/two_pool_detector.py",
+      "function": "run_detector",
+      "note": "Pool-pair states, not an orderbook module. Trendline research under research/market_structure_trendln_v1 is isolated and not the dashboard canonical path."
+    },
+    {
+      "name": "Price-MA factor",
+      "status": "NO_CANONICAL_MODULE_FOUND"
+    }
+  ]
+}

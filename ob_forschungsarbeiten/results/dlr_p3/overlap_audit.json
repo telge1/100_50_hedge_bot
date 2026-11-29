@@ -1,0 +1,6 @@
+{
+  "minute_rows": 2810,
+  "five_minute_rows": 562,
+  "non_overlapping_900_rows": 186,
+  "note": "Minute rows share almost their entire 15-minute future. They are not independent trials."
+}

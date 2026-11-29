@@ -1,0 +1,39 @@
+{
+  "source": "orderbook_analysis.public_trades_canonical",
+  "read_only": true,
+  "rows": 221516,
+  "unique_trade_id": 221516,
+  "duplicate_trade_id": 0,
+  "bad_side": 0,
+  "notional_mismatches": 0,
+  "first_trade_ms": 1795737600736,
+  "last_trade_ms": 1795823994538,
+  "max_gap_ms": 102534,
+  "gaps_over_60s": 4,
+  "gaps_over_60s_detail": [
+    {
+      "from_utc": "2026-11-27T07:55:37.948000+00:00",
+      "to_utc": "2026-11-27T07:56:49.635000+00:00",
+      "gap_ms": 71687
+    },
+    {
+      "from_utc": "2026-11-27T09:31:01.799000+00:00",
+      "to_utc": "2026-11-27T09:32:44.333000+00:00",
+      "gap_ms": 102534
+    },
+    {
+      "from_utc": "2026-11-27T21:27:58.068000+00:00",
+      "to_utc": "2026-11-27T21:29:14.653000+00:00",
+      "gap_ms": 76585
+    },
+    {
+      "from_utc": "2026-11-27T23:53:36.319000+00:00",
+      "to_utc": "2026-11-27T23:55:03.468000+00:00",
+      "gap_ms": 87149
+    }
+  ],
+  "seconds_with_trades": 24480,
+  "trade_seconds_on_invalid_book": 1,
+  "taker_side": "Buy = aggressive buy, Sell = aggressive sell",
+  "join": "trades with trade_ts in [T, T+1s) on the row whose book is the state at T"
+}

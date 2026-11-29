@@ -1,0 +1,32 @@
+{
+  "day": "2026-11-26",
+  "reason": "Preferred previous calendar day. Archive HTTP 200, 40378931 bytes, ob200 name. Original Bybit trade file HTTP 200, 5483639 bytes. No selection by return or volatility.",
+  "day1_replay_check": {
+    "compared_bid": 86398,
+    "max_abs_book_diff": 0.0,
+    "bid": 0.0,
+    "ask": 0.0,
+    "valid_seconds": 86399,
+    "identity_breaks": 0
+  },
+  "events_seen": 745274,
+  "snapshots": 1,
+  "deltas": 745270,
+  "u_plus_one": 745270,
+  "sequence_gaps": 0,
+  "crossed_books": 0,
+  "outside_day": 3,
+  "valid_seconds": 86399,
+  "heatmap_overflow": 0,
+  "identity_breaks": 0,
+  "peak_rss_kb": 243260,
+  "trades": {
+    "rows": 138905,
+    "duplicate_ids": 0,
+    "notional_mismatches": 0,
+    "gaps_over_60s": 4,
+    "max_gap_ms": 67368
+  },
+  "trade_source": "Bybit public.bybit.com trading CSV, not the ClickHouse normalization. foreignNotional checked against price*size.",
+  "coverage_note": "\u00b11% and \u00b12% depth are null when the visible book does not reach the boundary. Those seconds are excluded, not stored as zero."
+}

@@ -1,0 +1,93 @@
+{
+  "generated_at_utc": "2026-11-28T15:01:30.051011+00:00",
+  "canonical_table": "orderbook_analysis.public_trades_canonical",
+  "engine": "ReplacingMergeTree(ingest_timestamp)",
+  "order_by": [
+    "symbol",
+    "trade_id"
+  ],
+  "partition": "toYYYYMM(trade_ts)",
+  "exchange_default": "bybit",
+  "schema_source": "/home/telgenbuescher/projects/Signal_Generator_Ralf/signal_generator_stoch_waves/migrations/002_public_trades_canonical.sql",
+  "columns": {
+    "trade_ts": "DateTime64(3, UTC) exchange trade time",
+    "ingest_timestamp": "DateTime64(6, UTC)",
+    "symbol": "LowCardinality(String)",
+    "trade_id": "String",
+    "side": "Enum8 Buy=aggressive buy, Sell=aggressive sell (taker side)",
+    "price": "Decimal(18,8)",
+    "size": "Decimal(18,8) base quantity",
+    "notional": "Decimal(18,8) quote USDT",
+    "tick_direction": "LowCardinality(String)",
+    "is_rpi_trade": "UInt8",
+    "source": "archive | live | gap_fill",
+    "source_file": "String",
+    "exchange": "LowCardinality(String)"
+  },
+  "fresh_aggregation_2026_11_28": {
+    "status": "NOT_COMPLETED",
+    "reason": "ClickHouse code 241 MEMORY_LIMIT_EXCEEDED. Query would use 6.22 GiB, server maximum 6.44 GiB, RSS about 6.50 GiB. No retry. No write.",
+    "query": "FINAL count/uniqExact/min/max for seven focus symbols"
+  },
+  "prior_inventory": {
+    "path": "/home/telgenbuescher/projects/pools+ob+delta_bot/research/scientific_orderflow_indicator_review_r1/data_inventory_results.json",
+    "generated_at_utc": "2026-11-26T16:18:35.667025+00:00",
+    "scope_limit": "That file's trade section only contains DOGEUSDT and SOLUSDT. Absence of other symbols is not evidence they have zero rows.",
+    "counts_are": "rows_nonfinal, not FINAL uniqExact(trade_id)",
+    "DOGEUSDT": {
+      "months": [
+        202606,
+        202607,
+        202608,
+        202609,
+        202611
+      ],
+      "rows_nonfinal": 34687858,
+      "first_trade_ts": "2026-06-26T00:00:00.030000",
+      "last_trade_ts": "2026-11-26T16:18:29.323000",
+      "holes_visible_in_that_inventory": [
+        "no rows before 2026-06-26",
+        "2026-06 only from the 26th",
+        "no 2026-10 month",
+        "2026-09 ends 2026-09-26",
+        "2026-11 starts 2026-11-10"
+      ]
+    },
+    "SOLUSDT": {
+      "months": [
+        202607,
+        202608,
+        202609,
+        202611
+      ],
+      "rows_nonfinal": 47867503,
+      "first_trade_ts": "2026-07-19T00:00:00.127000",
+      "last_trade_ts": "2026-11-26T16:18:30.711000"
+    },
+    "BTCUSDT": "NOT_IN_PRIOR_INVENTORY",
+    "BNBUSDT": "NOT_IN_PRIOR_INVENTORY",
+    "XRPUSDT": "NOT_IN_PRIOR_INVENTORY",
+    "LINKUSDT": "NOT_IN_PRIOR_INVENTORY",
+    "XAUUSDT": "NOT_IN_PRIOR_INVENTORY"
+  },
+  "live_ingest": {
+    "process": "bybit-live-1m-collector PID 2350340",
+    "flag": "--enable-public-trades",
+    "candle_universe": "/home/telgenbuescher/projects/orderbook_analyse/config/universe_tradeable_51.json",
+    "signal_universe_excludes_btc": true,
+    "xau_collector_port_8788_has_no_public_trade_flag": true,
+    "dashboard_excludes": [
+      "XAUUSDT"
+    ],
+    "public_archive_also_exists": "https://public.bybit.com/trading/DOGEUSDT/DOGEUSDT2026-11-27.csv.gz HEAD 200, content-length 8775269. Not downloaded."
+  },
+  "other_tables_seen": [
+    "orderbook_analysis.public_trades",
+    "orderbook_analysis.public_trades_archive",
+    "btc_doge_research.research_public_trades",
+    "btc_doge_research.research_public_trade_buckets_1s",
+    "btc_doge_research.research_public_trade_buckets_100ms",
+    "btc_doge_research.research_public_trade_buckets_500ms"
+  ],
+  "sync_with_orderbook_archive": "NOT_DEMONSTRATED. Both can carry millisecond exchange time. No join was run."
+}

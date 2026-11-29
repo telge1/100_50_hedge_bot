@@ -1,0 +1,79 @@
+{
+  "symbol": "DOGEUSDT",
+  "day_utc": "2026-11-27",
+  "archive_bytes": 55358544,
+  "events_seen": 804905,
+  "book_rules": {
+    "snapshot_resets": true,
+    "qty_0_deletes": true,
+    "u_rule": "CONSERVATIVE_U_PLUS_ONE",
+    "u_rule_in_official_level_200_text": false,
+    "seq_is_gap_detector": false,
+    "seq_meaning": "Cross sequence. Smaller seq is earlier across depth topics. Not required to be +1.",
+    "event_clock": "cts"
+  },
+  "stats": {
+    "snapshots_applied": 1,
+    "deltas_applied": 804900,
+    "deltas_ignored_while_invalid": 0,
+    "duplicate_u": 0,
+    "u_plus_one": 804900,
+    "u_jump": 0,
+    "u_rewind": 0,
+    "u_one_marker": 0,
+    "sequence_gaps": 0,
+    "crossed_books": 0,
+    "negative_qty": 0,
+    "fractional_qty": 0,
+    "bad_price": 0,
+    "empty_side": 0,
+    "unknown_type": 0,
+    "outside_day": 4,
+    "seq_not_increasing": 0,
+    "seq_jump": 804737,
+    "cts_regression": 0,
+    "missing_cts": 0,
+    "ts_cts_over_2s": 0,
+    "ts_cts_abs_sum_ms": 18822805,
+    "ts_cts_n": 804901,
+    "ts_cts_abs_max_ms": 125
+  },
+  "rows": 86400,
+  "valid_rows": 86399,
+  "status_counts": {
+    "MISSING_SNAPSHOT": 1,
+    "FULL_COVERAGE": 86399
+  },
+  "first_snapshot_vs_p1": {
+    "ask_100": {
+      "p1_rounded": 5375060.5,
+      "p2_exact": 5375060.50339,
+      "abs_diff": 0.0033900002017617226
+    },
+    "bid_100": {
+      "p1_rounded": 5863864.65,
+      "p2_exact": 5863864.64801,
+      "abs_diff": 0.0019900007173419
+    },
+    "ask_200": {
+      "p1_rounded": 5986528.72,
+      "p2_exact": 5986528.72442,
+      "abs_diff": 0.0044200001284480095
+    },
+    "bid_200": {
+      "p1_rounded": 6457292.22,
+      "p2_exact": 6457292.221,
+      "abs_diff": 0.0010000001639127731
+    }
+  },
+  "first_snapshot_exact": {
+    "ask_100": 5375060.50339,
+    "bid_100": 5863864.64801,
+    "ask_200": 5986528.72442,
+    "bid_200": 6457292.221,
+    "mid": 0.056435,
+    "levels_bid": 200,
+    "levels_ask": 200
+  },
+  "p1_difference_reason": "P1 stored the same sum rounded to cents. P2 keeps the exact price*qty sum. Tick-floor and raw price<=target matched on this snapshot because every level is on the 0.00001 grid."
+}

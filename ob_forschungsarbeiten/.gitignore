@@ -1,0 +1,23 @@
+# Large and local-only research artifacts. Documentation and small samples stay tracked if committed later.
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+*.pem
+*credentials*
+*secret*
+
+data/raw/
+data/processed/
+data/samples/*.part
+data/samples/*.tail
+data/samples/*.zip
+tmp/**
+!tmp/.gitkeep
+logs/**
+!logs/.gitkeep
+
+*.parquet
+*.zst
+*.ndjson

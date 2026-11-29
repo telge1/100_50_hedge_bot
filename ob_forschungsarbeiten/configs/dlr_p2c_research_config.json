@@ -1,0 +1,21 @@
+{
+  "phase": "DLR-P2C",
+  "role": "Beschreibung des Kausalitätsaudits. Die verbindliche Replikation steht ausschließlich in dlr_p2c_frozen_replication_config.json.",
+  "frozen_config": "configs/dlr_p2c_frozen_replication_config.json",
+  "frozen_sha256": "f67dd60402ba18378bed47f12106012ab58a510db8709955e1e7fd249f2a8161",
+  "pilot_day": "2026-11-27",
+  "replication_day": "2026-11-26",
+  "symbol": "DOGEUSDT",
+  "market": "linear perpetual",
+  "canonical_reuse": [
+    "src/dlr_p2/book.py ResearchBook.apply_snapshot/apply_delta",
+    "src/dlr_p2/replay.py iter_archive and _apply",
+    "src/dlr_p2b/pass_day.py decompose_side"
+  ],
+  "original_return_implementation": "src/dlr_p2b/summarize.py _event_row and _window_stat",
+  "corrected_return_implementation": "src/dlr_p2c/causal.py future_return",
+  "flat_is_not_a_hit": true,
+  "invalid_is_not_zero": true,
+  "no_threshold_refit_on_replication_day": true,
+  "no_production_changes": true
+}

@@ -1,0 +1,56 @@
+{
+  "absolute_price_return_15m": {
+    "mean_abs_diff": 0.008064550039364463,
+    "mean_signed_diff": -0.0003475613951818951,
+    "median_abs_diff": 0.012562023758672103,
+    "median_rel_diff": 0.01574315561668483,
+    "n": 2592,
+    "pearson": 0.9992961720290984,
+    "spearman": 0.9959426873942084
+  },
+  "absolute_price_return_5m": {
+    "mean_abs_diff": 0.00781902580132974,
+    "mean_signed_diff": -0.00018521818257629242,
+    "median_abs_diff": 6.109133865450644e-05,
+    "median_rel_diff": 9.442870969647765e-05,
+    "n": 2522,
+    "pearson": 0.9979895968140712,
+    "spearman": 0.9877158274001007
+  },
+  "previous_price_range_15m": {
+    "mean_abs_diff": 0.01707824779516679,
+    "mean_signed_diff": 0.014685755740070859,
+    "median_abs_diff": 0.013885511613920265,
+    "median_rel_diff": 0.03233326612547588,
+    "n": 2648,
+    "pearson": 0.9983479832965707,
+    "spearman": 0.9968781098359685
+  },
+  "previous_price_range_5m": {
+    "mean_abs_diff": 0.012251450459021885,
+    "mean_signed_diff": 0.008748365240876637,
+    "median_abs_diff": 0.013228380263119455,
+    "median_rel_diff": 0.047680365254591725,
+    "n": 2648,
+    "pearson": 0.9968751163399338,
+    "spearman": 0.9926676054599703
+  },
+  "realized_volatility_15m": {
+    "mean_abs_diff": 0.0007465250573009213,
+    "mean_signed_diff": 0.0007465250573009213,
+    "median_abs_diff": 0.0006185208377569313,
+    "median_rel_diff": 7.421234921425022,
+    "n": 2648,
+    "pearson": 0.9232941588337394,
+    "spearman": 0.8912124862597636
+  },
+  "realized_volatility_5m": {
+    "mean_abs_diff": 0.0006136993308179234,
+    "mean_signed_diff": 0.0006135795378437028,
+    "median_abs_diff": 0.0004994872593281429,
+    "median_rel_diff": 6.682739250997157,
+    "n": 2648,
+    "pearson": 0.7510357292848325,
+    "spearman": 0.709487663481709
+  }
+}

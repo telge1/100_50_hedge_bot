@@ -1,0 +1,18 @@
+{
+  "effect_rows": 32880,
+  "features": 1096,
+  "comparisons": [
+    "CONTINUATION_VERSUS_REVERSAL",
+    "DOWN_VERSUS_RANGE",
+    "MOVE_VERSUS_RANGE",
+    "UP_VERSUS_DOWN",
+    "UP_VERSUS_RANGE"
+  ],
+  "grids": [
+    "five_minute",
+    "minute",
+    "nonoverlap_900"
+  ],
+  "days": 2,
+  "note": "Every computed contrast is retained. No cell was dropped for a weak effect."
+}

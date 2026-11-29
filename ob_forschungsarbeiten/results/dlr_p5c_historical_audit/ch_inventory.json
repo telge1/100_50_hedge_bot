@@ -1,0 +1,50 @@
+{
+  "audit_utc": "2026-11-29T17:40:00Z",
+  "mode": "READ_ONLY",
+  "clickhouse_tables": [
+    {
+      "fqn": "btc_doge_research.research_ob1000_snapshots_1s",
+      "type": "OB1000_1s_snapshots",
+      "depth_semantics": "~1000 levels arrays + best_bid/best_ask/mid per snapshot",
+      "disk_bytes": 17231404030,
+      "row_count": 21348857,
+      "notes": "Not full continuous FULL-OB delta log; 1 Hz snapshots with level arrays"
+    },
+    {
+      "fqn": "btc_doge_research.research_orderbook_1s",
+      "type": "derived_1s_mid",
+      "disk_bytes": 406027,
+      "row_count": 6300,
+      "notes": "Pilot only: DOGE 45m + BTC 60m on 2026-08-29/31"
+    },
+    {
+      "fqn": "btc_doge_research.research_orderbook_ob200_snapshots",
+      "type": "OB200_event_snapshots",
+      "disk_bytes": 21685502,
+      "row_count": 56414,
+      "notes": "Pilot windows only; raw level arrays"
+    },
+    {
+      "fqn": "orderbook_analysis.orderbook_features_1s_v2",
+      "type": "OB200_1s_features",
+      "depth": 200,
+      "disk_bytes": 59611151611,
+      "row_count": 186522387,
+      "columns_include": ["best_bid_price", "best_ask_price", "mid_price", "microprice"],
+      "notes": "Primary CH source for 1s mid without full-book replay; collector aggregate not Full OB"
+    }
+  ],
+  "p4_window_overlap": {
+    "range_utc": "2026-10-27 .. 2026-11-25",
+    "orderbook_features_1s_v2_DOGE_rows": 0,
+    "research_ob1000_snapshots_1s_DOGE_rows": 0,
+    "note": "P4 validation window has no ClickHouse OB mid coverage; P4 mid lives in local archive replay parquet only"
+  },
+  "local_shadow_disk": {
+    "orderbook_raw_shadow_ob1000_v1": "14G",
+    "orderbook_raw_shadow_full_ob_v1": "6.0G",
+    "orderbook_raw_shadow_full_ob_edge_flight_recorder": "1.6G",
+    "orderbook_raw_shadow_ob200_v3": "3.8G",
+    "note": "File-based archives; not fully inventoried per symbol/day in P5C"
+  }
+}

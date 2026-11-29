@@ -1,0 +1,38 @@
+{
+  "frozen_config": "/home/telgenbuescher/projects/pools+ob+delta_bot/ob_forschungsarbeiten/configs/dlr_p2c_frozen_replication_config.json",
+  "sha256": "f67dd60402ba18378bed47f12106012ab58a510db8709955e1e7fd249f2a8161",
+  "created_utc": "2026-11-28T17:07:55Z",
+  "thresholds": {
+    "absolute_usdt": {
+      "bid": {
+        "n": 86398,
+        "p95": 671425.141856,
+        "p99": 832586.3650794999,
+        "p99_5": 1125283.0075458498
+      },
+      "ask": {
+        "n": 86398,
+        "p95": 674340.380238,
+        "p99": 828614.4761252996,
+        "p99_5": 1137091.5355986499
+      }
+    },
+    "relative": {
+      "bid": {
+        "n": 86398,
+        "definition": "abs(Book_Change at T1) / depth of the same side at T0. T0 depth is known before the change.",
+        "p95": 0.11114304110165345,
+        "p99": 0.14622446760458477,
+        "p99_5": 0.17537185289935248
+      },
+      "ask": {
+        "n": 86398,
+        "definition": "abs(Book_Change at T1) / depth of the same side at T0. T0 depth is known before the change.",
+        "p95": 0.11591816066672199,
+        "p99": 0.14879199169198684,
+        "p99_5": 0.17877935940863166
+      }
+    }
+  },
+  "note": "Hash is of the file bytes. The config is not edited after this hash."
+}

@@ -1,0 +1,276 @@
+{
+  "variants": {
+    "H1-A": {
+      "status": "INSUFFICIENT_DATA",
+      "lifts_percentage_points": [
+        10.714285714285715,
+        -3.0303030303030303
+      ],
+      "counts": [
+        12,
+        10
+      ]
+    },
+    "H1-B": {
+      "status": "INSUFFICIENT_DATA",
+      "lifts_percentage_points": [
+        null,
+        null
+      ],
+      "counts": [
+        0,
+        0
+      ]
+    },
+    "H1-C": {
+      "status": "INSUFFICIENT_DATA",
+      "lifts_percentage_points": [
+        null,
+        null
+      ],
+      "counts": [
+        0,
+        0
+      ]
+    },
+    "H1-D": {
+      "status": "INSUFFICIENT_DATA",
+      "lifts_percentage_points": [
+        null,
+        null
+      ],
+      "counts": [
+        0,
+        0
+      ]
+    },
+    "H2-A": {
+      "status": "INSUFFICIENT_DATA",
+      "lifts_percentage_points": [
+        10.121457489878544,
+        0.0
+      ],
+      "counts": [
+        13,
+        7
+      ]
+    },
+    "H2-B": {
+      "status": "INSUFFICIENT_DATA",
+      "lifts_percentage_points": [
+        null,
+        null
+      ],
+      "counts": [
+        0,
+        0
+      ]
+    },
+    "H2-C": {
+      "status": "INSUFFICIENT_DATA",
+      "lifts_percentage_points": [
+        null,
+        null
+      ],
+      "counts": [
+        0,
+        0
+      ]
+    },
+    "H2-D": {
+      "status": "INSUFFICIENT_DATA",
+      "lifts_percentage_points": [
+        null,
+        null
+      ],
+      "counts": [
+        0,
+        0
+      ]
+    },
+    "H3-A": {
+      "status": "INSUFFICIENT_DATA",
+      "lifts_percentage_points": [
+        5.714285714285716,
+        -3.0303030303030303
+      ],
+      "counts": [
+        20,
+        16
+      ]
+    },
+    "H3-B": {
+      "status": "INSUFFICIENT_DATA",
+      "lifts_percentage_points": [
+        12.380952380952381,
+        -3.0303030303030303
+      ],
+      "counts": [
+        15,
+        11
+      ]
+    },
+    "H3-C": {
+      "status": "INSUFFICIENT_DATA",
+      "lifts_percentage_points": [
+        8.791208791208794,
+        -3.0303030303030303
+      ],
+      "counts": [
+        13,
+        10
+      ]
+    },
+    "H3-D": {
+      "status": "INSUFFICIENT_DATA",
+      "lifts_percentage_points": [
+        19.047619047619047,
+        -3.0303030303030303
+      ],
+      "counts": [
+        6,
+        2
+      ]
+    },
+    "H4-A": {
+      "status": "INSUFFICIENT_DATA",
+      "lifts_percentage_points": [
+        -0.5012531328320802,
+        0.0
+      ],
+      "counts": [
+        21,
+        19
+      ]
+    },
+    "H4-B": {
+      "status": "INSUFFICIENT_DATA",
+      "lifts_percentage_points": [
+        0.6191950464396287,
+        0.0
+      ],
+      "counts": [
+        17,
+        16
+      ]
+    },
+    "H4-C": {
+      "status": "INSUFFICIENT_DATA",
+      "lifts_percentage_points": [
+        2.429149797570851,
+        0.0
+      ],
+      "counts": [
+        13,
+        11
+      ]
+    },
+    "H4-D": {
+      "status": "INSUFFICIENT_DATA",
+      "lifts_percentage_points": [
+        7.236842105263158,
+        0.0
+      ],
+      "counts": [
+        8,
+        10
+      ]
+    },
+    "H5-A": {
+      "status": "INSUFFICIENT_DATA",
+      "lifts_percentage_points": [
+        2.429149797570851,
+        -6.0606060606060606
+      ],
+      "counts": [
+        13,
+        7
+      ]
+    },
+    "H5-B": {
+      "status": "INSUFFICIENT_DATA",
+      "lifts_percentage_points": [
+        -5.263157894736842,
+        -6.0606060606060606
+      ],
+      "counts": [
+        2,
+        1
+      ]
+    },
+    "H5-C": {
+      "status": "INSUFFICIENT_DATA",
+      "lifts_percentage_points": [
+        -5.263157894736842,
+        -6.0606060606060606
+      ],
+      "counts": [
+        2,
+        1
+      ]
+    },
+    "H5-D": {
+      "status": "INSUFFICIENT_DATA",
+      "lifts_percentage_points": [
+        -5.263157894736842,
+        -6.0606060606060606
+      ],
+      "counts": [
+        2,
+        1
+      ]
+    },
+    "H6-A": {
+      "status": "INSUFFICIENT_DATA",
+      "lifts_percentage_points": [
+        13.571428571428573,
+        3.93939393939394
+      ],
+      "counts": [
+        12,
+        10
+      ]
+    },
+    "H6-B": {
+      "status": "INSUFFICIENT_DATA",
+      "lifts_percentage_points": [
+        21.904761904761905,
+        -6.0606060606060606
+      ],
+      "counts": [
+        6,
+        1
+      ]
+    },
+    "H6-C": {
+      "status": "INSUFFICIENT_DATA",
+      "lifts_percentage_points": [
+        38.57142857142858,
+        -6.0606060606060606
+      ],
+      "counts": [
+        4,
+        1
+      ]
+    },
+    "H6-D": {
+      "status": "INSUFFICIENT_DATA",
+      "lifts_percentage_points": [
+        28.571428571428577,
+        -6.0606060606060606
+      ],
+      "counts": [
+        5,
+        1
+      ]
+    }
+  },
+  "hypotheses_from_variant_A": {
+    "H1": "INSUFFICIENT_DATA",
+    "H2": "INSUFFICIENT_DATA",
+    "H3": "INSUFFICIENT_DATA",
+    "H4": "INSUFFICIENT_DATA",
+    "H5": "INSUFFICIENT_DATA",
+    "H6": "INSUFFICIENT_DATA"
+  }
+}

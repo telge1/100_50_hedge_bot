@@ -1,0 +1,28 @@
+{
+  "generated_at_utc": "2026-11-29T16:23:08.043914+00:00",
+  "p4_vs_clickhouse_mid_parity": "NOT_AVAILABLE",
+  "overlap_reason": "P4 frozen window 2026-10-27..2026-11-25; ClickHouse OB ends 2026-09-26 (features) / 2026-09-16 (full_ob events)",
+  "technical_pilot_only": {
+    "label": "PARTIAL_OB200_FEATURES_1S_ONLY",
+    "symbol": "DOGEUSDT",
+    "source": "orderbook_analysis.orderbook_features_1s_v2.mid_price",
+    "window_utc": [
+      "2026-09-06T10:45:00Z",
+      "2026-09-06T12:15:00Z"
+    ],
+    "seconds_finite": 5400,
+    "features_at_end": {
+      "5m": {
+        "previous_price_range": 0.1335633591184937,
+        "realized_volatility": 4.0679174657387546e-05,
+        "absolute_price_return": 0.022238283204534248
+      },
+      "15m": {
+        "previous_price_range": 0.2895484158360606,
+        "realized_volatility": 5.111334280101527e-05,
+        "absolute_price_return": 0.11104325134639881
+      }
+    },
+    "m1_score_comparison": "NOT_AVAILABLE"
+  }
+}

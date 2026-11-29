@@ -1,0 +1,35 @@
+{
+  "checked_before_replay": {
+    "note": "Startprüfung aus der laufenden Sitzung. Der BTC-Worker und die Collector wurden nicht beendet.",
+    "mem_available_kb_at_phase_start": 6557852,
+    "swap_free_kb_at_phase_start": 12224,
+    "disk_free_bytes_at_phase_start": 160900000000
+  },
+  "limits": {
+    "max_concurrent_replays": 1,
+    "ram_target_bytes": 1073741824,
+    "ram_hard_bytes": 1610612736,
+    "extra_artifacts_bytes": 2147483648,
+    "extra_download_bytes": 262144000
+  },
+  "download": {
+    "files": [
+      {"path": "data/raw/dlr_p2c/2026-11-26_DOGEUSDT_ob200.data.zip", "bytes": 40378931},
+      {"path": "data/raw/dlr_p2c/DOGEUSDT2026-11-26.csv.gz", "bytes": 5483639}
+    ],
+    "total_bytes": 45862570
+  },
+  "replay": {
+    "processes_at_once": 1,
+    "nice": 19,
+    "day1_slim_matches_p2b_book_change": true,
+    "max_abs_book_diff_usdt": 0.0,
+    "peak_rss_kb": 242560,
+    "peak_rss_bytes": 248381440
+  },
+  "artifacts_before_reports_bytes": {
+    "results_dlr_p2c": 349362,
+    "charts_dlr_p2c": 1208069
+  },
+  "within_limits": true
+}

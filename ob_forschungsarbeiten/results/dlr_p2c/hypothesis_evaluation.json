@@ -1,0 +1,84 @@
+{
+  "primary_cell": {
+    "threshold": "absolute P99 of |book_change| on 2026-11-27, all finite 1s observations, per side",
+    "horizon_seconds": 5,
+    "delay_seconds": 1,
+    "decluster": "forward, cross-category, 60s, first eligible, no magnitude sort",
+    "flat_is_not_a_hit": true,
+    "invalid_is_not_zero": true
+  },
+  "hypotheses": {
+    "H1": {
+      "statement": "Nach starker Bid-Abnahme folgt häufiger eine negative Preisbewegung.",
+      "status": "NO_OBSERVED_SUPPORT",
+      "day1_retrospective_causal_delay_1_horizon_5": {
+        "hits": "9/19",
+        "hit_rate": 0.474,
+        "up": 7,
+        "down": 9,
+        "flat": 3,
+        "median_return_pct": 0.0
+      },
+      "day2_frozen_absolute_p99": {
+        "event_count": 54,
+        "hits": "15/54",
+        "hit_rate": 0.278,
+        "up": 17,
+        "down": 15,
+        "flat": 22,
+        "median_return_pct": 0.0
+      },
+      "reason": "Auf dem vorab festgelegten Zellpunkt liegt der Median bei 0. Auf dem zweiten Tag sind steigende Sekunden häufiger als fallende. Die ursprüngliche Quote 17/19 entsteht aus der P2B-Formel, die die gleichzeitige Bewegung enthält."
+    },
+    "H2": {
+      "statement": "Nach starker Ask-Zunahme folgt häufiger eine negative Preisbewegung.",
+      "status": "NO_OBSERVED_SUPPORT",
+      "day1_retrospective_causal_delay_1_horizon_5": {
+        "hits": "7/17",
+        "hit_rate": 0.412,
+        "up": 6,
+        "down": 7,
+        "flat": 4,
+        "median_return_pct": 0.0
+      },
+      "day2_frozen_absolute_p99": {
+        "event_count": 84,
+        "hits": "25/84",
+        "hit_rate": 0.298,
+        "up": 16,
+        "down": 25,
+        "flat": 43,
+        "median_return_pct": 0.0
+      },
+      "directional_subset_day2": "Unter den 41 Sekunden mit einer Preisänderung sind 25 gefallen und 16 gestiegen. 43 von 84 bleiben unverändert. Die vorab festgelegte Quote zählt unveränderte Preise nicht als Treffer.",
+      "secondary_300s_day2": {
+        "hits": "29/84",
+        "hit_rate": 0.345,
+        "up": 48,
+        "down": 29,
+        "flat": 7,
+        "median_return_pct": 0.044276049436431375
+      },
+      "reason": "Die primäre 5-Sekunden-Zelle reproduziert die Hypothese nicht. Der sekundäre 300-Sekunden-Horizont auf dem zweiten Tag zeigt mehr steigende als fallende Preise und einen positiven Median."
+    },
+    "H3": {
+      "statement": "Die große Konzentration zwischen 0,25 % und 0,50 % wandert systematisch mit dem Preis.",
+      "status": "MIXED_RESULTS",
+      "median_share_of_depth_to_2pct": {
+        "2026-11-27": {"bid": 0.4138, "ask": 0.4488},
+        "2026-11-26": {"bid": 0.4211, "ask": 0.4440}
+      },
+      "reason": "Der Anteil dieser Distanzzone liegt an beiden Tagen bei etwa 41 bis 45 Prozent der sichtbaren Tiefe bis 2 Prozent. Die Zone ist relativ zum Mid-Price definiert. Dass ihr Schwerpunkt dem Mid-Price folgt, ist weitgehend die Definition der Zone. Eine Identität einzelner Orders ist daraus nicht belegt."
+    },
+    "H4": {
+      "statement": "Längerfristig stabile absolute Konzentrationen unterscheiden sich von nachgeführter Liquidität in der anschließenden Preisreaktion.",
+      "status": "INSUFFICIENT_DATA",
+      "persistent_seconds_60s_window": {
+        "2026-11-27": {"bid": 113, "ask": 76},
+        "2026-11-26": {"bid": 40, "ask": 30}
+      },
+      "reason": "Die Klasse persistent bleibt an beiden Tagen klein. Die meisten Sekunden sind CLASSIFICATION_UNCERTAIN. Eine getrennte Preisreaktionsstudie dieser Klasse wurde nicht als primäre Zelle festgelegt. Aggregierte Level-2-Daten tragen keine Order-Identität."
+    }
+  },
+  "two_days_are_not_a_strategy_proof": true
+}

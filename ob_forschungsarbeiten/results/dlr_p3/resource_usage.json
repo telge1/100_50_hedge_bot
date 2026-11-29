@@ -1,0 +1,26 @@
+{
+  "limits": {
+    "max_concurrent_replays": 1,
+    "ram_target_bytes": 1073741824,
+    "ram_hard_bytes": 1610612736,
+    "extra_artifacts_bytes": 2147483648,
+    "extra_downloads": 0
+  },
+  "start_check": {
+    "mem_available_kb": 6525836,
+    "swap_free_kb": 5456,
+    "load_average": [2.2, 1.8, 1.75],
+    "disk_free": "151G",
+    "btc_worker_pid": 3111246,
+    "collectors_left_running": true
+  },
+  "replay": {
+    "processes_at_once": 1,
+    "nice": 19,
+    "peak_rss_kb": 244684,
+    "days": ["2026-11-27", "2026-11-26"]
+  },
+  "artifacts_bytes_approx": 3000000,
+  "downloads": 0,
+  "within_limits": true
+}

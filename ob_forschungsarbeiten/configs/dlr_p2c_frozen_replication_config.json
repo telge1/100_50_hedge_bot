@@ -1,0 +1,87 @@
+{
+  "created_utc": "2026-11-28T17:07:55Z",
+  "pilot_day": "2026-11-27",
+  "replication_day_rule": "Prefer 2026-11-26 if the archive and trades are technically usable. Else walk backward through 2026-11-25, 2026-11-24, 2026-11-23. Do not choose by volatility, return, or event count.",
+  "primary_hypotheses": {
+    "H1": "BID_DECREASE predicts a negative future return",
+    "H2": "ASK_INCREASE predicts a negative future return"
+  },
+  "primary_threshold": "absolute P99 of abs(book_change) on the pilot day, per side, all finite 1-second observations",
+  "primary_horizon_s": 5,
+  "primary_delay_s": 1,
+  "secondary_horizons_s": [
+    5,
+    10,
+    30,
+    60,
+    300,
+    900
+  ],
+  "delays_s": [
+    0,
+    1,
+    2,
+    5,
+    10
+  ],
+  "categories": [
+    "bid_decrease",
+    "ask_decrease",
+    "bid_increase",
+    "ask_increase"
+  ],
+  "expected_direction": {
+    "bid_decrease": "down",
+    "ask_decrease": "up",
+    "bid_increase": "up",
+    "ask_increase": "down"
+  },
+  "absolute_thresholds_usdt": {
+    "bid": {
+      "n": 86398,
+      "p95": 671425.141856,
+      "p99": 832586.3650794999,
+      "p99_5": 1125283.0075458498
+    },
+    "ask": {
+      "n": 86398,
+      "p95": 674340.380238,
+      "p99": 828614.4761252996,
+      "p99_5": 1137091.5355986499
+    }
+  },
+  "relative_thresholds": {
+    "bid": {
+      "n": 86398,
+      "definition": "abs(Book_Change at T1) / depth of the same side at T0. T0 depth is known before the change.",
+      "p95": 0.11114304110165345,
+      "p99": 0.14622446760458477,
+      "p99_5": 0.17537185289935248
+    },
+    "ask": {
+      "n": 86398,
+      "definition": "abs(Book_Change at T1) / depth of the same side at T0. T0 depth is known before the change.",
+      "p95": 0.11591816066672199,
+      "p99": 0.14879199169198684,
+      "p99_5": 0.17877935940863166
+    }
+  },
+  "event_rule": "A second T1 qualifies when abs(book_change of that side) is at least the frozen threshold and the sign matches the category. Reference depth for the relative rule is the same side at T0.",
+  "decluster": {
+    "replication_primary": "Forward first-eligible, cross-category, gap 60 seconds. No magnitude sort and no future return.",
+    "diagnostic_retrospective_top20": "Allowed only as a labeled diagnostic, not as confirmation."
+  },
+  "context_rule": "10-second return ending at T0. Flat if the absolute mid change is at most 2 ticks.",
+  "flat_not_a_hit": true,
+  "invalid_not_zero": true,
+  "baselines": [
+    "unconditional",
+    "momentum_5_10_30_60",
+    "concurrent_sign",
+    "trade_delta_sign",
+    "static_imbalance_sign",
+    "book_change_category",
+    "matched_controls_seed_20261127"
+  ],
+  "no_threshold_refit_on_replication_day": true
+}

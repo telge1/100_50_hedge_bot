@@ -1,0 +1,43 @@
+{
+  "artifact_bytes": 482378,
+  "config_sha256": "35d8098868c2b103b2b7a85ab766ca02936a23a43e60204a2614a415de09b4b3",
+  "crossed_books": 0,
+  "date": "2026-11-02",
+  "delta_count": 738083,
+  "download_seconds": 1.3360944716259837,
+  "duplicate_trade_ids": 0,
+  "events_seen": 738095,
+  "feature_rows": 1395,
+  "feature_seconds": 0.10096351336687803,
+  "features_sha256": "61d33b36dcac5a95b96bdc15557da6e340b8f27b4271077026193b92ef0a2756",
+  "identity_breaks": 0,
+  "label_rows": 1395,
+  "label_seconds": 6.20427621435374,
+  "labels_sha256": "63bcd6342ea345e44941be170806c9c5ddd37df302a403a2847a8e25b3ef8fc4",
+  "last_step": "DAY_COMPLETE",
+  "missing_seconds": 1,
+  "orderbook_bytes": 44063856,
+  "orderbook_path": "/home/telgenbuescher/projects/pools+ob+delta_bot/ob_forschungsarbeiten/data/raw/dlr_p4/orderbook/DOGEUSDT_2026-11-02_ob200.data.zip",
+  "orderbook_sha256": "333c5fd623088d5e15940ae2f1cf929c4674f2efef250a7f5cab5160e1c7077a",
+  "peak_rss_bytes": 318345216,
+  "replay_seconds": 24.144125647842884,
+  "role": "calibration",
+  "sequence_gaps": 0,
+  "snapshot_count": 1,
+  "status": "DAY_COMPLETE",
+  "total_seconds": 33.0261904662475,
+  "trade_bytes": 8840236,
+  "trade_gaps": 2,
+  "trade_rows": 236603,
+  "trade_sides": {
+    "Buy": 117494,
+    "Sell": 119109
+  },
+  "trade_symbols": {
+    "DOGEUSDT": 236603
+  },
+  "trades_path": "/home/telgenbuescher/projects/pools+ob+delta_bot/ob_forschungsarbeiten/data/raw/dlr_p4/trades/DOGEUSDT2026-11-02.csv.gz",
+  "trades_sha256": "d774494f15d14f298ee6efe2d6cb369aa6d620d056ebf8e24a5c2f2f5697fa76",
+  "u_jump": 0,
+  "valid_seconds": 86399
+}

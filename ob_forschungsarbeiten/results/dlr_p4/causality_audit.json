@@ -1,0 +1,9 @@
+{
+  "cross_midnight": "DATA_INCOMPLETE, next day is not joined",
+  "decision": "T+5 seconds",
+  "features_do_not_read_the_delay_or_the_future": true,
+  "future": "[T+5, T+905)",
+  "normalization": "means and standard deviations are fit on calibration rows only",
+  "observation": "[T-W, T)",
+  "primary_grid": "t >= 900 and (t-900) % 900 == 0"
+}

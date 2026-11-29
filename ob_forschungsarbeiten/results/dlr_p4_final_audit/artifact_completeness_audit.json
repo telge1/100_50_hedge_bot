@@ -1,0 +1,180 @@
+{
+  "all_30_days_complete": true,
+  "expected_results_count": 28,
+  "items": [
+    {
+      "artifact": "results/dlr_p4/archive_availability.csv",
+      "bytes": 8772,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/archive_inventory.json",
+      "bytes": 22355,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/canonical_module_inventory.json",
+      "bytes": 651,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/benchmark_resource_usage.json",
+      "bytes": 1826,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/daily_processing_status.csv",
+      "bytes": 26317,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/daily_data_quality.csv",
+      "bytes": 2044,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/daily_resource_usage.csv",
+      "bytes": 4678,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/calibration_features.parquet",
+      "bytes": 255197,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/calibration_labels.parquet",
+      "bytes": 72039,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/validation_features.parquet",
+      "bytes": 493291,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/validation_labels.parquet",
+      "bytes": 137024,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/model_coefficients.json",
+      "bytes": 14540,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/calibration_metrics.csv",
+      "bytes": 931,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/validation_metrics.csv",
+      "bytes": 864,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/daily_validation_metrics.csv",
+      "bytes": 2938,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/probability_calibration.csv",
+      "bytes": 2495,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/validation_predictions_primary_grid.csv",
+      "bytes": 426521,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/activity_group_statistics.csv",
+      "bytes": 7144,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/movement_probability_by_group.csv",
+      "bytes": 7144,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/excursion_statistics.csv",
+      "bytes": 7144,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/incremental_orderbook_value.json",
+      "bytes": 481,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/paired_model_comparison.csv",
+      "bytes": 732,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/statistical_uncertainty.json",
+      "bytes": 3220,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/leave_one_day_out_sensitivity.csv",
+      "bytes": 2348,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/secondary_directional_results.csv",
+      "bytes": 455,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/freeze_audit.json",
+      "bytes": 332,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/causality_audit.json",
+      "bytes": 346,
+      "exists": true
+    },
+    {
+      "artifact": "results/dlr_p4/dlr_p4_summary.json",
+      "bytes": 8558,
+      "exists": true
+    },
+    {
+      "artifact": "reports/DLR_P4A_ARCHIVE_AUDIT.md",
+      "bytes": 629,
+      "exists": true
+    },
+    {
+      "artifact": "reports/DLR_P4B_BENCHMARK_REPORT.md",
+      "bytes": 566,
+      "exists": true
+    },
+    {
+      "artifact": "reports/DLR_P4C_CALIBRATION_REPORT.md",
+      "bytes": 344,
+      "exists": true
+    },
+    {
+      "artifact": "reports/DLR_P4D_VALIDATION_REPORT.md",
+      "bytes": 608,
+      "exists": true
+    },
+    {
+      "artifact": "reports/DLR_P4_FINAL_REPORT.md",
+      "bytes": 5575,
+      "exists": true
+    },
+    {
+      "artifact": "charts/dlr_p4/*.png",
+      "bytes": 8,
+      "exists": true
+    }
+  ],
+  "missing_days": [],
+  "original_export_zip_bytes": 668160,
+  "original_export_zip_ok": true,
+  "present_results_count": 28
+}

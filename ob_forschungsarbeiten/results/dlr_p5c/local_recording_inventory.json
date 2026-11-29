@@ -1,0 +1,20 @@
+{
+  "p4_bybit_archives": {
+    "path": "data/raw/dlr_p4",
+    "orderbook_size_bytes_approx": 1462683921,
+    "DOGEUSDT_ob200_zip_count": 30,
+    "DOGEUSDT_date_range": [
+      "p4/orderbook/DOGEUSDT",
+      "p4/orderbook/DOGEUSDT"
+    ],
+    "format": "ob200 Bybit daily zip (canonical P4 replay input)",
+    "trades_path": "data/raw/dlr_p4/trades",
+    "trades_gz_count": 30
+  },
+  "orderbook_raw_shadow": {
+    "path": "/home/telgenbuescher/projects/pools+ob+delta_bot/orderbook_analyse/data/orderbook_raw_shadow",
+    "exists": false,
+    "note": "Prior P4/P5 shadow paths referenced in P5B; not fully re-enumerated byte-by-byte in this audit"
+  },
+  "precomputed_mid_or_score_series": "NOT_FOUND_IN_CLICKHOUSE_FOR_P4_WINDOW"
+}
