@@ -2956,6 +2956,11 @@
           window.HlmHedgeManager.handleClear(blob);
         }
       },
+      on_drawing_delete: function (blob) {
+        if (window.__researchDeleteDrawingAt) {
+          window.__researchDeleteDrawingAt(blob, pane.id);
+        }
+      },
     };
     if (win.document && win.document.body) {
       win.document.body.classList.add("research-legend-compact");
@@ -9357,8 +9362,16 @@
   async function handleChartKey(key) {
     if (key === "escape") applyWorkspace(await sendJson("/api/research/drawings/cancel", "POST", {}));
     else if (key === "delete") {
-      applyWorkspace(await sendJson("/api/research/drawings/delete", "POST", {}));
+      const body = await sendJson("/api/research/drawings/delete", "POST", {});
+      const dd = body && body.drawing_delete;
+      if (dd && dd.success === false) {
+        setStatus("Löschen: " + (dd.reason === "no_selection" ? "keine Auswahl" : dd.reason || "fehlgeschlagen"), "empty");
+      }
+      applyWorkspace(body);
       await refreshOverlaysVisible();
+      if (window.HlmHedgeManager && window.HlmHedgeManager.refresh) {
+        await window.HlmHedgeManager.refresh();
+      }
     }
   }
 
@@ -13633,6 +13646,9 @@
         }
         applyWorkspace(body);
         await refreshOverlaysVisible();
+        if (window.HlmHedgeManager && window.HlmHedgeManager.refresh) {
+          await window.HlmHedgeManager.refresh();
+        }
         if (dd && dd.deleted_id) setStatus("Gelöscht: " + dd.deleted_id);
       } catch (err) {
         setStatus("Löschen fehlgeschlagen: " + String(err.message || err), "error");
@@ -14017,6 +14033,41 @@
 
   window.__researchApplyWorkspace = applyWorkspace;
   window.__researchRefreshOverlays = refreshOverlaysVisible;
+
+  window.__researchDeleteDrawingAt = async function (blob, paneId) {
+    let data = {};
+    try {
+      data = typeof blob === "string" ? JSON.parse(blob) : blob || {};
+    } catch (e) {
+      return;
+    }
+    const pane = state.panes[paneId];
+    if (!pane) return;
+    const overlayId = String(data.overlay_id || "");
+    if (!overlayId) return;
+    syncFocusSymbolFromPane(pane);
+    applyWorkspace(
+      await sendJson("/api/research/drawings/event", "POST", {
+        type: "hit",
+        overlay_id: overlayId,
+        pane_id: paneId,
+        symbol: paneSymbol(pane),
+        timeframe: pane.timeframe || "5m",
+      })
+    );
+    const body = await sendJson("/api/research/drawings/delete", "POST", {});
+    const dd = body && body.drawing_delete;
+    if (dd && dd.success === false) {
+      setStatus("Löschen fehlgeschlagen: " + (dd.message || dd.reason || "unbekannt"), "error");
+      return;
+    }
+    applyWorkspace(body);
+    await refreshOverlaysVisible();
+    if (window.HlmHedgeManager && window.HlmHedgeManager.refresh) {
+      await window.HlmHedgeManager.refresh(paneSymbol(pane));
+    }
+    if (dd && dd.deleted_id) setStatus("Gelöscht: " + dd.deleted_id);
+  };
 
   document.addEventListener("DOMContentLoaded", function () {
     boot().catch(function (err) {

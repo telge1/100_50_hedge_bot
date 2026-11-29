@@ -66,6 +66,23 @@ body {
   margin: 4px 0;
 }
 
+.chart-ctx-menu .hlm-ctx-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  margin-right: 8px;
+  vertical-align: middle;
+  border-radius: 1px;
+}
+
+.chart-ctx-menu .chart-ctx-delete-line {
+  color: #f87171;
+}
+
+.chart-ctx-menu .chart-ctx-delete-line:hover {
+  background: rgba(248, 113, 113, 0.15);
+}
+
 #app {
   position: relative;
   display: flex;

@@ -143,6 +143,33 @@ def test_dev_order_routes_still_blocked(tmp_path, monkeypatch):
     assert r.status_code == 403
 
 
+def test_delete_hline_after_hit(tmp_path, monkeypatch):
+    ws = _ws(tmp_path, monkeypatch)
+    d1 = _hline(ws, price=0.1)
+    d2 = _hline(ws, price=0.2)
+    ws.on_hit(f"{d2}:line")
+    snap = ws.delete_selected()
+    assert snap["drawing_delete"]["success"] is True
+    assert snap["drawing_delete"]["deleted_id"] == d2
+    assert d1 in ws.drawings
+    assert d2 not in ws.drawings
+
+
+def test_delete_hedge_line_clears_panel_list(tmp_path, monkeypatch):
+    ws = _ws(tmp_path, monkeypatch)
+    did = _hline(ws)
+    assign_hedge_action(ws, drawing_id=did, hedge_action="hedge_open_50")
+    assert len(list_hedge_lines(ws, symbol="DOGEUSDT")) == 1
+    ws.on_hit(f"{did}:line")
+    ws.delete_selected()
+    assert did not in ws.drawings
+    assert len(list_hedge_lines(ws, symbol="DOGEUSDT")) == 0
+    ws.persist_drawings()
+    ws2 = _ws(tmp_path, monkeypatch)
+    ws2._load_persisted_drawings()
+    assert did not in ws2.drawings
+
+
 def test_validate_metadata_helper():
     meta = build_hedge_metadata(
         hedge_setup_id="hlm-doge-abc",

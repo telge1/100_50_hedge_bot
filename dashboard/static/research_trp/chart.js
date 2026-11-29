@@ -6396,6 +6396,12 @@
           window.bridge.on_hlm_hedge_clear(
             JSON.stringify({ drawing_id: tgt.drawing_id, overlay_id: tgt.overlay_id })
           );
+        } else if (act === "drawing-delete") {
+          const tgt = chartContextMenuHlmTarget;
+          if (!tgt || !window.bridge || !window.bridge.on_drawing_delete) return;
+          window.bridge.on_drawing_delete(
+            JSON.stringify({ drawing_id: tgt.drawing_id, overlay_id: tgt.overlay_id })
+          );
         }
       });
     }
@@ -6499,29 +6505,51 @@
     return { drawing_id: did, overlay_id: hit, price: p.price };
   }
 
+  var HLM_CTX_COLORS = {
+    hedge_open_50: "#e53935",
+    hedge_close_25: "#ff9800",
+    hedge_close_rest: "#43a047",
+    re_hedge_50: "#e53935",
+    combined_tp: "#9c27b0",
+    emergency_exit: "#8b0000",
+  };
+
+  function hlmCtxSwatch(action) {
+    const c = HLM_CTX_COLORS[action] || "#8b93a7";
+    return '<span class="hlm-ctx-swatch" style="background:' + c + '"></span>';
+  }
+
+  function hlmCtxBtn(action, label, direction) {
+    const dirAttr = direction ? ' data-hlm-direction="' + direction + '"' : "";
+    return (
+      '<button type="button" data-act="hlm-assign" data-hlm-action="' +
+      action +
+      '"' +
+      dirAttr +
+      ">" +
+      hlmCtxSwatch(action) +
+      label +
+      "</button>"
+    );
+  }
+
   function appendHlmContextMenu(html, target) {
     if (!target) return html;
     let out = html;
     out += '<div class="chart-ctx-section">Hedge-Funktion zuweisen</div>';
-    out +=
-      '<button type="button" data-act="hlm-assign" data-hlm-action="hedge_open_50">Hedge Open 50 %</button>';
-    out +=
-      '<button type="button" data-act="hlm-assign" data-hlm-action="hedge_close_25" data-hlm-direction="down">Hedge Close 25 % ↓</button>';
-    out +=
-      '<button type="button" data-act="hlm-assign" data-hlm-action="hedge_close_25" data-hlm-direction="up">Hedge Close 25 % ↑</button>';
-    out +=
-      '<button type="button" data-act="hlm-assign" data-hlm-action="hedge_close_rest" data-hlm-direction="down">Hedge Close Rest ↓</button>';
-    out +=
-      '<button type="button" data-act="hlm-assign" data-hlm-action="hedge_close_rest" data-hlm-direction="up">Hedge Close Rest ↑</button>';
-    out +=
-      '<button type="button" data-act="hlm-assign" data-hlm-action="re_hedge_50">Re-Hedge auf 50 %</button>';
-    out +=
-      '<button type="button" data-act="hlm-assign" data-hlm-action="combined_tp">Combined Take Profit</button>';
-    out +=
-      '<button type="button" data-act="hlm-assign" data-hlm-action="emergency_exit">Emergency Exit</button>';
+    out += hlmCtxBtn("hedge_open_50", "Hedge Open 50 %");
+    out += hlmCtxBtn("hedge_close_25", "Hedge Close 25 % ↓", "down");
+    out += hlmCtxBtn("hedge_close_25", "Hedge Close 25 % ↑", "up");
+    out += hlmCtxBtn("hedge_close_rest", "Hedge Close Rest ↓", "down");
+    out += hlmCtxBtn("hedge_close_rest", "Hedge Close Rest ↑", "up");
+    out += hlmCtxBtn("re_hedge_50", "Re-Hedge auf 50 %");
+    out += hlmCtxBtn("combined_tp", "Combined Take Profit");
+    out += hlmCtxBtn("emergency_exit", "Emergency Exit");
     out += '<button type="button" data-act="hlm-clear">Hedge-Funktion entfernen</button>';
     out += '<hr class="chart-ctx-sep" />';
-    return out;
+    out +=
+      '<button type="button" class="chart-ctx-delete-line" data-act="drawing-delete">🗑️ Linie löschen</button>';
+  return out;
   }
 
   function onChartContextMenu(ev) {
@@ -6544,6 +6572,9 @@
     chartContextMenuStoredPrice = price;
     chartContextMenuStoredText = text;
     chartContextMenuHlmTarget = hlmTarget;
+    if (hlmTarget && hlmTarget.overlay_id) {
+      emitDrawing({ type: "hit", overlay_id: hlmTarget.overlay_id });
+    }
     const pos = contextMenuViewportXY(ev);
     menu.style.left = pos.x + "px";
     menu.style.top = pos.y + "px";
