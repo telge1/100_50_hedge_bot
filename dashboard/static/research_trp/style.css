@@ -702,7 +702,8 @@ body.research-legend-compact #legend {
 
 .ov-zone-label,
 .ov-vline-label,
-.ov-hline-label {
+.ov-hline-label,
+.ov-hline-hedge-label {
   position: absolute;
   font-size: 10px;
   letter-spacing: 0.04em;
@@ -710,6 +711,20 @@ body.research-legend-compact #legend {
   border-radius: 3px;
   white-space: nowrap;
   pointer-events: none;
+}
+
+.ov-hline-hedge {
+  position: absolute;
+  z-index: 42;
+  pointer-events: none;
+}
+
+.ov-hline-hedge-label {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 0;
+  background: transparent;
 }
 
 .ov-marker {

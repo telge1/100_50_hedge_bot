@@ -2927,6 +2927,7 @@
     }
     rec.vlineAxisLabel = null;
     rec.vlineTopLabel = null;
+    rec.hlineHedgeLabel = null;
   }
 
   function ensureDom(rec, className) {
@@ -2951,23 +2952,104 @@
     if (el) el.style.display = "none";
   }
 
+  var HLM_ACTION_LABELS = {
+    hedge_open_50: "HEDGE OPEN 50%",
+    hedge_close_25: "HEDGE CLOSE 25%",
+    hedge_close_rest: "HEDGE CLOSE REST",
+    re_hedge_50: "RE-HEDGE 50%",
+    combined_tp: "COMBINED TP",
+    emergency_exit: "EMERGENCY EXIT",
+  };
+
+  function isHedgeHlinePayload(p) {
+    const meta = (p && p.metadata) || {};
+    const action = meta.hedge_action;
+    return !!(action && HLM_ACTION_LABELS[action]);
+  }
+
+  function hedgeColorFromPayload(p) {
+    const meta = (p && p.metadata) || {};
+    const action = meta.hedge_action;
+    if (action && HLM_CTX_COLORS[action]) return HLM_CTX_COLORS[action];
+    const sc = p && p.style && p.style.color;
+    if (sc && String(sc).indexOf("#") === 0) return sc;
+    return null;
+  }
+
+  function hedgeTagTextFromPayload(p) {
+    if (p && p.hlm_tag_text) return String(p.hlm_tag_text);
+    const meta = (p && p.metadata) || {};
+    const action = meta.hedge_action;
+    if (!action || !HLM_ACTION_LABELS[action]) return "";
+    const arrow = meta.trigger_direction === "up" ? "↑" : "↓";
+    return HLM_ACTION_LABELS[action] + " " + arrow;
+  }
+
+  function resolveHorizontalLineColor(p, hedge) {
+    if (hedge) {
+      const hc = hedgeColorFromPayload(p);
+      if (hc) return hc;
+    }
+    const token = p && p.style && p.style.color;
+    if (token && String(token).indexOf("#") === 0) return token;
+    if (token === "up" || token === "down") return token;
+    return "#d4dce8";
+  }
+
+  function horizontalAxisTitle(p, hedge) {
+    if (hedge) {
+      if (p.axis_price_label) return String(p.axis_price_label);
+      if (p.price != null) return String(p.price);
+      return "";
+    }
+    return p.label_text || "";
+  }
+
   function renderHorizontal(rec) {
     const p = rec.payload;
     if (!candleSeries || p.price == null) return;
+    const hedge = isHedgeHlinePayload(p);
+    const color = resolveHorizontalLineColor(p, hedge);
+    const lineWidth = hedge
+      ? Math.max(2, Math.round((p.style && p.style.width) || 2))
+      : Math.max(1, Math.round((p.style && p.style.width) || 1));
     const opts = {
       price: p.price,
-      color: p.style.color,
-      lineWidth: Math.max(1, Math.round(p.style.width || 1)),
-      lineStyle: lineStyleEnum(p.style.line_style),
+      color: color,
+      lineWidth: lineWidth,
+      lineStyle: lineStyleEnum((p.style && p.style.line_style) || "solid"),
       axisLabelVisible: true,
-      title: p.label_text || "",
+      title: horizontalAxisTitle(p, hedge),
     };
     if (!rec.priceLine) {
       rec.priceLine = candleSeries.createPriceLine(opts);
     } else {
       rec.priceLine.applyOptions(opts);
     }
-    if (rec.el) hideEl(rec.el);
+    if (hedge) {
+      const el = ensureDom(rec, "ov-hline-hedge");
+      const py = yOf(p.price);
+      if (py == null || !el) {
+        hideEl(el);
+        return;
+      }
+      const tagText = hedgeTagTextFromPayload(p);
+      el.style.display = "block";
+      el.style.left = "10px";
+      el.style.top = Math.max(2, py - 16) + "px";
+      el.style.pointerEvents = "none";
+      let tag = rec.hlineHedgeLabel;
+      if (!tag) {
+        tag = document.createElement("span");
+        tag.className = "ov-hline-hedge-label";
+        el.appendChild(tag);
+        rec.hlineHedgeLabel = tag;
+      }
+      tag.textContent = tagText;
+      tag.style.color = color;
+    } else if (rec.el) {
+      hideEl(rec.el);
+    }
   }
 
   function shouldShowVlineTimestamp(p) {

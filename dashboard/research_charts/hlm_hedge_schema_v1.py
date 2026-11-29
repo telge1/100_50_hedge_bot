@@ -127,6 +127,16 @@ def strip_hedge_metadata(meta: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def hedge_tag_text(meta: dict[str, Any]) -> str:
+    action = str(meta.get("hedge_action") or "")
+    spec = ACTION_DISPLAY.get(action)
+    if not spec:
+        return action
+    direction = str(meta.get("trigger_direction") or DIRECTION_DOWN)
+    arrow = "↑" if direction == DIRECTION_UP else "↓"
+    return f"{spec['label']} {arrow}"
+
+
 def patch_hlm_overlay_payload(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(payload, dict):
         return payload
@@ -141,13 +151,14 @@ def patch_hlm_overlay_payload(payload: dict[str, Any]) -> dict[str, Any]:
         return payload
     out = dict(payload)
     price = out.get("price")
-    label = spec["label"]
+    tag = hedge_tag_text(meta)
+    out["hlm_tag_text"] = tag
+    out["label_text"] = tag
     if price is not None:
-        out["label_text"] = f"{label} @ {price:g}"
-    else:
-        out["label_text"] = label
+        out["axis_price_label"] = f"{price:g}"
     style = dict(out.get("style") or {})
     style["color"] = spec["color"]
+    style["width"] = max(2.0, float(style.get("width") or 1))
     out["style"] = style
     out["metadata"] = dict(meta)
     return out

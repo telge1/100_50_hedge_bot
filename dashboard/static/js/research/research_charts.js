@@ -3025,6 +3025,10 @@
         ext,
         p.style && p.style.width != null ? p.style.width : "",
         (p.style && p.style.color) || "",
+        meta.hedge_action || "",
+        meta.trigger_direction || "",
+        p.hlm_tag_text || p.label_text || "",
+        p.axis_price_label || "",
         p.visible === false ? "0" : "1",
       ].join("|");
     }
@@ -14033,6 +14037,7 @@
 
   window.__researchApplyWorkspace = applyWorkspace;
   window.__researchRefreshOverlays = refreshOverlaysVisible;
+  window.__researchSetStatus = setStatus;
 
   window.__researchDeleteDrawingAt = async function (blob, paneId) {
     let data = {};

@@ -125,6 +125,12 @@
       hedge_action: payload.hedge_action,
       trigger_direction: payload.trigger_direction || null,
     });
+    if (body && body.success === false) {
+      if (window.__researchSetStatus) {
+        window.__researchSetStatus("Hedge-Zuweisung: " + (body.message || body.error || "fehlgeschlagen"), "error");
+      }
+      return;
+    }
     if (body && window.__researchApplyWorkspace) window.__researchApplyWorkspace(body);
     if (body && body.hlm) renderPanel(body.hlm);
     if (typeof window.__researchRefreshOverlays === "function") await window.__researchRefreshOverlays();

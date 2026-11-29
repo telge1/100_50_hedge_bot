@@ -51,7 +51,7 @@ def assign_hedge_action(
         preserve=meta,
     )
     spec = ACTION_DISPLAY[str(hedge_action)]
-    style = replace(drawing.style, color=spec["color"])
+    style = replace(drawing.style, color=spec["color"], width=max(2.0, float(drawing.style.width)))
     updated = dc_replace(drawing, metadata=meta, style=style)
     session.drawings.update_drawing(updated)
     session._selected_drawing_id = drawing_id

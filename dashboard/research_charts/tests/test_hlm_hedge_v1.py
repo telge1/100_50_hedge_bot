@@ -48,6 +48,9 @@ def test_metadata_roundtrip_and_overlay_patch(tmp_path, monkeypatch):
     ovs = ws.composed_overlays("DOGEUSDT", "5m")
     hov = next(o for o in ovs if (o.get("metadata") or {}).get("drawing_id") == did)
     assert "HEDGE OPEN 50%" in str(hov.get("label_text"))
+    assert "↓" in str(hov.get("label_text"))
+    assert hov.get("style", {}).get("color") == "#e53935"
+    assert float(hov.get("style", {}).get("width") or 0) >= 2.0
     assert snap.get("hlm")
     assert snap["hlm"]["order_execution_disabled"] is True
 
