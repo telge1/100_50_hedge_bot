@@ -6463,6 +6463,16 @@
             }));
           }
         } else if (act === "hlm-assign") {
+          if (window.__HLM_ASSIGN_DEBUG) {
+            try {
+              console.info("[hlm-assign] click", {
+                target: hlmTgt,
+                action: btn.getAttribute("data-hlm-action"),
+              });
+            } catch (dbgErr) {
+              /* ignore */
+            }
+          }
           if (!hlmTgt || !window.bridge || !window.bridge.on_hlm_hedge_assign) return;
           window.bridge.on_hlm_hedge_assign(
             JSON.stringify({

@@ -8,6 +8,26 @@
     return document.getElementById(id);
   }
 
+  function hlmAssignLog(step, detail) {
+    if (!window.__HLM_ASSIGN_DEBUG) return;
+    try {
+      console.info("[hlm-assign] " + step, detail || "");
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  function reportHlmFailure(prefix, body, httpStatus) {
+    const msg =
+      (body && (body.message || body.error || body.reason)) ||
+      (body && body.detail) ||
+      (httpStatus ? "HTTP " + httpStatus : "unbekannt");
+    if (window.__researchSetStatus) {
+      window.__researchSetStatus(prefix + ": " + msg, "error");
+    }
+    hlmAssignLog("error", { httpStatus: httpStatus, body: body });
+  }
+
   async function sendJson(url, method, payload) {
     const opts = {
       method: method,
@@ -16,7 +36,21 @@
     };
     if (payload !== undefined) opts.body = JSON.stringify(payload);
     const res = await fetch(url, opts);
-    return res.json();
+    let body = {};
+    try {
+      body = await res.json();
+    } catch (e) {
+      body = {};
+    }
+    if (!res.ok) {
+      return {
+        success: false,
+        http_status: res.status,
+        message: body.detail || body.message || res.statusText || "HTTP " + res.status,
+        raw: body,
+      };
+    }
+    return body;
   }
 
   function activeSymbol() {
@@ -120,20 +154,28 @@
     } catch (e) {
       return;
     }
-    const body = await sendJson("/api/research/hlm/hedge/assign", "POST", {
+    hlmAssignLog("bridge", payload);
+    const req = {
       drawing_id: payload.drawing_id,
       hedge_action: payload.hedge_action,
       trigger_direction: payload.trigger_direction || null,
-    });
-    if (body && body.success === false) {
-      if (window.__researchSetStatus) {
-        window.__researchSetStatus("Hedge-Zuweisung: " + (body.message || body.error || "fehlgeschlagen"), "error");
-      }
+    };
+    hlmAssignLog("request", req);
+    const body = await sendJson("/api/research/hlm/hedge/assign", "POST", req);
+    hlmAssignLog("response", body);
+    if (!body || body.success === false) {
+      reportHlmFailure("Hedge-Zuweisung", body, body && body.http_status);
       return;
     }
     if (body && window.__researchApplyWorkspace) window.__researchApplyWorkspace(body);
-    if (body && body.hlm) renderPanel(body.hlm);
-    if (typeof window.__researchRefreshOverlays === "function") await window.__researchRefreshOverlays();
+    if (body && body.hlm) {
+      renderPanel(body.hlm);
+      hlmAssignLog("persistence", { lines: (body.hlm.lines || []).length });
+    }
+    if (typeof window.__researchRefreshOverlays === "function") {
+      await window.__researchRefreshOverlays();
+      hlmAssignLog("overlay-refresh", "ok");
+    }
   }
 
   async function handleClear(blob) {
@@ -146,6 +188,10 @@
     const body = await sendJson("/api/research/hlm/hedge/clear", "POST", {
       drawing_id: payload.drawing_id,
     });
+    if (!body || body.success === false) {
+      reportHlmFailure("Hedge entfernen", body, body && body.http_status);
+      return;
+    }
     if (body && window.__researchApplyWorkspace) window.__researchApplyWorkspace(body);
     if (body && body.hlm) renderPanel(body.hlm);
     if (typeof window.__researchRefreshOverlays === "function") await window.__researchRefreshOverlays();
