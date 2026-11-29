@@ -55,7 +55,7 @@ _PD_REGISTRY: dict[int, dict[str, str]] = {
 # Phase 5V verified config hashes (identity.py effective_config per pool_detail).
 _PHASE5V_CONFIG_HASH = {
     1: "4aeb36fe22ef3ab24fc65c8e7bc33b6ca499dd51759d07936c96fee781c641c9",
-    5: "533e04c7cd0e1c93540ed9466a2a5a5a2eb626f82b828b9a45d1da234703ebd03c",
+    5: "533e04c7cd0e1c93540ed9466a2a5a2eb626f82b828b9a45d1da234703ebd03c",
     10: "bd9ac4f30e177321b688f5adb0fe2681ebb4966d51701e3b323498bfcd0d06c2",
 }
 
