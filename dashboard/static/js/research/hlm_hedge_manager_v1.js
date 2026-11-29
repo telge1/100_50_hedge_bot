@@ -4,6 +4,29 @@
 (function () {
   "use strict";
 
+  var HLM_LINE_COLORS = {
+    hedge_open_50: "#e53935",
+    hedge_close_25: "#ff9800",
+    hedge_close_rest: "#43a047",
+    re_hedge_50: "#e53935",
+    combined_tp: "#9c27b0",
+    emergency_exit: "#8b0000",
+  };
+
+  var HLM_SHORT_LABELS = {
+    hedge_open_50: "Hedge Open 50%",
+    hedge_close_25: "Close 25%",
+    hedge_close_rest: "Close Rest",
+    re_hedge_50: "Re-Hedge",
+    combined_tp: "Combined TP",
+    emergency_exit: "Emergency Exit",
+  };
+
+  var DIR_TOOLTIP = {
+    down: "Trigger: Preis kreuzt von oben nach unten",
+    up: "Trigger: Preis kreuzt von unten nach oben",
+  };
+
   function $(id) {
     return document.getElementById(id);
   }
@@ -53,41 +76,97 @@
     return body;
   }
 
-  function activeSymbol() {
+  function focusSymbol() {
+    if (typeof window.__researchHlmFocusSymbol === "function") {
+      return String(window.__researchHlmFocusSymbol() || "").toUpperCase();
+    }
     const el = $("researchSymbol");
     return el && el.value ? String(el.value).toUpperCase() : "";
   }
 
-  async function loadStatus(sym) {
-    const symbol = (sym || activeSymbol() || "").toUpperCase();
-    if (!symbol) return null;
-    return sendJson("/api/research/hlm/status?symbol=" + encodeURIComponent(symbol), "GET");
+  function fmtPrice(v, sym) {
+    if (v == null || v === "") return "—";
+    if (typeof window.__researchFormatDisplayPrice === "function") {
+      const s = window.__researchFormatDisplayPrice(v, sym);
+      if (s) return s;
+    }
+    const n = Number(v);
+    if (!Number.isFinite(n)) return "—";
+    return String(n);
   }
 
-  function fmtPrice(v) {
-    if (v == null || v === "") return "—";
-    const n = Number(v);
-    return Number.isFinite(n) ? String(n) : "—";
+  function fmtMaybe(v) {
+    return v != null && v !== "" ? String(v) : "—";
+  }
+
+  function setPnlEl(el, val) {
+    if (!el) return;
+    if (val == null || val === "") {
+      el.textContent = "—";
+      el.classList.remove("hlm-pnl-pos", "hlm-pnl-neg");
+      return;
+    }
+    const n = Number(val);
+    el.textContent = Number.isFinite(n) ? String(val) : String(val);
+    el.classList.remove("hlm-pnl-pos", "hlm-pnl-neg");
+    if (Number.isFinite(n)) {
+      if (n > 0) el.classList.add("hlm-pnl-pos");
+      else if (n < 0) el.classList.add("hlm-pnl-neg");
+    }
+  }
+
+  function compactLineLabel(row) {
+    const action = row.hedge_action;
+    return HLM_SHORT_LABELS[action] || row.action_label || action || "—";
+  }
+
+  function directionArrow(dir) {
+    return dir === "up" ? "↑" : "↓";
+  }
+
+  async function loadStatus(sym) {
+    const symbol = (sym || focusSymbol() || "").toUpperCase();
+    if (!symbol) return null;
+    return sendJson("/api/research/hlm/status?symbol=" + encodeURIComponent(symbol), "GET");
   }
 
   function renderPanel(data) {
     const panel = $("hlmManagerPanel");
     if (!panel || !data) return;
-    const sym = data.symbol || activeSymbol() || "—";
-    $("hlmPanelSymbol").textContent = sym;
-    $("hlmPanelSetup").textContent = data.hedge_setup_id || "—";
+    const sym = (data.symbol || focusSymbol() || "—").toUpperCase();
+    const symEl = $("hlmPanelSymbol");
+    if (symEl) {
+      symEl.textContent = sym;
+      const setup = data.hedge_setup_id;
+      symEl.title = setup ? "Setup: " + setup : "";
+    }
     $("hlmPanelMode").textContent = data.mode || "DRAFT";
     const pos = data.position || {};
-    $("hlmLongSize").textContent = pos.long_size != null ? pos.long_size : "—";
-    $("hlmShortSize").textContent = pos.short_size != null ? pos.short_size : "—";
-    $("hlmNetExp").textContent = pos.net_exposure != null ? pos.net_exposure : "—";
+    $("hlmLongSize").textContent = fmtMaybe(pos.long_size);
+    $("hlmShortSize").textContent = fmtMaybe(pos.short_size);
+    const longEntry = $("hlmLongEntry");
+    const shortEntry = $("hlmShortEntry");
+    if (longEntry) longEntry.textContent = fmtPrice(pos.long_entry_avg, sym);
+    if (shortEntry) shortEntry.textContent = fmtPrice(pos.short_entry_avg, sym);
+    const hedgePct = pos.current_hedge_pct;
+    const pctEl = $("hlmHedgePct");
+    const meter = $("hlmHedgeMeter");
+    if (pctEl) {
+      pctEl.textContent =
+        hedgePct != null && hedgePct !== "" ? String(hedgePct) + " %" : "—";
+    }
+    if (meter) {
+      const pct = Number(hedgePct);
+      const w = Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : 0;
+      meter.style.width = w + "%";
+    }
     const pnl = data.pnl || {};
-    $("hlmLongPnl").textContent = pnl.long_pnl != null ? pnl.long_pnl : "—";
-    $("hlmShortPnl").textContent = pnl.short_pnl != null ? pnl.short_pnl : "—";
-    $("hlmHedgePnl").textContent = pnl.realized_hedge_pnl != null ? pnl.realized_hedge_pnl : "—";
-    $("hlmFees").textContent = pnl.fees_funding != null ? pnl.fees_funding : "—";
-    $("hlmTotalPnl").textContent = pnl.total_net_pnl != null ? pnl.total_net_pnl : "—";
-    $("hlmBreakEven").textContent = pnl.break_even != null ? pnl.break_even : "—";
+    setPnlEl($("hlmLongPnl"), pnl.long_pnl);
+    setPnlEl($("hlmShortPnl"), pnl.short_pnl);
+    setPnlEl($("hlmHedgePnl"), pnl.realized_hedge_pnl);
+    setPnlEl($("hlmFees"), pnl.fees_funding);
+    setPnlEl($("hlmTotalPnl"), pnl.total_net_pnl);
+    setPnlEl($("hlmBreakEven"), pnl.break_even);
     const list = $("hlmLinesList");
     if (!list) return;
     list.innerHTML = "";
@@ -96,20 +175,30 @@
       li.className = "hlm-line-row";
       li.dataset.drawingId = row.drawing_id;
       li.dataset.overlayId = row.overlay_id || "";
+      const color = HLM_LINE_COLORS[row.hedge_action] || "#8b93a7";
+      const label = compactLineLabel(row) + " " + directionArrow(row.trigger_direction);
+      const tip =
+        DIR_TOOLTIP[row.trigger_direction] ||
+        (row.trigger_direction_label ? String(row.trigger_direction_label) : "");
       li.innerHTML =
-        "<span class='hlm-line-action'>" +
-        (row.action_label || row.hedge_action) +
+        "<span class='hlm-line-swatch' style='background:" +
+        color +
+        "'></span>" +
+        "<span class='hlm-line-label' title='" +
+        tip.replace(/'/g, "&#39;") +
+        "'>" +
+        label +
         "</span>" +
         "<span class='hlm-line-price'>" +
-        fmtPrice(row.price) +
-        "</span>" +
-        "<span class='hlm-line-dir'>" +
-        (row.trigger_direction_label || row.trigger_direction || "") +
+        fmtPrice(row.price, sym) +
         "</span>" +
         "<span class='hlm-line-st'>" +
         (row.execution_status || "DRAFT") +
         "</span>";
       li.addEventListener("click", function () {
+        if (row.symbol && window.__researchFocusPaneForSymbol) {
+          window.__researchFocusPaneForSymbol(row.symbol);
+        }
         selectDrawingRow(row.overlay_id || (row.drawing_id ? row.drawing_id + ":line" : ""));
       });
       list.appendChild(li);
@@ -126,18 +215,49 @@
     if (typeof window.__researchRefreshOverlays === "function") await window.__researchRefreshOverlays();
   }
 
+  function clampPanelToViewport(panel) {
+    if (!panel) return;
+    const w = panel.offsetWidth;
+    const h = panel.offsetHeight;
+    const maxL = Math.max(4, window.innerWidth - w - 4);
+    const maxT = Math.max(4, window.innerHeight - h - 4);
+    const left = Math.min(Math.max(4, panel.offsetLeft), maxL);
+    const top = Math.min(Math.max(4, panel.offsetTop), maxT);
+    panel.style.left = left + "px";
+    panel.style.top = top + "px";
+  }
+
+  function collectPanelState(panel) {
+    const body = $("hlmPanelBody");
+    return {
+      visible: !panel.hidden,
+      minimized: panel.classList.contains("hlm-minimized"),
+      left: panel.offsetLeft,
+      top: panel.offsetTop,
+      width: panel.offsetWidth,
+      height: body ? body.offsetHeight : 0,
+    };
+  }
+
   async function persistPanelState(patch) {
     return sendJson("/api/research/hlm/panel-state", "POST", patch || {});
   }
 
   function applyPanelGeometry(st) {
     const panel = $("hlmManagerPanel");
+    const body = $("hlmPanelBody");
     if (!panel || !st) return;
     panel.style.left = (st.left != null ? st.left : 24) + "px";
     panel.style.top = (st.top != null ? st.top : 120) + "px";
-    panel.style.width = (st.width != null ? st.width : 340) + "px";
+    panel.style.width = (st.width != null ? st.width : 360) + "px";
+    if (body && st.height && st.height > 120) {
+      body.style.maxHeight = st.height + "px";
+    } else if (body) {
+      body.style.maxHeight = "";
+    }
     panel.hidden = !st.visible;
     panel.classList.toggle("hlm-minimized", !!st.minimized);
+    clampPanelToViewport(panel);
   }
 
   async function refresh(sym) {
@@ -145,6 +265,12 @@
     if (!data || data.success === false) return;
     renderPanel(data);
     if (data.panel) applyPanelGeometry(data.panel);
+  }
+
+  function onFocusSymbolChange(sym) {
+    const panel = $("hlmManagerPanel");
+    if (!panel || panel.hidden) return;
+    void refresh(sym);
   }
 
   async function handleAssign(blob) {
@@ -176,6 +302,10 @@
       await window.__researchRefreshOverlays();
       hlmAssignLog("overlay-refresh", "ok");
     }
+    const panel = $("hlmManagerPanel");
+    if (panel && !panel.hidden) {
+      await refresh(body.hlm && body.hlm.symbol ? body.hlm.symbol : focusSymbol());
+    }
   }
 
   async function handleClear(blob) {
@@ -204,6 +334,7 @@
     let drag = null;
     head.addEventListener("pointerdown", function (ev) {
       if (ev.button !== 0) return;
+      if (ev.target && ev.target.closest && ev.target.closest(".hlm-icon-btn")) return;
       drag = {
         pid: ev.pointerId,
         x0: ev.clientX,
@@ -216,21 +347,49 @@
     });
     head.addEventListener("pointermove", function (ev) {
       if (!drag || ev.pointerId !== drag.pid) return;
-      const left = Math.max(0, drag.left + (ev.clientX - drag.x0));
-      const top = Math.max(0, drag.top + (ev.clientY - drag.y0));
-      panel.style.left = left + "px";
-      panel.style.top = top + "px";
+      panel.style.left = Math.max(4, drag.left + (ev.clientX - drag.x0)) + "px";
+      panel.style.top = Math.max(4, drag.top + (ev.clientY - drag.y0)) + "px";
+      clampPanelToViewport(panel);
     });
     head.addEventListener("pointerup", function (ev) {
       if (!drag || ev.pointerId !== drag.pid) return;
       drag = null;
-      persistPanelState({
-        visible: !panel.hidden,
-        minimized: panel.classList.contains("hlm-minimized"),
-        left: panel.offsetLeft,
-        top: panel.offsetTop,
-        width: panel.offsetWidth,
-      });
+      clampPanelToViewport(panel);
+      persistPanelState(collectPanelState(panel));
+    });
+  }
+
+  function bindResize() {
+    const panel = $("hlmManagerPanel");
+    const handle = $("hlmPanelResize");
+    const body = $("hlmPanelBody");
+    if (!panel || !handle || !body) return;
+    let resize = null;
+    handle.addEventListener("pointerdown", function (ev) {
+      if (ev.button !== 0) return;
+      resize = {
+        pid: ev.pointerId,
+        x0: ev.clientX,
+        y0: ev.clientY,
+        w: panel.offsetWidth,
+        h: body.offsetHeight,
+      };
+      handle.setPointerCapture(ev.pointerId);
+      ev.preventDefault();
+      ev.stopPropagation();
+    });
+    handle.addEventListener("pointermove", function (ev) {
+      if (!resize || ev.pointerId !== resize.pid) return;
+      const w = Math.min(520, Math.max(300, resize.w + (ev.clientX - resize.x0)));
+      const h = Math.min(540, Math.max(180, resize.h + (ev.clientY - resize.y0)));
+      panel.style.width = w + "px";
+      body.style.maxHeight = h + "px";
+    });
+    handle.addEventListener("pointerup", function (ev) {
+      if (!resize || ev.pointerId !== resize.pid) return;
+      resize = null;
+      clampPanelToViewport(panel);
+      persistPanelState(collectPanelState(panel));
     });
   }
 
@@ -243,37 +402,36 @@
         const show = panel.hidden;
         panel.hidden = !show;
         await persistPanelState({ visible: show });
-        if (show) await refresh();
+        if (show) await refresh(focusSymbol());
       });
     }
     const minBtn = $("hlmPanelMinimize");
     if (minBtn && panel) {
-      minBtn.addEventListener("click", async function () {
+      minBtn.addEventListener("click", async function (ev) {
+        ev.stopPropagation();
         panel.classList.toggle("hlm-minimized");
-        await persistPanelState({
-          visible: !panel.hidden,
-          minimized: panel.classList.contains("hlm-minimized"),
-          left: panel.offsetLeft,
-          top: panel.offsetTop,
-          width: panel.offsetWidth,
-        });
+        await persistPanelState(collectPanelState(panel));
       });
     }
     const closeBtn = $("hlmPanelClose");
     if (closeBtn && panel) {
-      closeBtn.addEventListener("click", async function () {
+      closeBtn.addEventListener("click", async function (ev) {
+        ev.stopPropagation();
         panel.hidden = true;
         await persistPanelState({ visible: false });
       });
     }
-    const sym = $("researchSymbol");
-    if (sym) sym.addEventListener("change", function () { refresh(); });
+    window.addEventListener("resize", function () {
+      if (panel && !panel.hidden) clampPanelToViewport(panel);
+    });
   }
 
   function init() {
     bindDrag();
+    bindResize();
     bindChrome();
-    loadStatus().then(function (data) {
+    const sym = focusSymbol();
+    loadStatus(sym).then(function (data) {
       if (!data) return;
       if (data.panel) applyPanelGeometry(data.panel);
       if (data.panel && data.panel.visible) renderPanel(data);
@@ -286,6 +444,7 @@
     renderFromSnap: renderPanel,
     handleAssign: handleAssign,
     handleClear: handleClear,
+    onFocusSymbolChange: onFocusSymbolChange,
   };
 
   if (document.readyState === "loading") {

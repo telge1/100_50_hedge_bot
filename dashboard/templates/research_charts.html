@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Research Charts - Multi-Symbol Hedge Bot</title>
     <link rel="stylesheet" href="/static/css/style.css">
-    <link rel="stylesheet" href="/static/css/research.css?v=research-pool-symbols-menu-v1">
+    <link rel="stylesheet" href="/static/css/research.css?v=hlm-p2f-panel-v1">
 </head>
 <body>
     <div class="dashboard-container research-trp-page">
@@ -235,37 +235,57 @@
 
             <div id="hlmManagerPanel" class="hlm-manager-panel" hidden>
                 <div class="hlm-manager-head" id="hlmPanelDragHandle">
-                    <div class="hlm-manager-title">Hedge Manager</div>
-                    <div class="hlm-manager-meta">
-                        <span id="hlmPanelSymbol">—</span>
-                        <span id="hlmPanelSetup">—</span>
-                        <span id="hlmPanelMode" class="hlm-badge">DRAFT</span>
+                    <div class="hlm-head-row hlm-head-title">
+                        <span class="hlm-shield" aria-hidden="true">🛡</span>
+                        <span class="hlm-manager-title">Hedge Manager</span>
+                        <div class="hlm-manager-actions">
+                            <button type="button" class="trp-text-btn hlm-icon-btn" id="hlmPanelMinimize" title="Minimieren">−</button>
+                            <button type="button" class="trp-text-btn hlm-icon-btn" id="hlmPanelClose" title="Schließen">×</button>
+                        </div>
                     </div>
-                    <div class="hlm-manager-actions">
-                        <button type="button" class="trp-text-btn" id="hlmPanelMinimize" title="Minimieren">—</button>
-                        <button type="button" class="trp-text-btn" id="hlmPanelClose" title="Ausblenden">×</button>
+                    <div class="hlm-head-row hlm-head-meta">
+                        <span id="hlmPanelSymbol" class="hlm-head-symbol">—</span>
+                        <span id="hlmPanelMode" class="hlm-badge">DRAFT</span>
+                        <span class="hlm-preview-chip" title="Keine Orderausführung">PREVIEW</span>
                     </div>
                 </div>
-                <div class="hlm-manager-body">
-                    <div class="hlm-preview-banner">PREVIEW – ORDER EXECUTION DISABLED</div>
-                    <section class="hlm-section">
-                        <h3>Position</h3>
-                        <div class="hlm-grid">
-                            <span>Long Size</span><span id="hlmLongSize">—</span>
-                            <span>Max Hedge</span><span>50 %</span>
-                            <span>Short Size</span><span id="hlmShortSize">—</span>
-                            <span>Net Exposure</span><span id="hlmNetExp">—</span>
+                <div class="hlm-manager-body hlm-scroll" id="hlmPanelBody">
+                    <div class="hlm-positions-row">
+                        <div class="hlm-pos-card">
+                            <span class="hlm-pos-label">LONG POSITION</span>
+                            <div class="hlm-pos-grid">
+                                <span>Größe</span><span id="hlmLongSize">—</span>
+                                <span>Ø Entry</span><span id="hlmLongEntry">—</span>
+                            </div>
                         </div>
-                    </section>
-                    <section class="hlm-section">
+                        <div class="hlm-pos-card">
+                            <span class="hlm-pos-label">SHORT HEDGE</span>
+                            <div class="hlm-pos-grid">
+                                <span>Größe</span><span id="hlmShortSize">—</span>
+                                <span>Ø Entry</span><span id="hlmShortEntry">—</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="hlm-hedge-meter">
+                        <div class="hlm-hedge-meter-head">
+                            <span>Hedge</span>
+                            <span id="hlmHedgePct">—</span>
+                            <span class="hlm-muted">/ max 50 %</span>
+                        </div>
+                        <div class="hlm-meter-track" aria-hidden="true">
+                            <div class="hlm-meter-fill" id="hlmHedgeMeter" style="width:0%"></div>
+                        </div>
+                    </div>
+                    <section class="hlm-section hlm-pnl-section">
                         <h3>P&amp;L</h3>
-                        <div class="hlm-grid">
-                            <span>Long P&amp;L</span><span id="hlmLongPnl">—</span>
-                            <span>Short P&amp;L</span><span id="hlmShortPnl">—</span>
-                            <span>Real. Hedge</span><span id="hlmHedgePnl">—</span>
-                            <span>Fees / Funding</span><span id="hlmFees">—</span>
-                            <span>Total Net</span><span id="hlmTotalPnl">—</span>
-                            <span>Break-even</span><span id="hlmBreakEven">—</span>
+                        <div class="hlm-pnl-grid">
+                            <span>Long P&amp;L</span><span id="hlmLongPnl" class="hlm-pnl-val">—</span>
+                            <span>Short P&amp;L</span><span id="hlmShortPnl" class="hlm-pnl-val">—</span>
+                            <span>Realis. Hedge</span><span id="hlmHedgePnl" class="hlm-pnl-val">—</span>
+                            <span>Fees / Funding</span><span id="hlmFees" class="hlm-pnl-val">—</span>
+                            <span class="hlm-pnl-total-label">Gesamt-Netto</span>
+                            <span id="hlmTotalPnl" class="hlm-pnl-total">—</span>
+                            <span>Break-even</span><span id="hlmBreakEven" class="hlm-pnl-val">—</span>
                         </div>
                     </section>
                     <section class="hlm-section">
@@ -273,16 +293,16 @@
                         <ul id="hlmLinesList" class="hlm-lines-list"></ul>
                     </section>
                     <section class="hlm-section hlm-quick-preview" aria-disabled="true">
-                        <h3>Schnellaktionen (deaktiviert)</h3>
-                        <div class="hlm-quick-btns">
-                            <button type="button" disabled>Close 25 %</button>
+                        <h3>Schnellaktionen</h3>
+                        <div class="hlm-quick-grid">
+                            <button type="button" disabled>Close 25%</button>
                             <button type="button" disabled>Close Rest</button>
                             <button type="button" disabled>Re-Hedge</button>
-                            <button type="button" disabled>Pause</button>
                             <button type="button" disabled>Close All</button>
                         </div>
                     </section>
                 </div>
+                <button type="button" class="hlm-resize-handle" id="hlmPanelResize" title="Größe ändern" aria-label="Panelgröße ändern"></button>
             </div>
 
             <div id="trpDrawToolbarPool" class="trp-draw-toolbar-pool" aria-hidden="true">
@@ -817,8 +837,8 @@
     <script src="/static/js/research/mc_load_diag_v1.js?v=mc-load-p4i-v1"></script>
     <script src="/static/js/research/research_orderbook_guard_v1.js?v=ob-guard-v1"></script>
     <script src="/static/js/research/price_alert_chart.js?v=mc-alert-p2-v1"></script>
-    <script src="/static/js/research/research_charts.js?v=research-hlm-p2d-v1"></script>
-    <script src="/static/js/research/hlm_hedge_manager_v1.js?v=hlm-p2e-v1"></script>
+    <script src="/static/js/research/research_charts.js?v=research-hlm-p2f-v1"></script>
+    <script src="/static/js/research/hlm_hedge_manager_v1.js?v=hlm-p2f-v1"></script>
     <script src="/static/js/dashboard.js"></script>
 </body>
 </html>

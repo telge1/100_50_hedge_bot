@@ -224,6 +224,50 @@
     return state.panes["pane-0"] || null;
   }
 
+  function focusPaneForHlm() {
+    return focusPaneForExactOrigin();
+  }
+
+  function hlmFocusSymbol() {
+    const pane = focusPaneForHlm();
+    return pane ? paneSymbol(pane) : String(state.symbol || "").toUpperCase();
+  }
+
+  function formatDisplayPriceForSymbol(price, sym) {
+    const target = String(sym || hlmFocusSymbol() || "").toUpperCase();
+    let best = null;
+    PANE_IDS.forEach(function (pid) {
+      const pane = state.panes[pid];
+      if (!pane || paneSymbol(pane) !== target) return;
+      const chart = api(pane);
+      if (chart && chart.formatDisplayPrice) best = chart;
+    });
+    if (!best) {
+      const pane = focusPaneForHlm();
+      const chart = pane ? api(pane) : null;
+      if (chart && chart.formatDisplayPrice) best = chart;
+    }
+    if (best) return best.formatDisplayPrice(price);
+    const n = Number(price);
+    if (!Number.isFinite(n)) return "";
+    return String(n);
+  }
+
+  function focusPaneForSymbol(sym) {
+    const target = String(sym || "").toUpperCase();
+    if (!target) return;
+    let found = null;
+    PANE_IDS.forEach(function (pid) {
+      const pane = state.panes[pid];
+      if (pane && paneSymbol(pane) === target) found = pane;
+    });
+    if (found) {
+      state.selectedPane = found.id;
+      syncFocusSymbolFromPane(found);
+      mountDrawToolbar(found.id);
+    }
+  }
+
   function setPaneExactOriginPoolStatus(pane, kind, detail) {
     if (!pane || !pane.el || !isMultiManualMode()) return;
     const el = pane.el.querySelector(".trp-pane-pool-status");
@@ -313,15 +357,20 @@
   }
 
   function syncFocusSymbolFromPane(pane) {
-    if (!isMultiManualMode() || !pane) return;
+    if (!pane) return;
     const sym = paneSymbol(pane);
-    state.selectedPane = pane.id;
-    if (sym && sym !== state.symbol) {
-      state.symbol = sym;
-      const sel = $("researchSymbol");
-      if (sel && sel.value !== sym) sel.value = sym;
+    if (isMultiManualMode()) {
+      state.selectedPane = pane.id;
+      if (sym && sym !== state.symbol) {
+        state.symbol = sym;
+        const sel = $("researchSymbol");
+        if (sel && sel.value !== sym) sel.value = sym;
+      }
+      syncExactOriginToolbarFromFocusPane();
     }
-    syncExactOriginToolbarFromFocusPane();
+    if (window.HlmHedgeManager && window.HlmHedgeManager.onFocusSymbolChange) {
+      window.HlmHedgeManager.onFocusSymbolChange(sym);
+    }
   }
 
   function syncMultiPaneObLayout(pane) {
@@ -14038,6 +14087,9 @@
   window.__researchApplyWorkspace = applyWorkspace;
   window.__researchRefreshOverlays = refreshOverlaysVisible;
   window.__researchSetStatus = setStatus;
+  window.__researchHlmFocusSymbol = hlmFocusSymbol;
+  window.__researchFormatDisplayPrice = formatDisplayPriceForSymbol;
+  window.__researchFocusPaneForSymbol = focusPaneForSymbol;
 
   window.__researchDeleteDrawingAt = async function (blob, paneId) {
     let data = {};

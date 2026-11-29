@@ -6345,6 +6345,10 @@
     return String(Number(n.toFixed(digits)));
   }
 
+  function formatDisplayPrice(price) {
+    return formatCopiedPrice(price);
+  }
+
   function showCopyToast(text) {
     let el = $("copy-toast");
     if (!el) {
@@ -8179,6 +8183,7 @@
     setPriceAlertLines: setPriceAlertLines,
     clearPriceAlertLines: clearPriceAlertLines,
     hideChartContextMenu: hideChartContextMenu,
+    formatDisplayPrice: formatDisplayPrice,
     setXrayZone: setXrayZone,
     clearXrayZone: clearXrayZone,
     setOrderbookLevels: setOrderbookLevels,

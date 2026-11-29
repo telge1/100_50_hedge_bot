@@ -132,8 +132,11 @@ def hlm_status(session: Any, *, symbol: str) -> dict[str, Any]:
         "lines": lines,
         "position": {
             "long_size": None,
+            "long_entry_avg": None,
             "max_hedge_pct": 50,
+            "current_hedge_pct": None,
             "short_size": None,
+            "short_entry_avg": None,
             "net_exposure": None,
         },
         "pnl": {

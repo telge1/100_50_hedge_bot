@@ -13,7 +13,8 @@ DEFAULT_STATE = {
     "minimized": False,
     "left": 24,
     "top": 120,
-    "width": 340,
+    "width": 360,
+    "height": 0,
 }
 
 
@@ -44,14 +45,14 @@ def save_panel_state(body: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(body, dict):
         raise ValueError("panel state must be object")
     cur = load_panel_state()
-    for key in ("visible", "minimized", "left", "top", "width"):
+    for key in ("visible", "minimized", "left", "top", "width", "height"):
         if key in body:
             cur[key] = body[key]
     if "visible" in cur:
         cur["visible"] = bool(cur["visible"])
     if "minimized" in cur:
         cur["minimized"] = bool(cur["minimized"])
-    for key in ("left", "top", "width"):
+    for key in ("left", "top", "width", "height"):
         if key in cur:
             cur[key] = max(0, int(float(cur[key])))
     _state_path().write_text(json.dumps(cur, indent=2), encoding="utf-8")
