@@ -1070,19 +1070,23 @@ body.research-multi-manual .trp-exact-origin-focus-pane {
     transition: opacity 0.2s ease;
 }
 
-.hlm-dev-access-banner {
-    position: sticky;
-    top: 0;
-    z-index: 10050;
-    width: 100%;
-    text-align: center;
-    font-size: 11px;
+.hlm-dev-access-chip {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    margin-left: 10px;
+    font-size: 10px;
     font-weight: 700;
-    letter-spacing: 0.08em;
-    color: #fca5a5;
-    background: rgba(120, 0, 0, 0.85);
-    border-bottom: 1px solid #5c1a1a;
-    padding: 6px 12px;
+    letter-spacing: 0.05em;
+    color: #fecaca;
+    background: rgba(127, 29, 29, 0.8);
+    border: 1px solid #991b1b;
+    border-radius: 4px;
+    padding: 3px 8px;
+    line-height: 1.2;
+    white-space: nowrap;
+    pointer-events: none;
+    user-select: none;
 }
 
 .hlm-manager-panel {

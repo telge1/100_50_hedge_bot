@@ -15,7 +15,7 @@ def test_research_template_uses_dash_prefix_for_static():
     assert 'href="/static/' not in text
     assert '{{ dp }}/static/js/research/hlm_hedge_manager_v1.js' in text
     assert '{{ dp }}/static/js/research/research_charts.js' in text
-    assert "hlm-p2h4-v1" in text
+    assert "hlm-p2h5-v1" in text
 
 
 def test_dash_path_shim_covers_fetch_xhr_websocket():

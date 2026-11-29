@@ -7,6 +7,16 @@
 (function () {
   "use strict";
 
+  function dashPrefix() {
+    return typeof window.DASH_URL_PREFIX === "string" ? window.DASH_URL_PREFIX : "";
+  }
+
+  function dashUrl(path) {
+    if (typeof path !== "string") return path;
+    const p = dashPrefix();
+    return path.charAt(0) === "/" && p ? p + path : path;
+  }
+
   const PANE_IDS = ["pane-0", "pane-1", "pane-2", "pane-3"];
   const PANE_COUNT = { 1: 1, "2H": 2, "2V": 2, 4: 4 };
   const DEFAULT_TFS = { "pane-0": "1m", "pane-1": "5m", "pane-2": "15m", "pane-3": "1h" };
@@ -250,7 +260,12 @@
     if (best) return best.formatDisplayPrice(price);
     const n = Number(price);
     if (!Number.isFinite(n)) return "";
-    return String(n);
+    const abs = Math.abs(n);
+    let digits = 6;
+    if (abs >= 100) digits = 2;
+    else if (abs >= 1) digits = 4;
+    else if (abs >= 0.1) digits = 5;
+    return String(Number(n.toFixed(digits)));
   }
 
   function focusPaneForSymbol(sym) {
@@ -401,7 +416,7 @@
   const HISTORY_KEY = "research.history";
   const SYNC_CHART_KEY = "research.sync_chart_after_bt";
   const HISTORY_SPAN_DAYS = { rolling: 17, "7d": 7, "30d": 30, "90d": 90 };
-  const ASSET_V = "research-mc-alert-p2h-v1";
+  const ASSET_V = "research-hlm-p2h5-v1";
   const BT_D26_DISPLAY_MODE_KEY = "researchBtD26DisplayMode";
   const PANE_LOAD_RECOVERY_MAX = 2;
   try { console.info("[research] asset lld-cull-25"); } catch (e) { /* ignore */ }
@@ -5790,7 +5805,7 @@
       iframe.addEventListener("load", function () {
         attachBridge(pane);
       });
-      iframe.src = "/static/research_trp/pane.html?v=" + ASSET_V;
+      iframe.src = dashUrl("/static/research_trp/pane.html?v=" + ASSET_V);
       tfSel.addEventListener("change", function () {
         pane.tf = tfSel.value;
         abortStalePaneWork(pane);

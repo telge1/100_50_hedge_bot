@@ -77,6 +77,6 @@ def dev_banner_html() -> str:
         return ""
     return (
         '<div class="hlm-dev-access-banner" role="status">'
-        "DEVELOPMENT – ORDER EXECUTION DISABLED"
+        "DEVELOPMENT – ORDERS DISABLED"
         "</div>"
     )

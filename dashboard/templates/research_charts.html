@@ -6,12 +6,11 @@
     <title>Research Charts - Multi-Symbol Hedge Bot</title>
     {% set dp = dash_prefix or '' %}
     <link rel="stylesheet" href="{{ dp }}/static/css/style.css">
-    <link rel="stylesheet" href="{{ dp }}/static/css/research.css?v=hlm-p2h4-panel-v1">
+    <link rel="stylesheet" href="{{ dp }}/static/css/research.css?v=hlm-p2h5-panel-v1">
 </head>
 <body>
-    {% if hlm_dev_banner_html %}{{ hlm_dev_banner_html|safe }}{% endif %}
     <script>window.DASH_URL_PREFIX = {{ (dash_prefix or '')|tojson }};</script>
-    <script src="{{ dp }}/static/js/research/dash_path_shim_v1.js?v=hlm-p2h4-v1"></script>
+    <script src="{{ dp }}/static/js/research/dash_path_shim_v1.js?v=hlm-p2h5-v1"></script>
     <div class="dashboard-container research-trp-page">
         <div class="dashboard-header">
             <div class="dashboard-title">🔐 Multi-Symbol Hedge Bot Dashboard</div>
@@ -50,6 +49,9 @@
                         <div class="trp-app-title">Research Charts</div>
                         <div class="trp-app-sub">P17 LONG · DOGEUSDT 5m · UTC</div>
                     </div>
+                    {% if dash_prefix %}
+                    <span class="hlm-dev-access-chip" role="status">DEVELOPMENT – ORDERS DISABLED</span>
+                    {% endif %}
                     <span class="trp-field-label" id="researchSymbolLabel">SYMBOL</span>
                     <select id="researchSymbol" class="trp-select"></select>
                     <span class="trp-field-label" id="researchViewModeLabel">ANSICHT</span>
@@ -841,8 +843,8 @@
     <script src="{{ dp }}/static/js/research/mc_load_diag_v1.js?v=mc-load-p4i-v1"></script>
     <script src="{{ dp }}/static/js/research/research_orderbook_guard_v1.js?v=ob-guard-v1"></script>
     <script src="{{ dp }}/static/js/research/price_alert_chart.js?v=mc-alert-p2-v1"></script>
-    <script src="{{ dp }}/static/js/research/research_charts.js?v=research-hlm-p2h4-v1"></script>
-    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-p2h4-v1"></script>
+    <script src="{{ dp }}/static/js/research/research_charts.js?v=research-hlm-p2h5-v1"></script>
+    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-p2h5-v1"></script>
     <script src="{{ dp }}/static/js/dashboard.js"></script>
 </body>
 </html>
