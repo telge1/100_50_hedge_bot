@@ -1,0 +1,15 @@
+[Unit]
+Description=ZECUSDT 5m PD1 live publisher (MC7F, MC7A line)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/telgenbuescher/projects/pools+ob+delta_bot
+Environment=PYTHONPATH=/home/telgenbuescher/projects/pools+ob+delta_bot/backtester/short/dashboard:/home/telgenbuescher/projects/pools+ob+delta_bot:/home/telgenbuescher/projects/pools+ob+delta_bot/trading_research_platform
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/telgenbuescher/miniconda3/bin/python3 /home/telgenbuescher/projects/pools+ob+delta_bot/tools/mc7f_zec_qnt_live_publisher_v1/publisher.py --symbol ZECUSDT --arm --poll-sec 20
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

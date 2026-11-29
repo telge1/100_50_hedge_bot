@@ -1,0 +1,20 @@
+# NOT INSTALLED. MC6C prepared this file only.
+# Copy to the user systemd directory and enable it only after the handover
+# preconditions in research/mc6c_link_xau_live_recovery_plan.md are true.
+[Unit]
+Description=LINKUSDT 5m PD1 live publisher (MC6C, MC5B line)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/pools+ob+delta_bot
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONPATH=%h/projects/pools+ob+delta_bot/backtester/short/dashboard:%h/projects/pools+ob+delta_bot:%h/projects/trading_research_platform
+ExecStart=%h/miniconda3/bin/python3 tools/mc6c_link_xau_live_publisher_v1/publisher.py --symbol LINKUSDT --arm --poll-sec 20
+Restart=on-failure
+RestartSec=30
+KillSignal=SIGTERM
+TimeoutStopSec=120
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,18 @@
+[Unit]
+Description=HYPEUSDT 5m PD1 live publisher (MC6M, MC6A line)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/pools+ob+delta_bot
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONPATH=%h/projects/pools+ob+delta_bot/backtester/short/dashboard:%h/projects/pools+ob+delta_bot:%h/projects/trading_research_platform
+Environment=TRADING_RESEARCH_PLATFORM_ROOT=%h/projects/trading_research_platform
+ExecStart=%h/miniconda3/bin/python3 tools/mc6m_lit_hype_live_publisher_v1/publisher.py --symbol HYPEUSDT --arm --poll-sec 20
+Restart=on-failure
+RestartSec=30
+KillSignal=SIGTERM
+TimeoutStopSec=120
+
+[Install]
+WantedBy=default.target

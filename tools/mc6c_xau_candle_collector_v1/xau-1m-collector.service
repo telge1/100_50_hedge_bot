@@ -1,0 +1,28 @@
+# NOT INSTALLED. Does not replace bybit-live-1m-collector.service.
+# Own lock, own API port, own desired/demand files, public trades off.
+# Candle list is only XAUUSDT. The 51-symbol universe is not an argument.
+[Unit]
+Description=XAUUSDT FINAL 1m collector (MC6C, separate from the 51-coin collector)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/Signal_Generator_Ralf/signal_generator_stoch_waves
+Environment=PYTHONUNBUFFERED=1
+ExecStart=%h/projects/Signal_Generator_Ralf/signal_generator_stoch_waves/.venv/bin/python scripts/run_live_collector_service.py \
+  --live-universe config/live_universe.json \
+  --candle-universe %h/projects/pools+ob+delta_bot/tools/mc6c_xau_candle_collector_v1/xauusdt_candle_universe.json \
+  --api-host 127.0.0.1 \
+  --api-port 8788 \
+  --desired-state-file %h/projects/pools+ob+delta_bot/results/mc6c_xau_candle_collector_v1/desired_state.json \
+  --demand-symbols-file %h/projects/pools+ob+delta_bot/results/mc6c_xau_candle_collector_v1/demand_symbols.json \
+  --lock-file %h/projects/pools+ob+delta_bot/results/mc6c_xau_candle_collector_v1/collector.lock \
+  --no-signals \
+  --default-desired RUNNING
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=90
+
+[Install]
+WantedBy=default.target

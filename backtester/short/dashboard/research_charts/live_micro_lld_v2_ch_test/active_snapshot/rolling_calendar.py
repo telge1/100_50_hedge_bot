@@ -9,6 +9,34 @@ HISTORY_POLICY_ROLLING_4M = "ROLLING_4_CALENDAR_MONTHS"
 DOGE_DATA_EARLIEST = datetime(2025, 12, 11, 0, 0, tzinfo=timezone.utc)
 
 
+def data_earliest_for_symbol(symbol: str) -> datetime:
+    """Symbol-specific first reliable 1m history (UTC). Defaults to DOGE when unknown."""
+    sym = str(symbol).strip().upper()
+    try:
+        from research_charts.multicoin_pd1_scope_v1 import _SYMBOL_DATA_EARLIEST_UTC
+
+        key = _SYMBOL_DATA_EARLIEST_UTC.get(sym)
+        if key:
+            y, m, d = (int(x) for x in key.split("-"))
+            return datetime(y, m, d, 0, 0, tzinfo=timezone.utc)
+    except ImportError:
+        pass
+    return DOGE_DATA_EARLIEST
+
+
+def assert_rolling_coverage_for_symbol(
+    decision_close: datetime,
+    symbol: str,
+    *,
+    months: int = 4,
+) -> datetime:
+    return assert_rolling_coverage(
+        decision_close,
+        months=months,
+        data_earliest=data_earliest_for_symbol(symbol),
+    )
+
+
 def subtract_calendar_months(dt: datetime, months: int) -> datetime:
     dt = dt.astimezone(timezone.utc)
     y, m = dt.year, dt.month

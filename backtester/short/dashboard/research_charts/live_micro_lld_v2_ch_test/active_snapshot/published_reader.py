@@ -42,6 +42,35 @@ class PublishedActiveReader:
     def _client(self):
         return clickhouse_connect.get_client(**self._ch_cfg.connect_kwargs())
 
+    def max_published_decision_close(
+        self,
+        pipeline_line_id: str,
+        *,
+        config_hash: str,
+    ) -> datetime | None:
+        """O(1) high water for sequential live publish (max publish_complete close)."""
+        client = self._client()
+        try:
+            q = f"""
+            SELECT max(decision_close) AS mx
+            FROM {self._db}.{TABLE_PUBLISH} FINAL
+            WHERE pipeline_line_id = {{lid:String}}
+              AND config_hash = {{ch:String}}
+              AND publish_complete = 1
+            """
+            row = client.query(
+                q,
+                parameters={"lid": pipeline_line_id, "ch": config_hash},
+            ).first_item
+            mx = row.get("mx")
+            if mx is None:
+                return None
+            if mx.tzinfo is None:
+                mx = mx.replace(tzinfo=timezone.utc)
+            return mx
+        finally:
+            client.close()
+
     def list_published_closes(
         self,
         pipeline_line_id: str,

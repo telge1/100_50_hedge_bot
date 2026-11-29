@@ -1,0 +1,5 @@
+{
+  "name": "mc6c_xauusdt_candle_only",
+  "symbols": ["XAUUSDT"],
+  "note": "Research candle set for one separate collector. Not universe_tradeable_51.json. XAUTUSDT is intentionally absent."
+}
