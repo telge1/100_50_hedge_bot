@@ -235,12 +235,25 @@
   }
 
   function focusPaneForHlm() {
+    if (!isMultiManualMode()) {
+      return state.panes["pane-0"] || null;
+    }
+    if (state.paneFs && state.panes[state.paneFs]) {
+      return state.panes[state.paneFs];
+    }
     return focusPaneForExactOrigin();
   }
 
   function hlmFocusSymbol() {
     const pane = focusPaneForHlm();
-    return pane ? paneSymbol(pane) : String(state.symbol || "").toUpperCase();
+    let sym = pane ? paneSymbol(pane) : "";
+    if (!sym && state.panes["pane-0"]) {
+      sym = paneSymbol(state.panes["pane-0"]);
+    }
+    if (!sym) {
+      sym = String(state.symbol || "");
+    }
+    return String(sym).toUpperCase();
   }
 
   function formatDisplayPriceForSymbol(price, sym) {
@@ -2932,6 +2945,7 @@
   function attachBridge(pane) {
     const win = pane.iframe && pane.iframe.contentWindow;
     if (!win) return;
+    const hostWin = window;
     win.bridge = {
       on_chart_ready: function () {
         pane.ready = true;
@@ -3017,18 +3031,21 @@
         }
       },
       on_hlm_hedge_assign: function (blob) {
-        if (window.HlmHedgeManager && window.HlmHedgeManager.handleAssign) {
-          window.HlmHedgeManager.handleAssign(blob);
+        syncFocusSymbolFromPane(pane);
+        if (hostWin.HlmHedgeManager && hostWin.HlmHedgeManager.handleAssign) {
+          hostWin.HlmHedgeManager.handleAssign(blob);
         }
       },
       on_hlm_hedge_clear: function (blob) {
-        if (window.HlmHedgeManager && window.HlmHedgeManager.handleClear) {
-          window.HlmHedgeManager.handleClear(blob);
+        syncFocusSymbolFromPane(pane);
+        if (hostWin.HlmHedgeManager && hostWin.HlmHedgeManager.handleClear) {
+          hostWin.HlmHedgeManager.handleClear(blob);
         }
       },
       on_drawing_delete: function (blob) {
-        if (window.__researchDeleteDrawingAt) {
-          window.__researchDeleteDrawingAt(blob, pane.id);
+        syncFocusSymbolFromPane(pane);
+        if (hostWin.__researchDeleteDrawingAt) {
+          hostWin.__researchDeleteDrawingAt(blob, pane.id);
         }
       },
     };
@@ -9453,6 +9470,10 @@
     }
   }
 
+  function hostPanelHlmRefreshTypes(type) {
+    return type === "drag" || type === "release" || type === "hit";
+  }
+
   async function handleDrawingEvent(paneId, blob) {
     let data = {};
     try { data = typeof blob === "string" ? JSON.parse(blob) : blob || {}; } catch (e) { return; }
@@ -9474,11 +9495,19 @@
       openPositionModal();
       return;
     }
-    applyWorkspace(await sendJson("/api/research/drawings/event", "POST", data));
+    const snap = await sendJson("/api/research/drawings/event", "POST", data);
+    applyWorkspace(snap);
     if (data.type !== "point" || (state.workspace && !state.workspace.pending)) {
       deactivateToolsLocal();
       await pushInteractionMode();
       await refreshOverlaysVisible();
+      if (
+        hostPanelHlmRefreshTypes(data.type) &&
+        window.HlmHedgeManager &&
+        window.HlmHedgeManager.refresh
+      ) {
+        await window.HlmHedgeManager.refresh(hlmFocusSymbol());
+      }
     } else {
       visibleIds().forEach(function (pid) {
         const chart = api(state.panes[pid]);

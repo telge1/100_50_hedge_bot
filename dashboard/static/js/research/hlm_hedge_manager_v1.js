@@ -243,10 +243,18 @@
     return sendJson("/api/research/hlm/panel-state", "POST", patch || {});
   }
 
+  function ensurePanelPosition(panel) {
+    if (!panel) return;
+    if (!panel.style.left) panel.style.left = "24px";
+    if (!panel.style.top) panel.style.top = "120px";
+    panel.style.position = "fixed";
+  }
+
   function applyPanelGeometry(st) {
     const panel = $("hlmManagerPanel");
     const body = $("hlmPanelBody");
     if (!panel || !st) return;
+    ensurePanelPosition(panel);
     panel.style.left = (st.left != null ? st.left : 24) + "px";
     panel.style.top = (st.top != null ? st.top : 120) + "px";
     panel.style.width = (st.width != null ? st.width : 360) + "px";
@@ -365,21 +373,26 @@
     head.addEventListener("pointerdown", function (ev) {
       if (ev.button !== 0) return;
       if (ev.target && ev.target.closest && ev.target.closest(".hlm-icon-btn")) return;
+      ensurePanelPosition(panel);
+      const rect = panel.getBoundingClientRect();
       drag = {
         pid: ev.pointerId,
         x0: ev.clientX,
         y0: ev.clientY,
-        left: panel.offsetLeft,
-        top: panel.offsetTop,
+        left: rect.left,
+        top: rect.top,
       };
       head.setPointerCapture(ev.pointerId);
       ev.preventDefault();
+      ev.stopPropagation();
     });
     head.addEventListener("pointermove", function (ev) {
       if (!drag || ev.pointerId !== drag.pid) return;
       panel.style.left = Math.max(4, drag.left + (ev.clientX - drag.x0)) + "px";
       panel.style.top = Math.max(4, drag.top + (ev.clientY - drag.y0)) + "px";
       clampPanelToViewport(panel);
+      ev.preventDefault();
+      ev.stopPropagation();
     });
     head.addEventListener("pointerup", function (ev) {
       if (!drag || ev.pointerId !== drag.pid) return;
@@ -433,10 +446,11 @@
         panel.hidden = !show;
         await persistPanelState({ visible: show });
         if (show) {
+          ensurePanelPosition(panel);
           if (typeof window.__researchSyncHlmFocusPane === "function") {
             window.__researchSyncHlmFocusPane();
           }
-          await refresh(focusSymbol());
+          await refresh(focusSymbol() || undefined);
         }
       });
     }
@@ -469,7 +483,9 @@
     loadStatus(sym).then(function (data) {
       if (!data) return;
       if (data.panel) applyPanelGeometry(data.panel);
-      if (data.panel && data.panel.visible) renderPanel(data);
+      if (data.panel && data.panel.visible) {
+        void refresh(sym);
+      }
     });
   }
 

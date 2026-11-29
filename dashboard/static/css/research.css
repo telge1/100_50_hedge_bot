@@ -1117,6 +1117,10 @@ body.research-multi-manual .trp-exact-origin-focus-pane {
     border-bottom: 1px solid #2a3348;
     cursor: move;
     user-select: none;
+    touch-action: none;
+}
+body.research-multi-tile-fs .hlm-manager-panel {
+    z-index: 10060;
 }
 .hlm-head-row {
     display: flex;
