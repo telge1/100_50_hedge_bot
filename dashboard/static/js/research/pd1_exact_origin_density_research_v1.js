@@ -1559,9 +1559,13 @@
           selectedPoolTimeframe() +
           " (PD aktivieren oder Pool-TF wechseln)";
       }
+      setPanePoolStatus(pane, "off");
       return;
     }
-    if (!paneSupports(pane)) return;
+    if (!paneSupports(pane)) {
+      setPanePoolStatus(pane, "unsupported");
+      return;
+    }
     await ensurePaneViewerBounds(pane);
     const loadSerial = (pane.exactOriginLoadSerial || 0) + 1;
     pane.exactOriginLoadSerial = loadSerial;
@@ -1604,6 +1608,7 @@
       }
       clearCanvasOnPane(pane);
       mergeOverlays(pane, []);
+      setPanePoolStatus(pane, "idle", "viewport");
       return;
     }
 

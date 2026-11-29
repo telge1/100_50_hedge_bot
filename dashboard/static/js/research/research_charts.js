@@ -9406,8 +9406,12 @@
     });
     updateLldModalGuardsFromWorkspace(snap);
     refreshStatusLine();
-    if (snap.hlm && window.HlmHedgeManager && window.HlmHedgeManager.refresh) {
-      window.HlmHedgeManager.renderFromSnap && window.HlmHedgeManager.renderFromSnap(snap.hlm);
+    if (snap.hlm && window.HlmHedgeManager) {
+      if (window.HlmHedgeManager.renderFromSnap && snap.hlm.lines) {
+        window.HlmHedgeManager.renderFromSnap(snap.hlm);
+      } else if (window.HlmHedgeManager.refresh) {
+        void window.HlmHedgeManager.refresh(hlmFocusSymbol());
+      }
     }
   }
 
@@ -14111,6 +14115,21 @@
   window.__researchHlmFocusSymbol = hlmFocusSymbol;
   window.__researchFormatDisplayPrice = formatDisplayPriceForSymbol;
   window.__researchFocusPaneForSymbol = focusPaneForSymbol;
+  window.__researchIsMultiManualMode = isMultiManualMode;
+  window.__researchPaneSymbols = function () {
+    const syms = [];
+    PANE_IDS.forEach(function (pid) {
+      const p = state.panes[pid];
+      if (!p) return;
+      const s = paneSymbol(p);
+      if (s) syms.push(String(s).toUpperCase());
+    });
+    return syms;
+  };
+  window.__researchSyncHlmFocusPane = function () {
+    const pane = focusPaneForHlm();
+    if (pane) syncFocusSymbolFromPane(pane);
+  };
 
   window.__researchDeleteDrawingAt = async function (blob, paneId) {
     let data = {};

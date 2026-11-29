@@ -260,9 +260,39 @@
     clampPanelToViewport(panel);
   }
 
+  async function collectFallbackSymbols(primary) {
+    const out = [];
+  const p0 = String(primary || "").toUpperCase();
+    if (p0) out.push(p0);
+    if (typeof window.__researchPaneSymbols === "function") {
+      window.__researchPaneSymbols().forEach(function (s) {
+        const u = String(s || "").toUpperCase();
+        if (u && out.indexOf(u) < 0) out.push(u);
+      });
+    }
+    return out;
+  }
+
   async function refresh(sym) {
-    const data = await loadStatus(sym);
-    if (!data || data.success === false) return;
+    let data = await loadStatus(sym);
+    if (!data || data.success === false) {
+      if (data && data.success === false) {
+        reportHlmFailure("HLM Status", data, data.http_status);
+      }
+      return;
+    }
+    if (!(data.lines && data.lines.length) && typeof window.__researchIsMultiManualMode === "function" && window.__researchIsMultiManualMode()) {
+      const fallbacks = await collectFallbackSymbols(sym || focusSymbol());
+      for (let i = 0; i < fallbacks.length; i++) {
+        const alt = fallbacks[i];
+        if (alt === String((data.symbol || sym || "")).toUpperCase())) continue;
+        const d2 = await loadStatus(alt);
+        if (d2 && d2.success !== false && d2.lines && d2.lines.length) {
+          data = d2;
+          break;
+        }
+      }
+    }
     renderPanel(data);
     if (data.panel) applyPanelGeometry(data.panel);
   }
@@ -402,7 +432,12 @@
         const show = panel.hidden;
         panel.hidden = !show;
         await persistPanelState({ visible: show });
-        if (show) await refresh(focusSymbol());
+        if (show) {
+          if (typeof window.__researchSyncHlmFocusPane === "function") {
+            window.__researchSyncHlmFocusPane();
+          }
+          await refresh(focusSymbol());
+        }
       });
     }
     const minBtn = $("hlmPanelMinimize");

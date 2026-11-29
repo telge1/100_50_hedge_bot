@@ -86,15 +86,12 @@ def clear_hedge_action(session: Any, *, drawing_id: str) -> dict[str, Any]:
 
 def list_hedge_lines(session: Any, *, symbol: str) -> list[dict[str, Any]]:
     sym = str(symbol or "").strip().upper()
-    setup = setup_id_for_symbol(sym)
     rows: list[dict[str, Any]] = []
     for drawing in session.drawings.get_drawings(sym, include_hidden=True):
         if drawing.drawing_type != "hline":
             continue
         meta = dict(drawing.metadata or {})
         if not is_hedge_hline_metadata(meta):
-            continue
-        if setup and meta.get("hedge_setup_id") != setup:
             continue
         try:
             validate_hedge_metadata(meta)
