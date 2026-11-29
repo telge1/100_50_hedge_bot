@@ -20,7 +20,7 @@ def _ws(tmp_path, monkeypatch):
     import research_charts.hlm_panel_state_v1 as panel_mod
 
     ud = tmp_path / "ud"
-    ud.mkdir()
+    ud.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(ws_mod, "USER_DATA_DIR", ud)
     monkeypatch.setattr(ws_mod, "DRAWINGS_PATH", ud / "drawings.json")
     monkeypatch.setattr(ws_mod, "SETTINGS_PATH", ud / "indicator_settings.json")
