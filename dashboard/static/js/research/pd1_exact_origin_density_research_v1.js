@@ -1661,6 +1661,9 @@
       clearCanvasOnPane(pane);
       mergeOverlays(pane, []);
       lastMetrics = { ok: false, reason: win.reason, view: viewSec, win };
+      if (!hint || hint.hidden) {
+        setPanePoolStatus(pane, "idle", win.reason || "no window");
+      }
       return;
     }
 
@@ -1725,6 +1728,8 @@
           " pools · cache · " +
           viewSec.source;
       }
+      const poolN = lastMetrics && lastMetrics.pools != null ? lastMetrics.pools : null;
+      setPanePoolStatus(pane, "ready", poolN != null ? poolN + " pools" : undefined);
       return;
     }
 
@@ -1757,9 +1762,13 @@
           });
         }
         scheduleSupersededDensityRefresh(pane, opts);
+        setPanePoolStatus(pane, "loading");
         return;
       }
-      if (reqReplayGen != null && deps.state.replayGen !== reqReplayGen) return;
+      if (reqReplayGen != null && deps.state.replayGen !== reqReplayGen) {
+        setPanePoolStatus(pane, "idle", "replay");
+        return;
+      }
     }
 
     let allPools = [];
