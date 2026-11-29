@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .boundary import PANE_COUNT, SUPPORTED_LAYOUTS, SUPPORTED_TIMEFRAMES
+from . import hlm_dev_runtime_v1 as _hlm_dev_runtime_v1
 from .exit_pool_backtester import (
     BACKTESTER_SOURCE as EXIT_POOL_SOURCE,
     DRAWING_PREFIX as EXIT_POOL_DRAWING_PREFIX,
@@ -346,7 +347,8 @@ def normalize_open_interest(raw: dict | None) -> dict[str, Any]:
     return src
 
 
-USER_DATA_DIR = Path(__file__).resolve().parent / "user_data"
+_DEFAULT_USER_DATA = Path(__file__).resolve().parent / "user_data"
+USER_DATA_DIR = _hlm_dev_runtime_v1.resolve_user_data_dir(_DEFAULT_USER_DATA)
 DRAWINGS_PATH = USER_DATA_DIR / "drawings.json"
 SETTINGS_PATH = USER_DATA_DIR / "indicator_settings.json"
 OVERLAY_FLAGS_PATH = USER_DATA_DIR / "research_overlay_flags.json"

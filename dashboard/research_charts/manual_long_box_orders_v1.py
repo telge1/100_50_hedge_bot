@@ -6,13 +6,23 @@ import sys
 from pathlib import Path
 from typing import Any
 
-POOLS_ROOT = Path("/home/telgenbuescher/projects/pools+ob+delta_bot")
-DRAWINGS_PATH = Path(__file__).resolve().parents[1] / "research_charts" / "user_data" / "drawings.json"
+from . import hlm_dev_runtime_v1 as hlm_dev
+
+_DEFAULT_DRAWINGS = Path(__file__).resolve().parents[1] / "research_charts" / "user_data" / "drawings.json"
+
+
+def _pools_root() -> Path:
+    return hlm_dev.resolve_pools_root()
+
+
+def _drawings_path() -> Path:
+    return hlm_dev.resolve_drawings_path(_DEFAULT_DRAWINGS)
 
 
 def _ensure_pools_path() -> None:
     """Pools must precede spread_recovery on sys.path (namespace `research`)."""
-    root = str(POOLS_ROOT)
+    hlm_dev.assert_orders_sandbox()
+    root = str(_pools_root().resolve())
     while root in sys.path:
         sys.path.remove(root)
     sys.path.insert(0, root)
@@ -23,7 +33,7 @@ def _ensure_pools_path() -> None:
     loaded = sys.modules.get("research")
     if loaded is not None:
         mod_file = str(getattr(loaded, "__file__", "") or "")
-        if "pools+ob+delta_bot" not in mod_file:
+        if not mod_file.startswith(root):
             for name in list(sys.modules):
                 if name == "research" or name.startswith("research."):
                     del sys.modules[name]
@@ -38,7 +48,7 @@ def prepare_place(body: dict[str, Any]) -> dict[str, Any]:
     return oc.prepare_place(
         did,
         notional_usd=float(notional) if notional is not None else None,
-        drawings_path=DRAWINGS_PATH,
+        drawings_path=_drawings_path(),
     )
 
 
@@ -49,7 +59,7 @@ def confirm_place(body: dict[str, Any]) -> dict[str, Any]:
     return oc.confirm_place(
         str(body.get("drawing_id") or ""),
         prepare_token=str(body.get("prepare_token") or ""),
-        drawings_path=DRAWINGS_PATH,
+        drawings_path=_drawings_path(),
     )
 
 

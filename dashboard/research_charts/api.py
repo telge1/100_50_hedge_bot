@@ -2873,12 +2873,13 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
     ):
         snap = get_workspace().handle_event(body)
         if body.get("type") == "drag":
+            from . import hlm_dev_runtime_v1 as hlm_dev
             from .manual_long_box_orders_v1 import (
                 drawing_drag_triggers_entry_sync,
                 sync_pass,
             )
 
-            if drawing_drag_triggers_entry_sync(body):
+            if not hlm_dev.dev_mode_enabled() and drawing_drag_triggers_entry_sync(body):
                 try:
                     sync_pass(
                         drag_mode=str(body.get("mode") or ""),
@@ -2888,11 +2889,29 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
                     pass
         return snap
 
+    def _hlm_dev_order_block() -> JSONResponse | None:
+        from . import hlm_dev_runtime_v1 as hlm_dev
+
+        if not hlm_dev.dev_mode_enabled():
+            return None
+        return JSONResponse(
+            {
+                "ok": False,
+                "error": "hlm_dev_orders_disabled",
+                "message": "HLM dev sandbox: live manual-long-box routes are disabled",
+                "runtime": hlm_dev.dev_runtime_banner(),
+            },
+            status_code=403,
+        )
+
     @router.post("/api/research/manual-long-box/prepare")
     async def api_mlb_prepare(
         user: dict = Depends(require_auth),
         body: dict[str, Any] = Body(default_factory=dict),
     ):
+        blocked = _hlm_dev_order_block()
+        if blocked is not None:
+            return blocked
         from . import manual_long_box_orders_v1 as mlb
 
         return await asyncio.to_thread(mlb.prepare_place, body)
@@ -2902,6 +2921,9 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         user: dict = Depends(require_auth),
         body: dict[str, Any] = Body(default_factory=dict),
     ):
+        blocked = _hlm_dev_order_block()
+        if blocked is not None:
+            return blocked
         from . import manual_long_box_orders_v1 as mlb
 
         return await asyncio.to_thread(mlb.confirm_place, body)
@@ -2911,6 +2933,9 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         user: dict = Depends(require_auth),
         body: dict[str, Any] = Body(default_factory=dict),
     ):
+        blocked = _hlm_dev_order_block()
+        if blocked is not None:
+            return blocked
         from . import manual_long_box_orders_v1 as mlb
 
         return await asyncio.to_thread(mlb.prepare_cancel, body)
@@ -2920,6 +2945,9 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         user: dict = Depends(require_auth),
         body: dict[str, Any] = Body(default_factory=dict),
     ):
+        blocked = _hlm_dev_order_block()
+        if blocked is not None:
+            return blocked
         from . import manual_long_box_orders_v1 as mlb
 
         return await asyncio.to_thread(mlb.confirm_cancel, body)
