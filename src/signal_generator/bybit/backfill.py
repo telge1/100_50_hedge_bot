@@ -161,20 +161,7 @@ def write_artifacts(run: BackfillRunResult, out_dir: Path) -> None:
 
     quality_path = out_dir / "quality_by_symbol.csv"
     with quality_path.open("w", newline="", encoding="utf-8") as f:
-        fields = [
-            "symbol",
-            "expected",
-            "unique_final",
-            "physical_rows",
-            "min_open_time",
-            "max_open_time",
-            "duplicate_logical_keys",
-            "gap_count",
-            "largest_gap_seconds",
-            "ohlc_error_count",
-            "close_time_errors",
-            "crosscheck_pass",
-        ]
+        fields = list(run.quality[0].to_quality_row().keys()) if run.quality else ["symbol"]
         writer = csv.DictWriter(f, fieldnames=fields)
         writer.writeheader()
         for q in run.quality:
