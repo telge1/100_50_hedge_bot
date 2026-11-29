@@ -1,14 +1,21 @@
 # DLR-P5D-R1 — Full Recovery Checkpoint Manifest
 
-**Status:** `DLR_P5D_R1_FULL_RECOVERY_CHECKPOINT_VERIFIED` (pending remote verify)  
+**Status:** `DLR_P5D_R1_RECOVERY_CHECKPOINT_WITH_LIMITATIONS`  
 **Date:** 2026-11-29  
 
 ## Repository state (before → after)
 
 | Repo | Prior HEAD | Recovery HEAD | Branch |
 |------|------------|---------------|--------|
-| `pools+ob+delta_bot` | `6cf36153` | `996232e3` (+ manifest commit if tagged later) | `pools-ob-delta-bot` |
+| `pools+ob+delta_bot` | `6cf36153` | `9ce818c1` | `pools-ob-delta-bot` |
 | `orderbook_analyse` | `dbcb240a` | `8b428f2e` | `research/episode1-wall-defense-proven-v1` |
+
+**Shared remote:** both clones use `git@github.com:telge1/100_50_hedge_bot.git`.
+
+### Tag / branch limitations
+
+- Remote tag `recovery/pre-market-activity-20261129` **already existed** (`f0eb7252`); **not overwritten**. Main checkout uses **`recovery/pools-ob-delta-bot-pre-market-activity-20261129`** → `9ce818c1`.
+- Remote `feature/market-activity-indicator-v1` points to collector recovery `8b428f2e`. Main uses **`feature/market-activity-indicator-v1-pools-ob-delta-bot`** → `9ce818c1`.
 
 ## Commits (main)
 
