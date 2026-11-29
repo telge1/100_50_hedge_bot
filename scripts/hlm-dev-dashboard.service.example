@@ -1,0 +1,21 @@
+# Example unit — do NOT enable without explicit approval.
+# Install: copy to ~/.config/systemd/user/hlm-dev-dashboard.service
+# systemctl --user daemon-reload
+# systemctl --user start hlm-dev-dashboard.service
+
+[Unit]
+Description=HLM Development Dashboard (port 3001, loopback)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/telgenbuescher/projects/spread_hlm_dev/dashboard
+EnvironmentFile=/home/telgenbuescher/projects/spread_hlm_dev/dashboard/.env.hlm_dev
+ExecStart=/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/.venv/bin/python app.py
+Restart=on-failure
+RestartSec=5
+StandardOutput=append:/tmp/hlm_dev_dashboard_3001.log
+StandardError=append:/tmp/hlm_dev_dashboard_3001.log
+
+[Install]
+WantedBy=default.target

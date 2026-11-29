@@ -3000,8 +3000,17 @@ def _normalize_systemctl_error(
 
 
 def render_template(template_name: str, context: dict) -> str:
-    template = jinja_env.get_template(template_name)
-    return template.render(**context)
+    try:
+        from research_charts.hlm_dev_public_access_v1 import dev_banner_html, public_url_prefix
+
+        ctx = dict(context)
+        ctx.setdefault("dash_prefix", public_url_prefix())
+        ctx.setdefault("hlm_dev_banner_html", dev_banner_html())
+        template = jinja_env.get_template(template_name)
+        return template.render(**ctx)
+    except Exception:
+        template = jinja_env.get_template(template_name)
+        return template.render(**context)
 
 # Static files
 static_dir = Path(__file__).parent / "static"
@@ -3064,6 +3073,14 @@ def get_current_user(request: Request) -> dict | None:
     session_id = request.cookies.get("session_id")
     if session_id and session_id in sessions:
         return sessions[session_id]
+    try:
+        from research_charts.hlm_dev_public_access_v1 import lookup_prod_session
+
+        bridged = lookup_prod_session(session_id or "")
+        if bridged:
+            return bridged
+    except Exception:
+        pass
     return None
 
 
@@ -3073,6 +3090,15 @@ def require_auth(request: Request):
     if not user:
         logger.warning(f"[AUTH] Authentication failed for {request.url}")
         raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        from research_charts.hlm_dev_public_access_v1 import user_may_access_dev_charts
+
+        if not user_may_access_dev_charts(user):
+            raise HTTPException(status_code=403, detail="Developer charts access denied")
+    except HTTPException:
+        raise
+    except Exception:
+        pass
     logger.debug(f"[AUTH] User authenticated: {user.get('username', 'unknown')}")
     return user
 
@@ -15833,7 +15859,13 @@ if __name__ == "__main__":
     logger.info("=" * 80)
     logger.info("🚀 Dashboard wird gestartet...")
     logger.info(f"📁 Working Directory: {os.getcwd()}")
-    logger.info(f"🌐 Host: 0.0.0.0, Port: {dashboard_port}")
+    try:
+        from research_charts.hlm_dev_public_access_v1 import bind_host as _hlm_bind_host
+
+        bind_host = _hlm_bind_host()
+    except Exception:
+        bind_host = "0.0.0.0"
+    logger.info(f"🌐 Host: {bind_host}, Port: {dashboard_port}")
     logger.info(f"🔄 Reload: {reload_enabled}")
     logger.info("=" * 80)
     
@@ -15843,7 +15875,7 @@ if __name__ == "__main__":
     # trading_research_platform/app/ when PYTHONPATH omits this dashboard dir.
     uvicorn.run(
         app,
-        host="0.0.0.0",
+        host=bind_host,
         port=dashboard_port,
         reload=reload_enabled,
         log_level="info",

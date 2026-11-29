@@ -1070,6 +1070,21 @@ body.research-multi-manual .trp-exact-origin-focus-pane {
     transition: opacity 0.2s ease;
 }
 
+.hlm-dev-access-banner {
+    position: sticky;
+    top: 0;
+    z-index: 10050;
+    width: 100%;
+    text-align: center;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: #fca5a5;
+    background: rgba(120, 0, 0, 0.85);
+    border-bottom: 1px solid #5c1a1a;
+    padding: 6px 12px;
+}
+
 .hlm-manager-panel {
     position: fixed;
     z-index: 10040;

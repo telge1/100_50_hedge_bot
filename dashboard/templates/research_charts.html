@@ -8,6 +8,9 @@
     <link rel="stylesheet" href="/static/css/research.css?v=hlm-p2f-panel-v1">
 </head>
 <body>
+    {% if hlm_dev_banner_html %}{{ hlm_dev_banner_html|safe }}{% endif %}
+    <script>window.DASH_URL_PREFIX = {{ (dash_prefix or '')|tojson }};</script>
+    <script src="{{ dash_prefix or '' }}/static/js/research/dash_path_shim_v1.js?v=hlm-p2h-v1"></script>
     <div class="dashboard-container research-trp-page">
         <div class="dashboard-header">
             <div class="dashboard-title">🔐 Multi-Symbol Hedge Bot Dashboard</div>
