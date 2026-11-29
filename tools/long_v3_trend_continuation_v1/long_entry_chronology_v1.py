@@ -51,6 +51,7 @@ def _try_fill_pending(
     ohlc: dict[str, float],
     snap: dict[str, Any],
     fill_model: str,
+    sl_cap_from_fill_pct: float | None = None,
 ) -> None:
     if st.pending is None or st.position is not None:
         return
@@ -67,7 +68,21 @@ def _try_fill_pending(
     if not dec.filled or dec.fill_price is None:
         return
     entry = float(dec.fill_price)
-    sl = st.pending.planned_sl
+    structural_sl = float(st.pending.planned_sl)
+    sl = structural_sl
+    sl_cap_meta = None
+    if sl_cap_from_fill_pct is not None:
+        from long_sl_cap_v1 import cap_long_sl_from_fill  # noqa: WPS433
+
+        sl_cap_meta = cap_long_sl_from_fill(
+            entry_fill=entry,
+            structural_sl=structural_sl,
+            max_distance_pct=float(sl_cap_from_fill_pct),
+        )
+        sl = float(sl_cap_meta["new_sl_price"])
+        if not sl_cap_meta["below_entry"]:
+            _ev(st, "FILL_BLOCKED", bar, reason="SL_CAP_NOT_BELOW_ENTRY", meta=sl_cap_meta)
+            return
     rp = risk_pct(entry, sl)
     overlap = sl_active_interval_overlaps(snap, sl)
     pid = str(uuid4())
@@ -86,6 +101,8 @@ def _try_fill_pending(
         bar,
         entry=entry,
         sl=sl,
+        structural_sl=structural_sl,
+        sl_cap_meta=sl_cap_meta,
         risk_pct=rp,
         rule_id=dec.rule_id,
         sl_overlap=overlap.overlapping,

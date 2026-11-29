@@ -66,6 +66,29 @@ def _variant_a_cfg(yaml_sup, max_risk) -> LongResearchConfigV2DV1:
     )
 
 
+def _variant_a_sl_cap_1p2_cfg(yaml_sup) -> LongResearchConfigV2DV1:
+    """Phase 3D: Variant A + fill-time SL cap 1.2% (max_risk_pct stays uncapped)."""
+    return LongResearchConfigV2DV1(
+        support_mode="V2E_QUALIFIED",
+        sl_mode="DEEPER_Q_UPPER",
+        recovery_mode="NEXT_BAR",
+        v2e_yaml=yaml_sup,
+        max_risk_pct=None,
+        sl_cap_from_fill_pct=1.2,
+        pool_age_semantics="CAUSAL_REGION_LINEAGE_5",
+        formation_semantics="CAUSAL_BELOW_PRICE_SEGMENT",
+        touch_lifecycle="LINEAGE_AWARE_V2J",
+        buy_limit_semantics="FROZEN_AT_PLACE_V2J",
+    )
+
+
+def _entry_config_for_manifest(manifest: dict[str, Any], ly) -> LongResearchConfigV2DV1:
+    variant = str(manifest.get("research_variant") or "LONG_V3_FROZEN_A_BASELINE")
+    if variant == "LONG_V3_FROZEN_A_SL_CAP_1P2":
+        return _variant_a_sl_cap_1p2_cfg(ly.support)
+    return _variant_a_cfg(ly.support, ly.max_risk_pct)
+
+
 def _bundle_pairs_from_preflight() -> list[tuple[str, Path]]:
     pairs: list[tuple[str, Path]] = []
     for spec in PHASE3_MONTH_SPECS:
@@ -73,6 +96,60 @@ def _bundle_pairs_from_preflight() -> list[tuple[str, Path]]:
         if rel:
             pairs.append((spec["month_key"], ROOT / rel))
     return pairs
+
+
+def _bundle_pairs_for_run(run_dir: Path, manifest: dict[str, Any]) -> list[tuple[str, Path]]:
+    """Use Phase 3L month list when manifest scope is PHASE3L_MAY_AUG."""
+    if manifest.get("preflight_scope") == "PHASE3L_MAY_AUG":
+        from phase3l_preflight_v1 import PHASE3L_MONTH_SPECS
+
+        specs = PHASE3L_MONTH_SPECS
+    elif manifest.get("preflight_scope") == "PHASE3N_JUN_AUG":
+        from phase3n_preflight_v1 import PHASE3N_MONTH_SPECS
+
+        specs = PHASE3N_MONTH_SPECS
+    else:
+        return _bundle_pairs_from_preflight()
+    included = set(manifest.get("included_months") or [])
+    pairs: list[tuple[str, Path]] = []
+    for spec in specs:
+        rel = spec.get("bundle_rel")
+        mk = spec.get("month_key")
+        if rel and mk in included:
+            pairs.append((str(mk), ROOT / rel))
+    if pairs:
+        return pairs
+    return _bundle_pairs_from_preflight()
+
+
+def _preflight_for_run(run_dir: Path, manifest: dict[str, Any]):
+    if manifest.get("preflight_scope") == "PHASE3L_MAY_AUG":
+        from phase3l_preflight_v1 import run_phase3l_preflight
+
+        pf_path = run_dir / "preflight.json"
+        if pf_path.is_file():
+            data = json.loads(pf_path.read_text())
+            if data.get("ok"):
+                from phase3_preflight_v1 import Phase3PreflightResultV1
+
+                return Phase3PreflightResultV1(
+                    **{k: data[k] for k in Phase3PreflightResultV1.__dataclass_fields__ if k in data}
+                )
+        return run_phase3l_preflight(yaml_path=YAML)
+    if manifest.get("preflight_scope") == "PHASE3N_JUN_AUG":
+        from phase3n_preflight_v1 import run_phase3n_preflight
+
+        pf_path = run_dir / "preflight.json"
+        if pf_path.is_file():
+            data = json.loads(pf_path.read_text())
+            if data.get("ok"):
+                from phase3_preflight_v1 import Phase3PreflightResultV1
+
+                return Phase3PreflightResultV1(
+                    **{k: data[k] for k in Phase3PreflightResultV1.__dataclass_fields__ if k in data}
+                )
+        return run_phase3n_preflight(yaml_path=YAML)
+    return run_phase3_preflight(yaml_path=YAML)
 
 
 def _write_json(path: Path, obj: Any) -> None:
@@ -248,19 +325,35 @@ def _validate_phase3_completion(
 ) -> tuple[str, list[str]]:
     """Return (status, issues). status is COMPLETED_VALIDATED or FAILED_VALIDATION."""
     issues: list[str] = []
-    if manifest.get("variant_a_baseline", {}).get("buy_limit_semantics") != "FROZEN_AT_PLACE_V2J":
+    v_a = manifest.get("variant_a_baseline") or manifest.get("variant_a_parity") or {}
+    is_sl_cap = manifest.get("research_variant") == "LONG_V3_FROZEN_A_SL_CAP_1P2"
+    if not is_sl_cap and v_a.get("buy_limit_semantics") != "FROZEN_AT_PLACE_V2J":
         issues.append("VARIANT_A_BASELINE_MISMATCH")
+    if is_sl_cap:
+        if manifest.get("sl_cap_from_fill_pct") != 1.2:
+            issues.append("SL_CAP_CONFIG_MISMATCH")
+        if v_a.get("buy_limit_semantics") != "FROZEN_AT_PLACE_V2J":
+            issues.append("VARIANT_A_PARITY_MISMATCH")
     if manifest.get("variant_b_executed") is True:
         issues.append("UNEXPECTED_VARIANT_B_EXECUTED")
     v_b = manifest.get("variant_a_baseline") or {}
     if v_b.get("buy_limit_semantics") == "DYNAMIC_UPPER_GROWTH_V2K":
         issues.append("VARIANT_B_CONFIG_IN_BASELINE")
-    for mk in ("2026-06", "2026-07", "2026-08", "2026-09"):
-        if mk not in pf.included_months:
-            issues.append(f"MISSING_MONTH_{mk}")
+    target = manifest.get("target_months")
+    if target:
+        for mk in target:
+            if mk not in pf.included_months:
+                issues.append(f"PHASE3L_MISSING_TARGET_{mk}")
+        if "2026-09" in pf.included_months and manifest.get("september_excluded"):
+            issues.append("PHASE3L_SEPTEMBER_MUST_BE_EXCLUDED")
+    else:
+        for mk in ("2026-06", "2026-07", "2026-08", "2026-09"):
+            if mk not in pf.included_months:
+                issues.append(f"MISSING_MONTH_{mk}")
     if not trade_rows:
         issues.append("EMPTY_TRADE_LEDGER")
-    if len(monthly) < 4:
+    min_months = len(target) if target else 4
+    if len(monthly) < min_months:
         issues.append("INCOMPLETE_MONTHLY_SUMMARY")
     if not closes:
         issues.append("NO_CLOSES")
@@ -495,8 +588,12 @@ def worker_main(run_dir: Path, run_id: str) -> int:
     status_update(state="RUNNING", started_utc=_utc_now())
 
     ly = load_long_research_yaml(YAML)
-    cfg = _variant_a_cfg(ly.support, ly.max_risk_pct)
-    pairs = _bundle_pairs_from_preflight()
+    manifest_path = run_dir / "run_manifest.json"
+    manifest: dict[str, Any] = {}
+    if manifest_path.is_file():
+        manifest = json.loads(manifest_path.read_text())
+    cfg = _entry_config_for_manifest(manifest, ly)
+    pairs = _bundle_pairs_for_run(run_dir, manifest)
     session = MultiBundleDensitySessionV1(pairs)
     closes = session.decision_closes()
     ohlc_start = _iso(_parse_utc(closes[0]) - timedelta(hours=720 + 48))
@@ -504,7 +601,7 @@ def worker_main(run_dir: Path, run_id: str) -> int:
     emas = ema_map_for_bars(sorted(prices.keys()), prices)
     ema9, ema20, ema59, ema200 = emas[9], emas[20], emas[59], emas[200]
 
-    pf = run_phase3_preflight(yaml_path=YAML)
+    pf = _preflight_for_run(run_dir, manifest)
     eval_start = pf.eval_start_index
     eval_start_close = pf.eval_start_close_utc
 

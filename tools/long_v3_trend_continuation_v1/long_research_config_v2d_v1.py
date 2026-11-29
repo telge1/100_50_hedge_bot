@@ -29,6 +29,9 @@ class LongResearchConfigV2DV1:
     sl_mode: SlReferenceMode = "LEGACY_BELOW_P_LOWER"
     recovery_mode: RecoveryMode = "NEXT_BAR"
     max_risk_pct: float | None = None
+    """Optional PLACE/REPLACE skip if planned risk exceeds cap (not an SL price cap)."""
+    sl_cap_from_fill_pct: float | None = None
+    """At FILL: max(entry_fill→SL) distance %; structural SL kept if already tighter."""
     v2e_yaml: LongSupportQualificationYamlV1 | None = None
     pool_age_semantics: PoolAgeSemanticsV2H = "EXACT_ATOMIC_5"
     formation_semantics: FormationSemanticsV2I = "EXACT_ATOMIC_DEFAULT"
@@ -43,6 +46,8 @@ class LongResearchConfigV2DV1:
                 extra += f"|life={self.touch_lifecycle}"
             if self.buy_limit_semantics != "FROZEN_AT_PLACE_V2J":
                 extra += f"|buy={self.buy_limit_semantics}"
+            if self.sl_cap_from_fill_pct is not None:
+                extra += f"|slCapFill={self.sl_cap_from_fill_pct}"
             return base + extra
         return base
 

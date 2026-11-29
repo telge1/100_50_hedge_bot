@@ -103,6 +103,8 @@ def _map_short_entry(se: dict[str, Any], long_entry: dict[str, Any] | None) -> d
             "pending_limit_expiry_bars",
             "pending_limit_fill_model",
             "pool_cancel_identity_mode",
+            "upper_gap_eligibility_mode",
+            "pool_min_age_mode",
             "signal_selection_mode",
         }
     )
@@ -197,6 +199,12 @@ def _map_short_entry(se: dict[str, Any], long_entry: dict[str, Any] | None) -> d
     pcm = se.get("pool_cancel_identity_mode")
     if pcm is not None and str(pcm).strip():
         out["pool_cancel_identity_mode"] = str(pcm).strip()
+    ugem = se.get("upper_gap_eligibility_mode")
+    if ugem is not None and str(ugem).strip():
+        out["upper_gap_eligibility_mode"] = str(ugem).strip()
+    pam = se.get("pool_min_age_mode")
+    if pam is not None and str(pam).strip():
+        out["pool_min_age_mode"] = str(pam).strip()
     return out
 
 

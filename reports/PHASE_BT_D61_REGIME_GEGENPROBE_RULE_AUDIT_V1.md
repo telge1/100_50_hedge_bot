@@ -14,7 +14,7 @@
 
 ## Answers
 1. **Sep-9 vs Sep-11:** Bearish EMA stack overlaps; Sep-11 separates on **stack density / origin growth / chop** (dense window SIDEWAYS labels: 10/13 bars). Sep-9 DOWNTREND labels: 0/19.
-2. **Early sideways prevention:** Variant E blocks Sep-11 intent bars only if stack/chop warnings fire **before** 12:05/12:30 — see `false_block_audit.csv` (not full prevention on EMA-only).
+2. **Early sideways prevention:** SIDEWAYS label at **2026-09-11T12:00:00Z** (1 bar before 12:05 intent; 6 bars before 12:30). Variant **E does not block** at intent (FAIL_A/B/C); stack/chop composite still flags risk.
 3. **Pool evolution:** 78 bars pass C but fail D — isolation/gap filters add signal beyond EMA.
 4. **Independent episodes:** 75 grouped segments; ~67 non-development evidence classes. **No OOS holdout.**
 5. **Rule candidates:** `results/phase_bt_d61_regime_audit_v1/proposed_rules.md` (R1–R6, UNVALIDATED).

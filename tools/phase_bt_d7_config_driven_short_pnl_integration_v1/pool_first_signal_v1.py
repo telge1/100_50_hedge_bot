@@ -8,7 +8,9 @@ from typing import Any
 
 from bands_adapter_v1 import snapshot_to_intervals
 from entry_price_v1 import compute_short_entry_level
+from gap_anchored_entry_v1 import band_matches_gap_anchor
 from gap_detection_v1 import has_upper_large_gap_above_pool
+from pool_age_consecutive_v1 import pool_min_age_ok
 from signal_types_v1 import ShortSignalV1, pool_key as _pool_key
 
 PHASE4D = Path(__file__).resolve().parents[2] / "phase4d_pool_landscape_backtester_v2"
@@ -26,6 +28,8 @@ def _structural_eligible_upper(
     snapshot: dict[str, Any],
     pool_age_bars: dict[str, int],
     require_large_upper_gap: bool,
+    age_session: Any | None = None,
+    origin_change_audit: list[dict[str, Any]] | None = None,
 ) -> tuple[bool, str | None]:
     se = config["short_entry"]
     if se["upper_gap_measurement_mode"] != "adjacent_union_interval_gap_pct_v1":
@@ -39,13 +43,27 @@ def _structural_eligible_upper(
 
     pk = _pool_key(pool_lo, pool_hi)
     min_age = int(se["pool_min_age_bars"])
-    if min_age > 0 and pool_age_bars.get(pk, 0) < min_age:
-        return False, "POOL_TOO_YOUNG"
+    if min_age > 0:
+        ok_age, age_reason = pool_min_age_ok(
+            config,
+            decision_close_utc=decision_close_utc,
+            pool_lo=pool_lo,
+            pool_hi=pool_hi,
+            pool_age_bars=pool_age_bars,
+            age_session=age_session,
+            origin_change_audit=origin_change_audit,
+        )
+        if not ok_age:
+            return False, age_reason or "POOL_TOO_YOUNG"
 
     min_gap = float(se["upper_gap_min_pct"])
     uppers = snapshot.get("upper_bands") or []
+    gap_mode = str(se.get("upper_gap_eligibility_mode") or "any_qualifying_union_gap_v1")
     if require_large_upper_gap:
-        if not has_upper_large_gap_above_pool(uppers, pool_hi, min_gap):
+        if gap_mode == "immediate_above_entry_union_v1":
+            if not band_matches_gap_anchor(uppers, close_px=close_px, min_gap_pct=min_gap, pool_lo=pool_lo, pool_hi=pool_hi):
+                return False, "UPPER_IMMEDIATE_GAP_ANCHOR_FAIL"
+        elif not has_upper_large_gap_above_pool(uppers, pool_hi, min_gap):
             return False, "UPPER_GAP_FAIL"
 
     try:
@@ -80,6 +98,8 @@ def detect_short_signal_pool_first(
     pool_age_bars: dict[str, int],
     require_large_upper_gap: bool = True,
     blocked_pool_keys: set[str] | None = None,
+    age_session: Any | None = None,
+    origin_change_audit: list[dict[str, Any]] | None = None,
 ) -> ShortSignalV1 | None:
     se = config["short_entry"]
     if se["entry_pool_selection_mode"] != "pool_first_structural_v1":
@@ -102,6 +122,8 @@ def detect_short_signal_pool_first(
             snapshot=snapshot,
             pool_age_bars=pool_age_bars,
             require_large_upper_gap=require_large_upper_gap,
+            age_session=age_session,
+            origin_change_audit=origin_change_audit,
         )
         if not ok:
             continue

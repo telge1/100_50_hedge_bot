@@ -158,12 +158,22 @@ def validate_config_dict(raw: dict[str, Any]) -> dict[str, Any]:
             "pending_limit_expiry_bars",
             "pending_limit_fill_model",
             "pool_cancel_identity_mode",
+            "upper_gap_eligibility_mode",
+            "pool_min_age_mode",
         }
     )
     _reject_unknown_keys(se, se_keys, "short_entry")
     _require_keys(
         se,
-        se_keys - frozenset({"entry_offset_pct", "pending_limit_fill_model", "pool_cancel_identity_mode"}),
+        se_keys - frozenset(
+            {
+                "entry_offset_pct",
+                "pending_limit_fill_model",
+                "pool_cancel_identity_mode",
+                "upper_gap_eligibility_mode",
+                "pool_min_age_mode",
+            }
+        ),
         "short_entry",
     )
     fill_model = str(se.get("pending_limit_fill_model") or "legacy_v1")
@@ -203,6 +213,12 @@ def validate_config_dict(raw: dict[str, Any]) -> dict[str, Any]:
     pcm = str(se.get("pool_cancel_identity_mode") or "exact_band_v1")
     if pcm not in ("exact_band_v1", "origin_set_v1"):
         raise ConfigValidationError("INVALID_POOL_CANCEL_IDENTITY_MODE", pcm)
+    ugem = str(se.get("upper_gap_eligibility_mode") or "any_qualifying_union_gap_v1")
+    if ugem not in ("any_qualifying_union_gap_v1", "immediate_above_entry_union_v1"):
+        raise ConfigValidationError("INVALID_UPPER_GAP_ELIGIBILITY_MODE", ugem)
+    pam = str(se.get("pool_min_age_mode") or "legacy_cumulative_v1")
+    if pam not in ("legacy_cumulative_v1", "consecutive_active_depth2_v1"):
+        raise ConfigValidationError("INVALID_POOL_MIN_AGE_MODE", pam)
     if not _is_number(se["upper_gap_min_pct"]):
         raise ConfigValidationError("INVALID_UPPER_GAP_MIN_PCT", "must be number")
 

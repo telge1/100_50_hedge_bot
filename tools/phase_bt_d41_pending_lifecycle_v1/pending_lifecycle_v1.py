@@ -25,6 +25,7 @@ from candidate_identity_v1 import (  # noqa: E402
 )
 from entry_price_v1 import compute_short_entry_level  # noqa: E402
 from pool_first_signal_v1 import _structural_eligible_upper, detect_short_signal_pool_first  # noqa: E402
+from signal_engine_v1 import detect_short_signal  # noqa: E402
 from pool_identity_v1 import pool_still_active_for_pending  # noqa: E402
 from signal_types_v1 import pool_key  # noqa: E402
 from strategy_rules import select_short_tp_depth2, short_sl  # noqa: E402
@@ -179,6 +180,8 @@ def review_pending_at_close(
     snapshot: dict[str, Any],
     pool_age_bars: dict[str, int],
     require_large_upper_gap: bool = True,
+    age_session: Any | None = None,
+    origin_change_audit: list[dict[str, Any]] | None = None,
 ) -> PendingReviewResult:
     """Causal validity check at decision close (no fills)."""
     events: list[LifecycleEventV1] = []
@@ -233,6 +236,8 @@ def review_pending_at_close(
         snapshot=snapshot,
         pool_age_bars=pool_age_bars,
         require_large_upper_gap=require_large_upper_gap,
+        age_session=age_session,
+        origin_change_audit=origin_change_audit,
     )
     if not ok:
         ev = _base_event(
@@ -249,16 +254,32 @@ def review_pending_at_close(
         events.append(ev)
         return PendingReviewResult(pending=None, events=events)
 
-    fresh = detect_short_signal_pool_first(
-        config,
-        decision_close_utc=decision_close_utc,
-        order_active_from_utc=next_5m_open_after_close(decision_close_utc),
-        candle=candle,
-        snapshot=snapshot,
-        pool_age_bars=pool_age_bars,
-        require_large_upper_gap=require_large_upper_gap,
-        blocked_pool_keys=None,
-    )
+    se = config["short_entry"]
+    if str(se.get("entry_pool_selection_mode")) == "nearest_upper_proximity_v1":
+        fresh = detect_short_signal(
+            config,
+            decision_close_utc=decision_close_utc,
+            order_active_from_utc=next_5m_open_after_close(decision_close_utc),
+            candle=candle,
+            snapshot=snapshot,
+            pool_age_bars=pool_age_bars,
+            require_large_upper_gap=require_large_upper_gap,
+            age_session=age_session,
+            origin_change_audit=origin_change_audit,
+        )
+    else:
+        fresh = detect_short_signal_pool_first(
+            config,
+            decision_close_utc=decision_close_utc,
+            order_active_from_utc=next_5m_open_after_close(decision_close_utc),
+            candle=candle,
+            snapshot=snapshot,
+            pool_age_bars=pool_age_bars,
+            require_large_upper_gap=require_large_upper_gap,
+            blocked_pool_keys=None,
+            age_session=age_session,
+            origin_change_audit=origin_change_audit,
+        )
     if fresh is None:
         ev = _base_event(
             event_type=EVENT_CANCEL,

@@ -99,11 +99,15 @@ def run_research_execution_replay(
     density_session: Any,
     pause: ShortPauseControllerV1 | None = None,
     ema_gate: PureEmaConfirmationGateV1 | None = None,
+    age_session: Any | None = None,
+    origin_change_audit: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Mirror isolated chronology; D46 exits (incl. post-fill same bar)."""
     pause_ctl = pause or ShortPauseControllerV1()
     st = IsolatedChronoStateV1()
     pool_age: dict[str, int] = {}
+    origin_audit = origin_change_audit if origin_change_audit is not None else []
+    age_sess = age_session
     isolated_cfg = {"isolated_strategy_v1": isolated_bundle}
 
     for bar in bars:
@@ -177,6 +181,8 @@ def run_research_execution_replay(
                 candle=candle,
                 snapshot=snap,
                 pool_age_bars=pool_age,
+                age_session=age_sess,
+                origin_change_audit=origin_audit,
             )
             for rev in review.events:
                 if rev.event_type == EVENT_CANCEL:
@@ -199,6 +205,8 @@ def run_research_execution_replay(
             snapshot=snap,
             pool_age_bars=pool_age,
             require_large_upper_gap=True,
+            age_session=age_sess,
+            origin_change_audit=origin_audit,
         )
         if baseline_sig is not None:
             st.pool_candidates_seen += 1
@@ -320,6 +328,7 @@ def run_research_execution_replay(
         "modeled_positions": st.modeled_positions,
         "coverage_incomplete": st.coverage_incomplete,
         "timing_notes": st.timing_notes,
+        "origin_change_audit": origin_audit,
     }
 
 

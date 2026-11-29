@@ -89,7 +89,14 @@ def process_long_entry_bar_v2d(
         ema200_prev6=ema200_prev6,
     )
 
-    _try_fill_pending(st, bar=bar, ohlc=ohlc, snap=snap, fill_model=fill_model)
+    _try_fill_pending(
+        st,
+        bar=bar,
+        ohlc=ohlc,
+        snap=snap,
+        fill_model=fill_model,
+        sl_cap_from_fill_pct=config.sl_cap_from_fill_pct,
+    )
     if st.position is not None:
         return st
 
