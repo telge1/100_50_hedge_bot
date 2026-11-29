@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_UNIVERSE = Path(
-    "/home/telgenbuescher/projects/wave_fade_gold_f16ae32/config/universe_tradeable_51.json"
+    "/home/telgenbuescher/projects/orderbook_analyse/config/universe_tradeable_51.json"
 )
 DEFAULT_LOCK = PROJECT_ROOT / "logs" / "oi_liquidation_collector.lock"
 DEFAULT_PID = PROJECT_ROOT / "logs" / "oi_liquidation_collector.pid"

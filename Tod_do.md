@@ -21,3 +21,21 @@ Keine globale Datenlücke innerhalb des Fensters
 
 
 sudo systemctl restart dashboard.service
+
+####################################################################################################
+
+cd /home/telgenbuescher/projects/orderbook_analyse
+
+# Plan anzeigen (nichts schreiben)
+PYTHONPATH=src .venv/bin/python scripts/add_symbol.py NEWUSDT --days 180
+
+
+# + OB1000 live + Collector-Restarts
+PYTHONPATH=src .venv/bin/python scripts/add_symbol.py NEWUSDT --days 180 --apply --with-ob1000 --restart-live
+
+
+
+
+cd /home/telgenbuescher/projects/orderbook_analyse
+PYTHONPATH=src .venv/bin/python scripts/add_symbol.py NVDAUSDT \
+  --days 30 --apply --with-ob1000 --restart-live

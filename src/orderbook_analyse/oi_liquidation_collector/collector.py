@@ -757,8 +757,16 @@ async def async_main(argv: list[str] | None = None) -> int:
         plan.subscribed = tuple(s for s in plan.subscribed if s not in EXCLUDED_SYMBOLS)
         if "XAUUSDT" in plan.subscribed:
             raise RuntimeError("XAUUSDT must not be subscribed")
-        if args.mode == "live" and not args.symbols and not args.stability_gate and len(plan.subscribed) != 51:
-            raise RuntimeError(f"expected 51 subscribed symbols, got {len(plan.subscribed)}")
+        # Live must subscribe the planned universe (file size may grow via add_symbol).
+        # Hardcoding 51 blocked onboarding; empty / accidental tiny sets still fail closed.
+        if args.mode == "live" and not args.symbols and not args.stability_gate:
+            if len(plan.subscribed) < 1:
+                raise RuntimeError("live mode requires at least one subscribed symbol")
+            if len(plan.subscribed) != len(plan.supported):
+                raise RuntimeError(
+                    f"live subscribe mismatch: subscribed={len(plan.subscribed)} "
+                    f"supported={len(plan.supported)}"
+                )
         out_dir = Path("/home/telgenbuescher/projects/orderbook_analyse/results/oi_liquidation_collector")
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "universe_plan.json").write_text(json.dumps(plan.to_dict(), indent=2))

@@ -333,39 +333,67 @@ class DurableSpool:
                 self._active_fp = None
 
     def append(self, table: str, rec: dict[str, Any]) -> SpoolRecord:
+        """Append one record with per-record segment fsync + meta commit.
+
+        Hot path for live ingest is :meth:`append_many` (one fsync per batch).
+        """
+        out = self.append_many(table, [rec])
+        return out[0]
+
+    def append_many(self, table: str, recs: list[dict[str, Any]]) -> list[SpoolRecord]:
+        """Append records with a single segment fsync + one meta commit per batch.
+
+        Durability: the batch is durable after this returns. A crash mid-batch may
+        lose the un-fsynced tail of that batch (same class of risk as losing the
+        in-memory writer queue). Previously every record did flush+fsync+meta,
+        which saturated slow disks with small sync writes.
+        """
+        if not recs:
+            return []
         with self._lock:
             if self._active_fp is None:
                 self._open_active_for_append()
             assert self._active_fp is not None
-            rid = make_record_id(table, rec)
-            seq = self._next_seq
-            payload = dict(rec)
-            checksum = record_checksum(
-                {"seq": seq, "table": table, "record_id": rid, "payload": payload}
-            )
-            item = SpoolRecord(
-                seq=seq,
-                table=table,
-                record_id=rid,
-                payload=payload,
-                enqueued_at_unix=time.time(),
-                checksum=checksum,
-            )
-            line = item.to_line()
-            self._check_capacity(len(line.encode("utf-8")))
+            out: list[SpoolRecord] = []
             try:
-                self._active_fp.write(line)
+                for rec in recs:
+                    rid = make_record_id(table, rec)
+                    seq = self._next_seq
+                    payload = dict(rec)
+                    checksum = record_checksum(
+                        {"seq": seq, "table": table, "record_id": rid, "payload": payload}
+                    )
+                    item = SpoolRecord(
+                        seq=seq,
+                        table=table,
+                        record_id=rid,
+                        payload=payload,
+                        enqueued_at_unix=time.time(),
+                        checksum=checksum,
+                    )
+                    line = item.to_line()
+                    self._check_capacity(len(line.encode("utf-8")))
+                    self._active_fp.write(line)
+                    self._next_seq = seq + 1
+                    out.append(item)
+                    # Rotate on size without per-record fsync; fsync before close.
+                    self._active_fp.flush()
+                    if (
+                        self._active_path is not None
+                        and self._active_path.stat().st_size >= self.segment_max_bytes
+                    ):
+                        os.fsync(self._active_fp.fileno())
+                        self._active_fp.close()
+                        self._active_fp = None
+                        self._open_active_for_append()
+                        assert self._active_fp is not None
+                assert self._active_fp is not None
                 self._active_fp.flush()
                 os.fsync(self._active_fp.fileno())
             except OSError as exc:
                 raise SpoolFullError(f"spool write failed: {exc}") from exc
-            self._next_seq = seq + 1
             self._persist_meta_unlocked()
-            self._rotate_if_needed()
-            return item
-
-    def append_many(self, table: str, recs: list[dict[str, Any]]) -> list[SpoolRecord]:
-        return [self.append(table, r) for r in recs]
+            return out
 
     def ack(self, seq: int, record_id: str | None = None) -> None:
         with self._lock:
