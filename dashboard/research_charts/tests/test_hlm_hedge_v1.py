@@ -165,7 +165,10 @@ def test_delete_hedge_line_clears_panel_list(tmp_path, monkeypatch):
     assert did not in ws.drawings
     assert len(list_hedge_lines(ws, symbol="DOGEUSDT")) == 0
     ws.persist_drawings()
-    ws2 = _ws(tmp_path, monkeypatch)
+    import research_charts.workspace_session as ws_mod
+
+    ws2 = reset_workspace_for_tests()
+    ws_mod.get_workspace = lambda: ws2  # noqa: SLF001 — test reload
     ws2._load_persisted_drawings()
     assert did not in ws2.drawings
 

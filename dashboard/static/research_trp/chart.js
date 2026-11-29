@@ -6362,6 +6362,7 @@
         const price = chartContextMenuStoredPrice;
         const text = chartContextMenuStoredText;
         const nearSnap = chartContextMenuNearAlert;
+        const hlmTgt = chartContextMenuHlmTarget;
         hideChartContextMenu();
         if (act === "copy-price") {
           copyText(text).then(function (ok) {
@@ -6380,27 +6381,31 @@
             }));
           }
         } else if (act === "hlm-assign") {
-          const tgt = chartContextMenuHlmTarget;
-          if (!tgt || !window.bridge || !window.bridge.on_hlm_hedge_assign) return;
+          if (!hlmTgt || !window.bridge || !window.bridge.on_hlm_hedge_assign) return;
           window.bridge.on_hlm_hedge_assign(
             JSON.stringify({
-              drawing_id: tgt.drawing_id,
-              overlay_id: tgt.overlay_id,
+              drawing_id: hlmTgt.drawing_id,
+              overlay_id: hlmTgt.overlay_id,
               hedge_action: btn.getAttribute("data-hlm-action") || "",
               trigger_direction: btn.getAttribute("data-hlm-direction") || null,
             })
           );
         } else if (act === "hlm-clear") {
-          const tgt = chartContextMenuHlmTarget;
-          if (!tgt || !window.bridge || !window.bridge.on_hlm_hedge_clear) return;
+          if (!hlmTgt || !window.bridge || !window.bridge.on_hlm_hedge_clear) return;
           window.bridge.on_hlm_hedge_clear(
-            JSON.stringify({ drawing_id: tgt.drawing_id, overlay_id: tgt.overlay_id })
+            JSON.stringify({ drawing_id: hlmTgt.drawing_id, overlay_id: hlmTgt.overlay_id })
           );
         } else if (act === "drawing-delete") {
-          const tgt = chartContextMenuHlmTarget;
-          if (!tgt || !window.bridge || !window.bridge.on_drawing_delete) return;
+          if (!hlmTgt || !window.bridge || !window.bridge.on_drawing_delete) return;
+          if (window.__HLM_DELETE_DEBUG) {
+            try {
+              console.info("[hlm-delete]", JSON.stringify(hlmTgt));
+            } catch (dbgErr) {
+              /* ignore */
+            }
+          }
           window.bridge.on_drawing_delete(
-            JSON.stringify({ drawing_id: tgt.drawing_id, overlay_id: tgt.overlay_id })
+            JSON.stringify({ drawing_id: hlmTgt.drawing_id, overlay_id: hlmTgt.overlay_id })
           );
         }
       });

@@ -14044,22 +14044,47 @@
     const pane = state.panes[paneId];
     if (!pane) return;
     const overlayId = String(data.overlay_id || "");
+    const drawingId = String(data.drawing_id || "");
     if (!overlayId) return;
     syncFocusSymbolFromPane(pane);
-    applyWorkspace(
-      await sendJson("/api/research/drawings/event", "POST", {
-        type: "hit",
-        overlay_id: overlayId,
-        pane_id: paneId,
-        symbol: paneSymbol(pane),
-        timeframe: pane.timeframe || "5m",
-      })
-    );
+    const hitBody = await sendJson("/api/research/drawings/event", "POST", {
+      type: "hit",
+      overlay_id: overlayId,
+      pane_id: paneId,
+      symbol: paneSymbol(pane),
+      timeframe: pane.tf || pane.timeframe || "5m",
+    });
+    if (window.__HLM_DELETE_DEBUG) {
+      try {
+        console.info("[hlm-delete] hit", {
+          drawing_id: drawingId,
+          overlay_id: overlayId,
+          selected_id: hitBody && hitBody.selected_id,
+        });
+      } catch (dbgErr) {
+        /* ignore */
+      }
+    }
+    applyWorkspace(hitBody);
     const body = await sendJson("/api/research/drawings/delete", "POST", {});
     const dd = body && body.drawing_delete;
     if (dd && dd.success === false) {
+      if (window.__HLM_DELETE_DEBUG) {
+        try {
+          console.warn("[hlm-delete] failed", dd);
+        } catch (dbgErr) {
+          /* ignore */
+        }
+      }
       setStatus("Löschen fehlgeschlagen: " + (dd.message || dd.reason || "unbekannt"), "error");
       return;
+    }
+    if (window.__HLM_DELETE_DEBUG) {
+      try {
+        console.info("[hlm-delete] ok", dd);
+      } catch (dbgErr) {
+        /* ignore */
+      }
     }
     applyWorkspace(body);
     await refreshOverlaysVisible();
