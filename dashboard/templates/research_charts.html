@@ -4,20 +4,21 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Research Charts - Multi-Symbol Hedge Bot</title>
-    <link rel="stylesheet" href="/static/css/style.css">
-    <link rel="stylesheet" href="/static/css/research.css?v=hlm-p2f-panel-v1">
+    {% set dp = dash_prefix or '' %}
+    <link rel="stylesheet" href="{{ dp }}/static/css/style.css">
+    <link rel="stylesheet" href="{{ dp }}/static/css/research.css?v=hlm-p2h4-panel-v1">
 </head>
 <body>
     {% if hlm_dev_banner_html %}{{ hlm_dev_banner_html|safe }}{% endif %}
     <script>window.DASH_URL_PREFIX = {{ (dash_prefix or '')|tojson }};</script>
-    <script src="{{ dash_prefix or '' }}/static/js/research/dash_path_shim_v1.js?v=hlm-p2h-v1"></script>
+    <script src="{{ dp }}/static/js/research/dash_path_shim_v1.js?v=hlm-p2h4-v1"></script>
     <div class="dashboard-container research-trp-page">
         <div class="dashboard-header">
             <div class="dashboard-title">🔐 Multi-Symbol Hedge Bot Dashboard</div>
             <div class="header-actions">
                 <button onclick="testAlert()" class="btn-alert" title="Test Alert">🔔 Test Alert</button>
                 <span class="user-info">👤 {{ user.username }}</span>
-                <a href="/logout" class="btn-logout">🚪 Logout</a>
+                <a href="{{ dp }}/logout" class="btn-logout">🚪 Logout</a>
             </div>
         </div>
 
@@ -800,48 +801,48 @@
         </div>
     </div>
 
-    <script src="/static/js/research/goto_time.js?v=goto-replay-lock-1"></script>
-    <script src="/static/js/research/doge_exact_origin_trace_v1.js?v=p5k-trace-v1"></script>
-    <script src="/static/js/research/doge_candle_live_trace_v1.js?v=p7-candle-trace-v1"></script>
-    <script src="/static/js/research/research_scanner_common_helpers.js?v=phase6xt-bt-d34-density-cache-v1-p5i"></script>
-    <script src="/static/js/research/pd1_exact_density_trp_adapter.js?v=pd1-p5i-e2e-trace-v1"></script>
+    <script src="{{ dp }}/static/js/research/goto_time.js?v=goto-replay-lock-1"></script>
+    <script src="{{ dp }}/static/js/research/doge_exact_origin_trace_v1.js?v=p5k-trace-v1"></script>
+    <script src="{{ dp }}/static/js/research/doge_candle_live_trace_v1.js?v=p7-candle-trace-v1"></script>
+    <script src="{{ dp }}/static/js/research/research_scanner_common_helpers.js?v=phase6xt-bt-d34-density-cache-v1-p5i"></script>
+    <script src="{{ dp }}/static/js/research/pd1_exact_density_trp_adapter.js?v=pd1-p5i-e2e-trace-v1"></script>
     {% if request.query_params.get('pd1') == 'mc5h-perf-a-baseline-v1' %}
     <script>window.__MC5H_PILOT={active:true,vpf:false,vis:false};</script>
-    <script src="/static/js/research/mc5h/pd1_exact_origin_density_research_v1.mc5h_perf_pilot_v1.js?v=pd1-mc5h-perf-pilot-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc5h/pd1_exact_origin_density_research_v1.mc5h_perf_pilot_v1.js?v=pd1-mc5h-perf-pilot-v1"></script>
     {% elif request.query_params.get('pd1') == 'mc5h-perf-b-vpf-v1' %}
     <script>window.__MC5H_PILOT={active:true,vpf:true,vis:false};</script>
-    <script src="/static/js/research/mc5h/pd1_exact_origin_density_research_v1.mc5h_perf_pilot_v1.js?v=pd1-mc5h-perf-pilot-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc5h/pd1_exact_origin_density_research_v1.mc5h_perf_pilot_v1.js?v=pd1-mc5h-perf-pilot-v1"></script>
     {% elif request.query_params.get('pd1') == 'mc5h-perf-c-vpf-vis-v1' %}
     <script>window.__MC5H_PILOT={active:true,vpf:true,vis:true};</script>
-    <script src="/static/js/research/mc5h/pd1_exact_origin_density_research_v1.mc5h_perf_pilot_v1.js?v=pd1-mc5h-perf-pilot-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc5h/pd1_exact_origin_density_research_v1.mc5h_perf_pilot_v1.js?v=pd1-mc5h-perf-pilot-v1"></script>
     {% elif request.query_params.get('pd1') == 'mc5e-e-link-5m-viewport-v1' %}
-    <script src="/static/js/research/mc5e/pd1_exact_origin_density_research_v1.mc5e_e_link_5m_viewport_v1.js?v=pd1-mc5e-e-link-5m-viewport-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc5e/pd1_exact_origin_density_research_v1.mc5e_e_link_5m_viewport_v1.js?v=pd1-mc5e-e-link-5m-viewport-v1"></script>
     {% elif request.query_params.get('pd1') == 'mc5e-d-link-refresh-v1' %}
-    <script src="/static/js/research/mc5e/pd1_exact_origin_density_research_v1.mc5e_d_link_refresh_v1.js?v=pd1-mc5e-d-link-refresh-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc5e/pd1_exact_origin_density_research_v1.mc5e_d_link_refresh_v1.js?v=pd1-mc5e-d-link-refresh-v1"></script>
     {% elif request.query_params.get('pd1') == 'mc5e-b-link-caps-scope-v1' %}
-    <script src="/static/js/research/mc5e/pd1_exact_origin_density_research_v1.mc5e_b_link_caps_scope_v1.js?v=pd1-mc5e-b-link-caps-scope-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc5e/pd1_exact_origin_density_research_v1.mc5e_b_link_caps_scope_v1.js?v=pd1-mc5e-b-link-caps-scope-v1"></script>
     {% elif request.query_params.get('pd1') == 'mc5e-link-xau-5m-v1' %}
-    <script src="/static/js/research/mc5e/pd1_exact_origin_density_research_v1.mc5e_link_xau_5m_v1.js?v=pd1-mc5e-link-xau-5m-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc5e/pd1_exact_origin_density_research_v1.mc5e_link_xau_5m_v1.js?v=pd1-mc5e-link-xau-5m-v1"></script>
     {% elif request.query_params.get('pd1') == 'mc5b-bnb-caps-race-v1' %}
-    <script src="/static/js/research/mc5b/pd1_exact_origin_density_research_v1.mc5b_bnb_caps_race_v1.js?v=pd1-mc5b-bnb-caps-race-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc5b/pd1_exact_origin_density_research_v1.mc5b_bnb_caps_race_v1.js?v=pd1-mc5b-bnb-caps-race-v1"></script>
     {% elif request.query_params.get('pd1') == 'mc4v-f3-doge-15m-v1' %}
-    <script src="/static/js/research/mc4v_f3/pd1_exact_origin_density_research_v1.mc4v_f3_doge_15m_v1.js?v=pd1-mc4v-f3-doge-15m-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc4v_f3/pd1_exact_origin_density_research_v1.mc4v_f3_doge_15m_v1.js?v=pd1-mc4v-f3-doge-15m-v1"></script>
     {% elif request.query_params.get('pd1') == 'mc4v-f2-doge-15m-v1' %}
-    <script src="/static/js/research/mc4v_f2/pd1_exact_origin_density_research_v1.mc4v_f2_doge_15m_v1.js?v=pd1-mc4v-f2-doge-15m-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc4v_f2/pd1_exact_origin_density_research_v1.mc4v_f2_doge_15m_v1.js?v=pd1-mc4v-f2-doge-15m-v1"></script>
     {% elif request.query_params.get('pd1') == 'mc4v-c3-acceptance-v1' %}
-    <script src="/static/js/research/mc4v_c4/pd1_exact_origin_density_research_v1.mc4v_c3_acceptance_v1.js?v=pd1-mc4v-c3-acceptance-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc4v_c4/pd1_exact_origin_density_research_v1.mc4v_c3_acceptance_v1.js?v=pd1-mc4v-c3-acceptance-v1"></script>
     {% elif request.query_params.get('pd1') == 'mc6a-lit-hype-v1' %}
-    <script src="/static/js/research/mc6a/pd1_exact_origin_density_research_v1.mc6a_lit_hype_v1.js?v=pd1-mc6a-lit-hype-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc6a/pd1_exact_origin_density_research_v1.mc6a_lit_hype_v1.js?v=pd1-mc6a-lit-hype-v1"></script>
     {% else %}
-    <script src="/static/js/research/pd1_exact_origin_density_research_v1.js?v=pd1-mc-pool-live-span-v1"></script>
+    <script src="{{ dp }}/static/js/research/pd1_exact_origin_density_research_v1.js?v=pd1-mc-pool-live-span-v1"></script>
     {% endif %}
     <!-- frozen overlay cache markers: bt-d95-three-month-overlay-v1 bt-d105-d100a-june-overlay-v1 bt-d111-d108-aug-structural-sl-overlay-v1 long-v3-phase3g-sept-sl-cap-v1 -->
-    <script src="/static/js/research/research_opi_e2e_diag.js?v=research-mc-opi-p3s-v1"></script>
-    <script src="/static/js/research/mc_load_diag_v1.js?v=mc-load-p4i-v1"></script>
-    <script src="/static/js/research/research_orderbook_guard_v1.js?v=ob-guard-v1"></script>
-    <script src="/static/js/research/price_alert_chart.js?v=mc-alert-p2-v1"></script>
-    <script src="/static/js/research/research_charts.js?v=research-hlm-p2f-v1"></script>
-    <script src="/static/js/research/hlm_hedge_manager_v1.js?v=hlm-p2f-v1"></script>
-    <script src="/static/js/dashboard.js"></script>
+    <script src="{{ dp }}/static/js/research/research_opi_e2e_diag.js?v=research-mc-opi-p3s-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc_load_diag_v1.js?v=mc-load-p4i-v1"></script>
+    <script src="{{ dp }}/static/js/research/research_orderbook_guard_v1.js?v=ob-guard-v1"></script>
+    <script src="{{ dp }}/static/js/research/price_alert_chart.js?v=mc-alert-p2-v1"></script>
+    <script src="{{ dp }}/static/js/research/research_charts.js?v=research-hlm-p2h4-v1"></script>
+    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-p2h4-v1"></script>
+    <script src="{{ dp }}/static/js/dashboard.js"></script>
 </body>
 </html>
