@@ -12,6 +12,7 @@ set -a
 # shellcheck disable=SC1090
 source "$ENV_FILE"
 set +a
-export PYTHONPATH="$ROOT:$DASH:/home/telgenbuescher/projects/orders_hlm_dev/backtester/short/dashboard:/home/telgenbuescher/projects/trading_research_platform"
+ORDERS_ROOT="${HLM_DEV_POOLS_ROOT:-/home/telgenbuescher/projects/orders_hlm_dev}"
+export PYTHONPATH="$ROOT:$DASH:${ORDERS_ROOT}:${ORDERS_ROOT}/backtester/short:${ORDERS_ROOT}/backtester/short/dashboard:/home/telgenbuescher/projects/trading_research_platform"
 cd "$DASH"
 exec "$VENVD/bin/python" app.py
