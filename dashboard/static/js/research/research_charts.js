@@ -2946,6 +2946,16 @@
           MCPriceAlert.deleteAlert(data.alert_key, sym, data.target_price, data.trigger);
         }
       },
+      on_hlm_hedge_assign: function (blob) {
+        if (window.HlmHedgeManager && window.HlmHedgeManager.handleAssign) {
+          window.HlmHedgeManager.handleAssign(blob);
+        }
+      },
+      on_hlm_hedge_clear: function (blob) {
+        if (window.HlmHedgeManager && window.HlmHedgeManager.handleClear) {
+          window.HlmHedgeManager.handleClear(blob);
+        }
+      },
     };
     if (win.document && win.document.body) {
       win.document.body.classList.add("research-legend-compact");
@@ -9317,6 +9327,9 @@
     });
     updateLldModalGuardsFromWorkspace(snap);
     refreshStatusLine();
+    if (snap.hlm && window.HlmHedgeManager && window.HlmHedgeManager.refresh) {
+      window.HlmHedgeManager.renderFromSnap && window.HlmHedgeManager.renderFromSnap(snap.hlm);
+    }
   }
 
   async function pushInteractionMode() {
@@ -14001,6 +14014,9 @@
       rows: rows,
     };
   };
+
+  window.__researchApplyWorkspace = applyWorkspace;
+  window.__researchRefreshOverlays = refreshOverlaysVisible;
 
   document.addEventListener("DOMContentLoaded", function () {
     boot().catch(function (err) {

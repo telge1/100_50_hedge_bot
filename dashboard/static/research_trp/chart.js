@@ -316,6 +316,7 @@
   let chartContextMenuNearAlert = null;
   let chartContextMenuStoredPrice = null;
   let chartContextMenuStoredText = "";
+  let chartContextMenuHlmTarget = null;
   let wallBreakpointLine = null;
   let wallBpDrag = null;
   let wallTargetGuideLines = [];
@@ -6378,6 +6379,23 @@
               trigger: nearSnap.trigger,
             }));
           }
+        } else if (act === "hlm-assign") {
+          const tgt = chartContextMenuHlmTarget;
+          if (!tgt || !window.bridge || !window.bridge.on_hlm_hedge_assign) return;
+          window.bridge.on_hlm_hedge_assign(
+            JSON.stringify({
+              drawing_id: tgt.drawing_id,
+              overlay_id: tgt.overlay_id,
+              hedge_action: btn.getAttribute("data-hlm-action") || "",
+              trigger_direction: btn.getAttribute("data-hlm-direction") || null,
+            })
+          );
+        } else if (act === "hlm-clear") {
+          const tgt = chartContextMenuHlmTarget;
+          if (!tgt || !window.bridge || !window.bridge.on_hlm_hedge_clear) return;
+          window.bridge.on_hlm_hedge_clear(
+            JSON.stringify({ drawing_id: tgt.drawing_id, overlay_id: tgt.overlay_id })
+          );
         }
       });
     }
@@ -6397,6 +6415,7 @@
     chartContextMenuNearAlert = null;
     chartContextMenuStoredPrice = null;
     chartContextMenuStoredText = "";
+    chartContextMenuHlmTarget = null;
     if (chartContextMenuEl) chartContextMenuEl.hidden = true;
   }
 
@@ -6464,6 +6483,47 @@
     }
   }
 
+  function hlmContextTargetFromEvent(ev) {
+    const xy = xyFromEvent(ev);
+    if (!xy) return null;
+    const hit = hitTestXY(xy.x, xy.y);
+    if (!hit) return null;
+    const rec = overlayRegistry.get(hit);
+    if (!rec || !rec.payload) return null;
+    const p = rec.payload;
+    if (p.type !== "line" || p.kind !== "horizontal" || !isUserDrawing(p)) return null;
+    if (userDrawingType(p) !== "hline") return null;
+  const meta = p.metadata || {};
+    const did = String(meta.drawing_id || "");
+    if (!did) return null;
+    return { drawing_id: did, overlay_id: hit, price: p.price };
+  }
+
+  function appendHlmContextMenu(html, target) {
+    if (!target) return html;
+    let out = html;
+    out += '<div class="chart-ctx-section">Hedge-Funktion zuweisen</div>';
+    out +=
+      '<button type="button" data-act="hlm-assign" data-hlm-action="hedge_open_50">Hedge Open 50 %</button>';
+    out +=
+      '<button type="button" data-act="hlm-assign" data-hlm-action="hedge_close_25" data-hlm-direction="down">Hedge Close 25 % ↓</button>';
+    out +=
+      '<button type="button" data-act="hlm-assign" data-hlm-action="hedge_close_25" data-hlm-direction="up">Hedge Close 25 % ↑</button>';
+    out +=
+      '<button type="button" data-act="hlm-assign" data-hlm-action="hedge_close_rest" data-hlm-direction="down">Hedge Close Rest ↓</button>';
+    out +=
+      '<button type="button" data-act="hlm-assign" data-hlm-action="hedge_close_rest" data-hlm-direction="up">Hedge Close Rest ↑</button>';
+    out +=
+      '<button type="button" data-act="hlm-assign" data-hlm-action="re_hedge_50">Re-Hedge auf 50 %</button>';
+    out +=
+      '<button type="button" data-act="hlm-assign" data-hlm-action="combined_tp">Combined Take Profit</button>';
+    out +=
+      '<button type="button" data-act="hlm-assign" data-hlm-action="emergency_exit">Emergency Exit</button>';
+    out += '<button type="button" data-act="hlm-clear">Hedge-Funktion entfernen</button>';
+    out += '<hr class="chart-ctx-sep" />';
+    return out;
+  }
+
   function onChartContextMenu(ev) {
     /* Legacy path: priceAtEvent → formatCopiedPrice → copyText (now on menu pick only). */
     if (ev.preventDefault) ev.preventDefault();
@@ -6474,24 +6534,29 @@
       const size = chartSize();
       if (xy.y < 0 || xy.y > size.h || xy.x < 0 || xy.x > size.w) return false;
     }
+    const hlmTarget = hlmContextTargetFromEvent(ev);
     const price = priceAtEvent(ev);
     const text = formatCopiedPrice(price);
-    if (!text) return false;
+    if (!text && !hlmTarget) return false;
     const near = findPriceAlertNearPrice(price);
     const menu = ensureChartContextMenu();
     chartContextMenuNearAlert = near;
     chartContextMenuStoredPrice = price;
     chartContextMenuStoredText = text;
+    chartContextMenuHlmTarget = hlmTarget;
     const pos = contextMenuViewportXY(ev);
     menu.style.left = pos.x + "px";
     menu.style.top = pos.y + "px";
     let html = "";
+    html = appendHlmContextMenu(html, hlmTarget);
     if (near && near.alert_key) {
       html += '<button type="button" data-act="delete-alert">Preisalarm löschen</button>';
-    } else {
+    } else if (text) {
       html += '<button type="button" data-act="create-alert">🔔 Preisalarm erstellen</button>';
     }
-    html += '<button type="button" data-act="copy-price">Preis kopieren</button>';
+    if (text) {
+      html += '<button type="button" data-act="copy-price">Preis kopieren</button>';
+    }
     menu.innerHTML = html;
     menu.hidden = false;
     chartContextMenuOpen = true;

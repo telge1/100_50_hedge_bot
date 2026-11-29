@@ -1,0 +1,159 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from research_charts.hlm_hedge_schema_v1 import (
+    HlmHedgeValidationError,
+    build_hedge_metadata,
+    patch_hlm_overlay_payload,
+    strip_hedge_metadata,
+)
+from research_charts.hlm_hedge_service_v1 import assign_hedge_action, clear_hedge_action, list_hedge_lines
+from research_charts.workspace_session import reset_workspace_for_tests
+
+
+def _ws(tmp_path, monkeypatch):
+    import research_charts.workspace_session as ws_mod
+    import research_charts.hlm_setup_registry_v1 as reg_mod
+    import research_charts.hlm_panel_state_v1 as panel_mod
+
+    ud = tmp_path / "ud"
+    ud.mkdir()
+    monkeypatch.setattr(ws_mod, "USER_DATA_DIR", ud)
+    monkeypatch.setattr(ws_mod, "DRAWINGS_PATH", ud / "drawings.json")
+    monkeypatch.setattr(ws_mod, "SETTINGS_PATH", ud / "indicator_settings.json")
+    monkeypatch.setattr(reg_mod, "_registry_path", lambda: ud / "hlm_symbol_setups.json")
+    monkeypatch.setattr(panel_mod, "_state_path", lambda: ud / "hlm_panel_state.json")
+    return reset_workspace_for_tests()
+
+
+def _hline(ws, symbol="DOGEUSDT", price=0.12):
+    trp = ws._trp
+    d = trp["make_hline"](symbol=symbol, price=price, created_on_timeframe="5m")
+    ws.drawings.add_drawing(d)
+    ws.persist_drawings()
+    return d.drawing_id
+
+
+def test_metadata_roundtrip_and_overlay_patch(tmp_path, monkeypatch):
+    ws = _ws(tmp_path, monkeypatch)
+    did = _hline(ws)
+    snap = assign_hedge_action(ws, drawing_id=did, hedge_action="hedge_open_50")
+    d = ws.drawings.get_drawing(did)
+    assert d.metadata["hedge_action"] == "hedge_open_50"
+    assert d.metadata["armed"] is False
+    assert d.metadata["execution_status"] == "DRAFT"
+    ovs = ws.composed_overlays("DOGEUSDT", "5m")
+    hov = next(o for o in ovs if (o.get("metadata") or {}).get("drawing_id") == did)
+    assert "HEDGE OPEN 50%" in str(hov.get("label_text"))
+    assert snap.get("hlm")
+    assert snap["hlm"]["order_execution_disabled"] is True
+
+
+def test_reject_unknown_action(tmp_path, monkeypatch):
+    ws = _ws(tmp_path, monkeypatch)
+    did = _hline(ws)
+    with pytest.raises(HlmHedgeValidationError):
+        assign_hedge_action(ws, drawing_id=did, hedge_action="nope")
+
+
+def test_close_25_requires_direction(tmp_path, monkeypatch):
+    ws = _ws(tmp_path, monkeypatch)
+    did = _hline(ws)
+    with pytest.raises(HlmHedgeValidationError):
+        assign_hedge_action(ws, drawing_id=did, hedge_action="hedge_close_25")
+
+
+def test_drag_preserves_metadata_via_price_update(tmp_path, monkeypatch):
+    ws = _ws(tmp_path, monkeypatch)
+    did = _hline(ws, price=0.1)
+    assign_hedge_action(ws, drawing_id=did, hedge_action="re_hedge_50")
+    ws.on_drag(f"{did}:line", None, 0.11, extra={})
+    d = ws.drawings.get_drawing(did)
+    assert float(d.price) == pytest.approx(0.11)
+    assert d.metadata.get("hedge_action") == "re_hedge_50"
+
+
+def test_clear_restores_plain_hline(tmp_path, monkeypatch):
+    ws = _ws(tmp_path, monkeypatch)
+    did = _hline(ws)
+    assign_hedge_action(ws, drawing_id=did, hedge_action="emergency_exit")
+    clear_hedge_action(ws, drawing_id=did)
+    d = ws.drawings.get_drawing(did)
+    assert "hedge_action" not in d.metadata
+    patched = patch_hlm_overlay_payload(
+        {"type": "line", "kind": "horizontal", "price": 0.12, "metadata": dict(d.metadata)}
+    )
+    assert "HEDGE" not in str(patched.get("label_text", ""))
+
+
+def test_trend_line_rejected(tmp_path, monkeypatch):
+    ws = _ws(tmp_path, monkeypatch)
+    trp = ws._trp
+    from datetime import datetime, timezone
+
+    t0 = datetime(2024, 1, 1, tzinfo=timezone.utc)
+    t1 = datetime(2024, 1, 2, tzinfo=timezone.utc)
+    d = trp["make_trend"](
+        symbol="DOGEUSDT",
+        timestamp_a=t0,
+        price_a=0.1,
+        timestamp_b=t1,
+        price_b=0.11,
+        created_on_timeframe="5m",
+    )
+    ws.drawings.add_drawing(d)
+    with pytest.raises(HlmHedgeValidationError):
+        assign_hedge_action(ws, drawing_id=d.drawing_id, hedge_action="hedge_open_50")
+
+
+def test_multiple_lines_one_setup(tmp_path, monkeypatch):
+    ws = _ws(tmp_path, monkeypatch)
+    d1 = _hline(ws, price=0.1)
+    d2 = _hline(ws, price=0.09)
+    assign_hedge_action(ws, drawing_id=d1, hedge_action="hedge_open_50")
+    assign_hedge_action(
+        ws, drawing_id=d2, hedge_action="hedge_close_25", trigger_direction="up"
+    )
+    lines = list_hedge_lines(ws, symbol="DOGEUSDT")
+    assert len(lines) == 2
+    assert lines[0]["hedge_setup_id"] == lines[1]["hedge_setup_id"]
+
+
+def test_dev_order_routes_still_blocked(tmp_path, monkeypatch):
+    import asyncio
+
+    import httpx
+    from fastapi import FastAPI
+
+    monkeypatch.setenv("HLM_DEV_MODE", "1")
+    from research_charts.api import build_router
+
+    app = FastAPI()
+    app.include_router(build_router(require_auth=lambda: {"u": "t"}, render_template=lambda *a, **k: ""))
+
+    async def _post():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            return await client.post("/api/research/manual-long-box/prepare", json={"drawing_id": "d-x"})
+
+    r = asyncio.run(_post())
+    assert r.status_code == 403
+
+
+def test_validate_metadata_helper():
+    meta = build_hedge_metadata(
+        hedge_setup_id="hlm-doge-abc",
+        hedge_action="combined_tp",
+    )
+    validate = build_hedge_metadata(
+        hedge_setup_id=meta["hedge_setup_id"],
+        hedge_action=meta["hedge_action"],
+        trigger_direction=meta["trigger_direction"],
+        preserve=meta,
+    )
+    assert validate["trigger_direction"] == "up"
+    stripped = strip_hedge_metadata(validate)
+    assert "hedge_action" not in stripped

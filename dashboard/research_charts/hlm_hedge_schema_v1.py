@@ -1,0 +1,166 @@
+"""HLM hedge line metadata schema (preview only — no execution)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+HEDGE_SCHEMA_VERSION = 1
+
+HEDGE_ACTIONS = frozenset(
+    {
+        "hedge_open_50",
+        "hedge_close_25",
+        "hedge_close_rest",
+        "re_hedge_50",
+        "combined_tp",
+        "emergency_exit",
+    }
+)
+
+DIRECTION_DOWN = "down"  # price crosses from above (top → bottom)
+DIRECTION_UP = "up"  # price crosses from below (bottom → top)
+
+TRIGGER_DIRECTIONS = frozenset({DIRECTION_DOWN, DIRECTION_UP})
+
+ACTIONS_REQUIRING_DIRECTION_CHOICE = frozenset({"hedge_close_25", "hedge_close_rest"})
+
+DEFAULT_DIRECTION_BY_ACTION: dict[str, str] = {
+    "hedge_open_50": DIRECTION_DOWN,
+    "re_hedge_50": DIRECTION_DOWN,
+    "combined_tp": DIRECTION_UP,
+    "emergency_exit": DIRECTION_DOWN,
+}
+
+ACTION_DISPLAY: dict[str, dict[str, str]] = {
+    "hedge_open_50": {"label": "HEDGE OPEN 50%", "color": "#e53935"},
+    "hedge_close_25": {"label": "HEDGE CLOSE 25%", "color": "#ff9800"},
+    "hedge_close_rest": {"label": "HEDGE CLOSE REST", "color": "#43a047"},
+    "re_hedge_50": {"label": "RE-HEDGE 50%", "color": "#e53935"},
+    "combined_tp": {"label": "COMBINED TP", "color": "#9c27b0"},
+    "emergency_exit": {"label": "EMERGENCY EXIT", "color": "#8b0000"},
+}
+
+EXECUTION_STATUS_DRAFT = "DRAFT"
+
+
+class HlmHedgeValidationError(ValueError):
+    pass
+
+
+def default_trigger_direction(action: str, explicit: str | None) -> str:
+    if action in ACTIONS_REQUIRING_DIRECTION_CHOICE:
+        if explicit not in TRIGGER_DIRECTIONS:
+            raise HlmHedgeValidationError(
+                "trigger_direction required for hedge_close_25 and hedge_close_rest"
+            )
+        return str(explicit)
+    return DEFAULT_DIRECTION_BY_ACTION.get(action, DIRECTION_DOWN)
+
+
+def validate_hedge_metadata(meta: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(meta, dict):
+        raise HlmHedgeValidationError("metadata must be a dict")
+    action = str(meta.get("hedge_action") or "").strip()
+    if action not in HEDGE_ACTIONS:
+        raise HlmHedgeValidationError(f"unknown hedge_action: {action!r}")
+    direction = str(meta.get("trigger_direction") or "").strip()
+    if direction not in TRIGGER_DIRECTIONS:
+        raise HlmHedgeValidationError(f"invalid trigger_direction: {direction!r}")
+    armed = meta.get("armed")
+    if armed is not False:
+        raise HlmHedgeValidationError("armed must be false in preview phase")
+    status = str(meta.get("execution_status") or "").strip()
+    if status != EXECUTION_STATUS_DRAFT:
+        raise HlmHedgeValidationError("execution_status must be DRAFT")
+    ver = int(meta.get("hedge_schema_version", 0))
+    if ver != HEDGE_SCHEMA_VERSION:
+        raise HlmHedgeValidationError("hedge_schema_version mismatch")
+    setup = str(meta.get("hedge_setup_id") or "").strip()
+    if not setup:
+        raise HlmHedgeValidationError("hedge_setup_id required")
+    return {
+        "hedge_schema_version": HEDGE_SCHEMA_VERSION,
+        "hedge_setup_id": setup,
+        "hedge_action": action,
+        "trigger_direction": direction,
+        "armed": False,
+        "execution_status": EXECUTION_STATUS_DRAFT,
+    }
+
+
+def build_hedge_metadata(
+    *,
+    hedge_setup_id: str,
+    hedge_action: str,
+    trigger_direction: str | None = None,
+    preserve: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    action = str(hedge_action or "").strip()
+    if action not in HEDGE_ACTIONS:
+        raise HlmHedgeValidationError(f"unknown hedge_action: {action!r}")
+    direction = default_trigger_direction(action, trigger_direction)
+    base = dict(preserve or {})
+    base.update(
+        {
+            "hedge_schema_version": HEDGE_SCHEMA_VERSION,
+            "hedge_setup_id": str(hedge_setup_id),
+            "hedge_action": action,
+            "trigger_direction": direction,
+            "armed": False,
+            "execution_status": EXECUTION_STATUS_DRAFT,
+        }
+    )
+    return validate_hedge_metadata(base)
+
+
+def is_hedge_hline_metadata(meta: dict[str, Any] | None) -> bool:
+    if not meta or not isinstance(meta, dict):
+        return False
+    return str(meta.get("hedge_action") or "") in HEDGE_ACTIONS
+
+
+def strip_hedge_metadata(meta: dict[str, Any]) -> dict[str, Any]:
+    out = dict(meta or {})
+    for key in list(out.keys()):
+        if key.startswith("hedge_") or key == "hlm_pre_style":
+            del out[key]
+    return out
+
+
+def patch_hlm_overlay_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        return payload
+    meta = payload.get("metadata") or {}
+    if payload.get("type") != "line" or payload.get("kind") != "horizontal":
+        return payload
+    if not is_hedge_hline_metadata(meta):
+        return payload
+    action = str(meta.get("hedge_action"))
+    spec = ACTION_DISPLAY.get(action)
+    if not spec:
+        return payload
+    out = dict(payload)
+    price = out.get("price")
+    label = spec["label"]
+    if price is not None:
+        out["label_text"] = f"{label} @ {price:g}"
+    else:
+        out["label_text"] = label
+    style = dict(out.get("style") or {})
+    style["color"] = spec["color"]
+    out["style"] = style
+    out["metadata"] = dict(meta)
+    return out
+
+
+def action_menu_label(action: str) -> str:
+    spec = ACTION_DISPLAY.get(action)
+    return spec["label"] if spec else action
+
+
+def direction_label(direction: str) -> str:
+    if direction == DIRECTION_DOWN:
+        return "von oben nach unten"
+    if direction == DIRECTION_UP:
+        return "von unten nach oben"
+    return direction

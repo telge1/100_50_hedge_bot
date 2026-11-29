@@ -1070,6 +1070,100 @@ body.research-multi-manual .trp-exact-origin-focus-pane {
     transition: opacity 0.2s ease;
 }
 
+.hlm-manager-panel {
+    position: fixed;
+    z-index: 10040;
+    width: 340px;
+    max-height: min(70vh, 520px);
+    border-radius: 10px;
+    border: 1px solid #2a3348;
+    background: #0f141f;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    color: #d4dce8;
+    font-size: 12px;
+    overflow: hidden;
+}
+.hlm-manager-panel.hlm-minimized .hlm-manager-body {
+    display: none;
+}
+.hlm-manager-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    padding: 8px 10px;
+    background: #151b2a;
+    border-bottom: 1px solid #2a3348;
+    cursor: move;
+    user-select: none;
+}
+.hlm-manager-title {
+    font-weight: 600;
+    letter-spacing: 0.04em;
+}
+.hlm-manager-meta {
+    display: flex;
+    gap: 8px;
+    flex: 1;
+    color: #8b93a7;
+    font-size: 11px;
+}
+.hlm-badge {
+    color: #fbbf24;
+}
+.hlm-preview-banner {
+    background: rgba(139, 0, 0, 0.25);
+    color: #fca5a5;
+    text-align: center;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    padding: 6px;
+    border-bottom: 1px solid #3d1f1f;
+}
+.hlm-manager-body {
+    padding: 8px 10px 12px;
+    overflow: auto;
+    max-height: calc(min(70vh, 520px) - 48px);
+}
+.hlm-section h3 {
+    margin: 8px 0 4px;
+    font-size: 10px;
+    text-transform: uppercase;
+    color: #8b93a7;
+    letter-spacing: 0.06em;
+}
+.hlm-grid {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px 12px;
+}
+.hlm-lines-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.hlm-line-row {
+    display: grid;
+    grid-template-columns: 1.2fr 0.7fr 1fr auto;
+    gap: 6px;
+    padding: 5px 4px;
+    border-bottom: 1px solid #1e2638;
+    cursor: pointer;
+}
+.hlm-line-row:hover {
+    background: rgba(91, 141, 239, 0.12);
+}
+.hlm-quick-btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.hlm-quick-btns button {
+    opacity: 0.45;
+    font-size: 11px;
+}
+
 .mc-price-alert-banner.visible {
     opacity: 1;
     pointer-events: auto;

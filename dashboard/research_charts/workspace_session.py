@@ -4445,6 +4445,9 @@ class ResearchWorkspace:
                 from .manual_long_box_orders_v1 import patch_mlb_test_position_overlay
 
                 cleaned = patch_mlb_test_position_overlay(cleaned)
+                from .hlm_hedge_schema_v1 import patch_hlm_overlay_payload
+
+                cleaned = patch_hlm_overlay_payload(cleaned)
                 safe.append(cleaned)
         return safe
 

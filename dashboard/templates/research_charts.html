@@ -233,6 +233,58 @@
             <pre class="research-bt-d26-detail trp-muted" id="researchBtD26CandidateDetail" hidden aria-live="polite"></pre>
             <pre class="research-bt-d46-detail trp-muted" id="researchBtD46PositionDetail" hidden aria-live="polite"></pre>
 
+            <div id="hlmManagerPanel" class="hlm-manager-panel" hidden>
+                <div class="hlm-manager-head" id="hlmPanelDragHandle">
+                    <div class="hlm-manager-title">Hedge Manager</div>
+                    <div class="hlm-manager-meta">
+                        <span id="hlmPanelSymbol">—</span>
+                        <span id="hlmPanelSetup">—</span>
+                        <span id="hlmPanelMode" class="hlm-badge">DRAFT</span>
+                    </div>
+                    <div class="hlm-manager-actions">
+                        <button type="button" class="trp-text-btn" id="hlmPanelMinimize" title="Minimieren">—</button>
+                        <button type="button" class="trp-text-btn" id="hlmPanelClose" title="Ausblenden">×</button>
+                    </div>
+                </div>
+                <div class="hlm-manager-body">
+                    <div class="hlm-preview-banner">PREVIEW – ORDER EXECUTION DISABLED</div>
+                    <section class="hlm-section">
+                        <h3>Position</h3>
+                        <div class="hlm-grid">
+                            <span>Long Size</span><span id="hlmLongSize">—</span>
+                            <span>Max Hedge</span><span>50 %</span>
+                            <span>Short Size</span><span id="hlmShortSize">—</span>
+                            <span>Net Exposure</span><span id="hlmNetExp">—</span>
+                        </div>
+                    </section>
+                    <section class="hlm-section">
+                        <h3>P&amp;L</h3>
+                        <div class="hlm-grid">
+                            <span>Long P&amp;L</span><span id="hlmLongPnl">—</span>
+                            <span>Short P&amp;L</span><span id="hlmShortPnl">—</span>
+                            <span>Real. Hedge</span><span id="hlmHedgePnl">—</span>
+                            <span>Fees / Funding</span><span id="hlmFees">—</span>
+                            <span>Total Net</span><span id="hlmTotalPnl">—</span>
+                            <span>Break-even</span><span id="hlmBreakEven">—</span>
+                        </div>
+                    </section>
+                    <section class="hlm-section">
+                        <h3>Aktionslinien</h3>
+                        <ul id="hlmLinesList" class="hlm-lines-list"></ul>
+                    </section>
+                    <section class="hlm-section hlm-quick-preview" aria-disabled="true">
+                        <h3>Schnellaktionen (deaktiviert)</h3>
+                        <div class="hlm-quick-btns">
+                            <button type="button" disabled>Close 25 %</button>
+                            <button type="button" disabled>Close Rest</button>
+                            <button type="button" disabled>Re-Hedge</button>
+                            <button type="button" disabled>Pause</button>
+                            <button type="button" disabled>Close All</button>
+                        </div>
+                    </section>
+                </div>
+            </div>
+
             <div id="trpDrawToolbarPool" class="trp-draw-toolbar-pool" aria-hidden="true">
                 <div class="trp-pane-draw-toolbar" id="trpDrawToolbar">
                     <div class="trp-tools" id="trpTools"></div>
@@ -244,6 +296,7 @@
                     <button type="button" class="trp-tool-btn" id="trpPositionSettings" title="Positionseinstellungen" disabled>⚙</button>
                     <button type="button" class="trp-tool-btn" id="trpDelete" title="Löschen">⌫</button>
                     <button type="button" class="trp-tool-btn" id="trpClear" title="Zeichnungen dieses Symbols löschen">⊘</button>
+                    <button type="button" class="trp-tool-btn" id="trpHlmManagerBtn" title="Hedge Manager (Vorschau)">🛡 Hedge</button>
                 </div>
                 <div class="trp-pane-nav-controls" id="trpPaneNavControls">
                     <span class="trp-field-label trp-pane-nav-label">GO TO</span>
@@ -764,7 +817,8 @@
     <script src="/static/js/research/mc_load_diag_v1.js?v=mc-load-p4i-v1"></script>
     <script src="/static/js/research/research_orderbook_guard_v1.js?v=ob-guard-v1"></script>
     <script src="/static/js/research/price_alert_chart.js?v=mc-alert-p2-v1"></script>
-    <script src="/static/js/research/research_charts.js?v=research-mc-alert-p2h-v1"></script>
+    <script src="/static/js/research/research_charts.js?v=research-hlm-p2-v1"></script>
+    <script src="/static/js/research/hlm_hedge_manager_v1.js?v=hlm-p2-v1"></script>
     <script src="/static/js/dashboard.js"></script>
 </body>
 </html>

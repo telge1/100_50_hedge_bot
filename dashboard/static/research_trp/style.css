@@ -52,6 +52,20 @@ body {
   background: rgba(91, 141, 239, 0.18);
 }
 
+.chart-ctx-menu .chart-ctx-section {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8b93a7;
+  padding: 6px 12px 4px;
+}
+
+.chart-ctx-menu .chart-ctx-sep {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 4px 0;
+}
+
 #app {
   position: relative;
   display: flex;

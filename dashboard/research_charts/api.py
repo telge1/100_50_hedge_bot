@@ -3056,4 +3056,68 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         except ValueError as exc:
             return _error(400, "invalid_position", str(exc))
 
+    @router.get("/api/research/hlm/status")
+    async def api_hlm_status(
+        user: dict = Depends(require_auth),
+        symbol: str = Query(...),
+    ):
+        from .hlm_hedge_service_v1 import hlm_status
+        from .hlm_panel_state_v1 import load_panel_state
+
+        sym = str(symbol or "").strip().upper()
+        return {
+            "success": True,
+            **hlm_status(get_workspace(), symbol=sym),
+            "panel": load_panel_state(),
+        }
+
+    @router.post("/api/research/hlm/hedge/assign")
+    async def api_hlm_hedge_assign(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_hedge_schema_v1 import HlmHedgeValidationError
+        from .hlm_hedge_service_v1 import assign_hedge_action
+
+        try:
+            return assign_hedge_action(
+                get_workspace(),
+                drawing_id=str(body.get("drawing_id") or ""),
+                hedge_action=str(body.get("hedge_action") or ""),
+                trigger_direction=body.get("trigger_direction"),
+            )
+        except HlmHedgeValidationError as exc:
+            return _error(400, "hlm_validation", str(exc))
+
+    @router.post("/api/research/hlm/hedge/clear")
+    async def api_hlm_hedge_clear(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_hedge_schema_v1 import HlmHedgeValidationError
+        from .hlm_hedge_service_v1 import clear_hedge_action
+
+        try:
+            return clear_hedge_action(
+                get_workspace(),
+                drawing_id=str(body.get("drawing_id") or ""),
+            )
+        except HlmHedgeValidationError as exc:
+            return _error(400, "hlm_validation", str(exc))
+
+    @router.get("/api/research/hlm/panel-state")
+    async def api_hlm_panel_state_get(user: dict = Depends(require_auth)):
+        from .hlm_panel_state_v1 import load_panel_state
+
+        return {"success": True, "panel": load_panel_state()}
+
+    @router.post("/api/research/hlm/panel-state")
+    async def api_hlm_panel_state_post(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_panel_state_v1 import save_panel_state
+
+        return {"success": True, "panel": save_panel_state(body)}
+
     return router
