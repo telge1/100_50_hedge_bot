@@ -257,15 +257,21 @@
       const chart = pane ? api(pane) : null;
       if (chart && chart.formatDisplayPrice) best = chart;
     }
-    if (best) return best.formatDisplayPrice(price);
+    if (best) {
+      const formatted = best.formatDisplayPrice(price);
+      const n = Number(price);
+      const abs = Math.isFinite(n) ? Math.abs(n) : 0;
+      if (abs > 0 && abs < 1 && formatted && /^\d+\.\d{2}$/.test(String(formatted))) {
+        return String(Number(n.toFixed(6)));
+      }
+      return formatted;
+    }
     const n = Number(price);
     if (!Number.isFinite(n)) return "";
     const abs = Math.abs(n);
-    let digits = 6;
-    if (abs >= 100) digits = 2;
-    else if (abs >= 1) digits = 4;
-    else if (abs >= 0.1) digits = 5;
-    return String(Number(n.toFixed(digits)));
+    if (abs >= 100) return String(Number(n.toFixed(2)));
+    if (abs >= 1) return String(Number(n.toFixed(4)));
+    return String(Number(n.toFixed(6)));
   }
 
   function focusPaneForSymbol(sym) {
@@ -416,7 +422,7 @@
   const HISTORY_KEY = "research.history";
   const SYNC_CHART_KEY = "research.sync_chart_after_bt";
   const HISTORY_SPAN_DAYS = { rolling: 17, "7d": 7, "30d": 30, "90d": 90 };
-  const ASSET_V = "research-hlm-p2h5-v1";
+  const ASSET_V = "research-hlm-p2h6-v1";
   const BT_D26_DISPLAY_MODE_KEY = "researchBtD26DisplayMode";
   const PANE_LOAD_RECOVERY_MAX = 2;
   try { console.info("[research] asset lld-cull-25"); } catch (e) { /* ignore */ }

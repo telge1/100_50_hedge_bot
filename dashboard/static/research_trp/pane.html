@@ -4,6 +4,21 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Research Chart Pane</title>
+  <script>
+    (function () {
+      var p = "";
+      try {
+        p = window.parent.DASH_URL_PREFIX || "";
+      } catch (e) {}
+      window.DASH_URL_PREFIX = p;
+      window.__TRP_DASH_PREFIX = p;
+      function u(path) {
+        return path.charAt(0) === "/" && p ? p + path : path;
+      }
+      var v = "hlm-p2h6-pane-v1";
+      document.write('<link rel="stylesheet" href="' + u("/static/research_trp/style.css?v=" + v) + '">');
+    })();
+  </script>
 </head>
 <body>
   <div id="app">
@@ -59,13 +74,21 @@
   </div>
   <script>
     (function () {
-      var p = "";
-      try {
-        p = window.parent.DASH_URL_PREFIX || "";
-      } catch (e) {}
-      var s = document.createElement("script");
-      s.src = (p || "") + "/static/research_trp/trp_pane_bootstrap_v1.js?v=hlm-p2h5-pane-v1";
-      document.body.appendChild(s);
+      var p = window.__TRP_DASH_PREFIX || "";
+      function u(path) {
+        return path.charAt(0) === "/" && p ? p + path : path;
+      }
+      var scripts = [
+        "/static/research_trp/vendor/lightweight-charts.min.js",
+        "/static/research_trp/chart_time_utc.js?v=crosshair-hm-v1",
+        "/static/research_trp/opi_pane.js?v=research-mc-opi-p3u-v1",
+        "/static/research_trp/opi_e2e_record.js?v=research-mc-opi-p3u-v1",
+        "/static/research_trp/chart.js?v=hlm-p2h6-chart-v1",
+        "/static/js/research/mc_load_diag_bridge_v1.js?v=mc-load-p1b-v1",
+      ];
+      for (var i = 0; i < scripts.length; i++) {
+        document.write('<script src="' + u(scripts[i]) + '"><\/script>');
+      }
     })();
   </script>
 </body>
