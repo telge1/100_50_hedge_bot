@@ -119,6 +119,18 @@ def _fills_for_symbol(symbol: str, hedge_setup_id: str | None) -> list[HlmSetupF
     key = _LEDGER_BY_SYMBOL.get(sym)
     setup = hedge_setup_id or f"hlm-sim-{sym.lower()}"
     if key == "A":
+        from .hlm_dev_ledger_fixture_v1 import load_dev_ledger_fixture
+
+        fix = load_dev_ledger_fixture(sym)
+        if fix and fix.get("fixture") == "cycle_b":
+            step = int(fix.get("step") or 0)
+            fills = fixture_doge_cycle_b(setup_id=setup)
+            if step <= 0:
+                return fixture_doge_ref_a(setup_id=setup)
+            subset = sorted(fills, key=lambda f: (f.timestamp, f.execution_id))[:step]
+            return subset if subset else fixture_doge_ref_a(setup_id=setup)
+        if fix and fix.get("fixture") == "ref_a":
+            return fixture_doge_ref_a(setup_id=setup)
         return fixture_doge_ref_a(setup_id=setup)
     if key == "B":
         return fixture_bnb_25pct(setup_id=setup)

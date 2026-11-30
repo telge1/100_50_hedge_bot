@@ -11,6 +11,12 @@ from .hlm_exit_state_v1 import HlmExitLevelState, distance_pct, load_exit_state,
 
 
 def _short_open(status: dict[str, Any]) -> bool:
+    acct = status.get("accounting") or {}
+    if acct.get("short_qty") is not None:
+        try:
+            return Decimal(str(acct["short_qty"])) > 0
+        except Exception:
+            pass
     snap = status.get("position_snapshot") or {}
     short = snap.get("short_position")
     if not short:
