@@ -1,0 +1,28 @@
+---
+description: Hedge Line Manager V1 — read master spec before any HLM work
+globs: hedge_line_manager_v1/**,dashboard/research_charts/hlm_*,dashboard/research_charts/manual_long_box_orders_v1.py,dashboard/research_charts/tests/test_hlm_*,dashboard/static/js/research/hlm_*,dashboard/templates/research_charts.html
+alwaysApply: false
+---
+
+# Hedge Line Manager V1
+
+## Before any HLM task
+
+Read in order:
+
+1. `hedge_line_manager_v1/docs/MASTER_PLAN.md`
+2. `hedge_line_manager_v1/docs/PHASE_TRACKER.md`
+3. `hedge_line_manager_v1/docs/DECISION_LOG.md`
+4. `hedge_line_manager_v1/docs/KNOWN_ISSUES.md`
+
+## Hard stops
+
+- Implement **only** the user-approved phase from `PHASE_TRACKER.md`.
+- Do **not** change `MASTER_PLAN.md` without explicit user approval; log decisions in `DECISION_LOG.md`.
+- No invented trading logic; reuse canonical order/accounting modules (see `CANONICAL_CODE_MAP.md`).
+- No pool/indicator/production-dashboard changes; no live orders without documented user release (symbol, size, actions, limits).
+- On conflict, missing requirements, or blockers: **STOP**, document in `KNOWN_ISSUES.md` and phase report — do not improvise.
+
+## Reports
+
+Phase completion per Master-Plan „Berichtspflicht“ under `hedge_line_manager_v1/reports/`.

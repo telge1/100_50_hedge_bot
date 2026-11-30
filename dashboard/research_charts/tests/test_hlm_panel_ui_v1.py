@@ -14,6 +14,8 @@ HLM = ROOT / "static" / "js" / "research" / "hlm_hedge_manager_v1.js"
 
 def test_panel_html_has_compact_layout():
     src = HTML.read_text(encoding="utf-8")
+    assert "hlmLongTpSync" in src
+    assert "hlmPosSource" in src
     assert "hlm-positions-row" in src
     assert "hlm-quick-grid" in src
     assert "hlmPanelResize" in src

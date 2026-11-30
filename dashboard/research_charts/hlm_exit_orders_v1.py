@@ -274,6 +274,34 @@ def enrich_status_with_exit_orders(status: dict[str, Any], *, legs: tuple[str, .
     block = sync_exit_orders(out, legs=legs)
     out["exit_orders"] = block
     out = apply_confirmed_prices_to_exit_levels(out, block)
+    setup = str(out.get("hedge_setup_id") or "")
+    sym = str(out.get("symbol") or "").upper()
+    ex = out.get("exit_levels") or {}
+    q_l = _qty_long(out)
+    q_s = _qty_short(out)
+    if setup and sym and ex.get("long_tp_price"):
+        from .hlm_exit_adapter_prepare_v1 import prepare_cancel_replace, prepare_full_long_tp_market, prepare_full_short_sl_market
+
+        adapter_prepare: dict[str, Any] = {}
+        ltp = Decimal(str(ex["long_tp_price"]))
+        adapter_prepare["long_tp"] = prepare_full_long_tp_market(
+            symbol=sym, setup_id=setup, qty=q_l, trigger_price=ltp
+        )
+        if q_s > 0 and ex.get("short_sl_price"):
+            sl = Decimal(str(ex["short_sl_price"]))
+            adapter_prepare["short_sl"] = prepare_full_short_sl_market(
+                symbol=sym, setup_id=setup, qty=q_s, trigger_price=sl
+            )
+            leg_rows = (block.get("legs") or {}).get("short_sl") or {}
+            adapter_prepare["short_sl_cancel_replace"] = prepare_cancel_replace(
+                leg="short_sl",
+                symbol=sym,
+                setup_id=setup,
+                existing_order_id=leg_rows.get("order_id"),
+                new_trigger_price=sl,
+                qty=q_s,
+            )
+        out["exit_adapter_prepare"] = adapter_prepare
     from .hlm_expected_exit_pnl_v1 import enrich_status_with_expected_exit_pnl
 
     return enrich_status_with_expected_exit_pnl(out)

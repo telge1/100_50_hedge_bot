@@ -17,6 +17,11 @@ HLM_PATHS = {
     "/api/research/hlm/hedge/assign",
     "/api/research/hlm/hedge/clear",
     "/api/research/hlm/panel-state",
+    "/api/research/hlm/worker/status",
+    "/api/research/hlm/exchange/readiness",
+    "/api/research/hlm/exchange/positions",
+    "/api/research/hlm/exchange/orders",
+    "/api/research/hlm/exchange/account",
 }
 
 

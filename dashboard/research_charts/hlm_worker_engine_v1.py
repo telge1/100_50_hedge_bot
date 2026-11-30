@@ -1,0 +1,291 @@
+"""HLM worker accounting engine — merge, dedupe, ledger, BE prepare."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from .hlm_combined_be_v1 import compute_combined_be
+from .hlm_execution_merge_v1 import ExecutionMergeBook, apply_merged_to_ledger
+from .hlm_exit_adapter_prepare_v1 import prepare_full_long_tp_market, prepare_full_short_sl_market
+from .hlm_fast_execution_v1 import topic_kind
+from .hlm_position_model_v1 import (
+    BIAS_NEUTRAL,
+    DATA_SOURCE_EXCHANGE,
+    SNAPSHOT_ACTIVE,
+    SNAPSHOT_INACTIVE,
+    HlmPositionSnapshot,
+    parse_bybit_position_row,
+    utc_now_iso,
+)
+from .hlm_recovery_v1 import PersistedExecDedupe
+from .hlm_setup_ledger_v1 import HlmAccountingState, HlmSetupFill, replay_ledger
+from .hlm_setup_registry_v1 import registry_snapshot
+from .hlm_worker_guard_v1 import assert_worker_orders_disabled
+from .hlm_worker_ownership_v1 import classify_event_ownership
+from .hlm_worker_status_v1 import save_worker_status, utc_now
+
+
+@dataclass
+class WorkerSetupState:
+    setup_id: str
+    symbol: str
+    merge_book: ExecutionMergeBook = field(default_factory=ExecutionMergeBook)
+    dedupe: PersistedExecDedupe | None = None
+    fills: list[HlmSetupFill] = field(default_factory=list)
+    accounting: HlmAccountingState | None = None
+    position_long: dict[str, Any] = field(default_factory=dict)
+    position_short: dict[str, Any] = field(default_factory=dict)
+    quarantine: list[dict[str, Any]] = field(default_factory=list)
+
+    def dedupe_store(self) -> PersistedExecDedupe:
+        if self.dedupe is None:
+            self.dedupe = PersistedExecDedupe(self.setup_id)
+        return self.dedupe
+
+
+class HlmWorkerEngine:
+    def __init__(self) -> None:
+        assert_worker_orders_disabled()
+        self._setups: dict[str, WorkerSetupState] = {}
+        self._require_full = True
+
+    def _ledger_path(self, setup_id: str) -> Path:
+        from .hlm_worker_status_v1 import worker_data_dir
+
+        safe = setup_id.replace("/", "_")
+        return worker_data_dir() / f"ledger_{safe}.json"
+
+    def ensure_setup(self, symbol: str, setup_id: str) -> WorkerSetupState:
+        key = f"{symbol.upper()}:{setup_id}"
+        if key not in self._setups:
+            st = WorkerSetupState(setup_id=setup_id, symbol=symbol.upper())
+            self._load_fills(st)
+            self._setups[key] = st
+        return self._setups[key]
+
+    def _load_fills(self, st: WorkerSetupState) -> None:
+        path = self._ledger_path(st.setup_id)
+        if not path.is_file():
+            st.accounting = replay_ledger([], hedge_setup_id=st.setup_id, symbol=st.symbol, data_source="WORKER")
+            return
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            fills_raw = raw.get("fills") or []
+            fills: list[HlmSetupFill] = []
+            for row in fills_raw:
+                fills.append(
+                    HlmSetupFill(
+                        hedge_setup_id=st.setup_id,
+                        symbol=st.symbol,
+                        execution_id=str(row["execution_id"]),
+                        order_id=row.get("order_id"),
+                        order_link_id=row.get("order_link_id"),
+                        timestamp=str(row.get("timestamp") or ""),
+                        side=str(row.get("side") or ""),
+                        position_idx=int(row.get("positionIdx") or row.get("position_idx") or 0),
+                        action=str(row["action"]),
+                        qty=Decimal(str(row["qty"])),
+                        fill_price=Decimal(str(row["fill_price"])),
+                        fee=Decimal(str(row["fee"])) if row.get("fee") is not None else None,
+                        fee_currency=str(row.get("fee_currency") or "USDT"),
+                        data_source=str(row.get("data_source") or "WORKER"),
+                    )
+                )
+            st.fills = fills
+            st.accounting = replay_ledger(fills, hedge_setup_id=st.setup_id, symbol=st.symbol, data_source="WORKER")
+        except (OSError, json.JSONDecodeError, KeyError, ValueError):
+            st.accounting = replay_ledger([], hedge_setup_id=st.setup_id, symbol=st.symbol, data_source="WORKER")
+
+    def _persist_fills(self, st: WorkerSetupState) -> None:
+        path = self._ledger_path(st.setup_id)
+        payload = {"setup_id": st.setup_id, "symbol": st.symbol, "fills": [f.to_dict() for f in st.fills]}
+        path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        if st.dedupe:
+            st.dedupe.save()
+
+    def active_setups(self) -> dict[str, str]:
+        reg = registry_snapshot().get("symbol_setups") or {}
+        return {str(k).upper(): str(v) for k, v in reg.items()}
+
+    def ingest_ws_message(self, message: dict[str, Any]) -> list[dict[str, Any]]:
+        topic = str(message.get("topic") or "")
+        results: list[dict[str, Any]] = []
+        if topic_kind(topic) in ("fast", "full"):
+            setups = self.active_setups()
+            for sym, sid in setups.items():
+                st = self.ensure_setup(sym, sid)
+                for status, merged in st.merge_book.ingest_message(message):
+                    if merged.symbol and merged.symbol != sym:
+                        continue
+                    row = {"topic": topic, "status": status, "exec_id": merged.exec_id, "symbol": merged.symbol}
+                    owner = classify_event_ownership(
+                        order_link_id=merged.order_link_id,
+                        symbol=merged.symbol or sym,
+                        active_setups=setups,
+                    )
+                    if owner.get("ownership") != "accepted":
+                        st.quarantine.append({**owner, "exec_id": merged.exec_id, "ts": utc_now()})
+                        row["ownership"] = owner
+                        results.append(row)
+                        continue
+                    applied = self._try_apply(st, merged, owner["action"], status)
+                    row["ownership"] = owner
+                    row["applied"] = applied
+                    results.append(row)
+        elif "position" in topic.lower():
+            results.extend(self._ingest_position(message))
+        elif "order" in topic.lower():
+            results.append({"topic": topic, "type": "order_lifecycle", "count": len(message.get("data") or [])})
+        return results
+
+    def _try_apply(self, st: WorkerSetupState, merged, action: str, merge_status: str) -> str:
+        if self._require_full and merged.fast_seen and not merged.full_seen:
+            return merge_status
+        if st.accounting is None:
+            st.accounting = replay_ledger([], hedge_setup_id=st.setup_id, symbol=st.symbol, data_source="WORKER")
+        dedupe = st.dedupe_store()
+        if merged.exec_id and dedupe.seen(merged.exec_id):
+            return "duplicate"
+        seen = dedupe.merge_book_seen()
+        status = apply_merged_to_ledger(
+            st.merge_book,
+            merged,
+            state=st.accounting,
+            action=action,
+            seen=seen,
+            prefer_full=self._require_full,
+        )
+        if status == "applied":
+            from .hlm_execution_merge_v1 import raw_to_setup_fill
+
+            fill = raw_to_setup_fill(merged, hedge_setup_id=st.setup_id, action=action, data_source="WORKER_WS")
+            if fill:
+                st.fills.append(fill)
+                dedupe.mark(merged.exec_id)
+                self._persist_fills(st)
+                self._publish_accounting(st)
+        return status
+
+    def _ingest_position(self, message: dict[str, Any]) -> list[dict[str, Any]]:
+        setups = self.active_setups()
+        rows = message.get("data") or []
+        out: list[dict[str, Any]] = []
+        if isinstance(rows, dict):
+            rows = [rows]
+        for item in rows:
+            sym = str(item.get("symbol") or "").upper()
+            setup = setups.get(sym)
+            if not setup:
+                continue
+            st = self.ensure_setup(sym, setup)
+            idx = int(item.get("positionIdx") or 0)
+            bucket = {"size": item.get("size"), "avgPrice": item.get("avgPrice"), "side": item.get("side"), "seq": item.get("seq")}
+            if idx == 1:
+                st.position_long = bucket
+            elif idx == 2:
+                st.position_short = bucket
+            out.append({"symbol": sym, "positionIdx": idx, "reconciled": True})
+        return out
+
+    def _position_snapshot(self, st: WorkerSetupState) -> HlmPositionSnapshot | None:
+        long_leg = parse_bybit_position_row(st.symbol, st.position_long) if st.position_long else None
+        short_leg = parse_bybit_position_row(st.symbol, st.position_short) if st.position_short else None
+        status = SNAPSHOT_ACTIVE if (long_leg or short_leg) else SNAPSHOT_INACTIVE
+        if not long_leg and not short_leg:
+            return HlmPositionSnapshot(
+                hedge_setup_id=st.setup_id,
+                symbol=st.symbol,
+                data_source=DATA_SOURCE_EXCHANGE,
+                bias=BIAS_NEUTRAL,
+                snapshot_timestamp=utc_now_iso(),
+                long_position=None,
+                short_position=None,
+                mark_price=None,
+                original_main_position_qty=st.accounting.original_main_position_qty if st.accounting else None,
+                snapshot_status=status,
+            )
+        return HlmPositionSnapshot(
+            hedge_setup_id=st.setup_id,
+            symbol=st.symbol,
+            data_source=DATA_SOURCE_EXCHANGE,
+            bias=BIAS_NEUTRAL,
+            snapshot_timestamp=utc_now_iso(),
+            long_position=long_leg,
+            short_position=short_leg,
+            mark_price=None,
+            original_main_position_qty=st.accounting.original_main_position_qty if st.accounting else None,
+            snapshot_status=status,
+        )
+
+    def _publish_accounting(self, st: WorkerSetupState) -> None:
+        snap = self._position_snapshot(st)
+        be = None
+        exit_prepare = {}
+        if st.accounting:
+            be = compute_combined_be(st.accounting, snap, calculated_at=utc_now())
+            if be.calculation_status == "ok" and be.price is not None and st.accounting.long_qty > 0:
+                exit_prepare["long_tp"] = prepare_full_long_tp_market(
+                    symbol=st.symbol,
+                    setup_id=st.setup_id,
+                    qty=st.accounting.long_qty,
+                    trigger_price=be.price,
+                )
+            if be.calculation_status == "ok" and st.accounting.short_qty > 0 and be.price is not None:
+                exit_prepare["short_sl"] = prepare_full_short_sl_market(
+                    symbol=st.symbol,
+                    setup_id=st.setup_id,
+                    qty=st.accounting.short_qty,
+                    trigger_price=be.price,
+                )
+        save_worker_status(
+            {
+                "setup_state": {
+                    st.symbol: {
+                        "setup_id": st.setup_id,
+                        "quarantine_count": len(st.quarantine),
+                    }
+                },
+                "accounting_state": {
+                    st.symbol: {
+                        "ledger": st.accounting.to_dict() if st.accounting else {},
+                        "combined_be": be.to_dict() if be else None,
+                        "exit_prepare_internal": exit_prepare,
+                    }
+                },
+            }
+        )
+
+    def reconcile_rest_positions(self, symbol: str) -> dict[str, Any]:
+        from .hlm_bybit_readonly_v1 import fetch_positions
+
+        setups = self.active_setups()
+        sid = setups.get(symbol.upper())
+        if not sid:
+            return {"ok": False, "reason": "no_setup"}
+        st = self.ensure_setup(symbol, sid)
+        pos = fetch_positions(symbol)
+        for row in pos.get("long") or []:
+            st.position_long = row
+        for row in pos.get("short") or []:
+            st.position_short = row
+        save_worker_status({"last_reconciliation_at": utc_now()})
+        return {"ok": True, "symbol": symbol.upper()}
+
+    def snapshot_for_dashboard(self) -> dict[str, Any]:
+        setups = self.active_setups()
+        accounting = {}
+        for sym, sid in setups.items():
+            st = self.ensure_setup(sym, sid)
+            snap = self._position_snapshot(st)
+            be = compute_combined_be(st.accounting, snap, calculated_at=utc_now()) if st.accounting else None
+            accounting[sym] = {
+                "setup_id": sid,
+                "accounting": st.accounting.to_dict() if st.accounting else {},
+                "combined_be": be.to_dict() if be else None,
+                "quarantine_count": len(st.quarantine),
+            }
+        return {"setups": setups, "accounting": accounting}

@@ -3081,6 +3081,67 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         sym = str(symbol or "").strip().upper()
         return {"success": True, **instrument_for_status(sym)}
 
+    @router.get("/api/research/hlm/worker/status")
+    async def api_hlm_worker_status(user: dict = Depends(require_auth)):
+        from .hlm_worker_status_v1 import load_worker_status
+
+        return load_worker_status()
+
+    @router.get("/api/research/hlm/exchange/readiness")
+    async def api_hlm_exchange_readiness(user: dict = Depends(require_auth)):
+        from .hlm_bybit_readonly_v1 import private_read_status
+
+        return {"success": True, **private_read_status()}
+
+    @router.get("/api/research/hlm/exchange/positions")
+    async def api_hlm_exchange_positions(
+        user: dict = Depends(require_auth),
+        symbol: str = Query(...),
+    ):
+        from .hlm_bybit_readonly_v1 import HlmPrivateReadBlocked, fetch_positions
+
+        try:
+            return {"success": True, **fetch_positions(symbol)}
+        except HlmPrivateReadBlocked as exc:
+            return _error(403, "hlm_private_read_blocked", str(exc))
+
+    @router.get("/api/research/hlm/exchange/orders")
+    async def api_hlm_exchange_orders(
+        user: dict = Depends(require_auth),
+        symbol: str = Query(...),
+        setup_id: str = Query(""),
+    ):
+        from .hlm_bybit_readonly_v1 import HlmPrivateReadBlocked, fetch_open_orders
+        from .hlm_order_ownership_v1 import filter_setup_orders
+
+        try:
+            payload = fetch_open_orders(symbol)
+            if setup_id.strip():
+                payload["setup_orders"] = filter_setup_orders(payload.get("orders") or [], setup_id.strip())
+            return {"success": True, **payload}
+        except HlmPrivateReadBlocked as exc:
+            return _error(403, "hlm_private_read_blocked", str(exc))
+
+    @router.get("/api/research/hlm/exchange/account")
+    async def api_hlm_exchange_account(
+        user: dict = Depends(require_auth),
+        symbol: str = Query(""),
+    ):
+        from .hlm_bybit_readonly_v1 import HlmPrivateReadBlocked, fetch_account_info, fetch_fee_rate, fetch_wallet_balance
+
+        try:
+            out: dict[str, Any] = {
+                "account": fetch_account_info(),
+                "wallet": fetch_wallet_balance(),
+                "order_writes_disabled": True,
+            }
+            sym = str(symbol or "").strip().upper()
+            if sym:
+                out["fee_rate"] = fetch_fee_rate(sym)
+            return {"success": True, **out}
+        except HlmPrivateReadBlocked as exc:
+            return _error(403, "hlm_private_read_blocked", str(exc))
+
     @router.post("/api/research/hlm/hedge/assign")
     async def api_hlm_hedge_assign(
         user: dict = Depends(require_auth),

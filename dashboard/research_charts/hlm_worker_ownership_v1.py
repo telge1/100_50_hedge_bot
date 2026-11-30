@@ -1,0 +1,73 @@
+"""Map WS orderLinkId to setup + ledger action (unknown → quarantine)."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from .hlm_order_ownership_v1 import HLM_SETUP_PREFIX, order_belongs_to_setup
+from .hlm_setup_actions_v1 import (
+    ALL_ACTIONS,
+    HEDGE_CLOSE_25,
+    HEDGE_CLOSE_REST,
+    HEDGE_FINAL_CLOSE,
+    HEDGE_OPEN_50,
+    MAIN_LONG_CLOSE,
+    MAIN_LONG_OPEN,
+    RE_HEDGE_50,
+)
+
+_TAG_ACTION: dict[str, str] = {
+    "main-long-open": MAIN_LONG_OPEN,
+    "hedge-open-50": HEDGE_OPEN_50,
+    "hedge-close-25": HEDGE_CLOSE_25,
+    "hedge-close-rest": HEDGE_CLOSE_REST,
+    "re-hedge-50": RE_HEDGE_50,
+    "main-long-close": MAIN_LONG_CLOSE,
+    "hedge-final-close": HEDGE_FINAL_CLOSE,
+    "long-tp": MAIN_LONG_CLOSE,
+    "short-sl": HEDGE_FINAL_CLOSE,
+}
+
+
+def parse_setup_link(order_link_id: str) -> tuple[str | None, str | None]:
+    link = str(order_link_id or "").strip()
+    if not link.startswith(HLM_SETUP_PREFIX + ":"):
+        return None, None
+    m = re.match(rf"^{re.escape(HLM_SETUP_PREFIX)}:([^:]+):(.+)$", link)
+    if not m:
+        return None, None
+    return m.group(1), m.group(2)
+
+
+def resolve_action_for_link(order_link_id: str, setup_id: str | None) -> str | None:
+    sid, tag = parse_setup_link(order_link_id)
+    if not sid or not tag:
+        return None
+    if setup_id and not order_belongs_to_setup(order_link_id, setup_id):
+        return None
+    action = _TAG_ACTION.get(tag.lower().replace("_", "-"))
+    if action and action in ALL_ACTIONS:
+        return action
+    return None
+
+
+def classify_event_ownership(
+    *,
+    order_link_id: str,
+    symbol: str,
+    active_setups: dict[str, str],
+) -> dict[str, Any]:
+    sym = symbol.upper()
+    setup = active_setups.get(sym)
+    sid, tag = parse_setup_link(order_link_id)
+    if not sid:
+        return {"ownership": "quarantine", "reason": "unknown_order_link", "symbol": sym}
+    if setup and sid != setup:
+        return {"ownership": "quarantine", "reason": "setup_mismatch", "symbol": sym, "setup_id": sid}
+    if setup is None:
+        return {"ownership": "quarantine", "reason": "no_active_setup", "symbol": sym, "setup_id": sid}
+    action = resolve_action_for_link(order_link_id, setup)
+    if not action:
+        return {"ownership": "quarantine", "reason": "unknown_tag", "symbol": sym, "setup_id": sid, "tag": tag}
+    return {"ownership": "accepted", "setup_id": setup, "action": action, "tag": tag, "symbol": sym}

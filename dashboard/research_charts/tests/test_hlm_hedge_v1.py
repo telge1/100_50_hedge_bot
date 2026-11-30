@@ -132,6 +132,10 @@ def test_dev_order_routes_still_blocked(tmp_path, monkeypatch):
     from fastapi import FastAPI
 
     monkeypatch.setenv("HLM_DEV_MODE", "1")
+    monkeypatch.setenv(
+        "HLM_DEV_POOLS_ROOT",
+        "/home/telgenbuescher/projects/orders_hlm_dev",
+    )
     from research_charts.api import build_router
 
     app = FastAPI()
