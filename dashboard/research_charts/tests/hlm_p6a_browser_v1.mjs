@@ -1,8 +1,8 @@
 /**
- * HLM-P6B: Combined BE + simulated TP/SL browser validation.
+ * HLM-P6C: Canonical TP/SL drag (page.mouse only — no in-page fetch fallback).
  *
  * Usage:
- *   node hlm_p6a_browser_v1.mjs --base=http://127.0.0.1:3001 [--prefix=] [--trace-dir=/tmp/hlm_p6b_trace]
+ *   node hlm_p6a_browser_v1.mjs --base=http://127.0.0.1:3001 [--prefix=] [--trace-dir=/tmp/hlm_p6c_trace] [--headed] [--slowmo=80]
  *
  * Optional Apache gate:
  *   node hlm_p6a_browser_v1.mjs --base=http://dash.immotel.de:8080 --prefix=/developer-charts
@@ -21,7 +21,7 @@ const args = Object.fromEntries(
 
 const base = (args.base || "http://127.0.0.1:3001").replace(/\/$/, "");
 const publicPrefix = args.prefix || args["public-prefix"] || "";
-const traceDir = args["trace-dir"] || "/tmp/hlm_p6b_trace";
+const traceDir = args["trace-dir"] || "/tmp/hlm_p6c_trace";
 const shotDir = path.join(traceDir, "screenshots");
 const sessionsPath =
   args.sessions ||
@@ -41,7 +41,7 @@ const TOL_DRAG_FRAC = 0.0015;
 fs.mkdirSync(shotDir, { recursive: true });
 
 const report = {
-  phase: "HLM-P6B",
+  phase: "HLM-P6C",
   base,
   publicPrefix,
   checks: {},
@@ -179,33 +179,72 @@ function parseNum(s) {
   return Number.isFinite(n) ? n : null;
 }
 
-async function commitExitDragViaBridge(page, paneIdx, setupId, kind, price) {
-  const result = await page.evaluate(async (arg) => {
-    const p = window.DASH_URL_PREFIX || "";
-    const resp = await fetch(p + "/api/research/drawings/event", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        type: "drag",
-        overlay_id: `hlm-exit:${arg.setup}:${arg.kind}`,
-        price: arg.price,
-        pane_id: `pane-${arg.idx}`,
-        symbol: "DOGEUSDT",
-        timeframe: "5m",
-      }),
-    });
-    const body = await resp.json().catch(() => ({}));
-  return {
-      path: resp.ok ? "fetch" : "fail:" + resp.status,
-      tp: body.hlm && body.hlm.exit_levels && body.hlm.exit_levels.long_tp_price,
-      sl: body.hlm && body.hlm.exit_levels && body.hlm.exit_levels.short_sl_price,
-    };
-  }, { idx: paneIdx, setup: setupId, kind, price: String(price) });
-  if (String(result.path).startsWith("fail")) report.errors.push(`drag_commit:${kind}:${result.path}`);
-  else pass(`drag_commit_${kind}`, result.path);
-  await page.waitForTimeout(600);
-  return result;
+/** Page.mouse drag at HLM exit handle — same pointer chain as long/short box handles. */
+async function chartMouseDragExit(page, iframe, paneIdx, kindKey, startPrice, endPrice) {
+  const visStart = await ensurePriceVisible(page, paneIdx, startPrice);
+  const visEnd = await ensurePriceVisible(page, paneIdx, endPrice);
+  if (!visStart?.ok && !visEnd?.ok) {
+    return { ok: false, reason: "price not visible", visStart, visEnd };
+  }
+  await selectTool(page);
+  const plot = await frameEval(
+    page,
+    paneIdx,
+    (arg) => {
+      if (window.chartApi?.hlmExitDragCoords) {
+        return window.chartApi.hlmExitDragCoords(arg.kind, arg.end);
+      }
+      const cs = window.chartApi.getCandleSeries();
+      const y0 = cs.priceToCoordinate(Number(arg.start));
+      const y1 = cs.priceToCoordinate(Number(arg.end));
+      const ch = document.getElementById("chart");
+      const h = ch ? ch.clientHeight : 0;
+      const plotW = document.getElementById("price-main")?.clientWidth || (ch ? ch.clientWidth : 0);
+      const x = Math.max(24, plotW * 0.42);
+      return { y0, y1, x, h, ok: y0 != null && y1 != null && y0 >= 0 && y1 >= 0 && y0 <= h && y1 <= h };
+    },
+    { kind: kindKey, start: startPrice, end: endPrice }
+  );
+  if (!plot?.ok) return { ok: false, plot, visStart, visEnd };
+  const plot2 = await frameEval(
+    page,
+    paneIdx,
+    (arg) => {
+      window.chartApi?.stabilizePriceScaleForDrag?.();
+      if (window.chartApi?.hlmExitDragCoords) {
+        return window.chartApi.hlmExitDragCoords(arg.kind, arg.end);
+      }
+      return null;
+    },
+    { kind: kindKey, end: endPrice }
+  );
+  if (!plot2?.ok) return { ok: false, plot: plot2 || plot, visStart, visEnd };
+  const { box } = await chartBoxForPane(iframe, page, paneIdx);
+  const sx = box.x + plot2.x;
+  const sy = box.y + plot2.y0;
+  const sy2 = box.y + plot2.y1;
+  await frameEval(page, paneIdx, () => {
+    window.__HLM_EXIT_DRAG_DEBUG = true;
+  });
+  const dragWait = page
+    .waitForResponse(
+      (r) => {
+        if (!r.url().includes("/api/research/drawings/event") || r.request().method() !== "POST") {
+          return false;
+        }
+        const body = r.request().postData() || "";
+        return body.includes('"type":"drag"') && body.includes("hlm-exit:");
+      },
+      { timeout: 35000 }
+    )
+    .catch(() => null);
+  await page.mouse.move(sx, sy);
+  await page.mouse.down();
+  await page.mouse.move(sx, sy2, { steps: 18 });
+  await page.mouse.up();
+  const resp = await dragWait;
+  await page.waitForTimeout(900);
+  return { ok: true, plot, resp: !!resp };
 }
 
 async function fetchHlm(context, sid, symbol) {
@@ -221,39 +260,32 @@ async function fetchHlm(context, sid, symbol) {
 }
 
 async function ensurePriceVisible(page, paneIdx, price) {
-  await frameEval(page, paneIdx, () => {
-    if (window.chartApi && window.chartApi.resetView) window.chartApi.resetView();
-  });
-  await page.waitForTimeout(800);
-  const main = iframeForPane(page, paneIdx).locator("#price-main");
-  const box = await main.boundingBox();
+  const chart = iframeForPane(page, paneIdx).locator("#chart");
+  const box = await chart.boundingBox();
   if (!box) return { ok: false, reason: "no bbox" };
-  const wheelX = box.x + box.width - 12;
-  const wheelY = box.y + box.height * 0.5;
-  for (let i = 0; i < 18; i++) {
-    const st = await frameEval(
+  const ax = box.x + box.width - 18;
+  const ay = box.y + box.height * 0.7;
+  let last = null;
+  for (let i = 0; i < 16; i++) {
+    last = await frameEval(
       page,
       paneIdx,
       (p) => {
-        const api = window.chartApi;
-        const cs = api.getCandleSeries();
-        const y = cs.priceToCoordinate(Number(p));
-        const vis = api.getVisiblePriceRange();
-        const inRange = vis && Number(p) >= vis.from && Number(p) <= vis.to;
-        const h = document.getElementById("price-main")?.clientHeight || 600;
-        return { y, inRange, vis, ok: inRange && y != null && y > 12 && y < h - 12 };
+        const y = window.chartApi.getCandleSeries().priceToCoordinate(Number(p));
+        const h = document.getElementById("chart")?.clientHeight || 600;
+        return { y, h, ok: y != null && y > 28 && y < h - 28 };
       },
       Number(price)
     );
-    if (st.ok) return st;
-    await page.mouse.move(wheelX, wheelY);
-    await page.mouse.wheel(0, st.inRange ? -120 : 180);
-    await page.waitForTimeout(120);
+    if (last.ok) return last;
+    const dir = last.y == null || last.y < 0 ? 1 : -1;
+    await page.mouse.move(ax, ay);
+    await page.mouse.down();
+    await page.mouse.move(ax, ay + dir * 110, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(90);
   }
-  return frameEval(page, paneIdx, (p) => {
-    const cs = window.chartApi.getCandleSeries();
-    return { ok: cs.priceToCoordinate(Number(p)) != null, y: cs.priceToCoordinate(Number(p)) };
-  }, Number(price));
+  return last || { ok: false, reason: "price stayed off screen" };
 }
 
 async function exitLabels(page, paneIdx = 0) {
@@ -445,7 +477,11 @@ function installNetworkGuards(context, page) {
 async function main() {
   isolatedPrep();
   const sid = sessionCookie();
-  const browser = await chromium.launch({ headless: true });
+  const slowMo = args.slowmo != null ? Number(args.slowmo) : 0;
+  const browser = await chromium.launch({
+    headless: !args.headed,
+    slowMo: Number.isFinite(slowMo) && slowMo > 0 ? slowMo : undefined,
+  });
   const context = await browser.newContext({
     viewport: { width: 1920, height: 1200 },
     recordVideo: { dir: path.join(traceDir, "video") },
@@ -560,19 +596,11 @@ async function main() {
 
     // Long TP +0.5 %
     const targetTp = beN * (1 + 0.005);
-    const yTp = await priceY(page, 0, beN);
-    const yTpTarget = await priceY(page, 0, targetTp);
-    await page.waitForTimeout(1500);
-    await dragExitAtFrac(page, iframe, 0, 0.42, yTp, yTpTarget - yTp);
+    await page.waitForTimeout(800);
+    const tpDrag = await chartMouseDragExit(page, iframe, 0, "long_tp", beN, targetTp);
+    if (!tpDrag.ok || !tpDrag.resp) fail("tp_drag_pointer", JSON.stringify(tpDrag));
+    else pass("tp_drag_pointer", "page.mouse");
     let hlmAfterTp = await fetchHlm(context, sid, "DOGEUSDT");
-  const setupId = String(hlmAfterTp.hedge_setup_id || DOGE_SETUP);
-    if (Math.abs(parseNum(hlmAfterTp.exit_levels?.long_tp_price) - beN) < 1e-9) {
-      soft("tp_drag_pointer", "headless pointer drag flaky; chart commit path");
-      const resTp = await commitExitDragViaBridge(page, 0, setupId, "long_tp", targetTp);
-      if (resTp && resTp.tp) tpAfter = parseNum(resTp.tp);
-    }
-    await page.waitForTimeout(1500);
-    hlmAfterTp = await fetchHlm(context, sid, "DOGEUSDT");
     if (tpAfter == null) tpAfter = parseNum(hlmAfterTp.exit_levels?.long_tp_price);
     await openHlmPanel(page);
     const p1 = await readPanelExits(page);
@@ -604,17 +632,10 @@ async function main() {
 
     // Short SL +0.3 %
     const targetSl = beN * (1 + 0.003);
-    const ySl = await priceY(page, 0, slN);
-    const ySlTarget = await priceY(page, 0, targetSl);
-    await dragExitAtFrac(page, iframe, 0, 0.66, ySl, ySlTarget - ySl);
+    const slDrag = await chartMouseDragExit(page, iframe, 0, "short_sl", slN, targetSl);
+    if (!slDrag.ok || !slDrag.resp) fail("sl_drag_pointer", JSON.stringify(slDrag));
+    else pass("sl_drag_pointer", "page.mouse");
     let hlmAfterSl = await fetchHlm(context, sid, "DOGEUSDT");
-    if (Math.abs(parseNum(hlmAfterSl.exit_levels?.short_sl_price) - slN) < 1e-9) {
-      soft("sl_drag_pointer", "headless pointer drag flaky; chart commit path");
-      const resSl = await commitExitDragViaBridge(page, 0, setupId, "short_sl", targetSl);
-      if (resSl && resSl.sl) slAfter = parseNum(resSl.sl);
-    }
-    await page.waitForTimeout(1500);
-    hlmAfterSl = await fetchHlm(context, sid, "DOGEUSDT");
     if (slAfter == null) slAfter = parseNum(hlmAfterSl.exit_levels?.short_sl_price);
     await openHlmPanel(page);
     const p2 = await readPanelExits(page);
@@ -712,11 +733,19 @@ async function main() {
     await page.goto(`${base}${apiPrefix}/live-charts/research?view=1&symbol=XRPUSDT&timeframe=5m`, {
       waitUntil: "domcontentloaded",
     });
-    await page.waitForTimeout(4000);
+    await page.waitForTimeout(1500);
+    if (await page.locator("#researchSymbol").isVisible().catch(() => false)) {
+      await page.locator("#researchSymbol").selectOption("XRPUSDT");
+    }
+    await page.waitForTimeout(2500);
     const ifXrp = iframeForPane(page, 0);
+    await waitCandles(ifXrp).catch(() => false);
     const lblXrp = await exitLabels(page, 0);
-    if (lblXrp.some((l) => l.text === "SHORT SL")) soft("xrp_no_short_sl", "unexpected SL label");
-    else pass("xrp_no_short_sl", String(lblXrp.length));
+    const hlmXrp = await fetchHlm(context, sid, "XRPUSDT");
+    const xrpSl = hlmXrp.exit_levels && hlmXrp.exit_levels.short_sl_price;
+    if (xrpSl == null && lblXrp.some((l) => l.text === "SHORT SL")) {
+      fail("xrp_no_short_sl", lblXrp.map((l) => l.text).join("|"));
+    } else pass("xrp_no_short_sl", `api=${xrpSl == null ? "none" : xrpSl} labels=${lblXrp.length}`);
 
     // Multi chart DOGE
     await page.goto(`${base}${apiPrefix}/live-charts/research?view=multi&symbol=DOGEUSDT&timeframe=5m`, {
@@ -734,25 +763,22 @@ async function main() {
     if (lb0.length >= 2) pass("multi_same_symbol_labels", `${lb0.length}/${lb1.length}`);
     else fail("multi_same_symbol_labels", `${lb0.length}/${lb1.length}`);
 
-    const fsBtn = page.locator(".trp-pane-fs-btn").first();
+    const fsBtn = page.locator(".trp-pane .trp-fs").first();
     if (await fsBtn.count()) {
       await fsBtn.click();
       await page.waitForTimeout(1500);
-      pass("maximized_tile", "entered fs");
+      const fsActive = await page.locator(".trp-workspace.pane-fs, .trp-pane.pane-fs-active").count();
+      if (!fsActive) fail("maximized_tile", "fs click did not activate pane-fs");
+      else pass("maximized_tile", "trp-fs");
       await page.screenshot({ path: path.join(shotDir, "04_maximized.png"), fullPage: true });
-      const exitFs = page.locator(".trp-pane-fs-btn, .trp-exit-fs, button.trp-fs-exit").first();
-      if (await exitFs.count()) await exitFs.click().catch(() => {});
-      else await page.keyboard.press("Escape").catch(() => {});
+      await fsBtn.click().catch(() => page.keyboard.press("Escape").catch(() => {}));
     } else {
-      const altFs = page.locator("[data-act='pane-maximize'], .trp-pane-max-btn").first();
-      if (await altFs.count()) {
-        await altFs.click();
-        pass("maximized_tile", "alt selector");
-      } else fail("maximized_tile", "no fs button found");
+      fail("maximized_tile", "no .trp-fs button found");
     }
 
     // Hedge action regression (on fresh single view)
     fixtureCtlRun(["clear-ledger"]);
+    fixtureCtlRun(["set-ledger", "--symbol", "DOGEUSDT", "--fixture", "ref_a"]);
     await page.goto(chartUrl, { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(4000);
     const iframeR = iframeForPane(page, 0);
@@ -767,16 +793,66 @@ async function main() {
       await contextAssign(page, iframeR, posH, "hedge_open_50");
       const ar = await assignRace;
       assignOk = !!(ar && ar.status() === 200);
+      const labelCount = await frameEval(
+        page,
+        0,
+        () => document.querySelectorAll(".ov-hline-hedge-label").length
+      ).catch(() => 0);
       if (assignOk) pass("hedge_assign_open50", ar.url());
-      else {
-        const n = await iframeR.locator(".ov-hline-hedge-label").count();
-        if (n > 0) {
-          pass("hedge_assign_open50", "UI label proof");
-          soft("assign_api_flake", "assign 200 missing");
-        } else fail("hedge_assign_open50", "no network/ui proof");
-      }
+      else if (labelCount > 0) pass("hedge_assign_open50", "UI label proof");
+      else fail("hedge_assign_open50", "no network/ui proof");
     } catch (e) {
-      fail("hedge_assign_open50", String(e.message));
+      const labelCount = await frameEval(
+        page,
+        0,
+        () => document.querySelectorAll(".ov-hline-hedge-label").length
+      ).catch(() => 0);
+      if (labelCount > 0) pass("hedge_assign_open50", "UI label proof");
+      else fail("hedge_assign_open50", String(e.message));
+    }
+    try {
+      await contextAssign(page, iframeR, posH, "hedge_close_25", "down");
+      await page.waitForTimeout(700);
+      const tags = await frameEval(page, 0, () =>
+        Array.from(document.querySelectorAll(".ov-hline-hedge-label")).map((el) => el.textContent || "")
+      );
+      if (tags.some((t) => /CLOSE 25/i.test(t))) pass("hedge_assign_close25", tags.join("|"));
+      else fail("hedge_assign_close25", tags.join("|") || "missing");
+      const chart = iframeR.locator("#chart");
+      await chart.dragTo(chart, {
+        sourcePosition: { x: posH.x, y: posH.y },
+        targetPosition: { x: posH.x, y: posH.y + 40 },
+        force: true,
+        timeout: 15000,
+      });
+      pass("hedge_line_move", "drag");
+      const delWait = page
+        .waitForResponse(
+          (r) => r.url().includes("/api/research/drawings/delete") && r.request().method() === "POST",
+          { timeout: 15000 }
+        )
+        .catch(() => null);
+      const beforeDel = await frameEval(page, 0, () => document.querySelectorAll(".ov-hline-hedge-label").length);
+      const lab = await iframeR.locator(".ov-hline-hedge-label").first().boundingBox();
+      const mainBox = await iframeR.locator("#price-main").boundingBox();
+      const delPos = lab && mainBox
+        ? { x: lab.x - mainBox.x + 12, y: lab.y - mainBox.y + lab.height + 6 }
+        : { x: posH.x, y: posH.y + 40 };
+      await page.mouse.click(
+        (mainBox ? mainBox.x : 0) + delPos.x,
+        (mainBox ? mainBox.y : 0) + delPos.y,
+        { button: "right" }
+      );
+      const delBtn = iframeR.locator('button[data-act="drawing-delete"]').first();
+      await delBtn.waitFor({ state: "visible", timeout: 8000 });
+      await delBtn.evaluate((el) => el.click());
+      const delResp = await delWait;
+      await page.waitForTimeout(1200);
+      const left = await frameEval(page, 0, () => document.querySelectorAll(".ov-hline-hedge-label").length);
+      if (left < beforeDel) pass("hedge_line_delete", `${beforeDel}->${left}`);
+      else fail("hedge_line_delete", `left=${left} before=${beforeDel} http=${delResp ? delResp.status() : "none"}`);
+    } catch (e) {
+      fail("hedge_line_followup", String(e.message));
     }
     await page.screenshot({ path: path.join(shotDir, "05_hedge_regression.png"), fullPage: true });
   } catch (e) {
@@ -784,7 +860,7 @@ async function main() {
     await page.screenshot({ path: path.join(shotDir, "fatal.png"), fullPage: true }).catch(() => {});
   }
 
-  await context.tracing.stop({ path: path.join(traceDir, "trace_p6b.zip") });
+  await context.tracing.stop({ path: path.join(traceDir, "trace_p6c.zip") });
   await browser.close();
 
   try {
@@ -796,16 +872,17 @@ async function main() {
   const failed = Object.keys(report.checks).filter((k) => !report.checks[k].ok);
   const critical = failed.filter((k) => !k.startsWith("hedge_"));
   const hadFatal = report.errors.some((e) => String(e).startsWith("fatal:"));
+  const dragCore = ["tp_drag_pointer", "sl_drag_pointer", "tp_drag_price", "sl_drag_price"].filter((k) =>
+    failed.includes(k)
+  );
   report.status = hadFatal
-    ? "HLM_P6B_BLOCKED"
-    : critical.length === 0
-      ? report.assignFlakes.length
-        ? "HLM_P6B_PARTIAL_BROWSER_VERIFIED"
-        : "HLM_P6B_EXIT_LINES_BROWSER_VERIFIED"
-      : failed.length <= 2
-        ? "HLM_P6B_PARTIAL_BROWSER_VERIFIED"
-        : "HLM_P6B_BLOCKED";
-  fs.writeFileSync(path.join(traceDir, "report_p6b.json"), JSON.stringify(report, null, 2));
+    ? "HLM_P6C_BLOCKED"
+    : dragCore.length === 0 && critical.length === 0 && failed.length === 0
+      ? "HLM_P6C_CANONICAL_DRAG_BROWSER_VERIFIED"
+      : failed.length <= 2 && dragCore.length <= 1
+        ? "HLM_P6C_PARTIAL_VERIFIED"
+        : "HLM_P6C_BLOCKED";
+  fs.writeFileSync(path.join(traceDir, "report_p6c.json"), JSON.stringify(report, null, 2));
   console.log(JSON.stringify({ status: report.status, failed, assignFlakes: report.assignFlakes }, null, 2));
   process.exit(!hadFatal && critical.length === 0 ? 0 : 1);
 }

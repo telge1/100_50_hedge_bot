@@ -1070,6 +1070,9 @@ body.research-multi-manual .trp-exact-origin-focus-pane {
     transition: opacity 0.2s ease;
 }
 
+.hlm-manager-panel[hidden] {
+    display: none !important;
+}
 .hlm-manager-panel {
     position: fixed;
     z-index: 10040;

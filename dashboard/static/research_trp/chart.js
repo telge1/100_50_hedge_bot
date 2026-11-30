@@ -803,6 +803,7 @@
       lastValueVisible: true,
       priceLineVisible: true,
       priceFormat: lastPriceFormat,
+      autoscaleInfoProvider: hlmAwareCandleAutoscale,
     });
 
     lldEmaFastSeries = chart.addLineSeries({
@@ -2569,6 +2570,42 @@
     return null;
   }
 
+  /** When HLM exit lines exist, widen autoscale so sim BE/TP/SL stay on-screen with candles. */
+  function hlmAwareCandleAutoscale() {
+    let lo = Infinity;
+    let hi = -Infinity;
+    let hasHlm = false;
+    overlayRegistry.forEach(function (rec) {
+      const p = rec && rec.payload;
+      if (!p || !isHlmExitOverlay(p)) return;
+      const pr = Number(p.price);
+      if (!Number.isFinite(pr)) return;
+      hasHlm = true;
+      lo = Math.min(lo, pr);
+      hi = Math.max(hi, pr);
+    });
+    if (!hasHlm) return null;
+    let range = null;
+    try {
+      range = chart ? chart.timeScale().getVisibleLogicalRange() : null;
+    } catch (e) {
+      range = null;
+    }
+    const bounds = visibleCandlePriceBounds(range);
+    if (bounds) {
+      lo = Math.min(lo, bounds.lo);
+      hi = Math.max(hi, bounds.hi);
+    }
+    if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) return null;
+    const pad = Math.max((hi - lo) * 0.1, (lo + hi) * 5e-5);
+    return {
+      priceRange: {
+        minValue: lo - pad,
+        maxValue: hi + pad,
+      },
+    };
+  }
+
   function applyOverlaySeriesScaleOpts(opts) {
     const out = opts || {};
     out.autoscaleInfoProvider = excludeOverlayFromAutoscale;
@@ -2676,6 +2713,7 @@
   }
 
   function fitPriceScaleToVisibleCandles(force) {
+    if (dragState) return false;
     if (!chart || !candleSeries) return false;
     ensureCandleSeriesVisible();
     let range = null;
@@ -2702,9 +2740,11 @@
 
   let fitPriceTimer = null;
   function scheduleFitPriceScaleToCandles(force) {
+    if (dragState) return;
     if (fitPriceTimer != null) clearTimeout(fitPriceTimer);
     fitPriceTimer = setTimeout(function () {
       fitPriceTimer = null;
+      if (dragState) return;
       if (pointerScaleWatch && !force) return;
       fitPriceScaleToVisibleCandles(!!force);
     }, force ? 30 : 60);
@@ -2928,6 +2968,7 @@
     rec.vlineAxisLabel = null;
     rec.vlineTopLabel = null;
     rec.hlineHedgeLabel = null;
+    rec.hlineExitLabel = null;
   }
 
   function ensureDom(rec, className) {
@@ -2975,30 +3016,59 @@
     return String((p && p.metadata && p.metadata.hlm_exit_kind) || "");
   }
 
+  function hlmExitHandlePlotXY(p) {
+    if (!p) return null;
+    const py = yOf(p.price);
+    if (py == null) return null;
+    const frac =
+      p.metadata && p.metadata.label_x_frac != null ? Number(p.metadata.label_x_frac) : 0.4;
+    const midX = Math.max(20, plotInteractionMaxX() * frac);
+    return { x: midX, y: py };
+  }
+
   function hitTestHlmExitXY(x, y) {
-    const pri = { long_tp: 30, short_sl: 20, combined_be: 5 };
-    let best = null;
-    let bestPri = -1;
+    const HANDLE = 14;
+    const band = 72;
+    const grips = [];
+    const near = [];
     overlayRegistry.forEach(function (rec) {
       const p = rec.payload;
       if (!isHlmExitOverlay(p)) return;
       const kind = hlmExitKind(p);
       const py = yOf(p.price);
       if (py == null) return;
-      const thresh = Math.max(10, hitThreshold(p) + 4);
+      const thresh = Math.max(16, hitThreshold(p) + 4);
       if (Math.abs(py - y) > thresh) return;
-      const frac = (p.metadata && p.metadata.label_x_frac != null) ? Number(p.metadata.label_x_frac) : 0.4;
+      const frac =
+        p.metadata && p.metadata.label_x_frac != null ? Number(p.metadata.label_x_frac) : 0.4;
       const plotW = plotRightX();
       const bandX = plotW > 0 ? plotW * frac : 0;
-      const band = 72;
-      if (Math.abs(x - bandX) > band) return;
-      const rp = pri[kind] || 0;
-      if (rp >= bestPri) {
-        bestPri = rp;
-        best = rec.id || p.id;
-      }
+      const handle = hlmExitHandlePlotXY(p);
+      const onHandle = !!(handle && Math.hypot(x - handle.x, y - handle.y) <= HANDLE);
+      const onBand = Math.abs(x - bandX) <= band;
+      const id = rec.id || p.id;
+      const row = { id: id, kind: kind, dx: Math.abs(x - bandX), dy: Math.abs(py - y) };
+      near.push(row);
+      if (onHandle || onBand) grips.push(row);
     });
-    return best;
+    const movableGrips = grips.filter(function (row) {
+      return row.kind === "long_tp" || row.kind === "short_sl";
+    });
+    if (movableGrips.length) {
+      movableGrips.sort(function (a, b) {
+        return a.dx - b.dx || a.dy - b.dy;
+      });
+      return movableGrips[0].id;
+    }
+    const beGrip = grips.filter(function (row) {
+      return row.kind === "combined_be";
+    });
+    if (beGrip.length) return beGrip[0].id;
+    const movable = near.filter(function (row) {
+      return row.kind === "long_tp" || row.kind === "short_sl";
+    });
+    if (movable.length === 1 && isPlotInteractionX(x)) return movable[0].id;
+    return null;
   }
 
   function hedgeColorFromPayload(p) {
@@ -3102,15 +3172,19 @@
       const el = ensureDom(rec, "ov-hline-exit");
       const py = yOf(p.price);
       const plotW = plotRightX();
+      const plotBottom = plotBottomY();
       const frac = (p.metadata && p.metadata.label_x_frac != null) ? Number(p.metadata.label_x_frac) : 0.4;
-      if (py == null || !el) {
+      const onPlot = py != null && py >= -2 && py <= plotBottom + 2;
+      if (!onPlot || !el) {
         hideEl(el);
+        clearHandles(rec);
         return;
       }
+      const kind = hlmExitKind(p);
       const lx = Math.max(8, Math.round(plotW * frac));
       el.style.display = "block";
       el.style.left = lx + "px";
-      el.style.top = Math.max(2, py - 14) + "px";
+      el.style.top = py + "px";
       el.style.pointerEvents = "none";
       let tag = rec.hlineExitLabel;
       if (!tag) {
@@ -3123,6 +3197,11 @@
       tag.style.color = color;
       if (p.metadata && p.metadata.selected) tag.classList.add("ov-exit-selected");
       else if (tag.classList) tag.classList.remove("ov-exit-selected");
+      if (kind === "long_tp" || kind === "short_sl") {
+        syncHandles(rec, [{ x: lx, y: py }]);
+      } else {
+        clearHandles(rec);
+      }
     } else if (rec.el) {
       hideEl(rec.el);
     }
@@ -4716,12 +4795,74 @@
       "<div>quality: " + (b.quality_flags || "—") + "</div>";
   }
 
+  function applyFocusedPriceRange(lo, hi) {
+    if (!chart || !candleSeries) return false;
+    const a = Number(lo);
+    const b = Number(hi);
+    if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a) return false;
+    try {
+      return runProgrammaticNav(function () {
+        followLive = false;
+        viewManual = true;
+        chart.applyOptions({
+          rightPriceScale: {
+            autoScale: false,
+            scaleMargins: { top: 0.06, bottom: 0.06 },
+          },
+        });
+        chart.priceScale("right").setVisibleRange({ from: a, to: b });
+        return true;
+      });
+    } catch (err) {
+      return false;
+    }
+  }
+
+  let hlmExitScaleAutofitBusy = false;
+  function ensureHlmExitPricesInView() {
+    if (hlmExitScaleAutofitBusy || dragState) return false;
+    let lo = Infinity;
+    let hi = -Infinity;
+    let n = 0;
+    overlayRegistry.forEach(function (rec) {
+      const p = rec && rec.payload;
+      if (!p || !isHlmExitOverlay(p)) return;
+      const pr = Number(p.price);
+      if (!Number.isFinite(pr)) return;
+      n += 1;
+      lo = Math.min(lo, pr);
+      hi = Math.max(hi, pr);
+    });
+    if (!n || !Number.isFinite(lo) || !Number.isFinite(hi)) return false;
+    const mid = (lo + hi) / 2;
+    const yMid = yOf(mid);
+    const plotBottom = plotBottomY();
+    if (yMid != null && yMid >= -2 && yMid <= plotBottom + 2) return false;
+    const span = Math.max(hi - lo, mid * 0.02, 1e-10);
+    const pad = span * 4;
+    hlmExitScaleAutofitBusy = true;
+    let ok = false;
+    try {
+      ok = applyFocusedPriceRange(mid - pad, mid + pad);
+      if (ok) {
+        overlayRegistry.forEach(function (rec) {
+          if (rec && rec.payload && isHlmExitOverlay(rec.payload)) renderOneOverlay(rec);
+        });
+      }
+    } finally {
+      hlmExitScaleAutofitBusy = false;
+    }
+    return ok;
+  }
+
   function getVisiblePriceRange() {
     if (!chart || !candleSeries) return null;
     try {
-      const visible = candleSeries.priceScale && candleSeries.priceScale().getVisibleRange
-        ? candleSeries.priceScale().getVisibleRange()
-        : (chart.priceScale("right").getVisibleRange && chart.priceScale("right").getVisibleRange());
+      const visible = chart.priceScale("right").getVisibleRange
+        ? chart.priceScale("right").getVisibleRange()
+        : (candleSeries.priceScale && candleSeries.priceScale().getVisibleRange
+          ? candleSeries.priceScale().getVisibleRange()
+          : null);
       if (!visible || visible.from == null || visible.to == null) return null;
       const lo = Math.min(Number(visible.from), Number(visible.to));
       const hi = Math.max(Number(visible.from), Number(visible.to));
@@ -5404,6 +5545,7 @@
     drawOrderbookProfile();
     // Throttle OB level canvas wipe; coalesced layout already limits calls per frame.
     scheduleDrawOrderbookLevels();
+    ensureHlmExitPricesInView();
   }
 
   function layoutOverlays() {
@@ -5467,6 +5609,16 @@
 
   function addOverlay(payload) {
     if (!payload || !payload.id) return;
+    if (dragState && dragState.overlayId === payload.id) {
+      if (window.__HLM_EXIT_DRAG_DEBUG) {
+        try {
+          console.info("[hlm-exit-drag] skip overlay sync during drag", payload.id);
+        } catch (dbgSkip) {
+          /* ignore */
+        }
+      }
+      return;
+    }
     if (isCanvasResearchMarker(payload)) {
       // Leave DOM registry if this id was previously a drawing.
       if (overlayRegistry.has(payload.id)) {
@@ -5500,6 +5652,9 @@
       }
     }
     renderOneOverlay(rec);
+    if (isHlmExitOverlay(payload) && !dragState) {
+      scheduleFitPriceScaleToCandles(true);
+    }
   }
 
   function updateOverlay(payload) {
@@ -5960,6 +6115,16 @@
     }
     if (p.type === "line" && p.kind === "horizontal" && isUserDrawing(p)) {
       return "move";
+    }
+    if (p.type === "line" && p.kind === "horizontal" && isHlmExitOverlay(p)) {
+      const hk = hlmExitKind(p);
+      if (hk === "long_tp" || hk === "short_sl") {
+        const handle = hlmExitHandlePlotXY(p);
+        if (handle && Math.hypot(xy.x - handle.x, xy.y - handle.y) <= HANDLE) {
+          return "move";
+        }
+        return "move";
+      }
     }
     if (p.type === "line" && p.kind === "vertical" && isUserDrawing(p)) {
       return "move";
@@ -6497,14 +6662,10 @@
   }
 
   function contextMenuViewportXY(ev) {
-    let x = ev.clientX != null ? ev.clientX : 0;
-    let y = ev.clientY != null ? ev.clientY : 0;
-    if (window.frameElement) {
-      const fr = window.frameElement.getBoundingClientRect();
-      x = x - fr.left;
-      y = y - fr.top;
-    }
-    return { x: x, y: y };
+    return {
+      x: ev.clientX != null ? ev.clientX : 0,
+      y: ev.clientY != null ? ev.clientY : 0,
+    };
   }
 
   function ensureChartContextMenu() {
@@ -6771,6 +6932,15 @@
     }
     menu.innerHTML = html;
     menu.hidden = false;
+    const viewH = window.innerHeight || 0;
+    const viewW = window.innerWidth || 0;
+    const rect = menu.getBoundingClientRect();
+    if (viewH && rect.bottom > viewH - 4) {
+      menu.style.top = Math.max(4, pos.y - rect.height) + "px";
+    }
+    if (viewW && rect.right > viewW - 4) {
+      menu.style.left = Math.max(4, pos.x - rect.width) + "px";
+    }
     chartContextMenuOpen = true;
     return false;
   }
@@ -7070,7 +7240,20 @@
       const price = candleSeries.coordinateToPrice(xy.y);
       if (price == null || Number.isNaN(price)) return;
       rec.payload.price = price;
+      if (rec.payload.axis_price_label != null) {
+        rec.payload.axis_price_label = String(price);
+      }
       renderHorizontal(rec);
+      if (window.__HLM_EXIT_DRAG_DEBUG && isHlmExitOverlay(rec.payload)) {
+        try {
+          console.info("[hlm-exit-drag] move", {
+            id: dragState.overlayId,
+            price: price,
+          });
+        } catch (dbgMv) {
+          /* ignore */
+        }
+      }
       return;
     }
     if (dragState.kind === "vertical") {
@@ -7201,6 +7384,13 @@
         event.position_notional = payload.position_notional;
         event.price = payload.entry_price;
         event.time = payload.end_timestamp;
+      }
+      if (window.__HLM_EXIT_DRAG_DEBUG && isHlmExitOverlay(payload)) {
+        try {
+          console.info("[hlm-exit-drag] commit", event);
+        } catch (dbgUp) {
+          /* ignore */
+        }
       }
       emitDrawing(event);
     }
@@ -8278,6 +8468,58 @@
     tradeBubbleAtPoint: tradeBubbleAtPoint,
     getVisibleTimeRange: getVisibleTimeRange,
     getVisiblePriceRange: getVisiblePriceRange,
+    /** Drag/automation: handle plot xy for long_tp | short_sl | combined_be. */
+    hlmExitDragCoords: function (kindKey, endPrice) {
+      const kind = String(kindKey || "").toLowerCase().replace(/\s+/g, "_");
+      let mapKind = kind;
+      if (kind.indexOf("long") >= 0 && kind.indexOf("tp") >= 0) mapKind = "long_tp";
+      else if (kind.indexOf("short") >= 0 && kind.indexOf("sl") >= 0) mapKind = "short_sl";
+      else if (kind.indexOf("break") >= 0 || kind === "be" || kind.indexOf("combined") >= 0) {
+        mapKind = "combined_be";
+      }
+      let handle = null;
+      overlayRegistry.forEach(function (rec) {
+        const p = rec.payload;
+        if (!isHlmExitOverlay(p)) return;
+        if (hlmExitKind(p) !== mapKind) return;
+        handle = hlmExitHandlePlotXY(p);
+      });
+      const y1 = endPrice != null ? yOf(Number(endPrice)) : null;
+      const ch = document.getElementById("chart");
+      const h = ch ? ch.clientHeight : 0;
+      if (!handle || handle.x == null || handle.y == null) {
+        return { ok: false, kind: mapKind, h: h };
+      }
+      const ok =
+        y1 != null &&
+        !Number.isNaN(y1) &&
+        handle.y >= 0 &&
+        handle.y <= h &&
+        y1 >= 0 &&
+        y1 <= h;
+      return {
+        ok: ok,
+        kind: mapKind,
+        x: handle.x,
+        y0: handle.y,
+        y1: y1,
+        h: h,
+        vis: getVisiblePriceRange(),
+      };
+    },
+    focusPriceRange: function (lo, hi) {
+      const ok = applyFocusedPriceRange(lo, hi);
+      if (!ok) return false;
+      layoutOverlays();
+      updateSelectedLine();
+      return true;
+    },
+    stabilizePriceScaleForDrag: function () {
+      if (dragState) return false;
+      const vis = getVisiblePriceRange();
+      if (!vis) return false;
+      return applyFocusedPriceRange(vis.from, vis.to);
+    },
     setVisibleTimeRange: setVisibleTimeRange,
     focusOnTime: focusOnTime,
     setFollowLive: setFollowLive,

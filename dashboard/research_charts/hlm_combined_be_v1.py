@@ -99,13 +99,25 @@ def combined_be_price(
     return p_be, None
 
 
+def _fmt_rev(value: Decimal | None) -> str:
+    if value is None:
+        return ""
+    return format(value, "f")
+
+
 def _calc_revision(acct: HlmAccountingState, snap: HlmPositionSnapshot | None) -> str:
+    # Fill-driven inputs only. The position snapshot clock changes on every mark
+    # refresh and must not reset manually placed TP/SL.
+    del snap
     h = hashlib.sha256()
     h.update(acct.ledger_revision.encode())
-    h.update(format(acct.long_qty, "f").encode())
-    h.update(format(acct.short_qty, "f").encode())
-    if snap:
-        h.update(snap.snapshot_timestamp.encode())
+    h.update(_fmt_rev(acct.long_qty).encode())
+    h.update(_fmt_rev(acct.short_qty).encode())
+    h.update(_fmt_rev(acct.long_avg).encode())
+    h.update(_fmt_rev(acct.short_avg).encode())
+    h.update(_fmt_rev(acct.realized_gross_pnl).encode())
+    h.update(_fmt_rev(acct.fees_paid).encode())
+    h.update(_fmt_rev(acct.funding_net).encode())
     return h.hexdigest()[:20]
 
 
