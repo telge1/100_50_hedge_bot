@@ -9,6 +9,11 @@ from . import hlm_dev_runtime_v1 as hlm_dev
 from .hlm_exit_overlays_v1 import build_exit_overlay_payloads, overlay_id
 from .hlm_exit_state_v1 import HlmExitLevelState, distance_pct, load_exit_state, save_exit_state
 from .hlm_instrument_precision_v1 import format_be_display_price, format_trade_price, round_trade_price
+from .hlm_exit_orders_v1 import (
+    enrich_status_with_exit_orders,
+    exit_orders_enabled,
+    tradeable_shared_be_price,
+)
 
 
 def _short_open(status: dict[str, Any]) -> bool:
@@ -62,12 +67,19 @@ def sync_exit_levels(status: dict[str, Any]) -> dict[str, Any]:
     rev = str(be_block.get("calculation_revision") or "")
     state = load_exit_state(setup, symbol=sym)
     short_open = _short_open(out)
+    be_trade = (
+        tradeable_shared_be_price(sym, be_price, out)
+        if exit_orders_enabled()
+        else be_price
+    )
+    if be_trade is None:
+        be_trade = be_price
     if state is None or state.symbol != sym or state.hedge_setup_id != setup:
         state = HlmExitLevelState(
             hedge_setup_id=setup,
             symbol=sym,
-            long_tp_price=be_price,
-            short_sl_price=be_price if short_open else None,
+            long_tp_price=be_trade,
+            short_sl_price=be_trade if short_open else None,
             applied_revision=rev,
         )
         save_exit_state(state)
@@ -75,8 +87,8 @@ def sync_exit_levels(status: dict[str, Any]) -> dict[str, Any]:
         state = HlmExitLevelState(
             hedge_setup_id=setup,
             symbol=sym,
-            long_tp_price=be_price,
-            short_sl_price=be_price if short_open else None,
+            long_tp_price=be_trade,
+            short_sl_price=be_trade if short_open else None,
             applied_revision=rev,
             selected_exit=state.selected_exit,
         )
@@ -125,6 +137,8 @@ def sync_exit_levels(status: dict[str, Any]) -> dict[str, Any]:
         "applied_revision": state.applied_revision,
         "selected_exit": state.selected_exit,
     }
+    if exit_orders_enabled():
+        return enrich_status_with_exit_orders(out)
     from .hlm_expected_exit_pnl_v1 import enrich_status_with_expected_exit_pnl
 
     return enrich_status_with_expected_exit_pnl(out)
@@ -260,6 +274,8 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
             )
         save_exit_state(state)
         st = sync_exit_levels(hlm_status(workspace, symbol=sym))
+        if exit_orders_enabled():
+            st = enrich_status_with_exit_orders(st, legs=(exit_kind,))
         return {"success": True, "hlm": st, **workspace.snapshot()}
     return workspace.snapshot()
 

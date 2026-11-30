@@ -40,6 +40,7 @@ def dev_env(monkeypatch, tmp_path):
     ud = tmp_path / "ud"
     ud.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HLM_DEV_MODE", "1")
+    monkeypatch.setenv("HLM_EXIT_ORDERS_DRY", "0")
     monkeypatch.setenv("HLM_DEV_POOLS_ROOT", str(tmp_path / "pools"))
     monkeypatch.setenv("HLM_DEV_USER_DATA_DIR", str(ud))
     (tmp_path / "pools").mkdir()

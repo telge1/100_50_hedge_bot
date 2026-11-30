@@ -284,6 +284,31 @@
     const ex = data.exit_levels || {};
     const exitSt = $("hlmExitStatus");
     if (exitSt) exitSt.textContent = ex.exit_status ? String(ex.exit_status) : "—";
+    const ord = data.exit_orders || {};
+    const legs = ord.legs || {};
+    const lt = legs.long_tp || {};
+    const ss = legs.short_sl || {};
+    const posSrc = $("hlmPosSource");
+    if (posSrc) {
+      posSrc.textContent = ord.position_source || data.data_source || (data.simulation ? "SIMULATION" : "—");
+    }
+    const syncTp = $("hlmLongTpSync");
+    const syncSl = $("hlmShortSlSync");
+    if (syncTp) syncTp.textContent = lt.sync_status || "—";
+    if (syncSl) syncSl.textContent = ss.sync_status || "—";
+    const tpOrdPx = $("hlmLongTpOrderPx");
+    const slOrdPx = $("hlmShortSlOrderPx");
+    if (tpOrdPx) tpOrdPx.textContent = lt.confirmed_price != null ? fmtPrice(lt.confirmed_price, sym) : "—";
+    if (slOrdPx) slOrdPx.textContent = ss.confirmed_price != null ? fmtPrice(ss.confirmed_price, sym) : "n/v";
+    const tsEl = $("hlmExitOrderTs");
+    const errEl = $("hlmExitOrderErr");
+    const ts = lt.updated_at || ss.updated_at || "";
+    if (tsEl) tsEl.textContent = ts || "—";
+    if (errEl) {
+      const err = lt.last_error || ss.last_error || ord.error || "";
+      errEl.textContent = err ? String(err) : "—";
+      errEl.classList.toggle("hlm-pnl-neg", !!err);
+    }
     const tpPx = $("hlmLongTpPrice");
     const tpPct = $("hlmLongTpPct");
     const slPx = $("hlmShortSlPrice");
