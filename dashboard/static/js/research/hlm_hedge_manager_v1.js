@@ -51,7 +51,14 @@
     hlmAssignLog("error", { httpStatus: httpStatus, body: body });
   }
 
+  function dashUrl(path) {
+    if (typeof path !== "string") return path;
+    const p = typeof window.DASH_URL_PREFIX === "string" ? window.DASH_URL_PREFIX : "";
+    return path.charAt(0) === "/" && p ? p + path : path;
+  }
+
   async function sendJson(url, method, payload) {
+    url = dashUrl(url);
     const opts = {
       method: method,
       credentials: "same-origin",

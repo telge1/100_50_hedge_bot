@@ -2608,6 +2608,7 @@
   }
 
   async function getJson(url, meta) {
+    url = dashUrl(url);
     const silent = !!(meta && meta.silent);
     const info = silent ? null : logReq(Object.assign({
       method: "GET",
@@ -2766,6 +2767,7 @@
   }
 
   async function sendJson(url, method, payload, meta) {
+    url = dashUrl(url);
     const key = method + " " + url + "\n" + JSON.stringify(payload || {});
     const info = logReq(Object.assign({
       method: method,
@@ -6618,9 +6620,9 @@
       };
       try {
         if (navigator.sendBeacon) {
-          navigator.sendBeacon("/api/research/ob1000/lease", new Blob([JSON.stringify(body)], { type: "application/json" }));
+          navigator.sendBeacon(dashUrl("/api/research/ob1000/lease"), new Blob([JSON.stringify(body)], { type: "application/json" }));
         } else {
-          fetch("/api/research/ob1000/lease", {
+          fetch(dashUrl("/api/research/ob1000/lease"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
@@ -10709,7 +10711,7 @@
   function postLiveDiag(row) {
     if (!LIVE_DIAG) return;
     try {
-      fetch("/api/research/live-diag", {
+      fetch(dashUrl("/api/research/live-diag"), {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },

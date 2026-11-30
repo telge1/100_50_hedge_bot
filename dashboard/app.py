@@ -3106,6 +3106,12 @@ def require_auth(request: Request):
 _dashboard_dir = Path(__file__).resolve().parent
 if str(_dashboard_dir) not in sys.path:
     sys.path.insert(0, str(_dashboard_dir))
+try:
+    from research_charts.hlm_dev_clickhouse_readonly_v1 import install_clickhouse_readonly_guard
+
+    install_clickhouse_readonly_guard()
+except Exception:
+    pass
 from research_charts.api import build_router as _build_research_router  # noqa: E402
 from gold_shadow.api import build_router as _build_gold_shadow_router  # noqa: E402
 from market_profile_v1.api import build_router as _build_market_profile_router  # noqa: E402

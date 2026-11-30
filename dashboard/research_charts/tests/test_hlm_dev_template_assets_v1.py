@@ -23,3 +23,17 @@ def test_dash_path_shim_covers_fetch_xhr_websocket():
     assert "XMLHttpRequest.prototype.open" in text
     assert "window.WebSocket" in text
     assert "fixHttp" in text or "fixHttp(u)" in text
+    assert "sendBeacon" in text
+
+
+def test_research_charts_routes_http_via_dash_url():
+    js = (
+        Path(__file__).resolve().parents[2]
+        / "static"
+        / "js"
+        / "research"
+        / "research_charts.js"
+    ).read_text(encoding="utf-8")
+    assert "async function getJson(url, meta)" in js
+    assert "url = dashUrl(url);" in js
+    assert js.count("url = dashUrl(url);") >= 2

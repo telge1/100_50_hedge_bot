@@ -46,6 +46,13 @@
     };
   }
 
+  var beacon = navigator.sendBeacon;
+  if (beacon) {
+    navigator.sendBeacon = function (url, data) {
+      return beacon.call(this, fixHttp(url), data);
+    };
+  }
+
   var xhrOpen = XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.open = function (method, url) {
     var args = Array.prototype.slice.call(arguments);

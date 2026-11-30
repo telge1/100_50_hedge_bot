@@ -35,6 +35,13 @@ _CONFIG_OVERLAY_KEYS = (
     "RESEARCH_CANDLE_TABLE",
 )
 
+# Optional HLM dev read-only identity (when HLM_DEV_MODE=1 and DBA created user).
+_HLM_DEV_CH_KEYS = (
+    "HLM_DEV_CLICKHOUSE_USER",
+    "HLM_DEV_CLICKHOUSE_PASSWORD",
+    "HLM_DEV_CLICKHOUSE_DATABASE",
+)
+
 @dataclass(frozen=True)
 class ClickHouseConfig:
     host: str
@@ -76,6 +83,13 @@ def load_clickhouse_config(environ: dict[str, str] | None = None) -> ClickHouseC
         val = overlay.get(key)
         if val:
             env[key] = val
+    if (overlay.get("HLM_DEV_MODE") or env.get("HLM_DEV_MODE", "")).strip() == "1":
+        if overlay.get("HLM_DEV_CLICKHOUSE_USER"):
+            env["CLICKHOUSE_USER"] = str(overlay["HLM_DEV_CLICKHOUSE_USER"]).strip()
+        if overlay.get("HLM_DEV_CLICKHOUSE_PASSWORD"):
+            env["CLICKHOUSE_PASSWORD"] = str(overlay["HLM_DEV_CLICKHOUSE_PASSWORD"]).strip()
+        if overlay.get("HLM_DEV_CLICKHOUSE_DATABASE"):
+            env["RESEARCH_CLICKHOUSE_DATABASE"] = str(overlay["HLM_DEV_CLICKHOUSE_DATABASE"]).strip()
     port_raw = env.get("CLICKHOUSE_HTTP_PORT") or env.get("CLICKHOUSE_PORT") or str(DEFAULT_HTTP_PORT)
     missing = [key for key in ("CLICKHOUSE_USER", "CLICKHOUSE_PASSWORD") if key not in env]
     if missing:
