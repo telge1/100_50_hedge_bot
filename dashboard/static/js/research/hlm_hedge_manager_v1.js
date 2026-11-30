@@ -203,7 +203,7 @@
         beEl.textContent = "n/v";
         beEl.classList.remove("hlm-pnl-pos", "hlm-pnl-neg");
       } else {
-        beEl.textContent = fmtPrice(bev, sym);
+        beEl.textContent = String(bev);
         beEl.classList.remove("hlm-pnl-pos", "hlm-pnl-neg");
         beEl.classList.add("hlm-be-val");
       }
