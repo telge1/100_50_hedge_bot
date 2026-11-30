@@ -208,6 +208,16 @@ async function runFlow(page, context, opts) {
   if (!/close\s*25|25\s*%/i.test(panelBody)) fail(`${label}_panel_line2`, panelBody.slice(0, 120));
   else pass(`${label}_panel_line2`, "close25");
 
+  const simChip = await page.locator("#hlmDataSourceChip").isVisible().catch(() => false);
+  if (!simChip) fail(`${label}_simulation_chip`, "missing");
+  else pass(`${label}_simulation_chip`, "SIMULATION");
+  const longSize = await page.locator("#hlmLongSize").innerText();
+  if (!/10000/.test(longSize)) fail(`${label}_position_long_size`, longSize);
+  else pass(`${label}_position_long_size`, longSize.trim());
+  const hedgePct = await page.locator("#hlmHedgePct").innerText();
+  if (!/50\s*%/.test(hedgePct)) fail(`${label}_position_hedge_ratio`, hedgePct);
+  else pass(`${label}_position_hedge_ratio`, hedgePct.trim());
+
   const handle = page.locator("#hlmPanelDragHandle");
   const hb = await handle.boundingBox();
   if (hb) {

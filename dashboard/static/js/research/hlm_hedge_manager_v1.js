@@ -148,7 +148,29 @@
       symEl.title = setup ? "Setup: " + setup : "";
     }
     $("hlmPanelMode").textContent = data.mode || "DRAFT";
+    const simChip = $("hlmDataSourceChip");
+    if (simChip) {
+      const sim = data.simulation === true || data.data_source === "SIMULATION";
+      simChip.hidden = !sim;
+      simChip.textContent = sim ? "SIMULATION" : "";
+    }
+    const biasEl = $("hlmBias");
+    const markEl = $("hlmMarkPrice");
+    const snapSt = $("hlmSnapshotStatus");
+    if (biasEl) biasEl.textContent = data.bias ? String(data.bias).toUpperCase() : "—";
     const pos = data.position || {};
+    if (markEl) {
+      markEl.textContent =
+        pos.mark_price != null && pos.mark_price !== ""
+          ? fmtPrice(pos.mark_price, sym)
+          : "—";
+    }
+    if (snapSt) {
+      snapSt.textContent =
+        data.snapshot_status != null && data.snapshot_status !== ""
+          ? String(data.snapshot_status)
+          : "—";
+    }
     $("hlmLongSize").textContent = fmtMaybe(pos.long_size);
     $("hlmShortSize").textContent = fmtMaybe(pos.short_size);
     const longEntry = $("hlmLongEntry");

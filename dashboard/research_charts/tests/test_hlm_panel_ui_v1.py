@@ -18,6 +18,8 @@ def test_panel_html_has_compact_layout():
     assert "hlm-quick-grid" in src
     assert "hlmPanelResize" in src
     assert "hlmLongEntry" in src
+    assert "hlmDataSourceChip" in src
+    assert "hlmSnapshotStatus" in src
     assert "hlmPanelSetup" not in src
 
 

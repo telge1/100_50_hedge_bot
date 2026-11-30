@@ -1154,6 +1154,28 @@ body.research-multi-manual .trp-exact-origin-focus-pane {
     border-radius: 4px;
     padding: 2px 6px;
 }
+.hlm-sim-chip {
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: #7dd3fc;
+    border: 1px solid rgba(125, 211, 252, 0.4);
+    border-radius: 4px;
+    padding: 2px 6px;
+}
+.hlm-snapshot-meta {
+    display: grid;
+    grid-template-columns: auto 1fr auto 1fr auto 1fr;
+    gap: 4px 8px;
+    font-size: 11px;
+    color: #94a3b8;
+    margin-bottom: 8px;
+    align-items: center;
+}
+.hlm-snapshot-meta span:nth-child(2n) {
+    color: #e2e8f0;
+    font-weight: 600;
+}
 .hlm-manager-body {
     flex: 1 1 auto;
     min-height: 0;

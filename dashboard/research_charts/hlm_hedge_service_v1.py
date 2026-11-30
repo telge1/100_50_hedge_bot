@@ -120,10 +120,13 @@ def list_hedge_lines(session: Any, *, symbol: str) -> list[dict[str, Any]]:
 
 
 def hlm_status(session: Any, *, symbol: str) -> dict[str, Any]:
+    from . import hlm_dev_runtime_v1 as hlm_dev
+    from .hlm_position_simulation_v1 import apply_snapshot_to_hlm_status, resolve_simulation_snapshot
+
     sym = str(symbol or "").strip().upper()
     setup_id = setup_id_for_symbol(sym)
     lines = list_hedge_lines(session, symbol=sym) if sym else []
-    return {
+    base = {
         "preview": True,
         "order_execution_disabled": True,
         "symbol": sym,
@@ -138,6 +141,8 @@ def hlm_status(session: Any, *, symbol: str) -> dict[str, Any]:
             "short_size": None,
             "short_entry_avg": None,
             "net_exposure": None,
+            "mark_price": None,
+            "original_main_qty": None,
         },
         "pnl": {
             "long_pnl": None,
@@ -147,4 +152,13 @@ def hlm_status(session: Any, *, symbol: str) -> dict[str, Any]:
             "total_net_pnl": None,
             "break_even": None,
         },
+        "position_snapshot": None,
+        "data_source": None,
+        "bias": None,
+        "snapshot_status": None,
+        "simulation": False,
     }
+    if hlm_dev.dev_mode_enabled():
+        snap = resolve_simulation_snapshot(symbol=sym, hedge_setup_id=setup_id)
+        return apply_snapshot_to_hlm_status(base, snap)
+    return base
