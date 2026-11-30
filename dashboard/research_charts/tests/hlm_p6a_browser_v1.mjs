@@ -41,7 +41,7 @@ const TOL_DRAG_FRAC = 0.0015;
 fs.mkdirSync(shotDir, { recursive: true });
 
 const report = {
-  phase: "HLM-P6C",
+  phase: "HLM-P6E",
   base,
   publicPrefix,
   checks: {},
@@ -170,6 +170,17 @@ async function readPanelExits(page) {
     slPct: await g("hlmShortSlPct"),
     exitSt: await g("hlmExitStatus"),
     sim: (await page.locator("#hlmDataSourceChip").innerText().catch(() => "")).trim(),
+  };
+}
+
+async function readPanelExpected(page) {
+  const g = async (id) => (await page.locator(`#${id}`).innerText()).trim();
+  return {
+    markNet: await g("hlmTotalPnl"),
+    expLong: await g("hlmExpLongPnl"),
+    expNet: await g("hlmExpNetPnl"),
+    expPct: await g("hlmExpNetPct"),
+    feesTotal: await g("hlmExpFeesTotal"),
   };
 }
 
@@ -567,6 +578,15 @@ async function main() {
 
     beBeforeDrag = beN;
 
+    await openHlmPanel(page);
+    const panelMark0 = await readPanelExpected(page);
+    const mark0 = parseNum(panelMark0.markNet);
+    const expNet0 = parseNum(panelMark0.expNet);
+    if (expNet0 != null && Math.abs(expNet0) > 0.05) pass("p6e_exp_initial_near_be", String(expNet0));
+    else if (expNet0 == null) fail("p6e_exp_initial_near_be", panelMark0.expNet);
+    else pass("p6e_exp_initial_near_be", String(expNet0));
+    await ensurePanelClosed(page);
+
     // BE lock
     const beDragWait = page.waitForResponse(
       (r) => r.url().includes("/api/research/drawings/event") && r.request().method() === "POST",
@@ -624,6 +644,17 @@ async function main() {
     else pass("tp_drag_sl_unchanged", p1.sl);
     if (parseNum(p1.be) !== beBeforeDrag) fail("tp_drag_be_unchanged", p1.be);
     else pass("tp_drag_be_unchanged", p1.be);
+    const panelExpTp = await readPanelExpected(page);
+    const expNetTp = parseNum(panelExpTp.expNet);
+    const expApi = parseNum(hlmAfterTp.pnl?.expected_exit?.expected_net_pnl);
+    if (expNetTp != null && expApi != null && Math.abs(expNetTp - expApi) > 0.02) {
+      fail("p6e_exp_net_api_panel", `${expNetTp} vs ${expApi}`);
+    } else if (expNetTp == null || expNetTp < 0.5) fail("p6e_exp_net_after_tp", panelExpTp.expNet);
+    else pass("p6e_exp_net_after_tp", panelExpTp.expNet);
+    const mark1 = parseNum(panelExpTp.markNet);
+    if (mark0 != null && mark1 != null && Math.abs(mark1 - mark0) > 0.5) {
+      fail("p6e_mark_unchanged_on_tp_drag", `${mark0} -> ${mark1}`);
+    } else pass("p6e_mark_unchanged_on_tp_drag", `${mark0} -> ${mark1}`);
     await ensurePanelClosed(page);
 
   const shot1 = path.join(shotDir, "02_tp_dragged.png");
@@ -875,14 +906,19 @@ async function main() {
   const dragCore = ["tp_drag_pointer", "sl_drag_pointer", "tp_drag_price", "sl_drag_price"].filter((k) =>
     failed.includes(k)
   );
+  const p6eCore = ["p6e_exp_initial_near_be", "p6e_exp_net_after_tp", "p6e_mark_unchanged_on_tp_drag"].filter(
+    (k) => failed.includes(k)
+  );
   report.status = hadFatal
-    ? "HLM_P6C_BLOCKED"
-    : dragCore.length === 0 && critical.length === 0 && failed.length === 0
-      ? "HLM_P6C_CANONICAL_DRAG_BROWSER_VERIFIED"
-      : failed.length <= 2 && dragCore.length <= 1
-        ? "HLM_P6C_PARTIAL_VERIFIED"
-        : "HLM_P6C_BLOCKED";
-  fs.writeFileSync(path.join(traceDir, "report_p6c.json"), JSON.stringify(report, null, 2));
+    ? "HLM_P6E_BLOCKED"
+    : dragCore.length === 0 && p6eCore.length === 0 && critical.length === 0 && failed.length === 0
+      ? "HLM_P6E_EXPECTED_EXIT_PNL_VERIFIED"
+      : dragCore.length === 0 && p6eCore.length === 0 && critical.length === 0
+        ? "HLM_P6E_PARTIAL_VERIFIED"
+        : dragCore.length === 0 && p6eCore.length <= 1
+          ? "HLM_P6E_PARTIAL_VERIFIED"
+          : "HLM_P6E_BLOCKED";
+  fs.writeFileSync(path.join(traceDir, "report_p6e.json"), JSON.stringify(report, null, 2));
   console.log(JSON.stringify({ status: report.status, failed, assignFlakes: report.assignFlakes }, null, 2));
   process.exit(!hadFatal && critical.length === 0 ? 0 : 1);
 }

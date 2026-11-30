@@ -122,6 +122,44 @@
     }
   }
 
+  function fmtPnl2(val) {
+    const n = Number(val);
+    return Number.isFinite(n) ? n.toFixed(2) : String(val);
+  }
+
+  function fmtFee4(val) {
+    const n = Number(val);
+    return Number.isFinite(n) ? n.toFixed(4) : String(val);
+  }
+
+  function fmtPct2(val) {
+    const n = Number(val);
+    return Number.isFinite(n) ? n.toFixed(2) + " %" : String(val);
+  }
+
+  function setPnlElFmt(el, val, fmt) {
+    if (!el) return;
+    if (val == null || val === "") {
+      el.textContent = "—";
+      el.classList.remove("hlm-pnl-pos", "hlm-pnl-neg");
+      return;
+    }
+    const n = Number(val);
+    el.textContent = fmt ? fmt(val) : String(val);
+    el.classList.remove("hlm-pnl-pos", "hlm-pnl-neg");
+    if (Number.isFinite(n)) {
+      if (n > 0) el.classList.add("hlm-pnl-pos");
+      else if (n < 0) el.classList.add("hlm-pnl-neg");
+    }
+  }
+
+  function setFeeEl(el, val) {
+    setPnlElFmt(el, val, fmtFee4);
+    if (el && val != null && val !== "" && el.textContent !== "—") {
+      el.classList.add("hlm-pnl-neg");
+    }
+  }
+
   function compactLineLabel(row) {
     const action = row.hedge_action;
     return HLM_SHORT_LABELS[action] || row.action_label || action || "—";
@@ -190,12 +228,37 @@
       meter.style.width = w + "%";
     }
     const pnl = data.pnl || {};
-    setPnlEl($("hlmLongPnl"), pnl.long_pnl);
-    setPnlEl($("hlmShortPnl"), pnl.short_pnl);
-    setPnlEl($("hlmHedgePnl"), pnl.realized_hedge_pnl);
-    setPnlEl($("hlmFeesPaid"), pnl.fees_paid);
-    setPnlEl($("hlmFeesExit"), pnl.fees_exit_expected);
-    setPnlEl($("hlmTotalPnl"), pnl.combined_net_at_mark != null ? pnl.combined_net_at_mark : pnl.total_net_pnl);
+    setPnlElFmt($("hlmLongPnl"), pnl.long_pnl, fmtPnl2);
+    setPnlElFmt($("hlmShortPnl"), pnl.short_pnl, fmtPnl2);
+    setPnlElFmt($("hlmHedgePnl"), pnl.realized_hedge_pnl, fmtPnl2);
+    setFeeEl($("hlmFeesPaid"), pnl.fees_paid);
+    setFeeEl($("hlmFeesExit"), pnl.fees_exit_expected);
+    setPnlElFmt(
+      $("hlmTotalPnl"),
+      pnl.combined_net_at_mark != null ? pnl.combined_net_at_mark : pnl.total_net_pnl,
+      fmtPnl2
+    );
+    const exp = pnl.expected_exit || {};
+    setPnlElFmt($("hlmExpLongPnl"), exp.long_exit_pnl, fmtPnl2);
+    setPnlElFmt($("hlmExpShortPnl"), exp.short_exit_pnl, fmtPnl2);
+    setFeeEl($("hlmExpFeesTotal"), exp.fees_total);
+    setPnlElFmt($("hlmExpNetPnl"), exp.expected_net_pnl, fmtPnl2);
+    const expPctEl = $("hlmExpNetPct");
+    if (expPctEl) {
+      if (exp.expected_net_pct_long_notional != null && exp.expected_net_pct_long_notional !== "") {
+        expPctEl.textContent = fmtPct2(exp.expected_net_pct_long_notional);
+        expPctEl.title = "Bezug: Long Entry Notional (Größe × Ø Entry)";
+        const pn = Number(exp.expected_net_pct_long_notional);
+        expPctEl.classList.remove("hlm-pnl-pos", "hlm-pnl-neg");
+        if (Number.isFinite(pn)) {
+          if (pn > 0) expPctEl.classList.add("hlm-pnl-pos");
+          else if (pn < 0) expPctEl.classList.add("hlm-pnl-neg");
+        }
+      } else {
+        expPctEl.textContent = "—";
+        expPctEl.classList.remove("hlm-pnl-pos", "hlm-pnl-neg");
+      }
+    }
     const ex = data.exit_levels || {};
     const exitSt = $("hlmExitStatus");
     if (exitSt) exitSt.textContent = ex.exit_status ? String(ex.exit_status) : "—";

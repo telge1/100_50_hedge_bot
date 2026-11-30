@@ -1229,6 +1229,16 @@ body.research-multi-manual .trp-exact-origin-focus-pane {
     color: #8b93a7;
     font-size: 11px;
 }
+.hlm-section-hint {
+  margin: 0 0 8px;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.hlm-expected-exit-section h3 {
+  color: #93c5fd;
+}
+
 .hlm-section h3 {
     margin: 6px 0 4px;
     font-size: 10px;

@@ -116,7 +116,9 @@ def sync_exit_levels(status: dict[str, Any]) -> dict[str, Any]:
         "applied_revision": state.applied_revision,
         "selected_exit": state.selected_exit,
     }
-    return out
+    from .hlm_expected_exit_pnl_v1 import enrich_status_with_expected_exit_pnl
+
+    return enrich_status_with_expected_exit_pnl(out)
 
 
 def build_exit_overlays_for_symbol(symbol: str, status: dict[str, Any]) -> list[dict[str, Any]]:
