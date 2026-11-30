@@ -3071,6 +3071,16 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
             "panel": load_panel_state(),
         }
 
+    @router.get("/api/research/hlm/instrument")
+    async def api_hlm_instrument(
+        user: dict = Depends(require_auth),
+        symbol: str = Query(...),
+    ):
+        from .hlm_instrument_precision_v1 import instrument_for_status
+
+        sym = str(symbol or "").strip().upper()
+        return {"success": True, **instrument_for_status(sym)}
+
     @router.post("/api/research/hlm/hedge/assign")
     async def api_hlm_hedge_assign(
         user: dict = Depends(require_auth),

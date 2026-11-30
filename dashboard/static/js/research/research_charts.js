@@ -245,6 +245,43 @@
     return pane ? paneSymbol(pane) : String(state.symbol || "").toUpperCase();
   }
 
+  const instrumentBySymbol = Object.create(null);
+
+  function cacheInstrumentFromPayload(data) {
+    if (!data) return;
+    const inst = data.instrument;
+    if (!inst || inst.status !== "ok") return;
+    const sym = String(inst.symbol || data.symbol || "").toUpperCase();
+    if (sym) instrumentBySymbol[sym] = inst;
+  }
+
+  function tickDecimalPlaces(tick) {
+    const t = Number(tick);
+    if (!Number.isFinite(t) || t <= 0) return 6;
+    const s = t.toFixed(18).replace(/0+$/, "").replace(/\.$/, "");
+    const dot = s.indexOf(".");
+    return dot < 0 ? 0 : s.length - dot - 1;
+  }
+
+  function roundPriceToTick(price, sym) {
+    const meta = instrumentBySymbol[String(sym || "").toUpperCase()];
+    if (!meta || meta.tick_size == null) return null;
+    const ts = Number(meta.tick_size);
+    const px = Number(price);
+    if (!Number.isFinite(px) || !Number.isFinite(ts) || ts <= 0) return null;
+    const dec = tickDecimalPlaces(ts);
+    const stepped = Math.round(Math.round(px / ts) * ts * Math.pow(10, dec)) / Math.pow(10, dec);
+    return stepped;
+  }
+
+  function formatTradePrice(price, sym) {
+    const meta = instrumentBySymbol[String(sym || "").toUpperCase()];
+    if (!meta || meta.tick_size == null) return null;
+    const n = Number(price);
+    if (!Number.isFinite(n)) return null;
+    return n.toFixed(tickDecimalPlaces(Number(meta.tick_size)));
+  }
+
   function inferPricePrecisionFromValue(price) {
     const maxAbs = Math.abs(Number(price));
     if (!Number.isFinite(maxAbs)) return 6;
@@ -267,6 +304,7 @@
 
   function formatDisplayPriceForSymbol(price, sym) {
     const target = String(sym || hlmFocusSymbol() || "").toUpperCase();
+    const tradeFmt = formatTradePrice(price, target);
     let best = null;
     PANE_IDS.forEach(function (pid) {
       const pane = state.panes[pid];
@@ -281,13 +319,13 @@
     }
     if (best) {
       const s = best.formatDisplayPrice(price);
-      const need = formatPriceFixed(price);
+      const need = tradeFmt || formatPriceFixed(price);
       if (s && need && s !== need) {
         if (s.length < need.length - 1) return need;
       }
-      if (s) return s;
+      if (s) return tradeFmt || s;
     }
-    return formatPriceFixed(price);
+  return tradeFmt || formatPriceFixed(price);
   }
 
   function focusPaneForSymbol(sym) {
@@ -9608,10 +9646,27 @@
       openPositionModal();
       return;
     }
+    const isHlmExitDrag =
+      data.type === "drag" && String(data.overlay_id || "").indexOf("hlm-exit:") === 0;
     const wsBody = await sendJson("/api/research/drawings/event", "POST", data);
+    if (isHlmExitDrag && (!wsBody || !wsBody.hlm || wsBody.success === false)) {
+      setStatus(
+        "HLM Exit: Preis konnte nicht gespeichert werden — Chart wird neu synchronisiert.",
+        "error"
+      );
+      applyWorkspace(wsBody || {});
+      await refreshOverlaysVisible();
+      if (window.HlmHedgeManager && window.HlmHedgeManager.refresh) {
+        await window.HlmHedgeManager.refresh(paneSymbol(pane));
+      }
+      return;
+    }
     applyWorkspace(wsBody);
-    if (wsBody && wsBody.hlm && typeof window.__hlmRenderFromStatus === "function") {
-      window.__hlmRenderFromStatus(wsBody.hlm);
+    if (wsBody && wsBody.hlm) {
+      cacheInstrumentFromPayload(wsBody.hlm);
+      if (typeof window.__hlmRenderFromStatus === "function") {
+        window.__hlmRenderFromStatus(wsBody.hlm);
+      }
     }
     if (data.type !== "point" || (state.workspace && !state.workspace.pending)) {
       deactivateToolsLocal();
@@ -14275,6 +14330,9 @@
   window.__researchFormatDisplayPrice = formatDisplayPriceForSymbol;
   window.__researchFormatPriceFixed = formatPriceFixed;
   window.__researchInferPricePrecision = inferPricePrecisionFromValue;
+  window.__researchRoundPriceToTick = roundPriceToTick;
+  window.__researchFormatTradePrice = formatTradePrice;
+  window.__researchCacheInstrument = cacheInstrumentFromPayload;
   window.__researchFocusPaneForSymbol = focusPaneForSymbol;
 
   window.__researchDeleteDrawingAt = async function (blob, paneId) {

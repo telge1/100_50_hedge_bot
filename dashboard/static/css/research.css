@@ -1238,6 +1238,27 @@ body.research-multi-manual .trp-exact-origin-focus-pane {
 .hlm-expected-exit-section h3 {
   color: #93c5fd;
 }
+.hlm-expected-exit-prominent {
+  border: 1px solid #2a3f5f;
+  background: rgba(30, 58, 95, 0.22);
+  border-radius: 6px;
+  padding: 2px 6px 6px;
+}
+.hlm-expected-exit-prominent .hlm-pnl-total {
+  font-size: 13px;
+  font-weight: 700;
+}
+.hlm-exit-levels-section .hlm-be-val {
+  font-weight: 600;
+}
+.hlm-mark-pnl-compact h3 {
+  font-size: 9px;
+  margin-top: 4px;
+}
+.hlm-mark-grid {
+  font-size: 10px;
+  gap: 2px 8px;
+}
 
 .hlm-section h3 {
     margin: 6px 0 4px;

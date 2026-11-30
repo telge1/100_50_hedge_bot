@@ -6,7 +6,7 @@
     <title>Research Charts - Multi-Symbol Hedge Bot</title>
     {% set dp = dash_prefix or '' %}
     <link rel="stylesheet" href="{{ dp }}/static/css/style.css">
-    <link rel="stylesheet" href="{{ dp }}/static/css/research.css?v=hlm-p6e-panel-v1">
+    <link rel="stylesheet" href="{{ dp }}/static/css/research.css?v=hlm-p6f-exit-sync-v1">
 </head>
 <body>
     <script>window.DASH_URL_PREFIX = {{ (dash_prefix or '')|tojson }};</script>
@@ -290,17 +290,9 @@
                             <div class="hlm-meter-fill" id="hlmHedgeMeter" style="width:0%"></div>
                         </div>
                     </div>
-                    <section class="hlm-section hlm-pnl-section">
-                        <h3>Aktueller P&amp;L (Markpreis)</h3>
-                        <p class="hlm-muted hlm-section-hint">Unrealisiert am letzten Mark-Preis; unabhängig von TP/SL-Linien.</p>
-                        <div class="hlm-pnl-grid">
-                            <span>Long P&amp;L</span><span id="hlmLongPnl" class="hlm-pnl-val">—</span>
-                            <span>Short P&amp;L</span><span id="hlmShortPnl" class="hlm-pnl-val">—</span>
-                            <span>Realis. Hedge</span><span id="hlmHedgePnl" class="hlm-pnl-val">—</span>
-                            <span>Geb. bisher</span><span id="hlmFeesPaid" class="hlm-pnl-val">—</span>
-                            <span>Geb. Exit (BE)</span><span id="hlmFeesExit" class="hlm-pnl-val">—</span>
-                            <span class="hlm-pnl-total-label">Netto am Mark</span>
-                            <span id="hlmTotalPnl" class="hlm-pnl-total">—</span>
+                    <section class="hlm-section hlm-pnl-section hlm-exit-levels-section">
+                        <h3>Exit-Level &amp; Break-Even</h3>
+                        <div class="hlm-pnl-grid hlm-exit-grid">
                             <span>Combined BE</span><span id="hlmBreakEven" class="hlm-pnl-val hlm-be-val">—</span>
                             <span>Long TP</span><span id="hlmLongTpPrice" class="hlm-pnl-val">—</span>
                             <span>Long TP Δ BE</span><span id="hlmLongTpPct" class="hlm-pnl-val">—</span>
@@ -309,7 +301,7 @@
                             <span>Exit-Level</span><span id="hlmExitStatus" class="hlm-pnl-val">—</span>
                         </div>
                     </section>
-                    <section class="hlm-section hlm-pnl-section hlm-expected-exit-section">
+                    <section class="hlm-section hlm-pnl-section hlm-expected-exit-section hlm-expected-exit-prominent">
                         <h3>Expected Exit P&amp;L</h3>
                         <p class="hlm-muted hlm-section-hint">Simulation bei Ausführung an gesetzten TP/SL — kein Fill-/Slippage-Garant.</p>
                         <div class="hlm-pnl-grid">
@@ -320,6 +312,18 @@
                             <span id="hlmExpNetPnl" class="hlm-pnl-total">—</span>
                             <span>Expected Net %</span>
                             <span id="hlmExpNetPct" class="hlm-pnl-val" title="Bezug: Long Entry Notional (Größe × Ø Entry)">—</span>
+                        </div>
+                    </section>
+                    <section class="hlm-section hlm-pnl-section hlm-mark-pnl-compact">
+                        <h3>Aktueller P&amp;L (Mark)</h3>
+                        <div class="hlm-pnl-grid hlm-mark-grid">
+                            <span>Long</span><span id="hlmLongPnl" class="hlm-pnl-val">—</span>
+                            <span>Short</span><span id="hlmShortPnl" class="hlm-pnl-val">—</span>
+                            <span>Netto</span><span id="hlmTotalPnl" class="hlm-pnl-val">—</span>
+                            <span>Hedge</span><span id="hlmHedgePnl" class="hlm-pnl-val">—</span>
+                            <span class="hlm-muted hlm-span-2">Geb. bisher / BE-Exit (kompakt)</span>
+                            <span id="hlmFeesPaid" class="hlm-pnl-val">—</span>
+                            <span id="hlmFeesExit" class="hlm-pnl-val">—</span>
                         </div>
                     </section>
                     <section class="hlm-section">
@@ -872,8 +876,8 @@
     <script src="{{ dp }}/static/js/research/mc_load_diag_v1.js?v=mc-load-p4i-v1"></script>
     <script src="{{ dp }}/static/js/research/research_orderbook_guard_v1.js?v=ob-guard-v1"></script>
     <script src="{{ dp }}/static/js/research/price_alert_chart.js?v=mc-alert-p2-v1"></script>
-    <script src="{{ dp }}/static/js/research/research_charts.js?v=hlm-p6e-ui-price-fmt-v1"></script>
-    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-p6e-ui-price-fmt-v1"></script>
+    <script src="{{ dp }}/static/js/research/research_charts.js?v=hlm-p6f-exit-sync-v1"></script>
+    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-p6f-exit-sync-v1"></script>
     <script src="{{ dp }}/static/js/dashboard.js"></script>
 </body>
 </html>

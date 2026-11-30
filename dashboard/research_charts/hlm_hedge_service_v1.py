@@ -166,6 +166,9 @@ def hlm_status(session: Any, *, symbol: str) -> dict[str, Any]:
         merged = apply_snapshot_to_hlm_status(base, snap)
         merged = enrich_status_with_combined_be(merged, snap)
         from .hlm_exit_service_v1 import sync_exit_levels
+        from .hlm_instrument_precision_v1 import instrument_for_status
 
-        return sync_exit_levels(merged)
+        out = sync_exit_levels(merged)
+        out["instrument"] = instrument_for_status(sym)
+        return out
     return base

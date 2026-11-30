@@ -8,6 +8,7 @@ from typing import Any
 from . import hlm_dev_runtime_v1 as hlm_dev
 from .hlm_exit_overlays_v1 import build_exit_overlay_payloads, overlay_id
 from .hlm_exit_state_v1 import HlmExitLevelState, distance_pct, load_exit_state, save_exit_state
+from .hlm_instrument_precision_v1 import format_be_display_price, format_trade_price, round_trade_price
 
 
 def _short_open(status: dict[str, Any]) -> bool:
@@ -97,12 +98,20 @@ def sync_exit_levels(status: dict[str, Any]) -> dict[str, Any]:
         if state.short_sl_price is None and short_open:
             state.short_sl_price = be_price
             save_exit_state(state)
+    def _fmt_exit(px: Decimal | None) -> str | None:
+        if px is None:
+            return None
+        try:
+            return format_trade_price(sym, px)
+        except ValueError:
+            return format(px, "f")
+
     out["exit_levels"] = {
         "exit_status": "SIMULATION",
         "hedge_setup_id": setup,
         "symbol": sym,
-        "long_tp_price": format(state.long_tp_price, "f") if state.long_tp_price else None,
-        "short_sl_price": format(state.short_sl_price, "f") if state.short_sl_price else None,
+        "long_tp_price": _fmt_exit(state.long_tp_price),
+        "short_sl_price": _fmt_exit(state.short_sl_price),
         "long_tp_distance_pct": (
             format(distance_pct(state.long_tp_price, be_price), "f")
             if distance_pct(state.long_tp_price, be_price) is not None
@@ -136,10 +145,11 @@ def build_exit_overlays_for_symbol(symbol: str, status: dict[str, Any]) -> list[
     long_tp = exits.get("long_tp_price")
     short_sl = exits.get("short_sl_price")
     short_open = _short_open(status)
+    be_disp = format_be_display_price(sym, be_price) or be_price
     return build_exit_overlay_payloads(
         hedge_setup_id=setup,
         symbol=sym,
-        combined_be_price=be_price,
+        combined_be_price=str(be_disp),
         long_tp_price=str(long_tp) if long_tp else None,
         short_sl_price=str(short_sl) if short_sl else None,
         short_open=short_open,
@@ -204,11 +214,32 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
     if kind == "drag" and exit_kind in ("long_tp", "short_sl"):
         price = body.get("price")
         if price is None:
-            return workspace.snapshot()
-        px = Decimal(str(price))
+            return {
+                "success": False,
+                "error": "exit_drag_missing_price",
+                "hlm": st,
+                **workspace.snapshot(),
+            }
+        try:
+            px = round_trade_price(sym, price)
+        except ValueError:
+            return {
+                "success": False,
+                "error": "instrument_meta_missing",
+                "hlm": st,
+                **workspace.snapshot(),
+            }
         state = load_exit_state(setup_id, symbol=sym)
         if not state:
-            return workspace.snapshot()
+            sync_exit_levels(hlm_status(workspace, symbol=sym))
+            state = load_exit_state(setup_id, symbol=sym)
+        if not state:
+            return {
+                "success": False,
+                "error": "exit_state_unavailable",
+                "hlm": st,
+                **workspace.snapshot(),
+            }
         if exit_kind == "long_tp":
             state = HlmExitLevelState(
                 hedge_setup_id=setup_id,

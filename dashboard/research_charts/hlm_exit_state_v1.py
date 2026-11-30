@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
 
@@ -85,4 +85,5 @@ def save_exit_state(state: HlmExitLevelState) -> HlmExitLevelState:
 def distance_pct(exit_price: Decimal | None, be_price: Decimal | None) -> Decimal | None:
     if exit_price is None or be_price is None or be_price <= 0:
         return None
-    return ((exit_price / be_price) - Decimal("1")) * Decimal("100")
+    pct = ((exit_price / be_price) - Decimal("1")) * Decimal("100")
+    return pct.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)

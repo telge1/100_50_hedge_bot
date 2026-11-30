@@ -150,6 +150,12 @@
     return Number.isFinite(n) ? n.toFixed(2) + " %" : String(val);
   }
 
+  function fmtPctSigned(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return "—";
+    return (n >= 0 ? "+" : "") + n.toFixed(2) + " %";
+  }
+
   function setPnlElFmt(el, val, fmt) {
     if (!el) return;
     if (val == null || val === "") {
@@ -191,6 +197,9 @@
   function renderPanel(data) {
     const panel = $("hlmManagerPanel");
     if (!panel || !data) return;
+    if (typeof window.__researchCacheInstrument === "function") {
+      window.__researchCacheInstrument(data);
+    }
     const sym = (data.symbol || focusSymbol() || "—").toUpperCase();
     const symEl = $("hlmPanelSymbol");
     if (symEl) {
@@ -284,13 +293,13 @@
     if (tpPct) {
       tpPct.textContent =
         ex.long_tp_distance_pct != null && ex.long_tp_distance_pct !== ""
-          ? (Number(ex.long_tp_distance_pct) >= 0 ? "+" : "") + String(ex.long_tp_distance_pct) + " %"
+          ? fmtPctSigned(ex.long_tp_distance_pct)
           : "—";
     }
     if (slPct) {
       slPct.textContent =
         ex.short_sl_distance_pct != null && ex.short_sl_distance_pct !== ""
-          ? (Number(ex.short_sl_distance_pct) >= 0 ? "+" : "") + String(ex.short_sl_distance_pct) + " %"
+          ? fmtPctSigned(ex.short_sl_distance_pct)
           : "—";
     }
     const beEl = $("hlmBreakEven");

@@ -45,7 +45,7 @@ def build_exit_overlay_payloads(
             "symbol": sym,
             "price": float(price),
             "label_text": label,
-            "axis_price_label": price,
+            "axis_price_label": str(price),
             "style": {
                 "color": color,
                 "width": 2 if kind != "combined_be" else 2,

@@ -7268,10 +7268,21 @@
     if (dragState.kind === "horizontal") {
       const price = candleSeries.coordinateToPrice(xy.y);
       if (price == null || Number.isNaN(price)) return;
-      rec.payload.price = price;
-      if (rec.payload.axis_price_label != null) {
+      const sym = String((rec.payload.symbol || window.__researchHlmFocusSymbol && window.__researchHlmFocusSymbol()) || "").toUpperCase();
+      let nextPrice = Number(price);
+      if (isHlmExitOverlay(rec.payload) && sym) {
+        if (typeof window.__researchRoundPriceToTick === "function") {
+          const rounded = window.__researchRoundPriceToTick(nextPrice, sym);
+          if (rounded != null) nextPrice = rounded;
+        }
+        if (typeof window.__researchFormatTradePrice === "function") {
+          const label = window.__researchFormatTradePrice(nextPrice, sym);
+          if (label) rec.payload.axis_price_label = label;
+        }
+      } else if (rec.payload.axis_price_label != null) {
         rec.payload.axis_price_label = String(price);
       }
+      rec.payload.price = nextPrice;
       renderHorizontal(rec);
       if (window.__HLM_EXIT_DRAG_DEBUG && isHlmExitOverlay(rec.payload)) {
         try {
@@ -7413,6 +7424,23 @@
         event.position_notional = payload.position_notional;
         event.price = payload.entry_price;
         event.time = payload.end_timestamp;
+      }
+      if (isHlmExitOverlay(payload)) {
+        const hk = hlmExitKind(payload);
+        if ((hk === "long_tp" || hk === "short_sl") && event.price != null) {
+          const sym = String((payload.symbol || window.__researchHlmFocusSymbol && window.__researchHlmFocusSymbol()) || "").toUpperCase();
+          if (sym && typeof window.__researchRoundPriceToTick === "function") {
+            const rounded = window.__researchRoundPriceToTick(event.price, sym);
+            if (rounded != null) {
+              event.price = rounded;
+              payload.price = rounded;
+              if (typeof window.__researchFormatTradePrice === "function") {
+                const label = window.__researchFormatTradePrice(rounded, sym);
+                if (label) payload.axis_price_label = label;
+              }
+            }
+          }
+        }
       }
       if (window.__HLM_EXIT_DRAG_DEBUG && isHlmExitOverlay(payload)) {
         try {
