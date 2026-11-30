@@ -135,8 +135,9 @@ def test_hlm_status_wires_simulation(dev_env, monkeypatch):
     assert st["data_source"] == "SIMULATION"
     assert st["position"]["long_size"] == "10000"
     assert st["pnl"]["long_pnl"] == "-30.000000"
-    assert st["pnl"]["break_even"] is None
-    assert st["pnl"]["realized_hedge_pnl"] is None
+    assert st["pnl"]["break_even"] is not None
+    assert st["combined_be"]["calculation_status"] == "ok"
+    assert st["pnl"]["realized_hedge_pnl"] in ("0", "0.00000000")
 
 
 def test_simulation_module_has_no_exchange_imports():

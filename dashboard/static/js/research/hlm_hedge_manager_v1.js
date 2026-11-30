@@ -193,9 +193,21 @@
     setPnlEl($("hlmLongPnl"), pnl.long_pnl);
     setPnlEl($("hlmShortPnl"), pnl.short_pnl);
     setPnlEl($("hlmHedgePnl"), pnl.realized_hedge_pnl);
-    setPnlEl($("hlmFees"), pnl.fees_funding);
-    setPnlEl($("hlmTotalPnl"), pnl.total_net_pnl);
-    setPnlEl($("hlmBreakEven"), pnl.break_even);
+    setPnlEl($("hlmFeesPaid"), pnl.fees_paid);
+    setPnlEl($("hlmFeesExit"), pnl.fees_exit_expected);
+    setPnlEl($("hlmTotalPnl"), pnl.combined_net_at_mark != null ? pnl.combined_net_at_mark : pnl.total_net_pnl);
+    const beEl = $("hlmBreakEven");
+    if (beEl) {
+      const bev = pnl.break_even;
+      if (bev == null || bev === "") {
+        beEl.textContent = "n/v";
+        beEl.classList.remove("hlm-pnl-pos", "hlm-pnl-neg");
+      } else {
+        beEl.textContent = fmtPrice(bev, sym);
+        beEl.classList.remove("hlm-pnl-pos", "hlm-pnl-neg");
+        beEl.classList.add("hlm-be-val");
+      }
+    }
     const list = $("hlmLinesList");
     if (!list) return;
     list.innerHTML = "";

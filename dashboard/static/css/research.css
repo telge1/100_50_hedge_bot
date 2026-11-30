@@ -1176,6 +1176,10 @@ body.research-multi-manual .trp-exact-origin-focus-pane {
     color: #e2e8f0;
     font-weight: 600;
 }
+.hlm-be-val {
+    color: #60a5fa !important;
+    font-weight: 700;
+}
 .hlm-manager-body {
     flex: 1 1 auto;
     min-height: 0;

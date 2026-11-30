@@ -217,6 +217,12 @@ async function runFlow(page, context, opts) {
   const hedgePct = await page.locator("#hlmHedgePct").innerText();
   if (!/50\s*%/.test(hedgePct)) fail(`${label}_position_hedge_ratio`, hedgePct);
   else pass(`${label}_position_hedge_ratio`, hedgePct.trim());
+  const beTxt = await page.locator("#hlmBreakEven").innerText();
+  if (!/0\.062/.test(beTxt)) fail(`${label}_combined_be`, beTxt);
+  else pass(`${label}_combined_be`, beTxt.trim());
+  const feesPaid = await page.locator("#hlmFeesPaid").innerText();
+  if (feesPaid === "—" || feesPaid === "n/v") fail(`${label}_fees_paid`, feesPaid);
+  else pass(`${label}_fees_paid`, feesPaid.trim());
 
   const handle = page.locator("#hlmPanelDragHandle");
   const hb = await handle.boundingBox();

@@ -121,8 +121,6 @@ def list_hedge_lines(session: Any, *, symbol: str) -> list[dict[str, Any]]:
 
 def hlm_status(session: Any, *, symbol: str) -> dict[str, Any]:
     from . import hlm_dev_runtime_v1 as hlm_dev
-    from .hlm_position_simulation_v1 import apply_snapshot_to_hlm_status, resolve_simulation_snapshot
-
     sym = str(symbol or "").strip().upper()
     setup_id = setup_id_for_symbol(sym)
     lines = list_hedge_lines(session, symbol=sym) if sym else []
@@ -159,6 +157,10 @@ def hlm_status(session: Any, *, symbol: str) -> dict[str, Any]:
         "simulation": False,
     }
     if hlm_dev.dev_mode_enabled():
+        from .hlm_position_simulation_v1 import apply_snapshot_to_hlm_status, resolve_simulation_snapshot
+        from .hlm_simulation_accounting_v1 import enrich_status_with_combined_be
+
         snap = resolve_simulation_snapshot(symbol=sym, hedge_setup_id=setup_id)
-        return apply_snapshot_to_hlm_status(base, snap)
+        merged = apply_snapshot_to_hlm_status(base, snap)
+        return enrich_status_with_combined_be(merged, snap)
     return base
