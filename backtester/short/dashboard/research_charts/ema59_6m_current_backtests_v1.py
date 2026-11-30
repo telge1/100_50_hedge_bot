@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .bt_d12_latest_backtester import resolve_pools_ob_repo
+
 STRATEGY_ID = "ema59_long_research_6m_v1"
 
 DEFAULT_BACKTEST_ID = "ema59_6m_juli_p16a_min6"
@@ -46,13 +48,22 @@ CATALOG: tuple[Ema59CurrentBacktestSpec, ...] = (
         zoom_july_2026=True,
     ),
     Ema59CurrentBacktestSpec(
-        backtest_id="ema59_6m_juli_p16_min6_standard",
-        label="EMA59 6M LONG — Juli P16 Min6 (Legacy-Overlay)",
-        source="ema59_bt_p16_6m_min6_standard_v1",
-        drawing_prefix="ema59p16-",
-        overlay_rel="results/phase_ema59_bt_p16_6m_long_min6_standard_v1/overlay_6m_july_min6_p16.json",
-        status_tag="P16-Min6",
-        run_id="BT-P16-JULY-2026",
+        backtest_id="ema59_6m_juli_watch_p12",
+        label="EMA59 6M LONG — Juli WATCH P12 (Archiv)",
+        source="ema59_bt_p12_6m_current_backtest_v1",
+        drawing_prefix="ema59p12-",
+        overlay_rel="results/phase_ema59_bt_p12_6m_long_watch_v1/overlay_6m_july_watch_p12.json",
+        status_tag="WATCH-P12",
+        run_id="BT-P12-JULY-2026",
+    ),
+    Ema59CurrentBacktestSpec(
+        backtest_id="ema59_6m_juli_p13e_sl_fallback",
+        label="EMA59 6M LONG — Juli P13E SL-Fallback (Archiv)",
+        source="ema59_bt_p13e_6m_current_backtest_v1",
+        drawing_prefix="ema59p13e-",
+        backtest_result_rel="results/phase_ema59_bt_p13e_6m_long_sl_fallback_v1/backtest_result.json",
+        status_tag="P13E",
+        run_id="BT-P13E-JULY-2026",
     ),
     Ema59CurrentBacktestSpec(
         backtest_id="ema59_6m_juli_p15_min6_variant",
@@ -65,45 +76,13 @@ CATALOG: tuple[Ema59CurrentBacktestSpec, ...] = (
         status_tag="P15-Min6",
         run_id="BT-P15-VARIANT-C",
     ),
-    Ema59CurrentBacktestSpec(
-        backtest_id="ema59_6m_juli_p13e_sl_fallback",
-        label="EMA59 6M LONG — Juli P13E SL-Fallback (Archiv)",
-        source="ema59_bt_p13e_6m_current_backtest_v1",
-        drawing_prefix="ema59p13e-",
-        backtest_result_rel="results/phase_ema59_bt_p13e_6m_long_sl_fallback_v1/backtest_result.json",
-        status_tag="P13E",
-        run_id="BT-P13E-JULY-2026",
-    ),
-    Ema59CurrentBacktestSpec(
-        backtest_id="ema59_6m_juli_watch_p12",
-        label="EMA59 6M LONG — Juli WATCH P12 (Archiv)",
-        source="ema59_bt_p12_6m_current_backtest_v1",
-        drawing_prefix="ema59p12-",
-        overlay_rel="results/phase_ema59_bt_p12_6m_long_watch_v1/overlay_6m_july_watch_p12.json",
-        status_tag="WATCH-P12",
-        run_id="BT-P12-JULY-2026",
-    ),
 )
 
 _CATALOG_BY_ID = {s.backtest_id: s for s in CATALOG}
 
 
-def resolve_pools_ob_repo() -> Path:
-    env = os.environ.get("POOLS_OB_DELTA_BOT_ROOT")
-    if env:
-        return Path(env).resolve()
-    here = Path(__file__).resolve()
-    sibling = here.parents[3] / "pools+ob+delta_bot"
-    if sibling.is_dir():
-        return sibling.resolve()
-    embedded = here.parents[4]
-    if (embedded / "results").is_dir() and (embedded / "tools").is_dir():
-        return embedded.resolve()
-    raise FileNotFoundError("pools+ob+delta_bot root not found")
-
-
 def list_catalog() -> list[dict[str, Any]]:
-    out: list[dict[str, Any]] = [{"backtest_id": "", "label": "— Aus —", "is_default": False}]
+    out: list[dict[str, Any]] = []
     for spec in CATALOG:
         out.append(
             {
@@ -165,16 +144,6 @@ def _enrich_overlay_bundle(bundle: dict[str, Any], *, root: Path, overlay_path: 
         pnl = rec.get("realized_pnl_pct")
         if pnl is not None:
             meta["gross_return_pct"] = round(float(pnl), 6)
-        label_bits = [
-            f"{tid}",
-            str(meta.get("cross_id") or rec.get("cross_id") or ""),
-            str(meta.get("entry_bar_utc") or ""),
-            f"minOrig={meta.get('min_touch_distinct_origins', '—')}",
-            str(meta.get("exit_reason") or ""),
-        ]
-        if meta.get("gross_return_pct") is not None:
-            label_bits.append(f"{meta['gross_return_pct']:+.2f}%")
-        meta["status_label"] = " · ".join(x for x in label_bits if x)
 
 
 def load_overlay_bundle(backtest_id: str) -> tuple[dict[str, Any] | None, list[str]]:
@@ -219,7 +188,6 @@ def load_overlay_bundle(backtest_id: str) -> tuple[dict[str, Any] | None, list[s
     )
     min_o = (doc.get("parameters") or {}).get("min_touch_distinct_origins")
     if min_o is not None:
-        _enrich_overlay_bundle(bundle, root=root, overlay_path=None)
         for pos in bundle.get("position_specs") or []:
             pos.setdefault("metadata", {})["min_touch_distinct_origins"] = int(min_o)
     return bundle, []
@@ -233,23 +201,24 @@ def build_drawing_specs(bundle: dict[str, Any]) -> tuple[list[dict[str, Any]], l
             return v
         return datetime.fromisoformat(str(v).replace("Z", "+00:00")).astimezone(timezone.utc)
 
-    positions = []
+    positions: list[dict[str, Any]] = []
     for spec in bundle.get("position_specs") or []:
         row = dict(spec)
-        row["start"] = _dt(row["start"])
-        row["end"] = _dt(row["end"])
+        row["start"] = _dt(row.get("start"))
+        row["end"] = _dt(row.get("end"))
         positions.append(row)
     markers = list(bundle.get("marker_specs") or [])
-    hlines: list[dict[str, Any]] = []
     source = str(bundle.get("source") or "")
     for pos in positions:
-        pos.setdefault("metadata", {})
-        pos["metadata"]["origin"] = source
-        pos["metadata"]["strategy_id"] = STRATEGY_ID
+        meta = dict(pos.get("metadata") or {})
+        meta["origin"] = source
+        meta.pop("strategy_id", None)
+        pos["metadata"] = meta
     for mk in markers:
-        mk.setdefault("metadata", {})["origin"] = source
-        mk["metadata"]["strategy_id"] = STRATEGY_ID
-    return positions, hlines, markers
+        mk_meta = dict(mk.get("metadata") or {})
+        mk_meta["origin"] = source
+        mk["metadata"] = mk_meta
+    return positions, [], markers
 
 
 def is_current_backtest_drawing(drawing: dict[str, Any], spec: Ema59CurrentBacktestSpec) -> bool:
@@ -258,10 +227,6 @@ def is_current_backtest_drawing(drawing: dict[str, Any], spec: Ema59CurrentBackt
         return True
     did = str(drawing.get("id") or drawing.get("drawing_id") or "")
     return did.startswith(spec.drawing_prefix)
-
-
-def all_drawing_prefixes() -> list[str]:
-    return [s.drawing_prefix for s in CATALOG]
 
 
 def all_sources() -> list[str]:

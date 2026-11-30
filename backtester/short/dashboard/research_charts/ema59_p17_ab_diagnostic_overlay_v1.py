@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
 
-from .ema59_6m_current_backtests_v1 import resolve_pools_ob_repo
+from .bt_d12_latest_backtester import resolve_pools_ob_repo
 
 SOURCE = "p17aa_bar_c_funnel_020_v1"
 STRATEGY_ID = "p17_landscape_long_july_2026_research"
@@ -69,7 +69,6 @@ def candidate_to_position_spec(row: dict[str, Any], *, seq: int) -> dict[str, An
     if entry is None or sl is None or tp_lo is None or not entry_utc:
         return None
     start = _parse_dt(entry_utc)
-    # Visual box extent only — not a simulated exit or PnL path.
     end = start + timedelta(minutes=30)
     cross = str(row.get("cross_id") or "")
     ep_tag = _episode_tag(row)
@@ -203,12 +202,13 @@ def build_drawing_specs(
     return positions, hlines, markers
 
 
-def is_p17_ab_diagnostic_drawing(drawing: dict[str, Any]) -> bool:
-    meta = drawing.get("metadata") or {}
-    if meta.get("origin") == SOURCE:
-        return True
-    did = str(drawing.get("id") or drawing.get("drawing_id") or "")
-    return did.startswith(DRAWING_PREFIX)
+def expected_position_count(filter_mode: str = "first_only") -> int:
+    mode = filter_mode if filter_mode in ("first_only", "all") else "first_only"
+    try:
+        bundle = build_overlay_bundle(filter_mode=mode)  # type: ignore[arg-type]
+    except (OSError, ValueError, json.JSONDecodeError):
+        return 0
+    return len(bundle.get("position_specs") or [])
 
 
 __all__ = [
@@ -219,6 +219,6 @@ __all__ = [
     "FIRST_IN_EPISODE_UTCS",
     "build_overlay_bundle",
     "build_drawing_specs",
-    "is_p17_ab_diagnostic_drawing",
+    "expected_position_count",
     "load_p17aa_executables",
 ]

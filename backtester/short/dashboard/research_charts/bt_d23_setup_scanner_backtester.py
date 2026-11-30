@@ -11,21 +11,6 @@ from typing import Any
 
 from .bt_d12_latest_backtester import resolve_pools_ob_repo
 
-def _pools_ob_root() -> Path:
-    return resolve_pools_ob_repo()
-
-
-def _scanner_runs_root() -> Path:
-    return _pools_ob_root() / "results" / "setup_scanner_runs"
-
-
-def _bt_d23_tools() -> Path:
-    return _pools_ob_root() / "tools" / "phase_bt_d23_pool_first_setup_scanner_v1"
-
-
-def _bt_d10_tools() -> Path:
-    return _pools_ob_root() / "tools" / "phase_bt_d10_existing_viewer_overlay_integration_v1"
-
 STRATEGY_ID = "pool_first_setup_scanner_bt_d23"
 DISPLAY_NAME = "Pool-First Setup Scanner (PLANNED)"
 BACKTESTER_SOURCE = "bt_d23_setup_scanner_chart_v1"
@@ -37,8 +22,21 @@ RUN_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_\-]{0,120}$", re.I)
 CONTRACT_VERSION = "bt_d23_setup_scanner_chart_integration_v1"
 
 
+def _pools_ob_root() -> Path:
+    return resolve_pools_ob_repo()
+
+
+def _scanner_runs_root() -> Path:
+    return _pools_ob_root() / "results" / "setup_scanner_runs"
+
+
 def _ensure_import_paths() -> None:
-    for p in (str(_bt_d23_tools()), str(_bt_d10_tools())):
+    root = _pools_ob_root()
+    for rel in (
+        "tools/phase_bt_d23_pool_first_setup_scanner_v1",
+        "tools/phase_bt_d10_existing_viewer_overlay_integration_v1",
+    ):
+        p = str(root / rel)
         if p not in sys.path:
             sys.path.insert(0, p)
 
@@ -52,9 +50,9 @@ def _iso(dt: datetime) -> str:
 
 
 def discover_setup_scanner_runs() -> list[dict[str, Any]]:
-    runs: list[dict[str, Any]] = []
     runs_root = _scanner_runs_root()
     repo = _pools_ob_root()
+    runs: list[dict[str, Any]] = []
     if not runs_root.is_dir():
         return runs
     for path in sorted(runs_root.iterdir()):
@@ -213,13 +211,3 @@ def filter_setups_viewport(
         if t1 >= view_start_unix and t0 <= view_end_unix:
             out.append(s)
     return out
-
-
-def build_overlay_bundle(doc: dict[str, Any], run_id: str) -> dict[str, Any]:
-    _ensure_import_paths()
-    from chart_adapter_v1 import setups_document_to_overlay_bundle  # noqa: WPS433
-
-    bundle = setups_document_to_overlay_bundle(doc, symbol=doc.get("symbol"))
-    bundle["payload_kind"] = CONTRACT_VERSION
-    bundle["backtester_source"] = BACKTESTER_SOURCE
-    return bundle
