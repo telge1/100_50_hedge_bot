@@ -19,6 +19,8 @@ def test_panel_html_has_compact_layout():
     assert "hlmPanelResize" in src
     assert "hlmLongEntry" in src
     assert "hlmDataSourceChip" in src
+    assert "hlmLongTpPrice" in src
+    assert "hlmExitStatus" in src
     assert "hlmSnapshotStatus" in src
     assert "hlmPanelSetup" not in src
 

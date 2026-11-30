@@ -9461,7 +9461,11 @@
       openPositionModal();
       return;
     }
-    applyWorkspace(await sendJson("/api/research/drawings/event", "POST", data));
+    const wsBody = await sendJson("/api/research/drawings/event", "POST", data);
+    applyWorkspace(wsBody);
+    if (wsBody && wsBody.hlm && typeof window.__hlmRenderFromStatus === "function") {
+      window.__hlmRenderFromStatus(wsBody.hlm);
+    }
     if (data.type !== "point" || (state.workspace && !state.workspace.pending)) {
       deactivateToolsLocal();
       await pushInteractionMode();

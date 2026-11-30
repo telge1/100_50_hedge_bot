@@ -196,6 +196,27 @@
     setPnlEl($("hlmFeesPaid"), pnl.fees_paid);
     setPnlEl($("hlmFeesExit"), pnl.fees_exit_expected);
     setPnlEl($("hlmTotalPnl"), pnl.combined_net_at_mark != null ? pnl.combined_net_at_mark : pnl.total_net_pnl);
+    const ex = data.exit_levels || {};
+    const exitSt = $("hlmExitStatus");
+    if (exitSt) exitSt.textContent = ex.exit_status ? String(ex.exit_status) : "—";
+    const tpPx = $("hlmLongTpPrice");
+    const tpPct = $("hlmLongTpPct");
+    const slPx = $("hlmShortSlPrice");
+    const slPct = $("hlmShortSlPct");
+    if (tpPx) tpPx.textContent = ex.long_tp_price != null ? String(ex.long_tp_price) : "—";
+    if (slPx) slPx.textContent = ex.short_sl_price != null ? String(ex.short_sl_price) : "n/v";
+    if (tpPct) {
+      tpPct.textContent =
+        ex.long_tp_distance_pct != null && ex.long_tp_distance_pct !== ""
+          ? (Number(ex.long_tp_distance_pct) >= 0 ? "+" : "") + String(ex.long_tp_distance_pct) + " %"
+          : "—";
+    }
+    if (slPct) {
+      slPct.textContent =
+        ex.short_sl_distance_pct != null && ex.short_sl_distance_pct !== ""
+          ? (Number(ex.short_sl_distance_pct) >= 0 ? "+" : "") + String(ex.short_sl_distance_pct) + " %"
+          : "—";
+    }
     const beEl = $("hlmBreakEven");
     if (beEl) {
       const bev = pnl.break_even;
@@ -478,6 +499,8 @@
       if (data.panel && data.panel.visible) renderPanel(data);
     });
   }
+
+  window.__hlmRenderFromStatus = renderPanel;
 
   window.HlmHedgeManager = {
     init: init,

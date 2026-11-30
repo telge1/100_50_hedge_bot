@@ -2967,6 +2967,40 @@
     return !!(action && HLM_ACTION_LABELS[action]);
   }
 
+  function isHlmExitOverlay(p) {
+    return !!(p && p.metadata && p.metadata.hlm_exit_kind);
+  }
+
+  function hlmExitKind(p) {
+    return String((p && p.metadata && p.metadata.hlm_exit_kind) || "");
+  }
+
+  function hitTestHlmExitXY(x, y) {
+    const pri = { long_tp: 30, short_sl: 20, combined_be: 5 };
+    let best = null;
+    let bestPri = -1;
+    overlayRegistry.forEach(function (rec) {
+      const p = rec.payload;
+      if (!isHlmExitOverlay(p)) return;
+      const kind = hlmExitKind(p);
+      const py = yOf(p.price);
+      if (py == null) return;
+      const thresh = Math.max(10, hitThreshold(p) + 4);
+      if (Math.abs(py - y) > thresh) return;
+      const frac = (p.metadata && p.metadata.label_x_frac != null) ? Number(p.metadata.label_x_frac) : 0.4;
+      const plotW = plotRightX();
+      const bandX = plotW > 0 ? plotW * frac : 0;
+      const band = 72;
+      if (Math.abs(x - bandX) > band) return;
+      const rp = pri[kind] || 0;
+      if (rp >= bestPri) {
+        bestPri = rp;
+        best = rec.id || p.id;
+      }
+    });
+    return best;
+  }
+
   function hedgeColorFromPayload(p) {
     const meta = (p && p.metadata) || {};
     const action = meta.hedge_action;
@@ -3008,18 +3042,35 @@
   function renderHorizontal(rec) {
     const p = rec.payload;
     if (!candleSeries || p.price == null) return;
-    const hedge = isHedgeHlinePayload(p);
-    const color = resolveHorizontalLineColor(p, hedge);
-    const lineWidth = hedge
+    const hlmExit = isHlmExitOverlay(p);
+    const hedge = !hlmExit && isHedgeHlinePayload(p);
+    let color = resolveHorizontalLineColor(p, hedge);
+    let lineStyle = (p.style && p.style.line_style) || "solid";
+    let title = horizontalAxisTitle(p, hedge);
+    if (hlmExit) {
+      const kind = hlmExitKind(p);
+      if (kind === "combined_be") {
+        color = "#60a5fa";
+        lineStyle = "dashed";
+        title = p.label_text || "COMBINED BREAK-EVEN";
+      } else if (kind === "long_tp") {
+        color = "#43a047";
+        title = p.label_text || "LONG TP";
+      } else if (kind === "short_sl") {
+        color = "#e53935";
+        title = p.label_text || "SHORT SL";
+      }
+    }
+    const lineWidth = hedge || hlmExit
       ? Math.max(2, Math.round((p.style && p.style.width) || 2))
       : Math.max(1, Math.round((p.style && p.style.width) || 1));
     const opts = {
       price: p.price,
       color: color,
       lineWidth: lineWidth,
-      lineStyle: lineStyleEnum((p.style && p.style.line_style) || "solid"),
+      lineStyle: lineStyleEnum(lineStyle),
       axisLabelVisible: true,
-      title: horizontalAxisTitle(p, hedge),
+      title: title,
     };
     if (!rec.priceLine) {
       rec.priceLine = candleSeries.createPriceLine(opts);
@@ -3047,6 +3098,31 @@
       }
       tag.textContent = tagText;
       tag.style.color = color;
+    } else if (hlmExit) {
+      const el = ensureDom(rec, "ov-hline-exit");
+      const py = yOf(p.price);
+      const plotW = plotRightX();
+      const frac = (p.metadata && p.metadata.label_x_frac != null) ? Number(p.metadata.label_x_frac) : 0.4;
+      if (py == null || !el) {
+        hideEl(el);
+        return;
+      }
+      const lx = Math.max(8, Math.round(plotW * frac));
+      el.style.display = "block";
+      el.style.left = lx + "px";
+      el.style.top = Math.max(2, py - 14) + "px";
+      el.style.pointerEvents = "none";
+      let tag = rec.hlineExitLabel;
+      if (!tag) {
+        tag = document.createElement("span");
+        tag.className = "ov-hline-exit-label";
+        el.appendChild(tag);
+        rec.hlineExitLabel = tag;
+      }
+      tag.textContent = p.label_text || title;
+      tag.style.color = color;
+      if (p.metadata && p.metadata.selected) tag.classList.add("ov-exit-selected");
+      else if (tag.classList) tag.classList.remove("ov-exit-selected");
     } else if (rec.el) {
       hideEl(rec.el);
     }
@@ -3725,9 +3801,10 @@
       } else {
         clearHandles(rec);
       }
-    } else if (selected && p.type === "line" && p.kind === "horizontal" && isUserDrawing(p)) {
+    } else if (selected && p.type === "line" && p.kind === "horizontal" && (isUserDrawing(p) || hlmExitKind(p) === "long_tp" || hlmExitKind(p) === "short_sl")) {
       const py = yOf(p.price);
-      const midX = Math.max(20, plotInteractionMaxX() * 0.5);
+      const frac = (p.metadata && p.metadata.label_x_frac != null) ? Number(p.metadata.label_x_frac) : 0.5;
+      const midX = Math.max(20, plotInteractionMaxX() * frac);
       if (py != null) syncHandles(rec, [{ x: midX, y: py }]);
       else clearHandles(rec);
     } else if (selected && p.type === "line" && p.kind === "vertical" && isUserDrawing(p)) {
@@ -5559,6 +5636,8 @@
 
   function hitTestXY(x, y) {
     if (!isPlotInteractionX(x)) return null;
+    const hlmHit = hitTestHlmExitXY(x, y);
+    if (hlmHit) return hlmHit;
     let best = null;
     let bestZ = -1e9;
     overlayRegistry.forEach(function (rec) {
@@ -6598,6 +6677,7 @@
     const rec = overlayRegistry.get(hit);
     if (!rec || !rec.payload) return null;
     const p = rec.payload;
+    if (isHlmExitOverlay(p)) return null;
     if (p.type !== "line" || p.kind !== "horizontal" || !isUserDrawing(p)) return null;
     if (userDrawingType(p) !== "hline") return null;
   const meta = p.metadata || {};
@@ -6923,15 +7003,18 @@
     if (!hit) return;
     const rec = overlayRegistry.get(hit);
     if (!rec || !rec.payload || !rec.payload.metadata) return;
-    if (rec.payload.metadata.locked) return;
+    if (rec.payload.metadata.locked && !isHlmExitOverlay(rec.payload)) return;
     const p = rec.payload;
     const kind = p.kind;
+    const hlmKind = hlmExitKind(p);
     const movable =
+      (hlmKind === "long_tp" || hlmKind === "short_sl") ||
       (p.type === "line" && (kind === "horizontal" || kind === "vertical" || kind === "arrow") && isUserDrawing(p)) ||
       isEditableUserSegment(p) ||
       (p.type === "zone" && (p.shape === "ellipse" || isEditableUserZone(p))) ||
       p.type === "position";
     if (!movable) return;
+    if (hlmKind === "combined_be") return;
     if (ev.preventDefault) ev.preventDefault();
     if (ev.stopPropagation) ev.stopPropagation();
     if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();

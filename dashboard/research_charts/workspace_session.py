@@ -4313,6 +4313,11 @@ class ResearchWorkspace:
 
     def handle_event(self, body: dict[str, Any]) -> dict[str, Any]:
         kind = str(body.get("type") or "")
+        overlay_raw = str(body.get("overlay_id") or "")
+        if overlay_raw.startswith("hlm-exit:"):
+            from .hlm_exit_service_v1 import handle_exit_chart_event
+
+            return handle_exit_chart_event(self, body)
         if kind == "point":
             return self.on_point(
                 pane_id=str(body.get("pane_id") or "pane-0"),
@@ -4449,6 +4454,12 @@ class ResearchWorkspace:
 
                 cleaned = patch_hlm_overlay_payload(cleaned)
                 safe.append(cleaned)
+        try:
+            from .hlm_exit_service_v1 import append_hlm_exit_overlays
+
+            safe = append_hlm_exit_overlays(safe, str(symbol).upper(), self)
+        except Exception:
+            pass
         return safe
 
     def lld_objects(self, candles, config=None) -> tuple[list, dict, dict]:

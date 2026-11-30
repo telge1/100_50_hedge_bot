@@ -1,0 +1,241 @@
+"""HLM combined BE exit lines — simulation only."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Any
+
+from . import hlm_dev_runtime_v1 as hlm_dev
+from .hlm_exit_overlays_v1 import build_exit_overlay_payloads, overlay_id
+from .hlm_exit_state_v1 import HlmExitLevelState, distance_pct, load_exit_state, save_exit_state
+
+
+def _short_open(status: dict[str, Any]) -> bool:
+    snap = status.get("position_snapshot") or {}
+    short = snap.get("short_position")
+    if not short:
+        pos = status.get("position") or {}
+        sz = pos.get("short_size")
+        try:
+            return sz is not None and Decimal(str(sz)) > 0
+        except Exception:
+            return False
+    try:
+        return Decimal(str(short.get("size") or "0")) > 0
+    except Exception:
+        return False
+
+
+def _be_unavailable(status: dict[str, Any]) -> bool:
+    snap_st = str(status.get("snapshot_status") or "")
+    if snap_st in ("missing", "inactive"):
+        return True
+    be = status.get("combined_be") or {}
+    return str(be.get("calculation_status") or "") != "ok" or not be.get("price")
+
+
+def sync_exit_levels(status: dict[str, Any]) -> dict[str, Any]:
+    """Merge exit level state into hlm status; auto-reset on new calculation_revision."""
+    if not hlm_dev.dev_mode_enabled():
+        return status
+    sym = str(status.get("symbol") or "").upper()
+    setup = str(status.get("hedge_setup_id") or "").strip()
+    out = dict(status)
+    if not sym or not setup or _be_unavailable(out):
+        out["exit_levels"] = {
+            "exit_status": "unavailable",
+            "long_tp_price": None,
+            "short_sl_price": None,
+            "long_tp_distance_pct": None,
+            "short_sl_distance_pct": None,
+        }
+        return out
+    be_block = out.get("combined_be") or {}
+    be_price = Decimal(str(be_block["price"]))
+    rev = str(be_block.get("calculation_revision") or "")
+    state = load_exit_state(setup, symbol=sym)
+    short_open = _short_open(out)
+    if state is None or state.symbol != sym or state.hedge_setup_id != setup:
+        state = HlmExitLevelState(
+            hedge_setup_id=setup,
+            symbol=sym,
+            long_tp_price=be_price,
+            short_sl_price=be_price if short_open else None,
+            applied_revision=rev,
+        )
+        save_exit_state(state)
+    elif state.applied_revision != rev:
+        state = HlmExitLevelState(
+            hedge_setup_id=setup,
+            symbol=sym,
+            long_tp_price=be_price,
+            short_sl_price=be_price if short_open else None,
+            applied_revision=rev,
+            selected_exit=state.selected_exit,
+        )
+        save_exit_state(state)
+    elif not short_open:
+        if state.short_sl_price is not None:
+            state = HlmExitLevelState(
+                hedge_setup_id=setup,
+                symbol=sym,
+                long_tp_price=state.long_tp_price or be_price,
+                short_sl_price=None,
+                applied_revision=state.applied_revision,
+                selected_exit=state.selected_exit,
+            )
+            save_exit_state(state)
+    else:
+        if state.long_tp_price is None:
+            state.long_tp_price = be_price
+        if state.short_sl_price is None and short_open:
+            state.short_sl_price = be_price
+            save_exit_state(state)
+    out["exit_levels"] = {
+        "exit_status": "SIMULATION",
+        "hedge_setup_id": setup,
+        "symbol": sym,
+        "long_tp_price": format(state.long_tp_price, "f") if state.long_tp_price else None,
+        "short_sl_price": format(state.short_sl_price, "f") if state.short_sl_price else None,
+        "long_tp_distance_pct": (
+            format(distance_pct(state.long_tp_price, be_price), "f")
+            if distance_pct(state.long_tp_price, be_price) is not None
+            else None
+        ),
+        "short_sl_distance_pct": (
+            format(distance_pct(state.short_sl_price, be_price), "f")
+            if distance_pct(state.short_sl_price, be_price) is not None
+            else None
+        ),
+        "applied_revision": state.applied_revision,
+        "selected_exit": state.selected_exit,
+    }
+    return out
+
+
+def build_exit_overlays_for_symbol(symbol: str, status: dict[str, Any]) -> list[dict[str, Any]]:
+    sym = symbol.upper()
+    if str(status.get("symbol") or "").upper() != sym:
+        return []
+    if _be_unavailable(status):
+        return []
+    setup = str(status.get("hedge_setup_id") or "")
+    exits = status.get("exit_levels") or {}
+    if exits.get("exit_status") != "SIMULATION":
+        return []
+    be = status.get("combined_be") or {}
+    be_price = str(be.get("price"))
+    long_tp = exits.get("long_tp_price")
+    short_sl = exits.get("short_sl_price")
+    short_open = _short_open(status)
+    return build_exit_overlay_payloads(
+        hedge_setup_id=setup,
+        symbol=sym,
+        combined_be_price=be_price,
+        long_tp_price=str(long_tp) if long_tp else None,
+        short_sl_price=str(short_sl) if short_sl else None,
+        short_open=short_open,
+        selected=str(exits.get("selected_exit") or "") or None,
+    )
+
+
+def append_hlm_exit_overlays(overlays: list[dict[str, Any]], symbol: str, workspace: Any) -> list[dict[str, Any]]:
+    if not hlm_dev.dev_mode_enabled():
+        return overlays
+    from .hlm_hedge_service_v1 import hlm_status
+
+    st = hlm_status(workspace, symbol=symbol)
+    st = sync_exit_levels(st)
+    extra = build_exit_overlays_for_symbol(symbol, st)
+    if not extra:
+        return overlays
+    return overlays + extra
+
+
+def _parse_exit_overlay_id(overlay_id: str) -> tuple[str, str] | None:
+    oid = str(overlay_id or "")
+    prefix = "hlm-exit:"
+    if not oid.startswith(prefix):
+        return None
+    rest = oid[len(prefix) :]
+    if ":" not in rest:
+        return None
+    setup, kind = rest.rsplit(":", 1)
+    if kind not in ("combined_be", "long_tp", "short_sl"):
+        return None
+    return setup, kind
+
+
+def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, Any]:
+    from .hlm_hedge_service_v1 import hlm_status
+
+    kind = str(body.get("type") or "")
+    oid = str(body.get("overlay_id") or "")
+    parsed = _parse_exit_overlay_id(oid)
+    if not parsed:
+        return workspace.snapshot()
+    setup_id, exit_kind = parsed
+    sym = str(body.get("symbol") or workspace.symbol or "").upper()
+    st = sync_exit_levels(hlm_status(workspace, symbol=sym))
+    if st.get("hedge_setup_id") != setup_id:
+        return {"success": False, "error": "setup_mismatch", **workspace.snapshot()}
+    if kind == "hit":
+        state = load_exit_state(setup_id, symbol=sym)
+        if state:
+            state = HlmExitLevelState(
+                hedge_setup_id=setup_id,
+                symbol=sym,
+                long_tp_price=state.long_tp_price,
+                short_sl_price=state.short_sl_price,
+                applied_revision=state.applied_revision,
+                selected_exit=exit_kind,
+            )
+            save_exit_state(state)
+        st = sync_exit_levels(hlm_status(workspace, symbol=sym))
+        return {"success": True, "hlm": st, **workspace.snapshot()}
+    if kind == "drag" and exit_kind in ("long_tp", "short_sl"):
+        price = body.get("price")
+        if price is None:
+            return workspace.snapshot()
+        px = Decimal(str(price))
+        state = load_exit_state(setup_id, symbol=sym)
+        if not state:
+            return workspace.snapshot()
+        if exit_kind == "long_tp":
+            state = HlmExitLevelState(
+                hedge_setup_id=setup_id,
+                symbol=sym,
+                long_tp_price=px,
+                short_sl_price=state.short_sl_price,
+                applied_revision=state.applied_revision,
+                selected_exit="long_tp",
+            )
+        else:
+            state = HlmExitLevelState(
+                hedge_setup_id=setup_id,
+                symbol=sym,
+                long_tp_price=state.long_tp_price,
+                short_sl_price=px,
+                applied_revision=state.applied_revision,
+                selected_exit="short_sl",
+            )
+        save_exit_state(state)
+        st = sync_exit_levels(hlm_status(workspace, symbol=sym))
+        return {"success": True, "hlm": st, **workspace.snapshot()}
+    return workspace.snapshot()
+
+
+def set_calculation_revision_for_tests(hedge_setup_id: str, symbol: str, revision: str) -> None:
+    """Test helper: fake revision bump without changing positions."""
+    state = load_exit_state(hedge_setup_id, symbol=symbol)
+    if not state:
+        return
+    state = HlmExitLevelState(
+        hedge_setup_id=hedge_setup_id,
+        symbol=symbol.upper(),
+        long_tp_price=state.long_tp_price,
+        short_sl_price=state.short_sl_price,
+        applied_revision=revision,
+        selected_exit=state.selected_exit,
+    )
+    save_exit_state(state)

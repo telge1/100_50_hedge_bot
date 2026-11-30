@@ -1180,6 +1180,21 @@ body.research-multi-manual .trp-exact-origin-focus-pane {
     color: #60a5fa !important;
     font-weight: 700;
 }
+.ov-hline-exit-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 1px 6px;
+    border-radius: 3px;
+    background: rgba(15, 20, 31, 0.82);
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    pointer-events: none;
+    white-space: nowrap;
+}
+.ov-hline-exit-label.ov-exit-selected {
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
 .hlm-manager-body {
     flex: 1 1 auto;
     min-height: 0;

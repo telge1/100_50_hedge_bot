@@ -123,6 +123,8 @@ def hlm_status(session: Any, *, symbol: str) -> dict[str, Any]:
     from . import hlm_dev_runtime_v1 as hlm_dev
     sym = str(symbol or "").strip().upper()
     setup_id = setup_id_for_symbol(sym)
+    if sym and not setup_id and hlm_dev.dev_mode_enabled():
+        setup_id = get_or_create_setup_id(sym)
     lines = list_hedge_lines(session, symbol=sym) if sym else []
     base = {
         "preview": True,
@@ -162,5 +164,8 @@ def hlm_status(session: Any, *, symbol: str) -> dict[str, Any]:
 
         snap = resolve_simulation_snapshot(symbol=sym, hedge_setup_id=setup_id)
         merged = apply_snapshot_to_hlm_status(base, snap)
-        return enrich_status_with_combined_be(merged, snap)
+        merged = enrich_status_with_combined_be(merged, snap)
+        from .hlm_exit_service_v1 import sync_exit_levels
+
+        return sync_exit_levels(merged)
     return base
