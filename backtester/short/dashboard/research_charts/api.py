@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -84,10 +85,10 @@ from .public_trades_profile import (
     VolumeProfileQueryError,
     load_volume_profile,
 )
-from .trade_bubbles import load_bubbles_payload
-from .volume_profile import MAX_RANGE_SECONDS
 from .orderflow_indicators import load_orderflow
 from .orderflow_price_impact_v1 import load_orderflow_price_impact
+from .trade_bubbles import load_bubbles_payload
+from .volume_profile import MAX_RANGE_SECONDS
 from .workspace_session import get_workspace
 
 FEED_MESSAGE = (
@@ -105,6 +106,8 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
 
 POOL_LANDSCAPE_BT_D7_STRATEGY_ID = "pool_landscape_v1_candidate_bt_d7"
 SETUP_SCANNER_BT_D23_STRATEGY_ID = "pool_first_setup_scanner_bt_d23"
+DYNAMIC_SELECTOR_BT_D26_STRATEGY_ID = "pool_dynamic_selector_bt_d26"
+CHRONOLOGICAL_BT_D46_STRATEGY_ID = "chronological_short_backtester_bt_d46"
 
 
 def _bt_d12_latest_workspace_response(
@@ -299,6 +302,48 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
             return _error(500, "volume_profile_failed", str(exc))
         return payload
 
+    @router.get("/api/research/trade-bubbles")
+    async def api_research_trade_bubbles(
+        user: dict = Depends(require_auth),
+        symbol: str = Query(...),
+        start: int = Query(..., description="UTC unix seconds, inclusive"),
+        end: int = Query(..., description="UTC unix seconds, exclusive"),
+        as_of: Optional[int] = Query(None, description="Causal cursor UTC unix; default=end"),
+        mode: str = Query("all"),
+    ):
+        """Causal public-trade bubbles for the visible chart window (layer-only).
+
+        Does not start scanner/backtest jobs. Aggregation matches OA public_trade_bubbles.
+        """
+        sym = str(symbol or "").strip().upper()
+        try:
+            start_dt = datetime.fromtimestamp(int(start), tz=timezone.utc)
+            end_dt = datetime.fromtimestamp(int(end), tz=timezone.utc)
+            as_of_dt = (
+                datetime.fromtimestamp(int(as_of), tz=timezone.utc)
+                if as_of is not None
+                else end_dt
+            )
+        except (TypeError, ValueError, OSError, OverflowError):
+            return _error(400, "invalid_time_range", "start/end/as_of must be UTC unix seconds")
+        try:
+            payload = await asyncio.to_thread(
+                load_bubbles_payload,
+                symbol=sym,
+                start=start_dt,
+                end=end_dt,
+                as_of=as_of_dt,
+                mode=str(mode or "large_medium"),
+            )
+        except ValueError as exc:
+            code = str(exc)
+            if code == "time_range_too_large":
+                return _error(400, code, "time range exceeds 6 hours")
+            return _error(400, code, str(exc))
+        except Exception as exc:
+            return _error(500, "trade_bubbles_failed", str(exc))
+        return payload
+
     @router.get("/api/research/orderflow")
     async def api_research_orderflow(
         user: dict = Depends(require_auth),
@@ -347,7 +392,7 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         start: int = Query(..., description="UTC unix seconds, inclusive"),
         end: int = Query(..., description="UTC unix seconds, exclusive"),
         as_of: Optional[int] = Query(None),
-        window_minutes: int = Query(15, description="Rolling wall-clock minutes: 15, 30, or 60"),
+        window_minutes: int = Query(15, description="Rolling wall-clock minutes: 5, 15, 30, or 60"),
     ):
         """Orderflow Price Impact for visible range (Single-Chart). Aggregated only."""
         try:
@@ -379,48 +424,6 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
             return _error(400, code, str(exc))
         except Exception as exc:
             return _error(500, "orderflow_price_impact_failed", str(exc))
-        return payload
-
-    @router.get("/api/research/trade-bubbles")
-    async def api_research_trade_bubbles(
-        user: dict = Depends(require_auth),
-        symbol: str = Query(...),
-        start: int = Query(..., description="UTC unix seconds, inclusive"),
-        end: int = Query(..., description="UTC unix seconds, exclusive"),
-        as_of: Optional[int] = Query(None, description="Causal cursor UTC unix; default=end"),
-        mode: str = Query("large_medium"),
-    ):
-        """Causal public-trade bubbles for the visible chart window (layer-only).
-
-        Does not start scanner/backtest jobs. Aggregation matches OA public_trade_bubbles.
-        """
-        sym = str(symbol or "").strip().upper()
-        try:
-            start_dt = datetime.fromtimestamp(int(start), tz=timezone.utc)
-            end_dt = datetime.fromtimestamp(int(end), tz=timezone.utc)
-            as_of_dt = (
-                datetime.fromtimestamp(int(as_of), tz=timezone.utc)
-                if as_of is not None
-                else end_dt
-            )
-        except (TypeError, ValueError, OSError, OverflowError):
-            return _error(400, "invalid_time_range", "start/end/as_of must be UTC unix seconds")
-        try:
-            payload = await asyncio.to_thread(
-                load_bubbles_payload,
-                symbol=sym,
-                start=start_dt,
-                end=end_dt,
-                as_of=as_of_dt,
-                mode=str(mode or "large_medium"),
-            )
-        except ValueError as exc:
-            code = str(exc)
-            if code == "time_range_too_large":
-                return _error(400, code, "time range exceeds 6 hours")
-            return _error(400, code, str(exc))
-        except Exception as exc:
-            return _error(500, "trade_bubbles_failed", str(exc))
         return payload
 
     @router.get("/api/research/orderbook-profile")
@@ -636,13 +639,16 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
 
     @router.post("/api/research/pane")
     async def api_research_pane(
+        request: Request,
         user: dict = Depends(require_auth),
         body: dict[str, Any] = Body(default_factory=dict),
     ):
         tf = str(body.get("timeframe") or "5m")
         if tf not in SUPPORTED_TIMEFRAMES:
             return _error(400, "invalid_timeframe", f"unsupported timeframe {tf}")
+        diag_hdr = request.headers.get("x-mc-load-diag", "").strip() == "1"
         try:
+            t0 = time.perf_counter() if diag_hdr else None
             payload = await asyncio.to_thread(
                 pane_bundle,
                 str(body.get("symbol") or ""),
@@ -657,6 +663,11 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
                 allow_stale=bool(body.get("allow_stale")),
                 liquidity_location_as_of=body.get("liquidity_location_as_of"),
             )
+            if diag_hdr and t0 is not None and isinstance(payload, dict):
+                payload["_diag"] = {
+                    "pane_bundle_wall_ms": round((time.perf_counter() - t0) * 1000, 2),
+                    "measured_scope": "pane_bundle_total_including_ch_lld",
+                }
         except KeyError:
             return _error(404, "unknown_symbol", "no 1m candles for symbol")
         except ValueError as exc:
@@ -1271,6 +1282,13 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
     async def api_research_workspace(user: dict = Depends(require_auth)):
         return get_workspace().snapshot()
 
+    @router.get("/api/research/layer-audit")
+    async def api_research_layer_audit(
+        user: dict = Depends(require_auth),
+        symbol: str = Query("DOGEUSDT"),
+    ):
+        return {"success": True, **get_workspace().audit_chart_layers(symbol)}
+
     @router.get("/api/research/scanner-pool-engine")
     async def api_research_scanner_pool_engine(user: dict = Depends(require_auth)):
         """Frozen COMMON scanner pool engine (read-only; not workspace LLD)."""
@@ -1331,30 +1349,61 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
             bool(body.get("enabled")), str(body.get("symbol") or "DOGEUSDT").upper()
         )
 
-    @router.get("/api/research/manual-long-box-v1/bundle")
-    async def api_research_manual_long_box_v1_bundle(
+    @router.post("/api/research/ema59-p11-archive-overlay")
+    async def api_research_ema59_p11_archive_overlay(
         user: dict = Depends(require_auth),
-        symbol: str = "DOGEUSDT",
+        body: dict[str, Any] = Body(default_factory=dict),
     ):
-        from .manual_long_box_v1_overlay import load_bundle
+        return get_workspace().set_ema59_p11_archive_overlay(
+            bool(body.get("enabled")), str(body.get("symbol") or "DOGEUSDT").upper()
+        )
 
-        sym = str(symbol or "DOGEUSDT").strip().upper()
-        bundle = load_bundle()
-        if bundle is None:
-            return {
-                "success": True,
-                "symbol": sym,
-                "available": False,
-                "message": "Kein Overlay — manuelle DOGE-Long-Box fehlt oder Runner nicht ausgeführt.",
-            }
-        if str(bundle.get("symbol") or "").upper() != sym:
-            return {
-                "success": True,
-                "symbol": sym,
-                "available": False,
-                "message": f"Bundle für {bundle.get('symbol')}, nicht {sym}",
-            }
-        return {"success": True, "symbol": sym, "available": True, "bundle": bundle}
+    @router.post("/api/research/current-backtest")
+    async def api_research_current_backtest(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        backtest_id = body.get("backtest_id")
+        if backtest_id is not None and str(backtest_id).strip() == "":
+            backtest_id = None
+        return get_workspace().set_ema59_current_backtest(
+            backtest_id,
+            str(body.get("symbol") or "DOGEUSDT").upper(),
+        )
+
+    @router.post("/api/research/legacy-mode")
+    async def api_research_legacy_mode(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        snap = get_workspace().set_research_legacy_mode(bool(body.get("enabled")))
+        return snap
+
+    @router.post("/api/research/ema59-6m-band-overlay")
+    async def api_research_ema59_6m_band_overlay(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        return get_workspace().set_ema59_6m_band_overlay(
+            bool(body.get("enabled")), str(body.get("symbol") or "DOGEUSDT").upper()
+        )
+
+    @router.get("/api/research/ema59-6m-band-overlay/meta")
+    async def api_research_ema59_6m_band_meta(
+        user: dict = Depends(require_auth),
+    ):
+        from .ema59_6m_band_overlay_v1 import build_summary
+
+        return {"success": True, **build_summary()}
+
+    @router.post("/api/research/ema59-p17-landscape-overlay")
+    async def api_research_ema59_p17_landscape_overlay(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        return get_workspace().set_ema59_p17_landscape_overlay(
+            bool(body.get("enabled")), str(body.get("symbol") or "DOGEUSDT").upper()
+        )
 
     @router.post("/api/research/p17-ab-diagnostic-overlay")
     async def api_research_p17_ab_diagnostic_overlay(
@@ -1387,26 +1436,40 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
             str(body.get("symbol") or "DOGEUSDT").upper(),
         )
 
-    @router.post("/api/research/current-backtest")
-    async def api_research_ema59_current_backtest(
+    @router.post("/api/research/p17-ag-restored-overlay")
+    async def api_research_p17_ag_restored_overlay(
         user: dict = Depends(require_auth),
         body: dict[str, Any] = Body(default_factory=dict),
     ):
-        return get_workspace().set_ema59_current_backtest(
-            str(body.get("backtest_id") or ""),
+        return get_workspace().set_p17_ag_restored_overlay(
+            bool(body.get("enabled")),
             str(body.get("symbol") or "DOGEUSDT").upper(),
         )
 
-    @router.get("/api/research/backtester/bt-d7/runs")
-    async def api_research_backtester_bt_d7_runs(
+    @router.get("/api/research/ema59-p17-landscape-overlay/meta")
+    async def api_research_ema59_p17_landscape_meta(
         user: dict = Depends(require_auth),
-        symbol: str = Query("DOGEUSDT"),
     ):
-        from .bt_d7_short_research_backtester import discover_runs
+        from .ema59_p17_landscape_long_overlay_v1 import artifacts_available, load_chart_payload, build_summary
 
-        sym = str(symbol or "").strip().upper()
-        runs = [r for r in discover_runs() if r.get("symbol") == sym]
-        return {"success": True, "symbol": sym, "runs": runs}
+        payload = load_chart_payload() or {}
+        return {"success": True, "artifacts": artifacts_available(), "summary": build_summary(payload) if payload else {}}
+
+    @router.post("/api/research/ema59-6m-watch-diagnostic")
+    async def api_research_ema59_6m_watch_diagnostic(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        raw_idx = body.get("cross_index")
+        cross_index: int | None
+        if raw_idx is None or raw_idx == "":
+            cross_index = None
+        else:
+            cross_index = int(raw_idx)
+        return get_workspace().set_ema59_p9b_watch_diagnostic(
+            cross_index,
+            str(body.get("symbol") or "DOGEUSDT").upper(),
+        )
 
     @router.post("/api/research/backtester/bt-d12/load-latest")
     async def api_research_backtester_bt_d12_load_latest(
@@ -1428,7 +1491,12 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
 
         sym = str(symbol or "").strip().upper()
         runs = [r for r in discover_setup_scanner_runs() if r.get("symbol") == sym]
-        return {"success": True, "symbol": sym, "runs": runs, "payload_kind": "bt_d23_setup_scanner_chart_integration_v1"}
+        return {
+            "success": True,
+            "symbol": sym,
+            "runs": runs,
+            "payload_kind": "bt_d23_setup_scanner_chart_integration_v1",
+        }
 
     @router.post("/api/research/backtester/bt-d23-setup-scanner/load")
     async def api_research_backtester_bt_d23_setup_scanner_load(
@@ -1483,36 +1551,661 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
             symbol, view_start_unix=v0, view_end_unix=v1
         )
 
-    @router.post("/api/research/backtester/bt-d7/load")
-    async def api_research_backtester_bt_d7_load(
+    @router.get("/api/research/backtester/bt-d26-dynamic-selector/runs")
+    async def api_research_backtester_bt_d26_dynamic_selector_runs(
+        user: dict = Depends(require_auth),
+        symbol: str = Query("DOGEUSDT"),
+    ):
+        from .bt_d26_dynamic_selector_backtester import discover_dynamic_selector_runs
+
+        sym = str(symbol or "").strip().upper()
+        runs = [r for r in discover_dynamic_selector_runs() if r.get("symbol") == sym]
+        return {
+            "success": True,
+            "symbol": sym,
+            "runs": runs,
+            "payload_kind": "bt_d26_dynamic_selector_chart_integration_v1",
+        }
+
+    @router.post("/api/research/backtester/bt-d26-dynamic-selector/load")
+    async def api_research_backtester_bt_d26_dynamic_selector_load(
         user: dict = Depends(require_auth),
         body: dict[str, Any] = Body(default_factory=dict),
     ):
-        from .bt_d7_short_research_backtester import (
-            STRATEGY_ID as BT_D7_SID,
-            load_validated_run,
+        from .bt_d26_dynamic_selector_backtester import (
+            STRATEGY_ID as BT_D26_SID,
+            build_summary,
+            load_setups_document,
+            reference_setup_at_decision,
         )
 
         symbol = str(body.get("symbol") or "").strip().upper()
-        run_id = str(body.get("run_id") or "").strip()
-        if not symbol:
-            return _error(400, "symbol_required", "symbol required")
-        if not run_id:
-            return _error(400, "run_id_required", "run_id required")
+        run_id = str(
+            body.get("run_id") or "bt_d26_dynamic_referenz_sep11_24h_v1"
+        ).strip()
         visible = body.get("visible")
         if visible is None:
             visible = True
+        if not symbol:
+            return _error(400, "symbol_required", "symbol required")
         ws = get_workspace()
         if visible is False:
-            return ws.clear_bt_d7_short_research(symbol)
-        _raw, bundle, summary, errs = load_validated_run(run_id, symbol=symbol)
+            return ws.clear_bt_d26_dynamic_selector(symbol)
+        doc, errs = load_setups_document(run_id)
         if errs:
-            return _error(400, "run_validation_failed", ",".join(errs))
-        if bundle is None or summary is None:
-            return _error(404, "run_not_found", "run not found or invalid")
-        snap = ws.import_bt_d7_short_research(symbol, bundle, summary, visible=bool(visible))
-        snap["backtester"]["strategy_id"] = BT_D7_SID
+            return _error(400, "dynamic_selector_invalid", ",".join(errs))
+        if doc is None:
+            return _error(404, "dynamic_selector_not_found", "setups.json not found")
+        summary = build_summary(doc, run_id)
+        display_mode = str(body.get("display_mode") or "current_candidate").strip()
+        snap = ws.load_bt_d26_dynamic_selector_catalog(
+            symbol,
+            doc,
+            summary,
+            run_id=run_id,
+            visible=True,
+            display_mode=display_mode,
+        )
+        snap["backtester"]["strategy_id"] = BT_D26_SID
+        ref_ts = str(body.get("validate_decision_utc") or "").strip()
+        if ref_ts:
+            ref = reference_setup_at_decision(doc, ref_ts)
+            if ref:
+                snap["validation_reference"] = {
+                    "decision_utc": ref_ts,
+                    "planned_entry": ref.get("planned_entry"),
+                    "planned_sl": ref.get("planned_sl"),
+                    "planned_tp": ref.get("planned_tp"),
+                    "pool_lower": ref.get("pool_lower"),
+                    "pool_upper": ref.get("pool_upper"),
+                }
         return snap
+
+    @router.post("/api/research/backtester/bt-d26-dynamic-selector/sync-viewport")
+    async def api_research_backtester_bt_d26_dynamic_selector_sync_viewport(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        symbol = str(body.get("symbol") or "").strip().upper()
+        try:
+            v0 = int(body.get("view_start_unix"))
+            v1 = int(body.get("view_end_unix"))
+        except (TypeError, ValueError):
+            return _error(400, "viewport_required", "view_start_unix and view_end_unix required")
+        if not symbol:
+            return _error(400, "symbol_required", "symbol required")
+        if v1 <= v0:
+            return _error(400, "viewport_invalid", "invalid viewport range")
+        ws = get_workspace()
+        display_mode = str(body.get("display_mode") or "").strip() or None
+        as_of_raw = body.get("as_of_unix")
+        as_of_unix = int(as_of_raw) if as_of_raw is not None else None
+        return ws.sync_bt_d26_dynamic_selector_viewport(
+            symbol,
+            view_start_unix=v0,
+            view_end_unix=v1,
+            display_mode=display_mode,
+            as_of_unix=as_of_unix,
+        )
+
+    @router.get("/api/research/backtester/bt-d46-chronological/meta")
+    async def api_research_backtester_bt_d46_chronological_meta(
+        user: dict = Depends(require_auth),
+        symbol: str = Query("DOGEUSDT"),
+    ):
+        from .bt_d46_chronological_backtester import (
+            build_summary,
+            load_overlay_document,
+            validate_overlay_document,
+        )
+
+        sym = str(symbol or "").strip().upper()
+        doc, errs = load_overlay_document()
+        if errs:
+            return _error(404, "overlay_missing", ",".join(errs))
+        if doc is None:
+            return _error(404, "overlay_missing", "overlay not found")
+        val = validate_overlay_document(doc)
+        if str(doc.get("symbol") or "").upper() != sym:
+            val.append("symbol_mismatch")
+        summary = build_summary(doc)
+        return {
+            "success": not val,
+            "symbol": sym,
+            "validation_errors": val,
+            "summary": summary,
+            "payload_kind": "bt_d46_chronological_chart_integration_v1",
+        }
+
+    @router.post("/api/research/backtester/bt-d46-chronological/load")
+    async def api_research_backtester_bt_d46_chronological_load(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .bt_d46_chronological_backtester import (
+            STRATEGY_ID as BT_D46_SID,
+            build_summary,
+            load_overlay_document,
+            load_positions_audit,
+            validate_overlay_document,
+        )
+
+        symbol = str(body.get("symbol") or "").strip().upper()
+        visible = body.get("visible")
+        if visible is None:
+            visible = True
+        if not symbol:
+            return _error(400, "symbol_required", "symbol required")
+        ws = get_workspace()
+        if visible is False:
+            return ws.clear_bt_d46_chronological_backtester(symbol)
+        doc, errs = load_overlay_document()
+        if errs:
+            return _error(400, "overlay_invalid", ",".join(errs))
+        if doc is None:
+            return _error(404, "overlay_not_found", "chart_overlay_events.json not found")
+        val = validate_overlay_document(doc)
+        if val:
+            return _error(400, "overlay_validation_failed", ",".join(val))
+        if str(doc.get("symbol") or "").upper() != symbol:
+            return _error(400, "symbol_mismatch", "overlay symbol mismatch")
+        audit_by_pid, audit_errs = load_positions_audit()
+        summary = build_summary(doc)
+        snap = ws.load_bt_d46_chronological_catalog(
+            symbol,
+            doc,
+            summary,
+            audit_by_pid,
+            visible=True,
+        )
+        snap["backtester"]["strategy_id"] = BT_D46_SID
+        if audit_errs:
+            snap["audit_warnings"] = audit_errs
+        return snap
+
+    @router.post("/api/research/backtester/bt-d46-chronological/sync-viewport")
+    async def api_research_backtester_bt_d46_chronological_sync_viewport(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        symbol = str(body.get("symbol") or "").strip().upper()
+        try:
+            v0 = int(body.get("view_start_unix"))
+            v1 = int(body.get("view_end_unix"))
+        except (TypeError, ValueError):
+            return _error(400, "viewport_required", "view_start_unix and view_end_unix required")
+        if not symbol:
+            return _error(400, "symbol_required", "symbol required")
+        if v1 <= v0:
+            return _error(400, "viewport_invalid", "invalid viewport range")
+        ws = get_workspace()
+        as_of_raw = body.get("as_of_unix")
+        as_of_unix = int(as_of_raw) if as_of_raw is not None else None
+        selected_position_id = str(body.get("position_id") or "").strip() or None
+        return ws.sync_bt_d46_chronological_viewport(
+            symbol,
+            view_start_unix=v0,
+            view_end_unix=v1,
+            as_of_unix=as_of_unix,
+            selected_position_id=selected_position_id,
+        )
+
+    @router.get("/api/research/backtester/bt-d85-july/meta")
+    async def api_research_backtester_bt_d85_july_meta(
+        user: dict = Depends(require_auth),
+        symbol: str = Query("DOGEUSDT"),
+    ):
+        from .bt_d85_july_research_backtester import (
+            build_summary,
+            load_trade_ledger,
+            validate_ledger,
+        )
+
+        sym = str(symbol or "").strip().upper()
+        rows, path, errs = load_trade_ledger()
+        if errs:
+            return _error(404, "ledger_missing", ",".join(errs))
+        val = validate_ledger(rows)
+        summary = build_summary(rows, ledger_path=path)
+        if sym != "DOGEUSDT":
+            val.append("symbol_mismatch")
+        return {
+            "success": not val,
+            "symbol": sym,
+            "validation_errors": val,
+            "summary": summary,
+            "payload_kind": "bt_d85_july_chart_integration_v1",
+        }
+
+    @router.post("/api/research/backtester/bt-d85-july/load")
+    async def api_research_backtester_bt_d85_july_load(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .bt_d85_july_research_backtester import (
+            STRATEGY_ID as BT_D85_SID,
+            build_summary,
+            load_trade_ledger,
+            validate_ledger,
+        )
+
+        symbol = str(body.get("symbol") or "").strip().upper()
+        visible = body.get("visible")
+        if visible is None:
+            visible = True
+        if not symbol:
+            return _error(400, "symbol_required", "symbol required")
+        ws = get_workspace()
+        if visible is False:
+            return ws.clear_bt_d85_july_backtester(symbol)
+        rows, path, errs = load_trade_ledger()
+        if errs:
+            return _error(400, "ledger_invalid", ",".join(errs))
+        val = validate_ledger(rows)
+        if val:
+            return _error(400, "ledger_validation_failed", ",".join(val))
+        if symbol != "DOGEUSDT":
+            return _error(400, "symbol_mismatch", "BT-D85 ledger is DOGEUSDT only")
+        summary = build_summary(rows, ledger_path=path)
+        snap = ws.load_bt_d85_july_backtester(symbol, rows, summary, visible=True)
+        snap["backtester"]["strategy_id"] = BT_D85_SID
+        return snap
+
+    @router.get("/api/research/backtester/ema59-e1c-july/meta")
+    async def api_research_backtester_ema59_e1c_july_meta(
+        user: dict = Depends(require_auth),
+        symbol: str = Query("DOGEUSDT"),
+    ):
+        from .ema59_e1c_signal_overlay_v1 import (
+            EXPECTED_SIGNAL_COUNT,
+            STRATEGY_ID,
+            build_marker_specs,
+            build_summary,
+            load_long_cross_rows,
+        )
+
+        sym = str(symbol or "").strip().upper()
+        rows, path, digest, errs = load_long_cross_rows()
+        marker_specs = build_marker_specs(rows)
+        summary = build_summary(
+            rows,
+            ledger_path=path,
+            source_sha256=digest,
+            marker_count=len(marker_specs),
+        )
+        val = list(errs)
+        if sym != "DOGEUSDT":
+            val.append("symbol_mismatch")
+        return {
+            "success": not val,
+            "symbol": sym,
+            "strategy_id": STRATEGY_ID,
+            "validation_errors": val,
+            "expected_signal_count": EXPECTED_SIGNAL_COUNT,
+            "summary": summary,
+            "payload_kind": summary.get("payload_kind"),
+        }
+
+    @router.post("/api/research/backtester/ema59-e1c-july/load")
+    async def api_research_backtester_ema59_e1c_july_load(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .ema59_e1c_signal_overlay_v1 import (
+            STRATEGY_ID,
+            build_marker_specs,
+            build_summary,
+            load_long_cross_rows,
+        )
+
+        symbol = str(body.get("symbol") or "").strip().upper()
+        visible = body.get("visible")
+        if visible is None:
+            visible = True
+        if not symbol:
+            return _error(400, "symbol_required", "symbol required")
+        ws = get_workspace()
+        if visible is False:
+            return ws.clear_ema59_e1c_july_signals_backtester(symbol)
+        rows, path, digest, errs = load_long_cross_rows()
+        if errs:
+            return _error(400, "ledger_invalid", ",".join(errs))
+        if symbol != "DOGEUSDT":
+            return _error(400, "symbol_mismatch", "E1C EMA59 signals are DOGEUSDT 5m only")
+        marker_specs = build_marker_specs(rows)
+        summary = build_summary(
+            rows,
+            ledger_path=path,
+            source_sha256=digest,
+            marker_count=len(marker_specs),
+        )
+        snap = ws.load_ema59_e1c_july_signals_backtester(symbol, rows, summary, visible=True)
+        snap["backtester"]["strategy_id"] = STRATEGY_ID
+        return snap
+
+    def _frozen_month_api_load(month_key: str, user: dict, body: dict[str, Any]) -> dict[str, Any]:
+        from .frozen_month_research_overlay_v1 import (
+            build_summary,
+            get_profile,
+            load_trade_ledger,
+            validate_ledger,
+        )
+
+        prof = get_profile(month_key)
+        symbol = str(body.get("symbol") or "").strip().upper()
+        visible = body.get("visible")
+        if visible is None:
+            visible = True
+        if not symbol:
+            return _error(400, "symbol_required", "symbol required")
+        ws = get_workspace()
+        if visible is False:
+            return ws.clear_frozen_month_research_backtester(month_key, symbol)
+        rows, path, errs = load_trade_ledger(prof)
+        if errs:
+            return _error(400, "ledger_invalid", ",".join(errs))
+        val = validate_ledger(prof, rows)
+        if val:
+            return _error(400, "ledger_validation_failed", ",".join(val))
+        if symbol != "DOGEUSDT":
+            return _error(400, "symbol_mismatch", f"{prof.display_name} ledger is DOGEUSDT only")
+        summary = build_summary(prof, rows, ledger_path=path)
+        snap = ws.load_frozen_month_research_backtester(month_key, symbol, rows, summary, visible=True)
+        snap["backtester"]["strategy_id"] = prof.strategy_id
+        return snap
+
+    @router.get("/api/research/backtester/bt-d94-june/meta")
+    async def api_research_backtester_bt_d94_june_meta(
+        user: dict = Depends(require_auth),
+        symbol: str = Query("DOGEUSDT"),
+    ):
+        from .frozen_month_research_overlay_v1 import build_summary, get_profile, load_trade_ledger, validate_ledger
+
+        prof = get_profile("june")
+        sym = str(symbol or "").strip().upper()
+        rows, path, errs = load_trade_ledger(prof)
+        if errs:
+            return _error(404, "ledger_missing", ",".join(errs))
+        val = validate_ledger(prof, rows)
+        summary = build_summary(prof, rows, ledger_path=path)
+        if sym != "DOGEUSDT":
+            val.append("symbol_mismatch")
+        return {
+            "success": not val,
+            "symbol": sym,
+            "validation_errors": val,
+            "summary": summary,
+            "payload_kind": prof.payload_kind,
+        }
+
+    @router.post("/api/research/backtester/bt-d94-june/load")
+    async def api_research_backtester_bt_d94_june_load(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        return _frozen_month_api_load("june", user, body)
+
+    @router.get("/api/research/backtester/bt-d100a-june/meta")
+    async def api_research_backtester_bt_d100a_june_meta(
+        user: dict = Depends(require_auth),
+        symbol: str = Query("DOGEUSDT"),
+    ):
+        from .frozen_month_research_overlay_v1 import build_summary, get_profile, load_trade_ledger, validate_ledger
+
+        prof = get_profile("june_d100a")
+        sym = str(symbol or "").strip().upper()
+        rows, path, errs = load_trade_ledger(prof)
+        if errs:
+            return _error(404, "ledger_missing", ",".join(errs))
+        val = validate_ledger(prof, rows)
+        summary = build_summary(prof, rows, ledger_path=path)
+        if sym != "DOGEUSDT":
+            val.append("symbol_mismatch")
+        return {
+            "success": not val,
+            "symbol": sym,
+            "validation_errors": val,
+            "summary": summary,
+            "payload_kind": prof.payload_kind,
+        }
+
+    @router.post("/api/research/backtester/bt-d100a-june/load")
+    async def api_research_backtester_bt_d100a_june_load(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        return _frozen_month_api_load("june_d100a", user, body)
+
+    @router.get("/api/research/backtester/bt-d91-august/meta")
+    async def api_research_backtester_bt_d91_august_meta(
+        user: dict = Depends(require_auth),
+        symbol: str = Query("DOGEUSDT"),
+    ):
+        from .frozen_month_research_overlay_v1 import build_summary, get_profile, load_trade_ledger, validate_ledger
+
+        prof = get_profile("august")
+        sym = str(symbol or "").strip().upper()
+        rows, path, errs = load_trade_ledger(prof)
+        if errs:
+            return _error(404, "ledger_missing", ",".join(errs))
+        val = validate_ledger(prof, rows)
+        summary = build_summary(prof, rows, ledger_path=path)
+        if sym != "DOGEUSDT":
+            val.append("symbol_mismatch")
+        return {
+            "success": not val,
+            "symbol": sym,
+            "validation_errors": val,
+            "summary": summary,
+            "payload_kind": prof.payload_kind,
+        }
+
+    @router.post("/api/research/backtester/bt-d91-august/load")
+    async def api_research_backtester_bt_d91_august_load(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        return _frozen_month_api_load("august", user, body)
+
+    @router.get("/api/research/backtester/bt-d108-aug-structural-sl/meta")
+    async def api_research_backtester_bt_d108_aug_structural_sl_meta(
+        user: dict = Depends(require_auth),
+        symbol: str = Query("DOGEUSDT"),
+    ):
+        from .frozen_month_research_overlay_v1 import build_summary, get_profile, load_trade_ledger, validate_ledger
+
+        prof = get_profile("august_d108_structural")
+        sym = str(symbol or "").strip().upper()
+        rows, path, errs = load_trade_ledger(prof)
+        if errs:
+            return _error(404, "ledger_missing", ",".join(errs))
+        val = validate_ledger(prof, rows)
+        summary = build_summary(prof, rows, ledger_path=path)
+        if sym != "DOGEUSDT":
+            val.append("symbol_mismatch")
+        return {
+            "success": not val,
+            "symbol": sym,
+            "validation_errors": val,
+            "summary": summary,
+            "payload_kind": prof.payload_kind,
+        }
+
+    @router.post("/api/research/backtester/bt-d108-aug-structural-sl/load")
+    async def api_research_backtester_bt_d108_aug_structural_sl_load(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        return _frozen_month_api_load("august_d108_structural", user, body)
+
+    def _short_main_v2_api_load(month_key: str, user: dict, body: dict[str, Any]) -> dict[str, Any]:
+        from .short_main_v2_research_overlay_v1 import (
+            build_summary,
+            get_profile,
+            load_trade_ledger,
+            validate_ledger,
+        )
+
+        prof = get_profile(month_key)
+        symbol = str(body.get("symbol") or "").strip().upper()
+        visible = body.get("visible")
+        if visible is None:
+            visible = True
+        if not symbol:
+            return _error(400, "symbol_required", "symbol required")
+        ws = get_workspace()
+        if visible is False:
+            return ws.clear_short_main_v2_research_backtester(month_key, symbol)
+        rows, path, errs = load_trade_ledger(prof)
+        if errs:
+            return _error(400, "ledger_invalid", ",".join(errs))
+        val = validate_ledger(prof, rows)
+        if val:
+            return _error(400, "ledger_validation_failed", ",".join(val))
+        if symbol != "DOGEUSDT":
+            return _error(400, "symbol_mismatch", f"{prof.display_name} ledger is DOGEUSDT only")
+        summary = build_summary(prof, rows, ledger_path=path)
+        snap = ws.load_short_main_v2_research_backtester(month_key, symbol, rows, summary, visible=True)
+        snap["backtester"]["strategy_id"] = prof.strategy_id
+        return snap
+
+    def _short_main_v2_api_meta(month_key: str, symbol: str) -> dict[str, Any]:
+        from .short_main_v2_research_overlay_v1 import build_summary, get_profile, load_trade_ledger, validate_ledger
+
+        prof = get_profile(month_key)
+        sym = str(symbol or "").strip().upper()
+        rows, path, errs = load_trade_ledger(prof)
+        if errs:
+            return _error(404, "ledger_missing", ",".join(errs))
+        val = validate_ledger(prof, rows)
+        summary = build_summary(prof, rows, ledger_path=path)
+        if sym != "DOGEUSDT":
+            val.append("symbol_mismatch")
+        return {
+            "success": not val,
+            "symbol": sym,
+            "validation_errors": val,
+            "summary": summary,
+            "payload_kind": prof.payload_kind,
+        }
+
+    @router.get("/api/research/backtester/bt-short-main-v2-june/meta")
+    async def api_research_backtester_bt_short_main_v2_june_meta(
+        user: dict = Depends(require_auth),
+        symbol: str = Query("DOGEUSDT"),
+    ):
+        return _short_main_v2_api_meta("june", symbol)
+
+    @router.post("/api/research/backtester/bt-short-main-v2-june/load")
+    async def api_research_backtester_bt_short_main_v2_june_load(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        return _short_main_v2_api_load("june", user, body)
+
+    @router.get("/api/research/backtester/bt-short-main-v2-july/meta")
+    async def api_research_backtester_bt_short_main_v2_july_meta(
+        user: dict = Depends(require_auth),
+        symbol: str = Query("DOGEUSDT"),
+    ):
+        return _short_main_v2_api_meta("july", symbol)
+
+    @router.post("/api/research/backtester/bt-short-main-v2-july/load")
+    async def api_research_backtester_bt_short_main_v2_july_load(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        return _short_main_v2_api_load("july", user, body)
+
+    @router.get("/api/research/backtester/bt-short-main-v2-august/meta")
+    async def api_research_backtester_bt_short_main_v2_august_meta(
+        user: dict = Depends(require_auth),
+        symbol: str = Query("DOGEUSDT"),
+    ):
+        return _short_main_v2_api_meta("august", symbol)
+
+    @router.post("/api/research/backtester/bt-short-main-v2-august/load")
+    async def api_research_backtester_bt_short_main_v2_august_load(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        return _short_main_v2_api_load("august", user, body)
+
+    @router.get("/api/research/backtester/bt-short-main-v2-september-partial/meta")
+    async def api_research_backtester_bt_short_main_v2_september_partial_meta(
+        user: dict = Depends(require_auth),
+        symbol: str = Query("DOGEUSDT"),
+    ):
+        return _short_main_v2_api_meta("september", symbol)
+
+    @router.post("/api/research/backtester/bt-short-main-v2-september-partial/load")
+    async def api_research_backtester_bt_short_main_v2_september_partial_load(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        return _short_main_v2_api_load("september", user, body)
+
+    @router.post("/api/research/backtester/bt-long-v3-phase3a/load")
+    async def api_research_backtester_bt_long_v3_phase3a_load(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        return _frozen_month_api_load("long_v3_phase3a", user, body)
+
+    @router.get("/api/research/backtester/bt-long-v3-phase3a/meta")
+    async def api_research_backtester_bt_long_v3_phase3a_meta(
+        user: dict = Depends(require_auth),
+        symbol: str = Query("DOGEUSDT"),
+    ):
+        from .frozen_month_research_overlay_v1 import build_summary, get_profile, load_trade_ledger, validate_ledger
+
+        prof = get_profile("long_v3_phase3a")
+        sym = str(symbol or "").strip().upper()
+        rows, path, errs = load_trade_ledger(prof)
+        if errs:
+            return _error(404, "ledger_missing", ",".join(errs))
+        val = validate_ledger(prof, rows)
+        summary = build_summary(prof, rows, ledger_path=path)
+        if sym != "DOGEUSDT":
+            val.append("symbol_mismatch")
+        return {
+            "success": not val,
+            "symbol": sym,
+            "validation_errors": val,
+            "summary": summary,
+            "payload_kind": prof.payload_kind,
+        }
+
+    @router.post("/api/research/backtester/bt-long-v3-phase3g-sept-sl-cap/load")
+    async def api_research_backtester_bt_long_v3_phase3g_sept_sl_cap_load(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        return _frozen_month_api_load("long_v3_phase3g_sept_sl_cap", user, body)
+
+    @router.get("/api/research/backtester/bt-long-v3-phase3g-sept-sl-cap/meta")
+    async def api_research_backtester_bt_long_v3_phase3g_sept_sl_cap_meta(
+        user: dict = Depends(require_auth),
+        symbol: str = Query("DOGEUSDT"),
+    ):
+        from .frozen_month_research_overlay_v1 import build_summary, get_profile, load_trade_ledger, validate_ledger
+
+        prof = get_profile("long_v3_phase3g_sept_sl_cap")
+        sym = str(symbol or "").strip().upper()
+        rows, path, errs = load_trade_ledger(prof)
+        if errs:
+            return _error(404, "ledger_missing", ",".join(errs))
+        val = validate_ledger(prof, rows)
+        summary = build_summary(prof, rows, ledger_path=path)
+        if sym != "DOGEUSDT":
+            val.append("symbol_mismatch")
+        return {
+            "success": not val,
+            "symbol": sym,
+            "validation_errors": val,
+            "summary": summary,
+            "payload_kind": prof.payload_kind,
+        }
 
     @router.post("/api/research/backtester/load")
     async def api_research_backtester_load(
@@ -1520,6 +2213,68 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         body: dict[str, Any] = Body(default_factory=dict),
     ):
         strategy_id = str(body.get("strategy_id") or "").strip()
+        if strategy_id in (
+            "bt_d85_july_ema_v3_no_pause_research",
+            "bt_d85_july",
+            "bt-d85-july",
+        ):
+            return await api_research_backtester_bt_d85_july_load(user=user, body=body)
+        if strategy_id in (
+            "bt_d94_june_ema_v3_no_pause_research",
+            "bt_d94_june",
+            "bt-d94-june",
+        ):
+            return await api_research_backtester_bt_d94_june_load(user=user, body=body)
+        if strategy_id in (
+            "bt_d100a_june_gap_anchor_research",
+            "bt_d100a_june",
+            "bt-d100a-june",
+        ):
+            return await api_research_backtester_bt_d100a_june_load(user=user, body=body)
+        if strategy_id in (
+            "bt_d91_august_ema_v3_no_pause_research",
+            "bt_d91_august",
+            "bt-d91-august",
+        ):
+            return await api_research_backtester_bt_d91_august_load(user=user, body=body)
+        if strategy_id in (
+            "bt_d108_aug_structural_sl_research",
+            "bt_d108_aug_structural",
+            "bt-d108-aug-structural-sl",
+        ):
+            return await api_research_backtester_bt_d108_aug_structural_sl_load(user=user, body=body)
+        if strategy_id in (
+            "short_main_v2_june_combined_exit_research",
+            "short-main-v2-june",
+        ):
+            return await api_research_backtester_bt_short_main_v2_june_load(user=user, body=body)
+        if strategy_id in (
+            "short_main_v2_july_combined_exit_research",
+            "short-main-v2-july",
+        ):
+            return await api_research_backtester_bt_short_main_v2_july_load(user=user, body=body)
+        if strategy_id in (
+            "short_main_v2_august_combined_exit_research",
+            "short-main-v2-august",
+        ):
+            return await api_research_backtester_bt_short_main_v2_august_load(user=user, body=body)
+        if strategy_id in (
+            "short_main_v2_september_partial_combined_exit_research",
+            "short-main-v2-september-partial",
+        ):
+            return await api_research_backtester_bt_short_main_v2_september_partial_load(user=user, body=body)
+        if strategy_id in (
+            "long_v3_phase3a_jun_sep_frozen_a_research",
+            "long_v3_phase3a",
+            "bt-long-v3-phase3a",
+        ):
+            return await api_research_backtester_bt_long_v3_phase3a_load(user=user, body=body)
+        if strategy_id in (
+            "long_v3_phase3g_sept_2026_sl_cap_1p2_research",
+            "long_v3_phase3g_sept_sl_cap",
+            "bt-long-v3-phase3g-sept-sl-cap",
+        ):
+            return await api_research_backtester_bt_long_v3_phase3g_sept_sl_cap_load(user=user, body=body)
         if strategy_id in (POOL_LANDSCAPE_BT_D7_STRATEGY_ID,):
             symbol = str(body.get("symbol") or "").strip().upper()
             visible = body.get("visible")
@@ -1528,6 +2283,10 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
             return _bt_d12_latest_workspace_response(symbol, visible=bool(visible))
         if strategy_id in (SETUP_SCANNER_BT_D23_STRATEGY_ID,):
             return await api_research_backtester_bt_d23_setup_scanner_load(user=user, body=body)
+        if strategy_id in (DYNAMIC_SELECTOR_BT_D26_STRATEGY_ID,):
+            return await api_research_backtester_bt_d26_dynamic_selector_load(user=user, body=body)
+        if strategy_id in (CHRONOLOGICAL_BT_D46_STRATEGY_ID,):
+            return await api_research_backtester_bt_d46_chronological_load(user=user, body=body)
         if strategy_id in (
             "ob_exit_pool_liquidity_v1",
             "ob_exit_pool_liquidity_v1_phase1h",
@@ -2112,11 +2871,91 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         user: dict = Depends(require_auth),
         body: dict[str, Any] = Body(default_factory=dict),
     ):
-        return get_workspace().handle_event(body)
+        snap = get_workspace().handle_event(body)
+        if body.get("type") == "drag":
+            from .manual_long_box_orders_v1 import (
+                drawing_drag_triggers_entry_sync,
+                sync_pass,
+            )
+
+            if drawing_drag_triggers_entry_sync(body):
+                try:
+                    sync_pass(
+                        drag_mode=str(body.get("mode") or ""),
+                        overlay_id=str(body.get("overlay_id") or "") or None,
+                    )
+                except Exception:
+                    pass
+        return snap
+
+    @router.post("/api/research/manual-long-box/prepare")
+    async def api_mlb_prepare(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from . import manual_long_box_orders_v1 as mlb
+
+        return await asyncio.to_thread(mlb.prepare_place, body)
+
+    @router.post("/api/research/manual-long-box/confirm")
+    async def api_mlb_confirm(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from . import manual_long_box_orders_v1 as mlb
+
+        return await asyncio.to_thread(mlb.confirm_place, body)
+
+    @router.post("/api/research/manual-long-box/cancel/prepare")
+    async def api_mlb_cancel_prepare(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from . import manual_long_box_orders_v1 as mlb
+
+        return await asyncio.to_thread(mlb.prepare_cancel, body)
+
+    @router.post("/api/research/manual-long-box/cancel/confirm")
+    async def api_mlb_cancel_confirm(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from . import manual_long_box_orders_v1 as mlb
+
+        return await asyncio.to_thread(mlb.confirm_cancel, body)
+
+    @router.post("/api/research/manual-long-box/status")
+    async def api_mlb_status(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from . import manual_long_box_orders_v1 as mlb
+
+        return await asyncio.to_thread(mlb.status_bulk, body)
+
+    @router.get("/api/research/manual-long-box/sizing-config")
+    async def api_mlb_sizing_config(user: dict = Depends(require_auth)):
+        from . import manual_long_box_orders_v1 as mlb
+
+        return await asyncio.to_thread(mlb.sizing_config)
+
+    @router.get("/api/research/drawings/health")
+    async def api_research_drawings_health(user: dict = Depends(require_auth)):
+        from .drawing_health import compute_drawing_health
+        from .workspace_session import DRAWINGS_PATH
+
+        return {
+            "success": True,
+            **compute_drawing_health(get_workspace().drawings, DRAWINGS_PATH),
+        }
 
     @router.post("/api/research/drawings/delete")
     async def api_research_drawings_delete(user: dict = Depends(require_auth)):
-        return get_workspace().delete_selected()
+        snap = get_workspace().delete_selected()
+        dd = snap.get("drawing_delete") or {}
+        if dd.get("success") is False and dd.get("error") == "persist_failed":
+            return JSONResponse(status_code=503, content=snap)
+        return snap
 
     @router.post("/api/research/drawings/clear")
     async def api_research_drawings_clear(
@@ -2138,6 +2977,10 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
             color=body.get("color"),
             width=body.get("width"),
         )
+
+    @router.post("/api/research/drawings/extend-right")
+    async def api_research_drawings_extend_right(user: dict = Depends(require_auth)):
+        return get_workspace().toggle_selected_extend_right()
 
     @router.get("/api/research/overlays")
     async def api_research_overlays(

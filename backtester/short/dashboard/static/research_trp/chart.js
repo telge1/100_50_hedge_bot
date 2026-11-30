@@ -310,6 +310,12 @@
   let viewManual = false;
   let replayViewLock = null;
   let livePriceLine = null;
+  let priceAlertLineRows = [];
+  let chartContextMenuEl = null;
+  let chartContextMenuOpen = false;
+  let chartContextMenuNearAlert = null;
+  let chartContextMenuStoredPrice = null;
+  let chartContextMenuStoredText = "";
   let wallBreakpointLine = null;
   let wallBpDrag = null;
   let wallTargetGuideLines = [];
@@ -441,6 +447,7 @@
   let oblCanvasDpr = 0;
   let oblLayoutDrawTimer = null;
   let oblLayoutDrawPending = false;
+  let oblCrosshairRaf = 0;
 
   function beginProgrammaticNav() {
     programmaticNavDepth += 1;
@@ -826,6 +833,7 @@
         const px = candleSeries.coordinateToPrice(param.point.y);
         if (px != null && !Number.isNaN(Number(px))) lastCursorPrice = Number(px);
         updateVolumeProfileHover(param.point.x, param.point.y);
+        scheduleObCrosshairRedraw();
         if (tradeBubbles.size) {
           showPtbTooltipLocal(tradeBubbleAtPoint(param.point.x, param.point.y));
         }
@@ -850,18 +858,27 @@
       if (!param || param.time == null) {
         if (lastCrosshairTime != null) {
           lastCrosshairTime = null;
+          if (window.OpiPane && OpiPane.clearSyncedCrosshair) {
+            OpiPane.clearSyncedCrosshair();
+          }
           if (typeof window.bridge.on_crosshair_leave === "function") {
             window.bridge.on_crosshair_leave();
           }
+        }
+        if (!param || !param.point) {
+          lastCursorPrice = null;
+          scheduleObCrosshairRedraw();
         }
         return;
       }
       if (param.time === lastCrosshairTime) {
         applyLocalOscCrosshair(Number(param.time));
+        applyLocalOpiCrosshair(Number(param.time));
         return;
       }
       lastCrosshairTime = param.time;
       applyLocalOscCrosshair(Number(param.time));
+      applyLocalOpiCrosshair(Number(param.time));
       if (typeof window.bridge.on_crosshair_move === "function") {
         window.bridge.on_crosshair_move(Number(param.time));
       }
@@ -987,7 +1004,7 @@
     chart.timeScale().subscribeVisibleLogicalRangeChange(function (range) {
       if (programmaticNavDepth > 0) return;
       syncOscLogicalFromMain(range);
-      if (window.OpiPane && OpiPane.sync) OpiPane.sync(range, false);
+      if (window.OpiPane && OpiPane.sync) OpiPane.sync(range, true);
       // Any user-driven range change locks the view — no auto re-center.
       markViewManual();
     });
@@ -1017,6 +1034,28 @@
 
     initLowerSplit();
     if (window.OpiPane && OpiPane.attach) OpiPane.attach(chart);
+    if (window.OpiPane && OpiPane.setCrosshairBridge) {
+      OpiPane.setCrosshairBridge({
+        on_move: function (unix) {
+          if (localXhairLock) return;
+          unix = Number(unix);
+          applyLocalPriceCrosshair(unix);
+          if (unix === lastCrosshairTime) return;
+          lastCrosshairTime = unix;
+          if (window.bridge && typeof window.bridge.on_crosshair_move === "function") {
+            window.bridge.on_crosshair_move(unix);
+          }
+        },
+        on_leave: function () {
+          lastCrosshairTime = null;
+          suppressUntilTime = null;
+          if (chart) chart.clearCrosshairPosition();
+          if (window.bridge && typeof window.bridge.on_crosshair_leave === "function") {
+            window.bridge.on_crosshair_leave();
+          }
+        },
+      });
+    }
     const oscEl = $("oscillator");
     if (oscEl && typeof ResizeObserver !== "undefined") {
       const oscRo = new ResizeObserver(function () {
@@ -1078,7 +1117,7 @@
     scheduleTradeBubblesPaint(true);
     updateSelectedLine();
     resizeOsc();
-    if (window.OpiPane && OpiPane.resize) OpiPane.resize();
+    if (window.OpiPane && OpiPane.resize) OpiPane.resize("chart.resize");
   }
 
   function fmt(n) {
@@ -1088,6 +1127,10 @@
     return Number(n).toFixed(digits);
   }
 
+  function legendInResearchShell() {
+    return !!(window.bridge && typeof window.bridge.on_crosshair_move === "function");
+  }
+
   function updateLegend(param) {
     const legend = $("legend");
     if (!lastPayload) {
@@ -1095,6 +1138,7 @@
       return;
     }
     const meta = lastPayload.symbol + "  " + lastPayload.timeframe;
+    const hideMeta = legendInResearchShell();
     let candle = null;
     if (param && param.seriesData && candleSeries) {
       candle = param.seriesData.get(candleSeries);
@@ -1113,7 +1157,7 @@
       if (!candle) candle = lastPayload.candles[lastPayload.candles.length - 1];
     }
     if (!candle) {
-      legend.innerHTML = '<span class="sym">' + meta + "</span>";
+      legend.innerHTML = hideMeta ? "" : '<span class="sym">' + meta + "</span>";
       return;
     }
     const cls = candle.close >= candle.open ? "up" : "dn";
@@ -1130,9 +1174,8 @@
       });
     }
     legend.innerHTML =
-      '<span class="sym">' +
-      meta +
-      '</span><span class="' +
+      (hideMeta ? "" : '<span class="sym">' + meta + "</span>") +
+      '<span class="' +
       cls +
       '">O ' +
       fmt(candle.open) +
@@ -1384,13 +1427,24 @@
     // (viewManual). Zentrieren/resetView clears viewManual briefly to center.
     if (!chart || viewManual || !followLive || replayViewLock) return;
     if (pointerScaleWatch || performance.now() < scaleWatchUntil) return;
+    var scrolled = false;
     try {
       programmaticNavDepth += 1;
       chart.timeScale().scrollToRealTime();
+      scrolled = true;
     } catch (err) {
       /* older builds / empty series */
     } finally {
       programmaticNavDepth = Math.max(0, programmaticNavDepth - 1);
+    }
+    if (scrolled && programmaticNavDepth === 0) {
+      try {
+        const lr = chart.timeScale().getVisibleLogicalRange();
+        syncOscLogicalFromMain(lr);
+        syncOpiFromMain(true, "stickToLiveEdge");
+      } catch (errSync) {
+        /* ignore */
+      }
     }
   }
 
@@ -1480,17 +1534,119 @@
     return true;
   }
 
+  function readViewportState() {
+    if (!chart) return null;
+    const candles = (lastPayload && lastPayload.candles) || [];
+    const n = candles.length;
+    const out = { barCount: n, barsAfter: null };
+    try {
+      out.logical = chart.timeScale().getVisibleLogicalRange();
+    } catch (err) {
+      out.logical = null;
+    }
+    try {
+      out.time = chart.timeScale().getVisibleRange();
+    } catch (err2) {
+      out.time = null;
+    }
+    out.barSpacing = timeScaleOption("barSpacing");
+    out.rightOffset = timeScaleOption("rightOffset");
+    if (out.logical && out.logical.to != null && n > 0) {
+      out.barsAfter = Number(out.logical.to) - (n - 1);
+    }
+    return out;
+  }
+
+  function emitViewportMutation(reason, before, after, meta) {
+    const payload = {
+      reason: reason || "unknown",
+      before: before || null,
+      after: after || null,
+      meta: meta || null,
+    };
+    try {
+      if (window.bridge && typeof window.bridge.on_viewport_mutation === "function") {
+        window.bridge.on_viewport_mutation(payload);
+      }
+    } catch (err) { /* ignore */ }
+  }
+
+  function captureViewportForRestore(snap) {
+    const fromSnap = snap || null;
+    const live = readViewportState();
+    if (!fromSnap && !live) return null;
+    const logical = (fromSnap && fromSnap.logical && fromSnap.logical.from != null && fromSnap.logical.to != null)
+      ? { from: Number(fromSnap.logical.from), to: Number(fromSnap.logical.to) }
+      : (live && live.logical ? { from: Number(live.logical.from), to: Number(live.logical.to) } : null);
+    const time = (fromSnap && fromSnap.visibleTime && fromSnap.visibleTime.from != null)
+      ? { from: Number(fromSnap.visibleTime.from), to: Number(fromSnap.visibleTime.to) }
+      : (live && live.time ? { from: Number(live.time.from), to: Number(live.time.to) } : null);
+    const barSpacing = fromSnap && fromSnap.barSpacing != null ? Number(fromSnap.barSpacing)
+      : (live && live.barSpacing != null ? live.barSpacing : null);
+    return { logical: logical, time: time, barSpacing: barSpacing };
+  }
+
+  /** Preserve kerzenfreies rightOffset: logical restore beats time-only setVisibleRange. */
+  function restoreViewportAfterDataChange(saved, barCount, reason) {
+    if (!chart || !saved) return false;
+    const before = readViewportState();
+    const lastIdx = Math.max(0, Number(barCount) - 1);
+    const preferLogical = saved.logical && saved.logical.to != null
+      && Number(saved.logical.to) > lastIdx + 0.01;
+    let mode = "none";
+    let ok = false;
+    runProgrammaticNav(function () {
+      try {
+        if (preferLogical) {
+          chart.timeScale().setVisibleLogicalRange({
+            from: Number(saved.logical.from),
+            to: Number(saved.logical.to),
+          });
+          if (saved.barSpacing != null && Number.isFinite(Number(saved.barSpacing))) {
+            chart.timeScale().applyOptions({ barSpacing: Number(saved.barSpacing) });
+          }
+          mode = "logical";
+          ok = true;
+        } else if (saved.time && saved.time.from != null && saved.time.to != null) {
+          chart.timeScale().setVisibleRange({
+            from: Number(saved.time.from),
+            to: Number(saved.time.to),
+          });
+          if (saved.barSpacing != null && Number.isFinite(Number(saved.barSpacing))) {
+            chart.timeScale().applyOptions({ barSpacing: Number(saved.barSpacing) });
+          }
+          mode = "time";
+          ok = true;
+        } else if (saved.logical) {
+          chart.timeScale().setVisibleLogicalRange({
+            from: Number(saved.logical.from),
+            to: Number(saved.logical.to),
+          });
+          if (saved.barSpacing != null && Number.isFinite(Number(saved.barSpacing))) {
+            chart.timeScale().applyOptions({ barSpacing: Number(saved.barSpacing) });
+          }
+          mode = "logical_fallback";
+          ok = true;
+        }
+      } catch (err) {
+        ok = false;
+      }
+      try {
+        syncOscLogicalFromMain(chart.timeScale().getVisibleLogicalRange());
+      } catch (err2) { /* ignore */ }
+      syncOpiFromMain(true, reason || "restoreViewport");
+    });
+    const after = readViewportState();
+    emitViewportMutation(reason || "restoreViewport", before, after, { mode: mode, preferLogical: preferLogical });
+    return ok;
+  }
+
   function setData(payload, opts) {
     const preserveView = !!(opts && opts.preserveView);
+    const preserveViewTime = !!(opts && opts.preserveViewTime);
     const skipDefaultView = !!(opts && opts.skipDefaultView);
-    let savedRange = null;
-    if (preserveView && chart) {
-      try {
-        savedRange = chart.timeScale().getVisibleLogicalRange();
-      } catch (err) {
-        savedRange = null;
-      }
-    }
+    const snap = opts && opts.viewportSnapshot;
+    const savedViewport = preserveView && chart ? captureViewportForRestore(snap) : null;
     // TF / reload: drop measure so pan is never stuck disabled. Re-bind is
     // idempotent and covers destroy→recreate races.
     clearShiftMeasure();
@@ -1540,14 +1696,12 @@
         applyDefaultView();
       }
       resize();
-    } else if (preserveView && savedRange) {
-      try {
-        chart.timeScale().setVisibleLogicalRange(savedRange);
-      } catch (err) {
-        /* keep current view */
-      }
-      syncOscLogicalFromMain(savedRange);
-      syncOpiFromMain(true);
+    } else if (preserveView && savedViewport) {
+      restoreViewportAfterDataChange(
+        savedViewport,
+        candles.length,
+        preserveViewTime ? "setData_preserveViewTime" : "setData_preserveView"
+      );
       resize();
     } else {
       if (replayViewLock && !replayViewLock.soft) enforceReplayViewLock();
@@ -1626,6 +1780,7 @@
     try {
       chart.setCrosshairPosition(candle.close, unixTime, candleSeries);
       applyLocalOscCrosshairUnlocked(unixTime);
+      applyLocalOpiCrosshairUnlocked(unixTime);
     } finally {
       localXhairLock = false;
     }
@@ -1636,6 +1791,9 @@
     lastCrosshairTime = null;
     if (chart) chart.clearCrosshairPosition();
     if (oscChart) oscChart.clearCrosshairPosition();
+    if (window.OpiPane && OpiPane.clearSyncedCrosshair) {
+      OpiPane.clearSyncedCrosshair();
+    }
   }
 
   function setIndicatorVisible(name, visible) {
@@ -1649,14 +1807,7 @@
     if (!chart) return;
     lastClipOverlayStats = { in: 0, out: 0, droppedExtent: 0, droppedGrid: 0 };
     const skipRangeRestore = !!(opts && opts.skipRangeRestore);
-    let savedTimeRange = null;
-    if (!skipRangeRestore) {
-      try {
-        savedTimeRange = chart.timeScale().getVisibleRange();
-      } catch (err) {
-        savedTimeRange = null;
-      }
-    }
+    const savedViewport = !skipRangeRestore ? captureViewportForRestore(null) : null;
     const wanted = {};
     const list = lastEmaOverlays.series || [];
     for (let i = 0; i < list.length; i++) {
@@ -1698,24 +1849,19 @@
       // Clip to candle extent and exact candle UTC grid (no off-grid union slots).
       series.setData(clipPointsToCandleExtent(spec.data || []));
     });
+    const candles = (lastPayload && lastPayload.candles) || [];
     if (replayViewLock) {
       // Soft: keep followLive off without yanking the visible range back.
       if (!replayViewLock.soft) enforceReplayViewLock();
     } else if (followLive && !viewManual && !skipRangeRestore) {
-      applyDefaultView();
-    } else if (savedTimeRange && savedTimeRange.from != null && savedTimeRange.to != null) {
-      runProgrammaticNav(function () {
-        try {
-          chart.timeScale().setVisibleRange({
-            from: Number(savedTimeRange.from),
-            to: Number(savedTimeRange.to),
-          });
-        } catch (err) {
-          /* ignore */
-        }
-        syncOscLogicalFromMain(chart.timeScale().getVisibleLogicalRange());
-        syncOpiFromMain(true);
-      });
+      let lr = null;
+      try { lr = chart.timeScale().getVisibleLogicalRange(); } catch (errLr) { lr = null; }
+      if (!isNearLiveLogicalRange(lr, candles.length)) {
+        applyDefaultView();
+        emitViewportMutation("setEmaOverlays_applyDefaultView", savedViewport, readViewportState(), null);
+      }
+    } else if (savedViewport) {
+      restoreViewportAfterDataChange(savedViewport, candles.length, "setEmaOverlays");
     }
     // EMA refresh must never re-fit price / recenter.
   }
@@ -4237,6 +4383,8 @@
       }
     }
 
+    paintObCrosshairCursor(ctx, w, h);
+
     // Outside-viewport coverage indicators (no bars on wrong prices).
     if (askVis.above + bidVis.above > 0) {
       ctx.fillStyle = "rgba(240, 97, 109, 0.7)";
@@ -4998,6 +5146,32 @@
       oblLayoutDrawPending = false;
       drawOrderbookLevels();
     }, 120);
+  }
+
+  /** Repaint OB panel cursor line in sync with LWC horz crosshair (no layout throttle). */
+  function scheduleObCrosshairRedraw() {
+    if (!oblSettings.enabled) return;
+    if (oblCrosshairRaf) return;
+    oblCrosshairRaf = requestAnimationFrame(function () {
+      oblCrosshairRaf = 0;
+      drawOrderbookLevels();
+    });
+  }
+
+  function paintObCrosshairCursor(ctx, w, h) {
+    if (lastCursorPrice == null) return;
+    const y = yOf(lastCursorPrice);
+    if (y == null || !Number.isFinite(y) || y < 0 || y > h) return;
+    ctx.save();
+    ctx.strokeStyle = "#5b6478";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
   }
 
   function overlayTimeBounds(p) {
@@ -6133,15 +6307,168 @@
   function priceAtEvent(ev) {
     const xy = xyFromEvent(ev);
     if (xy && candleSeries) {
-      const px = candleSeries.coordinateToPrice(xy.y);
+      let px = null;
+      try {
+        px = candleSeries.coordinateToPrice(xy.y);
+      } catch (errPrice) {
+        px = null;
+      }
+      if (px == null || Number.isNaN(Number(px))) {
+        const yMax = plotBottomY();
+        const yClamped = Math.max(0, Math.min(yMax > 0 ? yMax - 1 : xy.y, xy.y));
+        try {
+          px = candleSeries.coordinateToPrice(yClamped);
+        } catch (errPrice2) {
+          px = null;
+        }
+      }
       if (px != null && !Number.isNaN(Number(px))) return Number(px);
     }
-    return lastCursorPrice;
+    if (lastCursorPrice != null && Number.isFinite(Number(lastCursorPrice))) {
+      return Number(lastCursorPrice);
+    }
+    return null;
+  }
+
+  function contextMenuViewportXY(ev) {
+    let x = ev.clientX != null ? ev.clientX : 0;
+    let y = ev.clientY != null ? ev.clientY : 0;
+    if (window.frameElement) {
+      const fr = window.frameElement.getBoundingClientRect();
+      x = x - fr.left;
+      y = y - fr.top;
+    }
+    return { x: x, y: y };
+  }
+
+  function ensureChartContextMenu() {
+    if (chartContextMenuEl) return chartContextMenuEl;
+    const el = document.createElement("div");
+    el.id = "chart-ctx-menu";
+    el.className = "chart-ctx-menu";
+    el.hidden = true;
+    el.addEventListener("mousedown", function (e) {
+      if (e.stopPropagation) e.stopPropagation();
+    });
+    document.body.appendChild(el);
+    chartContextMenuEl = el;
+    if (!el._ctxMenuClickBound) {
+      el._ctxMenuClickBound = true;
+      el.addEventListener("click", function (e) {
+        const btn = e.target && e.target.closest ? e.target.closest("button[data-act]") : null;
+        if (!btn || !chartContextMenuOpen) return;
+        const act = btn.getAttribute("data-act");
+        const price = chartContextMenuStoredPrice;
+        const text = chartContextMenuStoredText;
+        const nearSnap = chartContextMenuNearAlert;
+        hideChartContextMenu();
+        if (act === "copy-price") {
+          copyText(text).then(function (ok) {
+            if (ok) showCopyToast(text);
+          });
+        } else if (act === "create-alert") {
+          if (window.bridge && window.bridge.on_price_alert_create && price != null) {
+            window.bridge.on_price_alert_create(String(price));
+          }
+        } else if (act === "delete-alert" && nearSnap) {
+          if (window.bridge && window.bridge.on_price_alert_delete) {
+            window.bridge.on_price_alert_delete(JSON.stringify({
+              alert_key: nearSnap.alert_key,
+              target_price: nearSnap.target_price,
+              trigger: nearSnap.trigger,
+            }));
+          }
+        }
+      });
+    }
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") hideChartContextMenu();
+    });
+    document.addEventListener("mousedown", function (e) {
+      if (!chartContextMenuOpen || !chartContextMenuEl) return;
+      if (chartContextMenuEl.contains(e.target)) return;
+      hideChartContextMenu();
+    });
+    return el;
+  }
+
+  function hideChartContextMenu() {
+    chartContextMenuOpen = false;
+    chartContextMenuNearAlert = null;
+    chartContextMenuStoredPrice = null;
+    chartContextMenuStoredText = "";
+    if (chartContextMenuEl) chartContextMenuEl.hidden = true;
+  }
+
+  function priceAlertHitTolerance() {
+    const mv = lastPriceFormat && lastPriceFormat.minMove != null ? Number(lastPriceFormat.minMove) : 0.0001;
+    return Math.max(mv * 3, Math.abs(mv));
+  }
+
+  function findPriceAlertNearPrice(price) {
+    const p = Number(price);
+    if (!Number.isFinite(p)) return null;
+    const tol = priceAlertHitTolerance();
+    for (let i = 0; i < priceAlertLineRows.length; i++) {
+      const row = priceAlertLineRows[i];
+      if (!row) continue;
+      if (Math.abs(Number(row.target_price) - p) <= tol) return row;
+    }
+    return null;
+  }
+
+  function clearPriceAlertLines() {
+    if (!candleSeries) {
+      priceAlertLineRows = [];
+      return;
+    }
+    for (let i = 0; i < priceAlertLineRows.length; i++) {
+      const row = priceAlertLineRows[i];
+      if (row && row.handle) {
+        try {
+          candleSeries.removePriceLine(row.handle);
+        } catch (err) { /* ignore */ }
+      }
+    }
+    priceAlertLineRows = [];
+  }
+
+  function setPriceAlertLines(rows) {
+    clearPriceAlertLines();
+    if (!candleSeries) return;
+    const list = Array.isArray(rows) ? rows : [];
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      if (!r || r.target_price == null) continue;
+      const px = Number(r.target_price);
+      if (!Number.isFinite(px)) continue;
+      const label = "🔔 " + formatCopiedPrice(px);
+      try {
+        const handle = candleSeries.createPriceLine({
+          price: px,
+          color: "rgba(250, 204, 21, 0.92)",
+          lineWidth: 2,
+          lineStyle: LightweightCharts.LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: label,
+        });
+        priceAlertLineRows.push({
+          alert_key: r.alert_key,
+          target_price: px,
+          trigger: r.trigger,
+          handle: handle,
+        });
+      } catch (err) {
+        /* best-effort */
+      }
+    }
   }
 
   function onChartContextMenu(ev) {
+    /* Legacy path: priceAtEvent → formatCopiedPrice → copyText (now on menu pick only). */
     if (ev.preventDefault) ev.preventDefault();
     if (ev.stopPropagation) ev.stopPropagation();
+    if (shiftMeasure && shiftMeasure.dragging) return false;
     const xy = xyFromEvent(ev);
     if (xy) {
       const size = chartSize();
@@ -6150,9 +6477,24 @@
     const price = priceAtEvent(ev);
     const text = formatCopiedPrice(price);
     if (!text) return false;
-    copyText(text).then(function (ok) {
-      if (ok) showCopyToast(text);
-    });
+    const near = findPriceAlertNearPrice(price);
+    const menu = ensureChartContextMenu();
+    chartContextMenuNearAlert = near;
+    chartContextMenuStoredPrice = price;
+    chartContextMenuStoredText = text;
+    const pos = contextMenuViewportXY(ev);
+    menu.style.left = pos.x + "px";
+    menu.style.top = pos.y + "px";
+    let html = "";
+    if (near && near.alert_key) {
+      html += '<button type="button" data-act="delete-alert">Preisalarm löschen</button>';
+    } else {
+      html += '<button type="button" data-act="create-alert">🔔 Preisalarm erstellen</button>';
+    }
+    html += '<button type="button" data-act="copy-price">Preis kopieren</button>';
+    menu.innerHTML = html;
+    menu.hidden = false;
+    chartContextMenuOpen = true;
     return false;
   }
 
@@ -6968,7 +7310,10 @@
       && Math.abs(Number(a.to) - Number(b.to)) < 0.05;
   }
 
-  function syncOpiFromMain(immediate) {
+  function syncOpiFromMain(immediate, traceReason) {
+    if (window.OpiRuntimeTrace && OpiRuntimeTrace.isEnabled && OpiRuntimeTrace.isEnabled()) {
+      OpiRuntimeTrace.noteSync(!!immediate, traceReason || null);
+    }
     if (window.OpiPane && OpiPane.sync) {
       OpiPane.sync(null, !!immediate);
     }
@@ -7178,6 +7523,30 @@
     localXhairLock = false;
   }
 
+  function opiStackVisible() {
+    const stack = $("opi-stack");
+    return !!(stack && !stack.hidden);
+  }
+
+  function applyLocalOpiCrosshair(unix) {
+    if (!opiStackVisible() || localXhairLock) return;
+    localXhairLock = true;
+    try {
+      applyLocalOpiCrosshairUnlocked(unix);
+    } finally {
+      localXhairLock = false;
+    }
+  }
+
+  function applyLocalOpiCrosshairUnlocked(unix) {
+    if (!opiStackVisible() || !window.OpiPane || !OpiPane.setSyncedCrosshair) return;
+    try {
+      OpiPane.setSyncedCrosshair(Number(unix));
+    } catch (err) {
+      /* ignore */
+    }
+  }
+
   function mergeStochOi(stoch, oi) {
     stoch = stoch || { visible: false };
     oi = oi || { visible: false };
@@ -7299,16 +7668,51 @@
 
   function setOpiPane(payload) {
     if (!window.OpiPane) return;
+    if (window.OpiRuntimeTrace && OpiRuntimeTrace.isEnabled && OpiRuntimeTrace.isEnabled()) {
+      var bars = (payload && payload.bars) || [];
+      var firstBar = null;
+      var lastBar = null;
+      if (bars.length) {
+        firstBar = Number(bars[0].time);
+        lastBar = Number(bars[bars.length - 1].time);
+      }
+      OpiRuntimeTrace._push("setOpiPane", {
+        visible: payload ? payload.visible !== false : false,
+        clear: !payload || payload.visible === false,
+        error: payload && payload.error ? String(payload.error).slice(0, 120) : null,
+        preserveData: !!(payload && payload.preserveData),
+        barCount: bars.length,
+        firstBar: firstBar,
+        lastBar: lastBar,
+      });
+    }
     if (!payload || payload.visible === false) {
       OpiPane.clear();
       return;
     }
     if (payload.error) {
+      if (payload.preserveData) {
+        OpiPane.setError(String(payload.error));
+        return;
+      }
       OpiPane.clear();
       OpiPane.setError(String(payload.error));
       return;
     }
     OpiPane.setError(null);
+    var diagId = payload && payload._diagUpdateId != null ? Number(payload._diagUpdateId) : null;
+    function snapForTrace() {
+      try {
+        return window.OpiRuntimeTrace && OpiRuntimeTrace.logicalSnap
+          ? OpiRuntimeTrace.logicalSnap()
+          : null;
+      } catch (err) {
+        return { err: String(err) };
+      }
+    }
+    if (window.OpiRuntimeTrace && OpiRuntimeTrace._push) {
+      OpiRuntimeTrace._push("before_setOpiPane", { updateId: diagId, logical: snapForTrace() });
+    }
     var candles = (lastPayload && lastPayload.candles) || [];
     if (OpiPane.setTimeBase && candles.length) {
       var times = [];
@@ -7319,13 +7723,21 @@
       if (times.length) OpiPane.setTimeBase(times);
     }
     OpiPane.apply(payload);
-    syncOpiFromMain(true);
-    requestAnimationFrame(function () {
-      syncOpiFromMain(true);
-    });
+    if (window.OpiPane && OpiPane.reassertMainLogical) {
+      OpiPane.reassertMainLogical("setOpiPane_post_apply");
+    }
+    if (window.OpiRuntimeTrace && OpiRuntimeTrace._push) {
+      OpiRuntimeTrace._push("after_setOpiPane", { updateId: diagId, logical: snapForTrace() });
+    }
+    if (window.OpiPane && OpiPane.reassertAfterLayout) {
+      OpiPane.reassertAfterLayout("setOpiPane", { updateId: diagId });
+    }
   }
 
   function clearOpiPane() {
+    if (window.OpiRuntimeTrace && OpiRuntimeTrace.isEnabled && OpiRuntimeTrace.isEnabled()) {
+      OpiRuntimeTrace._push("clearOpiPane", {});
+    }
     if (window.OpiPane) OpiPane.clear();
   }
 
@@ -7408,6 +7820,8 @@
       defaultVisibleBars: DEFAULT_VISIBLE_BARS,
       defaultRightOffset: DEFAULT_RIGHT_OFFSET,
       resetViewCount: resetViewCount,
+      viewManual: viewManual,
+      followLive: followLive,
       lastReset: lastResetResult,
       candlePaintPending: candlePaintPending,
       lastAppliedSize: lastAppliedSize,
@@ -7529,6 +7943,9 @@
     computeDefaultLogicalRange: computeDefaultLogicalRange,
     applyDefaultView: applyDefaultView,
     resetView: resetView,
+    isViewManual: function () {
+      return !!viewManual;
+    },
     DEFAULT_VISIBLE_BARS: DEFAULT_VISIBLE_BARS,
     DEFAULT_RIGHT_OFFSET: DEFAULT_RIGHT_OFFSET,
     computePositionStats: computePositionStats,
@@ -7566,6 +7983,9 @@
     clearWallTargetGuides: clearWallTargetGuides,
     setWallTargetHighlight: setWallTargetHighlight,
     clearWallTargetHighlight: clearWallTargetHighlight,
+    setPriceAlertLines: setPriceAlertLines,
+    clearPriceAlertLines: clearPriceAlertLines,
+    hideChartContextMenu: hideChartContextMenu,
     setXrayZone: setXrayZone,
     clearXrayZone: clearXrayZone,
     setOrderbookLevels: setOrderbookLevels,
@@ -7584,7 +8004,95 @@
     clearReplayViewLock: clearReplayViewLock,
     enforceReplayViewLock: enforceReplayViewLock,
     debugInfo: debugInfo,
+    stochLogicalSnapshot: function () {
+      if (!oscChart || !lowerVisible) return { lowerVisible: false };
+      try {
+        const ml = chart ? chart.timeScale().getVisibleLogicalRange() : null;
+        const sl = oscChart.timeScale().getVisibleLogicalRange();
+        return {
+          lowerVisible: true,
+          mainLogical: ml,
+          stochLogical: sl,
+          parity: !!(ml && sl && sameLogical(ml, sl)),
+        };
+      } catch (err) {
+        return { lowerVisible: true, err: String(err) };
+      }
+    },
   };
+
+  const OpiRuntimeTrace = (function () {
+    const MAX = 100;
+    let enabled = false;
+    const ring = [];
+    let lastSyncLogAt = 0;
+    function barSummary() {
+      if (!window.OpiPane || !OpiPane.debugTraceState) return {};
+      return OpiPane.debugTraceState();
+    }
+    function logicalSnap() {
+      try {
+        const d = debugInfo();
+        const o = d.opiLogical || {};
+        const m = o.main;
+        const c = o.charts && o.charts.opi_total;
+        return {
+          baseTimesLen: o.baseTimesLen,
+          payloadCount: d.payloadCount,
+          mainFrom: m && m.from,
+          mainTo: m && m.to,
+          opiFrom: c && c.from,
+          opiTo: c && c.to,
+          dFrom: m && c ? +(c.from - m.from).toFixed(4) : null,
+          visibleTime: d.visibleTime,
+        };
+      } catch (err) {
+        return { err: String(err) };
+      }
+    }
+    function push(event, extra) {
+      if (!enabled) return;
+      ring.push(Object.assign({
+        t: new Date().toISOString(),
+        layer: "iframe",
+        event: event,
+        logical: logicalSnap(),
+        bars: barSummary(),
+      }, extra || {}));
+      while (ring.length > MAX) ring.shift();
+    }
+    return {
+      enable: function () {
+        enabled = true;
+        push("trace_enable", {});
+      },
+      disable: function () {
+        push("trace_disable", {});
+        enabled = false;
+      },
+      clear: function () {
+        ring.length = 0;
+      },
+      dump: function () {
+        return ring.slice();
+      },
+      peek: function () {
+        return { logical: logicalSnap(), bars: barSummary() };
+      },
+      isEnabled: function () {
+        return enabled;
+      },
+      noteSync: function (immediate, reason) {
+        const now = Date.now();
+        if (now - lastSyncLogAt < 250) return;
+        lastSyncLogAt = now;
+        push("syncOpiFromMain", { immediate: !!immediate, reason: reason || null });
+      },
+      _push: push,
+      logicalSnap: logicalSnap,
+    };
+  })();
+  window.OpiRuntimeTrace = OpiRuntimeTrace;
 
   window.addEventListener("DOMContentLoaded", function () {
     initChart();

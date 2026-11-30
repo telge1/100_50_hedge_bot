@@ -6,7 +6,7 @@ import os
 import threading
 import time
 from collections import OrderedDict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from .boundary import SUPPORTED_TIMEFRAMES
@@ -31,6 +31,7 @@ DEFAULT_LIMIT_BY_TF = {
     "30m": 1800,
     "1h": 2200,
     "4h": 1800,
+    "1d": 600,
 }
 _TF_SEC = {
     "1m": 60,
@@ -39,6 +40,7 @@ _TF_SEC = {
     "30m": 1800,
     "1h": 3600,
     "4h": 14400,
+    "1d": 86400,
 }
 # Pine `amount` is a newest-N box cap. Same cap on 1h/4h drops old extreme pools.
 LLD_AMOUNT_MULTIPLIER_BY_TF = {
@@ -48,6 +50,7 @@ LLD_AMOUNT_MULTIPLIER_BY_TF = {
     "30m": 2.0,
     "1h": 3.0,
     "4h": 4.0,
+    "1d": 4.0,
 }
 # Newest-N display cap (Pine box.all). Research chart selection prefers
 # currently-active pools (few, deep history) then a small ghost budget —
@@ -122,6 +125,38 @@ def _cache_ttl(start: int | None, end: int | None) -> float | None:
 
 def _cache_key(symbol: str, timeframe: str, start, end, lim) -> tuple:
     return (symbol, timeframe, start, end, lim)
+
+
+def _range_end_is_live(end) -> bool:
+    """True when ``end`` is unset or within ~30m of wall clock (live pane backfill)."""
+    if end is None:
+        return True
+    try:
+        return int(time.time()) - int(end) < 1800
+    except (TypeError, ValueError):
+        return False
+
+
+def _tail_limit_candles(candles: list, start, end, lim) -> list:
+    """Cap oversized responses without breaking pinned historical navigation.
+
+    - Unbounded ``(start,end)=(None,None)``: newest ``lim`` bars.
+    - Explicit range with **live** ``end`` (near now): newest ``lim`` bars inside the
+      window so Phase-B backfill honors ``limit`` + weeks preset.
+    - Historical pin (``end`` far in the past): return the full in-range series; do
+      not tail-trim (GO-TO / replay navigation).
+    """
+    try:
+        lim_i = int(lim)
+    except (TypeError, ValueError):
+        return candles
+    if lim_i <= 0 or len(candles) <= lim_i:
+        return candles
+    if start is None and end is None:
+        return candles[-lim_i:]
+    if _range_end_is_live(end):
+        return candles[-lim_i:]
+    return candles
 
 
 def clear_candle_cache_for_tests() -> None:
@@ -539,6 +574,7 @@ def load_candles(
 
 
 def _packed_from_cached(cached, sym, timeframe, src_name, start, end, lim, t0):
+    trimmed = _tail_limit_candles(cached, start, end, lim)
     return {
         "symbol": sym,
         "timeframe": timeframe,
@@ -546,11 +582,14 @@ def _packed_from_cached(cached, sym, timeframe, src_name, start, end, lim, t0):
         "aggregation": "none" if timeframe == SOURCE_TF else "trp_aggregate_strict",
         "strict_complete_buckets": timeframe != SOURCE_TF,
         "feed_ready": True,
-        "candles": candles_to_payload(cached),
+        "candles": candles_to_payload(trimmed),
         "from": start,
         "to": end,
         "limit": lim,
         "cache": "hit",
+        "cache_tail_trimmed": len(trimmed) < len(cached),
+        "cache_stored_count": len(cached),
+        "candles_returned": len(trimmed),
         "timings_ms": {"total": round((time.perf_counter() - t0) * 1000, 2)},
     }
 
@@ -577,7 +616,38 @@ def _load_candles_compute(trp, sym, timeframe, start, end, lim, src_name, cache_
     else:
         need = int(trp["expected_source_bars"](SOURCE_TF, timeframe))
         pad = need  # extra 1m bars so the newest HTF bucket can complete
-        if start is None and end is None:
+        floor_utc = trp["floor_utc"]
+        ensure_utc = trp["ensure_utc"]
+        today_open = floor_utc(datetime.now(timezone.utc), "1d")
+        today_unix = int(today_open.timestamp())
+        if timeframe == "1d":
+            # Exclude the in-progress UTC day; only closed 1m candles before today 00:00 UTC.
+            agg_cutoff = today_open - timedelta(microseconds=1)
+            if start is None and end is None:
+                src_start = today_open - timedelta(days=int(lim) + 3)
+                source_1m = src.get_1m_candles(
+                    sym,
+                    start=ensure_utc(src_start),
+                    end=ensure_utc(agg_cutoff),
+                    newest_first_limit=False,
+                )
+            else:
+                src_start = start
+                if start is not None:
+                    src_start = int(start) - need * 60
+                if end is not None:
+                    end_dt = _unix_to_dt(end)
+                    if int(end) >= today_unix:
+                        end_dt = agg_cutoff
+                else:
+                    end_dt = agg_cutoff
+                source_1m = src.get_1m_candles(
+                    sym,
+                    start=_unix_to_dt(src_start),
+                    end=end_dt,
+                    newest_first_limit=False,
+                )
+        elif start is None and end is None:
             source_1m = src.get_1m_candles(
                 sym, limit=lim * need + pad, newest_first_limit=True
             )
@@ -593,6 +663,8 @@ def _load_candles_compute(trp, sym, timeframe, start, end, lim, src_name, cache_
             )
         t_db1 = time.perf_counter()
         candles = trp["aggregate"](source_1m, timeframe, strict_complete_buckets=True)
+        if timeframe == "1d":
+            candles = [c for c in candles if c.unix_seconds < today_unix]
         if start is not None:
             candles = [c for c in candles if c.unix_seconds >= int(start)]
         if end is not None:
@@ -601,6 +673,7 @@ def _load_candles_compute(trp, sym, timeframe, start, end, lim, src_name, cache_
             candles = candles[-lim:]
         t_agg1 = time.perf_counter()
 
+    candles = _tail_limit_candles(candles, start, end, lim)
     _cache_put(cache_key, candles, _cache_ttl(start, end))
     payload = candles_to_payload(candles)
     t1 = time.perf_counter()
@@ -1090,6 +1163,13 @@ def pane_bundle(
         indicators = _trim_indicators_to_visible(indicators, start_unix=visible_start)
         packed["indicator_warmup_from"] = int(load_start)
         packed["indicator_warmup_bars"] = int(warm_bars)
+    if getattr(ws, "_ema59_6m_band_visible", False) and str(symbol).upper() == "DOGEUSDT" and timeframe == "5m":
+        from .ema59_6m_band_overlay_v1 import build_verified_ema_payload
+
+        indicators["ema"] = build_verified_ema_payload(
+            indicators.get("ema") or {"series": []},
+            candles,
+        )
     liquidity_meta = section["liquidity_meta"]
     return {
         **packed,

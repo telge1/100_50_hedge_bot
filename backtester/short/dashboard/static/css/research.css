@@ -561,14 +561,45 @@
 .trp-pane-header {
     display: flex;
     align-items: center;
-    gap: 8px;
-    height: 30px;
-    padding: 0 8px;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    min-height: 34px;
+    height: auto;
+    padding: 4px 8px;
     background: #1a2030;
     border-bottom: 1px solid #2a2e39;
     color: #d1d4dc;
     font-size: 12px;
-    flex: 0 0 30px;
+    flex: 0 0 auto;
+    position: relative;
+    z-index: 5;
+}
+.trp-pane-draw-host {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    flex: 1 1 100%;
+    min-width: 0;
+    order: 5;
+}
+.trp-pane-draw-host .trp-pane-draw-toolbar,
+.trp-pane-draw-host #trpDrawToolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.trp-pane-draw-host .trp-pane-nav-controls,
+.trp-pane-draw-host #trpPaneNavControls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    flex: 1 1 auto;
+    min-width: 0;
 }
 .trp-view-mode-group {
     display: inline-flex;
@@ -710,6 +741,88 @@ body.research-multi-tile-fs .trp-workspace {
 }
 body.research-multi-tile-fs.research-multi-manual .trp-workspace.layout-4 {
     min-height: 0;
+}
+body.research-multi-tile-fs .research-opi-e2e-bar {
+    display: none !important;
+}
+/* Stacking: chrome (auto) < dock bar (40, inside dock) — lift dock + workspace so the fixed tile covers both. */
+body.research-multi-tile-fs .trp-chart-dock {
+    z-index: 60;
+}
+body.research-multi-tile-fs .trp-workspace {
+    z-index: 50;
+}
+.trp-multi-grid-fs-btn {
+    display: none;
+    height: 22px;
+    padding: 0 8px;
+    background: #1c2330;
+    border: 1px solid #2d3548;
+    border-radius: 4px;
+    color: #c8d0de;
+    font-size: 11px;
+    cursor: pointer;
+}
+body.research-multi-manual .trp-multi-grid-fs-btn {
+    display: inline-block;
+}
+.trp-multi-grid-fs-btn:hover,
+.trp-multi-grid-fs-btn.active {
+    border-color: #5b8def;
+    color: #5b8def;
+}
+.trp-multi-grid-fs-exit {
+    display: none;
+}
+body.research-multi-grid-fs {
+    overflow: hidden;
+}
+body.research-multi-grid-fs .dashboard-header,
+body.research-multi-grid-fs .dashboard-navigation,
+body.research-multi-grid-fs .research-opi-e2e-bar {
+    display: none !important;
+}
+body.research-multi-grid-fs .trp-chart-dock {
+    z-index: 60;
+}
+/* !important: JS sets inline height/min-height on #researchWorkspace. */
+body.research-multi-grid-fs .trp-workspace {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh !important;
+    min-height: 0 !important;
+    z-index: 50;
+    box-sizing: border-box;
+}
+body.research-multi-grid-fs .trp-multi-grid-fs-exit {
+    display: block;
+    position: fixed;
+    top: 4px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 70;
+    height: 22px;
+    padding: 0 10px;
+    background: #1e3a5f;
+    border: 1px solid #5b8def;
+    border-radius: 4px;
+    color: #fff;
+    font-size: 11px;
+    cursor: pointer;
+    opacity: 0.85;
+}
+body.research-multi-grid-fs.research-multi-tile-fs .trp-multi-grid-fs-exit {
+    display: none;
+}
+body.research-multi-tile-fs .trp-pane.pane-fs-active {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 1;
+    border: 0;
+    box-sizing: border-box;
 }
 body.research-browser-fs {
     overflow: hidden;
@@ -912,4 +1025,58 @@ body.research-multi-manual .trp-exact-origin-focus-pane {
     background: #7f7f7f;
     border-radius: 999px;
     transform: none;
+}
+
+.research-opi-e2e-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    margin: 0.35rem 0 0.65rem;
+    padding: 0.45rem 0.65rem;
+    border: 1px dashed #4a5568;
+    border-radius: 6px;
+    background: rgba(20, 24, 35, 0.85);
+    font-size: 0.85rem;
+}
+
+.research-opi-e2e-label {
+    font-weight: 600;
+    color: #f6e58d;
+}
+
+.research-opi-e2e-bar .trp-btn {
+    font-size: 0.8rem;
+    padding: 0.2rem 0.55rem;
+}
+
+.mc-price-alert-banner {
+    position: fixed;
+    left: 50%;
+    top: 72px;
+    transform: translateX(-50%);
+    z-index: 10050;
+    max-width: min(92vw, 640px);
+    padding: 12px 18px;
+    border-radius: 10px;
+    border: 1px solid #eab308;
+    background: rgba(24, 20, 8, 0.96);
+    color: #fef3c7;
+    font-size: 14px;
+    font-weight: 600;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+}
+
+.mc-price-alert-banner.visible {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.research-alert-sound-btn {
+    margin-left: 8px;
+    font-size: 12px;
+    padding: 4px 10px;
 }

@@ -30,6 +30,8 @@ from research_charts.workspace_session import (  # noqa: E402
 
 HOST_JS = DASHBOARD_ROOT / "static" / "js" / "research" / "research_charts.js"
 TRP_JS = DASHBOARD_ROOT / "static" / "research_trp" / "chart.js"
+OPI_PANE_JS = DASHBOARD_ROOT / "static" / "research_trp" / "opi_pane.js"
+PANE_HTML = DASHBOARD_ROOT / "static" / "research_trp" / "pane.html"
 PAGE_HTML = DASHBOARD_ROOT / "templates" / "research_charts.html"
 
 EMA_LINE = {
@@ -159,12 +161,60 @@ def test_host_coalesce_and_hidden_pane_and_poll_after_initial():
     assert "Math.max(Number(cur.high), Number(oldTip.high))" not in merge
 
 
+def test_mc_opi_p3h_sync_race_fix():
+    trp = TRP_JS.read_text(encoding="utf-8")
+    opi = OPI_PANE_JS.read_text(encoding="utf-8")
+    page = PAGE_HTML.read_text(encoding="utf-8")
+    pane = PANE_HTML.read_text(encoding="utf-8")
+    host = HOST_JS.read_text(encoding="utf-8")
+    sub = trp[trp.index("subscribeVisibleLogicalRangeChange(function (range)") :]
+    sub = sub[: sub.index("markViewManual")]
+    assert "OpiPane.sync(range, true)" in sub
+    assert "stickToLiveEdge" in trp
+    assert 'syncOpiFromMain(true, "stickToLiveEdge")' in trp
+    assert "var syncGen = 0" in opi
+    assert "if (myGen !== syncGen) return" in opi
+    early = opi[opi.index("paintedOnBase") : opi.index("baseTimes = next")]
+    assert "sync(null, true)" in early
+    assert (
+        "research-mc-opi-p3u-v1" in page
+        or "research-mc-opi-p3i-v1" in page
+        or "research-mc-opi-p3h-v1" in page
+        or "research-mc-opi-p3s-v1" in page
+    )
+
+
+def test_mc_opi_p3i_data_apply_viewport():
+    """Regression: OPI bar-only apply must not re-push alignCandle setData (viewport reset)."""
+    opi = OPI_PANE_JS.read_text(encoding="utf-8")
+    page = PAGE_HTML.read_text(encoding="utf-8")
+    host = HOST_JS.read_text(encoding="utf-8")
+    pane = PANE_HTML.read_text(encoding="utf-8")
+    assert "needsPushBase" in opi
+    assert "lastPushBaseKey" in opi
+    assert "barsOnly" in opi
+    assert "reassertMainLogical" in opi
+    assert "paintSeries_after_setData" in opi or "after_paintSeries_setData" in opi
+    assert "function paintAll(opts)" in opi
+    assert "!barsOnly && needsPushBase()" in opi
+    assert "paintAll({ barsOnly: true })" in opi
+    assert "paintAll({ barsOnly:" in opi
+    assert "needsLayoutResize" in opi
+    assert "research-mc-opi-p3u-v1" in host or "research-mc-opi-p3i-v1" in host
+    assert "research-mc-opi-p3u-v1" in pane or "research-mc-opi-p3i-v1" in pane
+
+
 def test_host_generation_guard():
     host = HOST_JS.read_text(encoding="utf-8")
     assert "state.loadGen" in host
     assert "pane.paneGen" in host
     assert "state.loadAbort.abort" in host
-    assert "if (gen !== state.loadGen || paneGen !== pane.paneGen) return" in host
+    assert "function paneLoadGenerationStale" in host
+    assert "function discardPaneLoadResult" in host
+    assert "function exitSupersededPaneLoad" in host
+    assert "function updatePaneLoadStatusFromBundle" in host
+    assert "catch (applyErr)" in host
+    assert "gen !== state.loadGen || paneGen !== pane.paneGen" in host
     assert "packed.timeframe !== pane.tf" in host
 
 
@@ -293,6 +343,35 @@ def test_shift_measure_host_shift_copy_price_and_crosshair():
     assert "function stickToLiveEdge" in js
     assert "function ensureLivePriceLine" in js
     assert "FORMING_MS = 250" in host
+
+
+def test_chart_context_menu_alert_and_copy_price_regression():
+    """P2G: extend legacy right-click copy — menu with two actions, same coordinateToPrice price."""
+    js = TRP_JS.read_text(encoding="utf-8")
+    host = HOST_JS.read_text(encoding="utf-8")
+    assert "candleSeries.coordinateToPrice(xy.y)" in js
+    assert "function priceAtEvent" in js
+    assert "function formatCopiedPrice" in js
+    assert "function copyText" in js
+    assert 'el.textContent = "Preis kopiert: " + text' in js
+    assert "function onChartContextMenu" in js
+    assert 'data-act="copy-price"' in js
+    assert 'data-act="create-alert"' in js
+    assert "🔔 Preisalarm erstellen" in js
+    assert 'data-act="cancel"' not in js
+    # Opening the menu must not copy immediately (legacy was copyText on contextmenu).
+    start = js.index("function onChartContextMenu")
+    end = js.index("function onShiftMeasureDown", start)
+    body = js[start:end]
+    assert "copyText(text)" not in body
+    assert "formatCopiedPrice(price)" in body
+    assert "chartContextMenuStoredText" in body
+    assert 'e.key === "Escape"' in js
+    assert "on_price_alert_create" in host
+    assert "on_price_alert_delete" in host
+    assert "function contextMenuViewportXY" in js
+    assert "window.frameElement" in js
+    assert 'ASSET_V = "research-mc-alert-p2h-v1"' in host
 
 
 def test_price_scale_precision_from_candles():
@@ -483,6 +562,170 @@ def test_drawing_tools_hline_vline_trend_rectangle_measure_positions(tmp_path, m
     ws.cancel_drawing()
     assert ws.snapshot()["tool"] == "select"
     assert ws.snapshot()["pending"] is False
+
+
+def test_future_time_coordinate_regression():
+    import subprocess
+
+    script = DASHBOARD_ROOT / "scripts" / "test_research_future_time_coords.mjs"
+    proc = subprocess.run(
+        ["node", str(script)],
+        cwd=str(DASHBOARD_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr or proc.stdout
+
+
+def test_host_overlay_fingerprint_trend_selection_regression():
+    import subprocess
+
+    script = DASHBOARD_ROOT / "scripts" / "test_research_overlay_fp.mjs"
+    proc = subprocess.run(
+        ["node", str(script)],
+        cwd=str(DASHBOARD_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr or proc.stdout
+    assert "all assertions passed" in proc.stdout
+
+
+def test_trend_select_drag_anchor_move_deselect(tmp_path, monkeypatch):
+    ws = _ws(tmp_path, monkeypatch)
+    symbol = "APTUSDT"
+    ts_a = datetime(2026, 2, 1, 12, 0, tzinfo=timezone.utc)
+    ts_b = datetime(2026, 2, 1, 14, 0, tzinfo=timezone.utc)
+    ws.set_drawing_tool("trend")
+    ws.on_point(pane_id="pane-0", timeframe="5m", symbol=symbol, ts=ts_a, price=1.4)
+    ws.on_point(pane_id="pane-0", timeframe="5m", symbol=symbol, ts=ts_b, price=1.6)
+    trend = next(d for d in ws.drawings.get_drawings(symbol) if d.drawing_type == "trend")
+    trend_id = trend.drawing_id
+    overlay_id = trend_id + ":line"
+    ws.on_hit(overlay_id)
+    assert ws.snapshot()["selected_id"] == trend_id
+    moved_start = ts_a.timestamp() + 300
+    ws.on_drag(
+        overlay_id,
+        None,
+        None,
+        {
+            "mode": "resize-start",
+            "start_timestamp": moved_start,
+            "start_price": 1.35,
+            "end_timestamp": ts_b.timestamp(),
+            "end_price": 1.6,
+        },
+    )
+    after_anchor = ws.drawings.get_drawing(trend_id)
+    assert after_anchor.drawing_id == trend_id
+    assert abs(after_anchor.start_timestamp.timestamp() - moved_start) < 1
+    assert abs(float(after_anchor.start_price) - 1.35) < 1e-9
+    moved_both = moved_start + 600
+    ws.on_drag(
+        overlay_id,
+        None,
+        None,
+        {
+            "mode": "move",
+            "start_timestamp": moved_both,
+            "start_price": 1.38,
+            "end_timestamp": ts_b.timestamp() + 600,
+            "end_price": 1.63,
+        },
+    )
+    after_move = ws.drawings.get_drawing(trend_id)
+    assert after_move.drawing_id == trend_id
+    assert abs(after_move.start_timestamp.timestamp() - moved_both) < 1
+    assert abs(after_move.end_timestamp.timestamp() - (ts_b.timestamp() + 600)) < 1
+    ws.on_deselect()
+    assert ws.snapshot()["selected_id"] is None
+    payloads_5m = {p["id"]: p for p in ws.composed_overlays(symbol, "5m")}
+    payloads_1h = {p["id"]: p for p in ws.composed_overlays(symbol, "1h")}
+    assert overlay_id in payloads_5m and overlay_id in payloads_1h
+    line_5m = payloads_5m[overlay_id]
+    line_1h = payloads_1h[overlay_id]
+    assert line_5m["start_timestamp"] == line_1h["start_timestamp"]
+    assert line_5m["start_price"] == line_1h["start_price"]
+    assert line_5m["end_timestamp"] == line_1h["end_timestamp"]
+    assert line_5m["end_price"] == line_1h["end_price"]
+    snap = ws.handle_event({"type": "drag", "overlay_id": overlay_id, "mode": "resize-end",
+        "start_timestamp": after_move.start_timestamp.timestamp(),
+        "start_price": float(after_move.start_price),
+        "end_timestamp": after_move.end_timestamp.timestamp() + 900,
+        "end_price": 1.7,
+    })
+    assert snap["selected_id"] == trend_id
+
+
+def test_trend_extend_right_toggle_and_overlay(tmp_path, monkeypatch):
+    ws = _ws(tmp_path, monkeypatch)
+    symbol = "APTUSDT"
+    ts_a = datetime(2026, 2, 1, 12, 0, tzinfo=timezone.utc)
+    ts_b = datetime(2026, 2, 1, 14, 0, tzinfo=timezone.utc)
+    ws.set_drawing_tool("trend")
+    ws.on_point(pane_id="pane-0", timeframe="5m", symbol=symbol, ts=ts_a, price=1.4)
+    ws.on_point(pane_id="pane-0", timeframe="5m", symbol=symbol, ts=ts_b, price=1.6)
+    trend = next(d for d in ws.drawings.get_drawings(symbol) if d.drawing_type == "trend")
+    ws.on_hit(trend.drawing_id + ":line")
+    assert ws.snapshot()["extend_right"] == {"available": True, "enabled": False}
+    ws.toggle_selected_extend_right()
+    meta = ws.drawings.get_drawing(trend.drawing_id).metadata
+    assert meta.get("extend_right") is True
+    payloads = ws.composed_overlays(symbol, "5m")
+    line = next(p for p in payloads if p.get("id") == trend.drawing_id + ":line")
+    assert line.get("extend_right") is True
+    ws.toggle_selected_extend_right()
+    assert not ws.drawings.get_drawing(trend.drawing_id).metadata.get("extend_right")
+
+
+def test_trend_future_end_timestamp_persists(tmp_path, monkeypatch):
+    ws = _ws(tmp_path, monkeypatch)
+    symbol = "APTUSDT"
+    ts_a = datetime(2026, 2, 1, 13, 0, tzinfo=timezone.utc)
+    ts_future = datetime(2026, 2, 1, 18, 0, tzinfo=timezone.utc)
+    ws.set_drawing_tool("trend")
+    ws.on_point(pane_id="pane-0", timeframe="5m", symbol=symbol, ts=ts_a, price=1.4)
+    ws.on_point(pane_id="pane-0", timeframe="5m", symbol=symbol, ts=ts_future, price=1.55)
+    trend = next(d for d in ws.drawings.get_drawings(symbol) if d.drawing_type == "trend")
+    assert abs(trend.end_timestamp.timestamp() - ts_future.timestamp()) < 1
+    assert trend.end_timestamp > ts_a
+    payloads = ws.composed_overlays(symbol, "5m")
+    line = next(p for p in payloads if p.get("id") == trend.drawing_id + ":line")
+    assert line["end_timestamp"] == int(ts_future.timestamp())
+    payloads_1h = ws.composed_overlays(symbol, "1h")
+    line_1h = next(p for p in payloads_1h if p.get("id") == trend.drawing_id + ":line")
+    assert line_1h["end_timestamp"] == line["end_timestamp"]
+
+
+def test_rectangle_drag_updates_geometry_same_id(tmp_path, monkeypatch):
+    ws = _ws(tmp_path, monkeypatch)
+    symbol = "APTUSDT"
+    ts_a = datetime(2026, 2, 1, 12, 0, tzinfo=timezone.utc)
+    ts_b = datetime(2026, 2, 1, 14, 0, tzinfo=timezone.utc)
+    ws.set_drawing_tool("rectangle")
+    ws.on_point(pane_id="pane-0", timeframe="5m", symbol=symbol, ts=ts_a, price=1.2)
+    ws.on_point(pane_id="pane-0", timeframe="5m", symbol=symbol, ts=ts_b, price=1.5)
+    rect = next(d for d in ws.drawings.get_drawings(symbol) if d.drawing_type == "rectangle")
+    rid = rect.drawing_id
+    ws.on_hit(rid + ":zone")
+    ws.on_drag(
+        rid + ":zone",
+        None,
+        None,
+        {
+            "mode": "move",
+            "start_timestamp": ts_a.timestamp() + 300,
+            "start_price": 1.25,
+            "end_timestamp": ts_b.timestamp() + 300,
+            "end_price": 1.55,
+        },
+    )
+    after = ws.drawings.get_drawing(rid)
+    assert after.drawing_id == rid
+    assert abs(after.start_timestamp.timestamp() - (ts_a.timestamp() + 300)) < 1
 
 
 def test_clear_preserves_lld_namespace(tmp_path, monkeypatch):

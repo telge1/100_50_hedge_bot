@@ -33,6 +33,11 @@
             <div class="research-multi-guard" id="researchMultiTradingGuard" hidden>
                 <strong>Multi 2×2:</strong> Long/Short-Positionswerkzeuge und Positions-Modal sind deaktiviert (Symbol-Isolation). Zeichnungen pro Kachel: Pane anklicken = Fokus-Symbol. Keine Live-Orders auf dieser Seite.
             </div>
+            {% if request.query_params.get('pd1') == 'mc4v-c3-acceptance-v1' %}
+            <div class="research-banner" id="mc4vC4AcceptanceBanner" role="status" style="background:#1a3d5c;color:#e8f4ff;border:1px solid #4a9fd4;">
+                MC4V-C4 Abnahme · isoliertes PD1 <code>pd1-mc4v-c3-acceptance-v1</code> — Baseline-URL ohne Query unverändert.
+            </div>
+            {% endif %}
 
             <div id="researchFullscreenHost" class="research-fullscreen-host">
             <div class="trp-chrome">
@@ -48,6 +53,7 @@
                         <button type="button" class="trp-view-mode-btn active" data-view="single" aria-pressed="true">Single</button>
                         <button type="button" class="trp-view-mode-btn" data-view="multi" aria-pressed="false">Multi 2×2</button>
                     </div>
+                    <button type="button" class="trp-multi-grid-fs-btn" id="researchMultiGridFsBtn" title="Alle 4 Kacheln Vollbild" aria-label="Alle 4 Kacheln Vollbild">⛶ 4×</button>
                     <label class="trp-check" title="Crosshair über alle Panes synchronisieren"><input type="checkbox" id="researchCrosshairSync" checked> Crosshair</label>
                 </div>
 
@@ -85,13 +91,6 @@
                         <select id="researchEma59P17Jump" class="trp-select" title="P17 Entry — Chart-Zoom" hidden>
                             <option value="">P17 Entry …</option>
                         </select>
-                        <span class="research-toolbar-group" id="manualLongBoxV1Wrap">
-                            <span class="trp-field-label">Manual Long Box V1</span>
-                            <label class="trp-check" title="TOUCH/WATCH/CONFIRM/LONG/EXIT aus isolierter Forschung (ändert keine Zeichnung)">
-                                <input type="checkbox" id="manualLongBoxV1Overlay"> Marker-Liste
-                            </label>
-                            <pre id="manualLongBoxV1MarkerList" class="trp-muted" style="max-width:28rem;white-space:pre-wrap;font-size:0.75rem"></pre>
-                        </span>
                         <span id="researchP17AbDiagnosticWrap">
                             <label class="trp-check">
                                 <input type="checkbox" id="researchP17AbDiagnosticOverlay"> P17 – 0.20% Upper-Gate Diagnostic
@@ -328,7 +327,15 @@
                     <label class="trp-check trp-dock-ind" id="researchHistoricalLmv2StaticWrap" hidden title="Phase 5N: SSOT Static-Timeline (max 3 Tage/Request), Apr–Sep 2026, ohne Viewport-Rechunk"><input type="checkbox" id="researchIndHistoricalLmv2StaticTimeline" autocomplete="off"> Static timeline</label>
                     <label class="trp-check trp-dock-ind" id="researchExactOriginDensityWrap" title="Exact independent origin depth (ACTIVE only) — nicht parallel zu Historical LLD V2"><input type="checkbox" id="researchIndExactOriginDensity" autocomplete="off"> B – Exact Origin-Density</label>
                     <span id="researchExactOriginFocusPaneLabel" class="trp-dock-ind trp-exact-origin-focus-pane" hidden title="Ausgewählte Multi-Kachel für Pool-Toolbar"></span>
-                    <span id="researchExactOriginPdWrap" class="trp-dock-ind" hidden title="Density pool detail — unabhängig von Historical LLD V2; Timeframe = Chart-Pane">
+                    <span id="researchExactOriginPoolTfWrap" class="trp-dock-ind" hidden title="PD1 Pool-Timeframe (unabhängig vom Kerzen-Chart)">
+                        <span class="trp-muted">Pool-TF:</span>
+                        <label class="trp-check trp-dock-ind"><input type="radio" name="researchExactOriginPoolTimeframe" value="5m" autocomplete="off" checked> 5m</label>
+                        <label class="trp-check trp-dock-ind"><input type="radio" name="researchExactOriginPoolTimeframe" value="15m" autocomplete="off"> 15m</label>
+                        <label class="trp-check trp-dock-ind"><input type="radio" name="researchExactOriginPoolTimeframe" value="30m" autocomplete="off"> 30m</label>
+                        <label class="trp-check trp-dock-ind"><input type="radio" name="researchExactOriginPoolTimeframe" value="1h" autocomplete="off"> 1h</label>
+                        <label class="trp-check trp-dock-ind"><input type="radio" name="researchExactOriginPoolTimeframe" value="4h" autocomplete="off"> 4h</label>
+                    </span>
+                    <span id="researchExactOriginPdWrap" class="trp-dock-ind" hidden title="Density pool detail — unabhängig von Chart-Kerzen-TF und Historical LLD V2">
                         <span class="trp-muted">Density PD:</span>
                         <label class="trp-check trp-dock-ind" id="researchExactOriginPd1Wrap"><input type="checkbox" name="researchExactOriginPoolDetail" value="1" autocomplete="off" checked> PD1</label>
                         <label class="trp-check trp-dock-ind" id="researchExactOriginPd5Wrap"><input type="checkbox" name="researchExactOriginPoolDetail" value="5" autocomplete="off" disabled> PD5</label>
@@ -375,6 +382,7 @@
                     <span id="researchOpiWrap" class="trp-dock-ind">
                     <label class="trp-check trp-dock-ind" title="Orderflow Price Impact"><input type="checkbox" id="researchIndOpi" autocomplete="off"> OPI</label>
                     <select id="researchOpiWindow" class="trp-select trp-width" title="Rolling-Fenster (Minuten)" aria-label="OPI Fenster">
+                        <option value="5">5m</option>
                         <option value="15" selected>15m</option>
                         <option value="30">30m</option>
                         <option value="60">60m</option>
@@ -432,6 +440,16 @@
                     <input type="number" id="researchPtbMin" class="trp-select trp-width" min="0" step="500" value="5000" title="Min. Notional (USDT Quote)" aria-label="Min Notional USDT" style="width:5.5rem">
                     <label class="trp-muted trp-dock-ind" for="researchPtbMax" title="Höchstens N größte Bubbles im Fenster (gegen Überlagerung)">Max</label>
                     <input type="number" id="researchPtbMax" class="trp-select trp-width" min="5" max="500" step="5" value="80" title="Max. Anzahl Bubbles" aria-label="Max Bubbles" style="width:4rem">
+                    <label class="trp-muted trp-dock-ind" for="researchPtbOpacity" title="Deckkraft der Bubble-Füllung in Prozent">Deckkraft</label>
+                    <input type="number" id="researchPtbOpacity" class="trp-select trp-width" min="5" max="80" step="5" value="25" title="Deckkraft in Prozent" aria-label="Bubble Deckkraft Prozent" style="width:3.6rem">
+                    <span class="trp-dock-sep" aria-hidden="true"></span>
+                    <label class="trp-check trp-dock-ind" title="Delta aus allen Public Trades der Kerze"><input type="checkbox" id="researchOfDelta"> Delta</label>
+                    <label class="trp-check trp-dock-ind" title="Anzahl der Ausführungen, nicht der Orders"><input type="checkbox" id="researchOfDensity"> Dichte</label>
+                    <label class="trp-check trp-dock-ind" title="Fortlaufende Buy-minus-Sell-Summe"><input type="checkbox" id="researchOfCvd"> CVD</label>
+                    <select id="researchOfReset" class="trp-select trp-width" title="CVD-Reset" aria-label="CVD Reset">
+                      <option value="utc_day" selected>UTC-Tag</option>
+                      <option value="range_start">Zeitraum</option>
+                    </select>
                     </div>
                 </div>
                 <div class="trp-workspace layout-1" id="researchWorkspace"></div>
@@ -439,6 +457,7 @@
             </div><!-- #researchFullscreenHost -->
         </div>
     </div>
+    <button type="button" class="trp-multi-grid-fs-exit" id="researchMultiGridFsExit" title="Vollbild beenden (Esc)">✕ Vollbild beenden</button>
 
     <div class="trp-modal" id="modalEma" hidden>
         <div class="trp-modal-card trp-modal-wide">
@@ -577,6 +596,18 @@
         </div>
     </div>
 
+    <div class="trp-modal" id="modalMlbOrder" hidden>
+        <div class="trp-modal-card">
+            <h2 id="mlbOrderTitle">Bybit Limit bestätigen</h2>
+            <pre id="mlbOrderBody" class="trp-muted" style="white-space:pre-wrap;font-size:12px;line-height:1.45"></pre>
+            <p class="trp-muted" id="mlbOrderHint"></p>
+            <div class="trp-modal-actions">
+                <button type="button" class="trp-text-btn" data-close="modalMlbOrder">Abbrechen</button>
+                <button type="button" class="trp-text-btn trp-primary" id="mlbOrderConfirm" disabled>Order bestätigen</button>
+            </div>
+        </div>
+    </div>
+
     <div class="trp-modal" id="modalCsw" hidden>
         <div class="trp-modal-card trp-modal-wide">
             <h2>Cluster Sweep EMA 9/20/59</h2>
@@ -694,13 +725,46 @@
     </div>
 
     <script src="/static/js/research/goto_time.js?v=goto-replay-lock-1"></script>
-    <script src="/static/js/research/doge_exact_origin_trace_v1.js?v=p5i-e2e-trace-v1"></script>
+    <script src="/static/js/research/doge_exact_origin_trace_v1.js?v=p5k-trace-v1"></script>
+    <script src="/static/js/research/doge_candle_live_trace_v1.js?v=p7-candle-trace-v1"></script>
     <script src="/static/js/research/research_scanner_common_helpers.js?v=phase6xt-bt-d34-density-cache-v1-p5i"></script>
-    <script src="/static/js/research/pd1_exact_density_trp_adapter.js?v=phase6xt-bt-d34-density-cache-v1"></script>
-    <script src="/static/js/research/pd1_exact_origin_density_research_v1.js?v=pd1-mc-multi-pane-pools-v4"></script>
+    <script src="/static/js/research/pd1_exact_density_trp_adapter.js?v=pd1-p5i-e2e-trace-v1"></script>
+    {% if request.query_params.get('pd1') == 'mc5h-perf-a-baseline-v1' %}
+    <script>window.__MC5H_PILOT={active:true,vpf:false,vis:false};</script>
+    <script src="/static/js/research/mc5h/pd1_exact_origin_density_research_v1.mc5h_perf_pilot_v1.js?v=pd1-mc5h-perf-pilot-v1"></script>
+    {% elif request.query_params.get('pd1') == 'mc5h-perf-b-vpf-v1' %}
+    <script>window.__MC5H_PILOT={active:true,vpf:true,vis:false};</script>
+    <script src="/static/js/research/mc5h/pd1_exact_origin_density_research_v1.mc5h_perf_pilot_v1.js?v=pd1-mc5h-perf-pilot-v1"></script>
+    {% elif request.query_params.get('pd1') == 'mc5h-perf-c-vpf-vis-v1' %}
+    <script>window.__MC5H_PILOT={active:true,vpf:true,vis:true};</script>
+    <script src="/static/js/research/mc5h/pd1_exact_origin_density_research_v1.mc5h_perf_pilot_v1.js?v=pd1-mc5h-perf-pilot-v1"></script>
+    {% elif request.query_params.get('pd1') == 'mc5e-e-link-5m-viewport-v1' %}
+    <script src="/static/js/research/mc5e/pd1_exact_origin_density_research_v1.mc5e_e_link_5m_viewport_v1.js?v=pd1-mc5e-e-link-5m-viewport-v1"></script>
+    {% elif request.query_params.get('pd1') == 'mc5e-d-link-refresh-v1' %}
+    <script src="/static/js/research/mc5e/pd1_exact_origin_density_research_v1.mc5e_d_link_refresh_v1.js?v=pd1-mc5e-d-link-refresh-v1"></script>
+    {% elif request.query_params.get('pd1') == 'mc5e-b-link-caps-scope-v1' %}
+    <script src="/static/js/research/mc5e/pd1_exact_origin_density_research_v1.mc5e_b_link_caps_scope_v1.js?v=pd1-mc5e-b-link-caps-scope-v1"></script>
+    {% elif request.query_params.get('pd1') == 'mc5e-link-xau-5m-v1' %}
+    <script src="/static/js/research/mc5e/pd1_exact_origin_density_research_v1.mc5e_link_xau_5m_v1.js?v=pd1-mc5e-link-xau-5m-v1"></script>
+    {% elif request.query_params.get('pd1') == 'mc5b-bnb-caps-race-v1' %}
+    <script src="/static/js/research/mc5b/pd1_exact_origin_density_research_v1.mc5b_bnb_caps_race_v1.js?v=pd1-mc5b-bnb-caps-race-v1"></script>
+    {% elif request.query_params.get('pd1') == 'mc4v-f3-doge-15m-v1' %}
+    <script src="/static/js/research/mc4v_f3/pd1_exact_origin_density_research_v1.mc4v_f3_doge_15m_v1.js?v=pd1-mc4v-f3-doge-15m-v1"></script>
+    {% elif request.query_params.get('pd1') == 'mc4v-f2-doge-15m-v1' %}
+    <script src="/static/js/research/mc4v_f2/pd1_exact_origin_density_research_v1.mc4v_f2_doge_15m_v1.js?v=pd1-mc4v-f2-doge-15m-v1"></script>
+    {% elif request.query_params.get('pd1') == 'mc4v-c3-acceptance-v1' %}
+    <script src="/static/js/research/mc4v_c4/pd1_exact_origin_density_research_v1.mc4v_c3_acceptance_v1.js?v=pd1-mc4v-c3-acceptance-v1"></script>
+    {% elif request.query_params.get('pd1') == 'mc6a-lit-hype-v1' %}
+    <script src="/static/js/research/mc6a/pd1_exact_origin_density_research_v1.mc6a_lit_hype_v1.js?v=pd1-mc6a-lit-hype-v1"></script>
+    {% else %}
+    <script src="/static/js/research/pd1_exact_origin_density_research_v1.js?v=pd1-mc-pool-live-span-v1"></script>
+    {% endif %}
     <!-- frozen overlay cache markers: bt-d95-three-month-overlay-v1 bt-d105-d100a-june-overlay-v1 bt-d111-d108-aug-structural-sl-overlay-v1 long-v3-phase3g-sept-sl-cap-v1 -->
-    <script src="/static/js/research/manual_long_box_v1_overlay.js?v=mlb1-v1-1"></script>
-    <script src="/static/js/research/research_charts.js?v=research-pool-symbols-menu-v1"></script>
+    <script src="/static/js/research/research_opi_e2e_diag.js?v=research-mc-opi-p3s-v1"></script>
+    <script src="/static/js/research/mc_load_diag_v1.js?v=mc-load-p4i-v1"></script>
+    <script src="/static/js/research/research_orderbook_guard_v1.js?v=ob-guard-v1"></script>
+    <script src="/static/js/research/price_alert_chart.js?v=mc-alert-p2-v1"></script>
+    <script src="/static/js/research/research_charts.js?v=research-mc-alert-p2h-v1"></script>
     <script src="/static/js/dashboard.js"></script>
 </body>
 </html>

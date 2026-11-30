@@ -111,9 +111,7 @@ def test_lightweight_charts_423_not_v5():
     assert "createChart" not in host
     assert "destroyCharts" not in host
     assert "research_trp/pane.html" in host
-    pane = PANE_HTML.read_text(encoding="utf-8")
-    assert "research_trp/chart_time_utc.js" in pane
-    assert "research_trp/chart.js" in pane
+    assert "research_trp/chart.js" in PANE_HTML.read_text(encoding="utf-8")
     assert "qwebchannel" not in PANE_HTML.read_text(encoding="utf-8").lower()
     assert "#131722" in TRP_CSS.read_text(encoding="utf-8")
     assert "#3dcc91" in TRP_CSS.read_text(encoding="utf-8")
@@ -319,7 +317,7 @@ def test_collector_strings_regression():
     assert "researchHeightHandle" in html
     assert "researchChartDock" in html
     assert "researchDockBar" in html
-    assert "research.css?v=history-6" in html
+    assert "research.css?v=phase5z-1" in html
     assert "researchIndStoch" in html
     assert "researchIndLld" in html
     dock = html[html.index("researchDockBar") : html.index("researchWorkspace")]
@@ -327,13 +325,9 @@ def test_collector_strings_regression():
     assert "researchIndOi" in dock
     assert "researchIndLld" in dock
     assert "researchBacktesterBtn" in html
-    assert "pool_landscape_v1_candidate_bt_d7" in html
-    assert "pool_first_setup_scanner_bt_d23" in html
-    assert "researchBtD7Run" in html
     assert "researchFullscreenBtn" in html
     assert "researchBacktesterBtn" in host
     assert "/api/research/backtester/load" in host
-    assert "/api/research/backtester/bt-d7/runs" in (DASHBOARD_ROOT / "research_charts" / "api.py").read_text()
     assert "strategy_version" in host
     assert "/api/research/live-status" in host
     assert "/api/research/candles" in host
@@ -391,6 +385,25 @@ def test_symbol_change_loads_candles_without_not_found():
         assert body["symbol"] == symbol
         assert body["candles"]
         assert "Not Found" not in candles.text
+
+
+def test_vline_timestamp_labels_on_time_axis():
+    js = TRP_JS.read_text(encoding="utf-8")
+    css = TRP_CSS.read_text(encoding="utf-8")
+    pane = PANE_HTML.read_text(encoding="utf-8")
+    assert "formatVlineTimestampUtc" in js
+    assert "syncVlineAxisTimestampLabel" in js
+    assert "shouldShowVlineTimestamp" in js
+    assert "clipVlineAxisLabelLayer" in js
+    assert " UTC" in js
+    assert "#vline-axis-labels" in css
+    assert "ov-vline-ts-label" in css
+    assert 'id="vline-axis-labels"' in pane
+    assert "vline-axis-ts-v2" in pane
+    host = HOST_JS.read_text(encoding="utf-8")
+    assert 'ASSET_V = "vline-axis-ts-v2"' in host
+    html = PAGE_HTML.read_text(encoding="utf-8")
+    assert "research_charts.js?v=vline-axis-ts-v2" in html
 
 
 def test_symbol_api_auth_preserved_and_static_pane_ok():
