@@ -35,7 +35,19 @@ def test_research_charts_exports_hlm_focus_helpers():
     src = RC.read_text(encoding="utf-8")
     assert "window.__researchHlmFocusSymbol" in src
     assert "window.__researchFormatDisplayPrice" in src
+    assert "window.__researchFormatPriceFixed" in src
     assert "onFocusSymbolChange" in src
+
+
+def test_hlm_price_display_retains_decimal_precision():
+    rc = RC.read_text(encoding="utf-8")
+    hlm = HLM.read_text(encoding="utf-8")
+    chart = (ROOT / "static" / "research_trp" / "chart.js").read_text(encoding="utf-8")
+    assert "return n.toFixed(digits)" in rc
+    assert "__researchFormatDisplayPrice" in hlm
+    assert "Math.abs(n) < 0.005" in hlm
+    assert "return n.toFixed(digits)" in chart
+    assert "String(Number(n.toFixed(digits)))" not in chart
 
 
 def test_hlm_panel_state_persists_height(tmp_path, monkeypatch):

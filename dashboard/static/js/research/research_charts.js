@@ -140,10 +140,12 @@
     if (isMultiManualMode()) {
       if (cb) cb.checked = false;
       visibleIds().forEach(function (pid) { clearPaneOpi(state.panes[pid]); });
+      updateMarketActivitySingleOnlyUi();
       return;
     }
     if (cb && state.opi) cb.checked = !!state.opi.enabled;
     if (win && state.opi) win.value = String(opiWindowMinutesOrDefault(state.opi.window_minutes));
+    updateMarketActivitySingleOnlyUi();
   }
 
   function clearMultiManualChrome() {
@@ -243,6 +245,26 @@
     return pane ? paneSymbol(pane) : String(state.symbol || "").toUpperCase();
   }
 
+  function inferPricePrecisionFromValue(price) {
+    const maxAbs = Math.abs(Number(price));
+    if (!Number.isFinite(maxAbs)) return 6;
+    if (maxAbs > 0 && maxAbs < 0.0001) return 8;
+    if (maxAbs < 0.001) return 8;
+    if (maxAbs < 0.01) return 7;
+    if (maxAbs < 0.1) return 6;
+    if (maxAbs < 1) return 5;
+    if (maxAbs < 10) return 4;
+    if (maxAbs < 100) return 3;
+    return 2;
+  }
+
+  function formatPriceFixed(price, minPrec) {
+    const n = Number(price);
+    if (!Number.isFinite(n)) return "";
+    const digits = Math.max(minPrec || 0, inferPricePrecisionFromValue(n));
+    return n.toFixed(digits);
+  }
+
   function formatDisplayPriceForSymbol(price, sym) {
     const target = String(sym || hlmFocusSymbol() || "").toUpperCase();
     let best = null;
@@ -257,10 +279,15 @@
       const chart = pane ? api(pane) : null;
       if (chart && chart.formatDisplayPrice) best = chart;
     }
-    if (best) return best.formatDisplayPrice(price);
-    const n = Number(price);
-    if (!Number.isFinite(n)) return "";
-    return String(n);
+    if (best) {
+      const s = best.formatDisplayPrice(price);
+      const need = formatPriceFixed(price);
+      if (s && need && s !== need) {
+        if (s.length < need.length - 1) return need;
+      }
+      if (s) return s;
+    }
+    return formatPriceFixed(price);
   }
 
   function focusPaneForSymbol(sym) {
@@ -422,6 +449,7 @@
     typeof ResearchScannerCommonHelpers !== "undefined" ? ResearchScannerCommonHelpers : null;
   const VP_KEY = "research.volume_profile";
   const OPI_KEY = "research.opi.v1";
+  const MARKET_ACTIVITY_KEY = "research.marketActivity.v1";
   const OPI_WINDOW_MINUTES = [5, 15, 30, 60];
 
   function opiWindowMinutesOrDefault(wm) {
@@ -2953,6 +2981,14 @@
         ) {
           scheduleOpi(pane);
         }
+        if (
+          pane.id === "pane-0" &&
+          state.marketActivity &&
+          state.marketActivity.enabled &&
+          !isMultiManualMode()
+        ) {
+          scheduleMarketActivity(pane);
+        }
       },
       on_crosshair_move: function (unix) { handleHover(pane.id, unix); },
       on_chart_click: function (unix) { handleClick(pane.id, unix); },
@@ -2969,6 +3005,7 @@
         handleVisibleRangeForGotoNav(pane.id, from, to);
         scheduleVolumeProfile(pane, from, to);
         scheduleOpi(pane, from, to);
+        scheduleMarketActivity(pane);
         scheduleOrderbookProfile(pane, from, to);
         scheduleOrderbookLevels(pane, { reason: "viewport" });
         scheduleTradeBubbles(pane, from, to);
@@ -7365,6 +7402,116 @@
     try { localStorage.setItem(OPI_KEY, JSON.stringify(state.opi)); } catch (e) {}
   }
 
+  function defaultMarketActivity() {
+    return { enabled: false };
+  }
+
+  function readStoredMarketActivity() {
+    try {
+      const raw = localStorage.getItem(MARKET_ACTIVITY_KEY);
+      if (!raw) return defaultMarketActivity();
+      return Object.assign(defaultMarketActivity(), JSON.parse(raw));
+    } catch (e) {
+      return defaultMarketActivity();
+    }
+  }
+
+  function persistMarketActivity() {
+    try { localStorage.setItem(MARKET_ACTIVITY_KEY, JSON.stringify(state.marketActivity)); } catch (e) {}
+  }
+
+  function fillMarketActivityControls() {
+    const cb = $("researchIndMarketActivity");
+    if (!state.marketActivity) state.marketActivity = defaultMarketActivity();
+    if (cb) cb.checked = !!state.marketActivity.enabled;
+  }
+
+  function updateMarketActivitySingleOnlyUi() {
+    const wrap = $("researchMarketActivityWrap");
+    const cb = $("researchIndMarketActivity");
+    if (wrap) wrap.hidden = isMultiManualMode();
+    if (isMultiManualMode()) {
+      if (cb) cb.checked = false;
+      clearPaneMarketActivity(state.panes["pane-0"]);
+      return;
+    }
+    if (cb && state.marketActivity) cb.checked = !!state.marketActivity.enabled;
+  }
+
+  function clearPaneMarketActivity(pane) {
+    if (!pane) return;
+    pane.marketActivityGen = (pane.marketActivityGen || 0) + 1;
+    if (pane.marketActivityTimer) {
+      clearTimeout(pane.marketActivityTimer);
+      pane.marketActivityTimer = null;
+    }
+    const chart = api(pane);
+    if (chart && chart.clearMarketActivityPane) chart.clearMarketActivityPane();
+  }
+
+  function scheduleMarketActivity(pane) {
+    if (isMultiManualMode()) return;
+    if (!pane || pane.id !== "pane-0") return;
+    if (!state.marketActivity || !state.marketActivity.enabled) return;
+    if (pane.marketActivityTimer) clearTimeout(pane.marketActivityTimer);
+    pane.marketActivityTimer = setTimeout(function () {
+      pane.marketActivityTimer = null;
+      fetchPaneMarketActivity(pane);
+    }, VP_DEBOUNCE_MS);
+  }
+
+  function maybeScheduleMarketActivityOnFinal1m(pane, forming) {
+    if (isMultiManualMode()) return;
+    if (!pane || pane.id !== "pane-0") return;
+    if (!state.marketActivity || !state.marketActivity.enabled) return;
+    const open1m = lastFinal1mOpenFromForming(forming);
+    if (open1m == null) return;
+    const prev = pane.marketActivityLastFinal1m;
+    if (prev != null && open1m <= prev) return;
+    pane.marketActivityLastFinal1m = open1m;
+    scheduleMarketActivity(pane);
+  }
+
+  async function fetchPaneMarketActivity(pane) {
+    if (isMultiManualMode()) return;
+    if (!pane || pane.id !== "pane-0" || !state.symbol) return;
+    if (!state.marketActivity || !state.marketActivity.enabled) {
+      clearPaneMarketActivity(pane);
+      return;
+    }
+    const chart = api(pane);
+    if (!chart || !chart.getVisibleTimeRange || !chart.setMarketActivityPane) return;
+    const range = chart.getVisibleTimeRange();
+    if (!range || range.firstCandle == null || range.lastCandle == null) return;
+    const step = TF_SEC[pane.tf] || 60;
+    const visStart = Number(range.firstCandle);
+    const visEnd = Number(range.lastCandle) + step;
+    if (!(visEnd > visStart)) return;
+    const reqSymbol = String(state.symbol).toUpperCase();
+    const reqTf = pane.tf;
+    const gen = (pane.marketActivityGen = (pane.marketActivityGen || 0) + 1);
+    const url = "/api/research/market-activity?symbol=" + encodeURIComponent(reqSymbol) +
+      "&timeframe=" + encodeURIComponent(reqTf) +
+      "&start=" + encodeURIComponent(String(Math.floor(visStart))) +
+      "&end=" + encodeURIComponent(String(Math.floor(visEnd)));
+    try {
+      const body = await getJson(url, { sourceAction: "market-activity", pane: pane.id, timeframe: reqTf });
+      if (gen !== pane.marketActivityGen) return;
+      if (!state.marketActivity || !state.marketActivity.enabled || isMultiManualMode()) return;
+      if (String(state.symbol).toUpperCase() !== reqSymbol || pane.tf !== reqTf) return;
+      chart.setMarketActivityPane(Object.assign({ visible: true }, body || {}));
+    } catch (err) {
+      if (gen !== pane.marketActivityGen) return;
+      chart.setMarketActivityPane({
+        visible: true,
+        status: "STALE",
+        model: "ATR_WILDER_PCT_1M_15",
+        points: [],
+        explanation: String(err && err.message ? err.message : err),
+      });
+    }
+  }
+
   function resolveOpiAsOfUnix(viewEndUnix) {
     if (state.liquidityLocationAsOf) {
       const parsed = Date.parse(state.liquidityLocationAsOf);
@@ -10834,6 +10981,7 @@
     }
     if (pane.id === "pane-0" && forming) {
       maybeScheduleOpiOnFinal1m(pane, forming, { source: "applyForming" });
+      maybeScheduleMarketActivityOnFinal1m(pane, forming);
     }
     return painted || !unchanged;
   }
@@ -11030,6 +11178,7 @@
       if (chart && chart.clearOverlays) chart.clearOverlays();
       clearPaneVolumeProfile(pane);
       clearPaneOpi(pane);
+      clearPaneMarketActivity(pane);
       clearPaneOrderbookProfile(pane);
       clearPaneOrderbookLevels(pane);
     });
@@ -11057,6 +11206,9 @@
     startPoll();
     if (state.opi && state.opi.enabled && !isMultiManualMode()) {
       scheduleOpi(state.panes["pane-0"]);
+    }
+    if (state.marketActivity && state.marketActivity.enabled && !isMultiManualMode()) {
+      scheduleMarketActivity(state.panes["pane-0"]);
     }
   }
 
@@ -11596,6 +11748,20 @@
         state.opi.window_minutes = opiWindowMinutesOrDefault(opiWin.value);
         persistOpi();
         if (state.opi.enabled) scheduleOpi(state.panes["pane-0"]);
+      });
+    }
+    const marketActivityEn = $("researchIndMarketActivity");
+    if (marketActivityEn) {
+      marketActivityEn.addEventListener("change", function () {
+        if (isMultiManualMode()) {
+          marketActivityEn.checked = false;
+          return;
+        }
+        if (!state.marketActivity) state.marketActivity = defaultMarketActivity();
+        state.marketActivity.enabled = marketActivityEn.checked;
+        persistMarketActivity();
+        if (!state.marketActivity.enabled) clearPaneMarketActivity(state.panes["pane-0"]);
+        else scheduleMarketActivity(state.panes["pane-0"]);
       });
     }
     const vpEn = $("researchVpEnabled");
@@ -13947,6 +14113,8 @@
     fillTradeBubblesControls();
     state.opi = readStoredOpi();
     fillOpiControls();
+    state.marketActivity = readStoredMarketActivity();
+    fillMarketActivityControls();
     const start = pickDefaultSymbol(names);
     if (!start) {
       setStatus("No selectable symbol", "empty");
@@ -14105,6 +14273,8 @@
   window.__researchSetStatus = setStatus;
   window.__researchHlmFocusSymbol = hlmFocusSymbol;
   window.__researchFormatDisplayPrice = formatDisplayPriceForSymbol;
+  window.__researchFormatPriceFixed = formatPriceFixed;
+  window.__researchInferPricePrecision = inferPricePrecisionFromValue;
   window.__researchFocusPaneForSymbol = focusPaneForSymbol;
 
   window.__researchDeleteDrawingAt = async function (blob, paneId) {

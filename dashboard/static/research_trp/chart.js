@@ -671,6 +671,19 @@
     });
   }
 
+  function precisionFromMagnitude(maxAbs) {
+    let precision = 2;
+    if (maxAbs > 0 && maxAbs < 0.0001) precision = 8;
+    else if (maxAbs < 0.001) precision = 8;
+    else if (maxAbs < 0.01) precision = 7;
+    else if (maxAbs < 0.1) precision = 6;
+    else if (maxAbs < 1) precision = 5;
+    else if (maxAbs < 10) precision = 4;
+    else if (maxAbs < 100) precision = 3;
+    else precision = 2;
+    return precision;
+  }
+
   function inferPriceFormat(candles) {
     let maxAbs = 0;
     const list = candles || [];
@@ -684,15 +697,7 @@
         Math.abs(Number(c.open) || 0)
       );
     }
-    let precision = 2;
-    if (maxAbs > 0 && maxAbs < 0.0001) precision = 8;
-    else if (maxAbs < 0.001) precision = 8;
-    else if (maxAbs < 0.01) precision = 7;
-    else if (maxAbs < 0.1) precision = 6;
-    else if (maxAbs < 1) precision = 5;
-    else if (maxAbs < 10) precision = 4;
-    else if (maxAbs < 100) precision = 3;
-    else precision = 2;
+    const precision = precisionFromMagnitude(maxAbs);
     const minMove = Number((10 ** -precision).toFixed(precision));
     return { type: "price", precision: precision, minMove: minMove };
   }
@@ -876,11 +881,13 @@
       if (param.time === lastCrosshairTime) {
         applyLocalOscCrosshair(Number(param.time));
         applyLocalOpiCrosshair(Number(param.time));
+        applyLocalMarketActivityCrosshair(Number(param.time));
         return;
       }
       lastCrosshairTime = param.time;
       applyLocalOscCrosshair(Number(param.time));
       applyLocalOpiCrosshair(Number(param.time));
+      applyLocalMarketActivityCrosshair(Number(param.time));
       if (typeof window.bridge.on_crosshair_move === "function") {
         window.bridge.on_crosshair_move(Number(param.time));
       }
@@ -1007,6 +1014,7 @@
       if (programmaticNavDepth > 0) return;
       syncOscLogicalFromMain(range);
       if (window.OpiPane && OpiPane.sync) OpiPane.sync(range, true);
+      if (window.MarketActivityPane && MarketActivityPane.sync) MarketActivityPane.sync(range, true);
       // Any user-driven range change locks the view — no auto re-center.
       markViewManual();
     });
@@ -1036,6 +1044,24 @@
 
     initLowerSplit();
     if (window.OpiPane && OpiPane.attach) OpiPane.attach(chart);
+    if (window.MarketActivityPane && MarketActivityPane.attach) {
+      MarketActivityPane.attach(chart);
+      if (MarketActivityPane.setCrosshairBridge) {
+        MarketActivityPane.setCrosshairBridge({
+          on_move: function (unix) {
+            if (localXhairLock) return;
+            unix = Number(unix);
+            applyLocalPriceCrosshair(unix);
+            applyLocalOpiCrosshair(unix);
+            if (unix === lastCrosshairTime) return;
+            lastCrosshairTime = unix;
+            if (window.bridge && typeof window.bridge.on_crosshair_move === "function") {
+              window.bridge.on_crosshair_move(unix);
+            }
+          },
+        });
+      }
+    }
     if (window.OpiPane && OpiPane.setCrosshairBridge) {
       OpiPane.setCrosshairBridge({
         on_move: function (unix) {
@@ -1120,6 +1146,7 @@
     updateSelectedLine();
     resizeOsc();
     if (window.OpiPane && OpiPane.resize) OpiPane.resize("chart.resize");
+    if (window.MarketActivityPane && MarketActivityPane.resize) MarketActivityPane.resize();
   }
 
   function fmt(n) {
@@ -6585,8 +6612,10 @@
   function formatCopiedPrice(price) {
     const n = Number(price);
     if (!Number.isFinite(n)) return "";
-    const digits = lastPriceFormat && lastPriceFormat.precision != null ? lastPriceFormat.precision : 6;
-    return String(Number(n.toFixed(digits)));
+    const fromVal = precisionFromMagnitude(Math.abs(n));
+    const chartP = lastPriceFormat && lastPriceFormat.precision != null ? lastPriceFormat.precision : 2;
+    const digits = Math.max(fromVal, chartP);
+    return n.toFixed(digits);
   }
 
   function formatDisplayPrice(price) {
@@ -7787,6 +7816,9 @@
     if (window.OpiPane && OpiPane.sync) {
       OpiPane.sync(null, !!immediate);
     }
+    if (window.MarketActivityPane && MarketActivityPane.sync) {
+      MarketActivityPane.sync(null, !!immediate);
+    }
   }
 
   function syncOscLogicalFromMain(range) {
@@ -7996,6 +8028,13 @@
   function opiStackVisible() {
     const stack = $("opi-stack");
     return !!(stack && !stack.hidden);
+  }
+
+  function applyLocalMarketActivityCrosshair(unix) {
+    if (!window.MarketActivityPane || !MarketActivityPane.setSyncedCrosshair) return;
+    var stack = $("market-activity-stack");
+    if (!stack || stack.hidden) return;
+    try { MarketActivityPane.setSyncedCrosshair(Number(unix)); } catch (err) { /* ignore */ }
   }
 
   function applyLocalOpiCrosshair(unix) {
@@ -8209,6 +8248,34 @@
       OpiRuntimeTrace._push("clearOpiPane", {});
     }
     if (window.OpiPane) OpiPane.clear();
+  }
+
+  function setMarketActivityPane(payload) {
+    if (!window.MarketActivityPane) return;
+    if (!payload || payload.visible === false) {
+      MarketActivityPane.clear();
+      return;
+    }
+    var candles = (lastPayload && lastPayload.candles) || [];
+    if (MarketActivityPane.setTimeBase && candles.length) {
+      var times = [];
+      for (var i = 0; i < candles.length; i++) {
+        var t = Number(candles[i].time);
+        if (Number.isFinite(t)) times.push(t);
+      }
+      if (times.length) MarketActivityPane.setTimeBase(times);
+    }
+    MarketActivityPane.apply(payload);
+    if (MarketActivityPane.reassertMainLogical) {
+      MarketActivityPane.reassertMainLogical("setMarketActivityPane_post_apply");
+    }
+    if (MarketActivityPane.reassertAfterLayout) {
+      MarketActivityPane.reassertAfterLayout("setMarketActivityPane");
+    }
+  }
+
+  function clearMarketActivityPane() {
+    if (window.MarketActivityPane) MarketActivityPane.clear();
   }
 
   function connectBridge() {
@@ -8441,6 +8508,8 @@
     clearVolumeProfile: clearVolumeProfile,
     setOpiPane: setOpiPane,
     clearOpiPane: clearOpiPane,
+    setMarketActivityPane: setMarketActivityPane,
+    clearMarketActivityPane: clearMarketActivityPane,
     setExactOriginDensity: setExactOriginDensity,
     clearExactOriginDensity: clearExactOriginDensity,
     getExactOriginDensityDrawStats: getExactOriginDensityDrawStats,

@@ -91,15 +91,26 @@
     return el && el.value ? String(el.value).toUpperCase() : "";
   }
 
-  function fmtPrice(v, sym) {
+  function fmtPrice(v, sym, minPrec) {
     if (v == null || v === "") return "—";
     if (typeof window.__researchFormatDisplayPrice === "function") {
       const s = window.__researchFormatDisplayPrice(v, sym);
       if (s) return s;
     }
+    if (typeof window.__researchFormatPriceFixed === "function") {
+      const s = window.__researchFormatPriceFixed(v, minPrec || 0);
+      if (s) return s;
+    }
     const n = Number(v);
     if (!Number.isFinite(n)) return "—";
     return String(n);
+  }
+
+  function fmtBePrice(v, sym) {
+    if (v == null || v === "") return "n/v";
+    const raw = String(v).trim();
+    if (/^\d+\.\d{6,}$/.test(raw)) return raw;
+    return fmtPrice(v, sym, 8);
   }
 
   function fmtMaybe(v) {
@@ -124,7 +135,9 @@
 
   function fmtPnl2(val) {
     const n = Number(val);
-    return Number.isFinite(n) ? n.toFixed(2) : String(val);
+    if (!Number.isFinite(n)) return String(val);
+    if (Math.abs(n) < 0.005) return "0.00";
+    return n.toFixed(2);
   }
 
   function fmtFee4(val) {
@@ -266,8 +279,8 @@
     const tpPct = $("hlmLongTpPct");
     const slPx = $("hlmShortSlPrice");
     const slPct = $("hlmShortSlPct");
-    if (tpPx) tpPx.textContent = ex.long_tp_price != null ? String(ex.long_tp_price) : "—";
-    if (slPx) slPx.textContent = ex.short_sl_price != null ? String(ex.short_sl_price) : "n/v";
+    if (tpPx) tpPx.textContent = ex.long_tp_price != null ? fmtPrice(ex.long_tp_price, sym) : "—";
+    if (slPx) slPx.textContent = ex.short_sl_price != null ? fmtPrice(ex.short_sl_price, sym) : "n/v";
     if (tpPct) {
       tpPct.textContent =
         ex.long_tp_distance_pct != null && ex.long_tp_distance_pct !== ""
@@ -287,7 +300,7 @@
         beEl.textContent = "n/v";
         beEl.classList.remove("hlm-pnl-pos", "hlm-pnl-neg");
       } else {
-        beEl.textContent = String(bev);
+        beEl.textContent = fmtBePrice(bev, sym);
         beEl.classList.remove("hlm-pnl-pos", "hlm-pnl-neg");
         beEl.classList.add("hlm-be-val");
       }
