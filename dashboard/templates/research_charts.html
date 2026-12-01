@@ -10,6 +10,7 @@
 </head>
 <body>
     <script>window.DASH_URL_PREFIX = {{ (dash_prefix or '')|tojson }};</script>
+    <script>window.__RESEARCH_HLM_SIM_ENABLED = {{ (hlm_sim_enabled or false)|tojson }};</script>
     {% if dash_prefix %}
     <script src="{{ dp }}/static/js/research/dash_path_shim_v1.js?v=hlm-recovery02-v1"></script>
     {% endif %}
@@ -907,7 +908,11 @@
     <script src="{{ dp }}/static/js/research/mc_load_diag_v1.js?v=mc-load-p4i-v1"></script>
     <script src="{{ dp }}/static/js/research/research_orderbook_guard_v1.js?v=ob-guard-v1"></script>
     <script src="{{ dp }}/static/js/research/price_alert_chart.js?v=mc-alert-p2-v1"></script>
+<<<<<<< HEAD
     <script src="{{ dp }}/static/js/research/research_charts.js?v=research-mc8e-btc-pool-symbols-v1"></script>
+=======
+    <script src="{{ dp }}/static/js/research/research_charts.js?v=research-hlm-p5b-ctx-v1"></script>
+>>>>>>> d82beb1d (HLM: restore horizontal line context actions in production charts)
     <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-f0d-sim-fill-v1"></script>
     <script src="{{ dp }}/static/js/dashboard.js"></script>
 </body>

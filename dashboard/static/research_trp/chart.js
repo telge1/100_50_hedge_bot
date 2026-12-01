@@ -6899,33 +6899,82 @@
     return isUserDrawing(p) && hlmHasAssignedAction(p);
   }
 
-  function hlmContextTargetFromEvent(ev) {
-    const xy = xyFromEvent(ev);
-    if (!xy) return null;
-    const hit = hitTestXY(xy.x, xy.y);
-    if (!hit) return null;
-    const rec = overlayRegistry.get(hit);
+  function hlmSimContextMenusEnabled() {
+    return window.__HLM_SIM_ENABLED !== false;
+  }
+
+  /** User hlines only — avoids hitTestHlmExitXY stealing assign/sim menu targets. */
+  function pickUserHlineAtXY(x, y, predicate) {
+    if (!isPlotInteractionX(x)) return null;
+    let bestId = null;
+    let bestZ = -1e9;
+    let bestDy = 1e9;
+    overlayRegistry.forEach(function (rec) {
+      const p = rec.payload;
+      if (!p || isHlmExitOverlay(p)) return;
+      if (p.type !== "line" || p.kind !== "horizontal" || !isUserDrawing(p)) return;
+      if (userDrawingType(p) !== "hline") return;
+      if (predicate && !predicate(p)) return;
+      const py = yOf(p.price);
+      const thresh = Math.max(12, hitThreshold(p) + 6);
+      if (py == null) return;
+      const dy = Math.abs(py - y);
+      if (dy > thresh) return;
+      const z = p.z_order || 0;
+      if (z > bestZ || (z === bestZ && dy < bestDy)) {
+        bestZ = z;
+        bestDy = dy;
+        bestId = rec.id || p.id;
+      }
+    });
+    if (!bestId) return null;
+    const rec = overlayRegistry.get(bestId);
     if (!rec || !rec.payload) return null;
     const p = rec.payload;
-    if (isHlmExitOverlay(p)) return null;
-    if (p.type !== "line" || p.kind !== "horizontal" || !isUserDrawing(p)) return null;
-    if (userDrawingType(p) !== "hline") return null;
     const meta = p.metadata || {};
-    if (hlmHasAssignedAction(p)) return null;
     const did = String(meta.drawing_id || "");
     if (!did) return null;
-    return { drawing_id: did, overlay_id: hit, price: p.price };
+    return { rec: rec, payload: p, overlay_id: bestId, drawing_id: did, price: p.price };
+  }
+
+  function hlmContextTargetFromEvent(ev) {
+    if (!hlmSimContextMenusEnabled()) return null;
+    const xy = xyFromEvent(ev);
+    if (!xy) return null;
+    const picked = pickUserHlineAtXY(xy.x, xy.y, function (p) {
+      return !hlmHasAssignedAction(p);
+    });
+    if (!picked) return null;
+    return {
+      drawing_id: picked.drawing_id,
+      overlay_id: picked.overlay_id,
+      price: picked.price,
+    };
   }
 
   function hlmSimFillTargetFromEvent(ev) {
+    if (!hlmSimContextMenusEnabled()) return null;
     const xy = xyFromEvent(ev);
     if (!xy) return null;
-    const hit = hitTestXY(xy.x, xy.y);
-    if (!hit) return null;
-    const rec = overlayRegistry.get(hit);
-    if (!rec || !rec.payload) return null;
-    const p = rec.payload;
-    if (!hlmSimFillablePayload(p)) return null;
+    let p = null;
+    let hit = hitTestXY(xy.x, xy.y);
+    if (hit) {
+      const rec = overlayRegistry.get(hit);
+      if (rec && rec.payload && hlmSimFillablePayload(rec.payload)) {
+        p = rec.payload;
+        hit = rec.id || rec.payload.id || hit;
+      }
+    }
+    if (!p) {
+      const picked = pickUserHlineAtXY(xy.x, xy.y, function (row) {
+        return hlmSimFillablePayload(row);
+      });
+      if (picked) {
+        p = picked.payload;
+        hit = picked.overlay_id;
+      }
+    }
+    if (!p) return null;
     const meta = p.metadata || {};
     const kind = hlmExitKind(p);
     const did = String(meta.drawing_id || "");
@@ -7031,8 +7080,10 @@
     menu.style.left = pos.x + "px";
     menu.style.top = pos.y + "px";
     let html = "";
-    html = appendHlmSimFillMenu(html, simFillTarget);
-    html = appendHlmContextMenu(html, hlmTarget);
+    if (hlmSimContextMenusEnabled()) {
+      html = appendHlmSimFillMenu(html, simFillTarget);
+      html = appendHlmContextMenu(html, hlmTarget);
+    }
     if (near && near.alert_key) {
       html += '<button type="button" data-act="delete-alert">Preisalarm löschen</button>';
     } else if (text) {

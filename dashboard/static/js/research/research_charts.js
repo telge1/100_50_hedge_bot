@@ -477,7 +477,7 @@
   const HISTORY_KEY = "research.history";
   const SYNC_CHART_KEY = "research.sync_chart_after_bt";
   const HISTORY_SPAN_DAYS = { rolling: 17, "7d": 7, "30d": 30, "90d": 90 };
-  const ASSET_V = "research-mc-alert-p2h-v1";
+  const ASSET_V = "research-hlm-p5b-ctx-v1";
   const BT_D26_DISPLAY_MODE_KEY = "researchBtD26DisplayMode";
   const PANE_LOAD_RECOVERY_MAX = 2;
   try { console.info("[research] asset lld-cull-25"); } catch (e) { /* ignore */ }
@@ -2990,6 +2990,10 @@
   function attachBridge(pane) {
     const win = pane.iframe && pane.iframe.contentWindow;
     if (!win) return;
+    win.__HLM_SIM_ENABLED =
+      typeof window.__RESEARCH_HLM_SIM_ENABLED === "boolean"
+        ? window.__RESEARCH_HLM_SIM_ENABLED
+        : true;
     win.bridge = {
       on_chart_ready: function () {
         pane.ready = true;
