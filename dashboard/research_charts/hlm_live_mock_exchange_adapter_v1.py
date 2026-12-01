@@ -14,6 +14,7 @@ ACTION_WS_TAG: dict[str, str] = {
     "main_long_open": "main-long-open",
     "hedge_open_50": "hedge-open-50",
     "hedge_close_25": "hedge-close-25",
+    "hedge_close_rest": "hedge-close-rest",
     "re_hedge_50": "re-hedge-50",
     "hedge_final_close": "hedge-final-close",
     "main_long_close": "main-long-close",
@@ -54,7 +55,7 @@ class MockExchangeBook:
         link = ws_order_link(self.base_setup_id, hedge_action)
         side = body.get("side")
         idx = body.get("positionIdx") or body.get("position_idx")
-        if hedge_action in ("hedge_close_25", "hedge_final_close"):
+        if hedge_action in ("hedge_close_25", "hedge_close_rest", "hedge_final_close"):
             side = "Buy"
             idx = 2
         elif hedge_action in ("hedge_open_50", "re_hedge_50"):

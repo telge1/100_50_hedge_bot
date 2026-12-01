@@ -278,7 +278,29 @@ def prepare_line_order(
         )
         out["qty_resolution"] = qty_res.to_dict()
         return out
-    if action in ("hedge_close_rest", "emergency_exit"):
+    if action == "hedge_close_rest":
+        if not qty_res.ok:
+            return {
+                "ok": False,
+                "prepare_only": True,
+                "action": action,
+                "error": qty_res.error or "blocked",
+                "qty_resolution": qty_res.to_dict(),
+                "safety_blockers": qty_res.blockers or [],
+            }
+        out = prepare_partial_short_close(
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            live_line_ref=live_line_ref,
+            revision=revision,
+            hedge_action=action,
+            trigger_direction=direction,
+            trigger_price=trigger,
+            qty=qty_res.qty,
+        )
+        out["qty_resolution"] = qty_res.to_dict()
+        return out
+    if action == "emergency_exit":
         return {
             "ok": False,
             "prepare_only": True,

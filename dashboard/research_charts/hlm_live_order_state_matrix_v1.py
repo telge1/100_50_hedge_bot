@@ -8,6 +8,7 @@ from typing import Any
 from .hlm_hedge_schema_v1 import HEDGE_ACTIONS
 from .hlm_live_exchange_snapshot_v1 import LiveExchangeSnapshot
 from .hlm_live_qty_state_v1 import resolve_action_qty
+from .hlm_live_v1_policy_v1 import v1_user_policy_enabled
 
 CONFIGURED = "CONFIGURED"
 ELIGIBLE = "ELIGIBLE"
@@ -31,7 +32,9 @@ def classify_line_state(
         return {"state": BLOCKED, "reasons": ["unknown_action"]}
 
     action_blockers = [b for b in blockers if b.startswith("F0") or b.startswith("KI") or b.startswith("MASTER")]
-    if action in ("hedge_close_rest",) or "KI-003" in str(prepare_result.get("error") or ""):
+    if action == "hedge_close_rest" and not v1_user_policy_enabled():
+        return {"state": BLOCKED, "reasons": ["KI-003"], "safety_blockers": ["KI-003"]}
+    if action == "hedge_close_rest" and "KI-003" in str(prepare_result.get("error") or ""):
         return {"state": BLOCKED, "reasons": ["KI-003"], "safety_blockers": ["KI-003"]}
 
     if action in ("hedge_close_25", "re_hedge_50") and "F0F" in OPEN_STRATEGY_BLOCKERS:

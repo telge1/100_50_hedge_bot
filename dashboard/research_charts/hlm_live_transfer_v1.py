@@ -142,14 +142,20 @@ def prepare_live_preview(
         variant=str(body.get("readiness_variant") or "A"),
     )
 
+    from .hlm_live_v1_policy_v1 import v1_user_policy_enabled
+
     blockers = [
         "F0F_REPEAT_PAIR_SAFETY",
-        "F0G_SHORT_SL_TICK",
-        "KI-003_CLOSE_REST",
         "MASTER_PLAN_PARTIAL_TP_SL",
         "START_STOP_SEMANTICS",
         "LIVE_EXECUTION_LOCKED_P2",
     ]
+    if not v1_user_policy_enabled():
+        blockers.insert(1, "F0G_SHORT_SL_TICK")
+        blockers.insert(2, "KI-003_CLOSE_REST")
+    else:
+        blockers.append("DL-V1-007_TICK_DL007_NOT_F0G")
+        blockers.append("FUNDING_IGNORED_V1")
 
     order_plan = build_order_plan_rows(action_lines=action_lines, planned_long_qty=planned_qty)
 

@@ -7,6 +7,7 @@ from decimal import Decimal
 from typing import Any
 
 from .hlm_hedge_schema_v1 import DIRECTION_DOWN, DIRECTION_UP
+from .hlm_live_v1_policy_v1 import v1_user_policy_enabled
 from .hlm_hedge_targets_v1 import (
     initial_hedge_qty,
     partial_close_25_qty,
@@ -89,13 +90,22 @@ def resolve_action_qty(
         )
 
     if hedge_action == "hedge_close_rest":
-        return QtyResolution(
-            False,
-            Decimal("0"),
-            "close_rest",
-            error="KI-003_blocked",
-            blockers=["KI-003"],
-        )
+        if not v1_user_policy_enabled():
+            return QtyResolution(
+                False,
+                Decimal("0"),
+                "close_rest",
+                error="KI-003_blocked",
+                blockers=["KI-003"],
+            )
+        half = initial_hedge_qty(q0, step=step)
+        if short <= 0:
+            return QtyResolution(False, Decimal("0"), "close_rest", error="no_short")
+        if short >= half:
+            return QtyResolution(False, Decimal("0"), "close_rest", error="first_close_25_required")
+        if trigger_direction != DIRECTION_UP:
+            return QtyResolution(False, Decimal("0"), "close_rest", error="close_rest_requires_up_trigger")
+        return QtyResolution(True, round_qty(short, step=step), "remaining_short", blockers=["F0F"])
 
     if hedge_action == "combined_tp":
         if long <= 0:

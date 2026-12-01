@@ -38,6 +38,7 @@ class LiveMockSession:
         self.revision = int(preview.get("revision") or 0)
         self.worker_paused = False
         self.manual_exit_overrides: dict[str, str] = {}
+        self.emergency_lock = False
         self._register_worker_setup()
 
     def _register_worker_setup(self) -> None:
@@ -313,6 +314,81 @@ class LiveMockSession:
             self._persist()
             return {"ok": True, "worker_results": results}
 
+    def add_action_line(self, *, hedge_action: str, trigger_price: str, trigger_direction: str) -> dict[str, Any]:
+        from .hlm_live_mock_line_lifecycle_v1 import add_action_line
+
+        with serialized_setup(self.symbol, self.live_setup_id):
+            out = add_action_line(
+                self.preview,
+                hedge_action=hedge_action,
+                trigger_price=trigger_price,
+                trigger_direction=trigger_direction,
+                mock_long_qty=self.book.long_qty,
+                mock_short_qty=self.book.short_qty,
+            )
+            self._persist()
+            return out
+
+    def delete_action_line(self, *, live_line_ref: str, order_id: str | None = None) -> dict[str, Any]:
+        from .hlm_live_mock_line_lifecycle_v1 import delete_action_line
+
+        with serialized_setup(self.symbol, self.live_setup_id):
+            out = delete_action_line(
+                self.preview,
+                book=self.book,
+                live_line_ref=live_line_ref,
+                order_id=order_id,
+                mock_long_qty=self.book.long_qty,
+                mock_short_qty=self.book.short_qty,
+            )
+            self._persist()
+            return out
+
+    def run_emergency_hedge(self) -> dict[str, Any]:
+        from .hlm_live_mock_emergency_v1 import execute_emergency_hedge_mock
+
+        with serialized_setup(self.symbol, self.live_setup_id):
+            out = execute_emergency_hedge_mock(
+                book=self.book,
+                symbol=self.symbol,
+                setup_id=self.base_setup_id,
+                long_qty=self.book.long_qty,
+                short_qty=self.book.short_qty,
+            )
+            self._sync_positions_to_engine()
+            self._persist()
+            return out
+
+    def run_emergency_lock(self) -> dict[str, Any]:
+        from .hlm_live_mock_emergency_v1 import execute_emergency_lock_mock
+
+        with serialized_setup(self.symbol, self.live_setup_id):
+            out = execute_emergency_lock_mock(
+                book=self.book,
+                setup_id=self.base_setup_id,
+                long_qty=self.book.long_qty,
+                short_qty=self.book.short_qty,
+            )
+            if out.get("ok"):
+                self.emergency_lock = True
+            self._persist()
+            return out
+
+    def run_emergency_close(self) -> dict[str, Any]:
+        from .hlm_live_mock_emergency_v1 import execute_emergency_close_mock
+
+        with serialized_setup(self.symbol, self.live_setup_id):
+            out = execute_emergency_close_mock(
+                book=self.book,
+                symbol=self.symbol,
+                setup_id=self.base_setup_id,
+                long_qty=self.book.long_qty,
+                short_qty=self.book.short_qty,
+            )
+            self._sync_positions_to_engine()
+            self._persist()
+            return out
+
     def _persist(self) -> None:
         doc = {
             "symbol": self.symbol,
@@ -322,6 +398,7 @@ class LiveMockSession:
             "worker_setup_id": self.base_setup_id,
             "worker_paused": self.worker_paused,
             "manual_exit_overrides": dict(self.manual_exit_overrides),
+            "emergency_lock": self.emergency_lock,
         }
         save_session(doc, root=self.root)
 
@@ -334,6 +411,7 @@ class LiveMockSession:
         if raw:
             sess.worker_paused = bool(raw.get("worker_paused"))
             sess.manual_exit_overrides = dict(raw.get("manual_exit_overrides") or {})
+            sess.emergency_lock = bool(raw.get("emergency_lock"))
         return sess
 
 

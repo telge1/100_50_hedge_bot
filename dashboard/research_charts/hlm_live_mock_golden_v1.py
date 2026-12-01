@@ -10,6 +10,7 @@ from .hlm_live_mock_exchange_adapter_v1 import ACTION_WS_TAG
 from .hlm_order_ownership_v1 import setup_order_link_id
 from .hlm_setup_actions_v1 import (
     HEDGE_CLOSE_25,
+    HEDGE_CLOSE_REST,
     HEDGE_FINAL_CLOSE,
     HEDGE_OPEN_50,
     MAIN_LONG_OPEN,
@@ -21,6 +22,7 @@ _ACTION_HEDGE: dict[str, str] = {
     MAIN_LONG_OPEN: "main_long_open",
     HEDGE_OPEN_50: "hedge_open_50",
     HEDGE_CLOSE_25: "hedge_close_25",
+    HEDGE_CLOSE_REST: "hedge_close_rest",
     RE_HEDGE_50: "re_hedge_50",
     HEDGE_FINAL_CLOSE: "hedge_final_close",
 }
