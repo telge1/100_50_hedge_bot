@@ -160,6 +160,7 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
                     "default_panes": list(DEFAULT_PANE_TIMEFRAMES),
                     "indicators": list(INDICATOR_CONTRACTS),
                     "poll_interval_ms": POLL_INTERVAL_MS,
+                    "hlm_sim_enabled": hlm_dev.sim_mode_enabled(),
                 },
             )
         )
