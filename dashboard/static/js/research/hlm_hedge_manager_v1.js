@@ -757,8 +757,11 @@
     if (reset) {
       reset.addEventListener("click", async function () {
         if (!window.confirm("Simulation vollständig zurücksetzen? Nur SIM-Daten.")) return;
-        await sendJson("/api/research/hlm/sim/reset", "POST", { symbol: focusSymbol(), confirm: true });
-        await refresh(focusSymbol());
+        const body = await sendJson("/api/research/hlm/sim/reset", "POST", {
+          symbol: focusSymbol(),
+          confirm: true,
+        });
+        await afterSimLabMutation(body, "Simulation reset (SIM)");
       });
     }
   }

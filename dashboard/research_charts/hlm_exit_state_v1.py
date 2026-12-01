@@ -82,6 +82,20 @@ def save_exit_state(state: HlmExitLevelState) -> HlmExitLevelState:
     return state
 
 
+def delete_exit_state(hedge_setup_id: str, *, symbol: str | None = None) -> bool:
+    """Remove persisted SIM exit levels for a setup (manual lab reset)."""
+    data = _load_all()
+    key = _key(hedge_setup_id)
+    row = data.get(key)
+    if not row:
+        return False
+    if symbol and str(row.get("symbol") or "").upper() != str(symbol).upper():
+        return False
+    del data[key]
+    _save_all(data)
+    return True
+
+
 def distance_pct(exit_price: Decimal | None, be_price: Decimal | None) -> Decimal | None:
     if exit_price is None or be_price is None or be_price <= 0:
         return None

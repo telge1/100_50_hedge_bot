@@ -155,11 +155,18 @@ def hlm_status(session: Any, *, symbol: str) -> dict[str, Any]:
         "simulation": False,
     }
     if hlm_dev.sim_mode_enabled():
-        from .hlm_manual_sim_lab_v1 import build_lab_status, load_bundle, projected_be_with_initial_hedge
+        from .hlm_manual_sim_lab_v1 import (
+            build_lab_status,
+            load_bundle,
+            manual_lab_engaged,
+            manual_sim_reset_pending,
+            projected_be_with_initial_hedge,
+        )
         from .hlm_manual_sim_status_v1 import (
             blocks_dev_scenario,
             empty_pre_fill_status,
             find_initial_hedge_line_price,
+            idle_manual_sim_draft,
             should_use_empty_pre_fill,
             status_from_manual_lab_fills,
         )
@@ -198,6 +205,16 @@ def hlm_status(session: Any, *, symbol: str) -> dict[str, Any]:
                         out["pnl"] = pnl
             else:
                 out = status_from_manual_lab_fills(base, bundle, lines)
+        elif (bundle is not None and not manual_lab_engaged(bundle)) or (
+            bundle is None and manual_sim_reset_pending(symbol=sym, hedge_setup_id=setup_id)
+        ):
+            from .hlm_instrument_precision_v1 import instrument_for_status
+
+            out = idle_manual_sim_draft(base, symbol=sym, hedge_setup_id=setup_id)
+            out["instrument"] = instrument_for_status(sym)
+            out["lines"] = lines
+            out["manual_sim_lab"] = build_lab_status(None)
+            out["simulation_lab"] = False
         else:
             snap = resolve_simulation_snapshot(symbol=sym, hedge_setup_id=setup_id)
             merged = apply_snapshot_to_hlm_status(base, snap)
@@ -207,10 +224,10 @@ def hlm_status(session: Any, *, symbol: str) -> dict[str, Any]:
 
             out = sync_exit_levels(merged)
             out["instrument"] = instrument_for_status(sym)
-        if bundle is not None:
+        if bundle is not None and out.get("manual_sim_lab") is None:
             out["manual_sim_lab"] = build_lab_status(bundle)
             out["simulation_lab"] = bool(out["manual_sim_lab"].get("simulation_lab_active"))
-        else:
+        elif out.get("manual_sim_lab") is None:
             out["manual_sim_lab"] = build_lab_status(None)
             out["simulation_lab"] = False
         out["not_live_filled"] = True

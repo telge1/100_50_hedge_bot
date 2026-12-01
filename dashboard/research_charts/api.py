@@ -3233,7 +3233,11 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         from .hlm_manual_sim_service_v1 import sim_reset
 
         try:
-            return sim_reset(str(body.get("symbol") or ""), confirmed=bool(body.get("confirm")))
+            return sim_reset(
+                get_workspace(),
+                str(body.get("symbol") or ""),
+                confirmed=bool(body.get("confirm")),
+            )
         except Exception as exc:
             return _error(400, "hlm_sim", str(exc))
 

@@ -77,6 +77,57 @@ def empty_pre_fill_status(base: dict[str, Any], bundle: SimLabBundle) -> dict[st
     return out
 
 
+def idle_manual_sim_draft(base: dict[str, Any], *, symbol: str, hedge_setup_id: str | None) -> dict[str, Any]:
+    """No manual lab data — DRAFT panel, no dev scenario positions or exit overlays."""
+    out = dict(base)
+    out["mode"] = "DRAFT"
+    out["simulation"] = False
+    out["simulation_lab"] = False
+    out["data_source"] = None
+    out["bias"] = None
+    out["snapshot_status"] = "inactive"
+    out["position_snapshot"] = None
+    out["calculation_status"] = None
+    out["position"] = {
+        "long_size": "0",
+        "long_entry_avg": None,
+        "short_size": "0",
+        "short_entry_avg": None,
+        "max_hedge_pct": 50,
+        "current_hedge_pct": 0,
+        "net_exposure": None,
+        "mark_price": None,
+        "original_main_qty": None,
+    }
+    out["accounting"] = None
+    out["pnl"] = {
+        "long_pnl": "0",
+        "short_pnl": "0",
+        "realized_hedge_pnl": "0",
+        "fees_funding": "0",
+        "total_net_pnl": "0",
+        "break_even": None,
+        "expected_exit": {},
+    }
+    out["combined_be"] = {
+        "price": None,
+        "calculation_status": "unavailable",
+        "calculation_revision": None,
+    }
+    out["exit_levels"] = {
+        "exit_status": "unavailable",
+        "long_tp_price": None,
+        "short_sl_price": None,
+        "long_tp_distance_pct": None,
+        "short_sl_distance_pct": None,
+    }
+    out["manual_sim_lab"] = {"simulation_lab_active": False}
+    if hedge_setup_id:
+        out["hedge_setup_id"] = hedge_setup_id
+    out["symbol"] = symbol.upper()
+    return out
+
+
 def should_use_empty_pre_fill(bundle: SimLabBundle | None) -> bool:
     return manual_lab_engaged(bundle) and bundle is not None and not bundle.fills and bundle.pending_entry is not None
 

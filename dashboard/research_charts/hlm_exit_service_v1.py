@@ -192,6 +192,8 @@ def append_hlm_exit_overlays(overlays: list[dict[str, Any]], symbol: str, worksp
     mode = str(st.get("mode") or "")
     if manual_lab_ssot(bundle) or mode in ("MANUAL_LAB_PREPARED", "MANUAL_LAB"):
         return base + build_manual_lab_chart_overlays(st)
+    if mode == "DRAFT" and not st.get("simulation"):
+        return base
     st = sync_exit_levels(st)
     extra = build_exit_overlays_for_symbol(sym, st)
     if extra:

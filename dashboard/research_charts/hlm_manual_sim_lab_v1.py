@@ -111,6 +111,34 @@ def _lab_path(sim_id: str, symbol: str) -> Path:
     return _lab_dir() / f"{safe}.json"
 
 
+def _reset_tombstone_path(sim_id: str, symbol: str) -> Path:
+    safe = f"{symbol.upper()}_{sim_id}".replace("/", "_")
+    return _lab_dir() / f"{safe}.reset"
+
+
+def manual_sim_reset_pending(*, symbol: str, hedge_setup_id: str | None) -> bool:
+    """True after explicit Reset Simulation — suppress dev scenario fallback until new SIM activity."""
+    if not hlm_dev.sim_mode_enabled():
+        return False
+    sym = symbol.upper()
+    sid = sim_setup_id(hedge_setup_id or f"hlm-{sym.lower()}", sym)
+    return _reset_tombstone_path(sid, sym).is_file()
+
+
+def clear_manual_sim_reset(*, symbol: str, hedge_setup_id: str) -> None:
+    sym = symbol.upper()
+    sid = sim_setup_id(hedge_setup_id, sym)
+    path = _reset_tombstone_path(sid, sym)
+    if path.is_file():
+        path.unlink()
+
+
+def _mark_manual_sim_reset(*, symbol: str, hedge_setup_id: str) -> None:
+    sym = symbol.upper()
+    sid = sim_setup_id(hedge_setup_id, sym)
+    _reset_tombstone_path(sid, sym).write_text(json.dumps({"reset_at": _utc()}), encoding="utf-8")
+
+
 def load_bundle(*, symbol: str, hedge_setup_id: str | None) -> SimLabBundle | None:
     if not hlm_dev.sim_mode_enabled():
         return None
@@ -158,6 +186,7 @@ def load_bundle(*, symbol: str, hedge_setup_id: str | None) -> SimLabBundle | No
 
 
 def save_bundle(bundle: SimLabBundle) -> None:
+    clear_manual_sim_reset(symbol=bundle.symbol, hedge_setup_id=bundle.hedge_setup_id)
     path = _lab_path(bundle.sim_setup_id, bundle.symbol)
     payload = {
         "simulation_mode": SIM_MODE,
@@ -186,11 +215,16 @@ def ensure_bundle(*, symbol: str, hedge_setup_id: str) -> SimLabBundle:
     return SimLabBundle(symbol=sym, hedge_setup_id=hedge_setup_id, sim_setup_id=sid)
 
 
-def reset_bundle(*, symbol: str, hedge_setup_id: str) -> None:
+def reset_bundle(*, symbol: str, hedge_setup_id: str, mark_idle: bool = False) -> None:
     sid = sim_setup_id(hedge_setup_id, symbol)
-    path = _lab_path(sid, symbol.upper())
+    sym = symbol.upper()
+    path = _lab_path(sid, sym)
     if path.is_file():
         path.unlink()
+    if mark_idle:
+        _mark_manual_sim_reset(symbol=sym, hedge_setup_id=hedge_setup_id)
+    else:
+        clear_manual_sim_reset(symbol=sym, hedge_setup_id=hedge_setup_id)
 
 
 def manual_lab_engaged(bundle: SimLabBundle | None) -> bool:

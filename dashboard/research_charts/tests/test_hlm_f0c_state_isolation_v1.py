@@ -9,7 +9,8 @@ import pytest
 from research_charts.hlm_exit_service_v1 import append_hlm_exit_overlays
 from research_charts.hlm_hedge_service_v1 import assign_hedge_action, hlm_status
 from research_charts.hlm_manual_sim_lab_v1 import ensure_bundle, ingest_manual_sim_fill, reset_bundle
-from research_charts.hlm_manual_sim_service_v1 import sim_prepare_entry
+from research_charts.hlm_exit_state_v1 import HlmExitLevelState, load_exit_state, save_exit_state
+from research_charts.hlm_manual_sim_service_v1 import sim_prepare_entry, sim_reset
 from research_charts.hlm_position_simulation_v1 import resolve_simulation_snapshot
 from research_charts.workspace_session import reset_workspace_for_tests
 
@@ -146,3 +147,64 @@ def test_fill_states_overlay_lifecycle(doge_iso):
     assert "actual_short_avg" in kinds_c
     assert "long_tp" in kinds_c
     assert "short_sl" in kinds_c
+
+
+def test_sim_reset_clears_status_exit_state_and_overlays(doge_iso):
+    ws, setup = doge_iso
+    b = ensure_bundle(symbol="DOGEUSDT", hedge_setup_id=setup)
+    ingest_manual_sim_fill(
+        bundle=b,
+        hedge_action="main_long_open",
+        fill_price=Decimal("0.06000"),
+        qty=Decimal("10000"),
+        partial=False,
+        drawing_id=None,
+        line_price=Decimal("0.06000"),
+    )
+    ingest_manual_sim_fill(
+        bundle=b,
+        hedge_action="hedge_open_50",
+        fill_price=Decimal("0.05800"),
+        qty=None,
+        partial=False,
+        drawing_id=None,
+        line_price=Decimal("0.05800"),
+    )
+    save_exit_state(
+        HlmExitLevelState(
+            hedge_setup_id=setup,
+            symbol="DOGEUSDT",
+            long_tp_price=Decimal("0.061"),
+            short_sl_price=Decimal("0.057"),
+            applied_revision="t",
+        )
+    )
+    assert load_exit_state(setup, symbol="DOGEUSDT") is not None
+    st_live = hlm_status(ws, symbol="DOGEUSDT")
+    assert st_live["mode"] == "MANUAL_LAB"
+    assert "combined_be" in _overlay_kinds(append_hlm_exit_overlays([], "DOGEUSDT", ws))
+
+    out = sim_reset(ws, "DOGEUSDT", confirmed=True)
+    assert out.get("ok") is True
+    assert out.get("simulation_lab_active") is False
+    assert out.get("snapshot") is not None
+
+    st = hlm_status(ws, symbol="DOGEUSDT")
+    assert st["mode"] == "DRAFT"
+    assert st["simulation"] is False
+    assert Decimal(st["position"]["long_size"] or 0) == 0
+    assert Decimal(st["position"]["short_size"] or 0) == 0
+    assert st["combined_be"]["price"] is None
+    assert st["exit_levels"]["long_tp_price"] is None
+    assert load_exit_state(setup, symbol="DOGEUSDT") is None
+
+    kinds = _overlay_kinds(append_hlm_exit_overlays([], "DOGEUSDT", ws))
+    assert kinds.isdisjoint(
+        {
+            "actual_long_avg",
+            "actual_short_avg",
+            "combined_be",
+            "long_tp",
+            "short_sl",
+        }
+    )
