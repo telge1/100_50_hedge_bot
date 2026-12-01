@@ -203,10 +203,73 @@ def live_start(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def live_status_payload() -> dict[str, Any]:
+    from .hlm_live_gate_v1 import mock_execution_enabled
+
     return {
         "ok": True,
         "live_preview_enabled": live_preview_enabled(),
+        "mock_execution_enabled": mock_execution_enabled(),
         "execution_locked": True,
         "live_armed": False,
         "exchange_writes": 0,
+    }
+
+
+def live_mock_start(body: dict[str, Any]) -> dict[str, Any]:
+    from .hlm_live_gate_v1 import require_mock_execution_enabled
+    from .hlm_live_mock_session_v1 import open_mock_session
+
+    require_live_preview_enabled()
+    require_mock_execution_enabled()
+    assert_live_execution_locked()
+    sym = str(body.get("symbol") or "").upper()
+    sid = resolve_live_setup_id(body, sym)
+    sess = open_mock_session(sym, sid)
+    return sess.start_mock(body=body)
+
+
+def live_mock_fill(body: dict[str, Any]) -> dict[str, Any]:
+    from .hlm_live_gate_v1 import require_mock_execution_enabled
+    from .hlm_live_mock_session_v1 import open_mock_session
+
+    require_live_preview_enabled()
+    require_mock_execution_enabled()
+    assert_live_execution_locked()
+    sym = str(body.get("symbol") or "").upper()
+    sid = resolve_live_setup_id(body, sym)
+    sess = open_mock_session(sym, sid)
+    return sess.fill_order(str(body.get("order_id") or ""), price=body.get("fill_price"))
+
+
+def live_mock_drag_cr(body: dict[str, Any]) -> dict[str, Any]:
+    from .hlm_live_gate_v1 import require_mock_execution_enabled
+    from .hlm_live_mock_session_v1 import open_mock_session
+
+    require_live_preview_enabled()
+    require_mock_execution_enabled()
+    assert_live_execution_locked()
+    sym = str(body.get("symbol") or "").upper()
+    sid = resolve_live_setup_id(body, sym)
+    sess = open_mock_session(sym, sid)
+    return sess.execute_hedge_line_cr(
+        line_ref=str(body.get("live_line_ref") or "") or None,
+        sim_drawing_id=str(body.get("sim_drawing_id") or "") or None,
+        new_trigger=str(body.get("trigger_price") or ""),
+        existing_order_id=str(body.get("order_id") or "") or None,
+    )
+
+
+def live_mock_state(body: dict[str, Any]) -> dict[str, Any]:
+    from .hlm_live_execution_store_v1 import load_session, resolve_mock_exec_dir
+    from .hlm_live_gate_v1 import require_mock_execution_enabled
+
+    require_live_preview_enabled()
+    require_mock_execution_enabled()
+    sym = str(body.get("symbol") or "").upper()
+    sid = resolve_live_setup_id(body, sym)
+    return {
+        "ok": True,
+        "session": load_session(sym, sid, root=resolve_mock_exec_dir()),
+        "preview": load_preview(sym, sid, root=preview_root()),
+        "actual_exchange_writes": 0,
     }

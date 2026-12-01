@@ -1,0 +1,210 @@
+"""Mock Bybit order book — create/cancel/fill only (actual writes remain 0)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Any
+
+from .hlm_live_execution_store_v1 import DATA_SOURCE, new_exec_id, new_order_id
+from .hlm_live_gate_v1 import assert_live_execution_locked, require_mock_execution_enabled
+from .hlm_order_ownership_v1 import setup_order_link_id
+
+ACTION_WS_TAG: dict[str, str] = {
+    "main_long_open": "main-long-open",
+    "hedge_open_50": "hedge-open-50",
+    "hedge_close_25": "hedge-close-25",
+    "re_hedge_50": "re-hedge-50",
+}
+
+
+def ws_order_link(base_setup_id: str, hedge_action: str) -> str:
+    tag = ACTION_WS_TAG.get(hedge_action)
+    if not tag:
+        tag = hedge_action.replace("_", "-")
+    base = base_setup_id.replace("-live", "")
+    return setup_order_link_id(base, tag)
+
+
+@dataclass
+class MockExchangeBook:
+    symbol: str
+    base_setup_id: str
+    mock_write_count: int = 0
+    orders: dict[str, dict[str, Any]] = field(default_factory=dict)
+    long_qty: Decimal = field(default_factory=lambda: Decimal("0"))
+    short_qty: Decimal = field(default_factory=lambda: Decimal("0"))
+    long_avg: Decimal | None = None
+    short_avg: Decimal | None = None
+
+    def _assert_gate(self) -> None:
+        require_mock_execution_enabled()
+        assert_live_execution_locked()
+
+    def place_prepared(self, prepare: dict[str, Any], *, hedge_action: str) -> dict[str, Any]:
+        self._assert_gate()
+        if not prepare.get("ok"):
+            return {"ok": False, "error": prepare.get("error") or "prepare_failed"}
+        body = dict(prepare.get("body") or {})
+        oid = new_order_id()
+        link = ws_order_link(self.base_setup_id, hedge_action)
+        side = body.get("side")
+        idx = body.get("positionIdx") or body.get("position_idx")
+        if hedge_action == "hedge_close_25":
+            side = "Buy"
+            idx = 2
+        elif hedge_action in ("hedge_open_50", "re_hedge_50"):
+            side = "Sell"
+            idx = 2
+        elif hedge_action == "main_long_open":
+            side = "Buy"
+            idx = 1
+        row = {
+            "order_id": oid,
+            "status": "New",
+            "symbol": self.symbol.upper(),
+            "hedge_action": hedge_action,
+            "prepare_order_link_id": prepare.get("order_link_id"),
+            "ws_order_link_id": link,
+            "body": body,
+            "qty": body.get("qty") or body.get("tpSize") or body.get("slSize"),
+            "side": side,
+            "position_idx": idx,
+            "data_source": DATA_SOURCE,
+        }
+        self.orders[oid] = row
+        self.mock_write_count += 1
+        return {"ok": True, "order_id": oid, "order_link_id": link, "mock_write_count": self.mock_write_count}
+
+    def cancel(self, order_id: str) -> dict[str, Any]:
+        self._assert_gate()
+        row = self.orders.get(order_id)
+        if not row:
+            return {"ok": False, "error": "unknown_order"}
+        if row["status"] in ("Filled", "PartiallyFilled"):
+            return {"ok": False, "error": "order_already_filled", "status": row["status"]}
+        row["status"] = "Cancelled"
+        self.mock_write_count += 1
+        return {"ok": True, "order_id": order_id, "terminal_status": row["status"]}
+
+    def fill(
+        self,
+        order_id: str,
+        *,
+        qty: Decimal | None = None,
+        price: Decimal | None = None,
+        fee: Decimal | None = None,
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Return mock fast/full WS payloads for worker merge."""
+        self._assert_gate()
+        row = self.orders.get(order_id)
+        if not row:
+            raise ValueError("unknown order")
+        if row["status"] == "Cancelled":
+            raise ValueError("fill_on_cancelled")
+        q = qty or Decimal(str(row.get("qty") or "0"))
+        px = price or Decimal(str(row.get("body", {}).get("triggerPrice") or row.get("body", {}).get("price") or "0.1"))
+        if q <= 0:
+            raise ValueError("invalid qty")
+        side = str(row.get("side") or "Buy")
+        idx = int(row.get("position_idx") or 1)
+        if side == "Buy" and idx == 1:
+            self._apply_long(q, px)
+        elif side == "Sell" and idx == 2:
+            self._apply_short(q, px)
+        elif side == "Buy" and idx == 2:
+            self._reduce_short(q, px)
+        row["status"] = "Filled"
+        link = str(row.get("ws_order_link_id") or "")
+        eid = new_exec_id()
+        fast = {
+            "topic": "execution.fast.linear",
+            "data": [
+                {
+                    "symbol": self.symbol.upper(),
+                    "execId": eid,
+                    "orderId": order_id,
+                    "orderLinkId": link,
+                    "side": side,
+                    "execQty": format(q, "f"),
+                    "execPrice": format(px, "f"),
+                    "execType": "Trade",
+                    "execTime": "1700000001000",
+                }
+            ],
+        }
+        full = {
+            "topic": "execution.linear",
+            "data": [
+                {
+                    "symbol": self.symbol.upper(),
+                    "execId": eid,
+                    "orderId": order_id,
+                    "orderLinkId": link,
+                    "side": side,
+                    "execQty": format(q, "f"),
+                    "execPrice": format(px, "f"),
+                    "execType": "Trade",
+                    "execTime": "1700000001000",
+                    "positionIdx": idx,
+                    "execFee": format(fee or Decimal("0.01"), "f"),
+                    "feeCurrency": "USDT",
+                }
+            ],
+        }
+        return fast, full
+
+    def _apply_long(self, q: Decimal, px: Decimal) -> None:
+        if self.long_qty <= 0:
+            self.long_avg = px
+            self.long_qty = q
+        else:
+            total = self.long_qty * (self.long_avg or Decimal("0")) + q * px
+            self.long_qty += q
+            self.long_avg = total / self.long_qty
+
+    def _apply_short(self, q: Decimal, px: Decimal) -> None:
+        if self.short_qty <= 0:
+            self.short_avg = px
+            self.short_qty = q
+        else:
+            total = self.short_qty * (self.short_avg or Decimal("0")) + q * px
+            self.short_qty += q
+            self.short_avg = total / self.short_qty
+
+    def _reduce_short(self, q: Decimal, _px: Decimal) -> None:
+        self.short_qty = max(Decimal("0"), self.short_qty - q)
+        if self.short_qty == 0:
+            self.short_avg = None
+
+    def snapshot(self) -> dict[str, Any]:
+        return {
+            "symbol": self.symbol.upper(),
+            "long_qty": format(self.long_qty, "f"),
+            "short_qty": format(self.short_qty, "f"),
+            "mock_write_count": self.mock_write_count,
+            "orders": len(self.orders),
+            "data_source": DATA_SOURCE,
+        }
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "symbol": self.symbol,
+            "base_setup_id": self.base_setup_id,
+            "mock_write_count": self.mock_write_count,
+            "long_qty": format(self.long_qty, "f"),
+            "short_qty": format(self.short_qty, "f"),
+            "orders": self.orders,
+        }
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> "MockExchangeBook":
+        book = cls(
+            symbol=str(raw.get("symbol") or ""),
+            base_setup_id=str(raw.get("base_setup_id") or ""),
+            mock_write_count=int(raw.get("mock_write_count") or 0),
+            long_qty=Decimal(str(raw.get("long_qty") or "0")),
+            short_qty=Decimal(str(raw.get("short_qty") or "0")),
+        )
+        book.orders = dict(raw.get("orders") or {})
+        return book

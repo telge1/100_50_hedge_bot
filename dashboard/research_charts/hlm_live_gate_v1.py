@@ -20,6 +20,16 @@ def live_preview_enabled() -> bool:
     return os.environ.get("HLM_LIVE_PREVIEW_ENABLED", "").strip() == "1"
 
 
+def mock_execution_enabled() -> bool:
+    """Isolated mock exchange pipeline (P4) — never production Bybit."""
+    return os.environ.get("HLM_LIVE_MOCK_EXECUTION", "").strip() == "1"
+
+
+def require_mock_execution_enabled() -> None:
+    if not mock_execution_enabled():
+        raise HlmLiveExecutionForbidden("HLM_LIVE_MOCK_EXECUTION=1 required for mock execution APIs")
+
+
 def require_live_preview_enabled() -> None:
     if not live_preview_enabled():
         raise HlmLivePreviewDisabled("HLM_LIVE_PREVIEW_ENABLED=1 required for live preview APIs")
@@ -46,6 +56,6 @@ def start_blocked_payload(*, symbol: str, setup_id: str, preview_valid: bool) ->
         "live_armed": False,
         "execution_locked": True,
         "preview_valid": preview_valid,
-        "message": "LIVE execution locked in P2 — preview only",
+        "message": "LIVE execution locked — preview and mock only",
         "exchange_writes": 0,
     }

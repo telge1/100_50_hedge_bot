@@ -3413,6 +3413,72 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         except HlmHedgeValidationError as exc:
             return _error(400, "hlm_live_validation", str(exc))
 
+    @router.post("/api/research/hlm/live/mock/start")
+    async def api_hlm_live_mock_start(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_hedge_schema_v1 import HlmHedgeValidationError
+        from .hlm_live_gate_v1 import HlmLiveExecutionForbidden, HlmLivePreviewDisabled
+        from .hlm_live_service_v1 import live_mock_start
+
+        try:
+            return live_mock_start(body)
+        except HlmLivePreviewDisabled as exc:
+            return _error(403, "hlm_live_preview_disabled", str(exc))
+        except HlmLiveExecutionForbidden as exc:
+            return _error(403, "hlm_live_execution_forbidden", str(exc))
+        except HlmHedgeValidationError as exc:
+            return _error(400, "hlm_live_validation", str(exc))
+
+    @router.post("/api/research/hlm/live/mock/fill")
+    async def api_hlm_live_mock_fill(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_hedge_schema_v1 import HlmHedgeValidationError
+        from .hlm_live_gate_v1 import HlmLiveExecutionForbidden, HlmLivePreviewDisabled
+        from .hlm_live_service_v1 import live_mock_fill
+
+        try:
+            return live_mock_fill(body)
+        except HlmLivePreviewDisabled as exc:
+            return _error(403, "hlm_live_preview_disabled", str(exc))
+        except HlmLiveExecutionForbidden as exc:
+            return _error(403, "hlm_live_execution_forbidden", str(exc))
+        except (HlmHedgeValidationError, ValueError) as exc:
+            return _error(400, "hlm_live_validation", str(exc))
+
+    @router.post("/api/research/hlm/live/mock/drag-cr")
+    async def api_hlm_live_mock_drag_cr(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_live_gate_v1 import HlmLiveExecutionForbidden, HlmLivePreviewDisabled
+        from .hlm_live_service_v1 import live_mock_drag_cr
+
+        try:
+            return live_mock_drag_cr(body)
+        except HlmLivePreviewDisabled as exc:
+            return _error(403, "hlm_live_preview_disabled", str(exc))
+        except HlmLiveExecutionForbidden as exc:
+            return _error(403, "hlm_live_execution_forbidden", str(exc))
+
+    @router.post("/api/research/hlm/live/mock/state")
+    async def api_hlm_live_mock_state(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_live_gate_v1 import HlmLiveExecutionForbidden, HlmLivePreviewDisabled
+        from .hlm_live_service_v1 import live_mock_state
+
+        try:
+            return live_mock_state(body)
+        except HlmLivePreviewDisabled as exc:
+            return _error(403, "hlm_live_preview_disabled", str(exc))
+        except HlmLiveExecutionForbidden as exc:
+            return _error(403, "hlm_live_execution_forbidden", str(exc))
+
     @router.post("/api/research/hlm/live/start")
     async def api_hlm_live_start(
         user: dict = Depends(require_auth),

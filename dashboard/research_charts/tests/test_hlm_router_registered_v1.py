@@ -30,6 +30,10 @@ HLM_PATHS = {
     "/api/research/hlm/live/preview/drag",
     "/api/research/hlm/live/start",
     "/api/research/hlm/live/prepare/orders",
+    "/api/research/hlm/live/mock/start",
+    "/api/research/hlm/live/mock/fill",
+    "/api/research/hlm/live/mock/drag-cr",
+    "/api/research/hlm/live/mock/state",
 }
 
 
