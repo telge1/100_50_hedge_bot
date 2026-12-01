@@ -15,6 +15,9 @@ from .hlm_live_hedge_line_drag_sync_v1 import prepare_hedge_line_cancel_replace
 from .hlm_live_mock_exchange_adapter_v1 import MockExchangeBook
 from .hlm_live_order_prepare_v1 import exchange_snapshot_for_preview, rebuild_order_preparation
 from .hlm_live_store_v1 import load_preview
+from .hlm_instrument_precision_v1 import round_trade_price
+from .hlm_live_mock_exit_sync_v1 import execute_exit_drag_on_book, exit_legs_meta_from_book, sync_dynamic_exits_to_mock_book
+from .hlm_live_mock_invariants_v1 import check_mock_book_invariants
 from .hlm_live_worker_queue_v1 import serialized_setup
 from .hlm_worker_engine_v1 import HlmWorkerEngine
 
@@ -33,6 +36,8 @@ class LiveMockSession:
         self.engine = HlmWorkerEngine()
         self.engine._require_full = True
         self.revision = int(preview.get("revision") or 0)
+        self.worker_paused = False
+        self.manual_exit_overrides: dict[str, str] = {}
         self._register_worker_setup()
 
     def _register_worker_setup(self) -> None:
@@ -97,51 +102,29 @@ class LiveMockSession:
             st = self.engine.ensure_setup(self.symbol, self.base_setup_id)
             acct = st.accounting
             be = compute_combined_be(acct, None, calculated_at="mock") if acct else None
+            self.manual_exit_overrides.clear()
             dynamic_exit = None
-            if acct and be and be.price is not None:
-                from .hlm_exit_sync_v1 import plan_dynamic_be_exit_sync
-                from .hlm_exit_trading_stop_v1 import build_e1_full_long_tp_trading_stop, build_e2_full_short_sl_trading_stop
-
-                px = format(be.price, "f")
-                levels = {"long_tp": px, "short_sl": px}
-                sync = plan_dynamic_be_exit_sync(
+            if acct and be and be.price is not None and not self.worker_paused:
+                dynamic_exit = sync_dynamic_exits_to_mock_book(
+                    book=self.book,
                     symbol=self.symbol,
                     setup_id=self.base_setup_id,
                     accounting=acct,
-                    position_snapshot=None,
-                    calculated_at="mock",
-                    exit_levels=levels,
-                    existing_legs={},
+                    existing_legs=exit_legs_meta_from_book(self.book),
                 )
-                dynamic_exit = {
-                    "ok": True,
-                    "prepare_only": True,
-                    "dynamic_exit_sync": sync,
-                    "long_tp_prepare": build_e1_full_long_tp_trading_stop(
-                        symbol=self.symbol,
-                        setup_id=self.base_setup_id,
-                        take_profit=be.price,
-                    ),
-                    "short_sl_prepare": build_e2_full_short_sl_trading_stop(
-                        symbol=self.symbol,
-                        setup_id=self.base_setup_id,
-                        short_qty=acct.short_qty,
-                        stop_loss=be.price,
-                    )
-                    if acct.short_qty > 0
-                    else None,
-                    "safety_blockers": ["F0G"],
-                    "exchange_writes": 0,
-                    "actual_exchange_writes": 0,
-                }
+            inv = check_mock_book_invariants(book=self.book, setup_id=self.base_setup_id, symbol=self.symbol)
             self._persist()
             return {
                 "ok": True,
                 "worker_results": results,
                 "accounting": acct.to_dict() if acct else None,
                 "combined_be": be.to_dict() if be else None,
-                "dynamic_exit_prepare": dynamic_exit,
+                "dynamic_exit_sync": dynamic_exit,
+                "invariants": inv,
                 "book": self.book.snapshot(),
+                "trading_stops": {
+                    k: v for k, v in self.book.trading_stops.items() if v.get("status") == "Active"
+                },
                 "actual_exchange_writes": 0,
             }
 
@@ -180,7 +163,21 @@ class LiveMockSession:
                 existing_order={"orderId": existing_order_id} if existing_order_id else None,
             )
             if existing_order_id:
+                prior = self.book.orders.get(existing_order_id) or {}
                 cancel = self.book.cancel(existing_order_id)
+                row_after = self.book.orders.get(existing_order_id) or {}
+                if row_after.get("status") == "Filled" or prior.get("status") == "Filled":
+                    self._sync_positions_to_engine()
+                    st = self.engine.ensure_setup(self.symbol, self.base_setup_id)
+                    if st.accounting:
+                        sync_dynamic_exits_to_mock_book(
+                            book=self.book,
+                            symbol=self.symbol,
+                            setup_id=self.base_setup_id,
+                            accounting=st.accounting,
+                            existing_legs=exit_legs_meta_from_book(self.book),
+                        )
+                    return {"ok": False, "blocked": True, "reason": "cancel_fill_race_or_filled", "plan": plan}
                 if not cancel.get("ok") and cancel.get("error") == "order_already_filled":
                     return {"ok": False, "blocked": True, "reason": "one_shot_filled", "plan": plan}
                 if not cancel.get("ok"):
@@ -214,6 +211,108 @@ class LiveMockSession:
         st.position_long = {"size": format(self.book.long_qty, "f"), "avgPrice": format(self.book.long_avg or 0, "f")}
         st.position_short = {"size": format(self.book.short_qty, "f"), "avgPrice": format(self.book.short_avg or 0, "f")}
 
+    def _sync_book_positions_from_engine(self) -> None:
+        st = self.engine.ensure_setup(self.symbol, self.base_setup_id)
+        acct = st.accounting
+        if not acct:
+            return
+        self.book.long_qty = acct.long_qty
+        self.book.short_qty = acct.short_qty
+        self.book.long_avg = acct.long_avg
+        self.book.short_avg = acct.short_avg
+
+    def execute_exit_line_cr(self, *, leg: str, new_price: str, manual: bool = True) -> dict[str, Any]:
+        with serialized_setup(self.symbol, self.live_setup_id):
+            lg = leg if leg in ("long_tp", "short_sl") else None
+            if not lg:
+                return {"ok": False, "error": "invalid_leg"}
+            px = round_trade_price(self.symbol, Decimal(str(new_price)))
+            st = self.engine.ensure_setup(self.symbol, self.base_setup_id)
+            acct = st.accounting
+            if acct is None:
+                return {"ok": False, "error": "no_accounting"}
+            if manual:
+                self.manual_exit_overrides[lg] = format(px, "f")
+            out = execute_exit_drag_on_book(
+                book=self.book,
+                leg=lg,
+                symbol=self.symbol,
+                setup_id=self.base_setup_id,
+                target_price=px,
+                long_qty=acct.long_qty,
+                short_qty=acct.short_qty,
+            )
+            inv = check_mock_book_invariants(book=self.book, setup_id=self.base_setup_id, symbol=self.symbol)
+            self._persist()
+            out["invariants"] = inv
+            return out
+
+    def pause_mock_worker(self) -> dict[str, Any]:
+        with serialized_setup(self.symbol, self.live_setup_id):
+            self.worker_paused = True
+            self._persist()
+            return {"ok": True, "worker_paused": True, "actual_exchange_writes": 0}
+
+    def resume_mock_worker(self) -> dict[str, Any]:
+        with serialized_setup(self.symbol, self.live_setup_id):
+            self.worker_paused = False
+            st = self.engine.ensure_setup(self.symbol, self.base_setup_id)
+            synced = None
+            if st.accounting:
+                synced = sync_dynamic_exits_to_mock_book(
+                    book=self.book,
+                    symbol=self.symbol,
+                    setup_id=self.base_setup_id,
+                    accounting=st.accounting,
+                    existing_legs=exit_legs_meta_from_book(self.book),
+                    manual_drag_leg=None,
+                )
+            recon = self.mock_reconcile()
+            self._persist()
+            return {"ok": True, "worker_paused": False, "exit_sync": synced, "reconcile": recon, "actual_exchange_writes": 0}
+
+    def mock_reconcile(self) -> dict[str, Any]:
+        """Reconcile worker accounting vs mock book positions (mock-only)."""
+        st = self.engine.ensure_setup(self.symbol, self.base_setup_id)
+        acct = st.accounting
+        if not acct:
+            return {"ok": False, "reason": "no_accounting"}
+        mismatches: list[str] = []
+        if format(acct.long_qty, "f") != format(self.book.long_qty, "f"):
+            mismatches.append("long_qty")
+        if format(acct.short_qty, "f") != format(self.book.short_qty, "f"):
+            mismatches.append("short_qty")
+        stale_orders: list[str] = []
+        for oid, row in self.book.orders.items():
+            if row.get("status") in ("New", "Created", "Canceling"):
+                stale_orders.append(oid)
+        self._sync_book_positions_from_engine()
+        return {
+            "ok": not mismatches,
+            "mismatches": mismatches,
+            "stale_open_orders": stale_orders,
+            "invariants": check_mock_book_invariants(book=self.book, setup_id=self.base_setup_id, symbol=self.symbol),
+        }
+
+    def ingest_golden_ws_fill(self, fast: dict[str, Any], full: dict[str, Any]) -> dict[str, Any]:
+        with serialized_setup(self.symbol, self.live_setup_id):
+            if self.worker_paused:
+                return {"ok": False, "blocked": True, "reason": "worker_paused"}
+            self.engine.ingest_ws_message(fast)
+            results = self.engine.ingest_ws_message(full)
+            self._sync_book_positions_from_engine()
+            st = self.engine.ensure_setup(self.symbol, self.base_setup_id)
+            if st.accounting:
+                sync_dynamic_exits_to_mock_book(
+                    book=self.book,
+                    symbol=self.symbol,
+                    setup_id=self.base_setup_id,
+                    accounting=st.accounting,
+                    existing_legs=exit_legs_meta_from_book(self.book),
+                )
+            self._persist()
+            return {"ok": True, "worker_results": results}
+
     def _persist(self) -> None:
         doc = {
             "symbol": self.symbol,
@@ -221,6 +320,8 @@ class LiveMockSession:
             "preview_revision": self.preview.get("revision"),
             "mock_exchange": self.book.to_dict(),
             "worker_setup_id": self.base_setup_id,
+            "worker_paused": self.worker_paused,
+            "manual_exit_overrides": dict(self.manual_exit_overrides),
         }
         save_session(doc, root=self.root)
 
@@ -230,6 +331,9 @@ class LiveMockSession:
         raw = load_session(symbol, live_setup_id, root=root)
         if raw and raw.get("mock_exchange"):
             sess.book = MockExchangeBook.from_dict(raw["mock_exchange"])
+        if raw:
+            sess.worker_paused = bool(raw.get("worker_paused"))
+            sess.manual_exit_overrides = dict(raw.get("manual_exit_overrides") or {})
         return sess
 
 

@@ -81,7 +81,8 @@ def test_mock_start_long_fill_hedge_cycle(p4_env):
     hf = sess.fill_order(hedge_order["order_id"], price="0.09")
     assert hf["accounting"]["short_qty"] == "50"
     assert hf["combined_be"] is not None
-    assert hf.get("dynamic_exit_prepare") and hf["dynamic_exit_prepare"].get("ok") is True
+    assert hf.get("dynamic_exit_sync") and hf["dynamic_exit_sync"].get("ok") is True
+    assert hf["trading_stops"].get("long_tp")
 
 
 def test_close_25_and_re_hedge_qty(p4_env):

@@ -3479,6 +3479,51 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         except HlmLiveExecutionForbidden as exc:
             return _error(403, "hlm_live_execution_forbidden", str(exc))
 
+    @router.post("/api/research/hlm/live/mock/exit-drag-cr")
+    async def api_hlm_live_mock_exit_drag_cr(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_live_gate_v1 import HlmLiveExecutionForbidden, HlmLivePreviewDisabled
+        from .hlm_live_service_v1 import live_mock_exit_drag
+
+        try:
+            return live_mock_exit_drag(body)
+        except HlmLivePreviewDisabled as exc:
+            return _error(403, "hlm_live_preview_disabled", str(exc))
+        except HlmLiveExecutionForbidden as exc:
+            return _error(403, "hlm_live_execution_forbidden", str(exc))
+
+    @router.post("/api/research/hlm/live/mock/pause")
+    async def api_hlm_live_mock_pause(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_live_gate_v1 import HlmLiveExecutionForbidden, HlmLivePreviewDisabled
+        from .hlm_live_service_v1 import live_mock_pause
+
+        try:
+            return live_mock_pause(body)
+        except HlmLivePreviewDisabled as exc:
+            return _error(403, "hlm_live_preview_disabled", str(exc))
+        except HlmLiveExecutionForbidden as exc:
+            return _error(403, "hlm_live_execution_forbidden", str(exc))
+
+    @router.post("/api/research/hlm/live/mock/resume")
+    async def api_hlm_live_mock_resume(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_live_gate_v1 import HlmLiveExecutionForbidden, HlmLivePreviewDisabled
+        from .hlm_live_service_v1 import live_mock_resume
+
+        try:
+            return live_mock_resume(body)
+        except HlmLivePreviewDisabled as exc:
+            return _error(403, "hlm_live_preview_disabled", str(exc))
+        except HlmLiveExecutionForbidden as exc:
+            return _error(403, "hlm_live_execution_forbidden", str(exc))
+
     @router.post("/api/research/hlm/live/start")
     async def api_hlm_live_start(
         user: dict = Depends(require_auth),

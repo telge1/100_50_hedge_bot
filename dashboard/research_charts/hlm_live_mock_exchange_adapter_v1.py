@@ -15,6 +15,8 @@ ACTION_WS_TAG: dict[str, str] = {
     "hedge_open_50": "hedge-open-50",
     "hedge_close_25": "hedge-close-25",
     "re_hedge_50": "re-hedge-50",
+    "hedge_final_close": "hedge-final-close",
+    "main_long_close": "main-long-close",
 }
 
 
@@ -36,6 +38,8 @@ class MockExchangeBook:
     short_qty: Decimal = field(default_factory=lambda: Decimal("0"))
     long_avg: Decimal | None = None
     short_avg: Decimal | None = None
+    trading_stops: dict[str, dict[str, Any]] = field(default_factory=dict)
+    reject_next_replacement: bool = False
 
     def _assert_gate(self) -> None:
         require_mock_execution_enabled()
@@ -50,7 +54,7 @@ class MockExchangeBook:
         link = ws_order_link(self.base_setup_id, hedge_action)
         side = body.get("side")
         idx = body.get("positionIdx") or body.get("position_idx")
-        if hedge_action == "hedge_close_25":
+        if hedge_action in ("hedge_close_25", "hedge_final_close"):
             side = "Buy"
             idx = 2
         elif hedge_action in ("hedge_open_50", "re_hedge_50"):
@@ -76,6 +80,64 @@ class MockExchangeBook:
         self.mock_write_count += 1
         return {"ok": True, "order_id": oid, "order_link_id": link, "mock_write_count": self.mock_write_count}
 
+    def place_trading_stop(self, leg: str, prepare: dict[str, Any]) -> dict[str, Any]:
+        """Mock position-level trading stop (separate from conditional order table)."""
+        self._assert_gate()
+        if self.reject_next_replacement:
+            self.reject_next_replacement = False
+            return {"ok": False, "error": "replace_rejected", "leg": leg}
+        body = dict(prepare.get("body") or {})
+        oid = new_order_id()
+        link = str(prepare.get("order_link_id") or "")
+        price = body.get("takeProfit") or body.get("stopLoss") or "0"
+        self.trading_stops[leg] = {
+            "leg_id": oid,
+            "leg": leg,
+            "status": "Active",
+            "price": str(price),
+            "order_link_id": link,
+            "body": body,
+            "kind": "trading_stop",
+            "data_source": DATA_SOURCE,
+        }
+        self.mock_write_count += 1
+        return {
+            "ok": True,
+            "leg_id": oid,
+            "leg": leg,
+            "order_link_id": link,
+            "price": str(price),
+            "mock_write_count": self.mock_write_count,
+        }
+
+    def cancel_trading_stop(self, leg: str) -> dict[str, Any]:
+        self._assert_gate()
+        row = self.trading_stops.get(leg)
+        if not row:
+            return {"ok": False, "error": "unknown_leg", "leg": leg}
+        if row.get("status") != "Active":
+            return {"ok": False, "error": "not_active", "leg": leg, "status": row.get("status")}
+        row["status"] = "Cancelled"
+        self.mock_write_count += 1
+        return {"ok": True, "leg": leg, "leg_id": row.get("leg_id"), "terminal_status": "Cancelled"}
+
+    def active_trading_stop(self, leg: str) -> dict[str, Any] | None:
+        row = self.trading_stops.get(leg)
+        if row and row.get("status") == "Active":
+            return dict(row)
+        return None
+
+    def mark_canceling(self, order_id: str) -> dict[str, Any]:
+        self._assert_gate()
+        row = self.orders.get(order_id)
+        if not row:
+            return {"ok": False, "error": "unknown_order"}
+        if row["status"] in ("Filled", "PartiallyFilled", "Cancelled"):
+            return {"ok": False, "error": "terminal", "status": row["status"]}
+        row["status"] = "Canceling"
+        self.mock_write_count += 1
+        return {"ok": True, "order_id": order_id, "status": "Canceling"}
+
     def cancel(self, order_id: str) -> dict[str, Any]:
         self._assert_gate()
         row = self.orders.get(order_id)
@@ -83,7 +145,10 @@ class MockExchangeBook:
             return {"ok": False, "error": "unknown_order"}
         if row["status"] in ("Filled", "PartiallyFilled"):
             return {"ok": False, "error": "order_already_filled", "status": row["status"]}
-        row["status"] = "Cancelled"
+        if row["status"] == "Canceling":
+            row["status"] = "Cancelled"
+        else:
+            row["status"] = "Cancelled"
         self.mock_write_count += 1
         return {"ok": True, "order_id": order_id, "terminal_status": row["status"]}
 
@@ -195,6 +260,8 @@ class MockExchangeBook:
             "long_qty": format(self.long_qty, "f"),
             "short_qty": format(self.short_qty, "f"),
             "orders": self.orders,
+            "trading_stops": self.trading_stops,
+            "reject_next_replacement": self.reject_next_replacement,
         }
 
     @classmethod
@@ -207,4 +274,6 @@ class MockExchangeBook:
             short_qty=Decimal(str(raw.get("short_qty") or "0")),
         )
         book.orders = dict(raw.get("orders") or {})
+        book.trading_stops = dict(raw.get("trading_stops") or {})
+        book.reject_next_replacement = bool(raw.get("reject_next_replacement"))
         return book

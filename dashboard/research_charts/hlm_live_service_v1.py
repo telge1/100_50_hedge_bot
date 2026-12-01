@@ -259,6 +259,43 @@ def live_mock_drag_cr(body: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+def live_mock_exit_drag(body: dict[str, Any]) -> dict[str, Any]:
+    from .hlm_live_gate_v1 import require_mock_execution_enabled
+    from .hlm_live_mock_session_v1 import open_mock_session
+
+    require_live_preview_enabled()
+    require_mock_execution_enabled()
+    assert_live_execution_locked()
+    sym = str(body.get("symbol") or "").upper()
+    sid = resolve_live_setup_id(body, sym)
+    sess = open_mock_session(sym, sid)
+    return sess.execute_exit_line_cr(
+        leg=str(body.get("leg") or ""),
+        new_price=str(body.get("price") or body.get("trigger_price") or ""),
+        manual=body.get("manual", True) is not False,
+    )
+
+
+def live_mock_pause(body: dict[str, Any]) -> dict[str, Any]:
+    from .hlm_live_mock_session_v1 import open_mock_session
+
+    require_live_preview_enabled()
+    require_mock_execution_enabled()
+    sym = str(body.get("symbol") or "").upper()
+    sid = resolve_live_setup_id(body, sym)
+    return open_mock_session(sym, sid).pause_mock_worker()
+
+
+def live_mock_resume(body: dict[str, Any]) -> dict[str, Any]:
+    from .hlm_live_mock_session_v1 import open_mock_session
+
+    require_live_preview_enabled()
+    require_mock_execution_enabled()
+    sym = str(body.get("symbol") or "").upper()
+    sid = resolve_live_setup_id(body, sym)
+    return open_mock_session(sym, sid).resume_mock_worker()
+
+
 def live_mock_state(body: dict[str, Any]) -> dict[str, Any]:
     from .hlm_live_execution_store_v1 import load_session, resolve_mock_exec_dir
     from .hlm_live_gate_v1 import require_mock_execution_enabled
