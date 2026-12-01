@@ -22,14 +22,17 @@ def exchange_snapshot_for_preview(preview: dict[str, Any], body: dict[str, Any] 
     q0 = _planned_qty(preview)
     payload = body or {}
     variant = str(payload.get("readiness_variant") or (preview.get("readiness") or {}).get("variant") or "B")
+    adopt = payload.get("adopt_existing_long_confirmed")
+    adopt_ok = adopt is True or str(adopt).lower() in ("true", "1", "yes")
     if payload.get("exchange_snapshot"):
         snap = snapshot_from_dict(payload["exchange_snapshot"], symbol=sym, planned_q0=q0)
         snap.variant = variant
+        snap.adopt_existing_long = adopt_ok
         return snap
     long_q = payload.get("mock_long_qty")
     short_q = payload.get("mock_short_qty")
     c25 = payload.get("mock_close_25_confirmed")
-    return fixture_snapshot(
+    snap = fixture_snapshot(
         symbol=sym,
         planned_q0=q0,
         variant=variant,
@@ -38,6 +41,8 @@ def exchange_snapshot_for_preview(preview: dict[str, Any], body: dict[str, Any] 
         open_orders=list(payload.get("mock_open_orders") or []),
         hedge_close_25_fill_confirmed=c25 is True or str(c25).lower() == "true" or c25 == 1,
     )
+    snap.adopt_existing_long = adopt_ok
+    return snap
 
 
 def rebuild_order_preparation(

@@ -12,7 +12,8 @@
     <script>window.DASH_URL_PREFIX = {{ (dash_prefix or '')|tojson }};</script>
     <script>window.__RESEARCH_HLM_SIM_ENABLED = {{ (hlm_sim_enabled or false)|tojson }};</script>
     <script>window.__RESEARCH_HLM_LIVE_PREVIEW_ENABLED = {{ (hlm_live_preview_enabled or false)|tojson }};</script>
-    <script>window.__RESEARCH_HLM_MOCK_EXECUTION_ENABLED = false;</script>
+    <script>window.__RESEARCH_HLM_MOCK_EXECUTION_ENABLED = {{ (hlm_live_mock_execution_enabled or false)|tojson }};</script>
+    <script>window.__RESEARCH_HLM_REAL_START_ALLOWED = {{ (hlm_live_real_start_allowed or false)|tojson }};</script>
     {% if dash_prefix %}
     <script src="{{ dp }}/static/js/research/dash_path_shim_v1.js?v=hlm-recovery02-v1"></script>
     {% endif %}
@@ -361,8 +362,8 @@
                         <ul id="hlmSimHistory" class="hlm-lines-list hlm-sim-history"></ul>
                     </section>
                     <section class="hlm-section hlm-live-preview-section" id="hlmLivePreviewSection" hidden>
-                        <h3>LIVE Preview</h3>
-                        <p class="hlm-muted hlm-section-hint">Setup von SIM übernehmen — REAL Ausführung serverseitig gesperrt bis Freigabe.</p>
+                        <h3>LIVE Preview (P2 — gesperrt)</h3>
+                        <p class="hlm-muted hlm-section-hint">Setup-Konfiguration von SIM übernehmen — keine Exchange-Orders.</p>
                         <a id="hlmLiveStatusText" class="hlm-pnl-val hlm-muted">LIVE preview off</a>
                         <div class="hlm-pnl-grid">
                             <span>Geplante Long-Menge</span><span id="hlmLivePlannedQty" class="hlm-pnl-val">—</span>
@@ -374,9 +375,18 @@
                             <button type="button" id="hlmLivePrepareBtn">LIVE-Setup übernehmen</button>
                             <button type="button" id="hlmLiveValidateBtn">LIVE-Setup prüfen</button>
                             <button type="button" id="hlmLiveDiscardBtn" class="hlm-sim-danger">Preview verwerfen</button>
-                            <button type="button" id="hlmLiveStartBtn" title="REAL gesperrt — Freigabe erforderlich">START REAL 🔒</button>
+                            <button type="button" id="hlmLiveStartBtn" disabled title="Execution in P2 gesperrt">START REAL TRADING 🔒</button>
                         </div>
                         <ul id="hlmLiveOrderPlan" class="hlm-lines-list"></ul>
+                        <div class="hlm-live-mock-panel" id="hlmLiveMockPanel" hidden>
+                            <p class="hlm-muted hlm-section-hint">Mock Exchange (keine echten Orders) — START REAL bleibt gesperrt.</p>
+                            <div class="hlm-quick-grid hlm-sim-actions">
+                                <button type="button" id="hlmMockStartBtn">MOCK START</button>
+                                <button type="button" id="hlmMockStateBtn">Mock-Status</button>
+                                <button type="button" id="hlmMockFillNextBtn">Nächster Mock-Fill</button>
+                            </div>
+                            <ul id="hlmMockConfirmedOrders" class="hlm-lines-list"></ul>
+                        </div>
                     </section>
                     <section class="hlm-section">
                         <h3>Aktionslinien</h3>

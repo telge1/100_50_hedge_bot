@@ -9685,6 +9685,40 @@
     }
     const isHlmExitDrag =
       data.type === "drag" && String(data.overlay_id || "").indexOf("hlm-exit:") === 0;
+    const livePreviewDrag =
+      data.type === "drag" &&
+      window.__RESEARCH_HLM_LIVE_PREVIEW_ENABLED === true &&
+      window.__HLM_LIVE_PREVIEW_ACTIVE === true &&
+      String(data.overlay_id || "").indexOf("hlm-exit:") !== 0;
+    if (livePreviewDrag) {
+      const sym = data.symbol || (pane && paneSymbol(pane));
+      const dragBody = await sendJson("/api/research/hlm/live/preview/drag", "POST", {
+        symbol: sym,
+        overlay_id: data.overlay_id,
+        trigger_price: data.price,
+        revision: window.__HLM_LIVE_PREVIEW_REVISION,
+      });
+      if (dragBody && dragBody.ok) {
+        window.__HLM_LIVE_PREVIEW_REVISION =
+          dragBody.preview && dragBody.preview.revision ? dragBody.preview.revision : window.__HLM_LIVE_PREVIEW_REVISION;
+        if (window.HlmHedgeManager && window.HlmHedgeManager.renderLivePreviewState) {
+          window.HlmHedgeManager.renderLivePreviewState({ preview: dragBody.preview, validation: { valid: true } });
+        }
+        const cr = dragBody.real_cancel_replace;
+        const writes = cr && cr.actual_exchange_writes != null ? cr.actual_exchange_writes : 0;
+        setStatus(
+          cr && cr.ok
+            ? "REAL: Linie verschoben — Cancel/Replace (writes: " + writes + ")"
+            : "LIVE Preview: Trigger aktualisiert" + (cr ? " (REAL: " + (cr.reason || "pending") + ")" : ""),
+          cr && cr.ok ? "ok" : "info"
+        );
+        if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
+          await window.HlmHedgeManager.refreshRealState(sym);
+        }
+        return;
+      }
+      setStatus("LIVE Preview Drag fehlgeschlagen — Chart-Sync", "error");
+    }
     const wsBody = await sendJson("/api/research/drawings/event", "POST", data);
     if (isHlmExitDrag && (!wsBody || !wsBody.hlm || wsBody.success === false)) {
       setStatus(

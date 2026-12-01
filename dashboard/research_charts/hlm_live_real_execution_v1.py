@@ -97,7 +97,29 @@ class HlmLiveRealExecutor:
         trigger = body.get("triggerPrice") or body.get("price")
         order_type = str(body.get("orderType") or "Market").lower()
         placed: Any = None
-        if order_type == "market" and hasattr(om, "place_market_order"):
+        trigger_px = body.get("triggerPrice") or body.get("trigger_price")
+        trig_dir = body.get("triggerDirection") or body.get("trigger_direction")
+        if trigger_px is not None and hasattr(om, "place_limit_order"):
+            from fixed_cycle_hedge_bot.order_manager import OrderPayload
+
+            placed = om.place_limit_order(
+                OrderPayload(
+                    category="linear",
+                    symbol=symbol.upper(),
+                    side=side,
+                    order_type=str(body.get("orderType") or "Market"),
+                    qty=qty,
+                    price=float(body.get("price")) if body.get("price") is not None else None,
+                    position_idx=position_idx,
+                    order_link_id=req.get("order_link_id"),
+                    reduce_only=bool(body.get("reduceOnly")),
+                    trigger_price=float(trigger_px),
+                    trigger_direction=int(trig_dir) if trig_dir is not None else None,
+                    trigger_by=str(body.get("triggerBy") or "LastPrice"),
+                    close_on_trigger=bool(body.get("closeOnTrigger")),
+                )
+            )
+        elif order_type == "market" and hasattr(om, "place_market_order"):
             placed = om.place_market_order(
                 symbol=symbol.upper(),
                 side=side,
@@ -111,13 +133,15 @@ class HlmLiveRealExecutor:
 
             placed = om.place_limit_order(
                 OrderPayload(
+                    category="linear",
                     symbol=symbol.upper(),
                     side=side,
+                    order_type=str(body.get("orderType") or "Limit"),
                     qty=qty,
                     price=float(trigger) if trigger is not None else 0.0,
                     position_idx=position_idx,
                     order_link_id=req.get("order_link_id"),
-                    category="linear",
+                    reduce_only=bool(body.get("reduceOnly")),
                 )
             )
         else:
@@ -187,5 +211,92 @@ class HlmLiveRealExecutor:
         if not real_execution_armed():
             return {"ok": False, "blocked": True, "reason": "real_execution_locked", "actual_exchange_writes": 0}
         om = self._om_or_load()
-        rows = om.fetch_positions(symbol=symbol.upper(), category="linear") or []
-        return {"ok": True, "positions": rows, "actual_exchange_writes": 0}
+        if hasattr(om, "fetch_positions_direct"):
+            raw = om.fetch_positions_direct(symbol=symbol.upper()) or []
+            long_rows: list[dict[str, Any]] = []
+            short_rows: list[dict[str, Any]] = []
+            for row in raw:
+                info = row.get("info") if isinstance(row, dict) else row
+                if not isinstance(info, dict):
+                    info = row if isinstance(row, dict) else {}
+                idx = int(info.get("positionIdx") or 0)
+                norm = {
+                    "symbol": symbol.upper(),
+                    "positionIdx": idx,
+                    "size": info.get("size"),
+                    "avgPrice": info.get("avgPrice"),
+                    "side": info.get("side"),
+                }
+                if idx == 1:
+                    long_rows.append(norm)
+                elif idx == 2:
+                    short_rows.append(norm)
+            positions = {"ok": True, "symbol": symbol.upper(), "long": long_rows, "short": short_rows}
+        else:
+            positions = om.fetch_positions(symbol=symbol.upper(), category="linear") or []
+        return {"ok": True, "positions": positions, "actual_exchange_writes": 0}
+
+    def submit_trading_stop_prep(self, prep: dict[str, Any], *, symbol: str, setup_id: str) -> dict[str, Any]:
+        """POST /v5/position/trading-stop via canonical OM (Full TP/SL)."""
+        if not real_execution_armed():
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": "real_execution_locked",
+                "prepare": prep,
+                "actual_exchange_writes": 0,
+            }
+        place = prep
+        if isinstance(prep.get("replace_plan"), dict):
+            place = prep["replace_plan"]
+        if not place.get("ok"):
+            return {"ok": False, "error": place.get("error") or "prepare_invalid", "actual_exchange_writes": 0}
+        body = dict(place.get("body") or {})
+        om = self._om_or_load()
+        idx = int(body.get("positionIdx") or 1)
+        tp = body.get("takeProfit")
+        sl = body.get("stopLoss")
+        placed = None
+        if hasattr(om, "set_full_position_trading_stop"):
+            placed = om.set_full_position_trading_stop(
+                symbol=symbol.upper(),
+                position_idx=idx,
+                category=str(body.get("category") or "linear"),
+                take_profit=float(tp) if tp else None,
+                stop_loss=float(sl) if sl else None,
+                trigger_by=str(body.get("tpTriggerBy") or body.get("slTriggerBy") or "LastPrice"),
+            )
+        return {
+            "ok": bool(placed),
+            "leg": place.get("leg") or prep.get("leg"),
+            "placed": placed,
+            "confirm": {"order_status": "Submitted" if placed else None},
+            "actual_exchange_writes": 1 if placed else 0,
+        }
+
+    def execute_exit_drag(
+        self,
+        *,
+        symbol: str,
+        setup_id: str,
+        leg: str,
+        new_price: "Decimal",
+        long_qty: Decimal,
+        short_qty: Decimal,
+    ) -> dict[str, Any]:
+        from .hlm_exit_cancel_replace_v1 import CancelReplaceContext, run_cancel_replace_prepare
+
+        ctx = CancelReplaceContext(
+            leg=leg,  # type: ignore[arg-type]
+            symbol=symbol.upper(),
+            setup_id=setup_id,
+            target_price=new_price,
+            long_qty=long_qty,
+            short_qty=short_qty,
+            existing_order_id=None,
+            order_link_id=None,
+            order_status=None,
+        )
+        plan = run_cancel_replace_prepare(ctx)
+        rep = plan.get("replace_plan") if isinstance(plan.get("replace_plan"), dict) else plan
+        return self.submit_trading_stop_prep(rep or plan, symbol=symbol, setup_id=setup_id) | {"cancel_replace_plan": plan}
