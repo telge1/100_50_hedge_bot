@@ -1,5 +1,25 @@
 """Pytest bootstrap for research_charts (TRP on sys.path)."""
 
+import os
+
+import pytest
+
 from research_charts.trp_import import ensure_trp_on_path
 
 ensure_trp_on_path()
+
+_CANONICAL_POOLS = "/home/telgenbuescher/projects/orders_hlm_dev"
+
+
+@pytest.fixture(autouse=True)
+def _hlm_dev_test_runtime(monkeypatch):
+    """Stable HLM dev imports: canonical pools root + isolated sim lab dir hook."""
+    import research_charts.hlm_manual_sim_lab_v1 as lab
+    from research_charts import hlm_dev_runtime_v1 as hlm_dev
+
+    if os.environ.get("HLM_DEV_MODE", "").strip() == "1":
+        monkeypatch.setenv("HLM_DEV_POOLS_ROOT", _CANONICAL_POOLS)
+        hlm_dev.warm_canonical_hlm_imports()
+    lab._LAB_DIR_FN = None
+    yield
+    lab._LAB_DIR_FN = None

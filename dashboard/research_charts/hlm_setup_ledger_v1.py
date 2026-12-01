@@ -233,7 +233,8 @@ def replay_ledger(
         accounting_status="ok",
     )
     seen: set[str] = set()
-    ordered = sorted(fills, key=lambda f: (f.timestamp, f.execution_id))
+    # Tie-break on list index so fills in the same UTC second replay in ingest order (sim lab).
+    ordered = [f for _, f in sorted(enumerate(fills), key=lambda ie: (ie[1].timestamp, ie[0], ie[1].execution_id))]
     for fill in ordered:
         apply_fill(state, fill, seen=seen)
     state.ledger_revision = _revision(ordered)
@@ -248,5 +249,7 @@ def replay_ledger_prefix(
     through_step: int,
     data_source: str = "SIMULATION",
 ) -> HlmAccountingState:
-    subset = sorted(fills, key=lambda f: (f.timestamp, f.execution_id))[:through_step]
+    subset = [f for _, f in sorted(enumerate(fills), key=lambda ie: (ie[1].timestamp, ie[0], ie[1].execution_id))][
+        :through_step
+    ]
     return replay_ledger(subset, hedge_setup_id=hedge_setup_id, symbol=symbol, data_source=data_source)

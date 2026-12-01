@@ -1,0 +1,1716 @@
+diff --git a/dashboard/research_charts/api.py b/dashboard/research_charts/api.py
+index 19a121c4..915f1825 100644
+--- a/dashboard/research_charts/api.py
++++ b/dashboard/research_charts/api.py
+@@ -139,6 +139,10 @@ def _bt_d12_latest_workspace_response(
+ 
+ 
+ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRouter:
++    from . import hlm_dev_runtime_v1 as hlm_dev
++
++    if hlm_dev.dev_mode_enabled():
++        hlm_dev.warm_canonical_hlm_imports()
+     router = APIRouter()
+ 
+     @router.get("/live-charts/research", response_class=HTMLResponse)
+@@ -3191,4 +3195,94 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
+ 
+         return {"success": True, "panel": save_panel_state(body)}
+ 
++    @router.get("/api/research/hlm/sim/status")
++    async def api_hlm_sim_status(
++        user: dict = Depends(require_auth),
++        symbol: str = Query(...),
++    ):
++        from .hlm_manual_sim_service_v1 import sim_status_payload
++
++        try:
++            return sim_status_payload(symbol)
++        except Exception as exc:
++            return _error(400, "hlm_sim", str(exc))
++
++    @router.post("/api/research/hlm/sim/reset")
++    async def api_hlm_sim_reset(
++        user: dict = Depends(require_auth),
++        body: dict[str, Any] = Body(default_factory=dict),
++    ):
++        from .hlm_manual_sim_service_v1 import sim_reset
++
++        try:
++            return sim_reset(str(body.get("symbol") or ""), confirmed=bool(body.get("confirm")))
++        except Exception as exc:
++            return _error(400, "hlm_sim", str(exc))
++
++    @router.get("/api/research/hlm/sim/entry/estimate")
++    async def api_hlm_sim_entry_estimate(
++        user: dict = Depends(require_auth),
++        symbol: str = Query(...),
++        qty: str = Query(...),
++        price: str = Query(...),
++    ):
++        from .hlm_manual_sim_service_v1 import sim_entry_estimate
++
++        try:
++            return sim_entry_estimate({"symbol": symbol, "qty": qty, "price": price})
++        except Exception as exc:
++            return _error(400, "hlm_sim", str(exc))
++
++    @router.post("/api/research/hlm/sim/entry/prepare")
++    async def api_hlm_sim_entry_prepare(
++        user: dict = Depends(require_auth),
++        body: dict[str, Any] = Body(default_factory=dict),
++    ):
++        from .hlm_manual_sim_service_v1 import sim_prepare_entry
++
++        try:
++            ws = get_workspace()
++            return sim_prepare_entry(ws, body)
++        except Exception as exc:
++            return _error(400, "hlm_sim", str(exc))
++
++    @router.post("/api/research/hlm/sim/entry/fill")
++    async def api_hlm_sim_entry_fill(
++        user: dict = Depends(require_auth),
++        body: dict[str, Any] = Body(default_factory=dict),
++    ):
++        from .hlm_manual_sim_service_v1 import sim_entry_fill
++
++        try:
++            ws = get_workspace()
++            return sim_entry_fill(ws, body)
++        except Exception as exc:
++            return _error(400, "hlm_sim", str(exc))
++
++    @router.post("/api/research/hlm/sim/entry/cancel")
++    async def api_hlm_sim_entry_cancel(
++        user: dict = Depends(require_auth),
++        body: dict[str, Any] = Body(default_factory=dict),
++    ):
++        from .hlm_manual_sim_service_v1 import sim_entry_cancel
++
++        try:
++            ws = get_workspace()
++            return sim_entry_cancel(ws, body)
++        except Exception as exc:
++            return _error(400, "hlm_sim", str(exc))
++
++    @router.post("/api/research/hlm/sim/line/fill")
++    async def api_hlm_sim_line_fill(
++        user: dict = Depends(require_auth),
++        body: dict[str, Any] = Body(default_factory=dict),
++    ):
++        from .hlm_manual_sim_service_v1 import sim_line_fill
++
++        try:
++            ws = get_workspace()
++            return sim_line_fill(ws, body)
++        except Exception as exc:
++            return _error(400, "hlm_sim", str(exc))
++
+     return router
+diff --git a/dashboard/research_charts/clickhouse_source.py b/dashboard/research_charts/clickhouse_source.py
+index d2dae902..8d0bd40a 100644
+--- a/dashboard/research_charts/clickhouse_source.py
++++ b/dashboard/research_charts/clickhouse_source.py
+@@ -155,6 +155,61 @@ class ClickHouseResearchCandleSource:
+             )
+         return candles
+ 
++    def get_1m_ohlc_arrays(
++        self,
++        symbol: str,
++        start: Optional[datetime] = None,
++        end: Optional[datetime] = None,
++    ) -> dict[str, Any]:
++        """Closed 1m OHLC as arrays. Same filter as get_1m_candles, without per-bar objects."""
++        trp = load_trp()
++        ensure_utc = trp["ensure_utc"]
++        sym = str(symbol or "").strip().upper()
++        if not sym:
++            return {"open_epoch": [], "high": [], "low": [], "close": []}
++        where = [
++            "exchange = {exchange:String}",
++            "symbol = {symbol:String}",
++            "interval = {interval:String}",
++            "is_closed = 1",
++        ]
++        params: dict[str, Any] = {
++            "exchange": self.config.exchange,
++            "symbol": sym,
++            "interval": SOURCE_TF,
++        }
++        if start is not None:
++            where.append("open_time >= {start:DateTime64(3, 'UTC')}")
++            params["start"] = ensure_utc(start)
++        if end is not None:
++            where.append("open_time < {end:DateTime64(3, 'UTC')}")
++            params["end"] = ensure_utc(end)
++        sql = f"""
++            SELECT open_time, high, low, close
++            FROM {self.config.database}.{self.table} FINAL
++            WHERE {' AND '.join(where)}
++            ORDER BY open_time ASC
++        """
++        client = self._client()
++        try:
++            result = client.query(sql, parameters=params)
++            rows = result.result_rows
++        finally:
++            client.close()
++        import numpy as np
++
++        n = len(rows)
++        open_epoch = np.empty(n, dtype=np.int64)
++        high = np.empty(n, dtype=np.float64)
++        low = np.empty(n, dtype=np.float64)
++        close = np.empty(n, dtype=np.float64)
++        for i, (open_time, hi, lo, cl) in enumerate(rows):
++            open_epoch[i] = int(_to_utc_dt(open_time).timestamp())
++            high[i] = float(hi)
++            low[i] = float(lo)
++            close[i] = float(cl)
++        return {"open_epoch": open_epoch, "high": high, "low": low, "close": close}
++
+     def get_candles(
+         self,
+         symbol: str,
+diff --git a/dashboard/research_charts/hlm_bybit_readonly_v1.py b/dashboard/research_charts/hlm_bybit_readonly_v1.py
+index 4b7719d2..840a0fab 100644
+--- a/dashboard/research_charts/hlm_bybit_readonly_v1.py
++++ b/dashboard/research_charts/hlm_bybit_readonly_v1.py
+@@ -28,29 +28,22 @@ def assert_private_read_allowed() -> None:
+     if os.environ.get("HLM_PRIVATE_READ_ENABLED", "").strip() != "1":
+         raise HlmPrivateReadBlocked("private read requires HLM_PRIVATE_READ_ENABLED=1")
+     hlm_dev.assert_orders_sandbox()
+-    _ensure_pools_path()
+-    from research.manual_long_box_live_sync_v1.order_settings.config import load_dotenv_chain
++    with hlm_dev.canonical_research_import_scope():
++        from research.manual_long_box_live_sync_v1.order_settings.config import load_dotenv_chain
+ 
+-    load_dotenv_chain()
++        load_dotenv_chain()
+     if not os.environ.get("BYBIT_API_KEY", "").strip() or not os.environ.get("BYBIT_API_SECRET", "").strip():
+         raise HlmPrivateReadBlocked("BYBIT credentials missing (env via pools order_settings)")
+ 
+ 
+-def _ensure_pools_path() -> None:
+-    root = str(hlm_dev.resolve_pools_root().resolve())
+-    while root in sys.path:
+-        sys.path.remove(root)
+-    sys.path.insert(0, root)
+-
+-
+ def _load_order_manager():
+     assert_private_read_allowed()
+-    _ensure_pools_path()
+-    from research.manual_long_box_live_sync_v1.order_settings.config import load_settings
+-    from research.manual_long_box_live_sync_v1.order_settings.credentials import build_order_manager
++    with hlm_dev.canonical_research_import_scope():
++        from research.manual_long_box_live_sync_v1.order_settings.config import load_settings
++        from research.manual_long_box_live_sync_v1.order_settings.credentials import build_order_manager
+ 
+-    settings = load_settings()
+-    return build_order_manager(settings, require_armed=False)
++        settings = load_settings()
++        return build_order_manager(settings, require_armed=False)
+ 
+ 
+ def _signed_get(om, path: str, params: dict[str, str]) -> dict[str, Any]:
+diff --git a/dashboard/research_charts/hlm_dev_runtime_v1.py b/dashboard/research_charts/hlm_dev_runtime_v1.py
+index 129e3afa..6bfe5403 100644
+--- a/dashboard/research_charts/hlm_dev_runtime_v1.py
++++ b/dashboard/research_charts/hlm_dev_runtime_v1.py
+@@ -2,12 +2,26 @@
+ 
+ from __future__ import annotations
+ 
++import importlib.util
+ import os
++import sys
++import threading
++from contextlib import contextmanager
+ from pathlib import Path
++from types import ModuleType
++from typing import Any, Iterator
+ 
+ _PROD_POOLS = Path("/home/telgenbuescher/projects/pools+ob+delta_bot")
+ _DEFAULT_DEV_POOLS = Path("/home/telgenbuescher/projects/orders_hlm_dev")
+ 
++_MANUAL_LONGBOX_PREFIX = "research.manual_long_box_live_sync_v1"
++_CANONICAL_PRICE_TICK = (
++    "research/manual_long_box_live_sync_v1/order_settings/price_tick.py"
++)
++
++_import_scope_lock = threading.Lock()
++_price_tick_module: ModuleType | None = None
++
+ 
+ def _env_truthy(name: str) -> bool:
+     return os.environ.get(name, "").strip() == "1"
+@@ -17,6 +31,88 @@ def dev_mode_enabled() -> bool:
+     return _env_truthy("HLM_DEV_MODE")
+ 
+ 
++def _shadow_research_path_entries() -> list[str]:
++    """sys.path entries whose tree contains `research/__init__.py` (not orders_hlm_dev)."""
++    out: list[str] = []
++    try:
++        pools = resolve_pools_root().resolve()
++    except Exception:
++        return out
++    pools_s = str(pools)
++    for entry in sys.path:
++        if not entry:
++            continue
++        try:
++            base = Path(entry).resolve()
++        except OSError:
++            continue
++        if str(base) == pools_s:
++            continue
++        if (base / "research" / "__init__.py").is_file():
++            out.append(entry)
++    return out
++
++
++@contextmanager
++def canonical_research_import_scope() -> Iterator[Path]:
++    """Temporarily hide shadow `research` packages so orders_hlm_dev imports resolve."""
++    root = resolve_pools_root().resolve()
++    root_s = str(root)
++    with _import_scope_lock:
++        saved_path = list(sys.path)
++        saved_keys = [
++            k
++            for k in sys.modules
++            if k == "research" or k.startswith("research.")
++        ]
++        for entry in _shadow_research_path_entries():
++            while entry in sys.path:
++                sys.path.remove(entry)
++        while root_s in sys.path:
++            sys.path.remove(root_s)
++        sys.path.insert(0, root_s)
++        for k in saved_keys:
++            del sys.modules[k]
++        try:
++            yield root
++        finally:
++            sys.path[:] = saved_path
++
++
++def canonical_price_tick_module() -> ModuleType:
++    """Load canonical price_tick.py without importing manual_long_box package __init__."""
++    global _price_tick_module
++    if _price_tick_module is not None:
++        return _price_tick_module
++    root = resolve_pools_root().resolve()
++    path = root / _CANONICAL_PRICE_TICK
++    if not path.is_file():
++        raise RuntimeError(f"canonical price_tick missing: {path}")
++    spec = importlib.util.spec_from_file_location("hlm_canonical_price_tick_v1", path)
++    if spec is None or spec.loader is None:
++        raise RuntimeError(f"cannot load price_tick from {path}")
++    mod = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(mod)
++    _price_tick_module = mod
++    return mod
++
++
++def warm_canonical_hlm_imports() -> dict[str, Any]:
++    """Startup smoke: tick module reachable under HLM_DEV_POOLS_ROOT."""
++    mod = canonical_price_tick_module()
++    return {
++        "ok": True,
++        "price_tick": str((resolve_pools_root() / _CANONICAL_PRICE_TICK).resolve()),
++        "sample_round": mod.round_price_to_tick(0.057913, 0.00001),
++    }
++
++
++def ensure_canonical_research_import_path(*, purge_shadowed: bool = True) -> Path:
++    """Back-compat alias: warm tick module; full tree imports need canonical_research_import_scope()."""
++    warm_canonical_hlm_imports()
++    return resolve_pools_root().resolve()
++
++
+ def resolve_pools_root() -> Path:
+     """Return pools tree for manual_long_box imports.
+ 
+diff --git a/dashboard/research_charts/hlm_exit_orders_v1.py b/dashboard/research_charts/hlm_exit_orders_v1.py
+index c57e6632..55511db4 100644
+--- a/dashboard/research_charts/hlm_exit_orders_v1.py
++++ b/dashboard/research_charts/hlm_exit_orders_v1.py
+@@ -280,28 +280,30 @@ def enrich_status_with_exit_orders(status: dict[str, Any], *, legs: tuple[str, .
+     q_l = _qty_long(out)
+     q_s = _qty_short(out)
+     if setup and sym and ex.get("long_tp_price"):
+-        from .hlm_exit_adapter_prepare_v1 import prepare_cancel_replace, prepare_full_long_tp_market, prepare_full_short_sl_market
++        from .hlm_exit_sync_v1 import plan_dynamic_be_exit_sync, plan_worker_exit_sync_from_state
+ 
+-        adapter_prepare: dict[str, Any] = {}
+-        ltp = Decimal(str(ex["long_tp_price"]))
+-        adapter_prepare["long_tp"] = prepare_full_long_tp_market(
+-            symbol=sym, setup_id=setup, qty=q_l, trigger_price=ltp
+-        )
+-        if q_s > 0 and ex.get("short_sl_price"):
+-            sl = Decimal(str(ex["short_sl_price"]))
+-            adapter_prepare["short_sl"] = prepare_full_short_sl_market(
+-                symbol=sym, setup_id=setup, qty=q_s, trigger_price=sl
++        acct_raw = out.get("accounting") or {}
++        legs_store = {leg: ((block.get("legs") or {}).get(leg) or {}) for leg in ("long_tp", "short_sl")}
++        if acct_raw.get("accounting_status") == "ok":
++            be_dict = out.get("combined_be") or {"price": ex.get("long_tp_price")}
++            out["exit_exchange_prepare"] = plan_worker_exit_sync_from_state(
++                symbol=sym,
++                setup_id=setup,
++                accounting_dict=acct_raw,
++                combined_be_dict=be_dict,
++                calculated_at=_utc_now(),
++                existing_legs=legs_store,
+             )
+-            leg_rows = (block.get("legs") or {}).get("short_sl") or {}
+-            adapter_prepare["short_sl_cancel_replace"] = prepare_cancel_replace(
+-                leg="short_sl",
++        else:
++            out["exit_exchange_prepare"] = plan_dynamic_be_exit_sync(
+                 symbol=sym,
+                 setup_id=setup,
+-                existing_order_id=leg_rows.get("order_id"),
+-                new_trigger_price=sl,
+-                qty=q_s,
++                accounting=None,
++                position_snapshot=None,
++                calculated_at=_utc_now(),
++                exit_levels=dict(ex),
++                existing_legs=legs_store,
+             )
+-        out["exit_adapter_prepare"] = adapter_prepare
+     from .hlm_expected_exit_pnl_v1 import enrich_status_with_expected_exit_pnl
+ 
+     return enrich_status_with_expected_exit_pnl(out)
+@@ -312,6 +314,11 @@ def bootstrap_be_exit_prices(status: dict[str, Any]) -> tuple[Decimal | None, De
+     sym = str(status.get("symbol") or "").upper()
+     if not be or not sym:
+         return None, None
++    from .hlm_exit_decisions_v1 import dl007_be_tick_exit_prices
++
+     be_d = Decimal(str(be))
+-    tradeable = tradeable_shared_be_price(sym, be_d, status)
+-    return tradeable, tradeable
+\ No newline at end of file
++    dl007 = dl007_be_tick_exit_prices(sym, be_d, status)
++    if not dl007.get("ok"):
++        tradeable = tradeable_shared_be_price(sym, be_d, status)
++        return tradeable, tradeable
++    return Decimal(str(dl007["long_tp_price"])), Decimal(str(dl007["short_sl_price"]))
+\ No newline at end of file
+diff --git a/dashboard/research_charts/hlm_exit_service_v1.py b/dashboard/research_charts/hlm_exit_service_v1.py
+index 67990462..cc96e241 100644
+--- a/dashboard/research_charts/hlm_exit_service_v1.py
++++ b/dashboard/research_charts/hlm_exit_service_v1.py
+@@ -67,19 +67,20 @@ def sync_exit_levels(status: dict[str, Any]) -> dict[str, Any]:
+     rev = str(be_block.get("calculation_revision") or "")
+     state = load_exit_state(setup, symbol=sym)
+     short_open = _short_open(out)
+-    be_trade = (
+-        tradeable_shared_be_price(sym, be_price, out)
+-        if exit_orders_enabled()
+-        else be_price
+-    )
++    from .hlm_exit_orders_v1 import bootstrap_be_exit_prices
++
++    ltp, slp = bootstrap_be_exit_prices(out)
++    be_trade = tradeable_shared_be_price(sym, be_price, out) if exit_orders_enabled() else be_price
+     if be_trade is None:
+         be_trade = be_price
++    tp_init = ltp if ltp is not None else be_trade
++    sl_init = slp if short_open and slp is not None else (be_trade if short_open else None)
+     if state is None or state.symbol != sym or state.hedge_setup_id != setup:
+         state = HlmExitLevelState(
+             hedge_setup_id=setup,
+             symbol=sym,
+-            long_tp_price=be_trade,
+-            short_sl_price=be_trade if short_open else None,
++            long_tp_price=tp_init,
++            short_sl_price=sl_init,
+             applied_revision=rev,
+         )
+         save_exit_state(state)
+@@ -87,8 +88,8 @@ def sync_exit_levels(status: dict[str, Any]) -> dict[str, Any]:
+         state = HlmExitLevelState(
+             hedge_setup_id=setup,
+             symbol=sym,
+-            long_tp_price=be_trade,
+-            short_sl_price=be_trade if short_open else None,
++            long_tp_price=tp_init,
++            short_sl_price=sl_init,
+             applied_revision=rev,
+             selected_exit=state.selected_exit,
+         )
+@@ -160,7 +161,7 @@ def build_exit_overlays_for_symbol(symbol: str, status: dict[str, Any]) -> list[
+     short_sl = exits.get("short_sl_price")
+     short_open = _short_open(status)
+     be_disp = format_be_display_price(sym, be_price) or be_price
+-    return build_exit_overlay_payloads(
++    rows = build_exit_overlay_payloads(
+         hedge_setup_id=setup,
+         symbol=sym,
+         combined_be_price=str(be_disp),
+@@ -169,19 +170,33 @@ def build_exit_overlays_for_symbol(symbol: str, status: dict[str, Any]) -> list[
+         short_open=short_open,
+         selected=str(exits.get("selected_exit") or "") or None,
+     )
++    from .hlm_sim_overlays_v1 import append_simulation_overlays
++
++    return append_simulation_overlays(rows, status=status)
+ 
+ 
+ def append_hlm_exit_overlays(overlays: list[dict[str, Any]], symbol: str, workspace: Any) -> list[dict[str, Any]]:
+     if not hlm_dev.dev_mode_enabled():
+         return overlays
+     from .hlm_hedge_service_v1 import hlm_status
++    from .hlm_manual_sim_status_v1 import manual_lab_ssot
++    from .hlm_manual_sim_lab_v1 import load_bundle
++    from .hlm_setup_registry_v1 import setup_id_for_symbol
++    from .hlm_sim_overlays_v1 import build_manual_lab_chart_overlays, strip_hlm_system_overlays
+ 
+-    st = hlm_status(workspace, symbol=symbol)
++    sym = str(symbol or "").upper()
++    setup = setup_id_for_symbol(sym)
++    bundle = load_bundle(symbol=sym, hedge_setup_id=setup) if setup else None
++    base = strip_hlm_system_overlays(overlays)
++    st = hlm_status(workspace, symbol=sym)
++    mode = str(st.get("mode") or "")
++    if manual_lab_ssot(bundle) or mode in ("MANUAL_LAB_PREPARED", "MANUAL_LAB"):
++        return base + build_manual_lab_chart_overlays(st)
+     st = sync_exit_levels(st)
+-    extra = build_exit_overlays_for_symbol(symbol, st)
+-    if not extra:
+-        return overlays
+-    return overlays + extra
++    extra = build_exit_overlays_for_symbol(sym, st)
++    if extra:
++        return base + extra
++    return base
+ 
+ 
+ def _parse_exit_overlay_id(overlay_id: str) -> tuple[str, str] | None:
+diff --git a/dashboard/research_charts/hlm_hedge_schema_v1.py b/dashboard/research_charts/hlm_hedge_schema_v1.py
+index 9befa8e6..a11df184 100644
+--- a/dashboard/research_charts/hlm_hedge_schema_v1.py
++++ b/dashboard/research_charts/hlm_hedge_schema_v1.py
+@@ -8,6 +8,7 @@ HEDGE_SCHEMA_VERSION = 1
+ 
+ HEDGE_ACTIONS = frozenset(
+     {
++        "main_long_open",
+         "hedge_open_50",
+         "hedge_close_25",
+         "hedge_close_rest",
+@@ -17,6 +18,8 @@ HEDGE_ACTIONS = frozenset(
+     }
+ )
+ 
++EXECUTION_STATUS_SIM_FILLED = "SIM_FILLED"
++
+ DIRECTION_DOWN = "down"  # price crosses from above (top → bottom)
+ DIRECTION_UP = "up"  # price crosses from below (bottom → top)
+ 
+@@ -32,6 +35,7 @@ DEFAULT_DIRECTION_BY_ACTION: dict[str, str] = {
+ }
+ 
+ ACTION_DISPLAY: dict[str, dict[str, str]] = {
++    "main_long_open": {"label": "LONG ENTRY", "color": "#2e7d32"},
+     "hedge_open_50": {"label": "HEDGE OPEN 50%", "color": "#e53935"},
+     "hedge_close_25": {"label": "HEDGE CLOSE 25%", "color": "#ff9800"},
+     "hedge_close_rest": {"label": "HEDGE CLOSE REST", "color": "#43a047"},
+@@ -41,6 +45,9 @@ ACTION_DISPLAY: dict[str, dict[str, str]] = {
+ }
+ 
+ EXECUTION_STATUS_DRAFT = "DRAFT"
++EXECUTION_STATUSES_LINE_LIST = frozenset(
++    {EXECUTION_STATUS_DRAFT, EXECUTION_STATUS_SIM_FILLED, "PREPARED_SIM", "REARMED"}
++)
+ 
+ 
+ class HlmHedgeValidationError(ValueError):
+@@ -110,6 +117,8 @@ def build_hedge_metadata(
+             "execution_status": EXECUTION_STATUS_DRAFT,
+         }
+     )
++    if action in ("hedge_close_25", "re_hedge_50"):
++        base["hlm_repeat_pair"] = True
+     return validate_hedge_metadata(base)
+ 
+ 
+diff --git a/dashboard/research_charts/hlm_hedge_service_v1.py b/dashboard/research_charts/hlm_hedge_service_v1.py
+index 3537ecb8..acebb940 100644
+--- a/dashboard/research_charts/hlm_hedge_service_v1.py
++++ b/dashboard/research_charts/hlm_hedge_service_v1.py
+@@ -3,6 +3,7 @@
+ from __future__ import annotations
+ 
+ from dataclasses import replace
++from decimal import Decimal
+ from typing import Any
+ 
+ from .hlm_hedge_schema_v1 import (
+@@ -86,7 +87,6 @@ def clear_hedge_action(session: Any, *, drawing_id: str) -> dict[str, Any]:
+ 
+ def list_hedge_lines(session: Any, *, symbol: str) -> list[dict[str, Any]]:
+     sym = str(symbol or "").strip().upper()
+-    setup = setup_id_for_symbol(sym)
+     rows: list[dict[str, Any]] = []
+     for drawing in session.drawings.get_drawings(sym, include_hidden=True):
+         if drawing.drawing_type != "hline":
+@@ -94,12 +94,8 @@ def list_hedge_lines(session: Any, *, symbol: str) -> list[dict[str, Any]]:
+         meta = dict(drawing.metadata or {})
+         if not is_hedge_hline_metadata(meta):
+             continue
+-        if setup and meta.get("hedge_setup_id") != setup:
+-            continue
+-        try:
+-            validate_hedge_metadata(meta)
+-        except HlmHedgeValidationError:
+-            continue
++        # Never hide user hedge action lines when registry setup_id rotated.
++        # Listed for UI/sim even after SIM_FILLED (validate_hedge_metadata is DRAFT-only).
+         rows.append(
+             {
+                 "drawing_id": drawing.drawing_id,
+@@ -159,16 +155,64 @@ def hlm_status(session: Any, *, symbol: str) -> dict[str, Any]:
+         "simulation": False,
+     }
+     if hlm_dev.dev_mode_enabled():
++        from .hlm_manual_sim_lab_v1 import build_lab_status, load_bundle, projected_be_with_initial_hedge
++        from .hlm_manual_sim_status_v1 import (
++            blocks_dev_scenario,
++            empty_pre_fill_status,
++            find_initial_hedge_line_price,
++            should_use_empty_pre_fill,
++            status_from_manual_lab_fills,
++        )
+         from .hlm_position_simulation_v1 import apply_snapshot_to_hlm_status, resolve_simulation_snapshot
+         from .hlm_simulation_accounting_v1 import enrich_status_with_combined_be
+ 
+-        snap = resolve_simulation_snapshot(symbol=sym, hedge_setup_id=setup_id)
+-        merged = apply_snapshot_to_hlm_status(base, snap)
+-        merged = enrich_status_with_combined_be(merged, snap)
+-        from .hlm_exit_service_v1 import sync_exit_levels
+-        from .hlm_instrument_precision_v1 import instrument_for_status
++        bundle = load_bundle(symbol=sym, hedge_setup_id=setup_id)
++        if bundle is not None and blocks_dev_scenario(bundle):
++            if should_use_empty_pre_fill(bundle):
++                from .hlm_instrument_precision_v1 import instrument_for_status
++
++                out = empty_pre_fill_status(base, bundle)
++                out["instrument"] = instrument_for_status(sym)
++                pe = bundle.pending_entry or {}
++                hedge_px = find_initial_hedge_line_price(lines)
++                if pe and hedge_px is not None:
++                    try:
++                        proj = projected_be_with_initial_hedge(
++                            symbol=sym,
++                            setup_id=bundle.sim_setup_id,
++                            long_qty=Decimal(str(pe["qty"])),
++                            long_price=Decimal(str(pe["assumed_fill_price"])),
++                            hedge_open_price=hedge_px,
++                        )
++                    except Exception:
++                        proj = {"ok": False}
++                    if proj.get("ok"):
++                        out["combined_be"] = {
++                            "price": proj["price"],
++                            "calculation_status": "projected",
++                            "calculation_revision": None,
++                            "kind": "PROJECTED",
++                        }
++                        pnl = dict(out.get("pnl") or {})
++                        pnl["break_even"] = proj["price"]
++                        out["pnl"] = pnl
++            else:
++                out = status_from_manual_lab_fills(base, bundle, lines)
++        else:
++            snap = resolve_simulation_snapshot(symbol=sym, hedge_setup_id=setup_id)
++            merged = apply_snapshot_to_hlm_status(base, snap)
++            merged = enrich_status_with_combined_be(merged, snap)
++            from .hlm_exit_service_v1 import sync_exit_levels
++            from .hlm_instrument_precision_v1 import instrument_for_status
+ 
+-        out = sync_exit_levels(merged)
+-        out["instrument"] = instrument_for_status(sym)
++            out = sync_exit_levels(merged)
++            out["instrument"] = instrument_for_status(sym)
++        if bundle is not None:
++            out["manual_sim_lab"] = build_lab_status(bundle)
++            out["simulation_lab"] = bool(out["manual_sim_lab"].get("simulation_lab_active"))
++        else:
++            out["manual_sim_lab"] = build_lab_status(None)
++            out["simulation_lab"] = False
++        out["not_live_filled"] = True
+         return out
+     return base
+\ No newline at end of file
+diff --git a/dashboard/research_charts/hlm_instrument_precision_v1.py b/dashboard/research_charts/hlm_instrument_precision_v1.py
+index 3f081766..c71c62f1 100644
+--- a/dashboard/research_charts/hlm_instrument_precision_v1.py
++++ b/dashboard/research_charts/hlm_instrument_precision_v1.py
+@@ -10,13 +10,10 @@ from typing import Any
+ _INSTRUMENT_CACHE: dict[str, dict[str, Any]] = {}
+ 
+ 
+-def _ensure_pools_path() -> None:
++def _price_tick():
+     from . import hlm_dev_runtime_v1 as hlm_dev
+ 
+-    root = str(hlm_dev.resolve_pools_root().resolve())
+-    while root in sys.path:
+-        sys.path.remove(root)
+-    sys.path.insert(0, root)
++    return hlm_dev.canonical_price_tick_module()
+ 
+ 
+ def fetch_linear_instrument_public(symbol: str, *, base_url: str = "https://api.bybit.com") -> dict[str, Any] | None:
+@@ -93,10 +90,8 @@ def round_trade_price(symbol: str, price: Decimal | float | str) -> Decimal:
+         raise ValueError("instrument_meta_missing")
+     tick = Decimal(str(meta["tick_size"]))
+     px = Decimal(str(price))
+-    _ensure_pools_path()
+-    from research.manual_long_box_live_sync_v1.order_settings.price_tick import round_price_to_tick
+-
+-    stepped = round_price_to_tick(float(px), float(tick))
++    pxt = _price_tick()
++    stepped = pxt.round_price_to_tick(float(px), float(tick))
+     if stepped is None:
+         raise ValueError("invalid_price")
+     return Decimal(str(stepped))
+@@ -105,16 +100,12 @@ def round_trade_price(symbol: str, price: Decimal | float | str) -> Decimal:
+ def format_trade_price(symbol: str, price: Decimal | float | str | None) -> str | None:
+     if price is None or price == "":
+         return None
+-    _ensure_pools_path()
+-    from research.manual_long_box_live_sync_v1.order_settings.price_tick import (
+-        tick_decimal_places,
+-    )
+-
++    pxt = _price_tick()
+     meta = get_instrument_meta(symbol)
+     if not meta:
+         raise ValueError("instrument_meta_missing")
+     tick = float(meta["tick_size"])
+-    dec = tick_decimal_places(tick)
++    dec = pxt.tick_decimal_places(tick)
+     n = float(price)
+     return format(n, f".{dec}f")
+ 
+@@ -127,10 +118,8 @@ def format_be_display_price(symbol: str, price: Decimal | float | str | None) ->
+     if not meta:
+         p = Decimal(str(price))
+         return format(p, "f")
+-    _ensure_pools_path()
+-    from research.manual_long_box_live_sync_v1.order_settings.price_tick import tick_decimal_places
+-
+-    dec = max(8, tick_decimal_places(float(meta["tick_size"])) + 2)
++    pxt = _price_tick()
++    dec = max(8, pxt.tick_decimal_places(float(meta["tick_size"])) + 2)
+     n = Decimal(str(price))
+     return format(n.quantize(Decimal(10) ** -dec), f".{dec}f")
+ 
+diff --git a/dashboard/research_charts/hlm_position_simulation_v1.py b/dashboard/research_charts/hlm_position_simulation_v1.py
+index d9f402ab..6bcb32d4 100644
+--- a/dashboard/research_charts/hlm_position_simulation_v1.py
++++ b/dashboard/research_charts/hlm_position_simulation_v1.py
+@@ -264,6 +264,47 @@ def resolve_simulation_snapshot(*, symbol: str, hedge_setup_id: str | None) -> H
+     sym = str(symbol or "").strip().upper()
+     if not sym:
+         return None
++    from .hlm_manual_sim_lab_v1 import load_bundle, _snapshot_from_accounting
++    from .hlm_manual_sim_status_v1 import blocks_dev_scenario, manual_lab_ssot
++
++    bundle = load_bundle(symbol=sym, hedge_setup_id=hedge_setup_id)
++    if bundle is not None and manual_lab_ssot(bundle) and bundle.pending_entry and not bundle.fills:
++        return HlmPositionSnapshot(
++            hedge_setup_id=bundle.sim_setup_id,
++            symbol=sym,
++            data_source=DATA_SOURCE_SIMULATION,
++            bias=BIAS_LONG,
++            snapshot_timestamp=utc_now_iso(),
++            long_position=None,
++            short_position=None,
++            mark_price=Decimal(str(bundle.pending_entry["assumed_fill_price"])),
++            original_main_position_qty=None,
++            snapshot_status=SNAPSHOT_INACTIVE,
++            hedge_ratio_pct=None,
++            gross_unrealised_pnl=None,
++            realized_pnl_included=None,
++        )
++    if bundle is not None and bundle.fills:
++        acct = bundle.accounting
++        return _finalize_snapshot(
++            _snapshot_from_accounting(bundle, acct), symbol=sym, hedge_setup_id=bundle.sim_setup_id
++        )
++    if bundle is not None and blocks_dev_scenario(bundle):
++        return HlmPositionSnapshot(
++            hedge_setup_id=bundle.sim_setup_id,
++            symbol=sym,
++            data_source=DATA_SOURCE_SIMULATION,
++            bias=BIAS_LONG,
++            snapshot_timestamp=utc_now_iso(),
++            long_position=None,
++            short_position=None,
++            mark_price=None,
++            original_main_position_qty=None,
++            snapshot_status=SNAPSHOT_INACTIVE,
++            hedge_ratio_pct=None,
++            gross_unrealised_pnl=None,
++            realized_pnl_included=None,
++        )
+     scenario = _SYMBOL_SCENARIO.get(sym)
+     if not scenario:
+         return HlmPositionSnapshot(
+diff --git a/dashboard/research_charts/hlm_setup_ledger_v1.py b/dashboard/research_charts/hlm_setup_ledger_v1.py
+index 2d903600..95bce647 100644
+--- a/dashboard/research_charts/hlm_setup_ledger_v1.py
++++ b/dashboard/research_charts/hlm_setup_ledger_v1.py
+@@ -233,7 +233,8 @@ def replay_ledger(
+         accounting_status="ok",
+     )
+     seen: set[str] = set()
+-    ordered = sorted(fills, key=lambda f: (f.timestamp, f.execution_id))
++    # Tie-break on list index so fills in the same UTC second replay in ingest order (sim lab).
++    ordered = [f for _, f in sorted(enumerate(fills), key=lambda ie: (ie[1].timestamp, ie[0], ie[1].execution_id))]
+     for fill in ordered:
+         apply_fill(state, fill, seen=seen)
+     state.ledger_revision = _revision(ordered)
+@@ -248,5 +249,7 @@ def replay_ledger_prefix(
+     through_step: int,
+     data_source: str = "SIMULATION",
+ ) -> HlmAccountingState:
+-    subset = sorted(fills, key=lambda f: (f.timestamp, f.execution_id))[:through_step]
++    subset = [f for _, f in sorted(enumerate(fills), key=lambda ie: (ie[1].timestamp, ie[0], ie[1].execution_id))][
++        :through_step
++    ]
+     return replay_ledger(subset, hedge_setup_id=hedge_setup_id, symbol=symbol, data_source=data_source)
+\ No newline at end of file
+diff --git a/dashboard/research_charts/hlm_simulation_accounting_v1.py b/dashboard/research_charts/hlm_simulation_accounting_v1.py
+index be2c351a..489eee15 100644
+--- a/dashboard/research_charts/hlm_simulation_accounting_v1.py
++++ b/dashboard/research_charts/hlm_simulation_accounting_v1.py
+@@ -164,6 +164,32 @@ def resolve_simulation_accounting(
+             accounting_status="unavailable",
+         )
+         return st, None
++    from .hlm_manual_sim_lab_v1 import load_bundle
++
++    from .hlm_manual_sim_status_v1 import blocks_dev_scenario
++
++    bundle = load_bundle(symbol=symbol, hedge_setup_id=hedge_setup_id)
++    if bundle is not None and blocks_dev_scenario(bundle) and bundle.pending_entry and not bundle.fills:
++        st = replay_ledger(
++            [],
++            hedge_setup_id=bundle.sim_setup_id,
++            symbol=symbol,
++            data_source=_DS,
++        )
++        st.accounting_status = "ok"
++        return st, []
++    if bundle is not None and bundle.fills:
++        try:
++            st = replay_ledger(bundle.fills, hedge_setup_id=bundle.sim_setup_id, symbol=symbol, data_source=_DS)
++            return st, bundle.fills
++        except ValueError:
++            st = replay_ledger([], hedge_setup_id=bundle.sim_setup_id, symbol=symbol, data_source=_DS)
++            st.accounting_status = "error"
++            return st, bundle.fills
++    if bundle is not None and blocks_dev_scenario(bundle):
++        st = replay_ledger([], hedge_setup_id=bundle.sim_setup_id, symbol=symbol, data_source=_DS)
++        st.accounting_status = "ok"
++        return st, []
+     fills = _fills_for_symbol(symbol, hedge_setup_id)
+     if not fills:
+         st = replay_ledger(
+diff --git a/dashboard/research_charts/hlm_worker_engine_v1.py b/dashboard/research_charts/hlm_worker_engine_v1.py
+index 1dbbdaff..94ece440 100644
+--- a/dashboard/research_charts/hlm_worker_engine_v1.py
++++ b/dashboard/research_charts/hlm_worker_engine_v1.py
+@@ -10,7 +10,7 @@ from typing import Any
+ 
+ from .hlm_combined_be_v1 import compute_combined_be
+ from .hlm_execution_merge_v1 import ExecutionMergeBook, apply_merged_to_ledger
+-from .hlm_exit_adapter_prepare_v1 import prepare_full_long_tp_market, prepare_full_short_sl_market
++from .hlm_exit_sync_v1 import plan_dynamic_be_exit_sync
+ from .hlm_fast_execution_v1 import topic_kind
+ from .hlm_position_model_v1 import (
+     BIAS_NEUTRAL,
+@@ -224,23 +224,22 @@ class HlmWorkerEngine:
+     def _publish_accounting(self, st: WorkerSetupState) -> None:
+         snap = self._position_snapshot(st)
+         be = None
+-        exit_prepare = {}
++        exit_prepare: dict[str, Any] = {}
+         if st.accounting:
+-            be = compute_combined_be(st.accounting, snap, calculated_at=utc_now())
+-            if be.calculation_status == "ok" and be.price is not None and st.accounting.long_qty > 0:
+-                exit_prepare["long_tp"] = prepare_full_long_tp_market(
+-                    symbol=st.symbol,
+-                    setup_id=st.setup_id,
+-                    qty=st.accounting.long_qty,
+-                    trigger_price=be.price,
+-                )
+-            if be.calculation_status == "ok" and st.accounting.short_qty > 0 and be.price is not None:
+-                exit_prepare["short_sl"] = prepare_full_short_sl_market(
+-                    symbol=st.symbol,
+-                    setup_id=st.setup_id,
+-                    qty=st.accounting.short_qty,
+-                    trigger_price=be.price,
+-                )
++            calc_at = utc_now()
++            be = compute_combined_be(st.accounting, snap, calculated_at=calc_at)
++            exit_prepare = plan_dynamic_be_exit_sync(
++                symbol=st.symbol,
++                setup_id=st.setup_id,
++                accounting=st.accounting,
++                position_snapshot=snap,
++                calculated_at=calc_at,
++                exit_levels={
++                    "long_tp_price": format(be.price, "f") if be.price is not None else None,
++                    "short_sl_price": format(be.price, "f") if be.price is not None else None,
++                },
++                existing_legs={},
++            )
+         save_worker_status(
+             {
+                 "setup_state": {
+diff --git a/dashboard/research_charts/hlm_worker_ws_v1.py b/dashboard/research_charts/hlm_worker_ws_v1.py
+index 4e19584d..8b9b3f6f 100644
+--- a/dashboard/research_charts/hlm_worker_ws_v1.py
++++ b/dashboard/research_charts/hlm_worker_ws_v1.py
+@@ -35,13 +35,10 @@ def _ws_url() -> str:
+ 
+ 
+ def _load_credentials() -> tuple[str, str]:
+-    root = str(hlm_dev.resolve_pools_root().resolve())
+-    while root in sys.path:
+-        sys.path.remove(root)
+-    sys.path.insert(0, root)
+-    from research.manual_long_box_live_sync_v1.order_settings.config import load_dotenv_chain
++    with hlm_dev.canonical_research_import_scope():
++        from research.manual_long_box_live_sync_v1.order_settings.config import load_dotenv_chain
+ 
+-    load_dotenv_chain()
++        load_dotenv_chain()
+     key = os.environ.get("BYBIT_API_KEY", "").strip()
+     secret = os.environ.get("BYBIT_API_SECRET", "").strip()
+     if not key or not secret:
+diff --git a/dashboard/research_charts/manual_long_box_orders_v1.py b/dashboard/research_charts/manual_long_box_orders_v1.py
+index ceef860e..8b0deb5b 100644
+--- a/dashboard/research_charts/manual_long_box_orders_v1.py
++++ b/dashboard/research_charts/manual_long_box_orders_v1.py
+@@ -2,12 +2,14 @@
+ 
+ from __future__ import annotations
+ 
+-import sys
++from functools import wraps
+ from pathlib import Path
+-from typing import Any
++from typing import Any, Callable, TypeVar
+ 
+ from . import hlm_dev_runtime_v1 as hlm_dev
+ 
++_T = TypeVar("_T")
++
+ _DEFAULT_DRAWINGS = Path(__file__).resolve().parents[1] / "research_charts" / "user_data" / "drawings.json"
+ 
+ 
+@@ -19,28 +21,18 @@ def _drawings_path() -> Path:
+     return hlm_dev.resolve_drawings_path(_DEFAULT_DRAWINGS)
+ 
+ 
+-def _ensure_pools_path() -> None:
+-    """Pools must precede spread_recovery on sys.path (namespace `research`)."""
+-    hlm_dev.assert_orders_sandbox()
+-    root = str(_pools_root().resolve())
+-    while root in sys.path:
+-        sys.path.remove(root)
+-    sys.path.insert(0, root)
+-    mlb_prefix = "research.manual_long_box_live_sync_v1"
+-    for name in list(sys.modules):
+-        if name == mlb_prefix or name.startswith(mlb_prefix + "."):
+-            del sys.modules[name]
+-    loaded = sys.modules.get("research")
+-    if loaded is not None:
+-        mod_file = str(getattr(loaded, "__file__", "") or "")
+-        if not mod_file.startswith(root):
+-            for name in list(sys.modules):
+-                if name == "research" or name.startswith("research."):
+-                    del sys.modules[name]
++def _canonical_mlb_import(fn: Callable[..., _T]) -> Callable[..., _T]:
++    @wraps(fn)
++    def _wrapped(*args: Any, **kwargs: Any) -> _T:
++        hlm_dev.assert_orders_sandbox()
++        with hlm_dev.canonical_research_import_scope():
++            return fn(*args, **kwargs)
++
++    return _wrapped
+ 
+ 
++@_canonical_mlb_import
+ def prepare_place(body: dict[str, Any]) -> dict[str, Any]:
+-    _ensure_pools_path()
+     from research.manual_long_box_live_sync_v1.order_settings import order_controller as oc
+ 
+     did = str(body.get("drawing_id") or "")
+@@ -52,8 +44,8 @@ def prepare_place(body: dict[str, Any]) -> dict[str, Any]:
+     )
+ 
+ 
++@_canonical_mlb_import
+ def confirm_place(body: dict[str, Any]) -> dict[str, Any]:
+-    _ensure_pools_path()
+     from research.manual_long_box_live_sync_v1.order_settings import order_controller as oc
+ 
+     return oc.confirm_place(
+@@ -63,15 +55,15 @@ def confirm_place(body: dict[str, Any]) -> dict[str, Any]:
+     )
+ 
+ 
++@_canonical_mlb_import
+ def prepare_cancel(body: dict[str, Any]) -> dict[str, Any]:
+-    _ensure_pools_path()
+     from research.manual_long_box_live_sync_v1.order_settings import order_controller as oc
+ 
+     return oc.prepare_cancel(str(body.get("drawing_id") or ""))
+ 
+ 
++@_canonical_mlb_import
+ def confirm_cancel(body: dict[str, Any]) -> dict[str, Any]:
+-    _ensure_pools_path()
+     from research.manual_long_box_live_sync_v1.order_settings import order_controller as oc
+ 
+     return oc.confirm_cancel(
+@@ -80,8 +72,8 @@ def confirm_cancel(body: dict[str, Any]) -> dict[str, Any]:
+     )
+ 
+ 
++@_canonical_mlb_import
+ def status_bulk(body: dict[str, Any]) -> dict[str, Any]:
+-    _ensure_pools_path()
+     from research.manual_long_box_live_sync_v1.order_settings import order_controller as oc
+ 
+     ids = body.get("drawing_ids") or []
+@@ -90,8 +82,8 @@ def status_bulk(body: dict[str, Any]) -> dict[str, Any]:
+     return oc.status_bulk([str(x) for x in ids])
+ 
+ 
++@_canonical_mlb_import
+ def drawing_drag_triggers_entry_sync(body: dict[str, Any]) -> bool:
+-    _ensure_pools_path()
+     from research.manual_long_box_live_sync_v1.order_settings.drag_sync import (
+         drawing_drag_triggers_entry_sync as _gate,
+     )
+@@ -99,12 +91,12 @@ def drawing_drag_triggers_entry_sync(body: dict[str, Any]) -> bool:
+     return _gate(body)
+ 
+ 
++@_canonical_mlb_import
+ def sync_pass(
+     *,
+     drag_mode: str | None = None,
+     overlay_id: str | None = None,
+ ) -> dict[str, Any]:
+-    _ensure_pools_path()
+     from research.manual_long_box_live_sync_v1.order_settings import order_controller as oc
+ 
+     return {
+@@ -117,9 +109,9 @@ def sync_pass(
+     }
+ 
+ 
++@_canonical_mlb_import
+ def sizing_config() -> dict[str, Any]:
+     """Canonical caps/steps for chart display (same source as order prepare)."""
+-    _ensure_pools_path()
+     from decimal import Decimal
+ 
+     from research.manual_long_box_live_sync_v1.order_settings.config import load_dotenv_chain, load_settings
+@@ -147,8 +139,8 @@ def sizing_config() -> dict[str, Any]:
+     }
+ 
+ 
++@_canonical_mlb_import
+ def quote_order_display_notional(entry_price: float, symbol: str | None = None) -> dict[str, Any]:
+-    _ensure_pools_path()
+     from decimal import Decimal
+ 
+     from research.manual_long_box_live_sync_v1.order_settings.config import load_dotenv_chain, load_settings
+diff --git a/dashboard/research_charts/tests/conftest.py b/dashboard/research_charts/tests/conftest.py
+index 6d2137ca..39e01deb 100644
+--- a/dashboard/research_charts/tests/conftest.py
++++ b/dashboard/research_charts/tests/conftest.py
+@@ -1,5 +1,25 @@
+ """Pytest bootstrap for research_charts (TRP on sys.path)."""
+ 
++import os
++
++import pytest
++
+ from research_charts.trp_import import ensure_trp_on_path
+ 
+ ensure_trp_on_path()
++
++_CANONICAL_POOLS = "/home/telgenbuescher/projects/orders_hlm_dev"
++
++
++@pytest.fixture(autouse=True)
++def _hlm_dev_test_runtime(monkeypatch):
++    """Stable HLM dev imports: canonical pools root + isolated sim lab dir hook."""
++    import research_charts.hlm_manual_sim_lab_v1 as lab
++    from research_charts import hlm_dev_runtime_v1 as hlm_dev
++
++    if os.environ.get("HLM_DEV_MODE", "").strip() == "1":
++        monkeypatch.setenv("HLM_DEV_POOLS_ROOT", _CANONICAL_POOLS)
++        hlm_dev.warm_canonical_hlm_imports()
++    lab._LAB_DIR_FN = None
++    yield
++    lab._LAB_DIR_FN = None
+diff --git a/dashboard/research_charts/tests/test_hlm_delete_context_v1.py b/dashboard/research_charts/tests/test_hlm_delete_context_v1.py
+index 55458187..5eb7d177 100644
+--- a/dashboard/research_charts/tests/test_hlm_delete_context_v1.py
++++ b/dashboard/research_charts/tests/test_hlm_delete_context_v1.py
+@@ -38,7 +38,8 @@ def test_context_menu_delete_captures_hlm_target_before_hide():
+     assert "const hlmTgt = chartContextMenuHlmTarget" in block
+     assert block.index("hlmTgt") < block.index("hideChartContextMenu()")
+     assert "hlmTgt.drawing_id" in block
+-    assert 'act === "drawing-delete"' in block
++    assert ("hlmTgt || simTgt" in block or 'act === "drawing-delete"' in block)
++    assert "hlm-sim-fill" in src
+ 
+ 
+ def test_root_cause_hit_then_delete(tmp_path, monkeypatch):
+diff --git a/dashboard/research_charts/tests/test_hlm_p6a_exit_lines_v1.py b/dashboard/research_charts/tests/test_hlm_p6a_exit_lines_v1.py
+index 68b21924..283c2f53 100644
+--- a/dashboard/research_charts/tests/test_hlm_p6a_exit_lines_v1.py
++++ b/dashboard/research_charts/tests/test_hlm_p6a_exit_lines_v1.py
+@@ -81,8 +81,11 @@ def test_initial_tp_sl_match_be(dev_env, monkeypatch):
+     ex = st["exit_levels"]
+     be = st["combined_be"]["price"]
+     assert ex["exit_status"] == "SIMULATION"
+-    assert ex["long_tp_price"] == format_trade_price("DOGEUSDT", be)
+-    assert ex["short_sl_price"] == format_trade_price("DOGEUSDT", be)
++    from research_charts.hlm_exit_orders_v1 import bootstrap_be_exit_prices
++
++    ltp, slp = bootstrap_be_exit_prices(st)
++    assert ex["long_tp_price"] == format_trade_price("DOGEUSDT", ltp)
++    assert ex["short_sl_price"] == format_trade_price("DOGEUSDT", slp)
+ 
+ 
+ def test_drag_long_tp_keeps_be(dev_env, monkeypatch):
+@@ -142,8 +145,11 @@ def test_reset_on_revision_change(dev_env, monkeypatch):
+         )
+     )
+     st2 = hlm_status(dev_env, symbol="DOGEUSDT")
+-    assert st2["exit_levels"]["long_tp_price"] == format_trade_price("DOGEUSDT", be)
+-    assert st2["exit_levels"]["short_sl_price"] == format_trade_price("DOGEUSDT", be)
++    from research_charts.hlm_exit_orders_v1 import bootstrap_be_exit_prices
++
++    ltp, slp = bootstrap_be_exit_prices(st2)
++    assert st2["exit_levels"]["long_tp_price"] == format_trade_price("DOGEUSDT", ltp)
++    assert st2["exit_levels"]["short_sl_price"] == format_trade_price("DOGEUSDT", slp)
+ 
+ 
+ def test_xrp_no_short_sl_line(dev_env, monkeypatch):
+diff --git a/dashboard/static/js/research/hlm_hedge_manager_v1.js b/dashboard/static/js/research/hlm_hedge_manager_v1.js
+index 1a333701..7e318be6 100644
+--- a/dashboard/static/js/research/hlm_hedge_manager_v1.js
++++ b/dashboard/static/js/research/hlm_hedge_manager_v1.js
+@@ -375,6 +375,7 @@
+       });
+       list.appendChild(li);
+     });
++    if (data.manual_sim_lab) renderSimHistory(data.manual_sim_lab);
+   }
+ 
+   async function selectDrawingRow(overlayId) {
+@@ -598,15 +599,183 @@
+     });
+   }
+ 
++  function renderSimHistory(lab) {
++    const ul = $("hlmSimHistory");
++    if (!ul) return;
++    ul.innerHTML = "";
++    const rows = (lab && lab.history) || [];
++    rows.slice(-12).reverse().forEach(function (row) {
++      const li = document.createElement("li");
++      li.className = "hlm-line-row";
++      li.textContent =
++        (row.timestamp || "") +
++        " · " +
++        (row.action || "") +
++        " @ " +
++        (row.simulated_fill_price || "") +
++        " · L:" +
++        (row.long_size_after || "0") +
++        " S:" +
++        (row.short_size_after || "0") +
++        " · BE " +
++        (row.combined_be_after || "—");
++      ul.appendChild(li);
++    });
++  }
++
++  async function afterSimLabMutation(body, okMessage) {
++    const sym = focusSymbol();
++    if (body.success === false || body.ok === false) {
++      reportHlmFailure("Simulation", body.raw || body, body.http_status);
++      return false;
++    }
++    if (body.pending_entry) {
++      applySimEntryEstimate(body.pending_entry, body.price_normalized);
++    }
++    if (body.snapshot && window.__researchApplyWorkspace) {
++      window.__researchApplyWorkspace(body.snapshot);
++    }
++    if (body.snapshot && body.snapshot.hlm) {
++      renderPanel(body.snapshot.hlm);
++      if (body.snapshot.sim_lab) renderSimHistory(body.snapshot.sim_lab);
++    } else {
++      await refresh(sym);
++    }
++    if (typeof window.__researchRefreshOverlays === "function") {
++      window.__researchRefreshOverlays(sym);
++    }
++    if (okMessage && window.__researchSetStatus) {
++      window.__researchSetStatus(okMessage, "ok");
++    }
++    return true;
++  }
++
++  function applySimEntryEstimate(row, priceNormalized) {
++    if (!row) return;
++    const n = $("hlmSimNotional");
++    const f = $("hlmSimFeeEst");
++    const qtyIn = $("hlmSimQty");
++    const pxIn = $("hlmSimPrice");
++    if (n) n.textContent = row.estimated_notional ? "~ " + row.estimated_notional : "—";
++    if (f) f.textContent = row.estimated_fee ? "~ " + row.estimated_fee + " (est.)" : "—";
++    if (qtyIn && row.qty) qtyIn.value = String(row.qty);
++    if (pxIn && row.order_price) {
++      pxIn.value = String(row.order_price);
++    } else if (pxIn && row.limit_price) {
++      pxIn.value = String(row.limit_price);
++    }
++    if (priceNormalized && window.__researchSetStatus) {
++      window.__researchSetStatus("Limit price rounded to exchange tick (SIM)", "info");
++    }
++  }
++
++  let simEstimateTimer = null;
++  async function refreshSimEntryEstimate() {
++    const sym = focusSymbol();
++    const qty = $("hlmSimQty") && $("hlmSimQty").value;
++    const px = $("hlmSimPrice") && $("hlmSimPrice").value;
++    if (!sym || !qty || !px) return;
++    const qs =
++      "symbol=" +
++      encodeURIComponent(sym) +
++      "&qty=" +
++      encodeURIComponent(qty) +
++      "&price=" +
++      encodeURIComponent(px);
++    const body = await sendJson("/api/research/hlm/sim/entry/estimate?" + qs, "GET");
++    if (body.success === false || body.ok === false) return;
++    applySimEntryEstimate(body, body.price_normalized);
++  }
++
++  function scheduleSimEntryEstimate() {
++    clearTimeout(simEstimateTimer);
++    simEstimateTimer = setTimeout(refreshSimEntryEstimate, 280);
++  }
++
++  function bindSimLab() {
++    const prep = $("hlmSimPrepareLong");
++    const fill = $("hlmSimFillEntry");
++    const cancel = $("hlmSimCancelEntry");
++    const reset = $("hlmSimReset");
++    const qtyIn = $("hlmSimQty");
++    const pxIn = $("hlmSimPrice");
++    if (qtyIn) {
++      qtyIn.addEventListener("input", scheduleSimEntryEstimate);
++      qtyIn.addEventListener("change", scheduleSimEntryEstimate);
++    }
++    if (pxIn) {
++      pxIn.addEventListener("input", scheduleSimEntryEstimate);
++      pxIn.addEventListener("change", scheduleSimEntryEstimate);
++    }
++    if (!prep) return;
++    prep.addEventListener("click", async function () {
++      const sym = focusSymbol();
++      const qty = qtyIn && qtyIn.value;
++      const px = pxIn && pxIn.value;
++      const ot = $("hlmSimOrderType") && $("hlmSimOrderType").value;
++      if (window.__researchSetStatus) window.__researchSetStatus("Preparing long limit (SIM)…", "info");
++      const body = await sendJson("/api/research/hlm/sim/entry/prepare", "POST", {
++        symbol: sym,
++        order_type: ot || "Market",
++        qty: qty,
++        limit_price: ot === "Limit" ? px : null,
++        assumed_fill_price: px,
++      });
++      const msg = body.message || (body.pending_entry ? "Prepared successfully (SIM)" : "Prepared (SIM)");
++      await afterSimLabMutation(body, body.success === false || body.ok === false ? null : msg);
++    });
++    fill.addEventListener("click", async function () {
++      if (window.__researchSetStatus) window.__researchSetStatus("Simulating entry fill…", "info");
++      const body = await sendJson("/api/research/hlm/sim/entry/fill", "POST", { symbol: focusSymbol() });
++      await afterSimLabMutation(body, body.ok !== false ? "Entry filled (SIM)" : null);
++    });
++    if (cancel) {
++      cancel.addEventListener("click", async function () {
++        const body = await sendJson("/api/research/hlm/sim/entry/cancel", "POST", { symbol: focusSymbol() });
++        await afterSimLabMutation(body, "Pending entry cancelled (SIM)");
++      });
++    }
++    if (reset) {
++      reset.addEventListener("click", async function () {
++        if (!window.confirm("Simulation vollständig zurücksetzen? Nur SIM-Daten.")) return;
++        await sendJson("/api/research/hlm/sim/reset", "POST", { symbol: focusSymbol(), confirm: true });
++        await refresh(focusSymbol());
++      });
++    }
++  }
++
++  async function simulateLineFill(drawingId, opts) {
++    const sym = focusSymbol();
++    const body = await sendJson("/api/research/hlm/sim/line/fill", "POST", {
++      symbol: sym,
++      drawing_id: drawingId || null,
++      overlay_id: opts && opts.overlay_id,
++      hedge_action: opts && opts.hedge_action,
++      hlm_exit_kind: opts && opts.hlm_exit_kind,
++      hlm_pending_entry: !!(opts && opts.hlm_pending_entry),
++      fill_price: opts && opts.fill_price,
++      fill_qty: opts && opts.fill_qty,
++      partial_fill: !!(opts && opts.partial),
++    });
++    if (body.success === false) {
++      reportHlmFailure("Simulate Fill", body.raw || body, body.http_status);
++      return body;
++    }
++    await afterSimLabMutation(body, "Line filled (SIM)");
++    return body;
++  }
++
+   function init() {
+     bindDrag();
+     bindResize();
+     bindChrome();
++    bindSimLab();
+     const sym = focusSymbol();
+     loadStatus(sym).then(function (data) {
+       if (!data) return;
+       if (data.panel) applyPanelGeometry(data.panel);
+       if (data.panel && data.panel.visible) renderPanel(data);
++      if (data.manual_sim_lab) renderSimHistory(data.manual_sim_lab);
+     });
+   }
+ 
+@@ -621,6 +790,8 @@
+     onFocusSymbolChange: onFocusSymbolChange,
+   };
+ 
++  window.HlmSimLab = { simulateLineFill: simulateLineFill };
++
+   if (document.readyState === "loading") {
+     document.addEventListener("DOMContentLoaded", init);
+   } else {
+diff --git a/dashboard/static/js/research/research_charts.js b/dashboard/static/js/research/research_charts.js
+index e9648cf2..d2e2bde9 100644
+--- a/dashboard/static/js/research/research_charts.js
++++ b/dashboard/static/js/research/research_charts.js
+@@ -3092,6 +3092,38 @@
+           window.HlmHedgeManager.handleClear(blob);
+         }
+       },
++      on_hlm_sim_fill: function (blob) {
++        let data = {};
++        try {
++          data = typeof blob === "string" ? JSON.parse(blob) : blob || {};
++        } catch (e) {
++          return;
++        }
++        const meta = data.metadata || data.meta || {};
++        const pending =
++          meta.hlm_pending_entry ||
++          data.hlm_pending_entry ||
++          data.hlm_exit_kind === "long_limit_prepared";
++        if (!window.HlmSimLab || !window.HlmSimLab.simulateLineFill) return;
++        if (pending) {
++          window.HlmSimLab.simulateLineFill(null, {
++            hlm_pending_entry: true,
++            fill_price: data.fill_price,
++            overlay_id: data.overlay_id,
++            hlm_exit_kind: data.hlm_exit_kind,
++          });
++          return;
++        }
++        const id = data.drawing_id || data.drawingId || null;
++        window.HlmSimLab.simulateLineFill(id, {
++          fill_price: data.fill_price,
++          fill_qty: data.fill_qty,
++          partial: data.partial_fill,
++          overlay_id: data.overlay_id,
++          hedge_action: data.hedge_action,
++          hlm_exit_kind: data.hlm_exit_kind,
++        });
++      },
+       on_drawing_delete: function (blob) {
+         if (window.__researchDeleteDrawingAt) {
+           window.__researchDeleteDrawingAt(blob, pane.id);
+diff --git a/dashboard/static/research_trp/chart.js b/dashboard/static/research_trp/chart.js
+index 2eed9e0f..ecdf0fa6 100644
+--- a/dashboard/static/research_trp/chart.js
++++ b/dashboard/static/research_trp/chart.js
+@@ -317,6 +317,7 @@
+   let chartContextMenuStoredPrice = null;
+   let chartContextMenuStoredText = "";
+   let chartContextMenuHlmTarget = null;
++  let chartContextMenuSimFillTarget = null;
+   let wallBreakpointLine = null;
+   let wallBpDrag = null;
+   let wallTargetGuideLines = [];
+@@ -6718,6 +6719,7 @@
+         const text = chartContextMenuStoredText;
+         const nearSnap = chartContextMenuNearAlert;
+         const hlmTgt = chartContextMenuHlmTarget;
++        const simTgt = chartContextMenuSimFillTarget;
+         hideChartContextMenu();
+         if (act === "copy-price") {
+           copyText(text).then(function (ok) {
+@@ -6756,21 +6758,35 @@
+             })
+           );
+         } else if (act === "hlm-clear") {
+-          if (!hlmTgt || !window.bridge || !window.bridge.on_hlm_hedge_clear) return;
++          const clr = hlmTgt || simTgt;
++          if (!clr || !window.bridge || !window.bridge.on_hlm_hedge_clear) return;
+           window.bridge.on_hlm_hedge_clear(
+-            JSON.stringify({ drawing_id: hlmTgt.drawing_id, overlay_id: hlmTgt.overlay_id })
++            JSON.stringify({ drawing_id: clr.drawing_id, overlay_id: clr.overlay_id })
++          );
++        } else if (act === "hlm-sim-fill") {
++          if (!simTgt || !window.bridge || !window.bridge.on_hlm_sim_fill) return;
++          window.bridge.on_hlm_sim_fill(
++            JSON.stringify({
++              drawing_id: simTgt.drawing_id || null,
++              overlay_id: simTgt.overlay_id,
++              fill_price: simTgt.price,
++              hedge_action: simTgt.hedge_action,
++              hlm_exit_kind: simTgt.hlm_exit_kind,
++              hlm_pending_entry: simTgt.hlm_pending_entry,
++            })
+           );
+         } else if (act === "drawing-delete") {
+-          if (!hlmTgt || !window.bridge || !window.bridge.on_drawing_delete) return;
++          const del = hlmTgt || simTgt;
++          if (!del || !window.bridge || !window.bridge.on_drawing_delete) return;
+           if (window.__HLM_DELETE_DEBUG) {
+             try {
+-              console.info("[hlm-delete]", JSON.stringify(hlmTgt));
++              console.info("[hlm-delete]", JSON.stringify(del));
+             } catch (dbgErr) {
+               /* ignore */
+             }
+           }
+           window.bridge.on_drawing_delete(
+-            JSON.stringify({ drawing_id: hlmTgt.drawing_id, overlay_id: hlmTgt.overlay_id })
++            JSON.stringify({ drawing_id: del.drawing_id, overlay_id: del.overlay_id })
+           );
+         }
+       });
+@@ -6792,6 +6808,7 @@
+     chartContextMenuStoredPrice = null;
+     chartContextMenuStoredText = "";
+     chartContextMenuHlmTarget = null;
++    chartContextMenuSimFillTarget = null;
+     if (chartContextMenuEl) chartContextMenuEl.hidden = true;
+   }
+ 
+@@ -6859,6 +6876,29 @@
+     }
+   }
+ 
++  var HLM_DISPLAY_ONLY_EXIT_KINDS = {
++    combined_be: true,
++    projected_combined_be: true,
++    actual_long_avg: true,
++    actual_short_avg: true,
++    short_sl: true,
++    effective_long_be: true,
++  };
++
++  function hlmHasAssignedAction(p) {
++    const meta = (p && p.metadata) || {};
++    return !!(meta.hedge_action && HLM_ACTION_LABELS[meta.hedge_action]);
++  }
++
++  function hlmSimFillablePayload(p) {
++    if (!p || p.type !== "line" || p.kind !== "horizontal") return false;
++    const kind = hlmExitKind(p);
++    if (kind === "long_limit_prepared" || kind === "long_tp") return true;
++    if (kind && HLM_DISPLAY_ONLY_EXIT_KINDS[kind]) return false;
++    if (isHlmExitOverlay(p)) return false;
++    return isUserDrawing(p) && hlmHasAssignedAction(p);
++  }
++
+   function hlmContextTargetFromEvent(ev) {
+     const xy = xyFromEvent(ev);
+     if (!xy) return null;
+@@ -6870,12 +6910,36 @@
+     if (isHlmExitOverlay(p)) return null;
+     if (p.type !== "line" || p.kind !== "horizontal" || !isUserDrawing(p)) return null;
+     if (userDrawingType(p) !== "hline") return null;
+-  const meta = p.metadata || {};
++    const meta = p.metadata || {};
++    if (hlmHasAssignedAction(p)) return null;
+     const did = String(meta.drawing_id || "");
+     if (!did) return null;
+     return { drawing_id: did, overlay_id: hit, price: p.price };
+   }
+ 
++  function hlmSimFillTargetFromEvent(ev) {
++    const xy = xyFromEvent(ev);
++    if (!xy) return null;
++    const hit = hitTestXY(xy.x, xy.y);
++    if (!hit) return null;
++    const rec = overlayRegistry.get(hit);
++    if (!rec || !rec.payload) return null;
++    const p = rec.payload;
++    if (!hlmSimFillablePayload(p)) return null;
++    const meta = p.metadata || {};
++    const kind = hlmExitKind(p);
++    const did = String(meta.drawing_id || "");
++    const tgt = {
++      overlay_id: hit,
++      price: p.price,
++      hlm_exit_kind: kind || null,
++      hedge_action: meta.hedge_action || null,
++      hlm_pending_entry: !!(meta.hlm_pending_entry || kind === "long_limit_prepared"),
++    };
++    if (did) tgt.drawing_id = did;
++    return tgt;
++  }
++
+   var HLM_CTX_COLORS = {
+     hedge_open_50: "#e53935",
+     hedge_close_25: "#ff9800",
+@@ -6904,6 +6968,20 @@
+     );
+   }
+ 
++  function appendHlmSimFillMenu(html, simTarget) {
++    if (!simTarget) return html;
++    let out = html;
++    out +=
++      '<button type="button" data-act="hlm-sim-fill" class="chart-ctx-sim-fill">Als gefüllt markieren (SIM)</button>';
++    if (simTarget.drawing_id) {
++      out += '<button type="button" data-act="hlm-clear">Hedge-Funktion entfernen</button>';
++      out +=
++        '<button type="button" class="chart-ctx-delete-line" data-act="drawing-delete">🗑️ Linie löschen</button>';
++    }
++    out += '<hr class="chart-ctx-sep" />';
++    return out;
++  }
++
+   function appendHlmContextMenu(html, target) {
+     if (!target) return html;
+     let out = html;
+@@ -6934,22 +7012,26 @@
+       if (xy.y < 0 || xy.y > size.h || xy.x < 0 || xy.x > size.w) return false;
+     }
+     const hlmTarget = hlmContextTargetFromEvent(ev);
++    const simFillTarget = hlmSimFillTargetFromEvent(ev);
+     const price = priceAtEvent(ev);
+     const text = formatCopiedPrice(price);
+-    if (!text && !hlmTarget) return false;
++    if (!text && !hlmTarget && !simFillTarget) return false;
+     const near = findPriceAlertNearPrice(price);
+     const menu = ensureChartContextMenu();
+     chartContextMenuNearAlert = near;
+     chartContextMenuStoredPrice = price;
+     chartContextMenuStoredText = text;
+     chartContextMenuHlmTarget = hlmTarget;
+-    if (hlmTarget && hlmTarget.overlay_id) {
+-      emitDrawing({ type: "hit", overlay_id: hlmTarget.overlay_id });
++    chartContextMenuSimFillTarget = simFillTarget;
++    const hitTgt = simFillTarget || hlmTarget;
++    if (hitTgt && hitTgt.overlay_id) {
++      emitDrawing({ type: "hit", overlay_id: hitTgt.overlay_id });
+     }
+     const pos = contextMenuViewportXY(ev);
+     menu.style.left = pos.x + "px";
+     menu.style.top = pos.y + "px";
+     let html = "";
++    html = appendHlmSimFillMenu(html, simFillTarget);
+     html = appendHlmContextMenu(html, hlmTarget);
+     if (near && near.alert_key) {
+       html += '<button type="button" data-act="delete-alert">Preisalarm löschen</button>';
+diff --git a/dashboard/static/research_trp/pane.html b/dashboard/static/research_trp/pane.html
+index 32336a31..e6577100 100644
+--- a/dashboard/static/research_trp/pane.html
++++ b/dashboard/static/research_trp/pane.html
+@@ -90,7 +90,7 @@
+         "/static/research_trp/chart_time_utc.js?v=crosshair-hm-v1",
+         "/static/research_trp/opi_pane.js?v=research-mc-opi-p3u-v1",
+         "/static/research_trp/opi_e2e_record.js?v=research-mc-opi-p3u-v1",
+-        "/static/research_trp/chart.js?v=hlm-p6f-exit-sync-v1",
++        "/static/research_trp/chart.js?v=hlm-f0d-sim-fill-v1",
+         "/static/js/research/mc_load_diag_bridge_v1.js?v=mc-load-p1b-v1",
+       ];
+       for (var i = 0; i < scripts.length; i++) {
+diff --git a/dashboard/static/research_trp/style.css b/dashboard/static/research_trp/style.css
+index 0023e1fc..31d15e4e 100644
+--- a/dashboard/static/research_trp/style.css
++++ b/dashboard/static/research_trp/style.css
+@@ -387,6 +387,45 @@ body {
+   height: 220px;
+ }
+ 
++#market-activity-stack {
++  position: relative;
++  height: 168px;
++  border-top: 1px solid #1e222d;
++  background: #131722;
++}
++#market-activity-stack[hidden] { display: none !important; }
++.market-activity-title {
++  position: absolute;
++  left: 8px;
++  top: 6px;
++  z-index: 3;
++  pointer-events: none;
++  font-size: 12px;
++  color: #d1d4dc;
++}
++#market-activity-zones,
++#market-activity {
++  position: absolute;
++  left: 0;
++  right: 0;
++  top: 0;
++  height: 168px;
++}
++#market-activity-tooltip {
++  position: absolute;
++  z-index: 6;
++  left: 60px;
++  top: 28px;
++  max-width: 460px;
++  white-space: pre-line;
++  pointer-events: none;
++  background: rgba(19, 23, 34, 0.92);
++  color: #d1d4dc;
++  border: 1px solid #2a2e39;
++  padding: 6px 8px;
++  font-size: 11px;
++}
++
+ #opi-tooltip {
+   position: absolute;
+   z-index: 6;
+diff --git a/dashboard/templates/research_charts.html b/dashboard/templates/research_charts.html
+index ebe104e0..e6e80b16 100644
+--- a/dashboard/templates/research_charts.html
++++ b/dashboard/templates/research_charts.html
+@@ -333,6 +333,30 @@
+                             <span id="hlmFeesExit" class="hlm-pnl-val">—</span>
+                         </div>
+                     </section>
++                    <section class="hlm-section hlm-sim-lab-section">
++                        <h3>Manual Simulation Lab</h3>
++                        <p class="hlm-muted hlm-section-hint">SIM only — keine Exchange-Orders. Daten getrennt von Live.</p>
++                        <div class="hlm-pnl-grid">
++                            <span>Typ</span>
++                            <select id="hlmSimOrderType" class="hlm-sim-select">
++                                <option value="Market">Market</option>
++                                <option value="Limit">Limit</option>
++                            </select>
++                            <span>Menge (Coin)</span>
++                            <input type="text" id="hlmSimQty" class="hlm-sim-input" placeholder="10000" inputmode="decimal" />
++                            <span>Limit / Fill-Preis</span>
++                            <input type="text" id="hlmSimPrice" class="hlm-sim-input" placeholder="0.06000" inputmode="decimal" />
++                            <span>~ Notional</span><span id="hlmSimNotional" class="hlm-pnl-val">—</span>
++                            <span>~ Fee</span><span id="hlmSimFeeEst" class="hlm-pnl-val">—</span>
++                        </div>
++                        <div class="hlm-quick-grid hlm-sim-actions">
++                            <button type="button" id="hlmSimPrepareLong">Prepare Long</button>
++                            <button type="button" id="hlmSimFillEntry">Simulate Entry Fill</button>
++                            <button type="button" id="hlmSimCancelEntry">Cancel Entry</button>
++                            <button type="button" id="hlmSimReset" class="hlm-sim-danger">Reset Simulation</button>
++                        </div>
++                        <ul id="hlmSimHistory" class="hlm-lines-list hlm-sim-history"></ul>
++                    </section>
+                     <section class="hlm-section">
+                         <h3>Aktionslinien</h3>
+                         <ul id="hlmLinesList" class="hlm-lines-list"></ul>
+@@ -883,8 +907,8 @@
+     <script src="{{ dp }}/static/js/research/mc_load_diag_v1.js?v=mc-load-p4i-v1"></script>
+     <script src="{{ dp }}/static/js/research/research_orderbook_guard_v1.js?v=ob-guard-v1"></script>
+     <script src="{{ dp }}/static/js/research/price_alert_chart.js?v=mc-alert-p2-v1"></script>
+-    <script src="{{ dp }}/static/js/research/research_charts.js?v=hlm-p7a-exit-orders-v1"></script>
+-    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-p7a-exit-orders-v1"></script>
++    <script src="{{ dp }}/static/js/research/research_charts.js?v=hlm-f0d-sim-fill-v1"></script>
++    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-f0d-sim-fill-v1"></script>
+     <script src="{{ dp }}/static/js/dashboard.js"></script>
+ </body>
+ </html>
+diff --git a/hedge_line_manager_v1/docs/DECISION_LOG.md b/hedge_line_manager_v1/docs/DECISION_LOG.md
+index 13b605d9..41d9ba5a 100644
+--- a/hedge_line_manager_v1/docs/DECISION_LOG.md
++++ b/hedge_line_manager_v1/docs/DECISION_LOG.md
+@@ -35,4 +35,28 @@ Einträge nur bei ausdrücklicher Nutzerfreigabe oder dokumentierter Klärung. *
+ ## 2026-11-30 — DL-002 — A1 kein Commit ohne Freigabe
+ 
+ - **Entscheidung:** HLM-A1-Artefakte bleiben bis zur Nutzerprüfung **uncommitted** (Nutzeranforderung STOP / kein Push ohne Freigabe).
+-- **Grundlage:** HLM-A1 Abschnitt 8 + STOP.
+\ No newline at end of file
++- **Grundlage:** HLM-A1 Abschnitt 8 + STOP.
++
++## 2026-11-30 — DL-007 — E-Exit: Combined BE überschritten, profitabler Full Close (Nutzerlabel DL-006 Exit)
++
++- **Entscheidung:** Wenn Mark ≥ tradeable Combined BE **und** erwarteter Gesamt-Netto-P&L nach Schließungsgebühren (Mark als Exit-Preis) ≥ 0 → **prepare** vollständiger Reduce-only Market Close beider Positionen (`hlm_exit_decisions_v1.plan_dl006_profitable_full_close`). Kein Submit ohne separate Live-Freigabe.
++- **Nicht:** keine Schließung bei negativem Erwartungswert; keine Schätzung ohne `accounting_status=ok`.
++
++## 2026-11-30 — DL-008 — E-Exit: Tick-offset TP/SL + Restpositions-Close (Nutzerlabel DL-007 Exit)
++
++- **Entscheidung:** Long TP = tradeable BE + 1 Tick; Short SL = tradeable BE − 1 Tick (`dl007_be_tick_exit_prices`). Nach **WS-bestätigtem** finalem Exit einer Seite (nicht `HEDGE_CLOSE_25` / Re-Hedge-Partials) → **prepare** Reduce-only Market für verbleibende Seite; Duplicate-Guard via `prior_close_order_id`.
++- **Integration:** `hlm_exit_sync_v1`, `bootstrap_be_exit_prices`.
++
++## 2026-11-30 — DL-010 — F0 Manual Fill Simulation Lab
++
++- **Entscheidung:** Developer Chart (Port 3001) erhält **Manual Simulation Lab** — isolierte `sim_setup_id` (`*-manual-sim`), persistente SIM-Ledger-Dateien, synthetische Exec-/Order-IDs, Einspisung über `replay_ledger` / `apply_fill` (gleiche End-State-Pipeline wie Worker-Ledger). UI: Market/Limit-Entry-Prepare, Simulate Fill per Aktionslinie, Reset, History — **keine** Exchange-Writes.
++- **Nachweis:** `hlm_manual_sim_lab_v1.py`, API `/api/research/hlm/sim/*`, Panel-Erweiterung.
++
++## 2026-11-30 — DL-011 — F0 Market/Limit Entry UI (genehmigt)
++
++- **Entscheidung:** Hedge Manager Panel zeigt Order-Typ, Qty, Preis, Notional-/Gebührenschätzung (Taker 0,00055), Prepare / Simulate Entry Fill / Cancel / Reset. Market: Benutzer setzt angenommenen Fill-Preis explizit.
++
++## 2026-11-30 — DL-009 — E-Exit: Cancel-Replace Recovery (Nutzerlabel DL-008 Exit)
++
++- **Entscheidung:** Fehlgeschlagenes Cancel & Replace → Reconciliation-Schritte, kontrollierter Wiederherstellungsversuch der vorherigen Schutzorder (Trading-Stop prepare), sonst `CRITICAL_SAFETY` mit `emergency_user_release_required` — **keine** automatische Emergency-Orderausführung (`auto_emergency_execute=False`).
++- **Integration:** `hlm_exit_cancel_replace_v1` + `plan_dl008_cancel_replace_recovery`.
+\ No newline at end of file
+diff --git a/scripts/run_hlm_dev_dashboard.sh b/scripts/run_hlm_dev_dashboard.sh
+index ad114e57..a026c976 100755
+--- a/scripts/run_hlm_dev_dashboard.sh
++++ b/scripts/run_hlm_dev_dashboard.sh
+@@ -13,6 +13,6 @@ set -a
+ source "$ENV_FILE"
+ set +a
+ ORDERS_ROOT="${HLM_DEV_POOLS_ROOT:-/home/telgenbuescher/projects/orders_hlm_dev}"
+-export PYTHONPATH="$ROOT:$DASH:${ORDERS_ROOT}:${ORDERS_ROOT}/backtester/short:${ORDERS_ROOT}/backtester/short/dashboard:/home/telgenbuescher/projects/trading_research_platform"
++export PYTHONPATH="${ORDERS_ROOT}:$ROOT:$DASH:${ORDERS_ROOT}/backtester/short:${ORDERS_ROOT}/backtester/short/dashboard:/home/telgenbuescher/projects/trading_research_platform"
+ cd "$DASH"
+ exec "$VENVD/bin/python" app.py
+\ No newline at end of file

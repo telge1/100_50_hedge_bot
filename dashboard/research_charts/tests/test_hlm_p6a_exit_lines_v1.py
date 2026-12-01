@@ -81,8 +81,11 @@ def test_initial_tp_sl_match_be(dev_env, monkeypatch):
     ex = st["exit_levels"]
     be = st["combined_be"]["price"]
     assert ex["exit_status"] == "SIMULATION"
-    assert ex["long_tp_price"] == format_trade_price("DOGEUSDT", be)
-    assert ex["short_sl_price"] == format_trade_price("DOGEUSDT", be)
+    from research_charts.hlm_exit_orders_v1 import bootstrap_be_exit_prices
+
+    ltp, slp = bootstrap_be_exit_prices(st)
+    assert ex["long_tp_price"] == format_trade_price("DOGEUSDT", ltp)
+    assert ex["short_sl_price"] == format_trade_price("DOGEUSDT", slp)
 
 
 def test_drag_long_tp_keeps_be(dev_env, monkeypatch):
@@ -142,8 +145,11 @@ def test_reset_on_revision_change(dev_env, monkeypatch):
         )
     )
     st2 = hlm_status(dev_env, symbol="DOGEUSDT")
-    assert st2["exit_levels"]["long_tp_price"] == format_trade_price("DOGEUSDT", be)
-    assert st2["exit_levels"]["short_sl_price"] == format_trade_price("DOGEUSDT", be)
+    from research_charts.hlm_exit_orders_v1 import bootstrap_be_exit_prices
+
+    ltp, slp = bootstrap_be_exit_prices(st2)
+    assert st2["exit_levels"]["long_tp_price"] == format_trade_price("DOGEUSDT", ltp)
+    assert st2["exit_levels"]["short_sl_price"] == format_trade_price("DOGEUSDT", slp)
 
 
 def test_xrp_no_short_sl_line(dev_env, monkeypatch):

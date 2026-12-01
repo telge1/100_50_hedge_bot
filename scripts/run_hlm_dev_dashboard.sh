@@ -13,6 +13,6 @@ set -a
 source "$ENV_FILE"
 set +a
 ORDERS_ROOT="${HLM_DEV_POOLS_ROOT:-/home/telgenbuescher/projects/orders_hlm_dev}"
-export PYTHONPATH="$ROOT:$DASH:${ORDERS_ROOT}:${ORDERS_ROOT}/backtester/short:${ORDERS_ROOT}/backtester/short/dashboard:/home/telgenbuescher/projects/trading_research_platform"
+export PYTHONPATH="${ORDERS_ROOT}:$ROOT:$DASH:${ORDERS_ROOT}/backtester/short:${ORDERS_ROOT}/backtester/short/dashboard:/home/telgenbuescher/projects/trading_research_platform"
 cd "$DASH"
 exec "$VENVD/bin/python" app.py

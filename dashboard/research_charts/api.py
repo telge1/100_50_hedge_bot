@@ -139,6 +139,10 @@ def _bt_d12_latest_workspace_response(
 
 
 def build_router(*, require_auth: Callable, render_template: Callable) -> APIRouter:
+    from . import hlm_dev_runtime_v1 as hlm_dev
+
+    if hlm_dev.dev_mode_enabled():
+        hlm_dev.warm_canonical_hlm_imports()
     router = APIRouter()
 
     @router.get("/live-charts/research", response_class=HTMLResponse)
@@ -3190,5 +3194,95 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         from .hlm_panel_state_v1 import save_panel_state
 
         return {"success": True, "panel": save_panel_state(body)}
+
+    @router.get("/api/research/hlm/sim/status")
+    async def api_hlm_sim_status(
+        user: dict = Depends(require_auth),
+        symbol: str = Query(...),
+    ):
+        from .hlm_manual_sim_service_v1 import sim_status_payload
+
+        try:
+            return sim_status_payload(symbol)
+        except Exception as exc:
+            return _error(400, "hlm_sim", str(exc))
+
+    @router.post("/api/research/hlm/sim/reset")
+    async def api_hlm_sim_reset(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_manual_sim_service_v1 import sim_reset
+
+        try:
+            return sim_reset(str(body.get("symbol") or ""), confirmed=bool(body.get("confirm")))
+        except Exception as exc:
+            return _error(400, "hlm_sim", str(exc))
+
+    @router.get("/api/research/hlm/sim/entry/estimate")
+    async def api_hlm_sim_entry_estimate(
+        user: dict = Depends(require_auth),
+        symbol: str = Query(...),
+        qty: str = Query(...),
+        price: str = Query(...),
+    ):
+        from .hlm_manual_sim_service_v1 import sim_entry_estimate
+
+        try:
+            return sim_entry_estimate({"symbol": symbol, "qty": qty, "price": price})
+        except Exception as exc:
+            return _error(400, "hlm_sim", str(exc))
+
+    @router.post("/api/research/hlm/sim/entry/prepare")
+    async def api_hlm_sim_entry_prepare(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_manual_sim_service_v1 import sim_prepare_entry
+
+        try:
+            ws = get_workspace()
+            return sim_prepare_entry(ws, body)
+        except Exception as exc:
+            return _error(400, "hlm_sim", str(exc))
+
+    @router.post("/api/research/hlm/sim/entry/fill")
+    async def api_hlm_sim_entry_fill(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_manual_sim_service_v1 import sim_entry_fill
+
+        try:
+            ws = get_workspace()
+            return sim_entry_fill(ws, body)
+        except Exception as exc:
+            return _error(400, "hlm_sim", str(exc))
+
+    @router.post("/api/research/hlm/sim/entry/cancel")
+    async def api_hlm_sim_entry_cancel(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_manual_sim_service_v1 import sim_entry_cancel
+
+        try:
+            ws = get_workspace()
+            return sim_entry_cancel(ws, body)
+        except Exception as exc:
+            return _error(400, "hlm_sim", str(exc))
+
+    @router.post("/api/research/hlm/sim/line/fill")
+    async def api_hlm_sim_line_fill(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_manual_sim_service_v1 import sim_line_fill
+
+        try:
+            ws = get_workspace()
+            return sim_line_fill(ws, body)
+        except Exception as exc:
+            return _error(400, "hlm_sim", str(exc))
 
     return router

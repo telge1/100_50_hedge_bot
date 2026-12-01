@@ -317,6 +317,7 @@
   let chartContextMenuStoredPrice = null;
   let chartContextMenuStoredText = "";
   let chartContextMenuHlmTarget = null;
+  let chartContextMenuSimFillTarget = null;
   let wallBreakpointLine = null;
   let wallBpDrag = null;
   let wallTargetGuideLines = [];
@@ -6718,6 +6719,7 @@
         const text = chartContextMenuStoredText;
         const nearSnap = chartContextMenuNearAlert;
         const hlmTgt = chartContextMenuHlmTarget;
+        const simTgt = chartContextMenuSimFillTarget;
         hideChartContextMenu();
         if (act === "copy-price") {
           copyText(text).then(function (ok) {
@@ -6756,21 +6758,35 @@
             })
           );
         } else if (act === "hlm-clear") {
-          if (!hlmTgt || !window.bridge || !window.bridge.on_hlm_hedge_clear) return;
+          const clr = hlmTgt || simTgt;
+          if (!clr || !window.bridge || !window.bridge.on_hlm_hedge_clear) return;
           window.bridge.on_hlm_hedge_clear(
-            JSON.stringify({ drawing_id: hlmTgt.drawing_id, overlay_id: hlmTgt.overlay_id })
+            JSON.stringify({ drawing_id: clr.drawing_id, overlay_id: clr.overlay_id })
+          );
+        } else if (act === "hlm-sim-fill") {
+          if (!simTgt || !window.bridge || !window.bridge.on_hlm_sim_fill) return;
+          window.bridge.on_hlm_sim_fill(
+            JSON.stringify({
+              drawing_id: simTgt.drawing_id || null,
+              overlay_id: simTgt.overlay_id,
+              fill_price: simTgt.price,
+              hedge_action: simTgt.hedge_action,
+              hlm_exit_kind: simTgt.hlm_exit_kind,
+              hlm_pending_entry: simTgt.hlm_pending_entry,
+            })
           );
         } else if (act === "drawing-delete") {
-          if (!hlmTgt || !window.bridge || !window.bridge.on_drawing_delete) return;
+          const del = hlmTgt || simTgt;
+          if (!del || !window.bridge || !window.bridge.on_drawing_delete) return;
           if (window.__HLM_DELETE_DEBUG) {
             try {
-              console.info("[hlm-delete]", JSON.stringify(hlmTgt));
+              console.info("[hlm-delete]", JSON.stringify(del));
             } catch (dbgErr) {
               /* ignore */
             }
           }
           window.bridge.on_drawing_delete(
-            JSON.stringify({ drawing_id: hlmTgt.drawing_id, overlay_id: hlmTgt.overlay_id })
+            JSON.stringify({ drawing_id: del.drawing_id, overlay_id: del.overlay_id })
           );
         }
       });
@@ -6792,6 +6808,7 @@
     chartContextMenuStoredPrice = null;
     chartContextMenuStoredText = "";
     chartContextMenuHlmTarget = null;
+    chartContextMenuSimFillTarget = null;
     if (chartContextMenuEl) chartContextMenuEl.hidden = true;
   }
 
@@ -6859,6 +6876,29 @@
     }
   }
 
+  var HLM_DISPLAY_ONLY_EXIT_KINDS = {
+    combined_be: true,
+    projected_combined_be: true,
+    actual_long_avg: true,
+    actual_short_avg: true,
+    short_sl: true,
+    effective_long_be: true,
+  };
+
+  function hlmHasAssignedAction(p) {
+    const meta = (p && p.metadata) || {};
+    return !!(meta.hedge_action && HLM_ACTION_LABELS[meta.hedge_action]);
+  }
+
+  function hlmSimFillablePayload(p) {
+    if (!p || p.type !== "line" || p.kind !== "horizontal") return false;
+    const kind = hlmExitKind(p);
+    if (kind === "long_limit_prepared" || kind === "long_tp") return true;
+    if (kind && HLM_DISPLAY_ONLY_EXIT_KINDS[kind]) return false;
+    if (isHlmExitOverlay(p)) return false;
+    return isUserDrawing(p) && hlmHasAssignedAction(p);
+  }
+
   function hlmContextTargetFromEvent(ev) {
     const xy = xyFromEvent(ev);
     if (!xy) return null;
@@ -6870,10 +6910,34 @@
     if (isHlmExitOverlay(p)) return null;
     if (p.type !== "line" || p.kind !== "horizontal" || !isUserDrawing(p)) return null;
     if (userDrawingType(p) !== "hline") return null;
-  const meta = p.metadata || {};
+    const meta = p.metadata || {};
+    if (hlmHasAssignedAction(p)) return null;
     const did = String(meta.drawing_id || "");
     if (!did) return null;
     return { drawing_id: did, overlay_id: hit, price: p.price };
+  }
+
+  function hlmSimFillTargetFromEvent(ev) {
+    const xy = xyFromEvent(ev);
+    if (!xy) return null;
+    const hit = hitTestXY(xy.x, xy.y);
+    if (!hit) return null;
+    const rec = overlayRegistry.get(hit);
+    if (!rec || !rec.payload) return null;
+    const p = rec.payload;
+    if (!hlmSimFillablePayload(p)) return null;
+    const meta = p.metadata || {};
+    const kind = hlmExitKind(p);
+    const did = String(meta.drawing_id || "");
+    const tgt = {
+      overlay_id: hit,
+      price: p.price,
+      hlm_exit_kind: kind || null,
+      hedge_action: meta.hedge_action || null,
+      hlm_pending_entry: !!(meta.hlm_pending_entry || kind === "long_limit_prepared"),
+    };
+    if (did) tgt.drawing_id = did;
+    return tgt;
   }
 
   var HLM_CTX_COLORS = {
@@ -6902,6 +6966,20 @@
       label +
       "</button>"
     );
+  }
+
+  function appendHlmSimFillMenu(html, simTarget) {
+    if (!simTarget) return html;
+    let out = html;
+    out +=
+      '<button type="button" data-act="hlm-sim-fill" class="chart-ctx-sim-fill">Als gefüllt markieren (SIM)</button>';
+    if (simTarget.drawing_id) {
+      out += '<button type="button" data-act="hlm-clear">Hedge-Funktion entfernen</button>';
+      out +=
+        '<button type="button" class="chart-ctx-delete-line" data-act="drawing-delete">🗑️ Linie löschen</button>';
+    }
+    out += '<hr class="chart-ctx-sep" />';
+    return out;
   }
 
   function appendHlmContextMenu(html, target) {
@@ -6934,22 +7012,26 @@
       if (xy.y < 0 || xy.y > size.h || xy.x < 0 || xy.x > size.w) return false;
     }
     const hlmTarget = hlmContextTargetFromEvent(ev);
+    const simFillTarget = hlmSimFillTargetFromEvent(ev);
     const price = priceAtEvent(ev);
     const text = formatCopiedPrice(price);
-    if (!text && !hlmTarget) return false;
+    if (!text && !hlmTarget && !simFillTarget) return false;
     const near = findPriceAlertNearPrice(price);
     const menu = ensureChartContextMenu();
     chartContextMenuNearAlert = near;
     chartContextMenuStoredPrice = price;
     chartContextMenuStoredText = text;
     chartContextMenuHlmTarget = hlmTarget;
-    if (hlmTarget && hlmTarget.overlay_id) {
-      emitDrawing({ type: "hit", overlay_id: hlmTarget.overlay_id });
+    chartContextMenuSimFillTarget = simFillTarget;
+    const hitTgt = simFillTarget || hlmTarget;
+    if (hitTgt && hitTgt.overlay_id) {
+      emitDrawing({ type: "hit", overlay_id: hitTgt.overlay_id });
     }
     const pos = contextMenuViewportXY(ev);
     menu.style.left = pos.x + "px";
     menu.style.top = pos.y + "px";
     let html = "";
+    html = appendHlmSimFillMenu(html, simFillTarget);
     html = appendHlmContextMenu(html, hlmTarget);
     if (near && near.alert_key) {
       html += '<button type="button" data-act="delete-alert">Preisalarm löschen</button>';

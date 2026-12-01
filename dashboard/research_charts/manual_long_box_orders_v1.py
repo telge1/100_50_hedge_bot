@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-import sys
+from functools import wraps
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, TypeVar
 
 from . import hlm_dev_runtime_v1 as hlm_dev
+
+_T = TypeVar("_T")
 
 _DEFAULT_DRAWINGS = Path(__file__).resolve().parents[1] / "research_charts" / "user_data" / "drawings.json"
 
@@ -19,28 +21,18 @@ def _drawings_path() -> Path:
     return hlm_dev.resolve_drawings_path(_DEFAULT_DRAWINGS)
 
 
-def _ensure_pools_path() -> None:
-    """Pools must precede spread_recovery on sys.path (namespace `research`)."""
-    hlm_dev.assert_orders_sandbox()
-    root = str(_pools_root().resolve())
-    while root in sys.path:
-        sys.path.remove(root)
-    sys.path.insert(0, root)
-    mlb_prefix = "research.manual_long_box_live_sync_v1"
-    for name in list(sys.modules):
-        if name == mlb_prefix or name.startswith(mlb_prefix + "."):
-            del sys.modules[name]
-    loaded = sys.modules.get("research")
-    if loaded is not None:
-        mod_file = str(getattr(loaded, "__file__", "") or "")
-        if not mod_file.startswith(root):
-            for name in list(sys.modules):
-                if name == "research" or name.startswith("research."):
-                    del sys.modules[name]
+def _canonical_mlb_import(fn: Callable[..., _T]) -> Callable[..., _T]:
+    @wraps(fn)
+    def _wrapped(*args: Any, **kwargs: Any) -> _T:
+        hlm_dev.assert_orders_sandbox()
+        with hlm_dev.canonical_research_import_scope():
+            return fn(*args, **kwargs)
+
+    return _wrapped
 
 
+@_canonical_mlb_import
 def prepare_place(body: dict[str, Any]) -> dict[str, Any]:
-    _ensure_pools_path()
     from research.manual_long_box_live_sync_v1.order_settings import order_controller as oc
 
     did = str(body.get("drawing_id") or "")
@@ -52,8 +44,8 @@ def prepare_place(body: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+@_canonical_mlb_import
 def confirm_place(body: dict[str, Any]) -> dict[str, Any]:
-    _ensure_pools_path()
     from research.manual_long_box_live_sync_v1.order_settings import order_controller as oc
 
     return oc.confirm_place(
@@ -63,15 +55,15 @@ def confirm_place(body: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+@_canonical_mlb_import
 def prepare_cancel(body: dict[str, Any]) -> dict[str, Any]:
-    _ensure_pools_path()
     from research.manual_long_box_live_sync_v1.order_settings import order_controller as oc
 
     return oc.prepare_cancel(str(body.get("drawing_id") or ""))
 
 
+@_canonical_mlb_import
 def confirm_cancel(body: dict[str, Any]) -> dict[str, Any]:
-    _ensure_pools_path()
     from research.manual_long_box_live_sync_v1.order_settings import order_controller as oc
 
     return oc.confirm_cancel(
@@ -80,8 +72,8 @@ def confirm_cancel(body: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+@_canonical_mlb_import
 def status_bulk(body: dict[str, Any]) -> dict[str, Any]:
-    _ensure_pools_path()
     from research.manual_long_box_live_sync_v1.order_settings import order_controller as oc
 
     ids = body.get("drawing_ids") or []
@@ -90,8 +82,8 @@ def status_bulk(body: dict[str, Any]) -> dict[str, Any]:
     return oc.status_bulk([str(x) for x in ids])
 
 
+@_canonical_mlb_import
 def drawing_drag_triggers_entry_sync(body: dict[str, Any]) -> bool:
-    _ensure_pools_path()
     from research.manual_long_box_live_sync_v1.order_settings.drag_sync import (
         drawing_drag_triggers_entry_sync as _gate,
     )
@@ -99,12 +91,12 @@ def drawing_drag_triggers_entry_sync(body: dict[str, Any]) -> bool:
     return _gate(body)
 
 
+@_canonical_mlb_import
 def sync_pass(
     *,
     drag_mode: str | None = None,
     overlay_id: str | None = None,
 ) -> dict[str, Any]:
-    _ensure_pools_path()
     from research.manual_long_box_live_sync_v1.order_settings import order_controller as oc
 
     return {
@@ -117,9 +109,9 @@ def sync_pass(
     }
 
 
+@_canonical_mlb_import
 def sizing_config() -> dict[str, Any]:
     """Canonical caps/steps for chart display (same source as order prepare)."""
-    _ensure_pools_path()
     from decimal import Decimal
 
     from research.manual_long_box_live_sync_v1.order_settings.config import load_dotenv_chain, load_settings
@@ -147,8 +139,8 @@ def sizing_config() -> dict[str, Any]:
     }
 
 
+@_canonical_mlb_import
 def quote_order_display_notional(entry_price: float, symbol: str | None = None) -> dict[str, Any]:
-    _ensure_pools_path()
     from decimal import Decimal
 
     from research.manual_long_box_live_sync_v1.order_settings.config import load_dotenv_chain, load_settings

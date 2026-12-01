@@ -164,6 +164,32 @@ def resolve_simulation_accounting(
             accounting_status="unavailable",
         )
         return st, None
+    from .hlm_manual_sim_lab_v1 import load_bundle
+
+    from .hlm_manual_sim_status_v1 import blocks_dev_scenario
+
+    bundle = load_bundle(symbol=symbol, hedge_setup_id=hedge_setup_id)
+    if bundle is not None and blocks_dev_scenario(bundle) and bundle.pending_entry and not bundle.fills:
+        st = replay_ledger(
+            [],
+            hedge_setup_id=bundle.sim_setup_id,
+            symbol=symbol,
+            data_source=_DS,
+        )
+        st.accounting_status = "ok"
+        return st, []
+    if bundle is not None and bundle.fills:
+        try:
+            st = replay_ledger(bundle.fills, hedge_setup_id=bundle.sim_setup_id, symbol=symbol, data_source=_DS)
+            return st, bundle.fills
+        except ValueError:
+            st = replay_ledger([], hedge_setup_id=bundle.sim_setup_id, symbol=symbol, data_source=_DS)
+            st.accounting_status = "error"
+            return st, bundle.fills
+    if bundle is not None and blocks_dev_scenario(bundle):
+        st = replay_ledger([], hedge_setup_id=bundle.sim_setup_id, symbol=symbol, data_source=_DS)
+        st.accounting_status = "ok"
+        return st, []
     fills = _fills_for_symbol(symbol, hedge_setup_id)
     if not fills:
         st = replay_ledger(

@@ -10,7 +10,7 @@ from typing import Any
 
 from .hlm_combined_be_v1 import compute_combined_be
 from .hlm_execution_merge_v1 import ExecutionMergeBook, apply_merged_to_ledger
-from .hlm_exit_adapter_prepare_v1 import prepare_full_long_tp_market, prepare_full_short_sl_market
+from .hlm_exit_sync_v1 import plan_dynamic_be_exit_sync
 from .hlm_fast_execution_v1 import topic_kind
 from .hlm_position_model_v1 import (
     BIAS_NEUTRAL,
@@ -224,23 +224,22 @@ class HlmWorkerEngine:
     def _publish_accounting(self, st: WorkerSetupState) -> None:
         snap = self._position_snapshot(st)
         be = None
-        exit_prepare = {}
+        exit_prepare: dict[str, Any] = {}
         if st.accounting:
-            be = compute_combined_be(st.accounting, snap, calculated_at=utc_now())
-            if be.calculation_status == "ok" and be.price is not None and st.accounting.long_qty > 0:
-                exit_prepare["long_tp"] = prepare_full_long_tp_market(
-                    symbol=st.symbol,
-                    setup_id=st.setup_id,
-                    qty=st.accounting.long_qty,
-                    trigger_price=be.price,
-                )
-            if be.calculation_status == "ok" and st.accounting.short_qty > 0 and be.price is not None:
-                exit_prepare["short_sl"] = prepare_full_short_sl_market(
-                    symbol=st.symbol,
-                    setup_id=st.setup_id,
-                    qty=st.accounting.short_qty,
-                    trigger_price=be.price,
-                )
+            calc_at = utc_now()
+            be = compute_combined_be(st.accounting, snap, calculated_at=calc_at)
+            exit_prepare = plan_dynamic_be_exit_sync(
+                symbol=st.symbol,
+                setup_id=st.setup_id,
+                accounting=st.accounting,
+                position_snapshot=snap,
+                calculated_at=calc_at,
+                exit_levels={
+                    "long_tp_price": format(be.price, "f") if be.price is not None else None,
+                    "short_sl_price": format(be.price, "f") if be.price is not None else None,
+                },
+                existing_legs={},
+            )
         save_worker_status(
             {
                 "setup_state": {

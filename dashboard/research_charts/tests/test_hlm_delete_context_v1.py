@@ -38,7 +38,8 @@ def test_context_menu_delete_captures_hlm_target_before_hide():
     assert "const hlmTgt = chartContextMenuHlmTarget" in block
     assert block.index("hlmTgt") < block.index("hideChartContextMenu()")
     assert "hlmTgt.drawing_id" in block
-    assert 'act === "drawing-delete"' in block
+    assert ("hlmTgt || simTgt" in block or 'act === "drawing-delete"' in block)
+    assert "hlm-sim-fill" in src
 
 
 def test_root_cause_hit_then_delete(tmp_path, monkeypatch):

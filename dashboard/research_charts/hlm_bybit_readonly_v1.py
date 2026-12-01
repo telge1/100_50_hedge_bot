@@ -28,29 +28,22 @@ def assert_private_read_allowed() -> None:
     if os.environ.get("HLM_PRIVATE_READ_ENABLED", "").strip() != "1":
         raise HlmPrivateReadBlocked("private read requires HLM_PRIVATE_READ_ENABLED=1")
     hlm_dev.assert_orders_sandbox()
-    _ensure_pools_path()
-    from research.manual_long_box_live_sync_v1.order_settings.config import load_dotenv_chain
+    with hlm_dev.canonical_research_import_scope():
+        from research.manual_long_box_live_sync_v1.order_settings.config import load_dotenv_chain
 
-    load_dotenv_chain()
+        load_dotenv_chain()
     if not os.environ.get("BYBIT_API_KEY", "").strip() or not os.environ.get("BYBIT_API_SECRET", "").strip():
         raise HlmPrivateReadBlocked("BYBIT credentials missing (env via pools order_settings)")
 
 
-def _ensure_pools_path() -> None:
-    root = str(hlm_dev.resolve_pools_root().resolve())
-    while root in sys.path:
-        sys.path.remove(root)
-    sys.path.insert(0, root)
-
-
 def _load_order_manager():
     assert_private_read_allowed()
-    _ensure_pools_path()
-    from research.manual_long_box_live_sync_v1.order_settings.config import load_settings
-    from research.manual_long_box_live_sync_v1.order_settings.credentials import build_order_manager
+    with hlm_dev.canonical_research_import_scope():
+        from research.manual_long_box_live_sync_v1.order_settings.config import load_settings
+        from research.manual_long_box_live_sync_v1.order_settings.credentials import build_order_manager
 
-    settings = load_settings()
-    return build_order_manager(settings, require_armed=False)
+        settings = load_settings()
+        return build_order_manager(settings, require_armed=False)
 
 
 def _signed_get(om, path: str, params: dict[str, str]) -> dict[str, Any]:

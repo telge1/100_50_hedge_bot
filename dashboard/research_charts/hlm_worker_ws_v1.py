@@ -35,13 +35,10 @@ def _ws_url() -> str:
 
 
 def _load_credentials() -> tuple[str, str]:
-    root = str(hlm_dev.resolve_pools_root().resolve())
-    while root in sys.path:
-        sys.path.remove(root)
-    sys.path.insert(0, root)
-    from research.manual_long_box_live_sync_v1.order_settings.config import load_dotenv_chain
+    with hlm_dev.canonical_research_import_scope():
+        from research.manual_long_box_live_sync_v1.order_settings.config import load_dotenv_chain
 
-    load_dotenv_chain()
+        load_dotenv_chain()
     key = os.environ.get("BYBIT_API_KEY", "").strip()
     secret = os.environ.get("BYBIT_API_SECRET", "").strip()
     if not key or not secret:

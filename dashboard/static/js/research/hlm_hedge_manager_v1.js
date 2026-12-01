@@ -375,6 +375,7 @@
       });
       list.appendChild(li);
     });
+    if (data.manual_sim_lab) renderSimHistory(data.manual_sim_lab);
   }
 
   async function selectDrawingRow(overlayId) {
@@ -598,15 +599,183 @@
     });
   }
 
+  function renderSimHistory(lab) {
+    const ul = $("hlmSimHistory");
+    if (!ul) return;
+    ul.innerHTML = "";
+    const rows = (lab && lab.history) || [];
+    rows.slice(-12).reverse().forEach(function (row) {
+      const li = document.createElement("li");
+      li.className = "hlm-line-row";
+      li.textContent =
+        (row.timestamp || "") +
+        " · " +
+        (row.action || "") +
+        " @ " +
+        (row.simulated_fill_price || "") +
+        " · L:" +
+        (row.long_size_after || "0") +
+        " S:" +
+        (row.short_size_after || "0") +
+        " · BE " +
+        (row.combined_be_after || "—");
+      ul.appendChild(li);
+    });
+  }
+
+  async function afterSimLabMutation(body, okMessage) {
+    const sym = focusSymbol();
+    if (body.success === false || body.ok === false) {
+      reportHlmFailure("Simulation", body.raw || body, body.http_status);
+      return false;
+    }
+    if (body.pending_entry) {
+      applySimEntryEstimate(body.pending_entry, body.price_normalized);
+    }
+    if (body.snapshot && window.__researchApplyWorkspace) {
+      window.__researchApplyWorkspace(body.snapshot);
+    }
+    if (body.snapshot && body.snapshot.hlm) {
+      renderPanel(body.snapshot.hlm);
+      if (body.snapshot.sim_lab) renderSimHistory(body.snapshot.sim_lab);
+    } else {
+      await refresh(sym);
+    }
+    if (typeof window.__researchRefreshOverlays === "function") {
+      window.__researchRefreshOverlays(sym);
+    }
+    if (okMessage && window.__researchSetStatus) {
+      window.__researchSetStatus(okMessage, "ok");
+    }
+    return true;
+  }
+
+  function applySimEntryEstimate(row, priceNormalized) {
+    if (!row) return;
+    const n = $("hlmSimNotional");
+    const f = $("hlmSimFeeEst");
+    const qtyIn = $("hlmSimQty");
+    const pxIn = $("hlmSimPrice");
+    if (n) n.textContent = row.estimated_notional ? "~ " + row.estimated_notional : "—";
+    if (f) f.textContent = row.estimated_fee ? "~ " + row.estimated_fee + " (est.)" : "—";
+    if (qtyIn && row.qty) qtyIn.value = String(row.qty);
+    if (pxIn && row.order_price) {
+      pxIn.value = String(row.order_price);
+    } else if (pxIn && row.limit_price) {
+      pxIn.value = String(row.limit_price);
+    }
+    if (priceNormalized && window.__researchSetStatus) {
+      window.__researchSetStatus("Limit price rounded to exchange tick (SIM)", "info");
+    }
+  }
+
+  let simEstimateTimer = null;
+  async function refreshSimEntryEstimate() {
+    const sym = focusSymbol();
+    const qty = $("hlmSimQty") && $("hlmSimQty").value;
+    const px = $("hlmSimPrice") && $("hlmSimPrice").value;
+    if (!sym || !qty || !px) return;
+    const qs =
+      "symbol=" +
+      encodeURIComponent(sym) +
+      "&qty=" +
+      encodeURIComponent(qty) +
+      "&price=" +
+      encodeURIComponent(px);
+    const body = await sendJson("/api/research/hlm/sim/entry/estimate?" + qs, "GET");
+    if (body.success === false || body.ok === false) return;
+    applySimEntryEstimate(body, body.price_normalized);
+  }
+
+  function scheduleSimEntryEstimate() {
+    clearTimeout(simEstimateTimer);
+    simEstimateTimer = setTimeout(refreshSimEntryEstimate, 280);
+  }
+
+  function bindSimLab() {
+    const prep = $("hlmSimPrepareLong");
+    const fill = $("hlmSimFillEntry");
+    const cancel = $("hlmSimCancelEntry");
+    const reset = $("hlmSimReset");
+    const qtyIn = $("hlmSimQty");
+    const pxIn = $("hlmSimPrice");
+    if (qtyIn) {
+      qtyIn.addEventListener("input", scheduleSimEntryEstimate);
+      qtyIn.addEventListener("change", scheduleSimEntryEstimate);
+    }
+    if (pxIn) {
+      pxIn.addEventListener("input", scheduleSimEntryEstimate);
+      pxIn.addEventListener("change", scheduleSimEntryEstimate);
+    }
+    if (!prep) return;
+    prep.addEventListener("click", async function () {
+      const sym = focusSymbol();
+      const qty = qtyIn && qtyIn.value;
+      const px = pxIn && pxIn.value;
+      const ot = $("hlmSimOrderType") && $("hlmSimOrderType").value;
+      if (window.__researchSetStatus) window.__researchSetStatus("Preparing long limit (SIM)…", "info");
+      const body = await sendJson("/api/research/hlm/sim/entry/prepare", "POST", {
+        symbol: sym,
+        order_type: ot || "Market",
+        qty: qty,
+        limit_price: ot === "Limit" ? px : null,
+        assumed_fill_price: px,
+      });
+      const msg = body.message || (body.pending_entry ? "Prepared successfully (SIM)" : "Prepared (SIM)");
+      await afterSimLabMutation(body, body.success === false || body.ok === false ? null : msg);
+    });
+    fill.addEventListener("click", async function () {
+      if (window.__researchSetStatus) window.__researchSetStatus("Simulating entry fill…", "info");
+      const body = await sendJson("/api/research/hlm/sim/entry/fill", "POST", { symbol: focusSymbol() });
+      await afterSimLabMutation(body, body.ok !== false ? "Entry filled (SIM)" : null);
+    });
+    if (cancel) {
+      cancel.addEventListener("click", async function () {
+        const body = await sendJson("/api/research/hlm/sim/entry/cancel", "POST", { symbol: focusSymbol() });
+        await afterSimLabMutation(body, "Pending entry cancelled (SIM)");
+      });
+    }
+    if (reset) {
+      reset.addEventListener("click", async function () {
+        if (!window.confirm("Simulation vollständig zurücksetzen? Nur SIM-Daten.")) return;
+        await sendJson("/api/research/hlm/sim/reset", "POST", { symbol: focusSymbol(), confirm: true });
+        await refresh(focusSymbol());
+      });
+    }
+  }
+
+  async function simulateLineFill(drawingId, opts) {
+    const sym = focusSymbol();
+    const body = await sendJson("/api/research/hlm/sim/line/fill", "POST", {
+      symbol: sym,
+      drawing_id: drawingId || null,
+      overlay_id: opts && opts.overlay_id,
+      hedge_action: opts && opts.hedge_action,
+      hlm_exit_kind: opts && opts.hlm_exit_kind,
+      hlm_pending_entry: !!(opts && opts.hlm_pending_entry),
+      fill_price: opts && opts.fill_price,
+      fill_qty: opts && opts.fill_qty,
+      partial_fill: !!(opts && opts.partial),
+    });
+    if (body.success === false) {
+      reportHlmFailure("Simulate Fill", body.raw || body, body.http_status);
+      return body;
+    }
+    await afterSimLabMutation(body, "Line filled (SIM)");
+    return body;
+  }
+
   function init() {
     bindDrag();
     bindResize();
     bindChrome();
+    bindSimLab();
     const sym = focusSymbol();
     loadStatus(sym).then(function (data) {
       if (!data) return;
       if (data.panel) applyPanelGeometry(data.panel);
       if (data.panel && data.panel.visible) renderPanel(data);
+      if (data.manual_sim_lab) renderSimHistory(data.manual_sim_lab);
     });
   }
 
@@ -620,6 +789,8 @@
     handleClear: handleClear,
     onFocusSymbolChange: onFocusSymbolChange,
   };
+
+  window.HlmSimLab = { simulateLineFill: simulateLineFill };
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);

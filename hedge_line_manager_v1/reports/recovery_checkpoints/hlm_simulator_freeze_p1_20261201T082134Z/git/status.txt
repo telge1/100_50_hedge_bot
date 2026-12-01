@@ -1,0 +1,63 @@
+## feature/hlm-recovery-rebuild-v1...origin/feature/hlm-recovery-rebuild-v1
+ M dashboard/research_charts/api.py
+ M dashboard/research_charts/clickhouse_source.py
+ M dashboard/research_charts/hlm_bybit_readonly_v1.py
+ M dashboard/research_charts/hlm_dev_runtime_v1.py
+ M dashboard/research_charts/hlm_exit_orders_v1.py
+ M dashboard/research_charts/hlm_exit_service_v1.py
+ M dashboard/research_charts/hlm_hedge_schema_v1.py
+ M dashboard/research_charts/hlm_hedge_service_v1.py
+ M dashboard/research_charts/hlm_instrument_precision_v1.py
+ M dashboard/research_charts/hlm_position_simulation_v1.py
+ M dashboard/research_charts/hlm_setup_ledger_v1.py
+ M dashboard/research_charts/hlm_simulation_accounting_v1.py
+ M dashboard/research_charts/hlm_worker_engine_v1.py
+ M dashboard/research_charts/hlm_worker_ws_v1.py
+ M dashboard/research_charts/manual_long_box_orders_v1.py
+ M dashboard/research_charts/tests/conftest.py
+ M dashboard/research_charts/tests/test_hlm_delete_context_v1.py
+ M dashboard/research_charts/tests/test_hlm_p6a_exit_lines_v1.py
+ M dashboard/static/js/research/hlm_hedge_manager_v1.js
+ M dashboard/static/js/research/research_charts.js
+ M dashboard/static/research_trp/chart.js
+ M dashboard/static/research_trp/pane.html
+ M dashboard/static/research_trp/style.css
+ M dashboard/templates/research_charts.html
+ M hedge_line_manager_v1/docs/DECISION_LOG.md
+ M scripts/run_hlm_dev_dashboard.sh
+?? .dlr_p5e_atr_b_checkpoint_20261130T102017Z/
+?? .dlr_p5e_atr_c_checkpoint_20261130T104108Z/
+?? .p6c_runtime_backup_20261130T110250/
+?? dashboard/research_charts/cache/
+?? dashboard/research_charts/hlm_exit_cancel_replace_v1.py
+?? dashboard/research_charts/hlm_exit_decisions_v1.py
+?? dashboard/research_charts/hlm_exit_execution_gate_v1.py
+?? dashboard/research_charts/hlm_exit_sync_v1.py
+?? dashboard/research_charts/hlm_exit_trading_stop_v1.py
+?? dashboard/research_charts/hlm_manual_sim_lab_v1.py
+?? dashboard/research_charts/hlm_manual_sim_service_v1.py
+?? dashboard/research_charts/hlm_manual_sim_status_v1.py
+?? dashboard/research_charts/hlm_sim_overlays_v1.py
+?? dashboard/research_charts/market_activity_atr_v1.py
+?? dashboard/research_charts/tests/dlr_p5e_atr_b_apache_browser.mjs
+?? dashboard/research_charts/tests/dlr_p5e_atr_c_sync_measure.mjs
+?? dashboard/research_charts/tests/test_hlm_e1_e4_exit_integration_v1.py
+?? dashboard/research_charts/tests/test_hlm_e_decisions_v1.py
+?? dashboard/research_charts/tests/test_hlm_f0_manual_sim_v1.py
+?? dashboard/research_charts/tests/test_hlm_f0a_prepare_long_integration_v1.py
+?? dashboard/research_charts/tests/test_hlm_f0b_canonical_import_v1.py
+?? dashboard/research_charts/tests/test_hlm_f0c_state_isolation_v1.py
+?? dashboard/research_charts/tests/test_hlm_f0d_manual_right_click_fill_v1.py
+?? dashboard/research_charts/tests/test_market_activity_atr_v1.py
+?? dashboard/research_charts/user_data_hlm_rebuild/
+?? dashboard/static/research_trp/market_activity_pane.js
+?? hedge_line_manager_v1/reports/.hlm_c_live_read_smoke_sanitized.json
+?? hedge_line_manager_v1/reports/HLM_DEV_RECOVERY_PHASE3_REPORT.md
+?? hedge_line_manager_v1/reports/HLM_E1_E4_EXIT_INTEGRATION_REPORT.md
+?? hedge_line_manager_v1/reports/HLM_E1_E4_FINAL_REPORT.md
+?? hedge_line_manager_v1/reports/HLM_F0A_PREPARE_LONG_FIX_REPORT.md
+?? hedge_line_manager_v1/reports/HLM_F0B_RUNTIME_IMPORT_FIX_REPORT.md
+?? hedge_line_manager_v1/reports/HLM_F0C_STATE_ISOLATION_REPORT.md
+?? hedge_line_manager_v1/reports/HLM_F0D_MANUAL_RIGHT_CLICK_FILL_REPORT.md
+?? hedge_line_manager_v1/reports/HLM_F0_MANUAL_SIMULATION_LAB_REPORT.md
+?? hedge_line_manager_v1/reports/recovery_checkpoints/

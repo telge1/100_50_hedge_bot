@@ -280,28 +280,30 @@ def enrich_status_with_exit_orders(status: dict[str, Any], *, legs: tuple[str, .
     q_l = _qty_long(out)
     q_s = _qty_short(out)
     if setup and sym and ex.get("long_tp_price"):
-        from .hlm_exit_adapter_prepare_v1 import prepare_cancel_replace, prepare_full_long_tp_market, prepare_full_short_sl_market
+        from .hlm_exit_sync_v1 import plan_dynamic_be_exit_sync, plan_worker_exit_sync_from_state
 
-        adapter_prepare: dict[str, Any] = {}
-        ltp = Decimal(str(ex["long_tp_price"]))
-        adapter_prepare["long_tp"] = prepare_full_long_tp_market(
-            symbol=sym, setup_id=setup, qty=q_l, trigger_price=ltp
-        )
-        if q_s > 0 and ex.get("short_sl_price"):
-            sl = Decimal(str(ex["short_sl_price"]))
-            adapter_prepare["short_sl"] = prepare_full_short_sl_market(
-                symbol=sym, setup_id=setup, qty=q_s, trigger_price=sl
-            )
-            leg_rows = (block.get("legs") or {}).get("short_sl") or {}
-            adapter_prepare["short_sl_cancel_replace"] = prepare_cancel_replace(
-                leg="short_sl",
+        acct_raw = out.get("accounting") or {}
+        legs_store = {leg: ((block.get("legs") or {}).get(leg) or {}) for leg in ("long_tp", "short_sl")}
+        if acct_raw.get("accounting_status") == "ok":
+            be_dict = out.get("combined_be") or {"price": ex.get("long_tp_price")}
+            out["exit_exchange_prepare"] = plan_worker_exit_sync_from_state(
                 symbol=sym,
                 setup_id=setup,
-                existing_order_id=leg_rows.get("order_id"),
-                new_trigger_price=sl,
-                qty=q_s,
+                accounting_dict=acct_raw,
+                combined_be_dict=be_dict,
+                calculated_at=_utc_now(),
+                existing_legs=legs_store,
             )
-        out["exit_adapter_prepare"] = adapter_prepare
+        else:
+            out["exit_exchange_prepare"] = plan_dynamic_be_exit_sync(
+                symbol=sym,
+                setup_id=setup,
+                accounting=None,
+                position_snapshot=None,
+                calculated_at=_utc_now(),
+                exit_levels=dict(ex),
+                existing_legs=legs_store,
+            )
     from .hlm_expected_exit_pnl_v1 import enrich_status_with_expected_exit_pnl
 
     return enrich_status_with_expected_exit_pnl(out)
@@ -312,6 +314,11 @@ def bootstrap_be_exit_prices(status: dict[str, Any]) -> tuple[Decimal | None, De
     sym = str(status.get("symbol") or "").upper()
     if not be or not sym:
         return None, None
+    from .hlm_exit_decisions_v1 import dl007_be_tick_exit_prices
+
     be_d = Decimal(str(be))
-    tradeable = tradeable_shared_be_price(sym, be_d, status)
-    return tradeable, tradeable
+    dl007 = dl007_be_tick_exit_prices(sym, be_d, status)
+    if not dl007.get("ok"):
+        tradeable = tradeable_shared_be_price(sym, be_d, status)
+        return tradeable, tradeable
+    return Decimal(str(dl007["long_tp_price"])), Decimal(str(dl007["short_sl_price"]))

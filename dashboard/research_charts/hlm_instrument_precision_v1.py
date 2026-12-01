@@ -10,13 +10,10 @@ from typing import Any
 _INSTRUMENT_CACHE: dict[str, dict[str, Any]] = {}
 
 
-def _ensure_pools_path() -> None:
+def _price_tick():
     from . import hlm_dev_runtime_v1 as hlm_dev
 
-    root = str(hlm_dev.resolve_pools_root().resolve())
-    while root in sys.path:
-        sys.path.remove(root)
-    sys.path.insert(0, root)
+    return hlm_dev.canonical_price_tick_module()
 
 
 def fetch_linear_instrument_public(symbol: str, *, base_url: str = "https://api.bybit.com") -> dict[str, Any] | None:
@@ -93,10 +90,8 @@ def round_trade_price(symbol: str, price: Decimal | float | str) -> Decimal:
         raise ValueError("instrument_meta_missing")
     tick = Decimal(str(meta["tick_size"]))
     px = Decimal(str(price))
-    _ensure_pools_path()
-    from research.manual_long_box_live_sync_v1.order_settings.price_tick import round_price_to_tick
-
-    stepped = round_price_to_tick(float(px), float(tick))
+    pxt = _price_tick()
+    stepped = pxt.round_price_to_tick(float(px), float(tick))
     if stepped is None:
         raise ValueError("invalid_price")
     return Decimal(str(stepped))
@@ -105,16 +100,12 @@ def round_trade_price(symbol: str, price: Decimal | float | str) -> Decimal:
 def format_trade_price(symbol: str, price: Decimal | float | str | None) -> str | None:
     if price is None or price == "":
         return None
-    _ensure_pools_path()
-    from research.manual_long_box_live_sync_v1.order_settings.price_tick import (
-        tick_decimal_places,
-    )
-
+    pxt = _price_tick()
     meta = get_instrument_meta(symbol)
     if not meta:
         raise ValueError("instrument_meta_missing")
     tick = float(meta["tick_size"])
-    dec = tick_decimal_places(tick)
+    dec = pxt.tick_decimal_places(tick)
     n = float(price)
     return format(n, f".{dec}f")
 
@@ -127,10 +118,8 @@ def format_be_display_price(symbol: str, price: Decimal | float | str | None) ->
     if not meta:
         p = Decimal(str(price))
         return format(p, "f")
-    _ensure_pools_path()
-    from research.manual_long_box_live_sync_v1.order_settings.price_tick import tick_decimal_places
-
-    dec = max(8, tick_decimal_places(float(meta["tick_size"])) + 2)
+    pxt = _price_tick()
+    dec = max(8, pxt.tick_decimal_places(float(meta["tick_size"])) + 2)
     n = Decimal(str(price))
     return format(n.quantize(Decimal(10) ** -dec), f".{dec}f")
 

@@ -3092,6 +3092,38 @@
           window.HlmHedgeManager.handleClear(blob);
         }
       },
+      on_hlm_sim_fill: function (blob) {
+        let data = {};
+        try {
+          data = typeof blob === "string" ? JSON.parse(blob) : blob || {};
+        } catch (e) {
+          return;
+        }
+        const meta = data.metadata || data.meta || {};
+        const pending =
+          meta.hlm_pending_entry ||
+          data.hlm_pending_entry ||
+          data.hlm_exit_kind === "long_limit_prepared";
+        if (!window.HlmSimLab || !window.HlmSimLab.simulateLineFill) return;
+        if (pending) {
+          window.HlmSimLab.simulateLineFill(null, {
+            hlm_pending_entry: true,
+            fill_price: data.fill_price,
+            overlay_id: data.overlay_id,
+            hlm_exit_kind: data.hlm_exit_kind,
+          });
+          return;
+        }
+        const id = data.drawing_id || data.drawingId || null;
+        window.HlmSimLab.simulateLineFill(id, {
+          fill_price: data.fill_price,
+          fill_qty: data.fill_qty,
+          partial: data.partial_fill,
+          overlay_id: data.overlay_id,
+          hedge_action: data.hedge_action,
+          hlm_exit_kind: data.hlm_exit_kind,
+        });
+      },
       on_drawing_delete: function (blob) {
         if (window.__researchDeleteDrawingAt) {
           window.__researchDeleteDrawingAt(blob, pane.id);

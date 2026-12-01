@@ -1,0 +1,2 @@
+origin	git@github.com:telge1/100_50_hedge_bot.git (fetch)
+origin	git@github.com:telge1/100_50_hedge_bot.git (push)

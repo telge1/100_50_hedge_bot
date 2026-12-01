@@ -8,6 +8,7 @@ HEDGE_SCHEMA_VERSION = 1
 
 HEDGE_ACTIONS = frozenset(
     {
+        "main_long_open",
         "hedge_open_50",
         "hedge_close_25",
         "hedge_close_rest",
@@ -16,6 +17,8 @@ HEDGE_ACTIONS = frozenset(
         "emergency_exit",
     }
 )
+
+EXECUTION_STATUS_SIM_FILLED = "SIM_FILLED"
 
 DIRECTION_DOWN = "down"  # price crosses from above (top → bottom)
 DIRECTION_UP = "up"  # price crosses from below (bottom → top)
@@ -32,6 +35,7 @@ DEFAULT_DIRECTION_BY_ACTION: dict[str, str] = {
 }
 
 ACTION_DISPLAY: dict[str, dict[str, str]] = {
+    "main_long_open": {"label": "LONG ENTRY", "color": "#2e7d32"},
     "hedge_open_50": {"label": "HEDGE OPEN 50%", "color": "#e53935"},
     "hedge_close_25": {"label": "HEDGE CLOSE 25%", "color": "#ff9800"},
     "hedge_close_rest": {"label": "HEDGE CLOSE REST", "color": "#43a047"},
@@ -41,6 +45,9 @@ ACTION_DISPLAY: dict[str, dict[str, str]] = {
 }
 
 EXECUTION_STATUS_DRAFT = "DRAFT"
+EXECUTION_STATUSES_LINE_LIST = frozenset(
+    {EXECUTION_STATUS_DRAFT, EXECUTION_STATUS_SIM_FILLED, "PREPARED_SIM", "REARMED"}
+)
 
 
 class HlmHedgeValidationError(ValueError):
@@ -110,6 +117,8 @@ def build_hedge_metadata(
             "execution_status": EXECUTION_STATUS_DRAFT,
         }
     )
+    if action in ("hedge_close_25", "re_hedge_50"):
+        base["hlm_repeat_pair"] = True
     return validate_hedge_metadata(base)
 
 

@@ -67,19 +67,20 @@ def sync_exit_levels(status: dict[str, Any]) -> dict[str, Any]:
     rev = str(be_block.get("calculation_revision") or "")
     state = load_exit_state(setup, symbol=sym)
     short_open = _short_open(out)
-    be_trade = (
-        tradeable_shared_be_price(sym, be_price, out)
-        if exit_orders_enabled()
-        else be_price
-    )
+    from .hlm_exit_orders_v1 import bootstrap_be_exit_prices
+
+    ltp, slp = bootstrap_be_exit_prices(out)
+    be_trade = tradeable_shared_be_price(sym, be_price, out) if exit_orders_enabled() else be_price
     if be_trade is None:
         be_trade = be_price
+    tp_init = ltp if ltp is not None else be_trade
+    sl_init = slp if short_open and slp is not None else (be_trade if short_open else None)
     if state is None or state.symbol != sym or state.hedge_setup_id != setup:
         state = HlmExitLevelState(
             hedge_setup_id=setup,
             symbol=sym,
-            long_tp_price=be_trade,
-            short_sl_price=be_trade if short_open else None,
+            long_tp_price=tp_init,
+            short_sl_price=sl_init,
             applied_revision=rev,
         )
         save_exit_state(state)
@@ -87,8 +88,8 @@ def sync_exit_levels(status: dict[str, Any]) -> dict[str, Any]:
         state = HlmExitLevelState(
             hedge_setup_id=setup,
             symbol=sym,
-            long_tp_price=be_trade,
-            short_sl_price=be_trade if short_open else None,
+            long_tp_price=tp_init,
+            short_sl_price=sl_init,
             applied_revision=rev,
             selected_exit=state.selected_exit,
         )
@@ -160,7 +161,7 @@ def build_exit_overlays_for_symbol(symbol: str, status: dict[str, Any]) -> list[
     short_sl = exits.get("short_sl_price")
     short_open = _short_open(status)
     be_disp = format_be_display_price(sym, be_price) or be_price
-    return build_exit_overlay_payloads(
+    rows = build_exit_overlay_payloads(
         hedge_setup_id=setup,
         symbol=sym,
         combined_be_price=str(be_disp),
@@ -169,19 +170,33 @@ def build_exit_overlays_for_symbol(symbol: str, status: dict[str, Any]) -> list[
         short_open=short_open,
         selected=str(exits.get("selected_exit") or "") or None,
     )
+    from .hlm_sim_overlays_v1 import append_simulation_overlays
+
+    return append_simulation_overlays(rows, status=status)
 
 
 def append_hlm_exit_overlays(overlays: list[dict[str, Any]], symbol: str, workspace: Any) -> list[dict[str, Any]]:
     if not hlm_dev.dev_mode_enabled():
         return overlays
     from .hlm_hedge_service_v1 import hlm_status
+    from .hlm_manual_sim_status_v1 import manual_lab_ssot
+    from .hlm_manual_sim_lab_v1 import load_bundle
+    from .hlm_setup_registry_v1 import setup_id_for_symbol
+    from .hlm_sim_overlays_v1 import build_manual_lab_chart_overlays, strip_hlm_system_overlays
 
-    st = hlm_status(workspace, symbol=symbol)
+    sym = str(symbol or "").upper()
+    setup = setup_id_for_symbol(sym)
+    bundle = load_bundle(symbol=sym, hedge_setup_id=setup) if setup else None
+    base = strip_hlm_system_overlays(overlays)
+    st = hlm_status(workspace, symbol=sym)
+    mode = str(st.get("mode") or "")
+    if manual_lab_ssot(bundle) or mode in ("MANUAL_LAB_PREPARED", "MANUAL_LAB"):
+        return base + build_manual_lab_chart_overlays(st)
     st = sync_exit_levels(st)
-    extra = build_exit_overlays_for_symbol(symbol, st)
-    if not extra:
-        return overlays
-    return overlays + extra
+    extra = build_exit_overlays_for_symbol(sym, st)
+    if extra:
+        return base + extra
+    return base
 
 
 def _parse_exit_overlay_id(overlay_id: str) -> tuple[str, str] | None:

@@ -333,6 +333,30 @@
                             <span id="hlmFeesExit" class="hlm-pnl-val">—</span>
                         </div>
                     </section>
+                    <section class="hlm-section hlm-sim-lab-section">
+                        <h3>Manual Simulation Lab</h3>
+                        <p class="hlm-muted hlm-section-hint">SIM only — keine Exchange-Orders. Daten getrennt von Live.</p>
+                        <div class="hlm-pnl-grid">
+                            <span>Typ</span>
+                            <select id="hlmSimOrderType" class="hlm-sim-select">
+                                <option value="Market">Market</option>
+                                <option value="Limit">Limit</option>
+                            </select>
+                            <span>Menge (Coin)</span>
+                            <input type="text" id="hlmSimQty" class="hlm-sim-input" placeholder="10000" inputmode="decimal" />
+                            <span>Limit / Fill-Preis</span>
+                            <input type="text" id="hlmSimPrice" class="hlm-sim-input" placeholder="0.06000" inputmode="decimal" />
+                            <span>~ Notional</span><span id="hlmSimNotional" class="hlm-pnl-val">—</span>
+                            <span>~ Fee</span><span id="hlmSimFeeEst" class="hlm-pnl-val">—</span>
+                        </div>
+                        <div class="hlm-quick-grid hlm-sim-actions">
+                            <button type="button" id="hlmSimPrepareLong">Prepare Long</button>
+                            <button type="button" id="hlmSimFillEntry">Simulate Entry Fill</button>
+                            <button type="button" id="hlmSimCancelEntry">Cancel Entry</button>
+                            <button type="button" id="hlmSimReset" class="hlm-sim-danger">Reset Simulation</button>
+                        </div>
+                        <ul id="hlmSimHistory" class="hlm-lines-list hlm-sim-history"></ul>
+                    </section>
                     <section class="hlm-section">
                         <h3>Aktionslinien</h3>
                         <ul id="hlmLinesList" class="hlm-lines-list"></ul>
@@ -883,8 +907,8 @@
     <script src="{{ dp }}/static/js/research/mc_load_diag_v1.js?v=mc-load-p4i-v1"></script>
     <script src="{{ dp }}/static/js/research/research_orderbook_guard_v1.js?v=ob-guard-v1"></script>
     <script src="{{ dp }}/static/js/research/price_alert_chart.js?v=mc-alert-p2-v1"></script>
-    <script src="{{ dp }}/static/js/research/research_charts.js?v=hlm-p7a-exit-orders-v1"></script>
-    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-p7a-exit-orders-v1"></script>
+    <script src="{{ dp }}/static/js/research/research_charts.js?v=hlm-f0d-sim-fill-v1"></script>
+    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-f0d-sim-fill-v1"></script>
     <script src="{{ dp }}/static/js/dashboard.js"></script>
 </body>
 </html>

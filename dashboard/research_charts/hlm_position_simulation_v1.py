@@ -264,6 +264,47 @@ def resolve_simulation_snapshot(*, symbol: str, hedge_setup_id: str | None) -> H
     sym = str(symbol or "").strip().upper()
     if not sym:
         return None
+    from .hlm_manual_sim_lab_v1 import load_bundle, _snapshot_from_accounting
+    from .hlm_manual_sim_status_v1 import blocks_dev_scenario, manual_lab_ssot
+
+    bundle = load_bundle(symbol=sym, hedge_setup_id=hedge_setup_id)
+    if bundle is not None and manual_lab_ssot(bundle) and bundle.pending_entry and not bundle.fills:
+        return HlmPositionSnapshot(
+            hedge_setup_id=bundle.sim_setup_id,
+            symbol=sym,
+            data_source=DATA_SOURCE_SIMULATION,
+            bias=BIAS_LONG,
+            snapshot_timestamp=utc_now_iso(),
+            long_position=None,
+            short_position=None,
+            mark_price=Decimal(str(bundle.pending_entry["assumed_fill_price"])),
+            original_main_position_qty=None,
+            snapshot_status=SNAPSHOT_INACTIVE,
+            hedge_ratio_pct=None,
+            gross_unrealised_pnl=None,
+            realized_pnl_included=None,
+        )
+    if bundle is not None and bundle.fills:
+        acct = bundle.accounting
+        return _finalize_snapshot(
+            _snapshot_from_accounting(bundle, acct), symbol=sym, hedge_setup_id=bundle.sim_setup_id
+        )
+    if bundle is not None and blocks_dev_scenario(bundle):
+        return HlmPositionSnapshot(
+            hedge_setup_id=bundle.sim_setup_id,
+            symbol=sym,
+            data_source=DATA_SOURCE_SIMULATION,
+            bias=BIAS_LONG,
+            snapshot_timestamp=utc_now_iso(),
+            long_position=None,
+            short_position=None,
+            mark_price=None,
+            original_main_position_qty=None,
+            snapshot_status=SNAPSHOT_INACTIVE,
+            hedge_ratio_pct=None,
+            gross_unrealised_pnl=None,
+            realized_pnl_included=None,
+        )
     scenario = _SYMBOL_SCENARIO.get(sym)
     if not scenario:
         return HlmPositionSnapshot(

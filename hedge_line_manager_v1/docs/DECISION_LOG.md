@@ -36,3 +36,27 @@ Einträge nur bei ausdrücklicher Nutzerfreigabe oder dokumentierter Klärung. *
 
 - **Entscheidung:** HLM-A1-Artefakte bleiben bis zur Nutzerprüfung **uncommitted** (Nutzeranforderung STOP / kein Push ohne Freigabe).
 - **Grundlage:** HLM-A1 Abschnitt 8 + STOP.
+
+## 2026-11-30 — DL-007 — E-Exit: Combined BE überschritten, profitabler Full Close (Nutzerlabel DL-006 Exit)
+
+- **Entscheidung:** Wenn Mark ≥ tradeable Combined BE **und** erwarteter Gesamt-Netto-P&L nach Schließungsgebühren (Mark als Exit-Preis) ≥ 0 → **prepare** vollständiger Reduce-only Market Close beider Positionen (`hlm_exit_decisions_v1.plan_dl006_profitable_full_close`). Kein Submit ohne separate Live-Freigabe.
+- **Nicht:** keine Schließung bei negativem Erwartungswert; keine Schätzung ohne `accounting_status=ok`.
+
+## 2026-11-30 — DL-008 — E-Exit: Tick-offset TP/SL + Restpositions-Close (Nutzerlabel DL-007 Exit)
+
+- **Entscheidung:** Long TP = tradeable BE + 1 Tick; Short SL = tradeable BE − 1 Tick (`dl007_be_tick_exit_prices`). Nach **WS-bestätigtem** finalem Exit einer Seite (nicht `HEDGE_CLOSE_25` / Re-Hedge-Partials) → **prepare** Reduce-only Market für verbleibende Seite; Duplicate-Guard via `prior_close_order_id`.
+- **Integration:** `hlm_exit_sync_v1`, `bootstrap_be_exit_prices`.
+
+## 2026-11-30 — DL-010 — F0 Manual Fill Simulation Lab
+
+- **Entscheidung:** Developer Chart (Port 3001) erhält **Manual Simulation Lab** — isolierte `sim_setup_id` (`*-manual-sim`), persistente SIM-Ledger-Dateien, synthetische Exec-/Order-IDs, Einspisung über `replay_ledger` / `apply_fill` (gleiche End-State-Pipeline wie Worker-Ledger). UI: Market/Limit-Entry-Prepare, Simulate Fill per Aktionslinie, Reset, History — **keine** Exchange-Writes.
+- **Nachweis:** `hlm_manual_sim_lab_v1.py`, API `/api/research/hlm/sim/*`, Panel-Erweiterung.
+
+## 2026-11-30 — DL-011 — F0 Market/Limit Entry UI (genehmigt)
+
+- **Entscheidung:** Hedge Manager Panel zeigt Order-Typ, Qty, Preis, Notional-/Gebührenschätzung (Taker 0,00055), Prepare / Simulate Entry Fill / Cancel / Reset. Market: Benutzer setzt angenommenen Fill-Preis explizit.
+
+## 2026-11-30 — DL-009 — E-Exit: Cancel-Replace Recovery (Nutzerlabel DL-008 Exit)
+
+- **Entscheidung:** Fehlgeschlagenes Cancel & Replace → Reconciliation-Schritte, kontrollierter Wiederherstellungsversuch der vorherigen Schutzorder (Trading-Stop prepare), sonst `CRITICAL_SAFETY` mit `emergency_user_release_required` — **keine** automatische Emergency-Orderausführung (`auto_emergency_execute=False`).
+- **Integration:** `hlm_exit_cancel_replace_v1` + `plan_dl008_cancel_replace_recovery`.
