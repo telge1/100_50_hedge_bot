@@ -336,6 +336,21 @@ def live_real_chart_assign(session: Any, body: dict[str, Any]) -> dict[str, Any]
     return real_chart_assign(session, body, preview_root=preview_root())
 
 
+def live_real_exit_drag(body: dict[str, Any]) -> dict[str, Any]:
+    from .hlm_live_real_session_v1 import HlmLiveRealSession, real_session_active
+
+    require_live_preview_enabled()
+    sym = str(body.get("symbol") or "").upper()
+    sid = resolve_live_setup_id(body, sym)
+    leg = str(body.get("leg") or "")
+    if leg not in ("long_tp", "short_sl"):
+        raise HlmHedgeValidationError("invalid exit leg")
+    if not real_session_active(sym, sid):
+        return {"ok": False, "reason": "no_real_session", "actual_exchange_writes": 0}
+    sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
+    return sess.execute_exit_drag(leg=leg, new_price=str(body.get("price") or body.get("trigger_price") or ""))
+
+
 def live_real_chart_clear(body: dict[str, Any]) -> dict[str, Any]:
     from .hlm_live_real_chart_sync_v1 import real_chart_clear
 

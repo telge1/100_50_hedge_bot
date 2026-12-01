@@ -9720,6 +9720,26 @@
       setStatus("LIVE Preview Drag fehlgeschlagen — Chart-Sync", "error");
     }
     const wsBody = await sendJson("/api/research/drawings/event", "POST", data);
+    if (
+      isHlmExitDrag &&
+      wsBody &&
+      wsBody.real_exit_drag &&
+      wsBody.success !== false
+    ) {
+      const red = wsBody.real_exit_drag;
+      setStatus(
+        red.ok
+          ? "REAL Exit " + (red.leg || "leg") + " aktualisiert (writes: " + (red.actual_exchange_writes || 0) + ")"
+          : "REAL Exit gesperrt / vorbereitet",
+        red.ok ? "ok" : "info"
+      );
+      applyWorkspace(wsBody);
+      await refreshOverlaysVisible();
+      if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
+        await window.HlmHedgeManager.refreshRealState(paneSymbol(pane));
+      }
+      return;
+    }
     if (isHlmExitDrag && (!wsBody || !wsBody.hlm || wsBody.success === false)) {
       setStatus(
         "HLM Exit: Preis konnte nicht gespeichert werden — Chart wird neu synchronisiert.",
