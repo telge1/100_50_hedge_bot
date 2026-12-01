@@ -242,3 +242,23 @@ def test_sim_reset_removes_sim_hedge_hlines_keeps_plain_hline(doge_iso):
         assert again["removed_sim_hedge_lines"] == 0
         assert again["removed_drawing_ids"] == []
     assert plain_id in {d.drawing_id for d in ws.drawings.get_drawings("DOGEUSDT", include_hidden=True)}
+
+
+def test_sim_reset_purges_orphan_setup_hline(doge_iso):
+    ws, _setup = doge_iso
+    trp = ws._trp
+    d = trp["make_hline"](symbol="DOGEUSDT", price=0.08, created_on_timeframe="5m")
+    ws.drawings.add_drawing(d)
+    assign_hedge_action(ws, drawing_id=d.drawing_id, hedge_action="hedge_close_25", trigger_direction="down")
+    stored = ws.drawings.get_drawing(d.drawing_id)
+    meta = dict(stored.metadata or {})
+    meta["hedge_setup_id"] = "hlm-dogeusdt-orphan-setup"
+    ws.drawings.update_drawing(trp["dc_replace"](stored, metadata=meta))
+    ws.persist_drawings()
+    out = sim_reset(ws, "DOGEUSDT", confirmed=True)
+    assert out["removed_sim_hedge_lines"] >= 1
+    assert not any(
+        (dd.metadata or {}).get("hedge_action")
+        for dd in ws.drawings.get_drawings("DOGEUSDT", include_hidden=True)
+        if dd.drawing_type == "hline"
+    )

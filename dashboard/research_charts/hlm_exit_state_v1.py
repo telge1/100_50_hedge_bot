@@ -82,6 +82,22 @@ def save_exit_state(state: HlmExitLevelState) -> HlmExitLevelState:
     return state
 
 
+def delete_exit_states_for_symbol(symbol: str) -> int:
+    """Remove all persisted SIM exit rows for a symbol (setup rotation orphans)."""
+    sym = str(symbol or "").upper()
+    data = _load_all()
+    removed = 0
+    for key in list(data.keys()):
+        row = data.get(key) or {}
+        if str(row.get("symbol") or "").upper() != sym:
+            continue
+        del data[key]
+        removed += 1
+    if removed:
+        _save_all(data)
+    return removed
+
+
 def delete_exit_state(hedge_setup_id: str, *, symbol: str | None = None) -> bool:
     """Remove persisted SIM exit levels for a setup (manual lab reset)."""
     data = _load_all()

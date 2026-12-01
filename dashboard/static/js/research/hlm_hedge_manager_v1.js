@@ -660,8 +660,11 @@
     } else {
       await refresh(sym);
     }
+    if (typeof body.removed_sim_hedge_lines === "number" && window.__researchReloadVisible) {
+      await window.__researchReloadVisible();
+    }
     if (typeof window.__researchRefreshOverlays === "function") {
-      window.__researchRefreshOverlays(sym);
+      await window.__researchRefreshOverlays(sym);
     }
     if (okMessage && window.__researchSetStatus) {
       window.__researchSetStatus(okMessage, "ok");

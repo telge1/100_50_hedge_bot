@@ -14416,6 +14416,7 @@
 
   window.__researchApplyWorkspace = applyWorkspace;
   window.__researchRefreshOverlays = refreshOverlaysVisible;
+  window.__researchReloadVisible = reloadVisible;
   window.__researchSetStatus = setStatus;
   window.__researchHlmFocusSymbol = hlmFocusSymbol;
   window.__researchFormatDisplayPrice = formatDisplayPriceForSymbol;

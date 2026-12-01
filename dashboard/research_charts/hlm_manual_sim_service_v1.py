@@ -64,10 +64,14 @@ def sim_reset(session: Any, symbol: str, *, confirmed: bool) -> dict[str, Any]:
         raise HlmHedgeValidationError("reset requires confirm=true")
     sym = symbol.upper()
     setup = setup_id_for_symbol(sym) or f"hlm-{sym.lower()}"
+    from .hlm_manual_sim_lab_v1 import purge_sim_lab_artifacts_for_symbol
+
+    purge_sim_lab_artifacts_for_symbol(sym)
     reset_bundle(symbol=sym, hedge_setup_id=setup, mark_idle=True)
-    from .hlm_exit_state_v1 import delete_exit_state
+    from .hlm_exit_state_v1 import delete_exit_state, delete_exit_states_for_symbol
 
     delete_exit_state(setup, symbol=sym)
+    removed_exit_rows = delete_exit_states_for_symbol(sym)
     from .hlm_hedge_service_v1 import purge_sim_hedge_hlines_for_reset
 
     purged = purge_sim_hedge_hlines_for_reset(session, symbol=sym, hedge_setup_id=setup)
@@ -80,6 +84,10 @@ def sim_reset(session: Any, symbol: str, *, confirmed: bool) -> dict[str, Any]:
         "symbol": sym,
         "removed_sim_hedge_lines": purged["removed_count"],
         "removed_drawing_ids": purged["removed_drawing_ids"],
+        "removed_exit_state_rows": removed_exit_rows,
+        "cleanup_audit": {
+            "hedge_action_lines": len((snap["hlm"] or {}).get("lines") or []),
+        },
         "snapshot": snap,
     }
 

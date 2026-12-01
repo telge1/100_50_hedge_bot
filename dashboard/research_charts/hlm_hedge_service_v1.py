@@ -102,21 +102,16 @@ def is_protected_real_hedge_hline(meta: dict[str, Any]) -> bool:
 
 
 def should_purge_sim_hedge_hline(meta: dict[str, Any], *, hedge_setup_id: str, symbol: str) -> bool:
-    from .hlm_drawing_ownership_v1 import is_hlm_sim_metadata
-    from .hlm_manual_sim_lab_v1 import sim_setup_id
-
+    """SIM reset: drop every SIM hedge hline on this symbol (orphan setup_ids included)."""
+    del hedge_setup_id  # registry id kept for call-site stability; purge is symbol-scoped
+    del symbol
     if not is_hedge_hline_metadata(meta):
         return False
     if is_protected_real_hedge_hline(meta):
         return False
-    if not is_hlm_sim_metadata(meta):
-        return False
-    sym = str(symbol or "").upper()
-    sim_sid = sim_setup_id(hedge_setup_id, sym)
-    setup = str(meta.get("hedge_setup_id") or "").strip()
-    if setup and setup not in (hedge_setup_id, sim_sid):
-        return False
-    return True
+    from .hlm_drawing_ownership_v1 import is_hlm_sim_metadata
+
+    return is_hlm_sim_metadata(meta)
 
 
 def purge_sim_hedge_hlines_for_reset(session: Any, *, symbol: str, hedge_setup_id: str) -> dict[str, Any]:

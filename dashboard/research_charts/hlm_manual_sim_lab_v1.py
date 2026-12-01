@@ -215,6 +215,21 @@ def ensure_bundle(*, symbol: str, hedge_setup_id: str) -> SimLabBundle:
     return SimLabBundle(symbol=sym, hedge_setup_id=hedge_setup_id, sim_setup_id=sid)
 
 
+def purge_sim_lab_artifacts_for_symbol(symbol: str) -> int:
+    """Remove all manual-sim lab JSON/reset markers for a symbol (setup rotation orphans)."""
+    sym = symbol.upper()
+    n = 0
+    for path in _lab_dir().glob(f"{sym}_*"):
+        if path.suffix not in (".json", ".reset"):
+            continue
+        try:
+            path.unlink()
+            n += 1
+        except OSError:
+            continue
+    return n
+
+
 def reset_bundle(*, symbol: str, hedge_setup_id: str, mark_idle: bool = False) -> None:
     sid = sim_setup_id(hedge_setup_id, symbol)
     sym = symbol.upper()
