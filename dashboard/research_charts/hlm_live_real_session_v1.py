@@ -224,8 +224,23 @@ class HlmLiveRealSession:
             if not prep:
                 return {"ok": False, "error": "no_prepared_order", "live_line_ref": live_line_ref, "actual_exchange_writes": 0}
             line = resolve_preview_line(self.preview, live_line_ref=live_line_ref)
-            out = self.executor.submit_prepared_order(prep, symbol=self.symbol, setup_id=self.base_setup_id)
-            oid = (out.get("confirm") or {}).get("order_id")
+            doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
+            if doc.get("emergency_lock"):
+                return {"ok": False, "blocked": True, "reason": "emergency_lock", "actual_exchange_writes": 0}
+            from .hlm_live_real_fallback_v1 import real_submit_prepared_with_fallback
+
+            snap = exchange_snapshot_for_preview(self.preview, self._rebuild_body(body))
+            out = real_submit_prepared_with_fallback(
+                self.executor,
+                prep=prep,
+                symbol=self.symbol,
+                setup_id=self.base_setup_id,
+                live_setup_id=self.live_setup_id,
+                leg="long_tp",
+                long_qty=snap.long_qty,
+                short_qty=snap.short_qty,
+            )
+            oid = (out.get("confirm") or {}).get("order_id") or (out.get("placed") or {}).get("confirm", {}).get("order_id")
             if oid:
                 self._order_map[live_line_ref] = {
                     "order_id": str(oid),
@@ -330,6 +345,38 @@ class HlmLiveRealSession:
         )
         self._order_map.pop(live_line_ref, None)
         self._persist()
+        return out
+
+    def execute_exit_drag(self, *, leg: str, new_price: str) -> dict[str, Any]:
+        if not real_execution_armed():
+            plan = self.executor.execute_exit_drag(
+                symbol=self.symbol,
+                setup_id=self.base_setup_id,
+                leg=leg,
+                new_price=Decimal(str(new_price)),
+                long_qty=Decimal("0"),
+                short_qty=Decimal("0"),
+            )
+            return {"ok": False, "blocked": True, "prepare_only": True, "plan": plan, "actual_exchange_writes": 0}
+        rec = self.executor.reconcile_positions(symbol=self.symbol)
+        from .hlm_live_real_emergency_v1 import _qtys_from_reconcile
+
+        long_q, short_q = _qtys_from_reconcile(rec, symbol=self.symbol)
+        out = self.executor.execute_exit_drag(
+            symbol=self.symbol,
+            setup_id=self.base_setup_id,
+            leg=leg,
+            new_price=Decimal(str(new_price)),
+            long_qty=long_q,
+            short_qty=short_q,
+        )
+        doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
+        legs = dict(doc.get("exit_legs") or {})
+        legs[leg] = {"confirmed_price": str(new_price), "ws_confirmed": bool(out.get("ok")), "sync_status": "Active"}
+        doc["exit_legs"] = legs
+        doc["manual_exit_overrides"] = {**(doc.get("manual_exit_overrides") or {}), leg: str(new_price)}
+        save_real_session(doc, root=self.exec_root)
+        self._audit("exit_drag", setup_id=self.base_setup_id, leg=leg, price=new_price, result=out)
         return out
 
 

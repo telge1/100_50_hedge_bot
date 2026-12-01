@@ -291,7 +291,23 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
         st = sync_exit_levels(hlm_status(workspace, symbol=sym))
         if exit_orders_enabled():
             st = enrich_status_with_exit_orders(st, legs=(exit_kind,))
-        return {"success": True, "hlm": st, **workspace.snapshot()}
+        real_exit: dict | None = None
+        try:
+            from .hlm_live_store_v1 import live_setup_id_from_hedge
+            from .hlm_live_real_session_v1 import real_session_active
+            from .hlm_live_service_v1 import live_real_exit_drag
+
+            sid = live_setup_id_from_hedge(setup_id)
+            if real_session_active(sym, sid):
+                real_exit = live_real_exit_drag(
+                    {"symbol": sym, "live_setup_id": sid, "leg": exit_kind, "price": format(px, "f")}
+                )
+        except Exception:
+            real_exit = {"ok": False, "error": "real_exit_hook_failed"}
+        snap = workspace.snapshot()
+        if real_exit is not None:
+            snap = {**snap, "real_exit_drag": real_exit}
+        return {"success": True, "hlm": st, **snap}
     return workspace.snapshot()
 
 
