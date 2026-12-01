@@ -5976,8 +5976,15 @@
         });
       }
       wrap.querySelector(".trp-reset").addEventListener("click", function () {
-        const chart = api(pane);
-        if (chart && chart.resetView) chart.resetView();
+        void (async function () {
+          try {
+            await loadOverlays(pid);
+          } catch (err) {
+            /* overlay refresh optional — still center on candles */
+          }
+          const chart = api(pane);
+          if (chart && chart.resetView) chart.resetView();
+        })();
       });
       wrap.querySelector(".trp-fs").addEventListener("click", function (ev) {
         ev.preventDefault();
