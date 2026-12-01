@@ -140,7 +140,7 @@ def _bt_d12_latest_workspace_response(
 
 def build_router(*, require_auth: Callable, render_template: Callable) -> APIRouter:
     from . import hlm_dev_runtime_v1 as hlm_dev
-    from .hlm_live_gate_v1 import live_preview_enabled
+    from .hlm_live_gate_v1 import live_preview_enabled, mock_execution_enabled
 
     if hlm_dev.sim_mode_enabled():
         hlm_dev.warm_canonical_hlm_imports()
@@ -163,6 +163,7 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
                     "poll_interval_ms": POLL_INTERVAL_MS,
                     "hlm_sim_enabled": hlm_dev.sim_mode_enabled(),
                     "hlm_live_preview_enabled": live_preview_enabled(),
+                    "hlm_live_mock_execution_enabled": mock_execution_enabled(),
                 },
             )
         )
@@ -3519,6 +3520,36 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
 
         try:
             return live_mock_resume(body)
+        except HlmLivePreviewDisabled as exc:
+            return _error(403, "hlm_live_preview_disabled", str(exc))
+        except HlmLiveExecutionForbidden as exc:
+            return _error(403, "hlm_live_execution_forbidden", str(exc))
+
+    @router.post("/api/research/hlm/live/mock/line-add")
+    async def api_hlm_live_mock_line_add(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_live_gate_v1 import HlmLiveExecutionForbidden, HlmLivePreviewDisabled
+        from .hlm_live_service_v1 import live_mock_line_add
+
+        try:
+            return live_mock_line_add(body)
+        except HlmLivePreviewDisabled as exc:
+            return _error(403, "hlm_live_preview_disabled", str(exc))
+        except HlmLiveExecutionForbidden as exc:
+            return _error(403, "hlm_live_execution_forbidden", str(exc))
+
+    @router.post("/api/research/hlm/live/mock/line-delete")
+    async def api_hlm_live_mock_line_delete(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_live_gate_v1 import HlmLiveExecutionForbidden, HlmLivePreviewDisabled
+        from .hlm_live_service_v1 import live_mock_line_delete
+
+        try:
+            return live_mock_line_delete(body)
         except HlmLivePreviewDisabled as exc:
             return _error(403, "hlm_live_preview_disabled", str(exc))
         except HlmLiveExecutionForbidden as exc:

@@ -12,6 +12,7 @@
     <script>window.DASH_URL_PREFIX = {{ (dash_prefix or '')|tojson }};</script>
     <script>window.__RESEARCH_HLM_SIM_ENABLED = {{ (hlm_sim_enabled or false)|tojson }};</script>
     <script>window.__RESEARCH_HLM_LIVE_PREVIEW_ENABLED = {{ (hlm_live_preview_enabled or false)|tojson }};</script>
+    <script>window.__RESEARCH_HLM_MOCK_EXECUTION_ENABLED = {{ (hlm_live_mock_execution_enabled or false)|tojson }};</script>
     {% if dash_prefix %}
     <script src="{{ dp }}/static/js/research/dash_path_shim_v1.js?v=hlm-recovery02-v1"></script>
     {% endif %}
@@ -376,6 +377,15 @@
                             <button type="button" id="hlmLiveStartBtn" disabled title="Execution in P2 gesperrt">START REAL TRADING 🔒</button>
                         </div>
                         <ul id="hlmLiveOrderPlan" class="hlm-lines-list"></ul>
+                        <div class="hlm-live-mock-panel" id="hlmLiveMockPanel" hidden>
+                            <p class="hlm-muted hlm-section-hint">Mock Exchange (keine echten Orders) — START REAL bleibt gesperrt.</p>
+                            <div class="hlm-quick-grid hlm-sim-actions">
+                                <button type="button" id="hlmMockStartBtn">MOCK START</button>
+                                <button type="button" id="hlmMockStateBtn">Mock-Status</button>
+                                <button type="button" id="hlmMockFillNextBtn">Nächster Mock-Fill</button>
+                            </div>
+                            <ul id="hlmMockConfirmedOrders" class="hlm-lines-list"></ul>
+                        </div>
                     </section>
                     <section class="hlm-section">
                         <h3>Aktionslinien</h3>

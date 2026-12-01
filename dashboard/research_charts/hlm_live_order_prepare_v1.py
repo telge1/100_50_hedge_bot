@@ -28,6 +28,7 @@ def exchange_snapshot_for_preview(preview: dict[str, Any], body: dict[str, Any] 
         return snap
     long_q = payload.get("mock_long_qty")
     short_q = payload.get("mock_short_qty")
+    c25 = payload.get("mock_close_25_confirmed")
     return fixture_snapshot(
         symbol=sym,
         planned_q0=q0,
@@ -35,6 +36,7 @@ def exchange_snapshot_for_preview(preview: dict[str, Any], body: dict[str, Any] 
         long_qty=Decimal(str(long_q)) if long_q is not None else None,
         short_qty=Decimal(str(short_q)) if short_q is not None else None,
         open_orders=list(payload.get("mock_open_orders") or []),
+        hedge_close_25_fill_confirmed=c25 is True or str(c25).lower() == "true" or c25 == 1,
     )
 
 

@@ -41,6 +41,7 @@ class MockExchangeBook:
     short_avg: Decimal | None = None
     trading_stops: dict[str, dict[str, Any]] = field(default_factory=dict)
     reject_next_replacement: bool = False
+    hedge_close_25_fill_confirmed: bool = False
 
     def _assert_gate(self) -> None:
         require_mock_execution_enabled()
@@ -181,6 +182,8 @@ class MockExchangeBook:
         elif side == "Buy" and idx == 2:
             self._reduce_short(q, px)
         row["status"] = "Filled"
+        if str(row.get("hedge_action") or "") == "hedge_close_25":
+            self.hedge_close_25_fill_confirmed = True
         link = str(row.get("ws_order_link_id") or "")
         eid = new_exec_id()
         fast = {
@@ -263,6 +266,7 @@ class MockExchangeBook:
             "orders": self.orders,
             "trading_stops": self.trading_stops,
             "reject_next_replacement": self.reject_next_replacement,
+            "hedge_close_25_fill_confirmed": self.hedge_close_25_fill_confirmed,
         }
 
     @classmethod
@@ -277,4 +281,5 @@ class MockExchangeBook:
         book.orders = dict(raw.get("orders") or {})
         book.trading_stops = dict(raw.get("trading_stops") or {})
         book.reject_next_replacement = bool(raw.get("reject_next_replacement"))
+        book.hedge_close_25_fill_confirmed = bool(raw.get("hedge_close_25_fill_confirmed"))
         return book

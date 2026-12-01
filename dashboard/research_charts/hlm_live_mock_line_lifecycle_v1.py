@@ -20,6 +20,7 @@ def add_action_line(
     trigger_direction: str,
     mock_long_qty: Decimal,
     mock_short_qty: Decimal,
+    mock_close_25_confirmed: bool = False,
 ) -> dict[str, Any]:
     require_mock_execution_enabled()
     assert_live_execution_locked()
@@ -40,6 +41,7 @@ def add_action_line(
             "readiness_variant": "B",
             "mock_long_qty": mock_long_qty,
             "mock_short_qty": mock_short_qty,
+            "mock_close_25_confirmed": mock_close_25_confirmed,
         },
     )
     return {"ok": True, "line": line, "preview_revision": preview["revision"]}
@@ -53,6 +55,7 @@ def delete_action_line(
     order_id: str | None,
     mock_long_qty: Decimal,
     mock_short_qty: Decimal,
+    mock_close_25_confirmed: bool = False,
 ) -> dict[str, Any]:
     require_mock_execution_enabled()
     assert_live_execution_locked()
@@ -78,6 +81,7 @@ def delete_action_line(
             "readiness_variant": "B",
             "mock_long_qty": mock_long_qty,
             "mock_short_qty": mock_short_qty,
+            "mock_close_25_confirmed": mock_close_25_confirmed,
         },
     )
     return {

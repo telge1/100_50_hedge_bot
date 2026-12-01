@@ -37,6 +37,8 @@ HLM_PATHS = {
     "/api/research/hlm/live/mock/exit-drag-cr",
     "/api/research/hlm/live/mock/pause",
     "/api/research/hlm/live/mock/resume",
+    "/api/research/hlm/live/mock/line-add",
+    "/api/research/hlm/live/mock/line-delete",
 }
 
 

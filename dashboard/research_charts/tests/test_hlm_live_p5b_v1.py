@@ -78,13 +78,29 @@ def test_two_stage_close_50_25_0(p5b_env):
     )
     sess.fill_order(h["order_id"], price="0.09")
     assert sess.book.short_qty == Decimal("50")
-    rebuild_order_preparation(sess.preview, body={"readiness_variant": "B", "mock_long_qty": sess.book.long_qty, "mock_short_qty": sess.book.short_qty})
+    rebuild_order_preparation(
+        sess.preview,
+        body={
+            "readiness_variant": "B",
+            "mock_long_qty": sess.book.long_qty,
+            "mock_short_qty": sess.book.short_qty,
+            "mock_close_25_confirmed": sess.book.hedge_close_25_fill_confirmed,
+        },
+    )
     c25 = next(p for p in sess.preview["prepared_orders"] if p["action"] == "hedge_close_25")
     assert c25.get("ok")
     oid = sess.book.place_prepared(c25, hedge_action="hedge_close_25")["order_id"]
     sess.fill_order(oid, price="0.08")
     assert sess.book.short_qty == Decimal("25")
-    rebuild_order_preparation(sess.preview, body={"readiness_variant": "B", "mock_long_qty": sess.book.long_qty, "mock_short_qty": sess.book.short_qty})
+    rebuild_order_preparation(
+        sess.preview,
+        body={
+            "readiness_variant": "B",
+            "mock_long_qty": sess.book.long_qty,
+            "mock_short_qty": sess.book.short_qty,
+            "mock_close_25_confirmed": sess.book.hedge_close_25_fill_confirmed,
+        },
+    )
     crest = next(p for p in sess.preview["prepared_orders"] if p["action"] == "hedge_close_rest")
     assert crest.get("ok")
     roid = sess.book.place_prepared(crest, hedge_action="hedge_close_rest")["order_id"]

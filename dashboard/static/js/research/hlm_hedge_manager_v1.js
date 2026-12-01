@@ -770,6 +770,53 @@
     return window.__RESEARCH_HLM_LIVE_PREVIEW_ENABLED === true;
   }
 
+  function mockExecutionEnabled() {
+    return window.__RESEARCH_HLM_MOCK_EXECUTION_ENABLED === true;
+  }
+
+  function renderMockConfirmedOrders(payload) {
+    const ul = $("hlmMockConfirmedOrders");
+    if (!ul) return;
+    ul.innerHTML = "";
+    const rows = (payload && payload.mock_orders) || [];
+    const stops = (payload && payload.trading_stops) || {};
+    rows.forEach(function (row) {
+      const li = document.createElement("li");
+      li.className = "hlm-line-row";
+      li.textContent =
+        (row.hedge_action || row.side || "order") +
+        " · " +
+        (row.status || "?") +
+        " · qty " +
+        (row.qty || "—") +
+        " · px " +
+        (row.price || "—") +
+        " · #" +
+        (row.order_id || "").slice(0, 8);
+      ul.appendChild(li);
+    });
+    Object.keys(stops).forEach(function (leg) {
+      const ts = stops[leg] || {};
+      const li = document.createElement("li");
+      li.className = "hlm-line-row";
+      li.textContent =
+        "trading_stop " + leg + " · " + (ts.status || "Active") + " · px " + (ts.price || ts.trigger_price || "—");
+      ul.appendChild(li);
+    });
+    if (!rows.length && !Object.keys(stops).length) {
+      const li = document.createElement("li");
+      li.textContent = "Keine bestätigten Mock-Orders";
+      ul.appendChild(li);
+    }
+  }
+
+  async function refreshMockState(sym) {
+    if (!mockExecutionEnabled() || !livePreviewEnabled()) return;
+    const body = await sendJson("/api/research/hlm/live/mock/state", "POST", { symbol: sym || focusSymbol() });
+    if (body.ok) renderMockConfirmedOrders(body);
+    return body;
+  }
+
   function renderLiveOrderPlan(rows, prepared) {
     const ul = $("hlmLiveOrderPlan");
     if (!ul) return;
@@ -835,6 +882,9 @@
       startBtn.disabled = true;
       startBtn.title = "LIVE execution gesperrt (P2)";
     }
+    const mockPanel = $("hlmLiveMockPanel");
+    if (mockPanel) mockPanel.hidden = !mockExecutionEnabled();
+    if (mockExecutionEnabled()) refreshMockState(focusSymbol());
   }
 
   async function refreshLivePreview(sym) {
@@ -902,12 +952,67 @@
     refreshLivePreview(focusSymbol());
   }
 
+  function bindLiveMock() {
+    if (!livePreviewEnabled() || !mockExecutionEnabled()) return;
+    const mockStart = $("hlmMockStartBtn");
+    const mockState = $("hlmMockStateBtn");
+    const mockFill = $("hlmMockFillNextBtn");
+    if (mockStart) {
+      mockStart.addEventListener("click", async function () {
+        const sym = focusSymbol();
+        const body = await sendJson("/api/research/hlm/live/mock/start", "POST", { symbol: sym, readiness_variant: "B" });
+        if (body.ok) {
+          window.__HLM_MOCK_LAST_ORDER_IDS = (body.placed_orders || []).map(function (p) {
+            return p.order_id;
+          });
+          if (window.__researchSetStatus) {
+            window.__researchSetStatus("MOCK START · writes " + (body.mock_write_count || 0), "ok");
+          }
+          await refreshMockState(sym);
+        } else {
+          reportHlmFailure("MOCK START", body, body.http_status);
+        }
+      });
+    }
+    if (mockState) {
+      mockState.addEventListener("click", async function () {
+        await refreshMockState(focusSymbol());
+      });
+    }
+    if (mockFill) {
+      mockFill.addEventListener("click", async function () {
+        const sym = focusSymbol();
+        await refreshMockState(sym);
+        const state = await sendJson("/api/research/hlm/live/mock/state", "POST", { symbol: sym });
+        const pending = (state.mock_orders || []).find(function (o) {
+          return o.status === "New" || o.status === "Created";
+        });
+        const oid =
+          (pending && pending.order_id) ||
+          (window.__HLM_MOCK_LAST_ORDER_IDS && window.__HLM_MOCK_LAST_ORDER_IDS[0]);
+        if (!oid) {
+          if (window.__researchSetStatus) window.__researchSetStatus("Keine offene Mock-Order zum Fill", "info");
+          return;
+        }
+        const fill = await sendJson("/api/research/hlm/live/mock/fill", "POST", { symbol: sym, order_id: oid });
+        if (fill.ok) {
+          if (window.__researchSetStatus) window.__researchSetStatus("Mock-Fill bestätigt", "ok");
+          await refreshLivePreview(sym);
+          await refreshMockState(sym);
+        } else {
+          reportHlmFailure("MOCK FILL", fill, fill.http_status);
+        }
+      });
+    }
+  }
+
   function init() {
     bindDrag();
     bindResize();
     bindChrome();
     bindSimLab();
     bindLivePreview();
+    bindLiveMock();
     const sym = focusSymbol();
     loadStatus(sym).then(function (data) {
       if (!data) return;

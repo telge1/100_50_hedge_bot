@@ -58,11 +58,21 @@ class LiveMockSession:
         except OSError:
             pass
 
+    def _mock_rebuild_body(self, **extra: Any) -> dict[str, Any]:
+        body = {
+            "readiness_variant": "B",
+            "mock_long_qty": self.book.long_qty,
+            "mock_short_qty": self.book.short_qty,
+            "mock_close_25_confirmed": self.book.hedge_close_25_fill_confirmed,
+        }
+        body.update(extra)
+        return body
+
     def start_mock(self, *, body: dict[str, Any] | None = None) -> dict[str, Any]:
         from .hlm_live_conditional_prepare_v1 import prepare_main_long_open
 
         with serialized_setup(self.symbol, self.live_setup_id):
-            body = body or {"readiness_variant": "B"}
+            body = self._mock_rebuild_body(**(body or {}))
             rebuild_order_preparation(self.preview, body=body)
             placed: list[dict[str, Any]] = []
             strat = self.preview.get("strategy") or {}
@@ -147,14 +157,7 @@ class LiveMockSession:
             )
             old = Decimal(str(line.get("trigger_price_exchange") or "0"))
             new_px = Decimal(str(new_trigger))
-            snap = exchange_snapshot_for_preview(
-                self.preview,
-                {
-                    "mock_long_qty": self.book.long_qty,
-                    "mock_short_qty": self.book.short_qty,
-                    "readiness_variant": "B",
-                },
-            )
+            snap = exchange_snapshot_for_preview(self.preview, self._mock_rebuild_body())
             plan = prepare_hedge_line_cancel_replace(
                 preview=self.preview,
                 line=line,
@@ -185,14 +188,7 @@ class LiveMockSession:
                     return {"ok": False, "error": cancel.get("error"), "plan": plan}
             line["trigger_price_exchange"] = format(new_px, "f")
             self.preview["revision"] = int(self.preview.get("revision") or 0) + 1
-            rebuild_order_preparation(
-                self.preview,
-                body={
-                    "readiness_variant": "B",
-                    "mock_long_qty": self.book.long_qty,
-                    "mock_short_qty": self.book.short_qty,
-                },
-            )
+            rebuild_order_preparation(self.preview, body=self._mock_rebuild_body())
             rep = None
             for prep in self.preview.get("prepared_orders") or []:
                 if prep.get("live_line_ref") == line.get("live_line_ref") and prep.get("ok"):
@@ -325,6 +321,7 @@ class LiveMockSession:
                 trigger_direction=trigger_direction,
                 mock_long_qty=self.book.long_qty,
                 mock_short_qty=self.book.short_qty,
+                mock_close_25_confirmed=self.book.hedge_close_25_fill_confirmed,
             )
             self._persist()
             return out
@@ -340,6 +337,7 @@ class LiveMockSession:
                 order_id=order_id,
                 mock_long_qty=self.book.long_qty,
                 mock_short_qty=self.book.short_qty,
+                mock_close_25_confirmed=self.book.hedge_close_25_fill_confirmed,
             )
             self._persist()
             return out

@@ -24,6 +24,7 @@ class LiveExchangeSnapshot:
     open_orders: list[dict[str, Any]]
     reserved_short_qty: Decimal = Decimal("0")
     reserved_long_qty: Decimal = Decimal("0")
+    hedge_close_25_fill_confirmed: bool = False
 
     @property
     def effective_short_qty(self) -> Decimal:
@@ -41,6 +42,7 @@ class LiveExchangeSnapshot:
             "planned_q0": format(self.planned_q0, "f"),
             "open_orders_count": len(self.open_orders),
             "reserved_short_qty": format(self.reserved_short_qty, "f"),
+            "hedge_close_25_fill_confirmed": self.hedge_close_25_fill_confirmed,
         }
 
 
@@ -63,6 +65,7 @@ def snapshot_from_dict(payload: dict[str, Any], *, symbol: str, planned_q0: Deci
         open_orders=list(payload.get("open_orders") or []),
         reserved_short_qty=_dec(payload.get("reserved_short_qty")),
         reserved_long_qty=_dec(payload.get("reserved_long_qty")),
+        hedge_close_25_fill_confirmed=bool(payload.get("hedge_close_25_fill_confirmed")),
     )
 
 
@@ -74,6 +77,7 @@ def fixture_snapshot(
     long_qty: Decimal | None = None,
     short_qty: Decimal | None = None,
     open_orders: list[dict[str, Any]] | None = None,
+    hedge_close_25_fill_confirmed: bool = False,
 ) -> LiveExchangeSnapshot:
     v = variant.upper()
     lq = Decimal("0") if long_qty is None else long_qty
@@ -92,6 +96,7 @@ def fixture_snapshot(
         short_avg=None,
         planned_q0=planned_q0,
         open_orders=list(open_orders or []),
+        hedge_close_25_fill_confirmed=hedge_close_25_fill_confirmed,
     )
 
 

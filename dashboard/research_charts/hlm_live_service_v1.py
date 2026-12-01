@@ -299,14 +299,70 @@ def live_mock_resume(body: dict[str, Any]) -> dict[str, Any]:
 def live_mock_state(body: dict[str, Any]) -> dict[str, Any]:
     from .hlm_live_execution_store_v1 import load_session, resolve_mock_exec_dir
     from .hlm_live_gate_v1 import require_mock_execution_enabled
+    from .hlm_live_mock_session_v1 import open_mock_session
 
     require_live_preview_enabled()
     require_mock_execution_enabled()
     sym = str(body.get("symbol") or "").upper()
     sid = resolve_live_setup_id(body, sym)
+    sess = open_mock_session(sym, sid)
+    orders: list[dict[str, Any]] = []
+    for oid, row in (sess.book.orders or {}).items():
+        body_row = row.get("body") if isinstance(row.get("body"), dict) else {}
+        orders.append(
+            {
+                "order_id": oid,
+                "status": row.get("status"),
+                "hedge_action": row.get("hedge_action"),
+                "side": row.get("side"),
+                "qty": row.get("qty") or body_row.get("qty"),
+                "price": body_row.get("triggerPrice") or body_row.get("price"),
+                "order_link_id": row.get("ws_order_link_id"),
+            }
+        )
     return {
         "ok": True,
+        "mock_armed": True,
+        "execution_locked": True,
         "session": load_session(sym, sid, root=resolve_mock_exec_dir()),
         "preview": load_preview(sym, sid, root=preview_root()),
+        "book": sess.book.snapshot(),
+        "mock_orders": orders,
+        "trading_stops": {
+            k: v for k, v in sess.book.trading_stops.items() if v.get("status") == "Active"
+        },
+        "emergency_lock": sess.emergency_lock,
+        "mock_write_count": sess.book.mock_write_count,
         "actual_exchange_writes": 0,
     }
+
+
+def live_mock_line_add(body: dict[str, Any]) -> dict[str, Any]:
+    from .hlm_live_gate_v1 import require_mock_execution_enabled
+    from .hlm_live_mock_session_v1 import open_mock_session
+
+    require_live_preview_enabled()
+    require_mock_execution_enabled()
+    sym = str(body.get("symbol") or "").upper()
+    sid = resolve_live_setup_id(body, sym)
+    sess = open_mock_session(sym, sid)
+    return sess.add_action_line(
+        hedge_action=str(body.get("hedge_action") or ""),
+        trigger_price=str(body.get("trigger_price") or ""),
+        trigger_direction=str(body.get("trigger_direction") or "down"),
+    )
+
+
+def live_mock_line_delete(body: dict[str, Any]) -> dict[str, Any]:
+    from .hlm_live_gate_v1 import require_mock_execution_enabled
+    from .hlm_live_mock_session_v1 import open_mock_session
+
+    require_live_preview_enabled()
+    require_mock_execution_enabled()
+    sym = str(body.get("symbol") or "").upper()
+    sid = resolve_live_setup_id(body, sym)
+    sess = open_mock_session(sym, sid)
+    return sess.delete_action_line(
+        live_line_ref=str(body.get("live_line_ref") or ""),
+        order_id=str(body.get("order_id") or "") or None,
+    )

@@ -103,6 +103,8 @@ def resolve_action_qty(
             return QtyResolution(False, Decimal("0"), "close_rest", error="no_short")
         if short >= half:
             return QtyResolution(False, Decimal("0"), "close_rest", error="first_close_25_required")
+        if not snap.hedge_close_25_fill_confirmed:
+            return QtyResolution(False, Decimal("0"), "close_rest", error="first_close_25_required")
         if trigger_direction != DIRECTION_UP:
             return QtyResolution(False, Decimal("0"), "close_rest", error="close_rest_requires_up_trigger")
         return QtyResolution(True, round_qty(short, step=step), "remaining_short", blockers=["F0F"])
