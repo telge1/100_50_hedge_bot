@@ -29,6 +29,7 @@
     HYPEUSDT: 1,
     ZECUSDT: 1,
     QNTUSDT: 1,
+    BTCUSDT: 1,
   };
   /** Viewer API release matrix (no silent fallbacks). */
   const RELEASED_VIEWER_SCOPES = [
@@ -745,7 +746,8 @@
       s === "LITUSDT" ||
       s === "HYPEUSDT" ||
       s === "ZECUSDT" ||
-      s === "QNTUSDT"
+      s === "QNTUSDT" ||
+      s === "BTCUSDT"
     ) {
       return "/api/research/multicoin-5m-pd1-viewer-bounds?symbol=" + encodeURIComponent(s);
     }

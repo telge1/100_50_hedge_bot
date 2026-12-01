@@ -19,6 +19,7 @@ MC6A_LIT_FULL_LINE = "historical_mixed_frozen_lit_mc6a_full_2026_v1_5mpd1"
 MC6A_HYPE_FULL_LINE = "historical_mixed_frozen_hype_mc6a_full_2026_v1_5mpd1"
 MC7A_ZEC_FULL_LINE = "historical_mixed_frozen_zec_mc7a_full_2026_v1_5mpd1"
 MC7A_QNT_FULL_LINE = "historical_mixed_frozen_qnt_mc7a_full_2026_v1_5mpd1"
+MC8A_BTC_FULL_LINE = "historical_mixed_frozen_btc_mc8a_full_2026_v1_5mpd1"
 
 # Production DOGE 5m PD1 line — never write from multi-coin runner unless symbol=DOGEUSDT + explicit opt-in.
 DOGE_PROTECTED_5M_PD1_LINE = "historical_mixed_frozen_doge_apr_sep_2026_v1_5mpd1_v1"
@@ -44,6 +45,7 @@ MC5E_5M_PD1_VIEWER_SYMBOLS: tuple[str, ...] = MC4_LIVE_SYMBOLS + (
     "HYPEUSDT",
     "ZECUSDT",
     "QNTUSDT",
+    "BTCUSDT",
 )
 
 # First 1m candle in ClickHouse (post-MC1); rolling 4-month start derives from these.
@@ -58,6 +60,7 @@ _SYMBOL_DATA_EARLIEST_UTC: dict[str, str] = {
     "HYPEUSDT": "2025-12-11",  # shared research floor; Bybit lists earlier
     "ZECUSDT": "2025-12-11",  # Bybit linear launch 2021-11-24; CH floor matches the collector
     "QNTUSDT": "2026-01-01",  # Bybit linear launch 2023-06-19; MC7A backfill floor
+    "BTCUSDT": "2026-01-01",  # MC8A lookback floor; 5m publishes from 2026-05-01
 }
 
 # One dedicated publish line per symbol (MC3A prep; no CH data until MC3B replay).
@@ -72,6 +75,7 @@ _SYMBOL_5M_PD1_PIPELINE_LINE: dict[str, str] = {
     "HYPEUSDT": MC6A_HYPE_FULL_LINE,
     "ZECUSDT": MC7A_ZEC_FULL_LINE,
     "QNTUSDT": MC7A_QNT_FULL_LINE,
+    "BTCUSDT": MC8A_BTC_FULL_LINE,
 }
 
 

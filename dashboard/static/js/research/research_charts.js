@@ -29,6 +29,7 @@
   const DEFAULT_TFS_MULTI = { "pane-0": "5m", "pane-1": "5m", "pane-2": "5m", "pane-3": "5m" };
   const MC4_5M_PD1_SYMBOLS = { DOGEUSDT: 1, SOLUSDT: 1, BNBUSDT: 1 };
   const POOL_DATA_SYMBOLS = {
+    BTCUSDT: 1,
     BNBUSDT: 1,
     DOGEUSDT: 1,
     HYPEUSDT: 1,
