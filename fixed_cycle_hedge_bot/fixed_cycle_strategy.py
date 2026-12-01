@@ -26464,7 +26464,12 @@ class FixedCycleHedgeStrategy(HedgeStrategy):
         canceled = False
         if order_manager and symbol:
             try:
-                canceled = order_manager.cancel_all_orders(symbol=symbol, category=category)
+                from fixed_cycle_hedge_bot.order_cancel_scope_v1 import cancel_symbol_orders_for_bot_safety
+
+                out = cancel_symbol_orders_for_bot_safety(
+                    order_manager, symbol=symbol, category=category
+                )
+                canceled = out if isinstance(out, bool) else bool(out.get("ok"))
             except Exception as exc:
                 logger.warning(
                     "exit_cancel_all_failed",
@@ -27146,7 +27151,12 @@ class FixedCycleHedgeStrategy(HedgeStrategy):
 
         if order_manager and symbol:
             try:
-                cancel_success = order_manager.cancel_all_orders(symbol=symbol, category=category)
+                from fixed_cycle_hedge_bot.order_cancel_scope_v1 import cancel_symbol_orders_for_bot_safety
+
+                out = cancel_symbol_orders_for_bot_safety(
+                    order_manager, symbol=symbol, category=category
+                )
+                cancel_success = out if isinstance(out, bool) else bool(out.get("ok"))
             except Exception as exc:
                 logger.warning(
                     "post_exit_cleanup_cancel_failed",

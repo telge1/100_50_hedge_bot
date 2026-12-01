@@ -1,0 +1,211 @@
+"""SIM configuration → LIVE preview document (no sim fills)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from .hlm_hedge_schema_v1 import HEDGE_ACTIONS, HlmHedgeValidationError, is_hedge_hline_metadata
+from .hlm_instrument_precision_v1 import round_trade_price
+from .hlm_live_order_plan_v1 import build_order_plan_rows
+from .hlm_live_readiness_v1 import build_readiness
+from .hlm_live_store_v1 import (
+    PREVIEW_VERSION,
+    _utc,
+    load_preview,
+    new_live_line_ref,
+    new_preview_id,
+    preview_path,
+    save_preview,
+    sim_ledger_path,
+    live_setup_id_from_hedge,
+)
+from .hlm_manual_sim_lab_v1 import ensure_bundle
+from .hlm_setup_registry_v1 import setup_id_for_symbol
+
+
+def _sha256_file(path) -> str | None:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def collect_sim_hlines(session: Any, symbol: str) -> list[dict[str, Any]]:
+    sym = symbol.upper()
+    out: list[dict[str, Any]] = []
+    for d in session.drawings.get_drawings(sym, include_hidden=True):
+        if d.drawing_type != "hline":
+            continue
+        meta = dict(d.metadata or {})
+        if not is_hedge_hline_metadata(meta):
+            continue
+        action = str(meta.get("hedge_action") or "")
+        if action not in HEDGE_ACTIONS or action == "main_long_open":
+            continue
+        did = d.drawing_id
+        out.append(
+            {
+                "sim_drawing_id": did,
+                "price": float(d.price) if d.price is not None else None,
+                "hedge_action": action,
+                "trigger_direction": str(meta.get("trigger_direction") or ""),
+                "hlm_repeat_pair": bool(meta.get("hlm_repeat_pair")),
+                "owner": str(meta.get("owner") or ""),
+            }
+        )
+    return out
+
+
+def _parse_planned_qty(body: dict[str, Any], bundle_qty: Decimal | None) -> Decimal:
+    raw = body.get("planned_long_qty")
+    if raw is not None:
+        try:
+            q = Decimal(str(raw))
+        except (InvalidOperation, ValueError) as exc:
+            raise HlmHedgeValidationError("invalid planned_long_qty") from exc
+        if q <= 0:
+            raise HlmHedgeValidationError("planned_long_qty must be positive")
+        return q
+    if bundle_qty is not None and bundle_qty > 0:
+        return bundle_qty
+    raise HlmHedgeValidationError("planned_long_qty required (not inferred from sim remaining size alone)")
+
+
+def prepare_live_preview(
+    session: Any,
+    body: dict[str, Any],
+    *,
+    preview_root,
+) -> dict[str, Any]:
+    sym = str(body.get("symbol") or "").upper()
+    if not sym:
+        raise HlmHedgeValidationError("symbol required")
+    raw_setup = str(body.get("hedge_setup_id") or setup_id_for_symbol(sym) or f"hlm-{sym.lower()}")
+    base_setup = raw_setup.replace("-live", "").replace("-manual-sim", "").strip()
+    live_setup_id = live_setup_id_from_hedge(base_setup)
+    force = bool(body.get("force_refresh"))
+
+    existing = load_preview(sym, live_setup_id, root=preview_root)
+    if existing and not force:
+        if str(existing.get("status")) == "PREVIEW" and int(existing.get("revision") or 0) >= 1:
+            return {
+                "ok": True,
+                "idempotent": True,
+                "preview": existing,
+            }
+
+    bundle = ensure_bundle(symbol=sym, hedge_setup_id=base_setup)
+
+    sim_path = sim_ledger_path(bundle.sim_setup_id, sym)
+    sim_sha = _sha256_file(sim_path)
+
+    planned_qty = _parse_planned_qty(body, bundle.accounting.original_main_position_qty)
+    if bundle.fills:
+        pass  # sim history allowed; we do not copy fill content
+
+    entry_type = str(body.get("entry_type") or "Market").strip()
+    limit_px = body.get("limit_price")
+
+    lines_raw = collect_sim_hlines(session, sym)
+    if not lines_raw:
+        raise HlmHedgeValidationError("no hedge action hlines for symbol")
+
+    action_lines: list[dict[str, Any]] = []
+    for row in lines_raw:
+        px_raw = row["price"]
+        if px_raw is None:
+            raise HlmHedgeValidationError(f"missing price on {row['sim_drawing_id']}")
+        px_ex = round_trade_price(sym, Decimal(str(px_raw)))
+        action_lines.append(
+            {
+                "live_line_ref": new_live_line_ref(),
+                "sim_drawing_id": row["sim_drawing_id"],
+                "hedge_action": row["hedge_action"],
+                "trigger_direction": row["trigger_direction"],
+                "trigger_price_raw": format(Decimal(str(px_raw)), "f"),
+                "trigger_price_exchange": format(px_ex, "f"),
+                "hlm_repeat_pair": row["hlm_repeat_pair"],
+                "ownership": "HLM_LIVE_PREVIEW",
+            }
+        )
+
+    rev = 1
+    if existing:
+        rev = int(existing.get("revision") or 0) + 1
+
+    readiness = build_readiness(
+        symbol=sym,
+        planned_long_qty=planned_qty,
+        variant=str(body.get("readiness_variant") or "A"),
+    )
+
+    from .hlm_live_v1_policy_v1 import v1_user_policy_enabled
+
+    blockers = [
+        "F0F_REPEAT_PAIR_SAFETY",
+        "MASTER_PLAN_PARTIAL_TP_SL",
+        "START_STOP_SEMANTICS",
+        "LIVE_EXECUTION_LOCKED_P2",
+    ]
+    if not v1_user_policy_enabled():
+        blockers.insert(1, "F0G_SHORT_SL_TICK")
+        blockers.insert(2, "KI-003_CLOSE_REST")
+    else:
+        blockers.append("DL-V1-007_TICK_DL007_NOT_F0G")
+        blockers.append("FUNDING_IGNORED_V1")
+
+    order_plan = build_order_plan_rows(action_lines=action_lines, planned_long_qty=planned_qty)
+
+    from .hlm_live_rules_v1 import DYNAMIC_EXIT_RULES
+
+    doc: dict[str, Any] = {
+        "preview_version": PREVIEW_VERSION,
+        "preview_id": new_preview_id(),
+        "live_setup_id": live_setup_id,
+        "sim_setup_id": bundle.sim_setup_id,
+        "hedge_setup_id": base_setup,
+        "symbol": sym,
+        "revision": rev,
+        "status": "PREVIEW",
+        "live_armed": False,
+        "execution_locked": True,
+        "bias": "LONG",
+        "strategy": {
+            "planned_long_qty": format(planned_qty, "f"),
+            "entry_type": entry_type,
+            "limit_price": str(limit_px) if limit_px is not None else None,
+            "max_hedge_pct": 50,
+        },
+        "source_sim_ref": {
+            "sim_ledger_path": str(sim_path),
+            "sim_ledger_sha256": sim_sha,
+            "transfer_at": _utc(),
+            "sim_fill_count": len(bundle.fills),
+            "note": "sim fills not copied",
+        },
+        "action_lines": action_lines,
+        "order_plan": order_plan,
+        "readiness": readiness,
+        "safety_blockers": blockers,
+        "dynamic_exit_rules": DYNAMIC_EXIT_RULES,
+        "drawing_refs": {
+            "sim_unchanged": True,
+            "ownership_live_preview": "HLM_LIVE_PREVIEW",
+            "mapping": "server_side_action_lines",
+        },
+        "exchange_writes": 0,
+    }
+
+    from .hlm_live_order_prepare_v1 import rebuild_order_preparation
+
+    rebuild_order_preparation(doc, body=body)
+    path = save_preview(doc, root=preview_root)
+    return {
+        "ok": True,
+        "idempotent": False,
+        "preview": doc,
+        "preview_path": str(path),
+    }

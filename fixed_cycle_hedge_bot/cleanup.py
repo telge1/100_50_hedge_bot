@@ -89,7 +89,9 @@ def cleanup_all_strategy_orders_and_verify(
         )
 
     for attempt in range(1, max_attempts + 1):
-        order_manager.cancel_all_orders(symbol=symbol, category=category)
+        from fixed_cycle_hedge_bot.order_cancel_scope_v1 import cancel_symbol_orders_for_bot_safety
+
+        cancel_symbol_orders_for_bot_safety(order_manager, symbol=symbol, category=category)
         logger.info(
             "fixed_cycle_exchange_cleanup_cancel_requested",
             extra={"symbol": symbol, "category": category, "attempt": attempt},

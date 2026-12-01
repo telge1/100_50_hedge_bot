@@ -1,0 +1,46 @@
+"""P6 REAL execution gate — dual consent, default fail-closed (no exchange writes)."""
+
+from __future__ import annotations
+
+import os
+
+from .hlm_live_gate_v1 import HlmLiveExecutionForbidden
+
+
+def real_user_armed() -> bool:
+    return os.environ.get("HLM_LIVE_USER_REAL_ARMED", "").strip() == "1"
+
+
+def real_writes_enabled() -> bool:
+    return os.environ.get("HLM_LIVE_REAL_WRITES", "").strip() == "1"
+
+
+def real_execution_armed() -> bool:
+    """Both env flags required before any Bybit submit."""
+    return real_user_armed() and real_writes_enabled()
+
+
+def assert_p6_exchange_writes_forbidden() -> None:
+    if real_execution_armed():
+        return
+    raise HlmLiveExecutionForbidden(
+        "P6: real Bybit writes disabled — set HLM_LIVE_USER_REAL_ARMED=1 and HLM_LIVE_REAL_WRITES=1"
+    )
+
+
+def start_real_blocked_payload(*, symbol: str, setup_id: str, preview_valid: bool, plan: dict | None = None) -> dict:
+    return {
+        "ok": False,
+        "blocked": True,
+        "action": "start_real_trading",
+        "symbol": symbol.upper(),
+        "live_setup_id": setup_id,
+        "execution_locked": True,
+        "preview_valid": preview_valid,
+        "live_armed": False,
+        "real_armed": real_execution_armed(),
+        "message": "REAL execution locked — preflight + user consent required",
+        "execution_plan": plan,
+        "exchange_writes": 0,
+        "actual_exchange_writes": 0,
+    }
