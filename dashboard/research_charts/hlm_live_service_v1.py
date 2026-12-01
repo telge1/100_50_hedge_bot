@@ -165,13 +165,29 @@ def live_discard(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def live_drag(session: Any, body: dict[str, Any]) -> dict[str, Any]:
+    from .hlm_live_p6_real_gate_v1 import real_execution_armed
+    from .hlm_live_real_session_v1 import HlmLiveRealSession, real_session_active
+
     require_live_preview_enabled()
     sym = str(body.get("symbol") or "").upper()
     sid = resolve_live_setup_id(body, sym)
     preview = load_preview(sym, sid, root=preview_root())
     if not preview:
         raise HlmHedgeValidationError("no live preview")
-    return preview_drag_update_price(session, preview, body, preview_root=preview_root())
+    out = preview_drag_update_price(session, preview, body, preview_root=preview_root())
+    if real_execution_armed() and real_session_active(sym, sid):
+        line = out.get("updated_line") or {}
+        sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
+        cr = sess.execute_hedge_line_cr(
+            line_ref=str(line.get("live_line_ref") or "") or None,
+            sim_drawing_id=str(line.get("sim_drawing_id") or "") or None,
+            new_trigger=str(line.get("trigger_price_exchange") or body.get("trigger_price") or ""),
+            existing_order_id=str(body.get("order_id") or "") or None,
+            body=body,
+        )
+        out["real_cancel_replace"] = cr
+        out["actual_exchange_writes"] = int(cr.get("actual_exchange_writes") or 0)
+    return out
 
 
 def live_reprepare_orders(body: dict[str, Any]) -> dict[str, Any]:
@@ -188,8 +204,13 @@ def live_reprepare_orders(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def live_start(body: dict[str, Any]) -> dict[str, Any]:
-    from .hlm_live_p6_real_gate_v1 import start_real_blocked_payload
+    from .hlm_live_p6_real_gate_v1 import (
+        real_execution_armed,
+        start_real_blocked_payload,
+        start_real_success_payload,
+    )
     from .hlm_live_real_bridge_v1 import HlmLiveRealBridge
+    from .hlm_live_real_session_v1 import HlmLiveRealSession
 
     require_live_preview_enabled()
     sym = str(body.get("symbol") or "").upper()
@@ -205,6 +226,15 @@ def live_start(body: dict[str, Any]) -> dict[str, Any]:
         return start_real_blocked_payload(
             symbol=sym, setup_id=sid, preview_valid=validation["valid"], plan=plan
         ) | {"gate_error": str(exc)}
+    if real_execution_armed() and validation.get("valid"):
+        sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
+        session_out = sess.execute_start(body=body)
+        if session_out.get("ok"):
+            return start_real_success_payload(symbol=sym, setup_id=sid, session=session_out)
+        return {
+            **start_real_blocked_payload(symbol=sym, setup_id=sid, preview_valid=True, plan=plan),
+            "real_start_error": session_out,
+        }
     return start_real_blocked_payload(
         symbol=sym, setup_id=sid, preview_valid=validation["valid"], plan=plan
     )
@@ -214,18 +244,120 @@ def live_status_payload() -> dict[str, Any]:
     from .hlm_live_gate_v1 import mock_execution_enabled
     from .hlm_live_p6_real_gate_v1 import real_execution_armed, real_user_armed, real_writes_enabled
 
+    real_start_allowed = live_preview_enabled() and real_execution_armed()
     return {
         "ok": True,
         "live_preview_enabled": live_preview_enabled(),
         "mock_execution_enabled": mock_execution_enabled(),
-        "execution_locked": True,
-        "live_armed": False,
+        "execution_locked": not real_start_allowed,
+        "live_armed": real_start_allowed,
         "real_user_armed": real_user_armed(),
         "real_writes_enabled": real_writes_enabled(),
         "real_execution_armed": real_execution_armed(),
+        "real_start_allowed": real_start_allowed,
         "exchange_writes": 0,
         "actual_exchange_writes": 0,
     }
+
+
+def live_real_line_submit(body: dict[str, Any]) -> dict[str, Any]:
+    from .hlm_live_real_session_v1 import HlmLiveRealSession
+
+    require_live_preview_enabled()
+    sym = str(body.get("symbol") or "").upper()
+    sid = resolve_live_setup_id(body, sym)
+    ref = str(body.get("live_line_ref") or "")
+    if not ref:
+        raise HlmHedgeValidationError("live_line_ref required")
+    sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
+    return sess.submit_line_order(live_line_ref=ref, body=body)
+
+
+def live_real_line_cancel(body: dict[str, Any]) -> dict[str, Any]:
+    from .hlm_live_real_session_v1 import HlmLiveRealSession
+
+    require_live_preview_enabled()
+    sym = str(body.get("symbol") or "").upper()
+    sid = resolve_live_setup_id(body, sym)
+    ref = str(body.get("live_line_ref") or "")
+    if not ref:
+        raise HlmHedgeValidationError("live_line_ref required")
+    sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
+    return sess.cancel_line_order(live_line_ref=ref)
+
+
+def live_real_state(body: dict[str, Any]) -> dict[str, Any]:
+    from .hlm_bybit_readonly_v1 import fetch_open_orders, fetch_positions
+    from .hlm_live_real_session_v1 import HlmLiveRealSession, real_session_active
+    from .hlm_live_real_store_v1 import load_real_session
+    from .hlm_live_real_worker_bridge_v1 import process_real_worker_tick
+
+    require_live_preview_enabled()
+    sym = str(body.get("symbol") or "").upper()
+    sid = resolve_live_setup_id(body, sym)
+    out: dict[str, Any] = {
+        "ok": True,
+        "symbol": sym,
+        "live_setup_id": sid,
+        "real_session_active": real_session_active(sym, sid),
+        "actual_exchange_writes": 0,
+    }
+    try:
+        out["positions"] = fetch_positions(sym)
+    except Exception:
+        pass
+    try:
+        out["open_orders"] = fetch_open_orders(sym)
+    except Exception:
+        pass
+    doc = load_real_session(sym, sid)
+    if doc:
+        out["session"] = doc
+        out["confirmed_orders"] = list((doc.get("order_map") or {}).values())
+        out["exit_legs"] = doc.get("exit_legs") or {}
+    if out["real_session_active"] and body.get("worker_tick") is not False:
+        tick = process_real_worker_tick(
+            symbol=sym,
+            live_setup_id=sid,
+            setup_id=sid,
+            executor=HlmLiveRealSession.open(sym, sid, preview_root=preview_root()).executor,
+        )
+        out["worker_tick"] = tick
+        out["combined_be"] = tick.get("combined_be")
+        out["accounting"] = tick.get("accounting")
+        out["actual_exchange_writes"] = int(tick.get("actual_exchange_writes") or 0)
+    return out
+
+
+def live_real_chart_assign(session: Any, body: dict[str, Any]) -> dict[str, Any]:
+    from .hlm_live_real_chart_sync_v1 import real_chart_assign
+
+    require_live_preview_enabled()
+    return real_chart_assign(session, body, preview_root=preview_root())
+
+
+def live_real_chart_clear(body: dict[str, Any]) -> dict[str, Any]:
+    from .hlm_live_real_chart_sync_v1 import real_chart_clear
+
+    require_live_preview_enabled()
+    return real_chart_clear(body, preview_root=preview_root())
+
+
+def live_real_audit_tail(body: dict[str, Any]) -> dict[str, Any]:
+    from .hlm_live_real_audit_v1 import audit_log_path
+
+    require_live_preview_enabled()
+    sym = str(body.get("symbol") or "").upper()
+    sid = resolve_live_setup_id(body, sym)
+    path = audit_log_path(symbol=sym, live_setup_id=sid)
+    lines: list[str] = []
+    if path.is_file():
+        try:
+            text = path.read_text(encoding="utf-8")
+            lines = [ln for ln in text.strip().split("\n") if ln][-int(body.get("tail") or 50) :]
+        except OSError:
+            pass
+    return {"ok": True, "symbol": sym, "live_setup_id": sid, "path": str(path), "events": lines}
 
 
 def live_real_preflight(body: dict[str, Any]) -> dict[str, Any]:

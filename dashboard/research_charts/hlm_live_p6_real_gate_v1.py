@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from typing import Any
 
 from .hlm_live_gate_v1 import HlmLiveExecutionForbidden
 
@@ -26,6 +27,29 @@ def assert_p6_exchange_writes_forbidden() -> None:
     raise HlmLiveExecutionForbidden(
         "P6: real Bybit writes disabled — set HLM_LIVE_USER_REAL_ARMED=1 and HLM_LIVE_REAL_WRITES=1"
     )
+
+
+def start_real_success_payload(
+    *,
+    symbol: str,
+    setup_id: str,
+    session: dict[str, Any],
+) -> dict:
+    writes = int(session.get("actual_exchange_writes") or 0)
+    return {
+        "ok": True,
+        "blocked": False,
+        "action": "start_real_trading",
+        "symbol": symbol.upper(),
+        "live_setup_id": setup_id,
+        "execution_locked": False,
+        "live_armed": True,
+        "real_armed": True,
+        "real_session_active": session.get("real_session_active", True),
+        "exchange_writes": writes,
+        "actual_exchange_writes": writes,
+        **{k: v for k, v in session.items() if k not in ("ok",)},
+    }
 
 
 def start_real_blocked_payload(*, symbol: str, setup_id: str, preview_valid: bool, plan: dict | None = None) -> dict:

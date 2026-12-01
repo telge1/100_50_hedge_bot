@@ -13,6 +13,7 @@
     <script>window.__RESEARCH_HLM_SIM_ENABLED = {{ (hlm_sim_enabled or false)|tojson }};</script>
     <script>window.__RESEARCH_HLM_LIVE_PREVIEW_ENABLED = {{ (hlm_live_preview_enabled or false)|tojson }};</script>
     <script>window.__RESEARCH_HLM_MOCK_EXECUTION_ENABLED = {{ (hlm_live_mock_execution_enabled or false)|tojson }};</script>
+    <script>window.__RESEARCH_HLM_REAL_START_ALLOWED = {{ (hlm_live_real_start_allowed or false)|tojson }};</script>
     {% if dash_prefix %}
     <script src="{{ dp }}/static/js/research/dash_path_shim_v1.js?v=hlm-recovery02-v1"></script>
     {% endif %}

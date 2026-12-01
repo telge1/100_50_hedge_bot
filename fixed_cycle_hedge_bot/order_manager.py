@@ -465,6 +465,16 @@ class BybitOrderManager:
         return bool(result)
 
     def cancel_all_orders(self, *, symbol: str, category: str = "linear") -> bool:
+        """P7A: delegate to selective cancel when HLM LIVE guards the symbol."""
+        try:
+            from fixed_cycle_hedge_bot.order_cancel_scope_v1 import cancel_symbol_orders_for_bot_safety
+
+            out = cancel_symbol_orders_for_bot_safety(self, symbol=symbol, category=category)
+            if isinstance(out, dict):
+                return bool(out.get("ok"))
+            return bool(out)
+        except Exception as exc:
+            logger.warning("cancel_all_orders_scope_fallback symbol=%s err=%s", symbol, exc)
         payload = {"category": category, "symbol": symbol.upper()}
         result = self._post("/v5/order/cancel-all", json.dumps(payload))
         return bool(result)

@@ -48,6 +48,9 @@ def resolve_action_qty(
 
     if hedge_action == "main_long_open":
         if snap.variant == "B" and long > 0:
+            if snap.adopt_existing_long:
+                st = step or Decimal("0.00000001")
+                return QtyResolution(True, round_qty(long, step=st), "adopted_existing_long")
             return QtyResolution(False, Decimal("0"), "entry_blocked_existing_long", error="existing_long_position")
         return QtyResolution(True, round_qty(q0, step=step), "planned_q0")
 

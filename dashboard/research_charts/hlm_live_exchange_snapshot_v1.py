@@ -25,6 +25,7 @@ class LiveExchangeSnapshot:
     reserved_short_qty: Decimal = Decimal("0")
     reserved_long_qty: Decimal = Decimal("0")
     hedge_close_25_fill_confirmed: bool = False
+    adopt_existing_long: bool = False
 
     @property
     def effective_short_qty(self) -> Decimal:
@@ -43,6 +44,7 @@ class LiveExchangeSnapshot:
             "open_orders_count": len(self.open_orders),
             "reserved_short_qty": format(self.reserved_short_qty, "f"),
             "hedge_close_25_fill_confirmed": self.hedge_close_25_fill_confirmed,
+            "adopt_existing_long": self.adopt_existing_long,
         }
 
 
@@ -66,6 +68,7 @@ def snapshot_from_dict(payload: dict[str, Any], *, symbol: str, planned_q0: Deci
         reserved_short_qty=_dec(payload.get("reserved_short_qty")),
         reserved_long_qty=_dec(payload.get("reserved_long_qty")),
         hedge_close_25_fill_confirmed=bool(payload.get("hedge_close_25_fill_confirmed")),
+        adopt_existing_long=bool(payload.get("adopt_existing_long")),
     )
 
 

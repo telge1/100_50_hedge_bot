@@ -1,0 +1,114 @@
+"""Chart → LIVE preview line sync + optional REAL submit."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Any
+
+from .hlm_hedge_schema_v1 import HlmHedgeValidationError, is_hedge_hline_metadata
+from .hlm_instrument_precision_v1 import round_trade_price
+from .hlm_live_mock_line_lifecycle_v1 import add_action_line
+from .hlm_live_order_prepare_v1 import rebuild_order_preparation
+from .hlm_live_real_session_v1 import HlmLiveRealSession, real_session_active
+from .hlm_live_store_v1 import load_preview, save_preview
+from .hlm_live_drawing_ref_v1 import drawing_id_from_overlay
+
+
+def _line_for_drawing(preview: dict[str, Any], drawing_id: str) -> dict[str, Any] | None:
+    for row in preview.get("action_lines") or []:
+        if str(row.get("sim_drawing_id") or "") == drawing_id:
+            return row
+    return None
+
+
+def merge_drawing_assign_into_preview(
+    workspace: Any,
+    *,
+    symbol: str,
+    live_setup_id: str,
+    drawing_id: str,
+    hedge_action: str,
+    trigger_direction: str | None,
+    preview_root,
+) -> dict[str, Any]:
+    sym = symbol.upper()
+    preview = load_preview(sym, live_setup_id, root=preview_root)
+    if not preview:
+        raise HlmHedgeValidationError("no live preview")
+    if _line_for_drawing(preview, drawing_id):
+        return {"ok": True, "preview": preview, "idempotent": True}
+    if drawing_id not in workspace.drawings:
+        raise HlmHedgeValidationError("drawing not found")
+    d = workspace.drawings.get_drawing(drawing_id)
+    meta = dict(d.metadata or {})
+    if not is_hedge_hline_metadata(meta):
+        raise HlmHedgeValidationError("not_hlm_line")
+    px = round_trade_price(sym, Decimal(str(d.price or meta.get("price") or "0")))
+    out = add_action_line(
+        preview,
+        hedge_action=hedge_action or str(meta.get("hedge_action") or ""),
+        trigger_price=format(px, "f"),
+        trigger_direction=str(trigger_direction or meta.get("trigger_direction") or "down"),
+        mock_long_qty=Decimal(str((preview.get("strategy") or {}).get("planned_long_qty") or "0")),
+        mock_short_qty=Decimal("0"),
+        mock_close_25_confirmed=False,
+    )
+    save_preview(preview, root=preview_root)
+    return out
+
+
+def real_chart_assign(
+    workspace: Any,
+    body: dict[str, Any],
+    *,
+    preview_root,
+) -> dict[str, Any]:
+    from .hlm_live_service_v1 import resolve_live_setup_id
+
+    sym = str(body.get("symbol") or "").upper()
+    sid = resolve_live_setup_id(body, sym)
+    drawing_id = str(body.get("drawing_id") or "")
+    if not drawing_id and body.get("overlay_id"):
+        drawing_id = drawing_id_from_overlay(str(body["overlay_id"]))
+    if not drawing_id:
+        raise HlmHedgeValidationError("drawing_id required")
+    hedge_action = str(body.get("hedge_action") or "")
+    direction = body.get("trigger_direction")
+    merged = merge_drawing_assign_into_preview(
+        workspace,
+        symbol=sym,
+        live_setup_id=sid,
+        drawing_id=drawing_id,
+        hedge_action=hedge_action,
+        trigger_direction=str(direction) if direction else None,
+        preview_root=preview_root,
+    )
+    line = merged.get("line") or _line_for_drawing(merged.get("preview") or {}, drawing_id)
+    submit = None
+    if real_session_active(sym, sid) and line:
+        sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root)
+        submit = sess.submit_line_order(live_line_ref=str(line.get("live_line_ref") or ""), body=body)
+    return {"ok": True, "preview": merged.get("preview"), "line": line, "real_submit": submit}
+
+
+def real_chart_clear(body: dict[str, Any], *, preview_root) -> dict[str, Any]:
+    from .hlm_live_service_v1 import resolve_live_setup_id
+
+    sym = str(body.get("symbol") or "").upper()
+    sid = resolve_live_setup_id(body, sym)
+    drawing_id = str(body.get("drawing_id") or "")
+    preview = load_preview(sym, sid, root=preview_root)
+    if not preview:
+        return {"ok": True, "skipped": "no_preview"}
+    line = _line_for_drawing(preview, drawing_id)
+    cancel = None
+    if line and real_session_active(sym, sid):
+        sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root)
+        cancel = sess.cancel_line_order(live_line_ref=str(line.get("live_line_ref") or ""))
+    if line:
+        lines = [r for r in (preview.get("action_lines") or []) if r.get("live_line_ref") != line.get("live_line_ref")]
+        preview["action_lines"] = lines
+        preview["revision"] = int(preview.get("revision") or 0) + 1
+        rebuild_order_preparation(preview, body={})
+        save_preview(preview, root=preview_root)
+    return {"ok": True, "cancel": cancel, "removed_line": line}

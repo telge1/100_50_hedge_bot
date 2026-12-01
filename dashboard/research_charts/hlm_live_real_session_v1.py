@@ -1,0 +1,338 @@
+"""HLM LIVE REAL session — gated Bybit submit/cancel with audit (no auto-start in CI)."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Any
+
+from .hlm_hedge_schema_v1 import HlmHedgeValidationError
+from .hlm_live_conditional_prepare_v1 import prepare_main_long_open
+from .hlm_live_drawing_ref_v1 import resolve_preview_line
+from .hlm_live_exchange_snapshot_v1 import LiveExchangeSnapshot
+from .hlm_live_hedge_line_drag_sync_v1 import prepare_hedge_line_cancel_replace
+from .hlm_live_order_prepare_v1 import exchange_snapshot_for_preview, rebuild_order_preparation
+from .hlm_live_p6_real_gate_v1 import real_execution_armed
+from .hlm_live_real_audit_v1 import append_audit_event
+from .hlm_live_real_execution_v1 import HlmLiveRealExecutor
+from .hlm_live_real_store_v1 import load_real_session, save_real_session
+from .hlm_live_store_v1 import load_preview, save_preview
+from .hlm_live_worker_queue_v1 import serialized_setup
+
+
+def _user_confirmed_adopt(body: dict[str, Any] | None) -> bool:
+    if not body:
+        return False
+    raw = body.get("adopt_existing_long_confirmed")
+    if raw is True:
+        return bool(body.get("user_confirm_adopt") is True)
+    return False
+
+
+def _positions_to_snapshot_body(*, reconcile: dict[str, Any], symbol: str) -> dict[str, Any]:
+    long_qty = Decimal("0")
+    short_qty = Decimal("0")
+    long_avg: str | None = None
+    short_avg: str | None = None
+    positions = reconcile.get("positions")
+    if isinstance(positions, dict) and positions.get("ok"):
+        rows = list(positions.get("long") or []) + list(positions.get("short") or [])
+    else:
+        rows = list(positions or []) if isinstance(positions, list) else []
+    for row in rows:
+        if str(row.get("symbol") or "").upper() not in ("", symbol.upper()):
+            continue
+        idx = int(row.get("positionIdx") or row.get("position_idx") or 0)
+        size = Decimal(str(row.get("size") or row.get("qty") or "0"))
+        if idx == 1 and size > 0:
+            long_qty = size
+            long_avg = str(row.get("avgPrice") or row.get("avg_price") or "") or None
+        if idx == 2 and size > 0:
+            short_qty = size
+            short_avg = str(row.get("avgPrice") or row.get("avg_price") or "") or None
+    return {
+        "data_source": "EXCHANGE_RECONCILE",
+        "variant": "B" if long_qty > 0 else "A",
+        "long_qty": format(long_qty, "f"),
+        "short_qty": format(short_qty, "f"),
+        "long_avg": long_avg,
+        "short_avg": short_avg,
+        "open_orders": [],
+    }
+
+
+class HlmLiveRealSession:
+    def __init__(
+        self,
+        *,
+        symbol: str,
+        live_setup_id: str,
+        preview: dict[str, Any],
+        preview_root,
+        exec_root=None,
+        audit_root=None,
+        executor: HlmLiveRealExecutor | None = None,
+    ) -> None:
+        self.symbol = symbol.upper()
+        self.live_setup_id = live_setup_id
+        self.preview = preview
+        self.preview_root = preview_root
+        self.exec_root = exec_root
+        self.audit_root = audit_root
+        self.base_setup_id = live_setup_id.replace("-live", "")
+        self.executor = executor or HlmLiveRealExecutor()
+        self._order_map: dict[str, dict[str, str]] = {}
+
+    @classmethod
+    def open(cls, symbol: str, live_setup_id: str, *, preview_root) -> "HlmLiveRealSession":
+        preview = load_preview(symbol, live_setup_id, root=preview_root)
+        if not preview:
+            raise HlmHedgeValidationError("no live preview")
+        sess_doc = load_real_session(symbol, live_setup_id) or {}
+        inst = cls(
+            symbol=symbol,
+            live_setup_id=live_setup_id,
+            preview=preview,
+            preview_root=preview_root,
+        )
+        inst._order_map = dict(sess_doc.get("order_map") or {})
+        return inst
+
+    def _audit(self, event_type: str, **fields: Any) -> None:
+        append_audit_event(
+            symbol=self.symbol,
+            live_setup_id=self.live_setup_id,
+            event_type=event_type,
+            payload=fields,
+            root=self.audit_root,
+        )
+
+    def _rebuild_body(self, body: dict[str, Any] | None) -> dict[str, Any]:
+        merged = dict(body or {})
+        merged.setdefault("readiness_variant", (self.preview.get("readiness") or {}).get("variant") or "B")
+        if self.preview.get("exchange_snapshot_ref"):
+            merged.setdefault("exchange_snapshot", self.preview.get("exchange_snapshot_ref"))
+        doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
+        if doc.get("hedge_close_25_fill_confirmed"):
+            merged["mock_close_25_confirmed"] = True
+        return merged
+
+    def _persist(self, *, real_session_active: bool | None = None) -> None:
+        doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {
+            "symbol": self.symbol,
+            "live_setup_id": self.live_setup_id,
+            "setup_id": self.base_setup_id,
+        }
+        doc["order_map"] = self._order_map
+        doc["real_session_active"] = (
+            bool(real_session_active) if real_session_active is not None else doc.get("real_session_active")
+        )
+        doc["preview_revision"] = self.preview.get("revision")
+        save_real_session(doc, root=self.exec_root)
+        save_preview(self.preview, root=self.preview_root)
+
+    def reconcile_exchange_snapshot(self) -> LiveExchangeSnapshot:
+        rec = self.executor.reconcile_positions(symbol=self.symbol)
+        body = _positions_to_snapshot_body(reconcile=rec, symbol=self.symbol)
+        q0 = Decimal(str((self.preview.get("strategy") or {}).get("planned_long_qty") or "0"))
+        snap = exchange_snapshot_for_preview(self.preview, {"exchange_snapshot": body, "readiness_variant": body["variant"]})
+        self.preview["exchange_snapshot_ref"] = body
+        return snap
+
+    def execute_start(self, *, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        if not real_execution_armed():
+            return {"ok": False, "blocked": True, "reason": "real_execution_locked", "actual_exchange_writes": 0}
+        body = body or {}
+        with serialized_setup(self.symbol, self.live_setup_id):
+            from fixed_cycle_hedge_bot.hlm_symbol_execution_guard_v1 import write_guard_symbol
+
+            guard = write_guard_symbol(symbol=self.symbol, setup_id=self.base_setup_id, live_armed=True)
+            self._audit("real_start_begin", guard=guard, drawing_id=body.get("drawing_id"))
+            snap = self.reconcile_exchange_snapshot()
+            adopt = _user_confirmed_adopt(body)
+            if adopt:
+                if snap.long_qty <= 0:
+                    return {"ok": False, "blocked": True, "reason": "adopt_no_long_on_exchange", "actual_exchange_writes": 0}
+                self.preview.setdefault("strategy", {})["planned_long_qty"] = format(snap.long_qty, "f")
+                (self.preview.setdefault("readiness", {}))["variant"] = "B"
+            prep_body = self._rebuild_body(
+                {
+                    **body,
+                    "adopt_existing_long_confirmed": adopt,
+                    "readiness_variant": "B" if snap.long_qty > 0 or adopt else "A",
+                }
+            )
+            rebuild_order_preparation(self.preview, body=prep_body)
+            writes = 0
+            placed: list[dict[str, Any]] = []
+            strat = self.preview.get("strategy") or {}
+            q0 = Decimal(str(strat.get("planned_long_qty") or "0"))
+            if not adopt and snap.long_qty <= 0 and q0 > 0:
+                lim = strat.get("limit_price")
+                prep = prepare_main_long_open(
+                    symbol=self.symbol,
+                    live_setup_id=self.live_setup_id,
+                    live_line_ref="live-entry",
+                    revision=int(self.preview.get("revision") or 0),
+                    entry_type=str(strat.get("entry_type") or "Market"),
+                    qty=q0,
+                    limit_price=Decimal(str(lim)) if lim is not None else None,
+                )
+                if prep.get("ok"):
+                    out = self.executor.submit_prepared_order(prep, symbol=self.symbol, setup_id=self.base_setup_id)
+                    writes += int(out.get("actual_exchange_writes") or 0)
+                    self._audit(
+                        "main_long_open",
+                        setup_id=self.base_setup_id,
+                        order_link_id=prep.get("order_link_id"),
+                        order_id=(out.get("confirm") or {}).get("order_id"),
+                        order_params=prep.get("body"),
+                        exchange_confirm=out.get("confirm"),
+                        actual_exchange_writes=writes,
+                    )
+                    placed.append(out)
+            elif adopt:
+                self._audit(
+                    "adopt_existing_long",
+                    setup_id=self.base_setup_id,
+                    positions=snap.to_dict(),
+                    planned_long_qty=strat.get("planned_long_qty"),
+                )
+            self.preview["real_session_active"] = True
+            from .hlm_live_real_worker_bridge_v1 import get_engine
+
+            get_engine(symbol=self.symbol, setup_id=self.live_setup_id)
+            self._persist(real_session_active=True)
+            return {
+                "ok": True,
+                "real_session_active": True,
+                "adopt_existing_long": adopt,
+                "placed_orders": placed,
+                "exchange_snapshot": snap.to_dict(),
+                "actual_exchange_writes": writes,
+            }
+
+    def submit_line_order(self, *, live_line_ref: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        if not real_execution_armed():
+            return {"ok": False, "blocked": True, "reason": "real_execution_locked", "actual_exchange_writes": 0}
+        with serialized_setup(self.symbol, self.live_setup_id):
+            snap = self.reconcile_exchange_snapshot()
+            rebuild_order_preparation(self.preview, body=self._rebuild_body(body))
+            prep = next(
+                (p for p in self.preview.get("prepared_orders") or [] if p.get("live_line_ref") == live_line_ref and p.get("ok")),
+                None,
+            )
+            if not prep:
+                return {"ok": False, "error": "no_prepared_order", "live_line_ref": live_line_ref, "actual_exchange_writes": 0}
+            line = resolve_preview_line(self.preview, live_line_ref=live_line_ref)
+            out = self.executor.submit_prepared_order(prep, symbol=self.symbol, setup_id=self.base_setup_id)
+            oid = (out.get("confirm") or {}).get("order_id")
+            if oid:
+                self._order_map[live_line_ref] = {
+                    "order_id": str(oid),
+                    "order_link_id": str(prep.get("order_link_id") or ""),
+                }
+            self._audit(
+                "line_submit",
+                setup_id=self.base_setup_id,
+                drawing_id=line.get("sim_drawing_id"),
+                live_line_ref=live_line_ref,
+                hedge_action=line.get("hedge_action"),
+                order_link_id=prep.get("order_link_id"),
+                order_id=oid,
+                order_params=prep.get("body"),
+                exchange_confirm=out.get("confirm"),
+                actual_exchange_writes=out.get("actual_exchange_writes"),
+            )
+            self._persist()
+            return {**out, "live_line_ref": live_line_ref, "line": line}
+
+    def execute_hedge_line_cr(
+        self,
+        *,
+        line_ref: str | None,
+        sim_drawing_id: str | None,
+        new_trigger: str,
+        existing_order_id: str | None = None,
+        body: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        if not real_execution_armed():
+            return {"ok": False, "blocked": True, "reason": "real_execution_locked", "actual_exchange_writes": 0}
+        with serialized_setup(self.symbol, self.live_setup_id):
+            line = resolve_preview_line(self.preview, live_line_ref=line_ref, sim_drawing_id=sim_drawing_id)
+            ref = str(line.get("live_line_ref") or "")
+            mapped = self._order_map.get(ref) or {}
+            oid = existing_order_id or mapped.get("order_id")
+            link = mapped.get("order_link_id")
+            old = Decimal(str(line.get("trigger_price_exchange") or "0"))
+            new_px = Decimal(str(new_trigger))
+            snap = exchange_snapshot_for_preview(self.preview, self._rebuild_body(body))
+            plan = prepare_hedge_line_cancel_replace(
+                preview=self.preview,
+                line=line,
+                old_trigger=old,
+                new_trigger=new_px,
+                snap=snap,
+                existing_order={"orderId": oid, "orderLinkId": link} if oid or link else None,
+            )
+            writes = 0
+            cancel_out = None
+            if oid or link:
+                cancel_out = self.executor.cancel_setup_order(
+                    symbol=self.symbol,
+                    setup_id=self.base_setup_id,
+                    order_id=str(oid) if oid else None,
+                    order_link_id=str(link) if link else None,
+                )
+                writes += int(cancel_out.get("actual_exchange_writes") or 0)
+                self._audit(
+                    "line_cancel_replace_cancel",
+                    setup_id=self.base_setup_id,
+                    drawing_id=line.get("sim_drawing_id"),
+                    live_line_ref=ref,
+                    order_id=oid,
+                    order_link_id=link,
+                    cancellation=cancel_out,
+                )
+            line["trigger_price_exchange"] = format(new_px, "f")
+            self.preview["revision"] = int(self.preview.get("revision") or 0) + 1
+            rebuild_order_preparation(self.preview, body=self._rebuild_body(body))
+            rep = self.submit_line_order(live_line_ref=ref, body=body)
+            writes += int(rep.get("actual_exchange_writes") or 0)
+            return {
+                "ok": bool(rep.get("ok")),
+                "cancel_replace_plan": plan,
+                "cancel": cancel_out,
+                "replacement": rep,
+                "actual_exchange_writes": writes,
+            }
+
+    def cancel_line_order(self, *, live_line_ref: str) -> dict[str, Any]:
+        if not real_execution_armed():
+            return {"ok": False, "blocked": True, "reason": "real_execution_locked", "actual_exchange_writes": 0}
+        mapped = self._order_map.get(live_line_ref) or {}
+        oid = mapped.get("order_id")
+        link = mapped.get("order_link_id")
+        if not oid and not link:
+            return {"ok": False, "error": "no_mapped_order", "actual_exchange_writes": 0}
+        out = self.executor.cancel_setup_order(
+            symbol=self.symbol,
+            setup_id=self.base_setup_id,
+            order_id=str(oid) if oid else None,
+            order_link_id=str(link) if link else None,
+        )
+        self._audit(
+            "line_delete_cancel",
+            setup_id=self.base_setup_id,
+            live_line_ref=live_line_ref,
+            order_id=oid,
+            order_link_id=link,
+            cancellation=out,
+        )
+        self._order_map.pop(live_line_ref, None)
+        self._persist()
+        return out
+
+
+def real_session_active(symbol: str, live_setup_id: str) -> bool:
+    doc = load_real_session(symbol, live_setup_id)
+    return bool(doc and doc.get("real_session_active"))

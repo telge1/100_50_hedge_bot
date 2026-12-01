@@ -1,0 +1,180 @@
+"""Bridge Bybit execution WS → HlmWorkerEngine → REAL exit sync (reuse mock-tested chain)."""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+from collections import deque
+from decimal import Decimal
+from typing import Any
+
+from .hlm_combined_be_v1 import compute_combined_be
+from .hlm_live_p6_real_gate_v1 import real_execution_armed
+from .hlm_live_real_audit_v1 import append_audit_event
+from .hlm_live_real_exit_sync_v1 import sync_dynamic_exits_to_real_exchange
+from .hlm_live_real_session_v1 import real_session_active
+from .hlm_live_real_store_v1 import load_real_session, save_real_session
+from .hlm_setup_actions_v1 import HEDGE_CLOSE_25
+from .hlm_worker_engine_v1 import HlmWorkerEngine
+
+_MESSAGE_QUEUE: deque[dict[str, Any]] = deque(maxlen=2000)
+_LISTENER_LOCK = threading.Lock()
+_LISTENER_STARTED = False
+
+
+def _register_worker_symbol(symbol: str, setup_id: str) -> None:
+    import research_charts.hlm_setup_registry_v1 as reg
+
+    data: dict[str, Any] = {}
+    try:
+        p = reg._registry_path()
+        if p.is_file():
+            data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, AttributeError):
+        data = {}
+    data[str(symbol).upper()] = setup_id.replace("-live", "")
+    try:
+        reg._registry_path().write_text(json.dumps(data, indent=2), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _start_ws_listener_if_needed() -> None:
+    global _LISTENER_STARTED
+    if _LISTENER_STARTED:
+        return
+    if os.environ.get("HLM_LIVE_REAL_WORKER_LISTEN", "1").strip() != "1":
+        return
+    if not real_execution_armed():
+        return
+    with _LISTENER_LOCK:
+        if _LISTENER_STARTED:
+            return
+
+        def _on_message(msg: dict[str, Any]) -> None:
+            _MESSAGE_QUEUE.append(msg)
+
+        def _run() -> None:
+            import asyncio
+
+            from .hlm_worker_ws_v1 import HlmWorkerWsClient
+
+            client = HlmWorkerWsClient(_on_message)
+            try:
+                asyncio.run(client.run())
+            except Exception:
+                pass
+
+        threading.Thread(target=_run, name="hlm-live-real-ws", daemon=True).start()
+        _LISTENER_STARTED = True
+
+
+def get_engine(*, symbol: str, setup_id: str) -> HlmWorkerEngine:
+    engine = HlmWorkerEngine()
+    engine._require_full = True
+    base = setup_id.replace("-live", "")
+    _register_worker_symbol(symbol, base)
+    engine.ensure_setup(symbol.upper(), base)
+    return engine
+
+
+def _exit_legs_from_session(symbol: str, live_setup_id: str) -> dict[str, Any]:
+    doc = load_real_session(symbol, live_setup_id) or {}
+    return dict(doc.get("exit_legs") or {})
+
+
+def _persist_exit_legs(symbol: str, live_setup_id: str, legs: dict[str, Any]) -> None:
+    doc = load_real_session(symbol, live_setup_id) or {"symbol": symbol.upper(), "live_setup_id": live_setup_id}
+    doc["exit_legs"] = legs
+    save_real_session(doc)
+
+
+def process_real_worker_tick(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    setup_id: str,
+    executor: Any | None = None,
+) -> dict[str, Any]:
+    """Drain WS queue → worker → accounting → dynamic exits (when armed)."""
+    sym = symbol.upper()
+    base = setup_id.replace("-live", "")
+    if not real_session_active(sym, live_setup_id):
+        return {"ok": False, "reason": "no_real_session", "actual_exchange_writes": 0}
+    _start_ws_listener_if_needed()
+    engine = get_engine(symbol=sym, setup_id=live_setup_id)
+    st = engine.ensure_setup(sym, base)
+    results: list[dict[str, Any]] = []
+    while _MESSAGE_QUEUE:
+        msg = _MESSAGE_QUEUE.popleft()
+        results.extend(engine.ingest_ws_message(msg))
+    accounting = st.accounting
+    be = compute_combined_be(accounting, None, calculated_at="real") if accounting else None
+    close_25 = False
+    if st.fills:
+        close_25 = any(f.action == HEDGE_CLOSE_25 for f in st.fills)
+    exit_sync = None
+    writes = 0
+    if accounting:
+        legs = _exit_legs_from_session(sym, live_setup_id)
+        exit_sync = sync_dynamic_exits_to_real_exchange(
+            symbol=sym,
+            setup_id=base,
+            accounting=accounting,
+            position_snapshot=engine._position_snapshot(st),  # type: ignore[attr-defined]
+            existing_legs=legs,
+            live_setup_id=live_setup_id,
+            executor=executor,
+        )
+        writes += int(exit_sync.get("actual_exchange_writes") or 0)
+        for leg, row in (exit_sync.get("legs") or {}).items():
+            sub = (row or {}).get("submit") or {}
+            if sub.get("ok"):
+                legs[leg] = {
+                    "confirmed_price": (exit_sync.get("sync_plan") or {}).get(
+                        "long_tp_price" if leg == "long_tp" else "short_sl_price"
+                    ),
+                    "ws_confirmed": True,
+                    "sync_status": "Active",
+                }
+        _persist_exit_legs(sym, live_setup_id, legs)
+    if results:
+        append_audit_event(
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            event_type="worker_ingest",
+            payload={
+                "setup_id": base,
+                "results_count": len(results),
+                "combined_be": be.to_dict() if be else None,
+                "hedge_close_25_confirmed": close_25,
+            },
+        )
+    doc = load_real_session(sym, live_setup_id) or {"symbol": sym, "live_setup_id": live_setup_id}
+    doc["hedge_close_25_fill_confirmed"] = close_25
+    doc["worker_last_tick"] = results[-1] if results else doc.get("worker_last_tick")
+    save_real_session(doc)
+    return {
+        "ok": True,
+        "worker_results": results,
+        "accounting": accounting.to_dict() if accounting else None,
+        "combined_be": be.to_dict() if be else None,
+        "hedge_close_25_fill_confirmed": close_25,
+        "dynamic_exit_sync": exit_sync,
+        "actual_exchange_writes": writes,
+    }
+
+
+def ingest_real_worker_messages(
+    messages: list[dict[str, Any]],
+    *,
+    symbol: str,
+    setup_id: str,
+) -> list[dict[str, Any]]:
+    """Test hook — push WS-shaped execution payloads without network."""
+    engine = get_engine(symbol=symbol, setup_id=setup_id)
+    out: list[dict[str, Any]] = []
+    for msg in messages:
+        out.extend(engine.ingest_ws_message(msg))
+    return out

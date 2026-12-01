@@ -61,6 +61,18 @@ def build_real_preflight(*, symbol: str, planned_long_qty: str | None = None) ->
         out["open_orders"] = fetch_open_orders(sym)
     except HlmPrivateReadBlocked:
         pass
+    long_on_exchange: Decimal | None = None
+    if isinstance(out.get("positions"), dict) and out["positions"].get("ok"):
+        for row in out["positions"].get("long") or []:
+            sz = Decimal(str(row.get("size") or "0"))
+            if sz > 0:
+                long_on_exchange = sz
+    if long_on_exchange is not None:
+        out["existing_long"] = format(long_on_exchange, "f")
+        out["adopt_variant_b_available"] = True
+        min_a = out.get("min_qty_analysis") or {}
+        if min_a.get("ok"):
+            out["adopt_qty_ok"] = long_on_exchange >= Decimal(str(min_a.get("min_planned_long_qty") or "0"))
     if planned_long_qty:
         try:
             pq = Decimal(str(planned_long_qty))
@@ -68,6 +80,14 @@ def build_real_preflight(*, symbol: str, planned_long_qty: str | None = None) ->
                 snap = fixture_snapshot(symbol=symbol, planned_q0=pq, variant="B", long_qty=pq, short_qty=Decimal("0"))
                 r = resolve_action_qty(hedge_action="hedge_open_50", trigger_direction="down", snap=snap)
                 out["planned_qty_checks"] = {"hedge_open_50_ok": r.ok, "hedge_open_50_qty": format(r.qty, "f"), "rule": r.rule}
+                half = Decimal(str(out.get("min_qty_analysis", {}).get("hedge_50_qty") or "0"))
+                emer = half * 2
+                out["margin_notes"] = {
+                    "planned_long_qty": format(pq, "f"),
+                    "normal_hedge_50_qty": format(half, "f"),
+                    "emergency_hedge_estimate_qty": format(emer, "f"),
+                    "hint": "verify wallet margin manually before REAL START",
+                }
         except Exception as exc:
             out["blockers"].append(f"planned_qty:{exc}")
     out["ok"] = not out["blockers"] or out["private_read"] is not None

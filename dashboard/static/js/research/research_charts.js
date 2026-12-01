@@ -9704,7 +9704,17 @@
         if (window.HlmHedgeManager && window.HlmHedgeManager.renderLivePreviewState) {
           window.HlmHedgeManager.renderLivePreviewState({ preview: dragBody.preview, validation: { valid: true } });
         }
-        setStatus("LIVE Preview: Trigger aktualisiert (keine Exchange-Order)", "ok");
+        const cr = dragBody.real_cancel_replace;
+        const writes = cr && cr.actual_exchange_writes != null ? cr.actual_exchange_writes : 0;
+        setStatus(
+          cr && cr.ok
+            ? "REAL: Linie verschoben — Cancel/Replace (writes: " + writes + ")"
+            : "LIVE Preview: Trigger aktualisiert" + (cr ? " (REAL: " + (cr.reason || "pending") + ")" : ""),
+          cr && cr.ok ? "ok" : "info"
+        );
+        if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
+          await window.HlmHedgeManager.refreshRealState(sym);
+        }
         return;
       }
       setStatus("LIVE Preview Drag fehlgeschlagen — Chart-Sync", "error");
