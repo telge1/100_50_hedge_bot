@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .boundary import PANE_COUNT, SUPPORTED_LAYOUTS, SUPPORTED_TIMEFRAMES
+from . import hlm_dev_runtime_v1 as _hlm_dev_runtime_v1
 from .exit_pool_backtester import (
     BACKTESTER_SOURCE as EXIT_POOL_SOURCE,
     DRAWING_PREFIX as EXIT_POOL_DRAWING_PREFIX,
@@ -346,7 +347,11 @@ def normalize_open_interest(raw: dict | None) -> dict[str, Any]:
     return src
 
 
-USER_DATA_DIR = Path(__file__).resolve().parent / "user_data"
+_DEFAULT_USER_DATA = Path(__file__).resolve().parent / "user_data"
+if _hlm_dev_runtime_v1.dev_mode_enabled():
+    USER_DATA_DIR = _hlm_dev_runtime_v1.resolve_user_data_dir(_DEFAULT_USER_DATA)
+else:
+    USER_DATA_DIR = _DEFAULT_USER_DATA
 DRAWINGS_PATH = USER_DATA_DIR / "drawings.json"
 SETTINGS_PATH = USER_DATA_DIR / "indicator_settings.json"
 OVERLAY_FLAGS_PATH = USER_DATA_DIR / "research_overlay_flags.json"
@@ -4311,6 +4316,11 @@ class ResearchWorkspace:
 
     def handle_event(self, body: dict[str, Any]) -> dict[str, Any]:
         kind = str(body.get("type") or "")
+        overlay_raw = str(body.get("overlay_id") or "")
+        if overlay_raw.startswith("hlm-exit:"):
+            from .hlm_exit_service_v1 import handle_exit_chart_event
+
+            return handle_exit_chart_event(self, body)
         if kind == "point":
             return self.on_point(
                 pane_id=str(body.get("pane_id") or "pane-0"),
@@ -4443,7 +4453,16 @@ class ResearchWorkspace:
                 from .manual_long_box_orders_v1 import patch_mlb_test_position_overlay
 
                 cleaned = patch_mlb_test_position_overlay(cleaned)
+                from .hlm_hedge_schema_v1 import patch_hlm_overlay_payload
+
+                cleaned = patch_hlm_overlay_payload(cleaned)
                 safe.append(cleaned)
+        try:
+            from .hlm_exit_service_v1 import append_hlm_exit_overlays
+
+            safe = append_hlm_exit_overlays(safe, str(symbol).upper(), self)
+        except Exception:
+            pass
         return safe
 
     def lld_objects(self, candles, config=None) -> tuple[list, dict, dict]:

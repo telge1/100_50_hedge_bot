@@ -1,0 +1,89 @@
+"""Persisted simulated HLM exit levels (dev user_data only)."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
+from typing import Any
+
+from . import hlm_dev_runtime_v1 as hlm_dev
+
+_EXIT_STATUS_SIMULATION = "SIMULATION"
+
+
+def _state_path() -> Path:
+    base = hlm_dev.resolve_hlm_sim_data_dir(Path(__file__).resolve().parent / "user_data")
+    base.mkdir(parents=True, exist_ok=True)
+    return base / "hlm_exit_levels.json"
+
+
+@dataclass
+class HlmExitLevelState:
+    hedge_setup_id: str
+    symbol: str
+    long_tp_price: Decimal | None
+    short_sl_price: Decimal | None
+    applied_revision: str | None
+    selected_exit: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "hedge_setup_id": self.hedge_setup_id,
+            "symbol": self.symbol,
+            "long_tp_price": format(self.long_tp_price, "f") if self.long_tp_price is not None else None,
+            "short_sl_price": format(self.short_sl_price, "f") if self.short_sl_price is not None else None,
+            "applied_revision": self.applied_revision,
+            "exit_status": _EXIT_STATUS_SIMULATION,
+            "selected_exit": self.selected_exit,
+        }
+
+
+def _load_all() -> dict[str, dict[str, Any]]:
+    path = _state_path()
+    if not path.is_file():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _save_all(data: dict[str, dict[str, Any]]) -> None:
+    _state_path().write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def _key(hedge_setup_id: str) -> str:
+    return str(hedge_setup_id or "").strip()
+
+
+def load_exit_state(hedge_setup_id: str, *, symbol: str) -> HlmExitLevelState | None:
+    row = _load_all().get(_key(hedge_setup_id))
+    if not row:
+        return None
+    if str(row.get("symbol") or "").upper() != str(symbol).upper():
+        return None
+    return HlmExitLevelState(
+        hedge_setup_id=hedge_setup_id,
+        symbol=str(symbol).upper(),
+        long_tp_price=Decimal(str(row["long_tp_price"])) if row.get("long_tp_price") not in (None, "") else None,
+        short_sl_price=Decimal(str(row["short_sl_price"])) if row.get("short_sl_price") not in (None, "") else None,
+        applied_revision=str(row.get("applied_revision") or "") or None,
+        selected_exit=str(row.get("selected_exit") or "") or None,
+    )
+
+
+def save_exit_state(state: HlmExitLevelState) -> HlmExitLevelState:
+    data = _load_all()
+    data[_key(state.hedge_setup_id)] = state.to_dict()
+    _save_all(data)
+    return state
+
+
+def distance_pct(exit_price: Decimal | None, be_price: Decimal | None) -> Decimal | None:
+    if exit_price is None or be_price is None or be_price <= 0:
+        return None
+    pct = ((exit_price / be_price) - Decimal("1")) * Decimal("100")
+    return pct.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)

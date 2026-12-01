@@ -1,0 +1,218 @@
+"""Assign / clear hedge preview metadata on user hlines."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from decimal import Decimal
+from typing import Any
+
+from .hlm_hedge_schema_v1 import (
+    ACTION_DISPLAY,
+    HlmHedgeValidationError,
+    build_hedge_metadata,
+    direction_label,
+    is_hedge_hline_metadata,
+    strip_hedge_metadata,
+    validate_hedge_metadata,
+)
+from .hlm_setup_registry_v1 import get_or_create_setup_id, setup_id_for_symbol
+
+
+def _require_hline(session: Any, drawing_id: str):
+    if drawing_id not in session.drawings:
+        raise HlmHedgeValidationError("drawing not found")
+    drawing = session.drawings.get_drawing(drawing_id)
+    if drawing.drawing_type != "hline":
+        raise HlmHedgeValidationError("only horizontal lines support hedge actions")
+    return drawing
+
+
+def assign_hedge_action(
+    session: Any,
+    *,
+    drawing_id: str,
+    hedge_action: str,
+    trigger_direction: str | None = None,
+) -> dict[str, Any]:
+    trp = session._trp
+    dc_replace = trp["dc_replace"]
+    drawing = _require_hline(session, drawing_id)
+    setup_id = get_or_create_setup_id(drawing.symbol)
+    meta = dict(drawing.metadata or {})
+    if not meta.get("hlm_pre_style") and not is_hedge_hline_metadata(meta):
+        meta["hlm_pre_style"] = {
+            "color": drawing.style.color,
+            "width": float(drawing.style.width),
+            "line_style": drawing.style.line_style,
+        }
+    meta = build_hedge_metadata(
+        hedge_setup_id=setup_id,
+        hedge_action=hedge_action,
+        trigger_direction=trigger_direction,
+        preserve=meta,
+    )
+    spec = ACTION_DISPLAY[str(hedge_action)]
+    style = replace(drawing.style, color=spec["color"], width=max(2.0, float(drawing.style.width)))
+    updated = dc_replace(drawing, metadata=meta, style=style)
+    session.drawings.update_drawing(updated)
+    session._selected_drawing_id = drawing_id
+    session.persist_drawings()
+    snap = session.snapshot()
+    snap["hlm"] = hlm_status(session, symbol=drawing.symbol)
+    return snap
+
+
+def clear_hedge_action(session: Any, *, drawing_id: str) -> dict[str, Any]:
+    trp = session._trp
+    dc_replace = trp["dc_replace"]
+    drawing = _require_hline(session, drawing_id)
+    meta = dict(drawing.metadata or {})
+    pre = meta.get("hlm_pre_style") if isinstance(meta.get("hlm_pre_style"), dict) else None
+    meta = strip_hedge_metadata(meta)
+    style = drawing.style
+    if pre:
+        style = replace(
+            style,
+            color=str(pre.get("color") or style.color),
+            width=float(pre.get("width") if pre.get("width") is not None else style.width),
+            line_style=str(pre.get("line_style") or style.line_style),
+        )
+    updated = dc_replace(drawing, metadata=meta, style=style)
+    session.drawings.update_drawing(updated)
+    session.persist_drawings()
+    snap = session.snapshot()
+    snap["hlm"] = hlm_status(session, symbol=drawing.symbol)
+    return snap
+
+
+def list_hedge_lines(session: Any, *, symbol: str) -> list[dict[str, Any]]:
+    sym = str(symbol or "").strip().upper()
+    rows: list[dict[str, Any]] = []
+    for drawing in session.drawings.get_drawings(sym, include_hidden=True):
+        if drawing.drawing_type != "hline":
+            continue
+        meta = dict(drawing.metadata or {})
+        if not is_hedge_hline_metadata(meta):
+            continue
+        # Never hide user hedge action lines when registry setup_id rotated.
+        # Listed for UI/sim even after SIM_FILLED (validate_hedge_metadata is DRAFT-only).
+        rows.append(
+            {
+                "drawing_id": drawing.drawing_id,
+                "symbol": drawing.symbol,
+                "price": drawing.price,
+                "hedge_action": meta["hedge_action"],
+                "action_label": ACTION_DISPLAY[meta["hedge_action"]]["label"],
+                "trigger_direction": meta["trigger_direction"],
+                "trigger_direction_label": direction_label(meta["trigger_direction"]),
+                "execution_status": meta["execution_status"],
+                "armed": meta["armed"],
+                "hedge_setup_id": meta.get("hedge_setup_id"),
+                "overlay_id": f"{drawing.drawing_id}:line",
+            }
+        )
+    rows.sort(key=lambda r: (r.get("price") or 0), reverse=True)
+    return rows
+
+
+def hlm_status(session: Any, *, symbol: str) -> dict[str, Any]:
+    from . import hlm_dev_runtime_v1 as hlm_dev
+    sym = str(symbol or "").strip().upper()
+    setup_id = setup_id_for_symbol(sym)
+    if sym and not setup_id and hlm_dev.sim_mode_enabled():
+        setup_id = get_or_create_setup_id(sym)
+    lines = list_hedge_lines(session, symbol=sym) if sym else []
+    base = {
+        "preview": True,
+        "order_execution_disabled": True,
+        "symbol": sym,
+        "hedge_setup_id": setup_id,
+        "mode": "DRAFT",
+        "lines": lines,
+        "position": {
+            "long_size": None,
+            "long_entry_avg": None,
+            "max_hedge_pct": 50,
+            "current_hedge_pct": None,
+            "short_size": None,
+            "short_entry_avg": None,
+            "net_exposure": None,
+            "mark_price": None,
+            "original_main_qty": None,
+        },
+        "pnl": {
+            "long_pnl": None,
+            "short_pnl": None,
+            "realized_hedge_pnl": None,
+            "fees_funding": None,
+            "total_net_pnl": None,
+            "break_even": None,
+        },
+        "position_snapshot": None,
+        "data_source": None,
+        "bias": None,
+        "snapshot_status": None,
+        "simulation": False,
+    }
+    if hlm_dev.sim_mode_enabled():
+        from .hlm_manual_sim_lab_v1 import build_lab_status, load_bundle, projected_be_with_initial_hedge
+        from .hlm_manual_sim_status_v1 import (
+            blocks_dev_scenario,
+            empty_pre_fill_status,
+            find_initial_hedge_line_price,
+            should_use_empty_pre_fill,
+            status_from_manual_lab_fills,
+        )
+        from .hlm_position_simulation_v1 import apply_snapshot_to_hlm_status, resolve_simulation_snapshot
+        from .hlm_simulation_accounting_v1 import enrich_status_with_combined_be
+
+        bundle = load_bundle(symbol=sym, hedge_setup_id=setup_id)
+        if bundle is not None and blocks_dev_scenario(bundle):
+            if should_use_empty_pre_fill(bundle):
+                from .hlm_instrument_precision_v1 import instrument_for_status
+
+                out = empty_pre_fill_status(base, bundle)
+                out["instrument"] = instrument_for_status(sym)
+                pe = bundle.pending_entry or {}
+                hedge_px = find_initial_hedge_line_price(lines)
+                if pe and hedge_px is not None:
+                    try:
+                        proj = projected_be_with_initial_hedge(
+                            symbol=sym,
+                            setup_id=bundle.sim_setup_id,
+                            long_qty=Decimal(str(pe["qty"])),
+                            long_price=Decimal(str(pe["assumed_fill_price"])),
+                            hedge_open_price=hedge_px,
+                        )
+                    except Exception:
+                        proj = {"ok": False}
+                    if proj.get("ok"):
+                        out["combined_be"] = {
+                            "price": proj["price"],
+                            "calculation_status": "projected",
+                            "calculation_revision": None,
+                            "kind": "PROJECTED",
+                        }
+                        pnl = dict(out.get("pnl") or {})
+                        pnl["break_even"] = proj["price"]
+                        out["pnl"] = pnl
+            else:
+                out = status_from_manual_lab_fills(base, bundle, lines)
+        else:
+            snap = resolve_simulation_snapshot(symbol=sym, hedge_setup_id=setup_id)
+            merged = apply_snapshot_to_hlm_status(base, snap)
+            merged = enrich_status_with_combined_be(merged, snap)
+            from .hlm_exit_service_v1 import sync_exit_levels
+            from .hlm_instrument_precision_v1 import instrument_for_status
+
+            out = sync_exit_levels(merged)
+            out["instrument"] = instrument_for_status(sym)
+        if bundle is not None:
+            out["manual_sim_lab"] = build_lab_status(bundle)
+            out["simulation_lab"] = bool(out["manual_sim_lab"].get("simulation_lab_active"))
+        else:
+            out["manual_sim_lab"] = build_lab_status(None)
+            out["simulation_lab"] = False
+        out["not_live_filled"] = True
+        return out
+    return base

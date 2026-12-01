@@ -1,0 +1,800 @@
+/**
+ * HLM preview UI — metadata and floating panel only (no order execution).
+ */
+(function () {
+  "use strict";
+
+  var HLM_LINE_COLORS = {
+    hedge_open_50: "#e53935",
+    hedge_close_25: "#ff9800",
+    hedge_close_rest: "#43a047",
+    re_hedge_50: "#e53935",
+    combined_tp: "#9c27b0",
+    emergency_exit: "#8b0000",
+  };
+
+  var HLM_SHORT_LABELS = {
+    hedge_open_50: "Hedge Open 50%",
+    hedge_close_25: "Close 25%",
+    hedge_close_rest: "Close Rest",
+    re_hedge_50: "Re-Hedge",
+    combined_tp: "Combined TP",
+    emergency_exit: "Emergency Exit",
+  };
+
+  var DIR_TOOLTIP = {
+    down: "Trigger: Preis kreuzt von oben nach unten",
+    up: "Trigger: Preis kreuzt von unten nach oben",
+  };
+
+  function $(id) {
+    return document.getElementById(id);
+  }
+
+  function hlmAssignLog(step, detail) {
+    if (!window.__HLM_ASSIGN_DEBUG) return;
+    try {
+      console.info("[hlm-assign] " + step, detail || "");
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  function reportHlmFailure(prefix, body, httpStatus) {
+    const msg =
+      (body && (body.message || body.error || body.reason)) ||
+      (body && body.detail) ||
+      (httpStatus ? "HTTP " + httpStatus : "unbekannt");
+    if (window.__researchSetStatus) {
+      window.__researchSetStatus(prefix + ": " + msg, "error");
+    }
+    hlmAssignLog("error", { httpStatus: httpStatus, body: body });
+  }
+
+  function dashUrl(path) {
+    if (typeof path !== "string") return path;
+    const p = typeof window.DASH_URL_PREFIX === "string" ? window.DASH_URL_PREFIX : "";
+    return path.charAt(0) === "/" && p ? p + path : path;
+  }
+
+  async function sendJson(url, method, payload) {
+    url = dashUrl(url);
+    const opts = {
+      method: method,
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+    };
+    if (payload !== undefined) opts.body = JSON.stringify(payload);
+    const res = await fetch(url, opts);
+    let body = {};
+    try {
+      body = await res.json();
+    } catch (e) {
+      body = {};
+    }
+    if (!res.ok) {
+      return {
+        success: false,
+        http_status: res.status,
+        message: body.detail || body.message || res.statusText || "HTTP " + res.status,
+        raw: body,
+      };
+    }
+    return body;
+  }
+
+  function focusSymbol() {
+    if (typeof window.__researchHlmFocusSymbol === "function") {
+      return String(window.__researchHlmFocusSymbol() || "").toUpperCase();
+    }
+    const el = $("researchSymbol");
+    return el && el.value ? String(el.value).toUpperCase() : "";
+  }
+
+  function fmtPrice(v, sym, minPrec) {
+    if (v == null || v === "") return "—";
+    if (typeof window.__researchFormatDisplayPrice === "function") {
+      const s = window.__researchFormatDisplayPrice(v, sym);
+      if (s) return s;
+    }
+    if (typeof window.__researchFormatPriceFixed === "function") {
+      const s = window.__researchFormatPriceFixed(v, minPrec || 0);
+      if (s) return s;
+    }
+    const n = Number(v);
+    if (!Number.isFinite(n)) return "—";
+    return String(n);
+  }
+
+  function fmtBePrice(v, sym) {
+    if (v == null || v === "") return "n/v";
+    const raw = String(v).trim();
+    if (/^\d+\.\d{6,}$/.test(raw)) return raw;
+    return fmtPrice(v, sym, 8);
+  }
+
+  function fmtMaybe(v) {
+    return v != null && v !== "" ? String(v) : "—";
+  }
+
+  function setPnlEl(el, val) {
+    if (!el) return;
+    if (val == null || val === "") {
+      el.textContent = "—";
+      el.classList.remove("hlm-pnl-pos", "hlm-pnl-neg");
+      return;
+    }
+    const n = Number(val);
+    el.textContent = Number.isFinite(n) ? String(val) : String(val);
+    el.classList.remove("hlm-pnl-pos", "hlm-pnl-neg");
+    if (Number.isFinite(n)) {
+      if (n > 0) el.classList.add("hlm-pnl-pos");
+      else if (n < 0) el.classList.add("hlm-pnl-neg");
+    }
+  }
+
+  function fmtPnl2(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return String(val);
+    if (Math.abs(n) < 0.005) return "0.00";
+    return n.toFixed(2);
+  }
+
+  function fmtFee4(val) {
+    const n = Number(val);
+    return Number.isFinite(n) ? n.toFixed(4) : String(val);
+  }
+
+  function fmtPct2(val) {
+    const n = Number(val);
+    return Number.isFinite(n) ? n.toFixed(2) + " %" : String(val);
+  }
+
+  function fmtPctSigned(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return "—";
+    return (n >= 0 ? "+" : "") + n.toFixed(2) + " %";
+  }
+
+  function setPnlElFmt(el, val, fmt) {
+    if (!el) return;
+    if (val == null || val === "") {
+      el.textContent = "—";
+      el.classList.remove("hlm-pnl-pos", "hlm-pnl-neg");
+      return;
+    }
+    const n = Number(val);
+    el.textContent = fmt ? fmt(val) : String(val);
+    el.classList.remove("hlm-pnl-pos", "hlm-pnl-neg");
+    if (Number.isFinite(n)) {
+      if (n > 0) el.classList.add("hlm-pnl-pos");
+      else if (n < 0) el.classList.add("hlm-pnl-neg");
+    }
+  }
+
+  function setFeeEl(el, val) {
+    setPnlElFmt(el, val, fmtFee4);
+    if (el && val != null && val !== "" && el.textContent !== "—") {
+      el.classList.add("hlm-pnl-neg");
+    }
+  }
+
+  function compactLineLabel(row) {
+    const action = row.hedge_action;
+    return HLM_SHORT_LABELS[action] || row.action_label || action || "—";
+  }
+
+  function directionArrow(dir) {
+    return dir === "up" ? "↑" : "↓";
+  }
+
+  async function loadStatus(sym) {
+    const symbol = (sym || focusSymbol() || "").toUpperCase();
+    if (!symbol) return null;
+    return sendJson("/api/research/hlm/status?symbol=" + encodeURIComponent(symbol), "GET");
+  }
+
+  function renderPanel(data) {
+    const panel = $("hlmManagerPanel");
+    if (!panel || !data) return;
+    if (typeof window.__researchCacheInstrument === "function") {
+      window.__researchCacheInstrument(data);
+    }
+    const sym = (data.symbol || focusSymbol() || "—").toUpperCase();
+    const symEl = $("hlmPanelSymbol");
+    if (symEl) {
+      symEl.textContent = sym;
+      const setup = data.hedge_setup_id;
+      symEl.title = setup ? "Setup: " + setup : "";
+    }
+    $("hlmPanelMode").textContent = data.mode || "DRAFT";
+    const simChip = $("hlmDataSourceChip");
+    if (simChip) {
+      const sim = data.simulation === true || data.data_source === "SIMULATION";
+      simChip.hidden = !sim;
+      simChip.textContent = sim ? "SIMULATION" : "";
+    }
+    const biasEl = $("hlmBias");
+    const markEl = $("hlmMarkPrice");
+    const snapSt = $("hlmSnapshotStatus");
+    if (biasEl) biasEl.textContent = data.bias ? String(data.bias).toUpperCase() : "—";
+    const pos = data.position || {};
+    if (markEl) {
+      markEl.textContent =
+        pos.mark_price != null && pos.mark_price !== ""
+          ? fmtPrice(pos.mark_price, sym)
+          : "—";
+    }
+    if (snapSt) {
+      snapSt.textContent =
+        data.snapshot_status != null && data.snapshot_status !== ""
+          ? String(data.snapshot_status)
+          : "—";
+    }
+    $("hlmLongSize").textContent = fmtMaybe(pos.long_size);
+    $("hlmShortSize").textContent = fmtMaybe(pos.short_size);
+    const longEntry = $("hlmLongEntry");
+    const shortEntry = $("hlmShortEntry");
+    if (longEntry) longEntry.textContent = fmtPrice(pos.long_entry_avg, sym);
+    if (shortEntry) shortEntry.textContent = fmtPrice(pos.short_entry_avg, sym);
+    const hedgePct = pos.current_hedge_pct;
+    const pctEl = $("hlmHedgePct");
+    const meter = $("hlmHedgeMeter");
+    if (pctEl) {
+      pctEl.textContent =
+        hedgePct != null && hedgePct !== "" ? String(hedgePct) + " %" : "—";
+    }
+    if (meter) {
+      const pct = Number(hedgePct);
+      const w = Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : 0;
+      meter.style.width = w + "%";
+    }
+    const pnl = data.pnl || {};
+    setPnlElFmt($("hlmLongPnl"), pnl.long_pnl, fmtPnl2);
+    setPnlElFmt($("hlmShortPnl"), pnl.short_pnl, fmtPnl2);
+    setPnlElFmt($("hlmHedgePnl"), pnl.realized_hedge_pnl, fmtPnl2);
+    setFeeEl($("hlmFeesPaid"), pnl.fees_paid);
+    setFeeEl($("hlmFeesExit"), pnl.fees_exit_expected);
+    setPnlElFmt(
+      $("hlmTotalPnl"),
+      pnl.combined_net_at_mark != null ? pnl.combined_net_at_mark : pnl.total_net_pnl,
+      fmtPnl2
+    );
+    const exp = pnl.expected_exit || {};
+    setPnlElFmt($("hlmExpLongPnl"), exp.long_exit_pnl, fmtPnl2);
+    setPnlElFmt($("hlmExpShortPnl"), exp.short_exit_pnl, fmtPnl2);
+    setFeeEl($("hlmExpFeesTotal"), exp.fees_total);
+    setPnlElFmt($("hlmExpNetPnl"), exp.expected_net_pnl, fmtPnl2);
+    const expPctEl = $("hlmExpNetPct");
+    if (expPctEl) {
+      if (exp.expected_net_pct_long_notional != null && exp.expected_net_pct_long_notional !== "") {
+        expPctEl.textContent = fmtPct2(exp.expected_net_pct_long_notional);
+        expPctEl.title = "Bezug: Long Entry Notional (Größe × Ø Entry)";
+        const pn = Number(exp.expected_net_pct_long_notional);
+        expPctEl.classList.remove("hlm-pnl-pos", "hlm-pnl-neg");
+        if (Number.isFinite(pn)) {
+          if (pn > 0) expPctEl.classList.add("hlm-pnl-pos");
+          else if (pn < 0) expPctEl.classList.add("hlm-pnl-neg");
+        }
+      } else {
+        expPctEl.textContent = "—";
+        expPctEl.classList.remove("hlm-pnl-pos", "hlm-pnl-neg");
+      }
+    }
+    const ex = data.exit_levels || {};
+    const exitSt = $("hlmExitStatus");
+    if (exitSt) exitSt.textContent = ex.exit_status ? String(ex.exit_status) : "—";
+    const ord = data.exit_orders || {};
+    const legs = ord.legs || {};
+    const lt = legs.long_tp || {};
+    const ss = legs.short_sl || {};
+    const posSrc = $("hlmPosSource");
+    if (posSrc) {
+      posSrc.textContent = ord.position_source || data.data_source || (data.simulation ? "SIMULATION" : "—");
+    }
+    const syncTp = $("hlmLongTpSync");
+    const syncSl = $("hlmShortSlSync");
+    if (syncTp) syncTp.textContent = lt.sync_status || "—";
+    if (syncSl) syncSl.textContent = ss.sync_status || "—";
+    const tpOrdPx = $("hlmLongTpOrderPx");
+    const slOrdPx = $("hlmShortSlOrderPx");
+    if (tpOrdPx) tpOrdPx.textContent = lt.confirmed_price != null ? fmtPrice(lt.confirmed_price, sym) : "—";
+    if (slOrdPx) slOrdPx.textContent = ss.confirmed_price != null ? fmtPrice(ss.confirmed_price, sym) : "n/v";
+    const tsEl = $("hlmExitOrderTs");
+    const errEl = $("hlmExitOrderErr");
+    const ts = lt.updated_at || ss.updated_at || "";
+    if (tsEl) tsEl.textContent = ts || "—";
+    if (errEl) {
+      const err = lt.last_error || ss.last_error || ord.error || "";
+      errEl.textContent = err ? String(err) : "—";
+      errEl.classList.toggle("hlm-pnl-neg", !!err);
+    }
+    const tpPx = $("hlmLongTpPrice");
+    const tpPct = $("hlmLongTpPct");
+    const slPx = $("hlmShortSlPrice");
+    const slPct = $("hlmShortSlPct");
+    if (tpPx) tpPx.textContent = ex.long_tp_price != null ? fmtPrice(ex.long_tp_price, sym) : "—";
+    if (slPx) slPx.textContent = ex.short_sl_price != null ? fmtPrice(ex.short_sl_price, sym) : "n/v";
+    if (tpPct) {
+      tpPct.textContent =
+        ex.long_tp_distance_pct != null && ex.long_tp_distance_pct !== ""
+          ? fmtPctSigned(ex.long_tp_distance_pct)
+          : "—";
+    }
+    if (slPct) {
+      slPct.textContent =
+        ex.short_sl_distance_pct != null && ex.short_sl_distance_pct !== ""
+          ? fmtPctSigned(ex.short_sl_distance_pct)
+          : "—";
+    }
+    const beEl = $("hlmBreakEven");
+    if (beEl) {
+      const bev = pnl.break_even;
+      if (bev == null || bev === "") {
+        beEl.textContent = "n/v";
+        beEl.classList.remove("hlm-pnl-pos", "hlm-pnl-neg");
+      } else {
+        beEl.textContent = fmtBePrice(bev, sym);
+        beEl.classList.remove("hlm-pnl-pos", "hlm-pnl-neg");
+        beEl.classList.add("hlm-be-val");
+      }
+    }
+    const list = $("hlmLinesList");
+    if (!list) return;
+    list.innerHTML = "";
+    (data.lines || []).forEach(function (row) {
+      const li = document.createElement("li");
+      li.className = "hlm-line-row";
+      li.dataset.drawingId = row.drawing_id;
+      li.dataset.overlayId = row.overlay_id || "";
+      const color = HLM_LINE_COLORS[row.hedge_action] || "#8b93a7";
+      const label = compactLineLabel(row) + " " + directionArrow(row.trigger_direction);
+      const tip =
+        DIR_TOOLTIP[row.trigger_direction] ||
+        (row.trigger_direction_label ? String(row.trigger_direction_label) : "");
+      li.innerHTML =
+        "<span class='hlm-line-swatch' style='background:" +
+        color +
+        "'></span>" +
+        "<span class='hlm-line-label' title='" +
+        tip.replace(/'/g, "&#39;") +
+        "'>" +
+        label +
+        "</span>" +
+        "<span class='hlm-line-price'>" +
+        fmtPrice(row.price, sym) +
+        "</span>" +
+        "<span class='hlm-line-st'>" +
+        (row.execution_status || "DRAFT") +
+        "</span>";
+      li.addEventListener("click", function () {
+        if (row.symbol && window.__researchFocusPaneForSymbol) {
+          window.__researchFocusPaneForSymbol(row.symbol);
+        }
+        selectDrawingRow(row.overlay_id || (row.drawing_id ? row.drawing_id + ":line" : ""));
+      });
+      list.appendChild(li);
+    });
+    if (data.manual_sim_lab) renderSimHistory(data.manual_sim_lab);
+  }
+
+  async function selectDrawingRow(overlayId) {
+    if (!overlayId) return;
+    const body = await sendJson("/api/research/drawings/event", "POST", {
+      type: "hit",
+      overlay_id: overlayId,
+    });
+    if (body && window.__researchApplyWorkspace) window.__researchApplyWorkspace(body);
+    if (typeof window.__researchRefreshOverlays === "function") await window.__researchRefreshOverlays();
+  }
+
+  function clampPanelToViewport(panel) {
+    if (!panel) return;
+    const w = panel.offsetWidth;
+    const h = panel.offsetHeight;
+    const maxL = Math.max(4, window.innerWidth - w - 4);
+    const maxT = Math.max(4, window.innerHeight - h - 4);
+    const left = Math.min(Math.max(4, panel.offsetLeft), maxL);
+    const top = Math.min(Math.max(4, panel.offsetTop), maxT);
+    panel.style.left = left + "px";
+    panel.style.top = top + "px";
+  }
+
+  function collectPanelState(panel) {
+    const body = $("hlmPanelBody");
+    return {
+      visible: !panel.hidden,
+      minimized: panel.classList.contains("hlm-minimized"),
+      left: panel.offsetLeft,
+      top: panel.offsetTop,
+      width: panel.offsetWidth,
+      height: body ? body.offsetHeight : 0,
+    };
+  }
+
+  async function persistPanelState(patch) {
+    return sendJson("/api/research/hlm/panel-state", "POST", patch || {});
+  }
+
+  function applyPanelGeometry(st) {
+    const panel = $("hlmManagerPanel");
+    const body = $("hlmPanelBody");
+    if (!panel || !st) return;
+    panel.style.left = (st.left != null ? st.left : 24) + "px";
+    panel.style.top = (st.top != null ? st.top : 120) + "px";
+    panel.style.width = (st.width != null ? st.width : 360) + "px";
+    if (body && st.height && st.height > 120) {
+      body.style.maxHeight = st.height + "px";
+    } else if (body) {
+      body.style.maxHeight = "";
+    }
+    panel.hidden = !st.visible;
+    panel.classList.toggle("hlm-minimized", !!st.minimized);
+    clampPanelToViewport(panel);
+  }
+
+  async function refresh(sym) {
+    const data = await loadStatus(sym);
+    if (!data || data.success === false) return;
+    renderPanel(data);
+    if (data.panel) applyPanelGeometry(data.panel);
+  }
+
+  function onFocusSymbolChange(sym) {
+    const panel = $("hlmManagerPanel");
+    if (!panel || panel.hidden) return;
+    void refresh(sym);
+  }
+
+  async function handleAssign(blob) {
+    let payload = {};
+    try {
+      payload = typeof blob === "string" ? JSON.parse(blob) : blob || {};
+    } catch (e) {
+      return;
+    }
+    hlmAssignLog("bridge", payload);
+    const req = {
+      drawing_id: payload.drawing_id,
+      hedge_action: payload.hedge_action,
+      trigger_direction: payload.trigger_direction || null,
+    };
+    hlmAssignLog("request", req);
+    const body = await sendJson("/api/research/hlm/hedge/assign", "POST", req);
+    hlmAssignLog("response", body);
+    if (!body || body.success === false) {
+      reportHlmFailure("Hedge-Zuweisung", body, body && body.http_status);
+      return;
+    }
+    if (body && window.__researchApplyWorkspace) window.__researchApplyWorkspace(body);
+    if (body && body.hlm) {
+      renderPanel(body.hlm);
+      hlmAssignLog("persistence", { lines: (body.hlm.lines || []).length });
+    }
+    if (typeof window.__researchRefreshOverlays === "function") {
+      await window.__researchRefreshOverlays();
+      hlmAssignLog("overlay-refresh", "ok");
+    }
+    const panel = $("hlmManagerPanel");
+    if (panel && !panel.hidden) {
+      await refresh(body.hlm && body.hlm.symbol ? body.hlm.symbol : focusSymbol());
+    }
+  }
+
+  async function handleClear(blob) {
+    let payload = {};
+    try {
+      payload = typeof blob === "string" ? JSON.parse(blob) : blob || {};
+    } catch (e) {
+      return;
+    }
+    const body = await sendJson("/api/research/hlm/hedge/clear", "POST", {
+      drawing_id: payload.drawing_id,
+    });
+    if (!body || body.success === false) {
+      reportHlmFailure("Hedge entfernen", body, body && body.http_status);
+      return;
+    }
+    if (body && window.__researchApplyWorkspace) window.__researchApplyWorkspace(body);
+    if (body && body.hlm) renderPanel(body.hlm);
+    if (typeof window.__researchRefreshOverlays === "function") await window.__researchRefreshOverlays();
+  }
+
+  function bindDrag() {
+    const panel = $("hlmManagerPanel");
+    const head = $("hlmPanelDragHandle");
+    if (!panel || !head) return;
+    let drag = null;
+    head.addEventListener("pointerdown", function (ev) {
+      if (ev.button !== 0) return;
+      if (ev.target && ev.target.closest && ev.target.closest(".hlm-icon-btn")) return;
+      drag = {
+        pid: ev.pointerId,
+        x0: ev.clientX,
+        y0: ev.clientY,
+        left: panel.offsetLeft,
+        top: panel.offsetTop,
+      };
+      head.setPointerCapture(ev.pointerId);
+      ev.preventDefault();
+    });
+    head.addEventListener("pointermove", function (ev) {
+      if (!drag || ev.pointerId !== drag.pid) return;
+      panel.style.left = Math.max(4, drag.left + (ev.clientX - drag.x0)) + "px";
+      panel.style.top = Math.max(4, drag.top + (ev.clientY - drag.y0)) + "px";
+      clampPanelToViewport(panel);
+    });
+    head.addEventListener("pointerup", function (ev) {
+      if (!drag || ev.pointerId !== drag.pid) return;
+      drag = null;
+      clampPanelToViewport(panel);
+      persistPanelState(collectPanelState(panel));
+    });
+  }
+
+  function bindResize() {
+    const panel = $("hlmManagerPanel");
+    const handle = $("hlmPanelResize");
+    const body = $("hlmPanelBody");
+    if (!panel || !handle || !body) return;
+    let resize = null;
+    handle.addEventListener("pointerdown", function (ev) {
+      if (ev.button !== 0) return;
+      resize = {
+        pid: ev.pointerId,
+        x0: ev.clientX,
+        y0: ev.clientY,
+        w: panel.offsetWidth,
+        h: body.offsetHeight,
+      };
+      handle.setPointerCapture(ev.pointerId);
+      ev.preventDefault();
+      ev.stopPropagation();
+    });
+    handle.addEventListener("pointermove", function (ev) {
+      if (!resize || ev.pointerId !== resize.pid) return;
+      const w = Math.min(520, Math.max(300, resize.w + (ev.clientX - resize.x0)));
+      const h = Math.min(540, Math.max(180, resize.h + (ev.clientY - resize.y0)));
+      panel.style.width = w + "px";
+      body.style.maxHeight = h + "px";
+    });
+    handle.addEventListener("pointerup", function (ev) {
+      if (!resize || ev.pointerId !== resize.pid) return;
+      resize = null;
+      clampPanelToViewport(panel);
+      persistPanelState(collectPanelState(panel));
+    });
+  }
+
+  function bindChrome() {
+    const panel = $("hlmManagerPanel");
+    const btn = $("trpHlmManagerBtn");
+    if (btn) {
+      btn.addEventListener("click", async function () {
+        if (!panel) return;
+        const show = panel.hidden;
+        panel.hidden = !show;
+        await persistPanelState({ visible: show });
+        if (show) await refresh(focusSymbol());
+      });
+    }
+    const minBtn = $("hlmPanelMinimize");
+    if (minBtn && panel) {
+      minBtn.addEventListener("click", async function (ev) {
+        ev.stopPropagation();
+        panel.classList.toggle("hlm-minimized");
+        await persistPanelState(collectPanelState(panel));
+      });
+    }
+    const closeBtn = $("hlmPanelClose");
+    if (closeBtn && panel) {
+      closeBtn.addEventListener("click", async function (ev) {
+        ev.stopPropagation();
+        panel.hidden = true;
+        await persistPanelState({ visible: false });
+      });
+    }
+    window.addEventListener("resize", function () {
+      if (panel && !panel.hidden) clampPanelToViewport(panel);
+    });
+  }
+
+  function renderSimHistory(lab) {
+    const ul = $("hlmSimHistory");
+    if (!ul) return;
+    ul.innerHTML = "";
+    const rows = (lab && lab.history) || [];
+    rows.slice(-12).reverse().forEach(function (row) {
+      const li = document.createElement("li");
+      li.className = "hlm-line-row";
+      li.textContent =
+        (row.timestamp || "") +
+        " · " +
+        (row.action || "") +
+        " @ " +
+        (row.simulated_fill_price || "") +
+        " · L:" +
+        (row.long_size_after || "0") +
+        " S:" +
+        (row.short_size_after || "0") +
+        " · BE " +
+        (row.combined_be_after || "—");
+      ul.appendChild(li);
+    });
+  }
+
+  async function afterSimLabMutation(body, okMessage) {
+    const sym = focusSymbol();
+    if (body.success === false || body.ok === false) {
+      reportHlmFailure("Simulation", body.raw || body, body.http_status);
+      return false;
+    }
+    if (body.pending_entry) {
+      applySimEntryEstimate(body.pending_entry, body.price_normalized);
+    }
+    if (body.snapshot && window.__researchApplyWorkspace) {
+      window.__researchApplyWorkspace(body.snapshot);
+    }
+    if (body.snapshot && body.snapshot.hlm) {
+      renderPanel(body.snapshot.hlm);
+      if (body.snapshot.sim_lab) renderSimHistory(body.snapshot.sim_lab);
+    } else {
+      await refresh(sym);
+    }
+    if (typeof window.__researchRefreshOverlays === "function") {
+      window.__researchRefreshOverlays(sym);
+    }
+    if (okMessage && window.__researchSetStatus) {
+      window.__researchSetStatus(okMessage, "ok");
+    }
+    return true;
+  }
+
+  function applySimEntryEstimate(row, priceNormalized) {
+    if (!row) return;
+    const n = $("hlmSimNotional");
+    const f = $("hlmSimFeeEst");
+    const qtyIn = $("hlmSimQty");
+    const pxIn = $("hlmSimPrice");
+    if (n) n.textContent = row.estimated_notional ? "~ " + row.estimated_notional : "—";
+    if (f) f.textContent = row.estimated_fee ? "~ " + row.estimated_fee + " (est.)" : "—";
+    if (qtyIn && row.qty) qtyIn.value = String(row.qty);
+    if (pxIn && row.order_price) {
+      pxIn.value = String(row.order_price);
+    } else if (pxIn && row.limit_price) {
+      pxIn.value = String(row.limit_price);
+    }
+    if (priceNormalized && window.__researchSetStatus) {
+      window.__researchSetStatus("Limit price rounded to exchange tick (SIM)", "info");
+    }
+  }
+
+  let simEstimateTimer = null;
+  async function refreshSimEntryEstimate() {
+    const sym = focusSymbol();
+    const qty = $("hlmSimQty") && $("hlmSimQty").value;
+    const px = $("hlmSimPrice") && $("hlmSimPrice").value;
+    if (!sym || !qty || !px) return;
+    const qs =
+      "symbol=" +
+      encodeURIComponent(sym) +
+      "&qty=" +
+      encodeURIComponent(qty) +
+      "&price=" +
+      encodeURIComponent(px);
+    const body = await sendJson("/api/research/hlm/sim/entry/estimate?" + qs, "GET");
+    if (body.success === false || body.ok === false) return;
+    applySimEntryEstimate(body, body.price_normalized);
+  }
+
+  function scheduleSimEntryEstimate() {
+    clearTimeout(simEstimateTimer);
+    simEstimateTimer = setTimeout(refreshSimEntryEstimate, 280);
+  }
+
+  function bindSimLab() {
+    const prep = $("hlmSimPrepareLong");
+    const fill = $("hlmSimFillEntry");
+    const cancel = $("hlmSimCancelEntry");
+    const reset = $("hlmSimReset");
+    const qtyIn = $("hlmSimQty");
+    const pxIn = $("hlmSimPrice");
+    if (qtyIn) {
+      qtyIn.addEventListener("input", scheduleSimEntryEstimate);
+      qtyIn.addEventListener("change", scheduleSimEntryEstimate);
+    }
+    if (pxIn) {
+      pxIn.addEventListener("input", scheduleSimEntryEstimate);
+      pxIn.addEventListener("change", scheduleSimEntryEstimate);
+    }
+    if (!prep) return;
+    prep.addEventListener("click", async function () {
+      const sym = focusSymbol();
+      const qty = qtyIn && qtyIn.value;
+      const px = pxIn && pxIn.value;
+      const ot = $("hlmSimOrderType") && $("hlmSimOrderType").value;
+      if (window.__researchSetStatus) window.__researchSetStatus("Preparing long limit (SIM)…", "info");
+      const body = await sendJson("/api/research/hlm/sim/entry/prepare", "POST", {
+        symbol: sym,
+        order_type: ot || "Market",
+        qty: qty,
+        limit_price: ot === "Limit" ? px : null,
+        assumed_fill_price: px,
+      });
+      const msg = body.message || (body.pending_entry ? "Prepared successfully (SIM)" : "Prepared (SIM)");
+      await afterSimLabMutation(body, body.success === false || body.ok === false ? null : msg);
+    });
+    fill.addEventListener("click", async function () {
+      if (window.__researchSetStatus) window.__researchSetStatus("Simulating entry fill…", "info");
+      const body = await sendJson("/api/research/hlm/sim/entry/fill", "POST", { symbol: focusSymbol() });
+      await afterSimLabMutation(body, body.ok !== false ? "Entry filled (SIM)" : null);
+    });
+    if (cancel) {
+      cancel.addEventListener("click", async function () {
+        const body = await sendJson("/api/research/hlm/sim/entry/cancel", "POST", { symbol: focusSymbol() });
+        await afterSimLabMutation(body, "Pending entry cancelled (SIM)");
+      });
+    }
+    if (reset) {
+      reset.addEventListener("click", async function () {
+        if (!window.confirm("Simulation vollständig zurücksetzen? Nur SIM-Daten.")) return;
+        await sendJson("/api/research/hlm/sim/reset", "POST", { symbol: focusSymbol(), confirm: true });
+        await refresh(focusSymbol());
+      });
+    }
+  }
+
+  async function simulateLineFill(drawingId, opts) {
+    const sym = focusSymbol();
+    const body = await sendJson("/api/research/hlm/sim/line/fill", "POST", {
+      symbol: sym,
+      drawing_id: drawingId || null,
+      overlay_id: opts && opts.overlay_id,
+      hedge_action: opts && opts.hedge_action,
+      hlm_exit_kind: opts && opts.hlm_exit_kind,
+      hlm_pending_entry: !!(opts && opts.hlm_pending_entry),
+      fill_price: opts && opts.fill_price,
+      fill_qty: opts && opts.fill_qty,
+      partial_fill: !!(opts && opts.partial),
+    });
+    if (body.success === false) {
+      reportHlmFailure("Simulate Fill", body.raw || body, body.http_status);
+      return body;
+    }
+    await afterSimLabMutation(body, "Line filled (SIM)");
+    return body;
+  }
+
+  function init() {
+    bindDrag();
+    bindResize();
+    bindChrome();
+    bindSimLab();
+    const sym = focusSymbol();
+    loadStatus(sym).then(function (data) {
+      if (!data) return;
+      if (data.panel) applyPanelGeometry(data.panel);
+      if (data.panel && data.panel.visible) renderPanel(data);
+      if (data.manual_sim_lab) renderSimHistory(data.manual_sim_lab);
+    });
+  }
+
+  window.__hlmRenderFromStatus = renderPanel;
+
+  window.HlmHedgeManager = {
+    init: init,
+    refresh: refresh,
+    renderFromSnap: renderPanel,
+    handleAssign: handleAssign,
+    handleClear: handleClear,
+    onFocusSymbolChange: onFocusSymbolChange,
+  };
+
+  window.HlmSimLab = { simulateLineFill: simulateLineFill };
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();

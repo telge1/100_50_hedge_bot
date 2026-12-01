@@ -4,17 +4,22 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Research Charts - Multi-Symbol Hedge Bot</title>
-    <link rel="stylesheet" href="/static/css/style.css">
-    <link rel="stylesheet" href="/static/css/research.css?v=research-pool-symbols-menu-v1">
+    {% set dp = dash_prefix or '' %}
+    <link rel="stylesheet" href="{{ dp }}/static/css/style.css">
+    <link rel="stylesheet" href="{{ dp }}/static/css/research.css?v=hlm-p6f-exit-sync-v1">
 </head>
 <body>
+    <script>window.DASH_URL_PREFIX = {{ (dash_prefix or '')|tojson }};</script>
+    {% if dash_prefix %}
+    <script src="{{ dp }}/static/js/research/dash_path_shim_v1.js?v=hlm-recovery02-v1"></script>
+    {% endif %}
     <div class="dashboard-container research-trp-page">
         <div class="dashboard-header">
             <div class="dashboard-title">🔐 Multi-Symbol Hedge Bot Dashboard</div>
             <div class="header-actions">
                 <button onclick="testAlert()" class="btn-alert" title="Test Alert">🔔 Test Alert</button>
                 <span class="user-info">👤 {{ user.username }}</span>
-                <a href="/logout" class="btn-logout">🚪 Logout</a>
+                <a href="{{ dp }}/logout" class="btn-logout">🚪 Logout</a>
             </div>
         </div>
 
@@ -46,6 +51,9 @@
                         <div class="trp-app-title">Research Charts</div>
                         <div class="trp-app-sub">P17 LONG · DOGEUSDT 5m · UTC</div>
                     </div>
+                    {% if dash_prefix %}
+                    <span class="hlm-dev-access-chip" role="status">DEVELOPMENT – ORDERS DISABLED</span>
+                    {% endif %}
                     <span class="trp-field-label" id="researchSymbolLabel">SYMBOL</span>
                     <select id="researchSymbol" class="trp-select"></select>
                     <span class="trp-field-label" id="researchViewModeLabel">ANSICHT</span>
@@ -233,6 +241,139 @@
             <pre class="research-bt-d26-detail trp-muted" id="researchBtD26CandidateDetail" hidden aria-live="polite"></pre>
             <pre class="research-bt-d46-detail trp-muted" id="researchBtD46PositionDetail" hidden aria-live="polite"></pre>
 
+            <div id="hlmManagerPanel" class="hlm-manager-panel" hidden>
+                <div class="hlm-manager-head" id="hlmPanelDragHandle">
+                    <div class="hlm-head-row hlm-head-title">
+                        <span class="hlm-shield" aria-hidden="true">🛡</span>
+                        <span class="hlm-manager-title">Hedge Manager</span>
+                        <div class="hlm-manager-actions">
+                            <button type="button" class="trp-text-btn hlm-icon-btn" id="hlmPanelMinimize" title="Minimieren">−</button>
+                            <button type="button" class="trp-text-btn hlm-icon-btn" id="hlmPanelClose" title="Schließen">×</button>
+                        </div>
+                    </div>
+                    <div class="hlm-head-row hlm-head-meta">
+                        <span id="hlmPanelSymbol" class="hlm-head-symbol">—</span>
+                        <span id="hlmPanelMode" class="hlm-badge">DRAFT</span>
+                        <span class="hlm-preview-chip" title="Keine Orderausführung">PREVIEW</span>
+                        <span id="hlmDataSourceChip" class="hlm-sim-chip" hidden title="Simulierte Positionsdaten">SIMULATION</span>
+                    </div>
+                </div>
+                <div class="hlm-manager-body hlm-scroll" id="hlmPanelBody">
+                    <div class="hlm-snapshot-meta" id="hlmSnapshotMeta">
+                        <span>Bias</span><span id="hlmBias">—</span>
+                        <span>Mark</span><span id="hlmMarkPrice">—</span>
+                        <span>Snapshot</span><span id="hlmSnapshotStatus">—</span>
+                    </div>
+                    <div class="hlm-positions-row">
+                        <div class="hlm-pos-card">
+                            <span class="hlm-pos-label">LONG POSITION</span>
+                            <div class="hlm-pos-grid">
+                                <span>Größe</span><span id="hlmLongSize">—</span>
+                                <span>Ø Entry</span><span id="hlmLongEntry">—</span>
+                            </div>
+                        </div>
+                        <div class="hlm-pos-card">
+                            <span class="hlm-pos-label">SHORT HEDGE</span>
+                            <div class="hlm-pos-grid">
+                                <span>Größe</span><span id="hlmShortSize">—</span>
+                                <span>Ø Entry</span><span id="hlmShortEntry">—</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="hlm-hedge-meter">
+                        <div class="hlm-hedge-meter-head">
+                            <span>Hedge</span>
+                            <span id="hlmHedgePct">—</span>
+                            <span class="hlm-muted">/ max 50 %</span>
+                        </div>
+                        <div class="hlm-meter-track" aria-hidden="true">
+                            <div class="hlm-meter-fill" id="hlmHedgeMeter" style="width:0%"></div>
+                        </div>
+                    </div>
+                    <section class="hlm-section hlm-pnl-section hlm-exit-levels-section">
+                        <h3>Exit-Level &amp; Break-Even</h3>
+                        <div class="hlm-pnl-grid hlm-exit-grid">
+                            <span>Combined BE</span><span id="hlmBreakEven" class="hlm-pnl-val hlm-be-val">—</span>
+                            <span>Long TP</span><span id="hlmLongTpPrice" class="hlm-pnl-val">—</span>
+                            <span>Long TP Δ BE</span><span id="hlmLongTpPct" class="hlm-pnl-val">—</span>
+                            <span>Short SL</span><span id="hlmShortSlPrice" class="hlm-pnl-val">—</span>
+                            <span>Short SL Δ BE</span><span id="hlmShortSlPct" class="hlm-pnl-val">—</span>
+                            <span>Exit-Level</span><span id="hlmExitStatus" class="hlm-pnl-val">—</span>
+                            <span>Pos. Source</span><span id="hlmPosSource" class="hlm-pnl-val">—</span>
+                            <span>Long TP Sync</span><span id="hlmLongTpSync" class="hlm-pnl-val">—</span>
+                            <span>Short SL Sync</span><span id="hlmShortSlSync" class="hlm-pnl-val">—</span>
+                            <span>TP Order Px</span><span id="hlmLongTpOrderPx" class="hlm-pnl-val">—</span>
+                            <span>SL Order Px</span><span id="hlmShortSlOrderPx" class="hlm-pnl-val">—</span>
+                            <span>Letzte Bestätigung</span><span id="hlmExitOrderTs" class="hlm-pnl-val hlm-muted">—</span>
+                            <span>Order-Fehler</span><span id="hlmExitOrderErr" class="hlm-pnl-val">—</span>
+                        </div>
+                    </section>
+                    <section class="hlm-section hlm-pnl-section hlm-expected-exit-section hlm-expected-exit-prominent">
+                        <h3>Expected Exit P&amp;L</h3>
+                        <p class="hlm-muted hlm-section-hint">Simulation bei Ausführung an gesetzten TP/SL — kein Fill-/Slippage-Garant.</p>
+                        <div class="hlm-pnl-grid">
+                            <span>Long Exit P&amp;L</span><span id="hlmExpLongPnl" class="hlm-pnl-val">—</span>
+                            <span>Short Exit P&amp;L</span><span id="hlmExpShortPnl" class="hlm-pnl-val">—</span>
+                            <span>Geb. gesamt</span><span id="hlmExpFeesTotal" class="hlm-pnl-val">—</span>
+                            <span class="hlm-pnl-total-label">Expected Net Profit</span>
+                            <span id="hlmExpNetPnl" class="hlm-pnl-total">—</span>
+                            <span>Expected Net %</span>
+                            <span id="hlmExpNetPct" class="hlm-pnl-val" title="Bezug: Long Entry Notional (Größe × Ø Entry)">—</span>
+                        </div>
+                    </section>
+                    <section class="hlm-section hlm-pnl-section hlm-mark-pnl-compact">
+                        <h3>Aktueller P&amp;L (Mark)</h3>
+                        <div class="hlm-pnl-grid hlm-mark-grid">
+                            <span>Long</span><span id="hlmLongPnl" class="hlm-pnl-val">—</span>
+                            <span>Short</span><span id="hlmShortPnl" class="hlm-pnl-val">—</span>
+                            <span>Netto</span><span id="hlmTotalPnl" class="hlm-pnl-val">—</span>
+                            <span>Hedge</span><span id="hlmHedgePnl" class="hlm-pnl-val">—</span>
+                            <span class="hlm-muted hlm-span-2">Geb. bisher / BE-Exit (kompakt)</span>
+                            <span id="hlmFeesPaid" class="hlm-pnl-val">—</span>
+                            <span id="hlmFeesExit" class="hlm-pnl-val">—</span>
+                        </div>
+                    </section>
+                    <section class="hlm-section hlm-sim-lab-section">
+                        <h3>Manual Simulation Lab</h3>
+                        <p class="hlm-muted hlm-section-hint">SIM only — keine Exchange-Orders. Daten getrennt von Live.</p>
+                        <div class="hlm-pnl-grid">
+                            <span>Typ</span>
+                            <select id="hlmSimOrderType" class="hlm-sim-select">
+                                <option value="Market">Market</option>
+                                <option value="Limit">Limit</option>
+                            </select>
+                            <span>Menge (Coin)</span>
+                            <input type="text" id="hlmSimQty" class="hlm-sim-input" placeholder="10000" inputmode="decimal" />
+                            <span>Limit / Fill-Preis</span>
+                            <input type="text" id="hlmSimPrice" class="hlm-sim-input" placeholder="0.06000" inputmode="decimal" />
+                            <span>~ Notional</span><span id="hlmSimNotional" class="hlm-pnl-val">—</span>
+                            <span>~ Fee</span><span id="hlmSimFeeEst" class="hlm-pnl-val">—</span>
+                        </div>
+                        <div class="hlm-quick-grid hlm-sim-actions">
+                            <button type="button" id="hlmSimPrepareLong">Prepare Long</button>
+                            <button type="button" id="hlmSimFillEntry">Simulate Entry Fill</button>
+                            <button type="button" id="hlmSimCancelEntry">Cancel Entry</button>
+                            <button type="button" id="hlmSimReset" class="hlm-sim-danger">Reset Simulation</button>
+                        </div>
+                        <ul id="hlmSimHistory" class="hlm-lines-list hlm-sim-history"></ul>
+                    </section>
+                    <section class="hlm-section">
+                        <h3>Aktionslinien</h3>
+                        <ul id="hlmLinesList" class="hlm-lines-list"></ul>
+                    </section>
+                    <section class="hlm-section hlm-quick-preview" aria-disabled="true">
+                        <h3>Schnellaktionen</h3>
+                        <div class="hlm-quick-grid">
+                            <button type="button" disabled>Close 25%</button>
+                            <button type="button" disabled>Close Rest</button>
+                            <button type="button" disabled>Re-Hedge</button>
+                            <button type="button" disabled>Close All</button>
+                        </div>
+                    </section>
+                </div>
+                <button type="button" class="hlm-resize-handle" id="hlmPanelResize" title="Größe ändern" aria-label="Panelgröße ändern"></button>
+            </div>
+
             <div id="trpDrawToolbarPool" class="trp-draw-toolbar-pool" aria-hidden="true">
                 <div class="trp-pane-draw-toolbar" id="trpDrawToolbar">
                     <div class="trp-tools" id="trpTools"></div>
@@ -244,6 +385,7 @@
                     <button type="button" class="trp-tool-btn" id="trpPositionSettings" title="Positionseinstellungen" disabled>⚙</button>
                     <button type="button" class="trp-tool-btn" id="trpDelete" title="Löschen">⌫</button>
                     <button type="button" class="trp-tool-btn" id="trpClear" title="Zeichnungen dieses Symbols löschen">⊘</button>
+                    <button type="button" class="trp-tool-btn" id="trpHlmManagerBtn" title="Hedge Manager (Vorschau)">🛡 Hedge</button>
                 </div>
                 <div class="trp-pane-nav-controls" id="trpPaneNavControls">
                     <span class="trp-field-label trp-pane-nav-label">GO TO</span>
@@ -388,6 +530,7 @@
                         <option value="60">60m</option>
                     </select>
                     </span>
+                    <label class="trp-check trp-dock-ind" id="researchMarketActivityWrap" title="Experimenteller ATR-Beobachtungsindikator, nur DOGEUSDT kalibriert"><input type="checkbox" id="researchIndMarketActivity" autocomplete="off"> Market Activity (ATR)</label>
                     <label class="trp-check trp-dock-ind"><input type="checkbox" id="researchIndLld"> Research Liquidity Location</label>
                     <button type="button" class="trp-text-btn" id="trpLldSettings" title="Liquidity Location Settings">⚙</button>
                     <span class="trp-dock-sep" aria-hidden="true"></span>
@@ -724,47 +867,48 @@
         </div>
     </div>
 
-    <script src="/static/js/research/goto_time.js?v=goto-replay-lock-1"></script>
-    <script src="/static/js/research/doge_exact_origin_trace_v1.js?v=p5k-trace-v1"></script>
-    <script src="/static/js/research/doge_candle_live_trace_v1.js?v=p7-candle-trace-v1"></script>
-    <script src="/static/js/research/research_scanner_common_helpers.js?v=phase6xt-bt-d34-density-cache-v1-p5i"></script>
-    <script src="/static/js/research/pd1_exact_density_trp_adapter.js?v=pd1-p5i-e2e-trace-v1"></script>
+    <script src="{{ dp }}/static/js/research/goto_time.js?v=goto-replay-lock-1"></script>
+    <script src="{{ dp }}/static/js/research/doge_exact_origin_trace_v1.js?v=p5k-trace-v1"></script>
+    <script src="{{ dp }}/static/js/research/doge_candle_live_trace_v1.js?v=p7-candle-trace-v1"></script>
+    <script src="{{ dp }}/static/js/research/research_scanner_common_helpers.js?v=phase6xt-bt-d34-density-cache-v1-p5i"></script>
+    <script src="{{ dp }}/static/js/research/pd1_exact_density_trp_adapter.js?v=pd1-p5i-e2e-trace-v1"></script>
     {% if request.query_params.get('pd1') == 'mc5h-perf-a-baseline-v1' %}
     <script>window.__MC5H_PILOT={active:true,vpf:false,vis:false};</script>
-    <script src="/static/js/research/mc5h/pd1_exact_origin_density_research_v1.mc5h_perf_pilot_v1.js?v=pd1-mc5h-perf-pilot-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc5h/pd1_exact_origin_density_research_v1.mc5h_perf_pilot_v1.js?v=pd1-mc5h-perf-pilot-v1"></script>
     {% elif request.query_params.get('pd1') == 'mc5h-perf-b-vpf-v1' %}
     <script>window.__MC5H_PILOT={active:true,vpf:true,vis:false};</script>
-    <script src="/static/js/research/mc5h/pd1_exact_origin_density_research_v1.mc5h_perf_pilot_v1.js?v=pd1-mc5h-perf-pilot-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc5h/pd1_exact_origin_density_research_v1.mc5h_perf_pilot_v1.js?v=pd1-mc5h-perf-pilot-v1"></script>
     {% elif request.query_params.get('pd1') == 'mc5h-perf-c-vpf-vis-v1' %}
     <script>window.__MC5H_PILOT={active:true,vpf:true,vis:true};</script>
-    <script src="/static/js/research/mc5h/pd1_exact_origin_density_research_v1.mc5h_perf_pilot_v1.js?v=pd1-mc5h-perf-pilot-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc5h/pd1_exact_origin_density_research_v1.mc5h_perf_pilot_v1.js?v=pd1-mc5h-perf-pilot-v1"></script>
     {% elif request.query_params.get('pd1') == 'mc5e-e-link-5m-viewport-v1' %}
-    <script src="/static/js/research/mc5e/pd1_exact_origin_density_research_v1.mc5e_e_link_5m_viewport_v1.js?v=pd1-mc5e-e-link-5m-viewport-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc5e/pd1_exact_origin_density_research_v1.mc5e_e_link_5m_viewport_v1.js?v=pd1-mc5e-e-link-5m-viewport-v1"></script>
     {% elif request.query_params.get('pd1') == 'mc5e-d-link-refresh-v1' %}
-    <script src="/static/js/research/mc5e/pd1_exact_origin_density_research_v1.mc5e_d_link_refresh_v1.js?v=pd1-mc5e-d-link-refresh-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc5e/pd1_exact_origin_density_research_v1.mc5e_d_link_refresh_v1.js?v=pd1-mc5e-d-link-refresh-v1"></script>
     {% elif request.query_params.get('pd1') == 'mc5e-b-link-caps-scope-v1' %}
-    <script src="/static/js/research/mc5e/pd1_exact_origin_density_research_v1.mc5e_b_link_caps_scope_v1.js?v=pd1-mc5e-b-link-caps-scope-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc5e/pd1_exact_origin_density_research_v1.mc5e_b_link_caps_scope_v1.js?v=pd1-mc5e-b-link-caps-scope-v1"></script>
     {% elif request.query_params.get('pd1') == 'mc5e-link-xau-5m-v1' %}
-    <script src="/static/js/research/mc5e/pd1_exact_origin_density_research_v1.mc5e_link_xau_5m_v1.js?v=pd1-mc5e-link-xau-5m-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc5e/pd1_exact_origin_density_research_v1.mc5e_link_xau_5m_v1.js?v=pd1-mc5e-link-xau-5m-v1"></script>
     {% elif request.query_params.get('pd1') == 'mc5b-bnb-caps-race-v1' %}
-    <script src="/static/js/research/mc5b/pd1_exact_origin_density_research_v1.mc5b_bnb_caps_race_v1.js?v=pd1-mc5b-bnb-caps-race-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc5b/pd1_exact_origin_density_research_v1.mc5b_bnb_caps_race_v1.js?v=pd1-mc5b-bnb-caps-race-v1"></script>
     {% elif request.query_params.get('pd1') == 'mc4v-f3-doge-15m-v1' %}
-    <script src="/static/js/research/mc4v_f3/pd1_exact_origin_density_research_v1.mc4v_f3_doge_15m_v1.js?v=pd1-mc4v-f3-doge-15m-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc4v_f3/pd1_exact_origin_density_research_v1.mc4v_f3_doge_15m_v1.js?v=pd1-mc4v-f3-doge-15m-v1"></script>
     {% elif request.query_params.get('pd1') == 'mc4v-f2-doge-15m-v1' %}
-    <script src="/static/js/research/mc4v_f2/pd1_exact_origin_density_research_v1.mc4v_f2_doge_15m_v1.js?v=pd1-mc4v-f2-doge-15m-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc4v_f2/pd1_exact_origin_density_research_v1.mc4v_f2_doge_15m_v1.js?v=pd1-mc4v-f2-doge-15m-v1"></script>
     {% elif request.query_params.get('pd1') == 'mc4v-c3-acceptance-v1' %}
-    <script src="/static/js/research/mc4v_c4/pd1_exact_origin_density_research_v1.mc4v_c3_acceptance_v1.js?v=pd1-mc4v-c3-acceptance-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc4v_c4/pd1_exact_origin_density_research_v1.mc4v_c3_acceptance_v1.js?v=pd1-mc4v-c3-acceptance-v1"></script>
     {% elif request.query_params.get('pd1') == 'mc6a-lit-hype-v1' %}
-    <script src="/static/js/research/mc6a/pd1_exact_origin_density_research_v1.mc6a_lit_hype_v1.js?v=pd1-mc6a-lit-hype-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc6a/pd1_exact_origin_density_research_v1.mc6a_lit_hype_v1.js?v=pd1-mc6a-lit-hype-v1"></script>
     {% else %}
-    <script src="/static/js/research/pd1_exact_origin_density_research_v1.js?v=pd1-mc-pool-live-span-v1"></script>
+    <script src="{{ dp }}/static/js/research/pd1_exact_origin_density_research_v1.js?v=pd1-mc-pool-live-span-v1"></script>
     {% endif %}
     <!-- frozen overlay cache markers: bt-d95-three-month-overlay-v1 bt-d105-d100a-june-overlay-v1 bt-d111-d108-aug-structural-sl-overlay-v1 long-v3-phase3g-sept-sl-cap-v1 -->
-    <script src="/static/js/research/research_opi_e2e_diag.js?v=research-mc-opi-p3s-v1"></script>
-    <script src="/static/js/research/mc_load_diag_v1.js?v=mc-load-p4i-v1"></script>
-    <script src="/static/js/research/research_orderbook_guard_v1.js?v=ob-guard-v1"></script>
-    <script src="/static/js/research/price_alert_chart.js?v=mc-alert-p2-v1"></script>
-    <script src="/static/js/research/research_charts.js?v=research-mc-alert-p2h-v1"></script>
-    <script src="/static/js/dashboard.js"></script>
+    <script src="{{ dp }}/static/js/research/research_opi_e2e_diag.js?v=research-mc-opi-p3s-v1"></script>
+    <script src="{{ dp }}/static/js/research/mc_load_diag_v1.js?v=mc-load-p4i-v1"></script>
+    <script src="{{ dp }}/static/js/research/research_orderbook_guard_v1.js?v=ob-guard-v1"></script>
+    <script src="{{ dp }}/static/js/research/price_alert_chart.js?v=mc-alert-p2-v1"></script>
+    <script src="{{ dp }}/static/js/research/research_charts.js?v=hlm-f0d-sim-fill-v1"></script>
+    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-f0d-sim-fill-v1"></script>
+    <script src="{{ dp }}/static/js/dashboard.js"></script>
 </body>
 </html>

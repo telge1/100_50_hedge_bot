@@ -7,6 +7,16 @@
 (function () {
   "use strict";
 
+  function dashPrefix() {
+    return typeof window.DASH_URL_PREFIX === "string" ? window.DASH_URL_PREFIX : "";
+  }
+
+  function dashUrl(path) {
+    if (typeof path !== "string") return path;
+    const p = dashPrefix();
+    return path.charAt(0) === "/" && p ? p + path : path;
+  }
+
   const PANE_IDS = ["pane-0", "pane-1", "pane-2", "pane-3"];
   const PANE_COUNT = { 1: 1, "2H": 2, "2V": 2, 4: 4 };
   const DEFAULT_TFS = { "pane-0": "1m", "pane-1": "5m", "pane-2": "15m", "pane-3": "1h" };
@@ -130,10 +140,12 @@
     if (isMultiManualMode()) {
       if (cb) cb.checked = false;
       visibleIds().forEach(function (pid) { clearPaneOpi(state.panes[pid]); });
+      updateMarketActivitySingleOnlyUi();
       return;
     }
     if (cb && state.opi) cb.checked = !!state.opi.enabled;
     if (win && state.opi) win.value = String(opiWindowMinutesOrDefault(state.opi.window_minutes));
+    updateMarketActivitySingleOnlyUi();
   }
 
   function clearMultiManualChrome() {
@@ -222,6 +234,113 @@
     const sel = state.selectedPane;
     if (sel && state.panes[sel]) return state.panes[sel];
     return state.panes["pane-0"] || null;
+  }
+
+  function focusPaneForHlm() {
+    return focusPaneForExactOrigin();
+  }
+
+  function hlmFocusSymbol() {
+    const pane = focusPaneForHlm();
+    return pane ? paneSymbol(pane) : String(state.symbol || "").toUpperCase();
+  }
+
+  const instrumentBySymbol = Object.create(null);
+
+  function cacheInstrumentFromPayload(data) {
+    if (!data) return;
+    const inst = data.instrument;
+    if (!inst || inst.status !== "ok") return;
+    const sym = String(inst.symbol || data.symbol || "").toUpperCase();
+    if (sym) instrumentBySymbol[sym] = inst;
+  }
+
+  function tickDecimalPlaces(tick) {
+    const t = Number(tick);
+    if (!Number.isFinite(t) || t <= 0) return 6;
+    const s = t.toFixed(18).replace(/0+$/, "").replace(/\.$/, "");
+    const dot = s.indexOf(".");
+    return dot < 0 ? 0 : s.length - dot - 1;
+  }
+
+  function roundPriceToTick(price, sym) {
+    const meta = instrumentBySymbol[String(sym || "").toUpperCase()];
+    if (!meta || meta.tick_size == null) return null;
+    const ts = Number(meta.tick_size);
+    const px = Number(price);
+    if (!Number.isFinite(px) || !Number.isFinite(ts) || ts <= 0) return null;
+    const dec = tickDecimalPlaces(ts);
+    const stepped = Math.round(Math.round(px / ts) * ts * Math.pow(10, dec)) / Math.pow(10, dec);
+    return stepped;
+  }
+
+  function formatTradePrice(price, sym) {
+    const meta = instrumentBySymbol[String(sym || "").toUpperCase()];
+    if (!meta || meta.tick_size == null) return null;
+    const n = Number(price);
+    if (!Number.isFinite(n)) return null;
+    return n.toFixed(tickDecimalPlaces(Number(meta.tick_size)));
+  }
+
+  function inferPricePrecisionFromValue(price) {
+    const maxAbs = Math.abs(Number(price));
+    if (!Number.isFinite(maxAbs)) return 6;
+    if (maxAbs > 0 && maxAbs < 0.0001) return 8;
+    if (maxAbs < 0.001) return 8;
+    if (maxAbs < 0.01) return 7;
+    if (maxAbs < 0.1) return 6;
+    if (maxAbs < 1) return 5;
+    if (maxAbs < 10) return 4;
+    if (maxAbs < 100) return 3;
+    return 2;
+  }
+
+  function formatPriceFixed(price, minPrec) {
+    const n = Number(price);
+    if (!Number.isFinite(n)) return "";
+    const digits = Math.max(minPrec || 0, inferPricePrecisionFromValue(n));
+    return n.toFixed(digits);
+  }
+
+  function formatDisplayPriceForSymbol(price, sym) {
+    const target = String(sym || hlmFocusSymbol() || "").toUpperCase();
+    const tradeFmt = formatTradePrice(price, target);
+    let best = null;
+    PANE_IDS.forEach(function (pid) {
+      const pane = state.panes[pid];
+      if (!pane || paneSymbol(pane) !== target) return;
+      const chart = api(pane);
+      if (chart && chart.formatDisplayPrice) best = chart;
+    });
+    if (!best) {
+      const pane = focusPaneForHlm();
+      const chart = pane ? api(pane) : null;
+      if (chart && chart.formatDisplayPrice) best = chart;
+    }
+    if (best) {
+      const s = best.formatDisplayPrice(price);
+      const need = tradeFmt || formatPriceFixed(price);
+      if (s && need && s !== need) {
+        if (s.length < need.length - 1) return need;
+      }
+      if (s) return tradeFmt || s;
+    }
+  return tradeFmt || formatPriceFixed(price);
+  }
+
+  function focusPaneForSymbol(sym) {
+    const target = String(sym || "").toUpperCase();
+    if (!target) return;
+    let found = null;
+    PANE_IDS.forEach(function (pid) {
+      const pane = state.panes[pid];
+      if (pane && paneSymbol(pane) === target) found = pane;
+    });
+    if (found) {
+      state.selectedPane = found.id;
+      syncFocusSymbolFromPane(found);
+      mountDrawToolbar(found.id);
+    }
   }
 
   function setPaneExactOriginPoolStatus(pane, kind, detail) {
@@ -313,15 +432,20 @@
   }
 
   function syncFocusSymbolFromPane(pane) {
-    if (!isMultiManualMode() || !pane) return;
+    if (!pane) return;
     const sym = paneSymbol(pane);
-    state.selectedPane = pane.id;
-    if (sym && sym !== state.symbol) {
-      state.symbol = sym;
-      const sel = $("researchSymbol");
-      if (sel && sel.value !== sym) sel.value = sym;
+    if (isMultiManualMode()) {
+      state.selectedPane = pane.id;
+      if (sym && sym !== state.symbol) {
+        state.symbol = sym;
+        const sel = $("researchSymbol");
+        if (sel && sel.value !== sym) sel.value = sym;
+      }
+      syncExactOriginToolbarFromFocusPane();
     }
-    syncExactOriginToolbarFromFocusPane();
+    if (window.HlmHedgeManager && window.HlmHedgeManager.onFocusSymbolChange) {
+      window.HlmHedgeManager.onFocusSymbolChange(sym);
+    }
   }
 
   function syncMultiPaneObLayout(pane) {
@@ -363,6 +487,7 @@
     typeof ResearchScannerCommonHelpers !== "undefined" ? ResearchScannerCommonHelpers : null;
   const VP_KEY = "research.volume_profile";
   const OPI_KEY = "research.opi.v1";
+  const MARKET_ACTIVITY_KEY = "research.marketActivity.v1";
   const OPI_WINDOW_MINUTES = [5, 15, 30, 60];
 
   function opiWindowMinutesOrDefault(wm) {
@@ -2549,6 +2674,7 @@
   }
 
   async function getJson(url, meta) {
+    url = dashUrl(url);
     const silent = !!(meta && meta.silent);
     const info = silent ? null : logReq(Object.assign({
       method: "GET",
@@ -2707,6 +2833,7 @@
   }
 
   async function sendJson(url, method, payload, meta) {
+    url = dashUrl(url);
     const key = method + " " + url + "\n" + JSON.stringify(payload || {});
     const info = logReq(Object.assign({
       method: method,
@@ -2892,6 +3019,14 @@
         ) {
           scheduleOpi(pane);
         }
+        if (
+          pane.id === "pane-0" &&
+          state.marketActivity &&
+          state.marketActivity.enabled &&
+          !isMultiManualMode()
+        ) {
+          scheduleMarketActivity(pane);
+        }
       },
       on_crosshair_move: function (unix) { handleHover(pane.id, unix); },
       on_chart_click: function (unix) { handleClick(pane.id, unix); },
@@ -2908,6 +3043,7 @@
         handleVisibleRangeForGotoNav(pane.id, from, to);
         scheduleVolumeProfile(pane, from, to);
         scheduleOpi(pane, from, to);
+        scheduleMarketActivity(pane);
         scheduleOrderbookProfile(pane, from, to);
         scheduleOrderbookLevels(pane, { reason: "viewport" });
         scheduleTradeBubbles(pane, from, to);
@@ -2944,6 +3080,53 @@
         const sym = paneSymbol(pane);
         if (window.MCPriceAlert && MCPriceAlert.deleteAlert) {
           MCPriceAlert.deleteAlert(data.alert_key, sym, data.target_price, data.trigger);
+        }
+      },
+      on_hlm_hedge_assign: function (blob) {
+        if (window.HlmHedgeManager && window.HlmHedgeManager.handleAssign) {
+          window.HlmHedgeManager.handleAssign(blob);
+        }
+      },
+      on_hlm_hedge_clear: function (blob) {
+        if (window.HlmHedgeManager && window.HlmHedgeManager.handleClear) {
+          window.HlmHedgeManager.handleClear(blob);
+        }
+      },
+      on_hlm_sim_fill: function (blob) {
+        let data = {};
+        try {
+          data = typeof blob === "string" ? JSON.parse(blob) : blob || {};
+        } catch (e) {
+          return;
+        }
+        const meta = data.metadata || data.meta || {};
+        const pending =
+          meta.hlm_pending_entry ||
+          data.hlm_pending_entry ||
+          data.hlm_exit_kind === "long_limit_prepared";
+        if (!window.HlmSimLab || !window.HlmSimLab.simulateLineFill) return;
+        if (pending) {
+          window.HlmSimLab.simulateLineFill(null, {
+            hlm_pending_entry: true,
+            fill_price: data.fill_price,
+            overlay_id: data.overlay_id,
+            hlm_exit_kind: data.hlm_exit_kind,
+          });
+          return;
+        }
+        const id = data.drawing_id || data.drawingId || null;
+        window.HlmSimLab.simulateLineFill(id, {
+          fill_price: data.fill_price,
+          fill_qty: data.fill_qty,
+          partial: data.partial_fill,
+          overlay_id: data.overlay_id,
+          hedge_action: data.hedge_action,
+          hlm_exit_kind: data.hlm_exit_kind,
+        });
+      },
+      on_drawing_delete: function (blob) {
+        if (window.__researchDeleteDrawingAt) {
+          window.__researchDeleteDrawingAt(blob, pane.id);
         }
       },
     };
@@ -3010,6 +3193,10 @@
         ext,
         p.style && p.style.width != null ? p.style.width : "",
         (p.style && p.style.color) || "",
+        meta.hedge_action || "",
+        meta.trigger_direction || "",
+        p.hlm_tag_text || p.label_text || "",
+        p.axis_price_label || "",
         p.visible === false ? "0" : "1",
       ].join("|");
     }
@@ -5722,7 +5909,7 @@
       iframe.addEventListener("load", function () {
         attachBridge(pane);
       });
-      iframe.src = "/static/research_trp/pane.html?v=" + ASSET_V;
+      iframe.src = dashUrl("/static/research_trp/pane.html?v=" + ASSET_V);
       tfSel.addEventListener("change", function () {
         pane.tf = tfSel.value;
         abortStalePaneWork(pane);
@@ -6540,9 +6727,9 @@
       };
       try {
         if (navigator.sendBeacon) {
-          navigator.sendBeacon("/api/research/ob1000/lease", new Blob([JSON.stringify(body)], { type: "application/json" }));
+          navigator.sendBeacon(dashUrl("/api/research/ob1000/lease"), new Blob([JSON.stringify(body)], { type: "application/json" }));
         } else {
-          fetch("/api/research/ob1000/lease", {
+          fetch(dashUrl("/api/research/ob1000/lease"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
@@ -7283,6 +7470,116 @@
 
   function persistOpi() {
     try { localStorage.setItem(OPI_KEY, JSON.stringify(state.opi)); } catch (e) {}
+  }
+
+  function defaultMarketActivity() {
+    return { enabled: false };
+  }
+
+  function readStoredMarketActivity() {
+    try {
+      const raw = localStorage.getItem(MARKET_ACTIVITY_KEY);
+      if (!raw) return defaultMarketActivity();
+      return Object.assign(defaultMarketActivity(), JSON.parse(raw));
+    } catch (e) {
+      return defaultMarketActivity();
+    }
+  }
+
+  function persistMarketActivity() {
+    try { localStorage.setItem(MARKET_ACTIVITY_KEY, JSON.stringify(state.marketActivity)); } catch (e) {}
+  }
+
+  function fillMarketActivityControls() {
+    const cb = $("researchIndMarketActivity");
+    if (!state.marketActivity) state.marketActivity = defaultMarketActivity();
+    if (cb) cb.checked = !!state.marketActivity.enabled;
+  }
+
+  function updateMarketActivitySingleOnlyUi() {
+    const wrap = $("researchMarketActivityWrap");
+    const cb = $("researchIndMarketActivity");
+    if (wrap) wrap.hidden = isMultiManualMode();
+    if (isMultiManualMode()) {
+      if (cb) cb.checked = false;
+      clearPaneMarketActivity(state.panes["pane-0"]);
+      return;
+    }
+    if (cb && state.marketActivity) cb.checked = !!state.marketActivity.enabled;
+  }
+
+  function clearPaneMarketActivity(pane) {
+    if (!pane) return;
+    pane.marketActivityGen = (pane.marketActivityGen || 0) + 1;
+    if (pane.marketActivityTimer) {
+      clearTimeout(pane.marketActivityTimer);
+      pane.marketActivityTimer = null;
+    }
+    const chart = api(pane);
+    if (chart && chart.clearMarketActivityPane) chart.clearMarketActivityPane();
+  }
+
+  function scheduleMarketActivity(pane) {
+    if (isMultiManualMode()) return;
+    if (!pane || pane.id !== "pane-0") return;
+    if (!state.marketActivity || !state.marketActivity.enabled) return;
+    if (pane.marketActivityTimer) clearTimeout(pane.marketActivityTimer);
+    pane.marketActivityTimer = setTimeout(function () {
+      pane.marketActivityTimer = null;
+      fetchPaneMarketActivity(pane);
+    }, VP_DEBOUNCE_MS);
+  }
+
+  function maybeScheduleMarketActivityOnFinal1m(pane, forming) {
+    if (isMultiManualMode()) return;
+    if (!pane || pane.id !== "pane-0") return;
+    if (!state.marketActivity || !state.marketActivity.enabled) return;
+    const open1m = lastFinal1mOpenFromForming(forming);
+    if (open1m == null) return;
+    const prev = pane.marketActivityLastFinal1m;
+    if (prev != null && open1m <= prev) return;
+    pane.marketActivityLastFinal1m = open1m;
+    scheduleMarketActivity(pane);
+  }
+
+  async function fetchPaneMarketActivity(pane) {
+    if (isMultiManualMode()) return;
+    if (!pane || pane.id !== "pane-0" || !state.symbol) return;
+    if (!state.marketActivity || !state.marketActivity.enabled) {
+      clearPaneMarketActivity(pane);
+      return;
+    }
+    const chart = api(pane);
+    if (!chart || !chart.getVisibleTimeRange || !chart.setMarketActivityPane) return;
+    const range = chart.getVisibleTimeRange();
+    if (!range || range.firstCandle == null || range.lastCandle == null) return;
+    const step = TF_SEC[pane.tf] || 60;
+    const visStart = Number(range.firstCandle);
+    const visEnd = Number(range.lastCandle) + step;
+    if (!(visEnd > visStart)) return;
+    const reqSymbol = String(state.symbol).toUpperCase();
+    const reqTf = pane.tf;
+    const gen = (pane.marketActivityGen = (pane.marketActivityGen || 0) + 1);
+    const url = "/api/research/market-activity?symbol=" + encodeURIComponent(reqSymbol) +
+      "&timeframe=" + encodeURIComponent(reqTf) +
+      "&start=" + encodeURIComponent(String(Math.floor(visStart))) +
+      "&end=" + encodeURIComponent(String(Math.floor(visEnd)));
+    try {
+      const body = await getJson(url, { sourceAction: "market-activity", pane: pane.id, timeframe: reqTf });
+      if (gen !== pane.marketActivityGen) return;
+      if (!state.marketActivity || !state.marketActivity.enabled || isMultiManualMode()) return;
+      if (String(state.symbol).toUpperCase() !== reqSymbol || pane.tf !== reqTf) return;
+      chart.setMarketActivityPane(Object.assign({ visible: true }, body || {}));
+    } catch (err) {
+      if (gen !== pane.marketActivityGen) return;
+      chart.setMarketActivityPane({
+        visible: true,
+        status: "STALE",
+        model: "ATR_WILDER_PCT_1M_15",
+        points: [],
+        explanation: String(err && err.message ? err.message : err),
+      });
+    }
   }
 
   function resolveOpiAsOfUnix(viewEndUnix) {
@@ -9317,6 +9614,9 @@
     });
     updateLldModalGuardsFromWorkspace(snap);
     refreshStatusLine();
+    if (snap.hlm && window.HlmHedgeManager && window.HlmHedgeManager.refresh) {
+      window.HlmHedgeManager.renderFromSnap && window.HlmHedgeManager.renderFromSnap(snap.hlm);
+    }
   }
 
   async function pushInteractionMode() {
@@ -9344,8 +9644,16 @@
   async function handleChartKey(key) {
     if (key === "escape") applyWorkspace(await sendJson("/api/research/drawings/cancel", "POST", {}));
     else if (key === "delete") {
-      applyWorkspace(await sendJson("/api/research/drawings/delete", "POST", {}));
+      const body = await sendJson("/api/research/drawings/delete", "POST", {});
+      const dd = body && body.drawing_delete;
+      if (dd && dd.success === false) {
+        setStatus("Löschen: " + (dd.reason === "no_selection" ? "keine Auswahl" : dd.reason || "fehlgeschlagen"), "empty");
+      }
+      applyWorkspace(body);
       await refreshOverlaysVisible();
+      if (window.HlmHedgeManager && window.HlmHedgeManager.refresh) {
+        await window.HlmHedgeManager.refresh();
+      }
     }
   }
 
@@ -9370,7 +9678,28 @@
       openPositionModal();
       return;
     }
-    applyWorkspace(await sendJson("/api/research/drawings/event", "POST", data));
+    const isHlmExitDrag =
+      data.type === "drag" && String(data.overlay_id || "").indexOf("hlm-exit:") === 0;
+    const wsBody = await sendJson("/api/research/drawings/event", "POST", data);
+    if (isHlmExitDrag && (!wsBody || !wsBody.hlm || wsBody.success === false)) {
+      setStatus(
+        "HLM Exit: Preis konnte nicht gespeichert werden — Chart wird neu synchronisiert.",
+        "error"
+      );
+      applyWorkspace(wsBody || {});
+      await refreshOverlaysVisible();
+      if (window.HlmHedgeManager && window.HlmHedgeManager.refresh) {
+        await window.HlmHedgeManager.refresh(paneSymbol(pane));
+      }
+      return;
+    }
+    applyWorkspace(wsBody);
+    if (wsBody && wsBody.hlm) {
+      cacheInstrumentFromPayload(wsBody.hlm);
+      if (typeof window.__hlmRenderFromStatus === "function") {
+        window.__hlmRenderFromStatus(wsBody.hlm);
+      }
+    }
     if (data.type !== "point" || (state.workspace && !state.workspace.pending)) {
       deactivateToolsLocal();
       await pushInteractionMode();
@@ -10620,7 +10949,7 @@
   function postLiveDiag(row) {
     if (!LIVE_DIAG) return;
     try {
-      fetch("/api/research/live-diag", {
+      fetch(dashUrl("/api/research/live-diag"), {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -10739,6 +11068,7 @@
     }
     if (pane.id === "pane-0" && forming) {
       maybeScheduleOpiOnFinal1m(pane, forming, { source: "applyForming" });
+      maybeScheduleMarketActivityOnFinal1m(pane, forming);
     }
     return painted || !unchanged;
   }
@@ -10935,6 +11265,7 @@
       if (chart && chart.clearOverlays) chart.clearOverlays();
       clearPaneVolumeProfile(pane);
       clearPaneOpi(pane);
+      clearPaneMarketActivity(pane);
       clearPaneOrderbookProfile(pane);
       clearPaneOrderbookLevels(pane);
     });
@@ -10962,6 +11293,9 @@
     startPoll();
     if (state.opi && state.opi.enabled && !isMultiManualMode()) {
       scheduleOpi(state.panes["pane-0"]);
+    }
+    if (state.marketActivity && state.marketActivity.enabled && !isMultiManualMode()) {
+      scheduleMarketActivity(state.panes["pane-0"]);
     }
   }
 
@@ -11501,6 +11835,20 @@
         state.opi.window_minutes = opiWindowMinutesOrDefault(opiWin.value);
         persistOpi();
         if (state.opi.enabled) scheduleOpi(state.panes["pane-0"]);
+      });
+    }
+    const marketActivityEn = $("researchIndMarketActivity");
+    if (marketActivityEn) {
+      marketActivityEn.addEventListener("change", function () {
+        if (isMultiManualMode()) {
+          marketActivityEn.checked = false;
+          return;
+        }
+        if (!state.marketActivity) state.marketActivity = defaultMarketActivity();
+        state.marketActivity.enabled = marketActivityEn.checked;
+        persistMarketActivity();
+        if (!state.marketActivity.enabled) clearPaneMarketActivity(state.panes["pane-0"]);
+        else scheduleMarketActivity(state.panes["pane-0"]);
       });
     }
     const vpEn = $("researchVpEnabled");
@@ -13620,6 +13968,9 @@
         }
         applyWorkspace(body);
         await refreshOverlaysVisible();
+        if (window.HlmHedgeManager && window.HlmHedgeManager.refresh) {
+          await window.HlmHedgeManager.refresh();
+        }
         if (dd && dd.deleted_id) setStatus("Gelöscht: " + dd.deleted_id);
       } catch (err) {
         setStatus("Löschen fehlgeschlagen: " + String(err.message || err), "error");
@@ -13849,6 +14200,8 @@
     fillTradeBubblesControls();
     state.opi = readStoredOpi();
     fillOpiControls();
+    state.marketActivity = readStoredMarketActivity();
+    fillMarketActivityControls();
     const start = pickDefaultSymbol(names);
     if (!start) {
       setStatus("No selectable symbol", "empty");
@@ -14000,6 +14353,78 @@
       phases: phases,
       rows: rows,
     };
+  };
+
+  window.__researchApplyWorkspace = applyWorkspace;
+  window.__researchRefreshOverlays = refreshOverlaysVisible;
+  window.__researchSetStatus = setStatus;
+  window.__researchHlmFocusSymbol = hlmFocusSymbol;
+  window.__researchFormatDisplayPrice = formatDisplayPriceForSymbol;
+  window.__researchFormatPriceFixed = formatPriceFixed;
+  window.__researchInferPricePrecision = inferPricePrecisionFromValue;
+  window.__researchRoundPriceToTick = roundPriceToTick;
+  window.__researchFormatTradePrice = formatTradePrice;
+  window.__researchCacheInstrument = cacheInstrumentFromPayload;
+  window.__researchFocusPaneForSymbol = focusPaneForSymbol;
+
+  window.__researchDeleteDrawingAt = async function (blob, paneId) {
+    let data = {};
+    try {
+      data = typeof blob === "string" ? JSON.parse(blob) : blob || {};
+    } catch (e) {
+      return;
+    }
+    const pane = state.panes[paneId];
+    if (!pane) return;
+    const overlayId = String(data.overlay_id || "");
+    const drawingId = String(data.drawing_id || "");
+    if (!overlayId) return;
+    syncFocusSymbolFromPane(pane);
+    const hitBody = await sendJson("/api/research/drawings/event", "POST", {
+      type: "hit",
+      overlay_id: overlayId,
+      pane_id: paneId,
+      symbol: paneSymbol(pane),
+      timeframe: pane.tf || pane.timeframe || "5m",
+    });
+    if (window.__HLM_DELETE_DEBUG) {
+      try {
+        console.info("[hlm-delete] hit", {
+          drawing_id: drawingId,
+          overlay_id: overlayId,
+          selected_id: hitBody && hitBody.selected_id,
+        });
+      } catch (dbgErr) {
+        /* ignore */
+      }
+    }
+    applyWorkspace(hitBody);
+    const body = await sendJson("/api/research/drawings/delete", "POST", {});
+    const dd = body && body.drawing_delete;
+    if (dd && dd.success === false) {
+      if (window.__HLM_DELETE_DEBUG) {
+        try {
+          console.warn("[hlm-delete] failed", dd);
+        } catch (dbgErr) {
+          /* ignore */
+        }
+      }
+      setStatus("Löschen fehlgeschlagen: " + (dd.message || dd.reason || "unbekannt"), "error");
+      return;
+    }
+    if (window.__HLM_DELETE_DEBUG) {
+      try {
+        console.info("[hlm-delete] ok", dd);
+      } catch (dbgErr) {
+        /* ignore */
+      }
+    }
+    applyWorkspace(body);
+    await refreshOverlaysVisible();
+    if (window.HlmHedgeManager && window.HlmHedgeManager.refresh) {
+      await window.HlmHedgeManager.refresh(paneSymbol(pane));
+    }
+    if (dd && dd.deleted_id) setStatus("Gelöscht: " + dd.deleted_id);
   };
 
   document.addEventListener("DOMContentLoaded", function () {

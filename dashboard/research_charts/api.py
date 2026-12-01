@@ -139,6 +139,10 @@ def _bt_d12_latest_workspace_response(
 
 
 def build_router(*, require_auth: Callable, render_template: Callable) -> APIRouter:
+    from . import hlm_dev_runtime_v1 as hlm_dev
+
+    if hlm_dev.sim_mode_enabled():
+        hlm_dev.warm_canonical_hlm_imports()
     router = APIRouter()
 
     @router.get("/live-charts/research", response_class=HTMLResponse)
@@ -2873,12 +2877,19 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
     ):
         snap = get_workspace().handle_event(body)
         if body.get("type") == "drag":
+            from . import hlm_dev_runtime_v1 as hlm_dev
             from .manual_long_box_orders_v1 import (
                 drawing_drag_triggers_entry_sync,
                 sync_pass,
             )
 
-            if drawing_drag_triggers_entry_sync(body):
+            from .hlm_drawing_ownership_v1 import drawing_blocks_mlb_exchange_sync
+
+            if (
+                not hlm_dev.dev_mode_enabled()
+                and drawing_drag_triggers_entry_sync(body)
+                and not drawing_blocks_mlb_exchange_sync(body)
+            ):
                 try:
                     sync_pass(
                         drag_mode=str(body.get("mode") or ""),
@@ -2888,11 +2899,29 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
                     pass
         return snap
 
+    def _hlm_dev_order_block() -> JSONResponse | None:
+        from . import hlm_dev_runtime_v1 as hlm_dev
+
+        if not hlm_dev.dev_mode_enabled():
+            return None
+        return JSONResponse(
+            {
+                "ok": False,
+                "error": "hlm_dev_orders_disabled",
+                "message": "HLM dev sandbox: live manual-long-box routes are disabled",
+                "runtime": hlm_dev.dev_runtime_banner(),
+            },
+            status_code=403,
+        )
+
     @router.post("/api/research/manual-long-box/prepare")
     async def api_mlb_prepare(
         user: dict = Depends(require_auth),
         body: dict[str, Any] = Body(default_factory=dict),
     ):
+        blocked = _hlm_dev_order_block()
+        if blocked is not None:
+            return blocked
         from . import manual_long_box_orders_v1 as mlb
 
         return await asyncio.to_thread(mlb.prepare_place, body)
@@ -2902,6 +2931,9 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         user: dict = Depends(require_auth),
         body: dict[str, Any] = Body(default_factory=dict),
     ):
+        blocked = _hlm_dev_order_block()
+        if blocked is not None:
+            return blocked
         from . import manual_long_box_orders_v1 as mlb
 
         return await asyncio.to_thread(mlb.confirm_place, body)
@@ -2911,6 +2943,9 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         user: dict = Depends(require_auth),
         body: dict[str, Any] = Body(default_factory=dict),
     ):
+        blocked = _hlm_dev_order_block()
+        if blocked is not None:
+            return blocked
         from . import manual_long_box_orders_v1 as mlb
 
         return await asyncio.to_thread(mlb.prepare_cancel, body)
@@ -2920,6 +2955,9 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         user: dict = Depends(require_auth),
         body: dict[str, Any] = Body(default_factory=dict),
     ):
+        blocked = _hlm_dev_order_block()
+        if blocked is not None:
+            return blocked
         from . import manual_long_box_orders_v1 as mlb
 
         return await asyncio.to_thread(mlb.confirm_cancel, body)
@@ -3027,5 +3065,236 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
             return _error(404, "unknown_drawing", "unknown drawing")
         except ValueError as exc:
             return _error(400, "invalid_position", str(exc))
+
+    @router.get("/api/research/hlm/status")
+    async def api_hlm_status(
+        user: dict = Depends(require_auth),
+        symbol: str = Query(...),
+    ):
+        from .hlm_hedge_service_v1 import hlm_status
+        from .hlm_panel_state_v1 import load_panel_state
+        from .hlm_sim_gate_v1 import require_sim_mode
+
+        try:
+            require_sim_mode()
+        except Exception as exc:
+            return _error(403, "hlm_sim_disabled", str(exc))
+
+        sym = str(symbol or "").strip().upper()
+        return {
+            "success": True,
+            **hlm_status(get_workspace(), symbol=sym),
+            "panel": load_panel_state(),
+        }
+
+    @router.get("/api/research/hlm/instrument")
+    async def api_hlm_instrument(
+        user: dict = Depends(require_auth),
+        symbol: str = Query(...),
+    ):
+        from .hlm_instrument_precision_v1 import instrument_for_status
+
+        sym = str(symbol or "").strip().upper()
+        return {"success": True, **instrument_for_status(sym)}
+
+    @router.get("/api/research/hlm/worker/status")
+    async def api_hlm_worker_status(user: dict = Depends(require_auth)):
+        from .hlm_worker_status_v1 import load_worker_status
+
+        return load_worker_status()
+
+    @router.get("/api/research/hlm/exchange/readiness")
+    async def api_hlm_exchange_readiness(user: dict = Depends(require_auth)):
+        from .hlm_bybit_readonly_v1 import private_read_status
+
+        return {"success": True, **private_read_status()}
+
+    @router.get("/api/research/hlm/exchange/positions")
+    async def api_hlm_exchange_positions(
+        user: dict = Depends(require_auth),
+        symbol: str = Query(...),
+    ):
+        from .hlm_bybit_readonly_v1 import HlmPrivateReadBlocked, fetch_positions
+
+        try:
+            return {"success": True, **fetch_positions(symbol)}
+        except HlmPrivateReadBlocked as exc:
+            return _error(403, "hlm_private_read_blocked", str(exc))
+
+    @router.get("/api/research/hlm/exchange/orders")
+    async def api_hlm_exchange_orders(
+        user: dict = Depends(require_auth),
+        symbol: str = Query(...),
+        setup_id: str = Query(""),
+    ):
+        from .hlm_bybit_readonly_v1 import HlmPrivateReadBlocked, fetch_open_orders
+        from .hlm_order_ownership_v1 import filter_setup_orders
+
+        try:
+            payload = fetch_open_orders(symbol)
+            if setup_id.strip():
+                payload["setup_orders"] = filter_setup_orders(payload.get("orders") or [], setup_id.strip())
+            return {"success": True, **payload}
+        except HlmPrivateReadBlocked as exc:
+            return _error(403, "hlm_private_read_blocked", str(exc))
+
+    @router.get("/api/research/hlm/exchange/account")
+    async def api_hlm_exchange_account(
+        user: dict = Depends(require_auth),
+        symbol: str = Query(""),
+    ):
+        from .hlm_bybit_readonly_v1 import HlmPrivateReadBlocked, fetch_account_info, fetch_fee_rate, fetch_wallet_balance
+
+        try:
+            out: dict[str, Any] = {
+                "account": fetch_account_info(),
+                "wallet": fetch_wallet_balance(),
+                "order_writes_disabled": True,
+            }
+            sym = str(symbol or "").strip().upper()
+            if sym:
+                out["fee_rate"] = fetch_fee_rate(sym)
+            return {"success": True, **out}
+        except HlmPrivateReadBlocked as exc:
+            return _error(403, "hlm_private_read_blocked", str(exc))
+
+    @router.post("/api/research/hlm/hedge/assign")
+    async def api_hlm_hedge_assign(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_hedge_schema_v1 import HlmHedgeValidationError
+        from .hlm_hedge_service_v1 import assign_hedge_action
+
+        try:
+            return assign_hedge_action(
+                get_workspace(),
+                drawing_id=str(body.get("drawing_id") or ""),
+                hedge_action=str(body.get("hedge_action") or ""),
+                trigger_direction=body.get("trigger_direction"),
+            )
+        except HlmHedgeValidationError as exc:
+            return _error(400, "hlm_validation", str(exc))
+
+    @router.post("/api/research/hlm/hedge/clear")
+    async def api_hlm_hedge_clear(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_hedge_schema_v1 import HlmHedgeValidationError
+        from .hlm_hedge_service_v1 import clear_hedge_action
+
+        try:
+            return clear_hedge_action(
+                get_workspace(),
+                drawing_id=str(body.get("drawing_id") or ""),
+            )
+        except HlmHedgeValidationError as exc:
+            return _error(400, "hlm_validation", str(exc))
+
+    @router.get("/api/research/hlm/panel-state")
+    async def api_hlm_panel_state_get(user: dict = Depends(require_auth)):
+        from .hlm_panel_state_v1 import load_panel_state
+
+        return {"success": True, "panel": load_panel_state()}
+
+    @router.post("/api/research/hlm/panel-state")
+    async def api_hlm_panel_state_post(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_panel_state_v1 import save_panel_state
+
+        return {"success": True, "panel": save_panel_state(body)}
+
+    @router.get("/api/research/hlm/sim/status")
+    async def api_hlm_sim_status(
+        user: dict = Depends(require_auth),
+        symbol: str = Query(...),
+    ):
+        from .hlm_manual_sim_service_v1 import sim_status_payload
+
+        try:
+            return sim_status_payload(symbol)
+        except Exception as exc:
+            return _error(400, "hlm_sim", str(exc))
+
+    @router.post("/api/research/hlm/sim/reset")
+    async def api_hlm_sim_reset(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_manual_sim_service_v1 import sim_reset
+
+        try:
+            return sim_reset(str(body.get("symbol") or ""), confirmed=bool(body.get("confirm")))
+        except Exception as exc:
+            return _error(400, "hlm_sim", str(exc))
+
+    @router.get("/api/research/hlm/sim/entry/estimate")
+    async def api_hlm_sim_entry_estimate(
+        user: dict = Depends(require_auth),
+        symbol: str = Query(...),
+        qty: str = Query(...),
+        price: str = Query(...),
+    ):
+        from .hlm_manual_sim_service_v1 import sim_entry_estimate
+
+        try:
+            return sim_entry_estimate({"symbol": symbol, "qty": qty, "price": price})
+        except Exception as exc:
+            return _error(400, "hlm_sim", str(exc))
+
+    @router.post("/api/research/hlm/sim/entry/prepare")
+    async def api_hlm_sim_entry_prepare(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_manual_sim_service_v1 import sim_prepare_entry
+
+        try:
+            ws = get_workspace()
+            return sim_prepare_entry(ws, body)
+        except Exception as exc:
+            return _error(400, "hlm_sim", str(exc))
+
+    @router.post("/api/research/hlm/sim/entry/fill")
+    async def api_hlm_sim_entry_fill(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_manual_sim_service_v1 import sim_entry_fill
+
+        try:
+            ws = get_workspace()
+            return sim_entry_fill(ws, body)
+        except Exception as exc:
+            return _error(400, "hlm_sim", str(exc))
+
+    @router.post("/api/research/hlm/sim/entry/cancel")
+    async def api_hlm_sim_entry_cancel(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_manual_sim_service_v1 import sim_entry_cancel
+
+        try:
+            ws = get_workspace()
+            return sim_entry_cancel(ws, body)
+        except Exception as exc:
+            return _error(400, "hlm_sim", str(exc))
+
+    @router.post("/api/research/hlm/sim/line/fill")
+    async def api_hlm_sim_line_fill(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_manual_sim_service_v1 import sim_line_fill
+
+        try:
+            ws = get_workspace()
+            return sim_line_fill(ws, body)
+        except Exception as exc:
+            return _error(400, "hlm_sim", str(exc))
 
     return router
