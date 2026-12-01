@@ -85,6 +85,60 @@ def clear_hedge_action(session: Any, *, drawing_id: str) -> dict[str, Any]:
     return snap
 
 
+_HEDGE_LINE_REAL_OWNERS = frozenset({"HLM_LIVE_PREVIEW", "HLM_LIVE_REAL"})
+_HEDGE_LINE_REAL_META_KEYS = frozenset({"live_line_ref", "hlm_live_real_order_id", "hlm_live_prepared_order_id"})
+
+
+def is_protected_real_hedge_hline(meta: dict[str, Any]) -> bool:
+    """REAL / LIVE preview hedge hlines must survive SIM-only reset."""
+    owner = str(meta.get("owner") or "").strip()
+    if owner in _HEDGE_LINE_REAL_OWNERS:
+        return True
+    if str(meta.get("ownership") or "").strip() == "HLM_LIVE_PREVIEW":
+        return True
+    if meta.get("not_live_filled") is False:
+        return True
+    return any(meta.get(k) for k in _HEDGE_LINE_REAL_META_KEYS)
+
+
+def should_purge_sim_hedge_hline(meta: dict[str, Any], *, hedge_setup_id: str, symbol: str) -> bool:
+    from .hlm_drawing_ownership_v1 import is_hlm_sim_metadata
+    from .hlm_manual_sim_lab_v1 import sim_setup_id
+
+    if not is_hedge_hline_metadata(meta):
+        return False
+    if is_protected_real_hedge_hline(meta):
+        return False
+    if not is_hlm_sim_metadata(meta):
+        return False
+    sym = str(symbol or "").upper()
+    sim_sid = sim_setup_id(hedge_setup_id, sym)
+    setup = str(meta.get("hedge_setup_id") or "").strip()
+    if setup and setup not in (hedge_setup_id, sim_sid):
+        return False
+    return True
+
+
+def purge_sim_hedge_hlines_for_reset(session: Any, *, symbol: str, hedge_setup_id: str) -> dict[str, Any]:
+    """Remove persisted SIM hedge action hlines for this setup (metadata-based, no new IDs)."""
+    sym = str(symbol or "").upper()
+    removed_ids: list[str] = []
+    for drawing in list(session.drawings.get_drawings(sym, include_hidden=True)):
+        if drawing.drawing_type != "hline":
+            continue
+        meta = dict(drawing.metadata or {})
+        if not should_purge_sim_hedge_hline(meta, hedge_setup_id=hedge_setup_id, symbol=sym):
+            continue
+        did = drawing.drawing_id
+        if session._selected_drawing_id == did:
+            session._selected_drawing_id = None
+        session.drawings.remove_drawing(did)
+        removed_ids.append(did)
+    if removed_ids:
+        session.persist_drawings()
+    return {"removed_count": len(removed_ids), "removed_drawing_ids": removed_ids}
+
+
 def list_hedge_lines(session: Any, *, symbol: str) -> list[dict[str, Any]]:
     sym = str(symbol or "").strip().upper()
     rows: list[dict[str, Any]] = []

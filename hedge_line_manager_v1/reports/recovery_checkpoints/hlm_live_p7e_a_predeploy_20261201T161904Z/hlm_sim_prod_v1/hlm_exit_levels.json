@@ -1,0 +1,92 @@
+{
+  "hlm-dogeusdt-b8e2e440": {
+    "hedge_setup_id": "hlm-dogeusdt-b8e2e440",
+    "symbol": "DOGEUSDT",
+    "long_tp_price": "0.06222",
+    "short_sl_price": "0.0622",
+    "applied_revision": "44609e4224ea12426f20",
+    "exit_status": "SIMULATION",
+    "selected_exit": null
+  },
+  "hlm-dogeusdt-3100b82e": {
+    "hedge_setup_id": "hlm-dogeusdt-3100b82e",
+    "symbol": "DOGEUSDT",
+    "long_tp_price": "0.06222",
+    "short_sl_price": "0.0622",
+    "applied_revision": "44609e4224ea12426f20",
+    "exit_status": "SIMULATION",
+    "selected_exit": null
+  },
+  "hlm-dogeusdt-55ae1ba6": {
+    "hedge_setup_id": "hlm-dogeusdt-55ae1ba6",
+    "symbol": "DOGEUSDT",
+    "long_tp_price": "0.06222",
+    "short_sl_price": "0.0622",
+    "applied_revision": "44609e4224ea12426f20",
+    "exit_status": "SIMULATION",
+    "selected_exit": null
+  },
+  "hlm-dogeusdt-29bba0d4": {
+    "hedge_setup_id": "hlm-dogeusdt-29bba0d4",
+    "symbol": "DOGEUSDT",
+    "long_tp_price": "0.06222",
+    "short_sl_price": "0.0622",
+    "applied_revision": "44609e4224ea12426f20",
+    "exit_status": "SIMULATION",
+    "selected_exit": null
+  },
+  "hlm-dogeusdt-80cae141": {
+    "hedge_setup_id": "hlm-dogeusdt-80cae141",
+    "symbol": "DOGEUSDT",
+    "long_tp_price": "0.06222",
+    "short_sl_price": "0.0622",
+    "applied_revision": "44609e4224ea12426f20",
+    "exit_status": "SIMULATION",
+    "selected_exit": null
+  },
+  "hlm-dogeusdt-4bb06543": {
+    "hedge_setup_id": "hlm-dogeusdt-4bb06543",
+    "symbol": "DOGEUSDT",
+    "long_tp_price": "0.06222",
+    "short_sl_price": "0.0622",
+    "applied_revision": "44609e4224ea12426f20",
+    "exit_status": "SIMULATION",
+    "selected_exit": null
+  },
+  "hlm-dogeusdt-402127c2": {
+    "hedge_setup_id": "hlm-dogeusdt-402127c2",
+    "symbol": "DOGEUSDT",
+    "long_tp_price": "0.06222",
+    "short_sl_price": "0.0622",
+    "applied_revision": "44609e4224ea12426f20",
+    "exit_status": "SIMULATION",
+    "selected_exit": null
+  },
+  "hlm-dogeusdt-eb06c231": {
+    "hedge_setup_id": "hlm-dogeusdt-eb06c231",
+    "symbol": "DOGEUSDT",
+    "long_tp_price": "0.06222",
+    "short_sl_price": "0.0622",
+    "applied_revision": "44609e4224ea12426f20",
+    "exit_status": "SIMULATION",
+    "selected_exit": null
+  },
+  "hlm-dogeusdt-009d7b62": {
+    "hedge_setup_id": "hlm-dogeusdt-009d7b62",
+    "symbol": "DOGEUSDT",
+    "long_tp_price": "0.06222",
+    "short_sl_price": "0.0622",
+    "applied_revision": "44609e4224ea12426f20",
+    "exit_status": "SIMULATION",
+    "selected_exit": null
+  },
+  "hlm-dogeusdt-f7a0e0d8": {
+    "hedge_setup_id": "hlm-dogeusdt-f7a0e0d8",
+    "symbol": "DOGEUSDT",
+    "long_tp_price": "0.06222",
+    "short_sl_price": "0.0622",
+    "applied_revision": "44609e4224ea12426f20",
+    "exit_status": "SIMULATION",
+    "selected_exit": null
+  }
+}

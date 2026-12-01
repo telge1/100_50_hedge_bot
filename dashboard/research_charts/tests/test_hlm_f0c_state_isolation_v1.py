@@ -7,7 +7,7 @@ from decimal import Decimal
 import pytest
 
 from research_charts.hlm_exit_service_v1 import append_hlm_exit_overlays
-from research_charts.hlm_hedge_service_v1 import assign_hedge_action, hlm_status
+from research_charts.hlm_hedge_service_v1 import assign_hedge_action, hlm_status, list_hedge_lines
 from research_charts.hlm_manual_sim_lab_v1 import ensure_bundle, ingest_manual_sim_fill, reset_bundle
 from research_charts.hlm_exit_state_v1 import HlmExitLevelState, load_exit_state, save_exit_state
 from research_charts.hlm_manual_sim_service_v1 import sim_prepare_entry, sim_reset
@@ -208,3 +208,37 @@ def test_sim_reset_clears_status_exit_state_and_overlays(doge_iso):
             "short_sl",
         }
     )
+
+
+def test_sim_reset_removes_sim_hedge_hlines_keeps_plain_hline(doge_iso):
+    ws, setup = doge_iso
+    trp = ws._trp
+    plain = trp["make_hline"](symbol="DOGEUSDT", price=0.05055, created_on_timeframe="5m")
+    ws.drawings.add_drawing(plain)
+    ws.persist_drawings()
+    plain_id = plain.drawing_id
+
+    dup_ids = []
+    for _ in range(3):
+        d = trp["make_hline"](symbol="DOGEUSDT", price=0.11000, created_on_timeframe="5m")
+        ws.drawings.add_drawing(d)
+        assign_hedge_action(ws, drawing_id=d.drawing_id, hedge_action="hedge_close_rest", trigger_direction="up")
+        dup_ids.append(d.drawing_id)
+
+    assert len(list_hedge_lines(ws, symbol="DOGEUSDT")) == 3
+    ids_before = {d.drawing_id for d in ws.drawings.get_drawings("DOGEUSDT", include_hidden=True)}
+
+    out = sim_reset(ws, "DOGEUSDT", confirmed=True)
+    assert out["removed_sim_hedge_lines"] == 3
+    assert set(out["removed_drawing_ids"]) == set(dup_ids)
+    assert list_hedge_lines(ws, symbol="DOGEUSDT") == []
+    ids_after = {d.drawing_id for d in ws.drawings.get_drawings("DOGEUSDT", include_hidden=True)}
+    assert plain_id in ids_after
+    assert not (set(dup_ids) & ids_after)
+    assert ids_after == ids_before - set(dup_ids)
+
+    for _ in range(9):
+        again = sim_reset(ws, "DOGEUSDT", confirmed=True)
+        assert again["removed_sim_hedge_lines"] == 0
+        assert again["removed_drawing_ids"] == []
+    assert plain_id in {d.drawing_id for d in ws.drawings.get_drawings("DOGEUSDT", include_hidden=True)}

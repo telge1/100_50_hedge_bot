@@ -58,33 +58,6 @@ def sim_status_payload(symbol: str) -> dict[str, Any]:
     return build_lab_status(b)
 
 
-def _rearm_sim_filled_lines(session: Any, *, symbol: str) -> int:
-    """Re-arm hedge hlines after SIM reset (metadata only)."""
-    from .hlm_hedge_schema_v1 import EXECUTION_STATUS_DRAFT, is_hedge_hline_metadata
-
-    sym = symbol.upper()
-    count = 0
-    trp = session._trp
-    dc_replace = trp["dc_replace"]
-    for d in session.drawings.get_drawings(sym, include_hidden=True):
-        if d.drawing_type != "hline":
-            continue
-        meta = dict(d.metadata or {})
-        if not is_hedge_hline_metadata(meta):
-            continue
-        if str(meta.get("execution_status") or "") != EXEC_SIM_FILLED:
-            continue
-        meta["execution_status"] = EXECUTION_STATUS_DRAFT
-        meta["armed"] = True
-        meta.pop("sim_fill_label", None)
-        updated = dc_replace(d, metadata=meta)
-        session.drawings.update_drawing(updated)
-        count += 1
-    if count:
-        session.persist_drawings()
-    return count
-
-
 def sim_reset(session: Any, symbol: str, *, confirmed: bool) -> dict[str, Any]:
     _require_dev()
     if not confirmed:
@@ -95,7 +68,9 @@ def sim_reset(session: Any, symbol: str, *, confirmed: bool) -> dict[str, Any]:
     from .hlm_exit_state_v1 import delete_exit_state
 
     delete_exit_state(setup, symbol=sym)
-    rearmed = _rearm_sim_filled_lines(session, symbol=sym)
+    from .hlm_hedge_service_v1 import purge_sim_hedge_hlines_for_reset
+
+    purged = purge_sim_hedge_hlines_for_reset(session, symbol=sym, hedge_setup_id=setup)
     snap = session.snapshot()
     snap["hlm"] = hlm_status(session, symbol=sym)
     snap["sim_lab"] = sim_status_payload(sym)
@@ -103,7 +78,8 @@ def sim_reset(session: Any, symbol: str, *, confirmed: bool) -> dict[str, Any]:
         "ok": True,
         "simulation_lab_active": False,
         "symbol": sym,
-        "rearmed_lines": rearmed,
+        "removed_sim_hedge_lines": purged["removed_count"],
+        "removed_drawing_ids": purged["removed_drawing_ids"],
         "snapshot": snap,
     }
 
