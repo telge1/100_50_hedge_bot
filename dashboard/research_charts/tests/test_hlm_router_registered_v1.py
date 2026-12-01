@@ -28,6 +28,7 @@ HLM_PATHS = {
     "/api/research/hlm/live/preview/validate",
     "/api/research/hlm/live/preview/discard",
     "/api/research/hlm/live/preview/drag",
+    "/api/research/hlm/live/real/preflight",
     "/api/research/hlm/live/start",
     "/api/research/hlm/live/prepare/orders",
     "/api/research/hlm/live/mock/start",

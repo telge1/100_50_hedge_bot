@@ -16,6 +16,8 @@ import yaml
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from fixed_cycle_hedge_bot.hlm_symbol_execution_guard_v1 import hlm_live_active_for_symbol
+from fixed_cycle_hedge_bot.order_cancel_scope_v1 import cancel_open_orders_preserving_hlm
 from fixed_cycle_hedge_bot.order_manager import BybitOrderManager
 
 BOT_ROOT = PROJECT_ROOT / "live_bots" / "short_hedge_bot"
@@ -1148,8 +1150,16 @@ def handle_profile(
     if dry_run:
         results["cancel_orders"] = "dry-run"
     else:
-        canceled = order_manager.cancel_all_orders(symbol=symbol, category=category)
-        results["cancel_orders"] = "success" if canceled else "failed"
+        if hlm_live_active_for_symbol(symbol):
+            scoped = cancel_open_orders_preserving_hlm(
+                order_manager, symbol=symbol, category=category
+            )
+            canceled = scoped.get("ok")
+            results["cancel_orders"] = "success" if canceled else "failed"
+            results["cancel_scope"] = scoped
+        else:
+            canceled = order_manager.cancel_all_orders(symbol=symbol, category=category)
+            results["cancel_orders"] = "success" if canceled else "failed"
     write_debug_event(
         logger,
         "safety_action_result",

@@ -188,22 +188,31 @@ def live_reprepare_orders(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def live_start(body: dict[str, Any]) -> dict[str, Any]:
+    from .hlm_live_p6_real_gate_v1 import start_real_blocked_payload
+    from .hlm_live_real_bridge_v1 import HlmLiveRealBridge
+
     require_live_preview_enabled()
     sym = str(body.get("symbol") or "").upper()
     sid = resolve_live_setup_id(body, sym)
     preview = load_preview(sym, sid, root=preview_root())
     validation = validate_preview_doc(preview)
+    plan = None
+    if preview and validation.get("valid"):
+        plan = HlmLiveRealBridge(symbol=sym, live_setup_id=sid, preview=preview).plan_start(body)
     try:
         assert_live_execution_locked()
     except HlmLiveExecutionForbidden as exc:
-        return start_blocked_payload(symbol=sym, setup_id=sid, preview_valid=validation["valid"]) | {
-            "gate_error": str(exc),
-        }
-    return start_blocked_payload(symbol=sym, setup_id=sid, preview_valid=validation["valid"])
+        return start_real_blocked_payload(
+            symbol=sym, setup_id=sid, preview_valid=validation["valid"], plan=plan
+        ) | {"gate_error": str(exc)}
+    return start_real_blocked_payload(
+        symbol=sym, setup_id=sid, preview_valid=validation["valid"], plan=plan
+    )
 
 
 def live_status_payload() -> dict[str, Any]:
     from .hlm_live_gate_v1 import mock_execution_enabled
+    from .hlm_live_p6_real_gate_v1 import real_execution_armed, real_user_armed, real_writes_enabled
 
     return {
         "ok": True,
@@ -211,8 +220,22 @@ def live_status_payload() -> dict[str, Any]:
         "mock_execution_enabled": mock_execution_enabled(),
         "execution_locked": True,
         "live_armed": False,
+        "real_user_armed": real_user_armed(),
+        "real_writes_enabled": real_writes_enabled(),
+        "real_execution_armed": real_execution_armed(),
         "exchange_writes": 0,
+        "actual_exchange_writes": 0,
     }
+
+
+def live_real_preflight(body: dict[str, Any]) -> dict[str, Any]:
+    from .hlm_live_preflight_v1 import build_real_preflight
+    from .hlm_live_p6_real_gate_v1 import assert_p6_exchange_writes_forbidden
+
+    require_live_preview_enabled()
+    assert_p6_exchange_writes_forbidden()
+    sym = str(body.get("symbol") or "").upper()
+    return build_real_preflight(symbol=sym, planned_long_qty=body.get("planned_long_qty"))
 
 
 def live_mock_start(body: dict[str, Any]) -> dict[str, Any]:
