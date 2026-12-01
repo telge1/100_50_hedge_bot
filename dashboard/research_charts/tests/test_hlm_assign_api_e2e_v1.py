@@ -22,6 +22,9 @@ def _client(tmp_path, monkeypatch):
 
     ud = tmp_path / "ud"
     ud.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("HLM_SIM_ENABLED", "1")
+    monkeypatch.setenv("HLM_DEV_MODE", "1")
+    monkeypatch.setenv("HLM_DEV_USER_DATA_DIR", str(ud))
     monkeypatch.setattr(ws_mod, "USER_DATA_DIR", ud)
     monkeypatch.setattr(ws_mod, "DRAWINGS_PATH", ud / "drawings.json")
     monkeypatch.setattr(ws_mod, "SETTINGS_PATH", ud / "indicator_settings.json")

@@ -140,6 +140,7 @@ def _bt_d12_latest_workspace_response(
 
 def build_router(*, require_auth: Callable, render_template: Callable) -> APIRouter:
     from . import hlm_dev_runtime_v1 as hlm_dev
+    from .hlm_live_gate_v1 import live_preview_enabled
 
     if hlm_dev.sim_mode_enabled():
         hlm_dev.warm_canonical_hlm_imports()
@@ -161,6 +162,7 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
                     "indicators": list(INDICATOR_CONTRACTS),
                     "poll_interval_ms": POLL_INTERVAL_MS,
                     "hlm_sim_enabled": hlm_dev.sim_mode_enabled(),
+                    "hlm_live_preview_enabled": live_preview_enabled(),
                 },
             )
         )
@@ -3297,5 +3299,132 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
             return sim_line_fill(ws, body)
         except Exception as exc:
             return _error(400, "hlm_sim", str(exc))
+
+    @router.get("/api/research/hlm/live/status")
+    async def api_hlm_live_status(user: dict = Depends(require_auth)):
+        from .hlm_live_service_v1 import live_status_payload
+
+        return live_status_payload()
+
+    @router.post("/api/research/hlm/live/preview/prepare")
+    async def api_hlm_live_preview_prepare(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_hedge_schema_v1 import HlmHedgeValidationError
+        from .hlm_live_gate_v1 import HlmLivePreviewDisabled
+        from .hlm_live_service_v1 import live_prepare
+
+        try:
+            return live_prepare(get_workspace(), body)
+        except HlmLivePreviewDisabled as exc:
+            return _error(403, "hlm_live_preview_disabled", str(exc))
+        except HlmHedgeValidationError as exc:
+            return _error(400, "hlm_live_validation", str(exc))
+
+    @router.get("/api/research/hlm/live/preview")
+    async def api_hlm_live_preview_get(
+        user: dict = Depends(require_auth),
+        symbol: str = Query(...),
+        hedge_setup_id: str = Query(""),
+    ):
+        from .hlm_hedge_schema_v1 import HlmHedgeValidationError
+        from .hlm_live_gate_v1 import HlmLivePreviewDisabled
+        from .hlm_live_service_v1 import live_get
+
+        try:
+            return live_get({"symbol": symbol, "hedge_setup_id": hedge_setup_id})
+        except HlmLivePreviewDisabled as exc:
+            return _error(403, "hlm_live_preview_disabled", str(exc))
+        except HlmHedgeValidationError as exc:
+            return _error(400, "hlm_live_validation", str(exc))
+
+    @router.post("/api/research/hlm/live/preview/validate")
+    async def api_hlm_live_preview_validate(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_live_gate_v1 import HlmLivePreviewDisabled
+        from .hlm_live_service_v1 import live_validate
+
+        try:
+            return live_validate(body)
+        except HlmLivePreviewDisabled as exc:
+            return _error(403, "hlm_live_preview_disabled", str(exc))
+
+    @router.post("/api/research/hlm/live/preview/update")
+    async def api_hlm_live_preview_update(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_hedge_schema_v1 import HlmHedgeValidationError
+        from .hlm_live_gate_v1 import HlmLivePreviewDisabled
+        from .hlm_live_service_v1 import live_update
+
+        try:
+            return live_update(get_workspace(), body)
+        except HlmLivePreviewDisabled as exc:
+            return _error(403, "hlm_live_preview_disabled", str(exc))
+        except HlmHedgeValidationError as exc:
+            return _error(400, "hlm_live_validation", str(exc))
+
+    @router.post("/api/research/hlm/live/preview/discard")
+    async def api_hlm_live_preview_discard(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_live_gate_v1 import HlmLivePreviewDisabled
+        from .hlm_live_service_v1 import live_discard
+
+        try:
+            return live_discard(body)
+        except HlmLivePreviewDisabled as exc:
+            return _error(403, "hlm_live_preview_disabled", str(exc))
+
+    @router.post("/api/research/hlm/live/preview/drag")
+    async def api_hlm_live_preview_drag(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_hedge_schema_v1 import HlmHedgeValidationError
+        from .hlm_live_gate_v1 import HlmLivePreviewDisabled
+        from .hlm_live_service_v1 import live_drag
+
+        try:
+            return live_drag(get_workspace(), body)
+        except HlmLivePreviewDisabled as exc:
+            return _error(403, "hlm_live_preview_disabled", str(exc))
+        except HlmHedgeValidationError as exc:
+            return _error(400, "hlm_live_validation", str(exc))
+
+    @router.post("/api/research/hlm/live/prepare/orders")
+    async def api_hlm_live_prepare_orders(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_hedge_schema_v1 import HlmHedgeValidationError
+        from .hlm_live_gate_v1 import HlmLivePreviewDisabled
+        from .hlm_live_service_v1 import live_reprepare_orders
+
+        try:
+            return live_reprepare_orders(body)
+        except HlmLivePreviewDisabled as exc:
+            return _error(403, "hlm_live_preview_disabled", str(exc))
+        except HlmHedgeValidationError as exc:
+            return _error(400, "hlm_live_validation", str(exc))
+
+    @router.post("/api/research/hlm/live/start")
+    async def api_hlm_live_start(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_live_gate_v1 import HlmLivePreviewDisabled
+        from .hlm_live_service_v1 import live_start
+
+        try:
+            out = live_start(body)
+            return {"success": True, **out}
+        except HlmLivePreviewDisabled as exc:
+            return _error(403, "hlm_live_preview_disabled", str(exc))
 
     return router

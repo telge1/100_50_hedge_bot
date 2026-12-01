@@ -22,6 +22,14 @@ HLM_PATHS = {
     "/api/research/hlm/exchange/positions",
     "/api/research/hlm/exchange/orders",
     "/api/research/hlm/exchange/account",
+    "/api/research/hlm/live/status",
+    "/api/research/hlm/live/preview/prepare",
+    "/api/research/hlm/live/preview",
+    "/api/research/hlm/live/preview/validate",
+    "/api/research/hlm/live/preview/discard",
+    "/api/research/hlm/live/preview/drag",
+    "/api/research/hlm/live/start",
+    "/api/research/hlm/live/prepare/orders",
 }
 
 

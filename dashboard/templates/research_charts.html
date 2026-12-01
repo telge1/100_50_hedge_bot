@@ -11,6 +11,7 @@
 <body>
     <script>window.DASH_URL_PREFIX = {{ (dash_prefix or '')|tojson }};</script>
     <script>window.__RESEARCH_HLM_SIM_ENABLED = {{ (hlm_sim_enabled or false)|tojson }};</script>
+    <script>window.__RESEARCH_HLM_LIVE_PREVIEW_ENABLED = {{ (hlm_live_preview_enabled or false)|tojson }};</script>
     {% if dash_prefix %}
     <script src="{{ dp }}/static/js/research/dash_path_shim_v1.js?v=hlm-recovery02-v1"></script>
     {% endif %}
@@ -357,6 +358,24 @@
                             <button type="button" id="hlmSimReset" class="hlm-sim-danger">Reset Simulation</button>
                         </div>
                         <ul id="hlmSimHistory" class="hlm-lines-list hlm-sim-history"></ul>
+                    </section>
+                    <section class="hlm-section hlm-live-preview-section" id="hlmLivePreviewSection" hidden>
+                        <h3>LIVE Preview (P2 — gesperrt)</h3>
+                        <p class="hlm-muted hlm-section-hint">Setup-Konfiguration von SIM übernehmen — keine Exchange-Orders.</p>
+                        <a id="hlmLiveStatusText" class="hlm-pnl-val hlm-muted">LIVE preview off</a>
+                        <div class="hlm-pnl-grid">
+                            <span>Geplante Long-Menge</span><span id="hlmLivePlannedQty" class="hlm-pnl-val">—</span>
+                            <span>Readiness</span><span id="hlmLiveReadiness" class="hlm-pnl-val">—</span>
+                            <span>Preview gültig</span><span id="hlmLiveValid" class="hlm-pnl-val">—</span>
+                            <span>Blocker</span><span id="hlmLiveBlockers" class="hlm-pnl-val hlm-muted">—</span>
+                        </div>
+                        <div class="hlm-quick-grid hlm-sim-actions">
+                            <button type="button" id="hlmLivePrepareBtn">LIVE-Setup übernehmen</button>
+                            <button type="button" id="hlmLiveValidateBtn">LIVE-Setup prüfen</button>
+                            <button type="button" id="hlmLiveDiscardBtn" class="hlm-sim-danger">Preview verwerfen</button>
+                            <button type="button" id="hlmLiveStartBtn" disabled title="Execution in P2 gesperrt">START REAL TRADING 🔒</button>
+                        </div>
+                        <ul id="hlmLiveOrderPlan" class="hlm-lines-list"></ul>
                     </section>
                     <section class="hlm-section">
                         <h3>Aktionslinien</h3>

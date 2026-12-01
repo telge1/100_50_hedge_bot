@@ -1,0 +1,9 @@
+{
+  "checkpoint": "hlm_live_p2_implementation_checkpoint_20261201T120000Z",
+  "git_head": "35e3a1ee92b79e79d1125efccd97a2555b0252a8",
+  "branch": "feature/hlm-live-execution-v1",
+  "worktree": "/home/telgenbuescher/projects/spread_hlm_live_dev",
+  "master_plan_sha256": "98a292cd15bdea915f0753433e060b4676a6a3efbeebbdee6cf55a1caa59720d",
+  "p2_status": "HLM_LIVE_P2_PREVIEW_IMPLEMENTED_EXECUTION_LOCKED",
+  "note": "Non-destructive snapshot before LIVE-P3; uncommitted P2 modules copied to p2_modules/"
+}

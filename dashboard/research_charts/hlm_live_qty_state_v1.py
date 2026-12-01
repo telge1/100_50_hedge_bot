@@ -1,0 +1,111 @@
+"""State-dependent quantities for LIVE order preparation (canonical Q0 rules)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Any
+
+from .hlm_hedge_schema_v1 import DIRECTION_DOWN, DIRECTION_UP
+from .hlm_hedge_targets_v1 import (
+    initial_hedge_qty,
+    partial_close_25_qty,
+    re_hedge_target_qty,
+    round_qty,
+)
+from .hlm_live_exchange_snapshot_v1 import LiveExchangeSnapshot, qty_step
+
+
+@dataclass
+class QtyResolution:
+    ok: bool
+    qty: Decimal
+    rule: str
+    error: str | None = None
+    blockers: list[str] | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "ok": self.ok,
+            "qty": format(self.qty, "f"),
+            "rule": self.rule,
+            "error": self.error,
+            "blockers": list(self.blockers or []),
+        }
+
+
+def resolve_action_qty(
+    *,
+    hedge_action: str,
+    trigger_direction: str,
+    snap: LiveExchangeSnapshot,
+) -> QtyResolution:
+    step = qty_step(snap.symbol)
+    q0 = snap.planned_q0
+    short = snap.effective_short_qty
+    long = snap.long_qty
+
+    if hedge_action == "main_long_open":
+        if snap.variant == "B" and long > 0:
+            return QtyResolution(False, Decimal("0"), "entry_blocked_existing_long", error="existing_long_position")
+        return QtyResolution(True, round_qty(q0, step=step), "planned_q0")
+
+    if q0 <= 0:
+        return QtyResolution(False, Decimal("0"), "missing_q0", error="planned_q0_required")
+
+    if hedge_action == "hedge_open_50":
+        if long <= 0:
+            return QtyResolution(False, Decimal("0"), "hedge_open", error="no_confirmed_long")
+        if short > 0:
+            return QtyResolution(False, Decimal("0"), "hedge_open", error="short_already_open")
+        need = initial_hedge_qty(q0, step=step)
+        if need > initial_hedge_qty(q0, step=step):
+            return QtyResolution(False, need, "hedge_open", error="exceeds_max_hedge", blockers=["MAX_HEDGE_50"])
+        return QtyResolution(True, need, "0.5*q0")
+
+    if hedge_action == "re_hedge_50":
+        if long <= 0:
+            return QtyResolution(False, Decimal("0"), "re_hedge", error="no_long")
+        need = re_hedge_target_qty(q0, short, step=step)
+        if need <= 0:
+            return QtyResolution(
+                False,
+                Decimal("0"),
+                "re_hedge",
+                error="short_at_or_above_target_50",
+                blockers=["NO_ADDITIONAL_NORMAL_HEDGE"],
+            )
+        return QtyResolution(True, need, "max(0,0.5*q0-short)")
+
+    if hedge_action == "hedge_close_25":
+        need = partial_close_25_qty(q0, step=step)
+        if short < need:
+            return QtyResolution(False, need, "close_25", error="insufficient_short")
+        return QtyResolution(
+            True,
+            need,
+            "0.25*q0",
+            blockers=["F0F"] if trigger_direction in (DIRECTION_DOWN, DIRECTION_UP) else None,
+        )
+
+    if hedge_action == "hedge_close_rest":
+        return QtyResolution(
+            False,
+            Decimal("0"),
+            "close_rest",
+            error="KI-003_blocked",
+            blockers=["KI-003"],
+        )
+
+    if hedge_action == "combined_tp":
+        if long <= 0:
+            return QtyResolution(False, Decimal("0"), "combined_tp", error="no_long")
+        return QtyResolution(True, round_qty(long, step=step), "long_qty")
+
+    if hedge_action == "emergency_exit":
+        gap = long - short
+        if gap <= 0:
+            return QtyResolution(False, Decimal("0"), "emergency", error="no_gap", blockers=["G-phase"])
+        return QtyResolution(True, round_qty(gap, step=step), "long-short", blockers=["G-phase"])
+
+    return QtyResolution(False, Decimal("0"), "unknown", error=f"unsupported_action:{hedge_action}")

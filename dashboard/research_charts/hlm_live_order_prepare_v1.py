@@ -1,0 +1,81 @@
+"""Orchestrate full preview order preparation (prepare_only)."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Any
+
+from .hlm_live_conditional_prepare_v1 import prepare_line_order
+from .hlm_live_exchange_snapshot_v1 import LiveExchangeSnapshot, fixture_snapshot, snapshot_from_dict
+from .hlm_live_gate_v1 import assert_live_execution_locked
+from .hlm_live_order_plan_v1 import build_order_plan_rows
+from .hlm_live_order_state_matrix_v1 import build_start_plan, classify_line_state
+from .hlm_live_readiness_v1 import build_readiness
+
+
+def _planned_qty(preview: dict[str, Any]) -> Decimal:
+    return Decimal(str((preview.get("strategy") or {}).get("planned_long_qty") or "0"))
+
+
+def exchange_snapshot_for_preview(preview: dict[str, Any], body: dict[str, Any] | None) -> LiveExchangeSnapshot:
+    sym = str(preview.get("symbol") or "").upper()
+    q0 = _planned_qty(preview)
+    payload = body or {}
+    variant = str(payload.get("readiness_variant") or (preview.get("readiness") or {}).get("variant") or "B")
+    if payload.get("exchange_snapshot"):
+        snap = snapshot_from_dict(payload["exchange_snapshot"], symbol=sym, planned_q0=q0)
+        snap.variant = variant
+        return snap
+    long_q = payload.get("mock_long_qty")
+    short_q = payload.get("mock_short_qty")
+    return fixture_snapshot(
+        symbol=sym,
+        planned_q0=q0,
+        variant=variant,
+        long_qty=Decimal(str(long_q)) if long_q is not None else None,
+        short_qty=Decimal(str(short_q)) if short_q is not None else None,
+        open_orders=list(payload.get("mock_open_orders") or []),
+    )
+
+
+def rebuild_order_preparation(
+    preview: dict[str, Any],
+    *,
+    body: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    assert_live_execution_locked()
+    sym = str(preview.get("symbol") or "").upper()
+    q0 = _planned_qty(preview)
+    if q0 <= 0:
+        return {"ok": False, "error": "invalid_planned_long_qty"}
+
+    snap = exchange_snapshot_for_preview(preview, body)
+    readiness = build_readiness(symbol=sym, planned_long_qty=q0, variant=snap.variant)
+
+    prepared: list[dict[str, Any]] = []
+    matrix: list[dict[str, Any]] = []
+    for line in preview.get("action_lines") or []:
+        prep = prepare_line_order(line=line, preview=preview, snap=snap)
+        prep["live_line_ref"] = line.get("live_line_ref")
+        prep["sim_drawing_id"] = line.get("sim_drawing_id")
+        prepared.append(prep)
+        matrix.append(
+            classify_line_state(line=line, preview=preview, snap=snap, prepare_result=prep)
+        )
+
+    preview["order_plan"] = build_order_plan_rows(action_lines=list(preview.get("action_lines") or []), planned_long_qty=q0)
+    preview["prepared_orders"] = prepared
+    preview["order_state_matrix"] = matrix
+    preview["start_plan"] = build_start_plan(matrix_rows=matrix, snap=snap)
+    preview["readiness"] = readiness
+    preview["exchange_snapshot_ref"] = snap.to_dict()
+    preview["exchange_writes"] = 0
+    preview["preparation_only"] = True
+
+    return {
+        "ok": True,
+        "prepared_orders": prepared,
+        "order_state_matrix": matrix,
+        "start_plan": preview["start_plan"],
+        "exchange_writes": 0,
+    }

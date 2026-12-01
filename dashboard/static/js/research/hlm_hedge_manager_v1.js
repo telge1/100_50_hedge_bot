@@ -444,6 +444,7 @@
     const panel = $("hlmManagerPanel");
     if (!panel || panel.hidden) return;
     void refresh(sym);
+    void refreshLivePreview(sym);
   }
 
   async function handleAssign(blob) {
@@ -765,11 +766,148 @@
     return body;
   }
 
+  function livePreviewEnabled() {
+    return window.__RESEARCH_HLM_LIVE_PREVIEW_ENABLED === true;
+  }
+
+  function renderLiveOrderPlan(rows, prepared) {
+    const ul = $("hlmLiveOrderPlan");
+    if (!ul) return;
+    ul.innerHTML = "";
+    const pmap = {};
+    (prepared || []).forEach(function (p) {
+      if (p && p.live_line_ref) pmap[p.live_line_ref] = p;
+    });
+    (rows || []).forEach(function (row) {
+      const li = document.createElement("li");
+      li.className = "hlm-line-row";
+      const prep = pmap[row.live_line_ref] || null;
+      const st = prep && prep.body ? (prep.ok ? "PREPARED" : "BLOCKED") : row.placeable_at_start;
+      li.textContent =
+        (row.action || "") +
+        " @ " +
+        (row.trigger_price_exchange || "") +
+        " · " +
+        st +
+        " · prepare_only";
+      ul.appendChild(li);
+    });
+  }
+
+  function renderLivePreviewState(payload) {
+    const sec = $("hlmLivePreviewSection");
+    if (!sec || !livePreviewEnabled()) {
+      if (sec) sec.hidden = true;
+      return;
+    }
+    sec.hidden = false;
+    const prev = payload && payload.preview;
+    const val = (payload && payload.validation) || {};
+    const st = $("hlmLiveStatusText");
+    if (st) {
+      st.textContent = prev
+        ? "PREVIEW · revision " + (prev.revision || "—") + " · execution LOCKED"
+        : "Kein LIVE-Preview — SIM-Konfiguration übernehmen";
+    }
+    const pq = $("hlmLivePlannedQty");
+    if (pq && prev && prev.strategy) pq.textContent = prev.strategy.planned_long_qty || "—";
+    const rd = $("hlmLiveReadiness");
+    if (rd && prev && prev.readiness) {
+      rd.textContent =
+        (prev.readiness.data_source || "—") +
+        " · variant " +
+        (prev.readiness.variant || "—");
+    }
+    const vv = $("hlmLiveValid");
+    if (vv) vv.textContent = val.valid ? "JA" : "NEIN";
+    const bl = $("hlmLiveBlockers");
+    if (bl) {
+      const blockers = (val.safety_blockers || prev && prev.safety_blockers) || [];
+      bl.textContent = blockers.length ? blockers.join(", ") : "—";
+    }
+    if (prev && prev.order_plan) renderLiveOrderPlan(prev.order_plan, prev.prepared_orders);
+    if (prev && prev.revision != null) {
+      window.__HLM_LIVE_PREVIEW_REVISION = prev.revision;
+      window.__HLM_LIVE_PREVIEW_ACTIVE = true;
+    }
+    const startBtn = $("hlmLiveStartBtn");
+    if (startBtn) {
+      startBtn.disabled = true;
+      startBtn.title = "LIVE execution gesperrt (P2)";
+    }
+  }
+
+  async function refreshLivePreview(sym) {
+    if (!livePreviewEnabled()) return;
+    const body = await sendJson(
+      "/api/research/hlm/live/preview?symbol=" + encodeURIComponent(sym || focusSymbol()),
+      "GET"
+    );
+    if (body.success === false || body.ok === false) {
+      if (body.http_status === 403) return;
+      return;
+    }
+    renderLivePreviewState(body);
+  }
+
+  function bindLivePreview() {
+    if (!livePreviewEnabled()) return;
+    const prep = $("hlmLivePrepareBtn");
+    const valBtn = $("hlmLiveValidateBtn");
+    const disc = $("hlmLiveDiscardBtn");
+    const start = $("hlmLiveStartBtn");
+  if (start) {
+    start.addEventListener("click", async function () {
+      const sym = focusSymbol();
+      const body = await sendJson("/api/research/hlm/live/start", "POST", { symbol: sym });
+      if (body.blocked || body.success) {
+        const msg = (body.message || "START blocked") + " (exchange writes: 0)";
+        if (window.__researchSetStatus) window.__researchSetStatus(msg, "info");
+      } else {
+        reportHlmFailure("LIVE START", body.raw || body, body.http_status);
+      }
+    });
+  }
+    if (prep) {
+      prep.addEventListener("click", async function () {
+        const sym = focusSymbol();
+        if (window.__researchSetStatus) window.__researchSetStatus("SIM → LIVE preview…", "info");
+        const body = await sendJson("/api/research/hlm/live/preview/prepare", "POST", {
+          symbol: sym,
+          planned_long_qty: $("hlmSimQty") && $("hlmSimQty").value,
+        });
+        if (body.ok === false) {
+          reportHlmFailure("LIVE Prepare", body, body.http_status);
+          return;
+        }
+        renderLivePreviewState(body);
+        if (window.__researchSetStatus) {
+          window.__researchSetStatus(body.idempotent ? "Preview bereits vorhanden" : "LIVE preview erstellt", "ok");
+        }
+      });
+    }
+    if (valBtn) {
+      valBtn.addEventListener("click", async function () {
+        const body = await sendJson("/api/research/hlm/live/preview/validate", "POST", { symbol: focusSymbol() });
+        if (body.ok) renderLivePreviewState({ preview: (await sendJson("/api/research/hlm/live/preview?symbol=" + encodeURIComponent(focusSymbol()), "GET")).preview, validation: body });
+      });
+    }
+    if (disc) {
+      disc.addEventListener("click", async function () {
+        if (!window.confirm("LIVE-Preview verwerfen? SIM bleibt unverändert.")) return;
+        await sendJson("/api/research/hlm/live/preview/discard", "POST", { symbol: focusSymbol() });
+        renderLivePreviewState({ validation: { valid: false } });
+      });
+    }
+    refreshLivePreview(focusSymbol());
+  }
+
   function init() {
     bindDrag();
     bindResize();
     bindChrome();
     bindSimLab();
+    bindLivePreview();
     const sym = focusSymbol();
     loadStatus(sym).then(function (data) {
       if (!data) return;
@@ -777,6 +915,7 @@
       if (data.panel && data.panel.visible) renderPanel(data);
       if (data.manual_sim_lab) renderSimHistory(data.manual_sim_lab);
     });
+    refreshLivePreview(sym);
   }
 
   window.__hlmRenderFromStatus = renderPanel;
@@ -788,6 +927,7 @@
     handleAssign: handleAssign,
     handleClear: handleClear,
     onFocusSymbolChange: onFocusSymbolChange,
+    renderLivePreviewState: renderLivePreviewState,
   };
 
   window.HlmSimLab = { simulateLineFill: simulateLineFill };
