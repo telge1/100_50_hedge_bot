@@ -37,9 +37,10 @@ def _min_planned_qty_for_hedge_actions(symbol: str, *, variant: str = "B") -> di
 
 
 def build_real_preflight(*, symbol: str, planned_long_qty: str | None = None) -> dict[str, Any]:
+    sym = symbol.upper()
     out: dict[str, Any] = {
         "ok": True,
-        "symbol": symbol.upper(),
+        "symbol": sym,
         "read_only": True,
         "actual_exchange_writes": 0,
         "private_read": None,
@@ -53,11 +54,11 @@ def build_real_preflight(*, symbol: str, planned_long_qty: str | None = None) ->
     except HlmPrivateReadBlocked as exc:
         out["blockers"].append(f"private_read:{exc}")
     try:
-        out["positions"] = fetch_positions(symbol)
+        out["positions"] = fetch_positions(sym)
     except HlmPrivateReadBlocked:
         pass
     try:
-        out["open_orders"] = fetch_open_orders(symbol)
+        out["open_orders"] = fetch_open_orders(sym)
     except HlmPrivateReadBlocked:
         pass
     if planned_long_qty:
