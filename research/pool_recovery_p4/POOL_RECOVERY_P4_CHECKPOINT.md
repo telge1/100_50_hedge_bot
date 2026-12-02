@@ -39,6 +39,8 @@ Historical Exact Origin pools failed in the browser (`Pools: Loading…` / `Erro
 
 ## 4. Canonical production start (required)
 
+**Binding runbook (agents):** repo root [`DASHBOARD_RESTART.md`](../../DASHBOARD_RESTART.md) + [`AGENTS.md`](../../AGENTS.md).
+
 After any intentional dashboard restart on **Port 3000**:
 
 ```bash

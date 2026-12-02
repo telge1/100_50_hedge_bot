@@ -1,0 +1,14 @@
+---
+description: Production port 3000 dashboard must restart via systemd user service only
+globs:
+alwaysApply: true
+---
+
+# Production dashboard (:3000)
+
+- Restart production port **3000** only with: `systemctl --user restart dashboard.service`
+- Do **not** use `kill` + `nohup python app.py` for production deploys (incomplete pool env).
+- After every :3000 restart: verify MainPID, listener on :3000, health 200, full env per `DASHBOARD_RESTART.md`
+- Leave ports **3001** and **3002** unchanged
+- HLM env changes: systemd drop-ins under `~/.config/systemd/user/dashboard.service.d/`
+- See repo root `DASHBOARD_RESTART.md` and `AGENTS.md`
