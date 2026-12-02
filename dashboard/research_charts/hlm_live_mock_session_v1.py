@@ -183,12 +183,23 @@ class LiveMockSession:
                 self._run_mock_deferred(body=self._mock_rebuild_body()) if acct and not self.worker_paused else None
             )
             if acct and long_before > 0 and acct.long_qty <= 0 and not self.setup_completed:
-                cancel_open_hedge_orders(self.book)
                 if not self.dynamic_exits_armed:
-                    flatten_open_short_remainder(self.book, price=px)
+                    from .hlm_exit_remainder_apply_v1 import reconcile_initial_long_tp_setup_completion
+
+                    comp = reconcile_initial_long_tp_setup_completion(
+                        symbol=self.symbol,
+                        setup_id=self.base_setup_id,
+                        accounting=acct,
+                        book=self.book,
+                        reference_price=px,
+                    )
+                    self.deferred_disabled = bool(comp.get("deferred_disabled"))
+                    self.setup_completed = bool(comp.get("setup_completed"))
                     self._sync_positions_to_engine()
-                self.deferred_disabled = True
-                self.setup_completed = True
+                else:
+                    cancel_open_hedge_orders(self.book)
+                    self.deferred_disabled = True
+                    self.setup_completed = True
                 self.preview["disabled_line_refs"] = [
                     *(self.preview.get("disabled_line_refs") or []),
                     *[str(l.get("live_line_ref") or "") for l in self.preview.get("action_lines") or []],
@@ -583,17 +594,20 @@ class LiveMockSession:
     def _after_long_tp_fill(self, worker_results: list) -> dict[str, Any]:
         st = self.engine.ensure_setup(self.symbol, self.base_setup_id)
         acct = st.accounting
-        from .hlm_live_mock_initial_tp_v1 import cancel_open_hedge_orders, exit_levels_for_mock_session
+        from .hlm_live_mock_initial_tp_v1 import exit_levels_for_mock_session
 
         if acct and acct.long_qty <= 0:
-            from .hlm_exit_phase_v1 import mark_setup_completed
-            from .hlm_live_mock_initial_tp_v1 import flatten_open_short_remainder
+            from .hlm_exit_remainder_apply_v1 import reconcile_initial_long_tp_setup_completion
 
-            cancel_open_hedge_orders(self.book)
-            flatten_open_short_remainder(self.book, price=Decimal(str(self.book.long_avg or "0.07")))
-            mark_setup_completed(hedge_setup_id=self.base_setup_id, symbol=self.symbol)
-            self.deferred_disabled = True
-            self.setup_completed = True
+            comp = reconcile_initial_long_tp_setup_completion(
+                symbol=self.symbol,
+                setup_id=self.base_setup_id,
+                accounting=acct,
+                book=self.book,
+                reference_price=Decimal(str(self.book.long_avg or "0.07")),
+            )
+            self.deferred_disabled = bool(comp.get("deferred_disabled"))
+            self.setup_completed = bool(comp.get("setup_completed"))
         self._sync_positions_to_engine()
         be = compute_combined_be(acct, None, calculated_at="mock") if acct else None
         dynamic_exit = None

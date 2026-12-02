@@ -14,11 +14,22 @@ from .hlm_order_ownership_v1 import setup_order_link_id
 
 def flatten_open_short_remainder(book: MockExchangeBook, *, price: Decimal | None = None) -> Decimal:
     """DL-007 mock — close leftover short when initial long TP completes the setup."""
+    from .hlm_exit_remainder_apply_v1 import apply_dl007_remainder_on_mock_book
+    from .hlm_exit_decisions_v1 import plan_dl007_remainder_close
+
     if book.short_qty <= 0:
         return Decimal("0")
-    px = price if price is not None else (book.short_avg or book.long_avg or Decimal("0.1"))
     qty = book.short_qty
-    book._reduce_short(qty, px)
+    plan = plan_dl007_remainder_close(
+        symbol=book.symbol.upper(),
+        setup_id=book.base_setup_id,
+        closed_leg="long_tp",
+        remaining_leg="short",
+        remaining_qty=book.short_qty,
+        last_fill_action="long_tp",
+        ws_confirmed_final=True,
+    )
+    apply_dl007_remainder_on_mock_book(book, plan, price=price)
     return qty
 
 

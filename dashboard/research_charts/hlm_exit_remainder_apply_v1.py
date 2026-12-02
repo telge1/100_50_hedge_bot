@@ -1,0 +1,95 @@
+"""Apply DL-007 remainder close after final long exit (initial-TP setup completion)."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Any
+
+from .hlm_exit_decisions_v1 import plan_dl007_remainder_close
+from .hlm_exit_phase_v1 import mark_setup_completed
+from .hlm_exit_state_v1 import load_exit_state
+from .hlm_setup_ledger_v1 import HlmAccountingState
+
+
+def apply_dl007_remainder_on_mock_book(
+    book: Any,
+    plan: dict[str, Any],
+    *,
+    price: Decimal | None = None,
+) -> dict[str, Any]:
+    if plan.get("status") != "ARMED":
+        return {"ok": False, "plan": plan}
+    cp = plan.get("close_plan") or {}
+    qty = Decimal(str(cp.get("qty") or "0"))
+    if qty <= 0:
+        return {"ok": False, "reason": "zero_qty"}
+    px = price if price is not None else (book.short_avg or book.long_avg or Decimal("0.1"))
+    if str(cp.get("side") or "").upper() == "BUY" and int(cp.get("positionIdx") or 2) == 2:
+        book._reduce_short(qty, px)
+        return {"ok": True, "qty": format(qty, "f"), "price": format(px, "f")}
+    return {"ok": False, "reason": "unsupported_close_plan"}
+
+
+def reconcile_initial_long_tp_setup_completion(
+    *,
+    symbol: str,
+    setup_id: str,
+    accounting: HlmAccountingState | None,
+    book: Any | None = None,
+    executor: Any | None = None,
+    ws_confirmed_final: bool = True,
+    reference_price: Decimal | None = None,
+) -> dict[str, Any]:
+    """
+    Initial-TP phase: long flat → cancel setup hedges, DL-007 short remainder, mark setup completed.
+    Mock: pass book. REAL: pass executor (gated); prepare-only when REAL not armed.
+    """
+    sym = symbol.upper()
+    base = setup_id.replace("-live", "")
+    out: dict[str, Any] = {"ok": True, "actual_exchange_writes": 0, "symbol": sym, "setup_id": base}
+    if accounting is None:
+        out["skipped"] = "no_accounting"
+        return out
+    state = load_exit_state(base, symbol=sym)
+    if state and state.setup_completed:
+        out["skipped"] = "already_completed"
+        return out
+    if state is None or state.initial_long_tp_price is None:
+        out["skipped"] = "no_initial_long_tp"
+        return out
+    if accounting.long_qty > 0:
+        out["skipped"] = "long_still_open"
+        return out
+
+    if book is not None:
+        from .hlm_live_mock_initial_tp_v1 import cancel_open_hedge_orders
+
+        out["cancelled_hedges"] = cancel_open_hedge_orders(book)
+
+    if accounting.short_qty > 0:
+        plan = plan_dl007_remainder_close(
+            symbol=sym,
+            setup_id=base,
+            closed_leg="long_tp",
+            remaining_leg="short",
+            remaining_qty=accounting.short_qty,
+            last_fill_action="long_tp",
+            ws_confirmed_final=ws_confirmed_final,
+        )
+        out["dl007"] = plan
+        if plan.get("status") == "ARMED":
+            if book is not None:
+                out["remainder"] = apply_dl007_remainder_on_mock_book(
+                    book, plan, price=reference_price
+                )
+            elif executor is not None and hasattr(executor, "submit_dl007_remainder_close"):
+                sub = executor.submit_dl007_remainder_close(plan, symbol=sym, setup_id=base)
+                out["remainder"] = sub
+                out["actual_exchange_writes"] += int(sub.get("actual_exchange_writes") or 0)
+            else:
+                out["remainder"] = {"ok": True, "prepare_only": True, "plan": plan}
+
+    mark_setup_completed(hedge_setup_id=base, symbol=sym)
+    out["setup_completed"] = True
+    out["deferred_disabled"] = True
+    return out

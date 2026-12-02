@@ -37,6 +37,8 @@ Production `:3000` today: `HLM_LIVE_REAL_WRITES` / `HLM_LIVE_USER_REAL_ARMED` **
 
 Mock initial TP completion: cancel hedge orders **and** flatten leftover short (race with hedge fill).
 
-REAL exchange path: verify DL-007 parity before first REAL arm (no writes in P12).
+**P12A:** DL-007 remainder wired — `hlm_exit_remainder_apply_v1.reconcile_initial_long_tp_setup_completion` (mock book + `HlmLiveRealExecutor.submit_dl007_remainder_close` + worker bridge). Tests: `test_hlm_p12a_real_remainder_parity_v1.py`.
+
+Production :3000 needs **systemd restart** to load HLM modules after deploy (no restart in P12A).
 
 **Actual exchange writes in P12:** **0**

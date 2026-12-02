@@ -166,9 +166,24 @@ def process_real_worker_tick(
                 "hedge_close_25_confirmed": close_25,
             },
         )
+    initial_tp_completion = None
+    if accounting:
+        from .hlm_exit_remainder_apply_v1 import reconcile_initial_long_tp_setup_completion
+
+        initial_tp_completion = reconcile_initial_long_tp_setup_completion(
+            symbol=sym,
+            setup_id=base,
+            accounting=accounting,
+            executor=executor,
+            ws_confirmed_final=bool(results),
+        )
+        writes += int(initial_tp_completion.get("actual_exchange_writes") or 0)
     doc = load_real_session(sym, live_setup_id) or {"symbol": sym, "live_setup_id": live_setup_id}
     doc["hedge_close_25_fill_confirmed"] = close_25
     doc["worker_last_tick"] = results[-1] if results else doc.get("worker_last_tick")
+    if initial_tp_completion and initial_tp_completion.get("setup_completed"):
+        doc["setup_completed"] = True
+        doc["deferred_disabled"] = True
     save_real_session(doc)
     return {
         "ok": True,
@@ -178,6 +193,7 @@ def process_real_worker_tick(
         "hedge_close_25_fill_confirmed": close_25,
         "dynamic_exit_sync": exit_sync,
         "deferred_submit": deferred,
+        "initial_tp_completion": initial_tp_completion,
         "actual_exchange_writes": writes,
     }
 

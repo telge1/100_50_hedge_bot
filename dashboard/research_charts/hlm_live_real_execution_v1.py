@@ -300,3 +300,64 @@ class HlmLiveRealExecutor:
         plan = run_cancel_replace_prepare(ctx)
         rep = plan.get("replace_plan") if isinstance(plan.get("replace_plan"), dict) else plan
         return self.submit_trading_stop_prep(rep or plan, symbol=symbol, setup_id=setup_id) | {"cancel_replace_plan": plan}
+
+    def submit_dl007_remainder_close(
+        self,
+        plan: dict[str, Any],
+        *,
+        symbol: str,
+        setup_id: str,
+    ) -> dict[str, Any]:
+        """Reduce-only market for DL-007 short/long remainder (REAL gate)."""
+        if plan.get("status") != "ARMED":
+            return {"ok": False, "plan": plan, "actual_exchange_writes": 0}
+        if not real_execution_armed():
+            return {
+                "ok": True,
+                "prepare_only": True,
+                "plan": plan,
+                "actual_exchange_writes": 0,
+            }
+        cp = plan.get("close_plan") or {}
+        side = str(cp.get("side") or "Buy")
+        qty = float(cp.get("qty") or 0)
+        position_idx = int(cp.get("positionIdx") or 2)
+        link = str(cp.get("order_link_id") or "")
+        if link and not order_belongs_to_setup(link, setup_id):
+            return {"ok": False, "blocked": True, "reason": "foreign_order_link", "actual_exchange_writes": 0}
+        om = self._om_or_load()
+        placed = None
+        if hasattr(om, "place_market_order"):
+            placed = om.place_market_order(
+                symbol=symbol.upper(),
+                side=side,
+                qty=qty,
+                position_idx=position_idx,
+                category="linear",
+                order_link_id=link or None,
+                reduce_only=True,
+            )
+        elif hasattr(om, "place_limit_order"):
+            from fixed_cycle_hedge_bot.order_manager import OrderPayload
+
+            placed = om.place_limit_order(
+                OrderPayload(
+                    category="linear",
+                    symbol=symbol.upper(),
+                    side=side,
+                    order_type="Market",
+                    qty=qty,
+                    price=0.0,
+                    position_idx=position_idx,
+                    order_link_id=link or None,
+                    reduce_only=True,
+                )
+            )
+        else:
+            return {"ok": False, "error": "canonical_place_unavailable", "actual_exchange_writes": 0}
+        return {
+            "ok": bool(placed),
+            "placed": placed,
+            "plan": plan,
+            "actual_exchange_writes": 1 if placed else 0,
+        }
