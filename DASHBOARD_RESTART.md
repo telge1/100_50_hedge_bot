@@ -1,6 +1,6 @@
 # Production Dashboard (Port 3000) — Canonical Restart
 
-**Status:** Binding for Cursor agents and operators (POOL-RECOVERY-P5B).
+**Status:** Binding for Cursor agents and operators (**POOL-RECOVERY-P5E** — browser-verified stable pool runtime).
 
 ## Canonical command (required)
 
@@ -35,7 +35,11 @@ Confirm the listener PID equals `MainPID` and that `/proc/$MAINPID/environ` incl
 
 **Must remain unset** on production :3000: `HLM_DEV_MODE`, `HLM_LIVE_REAL_WRITES`, `HLM_LIVE_USER_REAL_ARMED`, `HLM_LIVE_MOCK_EXECUTION`.
 
-Spot-check pool batch path in journal after a cold window request: `[window_trace] … batch_active=True` (see POOL-RECOVERY-P4).
+After restart, confirm **pools load correctly in the browser** (operator spot-check).
+
+Spot-check journal on canonical DOGE window (optional): digest `74c2121f…`, warm `wall_ms` ~5ms, cold build metadata `batch_active=True` when present.
+
+Confirm **no** extra `app.py` on :3000: `pgrep -af 'python app.py'` must show only MainPID for `:3000`.
 
 ## Forbidden for Production :3000
 
@@ -61,6 +65,11 @@ That script prefers systemd; manual branch exports the **full** pool + HLM flag 
 
 ## References
 
-- `research/pool_recovery_p4/POOL_RECOVERY_P4_CHECKPOINT.md`
+- **Binding pool baseline:** `research/pool_recovery_p5e/POOL_RECOVERY_P5E_CHECKPOINT.md` (tag `stable-pool-runtime-browser-verified-20261202`)
+- Historical: `research/pool_recovery_p4/POOL_RECOVERY_P4_CHECKPOINT.md`
 - Unit: `~/.config/systemd/user/dashboard.service` + `dashboard.service.d/*.conf`
 - **Do not** touch ports **3001** / **3002** when restarting production :3000.
+
+## Pool code freeze (agents)
+
+Do **not** change pool load modules (`pd1_landscape_viewer_v1` window build path, Phase-5S batch reader, lifetime resume) during HLM/chart/orderbook tasks unless the user explicitly requests a pool-recovery change. Application pool code frozen at **`5af36a0c`** relative to this baseline.

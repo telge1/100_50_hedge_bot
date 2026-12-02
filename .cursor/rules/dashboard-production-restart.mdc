@@ -11,4 +11,6 @@ alwaysApply: true
 - After every :3000 restart: verify MainPID, listener on :3000, health 200, full env per `DASHBOARD_RESTART.md`
 - Leave ports **3001** and **3002** unchanged
 - HLM env changes: systemd drop-ins under `~/.config/systemd/user/dashboard.service.d/`
+- Pool baseline frozen: tag `stable-pool-runtime-browser-verified-20261202` → `research/pool_recovery_p5e/POOL_RECOVERY_P5E_CHECKPOINT.md`; do not change pool load modules during HLM/chart work unless user asks.
+- After :3000 restart: confirm pools in browser + full MainPID env; `pgrep -af python app.py` — only one listener on :3000.
 - See repo root `DASHBOARD_RESTART.md` and `AGENTS.md`
