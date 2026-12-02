@@ -186,12 +186,11 @@ def _ingest_from_context(
     repeat_pair: bool,
     qty: Decimal | None,
     partial: bool,
+    trigger_direction: str | None = None,
 ) -> dict[str, Any]:
     b = _bundle(sym)
     if drawing_id and drawing_id in b.line_fills and not repeat_pair:
         raise HlmHedgeValidationError("line already filled (sim)")
-    if hedge_action == "hedge_close_rest":
-        raise HlmHedgeValidationError("KI-003: Close Rest priority not approved — blocked")
     result = ingest_manual_sim_fill(
         bundle=b,
         hedge_action=hedge_action,
@@ -202,6 +201,7 @@ def _ingest_from_context(
         line_price=line_price,
         line_execution_status=line_status,
         repeat_pair=repeat_pair,
+        trigger_direction=trigger_direction,
     )
     if drawing_id:
         _update_line_meta(
@@ -250,6 +250,7 @@ def sim_line_fill(session: Any, body: dict[str, Any]) -> dict[str, Any]:
         line_status = str(meta.get("execution_status") or EXECUTION_STATUS_DRAFT)
         fill_price = Decimal(str(body.get("fill_price") if body.get("fill_price") is not None else d.price))
         qty = Decimal(str(body["fill_qty"])) if body.get("fill_qty") is not None else None
+        trigger_dir = str(meta.get("trigger_direction") or body.get("trigger_direction") or "").strip() or None
         return _ingest_from_context(
             session,
             sym=sym,
@@ -261,6 +262,7 @@ def sim_line_fill(session: Any, body: dict[str, Any]) -> dict[str, Any]:
             repeat_pair=repeat,
             qty=qty,
             partial=bool(body.get("partial_fill")),
+            trigger_direction=trigger_dir,
         )
 
     if hedge_action:
@@ -269,6 +271,7 @@ def sim_line_fill(session: Any, body: dict[str, Any]) -> dict[str, Any]:
             raise HlmHedgeValidationError("fill_price required")
         fill_price = Decimal(str(raw_px))
         repeat = hedge_action in _REPEAT_ACTIONS
+        trigger_dir = str(body.get("trigger_direction") or "").strip() or None
         return _ingest_from_context(
             session,
             sym=sym,
@@ -280,6 +283,7 @@ def sim_line_fill(session: Any, body: dict[str, Any]) -> dict[str, Any]:
             repeat_pair=repeat,
             qty=Decimal(str(body["fill_qty"])) if body.get("fill_qty") is not None else None,
             partial=bool(body.get("partial_fill")),
+            trigger_direction=trigger_dir,
         )
 
     raise HlmHedgeValidationError("no sim-fill target (drawing_id or hedge_action required)")

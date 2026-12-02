@@ -34,6 +34,9 @@ from .hlm_position_model_v1 import (
     compute_unrealised_short_pnl,
     utc_now_iso,
 )
+from .hlm_live_exchange_snapshot_v1 import LiveExchangeSnapshot
+from .hlm_live_qty_state_v1 import resolve_action_qty
+from .hlm_live_v1_policy_v1 import v1_user_policy_enabled
 from .hlm_setup_actions_v1 import (
     HEDGE_CLOSE_25,
     HEDGE_CLOSE_REST,
@@ -264,6 +267,39 @@ def _qty_step(symbol: str) -> Decimal | None:
         return None
 
 
+def sim_hedge_close_25_confirmed_in_cycle(fills: list[HlmSetupFill]) -> bool:
+    """True if the current open-hedge cycle has a simulated HEDGE_CLOSE_25 fill."""
+    confirmed = False
+    for fill in fills:
+        action = fill.action
+        if action in (HEDGE_OPEN_50, RE_HEDGE_50):
+            confirmed = False
+        elif action == HEDGE_CLOSE_25:
+            confirmed = True
+    return confirmed
+
+
+def _live_snap_for_sim_qty(
+    *,
+    symbol: str,
+    accounting: HlmAccountingState,
+    fills: list[HlmSetupFill],
+) -> LiveExchangeSnapshot:
+    q0 = accounting.original_main_position_qty or Decimal("0")
+    return LiveExchangeSnapshot(
+        symbol=symbol.upper(),
+        data_source=DATA_SOURCE,
+        variant="B",
+        long_qty=accounting.long_qty,
+        short_qty=accounting.short_qty,
+        long_avg=accounting.long_avg,
+        short_avg=accounting.short_avg,
+        planned_q0=q0,
+        open_orders=[],
+        hedge_close_25_fill_confirmed=sim_hedge_close_25_confirmed_in_cycle(fills),
+    )
+
+
 def _side_for_action(ledger_action: str) -> tuple[str, int]:
     if ledger_action in (MAIN_LONG_OPEN,):
         return "Buy", 1
@@ -285,6 +321,8 @@ def resolve_canonical_qty(
     symbol: str,
     qty_override: Decimal | None,
     partial: bool,
+    trigger_direction: str | None = None,
+    sim_fills: list[HlmSetupFill] | None = None,
 ) -> Decimal:
     step = _qty_step(symbol)
     q0 = accounting.original_main_position_qty
@@ -310,7 +348,22 @@ def resolve_canonical_qty(
             return round_qty(qty_override, step=step)
         return need
     if hedge_action == "hedge_close_rest":
-        raise HlmHedgeValidationError("KI-003: Close Rest priority not approved — blocked")
+        if not v1_user_policy_enabled():
+            raise HlmHedgeValidationError("KI-003: Close Rest priority not approved — blocked")
+        direction = (trigger_direction or "").strip().lower()
+        if not direction:
+            raise HlmHedgeValidationError("trigger_direction required for hedge_close_rest")
+        snap = _live_snap_for_sim_qty(symbol=symbol, accounting=accounting, fills=list(sim_fills or []))
+        res = resolve_action_qty(
+            hedge_action="hedge_close_rest",
+            trigger_direction=direction,
+            snap=snap,
+        )
+        if not res.ok:
+            if res.error == "KI-003_blocked":
+                raise HlmHedgeValidationError("KI-003: Close Rest priority not approved — blocked")
+            raise HlmHedgeValidationError(str(res.error or "close_rest blocked"))
+        return res.qty
     if hedge_action == "re_hedge_50":
         qty = re_hedge_target_qty(q0, accounting.short_qty, step=step)
         if qty <= 0:
@@ -474,6 +527,7 @@ def ingest_manual_sim_fill(
     line_price: Decimal | None,
     line_execution_status: str = EXECUTION_STATUS_DRAFT,
     repeat_pair: bool = False,
+    trigger_direction: str | None = None,
 ) -> dict[str, Any]:
     assert_exit_exchange_writes_forbidden()
     acct = bundle.accounting
@@ -494,6 +548,8 @@ def ingest_manual_sim_fill(
         symbol=bundle.symbol,
         qty_override=qty,
         partial=partial,
+        trigger_direction=trigger_direction,
+        sim_fills=bundle.fills,
     )
     side, idx = _side_for_action(ledger_action)
     exec_id = f"sim-{secrets.token_hex(8)}"
