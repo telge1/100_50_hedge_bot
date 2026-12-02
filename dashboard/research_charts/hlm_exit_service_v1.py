@@ -68,13 +68,21 @@ def sync_exit_levels(status: dict[str, Any]) -> dict[str, Any]:
     state = load_exit_state(setup, symbol=sym)
     short_open = _short_open(out)
     from .hlm_exit_orders_v1 import bootstrap_be_exit_prices
+    from .hlm_exit_phase_v1 import initial_phase_active
 
     ltp, slp = bootstrap_be_exit_prices(out)
     be_trade = tradeable_shared_be_price(sym, be_price, out) if exit_orders_enabled() else be_price
     if be_trade is None:
         be_trade = be_price
-    tp_init = ltp if ltp is not None else be_trade
-    sl_init = slp if short_open and slp is not None else (be_trade if short_open else None)
+    init_tp = state.initial_long_tp_price if state else None
+    if init_tp is None and state is None:
+        init_tp = None
+    if state and initial_phase_active(state):
+        tp_init = state.long_tp_price or init_tp or be_trade
+        sl_init = state.short_sl_price if short_open else None
+    else:
+        tp_init = ltp if ltp is not None else be_trade
+        sl_init = slp if short_open and slp is not None else (be_trade if short_open else None)
     if state is None or state.symbol != sym or state.hedge_setup_id != setup:
         state = HlmExitLevelState(
             hedge_setup_id=setup,
@@ -84,7 +92,7 @@ def sync_exit_levels(status: dict[str, Any]) -> dict[str, Any]:
             applied_revision=rev,
         )
         save_exit_state(state)
-    elif state.applied_revision != rev:
+    elif state.applied_revision != rev and not initial_phase_active(state):
         state = HlmExitLevelState(
             hedge_setup_id=setup,
             symbol=sym,
@@ -92,6 +100,10 @@ def sync_exit_levels(status: dict[str, Any]) -> dict[str, Any]:
             short_sl_price=sl_init,
             applied_revision=rev,
             selected_exit=state.selected_exit,
+            initial_long_tp_price=state.initial_long_tp_price,
+            dynamic_exits_armed=state.dynamic_exits_armed,
+            setup_completed=state.setup_completed,
+            deferred_disabled=state.deferred_disabled,
         )
         save_exit_state(state)
     elif not short_open:
@@ -121,8 +133,10 @@ def sync_exit_levels(status: dict[str, Any]) -> dict[str, Any]:
 
     out["exit_levels"] = {
         "exit_status": "SIMULATION",
+        "exit_phase": "initial" if initial_phase_active(state) else "dynamic",
         "hedge_setup_id": setup,
         "symbol": sym,
+        "initial_long_tp_price": _fmt_exit(state.initial_long_tp_price),
         "long_tp_price": _fmt_exit(state.long_tp_price),
         "short_sl_price": _fmt_exit(state.short_sl_price),
         "long_tp_distance_pct": (

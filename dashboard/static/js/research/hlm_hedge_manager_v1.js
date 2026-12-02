@@ -9,6 +9,7 @@
     hedge_close_25: "#ff9800",
     hedge_close_rest: "#43a047",
     re_hedge_50: "#e53935",
+    initial_long_tp: "#1565c0",
     combined_tp: "#9c27b0",
     emergency_exit: "#8b0000",
   };
@@ -18,6 +19,7 @@
     hedge_close_25: "Close 25%",
     hedge_close_rest: "Close Rest",
     re_hedge_50: "Re-Hedge",
+    initial_long_tp: "Initial Take Profit",
     combined_tp: "Combined TP",
     emergency_exit: "Emergency Exit",
   };

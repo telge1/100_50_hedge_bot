@@ -7040,6 +7040,7 @@
     out += hlmCtxBtn("hedge_close_rest", "Hedge Close Rest ↓", "down");
     out += hlmCtxBtn("hedge_close_rest", "Hedge Close Rest ↑", "up");
     out += hlmCtxBtn("re_hedge_50", "Re-Hedge auf 50 %");
+    out += hlmCtxBtn("initial_long_tp", "Initial Take Profit");
     out += hlmCtxBtn("combined_tp", "Combined Take Profit");
     out += hlmCtxBtn("emergency_exit", "Emergency Exit");
     out += '<button type="button" data-act="hlm-clear">Hedge-Funktion entfernen</button>';

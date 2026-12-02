@@ -113,8 +113,16 @@ def prepare_live_preview(
     if not lines_raw:
         raise HlmHedgeValidationError("no hedge action hlines for symbol")
 
+    initial_long_tp_price = None
+    for row in lines_raw:
+        if row.get("hedge_action") == "initial_long_tp" and row.get("price") is not None:
+            initial_long_tp_price = format(round_trade_price(sym, Decimal(str(row["price"]))), "f")
+            break
+
     action_lines: list[dict[str, Any]] = []
     for row in lines_raw:
+        if row.get("hedge_action") == "initial_long_tp":
+            continue
         px_raw = row["price"]
         if px_raw is None:
             raise HlmHedgeValidationError(f"missing price on {row['sim_drawing_id']}")
@@ -163,6 +171,8 @@ def prepare_live_preview(
             "entry_type": entry_type,
             "limit_price": str(limit_px) if limit_px is not None else None,
             "max_hedge_pct": 50,
+            "initial_long_tp_price": initial_long_tp_price,
+            "exit_phase": "initial" if initial_long_tp_price else "dynamic",
         },
         "source_sim_ref": {
             "sim_ledger_path": str(sim_path),

@@ -274,6 +274,11 @@ class MockExchangeBook:
         if self.short_qty == 0:
             self.short_avg = None
 
+    def _reduce_long(self, q: Decimal, _px: Decimal) -> None:
+        self.long_qty = max(Decimal("0"), self.long_qty - q)
+        if self.long_qty == 0:
+            self.long_avg = None
+
     def snapshot(self) -> dict[str, Any]:
         return {
             "symbol": self.symbol.upper(),

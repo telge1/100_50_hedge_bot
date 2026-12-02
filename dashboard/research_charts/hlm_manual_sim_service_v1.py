@@ -225,6 +225,15 @@ def _ingest_from_context(
             str(result.get("next_line_status") or EXEC_SIM_FILLED),
             repeat_pair=repeat_pair,
         )
+    if hedge_action in ("hedge_open_50", "re_hedge_50"):
+        from .hlm_exit_phase_v1 import arm_dynamic_exits
+        from .hlm_exit_state_v1 import load_exit_state, save_exit_state
+        from .hlm_setup_registry_v1 import setup_id_for_symbol
+
+        setup = setup_id_for_symbol(sym)
+        ex = load_exit_state(setup, symbol=sym)
+        if ex:
+            save_exit_state(arm_dynamic_exits(ex))
     snap = session.snapshot()
     snap["hlm"] = hlm_status(session, symbol=sym)
     snap["sim_lab"] = build_lab_status(b)

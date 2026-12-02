@@ -463,6 +463,8 @@ def live_mock_fill(body: dict[str, Any]) -> dict[str, Any]:
     sym = str(body.get("symbol") or "").upper()
     sid = resolve_live_setup_id(body, sym)
     sess = open_mock_session(sym, sid)
+    if body.get("mock_long_tp_fill"):
+        return sess.fill_long_tp_trading_stop(price=str(body.get("fill_price") or ""))
     return sess.fill_order(
         str(body.get("order_id") or ""),
         price=body.get("fill_price"),

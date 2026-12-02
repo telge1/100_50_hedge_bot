@@ -27,6 +27,10 @@ class HlmExitLevelState:
     short_sl_price: Decimal | None
     applied_revision: str | None
     selected_exit: str | None = None
+    initial_long_tp_price: Decimal | None = None
+    dynamic_exits_armed: bool = False
+    setup_completed: bool = False
+    deferred_disabled: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -37,6 +41,12 @@ class HlmExitLevelState:
             "applied_revision": self.applied_revision,
             "exit_status": _EXIT_STATUS_SIMULATION,
             "selected_exit": self.selected_exit,
+            "initial_long_tp_price": (
+                format(self.initial_long_tp_price, "f") if self.initial_long_tp_price is not None else None
+            ),
+            "dynamic_exits_armed": bool(self.dynamic_exits_armed),
+            "setup_completed": bool(self.setup_completed),
+            "deferred_disabled": bool(self.deferred_disabled),
         }
 
 
@@ -72,6 +82,12 @@ def load_exit_state(hedge_setup_id: str, *, symbol: str) -> HlmExitLevelState | 
         short_sl_price=Decimal(str(row["short_sl_price"])) if row.get("short_sl_price") not in (None, "") else None,
         applied_revision=str(row.get("applied_revision") or "") or None,
         selected_exit=str(row.get("selected_exit") or "") or None,
+        initial_long_tp_price=(
+            Decimal(str(row["initial_long_tp_price"])) if row.get("initial_long_tp_price") not in (None, "") else None
+        ),
+        dynamic_exits_armed=bool(row.get("dynamic_exits_armed")),
+        setup_completed=bool(row.get("setup_completed")),
+        deferred_disabled=bool(row.get("deferred_disabled")),
     )
 
 

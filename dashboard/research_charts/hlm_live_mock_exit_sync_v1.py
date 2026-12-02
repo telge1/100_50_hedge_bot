@@ -35,6 +35,7 @@ def sync_dynamic_exits_to_mock_book(
     existing_legs: dict[str, Any] | None,
     manual_drag_leg: str | None = None,
     manual_drag_price: Decimal | None = None,
+    exit_levels: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Plan DL-007 exits and place/cancel trading stops on mock book."""
     sync = plan_dynamic_be_exit_sync(
@@ -43,7 +44,7 @@ def sync_dynamic_exits_to_mock_book(
         accounting=accounting,
         position_snapshot=None,
         calculated_at="mock",
-        exit_levels=None,
+        exit_levels=exit_levels or {},
         existing_legs=existing_legs or {},
         manual_drag_leg=manual_drag_leg,
         manual_drag_price=manual_drag_price,
@@ -70,6 +71,14 @@ def sync_dynamic_exits_to_mock_book(
     }
     if manual_drag_leg in targets and manual_drag_price is not None:
         targets[manual_drag_leg] = manual_drag_price
+    if exit_levels and exit_levels.get("long_tp_price"):
+        targets["long_tp"] = Decimal(str(exit_levels["long_tp_price"]))
+    if exit_levels and exit_levels.get("short_sl_price"):
+        targets["short_sl"] = Decimal(str(exit_levels["short_sl_price"]))
+
+    phase_initial = str((exit_levels or {}).get("exit_phase") or "") == "initial"
+    if phase_initial:
+        targets["short_sl"] = None
 
     if accounting.long_qty > 0 and targets["long_tp"] is not None:
         row = _apply_exit_leg(

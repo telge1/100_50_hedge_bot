@@ -57,6 +57,21 @@ def assign_hedge_action(
     session.drawings.update_drawing(updated)
     session._selected_drawing_id = drawing_id
     session.persist_drawings()
+    if hedge_action == "initial_long_tp":
+        sym_u = str(drawing.symbol or "").upper()
+        for other in session.drawings.get_drawings(sym_u, include_hidden=True):
+            if other.drawing_id == drawing_id or other.drawing_type != "hline":
+                continue
+            om = dict(other.metadata or {})
+            if om.get("hedge_action") == "initial_long_tp":
+                clear_hedge_action(session, drawing_id=other.drawing_id)
+        from .hlm_exit_phase_v1 import persist_initial_long_tp
+
+        persist_initial_long_tp(
+            hedge_setup_id=setup_id,
+            symbol=sym_u,
+            price=Decimal(str(drawing.price or "0")),
+        )
     snap = session.snapshot()
     snap["hlm"] = hlm_status(session, symbol=drawing.symbol)
     return snap

@@ -42,6 +42,12 @@ class LiveMockSession:
         self._order_map: dict[str, dict[str, str]] = {}
         self.entry_cancelled = False
         self.disabled_line_refs: set[str] = set()
+        self.dynamic_exits_armed = str((preview.get("strategy") or {}).get("exit_phase") or "") == "dynamic"
+        if (preview.get("strategy") or {}).get("initial_long_tp_price"):
+            self.dynamic_exits_armed = False
+        self.deferred_disabled = False
+        self.setup_completed = False
+        self._fills_seen = 0
         self._register_worker_setup()
 
     def _register_worker_setup(self) -> None:
@@ -64,6 +70,8 @@ class LiveMockSession:
     def _run_mock_deferred(self, *, body: dict[str, Any]) -> dict[str, Any]:
         from .hlm_live_deferred_submit_v1 import run_deferred_submissions_mock
 
+        if self.deferred_disabled or self.setup_completed:
+            return {"ok": True, "skipped": "deferred_disabled", "pending_count": 0, "placed": []}
         rebuild_order_preparation(self.preview, body=body)
         return run_deferred_submissions_mock(
             preview=self.preview,
@@ -134,6 +142,7 @@ class LiveMockSession:
         qty: str | Decimal | None = None,
     ) -> dict[str, Any]:
         with serialized_setup(self.symbol, self.live_setup_id):
+            long_before = self.book.long_qty
             px = Decimal(price) if price else None
             q = Decimal(str(qty)) if qty is not None else None
             fast, full = self.book.fill(order_id, price=px, qty=q)
@@ -153,7 +162,34 @@ class LiveMockSession:
                 for ref, mapped in list(self._order_map.items()):
                     if str(mapped.get("order_id") or "") == str(order_id):
                         self._order_map.pop(ref, None)
-            deferred = self._run_mock_deferred(body=self._mock_rebuild_body()) if acct and not self.worker_paused else None
+            from .hlm_exit_phase_v1 import arm_dynamic_exits
+            from .hlm_exit_state_v1 import load_exit_state, save_exit_state
+            from .hlm_live_mock_initial_tp_v1 import (
+                cancel_open_hedge_orders,
+                exit_levels_for_mock_session,
+                should_arm_dynamic,
+            )
+
+            if st.fills and len(st.fills) > self._fills_seen:
+                new_fills = st.fills[self._fills_seen :]
+                self._fills_seen = len(st.fills)
+                if should_arm_dynamic(self, new_fills):
+                    self.dynamic_exits_armed = True
+                    ex_st = load_exit_state(self.base_setup_id, symbol=self.symbol)
+                    if ex_st:
+                        save_exit_state(arm_dynamic_exits(ex_st))
+            deferred = (
+                self._run_mock_deferred(body=self._mock_rebuild_body()) if acct and not self.worker_paused else None
+            )
+            if acct and long_before > 0 and acct.long_qty <= 0 and not self.setup_completed:
+                cancel_open_hedge_orders(self.book)
+                self.deferred_disabled = True
+                self.setup_completed = True
+                self.preview["disabled_line_refs"] = [
+                    *(self.preview.get("disabled_line_refs") or []),
+                    *[str(l.get("live_line_ref") or "") for l in self.preview.get("action_lines") or []],
+                ]
+                self.disabled_line_refs = {str(x) for x in self.preview.get("disabled_line_refs") or []}
             if acct and be and be.price is not None and not self.worker_paused:
                 dynamic_exit = sync_dynamic_exits_to_mock_book(
                     book=self.book,
@@ -161,6 +197,7 @@ class LiveMockSession:
                     setup_id=self.base_setup_id,
                     accounting=acct,
                     existing_legs=exit_legs_meta_from_book(self.book),
+                    exit_levels=exit_levels_for_mock_session(self),
                 )
             inv = check_mock_book_invariants(book=self.book, setup_id=self.base_setup_id, symbol=self.symbol)
             self._persist()
@@ -518,8 +555,57 @@ class LiveMockSession:
             "order_map": dict(self._order_map),
             "entry_cancelled": self.entry_cancelled,
             "disabled_line_refs": sorted(self.disabled_line_refs),
+            "dynamic_exits_armed": self.dynamic_exits_armed,
+            "deferred_disabled": self.deferred_disabled,
+            "setup_completed": self.setup_completed,
+            "fills_seen": self._fills_seen,
         }
         save_session(doc, root=self.root)
+
+    def fill_long_tp_trading_stop(self, *, price: str) -> dict[str, Any]:
+        from .hlm_live_mock_initial_tp_v1 import reduce_long_to_zero, ws_long_tp_fill_payload
+
+        with serialized_setup(self.symbol, self.live_setup_id):
+            if self.book.long_qty <= 0:
+                return {"ok": False, "error": "no_long_position", "actual_exchange_writes": 0}
+            px = Decimal(str(price))
+            qty = self.book.long_qty
+            reduce_long_to_zero(self.book, qty=qty, price=px)
+            fast, full = ws_long_tp_fill_payload(book=self.book, setup_id=self.base_setup_id, qty=qty, price=px)
+            self.engine.ingest_ws_message(fast)
+            results = self.engine.ingest_ws_message(full)
+            return self._after_long_tp_fill(results)
+
+    def _after_long_tp_fill(self, worker_results: list) -> dict[str, Any]:
+        st = self.engine.ensure_setup(self.symbol, self.base_setup_id)
+        acct = st.accounting
+        from .hlm_live_mock_initial_tp_v1 import cancel_open_hedge_orders, exit_levels_for_mock_session
+
+        if acct and acct.long_qty <= 0:
+            cancel_open_hedge_orders(self.book)
+            self.deferred_disabled = True
+            self.setup_completed = True
+        self._sync_positions_to_engine()
+        be = compute_combined_be(acct, None, calculated_at="mock") if acct else None
+        dynamic_exit = None
+        if acct and be and be.price is not None:
+            dynamic_exit = sync_dynamic_exits_to_mock_book(
+                book=self.book,
+                symbol=self.symbol,
+                setup_id=self.base_setup_id,
+                accounting=acct,
+                existing_legs=exit_legs_meta_from_book(self.book),
+                exit_levels=exit_levels_for_mock_session(self),
+            )
+        self._persist()
+        return {
+            "ok": True,
+            "worker_results": worker_results,
+            "accounting": acct.to_dict() if acct else None,
+            "setup_completed": self.setup_completed,
+            "dynamic_exit_sync": dynamic_exit,
+            "actual_exchange_writes": 0,
+        }
 
     @classmethod
     def load(cls, *, symbol: str, live_setup_id: str, preview: dict[str, Any], root: Path | None = None) -> "LiveMockSession":
@@ -534,6 +620,10 @@ class LiveMockSession:
             sess._order_map = dict(raw.get("order_map") or {})
             sess.entry_cancelled = bool(raw.get("entry_cancelled"))
             sess.disabled_line_refs = {str(x) for x in (raw.get("disabled_line_refs") or [])}
+            sess.dynamic_exits_armed = bool(raw.get("dynamic_exits_armed"))
+            sess.deferred_disabled = bool(raw.get("deferred_disabled"))
+            sess.setup_completed = bool(raw.get("setup_completed"))
+            sess._fills_seen = int(raw.get("fills_seen") or 0)
         return sess
 
 

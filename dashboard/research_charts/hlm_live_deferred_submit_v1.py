@@ -12,7 +12,7 @@ from .hlm_live_order_state_matrix_v1 import BLOCKED, classify_line_state
 from .hlm_live_qty_state_v1 import resolve_action_qty
 
 LIVE_ENTRY_REF = "live-entry"
-_SKIP_AUTO_ACTIONS = frozenset({"main_long_open", "emergency_exit", "combined_tp"})
+_SKIP_AUTO_ACTIONS = frozenset({"main_long_open", "emergency_exit", "combined_tp", "initial_long_tp"})
 
 
 def _line_by_ref(preview: dict[str, Any], ref: str) -> dict[str, Any] | None:
