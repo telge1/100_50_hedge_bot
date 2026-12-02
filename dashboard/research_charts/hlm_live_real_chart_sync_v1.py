@@ -9,6 +9,7 @@ from .hlm_hedge_schema_v1 import HlmHedgeValidationError, is_hedge_hline_metadat
 from .hlm_instrument_precision_v1 import round_trade_price
 from .hlm_live_mock_line_lifecycle_v1 import add_action_line
 from .hlm_live_order_prepare_v1 import rebuild_order_preparation
+from .hlm_live_deferred_submit_v1 import plan_deferred_submissions
 from .hlm_live_real_session_v1 import HlmLiveRealSession, real_session_active
 from .hlm_live_store_v1 import load_preview, save_preview
 from .hlm_live_drawing_ref_v1 import drawing_id_from_overlay
@@ -87,7 +88,19 @@ def real_chart_assign(
     submit = None
     if real_session_active(sym, sid) and line:
         sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root)
-        submit = sess.submit_line_order(live_line_ref=str(line.get("live_line_ref") or ""), body=body)
+        ref = str(line.get("live_line_ref") or "")
+        plan = plan_deferred_submissions(
+            preview=sess.preview,
+            rebuild_body=sess._rebuild_body(body),
+            order_map=sess._order_map,
+            disabled_refs=set(),
+            entry_cancelled=False,
+        )
+        eligible = any(str(p.get("live_line_ref") or "") == ref for p in (plan.get("pending") or []))
+        if eligible:
+            submit = sess.submit_line_order(live_line_ref=ref, body=body)
+        else:
+            submit = {"ok": True, "deferred": True, "reason": "not_yet_eligible", "plan": plan}
     return {"ok": True, "preview": merged.get("preview"), "line": line, "real_submit": submit}
 
 

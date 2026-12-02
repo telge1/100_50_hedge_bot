@@ -142,9 +142,20 @@ def sim_entry_cancel(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     sym = str(body.get("symbol") or "").upper()
     b = _bundle(sym)
     cancel_pending_entry(b)
+    real_cancel = None
+    try:
+        from .hlm_live_gate_v1 import live_preview_enabled
+        from .hlm_live_service_v1 import preview_root, resolve_live_setup_id
+        from .hlm_live_real_session_v1 import HlmLiveRealSession, real_session_active
+
+        if live_preview_enabled() and real_session_active(sym, resolve_live_setup_id(body, sym)):
+            sess = HlmLiveRealSession.open(sym, resolve_live_setup_id(body, sym), preview_root=preview_root())
+            real_cancel = sess.cancel_main_entry_order()
+    except Exception:
+        real_cancel = None
     snap = session.snapshot()
     snap["hlm"] = hlm_status(session, symbol=sym)
-    return {"ok": True, "snapshot": snap}
+    return {"ok": True, "snapshot": snap, "real_entry_cancel": real_cancel}
 
 
 def _visible_line_status(raw: str, *, repeat_pair: bool) -> str:

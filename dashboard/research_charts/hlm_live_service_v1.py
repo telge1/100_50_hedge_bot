@@ -181,6 +181,13 @@ def live_update(session: Any, body: dict[str, Any]) -> dict[str, Any]:
         strat["limit_price"] = body.get("limit_price")
     preview["strategy"] = strat
     preview["revision"] = int(preview.get("revision") or 0) + 1
+    from .hlm_live_real_session_v1 import real_session_active, HlmLiveRealSession
+
+    if real_session_active(sym, sid) and "limit_price" in body and str(strat.get("entry_type") or "Market") == "Limit":
+        sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
+        entry_cr = sess.execute_main_entry_price_update(new_limit_price=str(body.get("limit_price") or ""))
+        save_preview(preview, root=preview_root())
+        return {"ok": True, "preview": preview, "validation": validate_preview_doc(preview), "entry_replace": entry_cr}
     preview["readiness"] = build_readiness(
         symbol=sym,
         planned_long_qty=Decimal(strat["planned_long_qty"]),

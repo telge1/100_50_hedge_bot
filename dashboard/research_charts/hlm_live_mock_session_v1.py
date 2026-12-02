@@ -39,6 +39,7 @@ class LiveMockSession:
         self.worker_paused = False
         self.manual_exit_overrides: dict[str, str] = {}
         self.emergency_lock = False
+        self._order_map: dict[str, dict[str, str]] = {}
         self._register_worker_setup()
 
     def _register_worker_setup(self) -> None:
@@ -57,6 +58,19 @@ class LiveMockSession:
             path_fn().write_text(json.dumps(data, indent=2), encoding="utf-8")
         except OSError:
             pass
+
+    def _run_mock_deferred(self, *, body: dict[str, Any]) -> dict[str, Any]:
+        from .hlm_live_deferred_submit_v1 import run_deferred_submissions_mock
+
+        rebuild_order_preparation(self.preview, body=body)
+        return run_deferred_submissions_mock(
+            preview=self.preview,
+            book=self.book,
+            rebuild_body=body,
+            order_map=self._order_map,
+            disabled_refs=set(),
+            entry_cancelled=False,
+        )
 
     def _mock_rebuild_body(self, **extra: Any) -> dict[str, Any]:
         body = {
@@ -92,6 +106,13 @@ class LiveMockSession:
                     row = self.book.place_prepared(prep, hedge_action="main_long_open")
                     if row.get("ok"):
                         placed.append(row)
+                        if row.get("order_id"):
+                            from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
+
+                            self._order_map[LIVE_ENTRY_REF] = {
+                                "order_id": str(row["order_id"]),
+                                "order_link_id": str(prep.get("order_link_id") or ""),
+                            }
             self._persist()
             return {
                 "ok": True,
@@ -115,6 +136,7 @@ class LiveMockSession:
             be = compute_combined_be(acct, None, calculated_at="mock") if acct else None
             self.manual_exit_overrides.clear()
             dynamic_exit = None
+            deferred = self._run_mock_deferred(body=self._mock_rebuild_body()) if acct and not self.worker_paused else None
             if acct and be and be.price is not None and not self.worker_paused:
                 dynamic_exit = sync_dynamic_exits_to_mock_book(
                     book=self.book,
@@ -130,6 +152,7 @@ class LiveMockSession:
                 "worker_results": results,
                 "accounting": acct.to_dict() if acct else None,
                 "combined_be": be.to_dict() if be else None,
+                "deferred_submit": deferred,
                 "dynamic_exit_sync": dynamic_exit,
                 "invariants": inv,
                 "book": self.book.snapshot(),

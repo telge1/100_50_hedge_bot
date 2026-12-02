@@ -116,6 +116,21 @@ def process_real_worker_tick(
         close_25 = any(f.action == HEDGE_CLOSE_25 for f in st.fills)
     exit_sync = None
     writes = 0
+    deferred = None
+    if real_execution_armed() and accounting:
+        from .hlm_live_real_session_v1 import HlmLiveRealSession
+        from .hlm_live_store_v1 import resolve_live_preview_dir
+        from .hlm_manual_sim_lab_v1 import sim_hedge_close_25_confirmed_in_cycle
+
+        tick_body: dict[str, Any] = {
+            "readiness_variant": "B" if accounting.long_qty > 0 else "A",
+            "mock_close_25_confirmed": sim_hedge_close_25_confirmed_in_cycle(st.fills),
+        }
+        sess = HlmLiveRealSession.open(sym, live_setup_id, preview_root=resolve_live_preview_dir())
+        if executor is not None:
+            sess.executor = executor
+        deferred = sess.activate_deferred_orders(body=tick_body)
+        writes += int(deferred.get("actual_exchange_writes") or 0)
     if accounting:
         legs = _exit_legs_from_session(sym, live_setup_id)
         exit_sync = sync_dynamic_exits_to_real_exchange(
@@ -162,6 +177,7 @@ def process_real_worker_tick(
         "combined_be": be.to_dict() if be else None,
         "hedge_close_25_fill_confirmed": close_25,
         "dynamic_exit_sync": exit_sync,
+        "deferred_submit": deferred,
         "actual_exchange_writes": writes,
     }
 

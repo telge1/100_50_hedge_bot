@@ -16,6 +16,7 @@ from .hlm_live_real_audit_v1 import append_audit_event
 from .hlm_live_real_execution_v1 import HlmLiveRealExecutor
 from .hlm_live_real_store_v1 import load_real_session, save_real_session
 from .hlm_live_store_v1 import load_preview, save_preview
+from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF, run_deferred_submissions
 from .hlm_live_worker_queue_v1 import serialized_setup
 
 
@@ -166,6 +167,26 @@ class HlmLiveRealSession:
             placed: list[dict[str, Any]] = []
             strat = self.preview.get("strategy") or {}
             q0 = Decimal(str(strat.get("planned_long_qty") or "0"))
+            entry_type = str(strat.get("entry_type") or "Market").strip()
+            if entry_type == "Limit" and not adopt:
+                lim_raw = strat.get("limit_price")
+                if lim_raw in (None, ""):
+                    return {
+                        "ok": False,
+                        "blocked": True,
+                        "reason": "limit_price_required",
+                        "actual_exchange_writes": 0,
+                    }
+                try:
+                    if Decimal(str(lim_raw)) <= 0:
+                        raise ValueError("non-positive")
+                except Exception:
+                    return {
+                        "ok": False,
+                        "blocked": True,
+                        "reason": "invalid_limit_price",
+                        "actual_exchange_writes": 0,
+                    }
             if not adopt and snap.long_qty <= 0 and q0 > 0:
                 lim = strat.get("limit_price")
                 prep = prepare_main_long_open(
@@ -180,11 +201,17 @@ class HlmLiveRealSession:
                 if prep.get("ok"):
                     out = self.executor.submit_prepared_order(prep, symbol=self.symbol, setup_id=self.base_setup_id)
                     writes += int(out.get("actual_exchange_writes") or 0)
+                    oid = (out.get("confirm") or {}).get("order_id")
+                    if oid or prep.get("order_link_id"):
+                        self._order_map[LIVE_ENTRY_REF] = {
+                            "order_id": str(oid or ""),
+                            "order_link_id": str(prep.get("order_link_id") or ""),
+                        }
                     self._audit(
                         "main_long_open",
                         setup_id=self.base_setup_id,
                         order_link_id=prep.get("order_link_id"),
-                        order_id=(out.get("confirm") or {}).get("order_id"),
+                        order_id=oid,
                         order_params=prep.get("body"),
                         exchange_confirm=out.get("confirm"),
                         actual_exchange_writes=writes,
@@ -201,6 +228,19 @@ class HlmLiveRealSession:
             from .hlm_live_real_worker_bridge_v1 import get_engine
 
             get_engine(symbol=self.symbol, setup_id=self.live_setup_id)
+            doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
+            doc["entry_cancelled"] = False
+            doc["disabled_line_refs"] = list(doc.get("disabled_line_refs") or [])
+            save_real_session(
+                {
+                    **doc,
+                    "symbol": self.symbol,
+                    "live_setup_id": self.live_setup_id,
+                    "order_map": self._order_map,
+                    "real_session_active": True,
+                },
+                root=self.exec_root,
+            )
             self._persist(real_session_active=True)
             return {
                 "ok": True,
@@ -210,6 +250,95 @@ class HlmLiveRealSession:
                 "exchange_snapshot": snap.to_dict(),
                 "actual_exchange_writes": writes,
             }
+
+    def activate_deferred_orders(self, *, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        if not real_execution_armed():
+            return {"ok": False, "blocked": True, "reason": "real_execution_locked", "actual_exchange_writes": 0}
+        with serialized_setup(self.symbol, self.live_setup_id):
+            self.reconcile_exchange_snapshot()
+            doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
+            disabled = {str(x) for x in (doc.get("disabled_line_refs") or [])}
+            entry_cancelled = bool(doc.get("entry_cancelled"))
+            rb = self._rebuild_body(body)
+            out = run_deferred_submissions(
+                preview=self.preview,
+                rebuild_body=rb,
+                order_map=self._order_map,
+                disabled_refs=disabled,
+                entry_cancelled=entry_cancelled,
+                submit_fn=lambda ref, b: self.submit_line_order(live_line_ref=ref, body={**(body or {}), **(b or {})}),
+            )
+            save_preview(self.preview, root=self.preview_root)
+            self._persist()
+            if out.get("placed"):
+                self._audit("deferred_submit", setup_id=self.base_setup_id, placed=out.get("placed"))
+            return out
+
+    def cancel_main_entry_order(self) -> dict[str, Any]:
+        if not real_execution_armed():
+            return {"ok": False, "blocked": True, "reason": "real_execution_locked", "actual_exchange_writes": 0}
+        mapped = self._order_map.get(LIVE_ENTRY_REF) or {}
+        if not mapped:
+            doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
+            doc["entry_cancelled"] = True
+            doc["disabled_line_refs"] = list(set(doc.get("disabled_line_refs") or []) | {LIVE_ENTRY_REF})
+            save_real_session(doc, root=self.exec_root)
+            return {"ok": True, "skipped": "no_open_entry_order", "entry_cancelled": True, "actual_exchange_writes": 0}
+        out = self.cancel_line_order(live_line_ref=LIVE_ENTRY_REF)
+        doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
+        doc["entry_cancelled"] = True
+        refs = list(doc.get("disabled_line_refs") or [])
+        if LIVE_ENTRY_REF not in refs:
+            refs.append(LIVE_ENTRY_REF)
+        doc["disabled_line_refs"] = refs
+        save_real_session(doc, root=self.exec_root)
+        self._audit("entry_cancel", setup_id=self.base_setup_id, cancellation=out)
+        return {**out, "entry_cancelled": True}
+
+    def execute_main_entry_price_update(self, *, new_limit_price: str) -> dict[str, Any]:
+        if not real_execution_armed():
+            return {"ok": False, "blocked": True, "reason": "real_execution_locked", "actual_exchange_writes": 0}
+        doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
+        if doc.get("entry_cancelled"):
+            return {"ok": False, "blocked": True, "reason": "entry_cancelled", "actual_exchange_writes": 0}
+        strat = dict(self.preview.get("strategy") or {})
+        if str(strat.get("entry_type") or "Market") != "Limit":
+            return {"ok": False, "error": "entry_not_limit", "actual_exchange_writes": 0}
+        px = Decimal(str(new_limit_price))
+        if px <= 0:
+            raise HlmHedgeValidationError("invalid limit price")
+        mapped = self._order_map.get(LIVE_ENTRY_REF) or {}
+        if mapped.get("order_id") or mapped.get("order_link_id"):
+            cancel = self.cancel_line_order(live_line_ref=LIVE_ENTRY_REF)
+            writes = int(cancel.get("actual_exchange_writes") or 0)
+        else:
+            cancel = None
+            writes = 0
+        strat["limit_price"] = format(px, "f")
+        self.preview["strategy"] = strat
+        self.preview["revision"] = int(self.preview.get("revision") or 0) + 1
+        rebuild_order_preparation(self.preview, body=self._rebuild_body({}))
+        prep = prepare_main_long_open(
+            symbol=self.symbol,
+            live_setup_id=self.live_setup_id,
+            live_line_ref=LIVE_ENTRY_REF,
+            revision=int(self.preview.get("revision") or 0),
+            entry_type="Limit",
+            qty=Decimal(str(strat.get("planned_long_qty") or "0")),
+            limit_price=px,
+        )
+        if not prep.get("ok"):
+            return {"ok": False, "error": prep.get("error"), "cancel": cancel, "actual_exchange_writes": writes}
+        placed = self.executor.submit_prepared_order(prep, symbol=self.symbol, setup_id=self.base_setup_id)
+        writes += int(placed.get("actual_exchange_writes") or 0)
+        oid = (placed.get("confirm") or {}).get("order_id")
+        self._order_map[LIVE_ENTRY_REF] = {
+            "order_id": str(oid or ""),
+            "order_link_id": str(prep.get("order_link_id") or ""),
+        }
+        save_preview(self.preview, root=self.preview_root)
+        self._persist()
+        return {"ok": bool(placed.get("ok")), "cancel": cancel, "replace": placed, "actual_exchange_writes": writes}
 
     def submit_line_order(self, *, live_line_ref: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
         if not real_execution_armed():
@@ -230,13 +359,14 @@ class HlmLiveRealSession:
             from .hlm_live_real_fallback_v1 import real_submit_prepared_with_fallback
 
             snap = exchange_snapshot_for_preview(self.preview, self._rebuild_body(body))
+            leg = "short_sl" if str(line.get("hedge_action") or "").startswith("hedge_close") else "long_tp"
             out = real_submit_prepared_with_fallback(
                 self.executor,
                 prep=prep,
                 symbol=self.symbol,
                 setup_id=self.base_setup_id,
                 live_setup_id=self.live_setup_id,
-                leg="long_tp",
+                leg=leg,
                 long_qty=snap.long_qty,
                 short_qty=snap.short_qty,
             )
@@ -344,6 +474,12 @@ class HlmLiveRealSession:
             cancellation=out,
         )
         self._order_map.pop(live_line_ref, None)
+        doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
+        refs = list(doc.get("disabled_line_refs") or [])
+        if live_line_ref not in refs:
+            refs.append(live_line_ref)
+        doc["disabled_line_refs"] = refs
+        save_real_session(doc, root=self.exec_root)
         self._persist()
         return out
 

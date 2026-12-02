@@ -1026,10 +1026,21 @@
       prep.addEventListener("click", async function () {
         const sym = focusSymbol();
         if (window.__researchSetStatus) window.__researchSetStatus("SIM → LIVE preview…", "info");
-        const body = await sendJson("/api/research/hlm/live/preview/prepare", "POST", {
+        const ot = $("hlmSimOrderType") && $("hlmSimOrderType").value;
+        const px = $("hlmSimPrice") && $("hlmSimPrice").value;
+        const prepPayload = {
           symbol: sym,
           planned_long_qty: $("hlmSimQty") && $("hlmSimQty").value,
-        });
+          entry_type: ot || "Market",
+        };
+        if ((ot || "Market") === "Limit") {
+          if (!px) {
+            if (window.__researchSetStatus) window.__researchSetStatus("Limit-Entry: Preis fehlt", "error");
+            return;
+          }
+          prepPayload.limit_price = px;
+        }
+        const body = await sendJson("/api/research/hlm/live/preview/prepare", "POST", prepPayload);
         if (body.ok === false) {
           reportHlmFailure("LIVE Prepare", body, body.http_status);
           return;
