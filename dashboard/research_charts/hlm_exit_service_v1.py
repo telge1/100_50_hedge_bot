@@ -53,6 +53,19 @@ def sync_exit_levels(status: dict[str, Any]) -> dict[str, Any]:
     sym = str(status.get("symbol") or "").upper()
     setup = str(status.get("hedge_setup_id") or "").strip()
     out = dict(status)
+    if sym and setup:
+        from .hlm_manual_sim_lab_v1 import load_bundle, manual_lab_engaged, manual_sim_reset_pending
+
+        bundle = load_bundle(symbol=sym, hedge_setup_id=setup)
+        if manual_sim_reset_pending(symbol=sym, hedge_setup_id=setup) and not manual_lab_engaged(bundle):
+            out["exit_levels"] = {
+                "exit_status": "unavailable",
+                "long_tp_price": None,
+                "short_sl_price": None,
+                "long_tp_distance_pct": None,
+                "short_sl_distance_pct": None,
+            }
+            return out
     if not sym or not setup or _be_unavailable(out):
         out["exit_levels"] = {
             "exit_status": "unavailable",

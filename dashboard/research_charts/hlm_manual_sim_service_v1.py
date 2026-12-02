@@ -75,6 +75,16 @@ def sim_reset(session: Any, symbol: str, *, confirmed: bool) -> dict[str, Any]:
     from .hlm_hedge_service_v1 import purge_sim_hedge_hlines_for_reset
 
     purged = purge_sim_hedge_hlines_for_reset(session, symbol=sym, hedge_setup_id=setup)
+    from .hlm_exit_phase_v1 import clear_initial_long_tp_exit_state
+
+    clear_initial_long_tp_exit_state(hedge_setup_id=setup, symbol=sym)
+    removed_mock_sessions = 0
+    try:
+        from .hlm_live_execution_store_v1 import purge_mock_sessions_for_symbol
+
+        removed_mock_sessions = purge_mock_sessions_for_symbol(sym)
+    except Exception:
+        removed_mock_sessions = 0
     snap = session.snapshot()
     snap["hlm"] = hlm_status(session, symbol=sym)
     snap["sim_lab"] = sim_status_payload(sym)
@@ -85,6 +95,8 @@ def sim_reset(session: Any, symbol: str, *, confirmed: bool) -> dict[str, Any]:
         "removed_sim_hedge_lines": purged["removed_count"],
         "removed_drawing_ids": purged["removed_drawing_ids"],
         "removed_exit_state_rows": removed_exit_rows,
+        "removed_mock_sessions": removed_mock_sessions,
+        "chart_reload_recommended": True,
         "cleanup_audit": {
             "hedge_action_lines": len((snap["hlm"] or {}).get("lines") or []),
         },

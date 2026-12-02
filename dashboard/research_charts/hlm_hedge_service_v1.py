@@ -82,6 +82,7 @@ def clear_hedge_action(session: Any, *, drawing_id: str) -> dict[str, Any]:
     dc_replace = trp["dc_replace"]
     drawing = _require_hline(session, drawing_id)
     meta = dict(drawing.metadata or {})
+    cleared_action = str(meta.get("hedge_action") or "")
     pre = meta.get("hlm_pre_style") if isinstance(meta.get("hlm_pre_style"), dict) else None
     meta = strip_hedge_metadata(meta)
     style = drawing.style
@@ -95,6 +96,12 @@ def clear_hedge_action(session: Any, *, drawing_id: str) -> dict[str, Any]:
     updated = dc_replace(drawing, metadata=meta, style=style)
     session.drawings.update_drawing(updated)
     session.persist_drawings()
+    if cleared_action == "initial_long_tp":
+        sym_u = str(drawing.symbol or "").upper()
+        setup_id = get_or_create_setup_id(sym_u)
+        from .hlm_exit_phase_v1 import clear_initial_long_tp_exit_state
+
+        clear_initial_long_tp_exit_state(hedge_setup_id=setup_id, symbol=sym_u)
     snap = session.snapshot()
     snap["hlm"] = hlm_status(session, symbol=drawing.symbol)
     return snap
@@ -106,7 +113,13 @@ _HEDGE_LINE_REAL_META_KEYS = frozenset({"live_line_ref", "hlm_live_real_order_id
 
 def is_protected_real_hedge_hline(meta: dict[str, Any]) -> bool:
     """REAL / LIVE preview hedge hlines must survive SIM-only reset."""
+    from .hlm_drawing_ownership_v1 import HLM_SIM_OWNER, is_hlm_sim_metadata
+
     owner = str(meta.get("owner") or "").strip()
+    if owner == HLM_SIM_OWNER:
+        return False
+    if is_hlm_sim_metadata(meta) and owner not in _HEDGE_LINE_REAL_OWNERS:
+        return False
     if owner in _HEDGE_LINE_REAL_OWNERS:
         return True
     if str(meta.get("ownership") or "").strip() == "HLM_LIVE_PREVIEW":

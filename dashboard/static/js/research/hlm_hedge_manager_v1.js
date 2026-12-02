@@ -662,8 +662,8 @@
     } else {
       await refresh(sym);
     }
-    if (typeof body.removed_sim_hedge_lines === "number" && window.__researchReloadVisible) {
-      await window.__researchReloadVisible();
+    if (body.chart_reload_recommended === true || typeof body.removed_sim_hedge_lines === "number") {
+      if (window.__researchReloadVisible) await window.__researchReloadVisible();
     }
     if (typeof window.__researchRefreshOverlays === "function") {
       await window.__researchRefreshOverlays(sym);

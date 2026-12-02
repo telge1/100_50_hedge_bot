@@ -51,6 +51,20 @@ def save_session(doc: dict[str, Any], *, root: Path | None = None) -> Path:
     return path
 
 
+def purge_mock_sessions_for_symbol(symbol: str, *, root: Path | None = None) -> int:
+    """Remove persisted LIVE mock execution books for one symbol (SIM reset only)."""
+    sym = str(symbol or "").upper()
+    base = root or resolve_mock_exec_dir()
+    removed = 0
+    for path in base.glob(f"{sym}_*_mock_exec.json"):
+        try:
+            path.unlink()
+            removed += 1
+        except OSError:
+            continue
+    return removed
+
+
 def new_order_id() -> str:
     return f"mock-ord-{secrets.token_hex(6)}"
 

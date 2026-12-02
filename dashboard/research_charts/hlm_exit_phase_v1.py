@@ -53,6 +53,19 @@ def arm_dynamic_exits(state: HlmExitLevelState) -> HlmExitLevelState:
     )
 
 
+def clear_initial_long_tp_exit_state(*, hedge_setup_id: str, symbol: str) -> bool:
+    """Drop SIM exit persistence for initial-TP-only phase (line clear / full reset)."""
+    from .hlm_exit_state_v1 import delete_exit_state, load_exit_state
+
+    sym = symbol.upper()
+    state = load_exit_state(hedge_setup_id, symbol=sym)
+    if state is None:
+        return False
+    if state.dynamic_exits_armed or state.setup_completed:
+        return False
+    return delete_exit_state(hedge_setup_id, symbol=sym)
+
+
 def persist_initial_long_tp(*, hedge_setup_id: str, symbol: str, price: Decimal) -> HlmExitLevelState:
     sym = symbol.upper()
     state = load_exit_state(hedge_setup_id, symbol=sym)
