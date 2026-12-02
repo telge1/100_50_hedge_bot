@@ -167,6 +167,7 @@ class LiveMockSession:
             from .hlm_live_mock_initial_tp_v1 import (
                 cancel_open_hedge_orders,
                 exit_levels_for_mock_session,
+                flatten_open_short_remainder,
                 should_arm_dynamic,
             )
 
@@ -183,6 +184,9 @@ class LiveMockSession:
             )
             if acct and long_before > 0 and acct.long_qty <= 0 and not self.setup_completed:
                 cancel_open_hedge_orders(self.book)
+                if not self.dynamic_exits_armed:
+                    flatten_open_short_remainder(self.book, price=px)
+                    self._sync_positions_to_engine()
                 self.deferred_disabled = True
                 self.setup_completed = True
                 self.preview["disabled_line_refs"] = [
@@ -582,7 +586,12 @@ class LiveMockSession:
         from .hlm_live_mock_initial_tp_v1 import cancel_open_hedge_orders, exit_levels_for_mock_session
 
         if acct and acct.long_qty <= 0:
+            from .hlm_exit_phase_v1 import mark_setup_completed
+            from .hlm_live_mock_initial_tp_v1 import flatten_open_short_remainder
+
             cancel_open_hedge_orders(self.book)
+            flatten_open_short_remainder(self.book, price=Decimal(str(self.book.long_avg or "0.07")))
+            mark_setup_completed(hedge_setup_id=self.base_setup_id, symbol=self.symbol)
             self.deferred_disabled = True
             self.setup_completed = True
         self._sync_positions_to_engine()

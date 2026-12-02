@@ -12,6 +12,16 @@ from .hlm_live_mock_exchange_adapter_v1 import MockExchangeBook
 from .hlm_order_ownership_v1 import setup_order_link_id
 
 
+def flatten_open_short_remainder(book: MockExchangeBook, *, price: Decimal | None = None) -> Decimal:
+    """DL-007 mock — close leftover short when initial long TP completes the setup."""
+    if book.short_qty <= 0:
+        return Decimal("0")
+    px = price if price is not None else (book.short_avg or book.long_avg or Decimal("0.1"))
+    qty = book.short_qty
+    book._reduce_short(qty, px)
+    return qty
+
+
 def cancel_open_hedge_orders(book: MockExchangeBook) -> list[str]:
     cancelled: list[str] = []
     for oid, row in list(book.orders.items()):

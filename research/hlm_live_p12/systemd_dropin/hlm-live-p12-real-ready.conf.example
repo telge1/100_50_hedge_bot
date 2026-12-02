@@ -1,0 +1,13 @@
+# HLM-LIVE-P12 — REAL arm template (NOT installed by default)
+# Install only after operator accepts Bybit preflight + clicks START REAL in UI.
+#
+#   cp this file to:
+#   ~/.config/systemd/user/dashboard.service.d/hlm-live-p12-real-ready.conf
+#   systemctl --user daemon-reload
+#   systemctl --user restart dashboard.service
+#
+# Remove or comment these lines to disarm REAL writes.
+
+[Service]
+# Environment=HLM_LIVE_USER_REAL_ARMED=1
+# Environment=HLM_LIVE_REAL_WRITES=1
