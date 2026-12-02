@@ -1,0 +1,5 @@
+ dashboard/static/research_trp/chart.js                    | 11 -----------
+ .../reports/HLM_LIVE_P7E_A_SIM_RESET_PURGE_REPORT.md      | 15 ++++++++++++++-
+ .../reports/HLM_LIVE_P7E_B_FULL_SIM_RESET_REPORT.md       |  9 +++++++--
+ .../reports/HLM_P7E_D_CHART_CENTERING_RESTORE_REPORT.md   |  3 ++-
+ 4 files changed, 23 insertions(+), 15 deletions(-)

@@ -809,7 +809,6 @@
       lastValueVisible: true,
       priceLineVisible: true,
       priceFormat: lastPriceFormat,
-      autoscaleInfoProvider: hlmAwareCandleAutoscale,
     });
 
     lldEmaFastSeries = chart.addLineSeries({
@@ -2762,16 +2761,6 @@
     if (!force && !autoScaleOn) return false;
     const outOfView = candlesOutOfPriceView(range);
     if (!force && !outOfView) return false;
-    if (force) {
-      const bounds = visibleCandlePriceBounds(range);
-      if (bounds) {
-        const span = bounds.hi - bounds.lo;
-        const pad = Math.max(span * 0.1, Math.max(bounds.lo, bounds.hi) * 5e-5, span * 0.02);
-        if (applyFocusedPriceRange(bounds.lo - pad, bounds.hi + pad)) {
-          return true;
-        }
-      }
-    }
     resetPriceScales();
     return true;
   }
