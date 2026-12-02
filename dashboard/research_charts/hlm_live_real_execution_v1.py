@@ -11,8 +11,8 @@ from .hlm_order_ownership_v1 import order_belongs_to_setup
 
 
 def _load_order_manager():
-    """Canonical credentials path (sandbox when HLM_DEV_MODE)."""
-    with hlm_dev.canonical_research_import_scope():
+    """Manual Long Box credentials from production pools tree (sandbox when HLM_DEV_MODE)."""
+    with hlm_dev.manual_box_credentials_import_scope():
         from research.manual_long_box_live_sync_v1.order_settings.config import load_settings
         from research.manual_long_box_live_sync_v1.order_settings.credentials import build_order_manager
 

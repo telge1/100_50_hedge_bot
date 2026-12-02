@@ -49,12 +49,17 @@ def resolve_canonical_hlm_pools_root() -> Path:
 
 def _shadow_research_path_entries() -> list[str]:
     """sys.path entries whose tree contains `research/__init__.py` (not orders_hlm_dev)."""
-    out: list[str] = []
     try:
         pools = resolve_canonical_hlm_pools_root().resolve()
     except Exception:
-        return out
-    pools_s = str(pools)
+        return []
+    return _shadow_research_path_entries_except(pools)
+
+
+def _shadow_research_path_entries_except(root: Path) -> list[str]:
+    """sys.path entries with a shadow `research` package, excluding `root`."""
+    root_s = str(root.resolve())
+    out: list[str] = []
     for entry in sys.path:
         if not entry:
             continue
@@ -62,7 +67,7 @@ def _shadow_research_path_entries() -> list[str]:
             base = Path(entry).resolve()
         except OSError:
             continue
-        if str(base) == pools_s:
+        if str(base) == root_s:
             continue
         if (base / "research" / "__init__.py").is_file():
             out.append(entry)
@@ -70,9 +75,8 @@ def _shadow_research_path_entries() -> list[str]:
 
 
 @contextmanager
-def canonical_research_import_scope() -> Iterator[Path]:
-    """Temporarily hide shadow `research` packages so orders_hlm_dev imports resolve."""
-    root = resolve_canonical_hlm_pools_root().resolve()
+def _research_import_scope(root: Path) -> Iterator[Path]:
+    root = root.resolve()
     root_s = str(root)
     with _import_scope_lock:
         saved_path = list(sys.path)
@@ -81,7 +85,7 @@ def canonical_research_import_scope() -> Iterator[Path]:
             for k in sys.modules
             if k == "research" or k.startswith("research.")
         ]
-        for entry in _shadow_research_path_entries():
+        for entry in _shadow_research_path_entries_except(root):
             while entry in sys.path:
                 sys.path.remove(entry)
         while root_s in sys.path:
@@ -93,6 +97,20 @@ def canonical_research_import_scope() -> Iterator[Path]:
             yield root
         finally:
             sys.path[:] = saved_path
+
+
+@contextmanager
+def canonical_research_import_scope() -> Iterator[Path]:
+    """Temporarily hide shadow `research` packages so orders_hlm_dev imports resolve."""
+    with _research_import_scope(resolve_canonical_hlm_pools_root()) as root:
+        yield root
+
+
+@contextmanager
+def manual_box_credentials_import_scope() -> Iterator[Path]:
+    """Load Manual Long Box credentials from production pools tree (.env.local)."""
+    with _research_import_scope(_PROD_POOLS) as root:
+        yield root
 
 
 def canonical_price_tick_module() -> ModuleType:

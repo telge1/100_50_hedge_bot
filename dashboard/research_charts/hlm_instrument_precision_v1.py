@@ -36,6 +36,7 @@ def fetch_linear_instrument_public(symbol: str, *, base_url: str = "https://api.
         tick = pf.get("tickSize")
         if tick in (None, ""):
             return None
+        min_notional = lot.get("minNotionalValue") or lot.get("minNotional")
         return {
             "symbol": sym,
             "price_scale": int(item.get("priceScale") or 0),
@@ -44,8 +45,32 @@ def fetch_linear_instrument_public(symbol: str, *, base_url: str = "https://api.
             "max_price": str(pf.get("maxPrice") or ""),
             "qty_step": str(lot.get("qtyStep") or ""),
             "min_order_qty": str(lot.get("minOrderQty") or ""),
+            "min_notional_value": str(min_notional or ""),
             "source": "bybit_instruments_info_public",
         }
+    except Exception:
+        return None
+
+
+def fetch_linear_last_price_public(symbol: str, *, base_url: str = "https://api.bybit.com") -> Decimal | None:
+    sym = str(symbol or "").strip().upper()
+    if not sym:
+        return None
+    try:
+        import requests
+
+        url = f"{base_url.rstrip('/')}/v5/market/tickers"
+        resp = requests.get(url, params={"category": "linear", "symbol": sym}, timeout=(2, 8))
+        data = resp.json()
+        if data.get("retCode") != 0:
+            return None
+        lst = (data.get("result") or {}).get("list") or []
+        if not lst:
+            return None
+        lp = lst[0].get("lastPrice")
+        if lp in (None, ""):
+            return None
+        return Decimal(str(lp))
     except Exception:
         return None
 

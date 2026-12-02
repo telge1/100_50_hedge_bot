@@ -23,12 +23,10 @@ class HlmPrivateReadBlocked(RuntimeError):
 
 
 def assert_private_read_allowed() -> None:
-    if not hlm_dev.dev_mode_enabled():
-        raise HlmPrivateReadBlocked("private read requires HLM_DEV_MODE=1")
     if os.environ.get("HLM_PRIVATE_READ_ENABLED", "").strip() != "1":
         raise HlmPrivateReadBlocked("private read requires HLM_PRIVATE_READ_ENABLED=1")
     hlm_dev.assert_orders_sandbox()
-    with hlm_dev.canonical_research_import_scope():
+    with hlm_dev.manual_box_credentials_import_scope():
         from research.manual_long_box_live_sync_v1.order_settings.config import load_dotenv_chain
 
         load_dotenv_chain()
@@ -38,7 +36,7 @@ def assert_private_read_allowed() -> None:
 
 def _load_order_manager():
     assert_private_read_allowed()
-    with hlm_dev.canonical_research_import_scope():
+    with hlm_dev.manual_box_credentials_import_scope():
         from research.manual_long_box_live_sync_v1.order_settings.config import load_settings
         from research.manual_long_box_live_sync_v1.order_settings.credentials import build_order_manager
 
