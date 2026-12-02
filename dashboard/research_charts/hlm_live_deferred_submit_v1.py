@@ -5,8 +5,11 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any, Callable
 
+from .hlm_hedge_targets_v1 import initial_hedge_qty
+from .hlm_live_exchange_snapshot_v1 import LiveExchangeSnapshot, qty_step
 from .hlm_live_order_prepare_v1 import exchange_snapshot_for_preview, rebuild_order_preparation
 from .hlm_live_order_state_matrix_v1 import BLOCKED, classify_line_state
+from .hlm_live_qty_state_v1 import resolve_action_qty
 
 LIVE_ENTRY_REF = "live-entry"
 _SKIP_AUTO_ACTIONS = frozenset({"main_long_open", "emergency_exit", "combined_tp"})
@@ -34,6 +37,8 @@ def should_auto_submit_line(
     order_map: dict[str, Any],
     disabled_refs: set[str],
     entry_cancelled: bool,
+    snap: LiveExchangeSnapshot | None = None,
+    preview: dict[str, Any] | None = None,
 ) -> bool:
     ref = str(line.get("live_line_ref") or "")
     action = str(line.get("hedge_action") or "")
@@ -53,6 +58,27 @@ def should_auto_submit_line(
     qty = matrix_row.get("qty_resolution") or prep.get("qty_resolution") or {}
     if isinstance(qty, dict) and qty.get("ok") is False:
         return False
+    if action == "re_hedge_50" and snap is not None:
+        half = initial_hedge_qty(snap.planned_q0, step=qty_step(snap.symbol))
+        if snap.short_qty <= 0 and not snap.hedge_close_25_fill_confirmed:
+            return False
+        if snap.short_qty >= half:
+            return False
+        has_close_rest = any(
+            str(l.get("hedge_action") or "") == "hedge_close_rest" for l in (preview or {}).get("action_lines") or []
+        )
+        if (
+            has_close_rest
+            and snap.hedge_close_25_fill_confirmed
+            and Decimal("0") < snap.short_qty < half
+        ):
+            crest = resolve_action_qty(
+                hedge_action="hedge_close_rest",
+                trigger_direction="up",
+                snap=snap,
+            )
+            if crest.ok:
+                return False
     return state in ("DEFERRED", "PREPARED", "ELIGIBLE")
 
 
@@ -69,6 +95,7 @@ def plan_deferred_submissions(
     doc_disabled = preview.get("disabled_line_refs") or []
     disabled |= {str(x) for x in doc_disabled}
     rebuild_order_preparation(preview, body=rebuild_body or {})
+    snap = exchange_snapshot_for_preview(preview, rebuild_body)
     prepared = list(preview.get("prepared_orders") or [])
     matrix = list(preview.get("order_state_matrix") or [])
     by_ref = {str(r.get("live_line_ref") or ""): r for r in matrix}
@@ -81,7 +108,7 @@ def plan_deferred_submissions(
         row = by_ref.get(ref) or classify_line_state(
             line=line,
             preview=preview,
-            snap=exchange_snapshot_for_preview(preview, rebuild_body),
+            snap=snap,
             prepare_result=prep or {"ok": False},
         )
         if should_auto_submit_line(
@@ -91,6 +118,8 @@ def plan_deferred_submissions(
             order_map=order_map,
             disabled_refs=disabled,
             entry_cancelled=entry_cancelled,
+            snap=snap,
+            preview=preview,
         ):
             pending.append({"live_line_ref": ref, "hedge_action": line.get("hedge_action"), "prepare": prep, "state": row.get("state")})
     return {

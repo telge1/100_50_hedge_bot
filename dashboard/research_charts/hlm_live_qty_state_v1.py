@@ -63,6 +63,8 @@ def resolve_action_qty(
         if short > 0:
             return QtyResolution(False, Decimal("0"), "hedge_open", error="short_already_open")
         need = initial_hedge_qty(q0, step=step)
+        if long < q0:
+            need = min(need, initial_hedge_qty(long, step=step))
         if need > initial_hedge_qty(q0, step=step):
             return QtyResolution(False, need, "hedge_open", error="exceeds_max_hedge", blockers=["MAX_HEDGE_50"])
         return QtyResolution(True, need, "0.5*q0")
@@ -83,6 +85,9 @@ def resolve_action_qty(
 
     if hedge_action == "hedge_close_25":
         need = partial_close_25_qty(q0, step=step)
+        half = initial_hedge_qty(q0, step=step)
+        if short < half:
+            return QtyResolution(False, need, "close_25", error="close_25_requires_full_50_hedge")
         if short < need:
             return QtyResolution(False, need, "close_25", error="insufficient_short")
         return QtyResolution(

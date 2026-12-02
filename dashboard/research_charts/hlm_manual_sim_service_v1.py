@@ -144,13 +144,17 @@ def sim_entry_cancel(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     cancel_pending_entry(b)
     real_cancel = None
     try:
-        from .hlm_live_gate_v1 import live_preview_enabled
+        from .hlm_live_gate_v1 import live_preview_enabled, mock_execution_enabled
         from .hlm_live_service_v1 import preview_root, resolve_live_setup_id
+        from .hlm_live_mock_session_v1 import mock_session_active, open_mock_session
         from .hlm_live_real_session_v1 import HlmLiveRealSession, real_session_active
 
-        if live_preview_enabled() and real_session_active(sym, resolve_live_setup_id(body, sym)):
-            sess = HlmLiveRealSession.open(sym, resolve_live_setup_id(body, sym), preview_root=preview_root())
+        sid = resolve_live_setup_id(body, sym)
+        if live_preview_enabled() and real_session_active(sym, sid):
+            sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
             real_cancel = sess.cancel_main_entry_order()
+        elif live_preview_enabled() and mock_execution_enabled() and mock_session_active(sym, sid):
+            real_cancel = open_mock_session(sym, sid).cancel_main_entry_order()
     except Exception:
         real_cancel = None
     snap = session.snapshot()

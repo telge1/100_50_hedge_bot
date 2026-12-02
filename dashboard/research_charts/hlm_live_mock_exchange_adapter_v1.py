@@ -169,10 +169,36 @@ class MockExchangeBook:
             raise ValueError("unknown order")
         if row["status"] == "Cancelled":
             raise ValueError("fill_on_cancelled")
-        q = qty or Decimal(str(row.get("qty") or "0"))
-        px = price or Decimal(str(row.get("body", {}).get("triggerPrice") or row.get("body", {}).get("price") or "0.1"))
+        order_qty = Decimal(str(row.get("qty") or row.get("body", {}).get("qty") or "0"))
+        filled = Decimal(str(row.get("cum_exec_qty") or "0"))
+        remain = order_qty - filled
+        q = qty if qty is not None else remain
         if q <= 0:
+            if row["status"] == "Filled":
+                link = str(row.get("ws_order_link_id") or "")
+                eid = new_exec_id()
+                fast = {
+                    "topic": "execution.fast.linear",
+                    "data": [
+                        {
+                            "symbol": self.symbol.upper(),
+                            "execId": eid,
+                            "orderId": order_id,
+                            "orderLinkId": link,
+                            "side": str(row.get("side") or "Buy"),
+                            "execQty": "0",
+                            "execPrice": format(price or Decimal("0"), "f") if price else "0",
+                            "execType": "Trade",
+                            "execTime": "1700000001000",
+                        }
+                    ],
+                }
+                full = {"topic": "execution.linear", "data": []}
+                return fast, full
             raise ValueError("invalid qty")
+        if q > remain:
+            q = remain
+        px = price or Decimal(str(row.get("body", {}).get("triggerPrice") or row.get("body", {}).get("price") or "0.1"))
         side = str(row.get("side") or "Buy")
         idx = int(row.get("position_idx") or 1)
         if side == "Buy" and idx == 1:
@@ -181,7 +207,9 @@ class MockExchangeBook:
             self._apply_short(q, px)
         elif side == "Buy" and idx == 2:
             self._reduce_short(q, px)
-        row["status"] = "Filled"
+        filled += q
+        row["cum_exec_qty"] = format(filled, "f")
+        row["status"] = "Filled" if filled >= order_qty else "PartiallyFilled"
         if str(row.get("hedge_action") or "") == "hedge_close_25":
             self.hedge_close_25_fill_confirmed = True
         link = str(row.get("ws_order_link_id") or "")

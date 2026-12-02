@@ -40,6 +40,8 @@ class LiveMockSession:
         self.manual_exit_overrides: dict[str, str] = {}
         self.emergency_lock = False
         self._order_map: dict[str, dict[str, str]] = {}
+        self.entry_cancelled = False
+        self.disabled_line_refs: set[str] = set()
         self._register_worker_setup()
 
     def _register_worker_setup(self) -> None:
@@ -68,8 +70,8 @@ class LiveMockSession:
             book=self.book,
             rebuild_body=body,
             order_map=self._order_map,
-            disabled_refs=set(),
-            entry_cancelled=False,
+            disabled_refs=set(self.disabled_line_refs),
+            entry_cancelled=self.entry_cancelled,
         )
 
     def _mock_rebuild_body(self, **extra: Any) -> dict[str, Any]:
@@ -124,10 +126,17 @@ class LiveMockSession:
                 "actual_exchange_writes": 0,
             }
 
-    def fill_order(self, order_id: str, *, price: str | None = None) -> dict[str, Any]:
+    def fill_order(
+        self,
+        order_id: str,
+        *,
+        price: str | None = None,
+        qty: str | Decimal | None = None,
+    ) -> dict[str, Any]:
         with serialized_setup(self.symbol, self.live_setup_id):
             px = Decimal(price) if price else None
-            fast, full = self.book.fill(order_id, price=px)
+            q = Decimal(str(qty)) if qty is not None else None
+            fast, full = self.book.fill(order_id, price=px, qty=q)
             self.engine.ingest_ws_message(fast)
             results = self.engine.ingest_ws_message(full)
             self._sync_positions_to_engine()
@@ -136,6 +145,14 @@ class LiveMockSession:
             be = compute_combined_be(acct, None, calculated_at="mock") if acct else None
             self.manual_exit_overrides.clear()
             dynamic_exit = None
+            row = self.book.orders.get(order_id) or {}
+            if row.get("status") == "Filled" and str(row.get("hedge_action") or "") in (
+                "hedge_close_25",
+                "re_hedge_50",
+            ):
+                for ref, mapped in list(self._order_map.items()):
+                    if str(mapped.get("order_id") or "") == str(order_id):
+                        self._order_map.pop(ref, None)
             deferred = self._run_mock_deferred(body=self._mock_rebuild_body()) if acct and not self.worker_paused else None
             if acct and be and be.price is not None and not self.worker_paused:
                 dynamic_exit = sync_dynamic_exits_to_mock_book(
@@ -410,6 +427,84 @@ class LiveMockSession:
             self._persist()
             return out
 
+    def cancel_main_entry_order(self) -> dict[str, Any]:
+        from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
+
+        with serialized_setup(self.symbol, self.live_setup_id):
+            mapped = self._order_map.get(LIVE_ENTRY_REF) or {}
+            oid = mapped.get("order_id")
+            cancel_out = None
+            if oid and self.book.orders.get(str(oid), {}).get("status") not in ("Filled", "Cancelled"):
+                cancel_out = self.book.cancel(str(oid))
+            self._order_map.pop(LIVE_ENTRY_REF, None)
+            self.entry_cancelled = True
+            self.disabled_line_refs.add(LIVE_ENTRY_REF)
+            self.preview.setdefault("disabled_line_refs", [])
+            refs = [str(x) for x in self.preview.get("disabled_line_refs") or []]
+            if LIVE_ENTRY_REF not in refs:
+                refs.append(LIVE_ENTRY_REF)
+            self.preview["disabled_line_refs"] = refs
+            from .hlm_live_service_v1 import preview_root
+            from .hlm_live_store_v1 import save_preview
+
+            save_preview(self.preview, root=preview_root())
+            self._persist()
+            return {
+                "ok": True,
+                "cancel": cancel_out,
+                "entry_cancelled": True,
+                "actual_exchange_writes": 0,
+            }
+
+    def execute_main_entry_price_update(self, *, new_limit_price: str) -> dict[str, Any]:
+        from .hlm_live_conditional_prepare_v1 import prepare_main_long_open
+        from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
+        from .hlm_live_service_v1 import preview_root
+        from .hlm_live_store_v1 import save_preview
+
+        with serialized_setup(self.symbol, self.live_setup_id):
+            if self.entry_cancelled:
+                return {"ok": False, "blocked": True, "reason": "entry_cancelled", "actual_exchange_writes": 0}
+            strat = dict(self.preview.get("strategy") or {})
+            if str(strat.get("entry_type") or "Market") != "Limit":
+                return {"ok": False, "error": "entry_not_limit", "actual_exchange_writes": 0}
+            px = Decimal(str(new_limit_price))
+            mapped = self._order_map.get(LIVE_ENTRY_REF) or {}
+            oid = mapped.get("order_id")
+            cancel = None
+            if oid:
+                row = self.book.orders.get(str(oid)) or {}
+                if row.get("status") not in ("Filled", "Cancelled"):
+                    cancel = self.book.cancel(str(oid))
+                elif row.get("status") == "PartiallyFilled":
+                    return {"ok": False, "blocked": True, "reason": "entry_partially_filled", "actual_exchange_writes": 0}
+                self._order_map.pop(LIVE_ENTRY_REF, None)
+            strat["limit_price"] = format(px, "f")
+            self.preview["strategy"] = strat
+            self.preview["revision"] = int(self.preview.get("revision") or 0) + 1
+            rebuild_order_preparation(self.preview, body=self._mock_rebuild_body())
+            q0 = Decimal(str(strat.get("planned_long_qty") or "0"))
+            prep = prepare_main_long_open(
+                symbol=self.symbol,
+                live_setup_id=self.live_setup_id,
+                live_line_ref=LIVE_ENTRY_REF,
+                revision=int(self.preview.get("revision") or 0),
+                entry_type="Limit",
+                qty=q0,
+                limit_price=px,
+            )
+            if not prep.get("ok"):
+                return {"ok": False, "error": prep.get("error"), "cancel": cancel, "actual_exchange_writes": 0}
+            placed = self.book.place_prepared(prep, hedge_action="main_long_open")
+            if placed.get("order_id"):
+                self._order_map[LIVE_ENTRY_REF] = {
+                    "order_id": str(placed["order_id"]),
+                    "order_link_id": str(prep.get("order_link_id") or ""),
+                }
+            save_preview(self.preview, root=preview_root())
+            self._persist()
+            return {"ok": True, "cancel": cancel, "replace": placed, "actual_exchange_writes": 0}
+
     def _persist(self) -> None:
         doc = {
             "symbol": self.symbol,
@@ -420,6 +515,9 @@ class LiveMockSession:
             "worker_paused": self.worker_paused,
             "manual_exit_overrides": dict(self.manual_exit_overrides),
             "emergency_lock": self.emergency_lock,
+            "order_map": dict(self._order_map),
+            "entry_cancelled": self.entry_cancelled,
+            "disabled_line_refs": sorted(self.disabled_line_refs),
         }
         save_session(doc, root=self.root)
 
@@ -433,7 +531,15 @@ class LiveMockSession:
             sess.worker_paused = bool(raw.get("worker_paused"))
             sess.manual_exit_overrides = dict(raw.get("manual_exit_overrides") or {})
             sess.emergency_lock = bool(raw.get("emergency_lock"))
+            sess._order_map = dict(raw.get("order_map") or {})
+            sess.entry_cancelled = bool(raw.get("entry_cancelled"))
+            sess.disabled_line_refs = {str(x) for x in (raw.get("disabled_line_refs") or [])}
         return sess
+
+
+def mock_session_active(symbol: str, live_setup_id: str) -> bool:
+    raw = load_session(symbol, live_setup_id, root=resolve_mock_exec_dir())
+    return bool(raw and raw.get("mock_exchange"))
 
 
 def open_mock_session(symbol: str, live_setup_id: str) -> LiveMockSession:

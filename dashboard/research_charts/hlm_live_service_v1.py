@@ -181,13 +181,22 @@ def live_update(session: Any, body: dict[str, Any]) -> dict[str, Any]:
         strat["limit_price"] = body.get("limit_price")
     preview["strategy"] = strat
     preview["revision"] = int(preview.get("revision") or 0) + 1
+    from .hlm_live_gate_v1 import mock_execution_enabled
+    from .hlm_live_mock_session_v1 import mock_session_active, open_mock_session
     from .hlm_live_real_session_v1 import real_session_active, HlmLiveRealSession
 
-    if real_session_active(sym, sid) and "limit_price" in body and str(strat.get("entry_type") or "Market") == "Limit":
-        sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
-        entry_cr = sess.execute_main_entry_price_update(new_limit_price=str(body.get("limit_price") or ""))
-        save_preview(preview, root=preview_root())
-        return {"ok": True, "preview": preview, "validation": validate_preview_doc(preview), "entry_replace": entry_cr}
+    if "limit_price" in body and str(strat.get("entry_type") or "Market") == "Limit":
+        entry_cr = None
+        if real_session_active(sym, sid):
+            sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
+            entry_cr = sess.execute_main_entry_price_update(new_limit_price=str(body.get("limit_price") or ""))
+        elif mock_execution_enabled() and mock_session_active(sym, sid):
+            entry_cr = open_mock_session(sym, sid).execute_main_entry_price_update(
+                new_limit_price=str(body.get("limit_price") or "")
+            )
+        if entry_cr is not None:
+            save_preview(preview, root=preview_root())
+            return {"ok": True, "preview": preview, "validation": validate_preview_doc(preview), "entry_replace": entry_cr}
     preview["readiness"] = build_readiness(
         symbol=sym,
         planned_long_qty=Decimal(strat["planned_long_qty"]),
@@ -454,7 +463,11 @@ def live_mock_fill(body: dict[str, Any]) -> dict[str, Any]:
     sym = str(body.get("symbol") or "").upper()
     sid = resolve_live_setup_id(body, sym)
     sess = open_mock_session(sym, sid)
-    return sess.fill_order(str(body.get("order_id") or ""), price=body.get("fill_price"))
+    return sess.fill_order(
+        str(body.get("order_id") or ""),
+        price=body.get("fill_price"),
+        qty=body.get("fill_qty"),
+    )
 
 
 def live_mock_drag_cr(body: dict[str, Any]) -> dict[str, Any]:
