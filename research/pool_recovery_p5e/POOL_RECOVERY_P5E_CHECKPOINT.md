@@ -2,7 +2,7 @@
 
 **Status:** `POOL_RECOVERY_P5E_RUNTIME_FROZEN`  
 **Date:** 2026-12-02  
-**Documentation commit:** (see tag `stable-pool-runtime-browser-verified-20261202`)  
+**Documentation commit:** `3d0a77a5b298719e93415dabe1ca063381ea07ee` (tag `stable-pool-runtime-browser-verified-20261202`)  
 **Branch:** `feature/ema-touch-structure-v2`
 
 ---
