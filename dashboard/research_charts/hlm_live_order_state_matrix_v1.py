@@ -37,8 +37,8 @@ def classify_line_state(
     if action == "hedge_close_rest" and "KI-003" in str(prepare_result.get("error") or ""):
         return {"state": BLOCKED, "reasons": ["KI-003"], "safety_blockers": ["KI-003"]}
 
-    if action in ("hedge_close_25", "re_hedge_50") and "F0F" in OPEN_STRATEGY_BLOCKERS:
-        action_blockers = list(set(action_blockers + ["F0F_REPEAT_PAIR_SAFETY"]))
+    if "F0F_REPEAT_PAIR_REQUIRED" in blockers:
+        action_blockers = list(set(action_blockers + ["F0F_REPEAT_PAIR_REQUIRED"]))
 
     qty = resolve_action_qty(
         hedge_action=action,

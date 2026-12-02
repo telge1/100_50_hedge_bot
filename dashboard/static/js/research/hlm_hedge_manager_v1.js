@@ -919,8 +919,9 @@
     const val = (payload && payload.validation) || {};
     const st = $("hlmLiveStatusText");
     if (st) {
+      const ex = (prev && prev.readiness && prev.readiness.data_source) || "—";
       st.textContent = prev
-        ? "PREVIEW · revision " + (prev.revision || "—") + " · execution LOCKED"
+        ? "LIVE V1 · revision " + (prev.revision || "—") + " · " + ex
         : "Kein LIVE-Preview — SIM-Konfiguration übernehmen";
     }
     const pq = $("hlmLivePlannedQty");
@@ -936,8 +937,21 @@
     if (vv) vv.textContent = val.valid ? "JA" : "NEIN";
     const bl = $("hlmLiveBlockers");
     if (bl) {
-      const blockers = (val.safety_blockers || prev && prev.safety_blockers) || [];
-      bl.textContent = blockers.length ? blockers.join(", ") : "—";
+      const parts = [];
+      if (val.exchange_blockers && val.exchange_blockers.length) {
+        parts.push("Exchange: " + val.exchange_blockers.join(", "));
+      }
+      if (val.policy_blockers && val.policy_blockers.length) {
+        parts.push("Policy: " + val.policy_blockers.join(", "));
+      }
+      if (val.real_arm_blockers && val.real_arm_blockers.length) {
+        parts.push("REAL: " + val.real_arm_blockers.join(", "));
+      }
+      if (!parts.length) {
+        const blockers = (val.safety_blockers || (prev && prev.safety_blockers)) || [];
+        parts.push(blockers.length ? blockers.join(", ") : "—");
+      }
+      bl.textContent = parts.join(" · ");
     }
     if (prev && prev.order_plan) renderLiveOrderPlan(prev.order_plan, prev.prepared_orders);
     if (prev && prev.revision != null) {
@@ -947,11 +961,13 @@
     }
     const startBtn = $("hlmLiveStartBtn");
     if (startBtn) {
-      const allowed = realStartAllowed();
+      const allowed = realStartAllowed() && val.ready_for_start === true;
       startBtn.disabled = !allowed;
       startBtn.title = allowed
-        ? "START REAL (nur bei serverseitiger Freigabe)"
-        : "REAL gesperrt — HLM_LIVE_USER_REAL_ARMED + HLM_LIVE_REAL_WRITES";
+        ? "START REAL — ausdrückliche Orderausführung"
+        : val.ready_for_start === false && val.structural_valid
+          ? "Struktur OK — Exchange/Policy/REAL-Arm prüfen"
+          : "REAL gesperrt — HLM_LIVE_USER_REAL_ARMED + HLM_LIVE_REAL_WRITES";
       startBtn.textContent = allowed ? "START REAL TRADING" : "START REAL TRADING 🔒";
     }
     const mockPanel = $("hlmLiveMockPanel");

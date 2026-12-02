@@ -362,7 +362,7 @@
                         <ul id="hlmSimHistory" class="hlm-lines-list hlm-sim-history"></ul>
                     </section>
                     <section class="hlm-section hlm-live-preview-section" id="hlmLivePreviewSection" hidden>
-                        <h3>LIVE Preview (P2 — gesperrt)</h3>
+                        <h3>LIVE Preview (V1)</h3>
                         <p class="hlm-muted hlm-section-hint">Setup-Konfiguration von SIM übernehmen — keine Exchange-Orders.</p>
                         <a id="hlmLiveStatusText" class="hlm-pnl-val hlm-muted">LIVE preview off</a>
                         <div class="hlm-pnl-grid">
@@ -375,7 +375,7 @@
                             <button type="button" id="hlmLivePrepareBtn">LIVE-Setup übernehmen</button>
                             <button type="button" id="hlmLiveValidateBtn">LIVE-Setup prüfen</button>
                             <button type="button" id="hlmLiveDiscardBtn" class="hlm-sim-danger">Preview verwerfen</button>
-                            <button type="button" id="hlmLiveStartBtn" disabled title="Execution in P2 gesperrt">START REAL TRADING 🔒</button>
+                            <button type="button" id="hlmLiveStartBtn" disabled title="REAL gesperrt — HLM_LIVE_USER_REAL_ARMED + HLM_LIVE_REAL_WRITES">START REAL TRADING 🔒</button>
                         </div>
                         <ul id="hlmLiveOrderPlan" class="hlm-lines-list"></ul>
                         <div class="hlm-live-mock-panel" id="hlmLiveMockPanel" hidden>
@@ -939,7 +939,7 @@
     <script src="{{ dp }}/static/js/research/research_orderbook_guard_v1.js?v=ob-guard-v1"></script>
     <script src="{{ dp }}/static/js/research/price_alert_chart.js?v=mc-alert-p2-v1"></script>
     <script src="{{ dp }}/static/js/research/research_charts.js?v=research-hlm-p5b-ctx-v1"></script>
-    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-f0d-sim-fill-v1"></script>
+    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-p10b-live-v1"></script>
     <script src="{{ dp }}/static/js/dashboard.js"></script>
 </body>
 </html>

@@ -68,16 +68,32 @@ def validate_preview_doc(preview: dict[str, Any] | None) -> dict[str, Any]:
         reasons.append("status_not_preview")
     if not preview.get("execution_locked"):
         reasons.append("execution_not_locked")
-    blockers = list(preview.get("safety_blockers") or [])
-    valid = not reasons and preview.get("live_armed") is False
+    structural_valid = not reasons and preview.get("live_armed") is False
+    exchange_blockers = list(preview.get("exchange_blockers") or [])
+    policy_blockers = list(preview.get("policy_blockers") or [])
+    real_arm_blockers = list(preview.get("real_arm_blockers") or [])
+    safety_blockers = list(preview.get("safety_blockers") or [])
+    from .hlm_live_p6_real_gate_v1 import real_execution_armed
+
+    ready_for_start = (
+        structural_valid
+        and not exchange_blockers
+        and not policy_blockers
+        and real_execution_armed()
+    )
     return {
-        "valid": valid,
+        "valid": structural_valid,
+        "structural_valid": structural_valid,
         "reasons": reasons,
-        "safety_blockers": blockers,
-        "ready_for_start": False,
-        "execution_locked": True,
-        "live_armed": False,
+        "safety_blockers": safety_blockers,
+        "exchange_blockers": exchange_blockers,
+        "policy_blockers": policy_blockers,
+        "real_arm_blockers": real_arm_blockers,
+        "ready_for_start": ready_for_start,
+        "execution_locked": bool(preview.get("execution_locked")),
+        "live_armed": bool(preview.get("live_armed")),
         "readiness": preview.get("readiness"),
+        "exchange_preflight": preview.get("exchange_preflight"),
         "dynamic_exit_rules": DYNAMIC_EXIT_RULES,
     }
 
@@ -86,7 +102,19 @@ def live_prepare(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     require_live_preview_enabled()
     assert_live_execution_locked()
     root = preview_root()
-    return prepare_live_preview(session, body, preview_root=root)
+    out = prepare_live_preview(session, body, preview_root=root)
+    preview = out.get("preview")
+    if preview:
+        from .hlm_live_readiness_v1 import refresh_preview_exchange_state
+
+        refresh_preview_exchange_state(preview)
+        from .hlm_live_order_prepare_v1 import rebuild_order_preparation
+
+        rebuild_order_preparation(preview, body=body)
+        save_preview(preview, root=root)
+        out["preview"] = preview
+        out["validation"] = validate_preview_doc(preview)
+    return out
 
 
 def live_get(body: dict[str, Any]) -> dict[str, Any]:
@@ -96,8 +124,12 @@ def live_get(body: dict[str, Any]) -> dict[str, Any]:
         raise HlmHedgeValidationError("symbol required")
     sid = resolve_live_setup_id(body, sym)
     preview = load_preview(sym, sid, root=preview_root())
-    if preview and not preview.get("prepared_orders"):
-        rebuild_order_preparation(preview, body={})
+    if preview:
+        from .hlm_live_readiness_v1 import refresh_preview_exchange_state
+
+        refresh_preview_exchange_state(preview)
+        if not preview.get("prepared_orders"):
+            rebuild_order_preparation(preview, body={})
         save_preview(preview, root=preview_root())
     validation = validate_preview_doc(preview)
     return {
@@ -115,8 +147,15 @@ def live_validate(body: dict[str, Any]) -> dict[str, Any]:
     sym = str(body.get("symbol") or "").upper()
     sid = resolve_live_setup_id(body, sym)
     preview = load_preview(sym, sid, root=preview_root())
+    if preview:
+        from .hlm_live_readiness_v1 import refresh_preview_exchange_state
+        from .hlm_live_order_prepare_v1 import rebuild_order_preparation
+
+        refresh_preview_exchange_state(preview)
+        rebuild_order_preparation(preview, body={})
+        save_preview(preview, root=preview_root())
     validation = validate_preview_doc(preview)
-    return {"ok": True, "symbol": sym, "live_setup_id": sid, **validation}
+    return {"ok": True, "symbol": sym, "live_setup_id": sid, "preview": preview, **validation}
 
 
 def live_update(session: Any, body: dict[str, Any]) -> dict[str, Any]:

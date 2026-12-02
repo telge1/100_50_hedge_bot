@@ -82,6 +82,7 @@ def _normalize_position_row(raw: dict[str, Any]) -> dict[str, Any]:
         "liqPrice": str(raw.get("liqPrice") or ""),
         "positionStatus": str(raw.get("positionStatus") or ""),
         "isReduceOnly": bool(raw.get("isReduceOnly")),
+        "leverage": str(raw.get("leverage") or ""),
         "seq": raw.get("seq"),
     }
 

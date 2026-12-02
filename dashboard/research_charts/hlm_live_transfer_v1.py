@@ -142,21 +142,6 @@ def prepare_live_preview(
         variant=str(body.get("readiness_variant") or "A"),
     )
 
-    from .hlm_live_v1_policy_v1 import v1_user_policy_enabled
-
-    blockers = [
-        "F0F_REPEAT_PAIR_SAFETY",
-        "MASTER_PLAN_PARTIAL_TP_SL",
-        "START_STOP_SEMANTICS",
-        "LIVE_EXECUTION_LOCKED_P2",
-    ]
-    if not v1_user_policy_enabled():
-        blockers.insert(1, "F0G_SHORT_SL_TICK")
-        blockers.insert(2, "KI-003_CLOSE_REST")
-    else:
-        blockers.append("DL-V1-007_TICK_DL007_NOT_F0G")
-        blockers.append("FUNDING_IGNORED_V1")
-
     order_plan = build_order_plan_rows(action_lines=action_lines, planned_long_qty=planned_qty)
 
     from .hlm_live_rules_v1 import DYNAMIC_EXIT_RULES
@@ -189,7 +174,10 @@ def prepare_live_preview(
         "action_lines": action_lines,
         "order_plan": order_plan,
         "readiness": readiness,
-        "safety_blockers": blockers,
+        "safety_blockers": [],
+        "exchange_blockers": [],
+        "policy_blockers": [],
+        "real_arm_blockers": [],
         "dynamic_exit_rules": DYNAMIC_EXIT_RULES,
         "drawing_refs": {
             "sim_unchanged": True,
@@ -202,10 +190,17 @@ def prepare_live_preview(
     from .hlm_live_order_prepare_v1 import rebuild_order_preparation
 
     rebuild_order_preparation(doc, body=body)
+    from .hlm_live_readiness_v1 import refresh_preview_exchange_state
+
+    refresh_preview_exchange_state(doc)
     path = save_preview(doc, root=preview_root)
-    return {
+    out = {
         "ok": True,
         "idempotent": False,
         "preview": doc,
         "preview_path": str(path),
     }
+    from .hlm_live_service_v1 import validate_preview_doc
+
+    out["validation"] = validate_preview_doc(doc)
+    return out

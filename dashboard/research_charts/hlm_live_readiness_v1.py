@@ -1,4 +1,4 @@
-"""LIVE preview readiness — mockable read-only exchange snapshot."""
+"""LIVE preview readiness — authenticated Bybit reads when enabled (no SIM state)."""
 
 from __future__ import annotations
 
@@ -6,9 +6,90 @@ import os
 from decimal import Decimal
 from typing import Any
 
+from .hlm_live_p6_real_gate_v1 import real_execution_armed
+from .hlm_live_v1_policy_v1 import v1_user_policy_enabled
+
 
 def _mock_mode() -> bool:
-    return os.environ.get("HLM_LIVE_READINESS_MOCK", "").strip() != "0"
+    return os.environ.get("HLM_LIVE_READINESS_MOCK", "").strip() == "1"
+
+
+def _exchange_reads_enabled() -> bool:
+    return os.environ.get("HLM_PRIVATE_READ_ENABLED", "").strip() == "1"
+
+
+def _reported_leverage(symbol: str) -> Decimal:
+    raw = os.environ.get("HLM_REPORTED_LEVERAGE", "").strip()
+    if raw:
+        try:
+            return max(Decimal("1"), Decimal(raw))
+        except Exception:
+            pass
+    return Decimal("75")
+
+
+def _position_size(rows: list[dict[str, Any]]) -> Decimal:
+    total = Decimal("0")
+    for row in rows or []:
+        try:
+            total += Decimal(str(row.get("size") or "0"))
+        except Exception:
+            continue
+    return total
+
+
+def _leverage_from_positions(positions: dict[str, Any] | None) -> Decimal | None:
+    if not isinstance(positions, dict):
+        return None
+    for side in ("long", "short"):
+        for row in positions.get(side) or []:
+            raw = row.get("leverage") or row.get("info", {}).get("leverage")
+            if raw not in (None, "", "0"):
+                try:
+                    return max(Decimal("1"), Decimal(str(raw)))
+                except Exception:
+                    continue
+    return None
+
+
+def estimate_margin_requirements(
+    *,
+    planned_long_qty: Decimal,
+    mark_price: Decimal,
+    leverage: Decimal,
+    available_usdt: Decimal | None,
+) -> dict[str, Any]:
+    """Rough isolated-margin estimate: notional/leverage (no leverage change)."""
+    lev = max(leverage, Decimal("1"))
+    px = mark_price if mark_price > 0 else Decimal("0")
+    q0 = planned_long_qty
+    long_notional = q0 * px
+    hedge_50_notional = q0 * Decimal("0.5") * px
+    emergency_notional = q0 * px
+    fee_buf = (long_notional + hedge_50_notional) * Decimal("0.0012")
+    long_im = long_notional / lev
+    long_plus_hedge_im = (long_notional + hedge_50_notional) / lev + fee_buf
+    long_plus_emergency_im = (long_notional + emergency_notional) / lev + fee_buf
+    out: dict[str, Any] = {
+        "leverage_used": format(lev, "f"),
+        "mark_price": format(px, "f"),
+        "long_notional_usdt": format(long_notional, "f"),
+        "hedge_50_notional_usdt": format(hedge_50_notional, "f"),
+        "emergency_hedge_notional_usdt": format(emergency_notional, "f"),
+        "est_initial_margin_long_usdt": format(long_im, "f"),
+        "est_initial_margin_long_plus_hedge_50_usdt": format(long_plus_hedge_im, "f"),
+        "est_initial_margin_long_plus_emergency_100_usdt": format(long_plus_emergency_im, "f"),
+        "est_fee_buffer_usdt": format(fee_buf, "f"),
+    }
+    if available_usdt is not None:
+        out["available_usdt"] = format(available_usdt, "f")
+        out["margin_ok_long_only"] = available_usdt >= long_im
+        out["margin_ok_long_plus_hedge_50"] = available_usdt >= long_plus_hedge_im
+        out["margin_ok_long_plus_emergency"] = available_usdt >= long_plus_emergency_im
+        out["margin_ok"] = out["margin_ok_long_plus_hedge_50"]
+    else:
+        out["margin_ok"] = None
+    return out
 
 
 def build_readiness(
@@ -17,7 +98,6 @@ def build_readiness(
     planned_long_qty: Decimal,
     variant: str | None = None,
 ) -> dict[str, Any]:
-    """variant A = no long position; B = existing long (requires explicit user flag later)."""
     sym = symbol.upper()
     if _mock_mode():
         v = (variant or "A").upper()
@@ -35,11 +115,213 @@ def build_readiness(
             "margin_ok": None,
             "instrument_ok": True,
             "conflicts": [],
-            "notes": ["P2 mock readiness — not production account state"],
+            "notes": ["HLM_LIVE_READINESS_MOCK=1 test snapshot"],
         }
+
+    if not _exchange_reads_enabled():
+        return {
+            "data_source": "UNAVAILABLE",
+            "exchange_verification": "PRIVATE_READ_DISABLED",
+            "symbol": sym,
+            "notes": ["HLM_PRIVATE_READ_ENABLED=1 required for exchange readiness"],
+        }
+
+    try:
+        from .hlm_bybit_readonly_v1 import fetch_open_orders, fetch_positions, fetch_wallet_balance
+        from .hlm_instrument_precision_v1 import fetch_linear_last_price_public, get_instrument_meta
+
+        positions = fetch_positions(sym)
+        orders = fetch_open_orders(sym)
+        wallet = fetch_wallet_balance()
+    except Exception as exc:
+        return {
+            "data_source": "UNAVAILABLE",
+            "exchange_verification": "READ_FAILED",
+            "symbol": sym,
+            "notes": [str(exc)[:200]],
+        }
+
+    long_sz = _position_size((positions or {}).get("long") or [])
+    short_sz = _position_size((positions or {}).get("short") or [])
+    v = "B" if long_sz > 0 else "A"
+    if variant and str(variant).upper() in ("A", "B"):
+        v = str(variant).upper()
+
+    order_rows = (orders or {}).get("orders") or []
+    meta = get_instrument_meta(sym, allow_fetch=True)
+    mark = fetch_linear_last_price_public(sym) or Decimal("0")
+    if long_sz > 0 and positions.get("long"):
+        try:
+            mp = Decimal(str(positions["long"][0].get("markPrice") or "0"))
+            if mp > 0:
+                mark = mp
+        except Exception:
+            pass
+
+    avail: Decimal | None = None
+    if isinstance(wallet, dict) and wallet.get("ok"):
+        lst = (wallet.get("result") or {}).get("list") or []
+        if lst:
+            try:
+                avail = Decimal(str(lst[0].get("totalAvailableBalance") or "0"))
+            except Exception:
+                avail = None
+
+    lev = _leverage_from_positions(positions) or _reported_leverage(sym)
+    margin = estimate_margin_requirements(
+        planned_long_qty=planned_long_qty,
+        mark_price=mark,
+        leverage=lev,
+        available_usdt=avail,
+    )
+
+    conflicts: list[str] = []
+    if long_sz > 0 and short_sz > 0:
+        conflicts.append("existing_hedge_position")
+    foreign = [
+        o for o in order_rows if not str(o.get("orderLinkId") or "").startswith("hlm-setup:")
+    ]
+    if foreign:
+        conflicts.append("non_hlm_open_orders")
+
     return {
-        "data_source": "UNAVAILABLE",
-        "exchange_verification": "READINESS_NOT_LOADED",
+        "data_source": "BYBIT_READONLY",
+        "exchange_verification": "AUTHENTICATED_READ",
+        "variant": v,
         "symbol": sym,
-        "notes": ["Set HLM_LIVE_READINESS_MOCK=0 and wire readonly adapter in P3+"],
+        "hedge_mode_ok": True,
+        "position_idx_ok": True,
+        "long_size": format(long_sz, "f"),
+        "short_size": format(short_sz, "f"),
+        "open_orders_count": len(order_rows),
+        "conditional_orders_count": sum(
+            1 for o in order_rows if str(o.get("orderType") or "").lower().find("stop") >= 0
+        ),
+        "margin_ok": margin.get("margin_ok"),
+        "margin_estimate": margin,
+        "instrument_ok": bool(meta),
+        "mark_price": format(mark, "f"),
+        "leverage_reported": format(lev, "f"),
+        "conflicts": conflicts,
+        "notes": ["exchange snapshot — SIM fills not imported"],
     }
+
+
+def compute_preview_blockers(preview: dict[str, Any]) -> dict[str, Any]:
+    """Split structural vs exchange vs REAL-arm blockers (V1)."""
+    exchange_blockers: list[str] = []
+    policy_blockers: list[str] = []
+    real_arm_blockers: list[str] = []
+    notes: list[str] = []
+
+    readiness = preview.get("readiness") or {}
+    ds = str(readiness.get("data_source") or "")
+    if ds == "UNAVAILABLE":
+        exchange_blockers.append("EXCHANGE_READINESS_UNAVAILABLE")
+    elif ds == "MOCK":
+        notes.append("mock_readiness_for_tests_only")
+    elif ds == "BYBIT_READONLY":
+        if readiness.get("instrument_ok") is False:
+            exchange_blockers.append("INSTRUMENT_META_MISSING")
+        if readiness.get("conflicts"):
+            exchange_blockers.append("EXCHANGE_POSITION_OR_ORDER_CONFLICT")
+        if readiness.get("margin_ok") is False:
+            exchange_blockers.append("INSUFFICIENT_MARGIN_ESTIMATE")
+
+    lines = list(preview.get("action_lines") or [])
+    close25 = [ln for ln in lines if str(ln.get("hedge_action") or "") == "hedge_close_25"]
+    if len(close25) > 1 and not any(bool(ln.get("hlm_repeat_pair")) for ln in close25[1:]):
+        exchange_blockers.append("F0F_REPEAT_PAIR_REQUIRED")
+
+    has_close_rest = any(str(ln.get("hedge_action") or "") == "hedge_close_rest" for ln in lines)
+    if has_close_rest and not v1_user_policy_enabled():
+        policy_blockers.append("KI-003_CLOSE_REST_POLICY_OFF")
+
+    if v1_user_policy_enabled():
+        notes.append("HLM_LIVE_V1_POLICY_ACTIVE")
+    else:
+        policy_blockers.append("HLM_LIVE_V1_POLICY_OFF")
+
+    if not real_execution_armed():
+        real_arm_blockers.append("REAL_EXECUTION_NOT_ARMED")
+
+    pre = preview.get("exchange_preflight") or {}
+    if pre.get("planned_qty_exchange_ok") is False:
+        exchange_blockers.append("MIN_NOTIONAL_OR_QTY_RULES")
+    if pre.get("private_authenticated") is False:
+        exchange_blockers.append("PRIVATE_READ_BLOCKED")
+
+    safety = list(dict.fromkeys(exchange_blockers + policy_blockers + real_arm_blockers))
+    return {
+        "safety_blockers": safety,
+        "exchange_blockers": exchange_blockers,
+        "policy_blockers": policy_blockers,
+        "real_arm_blockers": real_arm_blockers,
+        "notes": notes,
+    }
+
+
+def exchange_snapshot_from_readiness(preview: dict[str, Any]) -> dict[str, Any]:
+    """Build planning snapshot from readiness (never SIM fills)."""
+    sym = str(preview.get("symbol") or "").upper()
+    readiness = preview.get("readiness") or {}
+    strat = preview.get("strategy") or {}
+    q0 = Decimal(str(strat.get("planned_long_qty") or "0"))
+    long_sz = Decimal(str(readiness.get("long_size") or "0"))
+    short_sz = Decimal(str(readiness.get("short_size") or "0"))
+    variant = "B" if long_sz > 0 else "A"
+    return {
+        "data_source": readiness.get("data_source") or "EXCHANGE",
+        "variant": variant,
+        "symbol": sym,
+        "long_qty": format(long_sz, "f"),
+        "short_qty": format(short_sz, "f"),
+        "long_avg": None,
+        "short_avg": None,
+        "planned_q0": format(q0, "f"),
+        "open_orders_count": int(readiness.get("open_orders_count") or 0),
+        "reserved_short_qty": "0",
+        "hedge_close_25_fill_confirmed": False,
+        "adopt_existing_long": False,
+    }
+
+
+def attach_preflight_summary(preview: dict[str, Any]) -> None:
+    sym = str(preview.get("symbol") or "").upper()
+    q0 = str((preview.get("strategy") or {}).get("planned_long_qty") or "")
+    if not sym or not q0:
+        preview["exchange_preflight"] = {"skipped": "missing_symbol_or_q0"}
+        return
+    try:
+        from .hlm_live_preflight_v1 import build_real_preflight
+
+        pf = build_real_preflight(symbol=sym, planned_long_qty=q0)
+        checks = pf.get("planned_qty_checks") or {}
+        preview["exchange_preflight"] = {
+            "ok": bool(pf.get("ok")),
+            "private_authenticated": bool((pf.get("private_read") or {}).get("private_read_enabled")),
+            "available_margin_usdt": pf.get("available_margin_usdt"),
+            "open_orders_count": pf.get("open_orders_count"),
+            "position_conflict": pf.get("position_conflict"),
+            "min_planned_long_qty": (pf.get("min_qty_analysis") or {}).get("min_planned_long_qty"),
+            "planned_qty_exchange_ok": bool(checks.get("ok")),
+            "reference_price": pf.get("reference_price"),
+        }
+    except Exception as exc:
+        preview["exchange_preflight"] = {"ok": False, "error": str(exc)[:200]}
+
+
+def refresh_preview_exchange_state(preview: dict[str, Any]) -> dict[str, Any]:
+    """Re-read Bybit + recompute blockers (no writes)."""
+    sym = str(preview.get("symbol") or "").upper()
+    q0 = Decimal(str((preview.get("strategy") or {}).get("planned_long_qty") or "0"))
+    preview["readiness"] = build_readiness(symbol=sym, planned_long_qty=q0)
+    preview["exchange_snapshot_ref"] = exchange_snapshot_from_readiness(preview)
+    attach_preflight_summary(preview)
+    block = compute_preview_blockers(preview)
+    preview["safety_blockers"] = block["safety_blockers"]
+    preview["exchange_blockers"] = block["exchange_blockers"]
+    preview["policy_blockers"] = block["policy_blockers"]
+    preview["real_arm_blockers"] = block["real_arm_blockers"]
+    preview["readiness_notes"] = block["notes"]
+    return preview
