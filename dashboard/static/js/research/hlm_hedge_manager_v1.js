@@ -1141,9 +1141,11 @@
       window.__HLM_REAL_SESSION_ACTIVE = false;
       const errRoot = body.real_start_error || body;
       const err = body.exchange_error || errRoot.exchange_error || errRoot || {};
+      const stage = errRoot.execution_stage || body.execution_stage || "";
       const parts = [
         "REAL START fehlgeschlagen",
         body.reason || errRoot.reason || body.message || "",
+        stage ? "stage=" + stage : "",
         body.entry_submit_status || errRoot.entry_submit_status
           ? "entry_status=" + (body.entry_submit_status || errRoot.entry_submit_status)
           : "",

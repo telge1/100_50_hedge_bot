@@ -383,6 +383,9 @@ def live_start(body: dict[str, Any]) -> dict[str, Any]:
         return {
             **start_real_blocked_payload(symbol=sym, setup_id=sid, preview_valid=True, plan=plan),
             "real_start_error": session_out,
+            "reason": session_out.get("reason"),
+            "execution_stage": session_out.get("execution_stage"),
+            "actual_exchange_writes": int(session_out.get("actual_exchange_writes") or 0),
         }
     return start_real_blocked_payload(
         symbol=sym, setup_id=sid, preview_valid=validation["valid"], plan=plan
@@ -408,7 +411,7 @@ def live_status_payload() -> dict[str, Any]:
         "real_start_allowed": real_start_allowed,
         "exchange_writes": 0,
         "actual_exchange_writes": 0,
-        "status_tag": "HLM_P1GB_DEPLOYED_BROWSER_PENDING",
+        "status_tag": "HLM_P1GD_FAILED_ENTRY_RECOVERY_DEDUP_PASS",
         "canonical_execution_preflight": canon,
     }
 

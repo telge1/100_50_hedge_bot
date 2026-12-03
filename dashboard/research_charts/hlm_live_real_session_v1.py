@@ -27,6 +27,11 @@ from .hlm_live_pending_entry_v1 import (
     pending_entry_session_active,
 )
 from .hlm_symbol_guard_env_v1 import ensure_symbol_guard_env_defaults
+from .hlm_live_entry_dedup_v1 import (
+    assess_entry_start_dedup,
+    prune_failed_entry_mapping,
+    start_block_audit_payload,
+)
 from .hlm_live_worker_queue_v1 import serialized_setup
 from .hlm_exit_state_v1 import init_real_exit_state_from_preview
 
@@ -170,32 +175,35 @@ class HlmLiveRealSession:
 
             ensure_symbol_guard_env_defaults()
             prior = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
-            if prior.get("real_session_active"):
-                return {
-                    "ok": False,
-                    "blocked": True,
-                    "reason": "real_session_already_active",
-                    "actual_exchange_writes": 0,
-                }
-            if pending_entry_session_active(prior):
-                return {
-                    "ok": False,
-                    "blocked": True,
-                    "reason": "pending_entry_session_active",
-                    "entry_submit_status": prior.get("entry_submit_status"),
-                    "actual_exchange_writes": 0,
-                }
-            prior_entry = (prior.get("order_map") or {}).get(LIVE_ENTRY_REF)
-            if prior_entry and not prior.get("entry_cancelled"):
-                return {
-                    "ok": False,
-                    "blocked": True,
-                    "reason": "entry_order_already_mapped",
-                    "actual_exchange_writes": 0,
-                }
+            self._order_map = dict(prior.get("order_map") or {})
+            snap = self.reconcile_exchange_snapshot()
+            open_rows = []
+            try:
+                om = self.executor._om_or_load()
+                open_rows = list(om.fetch_open_orders(self.symbol, category="linear") or [])
+            except Exception:
+                open_rows = list((self.preview.get("exchange_snapshot_ref") or {}).get("open_orders") or [])
+            dedup = assess_entry_start_dedup(
+                prior,
+                setup_id=self.live_setup_id,
+                open_orders=open_rows,
+                long_qty=snap.long_qty,
+            )
+            if dedup.get("blocked"):
+                payload = start_block_audit_payload(dedup)
+                self._audit("start_blocked", **payload)
+                return {**dedup, "exchange_snapshot": snap.to_dict()}
+            if dedup.get("prune_orphan_mapping"):
+                removed = dict(self._order_map.pop(LIVE_ENTRY_REF, {}) or {})
+                if removed:
+                    self._audit(
+                        "orphan_entry_mapping_pruned",
+                        removed_mapping=removed,
+                        execution_stage="session_dedup",
+                        actual_exchange_writes=0,
+                    )
             guard = write_guard_symbol(symbol=self.symbol, setup_id=self.base_setup_id, live_armed=True)
             self._audit("real_start_begin", guard=guard, drawing_id=body.get("drawing_id"))
-            snap = self.reconcile_exchange_snapshot()
             adopt = _user_confirmed_adopt(body)
             if adopt:
                 if snap.long_qty <= 0:
@@ -261,11 +269,17 @@ class HlmLiveRealSession:
                         entry_type=entry_type,
                     )
                     entry_exchange_error = out.get("exchange_error")
-                    if oid or (writes > 0 and prep.get("order_link_id")):
+                    if writes > 0 and (oid or prep.get("order_link_id")):
                         self._order_map[LIVE_ENTRY_REF] = {
                             "order_id": str(oid or ""),
                             "order_link_id": str(prep.get("order_link_id") or ""),
                         }
+                    elif entry_submit_status in ("DEFINITIVELY_REJECTED",) and writes <= 0:
+                        prune_failed_entry_mapping(
+                            self._order_map,
+                            entry_submit_status=entry_submit_status,
+                            writes=writes,
+                        )
                     self._audit(
                         "main_long_open",
                         setup_id=self.base_setup_id,
@@ -305,8 +319,15 @@ class HlmLiveRealSession:
             doc["deferred_disabled"] = False
             if entry_submit_status:
                 doc["entry_submit_status"] = entry_submit_status
+            doc["last_entry_actual_exchange_writes"] = writes
+            doc.pop("entry_submit_inflight", None)
             if entry_exchange_error:
                 doc["exchange_error"] = sanitize_exchange_error(entry_exchange_error)
+            prune_failed_entry_mapping(
+                self._order_map,
+                entry_submit_status=entry_submit_status,
+                writes=writes,
+            )
             pending_live = limit_entry_exchange_accepted(
                 entry_submit_status=entry_submit_status,
                 adopt=adopt,
