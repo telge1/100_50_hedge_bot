@@ -295,7 +295,9 @@ def compute_preview_blockers(preview: dict[str, Any]) -> dict[str, Any]:
         real_arm_blockers.append("REAL_EXECUTION_NOT_ARMED")
 
     pre = preview.get("exchange_preflight") or {}
-    if pre.get("planned_qty_exchange_ok") is False:
+    if pre.get("re_hedge_below_min_notional"):
+        exchange_blockers.append("RE_HEDGE_BELOW_MIN_NOTIONAL")
+    elif pre.get("planned_qty_exchange_ok") is False:
         exchange_blockers.append("MIN_NOTIONAL_OR_QTY_RULES")
     if pre.get("private_authenticated") is False:
         exchange_blockers.append("PRIVATE_READ_BLOCKED")
@@ -346,9 +348,25 @@ def attach_preflight_summary(preview: dict[str, Any], *, exchange_bundle: dict[s
     try:
         from .hlm_live_preflight_v1 import build_real_preflight
 
+        from .hlm_live_notional_phase_v1 import configured_hedge_actions_from_preview
+
+        configured = configured_hedge_actions_from_preview(preview)
         with perf_span("hlm.preflight"):
-            pf = build_real_preflight(symbol=sym, planned_long_qty=q0, exchange_bundle=exchange_bundle)
+            pf = build_real_preflight(
+                symbol=sym,
+                planned_long_qty=q0,
+                exchange_bundle=exchange_bundle,
+                configured_hedge_actions=configured,
+            )
         checks = pf.get("planned_qty_checks") or {}
+        rh_detail = checks.get("re_hedge_notional_detail")
+        rh_check = next((c for c in checks.get("checks") or [] if c.get("action") == "re_hedge_50"), None)
+        re_hedge_below = bool(
+            "re_hedge_50" in configured
+            and rh_check
+            and not rh_check.get("exchange_ok")
+            and "below_min_notional" in (rh_check.get("blockers") or [])
+        )
         preview["exchange_preflight"] = {
             "ok": bool(pf.get("ok")),
             "private_authenticated": bool((pf.get("private_read") or {}).get("private_read_enabled")),
@@ -356,8 +374,18 @@ def attach_preflight_summary(preview: dict[str, Any], *, exchange_bundle: dict[s
             "open_orders_count": pf.get("open_orders_count"),
             "position_conflict": pf.get("position_conflict"),
             "min_planned_long_qty": (pf.get("min_qty_analysis") or {}).get("min_planned_long_qty"),
+            "min_planned_long_qty_re_hedge": (pf.get("re_hedge_min_q0") or {}).get(
+                "min_planned_long_qty_with_re_hedge"
+            ),
             "planned_qty_exchange_ok": bool(checks.get("ok")),
+            "planned_qty_lifecycle_ok": bool(checks.get("lifecycle_ok")),
             "reference_price": pf.get("reference_price"),
+            "start_gated_actions": checks.get("start_gated_actions"),
+            "configured_actions": sorted(configured),
+            "re_hedge_below_min_notional": re_hedge_below,
+            "re_hedge_notional_detail": rh_detail,
+            "re_hedge_hypothetical": checks.get("re_hedge_hypothetical"),
+            "lifecycle_checks": checks.get("checks"),
         }
     except Exception as exc:
         preview["exchange_preflight"] = {"ok": False, "error": str(exc)[:200]}

@@ -254,6 +254,27 @@ def prepare_line_order(
             limit_price=Decimal(str(strat.get("limit_price"))) if strat.get("limit_price") else None,
         )
     if action in ("hedge_open_50", "re_hedge_50"):
+        from .hlm_live_notional_phase_v1 import opening_notional_blockers
+
+        meta = get_instrument_meta(sym, allow_fetch=True)
+        nb = opening_notional_blockers(symbol=sym, qty=qty_res.qty, ref_price=trigger, meta=meta)
+        if nb:
+            return {
+                "ok": False,
+                "prepare_only": True,
+                "action": action,
+                "error": "runtime_notional_validation",
+                "safety_blockers": (
+                    ["RE_HEDGE_BELOW_MIN_NOTIONAL"] if action == "re_hedge_50" else ["below_min_notional"]
+                ),
+                "rule_blockers": nb,
+                "qty_resolution": qty_res.to_dict(),
+                "runtime_validation": {
+                    "qty": format(qty_res.qty, "f"),
+                    "reference_price": format(trigger, "f"),
+                    "notional_usdt": format(qty_res.qty * trigger, "f"),
+                },
+            }
         max_age = REAL_CR_LAST_PRICE_MAX_AGE_SEC if real_execution_armed() else PREVIEW_LAST_PRICE_MAX_AGE_SEC
         prices = fetch_live_price_snapshot(sym, order_manager=None, max_age_sec=max_age)
         if snap.last_price is not None:

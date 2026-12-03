@@ -99,7 +99,13 @@ def analyze_planned_q0_hedge_actions(
     meta: dict[str, Any],
     variant: str = "B",
     for_min_q_search: bool = False,
+    configured_actions: set[str] | None = None,
 ) -> dict[str, Any]:
+    from .hlm_live_notional_phase_v1 import (
+        emergency_exit_classification_note,
+        re_hedge_notional_detail,
+        start_gated_hedge_actions,
+    )
     rules = _instrument_rules(meta)
     if rules is None:
         return {"ok": False, "q0": format(q0, "f"), "error": "invalid_instrument_rules"}
@@ -207,10 +213,44 @@ def analyze_planned_q0_hedge_actions(
             return True
         return bool(c.get("exchange_ok"))
 
-    all_ok = all(_counts_for_ok(c) for c in checks)
+    start_gated: set[str] | None
+    if configured_actions is None:
+        start_gated = {str(c.get("action") or "") for c in checks if c.get("action")}
+    else:
+        start_gated = start_gated_hedge_actions(configured_actions)
+
+    for c in checks:
+        act = str(c.get("action") or "")
+        c["configured"] = configured_actions is None or act in configured_actions
+        c["blocks_start"] = act in start_gated
+        c["lifecycle_only"] = not c["blocks_start"]
+
+    start_checks = [c for c in checks if c.get("blocks_start")]
+    lifecycle_ok = all(_counts_for_ok(c) for c in checks)
+    start_ok = all(_counts_for_ok(c) for c in start_checks) if start_checks else lifecycle_ok
+
+    re_hedge_check = next((c for c in checks if c.get("action") == "re_hedge_50"), None)
+    re_hedge_detail: dict[str, Any] | None = None
+    re_hedge_hypothetical: dict[str, Any] | None = None
+    if re_hedge_check is not None:
+        if re_hedge_check.get("configured"):
+            if not re_hedge_check.get("exchange_ok") and "below_min_notional" in (re_hedge_check.get("blockers") or []):
+                re_hedge_detail = re_hedge_notional_detail(
+                    symbol=symbol, q0=q0, ref_price=ref_price, meta=meta, check=re_hedge_check
+                )
+        elif not re_hedge_check.get("exchange_ok"):
+            re_hedge_hypothetical = {
+                **re_hedge_notional_detail(
+                    symbol=symbol, q0=q0, ref_price=ref_price, meta=meta, check=re_hedge_check
+                ),
+                "hypothetical": True,
+                "blocks_start": False,
+            }
+
     return {
-        "ok": all_ok,
-        "exchange_rules_ok": all_ok,
+        "ok": start_ok,
+        "exchange_rules_ok": start_ok,
+        "lifecycle_ok": lifecycle_ok,
         "q0": format(q0, "f"),
         "ref_price": format(ref_price, "f"),
         "hedge_50_qty": format(half, "f"),
@@ -218,10 +258,20 @@ def analyze_planned_q0_hedge_actions(
         "short_after_close_25": format(short_after_close_25, "f"),
         "min_notional_value": format(min_notional, "f"),
         "checks": checks,
+        "start_gated_actions": sorted(start_gated or []),
+        "configured_actions": sorted(configured_actions) if configured_actions is not None else None,
+        "re_hedge_notional_detail": re_hedge_detail,
+        "re_hedge_hypothetical": re_hedge_hypothetical,
+        "emergency_exit_note": emergency_exit_classification_note(),
     }
 
 
-def _min_planned_qty_for_hedge_actions(symbol: str, *, variant: str = "B") -> dict[str, Any]:
+def _min_planned_qty_for_hedge_actions(
+    symbol: str,
+    *,
+    variant: str = "B",
+    start_configured: set[str] | None = None,
+) -> dict[str, Any]:
     sym = symbol.upper()
     meta = get_instrument_meta(sym, allow_fetch=True)
     if not meta:
@@ -234,10 +284,18 @@ def _min_planned_qty_for_hedge_actions(symbol: str, *, variant: str = "B") -> di
     if ref_price is None or ref_price <= 0:
         return {"ok": False, "error": "reference_price_missing", "symbol": sym}
 
+    default_start = {"hedge_open_50", "hedge_close_25", "hedge_close_rest"}
+    cfg = start_configured if start_configured is not None else default_start
     q = max(min_q, step)
     while q <= Decimal("1000000"):
         analysis = analyze_planned_q0_hedge_actions(
-            sym, q, ref_price=ref_price, meta=meta, variant=variant, for_min_q_search=True
+            sym,
+            q,
+            ref_price=ref_price,
+            meta=meta,
+            variant=variant,
+            for_min_q_search=True,
+            configured_actions=cfg,
         )
         if analysis.get("ok"):
             return {
@@ -253,6 +311,44 @@ def _min_planned_qty_for_hedge_actions(symbol: str, *, variant: str = "B") -> di
             }
         q += step
     return {"ok": False, "error": "could_not_satisfy_min_actions", "ref_price": format(ref_price, "f")}
+
+
+def _min_q0_for_re_hedge_notional(symbol: str, *, variant: str = "B") -> dict[str, Any]:
+    """Min Q0 when re_hedge_50 is on the chart (opening notional on incremental short)."""
+    sym = symbol.upper()
+    meta = get_instrument_meta(sym, allow_fetch=True)
+    if not meta:
+        return {"ok": False, "error": "instrument_meta_missing", "symbol": sym}
+    rules = _instrument_rules(meta)
+    if rules is None:
+        return {"ok": False, "error": "invalid_instrument_rules", "symbol": sym}
+    step, min_q, min_notional = rules
+    ref_price = fetch_linear_last_price_public(sym)
+    if ref_price is None or ref_price <= 0:
+        return {"ok": False, "error": "reference_price_missing", "symbol": sym}
+    cfg = {"hedge_open_50", "hedge_close_25", "re_hedge_50"}
+    q = max(min_q, step)
+    while q <= Decimal("1000000"):
+        analysis = analyze_planned_q0_hedge_actions(
+            sym,
+            q,
+            ref_price=ref_price,
+            meta=meta,
+            variant=variant,
+            for_min_q_search=True,
+            configured_actions=cfg,
+        )
+        rh = next((c for c in analysis.get("checks") or [] if c.get("action") == "re_hedge_50"), None)
+        if analysis.get("ok") and rh and rh.get("exchange_ok"):
+            return {
+                "ok": True,
+                "min_planned_long_qty_with_re_hedge": format(q, "f"),
+                "re_hedge_qty": rh.get("qty"),
+                "ref_price": format(ref_price, "f"),
+                "min_notional_value": format(min_notional, "f"),
+            }
+        q += step
+    return {"ok": False, "error": "re_hedge_min_q0_not_found", "ref_price": format(ref_price, "f")}
 
 
 def _wallet_available_usdt(wallet: dict[str, Any] | None) -> str | None:
@@ -282,6 +378,7 @@ def build_real_preflight(
     symbol: str,
     planned_long_qty: str | None = None,
     exchange_bundle: dict[str, Any] | None = None,
+    configured_hedge_actions: set[str] | None = None,
 ) -> dict[str, Any]:
     sym = symbol.upper()
     meta: dict[str, Any] | None = None
@@ -318,7 +415,7 @@ def build_real_preflight(
     elif ref_price is None:
         out["blockers"].append("instrument:reference_price_missing")
     else:
-        out["min_qty_analysis"] = _min_planned_qty_for_hedge_actions(sym)
+        out["min_qty_analysis"] = _min_planned_qty_for_hedge_actions(sym, start_configured=configured_hedge_actions)
         for q0_s in ("170", "340", "400"):
             try:
                 q0 = Decimal(q0_s)
@@ -379,8 +476,14 @@ def build_real_preflight(
             pq = Decimal(str(planned_long_qty))
             if pq > 0 and meta and ref_price:
                 out["planned_qty_checks"] = analyze_planned_q0_hedge_actions(
-                    sym, pq, ref_price=ref_price, meta=meta
+                    sym,
+                    pq,
+                    ref_price=ref_price,
+                    meta=meta,
+                    configured_actions=configured_hedge_actions,
                 )
+                if configured_hedge_actions and "re_hedge_50" in configured_hedge_actions:
+                    out["re_hedge_min_q0"] = _min_q0_for_re_hedge_notional(sym)
         except Exception as exc:
             out["blockers"].append(f"planned_qty:{exc}")
     out["ok"] = (
