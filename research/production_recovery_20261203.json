@@ -1,0 +1,146 @@
+{
+  "checkpoint_id": "production_full_recovery_20261203",
+  "status_token": "PRODUCTION_FULL_RECOVERY_CHECKPOINT_VERIFIED",
+  "production_runtime": {
+    "main_pid": 2183445,
+    "port": 3000,
+    "head_sha": "802fb925330275aa97d1e929040471245b7a23a0",
+    "branch": "feature/ema-touch-structure-v2",
+    "exchange_writes_at_checkpoint": 0,
+    "real_test_started": false
+  },
+  "tags": {
+    "primary": {
+      "name": "stable-production-charts-hlm-real-ready-20261203",
+      "commit": "802fb925330275aa97d1e929040471245b7a23a0"
+    },
+    "preserved": {
+      "stable-pool-runtime-browser-verified-20261202": "3d0a77a5b298719e93415dabe1ca063381ea07ee",
+      "stable-hlm-chart-centering-browser-verified-20261202": "c7b8ca7173030bb4013530886066da409fc41992"
+    }
+  },
+  "repositories": [
+    {
+      "name": "spread_recovery_hedge_short_dev",
+      "path": "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev",
+      "branch": "feature/ema-touch-structure-v2",
+      "head": "802fb925330275aa97d1e929040471245b7a23a0",
+      "remote": "git@github.com:telge1/100_50_hedge_bot.git",
+      "remote_head": "802fb925330275aa97d1e929040471245b7a23a0",
+      "working_tree": "clean_except_untracked_worktrees"
+    },
+    {
+      "name": "pools+ob+delta_bot",
+      "path": "/home/telgenbuescher/projects/pools+ob+delta_bot",
+      "branch": "pools-ob-delta-bot",
+      "head": "3df7bbf21321ff4b8cb5cbdcf9f203b57889bb7d",
+      "remote": "git@github.com:telge1/100_50_hedge_bot.git",
+      "remote_head": "3df7bbf21321ff4b8cb5cbdcf9f203b57889bb7d",
+      "working_tree": "dirty_not_production_canonical",
+      "pool_freeze_tag_commit": "3d0a77a5b298719e93415dabe1ca063381ea07ee"
+    },
+    {
+      "name": "trading_research_platform",
+      "path": "/home/telgenbuescher/projects/trading_research_platform",
+      "branch": "main",
+      "head": "7696363eb95960bd51e10c319228e35a4ffd4e66",
+      "remote": "git@github.com:telge1/trading_research_platform.git",
+      "remote_head": "7696363eb95960bd51e10c319228e35a4ffd4e66",
+      "working_tree": "clean",
+      "trp_root_boundary": "dashboard/research_charts/boundary.py"
+    },
+    {
+      "name": "orders_hlm_dev",
+      "path": "/home/telgenbuescher/projects/orders_hlm_dev",
+      "git": false,
+      "env_var": "HLM_CANONICAL_POOLS_ROOT"
+    }
+  ],
+  "pythonpath_order": [
+    "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev",
+    "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard",
+    "/home/telgenbuescher/projects/pools+ob+delta_bot",
+    "/home/telgenbuescher/projects/pools+ob+delta_bot/backtester/short"
+  ],
+  "venv": {
+    "python": "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/.venv/bin/python",
+    "pip_freeze_sha256": "997fc2fb1dc19f6e0bec0cde1d0b14f5727adad97053b46c61aad13a417d055a",
+    "pip_freeze_lines": 58
+  },
+  "systemd": {
+    "unit_path": "/home/telgenbuescher/.config/systemd/user/dashboard.service",
+    "unit_sha256": "00611346fe54d1e406d61f5691bfcc5122c6bd41ca037684a07d6489a8587552",
+    "working_directory": "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard",
+    "drop_ins_sha256": {
+      "mc4l-c-compact-batch.conf": "60315ff51055d5413dfea799de43256c5ba25fdbe69cf0d5fcdd43ea585803af",
+      "mc4o-2-pane-gzip.conf": "1e2d944e48436c0e35757f9db7395ddd75f1ff8101e08b2cb32a104ee8725571",
+      "mc4r-c2-prefill-reuse.conf": "3289ed2b5a154b06cf0b4fd390c06d2b63098fce1b7811e60f9dce5fec13f833",
+      "mc4s-c2-low-copy.conf": "5be7a34a8bf19a1e7bda4a5b853c1a7b4c76214c766a153020446bed98052056",
+      "mc5j-direct-lookup.conf": "f840f9d46bc6e5aade1752c5428386a681222b3df278355cf54191b35fbbef0c",
+      "ob-live-03-on-demand.conf": "34e2757066da1aa51f37d59ec425c932cdf35085a554c4226fc5fe682984917c",
+      "hlm-live-p7-production.conf": "documented_in_checkpoint_dir",
+      "hlm-live-p12-real-ready.conf": "documented_in_checkpoint_dir"
+    },
+    "real_flags_active": {
+      "HLM_LIVE_USER_REAL_ARMED": "1",
+      "HLM_LIVE_REAL_WRITES": "1",
+      "recovery_default": "disable_p12_drop_in_until_operator_ok"
+    }
+  },
+  "pool_pipeline_env": {
+    "HISTORICAL_LMV2_BATCH_READER": "1",
+    "PHASE5S_COMPACT_BATCH_LOADER": "1",
+    "PHASE5S_MEMBER_PREFILL_REUSE_ENABLED": "1",
+    "PHASE5S_MEMBER_PREFILL_LOW_COPY_ENABLED": "1",
+    "PHASE5S_BATCH_PREFILL_DIRECT_LOOKUP": "1",
+    "RESEARCH_PANE_GZIP_ENABLED": "1",
+    "OB_V3_ON_DEMAND_ENABLE": "true"
+  },
+  "artifact_hashes": {
+    "research_charts_js_deployed_sha256": "e7c02edbb74147fbc62777b8278c20e42707c0f1ef35617bb5314bc781ef698e",
+    "p2_markers": [
+      "applyOptimisticSymbolClear",
+      "refreshOverlaysForSymbol",
+      "bustInflightOverlayGetsForSymbol",
+      "symbolClearGeneration"
+    ]
+  },
+  "persistent_data_paths": [
+    "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data/drawings.json",
+    "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data/indicator_settings.json",
+    "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data/hlm_sim_prod_v1"
+  ],
+  "clickhouse_config_ref": {
+    "module": "dashboard/research_charts/clickhouse_config.py",
+    "local_env_file_path_documented_only": "Signal_Generator_Ralf/signal_generator_stoch_waves/.env",
+    "secrets_in_git": false
+  },
+  "stashes_spread_recovery": [
+    {
+      "ref": "stash@{0}",
+      "label": "p4a-temp",
+      "production_impact": "reports_only"
+    },
+    {
+      "ref": "stash@{1}",
+      "label": "p7d-merge-stash",
+      "production_impact": "historical"
+    },
+    {
+      "ref": "stash@{2}",
+      "label": "P5 pre-HLM-merge local mc8e cache busters",
+      "production_impact": "historical"
+    }
+  ],
+  "checkpoint_bundle": "hedge_line_manager_v1/reports/recovery_checkpoints/production_full_recovery_20261203T114500Z",
+  "operator_acceptance": [
+    "pools_complete",
+    "hline_tool_instant",
+    "hline_no_flicker",
+    "tool_sync",
+    "symbol_clear_fast",
+    "center_reset",
+    "hlm_p12c_complete"
+  ],
+  "documentation_commits_separate_from_tag": true
+}
