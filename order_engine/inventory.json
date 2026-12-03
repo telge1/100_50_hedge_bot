@@ -1,0 +1,185 @@
+{
+  "schema": "central_order_engine_inventory_v1",
+  "canonical_module": "fixed_cycle_hedge_bot.order_manager",
+  "canonical_commits": ["6aaed78b", "0d539161"],
+  "legacy_alternate": "dashboard/vendor/core/bybit_order_manager.py",
+  "functions": [
+    {
+      "id": "long_market_open",
+      "verification": "IMPLEMENTED_UNVERIFIED",
+      "source_file": "fixed_cycle_hedge_bot/order_manager.py",
+      "function": "BybitOrderManager.place_market_order",
+      "bot": "fixed_cycle_hedge_bot",
+      "endpoint": "POST /v5/order/create",
+      "notes": "Used by live hedge runtime; IOC market; positionIdx required."
+    },
+    {
+      "id": "short_market_open",
+      "verification": "IMPLEMENTED_UNVERIFIED",
+      "source_file": "fixed_cycle_hedge_bot/order_manager.py",
+      "function": "BybitOrderManager.place_market_order",
+      "bot": "fixed_cycle_hedge_bot",
+      "endpoint": "POST /v5/order/create",
+      "notes": "side=Sell, positionIdx=2"
+    },
+    {
+      "id": "long_limit_open",
+      "verification": "MOCK_VERIFIED",
+      "source_file": "fixed_cycle_hedge_bot/order_manager.py",
+      "function": "BybitOrderManager.place_limit_order",
+      "bot": "HLM LIVE / order_execution_lab",
+      "endpoint": "POST /v5/order/create",
+      "payload_rules": {"timeInForce": "GTC", "orderLinkId_max": 36},
+      "evidence": ["dashboard/research_charts/tests/test_hlm_real_test_03_v1.py", "bybit_order_execution_lab/tests/test_lab_payloads.py"]
+    },
+    {
+      "id": "short_limit_open",
+      "verification": "IMPLEMENTED_UNVERIFIED",
+      "source_file": "fixed_cycle_hedge_bot/order_manager.py",
+      "function": "OrderPayload + place_limit_order",
+      "bot": "fixed_cycle_hedge_bot",
+      "endpoint": "POST /v5/order/create"
+    },
+    {
+      "id": "conditional_sell_stop_market",
+      "verification": "MOCK_VERIFIED",
+      "source_file": "fixed_cycle_hedge_bot/order_manager.py",
+      "function": "_post + OrderPayload",
+      "bot": "HLM prepare + order_lab",
+      "endpoint": "POST /v5/order/create",
+      "prepare_also": "dashboard/research_charts/hlm_live_conditional_prepare_v1.py",
+      "evidence": ["hlm_live_conditional_prepare_v1.py", "bybit_order_execution_lab test_short_stop_market_shape"]
+    },
+    {
+      "id": "conditional_buy_stop_market",
+      "verification": "IMPLEMENTED_UNVERIFIED",
+      "source_file": "dashboard/vendor/bots/shared/reentry_handler.py",
+      "function": "place_stop_long_reentry",
+      "bot": "dashboard hedge bots (legacy vendor)",
+      "endpoint": "POST /v5/order/create",
+      "notes": "Canonical OM supports trigger fields; reentry in vendor tree"
+    },
+    {
+      "id": "conditional_limit",
+      "verification": "NOT_AVAILABLE",
+      "notes": "No single canonical helper; limit+trigger via OrderPayload fields only"
+    },
+    {
+      "id": "long_take_profit_partial",
+      "verification": "IMPLEMENTED_UNVERIFIED",
+      "source_file": "fixed_cycle_hedge_bot/order_manager.py",
+      "function": "set_long_take_profit",
+      "endpoint": "POST /v5/position/trading-stop",
+      "tpslMode": "Partial"
+    },
+    {
+      "id": "short_take_profit_partial_limit",
+      "verification": "IMPLEMENTED_UNVERIFIED",
+      "function": "set_short_take_profit_limit",
+      "endpoint": "POST /v5/position/trading-stop"
+    },
+    {
+      "id": "short_stop_loss_partial",
+      "verification": "IMPLEMENTED_UNVERIFIED",
+      "function": "set_short_stop_loss",
+      "endpoint": "POST /v5/position/trading-stop"
+    },
+    {
+      "id": "full_tp_sl",
+      "verification": "IMPLEMENTED_UNVERIFIED",
+      "function": "set_full_position_trading_stop",
+      "endpoint": "POST /v5/position/trading-stop",
+      "tpslMode": "Full"
+    },
+    {
+      "id": "reduce_only_market_close",
+      "verification": "IMPLEMENTED_UNVERIFIED",
+      "function": "place_reduce_market_order",
+      "endpoint": "POST /v5/order/create",
+      "reduceOnly": true
+    },
+    {
+      "id": "reduce_only_limit_close",
+      "verification": "NOT_AVAILABLE",
+      "notes": "No dedicated canonical method; use OrderPayload limit + reduceOnly"
+    },
+    {
+      "id": "partial_position_close",
+      "verification": "IMPLEMENTED_UNVERIFIED",
+      "function": "place_reduce_market_order",
+      "endpoint": "POST /v5/order/create"
+    },
+    {
+      "id": "full_position_close",
+      "verification": "IMPLEMENTED_UNVERIFIED",
+      "function": "place_reduce_market_order",
+      "endpoint": "POST /v5/order/create"
+    },
+    {
+      "id": "hedge_open",
+      "verification": "IMPLEMENTED_UNVERIFIED",
+      "function": "place_market_order or conditional _post",
+      "source_file": "hlm_live_conditional_prepare_v1.py",
+      "endpoint": "POST /v5/order/create"
+    },
+    {
+      "id": "order_amend",
+      "verification": "IMPLEMENTED_UNVERIFIED",
+      "source_file": "order_engine/amend_v1.py",
+      "legacy_source": "dashboard/vendor/core/bybit_order_manager.py:amend_order_direct",
+      "endpoint": "POST /v5/order/amend"
+    },
+    {
+      "id": "order_cancel",
+      "verification": "IMPLEMENTED_UNVERIFIED",
+      "function": "cancel_order",
+      "endpoint": "POST /v5/order/cancel"
+    },
+    {
+      "id": "fetch_open_orders",
+      "verification": "REAL_VERIFIED",
+      "function": "fetch_open_orders",
+      "endpoint": "GET /v5/order/realtime",
+      "evidence": ["hlm_bybit_readonly_v1.py", "order_lab P3 exchange_snapshot_readonly"]
+    },
+    {
+      "id": "fetch_conditional_orders",
+      "verification": "IMPLEMENTED_UNVERIFIED",
+      "function": "fetch_open_orders",
+      "endpoint": "GET /v5/order/realtime",
+      "notes": "Conditional/stop orders appear in realtime list; no separate canonical filter in OM"
+    },
+    {
+      "id": "order_history",
+      "verification": "IMPLEMENTED_UNVERIFIED",
+      "function": "fetch_order_history",
+      "endpoint": "GET /v5/order/history"
+    },
+    {
+      "id": "execution_history",
+      "verification": "NOT_AVAILABLE",
+      "notes": "No fetch_executions in canonical OM; vendor WS fill callbacks only"
+    },
+    {
+      "id": "position_list",
+      "verification": "REAL_VERIFIED",
+      "function": "fetch_positions",
+      "endpoint": "GET /v5/position/list",
+      "evidence": ["hlm_live_real_session reconcile", "order_lab exchange check"]
+    },
+    {
+      "id": "wallet_readiness",
+      "verification": "IMPLEMENTED_UNVERIFIED",
+      "function": "fetch_wallet_balance",
+      "endpoint": "GET /v5/account/wallet-balance"
+    },
+    {
+      "id": "private_websocket_updates",
+      "verification": "IMPLEMENTED_UNVERIFIED",
+      "source_file": "core/websocket_client.py",
+      "function": "BybitWebSocketClient",
+      "bot": "fixed_cycle_hedge_bot.runtime",
+      "notes": "Subscribes private order/execution/position streams; not unified in OM"
+    }
+  ]
+}

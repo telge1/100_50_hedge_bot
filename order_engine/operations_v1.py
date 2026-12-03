@@ -1,0 +1,185 @@
+from __future__ import annotations
+
+import json
+import time
+from typing import Any
+
+from .amend_v1 import amend_order
+from .canonical import BybitOrderManager, OrderPayload
+from .payload_builders import cancel_order_body, long_limit_gtc, short_stop_market_conditional
+from .result import ExchangeCallResult, dry_run_result, from_bybit_post
+
+
+class CentralOrderOperations:
+    """Strategy-free facade over canonical BybitOrderManager."""
+
+    def __init__(self, om: BybitOrderManager, *, dry_run: bool = True) -> None:
+        self.om = om
+        self.dry_run = dry_run
+
+    def long_limit_gtc(self, **kwargs: Any) -> ExchangeCallResult:
+        body = long_limit_gtc(**kwargs)
+        fn = "BybitOrderManager.place_limit_order → OrderPayload.to_json → _post"
+        if self.dry_run:
+            return dry_run_result(endpoint="/v5/order/create", canonical_function=fn, request_body=body)
+        t0 = time.perf_counter()
+        payload = OrderPayload(
+            category=body["category"],
+            symbol=body["symbol"],
+            side=body["side"],
+            order_type="Limit",
+            qty=float(body["qty"]),
+            price=float(body["price"]),
+            position_idx=int(body["positionIdx"]),
+            order_link_id=body.get("orderLinkId"),
+            time_in_force="GTC",
+        )
+        raw = self.om.place_limit_order(payload)
+        return from_bybit_post(
+            raw=raw,
+            endpoint="/v5/order/create",
+            canonical_function=fn,
+            request_body=body,
+            request_json=payload.to_json(),
+            t0=t0,
+            om=self.om,
+        )
+
+    def long_market_open(self, **kwargs: Any) -> ExchangeCallResult:
+        fn = "BybitOrderManager.place_market_order"
+        if self.dry_run:
+            body = {
+                "category": "linear",
+                "symbol": kwargs["symbol"].upper(),
+                "side": "Buy",
+                "orderType": "Market",
+                "qty": str(kwargs["qty"]),
+                "positionIdx": kwargs.get("position_idx", 1),
+                "timeInForce": "IOC",
+            }
+            if kwargs.get("order_link_id"):
+                body["orderLinkId"] = kwargs["order_link_id"]
+            return dry_run_result(endpoint="/v5/order/create", canonical_function=fn, request_body=body)
+        t0 = time.perf_counter()
+        raw = self.om.place_market_order(
+            symbol=kwargs["symbol"],
+            side="Buy",
+            qty=float(kwargs["qty"]),
+            price=None,
+            position_idx=int(kwargs.get("position_idx", 1)),
+            order_link_id=kwargs.get("order_link_id"),
+        )
+        body = json.loads(json.dumps(raw or {}))  # placeholder; OM builds internally
+        return from_bybit_post(
+            raw=raw,
+            endpoint="/v5/order/create",
+            canonical_function=fn,
+            request_body=body if isinstance(body, dict) else {},
+            request_json="",
+            t0=t0,
+            om=self.om,
+        )
+
+    def short_stop_market_conditional(self, **kwargs: Any) -> ExchangeCallResult:
+        body = short_stop_market_conditional(**kwargs)
+        fn = "BybitOrderManager._post /v5/order/create (conditional stop market)"
+        if self.dry_run:
+            return dry_run_result(endpoint="/v5/order/create", canonical_function=fn, request_body=body)
+        t0 = time.perf_counter()
+        raw = self.om._post("/v5/order/create", json.dumps(body))
+        return from_bybit_post(
+            raw=raw,
+            endpoint="/v5/order/create",
+            canonical_function=fn,
+            request_body=body,
+            request_json=json.dumps(body, separators=(",", ":")),
+            t0=t0,
+            om=self.om,
+        )
+
+    def reduce_only_market_close(self, **kwargs: Any) -> ExchangeCallResult:
+        fn = "BybitOrderManager.place_reduce_market_order"
+        sym = kwargs["symbol"]
+        side = kwargs["side"]
+        if self.dry_run:
+            body = {
+                "category": "linear",
+                "symbol": sym.upper(),
+                "side": side,
+                "orderType": "Market",
+                "qty": str(kwargs["qty"]),
+                "positionIdx": kwargs.get("position_idx", 1),
+                "reduceOnly": True,
+                "timeInForce": "IOC",
+            }
+            return dry_run_result(endpoint="/v5/order/create", canonical_function=fn, request_body=body)
+        t0 = time.perf_counter()
+        raw = self.om.place_reduce_market_order(
+            symbol=sym,
+            side=side,
+            qty=float(kwargs["qty"]),
+            position_idx=int(kwargs.get("position_idx", 1)),
+            order_link_id=kwargs.get("order_link_id"),
+        )
+        return from_bybit_post(
+            raw=raw,
+            endpoint="/v5/order/create",
+            canonical_function=fn,
+            request_body={},
+            request_json="",
+            t0=t0,
+            om=self.om,
+        )
+
+    def set_full_tp_sl(self, **kwargs: Any) -> ExchangeCallResult:
+        fn = "BybitOrderManager.set_full_position_trading_stop"
+        body = {
+            "category": "linear",
+            "symbol": kwargs["symbol"].upper(),
+            "positionIdx": kwargs.get("position_idx", 1),
+            "tpslMode": "Full",
+        }
+        if kwargs.get("take_profit"):
+            body["takeProfit"] = str(kwargs["take_profit"])
+        if kwargs.get("stop_loss"):
+            body["stopLoss"] = str(kwargs["stop_loss"])
+        if self.dry_run:
+            return dry_run_result(endpoint="/v5/position/trading-stop", canonical_function=fn, request_body=body)
+        t0 = time.perf_counter()
+        raw = self.om.set_full_position_trading_stop(
+            symbol=kwargs["symbol"],
+            position_idx=int(kwargs.get("position_idx", 1)),
+            take_profit=kwargs.get("take_profit"),
+            stop_loss=kwargs.get("stop_loss"),
+            trigger_by=str(kwargs.get("trigger_by") or "LastPrice"),
+        )
+        return from_bybit_post(
+            raw=raw,
+            endpoint="/v5/position/trading-stop",
+            canonical_function=fn,
+            request_body=body,
+            request_json=json.dumps(body, separators=(",", ":")),
+            t0=t0,
+            om=self.om,
+        )
+
+    def cancel_order(self, *, symbol: str, order_id: str) -> ExchangeCallResult:
+        body = cancel_order_body(symbol=symbol, order_id=order_id)
+        fn = "BybitOrderManager.cancel_order"
+        if self.dry_run:
+            return dry_run_result(endpoint="/v5/order/cancel", canonical_function=fn, request_body=body)
+        t0 = time.perf_counter()
+        ok = self.om.cancel_order(order_id, symbol=symbol)
+        raw = {"retCode": 0 if ok else 1, "retMsg": None if ok else "cancel_failed"}
+        return from_bybit_post(
+            raw=raw,
+            endpoint="/v5/order/cancel",
+            canonical_function=fn,
+            request_body=body,
+            request_json=json.dumps(body, separators=(",", ":")),
+            t0=t0,
+            om=self.om,
+        )
+
+    def amend_order(self, **kwargs: Any) -> ExchangeCallResult:
+        return amend_order(self.om, dry_run=self.dry_run, **kwargs)
