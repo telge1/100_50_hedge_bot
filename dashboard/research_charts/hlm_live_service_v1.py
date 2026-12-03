@@ -262,8 +262,12 @@ def live_update(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     from .hlm_live_real_session_v1 import real_session_active, HlmLiveRealSession
 
     if "limit_price" in body and str(strat.get("entry_type") or "Market") == "Limit":
+        from .hlm_live_pending_entry_v1 import pending_entry_session_active
+        from .hlm_live_real_store_v1 import load_real_session
+
         entry_cr = None
-        if real_session_active(sym, sid):
+        sess_doc = load_real_session(sym, sid) or {}
+        if real_session_active(sym, sid) or pending_entry_session_active(sess_doc):
             sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
             entry_cr = sess.execute_main_entry_price_update(new_limit_price=str(body.get("limit_price") or ""))
         elif mock_execution_enabled() and mock_session_active(sym, sid):
@@ -404,7 +408,7 @@ def live_status_payload() -> dict[str, Any]:
         "real_start_allowed": real_start_allowed,
         "exchange_writes": 0,
         "actual_exchange_writes": 0,
-        "status_tag": "HLM_P1GB_COMPLETE_CANONICAL_ORDER_EXECUTION_PARITY_PASS",
+        "status_tag": "HLM_P1GB_DEPLOYED_BROWSER_PENDING",
         "canonical_execution_preflight": canon,
     }
 
@@ -459,11 +463,33 @@ def live_real_state(body: dict[str, Any]) -> dict[str, Any]:
         out["open_orders"] = fetch_open_orders(sym)
     except Exception:
         pass
+    from .hlm_live_pending_entry_v1 import pending_entry_session_active, reconcile_pending_entry_session
+
     doc = load_real_session(sym, sid)
     if doc:
         out["session"] = doc
         out["confirmed_orders"] = list((doc.get("order_map") or {}).values())
         out["exit_legs"] = doc.get("exit_legs") or {}
+    pending = pending_entry_session_active(doc)
+    out["pending_entry_session_active"] = pending
+    out["hlm_session_owned"] = bool(doc and (doc.get("real_session_active") or pending))
+    if pending and body.get("worker_tick") is not False:
+        sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
+        out["pending_entry_reconcile"] = reconcile_pending_entry_session(
+            symbol=sym,
+            live_setup_id=sid,
+            doc=dict(doc or {}),
+            executor=sess.executor,
+            preview=sess.preview,
+            preview_root=preview_root(),
+            persist_preview=True,
+        )
+        doc = load_real_session(sym, sid)
+        pending = pending_entry_session_active(doc)
+        out["pending_entry_session_active"] = pending
+        out["real_session_active"] = real_session_active(sym, sid)
+        if doc:
+            out["session"] = doc
     if out["real_session_active"] and body.get("worker_tick") is not False:
         tick = process_real_worker_tick(
             symbol=sym,

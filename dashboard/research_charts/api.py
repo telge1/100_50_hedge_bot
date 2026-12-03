@@ -3559,7 +3559,9 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
 
         try:
             out = live_start(body)
-            exchange_ok = bool(out.get("ok")) and bool(out.get("real_session_active"))
+            exchange_ok = bool(out.get("ok")) and (
+                bool(out.get("real_session_active")) or bool(out.get("pending_entry_session_active"))
+            )
             return {
                 "success": exchange_ok,
                 "http_ok": True,

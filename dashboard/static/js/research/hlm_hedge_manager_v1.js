@@ -1117,14 +1117,20 @@
       if (window.__researchSetStatus) window.__researchSetStatus("REAL START…", "info");
       const body = await sendJson("/api/research/hlm/live/start", "POST", payload);
       const writes = body.actual_exchange_writes || 0;
-      const exchangeOk = body.exchange_success === true || (body.ok === true && body.real_session_active === true);
-      if (exchangeOk && body.real_session_active) {
-        window.__HLM_REAL_SESSION_ACTIVE = true;
+      const pendingEntry = body.pending_entry_session_active === true;
+      const exchangeOk =
+        body.exchange_success === true ||
+        (body.ok === true && (body.real_session_active === true || pendingEntry));
+      if (exchangeOk && (body.real_session_active || pendingEntry)) {
+        window.__HLM_REAL_SESSION_ACTIVE = !!body.real_session_active;
+        window.__HLM_PENDING_ENTRY_SESSION = pendingEntry;
         const est = body.entry_submit_status || "";
         if (window.__researchSetStatus) {
           window.__researchSetStatus(
-            "REAL aktiv · Entry " + (est || "—") + " · writes " + writes,
-            est === "DEFINITIVELY_REJECTED" ? "error" : "ok"
+            pendingEntry
+              ? "Limit pending ACK · Entry " + (est || "—") + " · writes " + writes
+              : "REAL aktiv · Entry " + (est || "—") + " · writes " + writes,
+            est === "DEFINITIVELY_REJECTED" ? "error" : pendingEntry ? "info" : "ok"
           );
         }
         ensureRealPoll(sym);

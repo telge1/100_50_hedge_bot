@@ -22,6 +22,11 @@ from .hlm_live_entry_submit_v1 import (
     entry_allows_live_session,
     sanitize_exchange_error,
 )
+from .hlm_live_pending_entry_v1 import (
+    limit_entry_exchange_accepted,
+    pending_entry_session_active,
+)
+from .hlm_symbol_guard_env_v1 import ensure_symbol_guard_env_defaults
 from .hlm_live_worker_queue_v1 import serialized_setup
 from .hlm_exit_state_v1 import init_real_exit_state_from_preview
 
@@ -161,12 +166,33 @@ class HlmLiveRealSession:
                 "actual_exchange_writes": 0,
             }
         with serialized_setup(self.symbol, self.live_setup_id):
-            import os
-
             from fixed_cycle_hedge_bot.hlm_symbol_execution_guard_v1 import write_guard_symbol
 
-            if self.exec_root and not os.environ.get("HLM_LIVE_REAL_EXEC_DATA_DIR", "").strip():
-                os.environ["HLM_LIVE_REAL_EXEC_DATA_DIR"] = str(self.exec_root)
+            ensure_symbol_guard_env_defaults()
+            prior = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
+            if prior.get("real_session_active"):
+                return {
+                    "ok": False,
+                    "blocked": True,
+                    "reason": "real_session_already_active",
+                    "actual_exchange_writes": 0,
+                }
+            if pending_entry_session_active(prior):
+                return {
+                    "ok": False,
+                    "blocked": True,
+                    "reason": "pending_entry_session_active",
+                    "entry_submit_status": prior.get("entry_submit_status"),
+                    "actual_exchange_writes": 0,
+                }
+            prior_entry = (prior.get("order_map") or {}).get(LIVE_ENTRY_REF)
+            if prior_entry and not prior.get("entry_cancelled"):
+                return {
+                    "ok": False,
+                    "blocked": True,
+                    "reason": "entry_order_already_mapped",
+                    "actual_exchange_writes": 0,
+                }
             guard = write_guard_symbol(symbol=self.symbol, setup_id=self.base_setup_id, live_armed=True)
             self._audit("real_start_begin", guard=guard, drawing_id=body.get("drawing_id"))
             snap = self.reconcile_exchange_snapshot()
@@ -281,6 +307,13 @@ class HlmLiveRealSession:
                 doc["entry_submit_status"] = entry_submit_status
             if entry_exchange_error:
                 doc["exchange_error"] = sanitize_exchange_error(entry_exchange_error)
+            pending_live = limit_entry_exchange_accepted(
+                entry_submit_status=entry_submit_status,
+                adopt=adopt,
+                entry_type=entry_type_sess,
+                actual_exchange_writes=writes,
+            )
+            doc["pending_entry_session_active"] = pending_live
             save_real_session(
                 {
                     **doc,
@@ -292,7 +325,21 @@ class HlmLiveRealSession:
                 root=self.exec_root,
             )
             self.preview["real_session_active"] = session_live
+            self.preview["pending_entry_session_active"] = pending_live
             self._persist(real_session_active=session_live)
+            if pending_live:
+                return {
+                    "ok": True,
+                    "real_session_active": False,
+                    "pending_entry_session_active": True,
+                    "entry_submit_status": entry_submit_status,
+                    "exchange_error": sanitize_exchange_error(entry_exchange_error),
+                    "adopt_existing_long": adopt,
+                    "placed_orders": placed,
+                    "exchange_snapshot": snap.to_dict(),
+                    "actual_exchange_writes": writes,
+                    "message": "limit_entry_pending_fill",
+                }
             if not session_live and not entry_skip:
                 return {
                     "ok": False,
@@ -309,6 +356,7 @@ class HlmLiveRealSession:
             return {
                 "ok": True,
                 "real_session_active": session_live,
+                "pending_entry_session_active": False,
                 "entry_submit_status": entry_submit_status,
                 "exchange_error": sanitize_exchange_error(entry_exchange_error),
                 "adopt_existing_long": adopt,
