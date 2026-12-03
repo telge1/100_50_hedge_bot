@@ -420,6 +420,13 @@ class HlmLiveRealSession:
                     "order_id": str(oid),
                     "order_link_id": str(prep.get("order_link_id") or ""),
                 }
+                from .hlm_hedge_schema_v1 import EXECUTION_STATUS_ACTIVE
+
+                line["exchange_status"] = EXECUTION_STATUS_ACTIVE
+                line["exchange_order_id"] = str(oid)
+                trig = (prep.get("body") or {}).get("triggerPrice")
+                if trig:
+                    line["exchange_trigger_price"] = str(trig)
             self._audit(
                 "line_submit",
                 setup_id=self.base_setup_id,

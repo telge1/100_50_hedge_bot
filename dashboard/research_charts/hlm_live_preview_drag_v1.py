@@ -14,7 +14,9 @@ from .hlm_live_drawing_ref_v1 import (
 )
 from .hlm_live_gate_v1 import assert_live_execution_locked
 from .hlm_live_hedge_line_drag_sync_v1 import prepare_hedge_line_cancel_replace
+from .hlm_hedge_schema_v1 import EXECUTION_STATUS_REPLACING
 from .hlm_live_order_prepare_v1 import exchange_snapshot_for_preview, rebuild_order_preparation
+from .hlm_live_trigger_guard_v1 import blocked_crossed_payload, trigger_already_crossed
 from .hlm_live_store_v1 import _utc, save_preview
 
 
@@ -56,6 +58,20 @@ def preview_drag_update_price(
         raise HlmHedgeValidationError("trigger_price must be positive")
 
     px_ex = round_trade_price(sym, px_raw)
+    direction = str(line.get("trigger_direction") or "down")
+    snap = exchange_snapshot_for_preview(preview, body)
+    if trigger_already_crossed(
+        trigger_price=px_ex,
+        trigger_direction=direction,
+        mark_price=getattr(snap, "mark_price", None),
+        last_price=getattr(snap, "last_price", None),
+    ):
+        return {
+            "ok": False,
+            **blocked_crossed_payload(),
+            "symbol": sym,
+            "live_line_ref": line.get("live_line_ref"),
+        }
     old_px = Decimal(str(line.get("trigger_price_exchange") or line.get("trigger_price_raw") or "0"))
     line["trigger_price_raw"] = format(px_raw, "f")
     line["trigger_price_exchange"] = format(px_ex, "f")
@@ -64,7 +80,7 @@ def preview_drag_update_price(
     preview["execution_locked"] = True
     preview["exchange_writes"] = 0
 
-    snap = exchange_snapshot_for_preview(preview, body)
+    line["exchange_status"] = EXECUTION_STATUS_REPLACING
     cr_plan = prepare_hedge_line_cancel_replace(
         preview=preview,
         line=line,

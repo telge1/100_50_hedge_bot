@@ -368,6 +368,7 @@
         "</span>" +
         "<span class='hlm-line-st'>" +
         (row.execution_status || "DRAFT") +
+        (row.exchange_order_id ? " · " + String(row.exchange_order_id).slice(0, 10) : "") +
         "</span>";
       li.addEventListener("click", function () {
         if (row.symbol && window.__researchFocusPaneForSymbol) {

@@ -26,6 +26,8 @@ class LiveExchangeSnapshot:
     reserved_long_qty: Decimal = Decimal("0")
     hedge_close_25_fill_confirmed: bool = False
     adopt_existing_long: bool = False
+    mark_price: Decimal | None = None
+    last_price: Decimal | None = None
 
     @property
     def effective_short_qty(self) -> Decimal:
@@ -69,6 +71,8 @@ def snapshot_from_dict(payload: dict[str, Any], *, symbol: str, planned_q0: Deci
         reserved_long_qty=_dec(payload.get("reserved_long_qty")),
         hedge_close_25_fill_confirmed=bool(payload.get("hedge_close_25_fill_confirmed")),
         adopt_existing_long=bool(payload.get("adopt_existing_long")),
+        mark_price=_dec(payload.get("mark_price")) if payload.get("mark_price") is not None else None,
+        last_price=_dec(payload.get("last_price")) if payload.get("last_price") is not None else None,
     )
 
 

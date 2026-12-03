@@ -182,8 +182,10 @@ def list_hedge_lines(session: Any, *, symbol: str) -> list[dict[str, Any]]:
                 "action_label": ACTION_DISPLAY[meta["hedge_action"]]["label"],
                 "trigger_direction": meta["trigger_direction"],
                 "trigger_direction_label": direction_label(meta["trigger_direction"]),
-                "execution_status": meta["execution_status"],
+                "execution_status": meta.get("exchange_status") or meta["execution_status"],
                 "armed": meta["armed"],
+                "exchange_order_id": meta.get("hlm_exchange_order_id"),
+                "exchange_trigger_price": meta.get("hlm_exchange_trigger_price"),
                 "hedge_setup_id": meta.get("hedge_setup_id"),
                 "overlay_id": f"{drawing.drawing_id}:line",
             }
