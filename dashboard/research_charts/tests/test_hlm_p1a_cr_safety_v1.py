@@ -174,9 +174,10 @@ def test_cancel_ok_replace_failed_no_active_hedge(monkeypatch):
 
     def _prices(*a, **k):
         calls["n"] += 1
-        return fresh if calls["n"] < 3 else stale
+        # Pre-cancel fetch fresh; pre-replace fetch stale (P1B: 2s gate, two fetches per CR).
+        return fresh if calls["n"] < 2 else stale
 
-    monkeypatch.setattr("research_charts.hlm_live_cr_safety_v1.fetch_live_price_snapshot", _prices)
+    monkeypatch.setattr("research_charts.hlm_live_cr_safety_v1.fetch_live_price_for_real_cr", _prices)
     monkeypatch.setattr("research_charts.hlm_live_cr_safety_v1.resolve_order_terminal", lambda *a, **k: ex.cancel_setup_order()["terminal_resolution"])
 
     out = run_hedge_line_cancel_replace_safe(

@@ -14,7 +14,12 @@ from .hlm_live_order_link_v1 import hedge_line_order_link_id, preparation_idempo
 from .hlm_live_qty_state_v1 import QtyResolution, resolve_action_qty
 from .hlm_central_order_engine_v1 import build_short_stop_market_conditional, central_engine_metadata
 from .hlm_live_exchange_snapshot_v1 import LiveExchangeSnapshot
-from .hlm_live_price_snapshot_v1 import fetch_live_price_snapshot
+from .hlm_live_p6_real_gate_v1 import real_execution_armed
+from .hlm_live_price_snapshot_v1 import (
+    PREVIEW_LAST_PRICE_MAX_AGE_SEC,
+    REAL_CR_LAST_PRICE_MAX_AGE_SEC,
+    fetch_live_price_snapshot,
+)
 from .hlm_live_trigger_guard_v1 import trigger_block_for_last_price
 
 
@@ -249,11 +254,8 @@ def prepare_line_order(
             limit_price=Decimal(str(strat.get("limit_price"))) if strat.get("limit_price") else None,
         )
     if action in ("hedge_open_50", "re_hedge_50"):
-        prices = fetch_live_price_snapshot(
-            sym,
-            order_manager=None,
-            max_age_sec=30.0,
-        )
+        max_age = REAL_CR_LAST_PRICE_MAX_AGE_SEC if real_execution_armed() else PREVIEW_LAST_PRICE_MAX_AGE_SEC
+        prices = fetch_live_price_snapshot(sym, order_manager=None, max_age_sec=max_age)
         if snap.last_price is not None:
             prices.last_price = snap.last_price
         if snap.mark_price is not None:

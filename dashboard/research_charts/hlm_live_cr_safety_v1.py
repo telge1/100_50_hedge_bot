@@ -14,7 +14,7 @@ from .hlm_hedge_schema_v1 import (
 from .hlm_live_hedge_line_drag_sync_v1 import prepare_hedge_line_cancel_replace
 from .hlm_live_order_prepare_v1 import exchange_snapshot_for_preview, rebuild_order_preparation
 from .hlm_live_order_terminal_v1 import resolve_order_terminal
-from .hlm_live_price_snapshot_v1 import LivePriceSnapshot, fetch_live_price_snapshot
+from .hlm_live_price_snapshot_v1 import LivePriceSnapshot, fetch_live_price_for_real_cr
 from .hlm_live_trigger_guard_v1 import trigger_block_for_last_price
 
 
@@ -91,7 +91,7 @@ def run_hedge_line_cancel_replace_safe(
     except Exception:
         om = None
 
-    prices = fetch_live_price_snapshot(symbol, order_manager=om)
+    prices = fetch_live_price_for_real_cr(symbol, order_manager=om)
     enriched_body = _attach_prices_to_body(body or {}, prices)
     direction = str(line.get("trigger_direction") or "down")
     trig_by = "LastPrice"
@@ -222,7 +222,7 @@ def run_hedge_line_cancel_replace_safe(
             trigger_price=new_trigger,
             trigger_direction=direction,
             trigger_by=trig_by,
-            prices=fetch_live_price_snapshot(symbol, order_manager=om),
+            prices=fetch_live_price_for_real_cr(symbol, order_manager=om),
         )
         if mid_block:
             line["exchange_status"] = EXECUTION_STATUS_RECOVERY

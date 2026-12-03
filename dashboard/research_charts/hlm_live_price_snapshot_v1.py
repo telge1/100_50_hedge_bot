@@ -9,6 +9,11 @@ from typing import Any
 
 from .hlm_instrument_precision_v1 import fetch_linear_last_price_public
 
+# Preview / prepare-only (no exchange write)
+PREVIEW_LAST_PRICE_MAX_AGE_SEC = 30.0
+# REAL Cancel/Replace — fresh Last before cancel and immediately before replace
+REAL_CR_LAST_PRICE_MAX_AGE_SEC = 2.0
+
 
 @dataclass
 class LivePriceSnapshot:
@@ -41,7 +46,12 @@ class LivePriceSnapshot:
         }
 
 
-def fetch_live_price_snapshot(symbol: str, *, order_manager: Any | None = None, max_age_sec: float = 30.0) -> LivePriceSnapshot:
+def fetch_live_price_snapshot(
+    symbol: str,
+    *,
+    order_manager: Any | None = None,
+    max_age_sec: float = PREVIEW_LAST_PRICE_MAX_AGE_SEC,
+) -> LivePriceSnapshot:
     sym = symbol.upper()
     now = time.time()
     last: Decimal | None = None
@@ -72,4 +82,13 @@ def fetch_live_price_snapshot(symbol: str, *, order_manager: Any | None = None, 
         source=source,
         fetched_at=now,
         max_age_sec=max_age_sec,
+    )
+
+
+def fetch_live_price_for_real_cr(symbol: str, *, order_manager: Any | None = None) -> LivePriceSnapshot:
+    """Always refetch; enforce REAL CR max age on the returned snapshot."""
+    return fetch_live_price_snapshot(
+        symbol,
+        order_manager=order_manager,
+        max_age_sec=REAL_CR_LAST_PRICE_MAX_AGE_SEC,
     )

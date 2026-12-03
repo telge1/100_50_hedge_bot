@@ -312,7 +312,7 @@ def live_status_payload() -> dict[str, Any]:
         "real_start_allowed": real_start_allowed,
         "exchange_writes": 0,
         "actual_exchange_writes": 0,
-        "status_tag": "HLM_CENTRAL_ENGINE_P1A_CANCEL_REPLACE_SAFETY_READY_BROWSER_PENDING",
+        "status_tag": "HLM_CENTRAL_ENGINE_P1B_DEPLOY_PREFLIGHT_PASS",
     }
 
 
