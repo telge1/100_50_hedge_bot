@@ -3145,6 +3145,38 @@
     return tool === "select" ? "select" : tool;
   }
 
+  function syncInteractionModeVisibleReady() {
+    const mode = toolMode();
+    visibleIds().forEach(function (pid) {
+      const pane = state.panes[pid];
+      if (!pane) return;
+      pane.pendingMode = mode;
+      const chart = api(pane);
+      if (chart) chart.setInteractionMode(mode);
+    });
+  }
+
+  function activateDrawingToolLocal(tool) {
+    if (!state.workspace) state.workspace = {};
+    state.workspace.tool = tool;
+    state.workspace.pending = false;
+    state.workspace.preview_anchor = null;
+    document.querySelectorAll(".trp-tool-btn[data-tool]").forEach(function (btn) {
+      btn.classList.toggle("active", btn.dataset.tool === tool);
+    });
+    syncInteractionModeVisibleReady();
+    refreshStatusLine();
+  }
+
+  async function awaitPendingToolSync() {
+    if (!state._pendingToolSync) return;
+    try {
+      await state._pendingToolSync;
+    } catch (e) {
+      /* rollback handled in setTool */
+    }
+  }
+
   function deactivateToolsLocal() {
     if (!state.workspace) state.workspace = {};
     state.workspace.tool = "select";
@@ -9758,24 +9790,55 @@
 
   async function pushInteractionMode() {
     const mode = toolMode();
-    await Promise.all(PANE_IDS.map(async function (pid) {
+    syncInteractionModeVisibleReady();
+    PANE_IDS.forEach(function (pid) {
+      if (visibleIds().indexOf(pid) >= 0) return;
       const pane = state.panes[pid];
       if (!pane) return;
       pane.pendingMode = mode;
-      const chart = api(pane) || await whenReady(pane, 4000);
-      if (chart) chart.setInteractionMode(mode);
-    }));
+      const chart = api(pane);
+      if (chart) {
+        chart.setInteractionMode(mode);
+        return;
+      }
+      void whenReady(pane, 4000).then(function (c) {
+        if (c && pane.pendingMode) c.setInteractionMode(pane.pendingMode);
+      });
+    });
   }
 
-  async function setTool(tool) {
+  function setTool(tool) {
     if (multiBlocksPositionTool(tool)) {
       setStatus("Long/Short-Position in Multi 2×2 deaktiviert — für Positions-Boxen Single-Chart nutzen.", "empty");
       return;
     }
-    applyWorkspace(await sendJson("/api/research/drawings/tool", "POST", { tool: tool }, {
+    const prevTool = toolMode();
+    state._toolActivateGen = (state._toolActivateGen || 0) + 1;
+    const gen = state._toolActivateGen;
+    activateDrawingToolLocal(tool);
+    const syncPromise = sendJson("/api/research/drawings/tool", "POST", { tool: tool }, {
       sourceAction: "set-tool",
-    }));
-    await pushInteractionMode();
+    })
+      .then(function (snap) {
+        if (gen !== state._toolActivateGen) return snap;
+        if (!snap || snap.success === false) {
+          activateDrawingToolLocal(prevTool === tool ? "select" : prevTool);
+          setStatus("Werkzeug: Server-Sync fehlgeschlagen", "error");
+          return snap;
+        }
+        applyWorkspace(snap);
+        syncInteractionModeVisibleReady();
+        return snap;
+      })
+      .catch(function () {
+        if (gen !== state._toolActivateGen) return;
+        activateDrawingToolLocal(prevTool);
+        setStatus("Werkzeug: Server-Sync fehlgeschlagen", "error");
+      })
+      .finally(function () {
+        if (state._pendingToolSync === syncPromise) state._pendingToolSync = null;
+      });
+    state._pendingToolSync = syncPromise;
   }
 
   async function handleChartKey(key) {
@@ -9810,6 +9873,9 @@
     data.pane_id = paneId;
     data.timeframe = pane.tf;
     data.symbol = paneSymbol(pane);
+    if (data.type === "point" || data.type === "hit" || data.type === "drag") {
+      await awaitPendingToolSync();
+    }
     if (data.type === "edit") {
       applyWorkspace(await sendJson("/api/research/drawings/event", "POST", data));
       openPositionModal();
