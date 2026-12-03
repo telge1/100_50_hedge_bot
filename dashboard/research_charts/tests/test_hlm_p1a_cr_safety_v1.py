@@ -203,7 +203,8 @@ def test_cancel_ok_replace_failed_no_active_hedge(monkeypatch):
         persist_session=lambda d: None,
     )
     assert out.get("no_active_hedge_order") is True
-    assert out.get("error") == "stale_or_missing_last_price"
+    assert out.get("ok") is False
+    assert out.get("reason") == "cancel_ok_replace_blocked"
 
 
 def test_norm_status():
