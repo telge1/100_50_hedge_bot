@@ -2686,7 +2686,7 @@
       pane: meta && meta.pane,
       generation: state.loadGen,
     }, meta || {}));
-    if (inflightGets[url]) {
+    if (!(meta && meta.skipCoalesce) && inflightGets[url]) {
       if (info) info.coalesced = true;
       return inflightGets[url];
     }
@@ -2735,7 +2735,9 @@
     if (meta && meta.signal) {
       return pending;
     }
-    inflightGets[url] = pending;
+    if (!(meta && meta.skipCoalesce)) {
+      inflightGets[url] = pending;
+    }
     try {
       return await pending;
     } finally {
@@ -3328,6 +3330,86 @@
     return visibleIds()
       .map(function (pid) { return state.panes[pid]; })
       .filter(function (p) { return p && String(paneSymbol(p) || "").toUpperCase() === sym; });
+  }
+
+  function hlmRealSessionActive() {
+    return window.__HLM_REAL_SESSION_ACTIVE === true;
+  }
+
+  function isManagedHlmUserDrawingOverlay(o) {
+    if (!o) return false;
+    const ns = String(o.namespace || "");
+    if (ns !== "USER_DRAWING" && ns !== "POSITION") return false;
+    const meta = o.metadata || {};
+    return !!(meta.hedge_action || meta.hlm_system);
+  }
+
+  function overlayRemovedByBackendSymbolClear(o) {
+    if (!o) return false;
+    const ns = String(o.namespace || "");
+    if (ns !== "USER_DRAWING" && ns !== "POSITION") return false;
+    if (hlmRealSessionActive() && isManagedHlmUserDrawingOverlay(o)) return false;
+    return true;
+  }
+
+  function stripDrawingsForSymbolClear(overlays) {
+    return (overlays || []).filter(function (o) { return !overlayRemovedByBackendSymbolClear(o); });
+  }
+
+  function symbolClearGeneration(sym) {
+    const s = String(sym || "").toUpperCase();
+    if (!state._drawClearGen) state._drawClearGen = {};
+    return state._drawClearGen[s] || 0;
+  }
+
+  function bumpSymbolClearGeneration(sym) {
+    const s = String(sym || "").toUpperCase();
+    if (!state._drawClearGen) state._drawClearGen = {};
+    state._drawClearGen[s] = (state._drawClearGen[s] || 0) + 1;
+    return state._drawClearGen[s];
+  }
+
+  function bustInflightOverlayGetsForSymbol(symbol) {
+    const sym = String(symbol || "").toUpperCase();
+    const enc = "symbol=" + encodeURIComponent(sym);
+    Object.keys(inflightGets).forEach(function (url) {
+      if (url.indexOf("/api/research/overlays") < 0) return;
+      if (url.indexOf(enc) >= 0 || url.toUpperCase().indexOf(sym) >= 0) delete inflightGets[url];
+    });
+  }
+
+  function applyOptimisticSymbolClear(clearSym) {
+    const sym = String(clearSym || "").toUpperCase();
+    const rollback = [];
+    panesForSymbol(sym).forEach(function (pane) {
+      const prev = (pane.pendingOverlays || []).slice();
+      rollback.push({ paneId: pane.id, pendingOverlays: prev });
+      syncOverlays(pane, stripDrawingsForSymbolClear(prev));
+    });
+    return { symbol: sym, panes: rollback };
+  }
+
+  function rollbackOptimisticSymbolClear(snapshot) {
+    if (!snapshot || !snapshot.panes) return;
+    snapshot.panes.forEach(function (rec) {
+      const pane = state.panes[rec.paneId];
+      if (!pane) return;
+      syncOverlays(pane, rec.pendingOverlays);
+    });
+  }
+
+  async function refreshOverlaysForSymbol(symbol) {
+    const sym = String(symbol || "").toUpperCase();
+    const gen = symbolClearGeneration(sym);
+    const ids = panesForSymbol(sym).map(function (p) { return p.id; });
+    if (!ids.length) return;
+    await mapLimit(ids, PANE_HTTP_LIMIT, function (pid) {
+      return loadOverlays(pid, {
+        sourceAction: "overlays-after-symbol-clear",
+        symbolClearGen: gen,
+        skipCoalesce: true,
+      });
+    });
   }
 
   function mergeUserDrawingOverlay(pane, overlay) {
@@ -11110,15 +11192,23 @@
     }
   }
 
-  async function loadOverlays(paneId) {
+  async function loadOverlays(paneId, meta) {
+    meta = meta || {};
     const pane = state.panes[paneId];
     const sym = paneSymbol(pane);
     if (!sym) return;
     const body = await getJson(
       "/api/research/overlays?symbol=" + encodeURIComponent(sym) +
       "&timeframe=" + encodeURIComponent(pane.tf),
-      { sourceAction: "overlays", pane: paneId, timeframe: pane.tf }
+      Object.assign({
+        sourceAction: "overlays",
+        pane: paneId,
+        timeframe: pane.tf,
+      }, meta)
     );
+    if (meta.symbolClearGen != null && meta.symbolClearGen !== symbolClearGeneration(sym)) {
+      return;
+    }
     let nextOverlays = body.overlays || [];
     if (SC_HELPERS) {
       nextOverlays = SC_HELPERS.mergePaneOverlaysPreservingScannerCommon(
@@ -14344,8 +14434,27 @@
       const clearSym = (isMultiManualMode() && state.selectedPane && state.panes[state.selectedPane])
         ? paneSymbol(state.panes[state.selectedPane])
         : state.symbol;
-      applyWorkspace(await sendJson("/api/research/drawings/clear", "POST", { symbol: clearSym }));
-      await refreshOverlaysVisible();
+      if (!clearSym) return;
+      bustInflightOverlayGetsForSymbol(clearSym);
+      bumpSymbolClearGeneration(clearSym);
+      const rollback = applyOptimisticSymbolClear(clearSym);
+      try {
+        const body = await sendJson("/api/research/drawings/clear", "POST", { symbol: clearSym });
+        if (!body || body.success === false) {
+          rollbackOptimisticSymbolClear(rollback);
+          const msg = (body && (body.message || body.error)) || "Zeichnungen konnten nicht gelöscht werden";
+          setStatus("Löschen fehlgeschlagen: " + msg, "error");
+          return;
+        }
+        applyWorkspace(body);
+        await refreshOverlaysForSymbol(clearSym);
+        if (window.HlmHedgeManager && window.HlmHedgeManager.refresh) {
+          await window.HlmHedgeManager.refresh();
+        }
+      } catch (err) {
+        rollbackOptimisticSymbolClear(rollback);
+        setStatus("Löschen fehlgeschlagen: " + String(err.message || err), "error");
+      }
     });
     $("trpDrawColor").addEventListener("change", async function () {
       applyWorkspace(await sendJson("/api/research/drawings/style", "POST", { color: $("trpDrawColor").value }));

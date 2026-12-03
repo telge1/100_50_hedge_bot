@@ -276,6 +276,9 @@ def test_host_toolbar_bridge_table():
         assert tool in host
     assert "trpDelete" in page and "$(\"trpDelete\")" in host
     assert "trpClear" in page and "$(\"trpClear\")" in host
+    assert "applyOptimisticSymbolClear" in host
+    assert "refreshOverlaysForSymbol" in host
+    assert "rollbackOptimisticSymbolClear" in host
     assert "setTool(pair[0])" in host
     assert "chart.setInteractionMode(mode)" in host
     assert "function setInteractionMode" in trp
