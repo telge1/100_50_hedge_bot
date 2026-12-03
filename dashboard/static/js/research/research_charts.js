@@ -9873,8 +9873,18 @@
     data.pane_id = paneId;
     data.timeframe = pane.tf;
     data.symbol = paneSymbol(pane);
+    const plainHlinePoint = isPlainHlinePoint(data);
+    let hlineOptimistic = null;
+    if (plainHlinePoint) {
+      hlineOptimistic = applyOptimisticHlinePlacement(data.symbol, data.price);
+    }
     if (data.type === "point" || data.type === "hit" || data.type === "drag") {
       await awaitPendingToolSync();
+    }
+    if (plainHlinePoint && hlineOptimistic && toolMode() !== "hline") {
+      rollbackOptimisticHline(hlineOptimistic);
+      setStatus("Horizontale Linie: Werkzeug-Sync fehlgeschlagen", "error");
+      return;
     }
     if (data.type === "edit") {
       applyWorkspace(await sendJson("/api/research/drawings/event", "POST", data));
@@ -9916,11 +9926,6 @@
         return;
       }
       setStatus("LIVE Preview Drag fehlgeschlagen — Chart-Sync", "error");
-    }
-    const plainHlinePoint = isPlainHlinePoint(data);
-    let hlineOptimistic = null;
-    if (plainHlinePoint) {
-      hlineOptimistic = applyOptimisticHlinePlacement(data.symbol, data.price);
     }
     const wsBody = await sendJson("/api/research/drawings/event", "POST", data);
     if (
