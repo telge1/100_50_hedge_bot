@@ -52,8 +52,13 @@
     {
       "name": "orders_hlm_dev",
       "path": "/home/telgenbuescher/projects/orders_hlm_dev",
-      "git": false,
-      "env_var": "HLM_CANONICAL_POOLS_ROOT"
+      "git_worktree_of": "/home/telgenbuescher/projects/pools+ob+delta_bot",
+      "branch": "feature/hedge-line-manager-orders-v1",
+      "head": "f911d2ceb51626ac64336343fb4509b20cb98b9e",
+      "remote": "git@github.com:telge1/100_50_hedge_bot.git",
+      "remote_branch_head_verified": "f911d2ceb51626ac64336343fb4509b20cb98b9e",
+      "env_var": "HLM_CANONICAL_POOLS_ROOT",
+      "audit_json": "research/orders_hlm_production_imports_20261203.json"
     }
   ],
   "pythonpath_order": [
@@ -132,6 +137,18 @@
       "production_impact": "historical"
     }
   ],
+  "pools_ob_dirty_audit": "research/pools_ob_dirty_import_audit_20261203.json",
+  "local_data_backup": {
+    "path": "hedge_line_manager_v1/reports/recovery_checkpoints/production_full_recovery_20261203T114500Z/local_data_backup",
+    "readme": "local_data_backup/README.md",
+    "checksums_git": "local_data_backup/SHA256SUMS.txt",
+    "payload_files_on_disk_only": true,
+    "key_sha256": {
+      "drawings.json": "018620c84e705c3a5164c53d413b858f8652c8ff2d3dea7b9974a2bcf07f9a3c",
+      "indicator_settings.json": "1705c30ff61d0053ebd61ad7f9bf770d3fb59f9c7ebf95b8424cbe3668fafabc",
+      "research_overlay_flags.json": "see SHA256SUMS.txt"
+    }
+  },
   "checkpoint_bundle": "hedge_line_manager_v1/reports/recovery_checkpoints/production_full_recovery_20261203T114500Z",
   "operator_acceptance": [
     "pools_complete",

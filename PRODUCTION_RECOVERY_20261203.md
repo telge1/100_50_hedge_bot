@@ -215,9 +215,30 @@ Full steps: **`RECOVERY_RESTORE_20261203.md`**
 
 ---
 
-## 10. Known limitations
+## 10. Gap close (2026-12-03 final)
+
+### orders_hlm_dev
+
+- Git worktree of `pools+ob+delta_bot` @ **`f911d2ce`** (`feature/hedge-line-manager-orders-v1`), remote verified.
+- Production uses: `price_tick.py`, `reconcile.py` via `HLM_CANONICAL_POOLS_ROOT`; `config.py` / `credentials.py` via `POOLS_OB_DELTA_BOT_ROOT` (byte-identical at audit).
+- Detail: `research/orders_hlm_production_imports_20261203.json`
+- Local code mirror: `…/local_data_backup/orders_hlm_snapshot/` (on disk; not in Git payload).
+
+### pools+ob dirty tree
+
+- **Conclusion:** `:3000` does **not** import uncommitted pools dashboard deltas (`spread_recovery` shadows first on `PYTHONPATH`).
+- Detail: `research/pools_ob_dirty_import_audit_20261203.json`
+
+### Persistent data backup
+
+- Path: `hedge_line_manager_v1/reports/recovery_checkpoints/production_full_recovery_20261203T114500Z/local_data_backup/`
+- Git: `README.md` + `SHA256SUMS.txt` only (no drawing payloads on GitHub).
+- Restore steps: `local_data_backup/README.md`
+
+## 11. Known limitations
 
 - REAL armed on :3000 by design for upcoming test — recovery defaults should **strip** `hlm-live-p12-real-ready.conf` until operator acceptance.
-- pools+ob local dirty tree unrelated to verified production.
+- pools+ob local dirty tree unrelated to verified production (do not commit blindly).
 - ClickHouse and Bybit credentials remain operator-local.
 - Stash `p4a-temp` is documentation-only drift.
+- **Operator-local:** full `local_data_backup/*` file copies (restore from disk + SHA256SUMS).

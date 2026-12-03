@@ -1,0 +1,54 @@
+{
+  "checkpoint": "production_full_recovery_20261203",
+  "repo_path": "/home/telgenbuescher/projects/pools+ob+delta_bot",
+  "branch": "pools-ob-delta-bot",
+  "head": "3df7bbf21321ff4b8cb5cbdcf9f203b57889bb7d",
+  "remote_head_verified": "3df7bbf21321ff4b8cb5cbdcf9f203b57889bb7d",
+  "working_tree_dirty": true,
+  "production_pythonpath_precedence": "spread_recovery_hedge_short_dev before pools+ob+delta_bot",
+  "conclusion": "No production :3000 import depends on uncommitted pools+ob dashboard deltas",
+  "dirty_paths_audit": [
+    {
+      "path": "backtester/short/dashboard/research_charts/live_micro_lld_v2_ch_test/__init__.py",
+      "spread_recovery_shadows": true,
+      "sha256_pools_dirty": "bd06969c77dc64b828b3f359451c3eb546eae87f4f3bac25a8e5d9008e5e51c5",
+      "sha256_spread_used_by_prod": "2570b5e420b6aeae6946b93e97ad40478b2448c5248623c635875ae93b7ec2296a",
+      "prod_uses_dirty_file": false
+    },
+    {
+      "path": "backtester/short/dashboard/research_charts/multicoin_pd1_scope_v1.py",
+      "spread_recovery_shadows": true,
+      "sha256_match_between_trees": true,
+      "prod_uses_dirty_file": false
+    },
+    {
+      "path": "backtester/short/dashboard/research_charts/user_data/drawings.json",
+      "note": "Local dev data in pools worktree; production uses spread_recovery user_data",
+      "prod_uses_dirty_file": false
+    },
+    {
+      "path": "backtester/short/dashboard/research_charts/user_data/indicator_settings.json",
+      "prod_uses_dirty_file": false
+    },
+    {
+      "path": "backtester/short/dashboard/static/js/research/pd1_exact_origin_density_research_v1.js",
+      "sha256_match_between_trees": true,
+      "prod_uses_dirty_file": false
+    },
+    {
+      "path": "backtester/short/dashboard/static/js/research/research_charts.js",
+      "sha256_pools_dirty": "cf8e7d0640777e3a03a72b639904fa952b37933b66be6ef66b39984b7753c0be",
+      "sha256_spread_prod_802fb925": "e7c02edbb74147fbc62777b8278c20e42707c0f1ef35617bb5314bc781ef698e",
+      "prod_uses_dirty_file": false
+    },
+    {
+      "path": "results/phase_bt_d71_ema_comparison_v1/input_manifest.json",
+      "prod_uses_dirty_file": false,
+      "note": "Research artifact only"
+    }
+  ],
+  "manual_long_box_order_settings": {
+    "imported_from_pools_on_real_credential_scope": true,
+    "byte_identical_to_orders_hlm_dev_f911d2ce_at_audit": true
+  }
+}

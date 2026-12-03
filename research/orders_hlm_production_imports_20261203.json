@@ -1,0 +1,53 @@
+{
+  "checkpoint": "production_full_recovery_20261203",
+  "worktree_path": "/home/telgenbuescher/projects/orders_hlm_dev",
+  "git_worktree_of": "/home/telgenbuescher/projects/pools+ob+delta_bot",
+  "branch": "feature/hedge-line-manager-orders-v1",
+  "head": "f911d2ceb51626ac64336343fb4509b20cb98b9e",
+  "remote": "git@github.com:telge1/100_50_hedge_bot.git",
+  "remote_branch_head_verified": "f911d2ceb51626ac64336343fb4509b20cb98b9e",
+  "env_var": "HLM_CANONICAL_POOLS_ROOT",
+  "production_main_pid_at_audit": 2183445,
+  "runtime_import_map": [
+    {
+      "consumer": "dashboard/research_charts/hlm_dev_runtime_v1.py",
+      "scope": "canonical_research_import_scope",
+      "modules": [
+        "research/manual_long_box_live_sync_v1/order_settings/price_tick.py"
+      ],
+      "note": "Loaded via importlib from file path under HLM_CANONICAL_POOLS_ROOT"
+    },
+    {
+      "consumer": "dashboard/research_charts/hlm_live_real_execution_v1.py",
+      "scope": "canonical_research_import_scope",
+      "modules": [
+        "research/manual_long_box_live_sync_v1/order_settings/reconcile.py"
+      ]
+    },
+    {
+      "consumer": "dashboard/research_charts/hlm_live_real_execution_v1.py",
+      "scope": "manual_box_credentials_import_scope (POOLS_OB_DELTA_BOT_ROOT)",
+      "modules": [
+        "research/manual_long_box_live_sync_v1/order_settings/config.py",
+        "research/manual_long_box_live_sync_v1/order_settings/credentials.py"
+      ],
+      "note": "credentials.build_order_manager -> spread_recovery/dashboard/vendor core BybitOrderManager"
+    },
+    {
+      "consumer": "hlm_exit_trading_stop_v1.py (reference)",
+      "modules": ["bybit_order_manager patterns via orders tree"]
+    }
+  ],
+  "production_critical_files_sha256": {
+    "research/manual_long_box_live_sync_v1/order_settings/price_tick.py": "669fb3a5b8ed716435b4010b66f0b5bfd1ae98c10cd33671e95505de0ebeb93a",
+    "research/manual_long_box_live_sync_v1/order_settings/reconcile.py": "0e51151057b2b7e46310eb106cf9b5a1a275b347f93a839e19c8da4c4bed1801",
+    "research/manual_long_box_live_sync_v1/order_settings/exchange_adapter.py": "e7a7715c6759f009dad0f76eab3635635a0afdfe2a35618a4c6088c48d15cb53",
+    "research/manual_long_box_live_sync_v1/order_settings/order_controller.py": "4e70440bbd3f30dd8286a7871da70ce225ba908d3d7f8eddeae3dd3b2066e6a6",
+    "research/manual_long_box_live_sync_v1/order_settings/config.py": "4c0edf915d3358e6f0a8446a3d3446b03d8f03e46df314b847e34bef17bd3a56",
+    "research/manual_long_box_live_sync_v1/order_settings/credentials.py": "5b6312f2f28766826754e4bc297984e59a0f5b0cdf72e359118b3878582e2266"
+  },
+  "pools_ob_same_hashes_at_audit": true,
+  "pools_ob_head_for_compare": "3df7bbf21321ff4b8cb5cbdcf9f203b57889bb7d",
+  "restore_git": "git -C /path/to/pools+ob+delta_bot worktree add … feature/hedge-line-manager-orders-v1 && git checkout f911d2ce",
+  "local_filesystem_snapshot": "hedge_line_manager_v1/reports/recovery_checkpoints/production_full_recovery_20261203T114500Z/local_data_backup/orders_hlm_snapshot/"
+}

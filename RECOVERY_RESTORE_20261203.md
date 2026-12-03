@@ -31,7 +31,9 @@ git fetch origin && git checkout pools-ob-delta-bot && git pull --ff-only
 # Do not apply uncommitted local edits unless you know you need them
 ```
 
-**orders_hlm_dev:** restore from your filesystem backup; path must match `HLM_CANONICAL_POOLS_ROOT`.
+**orders_hlm_dev:** worktree @ `f911d2ce` on `feature/hedge-line-manager-orders-v1` (same remote as `100_50_hedge_bot`). Or restore `local_data_backup/orders_hlm_snapshot/` to `/home/telgenbuescher/projects/orders_hlm_dev/research/manual_long_box_live_sync_v1/order_settings/` after verifying SHA256.
+
+**Workspace / HLM JSON:** see `hedge_line_manager_v1/reports/recovery_checkpoints/production_full_recovery_20261203T114500Z/local_data_backup/README.md` (checksum file `SHA256SUMS.txt`).
 
 ## 2. Python environment
 
