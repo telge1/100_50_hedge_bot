@@ -3216,6 +3216,131 @@
     ].join("|");
   }
 
+  function isPlainHlinePoint(data) {
+    if (!data || data.type !== "point") return false;
+    if (data.price == null || Number.isNaN(Number(data.price))) return false;
+    const tool = state.workspace && state.workspace.tool;
+    return tool === "hline";
+  }
+
+  function drawingStyleForOptimistic(snapStyle) {
+    const ws = state.workspace || {};
+    const st = snapStyle || ws.style || {};
+    let color = st.color || "#d4dce8";
+    if (typeof color === "string" && !color.startsWith("#") && $("trpDrawColor")) {
+      color = $("trpDrawColor").value || color;
+    }
+    let width = st.width != null ? Number(st.width) : 1.5;
+    if (st.width == null && $("trpDrawWidth")) {
+      width = Number($("trpDrawWidth").value) || width;
+    }
+    return {
+      color: color,
+      line_style: "solid",
+      width: width,
+      opacity: 1,
+    };
+  }
+
+  function buildOptimisticHlineOverlay(drawingId, symbol, price, style) {
+    const px = Number(price);
+    return {
+      id: drawingId + ":line",
+      type: "line",
+      symbol: symbol,
+      timeframe_scope: "all",
+      visible: true,
+      z_order: 40,
+      metadata: {
+        source: "drawing",
+        drawing_id: drawingId,
+        drawing_type: "hline",
+        selected: true,
+        locked: false,
+        optimistic: true,
+      },
+      style: {
+        color: style.color,
+        line_style: style.line_style || "solid",
+        width: style.width,
+        opacity: style.opacity != null ? style.opacity : 1,
+      },
+      kind: "horizontal",
+      price: px,
+      timestamp: null,
+      start_timestamp: null,
+      start_price: null,
+      end_timestamp: null,
+      end_price: null,
+      label_text: String(px),
+      namespace: "USER_DRAWING",
+    };
+  }
+
+  function panesForSymbol(symbol) {
+    const sym = String(symbol || "").toUpperCase();
+    return visibleIds()
+      .map(function (pid) { return state.panes[pid]; })
+      .filter(function (p) { return p && String(paneSymbol(p) || "").toUpperCase() === sym; });
+  }
+
+  function mergeUserDrawingOverlay(pane, overlay) {
+    const list = (pane.pendingOverlays || []).slice();
+    const idx = list.findIndex(function (o) { return o && o.id === overlay.id; });
+    if (idx >= 0) list[idx] = overlay;
+    else list.push(overlay);
+    return list;
+  }
+
+  function applyOptimisticHlinePlacement(symbol, price) {
+    state._hlineOptSeq = (state._hlineOptSeq || 0) + 1;
+    const drawingId = "d-opt-" + Date.now() + "-" + state._hlineOptSeq;
+    const style = drawingStyleForOptimistic();
+    const overlay = buildOptimisticHlineOverlay(drawingId, symbol, price, style);
+    const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const panes = panesForSymbol(symbol);
+    panes.forEach(function (pane) {
+      syncOverlays(pane, mergeUserDrawingOverlay(pane, overlay));
+    });
+    return { drawingId: drawingId, symbol: symbol, price: price, panes: panes, t0: t0 };
+  }
+
+  function reconcileOptimisticHline(optimistic, selectedId, snapStyle) {
+    if (!optimistic || !selectedId) return;
+    const style = drawingStyleForOptimistic(snapStyle);
+    const finalOverlay = buildOptimisticHlineOverlay(selectedId, optimistic.symbol, optimistic.price, style);
+    delete finalOverlay.metadata.optimistic;
+    optimistic.panes.forEach(function (pane) {
+      let list = (pane.pendingOverlays || []).filter(function (o) {
+        if (!o || !o.metadata) return true;
+        return o.metadata.drawing_id !== optimistic.drawingId;
+      });
+      list = list.map(function (o) {
+        if (!o || !o.metadata || o.metadata.drawing_type !== "hline") return o;
+        if (o.metadata.drawing_id === selectedId) return o;
+        const meta = Object.assign({}, o.metadata, { selected: false });
+        return Object.assign({}, o, { metadata: meta });
+      });
+      list = list.filter(function (o) { return o && o.id !== finalOverlay.id; });
+      list.push(finalOverlay);
+      syncOverlays(pane, list);
+    });
+  }
+
+  function rollbackOptimisticHline(optimistic) {
+    if (!optimistic) return;
+    const oid = optimistic.drawingId + ":line";
+    optimistic.panes.forEach(function (pane) {
+      const list = (pane.pendingOverlays || []).filter(function (o) {
+        if (!o) return false;
+        if (o.id === oid) return false;
+        const did = o.metadata && o.metadata.drawing_id;
+        return did !== optimistic.drawingId;
+      });
+      syncOverlays(pane, list);
+    });
+  }
+
   function syncOverlays(pane, payloads) {
     const chart = api(pane);
     const list = payloads || [];
@@ -9726,6 +9851,11 @@
       }
       setStatus("LIVE Preview Drag fehlgeschlagen — Chart-Sync", "error");
     }
+    const plainHlinePoint = isPlainHlinePoint(data);
+    let hlineOptimistic = null;
+    if (plainHlinePoint) {
+      hlineOptimistic = applyOptimisticHlinePlacement(data.symbol, data.price);
+    }
     const wsBody = await sendJson("/api/research/drawings/event", "POST", data);
     if (
       isHlmExitDrag &&
@@ -9759,6 +9889,23 @@
       }
       return;
     }
+    if (plainHlinePoint) {
+      if (!wsBody || wsBody.success === false || !wsBody.selected_id) {
+        rollbackOptimisticHline(hlineOptimistic);
+        setStatus("Horizontale Linie: Speichern fehlgeschlagen", "error");
+        applyWorkspace(wsBody || {});
+        deactivateToolsLocal();
+        await pushInteractionMode();
+        return;
+      }
+      reconcileOptimisticHline(hlineOptimistic, wsBody.selected_id, wsBody.style);
+      if (window.__DRAWING_PERF_DEBUG && hlineOptimistic) {
+        try {
+          const t1 = typeof performance !== "undefined" ? performance.now() : Date.now();
+          console.info("[draw-perf] hline optimistic_ms", Math.round(t1 - hlineOptimistic.t0));
+        } catch (e) { /* ignore */ }
+      }
+    }
     applyWorkspace(wsBody);
     if (wsBody && wsBody.hlm) {
       cacheInstrumentFromPayload(wsBody.hlm);
@@ -9769,7 +9916,9 @@
     if (data.type !== "point" || (state.workspace && !state.workspace.pending)) {
       deactivateToolsLocal();
       await pushInteractionMode();
-      await refreshOverlaysVisible();
+      if (!plainHlinePoint) {
+        await refreshOverlaysVisible();
+      }
     } else {
       visibleIds().forEach(function (pid) {
         const chart = api(state.panes[pid]);
