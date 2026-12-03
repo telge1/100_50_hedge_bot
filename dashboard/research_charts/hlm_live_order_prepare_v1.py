@@ -29,6 +29,16 @@ def exchange_snapshot_for_preview(preview: dict[str, Any], body: dict[str, Any] 
         snap.variant = variant
         snap.adopt_existing_long = adopt_ok
         return snap
+    ref = preview.get("exchange_snapshot_ref")
+    if isinstance(ref, dict) and ref.get("long_qty") is not None:
+        snap = snapshot_from_dict(
+            {**ref, "data_source": ref.get("data_source") or "EXCHANGE"},
+            symbol=sym,
+            planned_q0=q0,
+        )
+        snap.variant = variant if variant else snap.variant
+        snap.adopt_existing_long = adopt_ok
+        return snap
     long_q = payload.get("mock_long_qty")
     short_q = payload.get("mock_short_qty")
     c25 = payload.get("mock_close_25_confirmed")

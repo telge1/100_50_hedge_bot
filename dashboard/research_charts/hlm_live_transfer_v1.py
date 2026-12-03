@@ -86,9 +86,17 @@ def prepare_live_preview(
     raw_setup = str(body.get("hedge_setup_id") or setup_id_for_symbol(sym) or f"hlm-{sym.lower()}")
     base_setup = raw_setup.replace("-live", "").replace("-manual-sim", "").strip()
     live_setup_id = live_setup_id_from_hedge(base_setup)
-    force = bool(body.get("force_refresh"))
 
+    from .hlm_live_real_session_v1 import real_session_active
+
+    if real_session_active(sym, live_setup_id):
+        raise HlmHedgeValidationError("real_session_active — SIM transfer blocked")
+
+    force_explicit = body.get("force_refresh")
+    force = bool(force_explicit) if force_explicit is not None else False
     existing = load_preview(sym, live_setup_id, root=preview_root)
+    if existing and force_explicit is None:
+        force = True
     if existing and not force:
         if str(existing.get("status")) == "PREVIEW" and int(existing.get("revision") or 0) >= 1:
             return {
@@ -198,11 +206,24 @@ def prepare_live_preview(
     }
 
     from .hlm_live_order_prepare_v1 import rebuild_order_preparation
-
-    rebuild_order_preparation(doc, body=body)
+    from .hlm_live_preview_sync_v1 import rebuild_body_from_exchange_ref
     from .hlm_live_readiness_v1 import refresh_preview_exchange_state
 
     refresh_preview_exchange_state(doc)
+    rb = dict(body or {})
+    rb.update(rebuild_body_from_exchange_ref(doc))
+    rebuild_order_preparation(doc, body=rb)
+    from .hlm_live_preview_sync_v1 import apply_sync_state, assess_preview_sync
+
+    apply_sync_state(doc, assess_preview_sync(session, doc, symbol=sym))
+    from .hlm_live_readiness_v1 import compute_preview_blockers
+
+    blk = compute_preview_blockers(doc)
+    doc["safety_blockers"] = blk["safety_blockers"]
+    doc["exchange_blockers"] = blk["exchange_blockers"]
+    doc["policy_blockers"] = blk["policy_blockers"]
+    doc["real_arm_blockers"] = blk["real_arm_blockers"]
+    doc["readiness_notes"] = blk["notes"]
     path = save_preview(doc, root=preview_root)
     out = {
         "ok": True,

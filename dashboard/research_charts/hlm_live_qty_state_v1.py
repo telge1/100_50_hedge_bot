@@ -35,6 +35,13 @@ class QtyResolution:
         }
 
 
+def _effective_q0(snap: LiveExchangeSnapshot) -> Decimal:
+    """P1C: adopted / Variant-B exchange long overrides SIM planned Q0 for hedge sizing."""
+    if snap.adopt_existing_long and snap.long_qty > 0:
+        return snap.long_qty
+    return snap.planned_q0
+
+
 def resolve_action_qty(
     *,
     hedge_action: str,
@@ -43,6 +50,7 @@ def resolve_action_qty(
 ) -> QtyResolution:
     step = qty_step(snap.symbol)
     q0 = snap.planned_q0
+    q0_eff = _effective_q0(snap)
     short = snap.effective_short_qty
     long = snap.long_qty
 
@@ -62,12 +70,13 @@ def resolve_action_qty(
             return QtyResolution(False, Decimal("0"), "hedge_open", error="no_confirmed_long")
         if short > 0:
             return QtyResolution(False, Decimal("0"), "hedge_open", error="short_already_open")
-        need = initial_hedge_qty(q0, step=step)
-        if long < q0:
+        need = initial_hedge_qty(q0_eff, step=step)
+        if long < q0_eff:
             need = min(need, initial_hedge_qty(long, step=step))
-        if need > initial_hedge_qty(q0, step=step):
+        if need > initial_hedge_qty(q0_eff, step=step):
             return QtyResolution(False, need, "hedge_open", error="exceeds_max_hedge", blockers=["MAX_HEDGE_50"])
-        return QtyResolution(True, need, "0.5*q0")
+        rule = "0.5*adopted_long" if snap.adopt_existing_long and q0_eff != q0 else "0.5*q0"
+        return QtyResolution(True, need, rule)
 
     if hedge_action == "re_hedge_50":
         if long <= 0:

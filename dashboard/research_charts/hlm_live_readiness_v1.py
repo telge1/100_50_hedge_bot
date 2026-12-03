@@ -214,6 +214,10 @@ def compute_preview_blockers(preview: dict[str, Any]) -> dict[str, Any]:
     real_arm_blockers: list[str] = []
     notes: list[str] = []
 
+    from .hlm_live_preview_sync_v1 import sync_blockers_from_preview
+
+    exchange_blockers.extend(sync_blockers_from_preview(preview))
+
     readiness = preview.get("readiness") or {}
     ds = str(readiness.get("data_source") or "")
     if ds == "UNAVAILABLE":

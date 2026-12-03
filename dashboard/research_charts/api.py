@@ -3341,7 +3341,7 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         from .hlm_live_service_v1 import live_get
 
         try:
-            return live_get({"symbol": symbol, "hedge_setup_id": hedge_setup_id})
+            return live_get({"symbol": symbol, "hedge_setup_id": hedge_setup_id}, session=get_workspace())
         except HlmLivePreviewDisabled as exc:
             return _error(403, "hlm_live_preview_disabled", str(exc))
         except HlmHedgeValidationError as exc:
@@ -3356,7 +3356,7 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         from .hlm_live_service_v1 import live_validate
 
         try:
-            return live_validate(body)
+            return live_validate(body, session=get_workspace())
         except HlmLivePreviewDisabled as exc:
             return _error(403, "hlm_live_preview_disabled", str(exc))
 

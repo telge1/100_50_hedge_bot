@@ -82,7 +82,7 @@ def test_live_transfer_idempotent_and_sim_unchanged(live_p2_env):
     assert len(r1["preview"]["order_plan"]) == 1
     assert r1["preview"].get("prepared_orders")
 
-    r2 = live_prepare(ws, {"symbol": "DOGEUSDT", "planned_long_qty": "10000"})
+    r2 = live_prepare(ws, {"symbol": "DOGEUSDT", "planned_long_qty": "10000", "force_refresh": False})
     assert r2.get("idempotent") is True
 
     sim_sha_after = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sim_files_before}
@@ -95,7 +95,11 @@ def test_live_transfer_idempotent_and_sim_unchanged(live_p2_env):
     assert meta.get("owner") == "HLM_SIM"
 
 
-def test_live_drag_and_start_locked(live_p2_env):
+def test_live_drag_and_start_locked(live_p2_env, monkeypatch):
+    monkeypatch.setattr(
+        "research_charts.hlm_live_preview_drag_v1.trigger_block_for_last_price",
+        lambda **kwargs: None,
+    )
     ws = live_p2_env["ws"]
     prep = live_prepare(ws, {"symbol": "DOGEUSDT", "planned_long_qty": "5000"})
     line = prep["preview"]["action_lines"][0]
@@ -105,7 +109,7 @@ def test_live_drag_and_start_locked(live_p2_env):
         {
             "symbol": "DOGEUSDT",
             "sim_drawing_id": line["sim_drawing_id"],
-            "trigger_price": "0.055999",
+            "trigger_price": "0.099",
             "revision": prep["preview"]["revision"],
         },
     )

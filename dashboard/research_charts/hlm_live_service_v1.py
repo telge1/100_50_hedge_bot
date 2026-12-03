@@ -75,8 +75,17 @@ def validate_preview_doc(preview: dict[str, Any] | None) -> dict[str, Any]:
     safety_blockers = list(preview.get("safety_blockers") or [])
     from .hlm_live_p6_real_gate_v1 import real_execution_armed
 
+    sync_st = (preview.get("sync_state") or {}).get("status")
+    if sync_st == "STALE":
+        if "PREVIEW_SIM_SYNC_STALE" not in exchange_blockers:
+            exchange_blockers = list(exchange_blockers) + ["PREVIEW_SIM_SYNC_STALE"]
+    elif sync_st in (None, "") and preview.get("action_lines"):
+        if "PREVIEW_SIM_SYNC_UNCHECKED" not in exchange_blockers:
+            exchange_blockers = list(exchange_blockers) + ["PREVIEW_SIM_SYNC_UNCHECKED"]
+
     ready_for_start = (
         structural_valid
+        and sync_st == "SYNCED"
         and not exchange_blockers
         and not policy_blockers
         and real_execution_armed()
@@ -98,6 +107,32 @@ def validate_preview_doc(preview: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def _finalize_preview_from_session(session: Any, preview: dict[str, Any], body: dict[str, Any] | None) -> None:
+    from .hlm_live_readiness_v1 import compute_preview_blockers, refresh_preview_exchange_state
+    from .hlm_live_order_prepare_v1 import rebuild_order_preparation
+    from .hlm_live_preview_sync_v1 import (
+        apply_sync_state,
+        assess_preview_sync,
+        rebuild_body_from_exchange_ref,
+    )
+
+    refresh_preview_exchange_state(preview)
+    rb = dict(body or {})
+    rb.update(rebuild_body_from_exchange_ref(preview))
+    rebuild_order_preparation(preview, body=rb)
+    sym = str(preview.get("symbol") or "").upper()
+    if session is not None:
+        apply_sync_state(preview, assess_preview_sync(session, preview, symbol=sym))
+    else:
+        preview.setdefault("sync_state", {"status": "SYNCED", "reasons": [], "checked_at": None})
+    blk = compute_preview_blockers(preview)
+    preview["safety_blockers"] = blk["safety_blockers"]
+    preview["exchange_blockers"] = blk["exchange_blockers"]
+    preview["policy_blockers"] = blk["policy_blockers"]
+    preview["real_arm_blockers"] = blk["real_arm_blockers"]
+    preview["readiness_notes"] = blk["notes"]
+
+
 def live_prepare(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     require_live_preview_enabled()
     assert_live_execution_locked()
@@ -105,19 +140,23 @@ def live_prepare(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     out = prepare_live_preview(session, body, preview_root=root)
     preview = out.get("preview")
     if preview:
-        from .hlm_live_readiness_v1 import refresh_preview_exchange_state
-
-        refresh_preview_exchange_state(preview)
-        from .hlm_live_order_prepare_v1 import rebuild_order_preparation
-
-        rebuild_order_preparation(preview, body=body)
-        save_preview(preview, root=root)
-        out["preview"] = preview
+        if out.get("idempotent"):
+            _finalize_preview_from_session(session, preview, body)
+            save_preview(preview, root=root)
         out["validation"] = validate_preview_doc(preview)
     return out
 
 
-def live_get(body: dict[str, Any]) -> dict[str, Any]:
+def _workspace_session_or_none() -> Any | None:
+    try:
+        from .workspace_session import get_workspace
+
+        return get_workspace()
+    except Exception:
+        return None
+
+
+def live_get(body: dict[str, Any], session: Any | None = None) -> dict[str, Any]:
     require_live_preview_enabled()
     sym = str(body.get("symbol") or "").upper()
     if not sym:
@@ -125,11 +164,8 @@ def live_get(body: dict[str, Any]) -> dict[str, Any]:
     sid = resolve_live_setup_id(body, sym)
     preview = load_preview(sym, sid, root=preview_root())
     if preview:
-        from .hlm_live_readiness_v1 import refresh_preview_exchange_state
-
-        refresh_preview_exchange_state(preview)
-        if not preview.get("prepared_orders"):
-            rebuild_order_preparation(preview, body={})
+        ws = session if session is not None else _workspace_session_or_none()
+        _finalize_preview_from_session(ws, preview, body)
         save_preview(preview, root=preview_root())
     validation = validate_preview_doc(preview)
     return {
@@ -142,17 +178,14 @@ def live_get(body: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def live_validate(body: dict[str, Any]) -> dict[str, Any]:
+def live_validate(body: dict[str, Any], session: Any | None = None) -> dict[str, Any]:
     require_live_preview_enabled()
     sym = str(body.get("symbol") or "").upper()
     sid = resolve_live_setup_id(body, sym)
     preview = load_preview(sym, sid, root=preview_root())
     if preview:
-        from .hlm_live_readiness_v1 import refresh_preview_exchange_state
-        from .hlm_live_order_prepare_v1 import rebuild_order_preparation
-
-        refresh_preview_exchange_state(preview)
-        rebuild_order_preparation(preview, body={})
+        ws = session if session is not None else _workspace_session_or_none()
+        _finalize_preview_from_session(ws, preview, body)
         save_preview(preview, root=preview_root())
     validation = validate_preview_doc(preview)
     return {"ok": True, "symbol": sym, "live_setup_id": sid, "preview": preview, **validation}
@@ -271,9 +304,15 @@ def live_start(body: dict[str, Any]) -> dict[str, Any]:
     sym = str(body.get("symbol") or "").upper()
     sid = resolve_live_setup_id(body, sym)
     preview = load_preview(sym, sid, root=preview_root())
+    ws = _workspace_session_or_none()
+    if preview and ws is not None:
+        _finalize_preview_from_session(ws, preview, body)
+        save_preview(preview, root=preview_root())
     validation = validate_preview_doc(preview)
+    if preview and (preview.get("sync_state") or {}).get("status") != "SYNCED":
+        validation = {**validation, "ready_for_start": False}
     plan = None
-    if preview and validation.get("valid"):
+    if preview and validation.get("valid") and validation.get("ready_for_start"):
         plan = HlmLiveRealBridge(symbol=sym, live_setup_id=sid, preview=preview).plan_start(body)
     try:
         assert_live_execution_locked()
@@ -281,7 +320,15 @@ def live_start(body: dict[str, Any]) -> dict[str, Any]:
         return start_real_blocked_payload(
             symbol=sym, setup_id=sid, preview_valid=validation["valid"], plan=plan
         ) | {"gate_error": str(exc)}
-    if real_execution_armed() and validation.get("valid"):
+    if not validation.get("ready_for_start"):
+        return start_real_blocked_payload(
+            symbol=sym, setup_id=sid, preview_valid=bool(validation.get("valid")), plan=plan
+        ) | {
+            "reason": "preview_not_ready_for_start",
+            "validation": validation,
+            "sync_state": (preview or {}).get("sync_state"),
+        }
+    if real_execution_armed() and validation.get("ready_for_start"):
         sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
         session_out = sess.execute_start(body=body)
         if session_out.get("ok"):
@@ -312,7 +359,7 @@ def live_status_payload() -> dict[str, Any]:
         "real_start_allowed": real_start_allowed,
         "exchange_writes": 0,
         "actual_exchange_writes": 0,
-        "status_tag": "HLM_CENTRAL_ENGINE_P1B_DEPLOY_PREFLIGHT_PASS",
+        "status_tag": "HLM_CENTRAL_ENGINE_P1C_PREVIEW_SYNC_READY_BROWSER_PENDING",
     }
 
 
