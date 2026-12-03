@@ -64,7 +64,9 @@ def prepare_main_long_open(
             return {"ok": False, "prepare_only": True, "error": err, "action": "main_long_open"}
         body["price"] = px
         body["timeInForce"] = "GTC"
-    link = hedge_line_order_link_id(live_setup_id, live_line_ref)
+    link = hedge_line_order_link_id(
+        live_setup_id, live_line_ref, hedge_action="main_long_open"
+    )
     return {
         "ok": True,
         "prepare_only": True,
@@ -117,7 +119,9 @@ def prepare_sell_stop_market_conditional(
         "reduceOnly": False,
         "closeOnTrigger": False,
     }
-    link = hedge_line_order_link_id(live_setup_id, live_line_ref)
+    link = hedge_line_order_link_id(
+        live_setup_id, live_line_ref, hedge_action=hedge_action
+    )
     return {
         "ok": True,
         "prepare_only": True,
@@ -182,7 +186,9 @@ def prepare_partial_short_close(
         endpoint = "POST /v5/position/trading-stop"
     else:
         return {"ok": False, "prepare_only": True, "error": "invalid_trigger_direction", "action": hedge_action}
-    link = hedge_line_order_link_id(live_setup_id, live_line_ref)
+    link = hedge_line_order_link_id(
+        live_setup_id, live_line_ref, hedge_action=hedge_action
+    )
     return {
         "ok": True,
         "prepare_only": True,

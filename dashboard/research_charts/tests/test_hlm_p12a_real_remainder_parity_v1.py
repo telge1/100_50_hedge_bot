@@ -90,6 +90,7 @@ def test_dl007_real_executor_closes_short_remainder(monkeypatch):
         accounting=acct,
         book=None,
         executor=executor,
+        session_doc={"entry_submit_status": "ORDER_CONFIRMED"},
     )
     assert out.get("setup_completed") is True
     assert out["dl007"]["status"] == "ARMED"

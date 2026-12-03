@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from .hlm_order_ownership_v1 import HLM_SETUP_PREFIX, order_belongs_to_setup
+from .hlm_order_ownership_v1 import HLM_SETUP_PREFIX, is_compact_hlm_order_link, order_belongs_to_setup
 
 
 def is_hlm_order_link(order_link_id: str | None) -> bool:
-    return str(order_link_id or "").strip().startswith(HLM_SETUP_PREFIX + ":")
+    link = str(order_link_id or "").strip()
+    return link.startswith(HLM_SETUP_PREFIX + ":") or is_compact_hlm_order_link(link)
 
 
 def hlm_cancel_candidates(

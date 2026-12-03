@@ -1009,14 +1009,28 @@
       const body = await sendJson("/api/research/hlm/live/start", "POST", payload);
       if (body.ok && body.real_session_active) {
         window.__HLM_REAL_SESSION_ACTIVE = true;
+        const est = body.entry_submit_status || "";
+        const wr = body.actual_exchange_writes || 0;
         if (window.__researchSetStatus) {
-          window.__researchSetStatus("REAL Session aktiv — Orders nur bei Armed-Flags", "ok");
+          window.__researchSetStatus(
+            "REAL aktiv · Entry " + (est || "—") + " · writes " + wr,
+            est === "DEFINITIVELY_REJECTED" ? "error" : "ok"
+          );
         }
         ensureRealPoll(sym);
         await refreshRealState(sym);
         return;
       }
-      if (body.blocked || body.success) {
+      if (body.blocked || !body.ok) {
+        const err = body.exchange_error || body.real_start_error || {};
+        const parts = [
+          body.message || body.reason || "START fehlgeschlagen",
+          body.entry_submit_status ? "status=" + body.entry_submit_status : "",
+          err.ret_msg || err.message || "",
+          "writes: " + (body.actual_exchange_writes || 0),
+        ].filter(Boolean);
+        if (window.__researchSetStatus) window.__researchSetStatus(parts.join(" · "), "error");
+      } else if (body.success) {
         const msg = (body.message || "START blocked") + " (writes: " + (body.actual_exchange_writes || 0) + ")";
         if (window.__researchSetStatus) window.__researchSetStatus(msg, "info");
       } else {

@@ -7,7 +7,8 @@ from typing import Any
 
 from . import hlm_dev_runtime_v1 as hlm_dev
 from .hlm_live_p6_real_gate_v1 import assert_p6_exchange_writes_forbidden, real_execution_armed
-from .hlm_order_ownership_v1 import order_belongs_to_setup
+from .hlm_live_entry_submit_v1 import sanitize_exchange_error
+from .hlm_order_ownership_v1 import BYBIT_ORDER_LINK_ID_MAX_LEN, order_belongs_to_setup
 
 
 def _load_order_manager():
@@ -67,6 +68,14 @@ class HlmLiveRealExecutor:
         link = str(prep.get("order_link_id") or "")
         if link and not order_belongs_to_setup(link, setup_id):
             return {"ok": False, "blocked": True, "reason": "foreign_order_link"}
+        if link and len(link) > BYBIT_ORDER_LINK_ID_MAX_LEN:
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": "order_link_id_too_long",
+                "order_link_id_len": len(link),
+                "order_link_id_max": BYBIT_ORDER_LINK_ID_MAX_LEN,
+            }
         body = dict(prep.get("body") or {})
         return {
             "ok": bool(prep.get("ok")),
@@ -99,6 +108,7 @@ class HlmLiveRealExecutor:
         placed: Any = None
         trigger_px = body.get("triggerPrice") or body.get("trigger_price")
         trig_dir = body.get("triggerDirection") or body.get("trigger_direction")
+        tif = str(body.get("timeInForce") or "GTC")
         if trigger_px is not None and hasattr(om, "place_limit_order"):
             from fixed_cycle_hedge_bot.order_manager import OrderPayload
 
@@ -117,6 +127,7 @@ class HlmLiveRealExecutor:
                     trigger_direction=int(trig_dir) if trig_dir is not None else None,
                     trigger_by=str(body.get("triggerBy") or "LastPrice"),
                     close_on_trigger=bool(body.get("closeOnTrigger")),
+                    time_in_force=tif,
                 )
             )
         elif order_type == "market" and hasattr(om, "place_market_order"):
@@ -142,25 +153,38 @@ class HlmLiveRealExecutor:
                     position_idx=position_idx,
                     order_link_id=req.get("order_link_id"),
                     reduce_only=bool(body.get("reduceOnly")),
+                    time_in_force=tif,
                 )
             )
         else:
             return {"ok": False, "error": "canonical_place_unavailable", "actual_exchange_writes": 0}
+        exchange_error = sanitize_exchange_error(getattr(om, "last_post_error", None))
         oid = None
         if isinstance(placed, dict):
-            oid = placed.get("orderId") or placed.get("order_id")
+            rid = placed.get("result") or {}
+            if isinstance(rid, dict):
+                oid = rid.get("orderId") or rid.get("order_id")
+            oid = oid or placed.get("orderId") or placed.get("order_id")
         confirm = _wait_for_order_terminal(
             om,
             symbol=symbol,
             order_id=str(oid) if oid else None,
             order_link_id=req.get("order_link_id"),
         )
-        return {
-            "ok": bool(placed) and confirm.get("ok"),
+        writes = 1 if placed else 0
+        ok_submit = bool(placed) and (confirm.get("ok") or writes > 0)
+        out: dict[str, Any] = {
+            "ok": ok_submit,
             "placed": placed,
             "confirm": confirm,
-            "actual_exchange_writes": 1 if placed else 0,
+            "request_body": body,
+            "actual_exchange_writes": writes,
         }
+        if exchange_error and writes <= 0:
+            out["exchange_error"] = exchange_error
+        elif not placed:
+            out["exchange_error"] = exchange_error or {"message": "exchange_create_failed"}
+        return out
 
     def cancel_setup_order(
         self,

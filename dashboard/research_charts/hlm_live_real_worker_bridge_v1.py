@@ -10,6 +10,7 @@ from decimal import Decimal
 from typing import Any
 
 from .hlm_combined_be_v1 import compute_combined_be
+from .hlm_live_entry_submit_v1 import entry_allows_dependent_orders
 from .hlm_live_p6_real_gate_v1 import real_execution_armed
 from .hlm_live_real_audit_v1 import append_audit_event
 from .hlm_live_real_exit_sync_v1 import sync_dynamic_exits_to_real_exchange
@@ -100,6 +101,7 @@ def process_real_worker_tick(
     """Drain WS queue → worker → accounting → dynamic exits (when armed)."""
     sym = symbol.upper()
     base = setup_id.replace("-live", "")
+    sess_doc = load_real_session(sym, live_setup_id) or {}
     if not real_session_active(sym, live_setup_id):
         return {"ok": False, "reason": "no_real_session", "actual_exchange_writes": 0}
     _start_ws_listener_if_needed()
@@ -117,7 +119,17 @@ def process_real_worker_tick(
     exit_sync = None
     writes = 0
     deferred = None
-    if real_execution_armed() and accounting:
+    from .hlm_live_gate_v1 import mock_execution_enabled
+
+    if mock_execution_enabled():
+        allow_dependent = True
+    else:
+        allow_dependent = entry_allows_dependent_orders(
+            sess_doc.get("entry_submit_status"),
+            adopt=bool(sess_doc.get("entry_adopted")),
+            long_qty=accounting.long_qty if accounting else 0,
+        )
+    if real_execution_armed() and accounting and allow_dependent:
         from .hlm_live_real_session_v1 import HlmLiveRealSession
         from .hlm_live_store_v1 import resolve_live_preview_dir
         from .hlm_manual_sim_lab_v1 import sim_hedge_close_25_confirmed_in_cycle
@@ -167,7 +179,7 @@ def process_real_worker_tick(
             },
         )
     initial_tp_completion = None
-    if accounting:
+    if accounting and allow_dependent:
         from .hlm_exit_remainder_apply_v1 import reconcile_initial_long_tp_setup_completion
 
         initial_tp_completion = reconcile_initial_long_tp_setup_completion(
@@ -176,6 +188,7 @@ def process_real_worker_tick(
             accounting=accounting,
             executor=executor,
             ws_confirmed_final=bool(results),
+            session_doc=sess_doc,
         )
         writes += int(initial_tp_completion.get("actual_exchange_writes") or 0)
     doc = load_real_session(sym, live_setup_id) or {"symbol": sym, "live_setup_id": live_setup_id}

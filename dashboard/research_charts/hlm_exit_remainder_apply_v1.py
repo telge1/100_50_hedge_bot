@@ -30,6 +30,20 @@ def apply_dl007_remainder_on_mock_book(
     return {"ok": False, "reason": "unsupported_close_plan"}
 
 
+def _exit_state_for_real(hedge_setup_id: str, *, symbol: str, executor: Any | None) -> HlmExitLevelState | None:
+    from dataclasses import replace
+
+    state = load_exit_state(hedge_setup_id, symbol=symbol)
+    if executor is None:
+        return state
+    from .hlm_exit_state_v1 import _load_all, _key
+
+    row = _load_all().get(_key(hedge_setup_id)) or {}
+    if row.get("exit_status") == "SIMULATION" and state is not None:
+        return replace(state, setup_completed=False, deferred_disabled=False)
+    return state
+
+
 def reconcile_initial_long_tp_setup_completion(
     *,
     symbol: str,
@@ -39,6 +53,7 @@ def reconcile_initial_long_tp_setup_completion(
     executor: Any | None = None,
     ws_confirmed_final: bool = True,
     reference_price: Decimal | None = None,
+    session_doc: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     Initial-TP phase: long flat → cancel setup hedges, DL-007 short remainder, mark setup completed.
@@ -50,7 +65,7 @@ def reconcile_initial_long_tp_setup_completion(
     if accounting is None:
         out["skipped"] = "no_accounting"
         return out
-    state = load_exit_state(base, symbol=sym)
+    state = _exit_state_for_real(base, symbol=sym, executor=executor)
     if state and state.setup_completed:
         out["skipped"] = "already_completed"
         return out
@@ -60,6 +75,15 @@ def reconcile_initial_long_tp_setup_completion(
     if accounting.long_qty > 0:
         out["skipped"] = "long_still_open"
         return out
+    sess = session_doc or {}
+    entry_status = sess.get("entry_submit_status")
+    if executor is not None and accounting.long_qty <= 0:
+        if entry_status == "DEFINITIVELY_REJECTED":
+            out["skipped"] = "no_confirmed_entry"
+            return out
+        if entry_status in ("SUBMIT_PENDING", "EXCHANGE_ACCEPTED", "UNKNOWN_RECONCILIATION_REQUIRED"):
+            out["skipped"] = "pending_entry"
+            return out
 
     if book is not None:
         from .hlm_live_mock_initial_tp_v1 import cancel_open_hedge_orders

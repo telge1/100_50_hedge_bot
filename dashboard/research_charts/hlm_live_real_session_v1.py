@@ -17,7 +17,13 @@ from .hlm_live_real_execution_v1 import HlmLiveRealExecutor
 from .hlm_live_real_store_v1 import load_real_session, save_real_session
 from .hlm_live_store_v1 import load_preview, save_preview
 from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF, run_deferred_submissions
+from .hlm_live_entry_submit_v1 import (
+    classify_entry_submit,
+    entry_allows_live_session,
+    sanitize_exchange_error,
+)
 from .hlm_live_worker_queue_v1 import serialized_setup
+from .hlm_exit_state_v1 import init_real_exit_state_from_preview
 
 
 def _user_confirmed_adopt(body: dict[str, Any] | None) -> bool:
@@ -187,6 +193,9 @@ class HlmLiveRealSession:
                         "reason": "invalid_limit_price",
                         "actual_exchange_writes": 0,
                     }
+            entry_submit_status = None
+            entry_skip = adopt or snap.long_qty > 0 or q0 <= 0
+            entry_exchange_error = None
             if not adopt and snap.long_qty <= 0 and q0 > 0:
                 lim = strat.get("limit_price")
                 prep = prepare_main_long_open(
@@ -201,8 +210,13 @@ class HlmLiveRealSession:
                 if prep.get("ok"):
                     out = self.executor.submit_prepared_order(prep, symbol=self.symbol, setup_id=self.base_setup_id)
                     writes += int(out.get("actual_exchange_writes") or 0)
-                    oid = (out.get("confirm") or {}).get("order_id")
-                    if oid or prep.get("order_link_id"):
+                    confirm = out.get("confirm") or {}
+                    oid = confirm.get("order_id")
+                    entry_submit_status = classify_entry_submit(
+                        submit_out=out, adopt_existing_long=False, skip_entry=False
+                    )
+                    entry_exchange_error = out.get("exchange_error")
+                    if oid or (writes > 0 and prep.get("order_link_id")):
                         self._order_map[LIVE_ENTRY_REF] = {
                             "order_id": str(oid or ""),
                             "order_link_id": str(prep.get("order_link_id") or ""),
@@ -213,10 +227,15 @@ class HlmLiveRealSession:
                         order_link_id=prep.get("order_link_id"),
                         order_id=oid,
                         order_params=prep.get("body"),
-                        exchange_confirm=out.get("confirm"),
+                        exchange_confirm=confirm,
+                        exchange_error=entry_exchange_error,
+                        entry_submit_status=entry_submit_status,
                         actual_exchange_writes=writes,
                     )
                     placed.append(out)
+                else:
+                    entry_submit_status = "DEFINITIVELY_REJECTED"
+                    entry_exchange_error = {"message": str(prep.get("error") or "prepare_failed")}
             elif adopt:
                 self._audit(
                     "adopt_existing_long",
@@ -224,27 +243,52 @@ class HlmLiveRealSession:
                     positions=snap.to_dict(),
                     planned_long_qty=strat.get("planned_long_qty"),
                 )
-            self.preview["real_session_active"] = True
-            from .hlm_live_real_worker_bridge_v1 import get_engine
+            session_live = entry_allows_live_session(entry_submit_status, adopt=adopt)
+            if session_live:
+                init_real_exit_state_from_preview(self.preview)
+            if session_live:
+                from .hlm_live_real_worker_bridge_v1 import get_engine
 
-            get_engine(symbol=self.symbol, setup_id=self.live_setup_id)
+                get_engine(symbol=self.symbol, setup_id=self.live_setup_id)
             doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
             doc["entry_cancelled"] = False
             doc["disabled_line_refs"] = list(doc.get("disabled_line_refs") or [])
+            doc["setup_completed"] = False
+            doc["deferred_disabled"] = False
+            if entry_submit_status:
+                doc["entry_submit_status"] = entry_submit_status
+            if entry_exchange_error:
+                doc["exchange_error"] = sanitize_exchange_error(entry_exchange_error)
             save_real_session(
                 {
                     **doc,
                     "symbol": self.symbol,
                     "live_setup_id": self.live_setup_id,
                     "order_map": self._order_map,
-                    "real_session_active": True,
+                    "real_session_active": session_live,
                 },
                 root=self.exec_root,
             )
-            self._persist(real_session_active=True)
+            self.preview["real_session_active"] = session_live
+            self._persist(real_session_active=session_live)
+            if not session_live and not entry_skip:
+                return {
+                    "ok": False,
+                    "blocked": True,
+                    "reason": "entry_submit_failed",
+                    "entry_submit_status": entry_submit_status,
+                    "exchange_error": sanitize_exchange_error(entry_exchange_error),
+                    "real_session_active": False,
+                    "adopt_existing_long": adopt,
+                    "placed_orders": placed,
+                    "exchange_snapshot": snap.to_dict(),
+                    "actual_exchange_writes": writes,
+                }
             return {
                 "ok": True,
-                "real_session_active": True,
+                "real_session_active": session_live,
+                "entry_submit_status": entry_submit_status,
+                "exchange_error": sanitize_exchange_error(entry_exchange_error),
                 "adopt_existing_long": adopt,
                 "placed_orders": placed,
                 "exchange_snapshot": snap.to_dict(),

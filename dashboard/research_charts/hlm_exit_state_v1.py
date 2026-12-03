@@ -11,6 +11,7 @@ from typing import Any
 from . import hlm_dev_runtime_v1 as hlm_dev
 
 _EXIT_STATUS_SIMULATION = "SIMULATION"
+_EXIT_STATUS_REAL = "REAL"
 
 
 def _state_path() -> Path:
@@ -112,6 +113,35 @@ def delete_exit_states_for_symbol(symbol: str) -> int:
     if removed:
         _save_all(data)
     return removed
+
+
+def init_real_exit_state_from_preview(preview: dict[str, Any]) -> HlmExitLevelState | None:
+    """REAL Variant A: fresh exit lifecycle (does not inherit SIM setup_completed)."""
+    strat = preview.get("strategy") or {}
+    tp = strat.get("initial_long_tp_price")
+    if tp in (None, ""):
+        return None
+    hedge_setup_id = str(preview.get("hedge_setup_id") or "").replace("-live", "")
+    symbol = str(preview.get("symbol") or "").upper()
+    if not hedge_setup_id or not symbol:
+        return None
+    state = HlmExitLevelState(
+        hedge_setup_id=hedge_setup_id,
+        symbol=symbol,
+        long_tp_price=Decimal(str(tp)),
+        short_sl_price=None,
+        applied_revision=str(preview.get("revision") or "") or None,
+        initial_long_tp_price=Decimal(str(tp)),
+        dynamic_exits_armed=False,
+        setup_completed=False,
+        deferred_disabled=False,
+    )
+    data = _load_all()
+    row = state.to_dict()
+    row["exit_status"] = _EXIT_STATUS_REAL
+    data[_key(hedge_setup_id)] = row
+    _save_all(data)
+    return state
 
 
 def delete_exit_state(hedge_setup_id: str, *, symbol: str | None = None) -> bool:
