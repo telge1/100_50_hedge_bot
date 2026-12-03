@@ -3338,6 +3338,41 @@
     return list;
   }
 
+  function isInFlightOptimisticHlineOverlay(o) {
+    if (!o || o.namespace !== "USER_DRAWING") return false;
+    const meta = o.metadata || {};
+    if (meta.drawing_type !== "hline") return false;
+    if (meta.optimistic) return true;
+    const oid = String(o.id || "");
+    const did = String(meta.drawing_id || "");
+    if (oid.indexOf("d-opt-") === 0 && did && did.indexOf("d-opt-") !== 0) {
+      return true;
+    }
+    return oid.indexOf("d-opt-") === 0 && did.indexOf("d-opt-") === 0;
+  }
+
+  function serverOverlayHasDrawingId(list, drawingId) {
+    if (!drawingId) return false;
+    return (list || []).some(function (o) {
+      if (!o) return false;
+      const did = o.metadata && o.metadata.drawing_id;
+      return did === drawingId || o.id === drawingId + ":line";
+    });
+  }
+
+  function mergeOverlaysKeepingInFlightHlines(serverMerged, previousPending) {
+    const base = (serverMerged || []).slice();
+    const prev = previousPending || [];
+    prev.forEach(function (o) {
+      if (!isInFlightOptimisticHlineOverlay(o)) return;
+      const did = o.metadata && o.metadata.drawing_id;
+      if (did && serverOverlayHasDrawingId(base, did)) return;
+      if (o.id && base.some(function (b) { return b && b.id === o.id; })) return;
+      base.push(o);
+    });
+    return base;
+  }
+
   function applyOptimisticHlinePlacement(symbol, price) {
     state._hlineOptSeq = (state._hlineOptSeq || 0) + 1;
     const drawingId = "d-opt-" + Date.now() + "-" + state._hlineOptSeq;
@@ -3354,21 +3389,32 @@
   function reconcileOptimisticHline(optimistic, selectedId, snapStyle) {
     if (!optimistic || !selectedId) return;
     const style = drawingStyleForOptimistic(snapStyle);
-    const finalOverlay = buildOptimisticHlineOverlay(selectedId, optimistic.symbol, optimistic.price, style);
-    delete finalOverlay.metadata.optimistic;
+    const optOverlayId = optimistic.drawingId + ":line";
     optimistic.panes.forEach(function (pane) {
-      let list = (pane.pendingOverlays || []).filter(function (o) {
-        if (!o || !o.metadata) return true;
-        return o.metadata.drawing_id !== optimistic.drawingId;
+      let list = (pane.pendingOverlays || []).map(function (o) {
+        if (!o) return o;
+        if (o.id === optOverlayId) {
+          const meta = Object.assign({}, o.metadata, {
+            drawing_id: selectedId,
+            selected: true,
+            optimistic: false,
+          });
+          return Object.assign({}, o, {
+            metadata: meta,
+            style: {
+              color: style.color,
+              line_style: style.line_style || "solid",
+              width: style.width,
+              opacity: style.opacity != null ? style.opacity : 1,
+            },
+          });
+        }
+        if (o.metadata && o.metadata.drawing_type === "hline" && o.metadata.drawing_id !== selectedId) {
+          const meta = Object.assign({}, o.metadata, { selected: false });
+          return Object.assign({}, o, { metadata: meta });
+        }
+        return o;
       });
-      list = list.map(function (o) {
-        if (!o || !o.metadata || o.metadata.drawing_type !== "hline") return o;
-        if (o.metadata.drawing_id === selectedId) return o;
-        const meta = Object.assign({}, o.metadata, { selected: false });
-        return Object.assign({}, o, { metadata: meta });
-      });
-      list = list.filter(function (o) { return o && o.id !== finalOverlay.id; });
-      list.push(finalOverlay);
       syncOverlays(pane, list);
     });
   }
@@ -10535,18 +10581,21 @@
     pane.pendingLldEma = packed.lld_ema || (packed.liquidity && packed.liquidity.ema) || {
       fast: [], slow: [], fast_visible: false, slow_visible: false,
     };
-    pane.pendingOverlays = SC_HELPERS
-      ? SC_HELPERS.mergePaneOverlaysPreservingScannerCommon(
-        packed.overlays || [],
-        pane.pendingOverlays || [],
-        scannerPoolsCommonEnabled(),
-        causalLldLandscapeEnabled(),
-        liveMicroLldV2Enabled(),
-        liveMicroLldV2ChTestEnabled(),
-        historicalLmv2PoolsEnabled() && !exactOriginDensityEnabled(),
-        exactOriginDensityEnabled()
-      )
-      : packed.overlays || [];
+    pane.pendingOverlays = mergeOverlaysKeepingInFlightHlines(
+      SC_HELPERS
+        ? SC_HELPERS.mergePaneOverlaysPreservingScannerCommon(
+          packed.overlays || [],
+          pane.pendingOverlays || [],
+          scannerPoolsCommonEnabled(),
+          causalLldLandscapeEnabled(),
+          liveMicroLldV2Enabled(),
+          liveMicroLldV2ChTestEnabled(),
+          historicalLmv2PoolsEnabled() && !exactOriginDensityEnabled(),
+          exactOriginDensityEnabled()
+        )
+        : packed.overlays || [],
+      pane.pendingOverlays || []
+    );
     const symEl = pane.el.querySelector(".trp-pane-symbol");
     if (symEl && symEl.tagName !== "SELECT") symEl.textContent = packed.symbol || state.symbol;
     if (skipCandles) updatePaneLoadStatusFromBundle(pane, packed, skipCandles);
@@ -11083,6 +11132,7 @@
         exactOriginEnabledForPane(pane)
       );
     }
+    nextOverlays = mergeOverlaysKeepingInFlightHlines(nextOverlays, pane.pendingOverlays || []);
     syncOverlays(pane, nextOverlays);
     if (
       exactOriginEnabledForPane(pane) &&
