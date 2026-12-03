@@ -89,27 +89,28 @@ def preview_drag_update_price(
         snap=snap,
         existing_order=body.get("existing_order") if isinstance(body.get("existing_order"), dict) else None,
     )
-    from .hlm_live_preview_sync_v1 import (
-        apply_sync_state,
-        assess_preview_sync,
-        rebuild_body_from_exchange_ref,
-        sync_chart_hedge_hline_price,
-    )
-    from .hlm_live_readiness_v1 import compute_preview_blockers, refresh_preview_exchange_state
+    from .hlm_live_preview_sync_v1 import rebuild_body_from_exchange_ref, sync_chart_hedge_hline_price
+    from .hlm_live_finalize_v1 import FINALIZE_SYNC, finalize_preview_from_session
+    from .hlm_live_real_session_v1 import real_session_active
+    from .hlm_live_sync_coordinator_v1 import schedule_full_validate
 
     chart_sync = sync_chart_hedge_hline_price(
         session, drawing_id=sim_id, symbol=sym, price_exchange=px_ex
     )
     rb = dict(body or {})
     rb.update(rebuild_body_from_exchange_ref(preview))
-    refresh_preview_exchange_state(preview)
-    rebuild_order_preparation(preview, body=rb)
-    apply_sync_state(preview, assess_preview_sync(session, preview, symbol=sym))
-    blk = compute_preview_blockers(preview)
-    preview["safety_blockers"] = blk["safety_blockers"]
-    preview["exchange_blockers"] = blk["exchange_blockers"]
-    preview["policy_blockers"] = blk["policy_blockers"]
-    preview["real_arm_blockers"] = blk["real_arm_blockers"]
+    sid = str(preview.get("live_setup_id") or "")
+    if real_session_active(sym, sid):
+        from .hlm_live_finalize_v1 import FINALIZE_FULL
+
+        finalize_preview_from_session(session, preview, rb, FINALIZE_FULL, use_exchange_cache=False)
+    else:
+        finalize_preview_from_session(session, preview, rb, FINALIZE_SYNC)
+
+        def _ws() -> Any:
+            return session
+
+        schedule_full_validate(sym, live_setup_id=sid, workspace_getter=_ws, reason="preview_drag")
     preview["last_drag_cr_plan"] = cr_plan
     preview["chart_line_unified"] = {
         "drawing_id": sim_id,

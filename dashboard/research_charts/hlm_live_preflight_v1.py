@@ -277,10 +277,27 @@ def _wallet_available_usdt(wallet: dict[str, Any] | None) -> str | None:
     return None
 
 
-def build_real_preflight(*, symbol: str, planned_long_qty: str | None = None) -> dict[str, Any]:
+def build_real_preflight(
+    *,
+    symbol: str,
+    planned_long_qty: str | None = None,
+    exchange_bundle: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     sym = symbol.upper()
-    meta = get_instrument_meta(sym, allow_fetch=True)
-    ref_price = fetch_linear_last_price_public(sym)
+    meta: dict[str, Any] | None = None
+    ref_price: Decimal | None = None
+    if exchange_bundle is not None:
+        meta = exchange_bundle.get("instrument_meta")
+        ref = exchange_bundle.get("reference_price")
+        if ref is not None:
+            try:
+                ref_price = Decimal(str(ref))
+            except Exception:
+                ref_price = None
+    if meta is None:
+        meta = get_instrument_meta(sym, allow_fetch=exchange_bundle is None)
+    if ref_price is None:
+        ref_price = fetch_linear_last_price_public(sym)
     out: dict[str, Any] = {
         "ok": True,
         "symbol": sym,
@@ -314,19 +331,25 @@ def build_real_preflight(*, symbol: str, planned_long_qty: str | None = None) ->
         out["private_read"] = private_read_status()
     except HlmPrivateReadBlocked as exc:
         out["blockers"].append(f"private_read:{exc}")
-    try:
-        out["positions"] = fetch_positions(sym)
-    except HlmPrivateReadBlocked:
-        pass
-    try:
-        out["open_orders"] = fetch_open_orders(sym)
-    except HlmPrivateReadBlocked:
-        pass
-    try:
-        out["wallet"] = fetch_wallet_balance()
+    if exchange_bundle is not None:
+        out["positions"] = exchange_bundle.get("positions")
+        out["open_orders"] = exchange_bundle.get("open_orders")
+        out["wallet"] = exchange_bundle.get("wallet")
         out["available_margin_usdt"] = _wallet_available_usdt(out["wallet"])
-    except HlmPrivateReadBlocked:
-        pass
+    else:
+        try:
+            out["positions"] = fetch_positions(sym)
+        except HlmPrivateReadBlocked:
+            pass
+        try:
+            out["open_orders"] = fetch_open_orders(sym)
+        except HlmPrivateReadBlocked:
+            pass
+        try:
+            out["wallet"] = fetch_wallet_balance()
+            out["available_margin_usdt"] = _wallet_available_usdt(out["wallet"])
+        except HlmPrivateReadBlocked:
+            pass
     if isinstance(out.get("open_orders"), dict) and out["open_orders"].get("ok"):
         orders = out["open_orders"].get("orders") or []
         out["open_orders_count"] = len(orders)

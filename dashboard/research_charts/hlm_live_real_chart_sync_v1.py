@@ -46,19 +46,21 @@ def merge_drawing_assign_into_preview(
         trigger_price=format(px, "f"),
         trigger_direction=str(trigger_direction or meta.get("trigger_direction") or "down"),
     )
-    from .hlm_live_order_prepare_v1 import rebuild_order_preparation
-    from .hlm_live_preview_sync_v1 import apply_sync_state, assess_preview_sync, rebuild_body_from_exchange_ref
-    from .hlm_live_readiness_v1 import compute_preview_blockers, refresh_preview_exchange_state
+    from .hlm_live_finalize_v1 import FINALIZE_SYNC, finalize_preview_from_session
+    from .hlm_live_sync_coordinator_v1 import schedule_full_validate
 
-    refresh_preview_exchange_state(preview)
-    rebuild_order_preparation(preview, body=rebuild_body_from_exchange_ref(preview))
-    apply_sync_state(preview, assess_preview_sync(workspace, preview, symbol=sym))
-    blk = compute_preview_blockers(preview)
-    preview["safety_blockers"] = blk["safety_blockers"]
-    preview["exchange_blockers"] = blk["exchange_blockers"]
-    preview["policy_blockers"] = blk["policy_blockers"]
-    preview["real_arm_blockers"] = blk["real_arm_blockers"]
+    finalize_preview_from_session(workspace, preview, {"symbol": sym}, FINALIZE_SYNC)
     save_preview(preview, root=preview_root)
+
+    def _ws() -> Any:
+        return workspace
+
+    schedule_full_validate(
+        sym,
+        live_setup_id=live_setup_id,
+        workspace_getter=_ws,
+        reason="chart_assign",
+    )
     return out
 
 

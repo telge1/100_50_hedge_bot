@@ -33,6 +33,11 @@
     return document.getElementById(id);
   }
 
+  var _hlmPreviewInflight = null;
+  var _hlmPreviewInflightSym = "";
+  var _hlmPreviewDebounceTimer = null;
+  var _hlmPreviewRevision = {};
+
   function hlmAssignLog(step, detail) {
     if (!window.__HLM_ASSIGN_DEBUG) return;
     try {
@@ -40,6 +45,15 @@
     } catch (e) {
       /* ignore */
     }
+  }
+
+  function hlmAssignPerf(step, detail) {
+    try {
+      console.info("[hlm-assign-perf] " + step, detail || "");
+    } catch (e) {
+      /* ignore */
+    }
+    hlmAssignLog(step, detail);
   }
 
   function reportHlmFailure(prefix, body, httpStatus) {
@@ -447,7 +461,32 @@
     const panel = $("hlmManagerPanel");
     if (!panel || panel.hidden) return;
     void refresh(sym);
-    void refreshLivePreview(sym);
+    void refreshLivePreview(sym, { finalize: "light" });
+  }
+
+  function schedulePreviewExchangeSync(sym, reason) {
+    if (!livePreviewEnabled()) return;
+    clearTimeout(_hlmPreviewDebounceTimer);
+    _hlmPreviewDebounceTimer = setTimeout(function () {
+      sendJson("/api/research/hlm/live/preview/sync", "POST", { symbol: sym || focusSymbol() })
+        .then(function (body) {
+          if (!body || body.ok === false) {
+            reportHlmFailure("LIVE Preview Sync", body || { message: "sync failed" }, body && body.http_status);
+            return;
+          }
+          const rev = body.preview && body.preview.revision;
+          const symU = String(body.symbol || sym || focusSymbol()).toUpperCase();
+          if (rev != null && _hlmPreviewRevision[symU] != null && rev < _hlmPreviewRevision[symU]) {
+            return;
+          }
+          if (rev != null) _hlmPreviewRevision[symU] = rev;
+          hlmAssignPerf("preview_synced", { symbol: symU, revision: rev, exchange_sync: body.exchange_sync });
+          renderLivePreviewState(body);
+        })
+        .catch(function (err) {
+          reportHlmFailure("LIVE Preview Sync", { message: String(err) });
+        });
+    }, 480);
   }
 
   async function handleAssign(blob) {
@@ -463,36 +502,57 @@
       hedge_action: payload.hedge_action,
       trigger_direction: payload.trigger_direction || null,
     };
+    const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+    hlmAssignPerf("dropdown_selected", { t0: t0, drawing_id: req.drawing_id, hedge_action: req.hedge_action });
+    const rollback =
+      typeof window.__researchApplyOptimisticHlmAssign === "function"
+        ? window.__researchApplyOptimisticHlmAssign(req)
+        : null;
+    hlmAssignPerf("visual_applied", {
+      ms: (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0,
+      pending: true,
+    });
     hlmAssignLog("request", req);
+  try {
     const body = await sendJson("/api/research/hlm/hedge/assign", "POST", req);
     hlmAssignLog("response", body);
     if (!body || body.success === false) {
+      if (rollback) rollback();
       reportHlmFailure("Hedge-Zuweisung", body, body && body.http_status);
       return;
     }
+    hlmAssignPerf("assign_confirmed", {
+      ms: (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0,
+      request_id: body.hlm_assign_perf && body.hlm_assign_perf.request_id,
+    });
     if (body && window.__researchApplyWorkspace) window.__researchApplyWorkspace(body);
     if (body && body.hlm) {
       renderPanel(body.hlm);
       hlmAssignLog("persistence", { lines: (body.hlm.lines || []).length });
     }
-    if (typeof window.__researchRefreshOverlays === "function") {
-      await window.__researchRefreshOverlays();
-      hlmAssignLog("overlay-refresh", "ok");
-    }
+    const sym = body.hlm && body.hlm.symbol ? body.hlm.symbol : focusSymbol();
     const panel = $("hlmManagerPanel");
-    if (panel && !panel.hidden) {
-      await refresh(body.hlm && body.hlm.symbol ? body.hlm.symbol : focusSymbol());
-    }
+    if (panel && !panel.hidden) void refresh(sym);
     if (livePreviewEnabled()) {
-      await sendJson("/api/research/hlm/live/real/chart/assign", "POST", {
-        symbol: focusSymbol(),
+      const symU = String(sym || focusSymbol()).toUpperCase();
+      void sendJson("/api/research/hlm/live/real/chart/assign", "POST", {
+        symbol: symU,
         drawing_id: req.drawing_id,
         hedge_action: req.hedge_action,
         trigger_direction: req.trigger_direction,
+      }).then(function (chartBody) {
+        if (chartBody && (chartBody.ok === false || chartBody.success === false)) {
+          reportHlmFailure("LIVE Chart Assign", chartBody, chartBody.http_status);
+        }
       });
-      await refreshLivePreview(focusSymbol());
-      if (window.__HLM_REAL_SESSION_ACTIVE) await refreshRealState(focusSymbol());
+      void refreshLivePreview(symU, { finalize: "light" });
+      schedulePreviewExchangeSync(symU, "assign");
+      if (window.__HLM_REAL_SESSION_ACTIVE) void refreshRealState(symU);
     }
+  } catch (err) {
+    if (rollback) rollback();
+    reportHlmFailure("Hedge-Zuweisung", { message: String(err) });
+  }
   }
 
   async function handleClear(blob) {
@@ -511,14 +571,15 @@
     }
     if (body && window.__researchApplyWorkspace) window.__researchApplyWorkspace(body);
     if (body && body.hlm) renderPanel(body.hlm);
-    if (typeof window.__researchRefreshOverlays === "function") await window.__researchRefreshOverlays();
+    const sym = focusSymbol();
     if (livePreviewEnabled()) {
-      await sendJson("/api/research/hlm/live/real/chart/clear", "POST", {
-        symbol: focusSymbol(),
+      void sendJson("/api/research/hlm/live/real/chart/clear", "POST", {
+        symbol: sym,
         drawing_id: payload.drawing_id,
       });
-      await refreshLivePreview(focusSymbol());
-      if (window.__HLM_REAL_SESSION_ACTIVE) await refreshRealState(focusSymbol());
+      void refreshLivePreview(sym, { finalize: "light" });
+      schedulePreviewExchangeSync(sym, "clear");
+      if (window.__HLM_REAL_SESSION_ACTIVE) void refreshRealState(sym);
     }
   }
 
@@ -978,17 +1039,39 @@
     if (mockExecutionEnabled()) refreshMockState(focusSymbol());
   }
 
-  async function refreshLivePreview(sym) {
+  async function refreshLivePreview(sym, opts) {
     if (!livePreviewEnabled()) return;
-    const body = await sendJson(
-      "/api/research/hlm/live/preview?symbol=" + encodeURIComponent(sym || focusSymbol()),
-      "GET"
-    );
-    if (body.success === false || body.ok === false) {
-      if (body.http_status === 403) return;
-      return;
+    opts = opts || {};
+    const symU = String(sym || focusSymbol()).toUpperCase();
+    const finalize = opts.finalize || "light";
+    if (_hlmPreviewInflight && _hlmPreviewInflightSym === symU && finalize === "light") {
+      return _hlmPreviewInflight;
     }
-    renderLivePreviewState(body);
+    const url =
+      "/api/research/hlm/live/preview?symbol=" +
+      encodeURIComponent(symU) +
+      "&finalize=" +
+      encodeURIComponent(finalize);
+    const req = sendJson(url, "GET").then(function (body) {
+      if (body.success === false || body.ok === false) {
+        if (body.http_status === 403) return body;
+        return body;
+      }
+      const rev = body.preview_revision != null ? body.preview_revision : body.preview && body.preview.revision;
+      if (rev != null && _hlmPreviewRevision[symU] != null && rev < _hlmPreviewRevision[symU]) {
+        return body;
+      }
+      if (rev != null) _hlmPreviewRevision[symU] = rev;
+      renderLivePreviewState(body);
+      return body;
+    });
+    _hlmPreviewInflightSym = symU;
+    _hlmPreviewInflight = req.finally(function () {
+      if (_hlmPreviewInflight === req) {
+        _hlmPreviewInflight = null;
+      }
+    });
+    return _hlmPreviewInflight;
   }
 
   function bindLivePreview() {
@@ -1152,7 +1235,7 @@
       if (data.panel && data.panel.visible) renderPanel(data);
       if (data.manual_sim_lab) renderSimHistory(data.manual_sim_lab);
     });
-    refreshLivePreview(sym);
+    refreshLivePreview(sym, { finalize: "light" });
   }
 
   window.__hlmRenderFromStatus = renderPanel;

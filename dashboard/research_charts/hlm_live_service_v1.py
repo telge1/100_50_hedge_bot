@@ -43,7 +43,7 @@ def resolve_live_setup_id(body: dict[str, Any], symbol: str) -> str:
     return live_setup_id_from_hedge(raw)
 
 
-def validate_preview_doc(preview: dict[str, Any] | None) -> dict[str, Any]:
+def validate_preview_doc(preview: dict[str, Any] | None, *, symbol: str | None = None) -> dict[str, Any]:
     if not preview:
         return {"valid": False, "reasons": ["no_preview"], "ready_for_start": False}
     reasons: list[str] = []
@@ -74,6 +74,12 @@ def validate_preview_doc(preview: dict[str, Any] | None) -> dict[str, Any]:
     real_arm_blockers = list(preview.get("real_arm_blockers") or [])
     safety_blockers = list(preview.get("safety_blockers") or [])
     from .hlm_live_p6_real_gate_v1 import real_execution_armed
+    from .hlm_live_sync_coordinator_v1 import start_real_sync_blockers
+
+    sym_u = str(symbol or preview.get("symbol") or "").upper()
+    for blk in start_real_sync_blockers(sym_u):
+        if blk not in exchange_blockers:
+            exchange_blockers.append(blk)
 
     sync_st = (preview.get("sync_state") or {}).get("status")
     if sync_st == "STALE":
@@ -107,30 +113,25 @@ def validate_preview_doc(preview: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
-def _finalize_preview_from_session(session: Any, preview: dict[str, Any], body: dict[str, Any] | None) -> None:
-    from .hlm_live_readiness_v1 import compute_preview_blockers, refresh_preview_exchange_state
-    from .hlm_live_order_prepare_v1 import rebuild_order_preparation
-    from .hlm_live_preview_sync_v1 import (
-        apply_sync_state,
-        assess_preview_sync,
-        rebuild_body_from_exchange_ref,
-    )
+def _finalize_preview_from_session(
+    session: Any,
+    preview: dict[str, Any],
+    body: dict[str, Any] | None,
+    *,
+    mode: str = "full",
+    use_exchange_cache: bool = True,
+    fresh_for_real: bool = False,
+) -> dict[str, Any]:
+    from .hlm_live_finalize_v1 import FINALIZE_FULL, finalize_preview_from_session, parse_finalize_mode
 
-    refresh_preview_exchange_state(preview)
-    rb = dict(body or {})
-    rb.update(rebuild_body_from_exchange_ref(preview))
-    rebuild_order_preparation(preview, body=rb)
-    sym = str(preview.get("symbol") or "").upper()
-    if session is not None:
-        apply_sync_state(preview, assess_preview_sync(session, preview, symbol=sym))
-    else:
-        preview.setdefault("sync_state", {"status": "SYNCED", "reasons": [], "checked_at": None})
-    blk = compute_preview_blockers(preview)
-    preview["safety_blockers"] = blk["safety_blockers"]
-    preview["exchange_blockers"] = blk["exchange_blockers"]
-    preview["policy_blockers"] = blk["policy_blockers"]
-    preview["real_arm_blockers"] = blk["real_arm_blockers"]
-    preview["readiness_notes"] = blk["notes"]
+    m = parse_finalize_mode(mode, default=FINALIZE_FULL)
+    return finalize_preview_from_session(
+        session,
+        preview,
+        body,
+        m,  # type: ignore[arg-type]
+        use_exchange_cache=use_exchange_cache and not fresh_for_real,
+    )
 
 
 def live_prepare(session: Any, body: dict[str, Any]) -> dict[str, Any]:
@@ -157,38 +158,80 @@ def _workspace_session_or_none() -> Any | None:
 
 
 def live_get(body: dict[str, Any], session: Any | None = None) -> dict[str, Any]:
+    from .hlm_live_finalize_v1 import FINALIZE_LIGHT, parse_finalize_mode
+    from .hlm_live_sync_coordinator_v1 import exchange_sync_status
+
     require_live_preview_enabled()
     sym = str(body.get("symbol") or "").upper()
     if not sym:
         raise HlmHedgeValidationError("symbol required")
     sid = resolve_live_setup_id(body, sym)
+    mode = parse_finalize_mode(str(body.get("finalize") or body.get("finalize_mode") or ""), default=FINALIZE_LIGHT)
     preview = load_preview(sym, sid, root=preview_root())
+    finalize_out: dict[str, Any] | None = None
     if preview:
         ws = session if session is not None else _workspace_session_or_none()
-        _finalize_preview_from_session(ws, preview, body)
-        save_preview(preview, root=preview_root())
-    validation = validate_preview_doc(preview)
+        finalize_out = _finalize_preview_from_session(ws, preview, body, mode=mode)
+        if mode != FINALIZE_LIGHT:
+            save_preview(preview, root=preview_root())
+    validation = validate_preview_doc(preview, symbol=sym)
     return {
         "ok": True,
         "symbol": sym,
         "live_setup_id": sid,
         "preview": preview,
         "validation": validation,
+        "finalize_mode": mode,
+        "finalize": finalize_out,
+        "exchange_sync": exchange_sync_status(sym),
+        "preview_revision": int((preview or {}).get("revision") or 0),
         "dynamic_exit_rules": DYNAMIC_EXIT_RULES,
     }
 
 
 def live_validate(body: dict[str, Any], session: Any | None = None) -> dict[str, Any]:
+    from .hlm_live_finalize_v1 import FINALIZE_FULL
+
     require_live_preview_enabled()
     sym = str(body.get("symbol") or "").upper()
     sid = resolve_live_setup_id(body, sym)
     preview = load_preview(sym, sid, root=preview_root())
     if preview:
         ws = session if session is not None else _workspace_session_or_none()
-        _finalize_preview_from_session(ws, preview, body)
+        _finalize_preview_from_session(ws, preview, body, mode=FINALIZE_FULL, fresh_for_real=True)
         save_preview(preview, root=preview_root())
-    validation = validate_preview_doc(preview)
+    validation = validate_preview_doc(preview, symbol=sym)
     return {"ok": True, "symbol": sym, "live_setup_id": sid, "preview": preview, **validation}
+
+
+def live_preview_sync(body: dict[str, Any], session: Any | None = None) -> dict[str, Any]:
+    """FULL exchange validation (debounce target / explicit sync)."""
+    from .hlm_live_finalize_v1 import FINALIZE_FULL
+    from .hlm_live_sync_coordinator_v1 import exchange_sync_status, run_full_validate_now
+
+    require_live_preview_enabled()
+    sym = str(body.get("symbol") or "").upper()
+    if not sym:
+        raise HlmHedgeValidationError("symbol required")
+    sid = resolve_live_setup_id(body, sym)
+    ws = session if session is not None else _workspace_session_or_none()
+
+    def _ws() -> Any | None:
+        return ws
+
+    out = run_full_validate_now(sym, live_setup_id=sid, workspace_getter=_ws)
+    preview = out.get("preview")
+    validation = validate_preview_doc(preview, symbol=sym) if preview else validate_preview_doc(None)
+    return {
+        "ok": bool(out.get("ok")),
+        "symbol": sym,
+        "live_setup_id": sid,
+        "preview": preview,
+        "validation": validation,
+        "finalize_mode": FINALIZE_FULL,
+        "exchange_sync": exchange_sync_status(sym),
+        "error": out.get("error"),
+    }
 
 
 def live_update(session: Any, body: dict[str, Any]) -> dict[str, Any]:
@@ -306,7 +349,7 @@ def live_start(body: dict[str, Any]) -> dict[str, Any]:
     preview = load_preview(sym, sid, root=preview_root())
     ws = _workspace_session_or_none()
     if preview and ws is not None:
-        _finalize_preview_from_session(ws, preview, body)
+        _finalize_preview_from_session(ws, preview, body, mode="full", fresh_for_real=True)
         save_preview(preview, root=preview_root())
     validation = validate_preview_doc(preview)
     if preview and (preview.get("sync_state") or {}).get("status") != "SYNCED":

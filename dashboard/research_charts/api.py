@@ -3335,13 +3335,33 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         user: dict = Depends(require_auth),
         symbol: str = Query(...),
         hedge_setup_id: str = Query(""),
+        finalize: str = Query("light"),
     ):
         from .hlm_hedge_schema_v1 import HlmHedgeValidationError
         from .hlm_live_gate_v1 import HlmLivePreviewDisabled
         from .hlm_live_service_v1 import live_get
 
         try:
-            return live_get({"symbol": symbol, "hedge_setup_id": hedge_setup_id}, session=get_workspace())
+            return live_get(
+                {"symbol": symbol, "hedge_setup_id": hedge_setup_id, "finalize": finalize},
+                session=get_workspace(),
+            )
+        except HlmLivePreviewDisabled as exc:
+            return _error(403, "hlm_live_preview_disabled", str(exc))
+        except HlmHedgeValidationError as exc:
+            return _error(400, "hlm_live_validation", str(exc))
+
+    @router.post("/api/research/hlm/live/preview/sync")
+    async def api_hlm_live_preview_sync(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_hedge_schema_v1 import HlmHedgeValidationError
+        from .hlm_live_gate_v1 import HlmLivePreviewDisabled
+        from .hlm_live_service_v1 import live_preview_sync
+
+        try:
+            return live_preview_sync(body, session=get_workspace())
         except HlmLivePreviewDisabled as exc:
             return _error(403, "hlm_live_preview_disabled", str(exc))
         except HlmHedgeValidationError as exc:

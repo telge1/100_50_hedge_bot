@@ -3515,6 +3515,75 @@
     });
   }
 
+  var HLM_OPT_ACTION_LABELS = {
+    hedge_open_50: "HEDGE OPEN 50%",
+    hedge_close_25: "HEDGE CLOSE 25%",
+    hedge_close_rest: "HEDGE CLOSE REST",
+    re_hedge_50: "RE-HEDGE 50%",
+    initial_long_tp: "Initial Take Profit",
+    combined_tp: "COMBINED TP",
+    emergency_exit: "EMERGENCY EXIT",
+  };
+
+  var HLM_OPT_COLORS = {
+    hedge_open_50: "#e53935",
+    hedge_close_25: "#ff9800",
+    hedge_close_rest: "#43a047",
+    re_hedge_50: "#e53935",
+    initial_long_tp: "#1565c0",
+    combined_tp: "#9c27b0",
+    emergency_exit: "#8b0000",
+  };
+
+  function applyOptimisticHlmAssign(req) {
+    const drawingId = req && req.drawing_id;
+    const action = req && req.hedge_action;
+    if (!drawingId || !action) return null;
+    const sym = focusSymbolForResearch();
+    const dir = (req.trigger_direction || "down").toLowerCase() === "up" ? "up" : "down";
+    const arrow = dir === "up" ? "↑" : "↓";
+    const label = (HLM_OPT_ACTION_LABELS[action] || action) + " " + arrow;
+    const color = HLM_OPT_COLORS[action] || "#e53935";
+    const snapshots = [];
+    panesForSymbol(sym).forEach(function (pane) {
+      const prev = (pane.pendingOverlays || []).map(function (o) {
+        return o ? JSON.parse(JSON.stringify(o)) : o;
+      });
+      snapshots.push({ pane: pane, prev: prev });
+      const next = (pane.pendingOverlays || []).map(function (o) {
+        if (!o || o.type !== "line") return o;
+        const meta = o.metadata || {};
+        if (String(meta.drawing_id || "") !== String(drawingId)) return o;
+        const nmeta = Object.assign({}, meta, {
+          hedge_action: action,
+          trigger_direction: dir,
+          hlm_pending_assign: true,
+          hlm_system: true,
+        });
+        return Object.assign({}, o, {
+          metadata: nmeta,
+          style: Object.assign({}, o.style || {}, { color: color, width: Math.max(2, Number((o.style || {}).width) || 1) }),
+          hlm_tag_text: label,
+          axis_price_label: label,
+        });
+      });
+      syncOverlays(pane, next);
+    });
+    return function rollbackOptimisticHlmAssign() {
+      snapshots.forEach(function (row) {
+        syncOverlays(row.pane, row.prev);
+      });
+    };
+  }
+
+  function focusSymbolForResearch() {
+    if (typeof window.__researchHlmFocusSymbol === "function") {
+      return String(window.__researchHlmFocusSymbol() || "").toUpperCase();
+    }
+    const el = document.getElementById("researchSymbol");
+    return el && el.value ? String(el.value).toUpperCase() : "";
+  }
+
   function syncOverlays(pane, payloads) {
     const chart = api(pane);
     const list = payloads || [];
@@ -14819,6 +14888,7 @@
   };
 
   window.__researchApplyWorkspace = applyWorkspace;
+  window.__researchApplyOptimisticHlmAssign = applyOptimisticHlmAssign;
   window.__researchRefreshOverlays = refreshOverlaysVisible;
   window.__researchReloadVisible = reloadVisible;
   window.__researchSetStatus = setStatus;

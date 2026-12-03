@@ -97,6 +97,7 @@ def build_readiness(
     symbol: str,
     planned_long_qty: Decimal,
     variant: str | None = None,
+    exchange_bundle: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     sym = symbol.upper()
     if _mock_mode():
@@ -118,7 +119,7 @@ def build_readiness(
             "notes": ["HLM_LIVE_READINESS_MOCK=1 test snapshot"],
         }
 
-    if not _exchange_reads_enabled():
+    if not _exchange_reads_enabled() and not exchange_bundle:
         return {
             "data_source": "UNAVAILABLE",
             "exchange_verification": "PRIVATE_READ_DISABLED",
@@ -126,20 +127,62 @@ def build_readiness(
             "notes": ["HLM_PRIVATE_READ_ENABLED=1 required for exchange readiness"],
         }
 
-    try:
-        from .hlm_bybit_readonly_v1 import fetch_open_orders, fetch_positions, fetch_wallet_balance
-        from .hlm_instrument_precision_v1 import fetch_linear_last_price_public, get_instrument_meta
+    positions: dict[str, Any] | None = None
+    orders: dict[str, Any] | None = None
+    wallet: dict[str, Any] | None = None
+    meta: dict[str, Any] | None = None
+    mark: Decimal | None = None
 
-        positions = fetch_positions(sym)
-        orders = fetch_open_orders(sym)
-        wallet = fetch_wallet_balance()
-    except Exception as exc:
-        return {
-            "data_source": "UNAVAILABLE",
-            "exchange_verification": "READ_FAILED",
-            "symbol": sym,
-            "notes": [str(exc)[:200]],
-        }
+    if exchange_bundle is not None:
+        if exchange_bundle.get("read_error"):
+            return {
+                "data_source": "UNAVAILABLE",
+                "exchange_verification": "READ_FAILED",
+                "symbol": sym,
+                "notes": [str(exchange_bundle.get("read_error"))[:200]],
+            }
+        positions = exchange_bundle.get("positions") if isinstance(exchange_bundle.get("positions"), dict) else None
+        orders = exchange_bundle.get("open_orders") if isinstance(exchange_bundle.get("open_orders"), dict) else None
+        wallet = exchange_bundle.get("wallet") if isinstance(exchange_bundle.get("wallet"), dict) else None
+        meta = exchange_bundle.get("instrument_meta")
+        ref = exchange_bundle.get("reference_price")
+        if ref is not None:
+            try:
+                mark = Decimal(str(ref))
+            except Exception:
+                mark = None
+    else:
+        try:
+            from .hlm_live_exchange_bundle_v1 import fetch_exchange_bundle
+
+            bundle = fetch_exchange_bundle(sym, use_cache=True)
+            if bundle.get("read_error"):
+                return {
+                    "data_source": "UNAVAILABLE",
+                    "exchange_verification": "READ_FAILED",
+                    "symbol": sym,
+                    "notes": [str(bundle.get("read_error"))[:200]],
+                }
+            positions = bundle.get("positions") if isinstance(bundle.get("positions"), dict) else None
+            orders = bundle.get("open_orders") if isinstance(bundle.get("open_orders"), dict) else None
+            wallet = bundle.get("wallet") if isinstance(bundle.get("wallet"), dict) else None
+            meta = bundle.get("instrument_meta")
+            ref = bundle.get("reference_price")
+            if ref is not None:
+                try:
+                    mark = Decimal(str(ref))
+                except Exception:
+                    mark = None
+        except Exception as exc:
+            return {
+                "data_source": "UNAVAILABLE",
+                "exchange_verification": "READ_FAILED",
+                "symbol": sym,
+                "notes": [str(exc)[:200]],
+            }
+
+    if mark is None:
+        mark = Decimal("0")
 
     long_sz = _position_size((positions or {}).get("long") or [])
     short_sz = _position_size((positions or {}).get("short") or [])
@@ -148,9 +191,11 @@ def build_readiness(
         v = str(variant).upper()
 
     order_rows = (orders or {}).get("orders") or []
-    meta = get_instrument_meta(sym, allow_fetch=True)
-    mark = fetch_linear_last_price_public(sym) or Decimal("0")
-    if long_sz > 0 and positions.get("long"):
+    if meta is None:
+        from .hlm_instrument_precision_v1 import get_instrument_meta
+
+        meta = get_instrument_meta(sym, allow_fetch=exchange_bundle is None)
+    if long_sz > 0 and isinstance(positions, dict) and positions.get("long"):
         try:
             mp = Decimal(str(positions["long"][0].get("markPrice") or "0"))
             if mp > 0:
@@ -290,7 +335,9 @@ def exchange_snapshot_from_readiness(preview: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def attach_preflight_summary(preview: dict[str, Any]) -> None:
+def attach_preflight_summary(preview: dict[str, Any], *, exchange_bundle: dict[str, Any] | None = None) -> None:
+    from .hlm_perf_v1 import perf_span
+
     sym = str(preview.get("symbol") or "").upper()
     q0 = str((preview.get("strategy") or {}).get("planned_long_qty") or "")
     if not sym or not q0:
@@ -299,7 +346,8 @@ def attach_preflight_summary(preview: dict[str, Any]) -> None:
     try:
         from .hlm_live_preflight_v1 import build_real_preflight
 
-        pf = build_real_preflight(symbol=sym, planned_long_qty=q0)
+        with perf_span("hlm.preflight"):
+            pf = build_real_preflight(symbol=sym, planned_long_qty=q0, exchange_bundle=exchange_bundle)
         checks = pf.get("planned_qty_checks") or {}
         preview["exchange_preflight"] = {
             "ok": bool(pf.get("ok")),
@@ -315,13 +363,24 @@ def attach_preflight_summary(preview: dict[str, Any]) -> None:
         preview["exchange_preflight"] = {"ok": False, "error": str(exc)[:200]}
 
 
-def refresh_preview_exchange_state(preview: dict[str, Any]) -> dict[str, Any]:
-    """Re-read Bybit + recompute blockers (no writes)."""
+def refresh_preview_exchange_state(
+    preview: dict[str, Any],
+    *,
+    use_exchange_cache: bool = True,
+    fresh_for_real: bool = False,
+    exchange_bundle: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Re-read Bybit + recompute blockers (no writes). One bundle per call."""
+    from .hlm_live_exchange_bundle_v1 import fetch_exchange_bundle
+
     sym = str(preview.get("symbol") or "").upper()
     q0 = Decimal(str((preview.get("strategy") or {}).get("planned_long_qty") or "0"))
-    preview["readiness"] = build_readiness(symbol=sym, planned_long_qty=q0)
+    bundle = exchange_bundle
+    if bundle is None:
+        bundle = fetch_exchange_bundle(sym, use_cache=use_exchange_cache and not fresh_for_real)
+    preview["readiness"] = build_readiness(symbol=sym, planned_long_qty=q0, exchange_bundle=bundle)
     preview["exchange_snapshot_ref"] = exchange_snapshot_from_readiness(preview)
-    attach_preflight_summary(preview)
+    attach_preflight_summary(preview, exchange_bundle=bundle)
     block = compute_preview_blockers(preview)
     preview["safety_blockers"] = block["safety_blockers"]
     preview["exchange_blockers"] = block["exchange_blockers"]

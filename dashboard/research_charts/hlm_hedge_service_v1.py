@@ -34,9 +34,16 @@ def assign_hedge_action(
     hedge_action: str,
     trigger_direction: str | None = None,
 ) -> dict[str, Any]:
+    from .hlm_perf_v1 import perf_begin, perf_log, perf_span, perf_bybit_calls
+
+    sym0 = ""
     trp = session._trp
     dc_replace = trp["dc_replace"]
     drawing = _require_hline(session, drawing_id)
+    sym0 = str(drawing.symbol or "").upper()
+    rid = perf_begin(symbol=sym0)
+    t_all = perf_span("hlm.assign.total", drawing_id=drawing_id, hedge_action=hedge_action)
+    t_all.__enter__()
     setup_id = get_or_create_setup_id(drawing.symbol)
     meta = dict(drawing.metadata or {})
     if not meta.get("hlm_pre_style") and not is_hedge_hline_metadata(meta):
@@ -56,7 +63,10 @@ def assign_hedge_action(
     updated = dc_replace(drawing, metadata=meta, style=style)
     session.drawings.update_drawing(updated)
     session._selected_drawing_id = drawing_id
+    t_persist = perf_span("hlm.assign.persist")
+    t_persist.__enter__()
     session.persist_drawings()
+    t_persist.__exit__(None, None, None)
     if hedge_action == "initial_long_tp":
         sym_u = str(drawing.symbol or "").upper()
         for other in session.drawings.get_drawings(sym_u, include_hidden=True):
@@ -74,6 +84,13 @@ def assign_hedge_action(
         )
     snap = session.snapshot()
     snap["hlm"] = hlm_status(session, symbol=drawing.symbol)
+    snap["hlm_assign_perf"] = {
+        "request_id": rid,
+        "bybit_rest_calls": perf_bybit_calls(),
+        "symbol": sym0,
+    }
+    t_all.__exit__(None, None, None)
+    perf_log("hlm.assign.total", t0=t_all.t0, request_id=rid, bybit_rest_calls=perf_bybit_calls())
     return snap
 
 

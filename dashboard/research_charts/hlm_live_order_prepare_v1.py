@@ -59,6 +59,7 @@ def rebuild_order_preparation(
     preview: dict[str, Any],
     *,
     body: dict[str, Any] | None = None,
+    reuse_readiness: bool = False,
 ) -> dict[str, Any]:
     assert_live_execution_locked()
     sym = str(preview.get("symbol") or "").upper()
@@ -67,7 +68,10 @@ def rebuild_order_preparation(
         return {"ok": False, "error": "invalid_planned_long_qty"}
 
     snap = exchange_snapshot_for_preview(preview, body)
-    readiness = build_readiness(symbol=sym, planned_long_qty=q0, variant=snap.variant)
+    if reuse_readiness and isinstance(preview.get("readiness"), dict):
+        readiness = preview["readiness"]
+    else:
+        readiness = build_readiness(symbol=sym, planned_long_qty=q0, variant=snap.variant)
 
     prepared: list[dict[str, Any]] = []
     matrix: list[dict[str, Any]] = []
