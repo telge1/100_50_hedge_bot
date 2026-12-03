@@ -3509,6 +3509,12 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
             return _error(403, "hlm_live_preview_disabled", str(exc))
         except HlmHedgeValidationError as exc:
             return _error(400, "hlm_live_validation", str(exc))
+        except Exception as exc:
+            from .hlm_live_gate_v1 import HlmLiveExecutionForbidden
+
+            if isinstance(exc, HlmLiveExecutionForbidden):
+                return _error(403, "hlm_live_execution_forbidden", str(exc))
+            raise
 
     @router.post("/api/research/hlm/live/real/chart/clear")
     async def api_hlm_live_real_chart_clear(

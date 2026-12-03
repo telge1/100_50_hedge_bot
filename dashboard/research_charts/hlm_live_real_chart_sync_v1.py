@@ -7,19 +7,12 @@ from typing import Any
 
 from .hlm_hedge_schema_v1 import HlmHedgeValidationError, is_hedge_hline_metadata
 from .hlm_instrument_precision_v1 import round_trade_price
-from .hlm_live_mock_line_lifecycle_v1 import add_action_line
+from .hlm_live_preview_line_lifecycle_v1 import add_preview_line_from_chart, _line_for_drawing
 from .hlm_live_order_prepare_v1 import rebuild_order_preparation
 from .hlm_live_deferred_submit_v1 import plan_deferred_submissions
 from .hlm_live_real_session_v1 import HlmLiveRealSession, real_session_active
 from .hlm_live_store_v1 import load_preview, save_preview
 from .hlm_live_drawing_ref_v1 import drawing_id_from_overlay
-
-
-def _line_for_drawing(preview: dict[str, Any], drawing_id: str) -> dict[str, Any] | None:
-    for row in preview.get("action_lines") or []:
-        if str(row.get("sim_drawing_id") or "") == drawing_id:
-            return row
-    return None
 
 
 def merge_drawing_assign_into_preview(
@@ -36,8 +29,9 @@ def merge_drawing_assign_into_preview(
     preview = load_preview(sym, live_setup_id, root=preview_root)
     if not preview:
         raise HlmHedgeValidationError("no live preview")
-    if _line_for_drawing(preview, drawing_id):
-        return {"ok": True, "preview": preview, "idempotent": True}
+    existing = _line_for_drawing(preview, drawing_id)
+    if existing:
+        return {"ok": True, "preview": preview, "idempotent": True, "line": existing}
     if drawing_id not in workspace.drawings:
         raise HlmHedgeValidationError("drawing not found")
     d = workspace.drawings.get_drawing(drawing_id)
@@ -45,15 +39,25 @@ def merge_drawing_assign_into_preview(
     if not is_hedge_hline_metadata(meta):
         raise HlmHedgeValidationError("not_hlm_line")
     px = round_trade_price(sym, Decimal(str(d.price or meta.get("price") or "0")))
-    out = add_action_line(
+    out = add_preview_line_from_chart(
         preview,
+        sim_drawing_id=drawing_id,
         hedge_action=hedge_action or str(meta.get("hedge_action") or ""),
         trigger_price=format(px, "f"),
         trigger_direction=str(trigger_direction or meta.get("trigger_direction") or "down"),
-        mock_long_qty=Decimal(str((preview.get("strategy") or {}).get("planned_long_qty") or "0")),
-        mock_short_qty=Decimal("0"),
-        mock_close_25_confirmed=False,
     )
+    from .hlm_live_order_prepare_v1 import rebuild_order_preparation
+    from .hlm_live_preview_sync_v1 import apply_sync_state, assess_preview_sync, rebuild_body_from_exchange_ref
+    from .hlm_live_readiness_v1 import compute_preview_blockers, refresh_preview_exchange_state
+
+    refresh_preview_exchange_state(preview)
+    rebuild_order_preparation(preview, body=rebuild_body_from_exchange_ref(preview))
+    apply_sync_state(preview, assess_preview_sync(workspace, preview, symbol=sym))
+    blk = compute_preview_blockers(preview)
+    preview["safety_blockers"] = blk["safety_blockers"]
+    preview["exchange_blockers"] = blk["exchange_blockers"]
+    preview["policy_blockers"] = blk["policy_blockers"]
+    preview["real_arm_blockers"] = blk["real_arm_blockers"]
     save_preview(preview, root=preview_root)
     return out
 

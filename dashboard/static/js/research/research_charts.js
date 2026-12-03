@@ -10052,6 +10052,9 @@
       if (dragBody && dragBody.ok) {
         window.__HLM_LIVE_PREVIEW_REVISION =
           dragBody.preview && dragBody.preview.revision ? dragBody.preview.revision : window.__HLM_LIVE_PREVIEW_REVISION;
+        if (dragBody.workspace && typeof applyWorkspace === "function") {
+          applyWorkspace(dragBody.workspace);
+        }
         if (window.HlmHedgeManager && window.HlmHedgeManager.renderLivePreviewState) {
           window.HlmHedgeManager.renderLivePreviewState({ preview: dragBody.preview, validation: { valid: true } });
         }

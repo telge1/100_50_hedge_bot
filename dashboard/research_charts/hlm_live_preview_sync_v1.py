@@ -135,6 +135,29 @@ def sync_blockers_from_preview(preview: dict[str, Any]) -> list[str]:
     return []
 
 
+def sync_chart_hedge_hline_price(session: Any, *, drawing_id: str, symbol: str, price_exchange: Decimal) -> dict[str, Any]:
+    """Persist SIM hedge hline price after unified preview/chart drag (P1D)."""
+    sym = symbol.upper()
+    if drawing_id not in session.drawings:
+        return {"ok": False, "error": "drawing_not_found"}
+    d = session.drawings.get_drawing(drawing_id)
+    if str(d.symbol or "").upper() != sym:
+        return {"ok": False, "error": "symbol_mismatch"}
+    if d.locked:
+        return {"ok": False, "error": "drawing_locked"}
+    trp = session._trp
+    dc_replace = trp["dc_replace"]
+    updated = dc_replace(d, price=float(price_exchange))
+    session.drawings.update_drawing(updated)
+    session.persist_drawings()
+    return {
+        "ok": True,
+        "drawing_id": drawing_id,
+        "price_exchange": format(price_exchange, "f"),
+        "price_raw": float(price_exchange),
+    }
+
+
 def rebuild_body_from_exchange_ref(preview: dict[str, Any]) -> dict[str, Any]:
     """Body for rebuild_order_preparation using last exchange snapshot."""
     readiness = preview.get("readiness") or {}

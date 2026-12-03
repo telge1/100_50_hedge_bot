@@ -89,13 +89,45 @@ def preview_drag_update_price(
         snap=snap,
         existing_order=body.get("existing_order") if isinstance(body.get("existing_order"), dict) else None,
     )
-    rebuild_order_preparation(preview, body=body)
+    from .hlm_live_preview_sync_v1 import (
+        apply_sync_state,
+        assess_preview_sync,
+        rebuild_body_from_exchange_ref,
+        sync_chart_hedge_hline_price,
+    )
+    from .hlm_live_readiness_v1 import compute_preview_blockers, refresh_preview_exchange_state
+
+    chart_sync = sync_chart_hedge_hline_price(
+        session, drawing_id=sim_id, symbol=sym, price_exchange=px_ex
+    )
+    rb = dict(body or {})
+    rb.update(rebuild_body_from_exchange_ref(preview))
+    refresh_preview_exchange_state(preview)
+    rebuild_order_preparation(preview, body=rb)
+    apply_sync_state(preview, assess_preview_sync(session, preview, symbol=sym))
+    blk = compute_preview_blockers(preview)
+    preview["safety_blockers"] = blk["safety_blockers"]
+    preview["exchange_blockers"] = blk["exchange_blockers"]
+    preview["policy_blockers"] = blk["policy_blockers"]
+    preview["real_arm_blockers"] = blk["real_arm_blockers"]
     preview["last_drag_cr_plan"] = cr_plan
+    preview["chart_line_unified"] = {
+        "drawing_id": sim_id,
+        "trigger_price_exchange": format(px_ex, "f"),
+        "chart_sync": chart_sync,
+        "sync_state": (preview.get("sync_state") or {}).get("status"),
+    }
     save_preview(preview, root=preview_root)
-    return {
+    out = {
         "ok": True,
         "preview": preview,
         "updated_line": line,
         "cancel_replace_plan": cr_plan,
         "exchange_writes": 0,
+        "chart_line_unified": preview["chart_line_unified"],
     }
+    try:
+        out["workspace"] = session.snapshot()
+    except Exception:
+        pass
+    return out
