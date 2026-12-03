@@ -30,6 +30,57 @@ def long_limit_gtc(
     return json.loads(p.to_json())
 
 
+def short_limit_gtc(
+    *,
+    symbol: str,
+    qty: float,
+    price: float,
+    position_idx: int = 2,
+    order_link_id: str | None = None,
+) -> dict[str, Any]:
+    p = OrderPayload(
+        category="linear",
+        symbol=symbol.upper(),
+        side="Sell",
+        order_type="Limit",
+        qty=qty,
+        price=price,
+        position_idx=position_idx,
+        order_link_id=order_link_id,
+        time_in_force="GTC",
+    )
+    return json.loads(p.to_json())
+
+
+def long_stop_market_conditional(
+    *,
+    symbol: str,
+    qty: float,
+    trigger_price: float,
+    position_idx: int = 1,
+    trigger_direction: int = 1,
+    trigger_by: str = "LastPrice",
+    order_link_id: str | None = None,
+) -> dict[str, Any]:
+    p = OrderPayload(
+        category="linear",
+        symbol=symbol.upper(),
+        side="Buy",
+        order_type="Market",
+        qty=qty,
+        position_idx=position_idx,
+        trigger_price=trigger_price,
+        trigger_direction=trigger_direction,
+        trigger_by=trigger_by,
+        order_link_id=order_link_id,
+        reduce_only=False,
+        close_on_trigger=False,
+    )
+    body = json.loads(p.to_json())
+    body["timeInForce"] = "IOC"
+    return body
+
+
 def short_stop_market_conditional(
     *,
     symbol: str,

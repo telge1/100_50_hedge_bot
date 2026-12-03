@@ -561,6 +561,30 @@ class BybitOrderManager:
             side="Sell",
         )
 
+    def set_long_stop_loss(
+        self,
+        *,
+        symbol: str,
+        sl_price: float,
+        position_size: float,
+        position_idx: int = 1,
+        category: str = "linear",
+        trigger_by: str = "MarkPrice",
+    ) -> Mapping[str, Any] | None:
+        return self._set_partial_position_exit(
+            symbol=symbol,
+            position_idx=position_idx,
+            category=category,
+            trigger_field="stopLoss",
+            trigger_price=sl_price,
+            size_field="slSize",
+            position_size=position_size,
+            trigger_by_field="slTriggerBy",
+            trigger_by=trigger_by,
+            order_type_field="slOrderType",
+            side="Sell",
+        )
+
     def set_short_take_profit_limit(
         self,
         *,
