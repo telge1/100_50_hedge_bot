@@ -8,6 +8,7 @@ from typing import Any
 from . import hlm_dev_runtime_v1 as hlm_dev
 from .hlm_live_p6_real_gate_v1 import assert_p6_exchange_writes_forbidden, real_execution_armed
 from .hlm_live_entry_submit_v1 import sanitize_exchange_error
+from .hlm_live_order_terminal_v1 import resolve_order_terminal
 from .hlm_order_ownership_v1 import BYBIT_ORDER_LINK_ID_MAX_LEN, order_belongs_to_setup
 
 
@@ -29,26 +30,13 @@ def _wait_for_order_terminal(
     order_link_id: str | None,
     timeout: float = 8.0,
 ) -> dict[str, Any]:
-    with hlm_dev.canonical_research_import_scope():
-        from research.manual_long_box_live_sync_v1.order_settings.reconcile import wait_for_order_rest
-
-        row, reason = wait_for_order_rest(
-            order_manager,
-            symbol.upper(),
-            order_id=order_id,
-            order_link_id=order_link_id,
-            timeout=timeout,
-        )
-        if row is None:
-            return {"ok": False, "reason": reason or "unknown", "terminal": None}
-        return {
-            "ok": True,
-            "order_status": row.order_status,
-            "order_id": row.order_id,
-            "order_link_id": row.order_link_id,
-            "terminal": row.order_status in ("Filled", "Cancelled", "Rejected", "Deactivated"),
-            "confirmed": row,
-        }
+    return resolve_order_terminal(
+        order_manager,
+        symbol=symbol.upper(),
+        order_id=order_id,
+        order_link_id=order_link_id,
+        timeout=timeout,
+    )
 
 
 class HlmLiveRealExecutor:
@@ -218,16 +206,19 @@ class HlmLiveRealExecutor:
                 if hasattr(om, "cancel_order_by_link")
                 else False
             )
-        confirm = _wait_for_order_terminal(
+        terminal = _wait_for_order_terminal(
             om,
             symbol=symbol,
             order_id=order_id,
             order_link_id=order_link_id,
+            timeout=12.0,
         )
         return {
-            "ok": ok,
+            "ok": ok and bool(terminal.get("terminal_confirmed")),
             "cancel_ack": ok,
-            "terminal": confirm,
+            "terminal_confirmed": bool(terminal.get("terminal_confirmed")),
+            "terminal_resolution": terminal,
+            "terminal": terminal,
             "actual_exchange_writes": 1 if ok else 0,
         }
 

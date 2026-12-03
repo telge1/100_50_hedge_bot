@@ -126,8 +126,15 @@ def test_cancel_replace_blocks_foreign_order():
     assert "foreign" in str(plan.get("context", {}).get("blocked_reason", ""))
 
 
-def test_hedge_line_cr_plan_shape():
+def test_hedge_line_cr_plan_shape(monkeypatch):
+    monkeypatch.setattr(
+        "research_charts.hlm_live_conditional_prepare_v1.fetch_live_price_snapshot",
+        lambda *a, **k: __import__(
+            "research_charts.hlm_live_price_snapshot_v1", fromlist=["LivePriceSnapshot"]
+        ).LivePriceSnapshot("DOGEUSDT", Decimal("0.12"), None, "t", __import__("time").time()),
+    )
     snap = fixture_snapshot(symbol="DOGEUSDT", planned_q0=Decimal("400"), variant="B")
+    snap.last_price = Decimal("0.12")
     preview = {
         "symbol": "DOGEUSDT",
         "live_setup_id": "hlm-doge-live",

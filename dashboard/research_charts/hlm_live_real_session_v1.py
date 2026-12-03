@@ -454,6 +454,8 @@ class HlmLiveRealSession:
         if not real_execution_armed():
             return {"ok": False, "blocked": True, "reason": "real_execution_locked", "actual_exchange_writes": 0}
         with serialized_setup(self.symbol, self.live_setup_id):
+            from .hlm_live_cr_safety_v1 import run_hedge_line_cancel_replace_safe
+
             line = resolve_preview_line(self.preview, live_line_ref=line_ref, sim_drawing_id=sim_drawing_id)
             ref = str(line.get("live_line_ref") or "")
             mapped = self._order_map.get(ref) or {}
@@ -461,25 +463,31 @@ class HlmLiveRealSession:
             link = mapped.get("order_link_id")
             old = Decimal(str(line.get("trigger_price_exchange") or "0"))
             new_px = Decimal(str(new_trigger))
-            snap = exchange_snapshot_for_preview(self.preview, self._rebuild_body(body))
-            plan = prepare_hedge_line_cancel_replace(
+            doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {
+                "symbol": self.symbol,
+                "live_setup_id": self.live_setup_id,
+            }
+
+            def _persist(d: dict[str, Any]) -> None:
+                save_real_session(d, root=self.exec_root)
+
+            out = run_hedge_line_cancel_replace_safe(
                 preview=self.preview,
                 line=line,
+                line_ref=ref,
                 old_trigger=old,
                 new_trigger=new_px,
-                snap=snap,
-                existing_order={"orderId": oid, "orderLinkId": link} if oid or link else None,
+                body=body,
+                order_id=str(oid) if oid else None,
+                order_link_id=str(link) if link else None,
+                executor=self.executor,
+                symbol=self.symbol,
+                base_setup_id=self.base_setup_id,
+                submit_line_fn=lambda **kw: self.submit_line_order(live_line_ref=ref, body=kw.get("body")),
+                session_doc=doc,
+                persist_session=_persist,
             )
-            writes = 0
-            cancel_out = None
-            if oid or link:
-                cancel_out = self.executor.cancel_setup_order(
-                    symbol=self.symbol,
-                    setup_id=self.base_setup_id,
-                    order_id=str(oid) if oid else None,
-                    order_link_id=str(link) if link else None,
-                )
-                writes += int(cancel_out.get("actual_exchange_writes") or 0)
+            if out.get("cancel"):
                 self._audit(
                     "line_cancel_replace_cancel",
                     setup_id=self.base_setup_id,
@@ -487,20 +495,12 @@ class HlmLiveRealSession:
                     live_line_ref=ref,
                     order_id=oid,
                     order_link_id=link,
-                    cancellation=cancel_out,
+                    cancellation=out.get("cancel"),
+                    terminal=out.get("terminal"),
                 )
-            line["trigger_price_exchange"] = format(new_px, "f")
-            self.preview["revision"] = int(self.preview.get("revision") or 0) + 1
-            rebuild_order_preparation(self.preview, body=self._rebuild_body(body))
-            rep = self.submit_line_order(live_line_ref=ref, body=body)
-            writes += int(rep.get("actual_exchange_writes") or 0)
-            return {
-                "ok": bool(rep.get("ok")),
-                "cancel_replace_plan": plan,
-                "cancel": cancel_out,
-                "replacement": rep,
-                "actual_exchange_writes": writes,
-            }
+            save_preview(self.preview, root=self.preview_root)
+            self._persist()
+            return out
 
     def cancel_line_order(self, *, live_line_ref: str) -> dict[str, Any]:
         if not real_execution_armed():

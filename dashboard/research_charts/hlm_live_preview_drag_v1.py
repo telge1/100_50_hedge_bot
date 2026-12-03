@@ -16,7 +16,8 @@ from .hlm_live_gate_v1 import assert_live_execution_locked
 from .hlm_live_hedge_line_drag_sync_v1 import prepare_hedge_line_cancel_replace
 from .hlm_hedge_schema_v1 import EXECUTION_STATUS_REPLACING
 from .hlm_live_order_prepare_v1 import exchange_snapshot_for_preview, rebuild_order_preparation
-from .hlm_live_trigger_guard_v1 import blocked_crossed_payload, trigger_already_crossed
+from .hlm_live_price_snapshot_v1 import fetch_live_price_snapshot
+from .hlm_live_trigger_guard_v1 import trigger_block_for_last_price
 from .hlm_live_store_v1 import _utc, save_preview
 
 
@@ -60,18 +61,17 @@ def preview_drag_update_price(
     px_ex = round_trade_price(sym, px_raw)
     direction = str(line.get("trigger_direction") or "down")
     snap = exchange_snapshot_for_preview(preview, body)
-    if trigger_already_crossed(
+    prices = fetch_live_price_snapshot(sym)
+    if snap.last_price is not None:
+        prices.last_price = snap.last_price
+    block = trigger_block_for_last_price(
         trigger_price=px_ex,
         trigger_direction=direction,
-        mark_price=getattr(snap, "mark_price", None),
-        last_price=getattr(snap, "last_price", None),
-    ):
-        return {
-            "ok": False,
-            **blocked_crossed_payload(),
-            "symbol": sym,
-            "live_line_ref": line.get("live_line_ref"),
-        }
+        trigger_by="LastPrice",
+        prices=prices,
+    )
+    if block:
+        return {"ok": False, **block, "symbol": sym, "live_line_ref": line.get("live_line_ref")}
     old_px = Decimal(str(line.get("trigger_price_exchange") or line.get("trigger_price_raw") or "0"))
     line["trigger_price_raw"] = format(px_raw, "f")
     line["trigger_price_exchange"] = format(px_ex, "f")

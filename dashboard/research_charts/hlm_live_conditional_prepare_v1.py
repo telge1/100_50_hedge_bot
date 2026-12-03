@@ -14,7 +14,8 @@ from .hlm_live_order_link_v1 import hedge_line_order_link_id, preparation_idempo
 from .hlm_live_qty_state_v1 import QtyResolution, resolve_action_qty
 from .hlm_central_order_engine_v1 import build_short_stop_market_conditional, central_engine_metadata
 from .hlm_live_exchange_snapshot_v1 import LiveExchangeSnapshot
-from .hlm_live_trigger_guard_v1 import blocked_crossed_payload, trigger_already_crossed
+from .hlm_live_price_snapshot_v1 import fetch_live_price_snapshot
+from .hlm_live_trigger_guard_v1 import trigger_block_for_last_price
 
 
 def _bybit_trigger_direction(trigger_direction: str) -> int:
@@ -248,13 +249,23 @@ def prepare_line_order(
             limit_price=Decimal(str(strat.get("limit_price"))) if strat.get("limit_price") else None,
         )
     if action in ("hedge_open_50", "re_hedge_50"):
-        if trigger_already_crossed(
+        prices = fetch_live_price_snapshot(
+            sym,
+            order_manager=None,
+            max_age_sec=30.0,
+        )
+        if snap.last_price is not None:
+            prices.last_price = snap.last_price
+        if snap.mark_price is not None:
+            prices.mark_price = snap.mark_price
+        block = trigger_block_for_last_price(
             trigger_price=trigger,
             trigger_direction=direction,
-            mark_price=getattr(snap, "mark_price", None),
-            last_price=getattr(snap, "last_price", None),
-        ):
-            return {**blocked_crossed_payload(), "action": action, "kind": "conditional_sell_stop_market"}
+            trigger_by="LastPrice",
+            prices=prices,
+        )
+        if block:
+            return {**block, "action": action, "kind": "conditional_sell_stop_market"}
         return prepare_sell_stop_market_conditional(
             symbol=sym,
             live_setup_id=live_setup_id,
