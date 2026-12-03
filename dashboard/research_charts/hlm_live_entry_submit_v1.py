@@ -36,6 +36,7 @@ def classify_entry_submit(
     submit_out: dict[str, Any],
     adopt_existing_long: bool,
     skip_entry: bool,
+    entry_type: str | None = None,
 ) -> EntrySubmitStatus | None:
     if skip_entry or adopt_existing_long:
         return None
@@ -57,11 +58,19 @@ def classify_entry_submit(
     return "DEFINITIVELY_REJECTED"
 
 
-def entry_allows_live_session(status: EntrySubmitStatus | None, *, adopt: bool) -> bool:
+def entry_allows_live_session(
+    status: EntrySubmitStatus | None,
+    *,
+    adopt: bool,
+    entry_type: str | None = None,
+) -> bool:
     if adopt:
         return True
     if status is None:
         return True
+    et = str(entry_type or "").strip().lower()
+    if et == "limit":
+        return status in ("ORDER_CONFIRMED", "UNKNOWN_RECONCILIATION_REQUIRED")
     return status in ("EXCHANGE_ACCEPTED", "ORDER_CONFIRMED", "UNKNOWN_RECONCILIATION_REQUIRED")
 
 

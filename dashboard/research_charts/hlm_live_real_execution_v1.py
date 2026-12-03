@@ -7,15 +7,61 @@ from typing import Any
 
 from . import hlm_dev_runtime_v1 as hlm_dev
 from .hlm_live_p6_real_gate_v1 import assert_p6_exchange_writes_forbidden, real_execution_armed
-from .hlm_live_entry_submit_v1 import sanitize_exchange_error
 from .hlm_live_order_terminal_v1 import resolve_order_terminal
 from .hlm_canonical_order_manager_v1 import audit_order_manager_capabilities, load_canonical_order_manager
+from .hlm_central_order_ops_bridge_v1 import (
+    central_ops_for_order_manager,
+    dispatch_prepared_order,
+    dispatch_trading_stop_prep,
+    exchange_error_from_result,
+)
 from .hlm_order_ownership_v1 import BYBIT_ORDER_LINK_ID_MAX_LEN, order_belongs_to_setup
+from order_engine.result import ExchangeCallResult
 
 
 def _load_order_manager():
     """Canonical BybitOrderManager (fixed_cycle) + Manual Long Box credentials — Order Lab P6 pattern."""
     return load_canonical_order_manager(require_credentials=True)
+
+
+def _submit_out_from_central_result(
+    result: ExchangeCallResult,
+    *,
+    om: Any,
+    symbol: str,
+    order_link_id: str | None,
+    fallback_request_body: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    oid = result.order_id
+    confirm = _wait_for_order_terminal(
+        om,
+        symbol=symbol,
+        order_id=str(oid) if oid else None,
+        order_link_id=order_link_id,
+    ) if result.exchange_success else {}
+    writes = 1 if result.exchange_success else 0
+    ok_submit = bool(result.exchange_success) and (confirm.get("ok") or writes > 0)
+    out: dict[str, Any] = {
+        "ok": ok_submit,
+        "placed": result.raw,
+        "confirm": confirm,
+        "request_body": result.request_body or fallback_request_body,
+        "request_json": result.request_json,
+        "actual_exchange_writes": writes,
+        "central_ops": result.to_dict(),
+        "engine": "order_engine.CentralOrderOperations",
+        "canonical_function": result.canonical_function,
+        "exchange_success": result.exchange_success,
+        "ret_code": result.ret_code,
+        "ret_msg": result.ret_msg,
+        "order_id": oid,
+    }
+    err = exchange_error_from_result(result)
+    if err and writes <= 0:
+        out["exchange_error"] = err
+    elif not result.exchange_success:
+        out["exchange_error"] = err or {"message": "exchange_create_failed"}
+    return out
 
 
 def _canonical_place_unavailable_detail(om: Any) -> dict[str, Any]:
@@ -97,92 +143,23 @@ class HlmLiveRealExecutor:
         if not req.get("ok") or req.get("blocked"):
             return {**req, "actual_exchange_writes": 0}
         om = self._om_or_load()
-        body = req["body"]
-        side = str(body.get("side") or "Buy")
-        qty = float(body.get("qty") or 0)
-        position_idx = int(body.get("positionIdx") or body.get("position_idx") or 1)
-        trigger = body.get("triggerPrice") or body.get("price")
-        order_type = str(body.get("orderType") or "Market").lower()
-        placed: Any = None
-        trigger_px = body.get("triggerPrice") or body.get("trigger_price")
-        trig_dir = body.get("triggerDirection") or body.get("trigger_direction")
-        tif = str(body.get("timeInForce") or "GTC")
-        if trigger_px is not None and hasattr(om, "place_limit_order"):
-            from fixed_cycle_hedge_bot.order_manager import OrderPayload
-
-            placed = om.place_limit_order(
-                OrderPayload(
-                    category="linear",
-                    symbol=symbol.upper(),
-                    side=side,
-                    order_type=str(body.get("orderType") or "Market"),
-                    qty=qty,
-                    price=float(body.get("price")) if body.get("price") is not None else None,
-                    position_idx=position_idx,
-                    order_link_id=req.get("order_link_id"),
-                    reduce_only=bool(body.get("reduceOnly")),
-                    trigger_price=float(trigger_px),
-                    trigger_direction=int(trig_dir) if trig_dir is not None else None,
-                    trigger_by=str(body.get("triggerBy") or "LastPrice"),
-                    close_on_trigger=bool(body.get("closeOnTrigger")),
-                    time_in_force=tif,
-                )
-            )
-        elif order_type == "market" and hasattr(om, "place_market_order"):
-            placed = om.place_market_order(
-                symbol=symbol.upper(),
-                side=side,
-                qty=qty,
-                position_idx=position_idx,
-                category="linear",
-                order_link_id=req.get("order_link_id"),
-            )
-        elif hasattr(om, "place_limit_order"):
-            from fixed_cycle_hedge_bot.order_manager import OrderPayload
-
-            placed = om.place_limit_order(
-                OrderPayload(
-                    category="linear",
-                    symbol=symbol.upper(),
-                    side=side,
-                    order_type=str(body.get("orderType") or "Limit"),
-                    qty=qty,
-                    price=float(trigger) if trigger is not None else 0.0,
-                    position_idx=position_idx,
-                    order_link_id=req.get("order_link_id"),
-                    reduce_only=bool(body.get("reduceOnly")),
-                    time_in_force=tif,
-                )
-            )
-        else:
+        caps = audit_order_manager_capabilities(om)
+        if not caps.get("is_canonical_class"):
             return _canonical_place_unavailable_detail(om)
-        exchange_error = sanitize_exchange_error(getattr(om, "last_post_error", None))
-        oid = None
-        if isinstance(placed, dict):
-            rid = placed.get("result") or {}
-            if isinstance(rid, dict):
-                oid = rid.get("orderId") or rid.get("order_id")
-            oid = oid or placed.get("orderId") or placed.get("order_id")
-        confirm = _wait_for_order_terminal(
-            om,
+        ops = central_ops_for_order_manager(om)
+        result = dispatch_prepared_order(
+            ops,
+            prep=prep,
             symbol=symbol,
-            order_id=str(oid) if oid else None,
-            order_link_id=req.get("order_link_id"),
+            order_link_id=str(req.get("order_link_id") or ""),
         )
-        writes = 1 if placed else 0
-        ok_submit = bool(placed) and (confirm.get("ok") or writes > 0)
-        out: dict[str, Any] = {
-            "ok": ok_submit,
-            "placed": placed,
-            "confirm": confirm,
-            "request_body": body,
-            "actual_exchange_writes": writes,
-        }
-        if exchange_error and writes <= 0:
-            out["exchange_error"] = exchange_error
-        elif not placed:
-            out["exchange_error"] = exchange_error or {"message": "exchange_create_failed"}
-        return out
+        return _submit_out_from_central_result(
+            result,
+            om=om,
+            symbol=symbol,
+            order_link_id=req.get("order_link_id"),
+            fallback_request_body=req["body"],
+        )
 
     def cancel_setup_order(
         self,
@@ -205,7 +182,9 @@ class HlmLiveRealExecutor:
         om = self._om_or_load()
         ok = False
         if order_id:
-            ok = bool(om.cancel_order(str(order_id), symbol=symbol.upper(), category="linear"))
+            ops = central_ops_for_order_manager(om)
+            cancel_res = ops.cancel_order(symbol=symbol.upper(), order_id=str(order_id))
+            ok = bool(cancel_res.exchange_success)
         elif link:
             ok = bool(
                 om.cancel_order_by_link(
@@ -276,27 +255,20 @@ class HlmLiveRealExecutor:
             place = prep["replace_plan"]
         if not place.get("ok"):
             return {"ok": False, "error": place.get("error") or "prepare_invalid", "actual_exchange_writes": 0}
-        body = dict(place.get("body") or {})
         om = self._om_or_load()
-        idx = int(body.get("positionIdx") or 1)
-        tp = body.get("takeProfit")
-        sl = body.get("stopLoss")
-        placed = None
-        if hasattr(om, "set_full_position_trading_stop"):
-            placed = om.set_full_position_trading_stop(
-                symbol=symbol.upper(),
-                position_idx=idx,
-                category=str(body.get("category") or "linear"),
-                take_profit=float(tp) if tp else None,
-                stop_loss=float(sl) if sl else None,
-                trigger_by=str(body.get("tpTriggerBy") or body.get("slTriggerBy") or "LastPrice"),
-            )
+        ops = central_ops_for_order_manager(om)
+        result = dispatch_trading_stop_prep(ops, prep=place, symbol=symbol)
+        out = _submit_out_from_central_result(
+            result,
+            om=om,
+            symbol=symbol,
+            order_link_id=None,
+            fallback_request_body=dict((place.get("body") or {})),
+        )
         return {
-            "ok": bool(placed),
+            **out,
             "leg": place.get("leg") or prep.get("leg"),
-            "placed": placed,
-            "confirm": {"order_status": "Submitted" if placed else None},
-            "actual_exchange_writes": 1 if placed else 0,
+            "confirm": {"order_status": "Submitted" if result.exchange_success else None},
         }
 
     def execute_exit_drag(
@@ -351,38 +323,18 @@ class HlmLiveRealExecutor:
         if link and not order_belongs_to_setup(link, setup_id):
             return {"ok": False, "blocked": True, "reason": "foreign_order_link", "actual_exchange_writes": 0}
         om = self._om_or_load()
-        placed = None
-        if hasattr(om, "place_market_order"):
-            placed = om.place_market_order(
-                symbol=symbol.upper(),
-                side=side,
-                qty=qty,
-                position_idx=position_idx,
-                category="linear",
-                order_link_id=link or None,
-                reduce_only=True,
-            )
-        elif hasattr(om, "place_limit_order"):
-            from fixed_cycle_hedge_bot.order_manager import OrderPayload
-
-            placed = om.place_limit_order(
-                OrderPayload(
-                    category="linear",
-                    symbol=symbol.upper(),
-                    side=side,
-                    order_type="Market",
-                    qty=qty,
-                    price=0.0,
-                    position_idx=position_idx,
-                    order_link_id=link or None,
-                    reduce_only=True,
-                )
-            )
-        else:
-            return _canonical_place_unavailable_detail(om)
-        return {
-            "ok": bool(placed),
-            "placed": placed,
-            "plan": plan,
-            "actual_exchange_writes": 1 if placed else 0,
+        prep = {
+            "ok": True,
+            "order_link_id": link,
+            "body": {
+                "side": side,
+                "qty": str(qty),
+                "orderType": "Market",
+                "positionIdx": position_idx,
+                "reduceOnly": True,
+            },
         }
+        ops = central_ops_for_order_manager(om)
+        result = dispatch_prepared_order(ops, prep=prep, symbol=symbol, order_link_id=link)
+        out = _submit_out_from_central_result(result, om=om, symbol=symbol, order_link_id=link or None)
+        return {**out, "plan": plan}

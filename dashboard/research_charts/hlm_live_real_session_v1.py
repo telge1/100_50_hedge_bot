@@ -227,8 +227,12 @@ class HlmLiveRealSession:
                     writes += int(out.get("actual_exchange_writes") or 0)
                     confirm = out.get("confirm") or {}
                     oid = confirm.get("order_id")
+                    entry_type = str(strat.get("entry_type") or "Market")
                     entry_submit_status = classify_entry_submit(
-                        submit_out=out, adopt_existing_long=False, skip_entry=False
+                        submit_out=out,
+                        adopt_existing_long=False,
+                        skip_entry=False,
+                        entry_type=entry_type,
                     )
                     entry_exchange_error = out.get("exchange_error")
                     if oid or (writes > 0 and prep.get("order_link_id")):
@@ -258,7 +262,10 @@ class HlmLiveRealSession:
                     positions=snap.to_dict(),
                     planned_long_qty=strat.get("planned_long_qty"),
                 )
-            session_live = entry_allows_live_session(entry_submit_status, adopt=adopt)
+            entry_type_sess = str((self.preview.get("strategy") or {}).get("entry_type") or "Market")
+            session_live = entry_allows_live_session(
+                entry_submit_status, adopt=adopt, entry_type=entry_type_sess
+            )
             if session_live:
                 init_real_exit_state_from_preview(self.preview)
             if session_live:

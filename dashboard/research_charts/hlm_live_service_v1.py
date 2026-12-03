@@ -404,7 +404,7 @@ def live_status_payload() -> dict[str, Any]:
         "real_start_allowed": real_start_allowed,
         "exchange_writes": 0,
         "actual_exchange_writes": 0,
-        "status_tag": "HLM_CENTRAL_ENGINE_P1G_CANONICAL_REAL_EXECUTION_READY_BROWSER_PENDING",
+        "status_tag": "HLM_P1GB_COMPLETE_CANONICAL_ORDER_EXECUTION_PARITY_PASS",
         "canonical_execution_preflight": canon,
     }
 

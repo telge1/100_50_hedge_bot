@@ -85,6 +85,7 @@ def test_long_entry_reaches_place_methods(entry_type, monkeypatch):
     ex = HlmLiveRealExecutor(order_manager=om)
     out = ex.submit_prepared_order(prep, symbol="DOGEUSDT", setup_id="hlm-dogeusdt-baee881d")
     assert out.get("actual_exchange_writes") == 1
+    assert out.get("engine") == "order_engine.CentralOrderOperations"
     if entry_type == "Limit":
         assert "place_limit_order" in calls
         body = json.loads(om._last_payload.to_json())
@@ -96,19 +97,18 @@ def test_long_entry_reaches_place_methods(entry_type, monkeypatch):
         assert "place_market_order" in calls
 
 
-def test_conditional_stop_uses_place_limit_transport(monkeypatch):
+def test_conditional_stop_uses_central_ops_post(monkeypatch):
     monkeypatch.setenv("HLM_LIVE_USER_REAL_ARMED", "1")
     monkeypatch.setenv("HLM_LIVE_REAL_WRITES", "1")
 
-    calls: list[str] = []
+    posts: list[str] = []
 
     class TransportOM(BybitOrderManager):
         def __init__(self):
             super().__init__("", "")
 
-        def place_limit_order(self, payload: OrderPayload):
-            calls.append("place_limit_order")
-            assert payload.trigger_price is not None
+        def _post(self, path, body, timeout=10):
+            posts.append(body)
             return {"retCode": 0, "result": {"orderId": "oid-cond"}}
 
         def fetch_open_orders(self, symbol, category="linear"):
@@ -125,7 +125,7 @@ def test_conditional_stop_uses_place_limit_transport(monkeypatch):
             "orderType": "Market",
             "positionIdx": 2,
             "triggerPrice": "0.055",
-            "triggerDirection": 1,
+            "triggerDirection": 2,
             "triggerBy": "LastPrice",
         },
     }
@@ -133,7 +133,9 @@ def test_conditional_stop_uses_place_limit_transport(monkeypatch):
         prep, symbol="DOGEUSDT", setup_id="hlm-dogeusdt-baee881d"
     )
     assert out.get("actual_exchange_writes") == 1
-    assert calls == ["place_limit_order"]
+    assert posts
+    body = json.loads(posts[0])
+    assert body["triggerDirection"] == 2
 
 
 def test_missing_methods_blocked_without_transport(monkeypatch):

@@ -18,6 +18,12 @@ def _hlm_test_state_isolation(monkeypatch, tmp_path):
 
     apply_hlm_test_isolation(monkeypatch, tmp_path / "hlm_state")
     yield
+    try:
+        from research_charts.hlm_instrument_precision_v1 import clear_instrument_cache_for_tests
+
+        clear_instrument_cache_for_tests()
+    except Exception:
+        pass
 
 
 @pytest.fixture(autouse=True)

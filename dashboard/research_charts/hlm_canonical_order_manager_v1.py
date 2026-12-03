@@ -45,10 +45,12 @@ def describe_order_manager(om: Any) -> dict[str, str]:
 
 def audit_order_manager_capabilities(om: Any) -> dict[str, Any]:
     """Read-only capability matrix for preflight (no exchange I/O)."""
+    from order_engine.canonical import BybitOrderManager as CanonicalOM
+
     desc = describe_order_manager(om)
     missing = [m for m in HLM_REQUIRED_ORDER_MANAGER_METHODS if not hasattr(om, m)]
     optional_missing = [m for m in HLM_OPTIONAL_ORDER_MANAGER_METHODS if not hasattr(om, m)]
-    is_canonical = desc["class"] == CANONICAL_CLASS_ID
+    is_canonical = isinstance(om, CanonicalOM) or desc["class"] == CANONICAL_CLASS_ID
     legacy = desc["class"] == LEGACY_VENDOR_CLASS_ID
     return {
         "ok": is_canonical and not missing,
