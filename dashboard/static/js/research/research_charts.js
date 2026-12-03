@@ -3177,6 +3177,20 @@
     }
   }
 
+  function rememberToolSyncResult(gen, tool, snap) {
+    if (!gen) return;
+    if (!state._toolSyncByGen) state._toolSyncByGen = {};
+    const wanted = String(tool || "");
+    const ok = !!(snap && snap.success !== false && String(snap.tool || "") === wanted);
+    state._toolSyncByGen[gen] = { ok: ok, tool: wanted };
+  }
+
+  function toolSyncOkForGen(gen, tool) {
+    if (!gen) return false;
+    const rec = state._toolSyncByGen && state._toolSyncByGen[gen];
+    return !!(rec && rec.ok && rec.tool === String(tool || ""));
+  }
+
   function deactivateToolsLocal() {
     if (!state.workspace) state.workspace = {};
     state.workspace.tool = "select";
@@ -9819,16 +9833,19 @@
       .then(function (snap) {
         if (gen !== state._toolActivateGen) return snap;
         if (!snap || snap.success === false) {
+          rememberToolSyncResult(gen, tool, snap);
           activateDrawingToolLocal(prevTool === tool ? "select" : prevTool);
           setStatus("Werkzeug: Server-Sync fehlgeschlagen", "error");
           return snap;
         }
+        rememberToolSyncResult(gen, tool, snap);
         applyWorkspace(snap);
         syncInteractionModeVisibleReady();
         return snap;
       })
       .catch(function () {
         if (gen !== state._toolActivateGen) return;
+        rememberToolSyncResult(gen, tool, null);
         activateDrawingToolLocal(prevTool);
         setStatus("Werkzeug: Server-Sync fehlgeschlagen", "error");
       })
@@ -9872,13 +9889,14 @@
     data.symbol = paneSymbol(pane);
     const plainHlinePoint = isPlainHlinePoint(data);
     let hlineOptimistic = null;
+    const hlineSyncGen = plainHlinePoint ? state._toolActivateGen : null;
     if (plainHlinePoint) {
       hlineOptimistic = applyOptimisticHlinePlacement(data.symbol, data.price);
     }
     if (data.type === "point" || data.type === "hit" || data.type === "drag") {
       await awaitPendingToolSync();
     }
-    if (plainHlinePoint && hlineOptimistic && toolMode() !== "hline") {
+    if (plainHlinePoint && hlineOptimistic && !toolSyncOkForGen(hlineSyncGen, "hline")) {
       rollbackOptimisticHline(hlineOptimistic);
       setStatus("Horizontale Linie: Werkzeug-Sync fehlgeschlagen", "error");
       return;
