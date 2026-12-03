@@ -302,6 +302,13 @@ def compute_preview_blockers(preview: dict[str, Any]) -> dict[str, Any]:
     if pre.get("private_authenticated") is False:
         exchange_blockers.append("PRIVATE_READ_BLOCKED")
 
+    canon_pre = preview.get("canonical_execution_preflight") or {}
+    for blk in canon_pre.get("blockers") or []:
+        if blk == "HLM_SYMBOL_GUARD_PATH_MISSING":
+            policy_blockers.append(blk)
+        elif blk not in exchange_blockers:
+            exchange_blockers.append(blk)
+
     safety = list(dict.fromkeys(exchange_blockers + policy_blockers + real_arm_blockers))
     return {
         "safety_blockers": safety,
@@ -389,6 +396,16 @@ def attach_preflight_summary(preview: dict[str, Any], *, exchange_bundle: dict[s
         }
     except Exception as exc:
         preview["exchange_preflight"] = {"ok": False, "error": str(exc)[:200]}
+    try:
+        from .hlm_canonical_execution_preflight_v1 import build_canonical_execution_preflight
+
+        preview["canonical_execution_preflight"] = build_canonical_execution_preflight()
+    except Exception as exc:
+        preview["canonical_execution_preflight"] = {
+            "ok": False,
+            "blockers": ["CANONICAL_EXECUTION_PREFLIGHT_ERROR"],
+            "error": str(exc)[:200],
+        }
 
 
 def refresh_preview_exchange_state(

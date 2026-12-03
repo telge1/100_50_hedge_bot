@@ -386,10 +386,12 @@ def live_start(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def live_status_payload() -> dict[str, Any]:
+    from .hlm_canonical_execution_preflight_v1 import build_canonical_execution_preflight
     from .hlm_live_gate_v1 import mock_execution_enabled
     from .hlm_live_p6_real_gate_v1 import real_execution_armed, real_user_armed, real_writes_enabled
 
     real_start_allowed = live_preview_enabled() and real_execution_armed()
+    canon = build_canonical_execution_preflight()
     return {
         "ok": True,
         "live_preview_enabled": live_preview_enabled(),
@@ -402,7 +404,8 @@ def live_status_payload() -> dict[str, Any]:
         "real_start_allowed": real_start_allowed,
         "exchange_writes": 0,
         "actual_exchange_writes": 0,
-        "status_tag": "HLM_CENTRAL_ENGINE_P1D_UNIFIED_LINE_LIFECYCLE_READY_BROWSER_PENDING",
+        "status_tag": "HLM_CENTRAL_ENGINE_P1G_CANONICAL_REAL_EXECUTION_READY_BROWSER_PENDING",
+        "canonical_execution_preflight": canon,
     }
 
 

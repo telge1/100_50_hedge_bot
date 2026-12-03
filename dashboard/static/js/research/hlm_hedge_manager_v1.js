@@ -1083,43 +1083,73 @@
   if (start) {
     start.addEventListener("click", async function () {
       const sym = focusSymbol();
-      const payload = { symbol: sym };
+      const payload = { symbol: sym, user_confirmed_real_start: false };
       const prev = window.__HLM_LIVE_LAST_PREVIEW;
       const variant = prev && prev.readiness && prev.readiness.variant;
-      if (variant === "B" && window.confirm("Bestehende Long-Position auf Bybit explizit übernehmen (Variant B)?")) {
+      const strat = (prev && prev.strategy) || {};
+      const entryType = strat.entry_type || "Market";
+      const limitPx = strat.limit_price || "—";
+      const q0 = strat.planned_long_qty || "—";
+      let confirmMsg =
+        "START REAL TRADING — echte Bybit-Orders.\n\n" +
+        sym +
+        " · Variant " +
+        (variant || "A") +
+        "\n" +
+        entryType +
+        " Long Qty " +
+        q0;
+      if (String(entryType).toLowerCase() === "limit") {
+        confirmMsg += " @ " + limitPx;
+      }
+      confirmMsg += "\n\nFortfahren?";
+      if (variant === "B") {
+        if (!window.confirm("Bestehende Long-Position auf Bybit explizit übernehmen (Variant B)?")) {
+          return;
+        }
         payload.adopt_existing_long_confirmed = true;
         payload.user_confirm_adopt = true;
+      } else if (!window.confirm(confirmMsg)) {
+        return;
       }
+      payload.user_confirmed_real_start = true;
+      window.__HLM_REAL_SESSION_ACTIVE = false;
+      if (window.__researchSetStatus) window.__researchSetStatus("REAL START…", "info");
       const body = await sendJson("/api/research/hlm/live/start", "POST", payload);
-      if (body.ok && body.real_session_active) {
+      const writes = body.actual_exchange_writes || 0;
+      const exchangeOk = body.exchange_success === true || (body.ok === true && body.real_session_active === true);
+      if (exchangeOk && body.real_session_active) {
         window.__HLM_REAL_SESSION_ACTIVE = true;
         const est = body.entry_submit_status || "";
-        const wr = body.actual_exchange_writes || 0;
         if (window.__researchSetStatus) {
           window.__researchSetStatus(
-            "REAL aktiv · Entry " + (est || "—") + " · writes " + wr,
+            "REAL aktiv · Entry " + (est || "—") + " · writes " + writes,
             est === "DEFINITIVELY_REJECTED" ? "error" : "ok"
           );
         }
         ensureRealPoll(sym);
         await refreshRealState(sym);
+        await refreshLivePreview(sym, { finalize: "sync" });
         return;
       }
-      if (body.blocked || !body.ok) {
-        const err = body.exchange_error || body.real_start_error || {};
-        const parts = [
-          body.message || body.reason || "START fehlgeschlagen",
-          body.entry_submit_status ? "status=" + body.entry_submit_status : "",
-          err.ret_msg || err.message || "",
-          "writes: " + (body.actual_exchange_writes || 0),
-        ].filter(Boolean);
-        if (window.__researchSetStatus) window.__researchSetStatus(parts.join(" · "), "error");
-      } else if (body.success) {
-        const msg = (body.message || "START blocked") + " (writes: " + (body.actual_exchange_writes || 0) + ")";
-        if (window.__researchSetStatus) window.__researchSetStatus(msg, "info");
-      } else {
-        reportHlmFailure("LIVE START", body.raw || body, body.http_status);
-      }
+      window.__HLM_REAL_SESSION_ACTIVE = false;
+      const errRoot = body.real_start_error || body;
+      const err = body.exchange_error || errRoot.exchange_error || errRoot || {};
+      const parts = [
+        "REAL START fehlgeschlagen",
+        body.reason || errRoot.reason || body.message || "",
+        body.entry_submit_status || errRoot.entry_submit_status
+          ? "entry_status=" + (body.entry_submit_status || errRoot.entry_submit_status)
+          : "",
+        errRoot.error === "canonical_place_unavailable" || err.error === "canonical_place_unavailable"
+          ? "canonical_order_manager"
+          : "",
+        err.ret_msg || err.message || errRoot.error || "",
+        errRoot.manager_class ? "om=" + errRoot.manager_class : "",
+        "writes=" + writes,
+      ].filter(Boolean);
+      if (window.__researchSetStatus) window.__researchSetStatus(parts.join(" · "), "error");
+      await refreshLivePreview(sym, { finalize: "full" });
     });
   }
     if (prep) {

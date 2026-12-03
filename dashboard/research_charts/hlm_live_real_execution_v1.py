@@ -9,17 +9,27 @@ from . import hlm_dev_runtime_v1 as hlm_dev
 from .hlm_live_p6_real_gate_v1 import assert_p6_exchange_writes_forbidden, real_execution_armed
 from .hlm_live_entry_submit_v1 import sanitize_exchange_error
 from .hlm_live_order_terminal_v1 import resolve_order_terminal
+from .hlm_canonical_order_manager_v1 import audit_order_manager_capabilities, load_canonical_order_manager
 from .hlm_order_ownership_v1 import BYBIT_ORDER_LINK_ID_MAX_LEN, order_belongs_to_setup
 
 
 def _load_order_manager():
-    """Manual Long Box credentials from production pools tree (sandbox when HLM_DEV_MODE)."""
-    with hlm_dev.manual_box_credentials_import_scope():
-        from research.manual_long_box_live_sync_v1.order_settings.config import load_settings
-        from research.manual_long_box_live_sync_v1.order_settings.credentials import build_order_manager
+    """Canonical BybitOrderManager (fixed_cycle) + Manual Long Box credentials — Order Lab P6 pattern."""
+    return load_canonical_order_manager(require_credentials=True)
 
-        settings = load_settings()
-        return build_order_manager(settings, require_armed=False)
+
+def _canonical_place_unavailable_detail(om: Any) -> dict[str, Any]:
+    caps = audit_order_manager_capabilities(om)
+    return {
+        "ok": False,
+        "error": "canonical_place_unavailable",
+        "reason": "canonical_place_unavailable",
+        "manager_class": caps.get("manager_class"),
+        "missing_required_methods": caps.get("missing_required_methods"),
+        "is_legacy_vendor_class": caps.get("is_legacy_vendor_class"),
+        "canonical_class_expected": caps.get("canonical_class_expected"),
+        "actual_exchange_writes": 0,
+    }
 
 
 def _wait_for_order_terminal(
@@ -145,7 +155,7 @@ class HlmLiveRealExecutor:
                 )
             )
         else:
-            return {"ok": False, "error": "canonical_place_unavailable", "actual_exchange_writes": 0}
+            return _canonical_place_unavailable_detail(om)
         exchange_error = sanitize_exchange_error(getattr(om, "last_post_error", None))
         oid = None
         if isinstance(placed, dict):
@@ -369,7 +379,7 @@ class HlmLiveRealExecutor:
                 )
             )
         else:
-            return {"ok": False, "error": "canonical_place_unavailable", "actual_exchange_writes": 0}
+            return _canonical_place_unavailable_detail(om)
         return {
             "ok": bool(placed),
             "placed": placed,

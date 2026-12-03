@@ -91,15 +91,19 @@ class HlmLiveRealSession:
 
     @classmethod
     def open(cls, symbol: str, live_setup_id: str, *, preview_root) -> "HlmLiveRealSession":
+        from .hlm_live_real_store_v1 import resolve_real_exec_dir
+
         preview = load_preview(symbol, live_setup_id, root=preview_root)
         if not preview:
             raise HlmHedgeValidationError("no live preview")
-        sess_doc = load_real_session(symbol, live_setup_id) or {}
+        exec_root = resolve_real_exec_dir()
+        sess_doc = load_real_session(symbol, live_setup_id, root=exec_root) or {}
         inst = cls(
             symbol=symbol,
             live_setup_id=live_setup_id,
             preview=preview,
             preview_root=preview_root,
+            exec_root=exec_root,
         )
         inst._order_map = dict(sess_doc.get("order_map") or {})
         return inst
@@ -149,9 +153,20 @@ class HlmLiveRealSession:
         if not real_execution_armed():
             return {"ok": False, "blocked": True, "reason": "real_execution_locked", "actual_exchange_writes": 0}
         body = body or {}
+        if not _user_confirmed_adopt(body) and not body.get("user_confirmed_real_start"):
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": "user_confirm_required",
+                "actual_exchange_writes": 0,
+            }
         with serialized_setup(self.symbol, self.live_setup_id):
+            import os
+
             from fixed_cycle_hedge_bot.hlm_symbol_execution_guard_v1 import write_guard_symbol
 
+            if self.exec_root and not os.environ.get("HLM_LIVE_REAL_EXEC_DATA_DIR", "").strip():
+                os.environ["HLM_LIVE_REAL_EXEC_DATA_DIR"] = str(self.exec_root)
             guard = write_guard_symbol(symbol=self.symbol, setup_id=self.base_setup_id, live_armed=True)
             self._audit("real_start_begin", guard=guard, drawing_id=body.get("drawing_id"))
             snap = self.reconcile_exchange_snapshot()

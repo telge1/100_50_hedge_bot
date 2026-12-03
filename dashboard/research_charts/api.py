@@ -3559,7 +3559,13 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
 
         try:
             out = live_start(body)
-            return {"success": True, **out}
+            exchange_ok = bool(out.get("ok")) and bool(out.get("real_session_active"))
+            return {
+                "success": exchange_ok,
+                "http_ok": True,
+                "exchange_success": exchange_ok,
+                **out,
+            }
         except HlmLivePreviewDisabled as exc:
             return _error(403, "hlm_live_preview_disabled", str(exc))
 

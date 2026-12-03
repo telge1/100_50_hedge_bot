@@ -1,0 +1,64 @@
+{
+  "simulation_mode": "MANUAL_LAB",
+  "data_source": "SIMULATION",
+  "order_execution_disabled": true,
+  "hedge_setup_id": "hlm-dogeusdt-baee881d",
+  "sim_setup_id": "hlm-dogeusdt-baee881d-manual-sim",
+  "symbol": "DOGEUSDT",
+  "mark_price": "0.05419",
+  "pending_entry": null,
+  "fills": [
+    {
+      "hedge_setup_id": "hlm-dogeusdt-baee881d-manual-sim",
+      "symbol": "DOGEUSDT",
+      "execution_id": "sim-2e49bc317db09605",
+      "order_id": "sim-ord-f0dc69337368",
+      "order_link_id": "hlm-sim:hlm-dogeusdt-baee881d-manual-sim:main_long_open",
+      "timestamp": "2026-12-03T18:43:27Z",
+      "side": "Buy",
+      "positionIdx": 1,
+      "action": "MAIN_LONG_OPEN",
+      "qty": "400",
+      "fill_price": "0.05419",
+      "fee": null,
+      "fee_currency": "USDT",
+      "data_source": "SIMULATION",
+      "funding_delta": "0"
+    }
+  ],
+  "order_intent_log": [
+    {
+      "ts": "2026-12-03T18:43:27Z",
+      "action": "main_long_open",
+      "ledger_action": "MAIN_LONG_OPEN",
+      "status": "SIM",
+      "fill_execution_id": "sim-2e49bc317db09605",
+      "exit_prepare_status": "PREPARED",
+      "notes": [
+        "main_long_open FILLED (SIM)"
+      ]
+    }
+  ],
+  "history": [
+    {
+      "timestamp": "2026-12-03T18:43:27Z",
+      "action": "main_long_open",
+      "simulated_fill_price": "0.05419",
+      "fill_qty": "400",
+      "execution_id": "sim-2e49bc317db09605",
+      "long_size_after": "400",
+      "short_size_after": "0",
+      "short_avg_after": null,
+      "long_avg_after": "0.05419",
+      "realized_gross_after": "0",
+      "fees_paid_after": "0.01192180",
+      "combined_be_before": null,
+      "combined_be_after": "0.05424964",
+      "line_price": "0.05419",
+      "data_source": "SIMULATION",
+      "fill_label": "SIMULATED"
+    }
+  ],
+  "line_fills": {},
+  "updated_at": "2026-12-03T18:43:27Z"
+}
