@@ -37,6 +37,7 @@ class OrderPayload:
     order_filter: str | None = None
     slippage_tolerance_type: str | None = None
     slippage_tolerance: float | None = None
+    time_in_force: str | None = None
 
     def to_json(self) -> str:
         body = {
@@ -64,11 +65,16 @@ class OrderPayload:
             body["closeOnTrigger"] = self.close_on_trigger
         if self.order_filter:
             body["orderFilter"] = self.order_filter
-        if self.order_type == "Market":
+        ot = str(self.order_type or "").strip()
+        if ot.lower() == "limit":
+            body["timeInForce"] = self.time_in_force or "GTC"
+        if ot.lower() == "market":
             if self.slippage_tolerance_type:
                 body["slippageToleranceType"] = self.slippage_tolerance_type
             if self.slippage_tolerance is not None:
                 body["slippageTolerance"] = f"{self.slippage_tolerance}"
+        if self.order_link_id and len(str(self.order_link_id)) > 36:
+            raise ValueError("orderLinkId exceeds Bybit 36 character limit")
         return json.dumps(body)
 
 

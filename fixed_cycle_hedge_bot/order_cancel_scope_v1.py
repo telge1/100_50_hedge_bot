@@ -8,7 +8,12 @@ HLM_ORDER_LINK_PREFIX = "hlm-setup:"
 
 
 def is_hlm_managed_order_link(order_link_id: str | None) -> bool:
-    return str(order_link_id or "").strip().startswith(HLM_ORDER_LINK_PREFIX)
+    link = str(order_link_id or "").strip()
+    if link.startswith(HLM_ORDER_LINK_PREFIX):
+        return True
+    if link.startswith("h:") and len(link) <= 36:
+        return True
+    return False
 
 
 def partition_open_orders(

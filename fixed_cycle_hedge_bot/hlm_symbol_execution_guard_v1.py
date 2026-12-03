@@ -15,6 +15,9 @@ def _guard_path() -> Path | None:
     ud = os.environ.get("HLM_DEV_USER_DATA_DIR", "").strip()
     if ud:
         return Path(ud) / "hlm_active_live_symbols.json"
+    real = os.environ.get("HLM_LIVE_REAL_EXEC_DATA_DIR", "").strip()
+    if real:
+        return Path(real) / "hlm_active_live_symbols.json"
     return None
 
 
