@@ -6133,15 +6133,12 @@
         });
       }
       wrap.querySelector(".trp-reset").addEventListener("click", function () {
-        void (async function () {
-          try {
-            await loadOverlays(pid);
-          } catch (err) {
-            /* overlay refresh optional — still center on candles */
-          }
-          const chart = api(pane);
-          if (chart && chart.resetView) chart.resetView();
-        })();
+        const chart = api(pane);
+        if (chart && chart.resetView) chart.resetView();
+        // P7E-D: overlay reload drops stale price lines — P8B resetView no longer waits on it.
+        void loadOverlays(pid).catch(function () {
+          /* overlay refresh optional — center already applied */
+        });
       });
       wrap.querySelector(".trp-fs").addEventListener("click", function (ev) {
         ev.preventDefault();
