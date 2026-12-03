@@ -43,6 +43,9 @@ def save_real_session(doc: dict[str, Any], *, root: Path | None = None) -> Path:
     sym = str(doc.get("symbol") or "").upper()
     sid = str(doc.get("live_setup_id") or "")
     path = session_path(sym, sid, root=root)
+    from .hlm_test_isolation_v1 import assert_hlm_state_write_allowed
+
+    assert_hlm_state_write_allowed(path)
     doc["updated_at"] = _utc()
     doc["data_source"] = DATA_SOURCE
     path.write_text(json.dumps(doc, indent=2, sort_keys=False) + "\n", encoding="utf-8")

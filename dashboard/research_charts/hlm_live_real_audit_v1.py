@@ -45,6 +45,9 @@ def append_audit_event(
     if payload:
         row.update(payload)
     path = audit_log_path(symbol=symbol, live_setup_id=live_setup_id, root=root)
+    from .hlm_test_isolation_v1 import assert_hlm_state_write_allowed
+
+    assert_hlm_state_write_allowed(path)
     with path.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(row, sort_keys=False) + "\n")
     return {"ok": True, "path": str(path), "event": row}

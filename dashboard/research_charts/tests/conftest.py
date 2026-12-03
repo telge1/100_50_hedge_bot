@@ -12,6 +12,15 @@ _CANONICAL_POOLS = "/home/telgenbuescher/projects/orders_hlm_dev"
 
 
 @pytest.fixture(autouse=True)
+def _hlm_test_state_isolation(monkeypatch, tmp_path):
+    """Route HLM REAL/preview/sim/audit stores to tmp_path (fail-closed on prod writes)."""
+    from research_charts.hlm_test_isolation_v1 import apply_hlm_test_isolation
+
+    apply_hlm_test_isolation(monkeypatch, tmp_path / "hlm_state")
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _hlm_dev_test_runtime(monkeypatch):
     """Stable HLM dev imports: canonical pools root + isolated sim lab dir hook."""
     import research_charts.hlm_manual_sim_lab_v1 as lab

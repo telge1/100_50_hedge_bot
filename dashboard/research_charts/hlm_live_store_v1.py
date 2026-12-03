@@ -61,6 +61,9 @@ def save_preview(doc: dict[str, Any], *, root: Path | None = None) -> Path:
     if not sym or not sid:
         raise ValueError("symbol and live_setup_id required")
     path = preview_path(sym, sid, root=root)
+    from .hlm_test_isolation_v1 import assert_hlm_state_write_allowed
+
+    assert_hlm_state_write_allowed(path)
     path.write_text(json.dumps(doc, indent=2, sort_keys=False) + "\n", encoding="utf-8")
     return path
 
