@@ -112,6 +112,8 @@ class CentralOrderOperations:
                 "reduceOnly": True,
                 "timeInForce": "IOC",
             }
+            if kwargs.get("order_link_id"):
+                body["orderLinkId"] = kwargs["order_link_id"]
             return dry_run_result(endpoint="/v5/order/create", canonical_function=fn, request_body=body)
         t0 = time.perf_counter()
         raw = self.om.place_reduce_market_order(
@@ -183,3 +185,67 @@ class CentralOrderOperations:
 
     def amend_order(self, **kwargs: Any) -> ExchangeCallResult:
         return amend_order(self.om, dry_run=self.dry_run, **kwargs)
+
+    def set_short_stop_loss_partial(self, **kwargs: Any) -> ExchangeCallResult:
+        fn = "BybitOrderManager.set_short_stop_loss"
+        body = {
+            "category": "linear",
+            "symbol": kwargs["symbol"].upper(),
+            "positionIdx": kwargs.get("position_idx", 2),
+            "tpslMode": "Partial",
+            "stopLoss": str(kwargs.get("sl_price")),
+            "slSize": str(kwargs.get("qty")),
+            "slTriggerBy": kwargs.get("trigger_by") or "MarkPrice",
+        }
+        if self.dry_run:
+            return dry_run_result(endpoint="/v5/position/trading-stop", canonical_function=fn, request_body=body)
+        t0 = time.perf_counter()
+        raw = self.om.set_short_stop_loss(
+            symbol=kwargs["symbol"],
+            sl_price=float(kwargs["sl_price"]),
+            position_size=float(kwargs["qty"]),
+            position_idx=int(kwargs.get("position_idx", 2)),
+            trigger_by=str(kwargs.get("trigger_by") or "MarkPrice"),
+        )
+        return from_bybit_post(
+            raw=raw,
+            endpoint="/v5/position/trading-stop",
+            canonical_function=fn,
+            request_body=body,
+            request_json=json.dumps(body, separators=(",", ":")),
+            t0=t0,
+            om=self.om,
+        )
+
+    def set_short_take_profit_limit_partial(self, **kwargs: Any) -> ExchangeCallResult:
+        fn = "BybitOrderManager.set_short_take_profit_limit"
+        px = kwargs.get("tp_price")
+        body = {
+            "category": "linear",
+            "symbol": kwargs["symbol"].upper(),
+            "positionIdx": kwargs.get("position_idx", 2),
+            "tpslMode": "Partial",
+            "takeProfit": str(px),
+            "tpSize": str(kwargs.get("qty")),
+            "tpOrderType": "Limit",
+            "tpLimitPrice": str(px),
+        }
+        if self.dry_run:
+            return dry_run_result(endpoint="/v5/position/trading-stop", canonical_function=fn, request_body=body)
+        t0 = time.perf_counter()
+        raw = self.om.set_short_take_profit_limit(
+            symbol=kwargs["symbol"],
+            tp_price=float(px),
+            tp_limit_price=float(px),
+            position_size=float(kwargs["qty"]),
+            position_idx=int(kwargs.get("position_idx", 2)),
+        )
+        return from_bybit_post(
+            raw=raw,
+            endpoint="/v5/position/trading-stop",
+            canonical_function=fn,
+            request_body=body,
+            request_json=json.dumps(body, separators=(",", ":")),
+            t0=t0,
+            om=self.om,
+        )
