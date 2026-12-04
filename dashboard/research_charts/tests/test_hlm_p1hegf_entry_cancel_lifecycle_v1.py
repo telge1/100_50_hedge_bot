@@ -286,6 +286,8 @@ def test_b_real_line_cancel_single_exchange_write(p1hegf_env):
     assert om.stats["cancel"] == 1
     assert not om._open
     assert out.get("terminal", {}).get("terminal_confirmed") or out.get("terminal_confirmed")
+    assert out.get("cancel_outcome") == "cancelled"
+    assert out.get("show_cancel_success") is True
     live_real_state({"symbol": "DOGEUSDT", "full_state": True, "reconcile": True})
     kinds = _overlay_kinds(ws, "DOGEUSDT")
     assert "long_limit_real" not in kinds

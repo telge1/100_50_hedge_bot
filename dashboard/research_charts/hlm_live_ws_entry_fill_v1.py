@@ -89,7 +89,15 @@ def match_execution_to_owned_session(
     if str(raw.side or "").lower() != "buy":
         out["reason"] = "not_entry_buy_side"
         return out
-    link = str(raw.order_link_id or "")
+    row = _session_entry_row(doc)
+    mapped_oid = str(row.get("order_id") or "").strip()
+    mapped_link = str(row.get("order_link_id") or "").strip()
+    link = str(raw.order_link_id or "").strip()
+    if not link and mapped_oid and raw.order_id and mapped_oid == raw.order_id:
+        link = mapped_link
+    if not link:
+        out["reason"] = "missing_order_link_id"
+        return out
     if not order_belongs_to_setup(link, base):
         out["reason"] = "foreign_setup_link"
         out["quarantine"] = True
@@ -103,9 +111,6 @@ def match_execution_to_owned_session(
         out["reason"] = "stale_entry_generation"
         out["quarantine"] = True
         return out
-    row = _session_entry_row(doc)
-    mapped_oid = str(row.get("order_id") or "").strip()
-    mapped_link = str(row.get("order_link_id") or "").strip()
     if mapped_oid and raw.order_id and mapped_oid != raw.order_id:
         out["reason"] = "order_id_mismatch"
         out["quarantine"] = True
@@ -140,16 +145,25 @@ def analyze_ws_message_for_sessions(
     ws_recv_monotonic: float | None = None,
 ) -> list[dict[str, Any]]:
     """Return wake hints for sessions with entry-relevant executions."""
+    from .hlm_ws_execution_telemetry_v1 import record_match_result
+
     events = ingest_ws_message(message, seen_exec_ids=seen_exec_ids)
     recv_ms = round((ws_recv_monotonic or time.monotonic()) * 1000.0, 3)
     wakes: list[dict[str, Any]] = []
     for raw in events:
         if raw.ignored_reason or raw.duplicate:
             continue
+        matched_any = False
+        last_reason = "no_owned_session_match"
+        last_quarantine = False
         for sym, sid, doc in sessions:
             verdict = match_execution_to_owned_session(raw, symbol=sym, live_setup_id=sid, doc=doc)
             if not verdict.get("matched"):
+                last_reason = str(verdict.get("reason") or "no_match")
+                last_quarantine = bool(verdict.get("quarantine"))
                 continue
+            matched_any = True
+            record_match_result(matched=True, quarantine=False, reason=None)
             wakes.append(
                 {
                     "symbol": sym,
@@ -162,4 +176,6 @@ def analyze_ws_message_for_sessions(
                     "verdict": verdict,
                 }
             )
+        if not matched_any:
+            record_match_result(matched=False, quarantine=last_quarantine, reason=last_reason)
     return wakes

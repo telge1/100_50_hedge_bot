@@ -140,6 +140,10 @@ class HlmWorkerWsClient:
 
     def _handle_topic_message(self, data: dict[str, Any]) -> None:
         topic = str(data.get("topic") or "")
+        from .hlm_ws_execution_telemetry_v1 import snapshot as ws_telemetry_snapshot
+        from .hlm_ws_execution_telemetry_v1 import record_ws_message_received
+
+        record_ws_message_received(topic)
         payload = data.get("data")
         if isinstance(payload, dict):
             data = {**data, "data": [payload]}
@@ -147,6 +151,7 @@ class HlmWorkerWsClient:
             {
                 "ws": {"last_event_at": utc_now()},
                 "verification": {"live_fill_processing": "LIVE_FILL_PROCESSING_PENDING"},
+                "ws_execution_telemetry": ws_telemetry_snapshot(),
             }
         )
         try:

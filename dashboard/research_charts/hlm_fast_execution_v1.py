@@ -180,12 +180,23 @@ def ingest_ws_message(
     *,
     seen_exec_ids: set[str],
 ) -> list[HlmRawExecution]:
+    from .hlm_ws_execution_telemetry_v1 import record_parser_rejection, record_parsed_execution
+
+    topic = str(message.get("topic") or "")
     kind, rows = iter_execution_items(message)
     if kind == "unknown":
+        record_parser_rejection("unknown_topic_or_shape", topic=topic)
         return []
     out: list[HlmRawExecution] = []
     for row in rows:
         view = classify_raw_execution(row, source=kind, seen_exec_ids=seen_exec_ids)
         if view is not None:
+            record_parsed_execution(
+                source=kind,
+                duplicate=bool(view.duplicate),
+                ignored=bool(view.ignored_reason),
+            )
             out.append(view)
+        else:
+            record_parser_rejection("classify_rejected", topic=topic)
     return out

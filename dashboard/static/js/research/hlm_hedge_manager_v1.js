@@ -814,21 +814,24 @@
       if (!body.ok) {
         reportHlmFailure("REAL Cancel", body.raw || body, body.http_status);
         if (window.__researchSetStatus) {
+          const stillOpen =
+            body.cancel_outcome === "still_open" ||
+            body.cancel_outcome === "unknown" ||
+            body.reason === "cancel_terminal_unconfirmed" ||
+            body.reason === "cancel_outcome_not_terminal";
           window.__researchSetStatus(
-            body.reason === "cancel_terminal_unconfirmed"
-              ? "Cancel unbestätigt — Ownership geschützt"
+            stillOpen
+              ? "Cancel nicht bestätigt — Order bleibt sichtbar"
               : "REAL Cancel fehlgeschlagen",
             "error"
           );
         }
         return body;
       }
-      const termOk =
-        (body.cancellation && body.cancellation.terminal_confirmed) ||
-        (body.terminal && body.terminal.terminal_confirmed) ||
-        body.released === true;
+      const outcome = String(body.cancel_outcome || "");
+      const purgeAllowed = body.overlay_purge_allowed === true;
       if (
-        termOk &&
+        purgeAllowed &&
         typeof window.__researchPurgeHlmRealEntryOverlays === "function"
       ) {
         window.__researchPurgeHlmRealEntryOverlays(sym, {
@@ -841,7 +844,26 @@
       await afterOverlayCoordinationRefresh(body, sym);
       await refreshRealStateLight(sym);
       await refresh(sym);
-      if (window.__researchSetStatus) window.__researchSetStatus("REAL Limit Order storniert", "ok");
+      if (window.__researchSetStatus) {
+        const key = body.user_message_key || "";
+        if (body.show_cancel_success || outcome === "cancelled") {
+          window.__researchSetStatus("REAL Limit Order storniert", "ok");
+        } else if (outcome === "filled" || key === "cancel_aborted_order_filled") {
+          window.__researchSetStatus(
+            "Order bereits vollständig ausgeführt — keine Stornierung",
+            "info"
+          );
+        } else if (outcome === "partially_filled") {
+          window.__researchSetStatus(
+            "Teilausführung — Restorder oder Position bleibt aktiv",
+            "info"
+          );
+        } else if (outcome === "still_open" || outcome === "unknown") {
+          window.__researchSetStatus("Cancel unklar — Chart nicht bereinigt", "error");
+        } else {
+          window.__researchSetStatus("REAL Cancel abgeschlossen", "info");
+        }
+      }
       return body;
     } finally {
       _realCancelInFlight = false;

@@ -76,11 +76,19 @@ def _schedule_wake(symbol: str, live_setup_id: str, hint: dict[str, Any]) -> Non
 
 def _on_ws_message(msg: dict[str, Any]) -> None:
     global _WS_CONNECTED
+    from .hlm_ws_execution_telemetry_v1 import record_worker_wake, snapshot as ws_telemetry_snapshot
+
     recv_mono = time.monotonic()
     _WS_CONNECTED = True
     enqueue_ws_message(msg)
     sessions = list(iter_owned_real_sessions())
     if not sessions:
+        save_worker_status(
+            {
+                "ws": {"last_event_at": utc_now(), "queue_depth": queue_depth()},
+                "ws_execution_telemetry": ws_telemetry_snapshot(),
+            }
+        )
         return
     wakes = analyze_ws_message_for_sessions(
         msg,
@@ -94,6 +102,9 @@ def _on_ws_message(msg: dict[str, Any]) -> None:
             if len(_QUARANTINE) > 200:
                 del _QUARANTINE[:50]
         _schedule_wake(hint["symbol"], hint["live_setup_id"], hint)
+        record_worker_wake(ws_hint=True)
+    if not wakes:
+        record_worker_wake(ws_hint=False)
     save_worker_status(
         {
             "ws": {"last_event_at": utc_now(), "queue_depth": queue_depth()},
@@ -101,6 +112,7 @@ def _on_ws_message(msg: dict[str, Any]) -> None:
                 "last_execution_wake_count": len(wakes),
                 "last_ws_recv_at": utc_now(),
             },
+            "ws_execution_telemetry": ws_telemetry_snapshot(),
         }
     )
 
@@ -165,7 +177,15 @@ def reconcile_owned_session(
             if wake_hint.get("exec_time"):
                 timing.marks_ms["exchange_exec_time"] = float(wake_hint["exec_time"])
             timing.meta["ws_hint"] = True
-        with serialized_setup(sym, live_setup_id):
+        with serialized_setup(sym, live_setup_id, blocking=False) as lock_acquired:
+            if not lock_acquired:
+                from .hlm_ws_execution_telemetry_v1 import record_reconcile_deferred
+
+                record_reconcile_deferred("setup_lock_busy")
+                out["reconcile_deferred"] = "setup_lock_busy"
+                out["ok"] = True
+                timing.mark("setup_lock_busy")
+                return out
             timing.mark("setup_lock_acquired")
             doc = load_real_session(sym, live_setup_id, root=exec_root) or {}
             preview_root = resolve_live_preview_dir()
@@ -187,6 +207,11 @@ def reconcile_owned_session(
                 out["pending_entry_reconcile"] = rec
                 out["actual_exchange_writes"] += int(rec.get("actual_exchange_writes") or 0)
                 timing.mark("pending_reconcile_done")
+                if rec.get("promoted_to_real_session"):
+                    from .hlm_ws_execution_telemetry_v1 import record_promotion
+
+                    via = "ws_hint" if wake_hint and wake_hint.get("exec_id") else "rest_fallback"
+                    record_promotion(via=via)
                 doc = load_real_session(sym, live_setup_id, root=exec_root) or doc
 
             if needs_flat_position_lifecycle_reconcile(doc):

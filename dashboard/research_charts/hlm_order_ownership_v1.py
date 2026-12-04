@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from typing import Any
 
 HLM_SETUP_PREFIX = "hlm-setup"
@@ -48,11 +49,22 @@ def resolve_tag_for_order_link(setup_id: str, order_link_id: str) -> str | None:
         return None
     if not order_belongs_to_setup(link, sid):
         return None
-    for gen in range(1, 6):
+    gen_hint = 1
+    m = re.search(r":g(\d+)$", link, re.I)
+    if m:
+        try:
+            gen_hint = int(m.group(1))
+        except ValueError:
+            gen_hint = 1
+    gens_to_try: list[int] = [gen_hint]
+    for g in range(1, 32):
+        if g not in gens_to_try:
+            gens_to_try.append(g)
+    for gen in gens_to_try:
         for tag in _KNOWN_EXCHANGE_TAGS:
             if compact_order_link_id(sid, tag, generation=gen) == link:
                 return tag
-        for tag in (f"hline-live-entry-g{gen}", f"live-entry"):
+        for tag in (f"hline-live-entry-g{gen}", "live-entry"):
             if compact_order_link_id(sid, tag, generation=gen) == link:
                 return tag
     return None

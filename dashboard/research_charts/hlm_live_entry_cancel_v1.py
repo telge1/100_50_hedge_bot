@@ -14,9 +14,27 @@ from .hlm_live_entry_terminal_reconcile_v1 import (
     _maybe_release_symbol_guard,
     _parse_hist_info,
 )
+from .hlm_cancel_outcome_v1 import enrich_cancel_response
 from .hlm_live_real_audit_v1 import append_audit_event
 from .hlm_live_real_store_v1 import save_real_session
 from .hlm_live_store_v1 import save_preview
+
+
+def _finalize_cancel_out(
+    out: dict[str, Any],
+    cancel_exchange_result: dict[str, Any],
+    *,
+    open_row: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    if out.get("partial_fill_retained"):
+        out["partial_fill_open_retained"] = bool(open_row)
+    return enrich_cancel_response(
+        out,
+        cancel_exchange_result=cancel_exchange_result,
+        terminal_outcome=out.get("terminal_outcome"),
+        terminal_meta=out.get("terminal_meta"),
+        open_row_present=bool(open_row),
+    )
 
 
 def _position_qtys(executor: Any, symbol: str) -> tuple[Decimal, Decimal]:
@@ -84,7 +102,7 @@ def apply_entry_cancel_terminal_outcome(
             event_type="entry_cancel_terminal_unknown",
             payload={"operator": operator, "cancel": cancel_exchange_result, "terminal": terminal},
         )
-        return out
+        return _finalize_cancel_out(out, cancel_exchange_result)
 
     omap = dict(session.get("order_map") or {})
     mapping = dict(omap.get(live_line_ref) or omap.get(LIVE_ENTRY_REF) or {})
@@ -119,7 +137,7 @@ def apply_entry_cancel_terminal_outcome(
         out["blocked"] = True
         out["reason"] = "cancel_outcome_not_terminal"
         out["ownership_preserved"] = True
-        return out
+        return _finalize_cancel_out(out, cancel_exchange_result, open_row=open_row)
 
     if outcome in ("filled",) or (outcome == "cancelled_after_partial" and long_qty > 0):
         session["entry_submit_status"] = "ORDER_CONFIRMED"
@@ -149,7 +167,7 @@ def apply_entry_cancel_terminal_outcome(
             event_type="entry_cancel_aborted_due_to_fill",
             payload={"operator": operator, "outcome": outcome, "meta": meta},
         )
-        return out
+        return _finalize_cancel_out(out, cancel_exchange_result, open_row=open_row)
 
     if outcome in ("cancelled_no_fill", "rejected") and long_qty <= 0 and short_qty <= 0 and not open_row:
         atomic_release_mapped_entry(
@@ -177,7 +195,7 @@ def apply_entry_cancel_terminal_outcome(
             event_type="entry_cancel_terminal_released",
             payload={"operator": operator, "outcome": outcome, "meta": meta},
         )
-        return out
+        return _finalize_cancel_out(out, cancel_exchange_result, open_row=open_row)
 
     if outcome == "cancelled_after_partial" and long_qty > 0:
         omap.pop(live_line_ref, None)
@@ -195,11 +213,11 @@ def apply_entry_cancel_terminal_outcome(
                 save_preview(preview, root=preview_root)
         out["ok"] = True
         out["partial_fill_retained"] = True
-        return out
+        return _finalize_cancel_out(out, cancel_exchange_result, open_row=open_row)
 
     session["entry_cancel_reconcile_required"] = True
     save_real_session(session, root=exec_root)
     out["blocked"] = True
     out["reason"] = "cancel_outcome_unhandled"
     out["ownership_preserved"] = True
-    return out
+    return _finalize_cancel_out(out, cancel_exchange_result, open_row=open_row)
