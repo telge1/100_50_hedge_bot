@@ -1,8 +1,8 @@
 # HLM COLS V1 — Development Progress
 
-**Superseded for scope by:** `HLM_COLS_V1_SIMPLIFIED_SCOPE.md` (2026-12-04 scope reduction)
+**Binding scope:** `HLM_COLS_V1_SIMPLIFIED_SCOPE.md`  
+**Production branch:** `feature/ema-touch-structure-v2` @ `09231668` (+ deploy report `73b988de`)  
+**Status:** `HLM_COLS_V1_SIMPLE_STABLE_FAST_DEPLOYED_READY`
 
-**Branch:** `feature/hlm-cols-v1-consolidated-chart-order-lines`  
-**Status:** `IN_PROGRESS` — simplified to seven requirements; not production candidate.
-
-See simplified scope doc for what to keep building vs what was dropped (e.g. overlay refresh scheduler removed).
+Deploy details: `HLM_COLS_V1_SIMPLE_STABLE_FAST_DEPLOYED_READY.md`  
+Candidate verification: `HLM_COLS_V1_SIMPLE_STABLE_FAST_CANDIDATE_READY.md`
