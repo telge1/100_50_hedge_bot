@@ -35,6 +35,7 @@ from .hlm_hedge_open_cancel_v1 import (
     execute_open_hedge_cancel_batch,
     plan_open_hedge_cancels,
 )
+from .hlm_hedge_worker_snapshot_v1 import OPEN_ORDERS_SNAPSHOT_UNAVAILABLE
 from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
 from .hlm_live_order_link_v1 import hedge_line_order_link_id
 from .hlm_live_entry_preparation_v1 import hedge_auto_placement_allowed, is_entry_only_preview
@@ -88,6 +89,7 @@ def process_p1hfg_tick(
     submit_tp_fn: Any | None = None,
     fresh_positions_fn: Any | None = None,
     open_orders: list[dict[str, Any]] | None = None,
+    open_orders_snapshot_ok: bool = True,
     allow_cancel_writes: bool | None = None,
 ) -> dict[str, Any]:
     """One worker tick: optional hedge open submit + first partial TP (gated)."""
@@ -147,13 +149,26 @@ def process_p1hfg_tick(
         out["timing"] = timing.to_dict()
         return out
 
+    snapshot_failed = open_orders is None and not open_orders_snapshot_ok
+    book_rows: list[dict[str, Any]] | None
+    book_confirmed: bool
+    if snapshot_failed:
+        book_rows = None
+        book_confirmed = False
+    elif open_orders is None:
+        book_rows = []
+        book_confirmed = True
+    else:
+        book_rows = open_orders
+        book_confirmed = bool(open_orders_snapshot_ok)
     cancel_out = None
     if long_qty <= 0:
         cancel_plan = plan_open_hedge_cancels(
             session_doc=session_doc,
-            open_orders=open_orders,
+            open_orders=book_rows,
             setup_id=setup_id,
             preview=preview,
+            open_orders_snapshot_ok=book_confirmed,
         )
         race = assess_long_flat_hedge_race(
             long_qty=long_qty,
@@ -196,6 +211,8 @@ def process_p1hfg_tick(
     snap = exchange_snapshot_for_preview(preview, {"readiness_variant": "B" if long_qty > 0 else "A"})
     snap.long_qty = long_qty
     snap.short_qty = short_qty
+    if book_confirmed and book_rows is not None:
+        snap.open_orders = book_rows
 
     hedge_events: list[dict[str, Any]] = []
     tp_events: list[dict[str, Any]] = []
@@ -205,7 +222,11 @@ def process_p1hfg_tick(
     hedge_mapped = hedge_ref and hedge_ref in order_map
 
     if hedge_state in (HEDGE_PREPARED, HEDGE_SUBMITTING) and open_line and not hedge_mapped:
-        if session_doc.get("entry_cancelled"):
+        if snapshot_failed:
+            lifecycle["opening_writes_blocked"] = True
+            lifecycle.setdefault("blockers", []).append(OPEN_ORDERS_SNAPSHOT_UNAVAILABLE)
+            out["reason"] = OPEN_ORDERS_SNAPSHOT_UNAVAILABLE
+        elif session_doc.get("entry_cancelled"):
             out["reason"] = "entry_cancelled"
         else:
             qty_plan = net_initial_hedge_open_qty(

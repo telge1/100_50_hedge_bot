@@ -303,14 +303,14 @@ def reconcile_owned_session(
             if real_session_active(sym, live_setup_id) and not skip_heavy_lifecycle:
                 from .hlm_hedge_worker_snapshot_v1 import fetch_worker_open_orders
 
-                worker_open = fetch_worker_open_orders(sym, executor)
+                worker_open_snap = fetch_worker_open_orders(sym, executor)
                 tick = process_real_worker_tick(
                     symbol=sym,
                     live_setup_id=live_setup_id,
                     setup_id=live_setup_id,
                     executor=executor,
                     observe_only=observe_only(),
-                    open_orders=worker_open,
+                    open_orders=worker_open_snap.as_list() if worker_open_snap.ok else None,
                 )
                 out["worker_tick"] = tick
                 out["actual_exchange_writes"] += int(tick.get("actual_exchange_writes") or 0)

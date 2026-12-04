@@ -32,8 +32,13 @@ def plan_open_hedge_cancels(
     open_orders: list[dict[str, Any]] | None,
     setup_id: str,
     preview: dict[str, Any] | None = None,
+    open_orders_snapshot_ok: bool = True,
 ) -> dict[str, Any]:
-    """Identify owned opening hedge conditionals (diagnostic + cancel prep)."""
+    """Identify owned opening hedge conditionals (diagnostic + cancel prep).
+
+    ``open_orders=None`` with ``open_orders_snapshot_ok=False`` means the book is unknown —
+    never treat that as an empty book.
+    """
     sym_setup = setup_id.replace("-live", "")
     order_map = dict(session_doc.get("order_map") or {})
     gen = session_doc.get("entry_order_link_generation")
@@ -49,7 +54,8 @@ def plan_open_hedge_cancels(
         if link and not order_belongs_to_setup(link, sym_setup):
             continue
         row_match: dict[str, Any] | None = None
-        for row in open_orders or []:
+        book = [] if open_orders is None else list(open_orders)
+        for row in book:
             rlink = str(row.get("orderLinkId") or row.get("order_link_id") or "")
             roid = str(row.get("orderId") or row.get("order_id") or "")
             if (link and rlink == link) or (oid and roid == oid):
@@ -73,6 +79,7 @@ def plan_open_hedge_cancels(
         "ok": True,
         "pending_cancels": pending,
         "pending_count": len(pending),
+        "open_orders_snapshot_ok": bool(open_orders_snapshot_ok and open_orders is not None),
         "diagnostic_only": not hedge_execution_writes_allowed(),
     }
 
@@ -91,11 +98,13 @@ def execute_open_hedge_cancel_batch(
     """Canonical cancel + terminal wait per mapped hedge open order."""
     if allow_exchange_writes is None:
         allow_exchange_writes = hedge_execution_writes_allowed()
+    book_ok = open_orders is not None
     plan = plan_open_hedge_cancels(
         session_doc=session_doc,
-        open_orders=open_orders,
+        open_orders=open_orders if book_ok else None,
         setup_id=setup_id,
         preview=preview,
+        open_orders_snapshot_ok=book_ok,
     )
     out: dict[str, Any] = {
         **plan,
@@ -104,6 +113,12 @@ def execute_open_hedge_cancel_batch(
         "cancel_state": HEDGE_CANCEL_PLANNED if plan.get("pending_count") else None,
     }
     if not plan.get("pending_count"):
+        return out
+    if not plan.get("open_orders_snapshot_ok", True):
+        out["skipped_writes"] = True
+        out["reason"] = "open_orders_snapshot_unavailable"
+        out["cancel_state"] = HEDGE_CANCEL_UNKNOWN
+        out["no_blind_retry"] = True
         return out
     if not allow_exchange_writes or executor is None:
         out["skipped_writes"] = True

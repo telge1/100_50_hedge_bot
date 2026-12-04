@@ -163,7 +163,11 @@ def process_real_worker_tick(
             long_qty=accounting.long_qty if accounting else 0,
         )
     p1hfg_tick = None
-    open_rows: list[dict[str, Any]] = list(open_orders or [])
+    open_snapshot = None
+    if open_orders is not None:
+        from .hlm_hedge_worker_snapshot_v1 import WorkerOpenOrdersSnapshot
+
+        open_snapshot = WorkerOpenOrdersSnapshot(ok=True, orders=tuple(open_orders), source="caller")
     if accounting:
         from .hlm_hedge_execution_gate_v1 import hedge_execution_writes_allowed
         from .hlm_hedge_worker_snapshot_v1 import fetch_worker_open_orders, should_run_p1hfg_worker_tick
@@ -171,8 +175,9 @@ def process_real_worker_tick(
         from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir
         from .hlm_manual_sim_lab_v1 import sim_hedge_close_25_confirmed_in_cycle
 
-        if not open_rows:
-            open_rows = fetch_worker_open_orders(sym, executor)
+        if open_snapshot is None:
+            open_snapshot = fetch_worker_open_orders(sym, executor)
+        open_rows = open_snapshot.as_list()
         preview_doc = load_preview(sym, live_setup_id, root=resolve_live_preview_dir())
         gate_on = hedge_execution_writes_allowed()
         run_p1hfg, run_reason = should_run_p1hfg_worker_tick(
@@ -181,7 +186,8 @@ def process_real_worker_tick(
             hedge_gate_on=gate_on,
             session_doc=sess_doc,
             preview=preview_doc,
-            open_orders=open_rows,
+            open_orders=open_rows if open_snapshot.ok else None,
+            open_orders_snapshot_ok=open_snapshot.ok,
             setup_id=base,
             long_qty_hint=accounting.long_qty if accounting else 0,
         )
@@ -203,7 +209,8 @@ def process_real_worker_tick(
                 session_doc=sess_doc,
                 accounting=accounting,
                 executor=executor,
-                open_orders=open_rows,
+                open_orders=open_rows if open_snapshot.ok else None,
+                open_orders_snapshot_ok=open_snapshot.ok,
                 submit_hedge_fn=lambda live_line_ref: sess.submit_line_order(live_line_ref=live_line_ref, body=tick_body),
                 submit_tp_fn=lambda prep: (
                     sess.executor.submit_trading_stop_prep(prep, symbol=sym, setup_id=base)
@@ -213,6 +220,7 @@ def process_real_worker_tick(
             )
             p1hfg_tick["worker_run_reason"] = run_reason
             p1hfg_tick["open_orders_passed"] = len(open_rows)
+            p1hfg_tick["open_orders_snapshot_ok"] = open_snapshot.ok
             writes += int(p1hfg_tick.get("actual_exchange_writes") or 0)
             save_real_session(sess_doc)
         if not observe_only and allow_dependent:
