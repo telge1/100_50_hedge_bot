@@ -24,6 +24,16 @@ def _load_order_manager():
     return load_canonical_order_manager(require_credentials=True)
 
 
+def _is_gtc_limit_entry_body(body: dict[str, Any] | None) -> bool:
+    if not body:
+        return False
+    if bool(body.get("reduceOnly")):
+        return False
+    if body.get("triggerPrice") is not None or body.get("trigger_price") is not None:
+        return False
+    return str(body.get("orderType") or "").strip().lower() == "limit"
+
+
 def _submit_out_from_central_result(
     result: ExchangeCallResult,
     *,
@@ -32,13 +42,44 @@ def _submit_out_from_central_result(
     order_link_id: str | None,
     fallback_request_body: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    from .hlm_live_start_timing_v1 import current_start_timing
+
     oid = result.order_id
-    confirm = _wait_for_order_terminal(
-        om,
-        symbol=symbol,
-        order_id=str(oid) if oid else None,
-        order_link_id=order_link_id,
-    ) if result.exchange_success else {}
+    req_body = dict(fallback_request_body or {})
+    confirm: dict[str, Any] = {}
+    if result.exchange_success:
+        timing = current_start_timing()
+        if timing:
+            timing.mark("create_ack")
+            timing.note_rest_write(1)
+        if _is_gtc_limit_entry_body(req_body):
+            from .hlm_live_entry_create_confirm_v1 import confirm_entry_limit_create
+
+            if timing:
+                timing.mark("order_confirm_begin")
+            confirm = confirm_entry_limit_create(
+                om,
+                symbol=symbol,
+                order_id=str(oid) if oid else None,
+                order_link_id=order_link_id,
+                expected_price=str(req_body.get("price") or ""),
+                expected_qty=str(req_body.get("qty") or "") or None,
+                expected_side=str(req_body.get("side") or "Buy"),
+                expected_position_idx=int(req_body.get("positionIdx") or req_body.get("position_idx") or 1),
+            )
+            if timing:
+                timing.mark("order_confirm_end")
+        else:
+            if timing:
+                timing.mark("terminal_wait_begin")
+            confirm = _wait_for_order_terminal(
+                om,
+                symbol=symbol,
+                order_id=str(oid) if oid else None,
+                order_link_id=order_link_id,
+            )
+            if timing:
+                timing.mark("terminal_wait_end")
     writes = 1 if result.exchange_success else 0
     ok_submit = bool(result.exchange_success) and (confirm.get("ok") or writes > 0)
     out: dict[str, Any] = {

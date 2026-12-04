@@ -1444,6 +1444,32 @@
         return;
       }
       payload.user_confirmed_real_start = true;
+      const startCorr =
+        "hlm-start:" +
+        sym +
+        ":" +
+        Date.now().toString(36) +
+        ":" +
+        Math.random().toString(36).slice(2, 8);
+      payload.correlation_id = startCorr;
+      const startClickMs =
+        typeof performance !== "undefined" && performance.now ? performance.now() : null;
+      function postStartFrontendAudit(phase, extra) {
+        const row = Object.assign(
+          {
+            symbol: sym,
+            event_type: "entry_start_frontend",
+            correlation_id: startCorr,
+            phase: phase,
+            start_click_ms: startClickMs,
+          },
+          extra || {}
+        );
+        try {
+          sendJson("/api/research/hlm/entry/drag/frontend-audit", "POST", row);
+        } catch (_e) {}
+      }
+      postStartFrontendAudit("start_click_confirmed", {});
       window.__HLM_REAL_SESSION_ACTIVE = false;
       window.__HLM_PENDING_ENTRY_SESSION = false;
       window.__HLM_ENTRY_COORDINATION_ACTIVE = true;
@@ -1452,6 +1478,15 @@
       }
       if (window.__researchSetStatus) window.__researchSetStatus("REAL START…", "info");
       const body = await sendJson("/api/research/hlm/live/start", "POST", payload);
+      const httpResponseMs =
+        typeof performance !== "undefined" && performance.now && startClickMs != null
+          ? performance.now() - startClickMs
+          : null;
+      postStartFrontendAudit("http_response", {
+        http_response_ms: httpResponseMs,
+        entry_submit_status: body.entry_submit_status,
+        pending_entry_session_active: body.pending_entry_session_active,
+      });
       const writes = body.actual_exchange_writes || 0;
       const pendingEntry = body.pending_entry_session_active === true;
       const exchangeOk =
@@ -1475,6 +1510,21 @@
         await refreshRealState(sym);
         if (typeof window.__researchRefreshOverlays === "function") {
           await window.__researchRefreshOverlays(sym);
+        }
+        const overlayVisibleMs =
+          typeof performance !== "undefined" && performance.now && startClickMs != null
+            ? performance.now() - startClickMs
+            : null;
+        postStartFrontendAudit("overlay_visible", { overlay_visible_ms: overlayVisibleMs });
+        const pe = window.__HLM_PENDING_ENTRY || {};
+        const realDraggable =
+          pendingEntry &&
+          pe &&
+          (pe.draggable === true || pe.metadata && pe.metadata.draggable === true);
+        if (realDraggable) {
+          postStartFrontendAudit("overlay_draggable", {
+            overlay_draggable_ms: overlayVisibleMs,
+          });
         }
         await refresh(sym);
         await refreshLivePreview(sym, { finalize: "sync" });

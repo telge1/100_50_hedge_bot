@@ -50,9 +50,19 @@ def classify_entry_submit(
         if submit_out.get("exchange_error"):
             return "DEFINITIVELY_REJECTED"
         return "DEFINITIVELY_REJECTED"
-    status = str(confirm.get("order_status") or "").lower()
-    if status == "filled":
+    norm = str(confirm.get("normalized_status") or "").lower()
+    status = str(confirm.get("order_status") or confirm.get("status") or "").lower()
+    if confirm.get("filled_during_create") or norm == "filled" or status == "filled":
         return "ORDER_CONFIRMED"
+    if confirm.get("cancelled_during_create") or norm in (
+        "cancelled",
+        "rejected",
+        "deactivated",
+        "partiallyfilledcanceled",
+    ):
+        return "DEFINITIVELY_REJECTED"
+    if confirm.get("ok") and (confirm.get("create_confirmed") or confirm.get("price_confirmed")):
+        return "EXCHANGE_ACCEPTED"
     if confirm.get("ok"):
         return "EXCHANGE_ACCEPTED"
     if writes > 0:

@@ -18,7 +18,7 @@ def append_frontend_drag_audit(row: dict[str, Any]) -> dict[str, Any]:
     path = resolve_drag_audit_dir() / f"{safe_sym}_{live_sid}_entry_drag_frontend_audit.jsonl"
     payload = {
         "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "event_type": "entry_drag_frontend",
+        "event_type": str(row.get("event_type") or "entry_drag_frontend"),
         **row,
     }
     assert_hlm_state_write_allowed(path)
@@ -52,5 +52,12 @@ def ingest_frontend_drag_audit(body: dict[str, Any]) -> dict[str, Any]:
             "confirmed_price": body.get("confirmed_price"),
             "will_dispatch": body.get("will_dispatch"),
             "overlay_revision": body.get("overlay_revision"),
+            "event_type": body.get("event_type"),
+            "correlation_id": body.get("correlation_id"),
+            "start_click_ms": body.get("start_click_ms"),
+            "overlay_visible_ms": body.get("overlay_visible_ms"),
+            "overlay_draggable_ms": body.get("overlay_draggable_ms"),
+            "http_response_ms": body.get("http_response_ms"),
+            "phase": body.get("phase") or body.get("event_type"),
         }
     )

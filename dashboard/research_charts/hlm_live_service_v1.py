@@ -361,6 +361,14 @@ def live_reprepare_orders(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def live_start(body: dict[str, Any]) -> dict[str, Any]:
+    from .hlm_live_start_timing_v1 import current_start_timing, live_start_timing_scope
+
+    corr = body.get("correlation_id")
+    with live_start_timing_scope(correlation_id=str(corr) if corr else None):
+        return _live_start_impl(body)
+
+
+def _live_start_impl(body: dict[str, Any]) -> dict[str, Any]:
     from .hlm_live_p6_real_gate_v1 import (
         real_execution_armed,
         start_real_blocked_payload,
@@ -368,6 +376,11 @@ def live_start(body: dict[str, Any]) -> dict[str, Any]:
     )
     from .hlm_live_real_bridge_v1 import HlmLiveRealBridge
     from .hlm_live_real_session_v1 import HlmLiveRealSession
+    from .hlm_live_start_timing_v1 import current_start_timing
+
+    st = current_start_timing()
+    if st:
+        st.mark("endpoint_entry")
 
     require_live_preview_enabled()
     sym = str(body.get("symbol") or "").upper()
@@ -390,7 +403,11 @@ def live_start(body: dict[str, Any]) -> dict[str, Any]:
             use_exchange_cache=fast,
         )
         save_preview(preview, root=preview_root())
+    if st:
+        st.mark("preview_finalize")
     validation = validate_preview_doc(preview)
+    if st:
+        st.mark("preview_validation")
     if preview and (preview.get("sync_state") or {}).get("status") != "SYNCED":
         validation = {**validation, "ready_for_start": False}
     plan = None
@@ -423,6 +440,9 @@ def live_start(body: dict[str, Any]) -> dict[str, Any]:
     if real_execution_armed() and validation.get("ready_for_start"):
         sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
         session_out = sess.execute_start(body=body)
+        if st:
+            st.mark("coordination_update")
+            st.mark("http_response_ready")
         from .hlm_execution_timing_audit_v1 import append_execution_timing_audit
 
         append_execution_timing_audit(

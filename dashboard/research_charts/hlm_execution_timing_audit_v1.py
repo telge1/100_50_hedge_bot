@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from .hlm_entry_amend_timing_v1 import current_timing as current_amend_timing  # noqa: F401
+from .hlm_live_start_timing_v1 import current_start_timing
 from .hlm_entry_cancel_timing_v1 import current_cancel_timing
 from .hlm_http_request_timing_v1 import current_http_timing
 from .hlm_live_real_audit_v1 import append_audit_event
@@ -33,6 +34,9 @@ def collect_active_timing(*, operation: str) -> dict[str, Any]:
     at = current_amend_timing()
     if at is not None:
         row["entry_amend_timing"] = at.to_dict()
+    st = current_start_timing()
+    if st is not None:
+        row["live_start_timing"] = st.to_dict()
     return row
 
 

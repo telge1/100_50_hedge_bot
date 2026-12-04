@@ -185,6 +185,11 @@ class HlmLiveRealSession:
             }
         with serialized_setup(self.symbol, self.live_setup_id):
             from fixed_cycle_hedge_bot.hlm_symbol_execution_guard_v1 import write_guard_symbol
+            from .hlm_live_start_timing_v1 import current_start_timing
+
+            st = current_start_timing()
+            if st:
+                st.mark("lock_acquired")
 
             ensure_symbol_guard_env_defaults()
             prior = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
@@ -194,6 +199,9 @@ class HlmLiveRealSession:
             try:
                 om = self.executor._om_or_load()
                 open_rows = list(om.fetch_open_orders(self.symbol, category="linear") or [])
+                if st:
+                    st.note_rest_read(1)
+                    st.mark("fresh_exchange_preflight")
             except Exception:
                 open_rows = list((self.preview.get("exchange_snapshot_ref") or {}).get("open_orders") or [])
             force_snap = bool((body or {}).get("force_exchange_snapshot"))
@@ -294,6 +302,8 @@ class HlmLiveRealSession:
                     order_link_generation=link_gen,
                 )
                 if prep.get("ok"):
+                    if st:
+                        st.mark("create_dispatch")
                     out = self.executor.submit_prepared_order(prep, symbol=self.symbol, setup_id=self.base_setup_id)
                     writes += int(out.get("actual_exchange_writes") or 0)
                     confirm = out.get("confirm") or {}
@@ -394,6 +404,8 @@ class HlmLiveRealSession:
                 },
                 root=self.exec_root,
             )
+            if st:
+                st.mark("session_persistence")
             if pending_live:
                 from .hlm_live_pending_entry_v1 import sync_pending_entry_order_binding
 
@@ -421,6 +433,8 @@ class HlmLiveRealSession:
                     save_real_session(rebound, root=self.exec_root)
                     entry_submit_status = "EXCHANGE_ACCEPTED"
                 self._order_map = dict(rebound.get("order_map") or self._order_map)
+                if st:
+                    st.mark("order_binding")
             self.preview["real_session_active"] = session_live
             self.preview["pending_entry_session_active"] = pending_live
             self._persist(real_session_active=session_live)
