@@ -353,6 +353,9 @@ def reconcile_entry_lifecycle_session(
         return out
 
     if outcome == "filled" or (outcome == "cancelled_after_partial" and long_qty > 0):
+        if outcome == "filled" and long_qty <= 0 and short_qty <= 0 and not open_row:
+            out["deferred_flat_position_reconcile"] = True
+            return out
         session["entry_submit_status"] = "ORDER_CONFIRMED"
         session["real_session_active"] = True
         session["pending_entry_session_active"] = False

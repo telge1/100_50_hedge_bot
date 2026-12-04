@@ -546,9 +546,39 @@ def live_real_state(body: dict[str, Any]) -> dict[str, Any]:
     pending = pending_entry_session_active(doc)
     out["pending_entry_session_active"] = pending
     out["hlm_session_owned"] = bool(doc and (doc.get("real_session_active") or pending))
+    from .hlm_live_flat_position_reconcile_v1 import (
+        needs_flat_position_lifecycle_reconcile,
+        reconcile_flat_position_lifecycle_session,
+    )
+
     run_reconcile = body.get("worker_tick") is not False and doc and (
         pending or needs_entry_lifecycle_reconcile(doc)
     )
+    run_flat = (
+        body.get("worker_tick") is not False
+        and doc
+        and needs_flat_position_lifecycle_reconcile(doc)
+    )
+    if run_flat:
+        sess_flat = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
+        out["flat_position_reconcile"] = reconcile_flat_position_lifecycle_session(
+            symbol=sym,
+            live_setup_id=sid,
+            session=dict(doc),
+            executor=sess_flat.executor,
+            preview=sess_flat.preview,
+            preview_root=preview_root(),
+            persist_preview=True,
+            operator="hlm_live_real_state",
+            positions_bundle=out.get("positions") if isinstance(out.get("positions"), dict) else None,
+            open_orders_bundle=open_orders_bundle,
+            strict_entry_fill_proof=False,
+        )
+        doc = load_real_session(sym, sid)
+        out["real_session_active"] = real_session_active(sym, sid)
+        out["hlm_session_owned"] = bool(doc and (doc.get("real_session_active") or pending_entry_session_active(doc)))
+        if doc:
+            out["session"] = doc
     if run_reconcile:
         sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
         if needs_entry_lifecycle_reconcile(doc):
