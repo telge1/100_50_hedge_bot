@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from decimal import Decimal
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -424,8 +425,11 @@ def test_hedge_fill_partial_tp_worker_path(p1hfld_env, monkeypatch):
 
 
 def test_execution_fault_recorded_on_p1hfg_crash(p1hfld_env, monkeypatch):
-    from research_charts.hlm_worker_status_v1 import load_worker_status
+    from research_charts.hlm_worker_status_v1 import load_worker_status, worker_data_dir
     from research_charts.hlm_live_real_worker_bridge_v1 import process_real_worker_tick
+
+    iso_ud = str(p1hfld_env["ud"].resolve())
+    assert str(worker_data_dir().resolve()).startswith(iso_ud)
 
     def _boom(**kw):
         raise RuntimeError("boom")
@@ -465,4 +469,7 @@ def test_execution_fault_recorded_on_p1hfg_crash(p1hfld_env, monkeypatch):
     out = process_real_worker_tick(symbol=_SYM, live_setup_id=_SID, setup_id=_SID, executor=fake_sess.executor, observe_only=False, open_orders=[])
     assert out.get("p1hfg_hedge_tick", {}).get("execution_fault") == "RuntimeError"
     st = load_worker_status()
-    assert st.get("hlm_execution_status") == "FAULT"
+    assert Path(p1hfld_env["worker_status"]).resolve().parent == worker_data_dir().resolve()
+    setup = (st.get("setup_state") or {}).get(_SID) or {}
+    assert setup.get("hlm_execution_status") == "FAULT"
+    assert (setup.get("execution_fault") or {}).get("message") == "boom"

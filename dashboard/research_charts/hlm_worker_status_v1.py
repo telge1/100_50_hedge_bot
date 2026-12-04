@@ -84,6 +84,10 @@ def load_worker_status() -> dict[str, Any]:
 
 
 def save_worker_status(patch: dict[str, Any]) -> dict[str, Any]:
+    path = status_path()
+    from .hlm_test_isolation_v1 import assert_hlm_state_write_allowed
+
+    assert_hlm_state_write_allowed(path)
     cur = load_worker_status()
     cur.pop("success", None)
 
@@ -99,5 +103,5 @@ def save_worker_status(patch: dict[str, Any]) -> dict[str, Any]:
     merged = _deep_merge(cur, patch)
     merged["heartbeat_at"] = patch.get("heartbeat_at") or utc_now()
     merged["order_execution_disabled"] = order_execution_disabled_flag()
-    status_path().write_text(json.dumps(merged, indent=2), encoding="utf-8")
+    path.write_text(json.dumps(merged, indent=2), encoding="utf-8")
     return merged

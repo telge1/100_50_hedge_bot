@@ -1,0 +1,210 @@
+{
+  "worker_online": true,
+  "pid": null,
+  "started_at": null,
+  "heartbeat_at": "2026-12-04T15:19:23Z",
+  "order_execution_disabled": true,
+  "ws": {
+    "connected": true,
+    "authenticated": true,
+    "subscriptions": {
+      "execution.fast.linear": true,
+      "execution.linear": true,
+      "position.linear": true,
+      "order.linear": true
+    },
+    "last_event_at": "2026-12-04T14:42:41Z",
+    "reconnect_count": 0,
+    "queue_depth": 8
+  },
+  "streams": {
+    "fast_execution": "online",
+    "full_execution": "online",
+    "position": "online",
+    "order": "online"
+  },
+  "last_reconciliation_at": null,
+  "setup_state": {
+    "hlm-dogeusdt-baee881d-live": {
+      "execution_fault": {
+        "at": "2026-12-04T14:59:31Z",
+        "symbol": "DOGEUSDT",
+        "live_setup_id": "hlm-dogeusdt-baee881d-live",
+        "stage": "process_p1hfg_tick",
+        "error_type": "RuntimeError",
+        "message": "boom"
+      },
+      "hlm_execution_status": "FAULT"
+    },
+    "hlm-dogeusdt-t-live": {
+      "execution_fault": null,
+      "hlm_execution_status": "OK"
+    }
+  },
+  "accounting_state": {},
+  "quarantine_count": 0,
+  "verification": {
+    "ws_connection": "WS_CONNECTION_VERIFIED",
+    "ws_subscription": "WS_SUBSCRIPTION_VERIFIED",
+    "local_event_processing": "LOCAL_EVENT_PROCESSING_VERIFIED",
+    "live_fill_processing": "AUTONOMOUS_OBSERVE_RECONCILE_V1"
+  },
+  "autonomous_worker": {
+    "running": true,
+    "started_at": "2026-12-04T15:13:34Z",
+    "observe_only": false,
+    "mode": "dashboard_singleton",
+    "stopped_at": "2026-12-04T15:13:33Z",
+    "ws_connected": false,
+    "last_reconcile_at": "2026-12-04T14:58:58Z",
+    "pending_sessions": 0,
+    "active_sessions": 1,
+    "queue_depth": 0,
+    "wake_queue_depth": 0,
+    "quarantine_count": 0,
+    "execution_armed": null,
+    "last_execution_wake_count": 0,
+    "last_ws_recv_at": "2026-12-04T14:42:41Z"
+  },
+  "ws_execution_telemetry": {
+    "counters": {
+      "ws_messages_received": 30,
+      "parser_rejected": 22,
+      "worker_wake_events": 26,
+      "reconcile_deferred": 1,
+      "reconcile_deferred:setup_lock_busy": 1,
+      "execution_fast_messages_received": 2,
+      "execution_messages_received": 4,
+      "parsed_executions": 14,
+      "parsed_fast_executions": 7,
+      "matched_hlm_entries": 1,
+      "worker_wake_ws_hint": 1,
+      "duplicate_executions": 7,
+      "promotion_events": 1,
+      "promotion_via:ws_hint": 1,
+      "unmatched_executions": 1,
+      "unmatched_reason:not_entry_buy_side": 1
+    },
+    "reject_samples": [
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      }
+    ]
+  },
+  "last_execution_fault": {
+    "at": "2026-12-04T14:59:31Z",
+    "symbol": "DOGEUSDT",
+    "live_setup_id": "hlm-dogeusdt-baee881d-live",
+    "stage": "process_p1hfg_tick",
+    "error_type": "RuntimeError",
+    "message": "boom"
+  },
+  "hlm_execution_status": "OK"
+}
