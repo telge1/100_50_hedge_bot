@@ -105,6 +105,10 @@ def apply_hlm_test_isolation(monkeypatch: Any, root: Path) -> dict[str, Path]:
     monkeypatch.setenv("HLM_TEST_ISOLATION_ROOT", str(root))
     monkeypatch.setenv("HLM_TEST_ISOLATION_ACTIVE", "1")
     monkeypatch.setenv("HLM_FORBID_LIVE_EXCHANGE_WRITES", "1")
+    # Parent shell may export Cursor audit flags; pytest must not inherit them.
+    monkeypatch.delenv("HLM_AUDIT_READ_ONLY", raising=False)
+    monkeypatch.delenv("HLM_DIAGNOSTIC_READ_ONLY", raising=False)
+    monkeypatch.delenv("HLM_IN_PROCESS_DIAGNOSTIC", raising=False)
     monkeypatch.setenv("HLM_SIM_ENABLED", "1")
     monkeypatch.setenv("HLM_DEV_USER_DATA_DIR", str(ud))
     monkeypatch.setenv("HLM_LIVE_PREVIEW_DATA_DIR", str(preview))

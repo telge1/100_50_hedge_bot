@@ -28,8 +28,15 @@ class _GlFakeOM(BybitOrderManager):
     def __init__(self) -> None:
         super().__init__("", "")
         self._open: list[dict] = []
+        self._history: list[dict] = []
         self._nid = 3000
         self.transport_delay_s = 0.05
+
+    def _post(self, path: str, body: str, timeout: int = 10):  # type: ignore[override]
+        raise AssertionError(f"GL-E2E fake OM must not use live Bybit POST {path}")
+
+    def _get(self, path: str, params, timeout: int = 10, **kwargs):  # type: ignore[override,no-untyped-def]
+        raise AssertionError(f"GL-E2E fake OM must not use live Bybit GET {path}")
 
     def place_limit_order(self, payload: OrderPayload):
         time.sleep(self.transport_delay_s)
@@ -48,23 +55,51 @@ class _GlFakeOM(BybitOrderManager):
             "leavesQty": str(body.get("qty") or ""),
             "cumExecQty": "0",
             "symbol": "DOGEUSDT",
+            "updatedTime": str(int(time.time() * 1000)),
         }
         self._open.append(row)
-        return {"retCode": 0, "result": {"orderId": oid}}
+        return {"retCode": 0, "result": {"orderId": oid, "orderLinkId": row["orderLinkId"]}}
+
+    def _mark_cancelled(self, order_id: str) -> dict | None:
+        oid = str(order_id or "").strip()
+        for i, row in enumerate(self._open):
+            if str(row.get("orderId") or "") == oid:
+                removed = self._open.pop(i)
+                hist = dict(removed)
+                hist["orderStatus"] = "Cancelled"
+                hist["leavesQty"] = "0"
+                hist["cancelType"] = "CancelByUser"
+                self._history.append(hist)
+                return hist
+        return None
 
     def fetch_open_orders(self, symbol, category="linear"):
-        return list(self._open)
+        return [dict(r) for r in self._open]
+
+    def fetch_open_orders_direct(self, symbol, timeout=5, order_filter=None):
+        return [{"info": dict(r)} for r in self.fetch_open_orders(symbol)]
 
     def cancel_order(self, order_id: str, *, symbol: str | None = None, category: str = "linear") -> bool:
-        oid = str(order_id)
-        for i, r in enumerate(self._open):
-            if str(r.get("orderId")) == oid:
-                self._open.pop(i)
-                return True
-        return True
+        return self._mark_cancelled(str(order_id)) is not None
 
-    def fetch_order_history(self, symbol, category="linear", order_id=None, order_link_id=None, limit=20):
-        return []
+    def fetch_order_history(
+        self,
+        symbol,
+        category="linear",
+        order_id=None,
+        order_link_id=None,
+        limit=20,
+    ):
+        out = []
+        for row in reversed(self._history):
+            if order_id and str(row.get("orderId") or "") != str(order_id):
+                continue
+            if order_link_id and str(row.get("orderLinkId") or "") != str(order_link_id):
+                continue
+            out.append(dict(row))
+            if len(out) >= int(limit or 20):
+                break
+        return out
 
     def fetch_positions(self, symbol, category="linear"):
         return []
@@ -74,11 +109,15 @@ class _GlFakeOM(BybitOrderManager):
 
 
 def _patch_exchange(monkeypatch, om: _GlFakeOM) -> None:
+    monkeypatch.setenv("HLM_TEST_ALLOW_EXCHANGE_MOCK", "1")
     import research_charts.hlm_bybit_readonly_v1 as ro
     import research_charts.hlm_canonical_order_manager_v1 as cam
 
-    cam.load_canonical_order_manager = lambda **kwargs: om  # type: ignore[assignment]
+    loader = lambda **kwargs: om  # noqa: E731
+    cam.load_canonical_order_manager = loader  # type: ignore[assignment]
     ro._load_order_manager = lambda: om  # type: ignore[assignment]
+    monkeypatch.setattr("research_charts.hlm_live_real_execution_v1.load_canonical_order_manager", loader)
+    monkeypatch.setattr("research_charts.hlm_canonical_order_manager_v1.load_canonical_order_manager", loader)
 
     def _fetch_open_orders_e2e(symbol: str) -> dict:
         sym = str(symbol or "").upper()
@@ -106,9 +145,6 @@ def _patch_exchange(monkeypatch, om: _GlFakeOM) -> None:
 
 @pytest.fixture
 def p1hegl_env(monkeypatch, tmp_path):
-    for key in ("HLM_FORBID_LIVE_EXCHANGE_WRITES", "HLM_AUDIT_READ_ONLY", "HLM_DIAGNOSTIC_READ_ONLY"):
-        monkeypatch.delenv(key, raising=False)
-    monkeypatch.setenv("HLM_TEST_ALLOW_EXCHANGE_MOCK", "1")
     paths = apply_hlm_test_isolation(monkeypatch, tmp_path / "iso")
     monkeypatch.setenv("HLM_DEV_MODE", "1")
     monkeypatch.setenv("HLM_LIVE_PREVIEW_ENABLED", "1")

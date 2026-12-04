@@ -35,12 +35,12 @@ def _ws_url() -> str:
 
 
 def _load_credentials() -> tuple[str, str]:
-    with hlm_dev.canonical_research_import_scope():
-        from research.manual_long_box_live_sync_v1.order_settings.config import load_dotenv_chain
+    with hlm_dev.manual_box_credentials_import_scope():
+        from research.manual_long_box_live_sync_v1.order_settings.config import load_settings
 
-        load_dotenv_chain()
-    key = os.environ.get("BYBIT_API_KEY", "").strip()
-    secret = os.environ.get("BYBIT_API_SECRET", "").strip()
+        settings = load_settings()
+    key = (settings.api_key or "").strip()
+    secret = (settings.api_secret or "").strip()
     if not key or not secret:
         raise RuntimeError("BYBIT credentials missing for worker WS")
     return key, secret

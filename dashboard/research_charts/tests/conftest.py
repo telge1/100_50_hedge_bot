@@ -17,10 +17,24 @@ def _hlm_test_state_isolation(monkeypatch, tmp_path):
     from research_charts.hlm_test_isolation_v1 import apply_hlm_test_isolation
 
     apply_hlm_test_isolation(monkeypatch, tmp_path / "hlm_state")
+    from research_charts.hlm_test_bybit_network_guard_v1 import install_hlm_test_bybit_network_guard
+
+    install_hlm_test_bybit_network_guard(monkeypatch)
+    from research_charts.hlm_instrument_precision_v1 import clear_instrument_cache_for_tests, prime_instrument_cache
+
+    clear_instrument_cache_for_tests()
+    prime_instrument_cache(
+        "DOGEUSDT",
+        {
+            "symbol": "DOGEUSDT",
+            "tick_size": "0.00001",
+            "qty_step": "1",
+            "min_order_qty": "1",
+            "price_scale": 5,
+        },
+    )
     yield
     try:
-        from research_charts.hlm_instrument_precision_v1 import clear_instrument_cache_for_tests
-
         clear_instrument_cache_for_tests()
     except Exception:
         pass
