@@ -1,0 +1,18 @@
+{
+  "symbol": "DOGEUSDT",
+  "preflight_ok": true,
+  "blockers": [],
+  "long_qty": "0",
+  "short_qty": "0",
+  "open_order_count": 0,
+  "stop_conditional_count": 0,
+  "real_session_active_any": false,
+  "worker_online": true,
+  "last_execution_fault": null,
+  "symbol_guard": {},
+  "safety_gates": {
+    "native_no_cr_fallback": true,
+    "partial_tp_amend_blocked": true,
+    "hedge_scope_initial_p1hfg_only": "(runtime)"
+  }
+}
