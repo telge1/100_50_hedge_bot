@@ -8,6 +8,7 @@ from typing import Any
 from . import hlm_dev_runtime_v1 as hlm_dev
 from .hlm_exit_overlays_v1 import build_exit_overlay_payloads, overlay_id
 from .hlm_exit_state_v1 import HlmExitLevelState, distance_pct, load_exit_state, save_exit_state
+from .hlm_hedge_schema_v1 import HlmHedgeValidationError
 from .hlm_instrument_precision_v1 import format_be_display_price, format_trade_price, round_trade_price
 from .hlm_exit_orders_v1 import (
     enrich_status_with_exit_orders,
@@ -237,7 +238,7 @@ def _parse_exit_overlay_id(overlay_id: str) -> tuple[str, str] | None:
     if ":" not in rest:
         return None
     setup, kind = rest.rsplit(":", 1)
-    if kind not in ("combined_be", "long_tp", "short_sl", "long_limit_real"):
+    if kind not in ("combined_be", "long_tp", "short_sl", "long_limit_real", "long_limit_prepared"):
         return None
     return setup, kind
 
@@ -269,6 +270,31 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
             save_exit_state(state)
         st = sync_exit_levels(hlm_status(workspace, symbol=sym))
         return {"success": True, "hlm": st, **workspace.snapshot()}
+    if kind == "drag" and exit_kind == "long_limit_prepared":
+        price = body.get("price")
+        if price is None:
+            return {
+                "success": False,
+                "error": "entry_drag_missing_price",
+                "hlm": st,
+                **workspace.snapshot(),
+            }
+        try:
+            from .hlm_prepared_entry_drag_v1 import prepared_entry_limit_drag
+
+            drag_out = prepared_entry_limit_drag(workspace, {**body, "hedge_setup_id": setup_id, "price": price})
+        except HlmHedgeValidationError as exc:
+            return {
+                "success": False,
+                "error": str(exc),
+                "hlm": st,
+                **workspace.snapshot(),
+            }
+        snap = workspace.snapshot()
+        if drag_out.get("confirm_required"):
+            return {**snap, **drag_out}
+        return {**snap, **drag_out}
+
     if kind == "drag" and exit_kind == "long_limit_real":
         price = body.get("price")
         if price is None:

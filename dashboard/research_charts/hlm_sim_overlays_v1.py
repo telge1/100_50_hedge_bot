@@ -51,6 +51,8 @@ def append_manual_lab_prepared_overlays(
     setup = str(status.get("hedge_setup_id") or lab.get("sim_setup_id") or "")
     if not sym or not setup:
         return overlays
+    if (status.get("real_pending_entry") or {}).get("active"):
+        return overlays
     out = list(overlays)
     try:
         lpx = float(pe.get("limit_price") or pe.get("assumed_fill_price") or 0)
@@ -59,7 +61,8 @@ def append_manual_lab_prepared_overlays(
     if lpx <= 0:
         return overlays
     qty = str(pe.get("qty") or "")
-    label = f"LONG LIMIT (SIM) · {qty} @ {pe.get('limit_price') or pe.get('assumed_fill_price')}"
+    lpx_disp = pe.get("limit_price") or pe.get("assumed_fill_price")
+    label = f"LONG LIMIT (PREPARED) · {qty} @ {lpx_disp}"
     out.append(
         {
             "id": overlay_id(setup, "long_limit_prepared"),
@@ -68,17 +71,18 @@ def append_manual_lab_prepared_overlays(
             "symbol": sym,
             "price": lpx,
             "label_text": label,
-            "axis_price_label": str(pe.get("limit_price") or pe.get("assumed_fill_price")),
-            "style": {"color": "#43a047", "width": 2, "line_style": "solid", "opacity": 1.0},
+            "axis_price_label": str(lpx_disp),
+            "style": {"color": "#1b5e20", "width": 2, "line_style": "dashed", "opacity": 0.95},
             "metadata": {
                 "hlm_system": True,
                 "hlm_exit_kind": "long_limit_prepared",
                 "hlm_pending_entry": True,
                 "hedge_action": "main_long_open",
                 "hedge_setup_id": setup,
-                "locked": True,
-                "draggable": False,
+                "locked": False,
+                "draggable": True,
                 "simulation_only": True,
+                "prepared_entry": True,
                 "execution_status": "PREPARED_SIM",
                 "not_live_filled": True,
             },

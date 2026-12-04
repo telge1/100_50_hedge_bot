@@ -1381,6 +1381,7 @@
     init: init,
     refresh: refresh,
     renderFromSnap: renderPanel,
+    applySimEntryEstimate: applySimEntryEstimate,
     handleAssign: handleAssign,
     handleClear: handleClear,
     onFocusSymbolChange: onFocusSymbolChange,

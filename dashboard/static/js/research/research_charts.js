@@ -10146,6 +10146,73 @@
     if (
       isHlmExitDrag &&
       wsBody &&
+      wsBody.confirm_required &&
+      wsBody.prepared_entry_drag == null &&
+      !wsBody.real_entry_amend
+    ) {
+      const go = window.confirm(
+        "Der neue Limitpreis wäre sofort ausführbar (Prepared). Trotzdem übernehmen?"
+      );
+      if (go) {
+        data.user_confirmed_immediate = true;
+        const retry = await sendJson("/api/research/drawings/event", "POST", data);
+        if (retry && retry.success !== false && retry.prepared_entry_drag && retry.prepared_entry_drag.ok) {
+          applyWorkspace(retry);
+          if (retry.hlm && window.HlmHedgeManager && window.HlmHedgeManager.renderFromSnap) {
+            window.HlmHedgeManager.renderFromSnap(retry.hlm);
+          }
+          if (
+            retry.prepared_entry_drag.pending_entry &&
+            window.HlmHedgeManager &&
+            window.HlmHedgeManager.applySimEntryEstimate
+          ) {
+            window.HlmHedgeManager.applySimEntryEstimate(
+              retry.prepared_entry_drag.pending_entry,
+              retry.prepared_entry_drag.pending_entry.price_normalized
+            );
+          }
+          if (retry.preview && window.HlmHedgeManager && window.HlmHedgeManager.renderLivePreviewState) {
+            window.HlmHedgeManager.renderLivePreviewState({
+              preview: retry.preview,
+              validation: retry.validation || { valid: true },
+            });
+          }
+          await refreshOverlaysVisible();
+          setStatus("Prepared LONG LIMIT aktualisiert", "ok");
+          return;
+        }
+      }
+      await refreshOverlaysVisible();
+      setStatus("Prepared Entry Drag abgebrochen", "info");
+      return;
+    }
+    if (isHlmExitDrag && wsBody && wsBody.prepared_entry_drag) {
+      const ped = wsBody.prepared_entry_drag;
+      if (ped.ok && wsBody.success !== false) {
+        applyWorkspace(wsBody);
+        if (wsBody.hlm && window.HlmHedgeManager && window.HlmHedgeManager.renderFromSnap) {
+          window.HlmHedgeManager.renderFromSnap(wsBody.hlm);
+        }
+        if (ped.pending_entry && window.HlmHedgeManager && window.HlmHedgeManager.applySimEntryEstimate) {
+          window.HlmHedgeManager.applySimEntryEstimate(ped.pending_entry, ped.pending_entry.price_normalized);
+        }
+        if (wsBody.preview && window.HlmHedgeManager && window.HlmHedgeManager.renderLivePreviewState) {
+          window.HlmHedgeManager.renderLivePreviewState({
+            preview: wsBody.preview,
+            validation: wsBody.validation || { valid: true },
+          });
+        }
+        await refreshOverlaysVisible();
+        setStatus("Prepared LONG LIMIT · " + (ped.limit_price || ""), "ok");
+        return;
+      }
+      setStatus("Prepared Entry Drag: " + (wsBody.error || wsBody.reason || "fehlgeschlagen"), "error");
+      await refreshOverlaysVisible();
+      return;
+    }
+    if (
+      isHlmExitDrag &&
+      wsBody &&
       wsBody.real_entry_amend
     ) {
       const rea = wsBody.real_entry_amend;
