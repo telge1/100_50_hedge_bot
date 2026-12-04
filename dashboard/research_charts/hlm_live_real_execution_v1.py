@@ -211,6 +211,64 @@ class HlmLiveRealExecutor:
             "actual_exchange_writes": 1 if ok else 0,
         }
 
+    def submit_entry_limit_amend(
+        self,
+        *,
+        symbol: str,
+        order_id: str,
+        price: str,
+    ) -> dict[str, Any]:
+        """POST /v5/order/amend — price only (canonical CentralOrderOperations)."""
+        if not real_execution_armed():
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": "real_execution_locked",
+                "actual_exchange_writes": 0,
+            }
+        oid = str(order_id or "").strip()
+        if not oid:
+            return {"ok": False, "error": "order_id_required", "actual_exchange_writes": 0}
+        om = self._om_or_load()
+        caps = audit_order_manager_capabilities(om)
+        if not caps.get("is_canonical_class"):
+            return _canonical_place_unavailable_detail(om)
+        ops = central_ops_for_order_manager(om)
+        result = ops.amend_order(symbol=symbol.upper(), order_id=oid, price=str(price))
+        writes = 1 if result.exchange_success else 0
+        out: dict[str, Any] = {
+            "ok": bool(result.exchange_success),
+            "exchange_success": result.exchange_success,
+            "ret_code": result.ret_code,
+            "ret_msg": result.ret_msg,
+            "request_body": result.request_body,
+            "request_json": result.request_json,
+            "placed": result.raw,
+            "central_ops": result.to_dict(),
+            "engine": "order_engine.CentralOrderOperations",
+            "canonical_function": result.canonical_function,
+            "order_id": oid,
+            "actual_exchange_writes": writes,
+        }
+        err = exchange_error_from_result(result)
+        if err and writes <= 0:
+            out["exchange_error"] = err
+        elif not result.exchange_success:
+            out["exchange_error"] = err or {"message": "exchange_amend_failed"}
+        if result.exchange_success:
+            terminal = _wait_for_order_terminal(
+                om,
+                symbol=symbol,
+                order_id=oid,
+                order_link_id=None,
+                timeout=8.0,
+            )
+            out["confirm"] = terminal
+            if not terminal.get("terminal_confirmed"):
+                out["ok"] = False
+                out["status"] = "UNKNOWN_RECONCILIATION_REQUIRED"
+        return out
+
     def reconcile_positions(self, *, symbol: str) -> dict[str, Any]:
         if not real_execution_armed():
             return {"ok": False, "blocked": True, "reason": "real_execution_locked", "actual_exchange_writes": 0}

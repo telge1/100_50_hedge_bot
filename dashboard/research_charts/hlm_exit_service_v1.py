@@ -237,7 +237,7 @@ def _parse_exit_overlay_id(overlay_id: str) -> tuple[str, str] | None:
     if ":" not in rest:
         return None
     setup, kind = rest.rsplit(":", 1)
-    if kind not in ("combined_be", "long_tp", "short_sl"):
+    if kind not in ("combined_be", "long_tp", "short_sl", "long_limit_real"):
         return None
     return setup, kind
 
@@ -269,6 +269,40 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
             save_exit_state(state)
         st = sync_exit_levels(hlm_status(workspace, symbol=sym))
         return {"success": True, "hlm": st, **workspace.snapshot()}
+    if kind == "drag" and exit_kind == "long_limit_real":
+        price = body.get("price")
+        if price is None:
+            return {
+                "success": False,
+                "error": "entry_drag_missing_price",
+                **workspace.snapshot(),
+            }
+        real_entry: dict | None = None
+        try:
+            from .hlm_live_store_v1 import live_setup_id_from_hedge
+            from .hlm_live_pending_entry_v1 import pending_entry_session_active
+            from .hlm_live_real_session_v1 import real_session_active
+            from .hlm_live_real_store_v1 import load_real_session
+            from .hlm_live_service_v1 import live_real_entry_amend
+
+            sid = live_setup_id_from_hedge(setup_id)
+            sess_doc = load_real_session(sym, sid) or {}
+            if real_session_active(sym, sid) or pending_entry_session_active(sess_doc):
+                real_entry = live_real_entry_amend(
+                    {
+                        "symbol": sym,
+                        "live_setup_id": sid,
+                        "limit_price": str(price),
+                        "user_confirmed_immediate": body.get("user_confirmed_immediate") is True,
+                    }
+                )
+        except Exception:
+            real_entry = {"ok": False, "error": "real_entry_amend_hook_failed"}
+        snap = workspace.snapshot()
+        if real_entry is not None:
+            snap = {**snap, "real_entry_amend": real_entry}
+        return {"success": bool(real_entry and real_entry.get("ok")), **snap}
+
     if kind == "drag" and exit_kind in ("long_tp", "short_sl"):
         price = body.get("price")
         if price is None:

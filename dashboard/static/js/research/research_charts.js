@@ -10146,6 +10146,55 @@
     if (
       isHlmExitDrag &&
       wsBody &&
+      wsBody.real_entry_amend
+    ) {
+      const rea = wsBody.real_entry_amend;
+      if (rea.confirm_required) {
+        const go = window.confirm(
+          "Der neue Limitpreis wäre sofort ausführbar. Trotzdem an Bybit senden?"
+        );
+        if (go) {
+          data.user_confirmed_immediate = true;
+          const retry = await sendJson("/api/research/drawings/event", "POST", data);
+          if (retry && retry.real_entry_amend && retry.real_entry_amend.ok) {
+            applyWorkspace(retry);
+            await refreshOverlaysVisible();
+            if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
+              await window.HlmHedgeManager.refreshRealState(paneSymbol(pane));
+            }
+            setStatus("REAL Entry Limit amend bestätigt", "ok");
+            return;
+          }
+        }
+        await refreshOverlaysVisible();
+        setStatus("REAL Entry Amend abgebrochen — Preis unverändert", "info");
+        return;
+      }
+      setStatus(
+        rea.ok
+          ? "REAL LONG LIMIT amend (writes: " + (rea.actual_exchange_writes || 0) + ")"
+          : "REAL Entry Amend: " + (rea.reason || rea.error || "fehlgeschlagen"),
+        rea.ok ? "ok" : "error"
+      );
+      applyWorkspace(wsBody);
+      await refreshOverlaysVisible();
+      if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
+        await window.HlmHedgeManager.refreshRealState(paneSymbol(pane));
+      }
+      if (window.HlmHedgeManager && window.HlmHedgeManager.renderLivePreviewState && rea.ok) {
+        const prev = await sendJson(
+          "/api/research/hlm/live/preview?symbol=" + encodeURIComponent(paneSymbol(pane)),
+          "GET"
+        );
+        if (prev && prev.preview) {
+          window.HlmHedgeManager.renderLivePreviewState({ preview: prev.preview, validation: { valid: true } });
+        }
+      }
+      return;
+    }
+    if (
+      isHlmExitDrag &&
+      wsBody &&
       wsBody.real_exit_drag &&
       wsBody.success !== false
     ) {

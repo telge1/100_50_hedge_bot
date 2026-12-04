@@ -4463,6 +4463,12 @@ class ResearchWorkspace:
             safe = append_hlm_exit_overlays(safe, str(symbol).upper(), self)
         except Exception:
             pass
+        try:
+            from .hlm_live_entry_overlay_v1 import append_real_limit_entry_overlay
+
+            safe = append_real_limit_entry_overlay(safe, symbol=str(symbol).upper(), workspace=self)
+        except Exception:
+            pass
         return safe
 
     def lld_objects(self, candles, config=None) -> tuple[list, dict, dict]:

@@ -430,7 +430,176 @@ class HlmLiveRealSession:
         self._audit("entry_cancel", setup_id=self.base_setup_id, cancellation=out)
         return {**out, "entry_cancelled": True}
 
-    def execute_main_entry_price_update(self, *, new_limit_price: str) -> dict[str, Any]:
+    def _fetch_open_order_rows(self) -> list[dict[str, Any]]:
+        try:
+            om = self.executor._om_or_load()
+            return list(om.fetch_open_orders(self.symbol, category="linear") or [])
+        except Exception:
+            return []
+
+    def execute_main_entry_limit_amend(
+        self,
+        *,
+        new_limit_price: str,
+        user_confirmed_immediate: bool = False,
+    ) -> dict[str, Any]:
+        from .hlm_instrument_precision_v1 import round_trade_price
+        from .hlm_live_entry_amend_v1 import (
+            amend_result_to_session_updates,
+            entry_amend_preflight,
+            resolve_entry_open_order,
+        )
+        from .hlm_live_pending_entry_v1 import reconcile_pending_entry_session
+
+        if not real_execution_armed():
+            return {"ok": False, "blocked": True, "reason": "real_execution_locked", "actual_exchange_writes": 0}
+        with serialized_setup(self.symbol, self.live_setup_id):
+            doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
+            if doc.get("entry_cancelled"):
+                return {"ok": False, "blocked": True, "reason": "entry_cancelled", "actual_exchange_writes": 0}
+            if doc.get("entry_amend_inflight"):
+                return {"ok": False, "blocked": True, "reason": "entry_amend_inflight", "actual_exchange_writes": 0}
+            self._order_map = dict(doc.get("order_map") or self._order_map)
+            reconcile_pending_entry_session(
+                symbol=self.symbol,
+                live_setup_id=self.live_setup_id,
+                doc=doc,
+                executor=self.executor,
+                preview=self.preview,
+                preview_root=self.preview_root,
+                persist_preview=True,
+            )
+            if doc.get("entry_submit_status") == "ORDER_CONFIRMED":
+                return {
+                    "ok": False,
+                    "blocked": True,
+                    "reason": "entry_order_already_filled",
+                    "needs_reconcile": True,
+                    "actual_exchange_writes": 0,
+                }
+            open_rows = self._fetch_open_order_rows()
+            pre = entry_amend_preflight(
+                symbol=self.symbol,
+                setup_id=self.live_setup_id,
+                session=doc,
+                open_orders=open_rows,
+                new_price_raw=Decimal(str(new_limit_price)),
+            )
+            if pre.get("confirm_required") and not user_confirmed_immediate:
+                return {
+                    "ok": False,
+                    "blocked": True,
+                    "reason": "limit_would_execute_immediately",
+                    "confirm_required": True,
+                    "preflight": pre,
+                    "actual_exchange_writes": 0,
+                }
+            if not pre.get("ok"):
+                revert = (doc.get("order_map") or {}).get(LIVE_ENTRY_REF) or {}
+                confirmed = revert.get("confirmed_limit_price") or doc.get("entry_limit_price_exchange")
+                return {
+                    "ok": False,
+                    "blocked": bool(pre.get("blocked")),
+                    "reason": pre.get("reason"),
+                    "preflight": pre,
+                    "revert_price": confirmed,
+                    "actual_exchange_writes": 0,
+                }
+            rounded = str(pre["rounded_price"])
+            open_row = resolve_entry_open_order(
+                symbol=self.symbol,
+                setup_id=self.live_setup_id,
+                session=doc,
+                open_orders=open_rows,
+            )
+            cur_px = str((open_row or {}).get("price") or "")
+            if cur_px and round_trade_price(self.symbol, Decimal(cur_px)) == Decimal(rounded):
+                strat = dict(self.preview.get("strategy") or {})
+                strat["limit_price"] = rounded
+                self.preview["strategy"] = strat
+                self._persist()
+                return {"ok": True, "skipped": "price_unchanged", "actual_exchange_writes": 0}
+
+            doc["entry_amend_inflight"] = True
+            save_real_session(doc, root=self.exec_root)
+            self._audit(
+                "entry_limit_amend_begin",
+                order_id=pre.get("order_id"),
+                new_price=rounded,
+                setup_id=self.base_setup_id,
+            )
+            amend_out = self.executor.submit_entry_limit_amend(
+                symbol=self.symbol,
+                order_id=str(pre["order_id"]),
+                price=rounded,
+            )
+            writes = int(amend_out.get("actual_exchange_writes") or 0)
+            doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or doc
+            if amend_out.get("ok") and writes > 0:
+                amend_result_to_session_updates(
+                    session=doc,
+                    preflight=pre,
+                    amend_out=amend_out,
+                    rounded_price=rounded,
+                )
+                strat = dict(self.preview.get("strategy") or {})
+                strat["limit_price"] = rounded
+                self.preview["strategy"] = strat
+                self.preview["revision"] = int(self.preview.get("revision") or 0) + 1
+                rebuild_order_preparation(self.preview, body=self._rebuild_body({}))
+                self._order_map = dict(doc.get("order_map") or self._order_map)
+                row = dict(self._order_map.get(LIVE_ENTRY_REF) or {})
+                row["confirmed_limit_price"] = rounded
+                self._order_map[LIVE_ENTRY_REF] = row
+                self._audit(
+                    "entry_limit_amend_ok",
+                    order_id=pre.get("order_id"),
+                    price=rounded,
+                    request_body=amend_out.get("request_body"),
+                    actual_exchange_writes=writes,
+                )
+            else:
+                doc["entry_amend_inflight"] = False
+                status = amend_out.get("status") or (
+                    "UNKNOWN_RECONCILIATION_REQUIRED"
+                    if writes <= 0 and amend_out.get("exchange_success") is not True
+                    else None
+                )
+                if status:
+                    doc["entry_amend_status"] = status
+                revert = (doc.get("order_map") or {}).get(LIVE_ENTRY_REF) or {}
+                confirmed = revert.get("confirmed_limit_price") or doc.get("entry_limit_price_exchange")
+                self._audit(
+                    "entry_limit_amend_fail",
+                    order_id=pre.get("order_id"),
+                    price=rounded,
+                    result=amend_out,
+                    actual_exchange_writes=writes,
+                )
+                save_real_session(doc, root=self.exec_root)
+                return {
+                    "ok": False,
+                    "reason": amend_out.get("exchange_error") or amend_out.get("status") or "amend_rejected",
+                    "amend": amend_out,
+                    "revert_price": confirmed,
+                    "actual_exchange_writes": writes,
+                }
+            save_real_session(doc, root=self.exec_root)
+            self._persist()
+            return {
+                "ok": True,
+                "amend": amend_out,
+                "order_id": pre.get("order_id"),
+                "price": rounded,
+                "actual_exchange_writes": writes,
+            }
+
+    def execute_main_entry_price_update(
+        self,
+        *,
+        new_limit_price: str,
+        user_confirmed_immediate: bool = False,
+    ) -> dict[str, Any]:
         if not real_execution_armed():
             return {"ok": False, "blocked": True, "reason": "real_execution_locked", "actual_exchange_writes": 0}
         doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
@@ -442,38 +611,38 @@ class HlmLiveRealSession:
         px = Decimal(str(new_limit_price))
         if px <= 0:
             raise HlmHedgeValidationError("invalid limit price")
+        self._order_map = dict(doc.get("order_map") or self._order_map)
         mapped = self._order_map.get(LIVE_ENTRY_REF) or {}
+        open_rows = self._fetch_open_order_rows()
+        from .hlm_live_entry_amend_v1 import resolve_entry_open_order
+
+        open_row = resolve_entry_open_order(
+            symbol=self.symbol,
+            setup_id=self.live_setup_id,
+            session={**doc, "order_map": self._order_map},
+            open_orders=open_rows,
+        )
+        if open_row or (
+            (mapped.get("order_id") or mapped.get("order_link_id"))
+            and pending_entry_session_active(doc)
+        ):
+            return self.execute_main_entry_limit_amend(
+                new_limit_price=new_limit_price,
+                user_confirmed_immediate=user_confirmed_immediate,
+            )
         if mapped.get("order_id") or mapped.get("order_link_id"):
-            cancel = self.cancel_line_order(live_line_ref=LIVE_ENTRY_REF)
-            writes = int(cancel.get("actual_exchange_writes") or 0)
-        else:
-            cancel = None
-            writes = 0
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": "entry_reconciliation_required",
+                "actual_exchange_writes": 0,
+            }
         strat["limit_price"] = format(px, "f")
         self.preview["strategy"] = strat
         self.preview["revision"] = int(self.preview.get("revision") or 0) + 1
         rebuild_order_preparation(self.preview, body=self._rebuild_body({}))
-        prep = prepare_main_long_open(
-            symbol=self.symbol,
-            live_setup_id=self.live_setup_id,
-            live_line_ref=LIVE_ENTRY_REF,
-            revision=int(self.preview.get("revision") or 0),
-            entry_type="Limit",
-            qty=Decimal(str(strat.get("planned_long_qty") or "0")),
-            limit_price=px,
-        )
-        if not prep.get("ok"):
-            return {"ok": False, "error": prep.get("error"), "cancel": cancel, "actual_exchange_writes": writes}
-        placed = self.executor.submit_prepared_order(prep, symbol=self.symbol, setup_id=self.base_setup_id)
-        writes += int(placed.get("actual_exchange_writes") or 0)
-        oid = (placed.get("confirm") or {}).get("order_id")
-        self._order_map[LIVE_ENTRY_REF] = {
-            "order_id": str(oid or ""),
-            "order_link_id": str(prep.get("order_link_id") or ""),
-        }
         save_preview(self.preview, root=self.preview_root)
-        self._persist()
-        return {"ok": bool(placed.get("ok")), "cancel": cancel, "replace": placed, "actual_exchange_writes": writes}
+        return {"ok": True, "preview_only": True, "actual_exchange_writes": 0}
 
     def submit_line_order(self, *, live_line_ref: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
         if not real_execution_armed():

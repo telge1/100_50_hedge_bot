@@ -3514,6 +3514,22 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         except HlmLivePreviewDisabled as exc:
             return _error(403, "hlm_live_preview_disabled", str(exc))
 
+    @router.post("/api/research/hlm/live/real/entry/amend")
+    async def api_hlm_live_real_entry_amend(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_hedge_schema_v1 import HlmHedgeValidationError
+        from .hlm_live_gate_v1 import HlmLivePreviewDisabled
+        from .hlm_live_service_v1 import live_real_entry_amend
+
+        try:
+            return live_real_entry_amend(body)
+        except HlmLivePreviewDisabled as exc:
+            return _error(403, "hlm_live_preview_disabled", str(exc))
+        except HlmHedgeValidationError as exc:
+            return _error(400, "hlm_validation_error", str(exc))
+
     @router.post("/api/research/hlm/live/real/chart/assign")
     async def api_hlm_live_real_chart_assign(
         user: dict = Depends(require_auth),

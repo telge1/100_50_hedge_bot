@@ -3079,7 +3079,7 @@
       if (onHandle || onBand) grips.push(row);
     });
     const movableGrips = grips.filter(function (row) {
-      return row.kind === "long_tp" || row.kind === "short_sl";
+      return row.kind === "long_tp" || row.kind === "short_sl" || row.kind === "long_limit_real";
     });
     if (movableGrips.length) {
       movableGrips.sort(function (a, b) {
@@ -3092,7 +3092,7 @@
     });
     if (beGrip.length) return beGrip[0].id;
     const movable = near.filter(function (row) {
-      return row.kind === "long_tp" || row.kind === "short_sl";
+      return row.kind === "long_tp" || row.kind === "short_sl" || row.kind === "long_limit_real";
     });
     if (movable.length === 1 && isPlotInteractionX(x)) return movable[0].id;
     return null;
@@ -6145,7 +6145,7 @@
     }
     if (p.type === "line" && p.kind === "horizontal" && isHlmExitOverlay(p)) {
       const hk = hlmExitKind(p);
-      if (hk === "long_tp" || hk === "short_sl") {
+      if (hk === "long_tp" || hk === "short_sl" || hk === "long_limit_real") {
         const handle = hlmExitHandlePlotXY(p);
         if (handle && Math.hypot(xy.x - handle.x, xy.y - handle.y) <= HANDLE) {
           return "move";
@@ -7340,13 +7340,14 @@
     const kind = p.kind;
     const hlmKind = hlmExitKind(p);
     const movable =
-      (hlmKind === "long_tp" || hlmKind === "short_sl") ||
+      (hlmKind === "long_tp" || hlmKind === "short_sl" || hlmKind === "long_limit_real") ||
       (p.type === "line" && (kind === "horizontal" || kind === "vertical" || kind === "arrow") && isUserDrawing(p)) ||
       isEditableUserSegment(p) ||
       (p.type === "zone" && (p.shape === "ellipse" || isEditableUserZone(p))) ||
       p.type === "position";
     if (!movable) return;
     if (hlmKind === "combined_be") return;
+    if (hlmKind === "long_limit_real" && p.metadata && p.metadata.execution_status === "AMENDING") return;
     if (ev.preventDefault) ev.preventDefault();
     if (ev.stopPropagation) ev.stopPropagation();
     if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
@@ -7560,7 +7561,7 @@
       }
       if (isHlmExitOverlay(payload)) {
         const hk = hlmExitKind(payload);
-        if ((hk === "long_tp" || hk === "short_sl") && event.price != null) {
+        if ((hk === "long_tp" || hk === "short_sl" || hk === "long_limit_real") && event.price != null) {
           const sym = String((payload.symbol || window.__researchHlmFocusSymbol && window.__researchHlmFocusSymbol()) || "").toUpperCase();
           if (sym && typeof window.__researchRoundPriceToTick === "function") {
             const rounded = window.__researchRoundPriceToTick(event.price, sym);

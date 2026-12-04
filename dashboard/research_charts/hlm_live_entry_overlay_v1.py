@@ -1,0 +1,137 @@
+"""REAL Long Limit entry chart overlay (draggable, orderId-bound)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .hlm_exit_overlays_v1 import overlay_id
+from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
+from .hlm_live_entry_amend_v1 import resolve_entry_open_order
+from .hlm_live_pending_entry_v1 import pending_entry_session_active
+
+
+def _coin_label(symbol: str) -> str:
+    sym = str(symbol or "").upper()
+    if sym.endswith("USDT"):
+        return sym[:-4]
+    return sym
+
+
+def build_real_limit_entry_overlay(
+    *,
+    symbol: str,
+    setup_id: str,
+    session: dict[str, Any] | None,
+    open_orders: list[dict[str, Any]] | None = None,
+    preview: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    if not session or session.get("entry_cancelled"):
+        return None
+    strat = (preview or {}).get("strategy") or {}
+    if str(strat.get("entry_type") or "Market").lower() != "limit":
+        return None
+    pending = pending_entry_session_active(session)
+    has_map = bool((session.get("order_map") or {}).get(LIVE_ENTRY_REF))
+    if not pending and not has_map:
+        return None
+
+    open_row = resolve_entry_open_order(
+        symbol=symbol, setup_id=setup_id, session=session, open_orders=open_orders
+    )
+    if session.get("entry_submit_status") == "ORDER_CONFIRMED" and not open_row:
+        return None
+
+    px = None
+    qty = strat.get("planned_long_qty") or "0"
+    oid = None
+    if open_row:
+        px = open_row.get("price")
+        qty = open_row.get("leavesQty") or open_row.get("qty") or qty
+        oid = open_row.get("orderId")
+    if px is None:
+        px = session.get("entry_limit_price_exchange") or strat.get("limit_price")
+    if not px:
+        return None
+    try:
+        lpx = float(px)
+    except (TypeError, ValueError):
+        return None
+    if lpx <= 0:
+        return None
+
+    sid = setup_id.replace("-live", "")
+    coin = _coin_label(symbol)
+    amend_state = "AMENDING" if session.get("entry_amend_inflight") else "OPEN"
+    label = f"LONG LIMIT | {qty} {coin}"
+
+    map_row = (session.get("order_map") or {}).get(LIVE_ENTRY_REF) or {}
+    return {
+        "id": overlay_id(sid, "long_limit_real"),
+        "type": "line",
+        "kind": "horizontal",
+        "symbol": symbol.upper(),
+        "price": lpx,
+        "label_text": label,
+        "axis_price_label": str(px),
+        "style": {"color": "#2e7d32", "width": 2, "line_style": "solid", "opacity": 1.0},
+        "metadata": {
+            "hlm_system": True,
+            "hlm_exit_kind": "long_limit_real",
+            "hedge_action": "main_long_open",
+            "hedge_setup_id": sid,
+            "live_line_ref": LIVE_ENTRY_REF,
+            "locked": False,
+            "draggable": True,
+            "exchange_order_id": str(oid or map_row.get("order_id") or ""),
+            "execution_status": amend_state,
+            "pending_entry": pending,
+            "not_live_filled": False,
+        },
+        "visible": True,
+    }
+
+
+def append_real_limit_entry_overlay(
+    overlays: list[dict[str, Any]],
+    *,
+    symbol: str,
+    workspace: Any,
+) -> list[dict[str, Any]]:
+    from .hlm_live_gate_v1 import live_preview_enabled
+    from .hlm_live_real_store_v1 import load_real_session
+    from .hlm_live_store_v1 import load_preview, preview_root
+    from .hlm_setup_registry_v1 import setup_id_for_symbol
+
+    if not live_preview_enabled():
+        return overlays
+    sym = str(symbol or "").upper()
+    setup = setup_id_for_symbol(sym)
+    if not setup:
+        return overlays
+    live_setup_id = f"{setup}-live"
+    sess = load_real_session(sym, live_setup_id)
+    if not sess:
+        return overlays
+    preview = load_preview(sym, live_setup_id, root=preview_root())
+    open_orders: list[dict[str, Any]] = []
+    try:
+        from .hlm_bybit_readonly_v1 import fetch_open_orders
+
+        bundle = fetch_open_orders(sym)
+        if isinstance(bundle, dict) and bundle.get("ok"):
+            open_orders = list(bundle.get("orders") or [])
+    except Exception:
+        pass
+    row = build_real_limit_entry_overlay(
+        symbol=sym,
+        setup_id=live_setup_id,
+        session=sess,
+        open_orders=open_orders,
+        preview=preview,
+    )
+    if not row:
+        return overlays
+    out = list(overlays)
+    out = [o for o in out if str(o.get("id") or "") != row["id"]]
+    out.append(row)
+    return out

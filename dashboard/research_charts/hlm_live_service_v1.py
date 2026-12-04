@@ -514,6 +514,24 @@ def live_real_chart_assign(session: Any, body: dict[str, Any]) -> dict[str, Any]
     return real_chart_assign(session, body, preview_root=preview_root())
 
 
+def live_real_entry_amend(body: dict[str, Any]) -> dict[str, Any]:
+    from .hlm_live_pending_entry_v1 import pending_entry_session_active
+    from .hlm_live_real_session_v1 import HlmLiveRealSession, real_session_active
+    from .hlm_live_real_store_v1 import load_real_session
+
+    require_live_preview_enabled()
+    sym = str(body.get("symbol") or "").upper()
+    sid = resolve_live_setup_id(body, sym)
+    doc = load_real_session(sym, sid) or {}
+    if not real_session_active(sym, sid) and not pending_entry_session_active(doc):
+        return {"ok": False, "reason": "no_entry_ownership", "actual_exchange_writes": 0}
+    sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
+    return sess.execute_main_entry_limit_amend(
+        new_limit_price=str(body.get("limit_price") or body.get("price") or ""),
+        user_confirmed_immediate=bool(body.get("user_confirmed_immediate")),
+    )
+
+
 def live_real_exit_drag(body: dict[str, Any]) -> dict[str, Any]:
     from .hlm_live_real_session_v1 import HlmLiveRealSession, real_session_active
 
