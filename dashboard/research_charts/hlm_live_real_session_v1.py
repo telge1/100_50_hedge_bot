@@ -857,7 +857,7 @@ class HlmLiveRealSession:
             )
             if not prep:
                 return {"ok": False, "error": "no_prepared_order", "live_line_ref": live_line_ref, "actual_exchange_writes": 0}
-            line = resolve_preview_line(self.preview, live_line_ref=live_line_ref)
+            line = resolve_preview_line(self.preview, live_line_ref=live_line_ref, sim_drawing_id=None)
             doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
             if doc.get("emergency_lock"):
                 return {"ok": False, "blocked": True, "reason": "emergency_lock", "actual_exchange_writes": 0}

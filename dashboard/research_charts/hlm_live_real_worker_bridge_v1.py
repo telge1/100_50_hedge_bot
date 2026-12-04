@@ -108,6 +108,8 @@ def process_real_worker_tick(
     executor: Any | None = None,
     observe_only: bool | None = None,
     open_orders: list[dict[str, Any]] | None = None,
+    hedge_dispatch_only: bool = False,
+    confirmed_long_qty: Decimal | None = None,
 ) -> dict[str, Any]:
     """Drain WS queue → worker → accounting → dynamic exits (when armed)."""
     if observe_only is None:
@@ -198,38 +200,82 @@ def process_real_worker_tick(
         sess = HlmLiveRealSession.open(sym, live_setup_id, preview_root=resolve_live_preview_dir())
         if executor is not None:
             sess.executor = executor
+        fresh_positions_fn = None
+        if confirmed_long_qty is not None and confirmed_long_qty > 0:
+
+            def _fresh_positions_from_promotion(**kwargs: Any) -> dict[str, str]:
+                return {
+                    "long_qty": format(confirmed_long_qty, "f"),
+                    "short_qty": "0",
+                    "source": "promoted_long_qty_probe",
+                }
+
+            fresh_positions_fn = _fresh_positions_from_promotion
         if run_p1hfg and gate_on:
             from .hlm_hedge_execution_v1 import process_p1hfg_tick
 
-            p1hfg_tick = process_p1hfg_tick(
-                symbol=sym,
-                live_setup_id=live_setup_id,
-                setup_id=base,
-                preview=preview_doc,
-                session_doc=sess_doc,
-                accounting=accounting,
-                executor=executor,
-                open_orders=open_rows if open_snapshot.ok else None,
-                open_orders_snapshot_ok=open_snapshot.ok,
-                submit_hedge_fn=lambda live_line_ref: sess.submit_line_order(live_line_ref=live_line_ref, body=tick_body),
-                submit_tp_fn=lambda prep: (
-                    sess.executor.submit_trading_stop_prep(prep, symbol=sym, setup_id=base)
-                    if sess.executor is not None
-                    else {"ok": False, "error": "no_executor", "actual_exchange_writes": 0}
-                ),
-            )
+            try:
+                p1hfg_tick = process_p1hfg_tick(
+                    symbol=sym,
+                    live_setup_id=live_setup_id,
+                    setup_id=base,
+                    preview=preview_doc,
+                    session_doc=sess_doc,
+                    accounting=accounting,
+                    executor=executor,
+                    open_orders=open_rows if open_snapshot.ok else None,
+                    open_orders_snapshot_ok=open_snapshot.ok,
+                    fresh_positions_fn=fresh_positions_fn,
+                    submit_hedge_fn=lambda live_line_ref: sess.submit_line_order(live_line_ref=live_line_ref, body=tick_body),
+                    submit_tp_fn=lambda prep: (
+                        sess.executor.submit_trading_stop_prep(prep, symbol=sym, setup_id=base)
+                        if sess.executor is not None
+                        else {"ok": False, "error": "no_executor", "actual_exchange_writes": 0}
+                    ),
+                )
+            except Exception as exc:
+                from .hlm_worker_execution_fault_v1 import record_worker_execution_fault
+
+                record_worker_execution_fault(
+                    symbol=sym,
+                    live_setup_id=live_setup_id,
+                    stage="process_p1hfg_tick",
+                    error_type=type(exc).__name__,
+                    message=str(exc),
+                )
+                append_audit_event(
+                    symbol=sym,
+                    live_setup_id=live_setup_id,
+                    event_type="execution_fault",
+                    payload={
+                        "stage": "process_p1hfg_tick",
+                        "error_type": type(exc).__name__,
+                        "message": str(exc)[:500],
+                    },
+                )
+                p1hfg_tick = {
+                    "ok": False,
+                    "skipped": False,
+                    "execution_fault": type(exc).__name__,
+                    "message": str(exc)[:200],
+                    "actual_exchange_writes": 0,
+                }
             p1hfg_tick["worker_run_reason"] = run_reason
             p1hfg_tick["open_orders_passed"] = len(open_rows)
             p1hfg_tick["open_orders_snapshot_ok"] = open_snapshot.ok
             writes += int(p1hfg_tick.get("actual_exchange_writes") or 0)
             save_real_session(sess_doc)
+            if not p1hfg_tick.get("execution_fault"):
+                from .hlm_worker_execution_fault_v1 import clear_worker_execution_fault
+
+                clear_worker_execution_fault(live_setup_id=live_setup_id)
         from .hlm_hedge_execution_scope_v1 import hedge_worker_legacy_dependent_writes_allowed
 
-        legacy_writes = hedge_worker_legacy_dependent_writes_allowed()
+        legacy_writes = hedge_worker_legacy_dependent_writes_allowed() and not hedge_dispatch_only
         if not observe_only and allow_dependent and legacy_writes:
             deferred = sess.activate_deferred_orders(body=tick_body)
             writes += int(deferred.get("actual_exchange_writes") or 0)
-    if accounting and not observe_only:
+    if accounting and not observe_only and not hedge_dispatch_only:
         from .hlm_hedge_execution_scope_v1 import hedge_worker_legacy_dependent_writes_allowed as _legacy_ok
 
         if _legacy_ok():
@@ -268,7 +314,7 @@ def process_real_worker_tick(
             },
         )
     initial_tp_completion = None
-    if accounting and allow_dependent and not observe_only:
+    if accounting and allow_dependent and not observe_only and not hedge_dispatch_only:
         from .hlm_hedge_execution_scope_v1 import hedge_worker_legacy_dependent_writes_allowed as _legacy_ok2
         from .hlm_exit_remainder_apply_v1 import reconcile_initial_long_tp_setup_completion
 

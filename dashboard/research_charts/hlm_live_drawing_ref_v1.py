@@ -59,8 +59,8 @@ def drawing_id_from_overlay(overlay_id: str) -> str:
 def resolve_preview_line(
     preview: dict[str, Any],
     *,
-    live_line_ref: str | None,
-    sim_drawing_id: str | None,
+    live_line_ref: str | None = None,
+    sim_drawing_id: str | None = None,
 ) -> dict[str, Any]:
     idx = index_preview_lines(preview)
     if live_line_ref:

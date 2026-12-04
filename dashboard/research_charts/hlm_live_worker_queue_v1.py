@@ -6,7 +6,7 @@ import threading
 from contextlib import contextmanager
 from typing import Iterator
 
-_locks: dict[str, threading.Lock] = {}
+_locks: dict[str, threading.RLock] = {}
 _guard = threading.Lock()
 
 
@@ -14,11 +14,11 @@ def _key(symbol: str, live_setup_id: str) -> str:
     return f"{symbol.upper()}:{live_setup_id}"
 
 
-def lock_for(symbol: str, live_setup_id: str) -> threading.Lock:
+def lock_for(symbol: str, live_setup_id: str) -> threading.RLock:
     k = _key(symbol, live_setup_id)
     with _guard:
         if k not in _locks:
-            _locks[k] = threading.Lock()
+            _locks[k] = threading.RLock()
         return _locks[k]
 
 

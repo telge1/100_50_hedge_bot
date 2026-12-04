@@ -136,11 +136,19 @@ def process_p1hfg_tick(
         timing.mark("position_refresh_begin")
         rec = executor.reconcile_positions(symbol=sym)
         timing.mark("position_refresh_end")
-        if rec.get("ok"):
-            for row in (rec.get("positions") or {}).get("long") or []:
-                long_qty = _dec(row.get("size"))
-            for row in (rec.get("positions") or {}).get("short") or []:
-                short_qty = _dec(row.get("size"))
+        from .hlm_reconcile_positions_normalize_v1 import normalize_reconcile_positions_bundle
+
+        norm = normalize_reconcile_positions_bundle(rec, symbol=sym)
+        if not norm.get("ok"):
+            out["reason"] = str(norm.get("reason") or "positions_snapshot_invalid")
+            out["skipped"] = False
+            lifecycle.setdefault("blockers", []).append("positions_snapshot_invalid")
+            persist_lifecycle(session_doc, lifecycle)
+            out["lifecycle"] = lifecycle_panel_snapshot(lifecycle, gate=gate)
+            out["timing"] = timing.to_dict()
+            return out
+        long_qty = norm["long_qty"]
+        short_qty = norm["short_qty"]
 
     crit = reconcile_orphan_short_without_long(long_qty=long_qty, short_qty=short_qty, lifecycle=lifecycle)
     if crit:

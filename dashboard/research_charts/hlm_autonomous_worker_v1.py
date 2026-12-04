@@ -49,6 +49,27 @@ def queue_depth() -> int:
     return len(MESSAGE_QUEUE)
 
 
+def _priority_p1hfg_dispatch_required(
+    *,
+    preview: dict[str, Any] | None,
+    long_qty: Decimal,
+) -> bool:
+    """Authorized initial hedge open must run even on P1HF-E priority skip_heavy_lifecycle."""
+    if autonomous_observe_only():
+        return False
+    if long_qty <= 0:
+        return False
+    from .hlm_hedge_execution_gate_v1 import hedge_execution_writes_allowed
+    from .hlm_hedge_execution_scope_v1 import hedge_scope_is_initial_p1hfg_only
+    from .hlm_live_entry_preparation_v1 import hedge_auto_placement_allowed, is_entry_only_preview
+
+    if not hedge_execution_writes_allowed() or not hedge_scope_is_initial_p1hfg_only():
+        return False
+    if not preview or is_entry_only_preview(preview) or not hedge_auto_placement_allowed(preview):
+        return False
+    return True
+
+
 def enqueue_ws_message(msg: dict[str, Any]) -> None:
     MESSAGE_QUEUE.append(msg)
 
@@ -300,21 +321,63 @@ def reconcile_owned_session(
                 timing.meta["position_probe_reused"] = True
             timing.mark("position_confirmation")
 
-            if real_session_active(sym, live_setup_id) and not skip_heavy_lifecycle:
+            run_priority_hedge_only = (
+                skip_heavy_lifecycle
+                and real_session_active(sym, live_setup_id)
+                and _priority_p1hfg_dispatch_required(preview=preview, long_qty=long_qty)
+            )
+            run_full_worker_tick = real_session_active(sym, live_setup_id) and not skip_heavy_lifecycle
+            if run_full_worker_tick or run_priority_hedge_only:
                 from .hlm_hedge_worker_snapshot_v1 import fetch_worker_open_orders
 
                 worker_open_snap = fetch_worker_open_orders(sym, executor)
-                tick = process_real_worker_tick(
-                    symbol=sym,
-                    live_setup_id=live_setup_id,
-                    setup_id=live_setup_id,
-                    executor=executor,
-                    observe_only=observe_only(),
-                    open_orders=worker_open_snap.as_list() if worker_open_snap.ok else None,
-                )
-                out["worker_tick"] = tick
-                out["actual_exchange_writes"] += int(tick.get("actual_exchange_writes") or 0)
+                confirmed_long = long_qty if priority_ws and promoted_long_qty > 0 else None
+                try:
+                    tick = process_real_worker_tick(
+                        symbol=sym,
+                        live_setup_id=live_setup_id,
+                        setup_id=live_setup_id,
+                        executor=executor,
+                        observe_only=observe_only(),
+                        open_orders=worker_open_snap.as_list() if worker_open_snap.ok else None,
+                        hedge_dispatch_only=run_priority_hedge_only,
+                        confirmed_long_qty=confirmed_long,
+                    )
+                except Exception as exc:
+                    from .hlm_worker_execution_fault_v1 import record_worker_execution_fault
+
+                    record_worker_execution_fault(
+                        symbol=sym,
+                        live_setup_id=live_setup_id,
+                        stage="autonomous_worker_tick",
+                        error_type=type(exc).__name__,
+                        message=str(exc),
+                    )
+                    append_audit_event(
+                        symbol=sym,
+                        live_setup_id=live_setup_id,
+                        event_type="execution_fault",
+                        payload={
+                            "stage": "autonomous_worker_tick",
+                            "error_type": type(exc).__name__,
+                            "message": str(exc)[:500],
+                        },
+                    )
+                    tick = {
+                        "ok": False,
+                        "execution_fault": type(exc).__name__,
+                        "message": str(exc)[:200],
+                        "actual_exchange_writes": 0,
+                    }
+                    out["worker_tick_error"] = tick
+                else:
+                    out["worker_tick"] = tick
+                    out["actual_exchange_writes"] += int(tick.get("actual_exchange_writes") or 0)
+                    if tick.get("execution_fault"):
+                        out["worker_tick_error"] = tick
                 timing.mark("worker_tick_done")
+                if run_priority_hedge_only:
+                    timing.meta["priority_hedge_dispatch_only"] = True
 
             readiness = compute_hedge_readiness_observe(preview=preview, long_qty=long_qty, symbol=sym)
             out["hedge_readiness"] = readiness
