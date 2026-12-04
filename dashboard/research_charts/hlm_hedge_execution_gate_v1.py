@@ -27,9 +27,24 @@ def hedge_execution_status() -> dict[str, object]:
     from .hlm_live_p6_real_gate_v1 import real_execution_armed, real_user_armed, real_writes_enabled
 
     enabled = hedge_execution_enabled()
+    scope = ""
+    legacy_worker_writes = True
+    observe_only = True
+    try:
+        from .hlm_autonomous_worker_config_v1 import autonomous_observe_only
+        from .hlm_hedge_execution_scope_v1 import hedge_execution_scope, hedge_worker_legacy_dependent_writes_allowed
+
+        scope = hedge_execution_scope()
+        legacy_worker_writes = hedge_worker_legacy_dependent_writes_allowed()
+        observe_only = autonomous_observe_only()
+    except Exception:
+        pass
     return {
         "hedge_execution_enabled": enabled,
         "hedge_execution_writes_allowed": hedge_execution_writes_allowed(),
+        "hedge_execution_scope": scope,
+        "hedge_worker_legacy_dependent_writes_allowed": legacy_worker_writes,
+        "autonomous_observe_only": observe_only,
         "mock_execution": mock_execution_enabled(),
         "real_user_armed": real_user_armed(),
         "real_writes_enabled": real_writes_enabled(),

@@ -44,6 +44,13 @@ def should_auto_submit_line(
     action = str(line.get("hedge_action") or "")
     if not ref or action in _SKIP_AUTO_ACTIONS:
         return False
+    try:
+        from .hlm_hedge_execution_scope_v1 import hedge_deferred_line_action_allowed
+
+        if not hedge_deferred_line_action_allowed(action):
+            return False
+    except Exception:
+        pass
     if ref in disabled_refs:
         return False
     if ref in order_map:

@@ -223,32 +223,38 @@ def process_real_worker_tick(
             p1hfg_tick["open_orders_snapshot_ok"] = open_snapshot.ok
             writes += int(p1hfg_tick.get("actual_exchange_writes") or 0)
             save_real_session(sess_doc)
-        if not observe_only and allow_dependent:
+        from .hlm_hedge_execution_scope_v1 import hedge_worker_legacy_dependent_writes_allowed
+
+        legacy_writes = hedge_worker_legacy_dependent_writes_allowed()
+        if not observe_only and allow_dependent and legacy_writes:
             deferred = sess.activate_deferred_orders(body=tick_body)
             writes += int(deferred.get("actual_exchange_writes") or 0)
     if accounting and not observe_only:
-        legs = _exit_legs_from_session(sym, live_setup_id)
-        exit_sync = sync_dynamic_exits_to_real_exchange(
-            symbol=sym,
-            setup_id=base,
-            accounting=accounting,
-            position_snapshot=engine._position_snapshot(st),  # type: ignore[attr-defined]
-            existing_legs=legs,
-            live_setup_id=live_setup_id,
-            executor=executor,
-        )
-        writes += int(exit_sync.get("actual_exchange_writes") or 0)
-        for leg, row in (exit_sync.get("legs") or {}).items():
-            sub = (row or {}).get("submit") or {}
-            if sub.get("ok"):
-                legs[leg] = {
-                    "confirmed_price": (exit_sync.get("sync_plan") or {}).get(
-                        "long_tp_price" if leg == "long_tp" else "short_sl_price"
-                    ),
-                    "ws_confirmed": True,
-                    "sync_status": "Active",
-                }
-        _persist_exit_legs(sym, live_setup_id, legs)
+        from .hlm_hedge_execution_scope_v1 import hedge_worker_legacy_dependent_writes_allowed as _legacy_ok
+
+        if _legacy_ok():
+            legs = _exit_legs_from_session(sym, live_setup_id)
+            exit_sync = sync_dynamic_exits_to_real_exchange(
+                symbol=sym,
+                setup_id=base,
+                accounting=accounting,
+                position_snapshot=engine._position_snapshot(st),  # type: ignore[attr-defined]
+                existing_legs=legs,
+                live_setup_id=live_setup_id,
+                executor=executor,
+            )
+            writes += int(exit_sync.get("actual_exchange_writes") or 0)
+            for leg, row in (exit_sync.get("legs") or {}).items():
+                sub = (row or {}).get("submit") or {}
+                if sub.get("ok"):
+                    legs[leg] = {
+                        "confirmed_price": (exit_sync.get("sync_plan") or {}).get(
+                            "long_tp_price" if leg == "long_tp" else "short_sl_price"
+                        ),
+                        "ws_confirmed": True,
+                        "sync_status": "Active",
+                    }
+            _persist_exit_legs(sym, live_setup_id, legs)
     if results:
         append_audit_event(
             symbol=sym,
@@ -263,17 +269,19 @@ def process_real_worker_tick(
         )
     initial_tp_completion = None
     if accounting and allow_dependent and not observe_only:
+        from .hlm_hedge_execution_scope_v1 import hedge_worker_legacy_dependent_writes_allowed as _legacy_ok2
         from .hlm_exit_remainder_apply_v1 import reconcile_initial_long_tp_setup_completion
 
-        initial_tp_completion = reconcile_initial_long_tp_setup_completion(
-            symbol=sym,
-            setup_id=base,
-            accounting=accounting,
-            executor=executor,
-            ws_confirmed_final=bool(results),
-            session_doc=sess_doc,
-        )
-        writes += int(initial_tp_completion.get("actual_exchange_writes") or 0)
+        if _legacy_ok2():
+            initial_tp_completion = reconcile_initial_long_tp_setup_completion(
+                symbol=sym,
+                setup_id=base,
+                accounting=accounting,
+                executor=executor,
+                ws_confirmed_final=bool(results),
+                session_doc=sess_doc,
+            )
+            writes += int(initial_tp_completion.get("actual_exchange_writes") or 0)
     doc = load_real_session(sym, live_setup_id) or {"symbol": sym, "live_setup_id": live_setup_id}
     doc["hedge_close_25_fill_confirmed"] = close_25
     doc["worker_last_tick"] = results[-1] if results else doc.get("worker_last_tick")

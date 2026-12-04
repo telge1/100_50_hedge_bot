@@ -1,0 +1,16 @@
+{
+  "entry_cancelled": false,
+  "disabled_line_refs": [],
+  "setup_completed": false,
+  "deferred_disabled": false,
+  "symbol": "DOGEUSDT",
+  "live_setup_id": "hlm-dogeusdt-621beba0-live",
+  "order_map": {},
+  "real_session_active": false,
+  "updated_at": "2026-12-03T19:01:05Z",
+  "data_source": "HLM_LIVE_REAL",
+  "preview_revision": 1,
+  "recovered_at": "2026-12-03T19:01:05Z",
+  "recovered_by": "operator_p1ga_orphan_recovery",
+  "recovery_note": "orphan_session_recovered (pytest test_stale_blocks_real_start leak; exchange flat)"
+}
