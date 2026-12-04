@@ -16,11 +16,11 @@ for p in (_REPO_ROOT, _DASHBOARD_ROOT):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
-from scripts.hlm_p1hegb_browser_e2e_harness_v1 import (  # noqa: E402
-    _configure_env,
-    _install_fake_exchange,
-    main as _hegb_main,
-)
+_SCRIPTS = Path(__file__).resolve().parent
+if str(_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS))
+
+from hlm_p1hegb_browser_e2e_harness_v1 import _configure_env, _install_fake_exchange  # noqa: E402
 
 
 def _write_baseline_report(out: Path, *, notes: list[str]) -> None:

@@ -1,0 +1,14 @@
+{
+  "schema": "hlm_cols_v1_browser_baseline_v1",
+  "generated_at": "2026-12-04T17:11:59Z",
+  "cdp_performance_trace": "NOT_RUN",
+  "assign_first_click_matrix": "NOT_RUN",
+  "notes": [
+    "Fake exchange API harness reused from P1HE-GB; full CDP browser matrix not executed in this runner.",
+    "Use COLS cache buster hlm-cols-v1-chart-order-lines-v1 when driving real browser against this server."
+  ],
+  "next": [
+    "Playwright/CDP: draw\u2192immediate assign\u00d720",
+    "Performance trace: long tasks + overlay refresh metrics"
+  ]
+}
