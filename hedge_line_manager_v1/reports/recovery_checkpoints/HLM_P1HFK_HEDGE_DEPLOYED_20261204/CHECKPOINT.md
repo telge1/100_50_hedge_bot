@@ -12,15 +12,17 @@
 
 `systemctl --user restart dashboard.service` after HLM push.
 
-## Post-check template
-
-Fill after restart:
+## Post-check (2026-12-04 deploy)
 
 | Check | Value |
 |-------|-------|
-| HLM commit | |
-| `/api/health` | |
-| MainPID | |
-| `HLM_AUTONOMOUS_OBSERVE_ONLY` | 1 |
-| `HLM_HEDGE_EXECUTION_ENABLED` | unset/0 |
-| Ports 3001/3002/3003 | |
+| HLM commit | `8c851b42` |
+| Tag | `HLM_P1HFK_HEDGE_DEPLOYED_EXECUTION_DISABLED_READY` |
+| `/api/health` | **200** · `status: healthy` |
+| MainPID | **2540884** |
+| `HLM_AUTONOMOUS_OBSERVE_ONLY` | **1** (drop-in) |
+| `HLM_AUTONOMOUS_WORKER_ENABLED` | **1** |
+| `HLM_HEDGE_EXECUTION_ENABLED` | **unset** (off) |
+| `HLM_LIVE_USER_REAL_ARMED` | **1** (entry arming unchanged) |
+| Ports 3001/3002/3003 | listen **127.0.0.1** (PIDs 1554351, 1629228, 2320855) |
+| Order Lab GitHub | **pending** `gh auth login` → create `telge1/bybit_order_execution_lab` (user confirmed) |
