@@ -98,12 +98,21 @@ def prepare_live_preview(
     if existing and force_explicit is None:
         force = True
     if existing and not force:
-        if str(existing.get("status")) == "PREVIEW" and int(existing.get("revision") or 0) >= 1:
+        from .hlm_live_preview_sync_v1 import SYNC_SYNCED, prepare_strategy_differs
+
+        sync_st = (existing.get("sync_state") or {}).get("status")
+        needs_refresh = sync_st != SYNC_SYNCED or prepare_strategy_differs(existing, body)
+        if (
+            not needs_refresh
+            and str(existing.get("status")) == "PREVIEW"
+            and int(existing.get("revision") or 0) >= 1
+        ):
             return {
                 "ok": True,
                 "idempotent": True,
                 "preview": existing,
             }
+        force = True
 
     bundle = ensure_bundle(symbol=sym, hedge_setup_id=base_setup)
 
@@ -127,26 +136,11 @@ def prepare_live_preview(
             initial_long_tp_price = format(round_trade_price(sym, Decimal(str(row["price"]))), "f")
             break
 
-    action_lines: list[dict[str, Any]] = []
-    for row in lines_raw:
-        if row.get("hedge_action") == "initial_long_tp":
-            continue
-        px_raw = row["price"]
-        if px_raw is None:
-            raise HlmHedgeValidationError(f"missing price on {row['sim_drawing_id']}")
-        px_ex = round_trade_price(sym, Decimal(str(px_raw)))
-        action_lines.append(
-            {
-                "live_line_ref": new_live_line_ref(),
-                "sim_drawing_id": row["sim_drawing_id"],
-                "hedge_action": row["hedge_action"],
-                "trigger_direction": row["trigger_direction"],
-                "trigger_price_raw": format(Decimal(str(px_raw)), "f"),
-                "trigger_price_exchange": format(px_ex, "f"),
-                "hlm_repeat_pair": row["hlm_repeat_pair"],
-                "ownership": "HLM_LIVE_PREVIEW",
-            }
-        )
+    from .hlm_live_preview_sync_v1 import build_action_lines_from_chart
+
+    action_lines = build_action_lines_from_chart(session, symbol=sym, existing_preview=existing)
+    if not action_lines:
+        raise HlmHedgeValidationError("no hedge action hlines for symbol")
 
     rev = 1
     if existing:
@@ -162,9 +156,13 @@ def prepare_live_preview(
 
     from .hlm_live_rules_v1 import DYNAMIC_EXIT_RULES
 
+    preview_id = str(existing.get("preview_id") or "") if existing else ""
+    if not preview_id:
+        preview_id = new_preview_id()
+
     doc: dict[str, Any] = {
         "preview_version": PREVIEW_VERSION,
-        "preview_id": new_preview_id(),
+        "preview_id": preview_id,
         "live_setup_id": live_setup_id,
         "sim_setup_id": bundle.sim_setup_id,
         "hedge_setup_id": base_setup,

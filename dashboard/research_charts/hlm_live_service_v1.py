@@ -121,6 +121,7 @@ def _finalize_preview_from_session(
     mode: str = "full",
     use_exchange_cache: bool = True,
     fresh_for_real: bool = False,
+    rebind_chart_lines: bool | None = None,
 ) -> dict[str, Any]:
     from .hlm_live_finalize_v1 import FINALIZE_FULL, finalize_preview_from_session, parse_finalize_mode
 
@@ -131,6 +132,7 @@ def _finalize_preview_from_session(
         body,
         m,  # type: ignore[arg-type]
         use_exchange_cache=use_exchange_cache and not fresh_for_real,
+        rebind_chart_lines=rebind_chart_lines,
     )
 
 
@@ -141,10 +143,16 @@ def live_prepare(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     out = prepare_live_preview(session, body, preview_root=root)
     preview = out.get("preview")
     if preview:
-        if out.get("idempotent"):
-            _finalize_preview_from_session(session, preview, body)
+        from .hlm_live_preview_sync_v1 import apply_prepare_strategy_to_preview, rebind_preview_action_lines_from_chart
+
+        strategy_changed = apply_prepare_strategy_to_preview(preview, body)
+        lines_changed = rebind_preview_action_lines_from_chart(session, preview, symbol=str(preview.get("symbol") or ""))
+        if out.get("idempotent") or strategy_changed or lines_changed:
+            _finalize_preview_from_session(session, preview, body, mode="full")
             save_preview(preview, root=root)
+            out["idempotent"] = False
         out["validation"] = validate_preview_doc(preview)
+        out["ready_for_start"] = out["validation"].get("ready_for_start")
     return out
 
 
@@ -353,7 +361,14 @@ def live_start(body: dict[str, Any]) -> dict[str, Any]:
     preview = load_preview(sym, sid, root=preview_root())
     ws = _workspace_session_or_none()
     if preview and ws is not None:
-        _finalize_preview_from_session(ws, preview, body, mode="full", fresh_for_real=True)
+        _finalize_preview_from_session(
+            ws,
+            preview,
+            body,
+            mode="full",
+            fresh_for_real=True,
+            rebind_chart_lines=False,
+        )
         save_preview(preview, root=preview_root())
     validation = validate_preview_doc(preview)
     if preview and (preview.get("sync_state") or {}).get("status") != "SYNCED":

@@ -866,6 +866,13 @@
     return window.__RESEARCH_HLM_REAL_START_ALLOWED === true;
   }
 
+  /** Mirror of START REAL TRADING button enablement (acceptance / tests). */
+  function hlmLiveStartButtonEnabled(validation) {
+    const val = validation || {};
+    return realStartAllowed() && val.ready_for_start === true;
+  }
+  window.__HLM_LIVE_START_BUTTON_ENABLED_FN = hlmLiveStartButtonEnabled;
+
   var _realPollTimer = null;
 
   function renderRealConfirmedOrders(payload) {
@@ -1025,7 +1032,7 @@
     }
     const startBtn = $("hlmLiveStartBtn");
     if (startBtn) {
-      const allowed = realStartAllowed() && val.ready_for_start === true;
+      const allowed = hlmLiveStartButtonEnabled(val);
       startBtn.disabled = !allowed;
       startBtn.title = allowed
         ? "START REAL — ausdrückliche Orderausführung"
@@ -1183,7 +1190,7 @@
           reportHlmFailure("LIVE Prepare", body, body.http_status);
           return;
         }
-        renderLivePreviewState(body);
+        renderLivePreviewState({ preview: body.preview, validation: body.validation || body });
         if (window.__researchSetStatus) {
           window.__researchSetStatus(body.idempotent ? "Preview bereits vorhanden" : "LIVE preview erstellt", "ok");
         }
@@ -1191,8 +1198,13 @@
     }
     if (valBtn) {
       valBtn.addEventListener("click", async function () {
-        const body = await sendJson("/api/research/hlm/live/preview/validate", "POST", { symbol: focusSymbol() });
-        if (body.ok) renderLivePreviewState({ preview: (await sendJson("/api/research/hlm/live/preview?symbol=" + encodeURIComponent(focusSymbol()), "GET")).preview, validation: body });
+        const sym = focusSymbol();
+        const body = await sendJson("/api/research/hlm/live/preview/validate", "POST", { symbol: sym });
+        if (body.ok === false) {
+          reportHlmFailure("LIVE Validate", body, body.http_status);
+          return;
+        }
+        renderLivePreviewState({ preview: body.preview, validation: body.validation || body });
       });
     }
     if (disc) {

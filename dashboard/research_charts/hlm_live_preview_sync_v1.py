@@ -7,10 +7,147 @@ from typing import Any
 
 from .hlm_instrument_precision_v1 import round_trade_price
 from .hlm_live_store_v1 import _utc
+from .hlm_live_order_plan_v1 import build_order_plan_rows
+from .hlm_live_store_v1 import new_live_line_ref
 from .hlm_live_transfer_v1 import collect_sim_hlines
 
 SYNC_STALE = "STALE"
 SYNC_SYNCED = "SYNCED"
+
+
+def _live_line_ref_for_action(existing_preview: dict[str, Any] | None, hedge_action: str) -> str:
+    if existing_preview:
+        for row in existing_preview.get("action_lines") or []:
+            if str(row.get("hedge_action") or "") == hedge_action and row.get("live_line_ref"):
+                return str(row["live_line_ref"])
+    return new_live_line_ref()
+
+
+def build_action_lines_from_chart(
+    session: Any,
+    *,
+    symbol: str,
+    existing_preview: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Current SIM hedge hlines as LIVE preview action_lines (preserve live_line_ref by hedge_action)."""
+    sym = symbol.upper()
+    lines_raw = collect_sim_hlines(session, sym)
+    out: list[dict[str, Any]] = []
+    for row in lines_raw:
+        if row.get("hedge_action") == "initial_long_tp":
+            continue
+        px_raw = row.get("price")
+        if px_raw is None:
+            continue
+        px_ex = round_trade_price(sym, Decimal(str(px_raw)))
+        out.append(
+            {
+                "live_line_ref": _live_line_ref_for_action(existing_preview, str(row["hedge_action"])),
+                "sim_drawing_id": row["sim_drawing_id"],
+                "hedge_action": row["hedge_action"],
+                "trigger_direction": row["trigger_direction"],
+                "trigger_price_raw": format(Decimal(str(px_raw)), "f"),
+                "trigger_price_exchange": format(px_ex, "f"),
+                "hlm_repeat_pair": row["hlm_repeat_pair"],
+                "ownership": "HLM_LIVE_PREVIEW",
+            }
+        )
+    out.sort(key=lambda r: (str(r.get("hedge_action") or ""), str(r.get("sim_drawing_id") or "")))
+    return out
+
+
+def _fingerprint_action_lines(lines: list[dict[str, Any]], *, symbol: str) -> list[dict[str, Any]]:
+    sym = symbol.upper()
+    fp: list[dict[str, Any]] = []
+    for line in lines:
+        fp.append(
+            {
+                "hedge_action": str(line.get("hedge_action") or ""),
+                "sim_drawing_id": str(line.get("sim_drawing_id") or ""),
+                "trigger_price_exchange": _exchange_px(sym, line.get("trigger_price_exchange") or line.get("trigger_price_raw")),
+                "trigger_direction": str(line.get("trigger_direction") or ""),
+                "live_line_ref": str(line.get("live_line_ref") or ""),
+            }
+        )
+    fp.sort(key=lambda r: (r["hedge_action"], r["sim_drawing_id"]))
+    return fp
+
+
+def rebind_preview_action_lines_from_chart(session: Any, preview: dict[str, Any], *, symbol: str) -> bool:
+    """Sync preview action_lines from chart; bump revision when they change."""
+    sym = symbol.upper()
+    new_lines = build_action_lines_from_chart(session, symbol=sym, existing_preview=preview)
+    old_fp = _fingerprint_action_lines(list(preview.get("action_lines") or []), symbol=sym)
+    new_fp = _fingerprint_action_lines(new_lines, symbol=sym)
+    if old_fp == new_fp:
+        return False
+    preview["action_lines"] = new_lines
+    preview["revision"] = int(preview.get("revision") or 0) + 1
+    preview["exchange_writes"] = 0
+    strat = preview.get("strategy") or {}
+    try:
+        q0 = Decimal(str(strat.get("planned_long_qty") or "0"))
+    except Exception:
+        q0 = Decimal("0")
+    if q0 > 0:
+        preview["order_plan"] = build_order_plan_rows(action_lines=new_lines, planned_long_qty=q0)
+    return True
+
+
+def strategy_fields_from_prepare_body(body: dict[str, Any], *, existing: dict[str, Any] | None) -> dict[str, Any]:
+    """Normalize entry fields from LIVE prepare body."""
+    entry_type = str(body.get("entry_type") or (existing or {}).get("strategy", {}).get("entry_type") or "Market").strip()
+    limit_px = body.get("limit_price")
+    if limit_px is None and existing:
+        limit_px = (existing.get("strategy") or {}).get("limit_price")
+    if str(entry_type).lower() != "limit":
+        limit_px = None
+    planned = body.get("planned_long_qty")
+    if planned is None and existing:
+        planned = (existing.get("strategy") or {}).get("planned_long_qty")
+    return {
+        "entry_type": entry_type,
+        "limit_price": str(limit_px) if limit_px is not None else None,
+        "planned_long_qty": str(planned) if planned is not None else None,
+    }
+
+
+def prepare_strategy_differs(preview: dict[str, Any], body: dict[str, Any]) -> bool:
+    want = strategy_fields_from_prepare_body(body, existing=preview)
+    strat = preview.get("strategy") or {}
+    if want.get("planned_long_qty") is not None and str(strat.get("planned_long_qty") or "") != str(want["planned_long_qty"]):
+        return True
+    if str(strat.get("entry_type") or "Market") != str(want.get("entry_type") or "Market"):
+        return True
+    old_lim = strat.get("limit_price")
+    new_lim = want.get("limit_price")
+    if str(old_lim or "") != str(new_lim or ""):
+        return True
+    return False
+
+
+def apply_prepare_strategy_to_preview(preview: dict[str, Any], body: dict[str, Any]) -> bool:
+    """Apply entry qty/type/limit from prepare body; returns True if preview strategy changed."""
+    want = strategy_fields_from_prepare_body(body, existing=preview)
+    strat = dict(preview.get("strategy") or {})
+    changed = False
+    if want.get("planned_long_qty") is not None and str(strat.get("planned_long_qty") or "") != str(want["planned_long_qty"]):
+        strat["planned_long_qty"] = str(want["planned_long_qty"])
+        changed = True
+    if str(strat.get("entry_type") or "Market") != str(want.get("entry_type") or "Market"):
+        strat["entry_type"] = str(want.get("entry_type") or "Market")
+        changed = True
+    old_lim = strat.get("limit_price")
+    new_lim = want.get("limit_price")
+    if str(old_lim or "") != str(new_lim or ""):
+        strat["limit_price"] = new_lim
+        changed = True
+    if not changed:
+        return False
+    preview["strategy"] = strat
+    preview["revision"] = int(preview.get("revision") or 0) + 1
+    preview["exchange_writes"] = 0
+    return True
 
 
 def _line_key(row: dict[str, Any]) -> str:

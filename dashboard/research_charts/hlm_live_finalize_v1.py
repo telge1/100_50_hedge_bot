@@ -38,6 +38,7 @@ def finalize_preview_from_session(
     mode: FinalizeMode = FINALIZE_FULL,
     *,
     use_exchange_cache: bool = True,
+    rebind_chart_lines: bool | None = None,
 ) -> dict[str, Any]:
     """Finalize preview; exchange reads only in FULL mode."""
     from .hlm_live_preview_sync_v1 import apply_sync_state, assess_preview_sync, rebuild_body_from_exchange_ref
@@ -45,6 +46,8 @@ def finalize_preview_from_session(
     from .hlm_live_readiness_v1 import refresh_preview_exchange_state
 
     sym = str(preview.get("symbol") or "").upper()
+    if rebind_chart_lines is None:
+        rebind_chart_lines = mode in (FINALIZE_SYNC, FINALIZE_FULL)
     rid = preview.get("perf_request_id") or perf_begin(symbol=sym)
     preview["perf_request_id"] = rid
     perf_set_symbol(sym)
@@ -63,6 +66,10 @@ def finalize_preview_from_session(
             return {"mode": mode, "request_id": rid, "preview_revision": rev}
 
         if session is not None:
+            if rebind_chart_lines:
+                from .hlm_live_preview_sync_v1 import rebind_preview_action_lines_from_chart
+
+                rebind_preview_action_lines_from_chart(session, preview, symbol=sym)
             apply_sync_state(preview, assess_preview_sync(session, preview, symbol=sym))
 
         rb = dict(body or {})
@@ -85,6 +92,10 @@ def finalize_preview_from_session(
         with perf_span("hlm.reprepare", mode=mode):
             rebuild_order_preparation(preview, body=rb, reuse_readiness=True)
         if session is not None:
+            if rebind_chart_lines:
+                from .hlm_live_preview_sync_v1 import rebind_preview_action_lines_from_chart
+
+                rebind_preview_action_lines_from_chart(session, preview, symbol=sym)
             apply_sync_state(preview, assess_preview_sync(session, preview, symbol=sym))
         _apply_blockers(preview)
         preview["exchange_sync"] = {
