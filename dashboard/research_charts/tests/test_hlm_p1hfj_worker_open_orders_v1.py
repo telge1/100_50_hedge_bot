@@ -204,6 +204,10 @@ def test_worker_tick_passes_open_orders_to_p1hfg(p1hfj_env, monkeypatch):
         "research_charts.hlm_live_store_v1.load_preview",
         lambda *a, **k: _preview(),
     )
+    monkeypatch.setattr(
+        "research_charts.hlm_worker_execution_fault_v1.clear_worker_execution_fault",
+        lambda **kw: None,
+    )
     open_rows = [{"orderId": "1", "orderLinkId": "h:abc:1", "orderStatus": "New"}]
     process_real_worker_tick(
         symbol="DOGEUSDT",

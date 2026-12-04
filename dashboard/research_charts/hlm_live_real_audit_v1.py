@@ -5,8 +5,15 @@ from __future__ import annotations
 import json
 import os
 from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
+
+
+def _audit_json_default(obj: Any) -> Any:
+    if isinstance(obj, Decimal):
+        return format(obj, "f")
+    raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
 
 
 def _utc() -> str:
@@ -49,5 +56,5 @@ def append_audit_event(
 
     assert_hlm_state_write_allowed(path)
     with path.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(row, sort_keys=False) + "\n")
+        fh.write(json.dumps(row, sort_keys=False, default=_audit_json_default) + "\n")
     return {"ok": True, "path": str(path), "event": row}

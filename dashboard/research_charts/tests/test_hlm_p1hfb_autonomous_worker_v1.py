@@ -27,8 +27,11 @@ from research_charts.hlm_fast_execution_v1 import classify_raw_execution
 
 @pytest.fixture
 def p1hfb_env(tmp_path, monkeypatch):
-    apply_hlm_test_isolation(monkeypatch, tmp_path)
-    root = tmp_path
+    paths = apply_hlm_test_isolation(monkeypatch, tmp_path / "iso")
+    worker_dir = paths["ud"] / "hlm_worker"
+    worker_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr("research_charts.hlm_worker_status_v1.worker_data_dir", lambda: worker_dir)
+    root = paths["root"]
     monkeypatch.setenv("HLM_LIVE_PREVIEW_ENABLED", "1")
     monkeypatch.setenv("HLM_LIVE_USER_REAL_ARMED", "1")
     monkeypatch.setenv("HLM_LIVE_REAL_WRITES", "1")

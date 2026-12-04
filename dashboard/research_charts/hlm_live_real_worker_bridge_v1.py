@@ -264,6 +264,14 @@ def process_real_worker_tick(
             p1hfg_tick["open_orders_passed"] = len(open_rows)
             p1hfg_tick["open_orders_snapshot_ok"] = open_snapshot.ok
             writes += int(p1hfg_tick.get("actual_exchange_writes") or 0)
+            disk_sess = load_real_session(sym, live_setup_id) or {}
+            disk_map = disk_sess.get("order_map") or {}
+            if disk_map:
+                sess_doc["order_map"] = {**(sess_doc.get("order_map") or {}), **disk_map}
+            if disk_sess.get("hedge_submit_pending_identity"):
+                sess_doc.setdefault("hedge_submit_pending_identity", {}).update(
+                    disk_sess.get("hedge_submit_pending_identity") or {}
+                )
             save_real_session(sess_doc)
             if not p1hfg_tick.get("execution_fault"):
                 from .hlm_worker_execution_fault_v1 import clear_worker_execution_fault

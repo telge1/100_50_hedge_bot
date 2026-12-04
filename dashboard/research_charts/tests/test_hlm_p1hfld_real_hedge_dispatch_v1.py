@@ -17,7 +17,9 @@ from research_charts.hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
 from research_charts.hlm_live_exchange_snapshot_v1 import LiveExchangeSnapshot
 from research_charts.hlm_live_order_prepare_v1 import rebuild_order_preparation
 from research_charts.hlm_live_real_execution_v1 import HlmLiveRealExecutor
+from research_charts.hlm_live_hedge_overlay_v1 import build_real_hedge_open_overlay
 from research_charts.hlm_live_real_store_v1 import load_real_session, save_real_session
+from research_charts.hlm_live_store_v1 import load_preview
 from research_charts.hlm_live_store_v1 import save_preview
 from research_charts.hlm_order_ownership_v1 import setup_order_link_id
 from research_charts.hlm_reconcile_positions_normalize_v1 import normalize_reconcile_positions_bundle
@@ -39,16 +41,39 @@ class _HedgeDispatchFakeOM(BybitOrderManager):
     def __init__(self, *, long_qty: str = "400", positions_shape: str = "list"):
         super().__init__("", "")
         self.posts: list[tuple[str, dict]] = []
+        self._conditional_open: list[dict] = []
         self._long_qty = long_qty
         self._positions_shape = positions_shape
 
     def _post(self, path: str, body: str, timeout: int = 10):
         data = json.loads(body) if isinstance(body, str) else body
         self.posts.append((path, data))
-        return {"retCode": 0, "retMsg": "OK", "result": {"orderId": f"hedge-oid-{len(self.posts)}"}}
+        oid = f"hedge-oid-{len(self.posts)}"
+        if path.endswith("/order/create") and data.get("triggerPrice"):
+            sym = str(data.get("symbol") or "").upper()
+            self._conditional_open.append(
+                {
+                    "symbol": sym,
+                    "orderId": oid,
+                    "orderLinkId": str(data.get("orderLinkId") or ""),
+                    "orderStatus": "Untriggered",
+                    "side": str(data.get("side") or "Sell"),
+                    "positionIdx": int(data.get("positionIdx") or 2),
+                    "triggerPrice": str(data.get("triggerPrice")),
+                    "qty": str(data.get("qty")),
+                    "leavesQty": str(data.get("qty")),
+                    "triggerBy": str(data.get("triggerBy") or "LastPrice"),
+                }
+            )
+        return {"retCode": 0, "retMsg": "OK", "result": {"orderId": oid}}
 
     def fetch_open_orders(self, symbol, category="linear"):
-        return []
+        sym = symbol.upper()
+        return [
+            {**row}
+            for row in self._conditional_open
+            if str(row.get("symbol") or sym).upper() == sym
+        ]
 
     def fetch_positions(self, symbol, category="linear"):
         row = {"symbol": symbol.upper(), "positionIdx": 1, "size": self._long_qty, "side": "Buy"}
@@ -61,10 +86,40 @@ class _HedgeDispatchFakeOM(BybitOrderManager):
         return [{"info": row}]
 
     def fetch_open_orders_direct(self, symbol, order_filter="Order"):
+        sym = symbol.upper()
+        if str(order_filter) == "StopOrder":
+            return [{"info": row, **row} for row in self._conditional_open if str(row.get("symbol") or sym).upper() == sym]
         return []
 
     def place_limit_order(self, payload):
         return self._post("/v5/order/create", payload.to_json())
+
+    def place_market_order(
+        self,
+        *,
+        symbol: str,
+        side: str,
+        qty: float,
+        price: float | None = None,
+        position_idx: int = 1,
+        category: str = "linear",
+        order_link_id: str | None = None,
+    ):
+        body = {
+            "category": category,
+            "symbol": symbol.upper(),
+            "side": side,
+            "orderType": "Market",
+            "qty": f"{qty}",
+            "positionIdx": position_idx,
+            "timeInForce": "IOC",
+        }
+        if order_link_id:
+            body["orderLinkId"] = order_link_id
+        return self._post("/v5/order/create", json.dumps(body))
+
+    def set_short_take_profit(self, symbol, tp_price, position_size, position_idx=2, trigger_by="LastPrice"):
+        return {"retCode": 0, "retMsg": "OK", "result": {}}
 
 
 @pytest.fixture
@@ -246,6 +301,28 @@ def test_priority_ws_e2e_single_hedge_create(p1hfld_env, monkeypatch):
     assert str(body.get("qty")) in ("200", "200.0")
     assert Decimal(str(body.get("triggerPrice") or "0")) == Decimal("0.05567")
     assert int((p1hfg or {}).get("actual_exchange_writes") or 0) == 1
+    assert not (p1hfg or {}).get("execution_fault"), p1hfg
+    events = (p1hfg or {}).get("hedge_events") or []
+    assert len(events) == 1, events
+    ev0 = events[0]
+    assert ev0.get("ok") is True
+    conf = ev0.get("confirm") or {}
+    assert conf.get("conditional_confirmed") is True
+    assert str(conf.get("normalized_status") or "").lower() == "untriggered"
+    assert conf.get("order_id") == "hedge-oid-1"
+    session = load_real_session(_SYM, _SID, root=p1hfld_env["real_exec"]) or {}
+    hedge_map = (session.get("order_map") or {}).get(_HEDGE_REF) or {}
+    assert hedge_map.get("order_id") == "hedge-oid-1"
+    assert hedge_map.get("chart_kind") == "hedge_open_real"
+    preview_after = load_preview(_SYM, _SID, root=p1hfld_env["preview"]) or {}
+    overlay = build_real_hedge_open_overlay(
+        symbol=_SYM,
+        setup_id=_BASE,
+        session=session,
+        preview=preview_after,
+    )
+    assert overlay is not None
+    assert (overlay.get("metadata") or {}).get("hlm_exit_kind") == "hedge_open_real"
 
 
 def test_priority_ws_duplicate_wake_no_second_hedge(p1hfld_env, monkeypatch):

@@ -84,6 +84,7 @@ def execute_emergency_hedge_real(
             symbol=symbol.upper(),
             side="Sell",
             qty=float(round_qty(gap, step=qty_step_decimal(symbol))),
+            price=None,
             position_idx=2,
             category="linear",
             order_link_id=setup_order_link_id(setup_id, "emergency-hedge"),
