@@ -25,7 +25,6 @@ def test_deferred_assign_wires_to_hlm_manager():
     assert "executeAssignRequest" in hlm
     assert "HlmHedgeManager.executeAssignRequest" in rc or "executeAssignRequest" in rc
     assert "__researchPrepareHlmAssign" in rc
-    assert "requestOverlayRefresh" in rc
 
 
 def test_native_hedge_flag_defaults_off():

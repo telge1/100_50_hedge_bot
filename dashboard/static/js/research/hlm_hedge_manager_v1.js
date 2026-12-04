@@ -531,9 +531,7 @@
         origin: opts.origin || "user",
       });
       if (body && window.__researchApplyWorkspace) window.__researchApplyWorkspace(body);
-      if (typeof window.__researchRequestOverlayRefresh === "function") {
-        await window.__researchRequestOverlayRefresh("hlm_assign", focusSymbol(), null);
-      } else if (typeof window.__researchRefreshOverlays === "function") {
+      if (typeof window.__researchRefreshOverlays === "function") {
         await window.__researchRefreshOverlays();
       }
       if (body && body.hlm) {

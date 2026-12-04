@@ -11893,30 +11893,6 @@
     if (body.clusters) renderLegend((state.workspace || {}).liquidity, body.clusters);
   }
 
-  var _colsOverlayRefreshState = { timer: null, reasons: [], executed: 0, coalesced: 0 };
-
-  function requestOverlayRefresh(reason, symbol, paneId) {
-    if (!_colsOverlayRefreshState.reasons) _colsOverlayRefreshState.reasons = [];
-    _colsOverlayRefreshState.reasons.push(
-      String(reason || "unspecified") + (symbol ? ":" + symbol : "") + (paneId ? "@" + paneId : "")
-    );
-    if (state.dragState && state.dragState.active) {
-      return Promise.resolve();
-    }
-    if (_colsOverlayRefreshState.timer) {
-      _colsOverlayRefreshState.coalesced += 1;
-      return Promise.resolve();
-    }
-    return new Promise(function (resolve) {
-      _colsOverlayRefreshState.timer = setTimeout(function () {
-        _colsOverlayRefreshState.timer = null;
-        _colsOverlayRefreshState.reasons = [];
-        _colsOverlayRefreshState.executed += 1;
-        refreshOverlaysVisible().then(resolve).catch(resolve);
-      }, 24);
-    });
-  }
-
   async function refreshOverlaysVisible() {
     await mapLimit(visibleIds(), PANE_HTTP_LIMIT, loadOverlays);
   }
@@ -15483,10 +15459,6 @@
   window.__researchAwaitPendingToolSync = awaitPendingToolSync;
   window.__researchAwaitHlmAssignReady = awaitHlmAssignReady;
   window.__researchPrepareHlmAssign = prepareHlmAssign;
-  window.__researchRequestOverlayRefresh = requestOverlayRefresh;
-  window.__researchColsOverlayRefreshMetrics = function () {
-    return Object.assign({}, _colsOverlayRefreshState);
-  };
   window.__researchReloadVisible = reloadVisible;
   window.__researchSetStatus = setStatus;
   window.__researchHlmFocusSymbol = hlmFocusSymbol;
