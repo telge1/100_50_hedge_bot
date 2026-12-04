@@ -10341,8 +10341,14 @@
         if (dragBody.workspace && typeof applyWorkspace === "function") {
           applyWorkspace(dragBody.workspace);
         }
+        if (typeof refreshOverlaysVisible === "function") {
+          await refreshOverlaysVisible(sym);
+        }
         if (window.HlmHedgeManager && window.HlmHedgeManager.renderLivePreviewState) {
-          window.HlmHedgeManager.renderLivePreviewState({ preview: dragBody.preview, validation: { valid: true } });
+          window.HlmHedgeManager.renderLivePreviewState({
+            preview: dragBody.preview,
+            validation: dragBody.validation || { valid: false },
+          });
         }
         const cr = dragBody.real_cancel_replace;
         const writes = cr && cr.actual_exchange_writes != null ? cr.actual_exchange_writes : 0;
@@ -10491,7 +10497,10 @@
             "GET"
           );
           if (prev && prev.preview) {
-            window.HlmHedgeManager.renderLivePreviewState({ preview: prev.preview, validation: { valid: true } });
+            window.HlmHedgeManager.renderLivePreviewState({
+              preview: prev.preview,
+              validation: prev.validation || { valid: false },
+            });
           }
         }
       } else if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {

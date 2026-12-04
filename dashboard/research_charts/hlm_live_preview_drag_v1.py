@@ -119,16 +119,23 @@ def preview_drag_update_price(
         "sync_state": (preview.get("sync_state") or {}).get("status"),
     }
     save_preview(preview, root=preview_root)
+    from .hlm_hedge_service_v1 import hlm_status
+    from .hlm_live_service_v1 import validate_preview_doc
+
+    validation = validate_preview_doc(preview, symbol=sym)
     out = {
         "ok": True,
         "preview": preview,
+        "validation": validation,
         "updated_line": line,
         "cancel_replace_plan": cr_plan,
         "exchange_writes": 0,
         "chart_line_unified": preview["chart_line_unified"],
     }
     try:
-        out["workspace"] = session.snapshot()
+        ws_snap = session.snapshot()
+        ws_snap["hlm"] = hlm_status(session, symbol=sym)
+        out["workspace"] = ws_snap
     except Exception:
         pass
     return out

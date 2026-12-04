@@ -1329,6 +1329,9 @@
       if (val.exchange_blockers && val.exchange_blockers.length) {
         parts.push("Exchange: " + val.exchange_blockers.join(", "));
       }
+      if (val.exchange_blocker_details && val.exchange_blocker_details.length) {
+        parts.push(val.exchange_blocker_details.join(" · "));
+      }
       if (val.policy_blockers && val.policy_blockers.length) {
         parts.push("Policy: " + val.policy_blockers.join(", "));
       }

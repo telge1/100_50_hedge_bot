@@ -102,6 +102,9 @@ def validate_preview_doc(preview: dict[str, Any] | None, *, symbol: str | None =
     ready_for_start = entry_ready and (hedge_valid or is_entry_only_preview(preview))
     labels = validation_labels()
     display_reasons = [labels.get(r, r) for r in entry_reasons + ([] if is_entry_only_preview(preview) else hedge_reasons)]
+    from .hlm_live_blocker_display_v1 import exchange_blocker_detail_lines
+
+    exchange_blocker_details = exchange_blocker_detail_lines(preview, exchange_blockers)
     return {
         "valid": structural_valid,
         "structural_valid": structural_valid,
@@ -116,6 +119,7 @@ def validate_preview_doc(preview: dict[str, Any] | None, *, symbol: str | None =
         "entry_ready": entry_ready,
         "safety_blockers": safety_blockers,
         "exchange_blockers": exchange_blockers,
+        "exchange_blocker_details": exchange_blocker_details,
         "policy_blockers": policy_blockers,
         "real_arm_blockers": real_arm_blockers,
         "ready_for_start": ready_for_start,

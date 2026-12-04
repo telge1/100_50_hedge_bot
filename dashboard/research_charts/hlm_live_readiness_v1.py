@@ -387,6 +387,7 @@ def attach_preflight_summary(preview: dict[str, Any], *, exchange_bundle: dict[s
             "planned_qty_exchange_ok": bool(checks.get("ok")),
             "planned_qty_lifecycle_ok": bool(checks.get("lifecycle_ok")),
             "reference_price": pf.get("reference_price"),
+            "min_notional_value": checks.get("min_notional_value"),
             "start_gated_actions": checks.get("start_gated_actions"),
             "configured_actions": sorted(configured),
             "re_hedge_below_min_notional": re_hedge_below,
