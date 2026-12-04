@@ -585,6 +585,27 @@ app_start_time = time.time()
 
 app = FastAPI()
 
+
+@app.on_event("startup")
+def _hlm_autonomous_worker_startup() -> None:
+    try:
+        from research_charts.hlm_autonomous_worker_v1 import start_autonomous_worker_background
+
+        start_autonomous_worker_background()
+    except Exception as exc:
+        logger.warning("HLM autonomous worker startup skipped: %s", exc)
+
+
+@app.on_event("shutdown")
+def _hlm_autonomous_worker_shutdown() -> None:
+    try:
+        from research_charts.hlm_autonomous_worker_v1 import stop_autonomous_worker
+
+        stop_autonomous_worker()
+    except Exception:
+        pass
+
+
 # Cache for position info (cache for 30 seconds to speed up dashboard and reduce API calls)
 position_cache = {}
 position_cache_timeout = 30  # seconds - erhöht von 10 auf 30, um Rate-Limits zu vermeiden

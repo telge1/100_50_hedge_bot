@@ -1,0 +1,86 @@
+"""Observe-only hedge readiness after confirmed long exposure (P1HF-B, no submits)."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Any
+
+from .hlm_live_entry_preparation_v1 import hedge_auto_placement_allowed, is_entry_only_preview
+from .hlm_live_exchange_snapshot_v1 import LiveExchangeSnapshot, qty_step
+from .hlm_live_qty_state_v1 import resolve_action_qty
+
+
+def compute_hedge_readiness_observe(
+    *,
+    preview: dict[str, Any] | None,
+    long_qty: Decimal,
+    symbol: str,
+) -> dict[str, Any]:
+    """Diagnostic only — would hedge execution be allowed and at what size?"""
+    sym = symbol.upper()
+    out: dict[str, Any] = {
+        "observe_only": True,
+        "symbol": sym,
+        "confirmed_long_qty": format(long_qty, "f"),
+        "hedge_execution_would_run": False,
+        "hedge_auto_placement_allowed": False,
+        "entry_only": True,
+        "action_lines_count": 0,
+        "target_hedge_open_50_qty": None,
+        "qty_rule": None,
+        "instrument": {},
+        "prepared_stop_market": None,
+        "blockers": [],
+    }
+    if not preview:
+        out["blockers"].append("missing_preview")
+        return out
+    out["entry_only"] = is_entry_only_preview(preview)
+    lines = preview.get("action_lines") or []
+    out["action_lines_count"] = len(lines)
+    auto_ok = hedge_auto_placement_allowed(preview)
+    out["hedge_auto_placement_allowed"] = auto_ok
+    if out["entry_only"]:
+        out["blockers"].append("entry_only_no_hedge")
+        return out
+    if not auto_ok:
+        out["blockers"].append("hedge_not_configured")
+        return out
+    if long_qty <= 0:
+        out["blockers"].append("no_confirmed_long")
+        return out
+    planned = Decimal(str((preview.get("strategy") or {}).get("planned_long_qty") or "0"))
+    snap = LiveExchangeSnapshot(
+        symbol=sym,
+        data_source="AUTONOMOUS_OBSERVE",
+        variant="A",
+        long_qty=long_qty,
+        short_qty=Decimal("0"),
+        long_avg=None,
+        short_avg=None,
+        planned_q0=planned,
+        open_orders=[],
+        adopt_existing_long=False,
+    )
+    qty_res = resolve_action_qty(hedge_action="hedge_open_50", trigger_direction="down", snap=snap)
+    step = qty_step(sym)
+    out["instrument"] = {"qty_step": format(step, "f") if step else None}
+    out["target_hedge_open_50_qty"] = format(qty_res.qty, "f") if qty_res.ok else None
+    out["qty_rule"] = qty_res.rule
+    if not qty_res.ok:
+        out["blockers"].append(qty_res.error or "qty_resolution_failed")
+        return out
+    hedge_line = None
+    for row in lines:
+        if str(row.get("hedge_action") or "") == "hedge_open_50":
+            hedge_line = row
+            break
+    if hedge_line:
+        out["prepared_stop_market"] = {
+            "kind": "conditional_sell_stop_market",
+            "live_line_ref": hedge_line.get("live_line_ref"),
+            "observe_only": True,
+            "would_use_existing_prepare_api": True,
+        }
+    out["hedge_execution_would_run"] = not out["blockers"] and auto_ok and qty_res.ok
+    return out

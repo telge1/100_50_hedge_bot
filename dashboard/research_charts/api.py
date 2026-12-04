@@ -3117,7 +3117,14 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
     async def api_hlm_worker_status(user: dict = Depends(require_auth)):
         from .hlm_worker_status_v1 import load_worker_status
 
-        return load_worker_status()
+        out = load_worker_status()
+        try:
+            from .hlm_autonomous_worker_v1 import autonomous_worker_status_snapshot
+
+            out["autonomous_worker_live"] = autonomous_worker_status_snapshot()
+        except Exception:
+            pass
+        return out
 
     @router.get("/api/research/hlm/exchange/readiness")
     async def api_hlm_exchange_readiness(user: dict = Depends(require_auth)):

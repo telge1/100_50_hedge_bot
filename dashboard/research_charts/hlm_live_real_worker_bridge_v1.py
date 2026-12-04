@@ -19,9 +19,21 @@ from .hlm_live_real_store_v1 import load_real_session, save_real_session
 from .hlm_setup_actions_v1 import HEDGE_CLOSE_25
 from .hlm_worker_engine_v1 import HlmWorkerEngine
 
-_MESSAGE_QUEUE: deque[dict[str, Any]] = deque(maxlen=2000)
+_MESSAGE_QUEUE: deque[dict[str, Any]] | None = None
 _LISTENER_LOCK = threading.Lock()
 _LISTENER_STARTED = False
+
+
+def _message_queue() -> deque[dict[str, Any]]:
+    global _MESSAGE_QUEUE
+    if _MESSAGE_QUEUE is None:
+        try:
+            from .hlm_autonomous_worker_v1 import MESSAGE_QUEUE as shared
+
+            _MESSAGE_QUEUE = shared
+        except Exception:
+            _MESSAGE_QUEUE = deque(maxlen=2000)
+    return _MESSAGE_QUEUE
 
 
 def _register_worker_symbol(symbol: str, setup_id: str) -> None:
@@ -46,6 +58,7 @@ def _register_worker_symbol(symbol: str, setup_id: str) -> None:
 
 
 def _start_ws_listener_if_needed() -> None:
+    """Delegate to P1HF-B singleton WS (no per-browser listener)."""
     global _LISTENER_STARTED
     if _LISTENER_STARTED:
         return
@@ -56,22 +69,14 @@ def _start_ws_listener_if_needed() -> None:
     with _LISTENER_LOCK:
         if _LISTENER_STARTED:
             return
+        try:
+            from .hlm_autonomous_worker_config_v1 import autonomous_worker_enabled
+            from .hlm_autonomous_worker_v1 import start_autonomous_worker_background
 
-        def _on_message(msg: dict[str, Any]) -> None:
-            _MESSAGE_QUEUE.append(msg)
-
-        def _run() -> None:
-            import asyncio
-
-            from .hlm_worker_ws_v1 import HlmWorkerWsClient
-
-            client = HlmWorkerWsClient(_on_message)
-            try:
-                asyncio.run(client.run())
-            except Exception:
-                pass
-
-        threading.Thread(target=_run, name="hlm-live-real-ws", daemon=True).start()
+            if autonomous_worker_enabled():
+                start_autonomous_worker_background()
+        except Exception:
+            pass
         _LISTENER_STARTED = True
 
 
@@ -101,8 +106,16 @@ def process_real_worker_tick(
     live_setup_id: str,
     setup_id: str,
     executor: Any | None = None,
+    observe_only: bool | None = None,
 ) -> dict[str, Any]:
     """Drain WS queue → worker → accounting → dynamic exits (when armed)."""
+    if observe_only is None:
+        try:
+            from .hlm_autonomous_worker_config_v1 import autonomous_observe_only
+
+            observe_only = autonomous_observe_only()
+        except Exception:
+            observe_only = False
     sym = symbol.upper()
     base = setup_id.replace("-live", "")
     sess_doc = load_real_session(sym, live_setup_id) or {}
@@ -126,8 +139,9 @@ def process_real_worker_tick(
     engine = get_engine(symbol=sym, setup_id=live_setup_id)
     st = engine.ensure_setup(sym, base)
     results: list[dict[str, Any]] = []
-    while _MESSAGE_QUEUE:
-        msg = _MESSAGE_QUEUE.popleft()
+    q = _message_queue()
+    while q:
+        msg = q.popleft()
         results.extend(engine.ingest_ws_message(msg))
     accounting = st.accounting
     be = compute_combined_be(accounting, None, calculated_at="real") if accounting else None
@@ -147,7 +161,7 @@ def process_real_worker_tick(
             adopt=bool(sess_doc.get("entry_adopted")),
             long_qty=accounting.long_qty if accounting else 0,
         )
-    if real_execution_armed() and accounting and allow_dependent:
+    if not observe_only and real_execution_armed() and accounting and allow_dependent:
         from .hlm_live_real_session_v1 import HlmLiveRealSession
         from .hlm_live_store_v1 import resolve_live_preview_dir
         from .hlm_manual_sim_lab_v1 import sim_hedge_close_25_confirmed_in_cycle
@@ -161,7 +175,7 @@ def process_real_worker_tick(
             sess.executor = executor
         deferred = sess.activate_deferred_orders(body=tick_body)
         writes += int(deferred.get("actual_exchange_writes") or 0)
-    if accounting:
+    if accounting and not observe_only:
         legs = _exit_legs_from_session(sym, live_setup_id)
         exit_sync = sync_dynamic_exits_to_real_exchange(
             symbol=sym,
@@ -197,7 +211,7 @@ def process_real_worker_tick(
             },
         )
     initial_tp_completion = None
-    if accounting and allow_dependent:
+    if accounting and allow_dependent and not observe_only:
         from .hlm_exit_remainder_apply_v1 import reconcile_initial_long_tp_setup_completion
 
         initial_tp_completion = reconcile_initial_long_tp_setup_completion(
@@ -218,6 +232,7 @@ def process_real_worker_tick(
     save_real_session(doc)
     return {
         "ok": True,
+        "observe_only": bool(observe_only),
         "worker_results": results,
         "accounting": accounting.to_dict() if accounting else None,
         "combined_be": be.to_dict() if be else None,
