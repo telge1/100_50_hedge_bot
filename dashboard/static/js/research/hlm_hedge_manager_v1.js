@@ -505,9 +505,25 @@
     } catch (e) {
       return;
     }
+    try {
+      if (typeof window.__researchAwaitHlmAssignReady === "function") {
+        payload = await window.__researchAwaitHlmAssignReady(payload);
+      } else if (typeof window.__researchAwaitPendingToolSync === "function") {
+        await window.__researchAwaitPendingToolSync();
+      }
+    } catch (prepErr) {
+      reportHlmFailure("Hedge-Zuweisung", {
+        message:
+          prepErr && prepErr.code === "drawing_not_persisted"
+            ? "Linie wird noch gespeichert — bitte einen Moment warten und erneut zuweisen."
+            : String(prepErr),
+      });
+      return;
+    }
     hlmAssignLog("bridge", payload);
     const req = {
       drawing_id: payload.drawing_id,
+      overlay_id: payload.overlay_id || null,
       hedge_action: payload.hedge_action,
       trigger_direction: payload.trigger_direction || null,
     };
@@ -535,6 +551,9 @@
       request_id: body.hlm_assign_perf && body.hlm_assign_perf.request_id,
     });
     if (body && window.__researchApplyWorkspace) window.__researchApplyWorkspace(body);
+    if (typeof window.__researchRefreshOverlays === "function") {
+      await window.__researchRefreshOverlays();
+    }
     if (body && body.hlm) {
       renderPanel(body.hlm);
       hlmAssignLog("persistence", { lines: (body.hlm.lines || []).length });

@@ -3190,9 +3190,17 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         from .hlm_hedge_service_v1 import assign_hedge_action
 
         try:
+            from .hlm_hedge_assign_resolve_v1 import resolve_assign_drawing_id
+
+            ws = get_workspace()
+            did = resolve_assign_drawing_id(
+                ws,
+                drawing_id=str(body.get("drawing_id") or "") or None,
+                overlay_id=str(body.get("overlay_id") or "") or None,
+            )
             return assign_hedge_action(
-                get_workspace(),
-                drawing_id=str(body.get("drawing_id") or ""),
+                ws,
+                drawing_id=did,
                 hedge_action=str(body.get("hedge_action") or ""),
                 trigger_direction=body.get("trigger_direction"),
             )

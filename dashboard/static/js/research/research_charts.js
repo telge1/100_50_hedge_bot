@@ -3689,6 +3689,67 @@
     });
   }
 
+  function isOptimisticHlmDrawingId(drawingId) {
+    return String(drawingId || "").indexOf("d-opt-") === 0;
+  }
+
+  function drawingIdFromHlmOverlay(overlayId, symbol) {
+    if (!overlayId) return "";
+    const oid = String(overlayId);
+    let found = "";
+    panesForSymbol(symbol || focusSymbolForResearch()).forEach(function (pane) {
+      (pane.pendingOverlays || []).forEach(function (o) {
+        if (!o || String(o.id || "") !== oid) return;
+        const did = o.metadata && o.metadata.drawing_id;
+        if (did) found = String(did);
+      });
+    });
+    return found;
+  }
+
+  async function awaitHlmAssignReady(payload) {
+    await awaitPendingToolSync();
+    const sym = focusSymbolForResearch();
+    let drawingId = String((payload && payload.drawing_id) || "");
+    const overlayId = String((payload && payload.overlay_id) || "");
+    const deadline = Date.now() + 10000;
+    while (Date.now() < deadline && isOptimisticHlmDrawingId(drawingId)) {
+      const resolved = drawingIdFromHlmOverlay(overlayId, sym);
+      if (resolved && !isOptimisticHlmDrawingId(resolved)) {
+        drawingId = resolved;
+        break;
+      }
+      await new Promise(function (resolve) {
+        setTimeout(resolve, 25);
+      });
+    }
+    if (isOptimisticHlmDrawingId(drawingId) && overlayId) {
+      const panes = panesForSymbol(sym);
+      const pane = panes.length ? panes[0] : null;
+      if (pane) {
+        const hitBody = {
+          type: "hit",
+          overlay_id: overlayId,
+          pane_id: pane.id || "pane-0",
+          symbol: paneSymbol(pane) || sym,
+          timeframe: pane.tf || "5m",
+        };
+        const snap = await sendJson("/api/research/drawings/event", "POST", hitBody);
+        if (snap && snap.success !== false && snap.selected_id) {
+          drawingId = String(snap.selected_id);
+        }
+      }
+    }
+    if (isOptimisticHlmDrawingId(drawingId)) {
+      const err = new Error("drawing_not_persisted");
+      err.code = "drawing_not_persisted";
+      throw err;
+    }
+    payload.drawing_id = drawingId;
+    if (overlayId) payload.overlay_id = overlayId;
+    return payload;
+  }
+
   var HLM_OPT_ACTION_LABELS = {
     hedge_open_50: "HEDGE OPEN 50%",
     hedge_close_25: "HEDGE CLOSE 25%",
@@ -15263,6 +15324,8 @@
   window.__researchApplyWorkspace = applyWorkspace;
   window.__researchApplyOptimisticHlmAssign = applyOptimisticHlmAssign;
   window.__researchRefreshOverlays = refreshOverlaysVisible;
+  window.__researchAwaitPendingToolSync = awaitPendingToolSync;
+  window.__researchAwaitHlmAssignReady = awaitHlmAssignReady;
   window.__researchReloadVisible = reloadVisible;
   window.__researchSetStatus = setStatus;
   window.__researchHlmFocusSymbol = hlmFocusSymbol;

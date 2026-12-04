@@ -948,6 +948,23 @@ class HlmLiveRealSession:
                 "symbol": self.symbol,
                 "live_setup_id": self.live_setup_id,
             }
+            if str(line.get("hedge_action") or "") == "hedge_close_25":
+                lc = dict(doc.get("hedge_lifecycle_p1hfg") or {})
+                tp_ack = bool(lc.get("tp_ack"))
+                tp_state = str(lc.get("tp_state") or "")
+                if tp_ack or tp_state in ("TP_ACTIVE", "TP_SUBMITTED", "TP_SUBMITTING"):
+                    return {
+                        "ok": False,
+                        "blocked": True,
+                        "reason": "real_partial_tp_amend_blocked_no_safe_path",
+                        "message": (
+                            "Active exchange partial TP cannot be amended safely; "
+                            "chart line not updated on exchange (P1HFL-E BLOCKED)"
+                        ),
+                        "actual_exchange_writes": 0,
+                        "line": line,
+                        "hedge_lifecycle_p1hfg": lc,
+                    }
 
             def _persist(d: dict[str, Any]) -> None:
                 save_real_session(d, root=self.exec_root)
