@@ -46,4 +46,4 @@
 
 ## Status
 
-**SIMPLE, STABLE, FAST** — work continues on this branch only; **not** candidate-ready until narrow browser + regression evidence.
+**`HLM_COLS_V1_SIMPLE_STABLE_FAST_CANDIDATE_READY`** — narrow harness/E2E + H1 regression evidence on `09231668`; production unchanged (no merge/restart; native amend flag remains OFF until explicit enable).
