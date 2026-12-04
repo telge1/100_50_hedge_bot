@@ -1,0 +1,67 @@
+{
+  "open_orders": {
+    "ok": true,
+    "symbol": "DOGEUSDT",
+    "orders": [],
+    "order_writes_disabled": true
+  },
+  "positions": {
+    "ok": true,
+    "symbol": "DOGEUSDT",
+    "long": [
+      {
+        "symbol": "DOGEUSDT",
+        "positionIdx": 1,
+        "side": "",
+        "size": "0",
+        "avgPrice": "0",
+        "markPrice": "0.05576",
+        "liqPrice": "",
+        "positionStatus": "Normal",
+        "isReduceOnly": false,
+        "leverage": "75",
+        "seq": 371144476361
+      }
+    ],
+    "short": [
+      {
+        "symbol": "DOGEUSDT",
+        "positionIdx": 2,
+        "side": "",
+        "size": "0",
+        "avgPrice": "0",
+        "markPrice": "0.05576",
+        "liqPrice": "",
+        "positionStatus": "Normal",
+        "isReduceOnly": false,
+        "leverage": "75",
+        "seq": 370841477995
+      }
+    ],
+    "source": "bybit_position_list",
+    "order_writes_disabled": true
+  },
+  "sessions": [
+    {
+      "file": "DOGEUSDT_hlm-dogeusdt-621beba0-live_real_exec.json",
+      "live_setup_id": "hlm-dogeusdt-621beba0-live",
+      "real_session_active": false,
+      "pending_entry_session_active": null,
+      "entry_cancel_inflight": null,
+      "entry_amend_inflight": null,
+      "entry_order_link_generation": null,
+      "order_map_keys": []
+    },
+    {
+      "file": "DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json",
+      "live_setup_id": "hlm-dogeusdt-baee881d-live",
+      "real_session_active": false,
+      "pending_entry_session_active": false,
+      "entry_cancel_inflight": false,
+      "entry_amend_inflight": false,
+      "entry_order_link_generation": 14,
+      "order_map_keys": []
+    }
+  ],
+  "symbol_guard": {}
+}

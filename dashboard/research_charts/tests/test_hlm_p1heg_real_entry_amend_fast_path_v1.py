@@ -81,10 +81,11 @@ def _safe_entry_amend_prices(monkeypatch):
             fetched_at=time.time(),
         )
 
-    monkeypatch.setattr(
-        "research_charts.hlm_live_entry_amend_v1.fetch_limit_amend_quote_snapshot",
-        _fresh_quotes,
-    )
+    import research_charts.hlm_limit_amend_quotes_v1 as quotes_mod
+    import research_charts.hlm_live_entry_amend_v1 as amend_mod
+
+    quotes_mod.fetch_limit_amend_quote_snapshot = _fresh_quotes  # type: ignore[assignment]
+    amend_mod.fetch_limit_amend_quote_snapshot = _fresh_quotes  # type: ignore[assignment]
 
 
 def test_confirm_new_price_immediate_no_terminal_poll():

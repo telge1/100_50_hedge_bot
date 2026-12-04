@@ -126,9 +126,12 @@ def test_frontend_drag_audit_append(monkeypatch, tmp_path):
 
 def test_readonly_open_order_includes_price(monkeypatch):
     from research_charts import hlm_bybit_readonly_v1 as ro
+    import research_charts.hlm_canonical_order_manager_v1 as cam
 
     class _Om:
-        def fetch_open_orders_direct(self, sym, order_filter="Order"):
+        def fetch_open_orders_direct(self, sym, order_filter="Order", timeout=5):
+            if str(order_filter or "") == "StopOrder":
+                return []
             return [
                 {
                     "info": {
@@ -148,7 +151,10 @@ def test_readonly_open_order_includes_price(monkeypatch):
                 }
             ]
 
-    monkeypatch.setattr(ro, "_load_order_manager", lambda: _Om())
+    om = _Om()
+    loader = lambda **kwargs: om  # noqa: E731
+    monkeypatch.setattr(ro, "_load_order_manager", lambda: om)
+    monkeypatch.setattr(cam, "load_canonical_order_manager", loader)
     bundle = ro.fetch_open_orders("DOGEUSDT")
     row = bundle["orders"][0]
     assert row.get("price") == "0.05402"

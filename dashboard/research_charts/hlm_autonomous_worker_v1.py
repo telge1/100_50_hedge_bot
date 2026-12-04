@@ -187,6 +187,7 @@ def reconcile_owned_session(
                 timing.mark("setup_lock_busy")
                 return out
             timing.mark("setup_lock_acquired")
+            rest_calls_inside_setup_lock = 0
             doc = load_real_session(sym, live_setup_id, root=exec_root) or {}
             preview_root = resolve_live_preview_dir()
             preview = load_preview(sym, live_setup_id, root=preview_root)
@@ -195,6 +196,7 @@ def reconcile_owned_session(
             timing.mark("session_loaded")
 
             if pending_entry_session_active(doc):
+                rest_calls_inside_setup_lock += 1
                 rec = reconcile_pending_entry_session(
                     symbol=sym,
                     live_setup_id=live_setup_id,
@@ -215,6 +217,7 @@ def reconcile_owned_session(
                 doc = load_real_session(sym, live_setup_id, root=exec_root) or doc
 
             if needs_flat_position_lifecycle_reconcile(doc):
+                rest_calls_inside_setup_lock += 1
                 flat = reconcile_flat_position_lifecycle_session(
                     symbol=sym,
                     live_setup_id=live_setup_id,
@@ -232,6 +235,7 @@ def reconcile_owned_session(
 
             long_qty = Decimal("0")
             try:
+                rest_calls_inside_setup_lock += 1
                 rec = executor.reconcile_positions(symbol=sym)
                 positions = rec.get("positions")
                 rows: list[dict[str, Any]] = []
@@ -261,6 +265,13 @@ def reconcile_owned_session(
             out["hedge_readiness"] = readiness
             timing.mark("hedge_readiness")
             timing.mark("state_persistence")
+            timing.mark("setup_lock_released")
+            timing.meta["rest_calls_inside_setup_lock"] = rest_calls_inside_setup_lock
+            if "setup_lock_acquired" in timing.marks_ms:
+                timing.meta["setup_lock_hold_ms"] = round(
+                    timing.marks_ms["setup_lock_released"] - timing.marks_ms["setup_lock_acquired"],
+                    2,
+                )
 
             append_audit_event(
                 symbol=sym,

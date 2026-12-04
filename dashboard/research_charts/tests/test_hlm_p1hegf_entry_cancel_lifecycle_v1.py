@@ -160,8 +160,7 @@ def _patch_fake_exchange(monkeypatch, om: _LifecycleFakeOM) -> None:
     from research_charts.hlm_limit_amend_quotes_v1 import LimitAmendQuoteSnapshot
 
     loader = lambda **kwargs: om  # noqa: E731
-    cam.load_canonical_order_manager = loader  # type: ignore[assignment]
-    ro._load_order_manager = lambda: om  # type: ignore[assignment]
+    monkeypatch.setattr(ro, "_load_order_manager", lambda: om)
     monkeypatch.setattr("research_charts.hlm_live_real_execution_v1.load_canonical_order_manager", loader)
     monkeypatch.setattr("research_charts.hlm_canonical_order_manager_v1.load_canonical_order_manager", loader)
 
@@ -199,8 +198,12 @@ def _patch_fake_exchange(monkeypatch, om: _LifecycleFakeOM) -> None:
             )
         return {"ok": True, "symbol": sym, "orders": orders}
 
-    ro.fetch_open_orders = _fetch_open_orders_e2e  # type: ignore[assignment]
-    ro.fetch_positions = lambda symbol: {"ok": True, "long": [], "short": []}  # type: ignore[assignment]
+    monkeypatch.setattr(ro, "fetch_open_orders", _fetch_open_orders_e2e)
+    monkeypatch.setattr(
+        ro,
+        "fetch_positions",
+        lambda symbol: {"ok": True, "long": [], "short": []},
+    )
 
 
 @pytest.fixture
