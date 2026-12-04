@@ -1,0 +1,43 @@
+{
+  "worker_online": true,
+  "pid": null,
+  "started_at": null,
+  "heartbeat_at": "2026-12-04T12:46:39Z",
+  "order_execution_disabled": true,
+  "ws": {
+    "connected": true,
+    "authenticated": true,
+    "subscriptions": {
+      "execution.fast.linear": true,
+      "execution.linear": true,
+      "position.linear": true,
+      "order.linear": true
+    },
+    "last_event_at": "2026-12-04T08:25:47Z",
+    "reconnect_count": 0
+  },
+  "streams": {
+    "fast_execution": "online",
+    "full_execution": "online",
+    "position": "online",
+    "order": "online"
+  },
+  "last_reconciliation_at": null,
+  "setup_state": {},
+  "accounting_state": {},
+  "quarantine_count": 0,
+  "verification": {
+    "ws_connection": "WS_CONNECTION_VERIFIED",
+    "ws_subscription": "WS_SUBSCRIPTION_VERIFIED",
+    "local_event_processing": "LOCAL_EVENT_PROCESSING_VERIFIED",
+    "live_fill_processing": "AUTONOMOUS_OBSERVE_RECONCILE_V1"
+  },
+  "autonomous_worker": {
+    "running": false,
+    "started_at": "2026-12-04T12:43:14Z",
+    "observe_only": true,
+    "mode": "dashboard_singleton",
+    "stopped_at": "2026-12-04T12:43:15Z",
+    "ws_connected": false
+  }
+}

@@ -1,0 +1,9 @@
+commit=a4d3b10f
+mainpid=2511164
+recovery_tag=HLM_P1HFB_DEPLOYED_AUTONOMOUS_OBSERVE_ONLY_READY
+entry_freeze=stable-hlm-real-entry-fast-lifecycle-browser-verified-20261204
+active
+health=200
+HLM_AUTONOMOUS_OBSERVE_ONLY=1
+HLM_AUTONOMOUS_WORKER_ENABLED=1
+HLM_LIVE_REAL_WRITES=1
