@@ -1,0 +1,15 @@
+{
+  "open_orders_ok": true,
+  "open_order_count": 0,
+  "long_size": "0",
+  "short_size": "0",
+  "real_session_active": false,
+  "pending_entry_session_active": false,
+  "entry_order_link_generation": 16,
+  "order_map_empty": true,
+  "entry_cancel_inflight": false,
+  "entry_amend_inflight": false,
+  "guard_sha": "MISSING",
+  "autonomous_fill_timing_lines": 25,
+  "audit_jsonl_lines": 139
+}
