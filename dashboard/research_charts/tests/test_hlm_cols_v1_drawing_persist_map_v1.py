@@ -27,7 +27,8 @@ def test_deferred_assign_wires_to_hlm_manager():
     assert "__researchPrepareHlmAssign" in rc
 
 
-def test_native_hedge_flag_defaults_off():
+def test_native_hedge_flag_defaults_off(monkeypatch):
+    monkeypatch.delenv("HLM_HEDGE_STOP_NATIVE_AMEND", raising=False)
     from research_charts.hlm_cols_v1_feature_flags_v1 import hedge_stop_native_amend_enabled
 
     assert hedge_stop_native_amend_enabled() is False
