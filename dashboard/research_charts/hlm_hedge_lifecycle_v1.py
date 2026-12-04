@@ -170,6 +170,10 @@ def transition_hedge_from_submit(
     if trigger_crossed:
         lifecycle["hedge_state"] = HEDGE_TRIGGER_ALREADY_CROSSED
         return
+    if (confirm or {}).get("conditional_confirmed") and submit_ok:
+        lifecycle["hedge_state"] = HEDGE_PENDING_TRIGGER
+        lifecycle["blockers"] = []
+        return
     if unknown:
         lifecycle["hedge_state"] = HEDGE_UNKNOWN
         return

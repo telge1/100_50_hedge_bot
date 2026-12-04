@@ -218,21 +218,28 @@ def append_hlm_exit_overlays(overlays: list[dict[str, Any]], symbol: str, worksp
     base = strip_hlm_system_overlays(overlays)
     st = hlm_status(workspace, symbol=sym)
     mode = str(st.get("mode") or "")
-    if manual_lab_ssot(bundle) or mode in ("MANUAL_LAB_PREPARED", "MANUAL_LAB"):
-        from .hlm_live_pending_entry_v1 import hlm_symbol_session_owned
-        from .hlm_live_real_store_v1 import load_real_session
-        from .hlm_live_store_v1 import live_setup_id_from_hedge
+    from .hlm_live_hedge_overlay_v1 import append_real_hedge_open_overlay
+    from .hlm_live_entry_overlay_v1 import append_real_limit_entry_overlay
+    from .hlm_live_pending_entry_v1 import hlm_symbol_session_owned
+    from .hlm_live_real_store_v1 import load_real_session
+    from .hlm_live_store_v1 import live_setup_id_from_hedge
 
+    sess_real = None
+    if setup:
+        sid = live_setup_id_from_hedge(setup)
+        sess_real = load_real_session(sym, sid) or {}
+    if sess_real and sess_real.get("real_session_active"):
+        merged = append_real_limit_entry_overlay(base, symbol=sym, workspace=workspace)
+        merged = append_real_hedge_open_overlay(merged, symbol=sym)
+        return merged
+    if manual_lab_ssot(bundle) or mode in ("MANUAL_LAB_PREPARED", "MANUAL_LAB"):
         lab_overlays = build_manual_lab_chart_overlays(st)
-        if setup:
-            sid = live_setup_id_from_hedge(setup)
-            sess = load_real_session(sym, sid) or {}
-            if hlm_symbol_session_owned(sess):
-                lab_overlays = [
-                    o
-                    for o in lab_overlays
-                    if str((o.get("metadata") or {}).get("hlm_exit_kind") or "") != "long_limit_prepared"
-                ]
+        if setup and sess_real and hlm_symbol_session_owned(sess_real):
+            lab_overlays = [
+                o
+                for o in lab_overlays
+                if str((o.get("metadata") or {}).get("hlm_exit_kind") or "") != "long_limit_prepared"
+            ]
         return base + lab_overlays
     if mode == "DRAFT" and not st.get("simulation"):
         return base
@@ -267,7 +274,14 @@ def _parse_exit_overlay_id(overlay_id: str) -> tuple[str, str] | None:
     if ":" not in rest:
         return None
     setup, kind = rest.rsplit(":", 1)
-    if kind not in ("combined_be", "long_tp", "short_sl", "long_limit_real", "long_limit_prepared"):
+    if kind not in (
+        "combined_be",
+        "long_tp",
+        "short_sl",
+        "long_limit_real",
+        "long_limit_prepared",
+        "hedge_open_real",
+    ):
         return None
     return setup, kind
 
@@ -444,6 +458,100 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                 snap["chart_rollback"] = True
                 snap["revert_price"] = real_entry.get("revert_price") or old_confirmed
         return {"success": bool(real_entry and real_entry.get("ok")), **snap}
+
+    if kind == "drag" and exit_kind == "hedge_open_real":
+        price = body.get("price")
+        if price is None:
+            return {
+                "success": False,
+                "error": "hedge_drag_missing_price",
+                **workspace.snapshot(),
+            }
+        hedge_out: dict | None = None
+        old_confirmed = None
+        preflight: dict | None = None
+        try:
+            from .hlm_entry_drag_audit_v1 import audit_drag_release
+            from .hlm_live_drawing_ref_v1 import resolve_preview_line
+            from .hlm_live_hedge_stop_amend_v1 import confirmed_hedge_trigger_revert, hedge_stop_amend_preflight
+            from .hlm_live_real_store_v1 import load_real_session
+            from .hlm_live_service_v1 import live_real_hedge_stop_amend
+            from .hlm_live_store_v1 import live_setup_id_from_hedge, load_preview, resolve_live_preview_dir
+
+            sid = live_setup_id_from_hedge(setup_id)
+            doc = load_real_session(sym, sid) or {}
+            preview = load_preview(sym, sid, root=resolve_live_preview_dir()) or {}
+            meta = body.get("metadata") or {}
+            live_ref = str(meta.get("live_line_ref") or "")
+            line = resolve_preview_line(preview, live_line_ref=live_ref or None, sim_drawing_id=None)
+            if not live_ref:
+                live_ref = str(line.get("live_line_ref") or "")
+            old_confirmed = confirmed_hedge_trigger_revert(doc, line, live_ref)
+            from decimal import Decimal
+
+            preflight = hedge_stop_amend_preflight(
+                symbol=sym,
+                session=doc,
+                line=line,
+                live_line_ref=live_ref,
+                new_trigger_raw=Decimal(str(price)),
+            )
+            if preflight.get("ok"):
+                mapped = (doc.get("order_map") or {}).get(live_ref) or {}
+                hedge_out = live_real_hedge_stop_amend(
+                    {
+                        "symbol": sym,
+                        "live_setup_id": sid,
+                        "trigger_price": str(price),
+                        "price": str(price),
+                        "live_line_ref": live_ref,
+                        "sim_drawing_id": line.get("sim_drawing_id"),
+                        "order_id": meta.get("order_id") or mapped.get("order_id"),
+                        "overlay_id": oid,
+                        "drag_id": oid,
+                        "client_dispatch_mono_ms": body.get("client_dispatch_mono_ms"),
+                    }
+                )
+            else:
+                hedge_out = {"ok": False, **(preflight or {})}
+            audit_drag_release(
+                symbol=sym,
+                hedge_setup_id=setup_id,
+                live_setup_id=sid,
+                overlay_id=oid,
+                overlay_role="hedge_open_real",
+                handler="live_real_hedge_stop_amend",
+                old_confirmed_price=old_confirmed,
+                requested_price=price,
+                preflight=preflight or {},
+                real_entry=hedge_out or {},
+                success=bool(hedge_out and hedge_out.get("ok")),
+                actual_exchange_writes=int((hedge_out or {}).get("actual_exchange_writes") or 0),
+                confirmed_exchange_price=(hedge_out or {}).get("new_trigger") if hedge_out and hedge_out.get("ok") else old_confirmed,
+                error=str((hedge_out or {}).get("reason") or (hedge_out or {}).get("error") or "") or None,
+                timing=(hedge_out or {}).get("timing") if isinstance(hedge_out, dict) else None,
+            )
+            from .hlm_execution_timing_audit_v1 import append_execution_timing_audit
+
+            append_execution_timing_audit(
+                symbol=sym,
+                live_setup_id=sid,
+                operation="real_hedge_stop_amend_drag",
+                extra={
+                    "ok": bool(hedge_out and hedge_out.get("ok")),
+                    "actual_exchange_writes": int((hedge_out or {}).get("actual_exchange_writes") or 0),
+                    "overlay_id": oid,
+                },
+            )
+        except Exception:
+            hedge_out = {"ok": False, "error": "hedge_stop_amend_hook_failed"}
+        snap = _timed_workspace_snapshot(workspace)
+        if hedge_out is not None:
+            snap = {**snap, "real_hedge_stop_amend": hedge_out}
+            if hedge_out.get("revert_price") or not hedge_out.get("ok"):
+                snap["chart_rollback"] = bool(hedge_out.get("chart_rollback", not hedge_out.get("ok")))
+                snap["revert_price"] = hedge_out.get("revert_price") or old_confirmed
+        return {"success": bool(hedge_out and hedge_out.get("ok")), **snap}
 
     if kind == "drag" and exit_kind in ("long_tp", "short_sl"):
         price = body.get("price")

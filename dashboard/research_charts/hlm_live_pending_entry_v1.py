@@ -489,6 +489,11 @@ def reconcile_pending_entry_session(
 
     entry_type = str((preview or {}).get("strategy", {}).get("entry_type") or "Limit")
     session_live = entry_allows_live_session(new_status, adopt=False, entry_type=entry_type)
+    if long_qty > 0:
+        omap = dict(doc.get("order_map") or {})
+        if omap.pop(LIVE_ENTRY_REF, None) is not None:
+            doc["order_map"] = omap
+            out["entry_order_map_cleared_on_fill"] = True
     if session_live and not doc.get("real_session_active"):
         doc["real_session_active"] = True
         doc["pending_entry_session_active"] = False

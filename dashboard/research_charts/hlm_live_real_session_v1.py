@@ -895,19 +895,25 @@ class HlmLiveRealSession:
                 long_qty=snap.long_qty,
                 short_qty=snap.short_qty,
             )
-            oid = (out.get("confirm") or {}).get("order_id") or (out.get("placed") or {}).get("confirm", {}).get("order_id")
-            if oid:
-                self._order_map[live_line_ref] = {
-                    "order_id": str(oid),
-                    "order_link_id": str(prep.get("order_link_id") or ""),
-                }
-                from .hlm_hedge_schema_v1 import EXECUTION_STATUS_ACTIVE
+            from .hlm_live_real_chart_order_adapter_v1 import (
+                KIND_HEDGE_STOP_MARKET,
+                bind_chart_line_to_exchange,
+                resolve_submit_order_id,
+            )
 
-                line["exchange_status"] = EXECUTION_STATUS_ACTIVE
-                line["exchange_order_id"] = str(oid)
-                trig = (prep.get("body") or {}).get("triggerPrice")
-                if trig:
-                    line["exchange_trigger_price"] = str(trig)
+            bind = bind_chart_line_to_exchange(
+                doc,
+                self.preview,
+                live_line_ref=live_line_ref,
+                line=line,
+                prep=prep,
+                submit_out=out,
+                chart_kind=KIND_HEDGE_STOP_MARKET,
+            )
+            self._order_map = dict(doc.get("order_map") or self._order_map)
+            oid = bind.get("order_id") or resolve_submit_order_id(out)
+            save_preview(self.preview, root=self.preview_root)
+            save_real_session(doc, root=self.exec_root)
             self._audit(
                 "line_submit",
                 setup_id=self.base_setup_id,
@@ -918,6 +924,8 @@ class HlmLiveRealSession:
                 order_id=oid,
                 order_params=prep.get("body"),
                 exchange_confirm=out.get("confirm"),
+                hedge_binding=bind,
+                ret_code=out.get("ret_code"),
                 actual_exchange_writes=out.get("actual_exchange_writes"),
             )
             self._persist()

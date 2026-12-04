@@ -24,6 +24,12 @@ def _load_order_manager():
     return load_canonical_order_manager(require_credentials=True)
 
 
+def _is_hedge_conditional_body(body: dict[str, Any] | None) -> bool:
+    from .hlm_live_hedge_conditional_confirm_v1 import _is_hedge_stop_market_body
+
+    return _is_hedge_stop_market_body(body)
+
+
 def _is_gtc_limit_entry_body(body: dict[str, Any] | None) -> bool:
     if not body:
         return False
@@ -69,6 +75,21 @@ def _submit_out_from_central_result(
             )
             if timing:
                 timing.mark("order_confirm_end")
+        elif _is_hedge_conditional_body(req_body):
+            from .hlm_live_hedge_conditional_confirm_v1 import confirm_hedge_stop_market_create
+
+            if timing:
+                timing.mark("conditional_confirm_begin")
+            confirm = confirm_hedge_stop_market_create(
+                om,
+                symbol=symbol,
+                order_id=str(oid) if oid else None,
+                order_link_id=order_link_id,
+                expected_trigger=str(req_body.get("triggerPrice") or ""),
+                expected_qty=str(req_body.get("qty") or "") or None,
+            )
+            if timing:
+                timing.mark("conditional_confirm_end")
         else:
             if timing:
                 timing.mark("terminal_wait_begin")
@@ -81,7 +102,11 @@ def _submit_out_from_central_result(
             if timing:
                 timing.mark("terminal_wait_end")
     writes = 1 if result.exchange_success else 0
-    ok_submit = bool(result.exchange_success) and (confirm.get("ok") or writes > 0)
+    ok_submit = bool(result.exchange_success) and (
+        confirm.get("ok") or (confirm.get("create_confirmed") and confirm.get("conditional_confirmed"))
+    )
+    if result.exchange_success and not ok_submit and writes > 0 and not _is_hedge_conditional_body(req_body):
+        ok_submit = True
     out: dict[str, Any] = {
         "ok": ok_submit,
         "placed": result.raw,

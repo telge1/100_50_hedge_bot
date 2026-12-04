@@ -1,0 +1,162 @@
+"""REAL hedge conditional chart overlay (draggable, order-bound)."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Any
+
+from .hlm_exit_overlays_v1 import overlay_id
+
+
+def build_real_hedge_open_overlay(
+    *,
+    symbol: str,
+    setup_id: str,
+    session: dict[str, Any],
+    preview: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    lc = dict(session.get("hedge_lifecycle_p1hfg") or {})
+    state = str(lc.get("hedge_state") or "")
+    if state not in ("HEDGE_PENDING_TRIGGER", "HEDGE_SUBMITTING", "HEDGE_UNKNOWN"):
+        if not lc.get("hedge_order_id"):
+            return None
+
+    from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
+
+    lc_oid = str(lc.get("hedge_order_id") or "")
+    live_line_ref = None
+    mapped: dict[str, Any] | None = None
+    for ref, row in (session.get("order_map") or {}).items():
+        if ref == LIVE_ENTRY_REF:
+            continue
+        if row.get("order_id"):
+            live_line_ref = ref
+            mapped = dict(row)
+            break
+    for line in (preview or {}).get("action_lines") or []:
+        if str(line.get("hedge_action") or "") not in ("hedge_open_50", "re_hedge_50"):
+            continue
+        ref = str(line.get("live_line_ref") or "")
+        ex_oid = str(line.get("exchange_order_id") or "")
+        if mapped and ref and live_line_ref == ref:
+            break
+        if lc_oid and (ex_oid == lc_oid or not mapped):
+            live_line_ref = ref or live_line_ref
+            mapped = {
+                "order_id": lc_oid,
+                "order_link_id": lc.get("hedge_order_link_id"),
+                "confirmed_trigger_price": line.get("trigger_price_exchange"),
+                "hedge_action": line.get("hedge_action"),
+            }
+            break
+    if not mapped or not live_line_ref:
+        return None
+
+    trig = mapped.get("confirmed_trigger_price") or lc.get("hedge_trigger_price")
+    if trig is None and preview:
+        for line in preview.get("action_lines") or []:
+            if str(line.get("live_line_ref") or "") == str(live_line_ref):
+                trig = line.get("trigger_price_exchange")
+                break
+    if trig is None:
+        return None
+    try:
+        px = float(trig)
+    except (TypeError, ValueError):
+        return None
+    if px <= 0:
+        return None
+
+    qty = "200"
+    for line in (preview or {}).get("action_lines") or []:
+        if str(line.get("live_line_ref") or "") == str(live_line_ref):
+            for po in (preview or {}).get("prepared_orders") or []:
+                if po.get("live_line_ref") == live_line_ref:
+                    qty = str((po.get("body") or {}).get("qty") or qty)
+            break
+
+    sid = setup_id.replace("-live", "") if setup_id.endswith("-live") else setup_id
+    coin = symbol.upper().replace("USDT", "")
+    exec_st = "REPLACING"
+    for line in (preview or {}).get("action_lines") or []:
+        if str(line.get("live_line_ref") or "") == str(live_line_ref):
+            exec_st = str(line.get("exchange_status") or "ACTIVE")
+            break
+
+    draggable = exec_st not in ("REPLACING", "CANCELLING", "ERROR")
+    oid = str(mapped.get("order_id") or lc.get("hedge_order_id") or "")
+    label = f"REAL HEDGE STOP | {qty} {coin} @ {trig}"
+
+    return {
+        "id": overlay_id(sid, "hedge_open_real"),
+        "type": "line",
+        "kind": "horizontal",
+        "symbol": symbol.upper(),
+        "price": px,
+        "label_text": label,
+        "axis_price_label": str(trig),
+        "style": {"color": "#e53935", "width": 2, "line_style": "solid", "opacity": 1.0},
+        "metadata": {
+            "hlm_system": True,
+            "hlm_exit_kind": "hedge_open_real",
+            "hedge_action": "hedge_open_50",
+            "hedge_setup_id": sid,
+            "live_line_ref": live_line_ref,
+            "locked": not draggable,
+            "draggable": draggable,
+            "execution_status": exec_st,
+            "exchange_order_id": oid,
+            "order_id": oid,
+            "order_link_id": mapped.get("order_link_id"),
+            "limit_qty": qty,
+            "drag_handler": "hedge_open_real" if draggable else None,
+        },
+        "visible": True,
+    }
+
+
+def append_real_hedge_open_overlay(
+    overlays: list[dict[str, Any]],
+    *,
+    symbol: str,
+) -> list[dict[str, Any]]:
+    from .hlm_live_gate_v1 import live_preview_enabled
+    from .hlm_live_real_store_v1 import load_real_session
+    from .hlm_live_store_v1 import load_preview, live_setup_id_from_hedge, resolve_live_preview_dir
+    from .hlm_setup_registry_v1 import setup_id_for_symbol
+
+    if not live_preview_enabled():
+        return overlays
+    sym = str(symbol or "").upper()
+    setup = setup_id_for_symbol(sym)
+    if not setup:
+        return overlays
+    live_setup_id = f"{setup}-live"
+    sess = load_real_session(sym, live_setup_id)
+    if not sess or not sess.get("real_session_active"):
+        return overlays
+    preview = load_preview(sym, live_setup_id, root=resolve_live_preview_dir())
+    row = build_real_hedge_open_overlay(
+        symbol=sym,
+        setup_id=live_setup_id,
+        session=sess,
+        preview=preview,
+    )
+    if not row:
+        return overlays
+    rid = str(row.get("id") or "")
+    out = [o for o in overlays if str(o.get("id") or "") != rid]
+    draft_ref = None
+    for line in (preview or {}).get("action_lines") or []:
+        if line.get("hedge_action") == "hedge_open_50":
+            draft_ref = line.get("sim_drawing_id")
+            break
+    if draft_ref:
+        out = [
+            o
+            for o in out
+            if str((o.get("metadata") or {}).get("drawing_id") or "") != str(draft_ref)
+            or (o.get("metadata") or {}).get("hlm_exit_kind") == "hedge_open_real"
+        ]
+    out.append(row)
+    return out

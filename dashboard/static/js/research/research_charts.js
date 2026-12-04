@@ -3712,6 +3712,23 @@
     const sym = focusSymbolForResearch();
     let drawingId = String((payload && payload.drawing_id) || "");
     const overlayId = String((payload && payload.overlay_id) || "");
+    if (isOptimisticHlmDrawingId(drawingId) && state._pendingHlinePersist) {
+      try {
+        const realId = await Promise.race([
+          state._pendingHlinePersist,
+          new Promise(function (_resolve, reject) {
+            setTimeout(function () {
+              reject(new Error("hline_persist_timeout"));
+            }, 10000);
+          }),
+        ]);
+        if (realId && !isOptimisticHlmDrawingId(String(realId))) {
+          drawingId = String(realId);
+        }
+      } catch (persistWaitErr) {
+        /* fall through to overlay reconcile */
+      }
+    }
     const deadline = Date.now() + 10000;
     while (Date.now() < deadline && isOptimisticHlmDrawingId(drawingId)) {
       const resolved = drawingIdFromHlmOverlay(overlayId, sym);
@@ -10321,9 +10338,15 @@
     data.symbol = paneSymbol(pane);
     const plainHlinePoint = isPlainHlinePoint(data);
     let hlineOptimistic = null;
+    let hlinePersistDone = null;
+    let hlinePersistFail = null;
     const hlineSyncGen = plainHlinePoint ? state._toolActivateGen : null;
     if (plainHlinePoint) {
       hlineOptimistic = applyOptimisticHlinePlacement(data.symbol, data.price);
+      state._pendingHlinePersist = new Promise(function (resolve, reject) {
+        hlinePersistDone = resolve;
+        hlinePersistFail = reject;
+      });
     }
     const hlmExitDragEarly =
       data.type === "drag" && String(data.overlay_id || "").indexOf("hlm-exit:") === 0;
@@ -10604,6 +10627,8 @@
     if (plainHlinePoint) {
       if (!wsBody || wsBody.success === false || !wsBody.selected_id) {
         rollbackOptimisticHline(hlineOptimistic);
+        if (hlinePersistFail) hlinePersistFail(new Error("hline_persist_failed"));
+        state._pendingHlinePersist = null;
         setStatus("Horizontale Linie: Speichern fehlgeschlagen", "error");
         applyWorkspace(wsBody || {});
         deactivateToolsLocal();
@@ -10611,6 +10636,8 @@
         return;
       }
       reconcileOptimisticHline(hlineOptimistic, wsBody.selected_id, wsBody.style);
+      if (hlinePersistDone) hlinePersistDone(String(wsBody.selected_id));
+      state._pendingHlinePersist = null;
       if (window.__DRAWING_PERF_DEBUG && hlineOptimistic) {
         try {
           const t1 = typeof performance !== "undefined" ? performance.now() : Date.now();

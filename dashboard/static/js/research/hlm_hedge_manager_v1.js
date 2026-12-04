@@ -1281,14 +1281,22 @@
       const li = document.createElement("li");
       li.className = "hlm-line-row";
       const prep = pmap[row.live_line_ref] || null;
-      const st = prep && prep.body ? (prep.ok ? "PREPARED" : "BLOCKED") : row.placeable_at_start;
+      const exchangeActive = prep && prep.exchange_submitted === true && prep.prepare_only === false;
+      const st = exchangeActive
+        ? "EXCHANGE_ACTIVE"
+        : prep && prep.body
+          ? prep.ok
+            ? "PREPARED"
+            : "BLOCKED"
+          : row.placeable_at_start;
+      const suffix = exchangeActive ? "" : prep && prep.prepare_only !== false ? " · prepare_only" : "";
       li.textContent =
         (row.action || "") +
         " @ " +
         (row.trigger_price_exchange || "") +
         " · " +
         st +
-        " · prepare_only";
+        suffix;
       ul.appendChild(li);
     });
   }

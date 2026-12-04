@@ -166,14 +166,54 @@ def _archive_generation_terminal_state(session: dict[str, Any], *, mapping: dict
     session["entry_order_link_generation"] = gen + 1
 
 
+def _terminalize_hedge_lifecycle_on_flat(session: dict[str, Any], *, exchange_snapshot: dict[str, Any]) -> None:
+    lc = dict(session.get("hedge_lifecycle_p1hfg") or {})
+    if not lc.get("hedge_state") and not lc.get("hedge_order_id"):
+        return
+    archives = list(session.get("terminal_hedge_records") or [])
+    archives.append(
+        {
+            "archived_at": _utc_stamp(),
+            "outcome": FLAT_OUTCOME,
+            "hedge_state": lc.get("hedge_state"),
+            "hedge_order_id": lc.get("hedge_order_id"),
+            "hedge_order_link_id": lc.get("hedge_order_link_id"),
+            "exchange_snapshot": {
+                "long_qty": exchange_snapshot.get("long_qty"),
+                "short_qty": exchange_snapshot.get("short_qty"),
+                "open_orders_total": exchange_snapshot.get("open_orders_total"),
+            },
+        }
+    )
+    session["terminal_hedge_records"] = archives[-20:]
+    session["hedge_lifecycle_p1hfg"] = {
+        "schema": "p1hfg_v1",
+        "hedge_state": None,
+        "tp_state": None,
+        "hedge_cum_filled_qty": "0",
+        "tp_submitted_qty": None,
+        "first_tp_done": False,
+        "blockers": [],
+        "timing": {},
+    }
+    omap = dict(session.get("order_map") or {})
+    for ref in list(omap.keys()):
+        if ref != LIVE_ENTRY_REF:
+            omap.pop(ref, None)
+    session["order_map"] = omap
+
+
 def _apply_flat_session_release(
     session: dict[str, Any],
     *,
     preview: dict[str, Any] | None,
     mapping: dict[str, Any],
     meta: dict[str, Any],
+    exchange_snapshot: dict[str, Any] | None = None,
 ) -> None:
     _archive_generation_terminal_state(session, mapping=mapping, meta=meta)
+    if exchange_snapshot:
+        _terminalize_hedge_lifecycle_on_flat(session, exchange_snapshot=exchange_snapshot)
     omap = dict(session.get("order_map") or {})
     omap.pop(LIVE_ENTRY_REF, None)
     session["order_map"] = omap
@@ -326,7 +366,13 @@ def reconcile_flat_position_lifecycle_session(
         backup_path = _session_backup_path(root, sym, live_setup_id, prefix="pre_flat_position_reconcile")
         shutil.copy2(path, backup_path)
 
-    _apply_flat_session_release(session, preview=preview, mapping=mapping, meta=meta)
+    _apply_flat_session_release(
+        session,
+        preview=preview,
+        mapping=mapping,
+        meta=meta,
+        exchange_snapshot=snap,
+    )
     _maybe_release_symbol_guard(session, symbol=sym, live_setup_id=live_setup_id)
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(session, indent=2), encoding="utf-8")

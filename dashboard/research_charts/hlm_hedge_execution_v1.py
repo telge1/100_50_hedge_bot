@@ -274,19 +274,33 @@ def process_p1hfg_tick(
                         timing.mark("hedge_ack")
                         writes += int(submit_out.get("actual_exchange_writes") or 0)
                         hedge_events.append(submit_out)
-                        unknown = bool(submit_out.get("exchange_status_unknown"))
+                        confirm_obj = (
+                            (submit_out.get("confirm") or {})
+                            if isinstance(submit_out.get("confirm"), dict)
+                            else {}
+                        )
+                        unknown = bool(
+                            submit_out.get("exchange_status_unknown")
+                            or (
+                                confirm_obj.get("status") == "UNKNOWN_RECONCILIATION_REQUIRED"
+                                and not confirm_obj.get("ok")
+                            )
+                        )
                         rejected = not submit_out.get("ok") and not unknown
                         transition_hedge_from_submit(
                             lifecycle,
                             submit_ok=bool(submit_out.get("ok")),
-                            confirm=(submit_out.get("confirm") or {}) if isinstance(submit_out.get("confirm"), dict) else {},
+                            confirm=confirm_obj,
                             unknown=unknown,
                             rejected=rejected,
                         )
-                        if submit_out.get("ok"):
-                            oid = (submit_out.get("confirm") or {}).get("order_id") or submit_out.get("order_id")
+                        if submit_out.get("ok") or confirm_obj.get("conditional_confirmed"):
+                            oid = confirm_obj.get("order_id") or submit_out.get("order_id")
                             if oid:
                                 lifecycle["hedge_order_id"] = str(oid)
+                            link = confirm_obj.get("order_link_id")
+                            if link:
+                                lifecycle["hedge_order_link_id"] = str(link)
 
     elif hedge_state == HEDGE_PENDING_TRIGGER and short_qty > 0:
         lifecycle["hedge_state"] = HEDGE_FILLED if short_qty >= _dec(lifecycle.get("hedge_target_qty") or "0") else HEDGE_PARTIALLY_FILLED

@@ -3084,7 +3084,8 @@
         row.kind === "long_tp" ||
         row.kind === "short_sl" ||
         row.kind === "long_limit_real" ||
-        row.kind === "long_limit_prepared"
+        row.kind === "long_limit_prepared" ||
+        row.kind === "hedge_open_real"
       );
     });
     if (movableGrips.length) {
@@ -3102,7 +3103,8 @@
         row.kind === "long_tp" ||
         row.kind === "short_sl" ||
         row.kind === "long_limit_real" ||
-        row.kind === "long_limit_prepared"
+        row.kind === "long_limit_prepared" ||
+        row.kind === "hedge_open_real"
       );
     });
     if (movable.length === 1 && isPlotInteractionX(x)) return movable[0].id;
@@ -6160,7 +6162,8 @@
         hk === "long_tp" ||
         hk === "short_sl" ||
         hk === "long_limit_real" ||
-        hk === "long_limit_prepared"
+        hk === "long_limit_prepared" ||
+        hk === "hedge_open_real"
       ) {
         const handle = hlmExitHandlePlotXY(p);
         if (handle && Math.hypot(xy.x - handle.x, xy.y - handle.y) <= HANDLE) {
@@ -7423,7 +7426,8 @@
       (hlmKind === "long_tp" ||
         hlmKind === "short_sl" ||
         hlmKind === "long_limit_real" ||
-        hlmKind === "long_limit_prepared") ||
+        hlmKind === "long_limit_prepared" ||
+        hlmKind === "hedge_open_real") ||
       (p.type === "line" && (kind === "horizontal" || kind === "vertical" || kind === "arrow") && isUserDrawing(p)) ||
       isEditableUserSegment(p) ||
       (p.type === "zone" && (p.shape === "ellipse" || isEditableUserZone(p))) ||
@@ -7456,9 +7460,10 @@
       }
       return;
     }
-    if (hlmKind === "long_limit_real") {
+    if (hlmKind === "long_limit_real" || hlmKind === "hedge_open_real") {
       if (p.metadata && p.metadata.execution_status === "AMENDING") return;
       if (p.metadata && p.metadata.execution_status === "CANCELLING") return;
+      if (p.metadata && p.metadata.execution_status === "REPLACING") return;
       if (p.metadata && p.metadata.draggable === false) return;
     }
     if (ev.preventDefault) ev.preventDefault();
@@ -7678,7 +7683,8 @@
           (hk === "long_tp" ||
             hk === "short_sl" ||
             hk === "long_limit_real" ||
-            hk === "long_limit_prepared") &&
+            hk === "long_limit_prepared" ||
+            hk === "hedge_open_real") &&
           event.price != null
         ) {
           const sym = String((payload.symbol || window.__researchHlmFocusSymbol && window.__researchHlmFocusSymbol()) || "").toUpperCase();

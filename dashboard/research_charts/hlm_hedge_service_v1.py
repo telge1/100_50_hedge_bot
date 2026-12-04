@@ -264,6 +264,18 @@ def hlm_status(session: Any, *, symbol: str) -> dict[str, Any]:
         "snapshot_status": None,
         "simulation": False,
     }
+    from .hlm_live_real_store_v1 import load_real_session
+    from .hlm_live_store_v1 import live_setup_id_from_hedge
+
+    if setup_id:
+        sid = live_setup_id_from_hedge(setup_id)
+        real_sess = load_real_session(sym, sid) if sym and sid else None
+        if real_sess and real_sess.get("real_session_active"):
+            from .hlm_live_real_status_v1 import enrich_hlm_status_from_real_session
+            from .hlm_live_pending_entry_v1 import apply_real_pending_entry_to_status
+
+            out = enrich_hlm_status_from_real_session(base, sym, real_sess, lines=lines)
+            return apply_real_pending_entry_to_status(out, sym)
     if hlm_dev.sim_mode_enabled():
         from .hlm_manual_sim_lab_v1 import (
             build_lab_status,
