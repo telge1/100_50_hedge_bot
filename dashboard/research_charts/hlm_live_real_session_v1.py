@@ -245,6 +245,10 @@ class HlmLiveRealSession:
             entry_submit_status = None
             entry_skip = adopt or snap.long_qty > 0 or q0 <= 0
             entry_exchange_error = None
+            exec_doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
+            from .hlm_live_entry_terminal_reconcile_v1 import resolve_entry_order_link_generation
+
+            link_gen = resolve_entry_order_link_generation(exec_doc)
             if not adopt and snap.long_qty <= 0 and q0 > 0:
                 lim = strat.get("limit_price")
                 prep = prepare_main_long_open(
@@ -255,6 +259,7 @@ class HlmLiveRealSession:
                     entry_type=str(strat.get("entry_type") or "Market"),
                     qty=q0,
                     limit_price=Decimal(str(lim)) if lim is not None else None,
+                    order_link_generation=link_gen,
                 )
                 if prep.get("ok"):
                     out = self.executor.submit_prepared_order(prep, symbol=self.symbol, setup_id=self.base_setup_id)
@@ -319,6 +324,8 @@ class HlmLiveRealSession:
             doc["deferred_disabled"] = False
             if entry_submit_status:
                 doc["entry_submit_status"] = entry_submit_status
+            if link_gen > 1 or exec_doc.get("entry_order_link_generation"):
+                doc["entry_order_link_generation"] = link_gen
             doc["last_entry_actual_exchange_writes"] = writes
             doc.pop("entry_submit_inflight", None)
             if entry_exchange_error:
@@ -334,6 +341,13 @@ class HlmLiveRealSession:
                 entry_type=entry_type_sess,
                 actual_exchange_writes=writes,
             )
+            if (
+                entry_submit_status == "UNKNOWN_RECONCILIATION_REQUIRED"
+                and str(entry_type_sess).lower() == "limit"
+                and writes > 0
+            ):
+                pending_live = True
+                session_live = False
             doc["pending_entry_session_active"] = pending_live
             save_real_session(
                 {

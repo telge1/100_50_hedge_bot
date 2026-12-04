@@ -47,6 +47,7 @@ def prepare_main_long_open(
     entry_type: str,
     qty: Decimal,
     limit_price: Decimal | None,
+    order_link_generation: int = 1,
 ) -> dict[str, Any]:
     assert_live_execution_locked()
     sym = symbol.upper()
@@ -72,8 +73,9 @@ def prepare_main_long_open(
             return {"ok": False, "prepare_only": True, "error": err, "action": "main_long_open"}
         body["price"] = px
         body["timeInForce"] = "GTC"
+    gen = max(1, int(order_link_generation or 1))
     link = hedge_line_order_link_id(
-        live_setup_id, live_line_ref, hedge_action="main_long_open"
+        live_setup_id, live_line_ref, generation=gen, hedge_action="main_long_open"
     )
     return {
         "ok": True,

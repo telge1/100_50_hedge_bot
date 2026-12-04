@@ -411,7 +411,7 @@ def live_status_payload() -> dict[str, Any]:
         "real_start_allowed": real_start_allowed,
         "exchange_writes": 0,
         "actual_exchange_writes": 0,
-        "status_tag": "HLM_P1H_DEPLOYED_BROWSER_PENDING",
+        "status_tag": "HLM_P1HA_TERMINAL_ENTRY_CANCEL_RECONCILIATION_PASS",
         "canonical_execution_preflight": canon,
     }
 
@@ -466,6 +466,7 @@ def live_real_state(body: dict[str, Any]) -> dict[str, Any]:
         out["open_orders"] = fetch_open_orders(sym)
     except Exception:
         pass
+    from .hlm_live_entry_terminal_reconcile_v1 import needs_entry_lifecycle_reconcile, reconcile_entry_lifecycle_session
     from .hlm_live_pending_entry_v1 import pending_entry_session_active, reconcile_pending_entry_session
 
     doc = load_real_session(sym, sid)
@@ -476,21 +477,38 @@ def live_real_state(body: dict[str, Any]) -> dict[str, Any]:
     pending = pending_entry_session_active(doc)
     out["pending_entry_session_active"] = pending
     out["hlm_session_owned"] = bool(doc and (doc.get("real_session_active") or pending))
-    if pending and body.get("worker_tick") is not False:
+    run_reconcile = body.get("worker_tick") is not False and doc and (
+        pending or needs_entry_lifecycle_reconcile(doc)
+    )
+    if run_reconcile:
         sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
-        out["pending_entry_reconcile"] = reconcile_pending_entry_session(
-            symbol=sym,
-            live_setup_id=sid,
-            doc=dict(doc or {}),
-            executor=sess.executor,
-            preview=sess.preview,
-            preview_root=preview_root(),
-            persist_preview=True,
-        )
-        doc = load_real_session(sym, sid)
+        if needs_entry_lifecycle_reconcile(doc):
+            out["entry_lifecycle_reconcile"] = reconcile_entry_lifecycle_session(
+                symbol=sym,
+                live_setup_id=sid,
+                session=dict(doc),
+                executor=sess.executor,
+                preview=sess.preview,
+                preview_root=preview_root(),
+                persist_preview=True,
+                operator="hlm_live_real_state",
+            )
+            doc = load_real_session(sym, sid)
+        elif pending:
+            out["pending_entry_reconcile"] = reconcile_pending_entry_session(
+                symbol=sym,
+                live_setup_id=sid,
+                doc=dict(doc or {}),
+                executor=sess.executor,
+                preview=sess.preview,
+                preview_root=preview_root(),
+                persist_preview=True,
+            )
+            doc = load_real_session(sym, sid)
         pending = pending_entry_session_active(doc)
         out["pending_entry_session_active"] = pending
         out["real_session_active"] = real_session_active(sym, sid)
+        out["hlm_session_owned"] = bool(doc and (doc.get("real_session_active") or pending))
         if doc:
             out["session"] = doc
     if out["real_session_active"] and body.get("worker_tick") is not False:

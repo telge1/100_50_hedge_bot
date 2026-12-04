@@ -44,7 +44,7 @@ def limit_entry_exchange_accepted(
         return False
     if str(entry_type or "").strip().lower() != "limit":
         return False
-    return entry_submit_status == "EXCHANGE_ACCEPTED"
+    return entry_submit_status in ("EXCHANGE_ACCEPTED", "UNKNOWN_RECONCILIATION_REQUIRED")
 
 
 def reconcile_pending_entry_session(

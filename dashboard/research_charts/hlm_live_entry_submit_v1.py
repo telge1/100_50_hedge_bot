@@ -10,6 +10,7 @@ EntrySubmitStatus = Literal[
     "ORDER_CONFIRMED",
     "DEFINITIVELY_REJECTED",
     "UNKNOWN_RECONCILIATION_REQUIRED",
+    "ENTRY_TERMINAL_CANCELLED",
 ]
 
 
@@ -70,7 +71,7 @@ def entry_allows_live_session(
         return True
     et = str(entry_type or "").strip().lower()
     if et == "limit":
-        return status in ("ORDER_CONFIRMED", "UNKNOWN_RECONCILIATION_REQUIRED")
+        return status == "ORDER_CONFIRMED"
     return status in ("EXCHANGE_ACCEPTED", "ORDER_CONFIRMED", "UNKNOWN_RECONCILIATION_REQUIRED")
 
 
