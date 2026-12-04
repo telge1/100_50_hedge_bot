@@ -7365,7 +7365,16 @@
       p.type === "position";
     if (!movable) return;
     if (hlmKind === "combined_be") return;
-    if (hlmKind === "long_limit_real" && p.metadata && p.metadata.execution_status === "AMENDING") return;
+    if (
+      hlmKind === "long_limit_prepared" &&
+      (window.__HLM_PENDING_ENTRY_SESSION === true || window.__HLM_REAL_SESSION_ACTIVE === true)
+    ) {
+      return;
+    }
+    if (hlmKind === "long_limit_real") {
+      if (p.metadata && p.metadata.execution_status === "AMENDING") return;
+      if (p.metadata && p.metadata.draggable === false) return;
+    }
     if (ev.preventDefault) ev.preventDefault();
     if (ev.stopPropagation) ev.stopPropagation();
     if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();

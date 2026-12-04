@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any
 
 from .hlm_exit_overlays_v1 import overlay_id
 from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
 from .hlm_live_entry_amend_v1 import resolve_entry_open_order
+from .hlm_live_order_terminal_v1 import _norm_status
 from .hlm_live_pending_entry_v1 import pending_entry_session_active
 
 
@@ -64,6 +66,13 @@ def build_real_limit_entry_overlay(
     sid = setup_id.replace("-live", "")
     coin = _coin_label(symbol)
     amend_state = "AMENDING" if session.get("entry_amend_inflight") else "OPEN"
+    leaves = Decimal("0")
+    order_open = False
+    if open_row:
+        leaves = Decimal(str(open_row.get("leavesQty") or open_row.get("qty") or "0"))
+        st = _norm_status(str(open_row.get("orderStatus") or ""))
+        order_open = st != "filled" and leaves > 0
+    draggable = bool(open_row) and order_open and not session.get("entry_amend_inflight")
     label = f"LONG LIMIT | {qty} {coin}"
 
     map_row = (session.get("order_map") or {}).get(LIVE_ENTRY_REF) or {}
@@ -82,8 +91,8 @@ def build_real_limit_entry_overlay(
             "hedge_action": "main_long_open",
             "hedge_setup_id": sid,
             "live_line_ref": LIVE_ENTRY_REF,
-            "locked": False,
-            "draggable": True,
+            "locked": not draggable,
+            "draggable": draggable,
             "exchange_order_id": str(oid or map_row.get("order_id") or ""),
             "execution_status": amend_state,
             "pending_entry": pending,

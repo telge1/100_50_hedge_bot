@@ -44,10 +44,28 @@ def prepared_entry_limit_drag(workspace: Any, body: dict[str, Any]) -> dict[str,
     sid = live_setup_id_from_hedge(setup)
     sess_doc = load_real_session(sym, sid) or {}
     if pending_entry_session_active(sess_doc) or real_session_active(sym, sid):
+        from .hlm_live_pending_entry_v1 import pending_entry_display_payload
+
+        revert = None
+        disp = pending_entry_display_payload(sess_doc, symbol=sym, live_setup_id=sid)
+        if disp:
+            revert = disp.get("limit_price") or disp.get("confirmed_limit_price")
+        om_row = (sess_doc.get("order_map") or {}).get(LIVE_ENTRY_REF) or {}
+        revert = (
+            revert
+            or om_row.get("confirmed_limit_price")
+            or sess_doc.get("entry_limit_price_exchange")
+            or om_row.get("price")
+        )
         return {
             "success": False,
-            "error": "real_entry_ownership_active",
+            "error": "stale_prepared_overlay_after_real_start",
             "reason": "use_real_entry_amend",
+            "chart_rollback": True,
+            "revert_price": revert,
+            "overlay_role_expected": "long_limit_real",
+            "exchange_writes": 0,
+            "actual_exchange_writes": 0,
         }
 
     bundle = load_bundle(symbol=sym, hedge_setup_id=setup)

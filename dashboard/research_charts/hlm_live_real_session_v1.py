@@ -531,6 +531,7 @@ class HlmLiveRealSession:
                 session=doc,
                 open_orders=open_rows,
                 new_price_raw=Decimal(str(new_limit_price)),
+                order_manager=self.executor._om_or_load(),
             )
             if pre.get("confirm_required") and not user_confirmed_immediate:
                 return {
@@ -539,6 +540,8 @@ class HlmLiveRealSession:
                     "reason": "limit_would_execute_immediately",
                     "confirm_required": True,
                     "preflight": pre,
+                    "revert_price": pre.get("revert_price"),
+                    "chart_rollback": True,
                     "actual_exchange_writes": 0,
                 }
             if not pre.get("ok"):

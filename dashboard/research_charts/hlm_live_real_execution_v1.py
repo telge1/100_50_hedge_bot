@@ -78,6 +78,22 @@ def _canonical_place_unavailable_detail(om: Any) -> dict[str, Any]:
     }
 
 
+def _blocked_by_exchange_write_guard(operation: str) -> dict[str, Any] | None:
+    from .hlm_exchange_write_guard_v1 import HlmExchangeWriteForbidden, assert_hlm_exchange_write_allowed
+
+    try:
+        assert_hlm_exchange_write_allowed(operation=operation)
+    except HlmExchangeWriteForbidden as exc:
+        return {
+            "ok": False,
+            "blocked": True,
+            "reason": "exchange_write_guard",
+            "guard_message": str(exc),
+            "actual_exchange_writes": 0,
+        }
+    return None
+
+
 def _wait_for_order_terminal(
     order_manager: Any,
     *,
@@ -131,6 +147,9 @@ class HlmLiveRealExecutor:
 
     def submit_prepared_order(self, prep: dict[str, Any], *, symbol: str, setup_id: str) -> dict[str, Any]:
         """Place conditional/main order via canonical order manager."""
+        guard = _blocked_by_exchange_write_guard("submit_prepared_order")
+        if guard:
+            return guard
         if not real_execution_armed():
             return {
                 "ok": False,
@@ -219,6 +238,9 @@ class HlmLiveRealExecutor:
         price: str,
     ) -> dict[str, Any]:
         """POST /v5/order/amend — price only (canonical CentralOrderOperations)."""
+        guard = _blocked_by_exchange_write_guard("entry_limit_amend")
+        if guard:
+            return guard
         if not real_execution_armed():
             return {
                 "ok": False,
@@ -300,6 +322,9 @@ class HlmLiveRealExecutor:
 
     def submit_trading_stop_prep(self, prep: dict[str, Any], *, symbol: str, setup_id: str) -> dict[str, Any]:
         """POST /v5/position/trading-stop via canonical OM (Full TP/SL)."""
+        guard = _blocked_by_exchange_write_guard("submit_trading_stop_prep")
+        if guard:
+            return guard
         if not real_execution_armed():
             return {
                 "ok": False,
@@ -366,6 +391,9 @@ class HlmLiveRealExecutor:
         """Reduce-only market for DL-007 short/long remainder (REAL gate)."""
         if plan.get("status") != "ARMED":
             return {"ok": False, "plan": plan, "actual_exchange_writes": 0}
+        guard = _blocked_by_exchange_write_guard("submit_dl007_remainder_close")
+        if guard:
+            return guard
         if not real_execution_armed():
             return {
                 "ok": True,

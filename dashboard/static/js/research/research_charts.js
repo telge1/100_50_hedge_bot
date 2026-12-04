@@ -10206,7 +10206,17 @@
         setStatus("Prepared LONG LIMIT · " + (ped.limit_price || ""), "ok");
         return;
       }
-      setStatus("Prepared Entry Drag: " + (wsBody.error || wsBody.reason || "fehlgeschlagen"), "error");
+      if (wsBody.chart_rollback || wsBody.error === "stale_prepared_overlay_after_real_start") {
+        if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
+          await window.HlmHedgeManager.refreshRealState(paneSymbol(pane));
+        }
+        setStatus(
+          "Prepared-Overlay veraltet — REAL-Limit verwenden. Chart zurückgesetzt.",
+          "error"
+        );
+      } else {
+        setStatus("Prepared Entry Drag: " + (wsBody.error || wsBody.reason || "fehlgeschlagen"), "error");
+      }
       await refreshOverlaysVisible();
       return;
     }
@@ -10232,8 +10242,14 @@
             setStatus("REAL Entry Limit amend bestätigt", "ok");
             return;
           }
+          if (retry && retry.real_entry_amend && retry.real_entry_amend.needs_reconcile) {
+            setStatus("REAL Entry: UNKNOWN — weitere Amends gesperrt bis Reconcile", "error");
+          }
         }
         await refreshOverlaysVisible();
+        if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
+          await window.HlmHedgeManager.refreshRealState(paneSymbol(pane));
+        }
         setStatus("REAL Entry Amend abgebrochen — Preis unverändert", "info");
         return;
       }
@@ -10243,6 +10259,9 @@
           : "REAL Entry Amend: " + (rea.reason || rea.error || "fehlgeschlagen"),
         rea.ok ? "ok" : "error"
       );
+      if (!rea.ok && (wsBody.chart_rollback || rea.revert_price)) {
+        await refreshOverlaysVisible();
+      }
       applyWorkspace(wsBody);
       await refreshOverlaysVisible();
       if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {

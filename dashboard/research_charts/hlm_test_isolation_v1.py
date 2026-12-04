@@ -50,16 +50,19 @@ def apply_hlm_test_isolation(monkeypatch, root: Path) -> dict[str, Path]:
     preview = root / "hlm_live_preview_v1"
     real_exec = root / "hlm_live_real_exec_v1"
     audit = root / "hlm_live_real_audit_v1"
+    drag_audit = root / "hlm_entry_drag_audit_v1"
     sim = root / "hlm_sim_prod_v1"
-    for p in (ud, preview, real_exec, audit, sim, sim / "sim_lab"):
+    for p in (ud, preview, real_exec, audit, drag_audit, sim, sim / "sim_lab"):
         p.mkdir(parents=True, exist_ok=True)
 
     monkeypatch.setenv("HLM_TEST_ISOLATION_ROOT", str(root))
     monkeypatch.setenv("HLM_TEST_ISOLATION_ACTIVE", "1")
+    monkeypatch.setenv("HLM_FORBID_LIVE_EXCHANGE_WRITES", "1")
     monkeypatch.setenv("HLM_DEV_USER_DATA_DIR", str(ud))
     monkeypatch.setenv("HLM_LIVE_PREVIEW_DATA_DIR", str(preview))
     monkeypatch.setenv("HLM_LIVE_REAL_EXEC_DATA_DIR", str(real_exec))
     monkeypatch.setenv("HLM_LIVE_REAL_AUDIT_DIR", str(audit))
+    monkeypatch.setenv("HLM_ENTRY_DRAG_AUDIT_DIR", str(drag_audit))
     monkeypatch.setenv("HLM_SIM_USER_DATA_DIR", str(sim))
     monkeypatch.delenv("HLM_LIVE_REAL_WRITES", raising=False)
     monkeypatch.delenv("HLM_LIVE_USER_REAL_ARMED", raising=False)

@@ -3,10 +3,24 @@
 from __future__ import annotations
 
 import json
+import os
 from decimal import Decimal
 from unittest.mock import MagicMock
 
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def _clear_exchange_write_forbid(monkeypatch):
+    for key in (
+        "HLM_FORBID_LIVE_EXCHANGE_WRITES",
+        "HLM_AUDIT_READ_ONLY",
+        "HLM_DIAGNOSTIC_READ_ONLY",
+        "HLM_IN_PROCESS_DIAGNOSTIC",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    if os.environ.get("PYTEST_CURRENT_TEST") and os.environ.get("HLM_TEST_ISOLATION_ACTIVE") == "1":
+        monkeypatch.setenv("HLM_TEST_ALLOW_EXCHANGE_MOCK", "1")
 
 from fixed_cycle_hedge_bot.order_manager import BybitOrderManager
 from research_charts.hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
@@ -73,18 +87,19 @@ def test_amend_transport_price_only(monkeypatch):
 def _safe_entry_amend_prices(monkeypatch):
     import time
 
-    from research_charts.hlm_live_price_snapshot_v1 import LivePriceSnapshot
+    from research_charts.hlm_limit_amend_quotes_v1 import LimitAmendQuoteSnapshot
 
-    snap = LivePriceSnapshot(
+    quotes = LimitAmendQuoteSnapshot(
         symbol="DOGEUSDT",
+        best_bid=Decimal("0.054"),
+        best_ask=Decimal("0.057"),
         last_price=Decimal("0.055"),
-        mark_price=Decimal("0.055"),
         source="test",
         fetched_at=time.time(),
     )
     monkeypatch.setattr(
-        "research_charts.hlm_live_entry_amend_v1.fetch_live_price_snapshot",
-        lambda sym: snap,
+        "research_charts.hlm_live_entry_amend_v1.fetch_limit_amend_quote_snapshot",
+        lambda sym, order_manager=None, max_age_sec=2.0: quotes,
     )
     monkeypatch.setattr(
         "research_charts.hlm_live_order_terminal_v1.resolve_order_terminal",

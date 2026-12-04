@@ -10,8 +10,10 @@ from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
 from .hlm_live_entry_dedup_v1 import matching_setup_open_orders
 from .hlm_live_order_terminal_v1 import _norm_status
 from .hlm_live_pending_entry_v1 import pending_entry_session_active
-from .hlm_live_trigger_guard_v1 import trigger_block_for_last_price
-from .hlm_live_price_snapshot_v1 import fetch_live_price_snapshot
+from .hlm_limit_amend_quotes_v1 import (
+    assess_limit_amend_immediate_execution,
+    fetch_limit_amend_quote_snapshot,
+)
 from .hlm_order_ownership_v1 import filter_setup_orders
 
 
@@ -44,6 +46,16 @@ def resolve_entry_open_order(
     return matched[0] if matched else None
 
 
+def _confirmed_entry_revert_price(session: dict[str, Any], open_row: dict[str, Any] | None) -> str | None:
+    row = (session.get("order_map") or {}).get(LIVE_ENTRY_REF) or {}
+    for src in (row.get("confirmed_limit_price"), session.get("entry_limit_price_exchange")):
+        if src not in (None, ""):
+            return str(src)
+    if open_row and open_row.get("price") not in (None, ""):
+        return str(open_row.get("price"))
+    return None
+
+
 def entry_amend_preflight(
     *,
     symbol: str,
@@ -52,6 +64,7 @@ def entry_amend_preflight(
     open_orders: list[dict[str, Any]] | None,
     new_price_raw: Decimal,
     last_price: Decimal | None = None,
+    order_manager: Any | None = None,
 ) -> dict[str, Any]:
     sym = symbol.upper()
     if session.get("entry_cancelled"):
@@ -80,25 +93,31 @@ def entry_amend_preflight(
 
     px = round_trade_price(sym, new_price_raw)
     if px <= 0:
-        return {"ok": False, "blocked": True, "reason": "invalid_limit_price"}
-
-    prices = fetch_live_price_snapshot(sym)
-    if last_price is not None:
-        prices.last_price = last_price
-    would_cross = trigger_block_for_last_price(
-        trigger_price=px,
-        trigger_direction="up",
-        trigger_by="LastPrice",
-        prices=prices,
-    )
-    if would_cross and would_cross.get("blocked"):
         return {
             "ok": False,
             "blocked": True,
-            "reason": "limit_would_execute_immediately",
-            "confirm_required": True,
-            **would_cross,
+            "reason": "invalid_limit_price",
+            "revert_price": _confirmed_entry_revert_price(session, open_row),
         }
+
+    revert_price = _confirmed_entry_revert_price(session, open_row)
+    quotes = fetch_limit_amend_quote_snapshot(sym, order_manager=order_manager)
+    if last_price is not None and quotes.last_price is None:
+        quotes.last_price = last_price
+    side = str(open_row.get("side") or "Buy")
+    cross = assess_limit_amend_immediate_execution(side=side, rounded_price=px, quotes=quotes)
+    if not cross.get("ok"):
+        out = {
+            "ok": False,
+            "blocked": bool(cross.get("blocked", True)),
+            "reason": cross.get("reason"),
+            "revert_price": revert_price,
+            "quote_snapshot": cross.get("quote_snapshot"),
+        }
+        if cross.get("confirm_required"):
+            out["confirm_required"] = True
+            out.update({k: cross[k] for k in ("immediate_rule", "best_ask", "best_bid") if k in cross})
+        return out
 
     oid = str(open_row.get("orderId") or "").strip()
     if not oid:
@@ -111,6 +130,8 @@ def entry_amend_preflight(
         "order_link_id": open_row.get("orderLinkId"),
         "leaves_qty": format(leaves, "f"),
         "order_status": open_row.get("orderStatus"),
+        "quote_snapshot": cross.get("quote_snapshot"),
+        "revert_price": revert_price,
     }
 
 

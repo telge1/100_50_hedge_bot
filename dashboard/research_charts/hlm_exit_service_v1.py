@@ -279,6 +279,12 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                 "hlm": st,
                 **workspace.snapshot(),
             }
+        from .hlm_manual_sim_lab_v1 import load_bundle
+
+        bundle_before = load_bundle(symbol=sym, hedge_setup_id=setup_id)
+        old_prepared_px = None
+        if bundle_before and bundle_before.pending_entry:
+            old_prepared_px = bundle_before.pending_entry.get("limit_price")
         try:
             from .hlm_prepared_entry_drag_v1 import prepared_entry_limit_drag
 
@@ -290,8 +296,32 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                 "hlm": st,
                 **workspace.snapshot(),
             }
+        from .hlm_entry_drag_audit_v1 import audit_drag_release
+        from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
+        from .hlm_live_store_v1 import live_setup_id_from_hedge
+        ped = (drag_out.get("prepared_entry_drag") or {}) if drag_out.get("success") else {}
+        audit_drag_release(
+            symbol=sym,
+            hedge_setup_id=setup_id,
+            live_setup_id=live_setup_id_from_hedge(setup_id),
+            overlay_id=oid,
+            overlay_role="long_limit_prepared",
+            handler="prepared_entry_limit_drag",
+            old_confirmed_price=old_prepared_px,
+            requested_price=price,
+            prepared_out=drag_out,
+            preflight={"confirm_required": drag_out.get("confirm_required"), "reason": drag_out.get("reason")},
+            success=bool(drag_out.get("success")),
+            actual_exchange_writes=int(drag_out.get("actual_exchange_writes") or drag_out.get("exchange_writes") or 0),
+            confirmed_exchange_price=ped.get("limit_price") if ped else old_prepared_px,
+            error=str(drag_out.get("error") or "") or None,
+        )
         snap = workspace.snapshot()
+        if drag_out.get("chart_rollback"):
+            snap["chart_rollback"] = True
+            snap["revert_price"] = drag_out.get("revert_price")
         if drag_out.get("confirm_required"):
+            snap["chart_rollback"] = True
             return {**snap, **drag_out}
         return {**snap, **drag_out}
 
@@ -304,7 +334,12 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                 **workspace.snapshot(),
             }
         real_entry: dict | None = None
+        sid = None
+        old_confirmed = None
+        preflight: dict | None = None
         try:
+            from .hlm_entry_drag_audit_v1 import audit_drag_release
+            from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
             from .hlm_live_store_v1 import live_setup_id_from_hedge
             from .hlm_live_pending_entry_v1 import pending_entry_session_active
             from .hlm_live_real_session_v1 import real_session_active
@@ -313,6 +348,8 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
 
             sid = live_setup_id_from_hedge(setup_id)
             sess_doc = load_real_session(sym, sid) or {}
+            om_row = (sess_doc.get("order_map") or {}).get(LIVE_ENTRY_REF) or {}
+            old_confirmed = om_row.get("confirmed_limit_price") or sess_doc.get("entry_limit_price_exchange")
             if real_session_active(sym, sid) or pending_entry_session_active(sess_doc):
                 real_entry = live_real_entry_amend(
                     {
@@ -322,11 +359,39 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                         "user_confirmed_immediate": body.get("user_confirmed_immediate") is True,
                     }
                 )
+                preflight = (real_entry or {}).get("preflight") if isinstance(real_entry, dict) else None
+                audit_drag_release(
+                    symbol=sym,
+                    hedge_setup_id=setup_id,
+                    live_setup_id=sid,
+                    overlay_id=oid,
+                    overlay_role="long_limit_real",
+                    handler="live_real_entry_amend",
+                    old_confirmed_price=old_confirmed,
+                    requested_price=price,
+                    preflight=preflight or {},
+                    real_entry=real_entry or {},
+                    quote_snapshot=(preflight or {}).get("quote_snapshot") if preflight else None,
+                    order_id=(real_entry or {}).get("order_id") or om_row.get("order_id"),
+                    success=bool(real_entry and real_entry.get("ok")),
+                    actual_exchange_writes=int((real_entry or {}).get("actual_exchange_writes") or 0),
+                    confirmed_exchange_price=(real_entry or {}).get("price") if real_entry and real_entry.get("ok") else old_confirmed,
+                    error=(
+                        str((real_entry or {}).get("reason") or (real_entry or {}).get("error") or "")
+                        or None
+                    ),
+                )
         except Exception:
             real_entry = {"ok": False, "error": "real_entry_amend_hook_failed"}
         snap = workspace.snapshot()
         if real_entry is not None:
             snap = {**snap, "real_entry_amend": real_entry}
+            if real_entry.get("revert_price") or not real_entry.get("ok"):
+                snap["chart_rollback"] = bool(real_entry.get("chart_rollback", not real_entry.get("ok")))
+                snap["revert_price"] = real_entry.get("revert_price") or old_confirmed
+            if real_entry.get("confirm_required"):
+                snap["chart_rollback"] = True
+                snap["revert_price"] = real_entry.get("revert_price") or old_confirmed
         return {"success": bool(real_entry and real_entry.get("ok")), **snap}
 
     if kind == "drag" and exit_kind in ("long_tp", "short_sl"):
