@@ -375,13 +375,19 @@ def live_start(body: dict[str, Any]) -> dict[str, Any]:
     preview = load_preview(sym, sid, root=preview_root())
     ws = _workspace_session_or_none()
     if preview and ws is not None:
+        from .hlm_live_finalize_v1 import FINALIZE_SYNC
+
+        sync_ok = (preview.get("sync_state") or {}).get("status") == "SYNCED"
+        fast = sync_ok and bool(body.get("user_confirmed_real_start")) and not body.get("force_full_readiness")
+        fin_mode = FINALIZE_SYNC if fast else "full"
         _finalize_preview_from_session(
             ws,
             preview,
             body,
-            mode="full",
-            fresh_for_real=True,
+            mode=fin_mode,
+            fresh_for_real=not fast,
             rebind_chart_lines=False,
+            use_exchange_cache=fast,
         )
         save_preview(preview, root=preview_root())
     validation = validate_preview_doc(preview)
@@ -417,6 +423,18 @@ def live_start(body: dict[str, Any]) -> dict[str, Any]:
     if real_execution_armed() and validation.get("ready_for_start"):
         sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
         session_out = sess.execute_start(body=body)
+        from .hlm_execution_timing_audit_v1 import append_execution_timing_audit
+
+        append_execution_timing_audit(
+            symbol=sym,
+            live_setup_id=sid,
+            operation="live_start",
+            extra={
+                "ok": bool(session_out.get("ok")),
+                "actual_exchange_writes": int(session_out.get("actual_exchange_writes") or 0),
+                "entry_submit_status": session_out.get("entry_submit_status"),
+            },
+        )
         if session_out.get("ok"):
             return start_real_success_payload(symbol=sym, setup_id=sid, session=session_out)
         return {
@@ -478,7 +496,81 @@ def live_real_line_cancel(body: dict[str, Any]) -> dict[str, Any]:
     if not ref:
         raise HlmHedgeValidationError("live_line_ref required")
     sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
-    return sess.cancel_line_order(live_line_ref=ref)
+    out = sess.cancel_line_order(live_line_ref=ref)
+    from .hlm_execution_timing_audit_v1 import append_execution_timing_audit
+
+    append_execution_timing_audit(
+        symbol=sym,
+        live_setup_id=sid,
+        operation="live_real_line_cancel",
+        extra={
+            "ok": bool((out or {}).get("ok")),
+            "released": bool((out or {}).get("released")),
+            "actual_exchange_writes": int((out or {}).get("actual_exchange_writes") or 0),
+        },
+    )
+    return out
+
+
+def _live_real_state_light(sym: str, sid: str, *, pending_bind: bool = False) -> dict[str, Any]:
+    from .hlm_live_entry_coordination_v1 import build_entry_coordination_state
+    from .hlm_live_real_session_v1 import real_session_active
+    from .hlm_live_real_store_v1 import load_real_session
+    from .hlm_live_pending_entry_v1 import (
+        pending_entry_display_payload,
+        pending_entry_session_active,
+        sync_pending_entry_order_binding,
+    )
+
+    doc = load_real_session(sym, sid)
+    preview_for_bind = None
+    try:
+        from .hlm_live_store_v1 import load_preview
+
+        preview_for_bind = load_preview(sym, sid, root=preview_root())
+    except Exception:
+        preview_for_bind = None
+    open_rows: list[dict[str, Any]] = []
+    if pending_bind and doc and pending_entry_session_active(doc):
+        try:
+            from .hlm_bybit_readonly_v1 import fetch_open_orders
+
+            bundle = fetch_open_orders(sym)
+            if isinstance(bundle, dict) and bundle.get("ok"):
+                open_rows = list(bundle.get("orders") or [])
+                sync_pending_entry_order_binding(
+                    doc,
+                    symbol=sym,
+                    live_setup_id=sid,
+                    open_orders=open_rows,
+                    preview=preview_for_bind,
+                )
+        except Exception:
+            pass
+    pending = pending_entry_session_active(doc)
+    out: dict[str, Any] = {
+        "ok": True,
+        "symbol": sym,
+        "live_setup_id": sid,
+        "real_session_active": real_session_active(sym, sid),
+        "actual_exchange_writes": 0,
+        "light": True,
+        "state_mode": "light",
+        "exchange_snapshot_stale": True,
+        "pending_entry_session_active": pending,
+        "hlm_session_owned": bool(doc and (doc.get("real_session_active") or pending)),
+        "entry_coordination": build_entry_coordination_state(doc),
+    }
+    if doc:
+        out["session"] = doc
+        out["pending_entry_display"] = pending_entry_display_payload(
+            doc,
+            preview=preview_for_bind,
+            open_orders=open_rows or None,
+            symbol=sym,
+            live_setup_id=sid,
+        )
+    return out
 
 
 def live_real_state(body: dict[str, Any]) -> dict[str, Any]:
@@ -486,46 +578,78 @@ def live_real_state(body: dict[str, Any]) -> dict[str, Any]:
     from .hlm_live_real_session_v1 import HlmLiveRealSession, real_session_active
     from .hlm_live_real_store_v1 import load_real_session
     from .hlm_live_real_worker_bridge_v1 import process_real_worker_tick
+    from .hlm_live_state_coalesce_v1 import begin_full_state, end_full_state, full_state_inflight
 
     require_live_preview_enabled()
     sym = str(body.get("symbol") or "").upper()
     sid = resolve_live_setup_id(body, sym)
     from .hlm_live_entry_coordination_v1 import build_entry_coordination_state
 
+    want_full = bool(
+        body.get("full_state")
+        or body.get("reconcile")
+        or body.get("state_mode") == "full"
+    )
+    want_light = bool(
+        body.get("light_amend_refresh")
+        or body.get("ui_poll")
+        or body.get("state_mode") == "light"
+        or not want_full
+    )
+    if want_light and not want_full:
+        return _live_real_state_light(
+            sym,
+            sid,
+            pending_bind=bool(body.get("pending_bind")),
+        )
+    if full_state_inflight(sym, sid):
+        light = _live_real_state_light(sym, sid)
+        light["full_state_inflight"] = True
+        light["exchange_snapshot_stale"] = True
+        return light
+    if not begin_full_state(sym, sid):
+        light = _live_real_state_light(sym, sid)
+        light["full_state_inflight"] = True
+        return light
+    try:
+        return _live_real_state_full(
+            body,
+            sym=sym,
+            sid=sid,
+            fetch_open_orders=fetch_open_orders,
+            fetch_positions=fetch_positions,
+            load_real_session=load_real_session,
+            real_session_active=real_session_active,
+            build_entry_coordination_state=build_entry_coordination_state,
+            process_real_worker_tick=process_real_worker_tick,
+            HlmLiveRealSession=HlmLiveRealSession,
+        )
+    finally:
+        end_full_state(sym, sid)
+
+
+def _live_real_state_full(
+    body: dict[str, Any],
+    *,
+    sym: str,
+    sid: str,
+    fetch_open_orders: Any,
+    fetch_positions: Any,
+    load_real_session: Any,
+    real_session_active: Any,
+    build_entry_coordination_state: Any,
+    process_real_worker_tick: Any,
+    HlmLiveRealSession: Any,
+) -> dict[str, Any]:
     out: dict[str, Any] = {
         "ok": True,
         "symbol": sym,
         "live_setup_id": sid,
         "real_session_active": real_session_active(sym, sid),
         "actual_exchange_writes": 0,
+        "state_mode": "full",
+        "exchange_snapshot_stale": False,
     }
-    if body.get("light_amend_refresh"):
-        doc = load_real_session(sym, sid)
-        pending = False
-        preview_for_bind = None
-        try:
-            from .hlm_live_store_v1 import load_preview
-
-            preview_for_bind = load_preview(sym, sid, root=preview_root())
-        except Exception:
-            preview_for_bind = None
-        from .hlm_live_pending_entry_v1 import pending_entry_display_payload, pending_entry_session_active
-
-        if doc:
-            pending = pending_entry_session_active(doc)
-            out["session"] = doc
-            out["pending_entry_display"] = pending_entry_display_payload(
-                doc,
-                preview=preview_for_bind,
-                open_orders=None,
-                symbol=sym,
-                live_setup_id=sid,
-            )
-        out["pending_entry_session_active"] = pending
-        out["hlm_session_owned"] = bool(doc and (doc.get("real_session_active") or pending))
-        out["entry_coordination"] = build_entry_coordination_state(doc)
-        out["light"] = True
-        return out
     try:
         out["positions"] = fetch_positions(sym)
     except Exception:

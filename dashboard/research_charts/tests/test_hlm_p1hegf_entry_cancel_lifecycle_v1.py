@@ -286,7 +286,7 @@ def test_b_real_line_cancel_single_exchange_write(p1hegf_env):
     assert om.stats["cancel"] == 1
     assert not om._open
     assert out.get("terminal", {}).get("terminal_confirmed") or out.get("terminal_confirmed")
-    live_real_state({"symbol": "DOGEUSDT"})
+    live_real_state({"symbol": "DOGEUSDT", "full_state": True, "reconcile": True})
     kinds = _overlay_kinds(ws, "DOGEUSDT")
     assert "long_limit_real" not in kinds
 
@@ -296,7 +296,7 @@ def test_c_external_cancel_reconcile_clears_overlay(p1hegf_env):
     _real_start(ws, om)
     assert om._open
     om._mark_cancelled(str(om._open[0]["orderId"]))
-    state = live_real_state({"symbol": "DOGEUSDT"})
+    state = live_real_state({"symbol": "DOGEUSDT", "full_state": True, "reconcile": True})
     assert state.get("entry_lifecycle_reconcile") or state.get("pending_entry_reconcile")
     assert "long_limit_real" not in _overlay_kinds(ws, "DOGEUSDT")
     sid = state.get("live_setup_id") or f"{p1hegf_env['setup']}-live"
@@ -323,7 +323,7 @@ def test_e_partial_fill_then_cancel_keeps_position_path(p1hegf_env):
         {"symbol": "DOGEUSDT", "live_line_ref": LIVE_ENTRY_REF, "user_confirmed_immediate": True}
     )
     assert not om._open
-    state = live_real_state({"symbol": "DOGEUSDT"})
+    state = live_real_state({"symbol": "DOGEUSDT", "full_state": True, "reconcile": True})
     assert state.get("positions") is not None or state.get("entry_lifecycle_reconcile") or state.get(
         "pending_entry_reconcile"
     )
@@ -369,7 +369,7 @@ def test_g_three_entry_cancel_cycles_without_manual_cleanup(p1hegf_env):
         live_real_line_cancel(
             {"symbol": "DOGEUSDT", "live_line_ref": LIVE_ENTRY_REF, "user_confirmed_immediate": True}
         )
-        live_real_state({"symbol": "DOGEUSDT"})
+        live_real_state({"symbol": "DOGEUSDT", "full_state": True, "reconcile": True})
         doc = load_real_session("DOGEUSDT", sid)
         if doc and pending_entry_session_active(doc):
             from research_charts.hlm_live_entry_terminal_reconcile_v1 import reconcile_entry_lifecycle_session

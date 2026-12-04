@@ -189,13 +189,32 @@ class HlmLiveRealSession:
             ensure_symbol_guard_env_defaults()
             prior = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
             self._order_map = dict(prior.get("order_map") or {})
-            snap = self.reconcile_exchange_snapshot()
-            open_rows = []
+            open_rows: list[dict[str, Any]] = []
+            om = None
             try:
                 om = self.executor._om_or_load()
                 open_rows = list(om.fetch_open_orders(self.symbol, category="linear") or [])
             except Exception:
                 open_rows = list((self.preview.get("exchange_snapshot_ref") or {}).get("open_orders") or [])
+            force_snap = bool((body or {}).get("force_exchange_snapshot"))
+            ref_snap = self.preview.get("exchange_snapshot_ref") or {}
+            if not force_snap and ref_snap.get("variant") and (ref_snap.get("positions") or ref_snap.get("open_orders")):
+                if open_rows and not ref_snap.get("open_orders"):
+                    ref_snap = {**ref_snap, "open_orders": open_rows}
+                q0 = Decimal(str((self.preview.get("strategy") or {}).get("planned_long_qty") or "0"))
+                snap = exchange_snapshot_for_preview(
+                    self.preview,
+                    {"exchange_snapshot": ref_snap, "readiness_variant": ref_snap.get("variant") or "A"},
+                )
+            else:
+                snap = self.reconcile_exchange_snapshot()
+                if not open_rows:
+                    try:
+                        if om is None:
+                            om = self.executor._om_or_load()
+                        open_rows = list(om.fetch_open_orders(self.symbol, category="linear") or [])
+                    except Exception:
+                        open_rows = list((self.preview.get("exchange_snapshot_ref") or {}).get("open_orders") or [])
             dedup = assess_entry_start_dedup(
                 prior,
                 setup_id=self.live_setup_id,
@@ -379,13 +398,28 @@ class HlmLiveRealSession:
                 from .hlm_live_pending_entry_v1 import sync_pending_entry_order_binding
 
                 rebound = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or doc
-                sync_pending_entry_order_binding(
+                bind_orders = list(open_rows or [])
+                if not bind_orders:
+                    try:
+                        if om is None:
+                            om = self.executor._om_or_load()
+                        bind_orders = list(om.fetch_open_orders(self.symbol, category="linear") or [])
+                    except Exception:
+                        bind_orders = []
+                bind_out = sync_pending_entry_order_binding(
                     rebound,
                     symbol=self.symbol,
                     live_setup_id=self.live_setup_id,
-                    open_orders=None,
+                    open_orders=bind_orders,
                     preview=self.preview,
                 )
+                if (
+                    bind_out.get("updated")
+                    and rebound.get("entry_submit_status") == "UNKNOWN_RECONCILIATION_REQUIRED"
+                ):
+                    rebound["entry_submit_status"] = "EXCHANGE_ACCEPTED"
+                    save_real_session(rebound, root=self.exec_root)
+                    entry_submit_status = "EXCHANGE_ACCEPTED"
                 self._order_map = dict(rebound.get("order_map") or self._order_map)
             self.preview["real_session_active"] = session_live
             self.preview["pending_entry_session_active"] = pending_live
@@ -978,6 +1012,7 @@ class HlmLiveRealSession:
                 fresh_doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
                 self._order_map = dict(fresh_doc.get("order_map") or {})
                 self._persist()
+                timing_payload = timing.to_dict() if timing is not None else None
                 self._audit(
                     "line_delete_cancel",
                     setup_id=self.base_setup_id,
@@ -986,6 +1021,7 @@ class HlmLiveRealSession:
                     order_link_id=link,
                     cancellation=cancel_out,
                     terminal_outcome=outcome,
+                    entry_cancel_timing=timing_payload,
                 )
                 from .hlm_live_entry_coordination_v1 import build_entry_coordination_state
                 from .hlm_live_pending_entry_v1 import pending_entry_session_active

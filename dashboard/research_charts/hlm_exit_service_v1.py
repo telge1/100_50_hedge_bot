@@ -413,6 +413,18 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                     ),
                     timing=(real_entry or {}).get("timing") if isinstance(real_entry, dict) else None,
                 )
+                from .hlm_execution_timing_audit_v1 import append_execution_timing_audit
+
+                append_execution_timing_audit(
+                    symbol=sym,
+                    live_setup_id=sid,
+                    operation="real_entry_amend_drag",
+                    extra={
+                        "ok": bool(real_entry and real_entry.get("ok")),
+                        "actual_exchange_writes": int((real_entry or {}).get("actual_exchange_writes") or 0),
+                        "overlay_id": oid,
+                    },
+                )
         except Exception:
             real_entry = {"ok": False, "error": "real_entry_amend_hook_failed"}
         snap = _timed_workspace_snapshot(workspace)

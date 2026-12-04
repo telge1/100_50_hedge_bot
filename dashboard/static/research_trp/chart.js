@@ -8847,6 +8847,32 @@
         kind: hlmExitKind(rec.payload),
       };
     },
+    countHlmExitKind: function (kind) {
+      const want = String(kind || "");
+      let n = 0;
+      overlayRegistry.forEach(function (rec) {
+        if (rec && rec.payload && hlmExitKind(rec.payload) === want) n += 1;
+      });
+      return n;
+    },
+    purgeHlmExitKind: function (kind, generation) {
+      const want = String(kind || "");
+      const ids = [];
+      overlayRegistry.forEach(function (rec, id) {
+        if (!rec || !rec.payload || hlmExitKind(rec.payload) !== want) return;
+        const gen = rec.payload.metadata && rec.payload.metadata.entry_order_link_generation;
+        if (generation != null && gen != null && Number(gen) !== Number(generation)) return;
+        if (generation == null) {
+          ids.push(id);
+          return;
+        }
+        ids.push(id);
+      });
+      ids.forEach(function (id) {
+        removeOverlay(id);
+      });
+      return ids.length;
+    },
     simulateHlmExitDragRelease: function (overlayId, newPrice) {
       const oid = String(overlayId || "");
       const rec = overlayRegistry.get(oid);

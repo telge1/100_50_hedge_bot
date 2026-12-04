@@ -3605,19 +3605,26 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         body: dict[str, Any] = Body(default_factory=dict),
     ):
         from .hlm_live_gate_v1 import HlmLivePreviewDisabled
+        from .hlm_http_request_timing_v1 import http_request_timing_scope
         from .hlm_live_service_v1 import live_start
 
+        corr = str(body.get("correlation_id") or body.get("symbol") or "")
         try:
-            out = live_start(body)
-            exchange_ok = bool(out.get("ok")) and (
-                bool(out.get("real_session_active")) or bool(out.get("pending_entry_session_active"))
-            )
-            return {
-                "success": exchange_ok,
-                "http_ok": True,
-                "exchange_success": exchange_ok,
-                **out,
-            }
+            with http_request_timing_scope(
+                endpoint="POST /api/research/hlm/live/start", correlation_id=corr
+            ) as http_t:
+                out = live_start(body)
+                exchange_ok = bool(out.get("ok")) and (
+                    bool(out.get("real_session_active")) or bool(out.get("pending_entry_session_active"))
+                )
+                payload = {
+                    "success": exchange_ok,
+                    "http_ok": True,
+                    "exchange_success": exchange_ok,
+                    **out,
+                    "http_request_timing": http_t.to_dict(),
+                }
+                return payload
         except HlmLivePreviewDisabled as exc:
             return _error(403, "hlm_live_preview_disabled", str(exc))
 

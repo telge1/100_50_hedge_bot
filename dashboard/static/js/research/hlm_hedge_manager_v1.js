@@ -823,6 +823,21 @@
         }
         return body;
       }
+      const termOk =
+        (body.cancellation && body.cancellation.terminal_confirmed) ||
+        (body.terminal && body.terminal.terminal_confirmed) ||
+        body.released === true;
+      if (
+        termOk &&
+        typeof window.__researchPurgeHlmRealEntryOverlays === "function"
+      ) {
+        window.__researchPurgeHlmRealEntryOverlays(sym, {
+          order_id: (opts && opts.order_id) || body.order_id || null,
+          entry_order_link_generation:
+            (body.entry_coordination && body.entry_coordination.entry_order_link_generation) ||
+            window.__HLM_ENTRY_LINK_GENERATION,
+        });
+      }
       await afterOverlayCoordinationRefresh(body, sym);
       await refreshRealStateLight(sym);
       await refresh(sym);
@@ -1030,7 +1045,9 @@
     if (posSrc && pe.active) posSrc.textContent = "EXCHANGE_PENDING_ENTRY";
   }
 
-  var _realStateLightInFlight = null;
+  var _realStateInFlight = null;
+  var _realPollTick = 0;
+  var _realWorkerPollTimer = null;
 
   function applyRealSessionClientFlags(body) {
     if (!body) return;
@@ -1081,49 +1098,84 @@
     updateRealCancelButtonState(merged);
   }
 
-  async function refreshRealStateLight(sym) {
-    if (!livePreviewEnabled()) return null;
-    const key = sym || focusSymbol();
-    if (_realStateLightInFlight) return _realStateLightInFlight;
-    _realStateLightInFlight = sendJson("/api/research/hlm/live/real/state", "POST", {
+  function realStatePostBody(sym, opts) {
+    opts = opts || {};
+    const key = String(sym || focusSymbol()).toUpperCase();
+    if (opts.full) {
+      return {
+        symbol: key,
+        full_state: true,
+        state_mode: "full",
+        worker_tick: opts.worker_tick !== false,
+      };
+    }
+    return {
       symbol: key,
+      ui_poll: true,
       light_amend_refresh: true,
+      state_mode: "light",
       worker_tick: false,
-    }).finally(function () {
-      _realStateLightInFlight = null;
-    });
-    const body = await _realStateLightInFlight;
+      pending_bind: opts.pending_bind === true,
+    };
+  }
+
+  async function refreshRealState(sym, opts) {
+    if (!livePreviewEnabled()) return null;
+    opts = opts || {};
+    if (_realStateInFlight) return _realStateInFlight;
+    const key = String(sym || focusSymbol()).toUpperCase();
+    _realStateInFlight = sendJson("/api/research/hlm/live/real/state", "POST", realStatePostBody(key, opts)).finally(
+      function () {
+        _realStateInFlight = null;
+      }
+    );
+    const body = await _realStateInFlight;
     if (body && body.ok) {
       applyRealSessionClientFlags(body);
+      if (body.state_mode === "full" || body.full_state) {
+        renderRealConfirmedOrders(body);
+      }
       renderPendingRealEntry(body);
+      const be = body.combined_be;
+      if (be && be.price != null && $("hlmLiveStatusText") && !body.pending_entry_session_active) {
+        $("hlmLiveStatusText").textContent =
+          "REAL · BE " + be.price + (body.hedge_close_25_fill_confirmed ? " · close25✓" : "");
+      }
+      if (
+        body.pending_entry_session_active &&
+        !opts.skip_overlay_refresh &&
+        typeof window.__researchRefreshOverlays === "function"
+      ) {
+        await window.__researchRefreshOverlays(key);
+      }
     }
     return body;
   }
 
-  async function refreshRealState(sym) {
-    if (!livePreviewEnabled()) return;
-    const body = await sendJson("/api/research/hlm/live/real/state", "POST", { symbol: sym || focusSymbol() });
-    if (body && body.ok) {
-      applyRealSessionClientFlags(body);
-      renderRealConfirmedOrders(body);
-      renderPendingRealEntry(body);
-      const be = body.combined_be;
-      if (be && be.price != null && $("hlmLiveStatusText") && !body.pending_entry_session_active) {
-        $("hlmLiveStatusText").textContent = "REAL · BE " + be.price + (body.hedge_close_25_fill_confirmed ? " · close25✓" : "");
-      }
-      if (body.pending_entry_session_active && typeof window.__researchRefreshOverlays === "function") {
-        await window.__researchRefreshOverlays(sym || focusSymbol());
-      }
-    }
-    return body;
+  async function refreshRealStateLight(sym, opts) {
+    return refreshRealState(sym, Object.assign({ full: false }, opts || {}, { skip_overlay_refresh: true }));
   }
 
   function ensureRealPoll(sym) {
     if (_realPollTimer) clearInterval(_realPollTimer);
+    if (_realWorkerPollTimer) clearInterval(_realWorkerPollTimer);
     if (!window.__HLM_REAL_SESSION_ACTIVE && !window.__HLM_PENDING_ENTRY_SESSION) return;
+    const s = sym || focusSymbol();
+    _realPollTick = 0;
     _realPollTimer = setInterval(function () {
-      refreshRealState(sym || focusSymbol());
-    }, 3000);
+      _realPollTick += 1;
+      const pendingBind = window.__HLM_PENDING_ENTRY_SESSION === true && _realPollTick % 3 === 0;
+      if (_realPollTick % 8 === 0 && window.__HLM_REAL_SESSION_ACTIVE) {
+        void refreshRealState(s, { full: true, worker_tick: false, skip_overlay_refresh: true });
+        return;
+      }
+      void refreshRealStateLight(s, { pending_bind: pendingBind });
+    }, 5000);
+    if (window.__HLM_REAL_SESSION_ACTIVE) {
+      _realWorkerPollTimer = setInterval(function () {
+        void refreshRealState(s, { full: true, worker_tick: true, skip_overlay_refresh: true });
+      }, 20000);
+    }
   }
 
   function renderMockConfirmedOrders(payload) {

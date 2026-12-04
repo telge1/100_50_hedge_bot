@@ -3584,6 +3584,51 @@
 
   window.__researchBumpHlmOverlayFetch = bumpHlmOverlayFetchGeneration;
 
+  function purgeHlmRealEntryOverlays(symbol, opts) {
+    opts = opts || {};
+    const sym = String(symbol || "").toUpperCase();
+    const wantOid = opts.order_id ? String(opts.order_id) : "";
+    const wantGen = opts.entry_order_link_generation;
+    bumpHlmOverlayFetchGeneration(sym);
+    panesForSymbol(sym).forEach(function (pane) {
+      const chart = api(pane);
+      if (chart && chart.purgeHlmExitKind) {
+        try {
+          chart.purgeHlmExitKind("long_limit_real", wantGen != null ? wantGen : null);
+        } catch (e) {
+          /* parent still syncs payloads below */
+        }
+      }
+      const prev = pane.pendingOverlays || [];
+      const next = prev.filter(function (o) {
+        if (!o) return false;
+        const kind = hlmOverlayExitKind(o);
+        if (kind === "long_limit_prepared" && wantGen != null) {
+          const pg = o.metadata && o.metadata.entry_order_link_generation;
+          if (pg != null && Number(pg) === Number(wantGen)) return false;
+        }
+        if (kind !== "long_limit_real") return true;
+        const meta = o.metadata || {};
+        const og = meta.entry_order_link_generation;
+        if (wantGen != null && og != null && Number(og) !== Number(wantGen)) return true;
+        if (wantOid && String(meta.order_id || meta.exchange_order_id || "") !== wantOid) return true;
+        if (!wantOid && wantGen == null) return false;
+        return false;
+      });
+      syncOverlays(pane, next);
+    });
+    if (typeof window.__researchApplyHlmEntryCoordination === "function") {
+      window.__researchApplyHlmEntryCoordination({
+        pending_entry_session_active: false,
+        real_session_active: false,
+        entry_coordination_active: false,
+        entry_order_link_generation: wantGen,
+      });
+    }
+  }
+
+  window.__researchPurgeHlmRealEntryOverlays = purgeHlmRealEntryOverlays;
+
   function applyOptimisticHlinePlacement(symbol, price) {
     state._hlineOptSeq = (state._hlineOptSeq || 0) + 1;
     const drawingId = "d-opt-" + Date.now() + "-" + state._hlineOptSeq;
