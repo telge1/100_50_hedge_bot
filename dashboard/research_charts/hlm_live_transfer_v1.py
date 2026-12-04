@@ -127,7 +127,11 @@ def prepare_live_preview(
     limit_px = body.get("limit_price")
 
     lines_raw = collect_sim_hlines(session, sym)
-    if not lines_raw:
+    from .hlm_live_entry_preparation_v1 import PREP_ENTRY_ONLY, resolve_preparation_mode
+    from .hlm_live_preview_sync_v1 import SYNC_SYNCED, apply_sync_state, assess_preview_sync, build_action_lines_from_chart
+
+    prep_mode = resolve_preparation_mode(body, chart_hedge_line_count=len(lines_raw))
+    if prep_mode != PREP_ENTRY_ONLY and not lines_raw:
         raise HlmHedgeValidationError("no hedge action hlines for symbol")
 
     initial_long_tp_price = None
@@ -136,11 +140,12 @@ def prepare_live_preview(
             initial_long_tp_price = format(round_trade_price(sym, Decimal(str(row["price"]))), "f")
             break
 
-    from .hlm_live_preview_sync_v1 import build_action_lines_from_chart
-
-    action_lines = build_action_lines_from_chart(session, symbol=sym, existing_preview=existing)
-    if not action_lines:
-        raise HlmHedgeValidationError("no hedge action hlines for symbol")
+    if prep_mode == PREP_ENTRY_ONLY:
+        action_lines: list[dict[str, Any]] = []
+    else:
+        action_lines = build_action_lines_from_chart(session, symbol=sym, existing_preview=existing)
+        if not action_lines:
+            raise HlmHedgeValidationError("no hedge action hlines for symbol")
 
     rev = 1
     if existing:
@@ -176,6 +181,7 @@ def prepare_live_preview(
             "planned_long_qty": format(planned_qty, "f"),
             "entry_type": entry_type,
             "limit_price": str(limit_px) if limit_px is not None else None,
+            "preparation_mode": prep_mode,
             "max_hedge_pct": 50,
             "initial_long_tp_price": initial_long_tp_price,
             "exit_phase": "initial" if initial_long_tp_price else "dynamic",

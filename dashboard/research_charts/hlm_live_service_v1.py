@@ -44,31 +44,22 @@ def resolve_live_setup_id(body: dict[str, Any], symbol: str) -> str:
 
 
 def validate_preview_doc(preview: dict[str, Any] | None, *, symbol: str | None = None) -> dict[str, Any]:
+    from .hlm_live_entry_preparation_v1 import (
+        is_entry_only_preview,
+        preparation_mode_from_preview,
+        validate_entry_config,
+        validate_hedge_config,
+        validation_labels,
+    )
+
     if not preview:
         return {"valid": False, "reasons": ["no_preview"], "ready_for_start": False}
-    reasons: list[str] = []
-    sym = str(preview.get("symbol") or "")
-    if not sym:
-        reasons.append("missing_symbol")
-    strat = preview.get("strategy") or {}
-    try:
-        q = Decimal(str(strat.get("planned_long_qty") or "0"))
-        if q <= 0:
-            reasons.append("invalid_planned_long_qty")
-    except (InvalidOperation, ValueError):
-        reasons.append("invalid_planned_long_qty")
-    lines = preview.get("action_lines") or []
-    if not lines:
-        reasons.append("no_action_lines")
-    for line in lines:
-        if not line.get("live_line_ref") or not line.get("sim_drawing_id"):
-            reasons.append("incomplete_line_ref")
-            break
-    if preview.get("status") != "PREVIEW":
-        reasons.append("status_not_preview")
-    if not preview.get("execution_locked"):
-        reasons.append("execution_not_locked")
-    structural_valid = not reasons and preview.get("live_armed") is False
+    entry_valid, entry_reasons = validate_entry_config(preview)
+    hedge_valid, hedge_reasons = validate_hedge_config(preview)
+    reasons = list(entry_reasons)
+    if not is_entry_only_preview(preview):
+        reasons.extend(hedge_reasons)
+    structural_valid = entry_valid and hedge_valid
     exchange_blockers = list(preview.get("exchange_blockers") or [])
     policy_blockers = list(preview.get("policy_blockers") or [])
     real_arm_blockers = list(preview.get("real_arm_blockers") or [])
@@ -85,21 +76,32 @@ def validate_preview_doc(preview: dict[str, Any] | None, *, symbol: str | None =
     if sync_st == "STALE":
         if "PREVIEW_SIM_SYNC_STALE" not in exchange_blockers:
             exchange_blockers = list(exchange_blockers) + ["PREVIEW_SIM_SYNC_STALE"]
-    elif sync_st in (None, "") and preview.get("action_lines"):
+    elif sync_st in (None, "") and preview.get("action_lines") and not is_entry_only_preview(preview):
         if "PREVIEW_SIM_SYNC_UNCHECKED" not in exchange_blockers:
             exchange_blockers = list(exchange_blockers) + ["PREVIEW_SIM_SYNC_UNCHECKED"]
 
-    ready_for_start = (
-        structural_valid
+    entry_ready = (
+        entry_valid
         and sync_st == "SYNCED"
         and not exchange_blockers
         and not policy_blockers
         and real_execution_armed()
     )
+    ready_for_start = entry_ready and (hedge_valid or is_entry_only_preview(preview))
+    labels = validation_labels()
+    display_reasons = [labels.get(r, r) for r in entry_reasons + ([] if is_entry_only_preview(preview) else hedge_reasons)]
     return {
         "valid": structural_valid,
         "structural_valid": structural_valid,
+        "entry_valid": entry_valid,
+        "hedge_valid": hedge_valid,
+        "entry_only": is_entry_only_preview(preview),
+        "preparation_mode": preparation_mode_from_preview(preview),
+        "entry_reasons": entry_reasons,
+        "hedge_reasons": hedge_reasons,
         "reasons": reasons,
+        "display_reasons": display_reasons,
+        "entry_ready": entry_ready,
         "safety_blockers": safety_blockers,
         "exchange_blockers": exchange_blockers,
         "policy_blockers": policy_blockers,
@@ -145,7 +147,7 @@ def live_prepare(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     if preview:
         from .hlm_live_preview_sync_v1 import apply_prepare_strategy_to_preview, rebind_preview_action_lines_from_chart
 
-        strategy_changed = apply_prepare_strategy_to_preview(preview, body)
+        strategy_changed = apply_prepare_strategy_to_preview(preview, body, session=session)
         lines_changed = rebind_preview_action_lines_from_chart(session, preview, symbol=str(preview.get("symbol") or ""))
         if out.get("idempotent") or strategy_changed or lines_changed:
             _finalize_preview_from_session(session, preview, body, mode="full")
@@ -382,6 +384,16 @@ def live_start(body: dict[str, Any]) -> dict[str, Any]:
         return start_real_blocked_payload(
             symbol=sym, setup_id=sid, preview_valid=validation["valid"], plan=plan
         ) | {"gate_error": str(exc)}
+    from .hlm_live_entry_preparation_v1 import entry_only_start_confirmed, is_entry_only_preview
+
+    if preview and is_entry_only_preview(preview) and not entry_only_start_confirmed(body):
+        return start_real_blocked_payload(
+            symbol=sym, setup_id=sid, preview_valid=bool(validation.get("entry_valid")), plan=plan
+        ) | {
+            "reason": "entry_only_hedge_confirm_required",
+            "validation": validation,
+            "sync_state": (preview or {}).get("sync_state"),
+        }
     if not validation.get("ready_for_start"):
         return start_real_blocked_payload(
             symbol=sym, setup_id=sid, preview_valid=bool(validation.get("valid")), plan=plan

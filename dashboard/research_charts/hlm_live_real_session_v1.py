@@ -170,6 +170,15 @@ class HlmLiveRealSession:
                 "reason": "user_confirm_required",
                 "actual_exchange_writes": 0,
             }
+        from .hlm_live_entry_preparation_v1 import entry_only_start_confirmed, is_entry_only_preview
+
+        if is_entry_only_preview(self.preview) and not entry_only_start_confirmed(body):
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": "entry_only_hedge_confirm_required",
+                "actual_exchange_writes": 0,
+            }
         with serialized_setup(self.symbol, self.live_setup_id):
             from fixed_cycle_hedge_bot.hlm_symbol_execution_guard_v1 import write_guard_symbol
 
@@ -403,6 +412,15 @@ class HlmLiveRealSession:
     def activate_deferred_orders(self, *, body: dict[str, Any] | None = None) -> dict[str, Any]:
         if not real_execution_armed():
             return {"ok": False, "blocked": True, "reason": "real_execution_locked", "actual_exchange_writes": 0}
+        from .hlm_live_entry_preparation_v1 import hedge_auto_placement_allowed
+
+        if not hedge_auto_placement_allowed(self.preview):
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": "hedge_not_configured",
+                "actual_exchange_writes": 0,
+            }
         with serialized_setup(self.symbol, self.live_setup_id):
             self.reconcile_exchange_snapshot()
             doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}

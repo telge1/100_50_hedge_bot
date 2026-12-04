@@ -75,7 +75,23 @@ def _fingerprint_action_lines(lines: list[dict[str, Any]], *, symbol: str) -> li
 
 def rebind_preview_action_lines_from_chart(session: Any, preview: dict[str, Any], *, symbol: str) -> bool:
     """Sync preview action_lines from chart; bump revision when they change."""
+    from .hlm_live_entry_preparation_v1 import is_entry_only_preview
+
     sym = symbol.upper()
+    if is_entry_only_preview(preview):
+        if list(preview.get("action_lines") or []):
+            preview["action_lines"] = []
+            preview["revision"] = int(preview.get("revision") or 0) + 1
+            preview["exchange_writes"] = 0
+            strat = preview.get("strategy") or {}
+            try:
+                q0 = Decimal(str(strat.get("planned_long_qty") or "0"))
+            except Exception:
+                q0 = Decimal("0")
+            if q0 > 0:
+                preview["order_plan"] = build_order_plan_rows(action_lines=[], planned_long_qty=q0)
+            return True
+        return False
     new_lines = build_action_lines_from_chart(session, symbol=sym, existing_preview=preview)
     old_fp = _fingerprint_action_lines(list(preview.get("action_lines") or []), symbol=sym)
     new_fp = _fingerprint_action_lines(new_lines, symbol=sym)
@@ -126,11 +142,25 @@ def prepare_strategy_differs(preview: dict[str, Any], body: dict[str, Any]) -> b
     return False
 
 
-def apply_prepare_strategy_to_preview(preview: dict[str, Any], body: dict[str, Any]) -> bool:
+def apply_prepare_strategy_to_preview(
+    preview: dict[str, Any],
+    body: dict[str, Any],
+    *,
+    session: Any | None = None,
+) -> bool:
     """Apply entry qty/type/limit from prepare body; returns True if preview strategy changed."""
+    from .hlm_live_entry_preparation_v1 import resolve_preparation_mode
+    from .hlm_live_transfer_v1 import collect_sim_hlines
+
     want = strategy_fields_from_prepare_body(body, existing=preview)
     strat = dict(preview.get("strategy") or {})
     changed = False
+    sym = str(preview.get("symbol") or "").upper()
+    if session is not None:
+        mode = resolve_preparation_mode(body, chart_hedge_line_count=len(collect_sim_hlines(session, sym)))
+        if str(strat.get("preparation_mode") or "") != mode:
+            strat["preparation_mode"] = mode
+            changed = True
     if want.get("planned_long_qty") is not None and str(strat.get("planned_long_qty") or "") != str(want["planned_long_qty"]):
         strat["planned_long_qty"] = str(want["planned_long_qty"])
         changed = True
@@ -202,9 +232,26 @@ def preview_action_line_fingerprint(preview: dict[str, Any]) -> list[dict[str, A
 
 def assess_preview_sync(session: Any, preview: dict[str, Any], *, symbol: str) -> dict[str, Any]:
     """Compare preview action_lines to current SIM hedge hlines."""
+    from .hlm_live_entry_preparation_v1 import is_entry_only_preview
+
     sym = symbol.upper()
     sim_lines = sim_action_line_fingerprint(session, sym)
     prev_lines = preview_action_line_fingerprint(preview)
+    if is_entry_only_preview(preview):
+        reasons_eo: list[str] = []
+        if prev_lines:
+            reasons_eo.append("entry_only_preview_has_stale_action_lines")
+        status_eo = SYNC_SYNCED if not reasons_eo else SYNC_STALE
+        return {
+            "status": status_eo,
+            "reasons": reasons_eo,
+            "checked_at": _utc(),
+            "sim_fingerprint": sim_lines,
+            "preview_fingerprint": prev_lines,
+            "missing_sim_drawing_ids": [],
+            "chart_only_sim_drawing_ids": [r["sim_drawing_id"] for r in sim_lines if r.get("sim_drawing_id")],
+            "entry_only_sync": True,
+        }
     reasons: list[str] = []
     sim_by_id = {r["sim_drawing_id"]: r for r in sim_lines if r["sim_drawing_id"]}
     sim_by_action: dict[str, list[dict[str, Any]]] = {}

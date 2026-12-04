@@ -368,9 +368,16 @@
                         <div class="hlm-pnl-grid">
                             <span>Geplante Long-Menge</span><span id="hlmLivePlannedQty" class="hlm-pnl-val">—</span>
                             <span>Readiness</span><span id="hlmLiveReadiness" class="hlm-pnl-val">—</span>
-                            <span>Preview gültig</span><span id="hlmLiveValid" class="hlm-pnl-val">—</span>
+                            <span>Entry gültig</span><span id="hlmLiveEntryValid" class="hlm-pnl-val">—</span>
+                            <span>Hedge gültig</span><span id="hlmLiveHedgeValid" class="hlm-pnl-val">—</span>
+                            <span>Modus</span><span id="hlmLivePrepMode" class="hlm-pnl-val">—</span>
+                            <span>Preview gesamt</span><span id="hlmLiveValid" class="hlm-pnl-val">—</span>
+                            <span>Validierung</span><span id="hlmLiveValidationReasons" class="hlm-pnl-val hlm-muted">—</span>
                             <span>Blocker</span><span id="hlmLiveBlockers" class="hlm-pnl-val hlm-muted">—</span>
                         </div>
+                        <p id="hlmLiveEntryOnlyWarn" class="hlm-muted hlm-section-hint" hidden>
+                            ACHTUNG: Keine automatische Hedge-Absicherung konfiguriert. START nur nach persönlicher Bestätigung.
+                        </p>
                         <div class="hlm-quick-grid hlm-sim-actions">
                             <button type="button" id="hlmLivePrepareBtn">LIVE-Setup übernehmen</button>
                             <button type="button" id="hlmLiveValidateBtn">LIVE-Setup prüfen</button>

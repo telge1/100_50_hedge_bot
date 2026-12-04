@@ -1004,8 +1004,30 @@
         " · variant " +
         (prev.readiness.variant || "—");
     }
+    const ev = $("hlmLiveEntryValid");
+    if (ev) ev.textContent = val.entry_valid === true ? "JA" : val.entry_valid === false ? "NEIN" : "—";
+    const hv = $("hlmLiveHedgeValid");
+    if (hv) {
+      if (val.entry_only === true) hv.textContent = "n/v (Entry-only)";
+      else hv.textContent = val.hedge_valid === true ? "JA" : val.hedge_valid === false ? "NEIN" : "—";
+    }
+    const pm = $("hlmLivePrepMode");
+    if (pm) {
+      const mode = val.preparation_mode || (prev && prev.strategy && prev.strategy.preparation_mode) || "—";
+      pm.textContent = mode === "entry_only" ? "Entry-only" : mode === "full_hedge" ? "Full hedge" : mode;
+    }
     const vv = $("hlmLiveValid");
     if (vv) vv.textContent = val.valid ? "JA" : "NEIN";
+    const vr = $("hlmLiveValidationReasons");
+    if (vr) {
+      const dr = (val.display_reasons && val.display_reasons.length && val.display_reasons) || [];
+      const er = val.entry_reasons || [];
+      const hr = val.entry_only ? [] : val.hedge_reasons || [];
+      const all = dr.length ? dr : [].concat(er, hr);
+      vr.textContent = all.length ? all.join(" · ") : "—";
+    }
+    const eow = $("hlmLiveEntryOnlyWarn");
+    if (eow) eow.hidden = !(val.entry_only === true || (prev && prev.strategy && prev.strategy.preparation_mode === "entry_only"));
     const bl = $("hlmLiveBlockers");
     if (bl) {
       const parts = [];
@@ -1030,14 +1052,17 @@
       window.__HLM_LIVE_PREVIEW_ACTIVE = true;
       window.__HLM_LIVE_LAST_PREVIEW = prev;
     }
+    window.__HLM_LIVE_LAST_VALIDATION = val;
     const startBtn = $("hlmLiveStartBtn");
     if (startBtn) {
       const allowed = hlmLiveStartButtonEnabled(val);
       startBtn.disabled = !allowed;
       startBtn.title = allowed
-        ? "START REAL — ausdrückliche Orderausführung"
-        : val.ready_for_start === false && val.structural_valid
-          ? "Struktur OK — Exchange/Policy/REAL-Arm prüfen"
+        ? val.entry_only
+          ? "START REAL Entry-only — keine Hedge-Absicherung"
+          : "START REAL — ausdrückliche Orderausführung"
+        : val.ready_for_start === false && val.entry_valid
+          ? "Entry OK — Exchange/Policy/REAL-Arm oder Sync prüfen"
           : "REAL gesperrt — HLM_LIVE_USER_REAL_ARMED + HLM_LIVE_REAL_WRITES";
       startBtn.textContent = allowed ? "START REAL TRADING" : "START REAL TRADING 🔒";
     }
@@ -1097,6 +1122,9 @@
       const entryType = strat.entry_type || "Market";
       const limitPx = strat.limit_price || "—";
       const q0 = strat.planned_long_qty || "—";
+      const entryOnly =
+        strat.preparation_mode === "entry_only" ||
+        (window.__HLM_LIVE_LAST_VALIDATION && window.__HLM_LIVE_LAST_VALIDATION.entry_only === true);
       let confirmMsg =
         "START REAL TRADING — echte Bybit-Orders.\n\n" +
         sym +
@@ -1109,7 +1137,22 @@
       if (String(entryType).toLowerCase() === "limit") {
         confirmMsg += " @ " + limitPx;
       }
+      if (entryOnly) {
+        confirmMsg +=
+          "\n\nACHTUNG: Keine automatische Hedge-Absicherung konfiguriert.\n" +
+          "Es werden nur Entry-Orders vorbereitet — keine Hedge-Linien.";
+      }
       confirmMsg += "\n\nFortfahren?";
+      if (entryOnly) {
+        if (
+          !window.confirm(
+            "Entry-only REAL START — keine Hedge-Absicherung.\n\nFortfahren?"
+          )
+        ) {
+          return;
+        }
+        payload.user_confirmed_entry_only_no_hedge = true;
+      }
       if (variant === "B") {
         if (!window.confirm("Bestehende Long-Position auf Bybit explizit übernehmen (Variant B)?")) {
           return;
