@@ -411,7 +411,7 @@ def live_status_payload() -> dict[str, Any]:
         "real_start_allowed": real_start_allowed,
         "exchange_writes": 0,
         "actual_exchange_writes": 0,
-        "status_tag": "HLM_P1GD_FAILED_ENTRY_RECOVERY_DEDUP_PASS",
+        "status_tag": "HLM_P1H_DEPLOYED_BROWSER_PENDING",
         "canonical_execution_preflight": canon,
     }
 
