@@ -219,7 +219,21 @@ def append_hlm_exit_overlays(overlays: list[dict[str, Any]], symbol: str, worksp
     st = hlm_status(workspace, symbol=sym)
     mode = str(st.get("mode") or "")
     if manual_lab_ssot(bundle) or mode in ("MANUAL_LAB_PREPARED", "MANUAL_LAB"):
-        return base + build_manual_lab_chart_overlays(st)
+        from .hlm_live_pending_entry_v1 import hlm_symbol_session_owned
+        from .hlm_live_real_store_v1 import load_real_session
+        from .hlm_live_store_v1 import live_setup_id_from_hedge
+
+        lab_overlays = build_manual_lab_chart_overlays(st)
+        if setup:
+            sid = live_setup_id_from_hedge(setup)
+            sess = load_real_session(sym, sid) or {}
+            if hlm_symbol_session_owned(sess):
+                lab_overlays = [
+                    o
+                    for o in lab_overlays
+                    if str((o.get("metadata") or {}).get("hlm_exit_kind") or "") != "long_limit_prepared"
+                ]
+        return base + lab_overlays
     if mode == "DRAFT" and not st.get("simulation"):
         return base
     st = sync_exit_levels(st)
@@ -227,6 +241,21 @@ def append_hlm_exit_overlays(overlays: list[dict[str, Any]], symbol: str, worksp
     if extra:
         return base + extra
     return base
+
+
+def _timed_workspace_snapshot(workspace: Any) -> dict[str, Any]:
+    import time
+
+    from .hlm_http_request_timing_v1 import current_http_timing
+
+    t0 = time.monotonic()
+    snap = workspace.snapshot()
+    ms = (time.monotonic() - t0) * 1000.0
+    ht = current_http_timing()
+    if ht is not None:
+        ht.marks["workspace_snapshot_ms"] = round(ms, 2)
+        ht.mark("workspace_snapshot_done")
+    return snap
 
 
 def _parse_exit_overlay_id(overlay_id: str) -> tuple[str, str] | None:
@@ -386,9 +415,16 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                 )
         except Exception:
             real_entry = {"ok": False, "error": "real_entry_amend_hook_failed"}
-        snap = workspace.snapshot()
+        snap = _timed_workspace_snapshot(workspace)
         if real_entry is not None:
             snap = {**snap, "real_entry_amend": real_entry}
+            from .hlm_http_request_timing_v1 import current_http_timing
+
+            ht = current_http_timing()
+            if ht is not None:
+                snap["http_request_timing"] = ht.to_dict()
+            if real_entry.get("timing"):
+                snap["entry_amend_timing"] = real_entry.get("timing")
             if real_entry.get("revert_price") or not real_entry.get("ok"):
                 snap["chart_rollback"] = bool(real_entry.get("chart_rollback", not real_entry.get("ok")))
                 snap["revert_price"] = real_entry.get("revert_price") or old_confirmed

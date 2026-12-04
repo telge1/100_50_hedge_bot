@@ -100,3 +100,19 @@ def rebuild_order_preparation(
         "start_plan": preview["start_plan"],
         "exchange_writes": 0,
     }
+
+
+def patch_preview_limit_price_after_amend(preview: dict[str, Any], *, limit_price: str) -> dict[str, Any]:
+    """Hot-path limit amend: persist confirmed entry price without full order-prep rebuild."""
+    assert_live_execution_locked()
+    strat = dict(preview.get("strategy") or {})
+    strat["limit_price"] = str(limit_price)
+    preview["strategy"] = strat
+    preview["revision"] = int(preview.get("revision") or 0) + 1
+    for row in preview.get("action_lines") or []:
+        if str(row.get("live_line_ref") or "") == "live-entry" or str(row.get("hedge_action") or "") == "main_long_open":
+            row["limit_price"] = str(limit_price)
+    ref = preview.get("exchange_snapshot_ref")
+    if isinstance(ref, dict):
+        preview["exchange_snapshot_ref"] = dict(ref)
+    return {"ok": True, "patched": True, "limit_price": str(limit_price), "exchange_writes": 0}

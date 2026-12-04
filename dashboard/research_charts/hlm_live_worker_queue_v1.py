@@ -24,8 +24,23 @@ def lock_for(symbol: str, live_setup_id: str) -> threading.Lock:
 
 @contextmanager
 def serialized_setup(symbol: str, live_setup_id: str) -> Iterator[None]:
+    import time
+
+    from .hlm_entry_amend_timing_v1 import current_timing
+    from .hlm_http_request_timing_v1 import current_http_timing
+
     lock = lock_for(symbol, live_setup_id)
+    wait_t0 = time.monotonic()
     lock.acquire()
+    wait_ms = (time.monotonic() - wait_t0) * 1000.0
+    amend_timing = current_timing()
+    if amend_timing is not None:
+        amend_timing.marks["setup_lock_wait_ms"] = round(wait_ms, 2)
+        amend_timing.mark("lock_acquired")
+    http_timing = current_http_timing()
+    if http_timing is not None:
+        http_timing.marks["serialized_setup_lock_wait_ms"] = round(wait_ms, 2)
+        http_timing.mark("serialized_setup_lock_acquired")
     try:
         yield
     finally:

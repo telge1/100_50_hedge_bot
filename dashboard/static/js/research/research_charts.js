@@ -2989,6 +2989,60 @@
     return api(pane);
   }
 
+  function applyHlmEntryCoordinationToWindow(coord) {
+    if (!coord || typeof coord !== "object") return;
+    window.__HLM_PENDING_ENTRY_SESSION = coord.pending_entry_session_active === true;
+    window.__HLM_REAL_SESSION_ACTIVE = coord.real_session_active === true;
+    window.__HLM_ENTRY_COORDINATION_ACTIVE = coord.entry_coordination_active === true;
+    window.__HLM_ENTRY_AMEND_INFLIGHT = coord.entry_amend_inflight === true;
+    window.__HLM_ENTRY_SUBMIT_INFLIGHT = coord.entry_submit_inflight === true;
+    if (coord.entry_order_link_generation != null) {
+      window.__HLM_ENTRY_LINK_GENERATION = coord.entry_order_link_generation;
+    }
+    if (coord.entry_coordination_revision != null) {
+      window.__HLM_ENTRY_COORDINATION_REVISION = coord.entry_coordination_revision;
+    }
+  }
+
+  function buildHlmEntryCoordinationFromWindow() {
+    return {
+      entry_order_link_generation: window.__HLM_ENTRY_LINK_GENERATION,
+      entry_coordination_revision: window.__HLM_ENTRY_COORDINATION_REVISION,
+      pending_entry_session_active: window.__HLM_PENDING_ENTRY_SESSION === true,
+      real_session_active: window.__HLM_REAL_SESSION_ACTIVE === true,
+      entry_coordination_active: window.__HLM_ENTRY_COORDINATION_ACTIVE === true,
+      entry_amend_inflight: window.__HLM_ENTRY_AMEND_INFLIGHT === true,
+      entry_submit_inflight: window.__HLM_ENTRY_SUBMIT_INFLIGHT === true,
+    };
+  }
+
+  function syncHlmEntryCoordinationToPanes(coord) {
+    const c = coord || buildHlmEntryCoordinationFromWindow();
+    visibleIds().forEach(function (pid) {
+      const pane = state.panes[pid];
+      const win = pane && pane.iframe && pane.iframe.contentWindow;
+      if (!win) return;
+      win.__HLM_PENDING_ENTRY_SESSION = c.pending_entry_session_active === true;
+      win.__HLM_REAL_SESSION_ACTIVE = c.real_session_active === true;
+      win.__HLM_ENTRY_COORDINATION_ACTIVE = c.entry_coordination_active === true;
+      win.__HLM_ENTRY_AMEND_INFLIGHT = c.entry_amend_inflight === true;
+      win.__HLM_ENTRY_SUBMIT_INFLIGHT = c.entry_submit_inflight === true;
+      if (c.entry_order_link_generation != null) {
+        win.__HLM_ENTRY_LINK_GENERATION = c.entry_order_link_generation;
+      }
+      if (c.entry_coordination_revision != null) {
+        win.__HLM_ENTRY_COORDINATION_REVISION = c.entry_coordination_revision;
+      }
+    });
+  }
+
+  function researchApplyHlmEntryCoordination(coord) {
+    applyHlmEntryCoordinationToWindow(coord);
+    syncHlmEntryCoordinationToPanes(coord);
+  }
+
+  window.__researchApplyHlmEntryCoordination = researchApplyHlmEntryCoordination;
+
   function attachBridge(pane) {
     const win = pane.iframe && pane.iframe.contentWindow;
     if (!win) return;
@@ -2996,6 +3050,7 @@
       typeof window.__RESEARCH_HLM_SIM_ENABLED === "boolean"
         ? window.__RESEARCH_HLM_SIM_ENABLED
         : true;
+    researchApplyHlmEntryCoordination(buildHlmEntryCoordinationFromWindow());
     win.bridge = {
       on_chart_ready: function () {
         pane.ready = true;
@@ -3484,6 +3539,10 @@
 
   function mergeHlmEntryOverlayExclusivity(serverMerged, previousPending, sym) {
     const base = (serverMerged || []).slice();
+    const rev = window.__HLM_ENTRY_COORDINATION_REVISION;
+    if (rev && window.__HLM_LAST_OVERLAY_COORDINATION_REVISION && rev !== window.__HLM_LAST_OVERLAY_COORDINATION_REVISION) {
+      window.__HLM_LAST_OVERLAY_COORDINATION_REVISION = rev;
+    }
     const pending =
       window.__HLM_PENDING_ENTRY_SESSION === true ||
       window.__HLM_REAL_SESSION_ACTIVE === true ||

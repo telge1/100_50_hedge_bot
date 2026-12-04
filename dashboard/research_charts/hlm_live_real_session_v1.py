@@ -10,7 +10,11 @@ from .hlm_live_conditional_prepare_v1 import prepare_main_long_open
 from .hlm_live_drawing_ref_v1 import resolve_preview_line
 from .hlm_live_exchange_snapshot_v1 import LiveExchangeSnapshot
 from .hlm_live_hedge_line_drag_sync_v1 import prepare_hedge_line_cancel_replace
-from .hlm_live_order_prepare_v1 import exchange_snapshot_for_preview, rebuild_order_preparation
+from .hlm_live_order_prepare_v1 import (
+    exchange_snapshot_for_preview,
+    patch_preview_limit_price_after_amend,
+    rebuild_order_preparation,
+)
 from .hlm_live_p6_real_gate_v1 import real_execution_armed
 from .hlm_live_real_audit_v1 import append_audit_event
 from .hlm_live_real_execution_v1 import HlmLiveRealExecutor
@@ -536,8 +540,25 @@ class HlmLiveRealSession:
                     persist_preview=True,
                     open_orders=open_rows,
                     executor=self.executor,
+                    interactive_amend=True,
                 )
-                if pre_rec.get("needs_full_reconcile"):
+                if pre_rec.get("needs_lifecycle_reconcile"):
+                    from .hlm_live_entry_terminal_reconcile_v1 import reconcile_entry_lifecycle_session
+
+                    timing.mark("lifecycle_reconcile_begin")
+                    reconcile_entry_lifecycle_session(
+                        symbol=self.symbol,
+                        live_setup_id=self.live_setup_id,
+                        session=doc,
+                        executor=self.executor,
+                        preview=self.preview,
+                        preview_root=self.preview_root,
+                        persist_preview=True,
+                        operator="hlm_entry_amend_hot_path",
+                    )
+                    timing.mark("lifecycle_reconcile_end")
+                    doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or doc
+                elif pre_rec.get("needs_full_reconcile"):
                     reconcile_pending_entry_session(
                         symbol=self.symbol,
                         live_setup_id=self.live_setup_id,
@@ -547,7 +568,22 @@ class HlmLiveRealSession:
                         preview_root=self.preview_root,
                         persist_preview=True,
                         open_orders=open_rows,
+                        interactive_amend=False,
                     )
+                if pre_rec.get("blocked") and not pre_rec.get("ok"):
+                    revert = (doc.get("order_map") or {}).get(LIVE_ENTRY_REF) or {}
+                    confirmed = revert.get("confirmed_limit_price") or doc.get("entry_limit_price_exchange")
+                    out = {
+                        "ok": False,
+                        "blocked": True,
+                        "reason": pre_rec.get("reason") or "entry_reconciliation_required",
+                        "revert_price": confirmed,
+                        "chart_rollback": True,
+                        "needs_state_refresh": True,
+                        "actual_exchange_writes": 0,
+                    }
+                    out["timing"] = timing.to_dict()
+                    return out
                 if doc.get("entry_submit_status") == "ORDER_CONFIRMED":
                     out = {
                         "ok": False,
@@ -642,11 +678,9 @@ class HlmLiveRealSession:
                         amend_out=amend_out,
                         rounded_price=rounded,
                     )
-                    strat = dict(self.preview.get("strategy") or {})
-                    strat["limit_price"] = rounded
-                    self.preview["strategy"] = strat
-                    self.preview["revision"] = int(self.preview.get("revision") or 0) + 1
-                    rebuild_order_preparation(self.preview, body=self._rebuild_body({}))
+                    timing.mark("preview_patch_begin")
+                    patch_preview_limit_price_after_amend(self.preview, limit_price=rounded)
+                    timing.mark("preview_patch_end")
                     self._order_map = dict(doc.get("order_map") or self._order_map)
                     row = dict(self._order_map.get(LIVE_ENTRY_REF) or {})
                     row["confirmed_limit_price"] = rounded

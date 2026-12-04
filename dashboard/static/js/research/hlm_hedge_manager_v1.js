@@ -929,14 +929,44 @@
 
   function applyRealSessionClientFlags(body) {
     if (!body) return;
-    window.__HLM_REAL_SESSION_ACTIVE = !!body.real_session_active;
-    window.__HLM_PENDING_ENTRY_SESSION = body.pending_entry_session_active === true;
+    const coord = body.entry_coordination || {};
     const sess = body.session || {};
-    window.__HLM_ENTRY_COORDINATION_ACTIVE = !!(
-      sess.entry_submit_inflight || sess.entry_amend_inflight
-    );
-    if (sess.entry_order_link_generation != null) {
-      window.__HLM_ENTRY_LINK_GENERATION = sess.entry_order_link_generation;
+    const merged = {
+      pending_entry_session_active:
+        coord.pending_entry_session_active != null
+          ? coord.pending_entry_session_active === true
+          : body.pending_entry_session_active === true,
+      real_session_active:
+        coord.real_session_active != null ? !!coord.real_session_active : !!body.real_session_active,
+      entry_coordination_active:
+        coord.entry_coordination_active != null
+          ? coord.entry_coordination_active === true
+          : !!(sess.entry_submit_inflight || sess.entry_amend_inflight),
+      entry_amend_inflight:
+        coord.entry_amend_inflight != null ? coord.entry_amend_inflight === true : !!sess.entry_amend_inflight,
+      entry_submit_inflight:
+        coord.entry_submit_inflight != null
+          ? coord.entry_submit_inflight === true
+          : !!sess.entry_submit_inflight,
+      entry_order_link_generation:
+        coord.entry_order_link_generation != null
+          ? coord.entry_order_link_generation
+          : sess.entry_order_link_generation,
+      entry_coordination_revision: coord.entry_coordination_revision || null,
+    };
+    window.__HLM_REAL_SESSION_ACTIVE = merged.real_session_active;
+    window.__HLM_PENDING_ENTRY_SESSION = merged.pending_entry_session_active;
+    window.__HLM_ENTRY_COORDINATION_ACTIVE = merged.entry_coordination_active;
+    window.__HLM_ENTRY_AMEND_INFLIGHT = merged.entry_amend_inflight;
+    window.__HLM_ENTRY_SUBMIT_INFLIGHT = merged.entry_submit_inflight;
+    if (merged.entry_order_link_generation != null) {
+      window.__HLM_ENTRY_LINK_GENERATION = merged.entry_order_link_generation;
+    }
+    if (merged.entry_coordination_revision) {
+      window.__HLM_ENTRY_COORDINATION_REVISION = merged.entry_coordination_revision;
+    }
+    if (typeof window.__researchApplyHlmEntryCoordination === "function") {
+      window.__researchApplyHlmEntryCoordination(merged);
     }
   }
 

@@ -190,6 +190,34 @@ def _archive_terminal_entry(session: dict[str, Any], *, mapping: dict[str, Any],
     session["entry_order_link_generation"] = used_gen + 1
 
 
+def atomic_release_mapped_entry(
+    session: dict[str, Any],
+    *,
+    preview: dict[str, Any] | None,
+    outcome: str,
+    meta: dict[str, Any],
+    mapping: dict[str, Any],
+    persist_preview: bool = False,
+    preview_root: Any = None,
+    exec_root: Path | None = None,
+) -> None:
+    """Archive order_map, terminal status, and bump generation in one coherent write."""
+    from .hlm_live_real_store_v1 import resolve_real_exec_dir, save_real_session
+    from .hlm_live_store_v1 import save_preview
+
+    _release_entry_ownership(
+        session,
+        preview=preview,
+        outcome=outcome,
+        meta=meta,
+        mapping=mapping,
+    )
+    root = exec_root or resolve_real_exec_dir()
+    save_real_session(session, root=root)
+    if persist_preview and preview is not None and preview_root is not None:
+        save_preview(preview, root=preview_root)
+
+
 def _release_entry_ownership(
     session: dict[str, Any],
     *,

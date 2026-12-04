@@ -72,7 +72,13 @@ def build_real_limit_entry_overlay(
         leaves = Decimal(str(open_row.get("leavesQty") or open_row.get("qty") or "0"))
         st = _norm_status(str(open_row.get("orderStatus") or ""))
         order_open = st != "filled" and leaves > 0
-    draggable = bool(open_row) and order_open and not session.get("entry_amend_inflight")
+    draggable = (
+        bool(pending)
+        and bool(open_row)
+        and order_open
+        and not session.get("entry_amend_inflight")
+        and pending_entry_session_active(session)
+    )
     label = f"LONG LIMIT | {qty} {coin}"
 
     map_row = (session.get("order_map") or {}).get(LIVE_ENTRY_REF) or {}

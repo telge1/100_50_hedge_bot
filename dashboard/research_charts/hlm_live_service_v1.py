@@ -490,6 +490,8 @@ def live_real_state(body: dict[str, Any]) -> dict[str, Any]:
     require_live_preview_enabled()
     sym = str(body.get("symbol") or "").upper()
     sid = resolve_live_setup_id(body, sym)
+    from .hlm_live_entry_coordination_v1 import build_entry_coordination_state
+
     out: dict[str, Any] = {
         "ok": True,
         "symbol": sym,
@@ -521,6 +523,7 @@ def live_real_state(body: dict[str, Any]) -> dict[str, Any]:
             )
         out["pending_entry_session_active"] = pending
         out["hlm_session_owned"] = bool(doc and (doc.get("real_session_active") or pending))
+        out["entry_coordination"] = build_entry_coordination_state(doc)
         out["light"] = True
         return out
     try:
@@ -647,6 +650,10 @@ def live_real_state(body: dict[str, Any]) -> dict[str, Any]:
         out["combined_be"] = tick.get("combined_be")
         out["accounting"] = tick.get("accounting")
         out["actual_exchange_writes"] = int(tick.get("actual_exchange_writes") or 0)
+    doc_final = load_real_session(sym, sid)
+    out["entry_coordination"] = build_entry_coordination_state(doc_final)
+    if doc_final and "session" not in out:
+        out["session"] = doc_final
     return out
 
 

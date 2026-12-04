@@ -2881,28 +2881,38 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         user: dict = Depends(require_auth),
         body: dict[str, Any] = Body(default_factory=dict),
     ):
-        snap = get_workspace().handle_event(body)
-        if body.get("type") == "drag":
-            from . import hlm_dev_runtime_v1 as hlm_dev
-            from .manual_long_box_orders_v1 import (
-                drawing_drag_triggers_entry_sync,
-                sync_pass,
-            )
+        from .hlm_http_request_timing_v1 import http_request_timing_scope
 
-            from .hlm_drawing_ownership_v1 import drawing_blocks_mlb_exchange_sync
+        corr = str(body.get("correlation_id") or body.get("drag_id") or body.get("overlay_id") or "") or None
+        with http_request_timing_scope(endpoint="POST /api/research/drawings/event", correlation_id=corr) as http_t:
+            http_t.mark("endpoint_entry")
+            snap = get_workspace().handle_event(body)
+            http_t.mark("handle_event_return")
+            if body.get("type") == "drag":
+                from . import hlm_dev_runtime_v1 as hlm_dev
+                from .manual_long_box_orders_v1 import (
+                    drawing_drag_triggers_entry_sync,
+                    sync_pass,
+                )
 
-            if (
-                not hlm_dev.dev_mode_enabled()
-                and drawing_drag_triggers_entry_sync(body)
-                and not drawing_blocks_mlb_exchange_sync(body)
-            ):
-                try:
-                    sync_pass(
-                        drag_mode=str(body.get("mode") or ""),
-                        overlay_id=str(body.get("overlay_id") or "") or None,
-                    )
-                except Exception:
-                    pass
+                from .hlm_drawing_ownership_v1 import drawing_blocks_mlb_exchange_sync
+
+                if (
+                    not hlm_dev.dev_mode_enabled()
+                    and drawing_drag_triggers_entry_sync(body)
+                    and not drawing_blocks_mlb_exchange_sync(body)
+                ):
+                    try:
+                        sync_pass(
+                            drag_mode=str(body.get("mode") or ""),
+                            overlay_id=str(body.get("overlay_id") or "") or None,
+                        )
+                    except Exception:
+                        pass
+            if isinstance(snap, dict):
+                snap = dict(snap)
+                snap["http_request_timing"] = http_t.to_dict()
+            http_t.mark("response_serialization")
         return snap
 
     def _hlm_dev_order_block() -> JSONResponse | None:

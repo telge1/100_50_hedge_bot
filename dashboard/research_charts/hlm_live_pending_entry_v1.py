@@ -254,6 +254,7 @@ def pending_entry_pre_amend_reconcile(
     persist_preview: bool = False,
     open_orders: list[dict[str, Any]] | None = None,
     executor: Any | None = None,
+    interactive_amend: bool = False,
 ) -> dict[str, Any]:
     """Bind + open-row status check without multi-second terminal polling."""
     from .hlm_live_entry_amend_v1 import resolve_entry_open_order
@@ -293,19 +294,34 @@ def pending_entry_pre_amend_reconcile(
     )
     if not open_row:
         out["ok"] = False
-        out["needs_full_reconcile"] = True
-        out["reason"] = "no_open_entry_row"
+        if interactive_amend:
+            out["blocked"] = True
+            out["reason"] = "no_open_entry_order_on_exchange"
+            out["needs_lifecycle_reconcile"] = True
+        else:
+            out["needs_full_reconcile"] = True
+            out["reason"] = "no_open_entry_row"
         return out
     st = _norm_status(str(open_row.get("orderStatus") or ""))
     if st == "filled":
         out["ok"] = False
-        out["needs_full_reconcile"] = True
-        out["reason"] = "entry_order_already_filled"
+        if interactive_amend:
+            out["blocked"] = True
+            out["reason"] = "entry_order_already_filled"
+            out["needs_lifecycle_reconcile"] = True
+        else:
+            out["needs_full_reconcile"] = True
+            out["reason"] = "entry_order_already_filled"
         return out
     if st in TERMINAL_STATUSES:
         out["ok"] = False
-        out["needs_full_reconcile"] = True
-        out["reason"] = "entry_order_terminal"
+        if interactive_amend:
+            out["blocked"] = True
+            out["reason"] = "entry_order_terminal"
+            out["needs_lifecycle_reconcile"] = True
+        else:
+            out["needs_full_reconcile"] = True
+            out["reason"] = "entry_order_terminal"
         return out
     out["open_row"] = open_row
     return out
@@ -321,6 +337,7 @@ def reconcile_pending_entry_session(
     preview_root: Any = None,
     persist_preview: bool = False,
     open_orders: list[dict[str, Any]] | None = None,
+    interactive_amend: bool = False,
 ) -> dict[str, Any]:
     """Read-only exchange poll; may persist session/preview when fill promotes session."""
     from .hlm_live_order_terminal_v1 import resolve_order_terminal, _norm_status
@@ -359,13 +376,14 @@ def reconcile_pending_entry_session(
     )
 
     mapped = (doc.get("order_map") or {}).get(LIVE_ENTRY_REF) or {}
+    terminal_timeout = 0.35 if interactive_amend else 4.0
     terminal = resolve_order_terminal(
         om,
         symbol=sym,
         order_id=mapped.get("order_id") or None,
         order_link_id=mapped.get("order_link_id") or None,
-        timeout=4.0,
-        poll_sec=0.25,
+        timeout=terminal_timeout,
+        poll_sec=0.12 if interactive_amend else 0.25,
     )
     out["terminal_probe"] = {
         "terminal_confirmed": terminal.get("terminal_confirmed"),
@@ -397,6 +415,43 @@ def reconcile_pending_entry_session(
         if st == "filled":
             new_status = "ORDER_CONFIRMED"
         elif st in ("cancelled", "deactivated", "rejected", "partiallyfilledcanceled"):
+            from .hlm_live_entry_terminal_reconcile_v1 import atomic_release_mapped_entry, classify_entry_terminal
+
+            open_row = None
+            for row in open_for_bind:
+                oid = str(mapped.get("order_id") or "")
+                if oid and str(row.get("orderId") or "") == oid:
+                    open_row = row
+                    break
+            outcome, meta = classify_entry_terminal(
+                history_row=None,
+                terminal_probe=terminal,
+                open_row=open_row,
+                long_qty=long_qty,
+            )
+            if outcome in ("cancelled_no_fill", "cancelled_after_partial", "rejected", "filled"):
+                mapping = dict(mapped)
+                atomic_release_mapped_entry(
+                    doc,
+                    preview=preview,
+                    outcome=outcome if outcome != "filled" else "cancelled_no_fill",
+                    meta={
+                        "order_id": meta.get("order_id") or mapping.get("order_id"),
+                        "order_link_id": meta.get("order_link_id") or mapping.get("order_link_id"),
+                        "price": meta.get("price") or mapping.get("confirmed_limit_price"),
+                        "cum_exec_qty": meta.get("cum_exec_qty"),
+                        "cancel_type": meta.get("cancel_type"),
+                    },
+                    mapping=mapping,
+                    persist_preview=persist_preview,
+                    preview_root=preview_root,
+                )
+                out["atomic_terminal_release"] = True
+                out["terminal_outcome"] = outcome
+                out["entry_submit_status"] = doc.get("entry_submit_status")
+                out["real_session_active"] = bool(doc.get("real_session_active"))
+                out["pending_entry_session_active"] = pending_entry_session_active(doc)
+                return out
             new_status = "DEFINITIVELY_REJECTED"
 
     if new_status != doc.get("entry_submit_status"):
