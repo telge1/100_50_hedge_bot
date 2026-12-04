@@ -101,7 +101,7 @@ def append_real_limit_entry_overlay(
 ) -> list[dict[str, Any]]:
     from .hlm_live_gate_v1 import live_preview_enabled
     from .hlm_live_real_store_v1 import load_real_session
-    from .hlm_live_store_v1 import load_preview, preview_root
+    from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir
     from .hlm_setup_registry_v1 import setup_id_for_symbol
 
     if not live_preview_enabled():
@@ -114,7 +114,7 @@ def append_real_limit_entry_overlay(
     sess = load_real_session(sym, live_setup_id)
     if not sess:
         return overlays
-    preview = load_preview(sym, live_setup_id, root=preview_root())
+    preview = load_preview(sym, live_setup_id, root=resolve_live_preview_dir())
     open_orders: list[dict[str, Any]] = []
     try:
         from .hlm_bybit_readonly_v1 import fetch_open_orders
