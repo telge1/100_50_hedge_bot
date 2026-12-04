@@ -3514,6 +3514,22 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         except HlmLivePreviewDisabled as exc:
             return _error(403, "hlm_live_preview_disabled", str(exc))
 
+    @router.post("/api/research/hlm/entry/drag/frontend-audit")
+    async def api_hlm_entry_drag_frontend_audit(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_entry_drag_frontend_audit_v1 import ingest_frontend_drag_audit
+
+        try:
+            return ingest_frontend_drag_audit(body)
+        except Exception as exc:
+            from .hlm_test_isolation_v1 import HlmTestProductionWriteForbidden
+
+            if isinstance(exc, HlmTestProductionWriteForbidden):
+                return _error(403, "hlm_state_write_forbidden", str(exc))
+            raise
+
     @router.post("/api/research/hlm/live/real/entry/amend")
     async def api_hlm_live_real_entry_amend(
         user: dict = Depends(require_auth),

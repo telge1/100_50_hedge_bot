@@ -76,6 +76,11 @@ def build_real_limit_entry_overlay(
     label = f"LONG LIMIT | {qty} {coin}"
 
     map_row = (session.get("order_map") or {}).get(LIVE_ENTRY_REF) or {}
+    gen = session.get("entry_order_link_generation")
+    link = str(map_row.get("order_link_id") or (open_row or {}).get("orderLinkId") or "")
+    if session.get("entry_submit_inflight") and not open_row:
+        draggable = False
+        amend_state = "SUBMITTING"
     return {
         "id": overlay_id(sid, "long_limit_real"),
         "type": "line",
@@ -94,9 +99,13 @@ def build_real_limit_entry_overlay(
             "locked": not draggable,
             "draggable": draggable,
             "exchange_order_id": str(oid or map_row.get("order_id") or ""),
+            "order_link_id": link or None,
+            "entry_order_link_generation": gen,
             "execution_status": amend_state,
             "pending_entry": pending,
             "not_live_filled": False,
+            "hit_test": draggable,
+            "drag_handler": "long_limit_real" if draggable else None,
         },
         "visible": True,
     }
@@ -143,6 +152,14 @@ def append_real_limit_entry_overlay(
             open_orders=open_orders,
             preview=preview,
         )
+    from .hlm_entry_overlay_exclusivity_v1 import strip_conflicting_entry_overlays
+
+    out = strip_conflicting_entry_overlays(
+        overlays,
+        hedge_setup_id=setup,
+        session=sess,
+        open_orders=open_orders,
+    )
     row = build_real_limit_entry_overlay(
         symbol=sym,
         setup_id=live_setup_id,
@@ -151,8 +168,16 @@ def append_real_limit_entry_overlay(
         preview=preview,
     )
     if not row:
-        return overlays
-    out = list(overlays)
-    out = [o for o in out if str(o.get("id") or "") != row["id"]]
+        return out
+    rid = str(row.get("id") or "")
+    out = [o for o in out if str(o.get("id") or "") != rid]
+    prepared_id = overlay_id(setup, "long_limit_prepared")
+    out = [o for o in out if str(o.get("id") or "") != prepared_id]
+    out = [
+        o
+        for o in out
+        if str((o.get("metadata") or {}).get("hlm_exit_kind") or "") != "long_limit_prepared"
+        or not pending_entry_session_active(sess)
+    ]
     out.append(row)
     return out

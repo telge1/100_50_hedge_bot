@@ -65,6 +65,7 @@ def entry_amend_preflight(
     new_price_raw: Decimal,
     last_price: Decimal | None = None,
     order_manager: Any | None = None,
+    quote_snapshot: Any | None = None,
 ) -> dict[str, Any]:
     sym = symbol.upper()
     if session.get("entry_cancelled"):
@@ -101,7 +102,9 @@ def entry_amend_preflight(
         }
 
     revert_price = _confirmed_entry_revert_price(session, open_row)
-    quotes = fetch_limit_amend_quote_snapshot(sym, order_manager=order_manager)
+    quotes = quote_snapshot
+    if quotes is None:
+        quotes = fetch_limit_amend_quote_snapshot(sym, order_manager=order_manager)
     if last_price is not None and quotes.last_price is None:
         quotes.last_price = last_price
     side = str(open_row.get("side") or "Buy")

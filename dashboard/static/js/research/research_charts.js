@@ -3455,6 +3455,61 @@
     return base;
   }
 
+  function hlmOverlayExitKind(o) {
+    return o && o.metadata ? String(o.metadata.hlm_exit_kind || "") : "";
+  }
+
+  function hlmOverlayFetchGeneration(sym) {
+    const s = String(sym || "").toUpperCase();
+    if (!state._hlmOverlayFetchGen) state._hlmOverlayFetchGen = {};
+    return state._hlmOverlayFetchGen[s] || 0;
+  }
+
+  function bumpHlmOverlayFetchGeneration(sym) {
+    const s = String(sym || "").toUpperCase();
+    if (!state._hlmOverlayFetchGen) state._hlmOverlayFetchGen = {};
+    state._hlmOverlayFetchGen[s] = (state._hlmOverlayFetchGen[s] || 0) + 1;
+    bumpSymbolClearGeneration(s);
+    bustInflightOverlayGetsForSymbol(s);
+    return state._hlmOverlayFetchGen[s];
+  }
+
+  async function sendHlmEntryDragFrontendAudit(row) {
+    try {
+      await sendJson("/api/research/hlm/entry/drag/frontend-audit", "POST", row || {});
+    } catch (e) {
+      /* diagnostic only */
+    }
+  }
+
+  function mergeHlmEntryOverlayExclusivity(serverMerged, previousPending, sym) {
+    const base = (serverMerged || []).slice();
+    const pending =
+      window.__HLM_PENDING_ENTRY_SESSION === true ||
+      window.__HLM_REAL_SESSION_ACTIVE === true ||
+      window.__HLM_ENTRY_COORDINATION_ACTIVE === true;
+    const hasReal = base.some(function (o) {
+      return hlmOverlayExitKind(o) === "long_limit_real";
+    });
+    const wantGen = window.__HLM_ENTRY_LINK_GENERATION;
+    const out = base.filter(function (o) {
+      const kind = hlmOverlayExitKind(o);
+      if (kind === "long_limit_prepared" && (pending || hasReal)) {
+        return false;
+      }
+      if (kind === "long_limit_real" && wantGen != null) {
+        const og = o.metadata && o.metadata.entry_order_link_generation;
+        if (og != null && Number(og) !== Number(wantGen)) {
+          return false;
+        }
+      }
+      return true;
+    });
+    return mergeOverlaysKeepingInFlightHlines(out, previousPending || []);
+  }
+
+  window.__researchBumpHlmOverlayFetch = bumpHlmOverlayFetchGeneration;
+
   function applyOptimisticHlinePlacement(symbol, price) {
     state._hlineOptSeq = (state._hlineOptSeq || 0) + 1;
     const drawingId = "d-opt-" + Date.now() + "-" + state._hlineOptSeq;
@@ -10107,6 +10162,47 @@
     }
     const isHlmExitDrag =
       data.type === "drag" && String(data.overlay_id || "").indexOf("hlm-exit:") === 0;
+    if (isHlmExitDrag && data.type === "drag") {
+      const meta = data.metadata || {};
+      const exitKind =
+        meta.hlm_exit_kind ||
+        (String(data.overlay_id || "").indexOf("long_limit_prepared") >= 0
+          ? "long_limit_prepared"
+          : String(data.overlay_id || "").indexOf("long_limit_real") >= 0
+            ? "long_limit_real"
+            : "");
+      const pendingReal =
+        window.__HLM_PENDING_ENTRY_SESSION === true ||
+        window.__HLM_REAL_SESSION_ACTIVE === true ||
+        window.__HLM_ENTRY_COORDINATION_ACTIVE === true;
+      if (exitKind === "long_limit_prepared" && pendingReal) {
+        const auditRow = {
+          symbol: data.symbol,
+          overlay_id: data.overlay_id,
+          overlay_role: exitKind,
+          phase: "release_blocked_local",
+          local_blocker: "prepared_overlay_exclusive_real_pending",
+          entry_generation: window.__HLM_ENTRY_LINK_GENERATION,
+          requested_price: data.price,
+          handler: "prepared_entry_limit_drag",
+          will_dispatch: false,
+          drag_release_ms:
+            typeof performance !== "undefined" && performance.now ? performance.now() : null,
+        };
+        void sendHlmEntryDragFrontendAudit(auditRow);
+        setStatus(
+          "Prepared-Limit gesperrt — REAL Pending Entry Linie verwenden.",
+          "error"
+        );
+        await refreshOverlaysVisible();
+        return;
+      }
+      data.client_dispatch_mono_ms =
+        typeof performance !== "undefined" && performance.now ? performance.now() : null;
+      if (exitKind === "long_limit_real") {
+        setStatus("REAL Entry Amend …", "info");
+      }
+    }
     const livePreviewDrag =
       data.type === "drag" &&
       window.__RESEARCH_HLM_LIVE_PREVIEW_ENABLED === true &&
@@ -10143,11 +10239,6 @@
         return;
       }
       setStatus("LIVE Preview Drag fehlgeschlagen — Chart-Sync", "error");
-    }
-    if (isHlmExitDrag && data.metadata && data.metadata.hlm_exit_kind === "long_limit_real") {
-      data.client_dispatch_mono_ms =
-        typeof performance !== "undefined" && performance.now ? performance.now() : null;
-      setStatus("REAL Entry Amend …", "info");
     }
     const wsBody = await sendJson("/api/research/drawings/event", "POST", data);
     if (
@@ -11415,6 +11506,7 @@
     const pane = state.panes[paneId];
     const sym = paneSymbol(pane);
     if (!sym) return;
+    const fetchGen = hlmOverlayFetchGeneration(sym);
     const body = await getJson(
       "/api/research/overlays?symbol=" + encodeURIComponent(sym) +
       "&timeframe=" + encodeURIComponent(pane.tf),
@@ -11440,7 +11532,14 @@
         exactOriginEnabledForPane(pane)
       );
     }
-    nextOverlays = mergeOverlaysKeepingInFlightHlines(nextOverlays, pane.pendingOverlays || []);
+    if (fetchGen !== hlmOverlayFetchGeneration(sym)) {
+      return;
+    }
+    nextOverlays = mergeHlmEntryOverlayExclusivity(
+      nextOverlays,
+      pane.pendingOverlays || [],
+      sym
+    );
     syncOverlays(pane, nextOverlays);
     if (
       exactOriginEnabledForPane(pane) &&
@@ -15039,6 +15138,7 @@
   window.__researchReloadVisible = reloadVisible;
   window.__researchSetStatus = setStatus;
   window.__researchHlmFocusSymbol = hlmFocusSymbol;
+  window.__researchHlmEntryDragFrontendAudit = sendHlmEntryDragFrontendAudit;
   window.__researchFormatDisplayPrice = formatDisplayPriceForSymbol;
   window.__researchFormatPriceFixed = formatPriceFixed;
   window.__researchInferPricePrecision = inferPricePrecisionFromValue;

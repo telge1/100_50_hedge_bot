@@ -45,26 +45,13 @@ def _load_order_manager():
 
 
 def _signed_get(om, path: str, params: dict[str, str]) -> dict[str, Any]:
-    import requests
-
-    recv_window = "20000"
-    sorted_params = sorted((k, str(v)) for k, v in params.items() if v is not None)
-    query_parts = [
-        f"{urllib.parse.quote(k, safe='')}={urllib.parse.quote(v, safe='')}" for k, v in sorted_params
-    ]
-    query_string = "&".join(query_parts)
-    timestamp = str(int(time.time() * 1000))
-    payload = f"{timestamp}{om.api_key}{recv_window}{query_string}".encode("utf-8")
-    signature = hmac.new(om.secret_key.encode("utf-8"), payload, hashlib.sha256).hexdigest()
-    headers = {
-        "X-BAPI-API-KEY": om.api_key,
-        "X-BAPI-TIMESTAMP": timestamp,
-        "X-BAPI-RECV-WINDOW": recv_window,
-        "X-BAPI-SIGN": signature,
-    }
-    url = f"{om.base_url.rstrip('/')}{path}"
-    resp = requests.get(url, headers=headers, params=params, timeout=(2, 10))
-    data = resp.json()
+    """Delegate to canonical OM signer (urlencode + SIGN-TYPE 2) — not hand-rolled query strings."""
+    try:
+        data = om._get(path, dict(params), timeout=10)
+    except Exception as exc:
+        return {"ok": False, "retCode": -1, "retMsg": str(exc)[:200], "result": {}}
+    if not data or not isinstance(data, dict):
+        return {"ok": False, "retCode": -1, "retMsg": "empty_response", "result": {}}
     if data.get("retCode") != 0:
         return {"ok": False, "retCode": data.get("retCode"), "retMsg": data.get("retMsg"), "result": {}}
     return {"ok": True, "result": data.get("result") or {}}
@@ -142,15 +129,39 @@ def fetch_open_orders(symbol: str) -> dict[str, Any]:
                 "positionIdx": int(info.get("positionIdx") or 0),
                 "orderStatus": str(info.get("orderStatus") or ""),
                 "orderType": str(info.get("orderType") or ""),
+                "price": info.get("price"),
                 "triggerPrice": str(info.get("triggerPrice") or ""),
                 "qty": str(info.get("qty") or ""),
                 "cumExecQty": str(info.get("cumExecQty") or ""),
                 "leavesQty": str(info.get("leavesQty") or ""),
+                "updatedTime": info.get("updatedTime"),
+                "createTime": info.get("createTime"),
                 "reduceOnly": bool(info.get("reduceOnly")),
                 "stopOrderType": str(info.get("stopOrderType") or ""),
             }
         )
     return {"ok": True, "symbol": sym, "orders": orders, "order_writes_disabled": True}
+
+
+def fetch_order_history_readonly(
+    symbol: str,
+    *,
+    order_id: str | None = None,
+    order_link_id: str | None = None,
+    limit: int = 10,
+) -> dict[str, Any]:
+    om = _load_order_manager()
+    sym = symbol.strip().upper()
+    params: dict[str, str] = {"category": "linear", "symbol": sym, "limit": str(int(limit))}
+    if order_id:
+        params["orderId"] = str(order_id)
+    elif order_link_id:
+        params["orderLinkId"] = str(order_link_id)
+    res = _signed_get(om, "/v5/order/history", params)
+    if not res.get("ok"):
+        return {**res, "symbol": sym, "order_writes_disabled": True}
+    rows = list((res.get("result") or {}).get("list") or [])
+    return {"ok": True, "symbol": sym, "orders": rows, "order_writes_disabled": True}
 
 
 def fetch_fee_rate(symbol: str) -> dict[str, Any]:

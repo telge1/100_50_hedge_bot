@@ -51,10 +51,21 @@ def append_manual_lab_prepared_overlays(
     setup = str(status.get("hedge_setup_id") or lab.get("sim_setup_id") or "")
     if not sym or not setup:
         return overlays
+    from .hlm_entry_overlay_exclusivity_v1 import entry_coordination_active
+    from .hlm_live_real_store_v1 import load_real_session
+    from .hlm_live_store_v1 import live_setup_id_from_hedge
+
     if (status.get("real_pending_entry") or {}).get("active"):
         return overlays
     if status.get("pending_entry_session_active") or status.get("real_entry_coordination_active"):
         return overlays
+    try:
+        sid = live_setup_id_from_hedge(setup)
+        sess = load_real_session(sym, sid)
+        if entry_coordination_active(sess, status=status):
+            return overlays
+    except Exception:
+        pass
     out = list(overlays)
     try:
         lpx = float(pe.get("limit_price") or pe.get("assumed_fill_price") or 0)
@@ -85,6 +96,8 @@ def append_manual_lab_prepared_overlays(
                 "draggable": True,
                 "simulation_only": True,
                 "prepared_entry": True,
+                "hit_test": True,
+                "drag_handler": "long_limit_prepared",
                 "execution_status": "PREPARED_SIM",
                 "not_live_filled": True,
             },

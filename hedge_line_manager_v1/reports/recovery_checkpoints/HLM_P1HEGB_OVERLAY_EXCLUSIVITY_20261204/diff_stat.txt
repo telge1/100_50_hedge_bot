@@ -1,0 +1,10 @@
+ dashboard/research_charts/api.py                   |  16 +++
+ dashboard/research_charts/hlm_bybit_readonly_v1.py |  51 ++++++----
+ .../research_charts/hlm_live_entry_amend_v1.py     |   5 +-
+ .../research_charts/hlm_live_entry_overlay_v1.py   |  31 +++++-
+ .../research_charts/hlm_live_real_session_v1.py    |  11 +-
+ dashboard/research_charts/hlm_sim_overlays_v1.py   |  13 +++
+ .../static/js/research/hlm_hedge_manager_v1.js     |  30 ++++--
+ dashboard/static/js/research/research_charts.js    | 112 +++++++++++++++++++--
+ dashboard/static/research_trp/chart.js             |  22 +++-
+ 9 files changed, 253 insertions(+), 38 deletions(-)

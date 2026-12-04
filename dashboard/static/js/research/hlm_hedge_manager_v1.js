@@ -927,6 +927,19 @@
 
   var _realStateLightInFlight = null;
 
+  function applyRealSessionClientFlags(body) {
+    if (!body) return;
+    window.__HLM_REAL_SESSION_ACTIVE = !!body.real_session_active;
+    window.__HLM_PENDING_ENTRY_SESSION = body.pending_entry_session_active === true;
+    const sess = body.session || {};
+    window.__HLM_ENTRY_COORDINATION_ACTIVE = !!(
+      sess.entry_submit_inflight || sess.entry_amend_inflight
+    );
+    if (sess.entry_order_link_generation != null) {
+      window.__HLM_ENTRY_LINK_GENERATION = sess.entry_order_link_generation;
+    }
+  }
+
   async function refreshRealStateLight(sym) {
     if (!livePreviewEnabled()) return null;
     const key = sym || focusSymbol();
@@ -940,8 +953,7 @@
     });
     const body = await _realStateLightInFlight;
     if (body && body.ok) {
-      window.__HLM_REAL_SESSION_ACTIVE = !!body.real_session_active;
-      window.__HLM_PENDING_ENTRY_SESSION = body.pending_entry_session_active === true;
+      applyRealSessionClientFlags(body);
       renderPendingRealEntry(body);
     }
     return body;
@@ -951,8 +963,7 @@
     if (!livePreviewEnabled()) return;
     const body = await sendJson("/api/research/hlm/live/real/state", "POST", { symbol: sym || focusSymbol() });
     if (body && body.ok) {
-      window.__HLM_REAL_SESSION_ACTIVE = !!body.real_session_active;
-      window.__HLM_PENDING_ENTRY_SESSION = body.pending_entry_session_active === true;
+      applyRealSessionClientFlags(body);
       renderRealConfirmedOrders(body);
       renderPendingRealEntry(body);
       const be = body.combined_be;
@@ -1226,6 +1237,11 @@
       }
       payload.user_confirmed_real_start = true;
       window.__HLM_REAL_SESSION_ACTIVE = false;
+      window.__HLM_PENDING_ENTRY_SESSION = false;
+      window.__HLM_ENTRY_COORDINATION_ACTIVE = true;
+      if (window.__researchBumpHlmOverlayFetch) {
+        window.__researchBumpHlmOverlayFetch(sym);
+      }
       if (window.__researchSetStatus) window.__researchSetStatus("REAL START…", "info");
       const body = await sendJson("/api/research/hlm/live/start", "POST", payload);
       const writes = body.actual_exchange_writes || 0;
@@ -1234,8 +1250,10 @@
         body.exchange_success === true ||
         (body.ok === true && (body.real_session_active === true || pendingEntry));
       if (exchangeOk && (body.real_session_active || pendingEntry)) {
-        window.__HLM_REAL_SESSION_ACTIVE = !!body.real_session_active;
-        window.__HLM_PENDING_ENTRY_SESSION = pendingEntry;
+        applyRealSessionClientFlags(body);
+        if (window.__researchBumpHlmOverlayFetch) {
+          window.__researchBumpHlmOverlayFetch(sym);
+        }
         const est = body.entry_submit_status || "";
         if (window.__researchSetStatus) {
           window.__researchSetStatus(

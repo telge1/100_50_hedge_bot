@@ -559,13 +559,18 @@ class HlmLiveRealSession:
                     out["timing"] = timing.to_dict()
                     return out
                 timing.mark("preflight_begin")
+                from .hlm_limit_amend_quotes_v1 import fetch_limit_amend_quote_snapshot
+
+                om = self.executor._om_or_load()
+                quotes = fetch_limit_amend_quote_snapshot(self.symbol, order_manager=om)
                 pre = entry_amend_preflight(
                     symbol=self.symbol,
                     setup_id=self.live_setup_id,
                     session=doc,
                     open_orders=open_rows,
                     new_price_raw=Decimal(str(new_limit_price)),
-                    order_manager=self.executor._om_or_load(),
+                    order_manager=om,
+                    quote_snapshot=quotes,
                 )
                 timing.mark("preflight_end")
                 if pre.get("confirm_required") and not user_confirmed_immediate:
@@ -653,8 +658,12 @@ class HlmLiveRealSession:
                         request_body=amend_out.get("request_body"),
                         actual_exchange_writes=writes,
                     )
+                    timing.mark("session_persist_begin")
                     save_real_session(doc, root=self.exec_root)
+                    timing.mark("session_persist_end")
+                    timing.mark("preview_persist_begin")
                     self._persist()
+                    timing.mark("preview_persist_end")
                     timing.mark("backend_response")
                     out = {
                         "ok": True,

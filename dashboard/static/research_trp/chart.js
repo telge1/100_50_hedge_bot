@@ -7367,8 +7367,28 @@
     if (hlmKind === "combined_be") return;
     if (
       hlmKind === "long_limit_prepared" &&
-      (window.__HLM_PENDING_ENTRY_SESSION === true || window.__HLM_REAL_SESSION_ACTIVE === true)
+      (window.__HLM_PENDING_ENTRY_SESSION === true ||
+        window.__HLM_REAL_SESSION_ACTIVE === true ||
+        window.__HLM_ENTRY_COORDINATION_ACTIVE === true)
     ) {
+      const sym = String(
+        (p.symbol || (window.__researchHlmFocusSymbol && window.__researchHlmFocusSymbol()) || "").toUpperCase()
+      );
+      if (typeof window.__researchHlmEntryDragFrontendAudit === "function") {
+        window.__researchHlmEntryDragFrontendAudit({
+          symbol: sym,
+          overlay_id: hit,
+          overlay_role: "long_limit_prepared",
+          phase: "pointer_down_blocked_local",
+          local_blocker: "prepared_overlay_exclusive_real_pending",
+          entry_generation: window.__HLM_ENTRY_LINK_GENERATION,
+          handler: "chart_pointer_down",
+          will_dispatch: false,
+          pointer_down_ms:
+            typeof performance !== "undefined" && performance.now ? performance.now() : null,
+          requested_price: p.price,
+        });
+      }
       return;
     }
     if (hlmKind === "long_limit_real") {
