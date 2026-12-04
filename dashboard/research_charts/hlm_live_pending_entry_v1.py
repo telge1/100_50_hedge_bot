@@ -338,6 +338,8 @@ def reconcile_pending_entry_session(
     persist_preview: bool = False,
     open_orders: list[dict[str, Any]] | None = None,
     interactive_amend: bool = False,
+    priority_ws_fill: bool = False,
+    background_periodic: bool = False,
 ) -> dict[str, Any]:
     """Read-only exchange poll; may persist session/preview when fill promotes session."""
     from .hlm_live_order_terminal_v1 import resolve_order_terminal, _norm_status
@@ -357,8 +359,27 @@ def reconcile_pending_entry_session(
         return out
 
     om = executor._om_or_load() if hasattr(executor, "_om_or_load") else executor
+
+    long_qty = Decimal("0")
+    try:
+        rec = executor.reconcile_positions(symbol=sym)
+        positions = rec.get("positions")
+        rows: list[dict[str, Any]] = []
+        if isinstance(positions, dict) and positions.get("ok"):
+            rows = list(positions.get("long") or [])
+        elif isinstance(positions, list):
+            rows = [r for r in positions if int(r.get("positionIdx") or 0) == 1]
+        for row in rows:
+            long_qty = Decimal(str(row.get("size") or row.get("qty") or "0"))
+            if long_qty > 0:
+                break
+    except Exception as exc:
+        out["position_probe_error"] = str(exc)[:120]
+    out["long_qty_probe"] = format(long_qty, "f")
+
     open_for_bind: list[dict[str, Any]] = list(open_orders or [])
-    if not open_for_bind:
+    skip_open_fetch = priority_ws_fill and long_qty > 0
+    if not open_for_bind and not skip_open_fetch:
         try:
             from .hlm_entry_amend_timing_v1 import current_timing
 
@@ -376,36 +397,45 @@ def reconcile_pending_entry_session(
     )
 
     mapped = (doc.get("order_map") or {}).get(LIVE_ENTRY_REF) or {}
-    terminal_timeout = 0.35 if interactive_amend else 4.0
-    terminal = resolve_order_terminal(
-        om,
-        symbol=sym,
-        order_id=mapped.get("order_id") or None,
-        order_link_id=mapped.get("order_link_id") or None,
-        timeout=terminal_timeout,
-        poll_sec=0.12 if interactive_amend else 0.25,
-    )
-    out["terminal_probe"] = {
-        "terminal_confirmed": terminal.get("terminal_confirmed"),
-        "status": terminal.get("status"),
-        "via": terminal.get("via"),
-    }
-
-    long_qty = Decimal("0")
-    try:
-        rec = executor.reconcile_positions(symbol=sym)
-        positions = rec.get("positions")
-        rows: list[dict[str, Any]] = []
-        if isinstance(positions, dict) and positions.get("ok"):
-            rows = list(positions.get("long") or [])
-        elif isinstance(positions, list):
-            rows = [r for r in positions if int(r.get("positionIdx") or 0) == 1]
-        for row in rows:
-            long_qty = Decimal(str(row.get("size") or row.get("qty") or "0"))
-            if long_qty > 0:
-                break
-    except Exception as exc:
-        out["position_probe_error"] = str(exc)[:120]
+    if priority_ws_fill and long_qty > 0:
+        terminal = {
+            "terminal_confirmed": True,
+            "status": "Filled",
+            "via": "ws_priority_position_probe",
+            "ok": True,
+        }
+        out["terminal_probe"] = {
+            "terminal_confirmed": True,
+            "status": "Filled",
+            "via": "ws_priority_position_probe",
+            "skipped_slow_poll": True,
+        }
+    else:
+        if priority_ws_fill:
+            terminal_timeout = 0.6
+            poll_sec = 0.12
+        elif interactive_amend:
+            terminal_timeout = 0.35
+            poll_sec = 0.12
+        elif background_periodic:
+            terminal_timeout = 1.0
+            poll_sec = 0.2
+        else:
+            terminal_timeout = 4.0
+            poll_sec = 0.25
+        terminal = resolve_order_terminal(
+            om,
+            symbol=sym,
+            order_id=mapped.get("order_id") or None,
+            order_link_id=mapped.get("order_link_id") or None,
+            timeout=terminal_timeout,
+            poll_sec=poll_sec,
+        )
+        out["terminal_probe"] = {
+            "terminal_confirmed": terminal.get("terminal_confirmed"),
+            "status": terminal.get("status"),
+            "via": terminal.get("via"),
+        }
 
     new_status: EntrySubmitStatus | None = doc.get("entry_submit_status")
     if long_qty > 0:

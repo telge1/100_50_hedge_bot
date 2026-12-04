@@ -114,10 +114,9 @@ def _patch_exchange(monkeypatch, om: _GlFakeOM) -> None:
     import research_charts.hlm_canonical_order_manager_v1 as cam
 
     loader = lambda **kwargs: om  # noqa: E731
-    cam.load_canonical_order_manager = loader  # type: ignore[assignment]
-    ro._load_order_manager = lambda: om  # type: ignore[assignment]
+    monkeypatch.setattr(ro, "_load_order_manager", lambda: om)
+    monkeypatch.setattr(cam, "load_canonical_order_manager", loader)
     monkeypatch.setattr("research_charts.hlm_live_real_execution_v1.load_canonical_order_manager", loader)
-    monkeypatch.setattr("research_charts.hlm_canonical_order_manager_v1.load_canonical_order_manager", loader)
 
     def _fetch_open_orders_e2e(symbol: str) -> dict:
         sym = str(symbol or "").upper()
@@ -139,8 +138,12 @@ def _patch_exchange(monkeypatch, om: _GlFakeOM) -> None:
             ],
         }
 
-    ro.fetch_open_orders = _fetch_open_orders_e2e  # type: ignore[assignment]
-    ro.fetch_positions = lambda symbol: {"ok": True, "long": [], "short": []}  # type: ignore[assignment]
+    monkeypatch.setattr(ro, "fetch_open_orders", _fetch_open_orders_e2e)
+    monkeypatch.setattr(
+        ro,
+        "fetch_positions",
+        lambda symbol: {"ok": True, "long": [], "short": []},
+    )
 
 
 @pytest.fixture
@@ -170,7 +173,7 @@ def p1hegl_env(monkeypatch, tmp_path):
             preview["sync_state"] = {"status": "SYNCED", "reasons": []}
         return {"ok": True, "mode": str(mode)}
 
-    fin_mod.finalize_preview_from_session = _gl_finalize  # type: ignore[assignment]
+    monkeypatch.setattr(fin_mod, "finalize_preview_from_session", _gl_finalize)
 
     om = _GlFakeOM()
     _patch_exchange(monkeypatch, om)
@@ -187,8 +190,8 @@ def p1hegl_env(monkeypatch, tmp_path):
             fetched_at=time.time(),
         )
 
-    quotes_mod.fetch_limit_amend_quote_snapshot = _quotes  # type: ignore[assignment]
-    amend_mod.fetch_limit_amend_quote_snapshot = _quotes  # type: ignore[assignment]
+    monkeypatch.setattr(quotes_mod, "fetch_limit_amend_quote_snapshot", _quotes)
+    monkeypatch.setattr(amend_mod, "fetch_limit_amend_quote_snapshot", _quotes)
 
     ws = reset_workspace_for_tests()
     return {"ws": ws, "om": om}

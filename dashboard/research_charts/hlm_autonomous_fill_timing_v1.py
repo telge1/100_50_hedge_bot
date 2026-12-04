@@ -19,10 +19,16 @@ class AutonomousFillTiming:
     live_setup_id: str
     marks_ms: dict[str, float] = field(default_factory=dict)
     meta: dict[str, Any] = field(default_factory=dict)
+    wall_utc: dict[str, str] = field(default_factory=dict)
     _t0: float = field(default_factory=time.monotonic)
 
     def mark(self, name: str) -> None:
         self.marks_ms[name] = round((time.monotonic() - self._t0) * 1000.0, 2)
+
+    def mark_wall(self, name: str) -> None:
+        from .hlm_worker_status_v1 import utc_now
+
+        self.wall_utc[name] = utc_now()
 
     def to_audit_payload(self) -> dict[str, Any]:
         ordered = sorted(self.marks_ms.keys(), key=lambda k: self.marks_ms[k])
@@ -38,6 +44,7 @@ class AutonomousFillTiming:
             "live_setup_id": self.live_setup_id,
             "marks_ms": dict(self.marks_ms),
             "spans_ms": spans,
+            "wall_utc": dict(self.wall_utc),
             "meta": dict(self.meta),
         }
 

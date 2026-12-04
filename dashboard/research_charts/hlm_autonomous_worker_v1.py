@@ -71,7 +71,21 @@ def stop_autonomous_worker() -> None:
 
 
 def _schedule_wake(symbol: str, live_setup_id: str, hint: dict[str, Any]) -> None:
-    _WAKE_QUEUE.append((symbol.upper(), live_setup_id, hint))
+    sym = symbol.upper()
+    enriched = {
+        **hint,
+        "queue_enqueued_mono": time.monotonic(),
+        "queue_enqueued_utc": utc_now(),
+    }
+    if hint.get("exec_id"):
+        _WAKE_QUEUE.appendleft((sym, live_setup_id, enriched))
+    else:
+        _WAKE_QUEUE.append((sym, live_setup_id, enriched))
+
+
+def _wake_pending_for(symbol: str, live_setup_id: str) -> bool:
+    sym = symbol.upper()
+    return any(w[0] == sym and w[1] == live_setup_id for w in _WAKE_QUEUE)
 
 
 def _on_ws_message(msg: dict[str, Any]) -> None:
@@ -101,6 +115,7 @@ def _on_ws_message(msg: dict[str, Any]) -> None:
             _QUARANTINE.append({**hint, "ts": utc_now()})
             if len(_QUARANTINE) > 200:
                 del _QUARANTINE[:50]
+        hint = {**hint, "correlation_id": f"hlm-ws-fill:{hint['symbol']}:{hint.get('exec_id') or 'none'}"}
         _schedule_wake(hint["symbol"], hint["live_setup_id"], hint)
         record_worker_wake(ws_hint=True)
     if not wakes:
@@ -168,16 +183,37 @@ def reconcile_owned_session(
     from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir
 
     sym = symbol.upper()
+    priority_ws = bool(wake_hint and wake_hint.get("exec_id"))
+    background_periodic = wake_hint is None
+    correlation = None
+    if wake_hint and wake_hint.get("correlation_id"):
+        correlation = str(wake_hint["correlation_id"])
     out: dict[str, Any] = {"ok": True, "symbol": sym, "live_setup_id": live_setup_id, "actual_exchange_writes": 0}
-    with autonomous_fill_timing_scope(symbol=sym, live_setup_id=live_setup_id) as timing:
+    with autonomous_fill_timing_scope(
+        symbol=sym, live_setup_id=live_setup_id, correlation_id=correlation
+    ) as timing:
+        timing.mark_wall("reconcile_started")
         timing.mark("worker_wake")
+        dequeue_mono = time.monotonic()
         if wake_hint:
             timing.meta["exec_id"] = wake_hint.get("exec_id")
             timing.meta["exec_time"] = wake_hint.get("exec_time")
+            timing.meta["ws_recv_ms"] = wake_hint.get("ws_recv_ms")
             if wake_hint.get("exec_time"):
-                timing.marks_ms["exchange_exec_time"] = float(wake_hint["exec_time"])
+                timing.meta["exchange_exec_time_ms"] = wake_hint.get("exec_time")
             timing.meta["ws_hint"] = True
-        with serialized_setup(sym, live_setup_id, blocking=False) as lock_acquired:
+            timing.meta["priority_ws_fill"] = priority_ws
+            enq = wake_hint.get("queue_enqueued_mono")
+            if isinstance(enq, (int, float)):
+                timing.meta["queue_wait_ms"] = round((dequeue_mono - float(enq)) * 1000.0, 2)
+                timing.mark("queue_dequeued")
+            if wake_hint.get("queue_enqueued_utc"):
+                timing.wall_utc["queue_enqueued"] = str(wake_hint["queue_enqueued_utc"])
+        timing.meta["reconcile_mode"] = (
+            "priority_ws_fill" if priority_ws else ("background_periodic" if background_periodic else "wake")
+        )
+        lock_blocking = priority_ws
+        with serialized_setup(sym, live_setup_id, blocking=lock_blocking) as lock_acquired:
             if not lock_acquired:
                 from .hlm_ws_execution_telemetry_v1 import record_reconcile_deferred
 
@@ -187,6 +223,7 @@ def reconcile_owned_session(
                 timing.mark("setup_lock_busy")
                 return out
             timing.mark("setup_lock_acquired")
+            timing.mark_wall("lock_acquired")
             rest_calls_inside_setup_lock = 0
             doc = load_real_session(sym, live_setup_id, root=exec_root) or {}
             preview_root = resolve_live_preview_dir()
@@ -195,8 +232,10 @@ def reconcile_owned_session(
             executor = sess.executor
             timing.mark("session_loaded")
 
+            promoted_long_qty = Decimal("0")
             if pending_entry_session_active(doc):
                 rest_calls_inside_setup_lock += 1
+                timing.mark_wall("rest_confirmation_start")
                 rec = reconcile_pending_entry_session(
                     symbol=sym,
                     live_setup_id=live_setup_id,
@@ -205,18 +244,27 @@ def reconcile_owned_session(
                     preview=preview,
                     preview_root=preview_root,
                     persist_preview=True,
+                    priority_ws_fill=priority_ws,
+                    background_periodic=background_periodic and not priority_ws,
                 )
+                timing.mark_wall("rest_confirmation_end")
                 out["pending_entry_reconcile"] = rec
                 out["actual_exchange_writes"] += int(rec.get("actual_exchange_writes") or 0)
                 timing.mark("pending_reconcile_done")
                 if rec.get("promoted_to_real_session"):
+                    timing.mark_wall("session_promotion")
                     from .hlm_ws_execution_telemetry_v1 import record_promotion
 
                     via = "ws_hint" if wake_hint and wake_hint.get("exec_id") else "rest_fallback"
                     record_promotion(via=via)
+                try:
+                    promoted_long_qty = Decimal(str(rec.get("long_qty_probe") or "0"))
+                except Exception:
+                    promoted_long_qty = Decimal("0")
                 doc = load_real_session(sym, live_setup_id, root=exec_root) or doc
 
-            if needs_flat_position_lifecycle_reconcile(doc):
+            skip_heavy_lifecycle = priority_ws and pending_entry_session_active(doc) is False and promoted_long_qty > 0
+            if needs_flat_position_lifecycle_reconcile(doc) and not (priority_ws and pending_entry_session_active(doc)):
                 rest_calls_inside_setup_lock += 1
                 flat = reconcile_flat_position_lifecycle_session(
                     symbol=sym,
@@ -233,23 +281,26 @@ def reconcile_owned_session(
                 timing.mark("flat_reconcile_done")
                 doc = load_real_session(sym, live_setup_id, root=exec_root) or doc
 
-            long_qty = Decimal("0")
-            try:
-                rest_calls_inside_setup_lock += 1
-                rec = executor.reconcile_positions(symbol=sym)
-                positions = rec.get("positions")
-                rows: list[dict[str, Any]] = []
-                if isinstance(positions, dict) and positions.get("ok"):
-                    rows = list(positions.get("long") or [])
-                for row in rows:
-                    long_qty = Decimal(str(row.get("size") or row.get("qty") or "0"))
-                    if long_qty > 0:
-                        break
-            except Exception as exc:
-                out["position_probe_error"] = str(exc)[:120]
+            long_qty = promoted_long_qty
+            if long_qty <= 0 and not (priority_ws and promoted_long_qty > 0):
+                try:
+                    rest_calls_inside_setup_lock += 1
+                    rec = executor.reconcile_positions(symbol=sym)
+                    positions = rec.get("positions")
+                    rows: list[dict[str, Any]] = []
+                    if isinstance(positions, dict) and positions.get("ok"):
+                        rows = list(positions.get("long") or [])
+                    for row in rows:
+                        long_qty = Decimal(str(row.get("size") or row.get("qty") or "0"))
+                        if long_qty > 0:
+                            break
+                except Exception as exc:
+                    out["position_probe_error"] = str(exc)[:120]
+            elif priority_ws and promoted_long_qty > 0:
+                timing.meta["position_probe_reused"] = True
             timing.mark("position_confirmation")
 
-            if real_session_active(sym, live_setup_id):
+            if real_session_active(sym, live_setup_id) and not skip_heavy_lifecycle:
                 tick = process_real_worker_tick(
                     symbol=sym,
                     live_setup_id=live_setup_id,
@@ -264,8 +315,11 @@ def reconcile_owned_session(
             readiness = compute_hedge_readiness_observe(preview=preview, long_qty=long_qty, symbol=sym)
             out["hedge_readiness"] = readiness
             timing.mark("hedge_readiness")
+            timing.mark_wall("hedge_readiness")
+            timing.mark_wall("state_persistence")
             timing.mark("state_persistence")
             timing.mark("setup_lock_released")
+            timing.mark_wall("lock_released")
             timing.meta["rest_calls_inside_setup_lock"] = rest_calls_inside_setup_lock
             if "setup_lock_acquired" in timing.marks_ms:
                 timing.meta["setup_lock_hold_ms"] = round(
@@ -273,6 +327,7 @@ def reconcile_owned_session(
                     2,
                 )
 
+            timing.mark_wall("audit_persisted")
             append_audit_event(
                 symbol=sym,
                 live_setup_id=live_setup_id,
@@ -283,6 +338,7 @@ def reconcile_owned_session(
                     "hedge_would_run": readiness.get("hedge_execution_would_run"),
                     "actual_exchange_writes": out["actual_exchange_writes"],
                     "observe_only": observe_only(),
+                    "audit_ts_marks_end_of_reconcile": True,
                 },
             )
     return out
@@ -313,6 +369,8 @@ def _reconcile_loop() -> None:
         for sym, sid, _doc in sessions:
             if _STOP.is_set():
                 break
+            if _wake_pending_for(sym, sid):
+                continue
             try:
                 reconcile_owned_session(sym, sid)
             except Exception as exc:
