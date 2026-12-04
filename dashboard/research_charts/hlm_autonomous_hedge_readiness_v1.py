@@ -18,12 +18,15 @@ def compute_hedge_readiness_observe(
 ) -> dict[str, Any]:
     """Diagnostic only — would hedge execution be allowed and at what size?"""
     sym = symbol.upper()
+    from .hlm_hedge_execution_gate_v1 import hedge_execution_status
+
     out: dict[str, Any] = {
         "observe_only": True,
         "symbol": sym,
         "confirmed_long_qty": format(long_qty, "f"),
         "hedge_execution_would_run": False,
         "hedge_auto_placement_allowed": False,
+        "hedge_execution_gate": hedge_execution_status(),
         "entry_only": True,
         "action_lines_count": 0,
         "target_hedge_open_50_qty": None,
@@ -31,6 +34,7 @@ def compute_hedge_readiness_observe(
         "instrument": {},
         "prepared_stop_market": None,
         "blockers": [],
+        "p1hfg_plan": None,
     }
     if not preview:
         out["blockers"].append("missing_preview")
@@ -82,5 +86,12 @@ def compute_hedge_readiness_observe(
             "observe_only": True,
             "would_use_existing_prepare_api": True,
         }
-    out["hedge_execution_would_run"] = not out["blockers"] and auto_ok and qty_res.ok
+    gate = out["hedge_execution_gate"]
+    gate_open = bool(isinstance(gate, dict) and gate.get("hedge_execution_writes_allowed"))
+    if not gate_open:
+        out["blockers"].append("hedge_execution_gate_off")
+    from .hlm_hedge_execution_v1 import plan_p1hfg_hedge_open
+
+    out["p1hfg_plan"] = plan_p1hfg_hedge_open(preview=preview, long_qty=long_qty, short_qty=Decimal("0"))
+    out["hedge_execution_would_run"] = not out["blockers"] and auto_ok and qty_res.ok and gate_open
     return out

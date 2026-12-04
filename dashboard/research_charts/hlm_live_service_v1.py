@@ -471,6 +471,7 @@ def _live_start_impl(body: dict[str, Any]) -> dict[str, Any]:
 
 def live_status_payload() -> dict[str, Any]:
     from .hlm_canonical_execution_preflight_v1 import build_canonical_execution_preflight
+    from .hlm_hedge_execution_gate_v1 import hedge_execution_status
     from .hlm_live_gate_v1 import mock_execution_enabled
     from .hlm_live_p6_real_gate_v1 import real_execution_armed, real_user_armed, real_writes_enabled
 
@@ -486,6 +487,7 @@ def live_status_payload() -> dict[str, Any]:
         "real_writes_enabled": real_writes_enabled(),
         "real_execution_armed": real_execution_armed(),
         "real_start_allowed": real_start_allowed,
+        "hedge_execution_gate": hedge_execution_status(),
         "exchange_writes": 0,
         "actual_exchange_writes": 0,
         "status_tag": "HLM_P1HA_TERMINAL_ENTRY_CANCEL_RECONCILIATION_PASS",

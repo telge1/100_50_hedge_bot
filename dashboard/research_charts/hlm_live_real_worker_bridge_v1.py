@@ -161,11 +161,14 @@ def process_real_worker_tick(
             adopt=bool(sess_doc.get("entry_adopted")),
             long_qty=accounting.long_qty if accounting else 0,
         )
-    if not observe_only and real_execution_armed() and accounting and allow_dependent:
+    p1hfg_tick = None
+    if not observe_only and accounting and allow_dependent:
+        from .hlm_hedge_execution_gate_v1 import hedge_execution_writes_allowed
         from .hlm_live_real_session_v1 import HlmLiveRealSession
-        from .hlm_live_store_v1 import resolve_live_preview_dir
+        from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir
         from .hlm_manual_sim_lab_v1 import sim_hedge_close_25_confirmed_in_cycle
 
+        preview_doc = load_preview(sym, live_setup_id, root=resolve_live_preview_dir())
         tick_body: dict[str, Any] = {
             "readiness_variant": "B" if accounting.long_qty > 0 else "A",
             "mock_close_25_confirmed": sim_hedge_close_25_confirmed_in_cycle(st.fills),
@@ -173,6 +176,26 @@ def process_real_worker_tick(
         sess = HlmLiveRealSession.open(sym, live_setup_id, preview_root=resolve_live_preview_dir())
         if executor is not None:
             sess.executor = executor
+        if hedge_execution_writes_allowed():
+            from .hlm_hedge_execution_v1 import process_p1hfg_tick
+
+            p1hfg_tick = process_p1hfg_tick(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                setup_id=base,
+                preview=preview_doc,
+                session_doc=sess_doc,
+                accounting=accounting,
+                executor=executor,
+                submit_hedge_fn=lambda live_line_ref: sess.submit_line_order(live_line_ref=live_line_ref, body=tick_body),
+                submit_tp_fn=lambda prep: (
+                    sess.executor.submit_trading_stop_prep(prep, symbol=sym, setup_id=base)
+                    if sess.executor is not None
+                    else {"ok": False, "error": "no_executor", "actual_exchange_writes": 0}
+                ),
+            )
+            writes += int(p1hfg_tick.get("actual_exchange_writes") or 0)
+            save_real_session(sess_doc)
         deferred = sess.activate_deferred_orders(body=tick_body)
         writes += int(deferred.get("actual_exchange_writes") or 0)
     if accounting and not observe_only:
@@ -239,6 +262,7 @@ def process_real_worker_tick(
         "hedge_close_25_fill_confirmed": close_25,
         "dynamic_exit_sync": exit_sync,
         "deferred_submit": deferred,
+        "p1hfg_hedge_tick": p1hfg_tick,
         "initial_tp_completion": initial_tp_completion,
         "actual_exchange_writes": writes,
     }

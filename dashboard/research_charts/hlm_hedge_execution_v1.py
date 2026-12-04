@@ -1,0 +1,378 @@
+"""P1HF-G — orchestrate initial hedge open 50% and first partial TP (Variant A)."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Any
+
+from .hlm_hedge_execution_gate_v1 import hedge_execution_writes_allowed, hedge_execution_status
+from .hlm_hedge_execution_timing_v1 import HedgeExecutionTiming
+from .hlm_hedge_lifecycle_v1 import (
+    HEDGE_FILLED,
+    HEDGE_PARTIALLY_FILLED,
+    HEDGE_PENDING_TRIGGER,
+    HEDGE_PREPARED,
+    HEDGE_REJECTED,
+    HEDGE_SUBMITTING,
+    HEDGE_TRIGGER_ALREADY_CROSSED,
+    HEDGE_UNKNOWN,
+    TP_ACTIVE,
+    TP_FILLED,
+    TP_REJECTED,
+    TP_SUBMITTING,
+    TP_UNKNOWN,
+    default_lifecycle_doc,
+    first_hedge_partial_tp_qty,
+    hedge_trigger_crossed_block,
+    lifecycle_panel_snapshot,
+    merge_lifecycle,
+    net_initial_hedge_open_qty,
+    persist_lifecycle,
+    transition_hedge_from_submit,
+)
+from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
+from .hlm_live_order_link_v1 import hedge_line_order_link_id
+from .hlm_live_entry_preparation_v1 import hedge_auto_placement_allowed, is_entry_only_preview
+from .hlm_live_exchange_snapshot_v1 import qty_step
+from .hlm_live_notional_phase_v1 import opening_notional_blockers
+from .hlm_instrument_precision_v1 import get_instrument_meta
+HEDGE_OPEN_ACTION = "hedge_open_50"
+HEDGE_CLOSE_LINE_ACTION = "hedge_close_25"
+
+
+def _find_line(preview: dict[str, Any], hedge_action: str) -> dict[str, Any] | None:
+    for row in preview.get("action_lines") or []:
+        if str(row.get("hedge_action") or "") == hedge_action:
+            return row
+    return None
+
+
+def _dec(val: Any) -> Decimal:
+    if val is None:
+        return Decimal("0")
+    return Decimal(str(val))
+
+
+def reconcile_orphan_short_without_long(
+    *,
+    long_qty: Decimal,
+    short_qty: Decimal,
+    lifecycle: dict[str, Any],
+) -> dict[str, Any] | None:
+    if long_qty <= 0 and short_qty > 0:
+        lifecycle["critical"] = {
+            "code": "SHORT_WITHOUT_LONG",
+            "message": "unexpected short without confirmed long — block further hedge opens",
+            "short_qty": format(short_qty, "f"),
+        }
+        lifecycle.setdefault("blockers", []).append("SHORT_WITHOUT_LONG")
+        return lifecycle["critical"]
+    return None
+
+
+def process_p1hfg_tick(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    setup_id: str,
+    preview: dict[str, Any] | None,
+    session_doc: dict[str, Any],
+    accounting: Any | None,
+    executor: Any | None = None,
+    submit_hedge_fn: Any | None = None,
+    submit_tp_fn: Any | None = None,
+    fresh_positions_fn: Any | None = None,
+) -> dict[str, Any]:
+    """One worker tick: optional hedge open submit + first partial TP (gated)."""
+    timing = HedgeExecutionTiming()
+    timing.mark("tick_begin")
+    sym = symbol.upper()
+    writes = 0
+    gate = hedge_execution_status()
+    lifecycle = merge_lifecycle(session_doc)
+    out: dict[str, Any] = {
+        "ok": True,
+        "skipped": True,
+        "reason": None,
+        "actual_exchange_writes": 0,
+        "gate": gate,
+        "lifecycle": lifecycle_panel_snapshot(lifecycle, gate=gate),
+    }
+
+    if not hedge_execution_writes_allowed():
+        out["reason"] = "hedge_execution_gate_off"
+        lifecycle["blockers"] = ["hedge_execution_gate_off"]
+        persist_lifecycle(session_doc, lifecycle)
+        out["lifecycle"] = lifecycle_panel_snapshot(lifecycle, gate=gate)
+        out["timing"] = timing.to_dict()
+        return out
+
+    if not preview or is_entry_only_preview(preview) or not hedge_auto_placement_allowed(preview):
+        out["reason"] = "entry_only_or_no_hedge_setup"
+        persist_lifecycle(session_doc, lifecycle)
+        out["lifecycle"] = lifecycle_panel_snapshot(lifecycle, gate=gate)
+        out["timing"] = timing.to_dict()
+        return out
+
+    long_qty = _dec(getattr(accounting, "long_qty", None) if accounting else None)
+    short_qty = _dec(getattr(accounting, "short_qty", None) if accounting else None)
+    if fresh_positions_fn:
+        timing.mark("position_refresh_begin")
+        pos = fresh_positions_fn(symbol=sym)
+        timing.mark("position_refresh_end")
+        if pos:
+            long_qty = _dec(pos.get("long_qty", long_qty))
+            short_qty = _dec(pos.get("short_qty", short_qty))
+    elif executor is not None and long_qty <= 0:
+        timing.mark("position_refresh_begin")
+        rec = executor.reconcile_positions(symbol=sym)
+        timing.mark("position_refresh_end")
+        if rec.get("ok"):
+            for row in (rec.get("positions") or {}).get("long") or []:
+                long_qty = _dec(row.get("size"))
+            for row in (rec.get("positions") or {}).get("short") or []:
+                short_qty = _dec(row.get("size"))
+
+    crit = reconcile_orphan_short_without_long(long_qty=long_qty, short_qty=short_qty, lifecycle=lifecycle)
+    if crit:
+        persist_lifecycle(session_doc, lifecycle)
+        out.update({"skipped": False, "critical": crit, "lifecycle": lifecycle_panel_snapshot(lifecycle, gate=gate)})
+        out["timing"] = timing.to_dict()
+        return out
+
+    if long_qty <= 0:
+        out["reason"] = "no_confirmed_long"
+        persist_lifecycle(session_doc, lifecycle)
+        out["lifecycle"] = lifecycle_panel_snapshot(lifecycle, gate=gate)
+        out["timing"] = timing.to_dict()
+        return out
+
+    order_map = dict(session_doc.get("order_map") or {})
+    open_line = _find_line(preview, HEDGE_OPEN_ACTION)
+    close_line = _find_line(preview, HEDGE_CLOSE_LINE_ACTION)
+    step = qty_step(sym)
+
+    from .hlm_live_order_prepare_v1 import exchange_snapshot_for_preview
+
+    snap = exchange_snapshot_for_preview(preview, {"readiness_variant": "B" if long_qty > 0 else "A"})
+    snap.long_qty = long_qty
+    snap.short_qty = short_qty
+
+    hedge_events: list[dict[str, Any]] = []
+    tp_events: list[dict[str, Any]] = []
+
+    hedge_state = str(lifecycle.get("hedge_state") or HEDGE_PREPARED)
+    hedge_ref = str((open_line or {}).get("live_line_ref") or "")
+    hedge_mapped = hedge_ref and hedge_ref in order_map
+
+    if hedge_state in (HEDGE_PREPARED, HEDGE_SUBMITTING) and open_line and not hedge_mapped:
+        if session_doc.get("entry_cancelled"):
+            out["reason"] = "entry_cancelled"
+        else:
+            qty_plan = net_initial_hedge_open_qty(
+                long_qty=long_qty,
+                short_qty=short_qty,
+                snap=snap,
+                order_map=order_map,
+                step=step,
+            )
+            if not qty_plan.get("ok"):
+                lifecycle["blockers"] = [str(qty_plan.get("error") or "hedge_qty_blocked")]
+                out["reason"] = qty_plan.get("error")
+            else:
+                trigger = Decimal(str(open_line.get("trigger_price_exchange") or "0"))
+                crossed = hedge_trigger_crossed_block(
+                    trigger_price=trigger,
+                    trigger_direction=str(open_line.get("trigger_direction") or "down"),
+                    last_price=snap.last_price,
+                    mark_price=snap.mark_price,
+                )
+                if crossed:
+                    lifecycle["hedge_state"] = HEDGE_TRIGGER_ALREADY_CROSSED
+                    lifecycle["blockers"] = [HEDGE_TRIGGER_ALREADY_CROSSED]
+                    hedge_events.append(crossed)
+                else:
+                    meta = get_instrument_meta(sym, allow_fetch=True)
+                    nb = opening_notional_blockers(symbol=sym, qty=qty_plan["qty"], ref_price=trigger, meta=meta)
+                    if nb:
+                        lifecycle["blockers"] = list(nb)
+                        out["reason"] = "below_min_notional"
+                    elif submit_hedge_fn is None:
+                        out["reason"] = "missing_submit_fn"
+                    else:
+                        lifecycle["hedge_state"] = HEDGE_SUBMITTING
+                        timing.mark("hedge_dispatch_begin")
+                        submit_out = submit_hedge_fn(live_line_ref=hedge_ref)
+                        timing.mark("hedge_ack")
+                        writes += int(submit_out.get("actual_exchange_writes") or 0)
+                        hedge_events.append(submit_out)
+                        unknown = bool(submit_out.get("exchange_status_unknown"))
+                        rejected = not submit_out.get("ok") and not unknown
+                        transition_hedge_from_submit(
+                            lifecycle,
+                            submit_ok=bool(submit_out.get("ok")),
+                            confirm=(submit_out.get("confirm") or {}) if isinstance(submit_out.get("confirm"), dict) else {},
+                            unknown=unknown,
+                            rejected=rejected,
+                        )
+                        if submit_out.get("ok"):
+                            oid = (submit_out.get("confirm") or {}).get("order_id") or submit_out.get("order_id")
+                            if oid:
+                                lifecycle["hedge_order_id"] = str(oid)
+
+    elif hedge_state == HEDGE_PENDING_TRIGGER and short_qty > 0:
+        lifecycle["hedge_state"] = HEDGE_FILLED if short_qty >= _dec(lifecycle.get("hedge_target_qty") or "0") else HEDGE_PARTIALLY_FILLED
+        lifecycle["hedge_cum_filled_qty"] = format(short_qty, "f")
+
+    cum_hedge = _dec(lifecycle.get("hedge_cum_filled_qty") or "0")
+    if short_qty > cum_hedge:
+        lifecycle["hedge_cum_filled_qty"] = format(short_qty, "f")
+        cum_hedge = short_qty
+        if hedge_state not in (HEDGE_FILLED, HEDGE_REJECTED, HEDGE_UNKNOWN, HEDGE_TRIGGER_ALREADY_CROSSED):
+            lifecycle["hedge_state"] = HEDGE_PARTIALLY_FILLED if short_qty < initial_target(long_qty, step) else HEDGE_FILLED
+
+    if (
+        not lifecycle.get("first_tp_done")
+        and cum_hedge > 0
+        and close_line
+        and str(lifecycle.get("tp_state") or "") not in (TP_ACTIVE, TP_SUBMITTING, TP_FILLED)
+    ):
+        tp_qty = first_hedge_partial_tp_qty(cum_hedge, step=step)
+        if tp_qty <= 0:
+            lifecycle.setdefault("blockers", []).append("tp_below_min_qty")
+        elif short_qty < tp_qty:
+            lifecycle.setdefault("blockers", []).append("insufficient_short_for_tp")
+        elif submit_tp_fn is None:
+            out["reason"] = "missing_tp_submit_fn"
+        else:
+            trigger_tp = Decimal(str(close_line.get("trigger_price_exchange") or "0"))
+            close_ref = str(close_line.get("live_line_ref") or "")
+            prep = _first_partial_tp_prep(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                live_line_ref=close_ref,
+                trigger_price=trigger_tp,
+                qty=tp_qty,
+            )
+            if not prep.get("ok"):
+                lifecycle.setdefault("blockers", []).append(str(prep.get("error") or "tp_prepare_failed"))
+            else:
+                lifecycle["tp_state"] = TP_SUBMITTING
+                timing.mark("partial_tp_dispatch_begin")
+                tp_out = submit_tp_fn(prep=prep)
+                timing.mark("partial_tp_ack")
+                writes += int(tp_out.get("actual_exchange_writes") or 0)
+                tp_events.append(tp_out)
+                if tp_out.get("ok"):
+                    lifecycle["tp_state"] = TP_ACTIVE
+                    lifecycle["tp_submitted_qty"] = format(tp_qty, "f")
+                    lifecycle["first_tp_done"] = True
+                    lifecycle["tp_ack"] = True
+                elif tp_out.get("exchange_status_unknown"):
+                    lifecycle["tp_state"] = TP_UNKNOWN
+                else:
+                    lifecycle["tp_state"] = TP_REJECTED
+
+    persist_lifecycle(session_doc, lifecycle)
+    out.update(
+        {
+            "skipped": False,
+            "actual_exchange_writes": writes,
+            "hedge_events": hedge_events,
+            "tp_events": tp_events,
+            "lifecycle": lifecycle_panel_snapshot(lifecycle, gate=gate),
+            "timing": timing.to_dict(),
+        }
+    )
+    return out
+
+
+def _first_partial_tp_prep(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    live_line_ref: str,
+    trigger_price: Decimal,
+    qty: Decimal,
+) -> dict[str, Any]:
+    """Lab U partial TP market shape (no prepare-only assert)."""
+    sym = symbol.upper()
+    px = format(trigger_price, "f")
+    return {
+        "ok": True,
+        "action": HEDGE_CLOSE_LINE_ACTION,
+        "leg": "short_partial_tp",
+        "endpoint": "POST /v5/position/trading-stop",
+        "order_link_id": hedge_line_order_link_id(live_setup_id, live_line_ref, hedge_action=HEDGE_CLOSE_LINE_ACTION),
+        "body": {
+            "category": "linear",
+            "symbol": sym,
+            "positionIdx": 2,
+            "tpslMode": "Partial",
+            "takeProfit": px,
+            "tpSize": format(qty, "f"),
+            "tpOrderType": "Market",
+            "tpTriggerBy": "LastPrice",
+        },
+        "canonical_om_ref": "CentralOrderOperations.set_short_take_profit_partial",
+    }
+
+
+def initial_target(long_qty: Decimal, step: Decimal | None) -> Decimal:
+    from .hlm_hedge_targets_v1 import initial_hedge_qty
+
+    return initial_hedge_qty(long_qty, step=step)
+
+
+def plan_p1hfg_hedge_open(
+    *,
+    preview: dict[str, Any],
+    long_qty: Decimal,
+    short_qty: Decimal,
+    order_map: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Read-only plan for UI / observe worker."""
+    sym = str(preview.get("symbol") or "").upper()
+    from .hlm_live_order_prepare_v1 import exchange_snapshot_for_preview
+
+    snap = exchange_snapshot_for_preview(preview, {"readiness_variant": "B"})
+    snap.long_qty = long_qty
+    snap.short_qty = short_qty
+    step = qty_step(sym)
+    qty_plan = net_initial_hedge_open_qty(
+        long_qty=long_qty,
+        short_qty=short_qty,
+        snap=snap,
+        order_map=order_map or {},
+        step=step,
+    )
+    cum = qty_plan.get("qty") if qty_plan.get("ok") else Decimal("0")
+    if isinstance(cum, Decimal):
+        tp_qty = first_hedge_partial_tp_qty(cum, step=step)
+    else:
+        tp_qty = Decimal("0")
+    return {
+        "qty_plan": {k: (format(v, "f") if isinstance(v, Decimal) else v) for k, v in qty_plan.items()},
+        "first_partial_tp_qty_if_full_hedge": format(tp_qty, "f"),
+        "gate": hedge_execution_status(),
+    }
+
+
+def cancel_open_hedge_orders_plan(
+    *,
+    session_doc: dict[str, Any],
+    open_orders: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Identify hedge opening conditionals still open when long is flat (no writes)."""
+    order_map = dict(session_doc.get("order_map") or {})
+    refs = {str(k) for k in order_map if k != LIVE_ENTRY_REF}
+    risky: list[dict[str, Any]] = []
+    for row in open_orders:
+        link = str(row.get("orderLinkId") or "")
+        oid = str(row.get("orderId") or "")
+        for ref, mapped in order_map.items():
+            if ref == LIVE_ENTRY_REF:
+                continue
+            if link and link == str(mapped.get("order_link_id") or ""):
+                risky.append({"live_line_ref": ref, "order_id": oid, "order_link_id": link, "side": row.get("side")})
+    return risky

@@ -68,14 +68,28 @@ def resolve_action_qty(
     if hedge_action == "hedge_open_50":
         if long <= 0:
             return QtyResolution(False, Decimal("0"), "hedge_open", error="no_confirmed_long")
-        if short > 0:
-            return QtyResolution(False, Decimal("0"), "hedge_open", error="short_already_open")
-        need = initial_hedge_qty(q0_eff, step=step)
-        if long < q0_eff:
-            need = min(need, initial_hedge_qty(long, step=step))
-        if need > initial_hedge_qty(q0_eff, step=step):
+        from .hlm_hedge_lifecycle_v1 import net_initial_hedge_open_qty
+
+        plan = net_initial_hedge_open_qty(
+            long_qty=long,
+            short_qty=short,
+            snap=snap,
+            order_map={},
+            step=step,
+        )
+        if not plan.get("ok"):
+            return QtyResolution(
+                False,
+                Decimal("0"),
+                "hedge_open",
+                error=str(plan.get("error") or "hedge_open_blocked"),
+                blockers=list(plan.get("blockers") or []),
+            )
+        need = plan["qty"]
+        cap = initial_hedge_qty(long, step=step)
+        if need > cap:
             return QtyResolution(False, need, "hedge_open", error="exceeds_max_hedge", blockers=["MAX_HEDGE_50"])
-        rule = "0.5*adopted_long" if snap.adopt_existing_long and q0_eff != q0 else "0.5*q0"
+        rule = str(plan.get("rule") or "0.5*confirmed_long-net")
         return QtyResolution(True, need, rule)
 
     if hedge_action == "re_hedge_50":

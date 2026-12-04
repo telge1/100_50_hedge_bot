@@ -58,6 +58,14 @@ def should_auto_submit_line(
     qty = matrix_row.get("qty_resolution") or prep.get("qty_resolution") or {}
     if isinstance(qty, dict) and qty.get("ok") is False:
         return False
+    if action in ("hedge_open_50", "hedge_close_25"):
+        try:
+            from .hlm_hedge_execution_gate_v1 import hedge_execution_writes_allowed
+
+            if hedge_execution_writes_allowed():
+                return False
+        except Exception:
+            pass
     if action == "re_hedge_50" and snap is not None:
         half = initial_hedge_qty(snap.planned_q0, step=qty_step(snap.symbol))
         if snap.short_qty <= 0 and not snap.hedge_close_25_fill_confirmed:

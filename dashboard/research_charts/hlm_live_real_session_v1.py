@@ -479,6 +479,17 @@ class HlmLiveRealSession:
     def activate_deferred_orders(self, *, body: dict[str, Any] | None = None) -> dict[str, Any]:
         if not real_execution_armed():
             return {"ok": False, "blocked": True, "reason": "real_execution_locked", "actual_exchange_writes": 0}
+        from .hlm_hedge_execution_gate_v1 import hedge_execution_writes_allowed
+
+        if not hedge_execution_writes_allowed():
+            return {
+                "ok": True,
+                "blocked": True,
+                "reason": "hedge_execution_gate_off",
+                "pending": [],
+                "pending_count": 0,
+                "actual_exchange_writes": 0,
+            }
         from .hlm_live_entry_preparation_v1 import hedge_auto_placement_allowed
 
         if not hedge_auto_placement_allowed(self.preview):
@@ -850,6 +861,26 @@ class HlmLiveRealSession:
             doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
             if doc.get("emergency_lock"):
                 return {"ok": False, "blocked": True, "reason": "emergency_lock", "actual_exchange_writes": 0}
+            action = str(line.get("hedge_action") or "")
+            if action in ("hedge_open_50", "re_hedge_50"):
+                from .hlm_hedge_execution_gate_v1 import hedge_execution_writes_allowed
+
+                if not hedge_execution_writes_allowed():
+                    return {
+                        "ok": False,
+                        "blocked": True,
+                        "reason": "hedge_execution_gate_off",
+                        "actual_exchange_writes": 0,
+                    }
+                snap_guard = exchange_snapshot_for_preview(self.preview, self._rebuild_body(body))
+                if snap_guard.long_qty <= 0:
+                    return {
+                        "ok": False,
+                        "blocked": True,
+                        "reason": "no_confirmed_long",
+                        "safety": "hedge_open_forbidden_without_long",
+                        "actual_exchange_writes": 0,
+                    }
             from .hlm_live_real_fallback_v1 import real_submit_prepared_with_fallback
 
             snap = exchange_snapshot_for_preview(self.preview, self._rebuild_body(body))

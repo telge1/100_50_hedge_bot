@@ -1118,6 +1118,12 @@
     }
     window.__HLM_ENTRY_CANCEL_INFLIGHT = merged.entry_cancel_inflight === true;
     updateRealCancelButtonState(merged);
+    const hlm = sess.hedge_lifecycle_p1hfg || body.hedge_lifecycle_p1hfg;
+    if (hlm && $("hlmLiveStatusText")) {
+      const hs = hlm.hedge_state || "—";
+      const ts = hlm.tp_state || "—";
+      $("hlmLiveStatusText").textContent = "Hedge " + hs + " · TP " + ts;
+    }
   }
 
   function realStatePostBody(sym, opts) {

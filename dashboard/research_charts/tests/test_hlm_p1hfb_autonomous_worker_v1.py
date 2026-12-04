@@ -105,7 +105,7 @@ def test_stale_generation_quarantine(p1hfb_env):
     assert verdict["quarantine"] is True
 
 
-def test_partial_fill_hedge_readiness_observe_only(p1hfb_env):
+def test_partial_fill_hedge_readiness_observe_only(p1hfb_env, monkeypatch):
     preview = {
         "symbol": "DOGEUSDT",
         "status": "PREVIEW",
@@ -115,8 +115,12 @@ def test_partial_fill_hedge_readiness_observe_only(p1hfb_env):
     }
     r80 = compute_hedge_readiness_observe(preview=preview, long_qty=Decimal("80"), symbol="DOGEUSDT")
     assert Decimal(r80["target_hedge_open_50_qty"]) == Decimal("40")
-    assert r80["hedge_execution_would_run"] is True
+    assert "hedge_execution_gate_off" in r80["blockers"]
+    assert r80["hedge_execution_would_run"] is False
     assert r80["observe_only"] is True
+    monkeypatch.setenv("HLM_HEDGE_EXECUTION_ENABLED", "1")
+    r80g = compute_hedge_readiness_observe(preview=preview, long_qty=Decimal("80"), symbol="DOGEUSDT")
+    assert r80g["hedge_execution_would_run"] is True
     r200 = compute_hedge_readiness_observe(preview=preview, long_qty=Decimal("200"), symbol="DOGEUSDT")
     assert Decimal(r200["target_hedge_open_50_qty"]) == Decimal("100")
 
