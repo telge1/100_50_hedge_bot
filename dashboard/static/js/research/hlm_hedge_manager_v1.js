@@ -306,7 +306,16 @@
     const ss = legs.short_sl || {};
     const posSrc = $("hlmPosSource");
     if (posSrc) {
-      posSrc.textContent = ord.position_source || data.data_source || (data.simulation ? "SIMULATION" : "—");
+      const pe = data.real_pending_entry;
+      if (pe && pe.active) {
+        posSrc.textContent = "EXCHANGE_PENDING_ENTRY";
+      } else {
+        posSrc.textContent = ord.position_source || data.data_source || (data.simulation ? "SIMULATION" : "—");
+      }
+    }
+    const snapSt2 = $("hlmSnapshotStatus");
+    if (snapSt2 && data.real_pending_entry && data.real_pending_entry.active) {
+      snapSt2.textContent = "active";
     }
     const syncTp = $("hlmLongTpSync");
     const syncSl = $("hlmShortSlSync");
@@ -890,15 +899,46 @@
     });
   }
 
+  function renderPendingRealEntry(body) {
+    const ul = $("hlmMockConfirmedOrders");
+  if (!body || !body.pending_entry_display) return;
+    const pe = body.pending_entry_display;
+    if (ul) {
+      const li = document.createElement("li");
+      li.className = "hlm-line-row hlm-pending-entry";
+      li.textContent =
+        "REAL PENDING ENTRY · Limit " +
+        (pe.limit_price || "—") +
+        " · Qty " +
+        (pe.qty || "—") +
+        (pe.order_id ? " · #" + String(pe.order_id).slice(0, 12) : "");
+      ul.insertBefore(li, ul.firstChild);
+    }
+    const st = $("hlmLiveStatusText");
+    if (st && pe.active) {
+      st.textContent =
+        "REAL PENDING ENTRY · Limit " + (pe.limit_price || "—") + " · " + (pe.entry_submit_status || "");
+    }
+    const snapSt = $("hlmSnapshotStatus");
+    if (snapSt && pe.active) snapSt.textContent = "active";
+    const posSrc = $("hlmPosSource");
+    if (posSrc && pe.active) posSrc.textContent = "EXCHANGE_PENDING_ENTRY";
+  }
+
   async function refreshRealState(sym) {
     if (!livePreviewEnabled()) return;
     const body = await sendJson("/api/research/hlm/live/real/state", "POST", { symbol: sym || focusSymbol() });
     if (body && body.ok) {
       window.__HLM_REAL_SESSION_ACTIVE = !!body.real_session_active;
+      window.__HLM_PENDING_ENTRY_SESSION = body.pending_entry_session_active === true;
       renderRealConfirmedOrders(body);
+      renderPendingRealEntry(body);
       const be = body.combined_be;
-      if (be && be.price != null && $("hlmLiveStatusText")) {
+      if (be && be.price != null && $("hlmLiveStatusText") && !body.pending_entry_session_active) {
         $("hlmLiveStatusText").textContent = "REAL · BE " + be.price + (body.hedge_close_25_fill_confirmed ? " · close25✓" : "");
+      }
+      if (body.pending_entry_session_active && typeof window.__researchRefreshOverlays === "function") {
+        await window.__researchRefreshOverlays(sym || focusSymbol());
       }
     }
     return body;
@@ -906,7 +946,7 @@
 
   function ensureRealPoll(sym) {
     if (_realPollTimer) clearInterval(_realPollTimer);
-    if (!window.__HLM_REAL_SESSION_ACTIVE) return;
+    if (!window.__HLM_REAL_SESSION_ACTIVE && !window.__HLM_PENDING_ENTRY_SESSION) return;
     _realPollTimer = setInterval(function () {
       refreshRealState(sym || focusSymbol());
     }, 3000);
@@ -1185,6 +1225,10 @@
         }
         ensureRealPoll(sym);
         await refreshRealState(sym);
+        if (typeof window.__researchRefreshOverlays === "function") {
+          await window.__researchRefreshOverlays(sym);
+        }
+        await refresh(sym);
         await refreshLivePreview(sym, { finalize: "sync" });
         return;
       }

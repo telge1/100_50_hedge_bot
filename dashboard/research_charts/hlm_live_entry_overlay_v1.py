@@ -50,6 +50,8 @@ def build_real_limit_entry_overlay(
         oid = open_row.get("orderId")
     if px is None:
         px = session.get("entry_limit_price_exchange") or strat.get("limit_price")
+    if px is None and pending:
+        px = strat.get("limit_price")
     if not px:
         return None
     try:
@@ -122,6 +124,16 @@ def append_real_limit_entry_overlay(
             open_orders = list(bundle.get("orders") or [])
     except Exception:
         pass
+    from .hlm_live_pending_entry_v1 import pending_entry_session_active, sync_pending_entry_order_binding
+
+    if pending_entry_session_active(sess):
+        sync_pending_entry_order_binding(
+            sess,
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            open_orders=open_orders,
+            preview=preview,
+        )
     row = build_real_limit_entry_overlay(
         symbol=sym,
         setup_id=live_setup_id,

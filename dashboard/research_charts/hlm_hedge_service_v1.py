@@ -327,5 +327,9 @@ def hlm_status(session: Any, *, symbol: str) -> dict[str, Any]:
             out["manual_sim_lab"] = build_lab_status(None)
             out["simulation_lab"] = False
         out["not_live_filled"] = True
-        return out
-    return base
+        from .hlm_live_pending_entry_v1 import apply_real_pending_entry_to_status
+
+        return apply_real_pending_entry_to_status(out, sym)
+    from .hlm_live_pending_entry_v1 import apply_real_pending_entry_to_status
+
+    return apply_real_pending_entry_to_status(base, sym)

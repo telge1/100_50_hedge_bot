@@ -274,7 +274,7 @@ class HlmLiveRealSession:
                     out = self.executor.submit_prepared_order(prep, symbol=self.symbol, setup_id=self.base_setup_id)
                     writes += int(out.get("actual_exchange_writes") or 0)
                     confirm = out.get("confirm") or {}
-                    oid = confirm.get("order_id")
+                    oid = confirm.get("order_id") or out.get("order_id") or (confirm.get("orderId"))
                     entry_type = str(strat.get("entry_type") or "Market")
                     entry_submit_status = classify_entry_submit(
                         submit_out=out,
@@ -358,6 +358,9 @@ class HlmLiveRealSession:
                 pending_live = True
                 session_live = False
             doc["pending_entry_session_active"] = pending_live
+            lim_ex = strat.get("limit_price")
+            if pending_live and lim_ex not in (None, ""):
+                doc["entry_limit_price_exchange"] = str(lim_ex)
             save_real_session(
                 {
                     **doc,
@@ -368,6 +371,18 @@ class HlmLiveRealSession:
                 },
                 root=self.exec_root,
             )
+            if pending_live:
+                from .hlm_live_pending_entry_v1 import sync_pending_entry_order_binding
+
+                rebound = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or doc
+                sync_pending_entry_order_binding(
+                    rebound,
+                    symbol=self.symbol,
+                    live_setup_id=self.live_setup_id,
+                    open_orders=None,
+                    preview=self.preview,
+                )
+                self._order_map = dict(rebound.get("order_map") or self._order_map)
             self.preview["real_session_active"] = session_live
             self.preview["pending_entry_session_active"] = pending_live
             self._persist(real_session_active=session_live)

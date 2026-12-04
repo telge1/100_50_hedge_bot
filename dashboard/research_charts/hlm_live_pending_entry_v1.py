@@ -47,6 +47,186 @@ def limit_entry_exchange_accepted(
     return entry_submit_status in ("EXCHANGE_ACCEPTED", "UNKNOWN_RECONCILIATION_REQUIRED")
 
 
+def sync_pending_entry_order_binding(
+    doc: dict[str, Any],
+    *,
+    symbol: str,
+    live_setup_id: str,
+    open_orders: list[dict[str, Any]] | None = None,
+    preview: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Bind orderId/limit price from exchange open orders (read-only)."""
+    from decimal import Decimal
+
+    from .hlm_instrument_precision_v1 import round_trade_price
+    from .hlm_live_entry_amend_v1 import resolve_entry_open_order
+    from .hlm_live_real_store_v1 import save_real_session
+    from .hlm_live_store_v1 import save_preview
+
+    sym = symbol.upper()
+    out: dict[str, Any] = {"ok": True, "updated": False}
+    if not pending_entry_session_active(doc):
+        out["skipped"] = "no_pending_entry"
+        return out
+
+    orders = list(open_orders or [])
+    if not orders:
+        try:
+            from .hlm_bybit_readonly_v1 import fetch_open_orders
+
+            bundle = fetch_open_orders(sym)
+            if isinstance(bundle, dict) and bundle.get("ok"):
+                orders = list(bundle.get("orders") or [])
+        except Exception as exc:
+            out["fetch_error"] = str(exc)[:120]
+
+    open_row = resolve_entry_open_order(
+        symbol=sym,
+        setup_id=live_setup_id,
+        session=doc,
+        open_orders=orders,
+    )
+    if not open_row:
+        out["reason"] = "no_open_entry_row"
+        return out
+
+    changed = False
+    omap = dict(doc.get("order_map") or {})
+    entry = dict(omap.get(LIVE_ENTRY_REF) or {})
+    oid = str(open_row.get("orderId") or "").strip()
+    if oid and str(entry.get("order_id") or "") != oid:
+        entry["order_id"] = oid
+        changed = True
+    link = str(open_row.get("orderLinkId") or "").strip()
+    if link and str(entry.get("order_link_id") or "") != link:
+        entry["order_link_id"] = link
+        changed = True
+    omap[LIVE_ENTRY_REF] = entry
+    doc["order_map"] = omap
+
+    raw_px = open_row.get("price")
+    leaves = open_row.get("leavesQty") or open_row.get("qty")
+    if raw_px is not None:
+        px = format(round_trade_price(sym, Decimal(str(raw_px))), "f")
+        if str(doc.get("entry_limit_price_exchange") or "") != px:
+            doc["entry_limit_price_exchange"] = px
+            changed = True
+        if preview is not None:
+            strat = dict(preview.get("strategy") or {})
+            if str(strat.get("limit_price") or "") != px:
+                strat["limit_price"] = px
+                preview["strategy"] = strat
+                changed = True
+
+    if leaves is not None and preview is not None:
+        strat = dict(preview.get("strategy") or {})
+        lq = format(Decimal(str(leaves)), "f")
+        if str(strat.get("planned_long_qty") or "") != lq:
+            strat["planned_long_qty"] = lq
+            preview["strategy"] = strat
+            changed = True
+
+    if changed:
+        save_real_session(doc)
+        if preview is not None and preview.get("symbol"):
+            from .hlm_live_store_v1 import resolve_live_preview_dir
+
+            try:
+                save_preview(preview, root=resolve_live_preview_dir())
+            except Exception:
+                pass
+        out["updated"] = True
+        out["order_id"] = oid
+        out["order_link_id"] = link or entry.get("order_link_id")
+        out["limit_price_exchange"] = doc.get("entry_limit_price_exchange")
+        out["leaves_qty"] = str(leaves) if leaves is not None else None
+    return out
+
+
+def pending_entry_display_payload(
+    doc: dict[str, Any] | None,
+    *,
+    preview: dict[str, Any] | None = None,
+    open_orders: list[dict[str, Any]] | None = None,
+    symbol: str,
+    live_setup_id: str,
+) -> dict[str, Any] | None:
+    if not doc or not pending_entry_session_active(doc):
+        return None
+    from .hlm_live_entry_amend_v1 import resolve_entry_open_order
+
+    strat = (preview or {}).get("strategy") or {}
+    open_row = resolve_entry_open_order(
+        symbol=symbol.upper(),
+        setup_id=live_setup_id,
+        session=doc,
+        open_orders=open_orders,
+    )
+    map_row = (doc.get("order_map") or {}).get(LIVE_ENTRY_REF) or {}
+    return {
+        "active": True,
+        "entry_submit_status": doc.get("entry_submit_status"),
+        "limit_price": (
+            (open_row or {}).get("price")
+            or doc.get("entry_limit_price_exchange")
+            or strat.get("limit_price")
+        ),
+        "qty": (open_row or {}).get("leavesQty") or (open_row or {}).get("qty") or strat.get("planned_long_qty"),
+        "order_id": (open_row or {}).get("orderId") or map_row.get("order_id"),
+        "order_link_id": (open_row or {}).get("orderLinkId") or map_row.get("order_link_id"),
+        "order_status": (open_row or {}).get("orderStatus"),
+    }
+
+
+def apply_real_pending_entry_to_status(status: dict[str, Any], symbol: str) -> dict[str, Any]:
+    """Panel fields when REAL limit entry is pending (not SIM snapshot)."""
+    from .hlm_live_real_store_v1 import load_real_session
+    from .hlm_live_store_v1 import live_setup_id_from_hedge, load_preview, resolve_live_preview_dir
+    from .hlm_setup_registry_v1 import setup_id_for_symbol
+
+    sym = str(symbol or "").upper()
+    setup = setup_id_for_symbol(sym)
+    if not setup:
+        return status
+    sid = live_setup_id_from_hedge(setup)
+    doc = load_real_session(sym, sid)
+    if not pending_entry_session_active(doc):
+        return status
+    preview = load_preview(sym, sid, root=resolve_live_preview_dir())
+    open_orders: list[dict[str, Any]] = []
+    try:
+        from .hlm_bybit_readonly_v1 import fetch_open_orders
+
+        bundle = fetch_open_orders(sym)
+        if bundle.get("ok"):
+            open_orders = list(bundle.get("orders") or [])
+    except Exception:
+        pass
+    sync_pending_entry_order_binding(
+        doc,
+        symbol=sym,
+        live_setup_id=sid,
+        open_orders=open_orders,
+        preview=preview,
+    )
+    disp = pending_entry_display_payload(
+        doc, preview=preview, open_orders=open_orders, symbol=sym, live_setup_id=sid
+    )
+    out = dict(status)
+    out["data_source"] = "BYBIT_READONLY"
+    out["snapshot_status"] = "active"
+    out["simulation"] = False
+    out["real_pending_entry"] = disp
+    ex_ord = dict(out.get("exit_orders") or {})
+    ex_ord["position_source"] = "EXCHANGE_PENDING_ENTRY"
+    out["exit_orders"] = ex_ord
+    if disp and disp.get("limit_price") is not None:
+        pos = dict(out.get("position") or {})
+        pos["mark_price"] = pos.get("mark_price") or out.get("position", {}).get("mark_price")
+        out["position"] = pos
+    return out
+
+
 def reconcile_pending_entry_session(
     *,
     symbol: str,
@@ -74,8 +254,21 @@ def reconcile_pending_entry_session(
         out["skipped"] = "no_pending_entry"
         return out
 
-    mapped = (doc.get("order_map") or {}).get(LIVE_ENTRY_REF) or {}
     om = executor._om_or_load() if hasattr(executor, "_om_or_load") else executor
+    open_for_bind: list[dict[str, Any]] = []
+    try:
+        open_for_bind = list(om.fetch_open_orders(sym, category="linear") or [])
+    except Exception:
+        pass
+    out["entry_bind"] = sync_pending_entry_order_binding(
+        doc,
+        symbol=sym,
+        live_setup_id=live_setup_id,
+        open_orders=open_for_bind,
+        preview=preview if persist_preview else None,
+    )
+
+    mapped = (doc.get("order_map") or {}).get(LIVE_ENTRY_REF) or {}
     terminal = resolve_order_terminal(
         om,
         symbol=sym,

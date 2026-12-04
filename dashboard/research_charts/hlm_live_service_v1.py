@@ -71,6 +71,18 @@ def validate_preview_doc(preview: dict[str, Any] | None, *, symbol: str | None =
     for blk in start_real_sync_blockers(sym_u):
         if blk not in exchange_blockers:
             exchange_blockers.append(blk)
+    try:
+        from .hlm_live_pending_entry_v1 import pending_entry_session_active
+        from .hlm_live_real_store_v1 import load_real_session
+
+        sid = str(preview.get("live_setup_id") or "")
+        if sym_u and sid:
+            pend_doc = load_real_session(sym_u, sid)
+            if pending_entry_session_active(pend_doc):
+                if "PENDING_ENTRY_SESSION_ACTIVE" not in exchange_blockers:
+                    exchange_blockers.append("PENDING_ENTRY_SESSION_ACTIVE")
+    except Exception:
+        pass
 
     sync_st = (preview.get("sync_state") or {}).get("status")
     if sync_st == "STALE":
@@ -489,18 +501,48 @@ def live_real_state(body: dict[str, Any]) -> dict[str, Any]:
         out["positions"] = fetch_positions(sym)
     except Exception:
         pass
+    open_orders_bundle: dict[str, Any] | None = None
     try:
-        out["open_orders"] = fetch_open_orders(sym)
+        open_orders_bundle = fetch_open_orders(sym)
+        out["open_orders"] = open_orders_bundle
     except Exception:
         pass
     from .hlm_live_entry_terminal_reconcile_v1 import needs_entry_lifecycle_reconcile, reconcile_entry_lifecycle_session
     from .hlm_live_pending_entry_v1 import pending_entry_session_active, reconcile_pending_entry_session
+    open_rows = list((open_orders_bundle or {}).get("orders") or []) if isinstance(open_orders_bundle, dict) else []
 
     doc = load_real_session(sym, sid)
+    preview_for_bind = None
+    try:
+        from .hlm_live_store_v1 import load_preview
+
+        preview_for_bind = load_preview(sym, sid, root=preview_root())
+    except Exception:
+        preview_for_bind = None
     if doc:
+        from .hlm_live_pending_entry_v1 import (
+            pending_entry_display_payload,
+            sync_pending_entry_order_binding,
+        )
+
+        if pending_entry_session_active(doc):
+            out["entry_order_bind"] = sync_pending_entry_order_binding(
+                doc,
+                symbol=sym,
+                live_setup_id=sid,
+                open_orders=open_rows,
+                preview=preview_for_bind,
+            )
         out["session"] = doc
         out["confirmed_orders"] = list((doc.get("order_map") or {}).values())
         out["exit_legs"] = doc.get("exit_legs") or {}
+        out["pending_entry_display"] = pending_entry_display_payload(
+            doc,
+            preview=preview_for_bind,
+            open_orders=open_rows,
+            symbol=sym,
+            live_setup_id=sid,
+        )
     pending = pending_entry_session_active(doc)
     out["pending_entry_session_active"] = pending
     out["hlm_session_owned"] = bool(doc and (doc.get("real_session_active") or pending))
