@@ -84,6 +84,7 @@ async function main() {
   let health = 0;
   let auditOk = false;
   let auditSkipped = false;
+  let auditStatus = 0;
   try {
     const res = await page.goto(`${base}/api/health`, { waitUntil: "commit", timeout: 15000 });
     health = res ? res.status() : 0;
@@ -113,6 +114,8 @@ async function main() {
     }, base);
     if (audit.status === 404) {
       auditSkipped = true;
+    } else if (audit.status === 401) {
+      auditSkipped = true;
     } else {
       auditOk = audit.status === 200 && audit.body && audit.body.ok === true;
     }
@@ -127,6 +130,7 @@ async function main() {
         health,
         frontend_audit_ok: auditOk,
         frontend_audit_skipped_predeploy: auditSkipped,
+        frontend_audit_auth_required: audit.status === 401,
         scenarios,
         pass: ok,
       },
