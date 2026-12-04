@@ -471,15 +471,8 @@ class HlmLiveRealSession:
             save_real_session(doc, root=self.exec_root)
             return {"ok": True, "skipped": "no_open_entry_order", "entry_cancelled": True, "actual_exchange_writes": 0}
         out = self.cancel_line_order(live_line_ref=LIVE_ENTRY_REF)
-        doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
-        doc["entry_cancelled"] = True
-        refs = list(doc.get("disabled_line_refs") or [])
-        if LIVE_ENTRY_REF not in refs:
-            refs.append(LIVE_ENTRY_REF)
-        doc["disabled_line_refs"] = refs
-        save_real_session(doc, root=self.exec_root)
         self._audit("entry_cancel", setup_id=self.base_setup_id, cancellation=out)
-        return {**out, "entry_cancelled": True}
+        return {**out, "entry_cancel_requested": True}
 
     def _fetch_open_order_rows(self) -> list[dict[str, Any]]:
         try:
@@ -525,6 +518,10 @@ class HlmLiveRealSession:
                     return out
                 if doc.get("entry_amend_inflight"):
                     out = {"ok": False, "blocked": True, "reason": "entry_amend_inflight", "actual_exchange_writes": 0}
+                    out["timing"] = timing.to_dict()
+                    return out
+                if doc.get("entry_cancel_inflight"):
+                    out = {"ok": False, "blocked": True, "reason": "entry_cancel_inflight", "actual_exchange_writes": 0}
                     out["timing"] = timing.to_dict()
                     return out
                 self._order_map = dict(doc.get("order_map") or self._order_map)
@@ -908,36 +905,97 @@ class HlmLiveRealSession:
             return out
 
     def cancel_line_order(self, *, live_line_ref: str) -> dict[str, Any]:
+        from contextlib import nullcontext
+
+        from .hlm_entry_cancel_timing_v1 import current_cancel_timing, entry_cancel_timing_scope
+        from .hlm_live_entry_cancel_v1 import apply_entry_cancel_terminal_outcome
+
         if not real_execution_armed():
             return {"ok": False, "blocked": True, "reason": "real_execution_locked", "actual_exchange_writes": 0}
-        mapped = self._order_map.get(live_line_ref) or {}
-        oid = mapped.get("order_id")
-        link = mapped.get("order_link_id")
-        if not oid and not link:
-            return {"ok": False, "error": "no_mapped_order", "actual_exchange_writes": 0}
-        out = self.executor.cancel_setup_order(
-            symbol=self.symbol,
-            setup_id=self.base_setup_id,
-            order_id=str(oid) if oid else None,
-            order_link_id=str(link) if link else None,
-        )
-        self._audit(
-            "line_delete_cancel",
-            setup_id=self.base_setup_id,
-            live_line_ref=live_line_ref,
-            order_id=oid,
-            order_link_id=link,
-            cancellation=out,
-        )
-        self._order_map.pop(live_line_ref, None)
-        doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
-        refs = list(doc.get("disabled_line_refs") or [])
-        if live_line_ref not in refs:
-            refs.append(live_line_ref)
-        doc["disabled_line_refs"] = refs
-        save_real_session(doc, root=self.exec_root)
-        self._persist()
-        return out
+
+        timing_outer = current_cancel_timing()
+        ctx = entry_cancel_timing_scope() if timing_outer is None else nullcontext()
+        with ctx as timing_span:
+            timing = timing_outer or timing_span
+            timing.mark("cancel_request")
+            with serialized_setup(self.symbol, self.live_setup_id):
+                timing.mark("lock_acquired")
+                doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
+                self._order_map = dict(doc.get("order_map") or self._order_map)
+                if doc.get("entry_cancel_inflight"):
+                    out = {
+                        "ok": False,
+                        "blocked": True,
+                        "reason": "entry_cancel_inflight",
+                        "actual_exchange_writes": 0,
+                    }
+                    out["entry_cancel_timing"] = timing.to_dict()
+                    return out
+                if doc.get("entry_amend_inflight"):
+                    out = {
+                        "ok": False,
+                        "blocked": True,
+                        "reason": "entry_amend_inflight",
+                        "actual_exchange_writes": 0,
+                    }
+                    out["entry_cancel_timing"] = timing.to_dict()
+                    return out
+                mapped = dict(self._order_map.get(live_line_ref) or {})
+                oid = mapped.get("order_id")
+                link = mapped.get("order_link_id")
+                if not oid and not link:
+                    return {"ok": False, "error": "no_mapped_order", "actual_exchange_writes": 0}
+                doc["entry_cancel_inflight"] = True
+                save_real_session(doc, root=self.exec_root)
+                timing.mark("cancel_inflight_persisted")
+                cancel_out = self.executor.cancel_setup_order(
+                    symbol=self.symbol,
+                    setup_id=self.base_setup_id,
+                    order_id=str(oid) if oid else None,
+                    order_link_id=str(link) if link else None,
+                )
+                timing.note_rest_write(int(cancel_out.get("actual_exchange_writes") or 0))
+                timing.mark("exchange_ack")
+                if cancel_out.get("terminal_confirmed") or (cancel_out.get("terminal") or {}).get(
+                    "terminal_confirmed"
+                ):
+                    timing.mark("terminal_confirmed")
+                doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
+                self._order_map = dict(doc.get("order_map") or self._order_map)
+                outcome = apply_entry_cancel_terminal_outcome(
+                    symbol=self.symbol,
+                    live_setup_id=self.live_setup_id,
+                    live_line_ref=live_line_ref,
+                    session=doc,
+                    preview=self.preview,
+                    preview_root=self.preview_root,
+                    exec_root=self.exec_root,
+                    executor=self.executor,
+                    cancel_exchange_result=cancel_out,
+                    operator="cancel_line_order",
+                )
+                timing.mark("session_persisted")
+                fresh_doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
+                self._order_map = dict(fresh_doc.get("order_map") or {})
+                self._persist()
+                self._audit(
+                    "line_delete_cancel",
+                    setup_id=self.base_setup_id,
+                    live_line_ref=live_line_ref,
+                    order_id=oid,
+                    order_link_id=link,
+                    cancellation=cancel_out,
+                    terminal_outcome=outcome,
+                )
+                from .hlm_live_entry_coordination_v1 import build_entry_coordination_state
+                from .hlm_live_pending_entry_v1 import pending_entry_session_active
+
+                fresh = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
+                outcome["entry_coordination"] = build_entry_coordination_state(fresh)
+                outcome["pending_entry_session_active"] = pending_entry_session_active(fresh)
+                outcome["overlay_refresh"] = True
+                outcome["entry_cancel_timing"] = timing.to_dict()
+                return outcome
 
     def execute_exit_drag(self, *, leg: str, new_price: str) -> dict[str, Any]:
         if not real_execution_armed():

@@ -383,6 +383,7 @@
                             <button type="button" id="hlmLiveValidateBtn">LIVE-Setup prüfen</button>
                             <button type="button" id="hlmLiveDiscardBtn" class="hlm-sim-danger">Preview verwerfen</button>
                             <button type="button" id="hlmLiveStartBtn" disabled title="REAL gesperrt — HLM_LIVE_USER_REAL_ARMED + HLM_LIVE_REAL_WRITES">START REAL TRADING 🔒</button>
+                            <button type="button" id="hlmRealCancelEntryBtn" class="hlm-sim-danger" hidden disabled>REAL Entry stornieren</button>
                         </div>
                         <ul id="hlmLiveOrderPlan" class="hlm-lines-list"></ul>
                         <div class="hlm-live-mock-panel" id="hlmLiveMockPanel" hidden>
@@ -945,8 +946,8 @@
     <script src="{{ dp }}/static/js/research/mc_load_diag_v1.js?v=mc-load-p4i-v1"></script>
     <script src="{{ dp }}/static/js/research/research_orderbook_guard_v1.js?v=ob-guard-v1"></script>
     <script src="{{ dp }}/static/js/research/price_alert_chart.js?v=mc-alert-p2-v1"></script>
-    <script src="{{ dp }}/static/js/research/research_charts.js?v=research-hlm-p1hege-coord-v1"></script>
-    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-p1hege-coord-v1"></script>
+    <script src="{{ dp }}/static/js/research/research_charts.js?v=research-hlm-p1hegg-cancel-v1"></script>
+    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-p1hegg-cancel-v1"></script>
     <script src="{{ dp }}/static/js/dashboard.js"></script>
 </body>
 </html>

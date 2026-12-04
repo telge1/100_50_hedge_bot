@@ -349,10 +349,12 @@ def test_f_unknown_cancel_still_blocks_fresh_start(p1hegf_env, monkeypatch):
     monkeypatch.setattr(ex_mod.HlmLiveRealExecutor, "cancel_setup_order", _blocked_terminal_cancel)
     sess = HlmLiveRealSession.open("DOGEUSDT", sid, preview_root=p1hegf_env["paths"]["preview"])
     out = sess.cancel_line_order(live_line_ref=LIVE_ENTRY_REF)
-    assert not out.get("terminal", {}).get("terminal_confirmed")
+    assert not out.get("terminal_confirmed")
     doc = load_real_session("DOGEUSDT", sid) or {}
+    assert LIVE_ENTRY_REF in (doc.get("order_map") or {})
+    assert doc.get("entry_cancel_reconcile_required") is True
     dedup = assess_entry_start_dedup(doc, setup_id=sid, open_orders=om.fetch_open_orders("DOGEUSDT"), long_qty=0)
-    assert dedup.get("blocked") is True or pending_entry_session_active(before_doc)
+    assert dedup.get("blocked") is True
 
 
 def test_g_three_entry_cancel_cycles_without_manual_cleanup(p1hegf_env):

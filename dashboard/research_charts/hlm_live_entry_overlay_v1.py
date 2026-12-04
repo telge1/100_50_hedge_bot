@@ -65,7 +65,12 @@ def build_real_limit_entry_overlay(
 
     sid = setup_id.replace("-live", "")
     coin = _coin_label(symbol)
-    amend_state = "AMENDING" if session.get("entry_amend_inflight") else "OPEN"
+    if session.get("entry_cancel_inflight"):
+        amend_state = "CANCELLING"
+    elif session.get("entry_amend_inflight"):
+        amend_state = "AMENDING"
+    else:
+        amend_state = "OPEN"
     leaves = Decimal("0")
     order_open = False
     if open_row:
@@ -77,6 +82,7 @@ def build_real_limit_entry_overlay(
         and bool(open_row)
         and order_open
         and not session.get("entry_amend_inflight")
+        and not session.get("entry_cancel_inflight")
         and pending_entry_session_active(session)
     )
     label = f"LONG LIMIT | {qty} {coin}"
@@ -105,7 +111,11 @@ def build_real_limit_entry_overlay(
             "locked": not draggable,
             "draggable": draggable,
             "exchange_order_id": str(oid or map_row.get("order_id") or ""),
+            "order_id": str(oid or map_row.get("order_id") or ""),
             "order_link_id": link or None,
+            "limit_qty": str(qty),
+            "leaves_qty": str(leaves or qty),
+            "limit_price": str(px),
             "entry_order_link_generation": gen,
             "execution_status": amend_state,
             "pending_entry": pending,

@@ -2996,6 +2996,7 @@
     window.__HLM_ENTRY_COORDINATION_ACTIVE = coord.entry_coordination_active === true;
     window.__HLM_ENTRY_AMEND_INFLIGHT = coord.entry_amend_inflight === true;
     window.__HLM_ENTRY_SUBMIT_INFLIGHT = coord.entry_submit_inflight === true;
+    window.__HLM_ENTRY_CANCEL_INFLIGHT = coord.entry_cancel_inflight === true;
     if (coord.entry_order_link_generation != null) {
       window.__HLM_ENTRY_LINK_GENERATION = coord.entry_order_link_generation;
     }
@@ -3013,6 +3014,7 @@
       entry_coordination_active: window.__HLM_ENTRY_COORDINATION_ACTIVE === true,
       entry_amend_inflight: window.__HLM_ENTRY_AMEND_INFLIGHT === true,
       entry_submit_inflight: window.__HLM_ENTRY_SUBMIT_INFLIGHT === true,
+      entry_cancel_inflight: window.__HLM_ENTRY_CANCEL_INFLIGHT === true,
     };
   }
 
@@ -3027,6 +3029,7 @@
       win.__HLM_ENTRY_COORDINATION_ACTIVE = c.entry_coordination_active === true;
       win.__HLM_ENTRY_AMEND_INFLIGHT = c.entry_amend_inflight === true;
       win.__HLM_ENTRY_SUBMIT_INFLIGHT = c.entry_submit_inflight === true;
+      win.__HLM_ENTRY_CANCEL_INFLIGHT = c.entry_cancel_inflight === true;
       if (c.entry_order_link_generation != null) {
         win.__HLM_ENTRY_LINK_GENERATION = c.entry_order_link_generation;
       }
@@ -3152,6 +3155,18 @@
       on_hlm_hedge_clear: function (blob) {
         if (window.HlmHedgeManager && window.HlmHedgeManager.handleClear) {
           window.HlmHedgeManager.handleClear(blob);
+        }
+      },
+      on_hlm_real_entry_cancel: function (blob) {
+        if (window.HlmHedgeManager && window.HlmHedgeManager.cancelRealEntry) {
+          var data = typeof blob === "string" ? JSON.parse(blob) : blob || {};
+          window.HlmHedgeManager.cancelRealEntry(data);
+        }
+      },
+      on_hlm_prepared_entry_cancel: function (blob) {
+        if (window.HlmHedgeManager && window.HlmHedgeManager.cancelPreparedEntry) {
+          var data2 = typeof blob === "string" ? JSON.parse(blob) : blob || {};
+          window.HlmHedgeManager.cancelPreparedEntry(data2);
         }
       },
       on_hlm_sim_fill: function (blob) {

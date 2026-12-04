@@ -17,7 +17,13 @@ def entry_coordination_revision(session: dict[str, Any] | None) -> str:
     oid = str(omap.get("order_id") or "")
     link = str(omap.get("order_link_id") or "")
     updated = str(session.get("updated_at") or "")
-    inflight = "1" if session.get("entry_amend_inflight") or session.get("entry_submit_inflight") else "0"
+    inflight = (
+        "1"
+        if session.get("entry_amend_inflight")
+        or session.get("entry_submit_inflight")
+        or session.get("entry_cancel_inflight")
+        else "0"
+    )
     return f"g{gen}|{status}|{oid}|{link}|{inflight}|{updated}"
 
 
@@ -31,6 +37,7 @@ def build_entry_coordination_state(session: dict[str, Any] | None) -> dict[str, 
             or real_active
             or session.get("entry_amend_inflight")
             or session.get("entry_submit_inflight")
+            or session.get("entry_cancel_inflight")
         )
     )
     omap = (session.get("order_map") or {}).get(LIVE_ENTRY_REF) or {} if session else {}
@@ -42,6 +49,7 @@ def build_entry_coordination_state(session: dict[str, Any] | None) -> dict[str, 
         "entry_coordination_active": coordination_active,
         "entry_amend_inflight": bool((session or {}).get("entry_amend_inflight")),
         "entry_submit_inflight": bool((session or {}).get("entry_submit_inflight")),
+        "entry_cancel_inflight": bool((session or {}).get("entry_cancel_inflight")),
         "entry_coordination_revision": entry_coordination_revision(session),
         "live_entry_order_id": str(omap.get("order_id") or ""),
         "live_entry_order_link_id": str(omap.get("order_link_id") or ""),

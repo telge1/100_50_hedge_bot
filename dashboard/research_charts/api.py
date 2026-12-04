@@ -3489,10 +3489,18 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
     ):
         from .hlm_live_gate_v1 import HlmLivePreviewDisabled
         from .hlm_hedge_schema_v1 import HlmHedgeValidationError
+        from .hlm_http_request_timing_v1 import http_request_timing_scope
         from .hlm_live_service_v1 import live_real_line_cancel
 
+        corr = str(body.get("correlation_id") or body.get("live_line_ref") or "")
         try:
-            return live_real_line_cancel(body)
+            with http_request_timing_scope(
+                endpoint="POST /api/research/hlm/live/real/line/cancel", correlation_id=corr
+            ) as http_t:
+                out = live_real_line_cancel(body)
+                if isinstance(out, dict):
+                    out["http_request_timing"] = http_t.to_dict()
+                return out
         except HlmLivePreviewDisabled as exc:
             return _error(403, "hlm_live_preview_disabled", str(exc))
         except HlmHedgeValidationError as exc:

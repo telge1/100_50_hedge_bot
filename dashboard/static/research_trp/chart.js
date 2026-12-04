@@ -318,6 +318,7 @@
   let chartContextMenuStoredText = "";
   let chartContextMenuHlmTarget = null;
   let chartContextMenuSimFillTarget = null;
+  let chartContextMenuEntryTarget = null;
   let wallBreakpointLine = null;
   let wallBpDrag = null;
   let wallTargetGuideLines = [];
@@ -6734,6 +6735,7 @@
         const nearSnap = chartContextMenuNearAlert;
         const hlmTgt = chartContextMenuHlmTarget;
         const simTgt = chartContextMenuSimFillTarget;
+        const entryTgt = chartContextMenuEntryTarget;
         hideChartContextMenu();
         if (act === "copy-price") {
           copyText(text).then(function (ok) {
@@ -6789,6 +6791,12 @@
               hlm_pending_entry: simTgt.hlm_pending_entry,
             })
           );
+        } else if (act === "hlm-real-cancel") {
+          if (!entryTgt || !window.bridge || !window.bridge.on_hlm_real_entry_cancel) return;
+          window.bridge.on_hlm_real_entry_cancel(JSON.stringify(entryTgt));
+        } else if (act === "hlm-prepared-cancel") {
+          if (!entryTgt || !window.bridge || !window.bridge.on_hlm_prepared_entry_cancel) return;
+          window.bridge.on_hlm_prepared_entry_cancel(JSON.stringify(entryTgt));
         } else if (act === "drawing-delete") {
           const del = hlmTgt || simTgt;
           if (!del || !window.bridge || !window.bridge.on_drawing_delete) return;
@@ -6823,6 +6831,7 @@
     chartContextMenuStoredText = "";
     chartContextMenuHlmTarget = null;
     chartContextMenuSimFillTarget = null;
+    chartContextMenuEntryTarget = null;
     if (chartContextMenuEl) chartContextMenuEl.hidden = true;
   }
 
@@ -6966,6 +6975,59 @@
     };
   }
 
+  function hlmEntryCancelTargetFromEvent(ev) {
+    if (!hlmSimContextMenusEnabled()) return null;
+    const xy = xyFromEvent(ev);
+    if (!xy) return null;
+    const hit = hitTestHlmExitXY(xy.x, xy.y);
+    if (!hit) return null;
+    const rec = overlayRegistry.get(hit);
+    if (!rec || !rec.payload) return null;
+    const kind = hlmExitKind(rec.payload);
+    if (kind !== "long_limit_real" && kind !== "long_limit_prepared") return null;
+    const meta = rec.payload.metadata || {};
+    const sym = String(
+      rec.payload.symbol || (window.__researchHlmFocusSymbol && window.__researchHlmFocusSymbol()) || ""
+    ).toUpperCase();
+    return {
+      overlay_id: hit,
+      price: rec.payload.price,
+      hlm_exit_kind: kind,
+      symbol: sym,
+      order_id: String(meta.order_id || meta.exchange_order_id || ""),
+      order_link_id: String(meta.order_link_id || ""),
+      leaves_qty: String(meta.leaves_qty || meta.limit_qty || ""),
+      limit_price: String(meta.limit_price || rec.payload.axis_price_label || rec.payload.price || ""),
+      live_line_ref: String(meta.live_line_ref || "live-entry"),
+    };
+  }
+
+  function appendHlmEntryCancelMenu(html, target) {
+    if (!target) return html;
+    let out = html;
+    if (target.hlm_exit_kind === "long_limit_real") {
+      out += '<div class="chart-ctx-section">REAL Limit Entry</div>';
+      out +=
+        '<div class="chart-ctx-muted">' +
+        (target.symbol || "—") +
+        " · Order " +
+        (target.order_id || "—") +
+        "<br/>Limit " +
+        (target.limit_price || "—") +
+        " · Qty " +
+        (target.leaves_qty || "—") +
+        "</div>";
+      out +=
+        '<button type="button" data-act="hlm-real-cancel">REAL Limit Order stornieren</button>';
+      out += '<hr class="chart-ctx-sep" />';
+    } else if (target.hlm_exit_kind === "long_limit_prepared") {
+      out +=
+        '<button type="button" data-act="hlm-prepared-cancel">Vorbereitete Limit Order löschen</button>';
+      out += '<hr class="chart-ctx-sep" />';
+    }
+    return out;
+  }
+
   function hlmSimFillTargetFromEvent(ev) {
     if (!hlmSimContextMenusEnabled()) return null;
     const xy = xyFromEvent(ev);
@@ -7076,6 +7138,7 @@
       if (xy.y < 0 || xy.y > size.h || xy.x < 0 || xy.x > size.w) return false;
     }
     const hlmTarget = hlmContextTargetFromEvent(ev);
+    const entryCancelTarget = hlmEntryCancelTargetFromEvent(ev);
     const simFillTarget = hlmSimFillTargetFromEvent(ev);
     const price = priceAtEvent(ev);
     const text = formatCopiedPrice(price);
@@ -7086,8 +7149,9 @@
     chartContextMenuStoredPrice = price;
     chartContextMenuStoredText = text;
     chartContextMenuHlmTarget = hlmTarget;
+    chartContextMenuEntryTarget = entryCancelTarget;
     chartContextMenuSimFillTarget = simFillTarget;
-    const hitTgt = simFillTarget || hlmTarget;
+    const hitTgt = entryCancelTarget || simFillTarget || hlmTarget;
     if (hitTgt && hitTgt.overlay_id) {
       emitDrawing({ type: "hit", overlay_id: hitTgt.overlay_id });
     }
@@ -7096,6 +7160,7 @@
     menu.style.top = pos.y + "px";
     let html = "";
     if (hlmSimContextMenusEnabled()) {
+      html = appendHlmEntryCancelMenu(html, entryCancelTarget);
       html = appendHlmSimFillMenu(html, simFillTarget);
       html = appendHlmContextMenu(html, hlmTarget);
     }
@@ -7393,6 +7458,7 @@
     }
     if (hlmKind === "long_limit_real") {
       if (p.metadata && p.metadata.execution_status === "AMENDING") return;
+      if (p.metadata && p.metadata.execution_status === "CANCELLING") return;
       if (p.metadata && p.metadata.draggable === false) return;
     }
     if (ev.preventDefault) ev.preventDefault();

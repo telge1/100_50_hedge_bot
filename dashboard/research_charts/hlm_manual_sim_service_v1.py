@@ -157,21 +157,52 @@ def sim_entry_cancel(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     real_cancel = None
     try:
         from .hlm_live_gate_v1 import live_preview_enabled, mock_execution_enabled
+        from .hlm_live_pending_entry_v1 import pending_entry_session_active
+        from .hlm_live_real_store_v1 import load_real_session
         from .hlm_live_service_v1 import preview_root, resolve_live_setup_id
         from .hlm_live_mock_session_v1 import mock_session_active, open_mock_session
-        from .hlm_live_real_session_v1 import HlmLiveRealSession, real_session_active
+        from .hlm_live_real_session_v1 import HlmLiveRealSession
 
         sid = resolve_live_setup_id(body, sym)
-        if live_preview_enabled() and real_session_active(sym, sid):
+        sess_doc = load_real_session(sym, sid)
+        if live_preview_enabled() and sess_doc and pending_entry_session_active(sess_doc):
             sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
             real_cancel = sess.cancel_main_entry_order()
         elif live_preview_enabled() and mock_execution_enabled() and mock_session_active(sym, sid):
             real_cancel = open_mock_session(sym, sid).cancel_main_entry_order()
     except Exception:
         real_cancel = None
+    try:
+        from .hlm_live_service_v1 import preview_root, resolve_live_setup_id
+        from .hlm_live_store_v1 import load_preview, save_preview
+
+        sid = resolve_live_setup_id(body, sym)
+        prev = load_preview(sym, sid, root=preview_root())
+        if prev is not None:
+            prev["revision"] = int(prev.get("revision") or 0) + 1
+            strat = dict(prev.get("strategy") or {})
+            strat["prepared_entry_active"] = False
+            prev["strategy"] = strat
+            from datetime import datetime, timezone
+
+            prev["sim_prepared_revoked_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            save_preview(prev, root=preview_root())
+    except Exception:
+        pass
     snap = session.snapshot()
     snap["hlm"] = hlm_status(session, symbol=sym)
-    return {"ok": True, "snapshot": snap, "real_entry_cancel": real_cancel}
+    out: dict[str, Any] = {"ok": True, "snapshot": snap, "real_entry_cancel": real_cancel, "overlay_refresh": True}
+    try:
+        from .hlm_live_entry_coordination_v1 import build_entry_coordination_state
+        from .hlm_live_real_store_v1 import load_real_session
+        from .hlm_live_service_v1 import resolve_live_setup_id
+
+        sid = resolve_live_setup_id(body, sym)
+        doc = load_real_session(sym, sid)
+        out["entry_coordination"] = build_entry_coordination_state(doc)
+    except Exception:
+        pass
+    return out
 
 
 def _visible_line_status(raw: str, *, repeat_pair: bool) -> str:

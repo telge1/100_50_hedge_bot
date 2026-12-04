@@ -72,6 +72,8 @@ def entry_amend_preflight(
         return {"ok": False, "blocked": True, "reason": "entry_cancelled"}
     if session.get("entry_amend_inflight"):
         return {"ok": False, "blocked": True, "reason": "entry_amend_inflight"}
+    if session.get("entry_cancel_inflight"):
+        return {"ok": False, "blocked": True, "reason": "entry_cancel_inflight"}
     if not pending_entry_session_active(session) and not session.get("real_session_active"):
         if str(session.get("entry_submit_status") or "") not in (
             "EXCHANGE_ACCEPTED",

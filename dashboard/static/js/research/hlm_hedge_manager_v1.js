@@ -715,6 +715,21 @@
     });
   }
 
+  async function afterOverlayCoordinationRefresh(body, sym) {
+    const s = sym || focusSymbol();
+    if (body && body.entry_coordination) {
+      applyRealSessionClientFlags({ entry_coordination: body.entry_coordination });
+    }
+    if (body && body.overlay_refresh === true) {
+      if (typeof window.__researchBumpHlmOverlayFetch === "function") {
+        window.__researchBumpHlmOverlayFetch(s);
+      }
+      if (typeof window.__researchRefreshOverlays === "function") {
+        await window.__researchRefreshOverlays(s);
+      }
+    }
+  }
+
   async function afterSimLabMutation(body, okMessage) {
     const sym = focusSymbol();
     if (body.success === false || body.ok === false) {
@@ -736,13 +751,102 @@
     if (body.chart_reload_recommended === true || typeof body.removed_sim_hedge_lines === "number") {
       if (window.__researchReloadVisible) await window.__researchReloadVisible();
     }
-    if (typeof window.__researchRefreshOverlays === "function") {
+    await afterOverlayCoordinationRefresh(body, sym);
+    if (typeof window.__researchRefreshOverlays === "function" && body.overlay_refresh !== true) {
       await window.__researchRefreshOverlays(sym);
     }
     if (okMessage && window.__researchSetStatus) {
       window.__researchSetStatus(okMessage, "ok");
     }
     return true;
+  }
+
+  var _realCancelInFlight = false;
+
+  function updateRealCancelButtonState(ctx) {
+    const btn = $("hlmRealCancelEntryBtn");
+    if (!btn) return;
+    const pending =
+      window.__HLM_PENDING_ENTRY_SESSION === true ||
+      (ctx && ctx.pending_entry_session_active === true);
+    const cancelInflight =
+      _realCancelInFlight === true ||
+      window.__HLM_ENTRY_CANCEL_INFLIGHT === true ||
+      (ctx && ctx.entry_cancel_inflight === true);
+    const show = pending && livePreviewEnabled() && realStartAllowed();
+    btn.hidden = !show;
+    btn.disabled = !show || cancelInflight;
+    btn.textContent = cancelInflight ? "Cancel Pending…" : "REAL Entry stornieren";
+  }
+
+  async function cancelRealEntry(opts) {
+    if (_realCancelInFlight) return { ok: false, blocked: true, reason: "duplicate_cancel" };
+    const sym = String((opts && opts.symbol) || focusSymbol()).toUpperCase();
+    const orderId = (opts && opts.order_id) || "—";
+    const limitPx = (opts && opts.limit_price) || (opts && opts.price) || "—";
+    const qty = (opts && opts.leaves_qty) || "—";
+    const msg =
+      "REAL Limit Order stornieren?\n\n" +
+      "Symbol: " +
+      sym +
+      "\nOrder-ID: " +
+      orderId +
+      "\nLimitpreis: " +
+      limitPx +
+      "\nRestmenge: " +
+      qty;
+    if (!window.confirm(msg)) return { ok: false, cancelled: true };
+    _realCancelInFlight = true;
+    window.__HLM_ENTRY_CANCEL_INFLIGHT = true;
+    updateRealCancelButtonState({ entry_cancel_inflight: true });
+    if (window.__researchSetStatus) window.__researchSetStatus("REAL entry cancel…", "info");
+    try {
+      const body = await sendJson("/api/research/hlm/live/real/line/cancel", "POST", {
+        symbol: sym,
+        live_line_ref: (opts && opts.live_line_ref) || "live-entry",
+        user_confirmed_immediate: true,
+      });
+      if (body.entry_coordination) {
+        applyRealSessionClientFlags(body);
+      } else if (body.entry_coordination == null && body.pending_entry_session_active != null) {
+        applyRealSessionClientFlags(body);
+      }
+      if (!body.ok) {
+        reportHlmFailure("REAL Cancel", body.raw || body, body.http_status);
+        if (window.__researchSetStatus) {
+          window.__researchSetStatus(
+            body.reason === "cancel_terminal_unconfirmed"
+              ? "Cancel unbestätigt — Ownership geschützt"
+              : "REAL Cancel fehlgeschlagen",
+            "error"
+          );
+        }
+        return body;
+      }
+      await afterOverlayCoordinationRefresh(body, sym);
+      await refreshRealStateLight(sym);
+      await refresh(sym);
+      if (window.__researchSetStatus) window.__researchSetStatus("REAL Limit Order storniert", "ok");
+      return body;
+    } finally {
+      _realCancelInFlight = false;
+      window.__HLM_ENTRY_CANCEL_INFLIGHT = false;
+      updateRealCancelButtonState({});
+    }
+  }
+
+  async function cancelPreparedEntry(opts) {
+    const sym = String((opts && opts.symbol) || focusSymbol()).toUpperCase();
+    if (
+      !window.confirm(
+        "Vorbereitete Limit Order löschen?\n\n" + sym + " · nur SIM/Preview (keine Exchange-Writes)"
+      )
+    ) {
+      return { ok: false, cancelled: true };
+    }
+    const body = await sendJson("/api/research/hlm/sim/entry/cancel", "POST", { symbol: sym });
+    await afterSimLabMutation(body, "Prepared entry removed");
+    return body;
   }
 
   function applySimEntryEstimate(row, priceNormalized) {
@@ -878,6 +982,7 @@
   /** Mirror of START REAL TRADING button enablement (acceptance / tests). */
   function hlmLiveStartButtonEnabled(validation) {
     const val = validation || {};
+    if (_realCancelInFlight || window.__HLM_ENTRY_CANCEL_INFLIGHT === true) return false;
     return realStartAllowed() && val.ready_for_start === true;
   }
   window.__HLM_LIVE_START_BUTTON_ENABLED_FN = hlmLiveStartButtonEnabled;
@@ -953,6 +1058,10 @@
           ? coord.entry_order_link_generation
           : sess.entry_order_link_generation,
       entry_coordination_revision: coord.entry_coordination_revision || null,
+      entry_cancel_inflight:
+        coord.entry_cancel_inflight != null
+          ? coord.entry_cancel_inflight === true
+          : !!(sess.entry_cancel_inflight || body.entry_cancel_inflight),
     };
     window.__HLM_REAL_SESSION_ACTIVE = merged.real_session_active;
     window.__HLM_PENDING_ENTRY_SESSION = merged.pending_entry_session_active;
@@ -968,6 +1077,8 @@
     if (typeof window.__researchApplyHlmEntryCoordination === "function") {
       window.__researchApplyHlmEntryCoordination(merged);
     }
+    window.__HLM_ENTRY_CANCEL_INFLIGHT = merged.entry_cancel_inflight === true;
+    updateRealCancelButtonState(merged);
   }
 
   async function refreshRealStateLight(sym) {
@@ -1214,6 +1325,21 @@
     const prep = $("hlmLivePrepareBtn");
     const valBtn = $("hlmLiveValidateBtn");
     const disc = $("hlmLiveDiscardBtn");
+    const realCancelBtn = $("hlmRealCancelEntryBtn");
+    if (realCancelBtn) {
+      realCancelBtn.addEventListener("click", async function () {
+        const sym = focusSymbol();
+        const st = await refreshRealStateLight(sym);
+        const pe = (st && st.pending_entry_display) || {};
+        await cancelRealEntry({
+          symbol: sym,
+          live_line_ref: "live-entry",
+          order_id: pe.order_id || "",
+          limit_price: pe.limit_price || "",
+          leaves_qty: pe.qty || pe.leaves_qty || "",
+        });
+      });
+    }
     const start = $("hlmLiveStartBtn");
   if (start) {
     start.addEventListener("click", async function () {
@@ -1458,6 +1584,9 @@
     renderLivePreviewState: renderLivePreviewState,
     refreshRealState: refreshRealState,
     refreshRealStateLight: refreshRealStateLight,
+    cancelRealEntry: cancelRealEntry,
+    cancelPreparedEntry: cancelPreparedEntry,
+    updateRealCancelButtonState: updateRealCancelButtonState,
   };
 
   window.HlmSimLab = { simulateLineFill: simulateLineFill };
