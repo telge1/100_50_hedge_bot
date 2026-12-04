@@ -802,6 +802,7 @@ def _live_real_state_full(
             live_setup_id=sid,
             setup_id=sid,
             executor=HlmLiveRealSession.open(sym, sid, preview_root=preview_root()).executor,
+            open_orders=open_rows,
         )
         out["worker_tick"] = tick
         out["combined_be"] = tick.get("combined_be")

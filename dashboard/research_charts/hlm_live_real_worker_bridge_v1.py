@@ -107,6 +107,7 @@ def process_real_worker_tick(
     setup_id: str,
     executor: Any | None = None,
     observe_only: bool | None = None,
+    open_orders: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Drain WS queue → worker → accounting → dynamic exits (when armed)."""
     if observe_only is None:
@@ -162,13 +163,28 @@ def process_real_worker_tick(
             long_qty=accounting.long_qty if accounting else 0,
         )
     p1hfg_tick = None
-    if not observe_only and accounting and allow_dependent:
+    open_rows: list[dict[str, Any]] = list(open_orders or [])
+    if accounting:
         from .hlm_hedge_execution_gate_v1 import hedge_execution_writes_allowed
+        from .hlm_hedge_worker_snapshot_v1 import fetch_worker_open_orders, should_run_p1hfg_worker_tick
         from .hlm_live_real_session_v1 import HlmLiveRealSession
         from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir
         from .hlm_manual_sim_lab_v1 import sim_hedge_close_25_confirmed_in_cycle
 
+        if not open_rows:
+            open_rows = fetch_worker_open_orders(sym, executor)
         preview_doc = load_preview(sym, live_setup_id, root=resolve_live_preview_dir())
+        gate_on = hedge_execution_writes_allowed()
+        run_p1hfg, run_reason = should_run_p1hfg_worker_tick(
+            allow_dependent=allow_dependent,
+            observe_only=bool(observe_only),
+            hedge_gate_on=gate_on,
+            session_doc=sess_doc,
+            preview=preview_doc,
+            open_orders=open_rows,
+            setup_id=base,
+            long_qty_hint=accounting.long_qty if accounting else 0,
+        )
         tick_body: dict[str, Any] = {
             "readiness_variant": "B" if accounting.long_qty > 0 else "A",
             "mock_close_25_confirmed": sim_hedge_close_25_confirmed_in_cycle(st.fills),
@@ -176,7 +192,7 @@ def process_real_worker_tick(
         sess = HlmLiveRealSession.open(sym, live_setup_id, preview_root=resolve_live_preview_dir())
         if executor is not None:
             sess.executor = executor
-        if hedge_execution_writes_allowed():
+        if run_p1hfg and gate_on:
             from .hlm_hedge_execution_v1 import process_p1hfg_tick
 
             p1hfg_tick = process_p1hfg_tick(
@@ -187,6 +203,7 @@ def process_real_worker_tick(
                 session_doc=sess_doc,
                 accounting=accounting,
                 executor=executor,
+                open_orders=open_rows,
                 submit_hedge_fn=lambda live_line_ref: sess.submit_line_order(live_line_ref=live_line_ref, body=tick_body),
                 submit_tp_fn=lambda prep: (
                     sess.executor.submit_trading_stop_prep(prep, symbol=sym, setup_id=base)
@@ -194,10 +211,13 @@ def process_real_worker_tick(
                     else {"ok": False, "error": "no_executor", "actual_exchange_writes": 0}
                 ),
             )
+            p1hfg_tick["worker_run_reason"] = run_reason
+            p1hfg_tick["open_orders_passed"] = len(open_rows)
             writes += int(p1hfg_tick.get("actual_exchange_writes") or 0)
             save_real_session(sess_doc)
-        deferred = sess.activate_deferred_orders(body=tick_body)
-        writes += int(deferred.get("actual_exchange_writes") or 0)
+        if not observe_only and allow_dependent:
+            deferred = sess.activate_deferred_orders(body=tick_body)
+            writes += int(deferred.get("actual_exchange_writes") or 0)
     if accounting and not observe_only:
         legs = _exit_legs_from_session(sym, live_setup_id)
         exit_sync = sync_dynamic_exits_to_real_exchange(
