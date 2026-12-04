@@ -1,0 +1,4 @@
+# P1HE-GM post-verification SHA256 (read-only capture)
+e266d35b923108edbcd8f3fa4e9a2f7e9afb9a226774c4be4c84afae857873db  drawings.json
+44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a  hlm_active_live_symbols.json
+ce68c90a275b9c7b17f7a452586308fe5d18a0afa5bb2804c2dc6747b19605e1  DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json

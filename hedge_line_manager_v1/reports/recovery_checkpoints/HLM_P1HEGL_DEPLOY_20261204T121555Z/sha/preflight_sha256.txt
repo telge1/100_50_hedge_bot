@@ -1,0 +1,9 @@
+# P1HE-GL deploy preflight SHA256 (2026-12-04T12:15:55Z UTC)
+
+e266d35b923108edbcd8f3fa4e9a2f7e9afb9a226774c4be4c84afae857873db  drawings.json
+b83f36a1a7cb6d185fdcecb9f7d39f46d439a65247adb54ee04a5bf7aff624d4  DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json
+f86aae588f33ab8d728879cbe56249a1f88455ab3be0cead05746464f1a50c14  DOGEUSDT_hlm-dogeusdt-baee881d-live_preview.json
+44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a  hlm_active_live_symbols.json
+
+git_head=757911fda45b7d8f25bc1dfc35823e4567b745fc
+prior_mainpid=2495834
