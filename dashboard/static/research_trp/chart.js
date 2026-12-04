@@ -8753,6 +8753,84 @@
     getVisibleTimeRange: getVisibleTimeRange,
     getVisiblePriceRange: getVisiblePriceRange,
     /** Drag/automation: handle plot xy for long_tp | short_sl | combined_be. */
+    /** Automation: pointer-down on HLM exit overlay (returns block reason if any). */
+    simulateHlmExitPointerDown: function (overlayId) {
+      const rec = overlayRegistry.get(String(overlayId || ""));
+      if (!rec || !rec.payload || !isHlmExitOverlay(rec.payload)) {
+        return { ok: false, reason: "overlay_missing" };
+      }
+      const handle = hlmExitHandlePlotXY(rec.payload);
+      const ch = document.getElementById("chart");
+      if (!handle || handle.x == null || handle.y == null || !ch) {
+        return { ok: false, reason: "no_handle" };
+      }
+      const rect = ch.getBoundingClientRect();
+      const before = dragState ? dragState.overlayId : null;
+      onPointerDown(
+        makeFakePointer({
+          clientX: rect.left + handle.x,
+          clientY: rect.top + handle.y,
+          pointerId: 901,
+          button: 0,
+        })
+      );
+      return {
+        ok: true,
+        drag_started: !!(dragState && dragState.overlayId === overlayId),
+        prior_drag: before,
+        kind: hlmExitKind(rec.payload),
+      };
+    },
+    simulateHlmExitDragRelease: function (overlayId, newPrice) {
+      const oid = String(overlayId || "");
+      const rec = overlayRegistry.get(oid);
+      if (!rec || !rec.payload) return { ok: false, reason: "overlay_missing" };
+      if (!dragState || dragState.overlayId !== oid) {
+        const down = window.chartApi.simulateHlmExitPointerDown(oid);
+        if (!down.ok || !down.drag_started) return { ok: false, reason: "pointer_down_failed", down: down };
+      }
+      const ch = document.getElementById("chart");
+      const handle = hlmExitHandlePlotXY(rec.payload);
+      if (!handle || !ch) return { ok: false, reason: "no_handle" };
+      const rect = ch.getBoundingClientRect();
+      const y1 = newPrice != null ? yOf(Number(newPrice)) : handle.y;
+      onPointerMove(
+        makeFakePointer({
+          clientX: rect.left + handle.x,
+          clientY: rect.top + (y1 != null ? y1 : handle.y),
+          pointerId: 901,
+          button: 0,
+        })
+      );
+      onPointerUp(
+        makeFakePointer({
+          clientX: rect.left + handle.x,
+          clientY: rect.top + (y1 != null ? y1 : handle.y),
+          pointerId: 901,
+          button: 0,
+        })
+      );
+      return {
+        ok: true,
+        overlay_id: oid,
+        price: rec.payload.price,
+        kind: hlmExitKind(rec.payload),
+      };
+    },
+    hlmExitOverlaySummary: function () {
+      const rows = [];
+      overlayRegistry.forEach(function (rec) {
+        const p = rec.payload;
+        if (!p || !isHlmExitOverlay(p)) return;
+        rows.push({
+          id: rec.id || p.id,
+          kind: hlmExitKind(p),
+          price: p.price,
+          draggable: (p.metadata && p.metadata.draggable) !== false,
+        });
+      });
+      return rows;
+    },
     hlmExitDragCoords: function (kindKey, endPrice) {
       const kind = String(kindKey || "").toLowerCase().replace(/\s+/g, "_");
       let mapKind = kind;
