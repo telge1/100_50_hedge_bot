@@ -1,0 +1,13 @@
+{
+  "symbol": "DOGEUSDT",
+  "preflight_ok": true,
+  "long_qty": "0",
+  "short_qty": "0",
+  "open_order_count": 0,
+  "stop_conditional_count": 0,
+  "symbol_guard": {},
+  "execution_faults": [],
+  "real_session_active_any": false,
+  "pending_entry_any": false,
+  "note": "baee881d retains stale hedge_lifecycle hedge_order_id while exchange flat and order_map empty; no active REAL session"
+}

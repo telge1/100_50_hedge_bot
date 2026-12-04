@@ -9,8 +9,27 @@ from .hlm_exit_decisions_v1 import plan_dl008_cancel_replace_recovery
 from .hlm_live_p6_real_gate_v1 import real_execution_armed
 from .hlm_live_real_audit_v1 import append_audit_event
 from .hlm_live_real_emergency_v1 import execute_emergency_close_all_real, execute_emergency_hedge_real
-from .hlm_live_real_execution_v1 import HlmLiveRealExecutor
+from .hlm_live_real_execution_v1 import HlmLiveRealExecutor, _is_hedge_conditional_body
 from .hlm_live_real_store_v1 import load_real_session
+
+
+def _hedge_conditional_ambiguous_exchange_ack(out: dict[str, Any]) -> bool:
+    """Create ACK succeeded but conditional confirm ambiguous — reconcile only, no DL-008/emergency."""
+    if not out.get("exchange_success"):
+        return False
+    body = out.get("request_body") or {}
+    if not _is_hedge_conditional_body(body if isinstance(body, dict) else None):
+        return False
+    if out.get("ok"):
+        return False
+    conf = out.get("confirm") or {}
+    if conf.get("conditional_confirmed"):
+        return False
+    if conf.get("status") == "UNKNOWN_RECONCILIATION_REQUIRED" or conf.get("reason"):
+        return True
+    if out.get("order_id"):
+        return True
+    return False
 
 
 def real_submit_prepared_with_fallback(
@@ -29,6 +48,24 @@ def real_submit_prepared_with_fallback(
     out = executor.submit_prepared_order(prep, symbol=symbol, setup_id=setup_id)
     if out.get("ok"):
         return {**out, "fallback": None, "actual_exchange_writes": out.get("actual_exchange_writes", 0)}
+    if _hedge_conditional_ambiguous_exchange_ack(out):
+        append_audit_event(
+            symbol=symbol,
+            live_setup_id=live_setup_id,
+            event_type="hedge_conditional_ambiguous_ack",
+            payload={
+                "order_id": out.get("order_id"),
+                "confirm": out.get("confirm"),
+                "note": "reconcile_only_no_emergency_fallback",
+            },
+        )
+        return {
+            **out,
+            "fallback": None,
+            "ambiguous_ack_reconcile_only": True,
+            "exchange_status_unknown": True,
+            "actual_exchange_writes": int(out.get("actual_exchange_writes") or 0),
+        }
     if not real_execution_armed():
         return {
             **out,

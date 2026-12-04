@@ -137,6 +137,67 @@ def test_bind_chart_line_requires_confirmed_create():
     assert line["exchange_status"] == "ACTIVE"
 
 
+def test_ambiguous_conditional_ack_skips_emergency_fallback(monkeypatch):
+    """P1HFL-I safety: exchange create ACK + unknown confirm must not escalate to emergency market hedge."""
+    from research_charts.hlm_live_real_execution_v1 import HlmLiveRealExecutor
+    from research_charts.hlm_live_real_fallback_v1 import real_submit_prepared_with_fallback
+
+    monkeypatch.setenv("HLM_LIVE_USER_REAL_ARMED", "1")
+    monkeypatch.setenv("HLM_LIVE_REAL_WRITES", "1")
+    emergency = {"called": False}
+
+    def _no_emergency(**kwargs):
+        emergency["called"] = True
+        return {"ok": False, "actual_exchange_writes": 1}
+
+    monkeypatch.setattr(
+        "research_charts.hlm_live_real_fallback_v1.execute_emergency_hedge_real",
+        _no_emergency,
+    )
+    prep = {
+        "ok": True,
+        "order_link_id": "h:bb600d70:929d07d9",
+        "body": {
+            "side": "Sell",
+            "orderType": "Market",
+            "qty": "200",
+            "positionIdx": 2,
+            "triggerPrice": "0.05567",
+            "triggerDirection": 2,
+        },
+    }
+    ex = HlmLiveRealExecutor(order_manager=_OmStop([]))
+
+    def _ambiguous_submit(p, *, symbol, setup_id):
+        return {
+            "ok": False,
+            "exchange_success": True,
+            "order_id": "hedge-oid-1",
+            "actual_exchange_writes": 1,
+            "confirm": {
+                "ok": False,
+                "status": "UNKNOWN_RECONCILIATION_REQUIRED",
+                "reason": "conditional_open_order_not_found",
+            },
+            "request_body": prep["body"],
+        }
+
+    monkeypatch.setattr(ex, "submit_prepared_order", _ambiguous_submit)
+    out = real_submit_prepared_with_fallback(
+        ex,
+        prep=prep,
+        symbol="DOGEUSDT",
+        setup_id="hlm-dogeusdt-baee881d",
+        live_setup_id="hlm-dogeusdt-baee881d-live",
+        long_qty=Decimal("400"),
+        short_qty=Decimal("0"),
+    )
+    assert emergency["called"] is False
+    assert out.get("ambiguous_ack_reconcile_only") is True
+    assert out.get("actual_exchange_writes") == 1
+    assert out.get("fallback") is None
+
+
 def test_real_status_supersedes_manual_lab_prepared_mode():
     base = {"mode": "MANUAL_LAB_PREPARED", "simulation": True}
     sess = {
