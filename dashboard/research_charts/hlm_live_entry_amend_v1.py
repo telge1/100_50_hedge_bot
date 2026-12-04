@@ -153,6 +153,7 @@ def amend_result_to_session_updates(
     session["order_map"] = om
     session["entry_amend_inflight"] = False
     session["entry_limit_price_exchange"] = rounded_price
+    session.pop("entry_amend_status", None)
     if amend_out.get("ok") and amend_out.get("exchange_success"):
         session["entry_submit_status"] = session.get("entry_submit_status") or "EXCHANGE_ACCEPTED"
     return session

@@ -10090,7 +10090,9 @@
     if (plainHlinePoint) {
       hlineOptimistic = applyOptimisticHlinePlacement(data.symbol, data.price);
     }
-    if (data.type === "point" || data.type === "hit" || data.type === "drag") {
+    const hlmExitDragEarly =
+      data.type === "drag" && String(data.overlay_id || "").indexOf("hlm-exit:") === 0;
+    if ((data.type === "point" || data.type === "hit" || data.type === "drag") && !hlmExitDragEarly) {
       await awaitPendingToolSync();
     }
     if (plainHlinePoint && hlineOptimistic && !toolSyncOkForGen(hlineSyncGen, "hline")) {
@@ -10141,6 +10143,11 @@
         return;
       }
       setStatus("LIVE Preview Drag fehlgeschlagen — Chart-Sync", "error");
+    }
+    if (isHlmExitDrag && data.metadata && data.metadata.hlm_exit_kind === "long_limit_real") {
+      data.client_dispatch_mono_ms =
+        typeof performance !== "undefined" && performance.now ? performance.now() : null;
+      setStatus("REAL Entry Amend …", "info");
     }
     const wsBody = await sendJson("/api/research/drawings/event", "POST", data);
     if (
@@ -10264,17 +10271,21 @@
       }
       applyWorkspace(wsBody);
       await refreshOverlaysVisible();
-      if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
-        await window.HlmHedgeManager.refreshRealState(paneSymbol(pane));
-      }
-      if (window.HlmHedgeManager && window.HlmHedgeManager.renderLivePreviewState && rea.ok) {
-        const prev = await sendJson(
-          "/api/research/hlm/live/preview?symbol=" + encodeURIComponent(paneSymbol(pane)),
-          "GET"
-        );
-        if (prev && prev.preview) {
-          window.HlmHedgeManager.renderLivePreviewState({ preview: prev.preview, validation: { valid: true } });
+      if (rea.ok) {
+        if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealStateLight) {
+          await window.HlmHedgeManager.refreshRealStateLight(paneSymbol(pane));
         }
+        if (window.HlmHedgeManager && window.HlmHedgeManager.renderLivePreviewState) {
+          const prev = await sendJson(
+            "/api/research/hlm/live/preview?symbol=" + encodeURIComponent(paneSymbol(pane)),
+            "GET"
+          );
+          if (prev && prev.preview) {
+            window.HlmHedgeManager.renderLivePreviewState({ preview: prev.preview, validation: { valid: true } });
+          }
+        }
+      } else if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
+        await window.HlmHedgeManager.refreshRealState(paneSymbol(pane));
       }
       return;
     }

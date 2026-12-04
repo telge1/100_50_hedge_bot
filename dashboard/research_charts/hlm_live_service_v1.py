@@ -497,6 +497,32 @@ def live_real_state(body: dict[str, Any]) -> dict[str, Any]:
         "real_session_active": real_session_active(sym, sid),
         "actual_exchange_writes": 0,
     }
+    if body.get("light_amend_refresh"):
+        doc = load_real_session(sym, sid)
+        pending = False
+        preview_for_bind = None
+        try:
+            from .hlm_live_store_v1 import load_preview
+
+            preview_for_bind = load_preview(sym, sid, root=preview_root())
+        except Exception:
+            preview_for_bind = None
+        from .hlm_live_pending_entry_v1 import pending_entry_display_payload, pending_entry_session_active
+
+        if doc:
+            pending = pending_entry_session_active(doc)
+            out["session"] = doc
+            out["pending_entry_display"] = pending_entry_display_payload(
+                doc,
+                preview=preview_for_bind,
+                open_orders=None,
+                symbol=sym,
+                live_setup_id=sid,
+            )
+        out["pending_entry_session_active"] = pending
+        out["hlm_session_owned"] = bool(doc and (doc.get("real_session_active") or pending))
+        out["light"] = True
+        return out
     try:
         out["positions"] = fetch_positions(sym)
     except Exception:
@@ -632,6 +658,7 @@ def live_real_chart_assign(session: Any, body: dict[str, Any]) -> dict[str, Any]
 
 
 def live_real_entry_amend(body: dict[str, Any]) -> dict[str, Any]:
+    from .hlm_entry_amend_timing_v1 import entry_amend_timing_scope
     from .hlm_live_pending_entry_v1 import pending_entry_session_active
     from .hlm_live_real_session_v1 import HlmLiveRealSession, real_session_active
     from .hlm_live_real_store_v1 import load_real_session
@@ -643,10 +670,17 @@ def live_real_entry_amend(body: dict[str, Any]) -> dict[str, Any]:
     if not real_session_active(sym, sid) and not pending_entry_session_active(doc):
         return {"ok": False, "reason": "no_entry_ownership", "actual_exchange_writes": 0}
     sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
-    return sess.execute_main_entry_limit_amend(
-        new_limit_price=str(body.get("limit_price") or body.get("price") or ""),
-        user_confirmed_immediate=bool(body.get("user_confirmed_immediate")),
-    )
+    drag_id = str(body.get("drag_id") or body.get("overlay_id") or "") or None
+    with entry_amend_timing_scope(drag_id=drag_id) as timing:
+        if body.get("client_dispatch_mono_ms") is not None:
+            timing.marks["frontend_dispatch_client_ms"] = float(body["client_dispatch_mono_ms"])
+        out = sess.execute_main_entry_limit_amend(
+            new_limit_price=str(body.get("limit_price") or body.get("price") or ""),
+            user_confirmed_immediate=bool(body.get("user_confirmed_immediate")),
+        )
+        if isinstance(out, dict) and "timing" not in out:
+            out["timing"] = timing.to_dict()
+        return out
 
 
 def live_real_exit_drag(body: dict[str, Any]) -> dict[str, Any]:

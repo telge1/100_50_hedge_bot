@@ -60,6 +60,7 @@ def audit_drag_release(
     actual_exchange_writes: int = 0,
     confirmed_exchange_price: Any = None,
     error: str | None = None,
+    timing: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     pre = preflight or {}
     rea = real_entry or {}
@@ -86,5 +87,10 @@ def audit_drag_release(
             "confirmed_exchange_price": confirmed_exchange_price or rea.get("price"),
             "error": error,
             "prepared_blocked": prepared_out.get("error") if prepared_out else None,
+            "timing": timing or rea.get("timing"),
+            "rest_reads": (timing or rea.get("timing") or {}).get("rest_reads"),
+            "rest_writes": (timing or rea.get("timing") or {}).get("rest_writes"),
+            "ack_latency_ms": (timing or rea.get("timing") or {}).get("ack_latency_ms"),
+            "price_confirm_latency_ms": (timing or rea.get("timing") or {}).get("price_confirm_latency_ms"),
         }
     )

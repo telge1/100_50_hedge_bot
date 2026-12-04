@@ -43,7 +43,12 @@ def prepared_entry_limit_drag(workspace: Any, body: dict[str, Any]) -> dict[str,
 
     sid = live_setup_id_from_hedge(setup)
     sess_doc = load_real_session(sym, sid) or {}
-    if pending_entry_session_active(sess_doc) or real_session_active(sym, sid):
+    if (
+        sess_doc.get("entry_submit_inflight")
+        or sess_doc.get("entry_amend_inflight")
+        or pending_entry_session_active(sess_doc)
+        or real_session_active(sym, sid)
+    ):
         from .hlm_live_pending_entry_v1 import pending_entry_display_payload
 
         revert = None

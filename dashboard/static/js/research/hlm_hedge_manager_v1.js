@@ -925,6 +925,28 @@
     if (posSrc && pe.active) posSrc.textContent = "EXCHANGE_PENDING_ENTRY";
   }
 
+  var _realStateLightInFlight = null;
+
+  async function refreshRealStateLight(sym) {
+    if (!livePreviewEnabled()) return null;
+    const key = sym || focusSymbol();
+    if (_realStateLightInFlight) return _realStateLightInFlight;
+    _realStateLightInFlight = sendJson("/api/research/hlm/live/real/state", "POST", {
+      symbol: key,
+      light_amend_refresh: true,
+      worker_tick: false,
+    }).finally(function () {
+      _realStateLightInFlight = null;
+    });
+    const body = await _realStateLightInFlight;
+    if (body && body.ok) {
+      window.__HLM_REAL_SESSION_ACTIVE = !!body.real_session_active;
+      window.__HLM_PENDING_ENTRY_SESSION = body.pending_entry_session_active === true;
+      renderPendingRealEntry(body);
+    }
+    return body;
+  }
+
   async function refreshRealState(sym) {
     if (!livePreviewEnabled()) return;
     const body = await sendJson("/api/research/hlm/live/real/state", "POST", { symbol: sym || focusSymbol() });
@@ -1387,6 +1409,7 @@
     onFocusSymbolChange: onFocusSymbolChange,
     renderLivePreviewState: renderLivePreviewState,
     refreshRealState: refreshRealState,
+    refreshRealStateLight: refreshRealStateLight,
   };
 
   window.HlmSimLab = { simulateLineFill: simulateLineFill };

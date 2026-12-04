@@ -190,7 +190,19 @@ def apply_real_pending_entry_to_status(status: dict[str, Any], symbol: str) -> d
         return status
     sid = live_setup_id_from_hedge(setup)
     doc = load_real_session(sym, sid)
+    if not doc:
+        return status
     if not pending_entry_session_active(doc):
+        if doc.get("entry_submit_inflight") or doc.get("entry_amend_inflight"):
+            out = dict(status)
+            out["real_entry_coordination_active"] = True
+            out["pending_entry_session_active"] = False
+            out["real_pending_entry"] = {
+                "active": False,
+                "entry_submit_inflight": bool(doc.get("entry_submit_inflight")),
+                "entry_amend_inflight": bool(doc.get("entry_amend_inflight")),
+            }
+            return out
         return status
     preview = load_preview(sym, sid, root=resolve_live_preview_dir())
     open_orders: list[dict[str, Any]] = []
@@ -216,7 +228,12 @@ def apply_real_pending_entry_to_status(status: dict[str, Any], symbol: str) -> d
     out["data_source"] = "BYBIT_READONLY"
     out["snapshot_status"] = "active"
     out["simulation"] = False
+    out["pending_entry_session_active"] = True
     out["real_pending_entry"] = disp
+    if doc.get("entry_amend_inflight"):
+        if isinstance(disp, dict):
+            disp = {**disp, "entry_amend_inflight": True}
+            out["real_pending_entry"] = disp
     ex_ord = dict(out.get("exit_orders") or {})
     ex_ord["position_source"] = "EXCHANGE_PENDING_ENTRY"
     out["exit_orders"] = ex_ord
@@ -224,6 +241,73 @@ def apply_real_pending_entry_to_status(status: dict[str, Any], symbol: str) -> d
         pos = dict(out.get("position") or {})
         pos["mark_price"] = pos.get("mark_price") or out.get("position", {}).get("mark_price")
         out["position"] = pos
+    return out
+
+
+def pending_entry_pre_amend_reconcile(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    doc: dict[str, Any],
+    preview: dict[str, Any] | None = None,
+    preview_root: Any = None,
+    persist_preview: bool = False,
+    open_orders: list[dict[str, Any]] | None = None,
+    executor: Any | None = None,
+) -> dict[str, Any]:
+    """Bind + open-row status check without multi-second terminal polling."""
+    from .hlm_live_entry_amend_v1 import resolve_entry_open_order
+    from .hlm_live_order_terminal_v1 import TERMINAL_STATUSES, _norm_status
+
+    sym = symbol.upper()
+    out: dict[str, Any] = {"ok": True, "actual_exchange_writes": 0}
+    if not pending_entry_session_active(doc):
+        out["skipped"] = "no_pending_entry"
+        return out
+    orders = list(open_orders or [])
+    if not orders and executor is not None:
+        om = executor._om_or_load() if hasattr(executor, "_om_or_load") else executor
+        try:
+            from .hlm_entry_amend_timing_v1 import current_timing
+
+            if current_timing():
+                current_timing().note_rest_read(1)
+            orders = list(om.fetch_open_orders(sym, category="linear") or [])
+        except Exception as exc:
+            out["fetch_error"] = str(exc)[:120]
+    out["entry_bind"] = sync_pending_entry_order_binding(
+        doc,
+        symbol=sym,
+        live_setup_id=live_setup_id,
+        open_orders=orders,
+        preview=preview if persist_preview else None,
+    )
+    mapped = (doc.get("order_map") or {}).get(LIVE_ENTRY_REF) or {}
+    if not (mapped.get("order_id") or mapped.get("order_link_id")):
+        out["ok"] = False
+        out["needs_full_reconcile"] = True
+        out["reason"] = "entry_reconciliation_required"
+        return out
+    open_row = resolve_entry_open_order(
+        symbol=sym, setup_id=live_setup_id, session=doc, open_orders=orders
+    )
+    if not open_row:
+        out["ok"] = False
+        out["needs_full_reconcile"] = True
+        out["reason"] = "no_open_entry_row"
+        return out
+    st = _norm_status(str(open_row.get("orderStatus") or ""))
+    if st == "filled":
+        out["ok"] = False
+        out["needs_full_reconcile"] = True
+        out["reason"] = "entry_order_already_filled"
+        return out
+    if st in TERMINAL_STATUSES:
+        out["ok"] = False
+        out["needs_full_reconcile"] = True
+        out["reason"] = "entry_order_terminal"
+        return out
+    out["open_row"] = open_row
     return out
 
 
@@ -236,6 +320,7 @@ def reconcile_pending_entry_session(
     preview: dict[str, Any] | None = None,
     preview_root: Any = None,
     persist_preview: bool = False,
+    open_orders: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Read-only exchange poll; may persist session/preview when fill promotes session."""
     from .hlm_live_order_terminal_v1 import resolve_order_terminal, _norm_status
@@ -255,11 +340,16 @@ def reconcile_pending_entry_session(
         return out
 
     om = executor._om_or_load() if hasattr(executor, "_om_or_load") else executor
-    open_for_bind: list[dict[str, Any]] = []
-    try:
-        open_for_bind = list(om.fetch_open_orders(sym, category="linear") or [])
-    except Exception:
-        pass
+    open_for_bind: list[dict[str, Any]] = list(open_orders or [])
+    if not open_for_bind:
+        try:
+            from .hlm_entry_amend_timing_v1 import current_timing
+
+            if current_timing():
+                current_timing().note_rest_read(1)
+            open_for_bind = list(om.fetch_open_orders(sym, category="linear") or [])
+        except Exception:
+            pass
     out["entry_bind"] = sync_pending_entry_order_binding(
         doc,
         symbol=sym,

@@ -236,6 +236,9 @@ class HlmLiveRealExecutor:
         symbol: str,
         order_id: str,
         price: str,
+        order_link_id: str | None = None,
+        expected_qty: str | None = None,
+        open_orders: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """POST /v5/order/amend — price only (canonical CentralOrderOperations)."""
         guard = _blocked_by_exchange_write_guard("entry_limit_amend")
@@ -258,6 +261,12 @@ class HlmLiveRealExecutor:
         ops = central_ops_for_order_manager(om)
         result = ops.amend_order(symbol=symbol.upper(), order_id=oid, price=str(price))
         writes = 1 if result.exchange_success else 0
+        from .hlm_entry_amend_timing_v1 import current_timing
+
+        timing = current_timing()
+        if timing and result.exchange_success:
+            timing.note_rest_write(writes)
+            timing.note_ack()
         out: dict[str, Any] = {
             "ok": bool(result.exchange_success),
             "exchange_success": result.exchange_success,
@@ -278,17 +287,33 @@ class HlmLiveRealExecutor:
         elif not result.exchange_success:
             out["exchange_error"] = err or {"message": "exchange_amend_failed"}
         if result.exchange_success:
-            terminal = _wait_for_order_terminal(
+            from .hlm_live_entry_amend_confirm_v1 import confirm_entry_limit_amend
+
+            confirm = confirm_entry_limit_amend(
                 om,
                 symbol=symbol,
                 order_id=oid,
-                order_link_id=None,
-                timeout=8.0,
+                order_link_id=order_link_id,
+                expected_price=str(price),
+                expected_qty=expected_qty,
+                open_orders=open_orders,
             )
-            out["confirm"] = terminal
-            if not terminal.get("terminal_confirmed"):
+            out["confirm"] = confirm
+            out["price_confirmed"] = bool(confirm.get("price_confirmed"))
+            if confirm.get("price_confirmed"):
+                out["ok"] = True
+            elif confirm.get("filled_during_amend"):
+                out["ok"] = False
+                out["status"] = "ORDER_FILLED_DURING_AMEND"
+                out["needs_reconcile"] = True
+            elif confirm.get("cancelled_during_amend"):
                 out["ok"] = False
                 out["status"] = "UNKNOWN_RECONCILIATION_REQUIRED"
+                out["needs_reconcile"] = True
+            else:
+                out["ok"] = False
+                out["status"] = confirm.get("status") or "UNKNOWN_RECONCILIATION_REQUIRED"
+                out["needs_reconcile"] = True
         return out
 
     def reconcile_positions(self, *, symbol: str) -> dict[str, Any]:

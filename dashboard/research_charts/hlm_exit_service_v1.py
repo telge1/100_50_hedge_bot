@@ -357,6 +357,8 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                         "live_setup_id": sid,
                         "limit_price": str(price),
                         "user_confirmed_immediate": body.get("user_confirmed_immediate") is True,
+                        "overlay_id": oid,
+                        "drag_id": oid,
                     }
                 )
                 preflight = (real_entry or {}).get("preflight") if isinstance(real_entry, dict) else None
@@ -380,6 +382,7 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                         str((real_entry or {}).get("reason") or (real_entry or {}).get("error") or "")
                         or None
                     ),
+                    timing=(real_entry or {}).get("timing") if isinstance(real_entry, dict) else None,
                 )
         except Exception:
             real_entry = {"ok": False, "error": "real_entry_amend_hook_failed"}

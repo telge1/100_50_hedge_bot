@@ -53,6 +53,8 @@ def append_manual_lab_prepared_overlays(
         return overlays
     if (status.get("real_pending_entry") or {}).get("active"):
         return overlays
+    if status.get("pending_entry_session_active") or status.get("real_entry_coordination_active"):
+        return overlays
     out = list(overlays)
     try:
         lpx = float(pe.get("limit_price") or pe.get("assumed_fill_price") or 0)

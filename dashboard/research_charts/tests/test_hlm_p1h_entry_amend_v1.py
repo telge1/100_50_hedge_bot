@@ -38,6 +38,12 @@ class _AmendCaptureOM(BybitOrderManager):
     def _post(self, path: str, body: str, timeout: int = 10):
         data = json.loads(body)
         self.posts.append((path, data))
+        if path == "/v5/order/amend":
+            oid = str(data.get("orderId") or "")
+            px = data.get("price")
+            for row in self._open:
+                if str(row.get("orderId") or "") == oid and px is not None:
+                    row["price"] = px
         return {"retCode": 0, "retMsg": "OK", "result": {"orderId": data.get("orderId") or "oid-1"}}
 
     def fetch_open_orders(self, symbol, category="linear"):
@@ -67,11 +73,16 @@ def test_amend_preflight_requires_open_order():
 def test_amend_transport_price_only(monkeypatch):
     monkeypatch.setenv("HLM_LIVE_USER_REAL_ARMED", "1")
     monkeypatch.setenv("HLM_LIVE_REAL_WRITES", "1")
-    monkeypatch.setattr(
-        "research_charts.hlm_live_real_execution_v1._wait_for_order_terminal",
-        lambda *a, **k: {"ok": True, "terminal_confirmed": True, "status": "New"},
+    om = _AmendCaptureOM(
+        open_orders=[
+            {
+                "orderId": "ex-oid-9",
+                "orderStatus": "New",
+                "price": "0.05420",
+                "leavesQty": "400",
+            }
+        ]
     )
-    om = _AmendCaptureOM()
     ex = HlmLiveRealExecutor(order_manager=om)
     out = ex.submit_entry_limit_amend(symbol="DOGEUSDT", order_id="ex-oid-9", price="0.05420")
     assert out.get("ok")
@@ -89,25 +100,19 @@ def _safe_entry_amend_prices(monkeypatch):
 
     from research_charts.hlm_limit_amend_quotes_v1 import LimitAmendQuoteSnapshot
 
-    quotes = LimitAmendQuoteSnapshot(
-        symbol="DOGEUSDT",
-        best_bid=Decimal("0.054"),
-        best_ask=Decimal("0.057"),
-        last_price=Decimal("0.055"),
-        source="test",
-        fetched_at=time.time(),
-    )
+    def _fresh_quotes(sym, order_manager=None, max_age_sec=2.0):
+        return LimitAmendQuoteSnapshot(
+            symbol="DOGEUSDT",
+            best_bid=Decimal("0.054"),
+            best_ask=Decimal("0.057"),
+            last_price=Decimal("0.055"),
+            source="test",
+            fetched_at=time.time(),
+        )
+
     monkeypatch.setattr(
         "research_charts.hlm_live_entry_amend_v1.fetch_limit_amend_quote_snapshot",
-        lambda sym, order_manager=None, max_age_sec=2.0: quotes,
-    )
-    monkeypatch.setattr(
-        "research_charts.hlm_live_order_terminal_v1.resolve_order_terminal",
-        lambda *a, **k: {"ok": True, "terminal_confirmed": True, "status": "New"},
-    )
-    monkeypatch.setattr(
-        "research_charts.hlm_live_real_execution_v1._wait_for_order_terminal",
-        lambda *a, **k: {"ok": True, "terminal_confirmed": True, "status": "New"},
+        _fresh_quotes,
     )
 
 
