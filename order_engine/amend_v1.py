@@ -18,9 +18,12 @@ def amend_order(
     order_id: str,
     price: str | None = None,
     qty: str | None = None,
+    trigger_price: str | None = None,
     dry_run: bool = True,
 ) -> ExchangeCallResult:
-    body = amend_order_body(symbol=symbol, order_id=order_id, price=price, qty=qty)
+    body = amend_order_body(
+        symbol=symbol, order_id=order_id, price=price, qty=qty, trigger_price=trigger_price
+    )
     fn = "BybitOrderManager._post → /v5/order/amend"
     if dry_run:
         return dry_run_result(endpoint="/v5/order/amend", canonical_function=fn, request_body=body)

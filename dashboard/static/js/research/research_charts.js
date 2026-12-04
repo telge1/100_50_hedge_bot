@@ -3693,6 +3693,161 @@
     return String(drawingId || "").indexOf("d-opt-") === 0;
   }
 
+  function ensureHlinePersistRegistry() {
+    if (!state._hlinePersistByClientId) state._hlinePersistByClientId = Object.create(null);
+    if (!state._hlmAssignDeferredByClientId) state._hlmAssignDeferredByClientId = Object.create(null);
+  }
+
+  function beginHlinePersistForClient(clientDrawingId) {
+    ensureHlinePersistRegistry();
+    var existing = state._hlinePersistByClientId[clientDrawingId];
+    if (existing && existing.promise) return existing;
+    var resolvers = {};
+    var promise = new Promise(function (resolve, reject) {
+      resolvers.resolve = resolve;
+      resolvers.reject = reject;
+    });
+    var entry = {
+      promise: promise,
+      resolve: resolvers.resolve,
+      reject: resolvers.reject,
+      serverId: null,
+    };
+    state._hlinePersistByClientId[clientDrawingId] = entry;
+    state._pendingHlinePersist = promise;
+    state._pendingHlinePersistClientId = clientDrawingId;
+    return entry;
+  }
+
+  function completeHlinePersistForClient(clientDrawingId, serverId) {
+    ensureHlinePersistRegistry();
+    var entry = state._hlinePersistByClientId[clientDrawingId];
+    if (entry) {
+      entry.serverId = String(serverId);
+      if (entry.resolve) entry.resolve(String(serverId));
+      delete state._hlinePersistByClientId[clientDrawingId];
+    }
+    if (state._pendingHlinePersistClientId === clientDrawingId) {
+      state._pendingHlinePersist = null;
+      state._pendingHlinePersistClientId = null;
+    }
+    void flushDeferredHlmAssignForClient(clientDrawingId, String(serverId));
+  }
+
+  function failHlinePersistForClient(clientDrawingId, err) {
+    ensureHlinePersistRegistry();
+    var entry = state._hlinePersistByClientId[clientDrawingId];
+    if (entry && entry.reject) entry.reject(err || new Error("hline_persist_failed"));
+    delete state._hlinePersistByClientId[clientDrawingId];
+    var deferred = state._hlmAssignDeferredByClientId[clientDrawingId];
+    if (deferred && !deferred.dispatched) {
+      delete state._hlmAssignDeferredByClientId[clientDrawingId];
+      setStatus("Horizontale Linie: Speichern fehlgeschlagen — Zuweisung abgebrochen", "error");
+    }
+    if (state._pendingHlinePersistClientId === clientDrawingId) {
+      state._pendingHlinePersist = null;
+      state._pendingHlinePersistClientId = null;
+    }
+  }
+
+  async function resolveServerDrawingIdForClient(clientDrawingId, overlayId, sym) {
+    ensureHlinePersistRegistry();
+    var entry = state._hlinePersistByClientId[clientDrawingId];
+    if (entry && entry.serverId) return String(entry.serverId);
+    if (entry && entry.promise) {
+      try {
+        var id = await entry.promise;
+        if (id && !isOptimisticHlmDrawingId(String(id))) return String(id);
+      } catch (persistErr) {
+        /* fall through */
+      }
+    }
+    var resolved = drawingIdFromHlmOverlay(overlayId, sym);
+    if (resolved && !isOptimisticHlmDrawingId(resolved)) return resolved;
+    return "";
+  }
+
+  function queueDeferredHlmAssign(clientDrawingId, req) {
+    ensureHlinePersistRegistry();
+    if (state._hlmAssignDeferredByClientId[clientDrawingId]) return;
+    state._hlmAssignDeferredByClientId[clientDrawingId] = {
+      req: req,
+      enqueued_at: Date.now(),
+      dispatched: false,
+    };
+  }
+
+  async function flushDeferredHlmAssignForClient(clientDrawingId, serverId) {
+    ensureHlinePersistRegistry();
+    var deferred = state._hlmAssignDeferredByClientId[clientDrawingId];
+    if (!deferred || deferred.dispatched) return;
+    deferred.dispatched = true;
+    delete state._hlmAssignDeferredByClientId[clientDrawingId];
+    var req = Object.assign({}, deferred.req, { drawing_id: serverId });
+    if (
+      window.HlmHedgeManager &&
+      typeof window.HlmHedgeManager.executeAssignRequest === "function"
+    ) {
+      await window.HlmHedgeManager.executeAssignRequest(req, { origin: "deferred_persist" });
+    }
+  }
+
+  async function prepareHlmAssign(payload) {
+    await awaitPendingToolSync();
+    const sym = focusSymbolForResearch();
+    let drawingId = String((payload && payload.drawing_id) || "");
+    const overlayId = String((payload && payload.overlay_id) || "");
+    if (!drawingId && overlayId) {
+      drawingId = drawingIdFromHlmOverlay(overlayId, sym) || drawingId;
+    }
+    if (isOptimisticHlmDrawingId(drawingId)) {
+      ensureHlinePersistRegistry();
+      var persistInflight = state._hlinePersistByClientId[drawingId];
+      if (persistInflight && persistInflight.promise && !persistInflight.serverId) {
+        var prepReq = {
+          drawing_id: drawingId,
+          overlay_id: overlayId || null,
+          hedge_action: payload.hedge_action,
+          trigger_direction: payload.trigger_direction || null,
+        };
+        queueDeferredHlmAssign(drawingId, prepReq);
+        return {
+          mode: "deferred",
+          client_drawing_id: drawingId,
+          message: "Zuweisung wird nach dem Speichern der Linie automatisch ausgeführt …",
+        };
+      }
+      const serverId = await resolveServerDrawingIdForClient(drawingId, overlayId, sym);
+      if (serverId) {
+        drawingId = serverId;
+      } else if (overlayId) {
+        const panes = panesForSymbol(sym);
+        const pane = panes.length ? panes[0] : null;
+        if (pane) {
+          const hitBody = {
+            type: "hit",
+            overlay_id: overlayId,
+            pane_id: pane.id || "pane-0",
+            symbol: paneSymbol(pane) || sym,
+            timeframe: pane.tf || "5m",
+          };
+          const snap = await sendJson("/api/research/drawings/event", "POST", hitBody);
+          if (snap && snap.success !== false && snap.selected_id) {
+            drawingId = String(snap.selected_id);
+          }
+        }
+      }
+    }
+    if (isOptimisticHlmDrawingId(drawingId)) {
+      const err = new Error("drawing_not_persisted");
+      err.code = "drawing_not_persisted";
+      throw err;
+    }
+    payload.drawing_id = drawingId;
+    if (overlayId) payload.overlay_id = overlayId;
+    return { mode: "ready", payload: payload };
+  }
+
   function drawingIdFromHlmOverlay(overlayId, symbol) {
     if (!overlayId) return "";
     const oid = String(overlayId);
@@ -3708,63 +3863,16 @@
   }
 
   async function awaitHlmAssignReady(payload) {
-    await awaitPendingToolSync();
-    const sym = focusSymbolForResearch();
-    let drawingId = String((payload && payload.drawing_id) || "");
-    const overlayId = String((payload && payload.overlay_id) || "");
-    if (isOptimisticHlmDrawingId(drawingId) && state._pendingHlinePersist) {
-      try {
-        const realId = await Promise.race([
-          state._pendingHlinePersist,
-          new Promise(function (_resolve, reject) {
-            setTimeout(function () {
-              reject(new Error("hline_persist_timeout"));
-            }, 10000);
-          }),
-        ]);
-        if (realId && !isOptimisticHlmDrawingId(String(realId))) {
-          drawingId = String(realId);
-        }
-      } catch (persistWaitErr) {
-        /* fall through to overlay reconcile */
-      }
-    }
-    const deadline = Date.now() + 10000;
-    while (Date.now() < deadline && isOptimisticHlmDrawingId(drawingId)) {
-      const resolved = drawingIdFromHlmOverlay(overlayId, sym);
-      if (resolved && !isOptimisticHlmDrawingId(resolved)) {
-        drawingId = resolved;
-        break;
-      }
-      await new Promise(function (resolve) {
-        setTimeout(resolve, 25);
-      });
-    }
-    if (isOptimisticHlmDrawingId(drawingId) && overlayId) {
-      const panes = panesForSymbol(sym);
-      const pane = panes.length ? panes[0] : null;
-      if (pane) {
-        const hitBody = {
-          type: "hit",
-          overlay_id: overlayId,
-          pane_id: pane.id || "pane-0",
-          symbol: paneSymbol(pane) || sym,
-          timeframe: pane.tf || "5m",
-        };
-        const snap = await sendJson("/api/research/drawings/event", "POST", hitBody);
-        if (snap && snap.success !== false && snap.selected_id) {
-          drawingId = String(snap.selected_id);
-        }
-      }
-    }
-    if (isOptimisticHlmDrawingId(drawingId)) {
-      const err = new Error("drawing_not_persisted");
-      err.code = "drawing_not_persisted";
+    const prep = await prepareHlmAssign(payload);
+    if (prep.mode === "deferred") {
+      const err = new Error("assign_deferred_until_persist");
+      err.code = "assign_deferred_until_persist";
+      err.deferred = true;
+      err.client_drawing_id = prep.client_drawing_id;
+      err.message = prep.message;
       throw err;
     }
-    payload.drawing_id = drawingId;
-    if (overlayId) payload.overlay_id = overlayId;
-    return payload;
+    return prep.payload;
   }
 
   var HLM_OPT_ACTION_LABELS = {
@@ -10343,10 +10451,9 @@
     const hlineSyncGen = plainHlinePoint ? state._toolActivateGen : null;
     if (plainHlinePoint) {
       hlineOptimistic = applyOptimisticHlinePlacement(data.symbol, data.price);
-      state._pendingHlinePersist = new Promise(function (resolve, reject) {
-        hlinePersistDone = resolve;
-        hlinePersistFail = reject;
-      });
+      var persistEntry = beginHlinePersistForClient(hlineOptimistic.drawingId);
+      hlinePersistDone = persistEntry.resolve;
+      hlinePersistFail = persistEntry.reject;
     }
     const hlmExitDragEarly =
       data.type === "drag" && String(data.overlay_id || "").indexOf("hlm-exit:") === 0;
@@ -10627,8 +10734,7 @@
     if (plainHlinePoint) {
       if (!wsBody || wsBody.success === false || !wsBody.selected_id) {
         rollbackOptimisticHline(hlineOptimistic);
-        if (hlinePersistFail) hlinePersistFail(new Error("hline_persist_failed"));
-        state._pendingHlinePersist = null;
+        if (hlineOptimistic) failHlinePersistForClient(hlineOptimistic.drawingId, new Error("hline_persist_failed"));
         setStatus("Horizontale Linie: Speichern fehlgeschlagen", "error");
         applyWorkspace(wsBody || {});
         deactivateToolsLocal();
@@ -10636,8 +10742,7 @@
         return;
       }
       reconcileOptimisticHline(hlineOptimistic, wsBody.selected_id, wsBody.style);
-      if (hlinePersistDone) hlinePersistDone(String(wsBody.selected_id));
-      state._pendingHlinePersist = null;
+      if (hlineOptimistic) completeHlinePersistForClient(hlineOptimistic.drawingId, String(wsBody.selected_id));
       if (window.__DRAWING_PERF_DEBUG && hlineOptimistic) {
         try {
           const t1 = typeof performance !== "undefined" ? performance.now() : Date.now();
@@ -11786,6 +11891,30 @@
     const chart = api(pane);
     if (chart && body.lld_ema) chart.setLldEma(body.lld_ema);
     if (body.clusters) renderLegend((state.workspace || {}).liquidity, body.clusters);
+  }
+
+  var _colsOverlayRefreshState = { timer: null, reasons: [], executed: 0, coalesced: 0 };
+
+  function requestOverlayRefresh(reason, symbol, paneId) {
+    if (!_colsOverlayRefreshState.reasons) _colsOverlayRefreshState.reasons = [];
+    _colsOverlayRefreshState.reasons.push(
+      String(reason || "unspecified") + (symbol ? ":" + symbol : "") + (paneId ? "@" + paneId : "")
+    );
+    if (state.dragState && state.dragState.active) {
+      return Promise.resolve();
+    }
+    if (_colsOverlayRefreshState.timer) {
+      _colsOverlayRefreshState.coalesced += 1;
+      return Promise.resolve();
+    }
+    return new Promise(function (resolve) {
+      _colsOverlayRefreshState.timer = setTimeout(function () {
+        _colsOverlayRefreshState.timer = null;
+        _colsOverlayRefreshState.reasons = [];
+        _colsOverlayRefreshState.executed += 1;
+        refreshOverlaysVisible().then(resolve).catch(resolve);
+      }, 24);
+    });
   }
 
   async function refreshOverlaysVisible() {
@@ -15353,6 +15482,11 @@
   window.__researchRefreshOverlays = refreshOverlaysVisible;
   window.__researchAwaitPendingToolSync = awaitPendingToolSync;
   window.__researchAwaitHlmAssignReady = awaitHlmAssignReady;
+  window.__researchPrepareHlmAssign = prepareHlmAssign;
+  window.__researchRequestOverlayRefresh = requestOverlayRefresh;
+  window.__researchColsOverlayRefreshMetrics = function () {
+    return Object.assign({}, _colsOverlayRefreshState);
+  };
   window.__researchReloadVisible = reloadVisible;
   window.__researchSetStatus = setStatus;
   window.__researchHlmFocusSymbol = hlmFocusSymbol;

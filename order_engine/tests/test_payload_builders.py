@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from order_engine.payload_builders import long_limit_gtc, short_stop_market_conditional
+from order_engine.payload_builders import amend_order_body, long_limit_gtc, short_stop_market_conditional
 
 
 def test_long_limit_gtc_payload():
@@ -11,6 +11,12 @@ def test_long_limit_gtc_payload():
     assert body["orderType"] == "Limit"
     assert body["positionIdx"] == 1
     assert len(body["orderLinkId"]) <= 36
+
+
+def test_amend_order_body_optional_trigger_price():
+    body = amend_order_body(symbol="DOGEUSDT", order_id="abc", trigger_price="0.051")
+    assert body["triggerPrice"] == "0.051"
+    assert body["orderId"] == "abc"
 
 
 def test_short_stop_market_conditional():

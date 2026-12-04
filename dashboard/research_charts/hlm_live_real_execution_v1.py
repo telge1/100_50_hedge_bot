@@ -382,6 +382,72 @@ class HlmLiveRealExecutor:
                 out["needs_reconcile"] = True
         return out
 
+    def submit_hedge_conditional_trigger_amend(
+        self,
+        *,
+        symbol: str,
+        order_id: str,
+        trigger_price: str,
+        order_link_id: str | None = None,
+        open_orders: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """POST /v5/order/amend — triggerPrice only for untriggered conditional (COLS V1)."""
+        guard = _blocked_by_exchange_write_guard("hedge_conditional_trigger_amend")
+        if guard:
+            return guard
+        if not real_execution_armed():
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": "real_execution_locked",
+                "actual_exchange_writes": 0,
+            }
+        oid = str(order_id or "").strip()
+        if not oid:
+            return {"ok": False, "error": "order_id_required", "actual_exchange_writes": 0}
+        om = self._om_or_load()
+        caps = audit_order_manager_capabilities(om)
+        if not caps.get("is_canonical_class"):
+            return _canonical_place_unavailable_detail(om)
+        ops = central_ops_for_order_manager(om)
+        result = ops.amend_order(
+            symbol=symbol.upper(),
+            order_id=oid,
+            trigger_price=str(trigger_price),
+        )
+        writes = 1 if result.exchange_success else 0
+        out: dict[str, Any] = {
+            "ok": bool(result.exchange_success),
+            "exchange_success": result.exchange_success,
+            "ret_code": result.ret_code,
+            "ret_msg": result.ret_msg,
+            "request_body": result.request_body,
+            "central_ops": result.to_dict(),
+            "engine": "order_engine.CentralOrderOperations",
+            "order_id": oid,
+            "actual_exchange_writes": writes,
+            "amend_kind": "hedge_trigger_price",
+        }
+        if not result.exchange_success:
+            err = exchange_error_from_result(result)
+            out["exchange_error"] = err or {"message": "exchange_trigger_amend_failed"}
+            out["needs_reconcile"] = True
+            return out
+        from .hlm_live_hedge_trigger_amend_confirm_v1 import confirm_hedge_conditional_trigger_amend
+
+        confirm = confirm_hedge_conditional_trigger_amend(
+            om,
+            symbol=symbol,
+            order_id=oid,
+            expected_trigger=str(trigger_price),
+            open_orders=open_orders,
+        )
+        out["confirm"] = confirm
+        out["ok"] = bool(confirm.get("confirmed"))
+        if not confirm.get("confirmed"):
+            out["needs_reconcile"] = True
+        return out
+
     def reconcile_positions(self, *, symbol: str) -> dict[str, Any]:
         if not real_execution_armed():
             return {"ok": False, "blocked": True, "reason": "real_execution_locked", "actual_exchange_writes": 0}

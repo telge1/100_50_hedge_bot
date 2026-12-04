@@ -853,7 +853,8 @@ def live_real_entry_amend(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def live_real_hedge_stop_amend(body: dict[str, Any]) -> dict[str, Any]:
-    """Chart drag release for REAL hedge stop conditional — cancel/replace adapter (Long Limit contract)."""
+    """Chart drag release for REAL hedge stop — native trigger amend (flag) or legacy CR only."""
+    from .hlm_cols_v1_feature_flags_v1 import hedge_stop_native_amend_enabled
     from .hlm_entry_amend_timing_v1 import entry_amend_timing_scope
     from .hlm_live_real_session_v1 import HlmLiveRealSession, real_session_active
     from .hlm_live_real_store_v1 import load_real_session
@@ -875,13 +876,24 @@ def live_real_hedge_stop_amend(body: dict[str, Any]) -> dict[str, Any]:
     with entry_amend_timing_scope(drag_id=drag_id) as timing:
         if body.get("client_dispatch_mono_ms") is not None:
             timing.marks["frontend_dispatch_client_ms"] = float(body["client_dispatch_mono_ms"])
-        out = sess.execute_hedge_line_cr(
-            line_ref=live_ref or None,
-            sim_drawing_id=sim_id or None,
-            new_trigger=str(body.get("trigger_price") or body.get("price") or ""),
-            existing_order_id=str(body.get("order_id") or "") or None,
-            body=body,
-        )
+        new_tr = str(body.get("trigger_price") or body.get("price") or "")
+        line = resolve_preview_line(sess.preview, live_line_ref=live_ref, sim_drawing_id=sim_id or None)
+        mapped_oid = str(body.get("order_id") or "") or None
+        if hedge_stop_native_amend_enabled():
+            out = sess.execute_hedge_line_native_trigger_amend(
+                line_ref=live_ref or str(line.get("live_line_ref") or ""),
+                line=line,
+                new_trigger=new_tr,
+                existing_order_id=mapped_oid,
+            )
+        else:
+            out = sess.execute_hedge_line_cr(
+                line_ref=live_ref or None,
+                sim_drawing_id=sim_id or None,
+                new_trigger=new_tr,
+                existing_order_id=mapped_oid,
+                body=body,
+            )
         if isinstance(out, dict) and "timing" not in out:
             out["timing"] = timing.to_dict()
         doc = load_real_session(sym, sid) or {}

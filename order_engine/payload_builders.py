@@ -110,12 +110,21 @@ def short_stop_market_conditional(
     return body
 
 
-def amend_order_body(*, symbol: str, order_id: str, price: str | None = None, qty: str | None = None) -> dict[str, Any]:
+def amend_order_body(
+    *,
+    symbol: str,
+    order_id: str,
+    price: str | None = None,
+    qty: str | None = None,
+    trigger_price: str | None = None,
+) -> dict[str, Any]:
     body: dict[str, Any] = {"category": "linear", "symbol": symbol.upper(), "orderId": order_id}
     if price is not None:
         body["price"] = price
     if qty is not None:
         body["qty"] = qty
+    if trigger_price is not None:
+        body["triggerPrice"] = trigger_price
     return body
 
 

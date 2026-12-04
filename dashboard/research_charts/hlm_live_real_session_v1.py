@@ -931,6 +931,24 @@ class HlmLiveRealSession:
             self._persist()
             return {**out, "live_line_ref": live_line_ref, "line": line}
 
+    def execute_hedge_line_native_trigger_amend(
+        self,
+        *,
+        line_ref: str,
+        line: dict[str, Any],
+        new_trigger: str,
+        existing_order_id: str | None = None,
+    ) -> dict[str, Any]:
+        from .hlm_live_hedge_native_trigger_amend_v1 import execute_hedge_native_trigger_amend
+
+        return execute_hedge_native_trigger_amend(
+            self,
+            live_line_ref=line_ref,
+            line=line,
+            new_trigger=new_trigger,
+            mapped_order_id=existing_order_id,
+        )
+
     def execute_hedge_line_cr(
         self,
         *,
