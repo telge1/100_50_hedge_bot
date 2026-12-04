@@ -1,0 +1,143 @@
+"""P1HF-H — human-readable hedge execution panel status (no false success)."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Any
+
+from .hlm_hedge_execution_gate_v1 import hedge_execution_status
+from .hlm_hedge_lifecycle_v1 import (
+    HEDGE_FILLED,
+    HEDGE_PARTIALLY_FILLED,
+    HEDGE_PENDING_TRIGGER,
+    HEDGE_PREPARED,
+    HEDGE_REJECTED,
+    HEDGE_SUBMITTING,
+    HEDGE_TRIGGER_ALREADY_CROSSED,
+    HEDGE_UNKNOWN,
+    TP_ACTIVE,
+    TP_FILLED,
+    TP_REJECTED,
+    TP_SUBMITTING,
+    TP_UNKNOWN,
+    merge_lifecycle,
+)
+
+_PANEL_LABELS: dict[str, str] = {
+    "hedge_execution_disabled": "Hedge Execution deaktiviert",
+    "hedge_waiting_long_fill": "Hedge wartet auf Long Fill",
+    "hedge_prepared": "Hedge vorbereitet",
+    "hedge_conditional_active": "Hedge Conditional auf Bybit aktiv",
+    "hedge_submitting": "Hedge wird gesendet",
+    "hedge_partially_filled": "Hedge teilweise gefüllt",
+    "hedge_filled": "Hedge gefüllt",
+    "hedge_trigger_crossed": "Hedge Trigger bereits überschritten",
+    "hedge_min_qty_blocked": "Hedge-Mindestmenge nicht erreicht",
+    "hedge_exchange_unknown": "Unklarer Exchange-Zustand (Hedge)",
+    "partial_tp_active": "Partial TP aktiv",
+    "partial_tp_pending_ack": "Partial TP gesendet — Exchange-Bestätigung ausstehend",
+    "partial_tp_unknown": "Unklarer Exchange-Zustand (TP)",
+    "short_without_long": "SHORT_WITHOUT_LONG — kritisch",
+    "long_flat_hedge_race": "Long flat / Hedge-Race — Opening Writes blockiert",
+}
+
+
+def _dec(val: Any) -> Decimal:
+    if val is None:
+        return Decimal("0")
+    try:
+        return Decimal(str(val))
+    except Exception:
+        return Decimal("0")
+
+
+def build_hedge_panel_status(
+    *,
+    session_doc: dict[str, Any] | None,
+    long_qty: Decimal | str | float | int | None = None,
+    short_qty: Decimal | str | float | int | None = None,
+    hedge_configured: bool = True,
+    entry_only: bool = False,
+) -> dict[str, Any]:
+    gate = hedge_execution_status()
+    lifecycle = merge_lifecycle(session_doc)
+    lq = _dec(long_qty)
+    sq = _dec(short_qty)
+    blockers = list(lifecycle.get("blockers") or [])
+    crit = lifecycle.get("critical") or {}
+    flags: list[str] = []
+    primary = "hedge_prepared"
+    severity = "info"
+    exchange_confirmed_hedge = lifecycle.get("hedge_state") in (
+        HEDGE_PENDING_TRIGGER,
+        HEDGE_PARTIALLY_FILLED,
+        HEDGE_FILLED,
+    )
+    exchange_confirmed_tp = bool(lifecycle.get("first_tp_done")) and lifecycle.get("tp_state") in (
+        TP_ACTIVE,
+        TP_FILLED,
+    )
+
+    if not gate.get("hedge_execution_enabled"):
+        primary = "hedge_execution_disabled"
+        flags.append("gate_off")
+    if primary == "hedge_execution_disabled":
+        pass
+    elif entry_only or not hedge_configured:
+        primary = "hedge_prepared"
+        flags.append("no_hedge_setup")
+    elif crit.get("code") == "SHORT_WITHOUT_LONG":
+        primary = "short_without_long"
+        severity = "critical"
+    elif lifecycle.get("long_flat_hedge_race"):
+        primary = "long_flat_hedge_race"
+        severity = "critical"
+    elif lifecycle.get("hedge_state") == HEDGE_TRIGGER_ALREADY_CROSSED:
+        primary = "hedge_trigger_crossed"
+        severity = "warning"
+    elif lq <= 0 and hedge_configured:
+        primary = "hedge_waiting_long_fill"
+    elif lifecycle.get("hedge_state") == HEDGE_UNKNOWN:
+        primary = "hedge_exchange_unknown"
+        severity = "warning"
+    elif lifecycle.get("tp_state") == TP_UNKNOWN:
+        primary = "partial_tp_unknown"
+        severity = "warning"
+    elif lifecycle.get("tp_state") == TP_SUBMITTING and not lifecycle.get("tp_ack"):
+        primary = "partial_tp_pending_ack"
+        severity = "warning"
+    elif lifecycle.get("tp_state") in (TP_ACTIVE, TP_FILLED) and lifecycle.get("tp_ack"):
+        primary = "partial_tp_active"
+    elif lifecycle.get("hedge_state") in (HEDGE_FILLED, HEDGE_PARTIALLY_FILLED):
+        primary = "hedge_filled" if lifecycle.get("hedge_state") == HEDGE_FILLED else "hedge_partially_filled"
+    elif lifecycle.get("hedge_state") == HEDGE_PENDING_TRIGGER:
+        primary = "hedge_conditional_active"
+    elif lifecycle.get("hedge_state") == HEDGE_SUBMITTING:
+        primary = "hedge_submitting"
+    elif any(b in blockers for b in ("below_min_notional", "below_qty_step", "MIN_QTY")):
+        primary = "hedge_min_qty_blocked"
+        severity = "warning"
+
+    if lifecycle.get("tp_state") == TP_REJECTED or lifecycle.get("hedge_state") == HEDGE_REJECTED:
+        severity = "warning"
+
+    return {
+        "primary_key": primary,
+        "primary_label": _PANEL_LABELS.get(primary, primary),
+        "severity": severity,
+        "flags": flags,
+        "hedge_state": lifecycle.get("hedge_state"),
+        "tp_state": lifecycle.get("tp_state"),
+        "hedge_cancel_state": lifecycle.get("hedge_cancel_state"),
+        "blockers": blockers,
+        "critical": crit or None,
+        "gate": gate,
+        "long_qty": format(lq, "f"),
+        "short_qty": format(sq, "f"),
+        "exchange_confirmed": {
+            "hedge_order_ack": exchange_confirmed_hedge,
+            "partial_tp_ack": exchange_confirmed_tp,
+            "show_success_only_when_confirmed": True,
+        },
+        "labels": dict(_PANEL_LABELS),
+    }

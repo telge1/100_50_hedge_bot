@@ -1118,11 +1118,12 @@
     }
     window.__HLM_ENTRY_CANCEL_INFLIGHT = merged.entry_cancel_inflight === true;
     updateRealCancelButtonState(merged);
+    const panel = body.hedge_panel_status || {};
     const hlm = sess.hedge_lifecycle_p1hfg || body.hedge_lifecycle_p1hfg;
-    if (hlm && $("hlmLiveStatusText")) {
-      const hs = hlm.hedge_state || "—";
-      const ts = hlm.tp_state || "—";
-      $("hlmLiveStatusText").textContent = "Hedge " + hs + " · TP " + ts;
+    if ($("hlmLiveStatusText") && (panel.primary_label || hlm)) {
+      const label = panel.primary_label || "Hedge " + (hlm.hedge_state || "—");
+      const sev = panel.severity === "critical" ? " · KRITISCH" : panel.severity === "warning" ? " · Hinweis" : "";
+      $("hlmLiveStatusText").textContent = label + sev;
     }
   }
 

@@ -30,6 +30,11 @@ from .hlm_hedge_lifecycle_v1 import (
     persist_lifecycle,
     transition_hedge_from_submit,
 )
+from .hlm_hedge_open_cancel_v1 import (
+    assess_long_flat_hedge_race,
+    execute_open_hedge_cancel_batch,
+    plan_open_hedge_cancels,
+)
 from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
 from .hlm_live_order_link_v1 import hedge_line_order_link_id
 from .hlm_live_entry_preparation_v1 import hedge_auto_placement_allowed, is_entry_only_preview
@@ -82,6 +87,8 @@ def process_p1hfg_tick(
     submit_hedge_fn: Any | None = None,
     submit_tp_fn: Any | None = None,
     fresh_positions_fn: Any | None = None,
+    open_orders: list[dict[str, Any]] | None = None,
+    allow_cancel_writes: bool | None = None,
 ) -> dict[str, Any]:
     """One worker tick: optional hedge open submit + first partial TP (gated)."""
     timing = HedgeExecutionTiming()
@@ -140,11 +147,43 @@ def process_p1hfg_tick(
         out["timing"] = timing.to_dict()
         return out
 
+    cancel_out = None
     if long_qty <= 0:
+        cancel_plan = plan_open_hedge_cancels(
+            session_doc=session_doc,
+            open_orders=open_orders,
+            setup_id=setup_id,
+            preview=preview,
+        )
+        race = assess_long_flat_hedge_race(
+            long_qty=long_qty,
+            short_qty=short_qty,
+            pending_cancel_count=int(cancel_plan.get("pending_count") or 0),
+        )
+        if race:
+            lifecycle["long_flat_hedge_race"] = race
+            lifecycle["opening_writes_blocked"] = True
+            lifecycle.setdefault("blockers", []).append(race["code"])
+        if cancel_plan.get("pending_count"):
+            cancel_out = execute_open_hedge_cancel_batch(
+                symbol=sym,
+                setup_id=setup_id,
+                live_setup_id=live_setup_id,
+                session_doc=session_doc,
+                preview=preview,
+                open_orders=open_orders,
+                executor=executor,
+                allow_exchange_writes=allow_cancel_writes,
+            )
+            writes += int(cancel_out.get("actual_exchange_writes") or 0)
+            lifecycle = merge_lifecycle(session_doc)
         out["reason"] = "no_confirmed_long"
+        out["hedge_cancel"] = cancel_out or cancel_plan
         persist_lifecycle(session_doc, lifecycle)
         out["lifecycle"] = lifecycle_panel_snapshot(lifecycle, gate=gate)
         out["timing"] = timing.to_dict()
+        out["actual_exchange_writes"] = writes
+        out["skipped"] = False
         return out
 
     order_map = dict(session_doc.get("order_map") or {})
@@ -362,17 +401,14 @@ def cancel_open_hedge_orders_plan(
     *,
     session_doc: dict[str, Any],
     open_orders: list[dict[str, Any]],
+    setup_id: str = "",
+    preview: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """Identify hedge opening conditionals still open when long is flat (no writes)."""
-    order_map = dict(session_doc.get("order_map") or {})
-    refs = {str(k) for k in order_map if k != LIVE_ENTRY_REF}
-    risky: list[dict[str, Any]] = []
-    for row in open_orders:
-        link = str(row.get("orderLinkId") or "")
-        oid = str(row.get("orderId") or "")
-        for ref, mapped in order_map.items():
-            if ref == LIVE_ENTRY_REF:
-                continue
-            if link and link == str(mapped.get("order_link_id") or ""):
-                risky.append({"live_line_ref": ref, "order_id": oid, "order_link_id": link, "side": row.get("side")})
-    return risky
+    """Backward-compatible list shape for tests (diagnostic)."""
+    plan = plan_open_hedge_cancels(
+        session_doc=session_doc,
+        open_orders=open_orders,
+        setup_id=setup_id or str(session_doc.get("live_setup_id") or "").replace("-live", ""),
+        preview=preview,
+    )
+    return list(plan.get("pending_cancels") or [])

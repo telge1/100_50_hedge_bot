@@ -291,8 +291,18 @@ def test_observe_plan_includes_gate():
 
 
 def test_cancel_plan_lists_hedge_orders():
+    from research_charts.hlm_order_ownership_v1 import compact_order_link_id
+
+    setup = "hlm-dogeusdt-t"
+    link = compact_order_link_id(setup, "hedge-open-50", generation=1)
     risky = cancel_open_hedge_orders_plan(
-        session_doc={"order_map": {"hedge-50": {"order_link_id": "h:abc", "order_id": "9"}}},
-        open_orders=[{"orderLinkId": "h:abc", "orderId": "9", "side": "Sell"}],
+        session_doc={"order_map": {"hedge-50": {"order_link_id": link, "order_id": "9"}}},
+        open_orders=[{"orderLinkId": link, "orderId": "9", "side": "Sell", "orderStatus": "New"}],
+        setup_id=setup,
+        preview={
+            "action_lines": [
+                {"live_line_ref": "hedge-50", "hedge_action": "hedge_open_50", "sim_drawing_id": "d1"}
+            ]
+        },
     )
     assert len(risky) == 1

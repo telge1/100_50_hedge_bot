@@ -592,6 +592,17 @@ def _live_real_state_light(sym: str, sid: str, *, pending_bind: bool = False) ->
             symbol=sym,
             live_setup_id=sid,
         )
+        try:
+            from .hlm_hedge_panel_status_v1 import build_hedge_panel_status
+            from .hlm_live_entry_preparation_v1 import hedge_auto_placement_allowed, is_entry_only_preview
+
+            out["hedge_panel_status"] = build_hedge_panel_status(
+                session_doc=doc,
+                hedge_configured=hedge_auto_placement_allowed(preview_for_bind or {}),
+                entry_only=is_entry_only_preview(preview_for_bind or {}),
+            )
+        except Exception:
+            pass
     return out
 
 
