@@ -36,7 +36,11 @@ def _register_worker_symbol(symbol: str, setup_id: str) -> None:
         data = {}
     data[str(symbol).upper()] = setup_id.replace("-live", "")
     try:
-        reg._registry_path().write_text(json.dumps(data, indent=2), encoding="utf-8")
+        from .hlm_test_isolation_v1 import assert_hlm_state_write_allowed
+
+        rpath = reg._registry_path()
+        assert_hlm_state_write_allowed(rpath)
+        rpath.write_text(json.dumps(data, indent=2), encoding="utf-8")
     except OSError:
         pass
 

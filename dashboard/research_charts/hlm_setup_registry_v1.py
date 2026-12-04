@@ -30,7 +30,10 @@ def _load() -> dict[str, str]:
 
 
 def _save(data: dict[str, str]) -> None:
+    from .hlm_test_isolation_v1 import assert_hlm_state_write_allowed
+
     path = _registry_path()
+    assert_hlm_state_write_allowed(path)
     path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 

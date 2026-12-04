@@ -31,9 +31,10 @@ def p6_env(monkeypatch, tmp_path):
     monkeypatch.setenv("HLM_DEV_MODE", "1")
     monkeypatch.setenv("HLM_DEV_USER_DATA_DIR", str(ud))
     monkeypatch.setenv("HLM_LIVE_PREVIEW_DATA_DIR", str(preview))
-    monkeypatch.setattr(ws_mod, "USER_DATA_DIR", ud)
-    monkeypatch.setattr(reg_mod, "_registry_path", lambda: ud / "hlm_symbol_setups.json")
-    lab_mod._LAB_DIR_FN = lambda: ud / "sim_lab"
+    from research_charts.hlm_test_isolation_v1 import patch_hlm_registry_and_sim_lab, patch_workspace_user_data_paths
+
+    patch_workspace_user_data_paths(monkeypatch, ud)
+    patch_hlm_registry_and_sim_lab(monkeypatch, ud)
     clear_instrument_cache_for_tests()
     prime_instrument_cache("DOGEUSDT", _DOGE)
     ws = reset_workspace_for_tests()

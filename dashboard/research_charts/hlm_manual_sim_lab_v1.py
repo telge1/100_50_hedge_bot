@@ -128,18 +128,27 @@ def manual_sim_reset_pending(*, symbol: str, hedge_setup_id: str | None) -> bool
     return _reset_tombstone_path(sid, sym).is_file()
 
 
+def _assert_sim_lab_write_allowed(path: Path) -> None:
+    from .hlm_test_isolation_v1 import assert_hlm_state_write_allowed
+
+    assert_hlm_state_write_allowed(path)
+
+
 def clear_manual_sim_reset(*, symbol: str, hedge_setup_id: str) -> None:
     sym = symbol.upper()
     sid = sim_setup_id(hedge_setup_id, sym)
     path = _reset_tombstone_path(sid, sym)
     if path.is_file():
+        _assert_sim_lab_write_allowed(path)
         path.unlink()
 
 
 def _mark_manual_sim_reset(*, symbol: str, hedge_setup_id: str) -> None:
     sym = symbol.upper()
     sid = sim_setup_id(hedge_setup_id, sym)
-    _reset_tombstone_path(sid, sym).write_text(json.dumps({"reset_at": _utc()}), encoding="utf-8")
+    rt = _reset_tombstone_path(sid, sym)
+    _assert_sim_lab_write_allowed(rt)
+    rt.write_text(json.dumps({"reset_at": _utc()}), encoding="utf-8")
 
 
 def load_bundle(*, symbol: str, hedge_setup_id: str | None) -> SimLabBundle | None:
@@ -206,6 +215,7 @@ def save_bundle(bundle: SimLabBundle) -> None:
         "line_fills": bundle.line_fills,
         "updated_at": _utc(),
     }
+    _assert_sim_lab_write_allowed(path)
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 

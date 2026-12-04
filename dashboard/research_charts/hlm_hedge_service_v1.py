@@ -179,8 +179,22 @@ def purge_sim_hedge_hlines_for_reset(session: Any, *, symbol: str, hedge_setup_i
     return {"removed_count": len(removed_ids), "removed_drawing_ids": removed_ids}
 
 
+def _hedge_line_visible_for_active_setup(meta: dict[str, Any], *, active_setup_id: str | None) -> bool:
+    """REAL/LIVE lines always list; SIM lines only when tied to the registry setup id."""
+    if is_protected_real_hedge_hline(meta):
+        return True
+    line_setup = str(meta.get("hedge_setup_id") or "").strip()
+    active = str(active_setup_id or "").strip()
+    if not active:
+        return True
+    if not line_setup:
+        return True
+    return line_setup == active
+
+
 def list_hedge_lines(session: Any, *, symbol: str) -> list[dict[str, Any]]:
     sym = str(symbol or "").strip().upper()
+    active_setup_id = setup_id_for_symbol(sym)
     rows: list[dict[str, Any]] = []
     for drawing in session.drawings.get_drawings(sym, include_hidden=True):
         if drawing.drawing_type != "hline":
@@ -188,8 +202,8 @@ def list_hedge_lines(session: Any, *, symbol: str) -> list[dict[str, Any]]:
         meta = dict(drawing.metadata or {})
         if not is_hedge_hline_metadata(meta):
             continue
-        # Never hide user hedge action lines when registry setup_id rotated.
-        # Listed for UI/sim even after SIM_FILLED (validate_hedge_metadata is DRAFT-only).
+        if not _hedge_line_visible_for_active_setup(meta, active_setup_id=active_setup_id):
+            continue
         rows.append(
             {
                 "drawing_id": drawing.drawing_id,

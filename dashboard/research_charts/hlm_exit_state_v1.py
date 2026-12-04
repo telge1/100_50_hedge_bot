@@ -63,7 +63,11 @@ def _load_all() -> dict[str, dict[str, Any]]:
 
 
 def _save_all(data: dict[str, dict[str, Any]]) -> None:
-    _state_path().write_text(json.dumps(data, indent=2), encoding="utf-8")
+    from .hlm_test_isolation_v1 import assert_hlm_state_write_allowed
+
+    path = _state_path()
+    assert_hlm_state_write_allowed(path)
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
 def _key(hedge_setup_id: str) -> str:

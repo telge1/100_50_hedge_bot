@@ -355,6 +355,19 @@ else:
 DRAWINGS_PATH = USER_DATA_DIR / "drawings.json"
 SETTINGS_PATH = USER_DATA_DIR / "indicator_settings.json"
 OVERLAY_FLAGS_PATH = USER_DATA_DIR / "research_overlay_flags.json"
+
+
+def drawings_storage_path() -> Path:
+    """Resolve at call time so tests can monkeypatch ``USER_DATA_DIR``."""
+    return USER_DATA_DIR / "drawings.json"
+
+
+def settings_storage_path() -> Path:
+    return USER_DATA_DIR / "indicator_settings.json"
+
+
+def overlay_flags_storage_path() -> Path:
+    return USER_DATA_DIR / "research_overlay_flags.json"
 TOOLS = (
     "select",
     "trend",
@@ -498,9 +511,13 @@ class ResearchWorkspace:
             return
 
     def _save_overlay_visibility_flags(self) -> None:
+        from .hlm_test_isolation_v1 import assert_hlm_state_write_allowed
+
         try:
+            opath = overlay_flags_storage_path()
+            assert_hlm_state_write_allowed(opath)
             USER_DATA_DIR.mkdir(parents=True, exist_ok=True)
-            OVERLAY_FLAGS_PATH.write_text(
+            opath.write_text(
                 json.dumps(
                     {
                         "research_legacy_mode": bool(self._research_legacy_mode),
@@ -680,8 +697,9 @@ class ResearchWorkspace:
     def _load_persisted_drawings(self) -> None:
         trp = self._trp
         try:
-            items = trp["load_drawings"](DRAWINGS_PATH)
-            stored = trp["load_default_style"](DRAWINGS_PATH)
+            dpath = drawings_storage_path()
+            items = trp["load_drawings"](dpath)
+            stored = trp["load_default_style"](dpath)
         except (OSError, ValueError, TypeError, KeyError):
             items = []
             stored = None
@@ -691,15 +709,19 @@ class ResearchWorkspace:
             self._draw_style = stored
 
     def persist_drawings(self) -> None:
+        from .hlm_test_isolation_v1 import assert_hlm_state_write_allowed
+
+        dpath = drawings_storage_path()
         try:
+            assert_hlm_state_write_allowed(dpath)
             USER_DATA_DIR.mkdir(parents=True, exist_ok=True)
             self._trp["save_drawings"](
-                DRAWINGS_PATH,
+                dpath,
                 self.drawings.get_drawings(include_hidden=True),
                 default_style=self._draw_style,
             )
         except OSError as exc:
-            _logger.exception("persist_drawings failed path=%s", DRAWINGS_PATH)
+            _logger.exception("persist_drawings failed path=%s", dpath)
             raise DrawingPersistError(str(exc)) from exc
 
     def persist_settings(self) -> None:
@@ -715,9 +737,10 @@ class ResearchWorkspace:
 
     def _load_open_interest(self) -> dict[str, Any]:
         try:
-            if not SETTINGS_PATH.is_file():
+            spath = settings_storage_path()
+            if not spath.is_file():
                 return dict(DEFAULT_OPEN_INTEREST)
-            raw = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
+            raw = json.loads(spath.read_text(encoding="utf-8"))
         except (OSError, ValueError, TypeError):
             return dict(DEFAULT_OPEN_INTEREST)
         if not isinstance(raw, dict):
@@ -725,16 +748,20 @@ class ResearchWorkspace:
         return normalize_open_interest(raw.get("open_interest"))
 
     def _persist_open_interest(self) -> None:
+        from .hlm_test_isolation_v1 import assert_hlm_state_write_allowed
+
         try:
+            spath = settings_storage_path()
+            assert_hlm_state_write_allowed(spath)
             USER_DATA_DIR.mkdir(parents=True, exist_ok=True)
-            if SETTINGS_PATH.is_file():
-                raw = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
+            if spath.is_file():
+                raw = json.loads(spath.read_text(encoding="utf-8"))
                 if not isinstance(raw, dict):
                     raw = {"version": 1, "indicators": {}}
             else:
                 raw = {"version": 1, "indicators": {}}
             raw["open_interest"] = dict(self.open_interest)
-            SETTINGS_PATH.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+            spath.write_text(json.dumps(raw, indent=2), encoding="utf-8")
         except (OSError, ValueError, TypeError):
             pass
 
