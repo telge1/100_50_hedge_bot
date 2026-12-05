@@ -1,0 +1,2 @@
+2026-12-05T08:17Z full H1 + cols + simple trading panel pytest
+150 passed, 5 deselected (env: HLM_AUDIT_READ_ONLY=1 HLM_FORBID_LIVE_EXCHANGE_WRITES=1, HLM_HEDGE_EXECUTION_ENABLED unset)

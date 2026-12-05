@@ -1,0 +1,19 @@
+{
+  "flat_ok": true,
+  "blockers": [],
+  "worker_online": true,
+  "ws": {
+    "connected": true,
+    "authenticated": true,
+    "subscriptions": {
+      "execution.fast.linear": true,
+      "execution.linear": true,
+      "position.linear": true,
+      "order.linear": true
+    },
+    "last_event_at": "2026-12-05T07:50:45Z",
+    "reconnect_count": 0,
+    "queue_depth": 6
+  },
+  "last_execution_fault": null
+}
