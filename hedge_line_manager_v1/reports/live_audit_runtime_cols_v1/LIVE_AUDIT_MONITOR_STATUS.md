@@ -1,9 +1,9 @@
 # COLS V1 Live Audit Monitor — REAL execution verification armed
 
-**Status:** `HLM_FAST_HEDGE_DISPATCH_IMMEDIATE_ORDER_BINDING_DEPLOYED_READY`  
-**Frozen baseline tag:** `stable-hlm-trading-panel-realtime-browser-verified-20261205`  
-**HEAD:** `abf2f238` (fast hedge dispatch + immediate REAL hedge bind refresh)  
-**MainPID:** `2775728` (since 2026-12-05 deploy restart UTC ~10:20Z)  
+**Status:** `HLM_VERIFIED_HEDGE_CREATE_PATH_RESTORED_DEPLOYED_READY`  
+**Frozen baseline tag:** `stable-hlm-real-hedge-create-amend-partial-tp-create-verified-20261205`  
+**HEAD:** `6a09bf47` (priority hedge dispatch always reconciles positions before prep; no limit_price as Last substitute)  
+**MainPID:** `2790180` (since 2026-12-05 deploy restart UTC ~11:09Z)  
 **Cache buster (browser):** `hlm-realtime-drag-price-display-v1` (parent + iframe `chart.js`)  
 **Native amend:** `HLM_HEDGE_STOP_NATIVE_AMEND=1`
 
@@ -19,7 +19,8 @@
 |-----|------|
 | `monitor_post_real_drawing_ownership_20261205T0922Z.log` | ownership deploy |
 | `monitor_post_fast_hedge_dispatch_deploy_20261205T1020Z.log` | fast-hedge dispatch deploy |
-| *(pending)* `monitor_post_real_execution_verification_*Z.log` | next personal REAL cycle |
+| `monitor_post_verified_hedge_create_path_deploy_20261205T1109Z.log` | verified hedge create path deploy |
+| *(pending)* `monitor_post_real_execution_verification_*Z.log` | next personal REAL limit-fill → hedge create cycle |
 
 **Prior automatic recovery (reference):** `d-6b9d95c75afa` → `HLM_SIM` / `DRAFT` (ownership lifecycle).
 
