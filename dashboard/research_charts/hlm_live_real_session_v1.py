@@ -158,6 +158,16 @@ class HlmLiveRealSession:
     def reconcile_exchange_snapshot(self) -> LiveExchangeSnapshot:
         rec = self.executor.reconcile_positions(symbol=self.symbol)
         body = _positions_to_snapshot_body(reconcile=rec, symbol=self.symbol)
+        prior_ref = self.preview.get("exchange_snapshot_ref") or {}
+        for key in ("last_price", "mark_price"):
+            if body.get(key) is None and prior_ref.get(key) is not None:
+                body[key] = prior_ref[key]
+        if body.get("last_price") is None:
+            limit_px = (self.preview.get("strategy") or {}).get("limit_price")
+            if limit_px is not None and str(limit_px).strip():
+                body["last_price"] = str(limit_px)
+                if body.get("mark_price") is None:
+                    body["mark_price"] = str(limit_px)
         q0 = Decimal(str((self.preview.get("strategy") or {}).get("planned_long_qty") or "0"))
         snap = exchange_snapshot_for_preview(self.preview, {"exchange_snapshot": body, "readiness_variant": body["variant"]})
         self.preview["exchange_snapshot_ref"] = body
@@ -915,32 +925,11 @@ class HlmLiveRealSession:
         with serialized_setup(self.symbol, self.live_setup_id):
             _tmark("setup_lock_acquired")
             priority_dispatch = bool(body_in.get("priority_hedge_dispatch"))
-            confirmed_long = body_in.get("confirmed_long_qty")
-            reuse_snap = body_in.get("exchange_snapshot_reuse")
-            if priority_dispatch and confirmed_long is not None:
-                _tmark("freshness_check_begin")
-                try:
-                    lq = Decimal(str(confirmed_long))
-                except Exception:
-                    lq = Decimal("0")
-                ref_snap = reuse_snap if isinstance(reuse_snap, dict) else {}
-                rebuild_body = self._rebuild_body({**body_in, "readiness_variant": "B"})
-                snap = exchange_snapshot_for_preview(
-                    self.preview,
-                    {"exchange_snapshot": ref_snap, **rebuild_body},
-                )
-                snap.long_qty = lq
-                if isinstance(reuse_snap, dict) and reuse_snap.get("open_orders"):
-                    snap.open_orders = list(reuse_snap.get("open_orders") or [])
-                _tmark("position_read_skipped")
-                _tmark("open_orders_reused")
-                _tmark("freshness_check_end")
-            else:
-                _tmark("freshness_check_begin")
-                _tmark("position_read_begin")
-                snap = self.reconcile_exchange_snapshot()
-                _tmark("position_read_end")
-                _tmark("freshness_check_end")
+            _tmark("freshness_check_begin")
+            _tmark("position_read_begin")
+            snap = self.reconcile_exchange_snapshot()
+            _tmark("position_read_end")
+            _tmark("freshness_check_end")
             _tmark("payload_build_begin")
             rebuild_order_preparation(self.preview, body=self._rebuild_body(body_in))
             _tmark("payload_build_end")
@@ -975,8 +964,15 @@ class HlmLiveRealSession:
                     }
             from .hlm_live_real_fallback_v1 import real_submit_prepared_with_fallback
 
-            if not priority_dispatch:
-                snap = exchange_snapshot_for_preview(self.preview, self._rebuild_body(body_in))
+            snap = exchange_snapshot_for_preview(self.preview, self._rebuild_body(body_in))
+            if priority_dispatch and snap.long_qty <= 0:
+                return {
+                    "ok": False,
+                    "blocked": True,
+                    "reason": "no_confirmed_long",
+                    "safety": "hedge_open_forbidden_without_long",
+                    "actual_exchange_writes": 0,
+                }
             leg = "short_sl" if str(line.get("hedge_action") or "").startswith("hedge_close") else "long_tp"
             _tmark("http_create_begin")
             out = real_submit_prepared_with_fallback(

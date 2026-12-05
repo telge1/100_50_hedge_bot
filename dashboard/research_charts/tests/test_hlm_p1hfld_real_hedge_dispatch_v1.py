@@ -315,7 +315,8 @@ def test_priority_ws_e2e_single_hedge_create(p1hfld_env, monkeypatch):
     assert conf.get("order_id") == "hedge-oid-1"
     line_timing = ev0.get("hedge_line_timing") or {}
     marks = line_timing.get("perf_marks") or {}
-    assert "position_read_skipped" in marks
+    assert "position_read_end" in marks
+    assert "position_read_skipped" not in marks
     assert (line_timing.get("intervals_ms") or {}).get("total_ms") is not None
     p1_timing = (p1hfg or {}).get("timing") or {}
     assert (p1_timing.get("intervals_ms") or {}).get("total_ms") is not None
