@@ -2671,7 +2671,10 @@
   function httpError(res, body, url) {
     const detail = body && (body.message || body.error || body.detail);
     const text = typeof detail === "string" && detail ? detail : (res.statusText || "request failed");
-    return new Error(res.status + " " + text + " (" + url + ")");
+    const err = new Error(res.status + " " + text + " (" + url + ")");
+    err.body = body && typeof body === "object" ? body : {};
+    err.status = res.status;
+    return err;
   }
 
   async function getJson(url, meta) {
@@ -3054,6 +3057,11 @@
       typeof window.__RESEARCH_HLM_SIM_ENABLED === "boolean"
         ? window.__RESEARCH_HLM_SIM_ENABLED
         : true;
+    win.__researchRoundPriceToTick = roundPriceToTick;
+    win.__researchFormatTradePrice = formatTradePrice;
+    win.__researchHlmFocusSymbol = function () {
+      return paneSymbol(pane);
+    };
     researchApplyHlmEntryCoordination(buildHlmEntryCoordinationFromWindow());
     syncHlmHedgeBindingToPanes();
     win.bridge = {
@@ -10626,6 +10634,31 @@
     }
   }
 
+  function hlmTradingDragRoleFromData(data) {
+    if (window.HlmHedgeManager && window.HlmHedgeManager.resolveTradingDragRoleFromEvent) {
+      return window.HlmHedgeManager.resolveTradingDragRoleFromEvent(data || {});
+    }
+    return null;
+  }
+
+  function maybeBeginHlmLiveDragPending(data) {
+    const role = hlmTradingDragRoleFromData(data);
+    if (!role || !window.HlmHedgeManager || !window.HlmHedgeManager.setLiveDragPending) return null;
+    window.HlmHedgeManager.setLiveDragPending(data.symbol, role, data.price);
+    return role;
+  }
+
+  function hlmRejectLiveDrag(sym, errBody, errMsg, revertPrice) {
+    const msg =
+      window.HlmHedgeManager && window.HlmHedgeManager.hlmDragRejectMessage
+        ? window.HlmHedgeManager.hlmDragRejectMessage(errBody, errMsg)
+        : errMsg || "Linienänderung abgelehnt.";
+    if (window.HlmHedgeManager && window.HlmHedgeManager.rejectLiveDragPriceDisplay) {
+      window.HlmHedgeManager.rejectLiveDragPriceDisplay(msg, revertPrice, sym);
+    }
+    return msg;
+  }
+
   async function handleDrawingEvent(paneId, blob) {
     let data = {};
     try { data = typeof blob === "string" ? JSON.parse(blob) : blob || {}; } catch (e) { return; }
@@ -10635,6 +10668,25 @@
     const pane = state.panes[paneId];
     if (!pane) return;
     syncFocusSymbolFromPane(pane);
+    if (data.type === "drag_move") {
+      const role = hlmTradingDragRoleFromData(data);
+      if (role && window.HlmHedgeManager && window.HlmHedgeManager.updateLiveDragPriceDisplay) {
+        window.HlmHedgeManager.updateLiveDragPriceDisplay(data.symbol, role, data.price);
+      }
+      return;
+    }
+    if (data.type === "drag_start") {
+      const role = hlmTradingDragRoleFromData(data);
+      if (role && window.HlmHedgeManager && window.HlmHedgeManager.beginLiveDragPriceDisplay) {
+        window.HlmHedgeManager.beginLiveDragPriceDisplay({
+          sym: data.symbol,
+          role: role,
+          price: data.price,
+          overlayId: data.overlay_id,
+        });
+      }
+      return;
+    }
     if (isMultiManualMode() && MULTI_BLOCK_POSITION_TOOLS.indexOf(state.workspace && state.workspace.tool) >= 0) {
       setStatus("Long/Short-Position in Multi 2×2 deaktiviert.", "empty");
       return;
@@ -10724,6 +10776,7 @@
       if (exitKind === "hedge_open_real") {
         setStatus("REAL Hedge Stop Amend …", "info");
       }
+      maybeBeginHlmLiveDragPending(data);
     }
     const livePreviewDrag =
       data.type === "drag" &&
@@ -10746,6 +10799,7 @@
         hedgeAction === "hedge_open_50" || hedgeAction === "hedge_close_25"
           ? window.__HLM_LIVE_PREVIEW_HEDGE_CONFIRMED_TRIGGER
           : null;
+      maybeBeginHlmLiveDragPending(data);
       let dragBody = null;
       try {
         dragBody = await sendJson("/api/research/hlm/live/preview/drag", "POST", {
@@ -10757,19 +10811,15 @@
           sim_drawing_id: dragMeta.drawing_id || undefined,
         });
       } catch (dragErr) {
-        const rev =
-          (dragErr && dragErr.body && (dragErr.body.revert_price || dragErr.body.message)) ||
-          preDragConfirm;
-        if (dragErr && dragErr.body && dragErr.body.revert_price) {
-          await rollbackHedgePreviewDragChart(sym, dragErr.body.revert_price);
+        const body = dragErr && dragErr.body ? dragErr.body : {};
+        const rev = body.revert_price || preDragConfirm;
+        if (body.revert_price) {
+          await rollbackHedgePreviewDragChart(sym, body.revert_price);
         } else if (preDragConfirm) {
           await rollbackHedgePreviewDragChart(sym, preDragConfirm);
         }
-        setStatus(
-          "LIVE Preview Drag abgelehnt — Preis zurückgesetzt" +
-            (dragErr && dragErr.message ? ": " + String(dragErr.message).slice(0, 80) : ""),
-          "error"
-        );
+        const rejectMsg = hlmRejectLiveDrag(sym, body, dragErr && dragErr.message, rev);
+        setStatus("LIVE Preview Drag abgelehnt — " + rejectMsg, "error");
         await refreshOverlaysVisible(sym);
         return;
       }
@@ -10819,14 +10869,8 @@
       if (dragBody && dragBody.chart_rollback && revertPx) {
         await rollbackHedgePreviewDragChart(sym, revertPx);
       }
-      setStatus(
-        "LIVE Preview Drag fehlgeschlagen" +
-          (dragBody && (dragBody.reason || dragBody.message)
-            ? ": " + (dragBody.reason || dragBody.message)
-            : "") +
-          (revertPx ? " — Rollback " + revertPx : ""),
-        "error"
-      );
+      const rejectMsg = hlmRejectLiveDrag(sym, dragBody || {}, dragBody && (dragBody.reason || dragBody.message), revertPx);
+      setStatus("LIVE Preview Drag fehlgeschlagen — " + rejectMsg, "error");
       await refreshOverlaysVisible(sym);
       return;
     }

@@ -3044,6 +3044,42 @@
     return String((p && p.metadata && p.metadata.hlm_exit_kind) || "");
   }
 
+  function hlmTradingDragRoleFromPayload(p) {
+    if (!p) return null;
+    const hk = hlmExitKind(p);
+    if (hk === "long_limit_prepared" || hk === "long_limit_real") return "long_limit";
+    if (hk === "hedge_open_real") return "hedge_open_50";
+    const action = String((p.metadata && p.metadata.hedge_action) || "");
+    if (action === "hedge_open_50" || action === "re_hedge_50") return "hedge_open_50";
+    if (action === "hedge_close_25") return "hedge_close_25";
+    return null;
+  }
+
+  function hlmDragSymbolFromPayload(p) {
+    return String(
+      (p && p.symbol) || (window.__researchHlmFocusSymbol && window.__researchHlmFocusSymbol()) || ""
+    ).toUpperCase();
+  }
+
+  function emitHlmTradingDragMove(rec) {
+    if (!rec || !rec.payload || !dragState) return;
+    const p = rec.payload;
+    const role = hlmTradingDragRoleFromPayload(p);
+    if (!role) return;
+    const sym = hlmDragSymbolFromPayload(p);
+    if (p.price == null || Number.isNaN(Number(p.price))) return;
+    emitDrawing({
+      type: "drag_move",
+      overlay_id: dragState.overlayId,
+      price: p.price,
+      symbol: sym,
+      metadata: Object.assign({}, p.metadata || {}, {
+        hlm_trading_drag_role: role,
+        hlm_exit_kind: hlmExitKind(p) || undefined,
+      }),
+    });
+  }
+
   function hlmExitHandlePlotXY(p) {
     if (!p) return null;
     const py = yOf(p.price);
@@ -7506,6 +7542,19 @@
       grab: marketPointFromXY(xy),
       orig: snapshotGeometry(p),
     };
+    const tradingDragRole = hlmTradingDragRoleFromPayload(p);
+    if (tradingDragRole) {
+      emitDrawing({
+        type: "drag_start",
+        overlay_id: hit,
+        price: p.price != null ? p.price : p.end_price,
+        symbol: hlmDragSymbolFromPayload(p),
+        metadata: Object.assign({}, p.metadata || {}, {
+          hlm_trading_drag_role: tradingDragRole,
+          hlm_exit_kind: hlmExitKind(p) || undefined,
+        }),
+      });
+    }
     setPanEnabled(false);
     setChartCursor(cursorForDragMode(mode));
     const el = $("chart");
@@ -7548,9 +7597,10 @@
     if (dragState.kind === "horizontal") {
       const price = candleSeries.coordinateToPrice(xy.y);
       if (price == null || Number.isNaN(price)) return;
-      const sym = String((rec.payload.symbol || window.__researchHlmFocusSymbol && window.__researchHlmFocusSymbol()) || "").toUpperCase();
+      const sym = hlmDragSymbolFromPayload(rec.payload);
       let nextPrice = Number(price);
-      if (isHlmExitOverlay(rec.payload) && sym) {
+      const tradingRole = hlmTradingDragRoleFromPayload(rec.payload);
+      if ((isHlmExitOverlay(rec.payload) || tradingRole) && sym) {
         if (typeof window.__researchRoundPriceToTick === "function") {
           const rounded = window.__researchRoundPriceToTick(nextPrice, sym);
           if (rounded != null) nextPrice = rounded;
@@ -7564,6 +7614,7 @@
       }
       rec.payload.price = nextPrice;
       renderHorizontal(rec);
+      if (tradingRole) emitHlmTradingDragMove(rec);
       if (window.__HLM_EXIT_DRAG_DEBUG && isHlmExitOverlay(rec.payload)) {
         try {
           console.info("[hlm-exit-drag] move", {
@@ -7726,6 +7777,21 @@
                 const label = window.__researchFormatTradePrice(rounded, sym);
                 if (label) payload.axis_price_label = label;
               }
+            }
+          }
+        }
+      }
+      if (isUserDrawing(payload) && payload.metadata) {
+        event.metadata = Object.assign({}, payload.metadata);
+        event.symbol = hlmDragSymbolFromPayload(payload);
+        const tradingRole = hlmTradingDragRoleFromPayload(payload);
+        if (tradingRole && event.price != null) {
+          const sym = hlmDragSymbolFromPayload(payload);
+          if (sym && typeof window.__researchRoundPriceToTick === "function") {
+            const rounded = window.__researchRoundPriceToTick(event.price, sym);
+            if (rounded != null) {
+              event.price = rounded;
+              payload.price = rounded;
             }
           }
         }
@@ -8944,6 +9010,29 @@
         price: rec.payload.price,
         kind: hlmExitKind(rec.payload),
       };
+    },
+    simulateUserDrawingDragMove: function (overlayId, newPrice) {
+      const oid = String(overlayId || "");
+      const rec = overlayRegistry.get(oid);
+      if (!rec || !rec.payload) return { ok: false, reason: "overlay_missing" };
+      const ch = document.getElementById("chart");
+      if (!ch) return { ok: false, reason: "no_chart" };
+      const handle =
+        hlmExitHandlePlotXY(rec.payload) ||
+        (rec.payload.price != null ? { x: ch.clientWidth / 2, y: yOf(Number(rec.payload.price)) } : null);
+      if (!handle) return { ok: false, reason: "no_handle" };
+      const rect = ch.getBoundingClientRect();
+      const cx = rect.left + handle.x;
+      const y0 = rect.top + handle.y;
+      if (!dragState || dragState.overlayId !== oid) {
+        onPointerDown(
+          makeFakePointer({ clientX: cx, clientY: y0, pointerId: 903, button: 0 })
+        );
+      }
+      const y1 = newPrice != null ? yOf(Number(newPrice)) : handle.y;
+      const cy1 = rect.top + (y1 != null ? y1 : handle.y);
+      onPointerMove(makeFakePointer({ clientX: cx, clientY: cy1, pointerId: 903, button: 0 }));
+      return { ok: true, overlay_id: oid, price: rec.payload.price };
     },
     simulateUserDrawingDragRelease: function (overlayId, newPrice) {
       const oid = String(overlayId || "");
