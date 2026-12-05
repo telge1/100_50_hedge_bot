@@ -1164,6 +1164,14 @@
       window.__researchApplyHlmEntryCoordination(merged);
     }
     window.__HLM_ENTRY_CANCEL_INFLIGHT = merged.entry_cancel_inflight === true;
+    window.__HLM_REAL_HEDGE_SIM_DRAWING_ID = null;
+    Object.keys(sess.order_map || {}).forEach(function (ref) {
+      if (ref === "live-entry") return;
+      const row = sess.order_map[ref] || {};
+      if (row.chart_kind === "hedge_open_real" || row.hedge_action === "hedge_open_50") {
+        if (row.drawing_id) window.__HLM_REAL_HEDGE_SIM_DRAWING_ID = String(row.drawing_id);
+      }
+    });
     updateRealCancelButtonState(merged);
     const panel = body.hedge_panel_status || {};
     const hlm = sess.hedge_lifecycle_p1hfg || body.hedge_lifecycle_p1hfg;

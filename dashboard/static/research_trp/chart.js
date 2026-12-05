@@ -7422,6 +7422,19 @@
     const p = rec.payload;
     const kind = p.kind;
     const hlmKind = hlmExitKind(p);
+    if (isUserDrawing(p)) {
+      const uAction = String((p.metadata || {}).hedge_action || "");
+      if (uAction === "hedge_open_50" || uAction === "re_hedge_50") {
+        var realHedgePresent = false;
+        overlayRegistry.forEach(function (rec) {
+          if (realHedgePresent) return;
+          if (rec && rec.payload && hlmExitKind(rec.payload) === "hedge_open_real") {
+            realHedgePresent = true;
+          }
+        });
+        if (realHedgePresent) return;
+      }
+    }
     const movable =
       (hlmKind === "long_tp" ||
         hlmKind === "short_sl" ||
@@ -7679,6 +7692,7 @@
       }
       if (isHlmExitOverlay(payload)) {
         const hk = hlmExitKind(payload);
+        event.metadata = Object.assign({}, payload.metadata || {}, { hlm_exit_kind: hk });
         if (
           (hk === "long_tp" ||
             hk === "short_sl" ||

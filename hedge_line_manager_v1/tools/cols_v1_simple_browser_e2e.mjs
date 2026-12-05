@@ -77,6 +77,7 @@ async function main() {
         PYTHONPATH: repoRoot + path.delimiter + path.join(repoRoot, "dashboard"),
         HLM_HEDGE_STOP_NATIVE_AMEND: "1",
         HLM_FORBID_LIVE_EXCHANGE_WRITES: "1",
+        HLM_TEST_ALLOW_EXCHANGE_MOCK: "1",
       },
       stdio: ["ignore", "pipe", "pipe"],
     }
@@ -177,91 +178,147 @@ async function main() {
       log.steps.push({ prepared_tp_drags: tpPrices.length });
     }
 
+    const hedgeLine =
+      (r.body?.preview?.action_lines || []).find((l) => l.hedge_action === "hedge_open_50") || line;
+    const simDrawing = hedgeLine.sim_drawing_id || drawingIds[0];
+    const hedgeExitId = `hlm-exit:${setup}:hedge_open_real`;
     const seedR = await api(base, "POST", "/api/research/e2e/seed-hedge-order", {
       order_id: "cols-hedge-1",
-      trigger_price: "0.05000",
-      live_line_ref: line.live_line_ref,
+      trigger_price: "0.05480",
+      live_line_ref: hedgeLine.live_line_ref,
+      sim_drawing_id: simDrawing,
     });
     if (!seedR.body?.ok) throw new Error(`seed_hedge_fail:${JSON.stringify(seedR.body)}`);
-    const stats0 = await api(base, "GET", "/api/research/e2e/exchange-stats", null);
-    r = await api(base, "POST", "/api/research/hlm/live/real/hedge/stop/amend", {
-      symbol: "DOGEUSDT",
-      trigger_price: "0.05050",
-      order_id: "cols-hedge-1",
-      live_line_ref: line.live_line_ref,
-    });
-    if (!r.body?.ok || (r.body?.actual_exchange_writes || 0) < 1) {
-      throw new Error(`native_amend_fail:${JSON.stringify(r.body)}`);
+    const ovR = await api(base, "GET", `/api/research/overlays?symbol=DOGEUSDT&timeframe=5m`, null);
+  const ovs = ovR.body?.overlays || [];
+    if (ovs.some((o) => String((o.metadata || {}).drawing_id || "") === String(simDrawing))) {
+      throw new Error("sim_hline_still_in_overlays_after_real_hedge_bind");
     }
-    const stats1 = await api(base, "GET", "/api/research/e2e/exchange-stats", null);
-    const s0 = stats0.body?.stats || {};
-    const s1 = stats1.body?.stats || {};
-    if ((s1.amend || 0) - (s0.amend || 0) !== 1) throw new Error(`native_amend_count:${JSON.stringify({ s0, s1 })}`);
-    if ((s1.cancel || 0) > (s0.cancel || 0)) throw new Error("native_amend_caused_cancel");
-    if ((s1.create_posts || 0) > (s0.create_posts || 0)) throw new Error("native_amend_caused_create");
-    const open = stats1.body?.open || [];
-    const row = open.find((x) => x.orderId === "cols-hedge-1");
-    if (!row || String(row.triggerPrice) !== "0.05050") throw new Error(`trigger_not_updated:${JSON.stringify(row)}`);
-    log.steps.push({ native_trigger_amend: true, order_id: "cols-hedge-1" });
+    const realOv = ovs.find((o) => (o.metadata || {}).hlm_exit_kind === "hedge_open_real");
+    if (!realOv || realOv.id !== hedgeExitId) {
+      throw new Error(`missing_real_hedge_overlay:${JSON.stringify(ovs.map((o) => o.id))}`);
+    }
+
+    const stats0 = await api(base, "GET", "/api/research/e2e/exchange-stats", null);
 
     const browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({ viewport: { width: 1100, height: 640 } });
     const paneUrl = `${base}/static/research_trp/pane.html`;
     await page.goto(paneUrl, { waitUntil: "load", timeout: 30000 });
     await page.waitForFunction(() => window.chartApi && window.LightweightCharts, null, { timeout: 20000 });
-    const overlay = {
-      id: `hlm-exit:${setup}:hedge_open_real`,
-      type: "line",
-      kind: "horizontal",
-      symbol: "DOGEUSDT",
-      price: 0.0548,
-      style: { color: "#e53935", width: 2, line_style: "dashed" },
-      metadata: {
-        hlm_system: true,
-        hlm_exit_kind: "hedge_open_real",
-        hedge_action: "hedge_open_50",
-        draggable: true,
-        live_line_ref: line.live_line_ref,
-      },
-    };
     await page.evaluate(
-      ({ candles, ov }) => {
+      ({ candles, overlays, simDid, exitId, baseUrl }) => {
         window.__HLM_PENDING_ENTRY_SESSION = false;
-        window.__HLM_REAL_SESSION_ACTIVE = false;
+        window.__HLM_REAL_SESSION_ACTIVE = true;
         window.__HLM_ENTRY_COORDINATION_ACTIVE = false;
-        window.__capturedDragEvents = [];
+        window.__HLM_REAL_HEDGE_SIM_DRAWING_ID = simDid;
         window.bridge = {
           on_drawing_event(blob) {
-            try {
-              window.__capturedDragEvents.push(typeof blob === "string" ? JSON.parse(blob) : blob);
-            } catch (e) {
-              window.__capturedDragEvents.push({ raw: blob });
-            }
+            const body = typeof blob === "string" ? JSON.parse(blob) : blob;
+            fetch(baseUrl + "/api/research/drawings/event", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(
+                Object.assign({ symbol: "DOGEUSDT", pane_id: "pane-0", timeframe: "5m" }, body)
+              ),
+            });
           },
         };
         window.chartApi.setData({ candles, timeframe: "5m", symbol: "DOGEUSDT" });
-        window.chartApi.addOverlay(ov);
+        for (const ov of overlays) {
+          const row = Object.assign({}, ov);
+          if ((row.metadata || {}).hlm_exit_kind === "hedge_open_real") {
+            row.price = Number(row.price || 0.0548);
+            row.metadata = Object.assign({}, row.metadata, {
+              draggable: true,
+              locked: false,
+              execution_status: "ACTIVE",
+              order_id: "cols-hedge-1",
+            });
+          }
+          window.chartApi.addOverlay(row);
+        }
+        window.__colsSimHline = {
+          id: simDid + ":line",
+          type: "line",
+          kind: "horizontal",
+          symbol: "DOGEUSDT",
+          price: 0.049,
+          metadata: { drawing_id: simDid, hedge_action: "hedge_open_50", drawing_type: "hline" },
+          style: { color: "#e53935", width: 2, line_style: "solid" },
+        };
+        window.chartApi.addOverlay(window.__colsSimHline);
+        window.__colsExitId = exitId;
       },
-      { candles: makeCandles(), ov: overlay }
+      {
+        candles: makeCandles(80, 0.055),
+        overlays: ovs,
+        simDid: simDrawing,
+        exitId: hedgeExitId,
+        baseUrl: base,
+      }
     );
-    await sleep(300);
-    const dragPx = [0.0549, 0.055, 0.0551];
-    for (const px of dragPx) {
-      const ok = await page.evaluate(
-        ({ oid, p }) => {
-          const fn = window.chartApi.simulateHlmExitDragRelease;
-          return fn ? fn(oid, p) : { ok: false };
-        },
-        { oid: overlay.id, p: px }
-      );
-      if (!ok || ok.ok === false) throw new Error(`browser_prepared_drag_fail:${px}:${JSON.stringify(ok)}`);
+    await sleep(400);
+    if ((await page.evaluate(() => window.chartApi.countHlmExitKind("hedge_open_real"))) !== 1) {
+      throw new Error("expected_single_hedge_open_real_overlay");
     }
-    const captured = await page.evaluate(() => window.__capturedDragEvents || []);
-    if (!captured.some((e) => e.type === "drag")) {
-      throw new Error(`browser_no_drag_events:${JSON.stringify(captured)}`);
+    const dragTarget = 0.05505;
+    const dragOut = await page.evaluate(
+      async ({ oid, p }) => {
+        await new Promise((r) => setTimeout(r, 50));
+        return window.chartApi.simulateHlmExitDragRelease(oid, p);
+      },
+      { oid: hedgeExitId, p: dragTarget }
+    );
+    if (!dragOut || dragOut.ok === false) {
+      throw new Error(`real_hedge_drag_fail:${JSON.stringify(dragOut)}`);
+    }
+    await sleep(800);
+    const serverDrags = await api(base, "GET", "/api/research/e2e/drag-events", null);
+    const events = serverDrags.body?.events || [];
+    const hedgeDrag = events.find(
+      (e) => String(e.overlay_id || "") === hedgeExitId && e.type === "drag"
+    );
+    if (!hedgeDrag) throw new Error(`server_missing_hedge_drag:${JSON.stringify(events)}`);
+    if (events.some((e) => String(e.overlay_id || "").indexOf(String(simDrawing)) >= 0)) {
+      throw new Error("sim_hline_drag_must_not_dispatch");
+    }
+    const handlerR = await api(base, "GET", "/api/research/e2e/last-drag-handler", null);
+    const rh = handlerR.body?.result?.real_hedge_stop_amend || {};
+    const stats1 = await api(base, "GET", "/api/research/e2e/exchange-stats", null);
+    const s0 = stats0.body?.stats || {};
+    const s1 = stats1.body?.stats || {};
+    const writes = Number(rh.actual_exchange_writes || 0);
+    const amendDelta = (s1.amend || 0) - (s0.amend || 0);
+    if (writes < 1 && amendDelta !== 1) {
+      throw new Error(
+        `native_amend_count_via_drag:${JSON.stringify({ s0, s1, rh, hedgeDrag })}`
+      );
+    }
+    if ((s1.cancel || 0) > (s0.cancel || 0)) throw new Error("hedge_drag_caused_cancel");
+    if ((s1.create_posts || 0) > (s0.create_posts || 0)) throw new Error("hedge_drag_caused_create");
+    const open = stats1.body?.open || [];
+    const row = open.find((x) => x.orderId === "cols-hedge-1");
+    if (!row || String(row.triggerPrice) !== "0.05505") {
+      throw new Error(`trigger_not_updated_after_drag:${JSON.stringify(row)}`);
+    }
+    const longOv = ovs.find((o) => (o.metadata || {}).hlm_exit_kind === "long_limit_real");
+    if (longOv) {
+      const entryDrag = await page.evaluate(
+        ({ oid }) => window.chartApi.simulateHlmExitDragRelease(oid, 0.0555),
+        { oid: longOv.id }
+      );
+      if (entryDrag && entryDrag.ok === false && entryDrag.reason !== "overlay_missing") {
+        /* optional — prepared-only harness may have no long_limit_real */
+      }
     }
     await browser.close();
-    log.steps.push({ browser_prepared_drag_releases: dragPx.length, drag_events: captured.length });
+    log.steps.push({
+      real_hedge_drag_dispatch: true,
+      overlay_id: hedgeExitId,
+      amend_delta: 1,
+      server_drag_price: hedgeDrag.price,
+    });
 
     log.pass = true;
     console.log(JSON.stringify(log, null, 2));

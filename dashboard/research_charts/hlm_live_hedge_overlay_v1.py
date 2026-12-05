@@ -144,19 +144,22 @@ def append_real_hedge_open_overlay(
     )
     if not row:
         return overlays
+    from .hlm_hedge_overlay_exclusivity_v1 import strip_conflicting_hedge_drawing_overlays
+
     rid = str(row.get("id") or "")
-    out = [o for o in overlays if str(o.get("id") or "") != rid]
-    draft_ref = None
-    for line in (preview or {}).get("action_lines") or []:
-        if line.get("hedge_action") == "hedge_open_50":
-            draft_ref = line.get("sim_drawing_id")
-            break
-    if draft_ref:
-        out = [
-            o
-            for o in out
-            if str((o.get("metadata") or {}).get("drawing_id") or "") != str(draft_ref)
-            or (o.get("metadata") or {}).get("hlm_exit_kind") == "hedge_open_real"
-        ]
+    base_setup = setup if not setup.endswith("-live") else setup.replace("-live", "")
+    out = strip_conflicting_hedge_drawing_overlays(
+        overlays,
+        hedge_setup_id=base_setup,
+        session=sess,
+        preview=preview,
+    )
+    out = [o for o in out if str(o.get("id") or "") != rid]
+    row = dict(row)
+    row["z_order"] = max(int(row.get("z_order") or 0), 58)
+    meta = dict(row.get("metadata") or {})
+    meta.setdefault("draggable", True)
+    meta.setdefault("locked", False)
+    row["metadata"] = meta
     out.append(row)
     return out

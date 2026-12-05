@@ -3552,6 +3552,56 @@
     }
   }
 
+  function mergeHlmHedgeOverlayExclusivity(serverMerged, sym) {
+    const base = (serverMerged || []).slice();
+    const setup =
+      (window.__HLM_HEDGE_SETUP_ID && String(window.__HLM_HEDGE_SETUP_ID)) ||
+      (window.__researchHlmFocusSetupId && String(window.__researchHlmFocusSetupId())) ||
+      "";
+    const realSuffix = setup ? "hlm-exit:" + setup.replace(/-live$/, "") + ":hedge_open_real" : "";
+    const hasRealHedge = base.some(function (o) {
+      return hlmOverlayExitKind(o) === "hedge_open_real";
+    });
+    if (!hasRealHedge && window.__HLM_REAL_HEDGE_SIM_DRAWING_ID) {
+      /* server may omit duplicate before real row is appended in stale bundle — still strip assign hline */
+    }
+    const boundDid = window.__HLM_REAL_HEDGE_SIM_DRAWING_ID
+      ? String(window.__HLM_REAL_HEDGE_SIM_DRAWING_ID)
+      : null;
+    if (!hasRealHedge && !boundDid) {
+      return base;
+    }
+    return base.filter(function (o) {
+      if (!o) return false;
+      const kind = hlmOverlayExitKind(o);
+      if (kind === "hedge_open_real") {
+        if (realSuffix && String(o.id || "") !== realSuffix && setup) {
+          return false;
+        }
+        return true;
+      }
+      const meta = o.metadata || {};
+      if (meta.hlm_exit_kind) return true;
+      const action = String(meta.hedge_action || "");
+      if (action !== "hedge_open_50") return true;
+      const did = String(meta.drawing_id || "");
+      const oid = String(o.id || "");
+      if (boundDid && (did === boundDid || oid === boundDid + ":line" || oid === boundDid)) {
+        return false;
+      }
+      if (hasRealHedge && !boundDid) {
+        return false;
+      }
+      return true;
+    });
+  }
+
+  function paneHasRealHedgeOpenOverlay(pane) {
+    return (pane && (pane.pendingOverlays || [])).some(function (o) {
+      return hlmOverlayExitKind(o) === "hedge_open_real";
+    });
+  }
+
   function mergeHlmEntryOverlayExclusivity(serverMerged, previousPending, sym) {
     const base = (serverMerged || []).slice();
     const rev = window.__HLM_ENTRY_COORDINATION_REVISION;
@@ -10512,6 +10562,9 @@
       if (exitKind === "long_limit_real") {
         setStatus("REAL Entry Amend …", "info");
       }
+      if (exitKind === "hedge_open_real") {
+        setStatus("REAL Hedge Stop Amend …", "info");
+      }
     }
     const livePreviewDrag =
       data.type === "drag" &&
@@ -10519,6 +10572,16 @@
       window.__HLM_LIVE_PREVIEW_ACTIVE === true &&
       String(data.overlay_id || "").indexOf("hlm-exit:") !== 0;
     if (livePreviewDrag) {
+      const dragMeta = data.metadata || {};
+      const hedgeAction = String(dragMeta.hedge_action || "");
+      if (paneHasRealHedgeOpenOverlay(pane) && hedgeAction === "hedge_open_50") {
+        setStatus(
+          "REAL Hedge aktiv — bitte die REAL HEDGE STOP Linie (Order-Linie) verschieben.",
+          "error"
+        );
+        await refreshOverlaysVisible(sym);
+        return;
+      }
       const sym = data.symbol || (pane && paneSymbol(pane));
       const dragBody = await sendJson("/api/research/hlm/live/preview/drag", "POST", {
         symbol: sym,
@@ -10693,6 +10756,28 @@
               validation: prev.validation || { valid: false },
             });
           }
+        }
+      } else if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
+        await window.HlmHedgeManager.refreshRealState(paneSymbol(pane));
+      }
+      return;
+    }
+    if (isHlmExitDrag && wsBody && wsBody.real_hedge_stop_amend) {
+      const rh = wsBody.real_hedge_stop_amend;
+      setStatus(
+        rh.ok
+          ? "REAL HEDGE STOP amend (writes: " + (rh.actual_exchange_writes || 0) + ")"
+          : "REAL Hedge Amend: " + (rh.reason || rh.error || "fehlgeschlagen"),
+        rh.ok ? "ok" : "error"
+      );
+      if (!rh.ok && (wsBody.chart_rollback || rh.revert_price)) {
+        await refreshOverlaysVisible();
+      }
+      applyWorkspace(wsBody);
+      await refreshOverlaysVisible();
+      if (rh.ok) {
+        if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealStateLight) {
+          await window.HlmHedgeManager.refreshRealStateLight(paneSymbol(pane));
         }
       } else if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
         await window.HlmHedgeManager.refreshRealState(paneSymbol(pane));
@@ -11861,6 +11946,7 @@
       pane.pendingOverlays || [],
       sym
     );
+    nextOverlays = mergeHlmHedgeOverlayExclusivity(nextOverlays, sym);
     syncOverlays(pane, nextOverlays);
     if (
       exactOriginEnabledForPane(pane) &&

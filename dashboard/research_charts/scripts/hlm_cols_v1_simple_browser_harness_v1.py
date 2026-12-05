@@ -157,8 +157,8 @@ def _install_cols_fake_exchange():
     def _cols_live_prices(symbol: str, **kwargs):
         return LivePriceSnapshot(
             symbol=str(symbol or "DOGEUSDT").upper(),
-            last_price=Decimal("0.04000"),
-            mark_price=Decimal("0.04000"),
+            last_price=Decimal("0.05600"),
+            mark_price=Decimal("0.05600"),
             source="cols_e2e",
             fetched_at=time.time(),
             max_age_sec=30.0,
@@ -176,6 +176,8 @@ def main() -> None:
     args = parser.parse_args()
     paths = _configure_env(args.root)
     os.environ["HLM_HEDGE_STOP_NATIVE_AMEND"] = os.environ.get("HLM_HEDGE_STOP_NATIVE_AMEND", "1")
+    os.environ.setdefault("HLM_FORBID_LIVE_EXCHANGE_WRITES", "1")
+    os.environ.setdefault("HLM_TEST_ALLOW_EXCHANGE_MOCK", "1")
     om = _install_cols_fake_exchange()
 
     import research_charts.hlm_manual_sim_lab_v1 as lab_mod
@@ -199,6 +201,8 @@ def main() -> None:
     setup = "hlm-dogeusdt-cols-v1-e2e"
     (ud / "hlm_symbol_setups.json").write_text(json.dumps({"DOGEUSDT": setup}), encoding="utf-8")
     reset_workspace_for_tests()
+    drag_events: list[dict[str, Any]] = []
+    drag_handler_results: list[dict[str, Any]] = []
 
     app = FastAPI()
 
@@ -214,7 +218,31 @@ def main() -> None:
     @app.post("/api/research/drawings/event")
     async def drawings_event(body: dict = Body(default_factory=dict)):
         ws = get_workspace()
-        return ws.handle_event(body)
+        if str(body.get("type") or "") == "drag":
+            drag_events.append(dict(body))
+        result = ws.handle_event(body)
+        if str(body.get("type") or "") == "drag":
+            drag_handler_results.append(result if isinstance(result, dict) else {"raw": result})
+        return result
+
+    @app.get("/api/research/overlays")
+    async def overlays(symbol: str = Query(...), timeframe: str = Query("5m")):
+        ws = get_workspace()
+        sym = str(symbol or "").upper()
+        return {
+            "success": True,
+            "symbol": sym,
+            "timeframe": timeframe,
+            "overlays": ws.composed_overlays(sym, timeframe, []),
+        }
+
+    @app.get("/api/research/e2e/drag-events")
+    async def drag_events_route():
+        return {"ok": True, "events": drag_events[-20:]}
+
+    @app.get("/api/research/e2e/last-drag-handler")
+    async def last_drag_handler_route():
+        return {"ok": True, "result": drag_handler_results[-1] if drag_handler_results else None}
 
     @app.post("/api/research/hlm/hedge/assign")
     async def hedge_assign(body: dict = Body(default_factory=dict)):
@@ -251,23 +279,41 @@ def main() -> None:
     @app.post("/api/research/e2e/seed-hedge-order")
     async def seed_hedge(body: dict = Body(default_factory=dict)):
         from research_charts.hlm_live_real_store_v1 import save_real_session
-        from research_charts.hlm_live_store_v1 import load_preview, resolve_live_preview_dir
+        from research_charts.hlm_live_store_v1 import load_preview, resolve_live_preview_dir, save_preview
 
         oid = str(body.get("order_id") or "cols-hedge-1")
         tr = str(body.get("trigger_price") or "0.05000")
         live_ref = str(body.get("live_line_ref") or "live-hedge-open-50")
+        sim_drawing_id = str(body.get("sim_drawing_id") or "")
         om.seed_hedge_conditional(order_id=oid, trigger=tr)
         preview = load_preview("DOGEUSDT", f"{setup}-live", root=resolve_live_preview_dir()) or {}
-        sid = str(preview.get("live_setup_id") or f"hlm-dogeusdt-cols-v1-e2e-live")
+        sid = str(preview.get("live_setup_id") or f"{setup}-live")
+        for line in preview.get("action_lines") or []:
+            if str(line.get("live_line_ref") or "") == live_ref:
+                line["exchange_order_id"] = oid
+                line["exchange_status"] = "ACTIVE"
+                line["trigger_price_exchange"] = tr
+                line["trigger_direction"] = "down"
+                if sim_drawing_id:
+                    line["sim_drawing_id"] = sim_drawing_id
+        save_preview(preview, root=resolve_live_preview_dir())
         save_real_session(
             {
                 "symbol": "DOGEUSDT",
                 "live_setup_id": sid,
                 "real_session_active": True,
+                "hedge_lifecycle_p1hfg": {
+                    "hedge_state": "HEDGE_PENDING_TRIGGER",
+                    "hedge_order_id": oid,
+                    "hedge_trigger_price": tr,
+                },
                 "order_map": {
                     live_ref: {
                         "order_id": oid,
                         "confirmed_trigger_price": tr,
+                        "chart_kind": "hedge_open_real",
+                        "hedge_action": "hedge_open_50",
+                        "drawing_id": sim_drawing_id or None,
                     }
                 },
             },
