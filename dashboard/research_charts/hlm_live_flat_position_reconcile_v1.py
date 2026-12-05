@@ -234,10 +234,7 @@ def _apply_flat_session_release(
     mapping: dict[str, Any],
     meta: dict[str, Any],
     exchange_snapshot: dict[str, Any] | None = None,
-    workspace: Any | None = None,
-    open_orders: list[dict[str, Any]] | None = None,
-    executor: Any | None = None,
-) -> dict[str, Any] | None:
+) -> None:
     _archive_generation_terminal_state(session, mapping=mapping, meta=meta)
     if exchange_snapshot:
         _terminalize_hedge_lifecycle_on_flat(session, exchange_snapshot=exchange_snapshot)
@@ -279,27 +276,38 @@ def _apply_flat_session_release(
             line.pop("exchange_trigger_price", None)
             line["exchange_status"] = EXECUTION_STATUS_DRAFT
 
-    drawing_release = None
-    if workspace is not None and preview is not None:
-        sym = str(session.get("symbol") or preview.get("symbol") or "").upper()
-        sid = str(session.get("live_setup_id") or preview.get("live_setup_id") or "")
-        if sym and sid:
-            from .hlm_live_drawing_ownership_release_v1 import release_stale_real_hedge_drawings_for_preview
 
-            orders = open_orders
-            if orders is None and exchange_snapshot is not None:
-                orders = []
-            drawing_release = release_stale_real_hedge_drawings_for_preview(
-                workspace,
-                symbol=sym,
-                live_setup_id=sid,
-                session=session,
-                preview=preview,
-                open_orders=orders,
-                executor=executor,
-                operator="hlm_flat_position_reconcile",
-            )
-    return drawing_release
+def _release_stale_hedge_drawings_after_flat_persist(
+    session: dict[str, Any],
+    *,
+    preview: dict[str, Any] | None,
+    workspace: Any | None,
+    open_orders: list[dict[str, Any]] | None = None,
+    executor: Any | None = None,
+    exchange_snapshot: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Run ownership release only after flat session is persisted (session dict authoritative)."""
+    if workspace is None or preview is None:
+        return None
+    sym = str(session.get("symbol") or preview.get("symbol") or "").upper()
+    sid = str(session.get("live_setup_id") or preview.get("live_setup_id") or "")
+    if not sym or not sid:
+        return None
+    from .hlm_live_drawing_ownership_release_v1 import release_stale_real_hedge_drawings_for_preview
+
+    orders = open_orders
+    if orders is None and exchange_snapshot is not None:
+        orders = []
+    return release_stale_real_hedge_drawings_for_preview(
+        workspace,
+        symbol=sym,
+        live_setup_id=sid,
+        session=session,
+        preview=preview,
+        open_orders=orders,
+        executor=executor,
+        operator="hlm_flat_position_reconcile",
+    )
 
 
 def _maybe_release_symbol_guard(session: dict[str, Any], *, symbol: str, live_setup_id: str) -> None:
@@ -440,18 +448,13 @@ def reconcile_flat_position_lifecycle_session(
     open_rows = []
     if open_orders_bundle and open_orders_bundle.get("ok"):
         open_rows = list(open_orders_bundle.get("orders") or [])
-    drawing_release = _apply_flat_session_release(
+    _apply_flat_session_release(
         session,
         preview=preview,
         mapping=mapping,
         meta=meta,
         exchange_snapshot=snap,
-        workspace=workspace,
-        open_orders=open_rows,
-        executor=executor,
     )
-    if drawing_release:
-        out["drawing_ownership_release"] = drawing_release
     _maybe_release_symbol_guard(session, symbol=sym, live_setup_id=live_setup_id)
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(session, indent=2), encoding="utf-8")
@@ -459,6 +462,17 @@ def reconcile_flat_position_lifecycle_session(
     if preview is not None and preview_root is not None and persist_preview:
         save_preview(preview, root=preview_root)
     save_real_session(session, root=root)
+
+    drawing_release = _release_stale_hedge_drawings_after_flat_persist(
+        session,
+        preview=preview,
+        workspace=workspace,
+        open_orders=open_rows,
+        executor=executor,
+        exchange_snapshot=snap,
+    )
+    if drawing_release:
+        out["drawing_ownership_release"] = drawing_release
 
     append_audit_event(
         symbol=sym,

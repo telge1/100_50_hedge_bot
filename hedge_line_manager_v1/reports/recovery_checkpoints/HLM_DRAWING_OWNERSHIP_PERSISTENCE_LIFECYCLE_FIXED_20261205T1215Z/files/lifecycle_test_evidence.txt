@@ -1,0 +1,16 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/.venv_test/bin/python3
+cachedir: .pytest_cache
+rootdir: /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard
+plugins: anyio-3.7.1
+collecting ... collected 7 items
+
+research_charts/tests/test_hlm_drawing_ownership_persistence_lifecycle_v1.py::test_session_flag_wins_over_stale_disk PASSED [ 14%]
+research_charts/tests/test_hlm_drawing_ownership_persistence_lifecycle_v1.py::test_flat_reconcile_persist_before_release_with_stale_disk PASSED [ 28%]
+research_charts/tests/test_hlm_drawing_ownership_persistence_lifecycle_v1.py::test_light_repair_after_interrupt PASSED [ 42%]
+research_charts/tests/test_hlm_drawing_ownership_persistence_lifecycle_v1.py::test_active_real_and_unknown_terminal_block PASSED [ 57%]
+research_charts/tests/test_hlm_drawing_ownership_persistence_lifecycle_v1.py::test_three_full_cycles_prepared_drag_after_flat PASSED [ 71%]
+research_charts/tests/test_hlm_drawing_ownership_persistence_lifecycle_v1.py::test_cached_flat_snapshot_requires_flat_reconciled PASSED [ 85%]
+research_charts/tests/test_hlm_drawing_ownership_persistence_lifecycle_v1.py::test_live_real_state_light_invokes_repair_hook PASSED [100%]
+
+============================== 7 passed in 0.14s ===============================

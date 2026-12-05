@@ -611,6 +611,24 @@ def _live_real_state_light(sym: str, sid: str, *, pending_bind: bool = False) ->
             )
         except Exception:
             pass
+    ws_light = _workspace_session_or_none()
+    if ws_light is not None and doc and not real_session_active(sym, sid):
+        from .hlm_live_drawing_ownership_release_v1 import maybe_repair_stale_real_hedge_drawings_light
+
+        try:
+            repair_light = maybe_repair_stale_real_hedge_drawings_light(
+                ws_light,
+                symbol=sym,
+                live_setup_id=sid,
+                session=dict(doc),
+                preview=preview_for_bind,
+                executor=None,
+                operator="hlm_live_real_state_light",
+            )
+            if repair_light:
+                out["stale_real_drawing_repair"] = repair_light
+        except Exception:
+            pass
     return out
 
 

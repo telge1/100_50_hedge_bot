@@ -353,6 +353,25 @@ def reconcile_owned_session(
                     out["flat_position_reconcile"] = flat
                     timing.mark("flat_reconcile_done")
                     doc = load_real_session(sym, live_setup_id, root=exec_root) or doc
+                    if flat.get("released") and preview is not None:
+                        try:
+                            from .hlm_live_drawing_ownership_release_v1 import (
+                                maybe_repair_stale_real_hedge_drawings_light,
+                            )
+
+                            post_flat_repair = maybe_repair_stale_real_hedge_drawings_light(
+                                get_workspace(),
+                                symbol=sym,
+                                live_setup_id=live_setup_id,
+                                session=dict(doc),
+                                preview=preview,
+                                executor=executor,
+                                operator="hlm_autonomous_worker_post_flat_repair",
+                            )
+                            if post_flat_repair:
+                                out["post_flat_drawing_repair"] = post_flat_repair
+                        except Exception:
+                            pass
 
             long_qty = promoted_long_qty
             if long_qty <= 0 and not (priority_ws and promoted_long_qty > 0):

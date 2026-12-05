@@ -12,6 +12,8 @@ from .hlm_live_real_session_v1 import real_session_active
 
 HLM_REAL_OWNER = "HLM_REAL"
 
+HEDGE_ACTIONS_OWNERSHIP_LIFECYCLE = frozenset({"hedge_open_50", "hedge_close_25"})
+
 REAL_EXCHANGE_META_KEYS = (
     "hlm_exchange_order_id",
     "hlm_exchange_trigger_price",
@@ -27,6 +29,52 @@ def _drawing_meta(drawing: Any) -> dict[str, Any]:
     if drawing is None:
         return {}
     return dict(getattr(drawing, "metadata", None) or {})
+
+
+def session_real_session_active(
+    session: dict[str, Any] | None,
+    *,
+    symbol: str = "",
+    live_setup_id: str = "",
+) -> bool:
+    """In-memory session doc wins over on-disk reload (flat reconcile persist ordering)."""
+    sess = session or {}
+    if "real_session_active" in sess:
+        return bool(sess.get("real_session_active"))
+    sym = str(symbol or sess.get("symbol") or "").upper()
+    sid = str(live_setup_id or sess.get("live_setup_id") or "")
+    if sym and sid:
+        return real_session_active(sym, sid)
+    return False
+
+
+def build_cached_flat_snapshot_for_drawing_repair(
+    session: dict[str, Any] | None,
+    preview: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Light-path flat proof from persisted session + preview ref (no REST)."""
+    from .hlm_live_flat_position_reconcile_v1 import FLAT_RECONCILE_STATUS
+
+    sess = session or {}
+    if session_real_session_active(sess):
+        return {"ok": False, "blocked": True, "reason": "real_session_active"}
+    if str(sess.get("entry_submit_status") or "") != FLAT_RECONCILE_STATUS:
+        return {"ok": False, "blocked": True, "reason": "not_flat_reconciled"}
+    ref = dict((preview or {}).get("exchange_snapshot_ref") or {})
+    try:
+        long_q = Decimal(str(ref.get("long_qty") or "0"))
+        short_q = Decimal(str(ref.get("short_qty") or "0"))
+    except (InvalidOperation, ValueError):
+        return {"ok": False, "blocked": True, "reason": "invalid_cached_snapshot"}
+    ooc = int(ref.get("open_orders_count") or ref.get("open_orders_total") or 0)
+    return {
+        "ok": True,
+        "long_qty": float(long_q),
+        "short_qty": float(short_q),
+        "open_orders_total": ooc,
+        "entry_open_matches": 0,
+        "source": "cached_preview_ref",
+    }
 
 
 def _confirmed_price_for_drawing(drawing: Any, meta: dict[str, Any], preview_line: dict[str, Any] | None) -> Decimal | None:
@@ -65,7 +113,7 @@ def assess_stale_real_hedge_drawing_release(
     sess = session or {}
     sym = str(sess.get("symbol") or "").upper()
     sid = str(sess.get("live_setup_id") or "")
-    if sym and sid and real_session_active(sym, sid):
+    if session_real_session_active(sess, symbol=sym, live_setup_id=sid):
         return {"ok": False, "blocked": True, "reason": "real_session_active"}
     if pending_entry_session_active(sess):
         return {"ok": False, "blocked": True, "reason": "pending_entry_session_active"}
@@ -190,19 +238,21 @@ def release_stale_real_hedge_drawings_for_preview(
     """Only preview-linked hedge hlines with HLM_REAL metadata (fail-closed per drawing)."""
     sym = str(symbol or "").upper()
     sid = str(live_setup_id or "")
-    lines = list((preview or {}).get("action_lines") or [])
+    lines = _preview_hedge_ownership_lines(preview)
     if not lines:
         return {"ok": True, "released": [], "skipped": "no_action_lines"}
 
     omap = dict((session or {}).get("order_map") or {})
     released: list[dict[str, Any]] = []
     blocked: list[dict[str, Any]] = []
+    seen_dids: set[str] = set()
     for line in lines:
         if not isinstance(line, dict):
             continue
         did = str(line.get("sim_drawing_id") or "").strip()
-        if not did:
+        if not did or did in seen_dids:
             continue
+        seen_dids.add(did)
         d = workspace.drawings.get_drawing(did)
         meta = _drawing_meta(d)
         if str(meta.get("owner") or "") != HLM_REAL_OWNER:
@@ -258,13 +308,26 @@ def release_stale_real_hedge_drawings_for_preview(
     }
 
 
-def preview_has_stale_real_hedge_drawings(workspace: Any, preview: dict[str, Any] | None) -> bool:
+def _preview_hedge_ownership_lines(preview: dict[str, Any] | None) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
     for line in (preview or {}).get("action_lines") or []:
         if not isinstance(line, dict):
             continue
-        did = str(line.get("sim_drawing_id") or "")
-        if not did:
+        action = str(line.get("hedge_action") or "")
+        if action not in HEDGE_ACTIONS_OWNERSHIP_LIFECYCLE:
             continue
+        did = str(line.get("sim_drawing_id") or "").strip()
+        if not did or did in seen:
+            continue
+        seen.add(did)
+        out.append(line)
+    return out
+
+
+def preview_has_stale_real_hedge_drawings(workspace: Any, preview: dict[str, Any] | None) -> bool:
+    for line in _preview_hedge_ownership_lines(preview):
+        did = str(line.get("sim_drawing_id") or "")
         d = workspace.drawings.get_drawing(did)
         if str(_drawing_meta(d).get("owner") or "") == HLM_REAL_OWNER:
             return True
@@ -287,7 +350,7 @@ def maybe_repair_stale_real_hedge_drawings(
     sess = session or {}
     sym = str(symbol or "").upper()
     sid = str(live_setup_id or "")
-    if real_session_active(sym, sid):
+    if session_real_session_active(sess, symbol=sym, live_setup_id=sid):
         return None
     if pending_entry_session_active(sess):
         return None
@@ -315,5 +378,47 @@ def maybe_repair_stale_real_hedge_drawings(
         preview=preview,
         open_orders=open_orders,
         executor=executor,
+        operator=operator,
+    )
+
+
+def maybe_repair_stale_real_hedge_drawings_light(
+    workspace: Any,
+    *,
+    symbol: str,
+    live_setup_id: str,
+    session: dict[str, Any] | None,
+    preview: dict[str, Any] | None,
+    executor: Any | None = None,
+    operator: str = "hlm_stale_real_drawing_repair_light",
+) -> dict[str, Any] | None:
+    """Prepared-mode repair without REST snapshot fetches (UI light poll)."""
+    if not preview_has_stale_real_hedge_drawings(workspace, preview):
+        return None
+    snap = build_cached_flat_snapshot_for_drawing_repair(session, preview)
+    if not snap.get("ok"):
+        return None
+    ex = executor
+    if ex is None:
+        try:
+            from .hlm_live_real_session_v1 import HlmLiveRealSession
+            from .hlm_live_store_v1 import preview_root as _preview_root
+
+            ex = HlmLiveRealSession.open(
+                str(symbol or "").upper(),
+                str(live_setup_id or ""),
+                preview_root=_preview_root(),
+            ).executor
+        except Exception:
+            return {"ok": False, "blocked": True, "reason": "no_executor_for_terminal_proof"}
+    return maybe_repair_stale_real_hedge_drawings(
+        workspace,
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+        session=session,
+        preview=preview,
+        exchange_snapshot=snap,
+        open_orders=[],
+        executor=ex,
         operator=operator,
     )
