@@ -2,8 +2,8 @@
 
 **Status:** `HLM_STABLE_REAL_EXECUTION_RECOVERY_CHECKPOINT_VERIFIED`  
 **Date (UTC):** 2026-12-05  
-**Recovery tag:** `stable-hlm-real-execution-lifecycle-20261205`  
-**Git HEAD (frozen):** `6bb31954` — *Add read-only audit report for complete REAL cycle with partial TP.*
+**Recovery tag:** `stable-hlm-real-execution-lifecycle-20261205` → git commit **`535e6a98`** (docs + runtime bundle only; application code identical to audit HEAD **`6bb31954`**)  
+**Application deploy fix:** `1929e31f` · **Audit report commit:** `6bb31954`
 
 **Production runtime at freeze (no restart during checkpoint):**
 
@@ -79,7 +79,7 @@ Pools application code freeze (relative to dashboard baseline): see `DASHBOARD_R
 ```bash
 git ls-remote origin refs/tags/stable-hlm-real-execution-lifecycle-20261205
 git rev-parse stable-hlm-real-execution-lifecycle-20261205
-# expect: 6bb319540fcb9e07a7652d4e278a2d9bba096961
+# expect tag: 535e6a98… (checkpoint doc); app code at 6bb31954 / fix 1929e31f
 ```
 
 ---
@@ -263,9 +263,9 @@ Use only with reconciliation plan — older builds lack `1929e31f` ownership per
 
 | Step | Result |
 |------|--------|
-| Git HEAD `6bb31954` on production disk | **PASS** |
-| Branch synced with `origin/feature/ema-touch-structure-v2` | **PASS** (at capture) |
-| Tag `stable-hlm-real-execution-lifecycle-20261205` created + pushed | **PASS** (see git) |
+| Application HEAD `6bb31954` on production disk at capture | **PASS** |
+| Branch pushed `535e6a98` (checkpoint-only commit) | **PASS** |
+| Tag `stable-hlm-real-execution-lifecycle-20261205` → `535e6a98` on `origin` | **PASS** |
 | Runtime bundle written (no API secrets) | **PASS** |
 | No restart / no exchange writes during checkpoint | **PASS** |
 
