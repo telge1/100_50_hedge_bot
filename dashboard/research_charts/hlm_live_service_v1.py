@@ -1006,6 +1006,49 @@ def live_real_partial_tp_amend(body: dict[str, Any]) -> dict[str, Any]:
         return out
 
 
+def live_real_rehedge_amend(body: dict[str, Any]) -> dict[str, Any]:
+    """Chart drag release for REAL Re-Hedge — native trigger amend (gated, default off)."""
+    from .hlm_entry_amend_timing_v1 import entry_amend_timing_scope
+    from .hlm_live_rehedge_amend_preflight_v1 import confirmed_rehedge_trigger_revert
+    from .hlm_live_rehedge_validation_v1 import find_rehedge_preview_line
+    from .hlm_live_real_session_v1 import HlmLiveRealSession, real_session_active
+    from .hlm_live_real_store_v1 import load_real_session
+    from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir
+
+    require_live_preview_enabled()
+    sym = str(body.get("symbol") or "").upper()
+    sid = resolve_live_setup_id(body, sym)
+    if not real_session_active(sym, sid):
+        return {"ok": False, "reason": "no_real_session", "actual_exchange_writes": 0}
+    sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
+    preview_doc = load_preview(sym, sid, root=resolve_live_preview_dir())
+    live_ref = str(body.get("live_line_ref") or "")
+    line = find_rehedge_preview_line(preview_doc) or {}
+    if live_ref:
+        line = dict(line)
+        line["live_line_ref"] = live_ref
+    drag_id = str(body.get("drag_id") or body.get("overlay_id") or "") or None
+    with entry_amend_timing_scope(drag_id=drag_id) as timing:
+        if body.get("client_dispatch_mono_ms") is not None:
+            timing.marks["frontend_dispatch_client_ms"] = float(body["client_dispatch_mono_ms"])
+        new_tr = str(body.get("trigger_price") or body.get("price") or "")
+        doc = load_real_session(sym, sid) or {}
+        mapped_oid = str(body.get("order_id") or "") or None
+        out = sess.execute_rehedge_line_native_trigger_amend(
+            line_ref=live_ref or str(line.get("live_line_ref") or ""),
+            line=line,
+            new_trigger=new_tr,
+            existing_order_id=mapped_oid,
+        )
+        if isinstance(out, dict) and "timing" not in out:
+            out["timing"] = timing.to_dict()
+        rev = confirmed_rehedge_trigger_revert(doc, line, live_ref or str(line.get("live_line_ref") or ""))
+        if not out.get("ok") and rev:
+            out.setdefault("chart_rollback", True)
+            out.setdefault("revert_price", rev)
+        return out
+
+
 def live_real_close_rest_amend(body: dict[str, Any]) -> dict[str, Any]:
     """Chart drag release for REAL Close Rest — native trigger amend (gated, default off)."""
     from .hlm_entry_amend_timing_v1 import entry_amend_timing_scope

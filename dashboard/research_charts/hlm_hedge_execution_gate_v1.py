@@ -41,11 +41,20 @@ def hedge_execution_status() -> dict[str, object]:
         pass
     close_rest_on = False
     close_rest_amend = False
+    rehedge_on = False
+    rehedge_amend = False
     try:
         from .hlm_live_close_rest_gate_v1 import close_rest_execution_enabled, close_rest_native_amend_enabled
 
         close_rest_on = close_rest_execution_enabled()
         close_rest_amend = close_rest_native_amend_enabled()
+    except Exception:
+        pass
+    try:
+        from .hlm_live_rehedge_gate_v1 import rehedge_execution_enabled, rehedge_native_amend_enabled
+
+        rehedge_on = rehedge_execution_enabled()
+        rehedge_amend = rehedge_native_amend_enabled()
     except Exception:
         pass
     return {
@@ -56,6 +65,8 @@ def hedge_execution_status() -> dict[str, object]:
         "autonomous_observe_only": observe_only,
         "close_rest_execution_enabled": close_rest_on,
         "close_rest_native_amend_enabled": close_rest_amend,
+        "rehedge_execution_enabled": rehedge_on,
+        "rehedge_native_amend_enabled": rehedge_amend,
         "mock_execution": mock_execution_enabled(),
         "real_user_armed": real_user_armed(),
         "real_writes_enabled": real_writes_enabled(),

@@ -1071,6 +1071,24 @@ class HlmLiveRealSession:
             short_qty=short_qty,
         )
 
+    def execute_rehedge_line_native_trigger_amend(
+        self,
+        *,
+        line_ref: str,
+        line: dict[str, Any],
+        new_trigger: str,
+        existing_order_id: str | None = None,
+    ) -> dict[str, Any]:
+        from .hlm_live_rehedge_native_amend_v1 import execute_rehedge_native_trigger_amend
+
+        return execute_rehedge_native_trigger_amend(
+            self,
+            live_line_ref=line_ref,
+            line=line,
+            new_trigger=new_trigger,
+            mapped_order_id=existing_order_id,
+        )
+
     def execute_close_rest_line_native_trigger_amend(
         self,
         *,

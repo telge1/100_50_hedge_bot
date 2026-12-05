@@ -39,6 +39,10 @@ _PANEL_LABELS: dict[str, str] = {
     "partial_tp_unknown": "Unklarer Exchange-Zustand (TP)",
     "short_without_long": "SHORT_WITHOUT_LONG — kritisch",
     "long_flat_hedge_race": "Long flat / Hedge-Race — Opening Writes blockiert",
+    "rehedge_active": "Re-Hedge Conditional aktiv",
+    "rehedge_qty_amend_pending": "Re-Hedge Qty-Amend ausstehend",
+    "rehedge_qty_amend_unknown": "Re-Hedge Qty-Amend unklar",
+    "over_hedge": "Überabsicherung — Eröffnungen blockiert",
 }
 
 
@@ -86,6 +90,9 @@ def build_hedge_panel_status(
     elif entry_only or not hedge_configured:
         primary = "hedge_prepared"
         flags.append("no_hedge_setup")
+    elif crit.get("code") == "OVER_HEDGE":
+        primary = "over_hedge"
+        severity = "critical"
     elif crit.get("code") == "SHORT_WITHOUT_LONG":
         primary = "short_without_long"
         severity = "critical"
@@ -106,6 +113,14 @@ def build_hedge_panel_status(
     elif lifecycle.get("tp_state") == TP_SUBMITTING and not lifecycle.get("tp_ack"):
         primary = "partial_tp_pending_ack"
         severity = "warning"
+    elif lifecycle.get("rehedge_qty_amend_state") == "REHEDGE_QTY_AMEND_UNKNOWN":
+        primary = "rehedge_qty_amend_unknown"
+        severity = "warning"
+    elif lifecycle.get("rehedge_qty_amend_state") == "REHEDGE_QTY_AMEND_SUBMITTING":
+        primary = "rehedge_qty_amend_pending"
+        severity = "warning"
+    elif str(lifecycle.get("rehedge_state") or "") == "REHEDGE_ACTIVE":
+        primary = "rehedge_active"
     elif lifecycle.get("tp_state") in (TP_ACTIVE, TP_FILLED) and lifecycle.get("tp_ack"):
         primary = "partial_tp_active"
     elif lifecycle.get("hedge_state") in (HEDGE_FILLED, HEDGE_PARTIALLY_FILLED):
@@ -134,9 +149,14 @@ def build_hedge_panel_status(
         "gate": gate,
         "long_qty": format(lq, "f"),
         "short_qty": format(sq, "f"),
+        "rehedge_state": lifecycle.get("rehedge_state"),
+        "rehedge_submitted_qty": lifecycle.get("rehedge_submitted_qty"),
+        "rehedge_submitted_trigger": lifecycle.get("rehedge_submitted_trigger"),
+        "rehedge_qty_amend_state": lifecycle.get("rehedge_qty_amend_state"),
         "exchange_confirmed": {
             "hedge_order_ack": exchange_confirmed_hedge,
             "partial_tp_ack": exchange_confirmed_tp,
+            "rehedge_order_ack": str(lifecycle.get("rehedge_state") or "") == "REHEDGE_ACTIVE",
             "show_success_only_when_confirmed": True,
         },
         "labels": dict(_PANEL_LABELS),

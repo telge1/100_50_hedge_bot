@@ -93,6 +93,9 @@ def process_p1hfg_tick(
     allow_cancel_writes: bool | None = None,
     partial_tp_fill_confirmed: bool = False,
     submit_close_rest_fn: Any | None = None,
+    submit_rehedge_fn: Any | None = None,
+    submit_rehedge_qty_amend_fn: Any | None = None,
+    cancel_close_rest_fn: Any | None = None,
 ) -> dict[str, Any]:
     """One worker tick: optional hedge open submit + first partial TP (gated)."""
     timing = HedgeExecutionTiming()
@@ -378,6 +381,26 @@ def process_p1hfg_tick(
                             open_orders_before=open_before_tp,
                         )
                         tp_out["partial_tp_bind"] = bind_out
+                        try:
+                            from .hlm_live_rehedge_execution_v1 import process_automatic_rehedge_v1
+
+                            rehedge_out = process_automatic_rehedge_v1(
+                                symbol=sym,
+                                live_setup_id=live_setup_id,
+                                session_doc=session_doc,
+                                preview=preview,
+                                accounting=accounting,
+                                executor=executor,
+                                submit_rehedge_fn=submit_rehedge_fn,
+                                last_price=snap.last_price if snap else None,
+                                mark_price=snap.mark_price if snap else None,
+                            )
+                            if rehedge_out and not rehedge_out.get("skipped"):
+                                writes += int(rehedge_out.get("actual_exchange_writes") or 0)
+                                tp_events.append(rehedge_out)
+                                lifecycle = merge_lifecycle(session_doc)
+                        except Exception:
+                            pass
                 elif tp_out.get("exchange_status_unknown"):
                     lifecycle["tp_state"] = TP_UNKNOWN
                 else:
@@ -404,6 +427,27 @@ def process_p1hfg_tick(
     except Exception:
         close_rest_out = {"ok": False, "error": "close_rest_tick_failed"}
 
+    rehedge_coord_out = None
+    try:
+        from .hlm_live_rehedge_coordination_v1 import process_rehedge_coordination_tick_v1
+
+        rehedge_coord_out = process_rehedge_coordination_tick_v1(
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            session_doc=session_doc,
+            preview=preview,
+            accounting=accounting,
+            executor=executor,
+            open_orders=book_rows if book_confirmed else open_orders,
+            submit_qty_amend_fn=submit_rehedge_qty_amend_fn,
+            cancel_close_rest_fn=cancel_close_rest_fn,
+        )
+        if rehedge_coord_out and int(rehedge_coord_out.get("actual_exchange_writes") or 0):
+            writes += int(rehedge_coord_out.get("actual_exchange_writes") or 0)
+            lifecycle = merge_lifecycle(session_doc)
+    except Exception:
+        rehedge_coord_out = {"ok": False, "error": "rehedge_coordination_failed"}
+
     persist_lifecycle(session_doc, lifecycle)
     out.update(
         {
@@ -412,6 +456,7 @@ def process_p1hfg_tick(
             "hedge_events": hedge_events,
             "tp_events": tp_events,
             "close_rest": close_rest_out,
+            "rehedge_coordination": rehedge_coord_out,
             "lifecycle": lifecycle_panel_snapshot(lifecycle, gate=gate),
             "timing": timing.to_dict(),
         }

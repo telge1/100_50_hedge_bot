@@ -4509,6 +4509,9 @@ class ResearchWorkspace:
             from .hlm_live_close_rest_overlay_v1 import append_real_close_rest_overlay
 
             safe = append_real_close_rest_overlay(safe, symbol=str(symbol).upper())
+            from .hlm_live_rehedge_overlay_v1 import append_real_rehedge_overlay
+
+            safe = append_real_rehedge_overlay(safe, symbol=str(symbol).upper())
         except Exception:
             pass
         return safe

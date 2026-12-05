@@ -33,6 +33,16 @@ CLOSE_REST_REJECTED = "CLOSE_REST_REJECTED"
 CLOSE_REST_UNKNOWN = "CLOSE_REST_UNKNOWN"
 CLOSE_REST_TRIGGER_ALREADY_CROSSED = "CLOSE_REST_TRIGGER_ALREADY_CROSSED"
 
+REHEDGE_SUBMITTING = "REHEDGE_SUBMITTING"
+REHEDGE_ACTIVE = "REHEDGE_ACTIVE"
+REHEDGE_FILLED = "REHEDGE_FILLED"
+REHEDGE_REJECTED = "REHEDGE_REJECTED"
+REHEDGE_UNKNOWN = "REHEDGE_UNKNOWN"
+REHEDGE_TRIGGER_ALREADY_CROSSED = "REHEDGE_TRIGGER_ALREADY_CROSSED"
+REHEDGE_QTY_AMEND_SUBMITTING = "REHEDGE_QTY_AMEND_SUBMITTING"
+REHEDGE_QTY_AMEND_CONFIRMED = "REHEDGE_QTY_AMEND_CONFIRMED"
+REHEDGE_QTY_AMEND_UNKNOWN = "REHEDGE_QTY_AMEND_UNKNOWN"
+
 TERMINAL_HEDGE = frozenset({HEDGE_FILLED, HEDGE_REJECTED, HEDGE_TRIGGER_ALREADY_CROSSED})
 TERMINAL_TP = frozenset({TP_FILLED, TP_REJECTED})
 TERMINAL_CLOSE_REST = frozenset({CLOSE_REST_FILLED, CLOSE_REST_REJECTED, CLOSE_REST_TRIGGER_ALREADY_CROSSED})
@@ -151,6 +161,9 @@ def default_lifecycle_doc() -> dict[str, Any]:
         "first_tp_done": False,
         "close_rest_state": None,
         "close_rest_done": False,
+        "rehedge_state": None,
+        "rehedge_qty_amend_state": None,
+        "rehedge_cycle_gen": 0,
         "blockers": [],
         "timing": {},
     }
@@ -173,6 +186,12 @@ def merge_lifecycle(session_doc: dict[str, Any] | None) -> dict[str, Any]:
                     "close_rest_order_id",
                     "confirmed_hedge_entry_price",
                     "close_rest_manual_trigger",
+                    "rehedge_order_id",
+                    "rehedge_submitted_qty",
+                    "rehedge_submitted_trigger",
+                    "rehedge_manual_trigger",
+                    "rehedge_qty_amend_state",
+                    "rehedge_cycle_gen",
                 )
             }
         )
@@ -219,6 +238,10 @@ def lifecycle_panel_snapshot(lifecycle: dict[str, Any], *, gate: dict[str, Any])
         "first_tp_done": bool(lifecycle.get("first_tp_done")),
         "hedge_cum_filled_qty": lifecycle.get("hedge_cum_filled_qty"),
         "tp_submitted_qty": lifecycle.get("tp_submitted_qty"),
+        "close_rest_state": lifecycle.get("close_rest_state"),
+        "rehedge_state": lifecycle.get("rehedge_state"),
+        "rehedge_submitted_qty": lifecycle.get("rehedge_submitted_qty"),
+        "rehedge_qty_amend_state": lifecycle.get("rehedge_qty_amend_state"),
         "blockers": list(lifecycle.get("blockers") or []),
         "gate": gate,
         "critical": lifecycle.get("critical"),

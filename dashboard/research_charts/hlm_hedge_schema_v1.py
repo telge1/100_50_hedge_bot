@@ -41,7 +41,7 @@ ACTION_DISPLAY: dict[str, dict[str, str]] = {
     "hedge_open_50": {"label": "HEDGE OPEN 50%", "color": "#e53935"},
     "hedge_close_25": {"label": "HEDGE CLOSE 25%", "color": "#ff9800"},
     "hedge_close_rest": {"label": "HEDGE CLOSE REST", "color": "#43a047"},
-    "re_hedge_50": {"label": "RE-HEDGE 50%", "color": "#e53935"},
+    "re_hedge_50": {"label": "RE-HEDGE", "color": "#7e57c2"},
     "initial_long_tp": {"label": "INITIAL LONG TP", "color": "#1565c0"},
     "combined_tp": {"label": "COMBINED TP", "color": "#9c27b0"},
     "emergency_exit": {"label": "EMERGENCY EXIT", "color": "#8b0000"},

@@ -251,6 +251,32 @@ def process_real_worker_tick(
                         if sess.executor is not None
                         else {"ok": False, "error": "no_executor", "actual_exchange_writes": 0}
                     ),
+                    submit_rehedge_fn=lambda prep: (
+                        sess.executor.submit_prepared_order(prep, symbol=sym, setup_id=base)
+                        if sess.executor is not None
+                        else {"ok": False, "error": "no_executor", "actual_exchange_writes": 0}
+                    ),
+                    submit_rehedge_qty_amend_fn=lambda body: (
+                        sess.executor.submit_hedge_conditional_qty_amend(
+                            symbol=sym,
+                            order_id=str(body.get("order_id") or ""),
+                            qty=str(body.get("qty") or ""),
+                            order_link_id=body.get("order_link_id"),
+                            open_orders=open_rows if open_snapshot.ok else None,
+                        )
+                        if sess.executor is not None
+                        else {"ok": False, "error": "no_executor", "actual_exchange_writes": 0}
+                    ),
+                    cancel_close_rest_fn=lambda row: (
+                        sess.executor.cancel_setup_order(
+                            symbol=sym,
+                            setup_id=base,
+                            order_id=str(row.get("order_id") or ""),
+                            order_link_id=row.get("order_link_id"),
+                        )
+                        if sess.executor is not None and row.get("order_id")
+                        else {"ok": False, "error": "no_cancel_target", "actual_exchange_writes": 0}
+                    ),
                 )
             except Exception as exc:
                 from .hlm_worker_execution_fault_v1 import record_worker_execution_fault

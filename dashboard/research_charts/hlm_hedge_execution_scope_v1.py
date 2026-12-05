@@ -42,3 +42,15 @@ def hedge_deferred_line_action_allowed(action: str) -> bool:
         }
     )
     return str(action or "") not in blocked
+
+
+def hedge_scope_allows_automatic_rehedge() -> bool:
+    """Worker-driven re-hedge (gated by HLM_REHEDGE_EXECUTION_ENABLED) under initial_p1hfg."""
+    if not hedge_scope_is_initial_p1hfg_only():
+        return True
+    try:
+        from .hlm_live_rehedge_gate_v1 import rehedge_execution_enabled
+
+        return rehedge_execution_enabled()
+    except Exception:
+        return False
