@@ -1,0 +1,28 @@
+{
+  "symbol": "DOGEUSDT",
+  "preflight_ok": true,
+  "blockers": [],
+  "long_qty": "0",
+  "short_qty": "0",
+  "open_order_count": 0,
+  "stop_conditional_count": 0,
+  "real_session_active_any": false,
+  "inflight_flags": [],
+  "sessions": [
+    {
+      "file": "DOGEUSDT_hlm-dogeusdt-621beba0-live_real_exec.json",
+      "real_session_active": false,
+      "live_setup_id": "hlm-dogeusdt-621beba0-live"
+    },
+    {
+      "file": "DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json",
+      "real_session_active": false,
+      "live_setup_id": "hlm-dogeusdt-baee881d-live"
+    }
+  ],
+  "worker_online": true,
+  "last_execution_fault": null,
+  "ws_connected": true,
+  "ws_authenticated": true,
+  "actual_exchange_writes": 0
+}
