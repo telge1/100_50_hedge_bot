@@ -243,6 +243,14 @@ def process_real_worker_tick(
                         if sess.executor is not None
                         else {"ok": False, "error": "no_executor", "actual_exchange_writes": 0}
                     ),
+                    partial_tp_fill_confirmed=bool(
+                        close_25 or tick_body.get("mock_close_25_confirmed")
+                    ),
+                    submit_close_rest_fn=lambda prep: (
+                        sess.executor.submit_prepared_order(prep, symbol=sym, setup_id=base)
+                        if sess.executor is not None
+                        else {"ok": False, "error": "no_executor", "actual_exchange_writes": 0}
+                    ),
                 )
             except Exception as exc:
                 from .hlm_worker_execution_fault_v1 import record_worker_execution_fault

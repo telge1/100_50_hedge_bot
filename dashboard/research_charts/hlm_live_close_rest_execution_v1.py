@@ -1,0 +1,215 @@
+"""Automatic Close Rest V1 — after confirmed partial TP fill (gated)."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Any, Callable
+
+from .hlm_hedge_execution_gate_v1 import hedge_execution_writes_allowed
+from .hlm_hedge_lifecycle_v1 import (
+    CLOSE_REST_ACTIVE,
+    CLOSE_REST_FILLED,
+    CLOSE_REST_REJECTED,
+    CLOSE_REST_SUBMITTING,
+    CLOSE_REST_TRIGGER_ALREADY_CROSSED,
+    CLOSE_REST_UNKNOWN,
+    TP_FILLED,
+    hedge_trigger_crossed_block,
+    merge_lifecycle,
+    persist_lifecycle,
+)
+from .hlm_hedge_targets_v1 import initial_hedge_qty, round_qty
+from .hlm_live_close_rest_bind_v1 import bind_close_rest_after_create
+from .hlm_live_close_rest_gate_v1 import CLOSE_REST_AUTO_LINE_REF, close_rest_execution_enabled
+from .hlm_live_close_rest_prepare_v1 import prepare_automatic_close_rest
+from .hlm_live_close_rest_trigger_v1 import initial_close_rest_trigger
+from .hlm_live_exchange_snapshot_v1 import qty_step
+from .hlm_live_partial_tp_bind_v1 import fetch_open_order_rows
+from .hlm_live_price_snapshot_v1 import fetch_live_price_snapshot
+from .hlm_hedge_schema_v1 import DIRECTION_UP
+
+
+def _dec(val: Any) -> Decimal:
+    if val is None:
+        return Decimal("0")
+    return Decimal(str(val))
+
+
+def _confirmed_partial_tp_fill(*, session_doc: dict[str, Any], lifecycle: dict[str, Any], partial_tp_fill_confirmed: bool) -> bool:
+    if partial_tp_fill_confirmed and lifecycle.get("first_tp_done"):
+        return True
+    if session_doc.get("hedge_close_25_fill_confirmed"):
+        return bool(lifecycle.get("first_tp_done") or lifecycle.get("tp_ack"))
+    return str(lifecycle.get("tp_state") or "") == TP_FILLED
+
+
+def process_automatic_close_rest_v1(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    session_doc: dict[str, Any],
+    accounting: Any | None,
+    executor: Any | None,
+    submit_close_rest_fn: Callable[[dict[str, Any]], dict[str, Any]] | None,
+    partial_tp_fill_confirmed: bool = False,
+    last_price: Decimal | None = None,
+    mark_price: Decimal | None = None,
+) -> dict[str, Any]:
+    out: dict[str, Any] = {"ok": True, "skipped": True, "actual_exchange_writes": 0}
+    if not close_rest_execution_enabled() or not hedge_execution_writes_allowed():
+        out["reason"] = "close_rest_execution_gate_off"
+        return out
+
+    lifecycle = merge_lifecycle(session_doc)
+    if lifecycle.get("close_rest_done") or str(lifecycle.get("close_rest_state") or "") in (
+        CLOSE_REST_FILLED,
+        CLOSE_REST_SUBMITTING,
+        CLOSE_REST_ACTIVE,
+        CLOSE_REST_REJECTED,
+        CLOSE_REST_TRIGGER_ALREADY_CROSSED,
+    ):
+        cr_state = str(lifecycle.get("close_rest_state") or "")
+        if cr_state == CLOSE_REST_ACTIVE and accounting is not None:
+            short_qty = _dec(accounting.short_qty)
+            if short_qty <= 0:
+                lifecycle["close_rest_state"] = CLOSE_REST_FILLED
+                lifecycle["close_rest_done"] = True
+                persist_lifecycle(session_doc, lifecycle)
+                out.update({"skipped": False, "close_rest_filled": True})
+        out["reason"] = "close_rest_already_handled"
+        return out
+
+    if not _confirmed_partial_tp_fill(
+        session_doc=session_doc,
+        lifecycle=lifecycle,
+        partial_tp_fill_confirmed=partial_tp_fill_confirmed,
+    ):
+        out["reason"] = "partial_tp_fill_not_confirmed"
+        return out
+
+    if partial_tp_fill_confirmed or session_doc.get("hedge_close_25_fill_confirmed"):
+        lifecycle["tp_state"] = TP_FILLED
+
+    long_qty = _dec(getattr(accounting, "long_qty", None) if accounting else None)
+    short_qty = _dec(getattr(accounting, "short_qty", None) if accounting else None)
+    if long_qty <= 0 or short_qty <= 0:
+        out["reason"] = "no_remaining_short_leg"
+        persist_lifecycle(session_doc, lifecycle)
+        return out
+
+    sym = symbol.upper()
+    step = qty_step(sym)
+    half = initial_hedge_qty(long_qty, step=step)
+    if short_qty >= half:
+        out["reason"] = "close_rest_requires_partial_tp_first"
+        persist_lifecycle(session_doc, lifecycle)
+        return out
+
+    omap = dict(session_doc.get("order_map") or {})
+    if omap.get(CLOSE_REST_AUTO_LINE_REF, {}).get("order_id"):
+        lifecycle["close_rest_state"] = CLOSE_REST_ACTIVE
+        lifecycle["close_rest_done"] = False
+        persist_lifecycle(session_doc, lifecycle)
+        out["reason"] = "close_rest_already_bound"
+        return out
+
+    if session_doc.get("close_rest_create_locked"):
+        out["reason"] = "close_rest_create_inflight"
+        return out
+
+    short_avg = _dec(getattr(accounting, "short_avg", None) if accounting else None)
+    if short_avg > 0:
+        lifecycle["confirmed_hedge_entry_price"] = format(short_avg, "f")
+    entry_raw = lifecycle.get("confirmed_hedge_entry_price")
+    if not entry_raw:
+        out["reason"] = "missing_confirmed_hedge_entry"
+        persist_lifecycle(session_doc, lifecycle)
+        return out
+
+    qty = round_qty(short_qty, step=step)
+    if qty <= 0:
+        out["reason"] = "close_rest_qty_below_step"
+        persist_lifecycle(session_doc, lifecycle)
+        return out
+
+    if lifecycle.get("close_rest_manual_trigger"):
+        trigger_s = str(lifecycle.get("close_rest_submitted_trigger") or lifecycle.get("close_rest_manual_trigger"))
+    else:
+        trigger_s = initial_close_rest_trigger(
+            symbol=sym,
+            confirmed_hedge_entry_price=Decimal(str(entry_raw)),
+        )
+        lifecycle["close_rest_submitted_trigger"] = trigger_s
+
+    trigger = Decimal(str(trigger_s))
+    prices = fetch_live_price_snapshot(sym)
+    lp = last_price if last_price is not None else prices.last_price
+    mp = mark_price if mark_price is not None else prices.mark_price
+    crossed = hedge_trigger_crossed_block(
+        trigger_price=trigger,
+        trigger_direction=DIRECTION_UP,
+        last_price=lp,
+        mark_price=mp,
+    )
+    if crossed:
+        lifecycle["close_rest_state"] = CLOSE_REST_TRIGGER_ALREADY_CROSSED
+        lifecycle.setdefault("blockers", []).append(CLOSE_REST_TRIGGER_ALREADY_CROSSED)
+        persist_lifecycle(session_doc, lifecycle)
+        return {**crossed, "skipped": False, "actual_exchange_writes": 0, "close_rest_events": [crossed]}
+
+    if submit_close_rest_fn is None:
+        out["reason"] = "missing_submit_fn"
+        persist_lifecycle(session_doc, lifecycle)
+        return out
+
+    revision = int(session_doc.get("preview_revision") or session_doc.get("revision") or 1)
+    prep = prepare_automatic_close_rest(
+        symbol=sym,
+        live_setup_id=live_setup_id,
+        live_line_ref=CLOSE_REST_AUTO_LINE_REF,
+        revision=revision,
+        trigger_price=trigger_s,
+        qty=qty,
+    )
+    if not prep.get("ok"):
+        out["reason"] = prep.get("error") or "close_rest_prepare_failed"
+        persist_lifecycle(session_doc, lifecycle)
+        return out
+
+    session_doc["close_rest_create_locked"] = True
+    lifecycle["close_rest_state"] = CLOSE_REST_SUBMITTING
+    open_before = fetch_open_order_rows(executor, symbol=sym) if executor is not None else []
+    submit_out = submit_close_rest_fn(prep)
+    writes = int(submit_out.get("actual_exchange_writes") or 0)
+    session_doc.pop("close_rest_create_locked", None)
+
+    if submit_out.get("ok") or (submit_out.get("confirm") or {}).get("conditional_confirmed"):
+        lifecycle["close_rest_state"] = CLOSE_REST_ACTIVE
+        lifecycle["close_rest_submitted_qty"] = format(qty, "f")
+        oid = (submit_out.get("confirm") or {}).get("order_id") or submit_out.get("order_id")
+        if oid:
+            lifecycle["close_rest_order_id"] = str(oid)
+        if executor is not None:
+            bind_out = bind_close_rest_after_create(
+                session_doc=session_doc,
+                live_line_ref=CLOSE_REST_AUTO_LINE_REF,
+                expected_qty=qty,
+                expected_trigger=trigger,
+                executor=executor,
+                symbol=sym,
+                open_orders_before=open_before,
+            )
+            submit_out["close_rest_bind"] = bind_out
+    elif submit_out.get("exchange_status_unknown"):
+        lifecycle["close_rest_state"] = CLOSE_REST_UNKNOWN
+    else:
+        lifecycle["close_rest_state"] = CLOSE_REST_REJECTED
+
+    persist_lifecycle(session_doc, lifecycle)
+    return {
+        "ok": bool(submit_out.get("ok")),
+        "skipped": False,
+        "actual_exchange_writes": writes,
+        "close_rest_events": [submit_out],
+        "lifecycle": lifecycle,
+    }

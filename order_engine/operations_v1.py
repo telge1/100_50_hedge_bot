@@ -10,6 +10,7 @@ from .payload_builders import (
     cancel_order_body,
     long_limit_gtc,
     long_stop_market_conditional,
+    short_close_buy_stop_market_conditional,
     short_limit_gtc,
     short_stop_market_conditional,
 )
@@ -99,6 +100,23 @@ class CentralOrderOperations:
     def short_stop_market_conditional(self, **kwargs: Any) -> ExchangeCallResult:
         body = short_stop_market_conditional(**kwargs)
         fn = "BybitOrderManager._post /v5/order/create (conditional stop market)"
+        if self.dry_run:
+            return dry_run_result(endpoint="/v5/order/create", canonical_function=fn, request_body=body)
+        t0 = time.perf_counter()
+        raw = self.om._post("/v5/order/create", json.dumps(body))
+        return from_bybit_post(
+            raw=raw,
+            endpoint="/v5/order/create",
+            canonical_function=fn,
+            request_body=body,
+            request_json=json.dumps(body, separators=(",", ":")),
+            t0=t0,
+            om=self.om,
+        )
+
+    def short_close_buy_stop_market_conditional(self, **kwargs: Any) -> ExchangeCallResult:
+        body = short_close_buy_stop_market_conditional(**kwargs)
+        fn = "BybitOrderManager._post /v5/order/create (short close buy stop market)"
         if self.dry_run:
             return dry_run_result(endpoint="/v5/order/create", canonical_function=fn, request_body=body)
         t0 = time.perf_counter()

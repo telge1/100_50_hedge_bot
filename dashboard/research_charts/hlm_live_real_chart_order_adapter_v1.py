@@ -14,6 +14,7 @@ from .hlm_hedge_schema_v1 import EXECUTION_STATUS_ACTIVE
 KIND_LONG_LIMIT = "long_limit_real"
 KIND_HEDGE_STOP_MARKET = "hedge_open_real"
 KIND_HEDGE_CLOSE_PARTIAL_TP = "hedge_close_25_real"
+KIND_HEDGE_CLOSE_REST_REAL = "hedge_close_rest_real"
 
 
 def resolve_submit_order_id(submit_out: dict[str, Any] | None) -> str | None:

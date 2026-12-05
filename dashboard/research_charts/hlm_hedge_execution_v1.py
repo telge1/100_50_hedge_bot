@@ -91,6 +91,8 @@ def process_p1hfg_tick(
     open_orders: list[dict[str, Any]] | None = None,
     open_orders_snapshot_ok: bool = True,
     allow_cancel_writes: bool | None = None,
+    partial_tp_fill_confirmed: bool = False,
+    submit_close_rest_fn: Any | None = None,
 ) -> dict[str, Any]:
     """One worker tick: optional hedge open submit + first partial TP (gated)."""
     timing = HedgeExecutionTiming()
@@ -381,6 +383,27 @@ def process_p1hfg_tick(
                 else:
                     lifecycle["tp_state"] = TP_REJECTED
 
+    close_rest_out = None
+    try:
+        from .hlm_live_close_rest_execution_v1 import process_automatic_close_rest_v1
+
+        close_rest_out = process_automatic_close_rest_v1(
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            session_doc=session_doc,
+            accounting=accounting,
+            executor=executor,
+            submit_close_rest_fn=submit_close_rest_fn,
+            partial_tp_fill_confirmed=partial_tp_fill_confirmed,
+            last_price=snap.last_price if snap else None,
+            mark_price=snap.mark_price if snap else None,
+        )
+        if close_rest_out and not close_rest_out.get("skipped"):
+            writes += int(close_rest_out.get("actual_exchange_writes") or 0)
+            lifecycle = merge_lifecycle(session_doc)
+    except Exception:
+        close_rest_out = {"ok": False, "error": "close_rest_tick_failed"}
+
     persist_lifecycle(session_doc, lifecycle)
     out.update(
         {
@@ -388,6 +411,7 @@ def process_p1hfg_tick(
             "actual_exchange_writes": writes,
             "hedge_events": hedge_events,
             "tp_events": tp_events,
+            "close_rest": close_rest_out,
             "lifecycle": lifecycle_panel_snapshot(lifecycle, gate=gate),
             "timing": timing.to_dict(),
         }

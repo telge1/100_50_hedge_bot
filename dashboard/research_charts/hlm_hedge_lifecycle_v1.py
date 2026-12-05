@@ -26,8 +26,16 @@ TP_FILLED = "TP_FILLED"
 TP_REJECTED = "TP_REJECTED"
 TP_UNKNOWN = "TP_UNKNOWN"
 
+CLOSE_REST_SUBMITTING = "CLOSE_REST_SUBMITTING"
+CLOSE_REST_ACTIVE = "CLOSE_REST_ACTIVE"
+CLOSE_REST_FILLED = "CLOSE_REST_FILLED"
+CLOSE_REST_REJECTED = "CLOSE_REST_REJECTED"
+CLOSE_REST_UNKNOWN = "CLOSE_REST_UNKNOWN"
+CLOSE_REST_TRIGGER_ALREADY_CROSSED = "CLOSE_REST_TRIGGER_ALREADY_CROSSED"
+
 TERMINAL_HEDGE = frozenset({HEDGE_FILLED, HEDGE_REJECTED, HEDGE_TRIGGER_ALREADY_CROSSED})
 TERMINAL_TP = frozenset({TP_FILLED, TP_REJECTED})
+TERMINAL_CLOSE_REST = frozenset({CLOSE_REST_FILLED, CLOSE_REST_REJECTED, CLOSE_REST_TRIGGER_ALREADY_CROSSED})
 
 
 def first_hedge_partial_tp_qty(filled_hedge_qty: Decimal, *, step: Decimal | None) -> Decimal:
@@ -141,6 +149,8 @@ def default_lifecycle_doc() -> dict[str, Any]:
         "hedge_cum_filled_qty": "0",
         "tp_submitted_qty": None,
         "first_tp_done": False,
+        "close_rest_state": None,
+        "close_rest_done": False,
         "blockers": [],
         "timing": {},
     }
@@ -150,7 +160,22 @@ def merge_lifecycle(session_doc: dict[str, Any] | None) -> dict[str, Any]:
     base = default_lifecycle_doc()
     cur = (session_doc or {}).get("hedge_lifecycle_p1hfg")
     if isinstance(cur, dict):
-        base.update({k: v for k, v in cur.items() if k in base or k in ("hedge_order_id", "tp_ack", "critical")})
+        base.update(
+            {
+                k: v
+                for k, v in cur.items()
+                if k in base
+                or k
+                in (
+                    "hedge_order_id",
+                    "tp_ack",
+                    "critical",
+                    "close_rest_order_id",
+                    "confirmed_hedge_entry_price",
+                    "close_rest_manual_trigger",
+                )
+            }
+        )
     return base
 
 

@@ -23,6 +23,22 @@ CONDITIONAL_LIVE_STATUSES: frozenset[str] = frozenset(
 )
 
 
+def _is_short_close_buy_stop_body(body: dict[str, Any] | None) -> bool:
+    if not body:
+        return False
+    trig = body.get("triggerPrice") or body.get("trigger_price")
+    if trig in (None, ""):
+        return False
+    side = str(body.get("side") or "").strip().lower()
+    try:
+        idx = int(body.get("positionIdx") or body.get("position_idx") or 0)
+    except (TypeError, ValueError):
+        idx = 0
+    otype = str(body.get("orderType") or "").strip().lower()
+    ro = body.get("reduceOnly") in (True, "true", "True", 1)
+    return side == "buy" and idx == 2 and otype in ("market", "") and ro
+
+
 def _is_hedge_stop_market_body(body: dict[str, Any] | None) -> bool:
     if not body:
         return False
@@ -35,7 +51,9 @@ def _is_hedge_stop_market_body(body: dict[str, Any] | None) -> bool:
     except (TypeError, ValueError):
         idx = 0
     otype = str(body.get("orderType") or "").strip().lower()
-    return side == "sell" and idx == 2 and otype in ("market", "")
+    if side == "sell" and idx == 2 and otype in ("market", ""):
+        return True
+    return _is_short_close_buy_stop_body(body)
 
 
 def _fetch_open_rows(order_manager: Any, symbol: str) -> list[dict[str, Any]]:

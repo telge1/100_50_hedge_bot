@@ -4506,6 +4506,9 @@ class ResearchWorkspace:
             from .hlm_live_partial_tp_overlay_v1 import append_real_partial_tp_overlay
 
             safe = append_real_partial_tp_overlay(safe, symbol=str(symbol).upper())
+            from .hlm_live_close_rest_overlay_v1 import append_real_close_rest_overlay
+
+            safe = append_real_close_rest_overlay(safe, symbol=str(symbol).upper())
         except Exception:
             pass
         return safe

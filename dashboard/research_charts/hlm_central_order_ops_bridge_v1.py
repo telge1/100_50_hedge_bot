@@ -51,6 +51,16 @@ def dispatch_prepared_order(
                 trigger_by=trigger_by,
                 order_link_id=order_link_id or None,
             )
+        if side == "Buy" and position_idx == 2 and reduce_only:
+            return ops.short_close_buy_stop_market_conditional(
+                symbol=sym,
+                qty=qty,
+                trigger_price=_f(trigger_px),
+                position_idx=position_idx,
+                trigger_direction=int(trig_dir) if trig_dir is not None else 1,
+                trigger_by=trigger_by,
+                order_link_id=order_link_id or None,
+            )
         if side == "Buy" and position_idx == 1:
             return ops.long_stop_market_conditional(
                 symbol=sym,

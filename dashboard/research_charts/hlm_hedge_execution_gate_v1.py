@@ -39,12 +39,23 @@ def hedge_execution_status() -> dict[str, object]:
         observe_only = autonomous_observe_only()
     except Exception:
         pass
+    close_rest_on = False
+    close_rest_amend = False
+    try:
+        from .hlm_live_close_rest_gate_v1 import close_rest_execution_enabled, close_rest_native_amend_enabled
+
+        close_rest_on = close_rest_execution_enabled()
+        close_rest_amend = close_rest_native_amend_enabled()
+    except Exception:
+        pass
     return {
         "hedge_execution_enabled": enabled,
         "hedge_execution_writes_allowed": hedge_execution_writes_allowed(),
         "hedge_execution_scope": scope,
         "hedge_worker_legacy_dependent_writes_allowed": legacy_worker_writes,
         "autonomous_observe_only": observe_only,
+        "close_rest_execution_enabled": close_rest_on,
+        "close_rest_native_amend_enabled": close_rest_amend,
         "mock_execution": mock_execution_enabled(),
         "real_user_armed": real_user_armed(),
         "real_writes_enabled": real_writes_enabled(),

@@ -234,6 +234,9 @@ def append_hlm_exit_overlays(overlays: list[dict[str, Any]], symbol: str, worksp
         from .hlm_live_partial_tp_overlay_v1 import append_real_partial_tp_overlay
 
         merged = append_real_partial_tp_overlay(merged, symbol=sym)
+        from .hlm_live_close_rest_overlay_v1 import append_real_close_rest_overlay
+
+        merged = append_real_close_rest_overlay(merged, symbol=sym)
         return merged
     if manual_lab_ssot(bundle) or mode in ("MANUAL_LAB_PREPARED", "MANUAL_LAB"):
         lab_overlays = build_manual_lab_chart_overlays(st)
@@ -653,6 +656,100 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                 snap["chart_rollback"] = bool(tp_out.get("chart_rollback", not tp_out.get("ok")))
                 snap["revert_price"] = tp_out.get("revert_price") or old_confirmed
         return {"success": bool(tp_out and tp_out.get("ok")), **snap}
+
+    if kind == "drag" and exit_kind == "hedge_close_rest_real":
+        price = body.get("price")
+        if price is None:
+            return {
+                "success": False,
+                "error": "close_rest_drag_missing_price",
+                **workspace.snapshot(),
+            }
+        cr_out: dict | None = None
+        old_confirmed = None
+        preflight: dict | None = None
+        try:
+            from decimal import Decimal
+
+            from .hlm_entry_drag_audit_v1 import audit_drag_release
+            from .hlm_live_close_rest_amend_preflight_v1 import (
+                close_rest_amend_preflight,
+                confirmed_close_rest_trigger_revert,
+                synthetic_close_rest_line,
+            )
+            from .hlm_live_close_rest_gate_v1 import CLOSE_REST_AUTO_LINE_REF
+            from .hlm_live_real_store_v1 import load_real_session
+            from .hlm_live_service_v1 import live_real_close_rest_amend
+            from .hlm_live_store_v1 import live_setup_id_from_hedge
+
+            sid = live_setup_id_from_hedge(setup_id)
+            doc = load_real_session(sym, sid) or {}
+            meta = body.get("metadata") or {}
+            live_ref = str(meta.get("live_line_ref") or CLOSE_REST_AUTO_LINE_REF)
+            line = synthetic_close_rest_line(doc, live_ref)
+            old_confirmed = confirmed_close_rest_trigger_revert(doc, line, live_ref)
+            preflight = close_rest_amend_preflight(
+                symbol=sym,
+                session=doc,
+                line=line,
+                live_line_ref=live_ref,
+                new_trigger_raw=Decimal(str(price)),
+            )
+            if preflight.get("ok"):
+                mapped = (doc.get("order_map") or {}).get(live_ref) or {}
+                cr_out = live_real_close_rest_amend(
+                    {
+                        "symbol": sym,
+                        "live_setup_id": sid,
+                        "trigger_price": str(price),
+                        "price": str(price),
+                        "live_line_ref": live_ref,
+                        "order_id": meta.get("order_id") or mapped.get("order_id"),
+                        "overlay_id": oid,
+                        "drag_id": oid,
+                        "client_dispatch_mono_ms": body.get("client_dispatch_mono_ms"),
+                    }
+                )
+            else:
+                cr_out = {"ok": False, **(preflight or {})}
+            audit_drag_release(
+                symbol=sym,
+                hedge_setup_id=setup_id,
+                live_setup_id=sid,
+                overlay_id=oid,
+                overlay_role="hedge_close_rest_real",
+                handler="live_real_close_rest_amend",
+                old_confirmed_price=old_confirmed,
+                requested_price=price,
+                preflight=preflight or {},
+                real_entry=cr_out or {},
+                success=bool(cr_out and cr_out.get("ok")),
+                actual_exchange_writes=int((cr_out or {}).get("actual_exchange_writes") or 0),
+                confirmed_exchange_price=(cr_out or {}).get("new_trigger") if cr_out and cr_out.get("ok") else old_confirmed,
+                error=str((cr_out or {}).get("reason") or (cr_out or {}).get("error") or "") or None,
+                timing=(cr_out or {}).get("timing") if isinstance(cr_out, dict) else None,
+            )
+            from .hlm_execution_timing_audit_v1 import append_execution_timing_audit
+
+            append_execution_timing_audit(
+                symbol=sym,
+                live_setup_id=sid,
+                operation="real_close_rest_amend_drag",
+                extra={
+                    "ok": bool(cr_out and cr_out.get("ok")),
+                    "actual_exchange_writes": int((cr_out or {}).get("actual_exchange_writes") or 0),
+                    "overlay_id": oid,
+                },
+            )
+        except Exception:
+            cr_out = {"ok": False, "error": "close_rest_amend_hook_failed"}
+        snap = _timed_workspace_snapshot(workspace)
+        if cr_out is not None:
+            snap = {**snap, "real_close_rest_amend": cr_out}
+            if cr_out.get("revert_price") or not cr_out.get("ok"):
+                snap["chart_rollback"] = bool(cr_out.get("chart_rollback", not cr_out.get("ok")))
+                snap["revert_price"] = cr_out.get("revert_price") or old_confirmed
+        return {"success": bool(cr_out and cr_out.get("ok")), **snap}
 
     if kind == "drag" and exit_kind in ("long_tp", "short_sl"):
         price = body.get("price")
