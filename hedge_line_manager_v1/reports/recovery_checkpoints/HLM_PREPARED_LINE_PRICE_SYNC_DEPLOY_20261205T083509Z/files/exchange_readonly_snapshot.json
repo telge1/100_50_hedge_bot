@@ -1,0 +1,44 @@
+{
+  "positions": {
+    "ok": true,
+    "symbol": "DOGEUSDT",
+    "long": [
+      {
+        "symbol": "DOGEUSDT",
+        "positionIdx": 1,
+        "side": "",
+        "size": "0",
+        "avgPrice": "0",
+        "markPrice": "0.04621",
+        "liqPrice": "",
+        "positionStatus": "Normal",
+        "isReduceOnly": false,
+        "leverage": "75",
+        "seq": 371532166358
+      }
+    ],
+    "short": [
+      {
+        "symbol": "DOGEUSDT",
+        "positionIdx": 2,
+        "side": "",
+        "size": "0",
+        "avgPrice": "0",
+        "markPrice": "0.04621",
+        "liqPrice": "",
+        "positionStatus": "Normal",
+        "isReduceOnly": false,
+        "leverage": "75",
+        "seq": 370841477995
+      }
+    ],
+    "source": "bybit_position_list",
+    "order_writes_disabled": true
+  },
+  "open_orders": {
+    "ok": true,
+    "symbol": "DOGEUSDT",
+    "orders": [],
+    "order_writes_disabled": true
+  }
+}

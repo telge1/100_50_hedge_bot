@@ -1,0 +1,10 @@
+{
+  "flat_ok": true,
+  "worker_online": true,
+  "ws": {
+    "connected": true,
+    "authenticated": true
+  },
+  "last_execution_fault": null,
+  "blockers": []
+}
