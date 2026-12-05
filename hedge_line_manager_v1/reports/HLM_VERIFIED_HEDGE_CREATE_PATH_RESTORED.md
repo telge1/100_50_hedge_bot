@@ -13,7 +13,7 @@ Surgical restore of the REAL-verified hedge create path: **priority WS hedge dis
 | Area | Change |
 |------|--------|
 | `hlm_live_real_session_v1.submit_line_order` | Removed priority-path skip of position reconcile; always reconcile → rebuild → submit; retain `no_confirmed_long` when `snap.long_qty <= 0` after reconcile |
-| `hlm_live_real_session_v1.reconcile_exchange_snapshot` | After position reconcile, preserve `last_price` / `mark_price` from prior snapshot ref or strategy `limit_price` so hedge conditional prep is not blocked when only qty was stale |
+| `hlm_live_real_session_v1.reconcile_exchange_snapshot` | **Qty/variant only** — does **not** copy `strategy.limit_price` or stale ref Last/Mark into `exchange_snapshot_ref` (trigger guard uses `fetch_live_price_snapshot` + `REAL_CR_LAST_PRICE_MAX_AGE_SEC`) |
 | `test_hlm_p1hfld_real_hedge_dispatch_v1.py` | E2E expects `position_read_end`, not `position_read_skipped` |
 | `test_hlm_verified_hedge_create_path_restored_v1.py` | Full worker-path regression: stale ref, WS priority, duplicate wake, no-long guards |
 
@@ -54,6 +54,16 @@ PYTHONPATH=research_charts:.. python3 -m pytest \
 ```
 
 **Result (2026-12-05):** **108 passed** (includes 5 new verified-path tests).
+
+### Trigger / Last price safety (post-review)
+
+| Layer | Behavior |
+|-------|----------|
+| `reconcile_exchange_snapshot` | Updates `long_qty` / `short_qty` / variant only — **no** `limit_price` injection |
+| `prepare_line_order` (hedge conditional) | `fetch_live_price_snapshot` → `trigger_block_for_last_price` with `fresh_last_price()` age gate (`REAL_CR_LAST_PRICE_MAX_AGE_SEC` when REAL armed) |
+| `strategy.limit_price` | Entry limit planning only — **not** written into exchange snapshot ref by reconcile |
+
+Tests: `test_reconcile_snapshot_never_injects_strategy_limit_as_last_price`, `test_hedge_prepare_trigger_guard_uses_live_fetch_when_snap_has_no_last`.
 
 Focused verified regression:
 

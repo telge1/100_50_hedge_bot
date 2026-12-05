@@ -156,18 +156,9 @@ class HlmLiveRealSession:
         save_preview(self.preview, root=self.preview_root)
 
     def reconcile_exchange_snapshot(self) -> LiveExchangeSnapshot:
+        """Exchange position reconcile for qty/variant only — never inject limit_price as Last/Mark."""
         rec = self.executor.reconcile_positions(symbol=self.symbol)
         body = _positions_to_snapshot_body(reconcile=rec, symbol=self.symbol)
-        prior_ref = self.preview.get("exchange_snapshot_ref") or {}
-        for key in ("last_price", "mark_price"):
-            if body.get(key) is None and prior_ref.get(key) is not None:
-                body[key] = prior_ref[key]
-        if body.get("last_price") is None:
-            limit_px = (self.preview.get("strategy") or {}).get("limit_price")
-            if limit_px is not None and str(limit_px).strip():
-                body["last_price"] = str(limit_px)
-                if body.get("mark_price") is None:
-                    body["mark_price"] = str(limit_px)
         q0 = Decimal(str((self.preview.get("strategy") or {}).get("planned_long_qty") or "0"))
         snap = exchange_snapshot_for_preview(self.preview, {"exchange_snapshot": body, "readiness_variant": body["variant"]})
         self.preview["exchange_snapshot_ref"] = body

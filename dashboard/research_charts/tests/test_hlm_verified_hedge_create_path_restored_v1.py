@@ -94,6 +94,68 @@ def _patch_verified_exchange(monkeypatch, om: _HedgeDispatchFakeOM):
     return ex
 
 
+def test_reconcile_snapshot_never_injects_strategy_limit_as_last_price(p1hfld_env, monkeypatch):
+    """Position reconcile must not put limit_price into exchange_snapshot_ref Last/Mark."""
+    om = _HedgeDispatchFakeOM(long_qty="400")
+    ex = _patch_verified_exchange(monkeypatch, om)
+    save_preview(_preview_stale_zero_long_ref(), root=p1hfld_env["preview"])
+    sess = HlmLiveRealSession.open(_SYM, _SID, preview_root=p1hfld_env["preview"])
+    sess.executor = ex
+    sess.reconcile_exchange_snapshot()
+    ref = sess.preview.get("exchange_snapshot_ref") or {}
+    assert ref.get("long_qty") == "400"
+    assert "limit_price" not in ref
+    assert ref.get("last_price") is None
+    assert ref.get("mark_price") is None
+
+
+def test_hedge_prepare_trigger_guard_uses_live_fetch_when_snap_has_no_last(p1hfld_env, monkeypatch):
+    """After qty-only reconcile (no Last in ref), trigger guard uses fetch_live_price_snapshot."""
+    from research_charts.hlm_live_conditional_prepare_v1 import prepare_line_order
+    from research_charts.hlm_live_exchange_snapshot_v1 import LiveExchangeSnapshot
+
+    live_last = {"value": None}
+
+    def _fetch(symbol: str, **kwargs):
+        from research_charts.hlm_live_price_snapshot_v1 import LivePriceSnapshot
+        import time
+
+        live_last["value"] = Decimal("0.05650")
+        return LivePriceSnapshot(
+            symbol=symbol.upper(),
+            last_price=live_last["value"],
+            mark_price=Decimal("0.05650"),
+            source="test_guard",
+            fetched_at=time.time(),
+            max_age_sec=float(kwargs.get("max_age_sec") or 2),
+        )
+
+    monkeypatch.setattr(
+        "research_charts.hlm_live_conditional_prepare_v1.fetch_live_price_snapshot",
+        _fetch,
+    )
+    preview = _preview()
+    preview["strategy"]["limit_price"] = "0.05589"
+    line = next(x for x in preview["action_lines"] if x.get("live_line_ref") == _HEDGE_REF)
+    snap = LiveExchangeSnapshot(
+        symbol=_SYM,
+        data_source="TEST",
+        variant="B",
+        long_qty=Decimal("400"),
+        short_qty=Decimal("0"),
+        long_avg=None,
+        short_avg=None,
+        planned_q0=Decimal("400"),
+        last_price=None,
+        mark_price=None,
+        open_orders=[],
+    )
+    prep = prepare_line_order(line=line, preview=preview, snap=snap)
+    assert live_last["value"] is not None
+    assert prep.get("ok") is True
+    assert live_last["value"] == Decimal("0.05650")
+
+
 def _preview_stale_zero_long_ref() -> dict:
     """Reproduces production preview: exchange_snapshot_ref still flat after limit fill."""
     p = _preview()
