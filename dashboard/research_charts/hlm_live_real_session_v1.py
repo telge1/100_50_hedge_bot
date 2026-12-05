@@ -464,7 +464,27 @@ class HlmLiveRealSession:
                     "exchange_snapshot": snap.to_dict(),
                     "actual_exchange_writes": writes,
                 }
-            return {
+            priority_hedge_reconcile: dict[str, Any] | None = None
+            if (
+                session_live
+                and entry_submit_status == "ORDER_CONFIRMED"
+                and str(entry_type_sess).lower() == "market"
+                and not adopt
+                and q0 > 0
+            ):
+                from .hlm_autonomous_worker_config_v1 import autonomous_observe_only
+
+                if not autonomous_observe_only():
+                    from .hlm_autonomous_worker_v1 import dispatch_priority_hedge_after_confirmed_long
+
+                    ent_oid = str((self._order_map.get(LIVE_ENTRY_REF) or {}).get("order_id") or "")
+                    priority_hedge_reconcile = dispatch_priority_hedge_after_confirmed_long(
+                        self.symbol,
+                        self.live_setup_id,
+                        confirmed_long_qty=q0,
+                        order_id=ent_oid,
+                    )
+            out_start = {
                 "ok": True,
                 "real_session_active": session_live,
                 "pending_entry_session_active": False,
@@ -475,6 +495,9 @@ class HlmLiveRealSession:
                 "exchange_snapshot": snap.to_dict(),
                 "actual_exchange_writes": writes,
             }
+            if priority_hedge_reconcile is not None:
+                out_start["priority_hedge_reconcile"] = priority_hedge_reconcile
+            return out_start
 
     def activate_deferred_orders(self, *, body: dict[str, Any] | None = None) -> dict[str, Any]:
         if not real_execution_armed():

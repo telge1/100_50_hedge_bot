@@ -74,6 +74,32 @@ def enqueue_ws_message(msg: dict[str, Any]) -> None:
     MESSAGE_QUEUE.append(msg)
 
 
+def dispatch_priority_hedge_after_confirmed_long(
+    symbol: str,
+    live_setup_id: str,
+    *,
+    confirmed_long_qty: Decimal | str,
+    order_id: str = "",
+    source: str = "market_entry_order_confirmed",
+) -> dict[str, Any]:
+    """Same priority path as WS fill wake — immediate reconcile, hedge_dispatch_only when eligible."""
+    sym = symbol.upper()
+    token = str(order_id or live_setup_id).strip() or live_setup_id
+    hint = {
+        "exec_id": f"{source}:{token}",
+        "symbol": sym,
+        "live_setup_id": live_setup_id,
+        "confirmed_long_qty": str(confirmed_long_qty),
+        "source": source,
+    }
+    _schedule_wake(sym, live_setup_id, hint)
+    try:
+        return reconcile_owned_session(sym, live_setup_id, wake_hint=hint)
+    except Exception as exc:
+        logger.warning("priority hedge dispatch failed %s %s: %s", sym, live_setup_id, exc, exc_info=True)
+        return {"ok": False, "error": str(exc)[:200]}
+
+
 def worker_running() -> bool:
     return _STARTED and not _STOP.is_set()
 
@@ -254,6 +280,13 @@ def reconcile_owned_session(
             timing.mark("session_loaded")
 
             promoted_long_qty = Decimal("0")
+            if priority_ws and wake_hint:
+                probe = wake_hint.get("confirmed_long_qty") or wake_hint.get("long_qty_probe")
+                if probe is not None:
+                    try:
+                        promoted_long_qty = Decimal(str(probe))
+                    except Exception:
+                        promoted_long_qty = Decimal("0")
             if pending_entry_session_active(doc):
                 rest_calls_inside_setup_lock += 1
                 timing.mark_wall("rest_confirmation_start")

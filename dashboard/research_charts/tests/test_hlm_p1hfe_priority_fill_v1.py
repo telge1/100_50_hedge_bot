@@ -305,3 +305,73 @@ def test_fake_timing_priority_faster_than_slow_terminal_poll(p1hfe_env, monkeypa
 
     assert priority_ms < 80.0
     assert background_ms >= 150.0
+
+
+def test_market_confirmed_long_wake_skips_pending_and_position_probe(p1hfe_env, monkeypatch):
+    sym, sid = "DOGEUSDT", "hlm-dogeusdt-market-live"
+    exec_root = p1hfe_env["real_exec"]
+    save_real_session(
+        {
+            "symbol": sym,
+            "live_setup_id": sid,
+            "real_session_active": True,
+            "pending_entry_session_active": False,
+            "entry_submit_status": "ORDER_CONFIRMED",
+            "order_map": {LIVE_ENTRY_REF: {"order_id": "mkt-oid-1"}},
+        },
+        root=exec_root,
+    )
+    save_preview(
+        {
+            "symbol": sym,
+            "live_setup_id": sid,
+            "revision": 3,
+            "strategy": {"planned_long_qty": "200", "preparation_mode": "full_hedge"},
+            "action_lines": [{"hedge_action": "hedge_open_50", "live_line_ref": "ll-1"}],
+        },
+        root=p1hfe_env["preview"],
+    )
+    pos_calls = {"n": 0}
+    fake_exec = MagicMock()
+
+    def _positions(**kw):
+        pos_calls["n"] += 1
+        return {"positions": {"ok": True, "long": [{"size": "999", "positionIdx": 1}]}}
+
+    fake_exec.reconcile_positions.side_effect = _positions
+    fake_exec._om_or_load.return_value = fake_exec
+    tick_flags: list[bool] = []
+
+    monkeypatch.setattr(
+        "research_charts.hlm_live_flat_position_reconcile_v1.needs_flat_position_lifecycle_reconcile",
+        lambda _d: False,
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_live_real_session_v1.HlmLiveRealSession.open",
+        lambda *a, **k: MagicMock(executor=fake_exec, preview={"strategy": {"planned_long_qty": "200"}}),
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_hedge_worker_snapshot_v1.fetch_worker_open_orders",
+        lambda *a, **k: [],
+    )
+
+    def _tick(**kw):
+        tick_flags.append(bool(kw.get("hedge_dispatch_only")))
+        return {"ok": True, "actual_exchange_writes": 0}
+
+    monkeypatch.setattr("research_charts.hlm_live_real_worker_bridge_v1.process_real_worker_tick", _tick)
+    monkeypatch.setattr(
+        "research_charts.hlm_autonomous_worker_v1.append_audit_event",
+        lambda **kw: None,
+    )
+
+    from research_charts.hlm_autonomous_worker_v1 import dispatch_priority_hedge_after_confirmed_long
+
+    dispatch_priority_hedge_after_confirmed_long(
+        sym,
+        sid,
+        confirmed_long_qty="200",
+        order_id="mkt-oid-1",
+    )
+    assert pos_calls["n"] == 0
+    assert tick_flags == [True]

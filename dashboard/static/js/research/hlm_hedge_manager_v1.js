@@ -1186,6 +1186,14 @@
     if (typeof window.__researchApplyHlmHedgeBinding === "function") {
       window.__researchApplyHlmHedgeBinding();
     }
+    if (
+      !merged.real_session_active &&
+      !merged.pending_entry_session_active &&
+      typeof window.__researchRefreshOverlays === "function"
+    ) {
+      const osym = body.symbol || (body.session && body.session.symbol) || focusSymbol();
+      void window.__researchRefreshOverlays(osym);
+    }
     updateRealCancelButtonState(merged);
     const panel = body.hedge_panel_status || {};
     const hlm = sess.hedge_lifecycle_p1hfg || body.hedge_lifecycle_p1hfg;

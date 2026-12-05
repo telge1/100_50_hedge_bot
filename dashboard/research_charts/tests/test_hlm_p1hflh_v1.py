@@ -233,7 +233,19 @@ def test_flat_release_terminalizes_hedge_lifecycle():
         "entry_open_matches": 0,
     }
     assert assess_flat_release_eligibility(session=session, exchange_snapshot=snap)["ok"] is True
-    preview = {"real_session_active": True}
+    preview = {
+        "real_session_active": True,
+        "exchange_snapshot_ref": {"long_qty": "400", "short_qty": "0", "open_orders_count": 1},
+        "readiness": {"long_size": "400"},
+        "action_lines": [
+            {
+                "hedge_action": "hedge_open_50",
+                "exchange_status": "ACTIVE",
+                "exchange_order_id": "h1",
+                "exchange_trigger_price": "0.04557",
+            }
+        ],
+    }
     _apply_flat_session_release(
         session,
         preview=preview,
@@ -241,6 +253,10 @@ def test_flat_release_terminalizes_hedge_lifecycle():
         meta={"outcome": FLAT_OUTCOME},
         exchange_snapshot=snap,
     )
+    assert preview["exchange_snapshot_ref"]["long_qty"] == "0"
+    assert preview["readiness"]["long_size"] == "0"
+    assert preview["action_lines"][0].get("exchange_order_id") is None
+    assert preview["action_lines"][0]["exchange_status"] == "DRAFT"
     assert session["hedge_lifecycle_p1hfg"].get("hedge_state") is None
     assert "ll-h" not in (session.get("order_map") or {})
     assert session.get("terminal_hedge_records")

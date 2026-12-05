@@ -3454,7 +3454,8 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
             return _error(403, "hlm_live_preview_disabled", str(exc))
         except HlmHedgeValidationError as exc:
             from .hlm_live_drawing_ref_v1 import drawing_id_from_overlay, resolve_preview_line
-            from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir, resolve_live_setup_id
+            from .hlm_live_service_v1 import resolve_live_setup_id
+            from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir
 
             detail: dict[str, Any] = {
                 "success": False,

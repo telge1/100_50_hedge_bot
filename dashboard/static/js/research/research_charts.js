@@ -3642,10 +3642,8 @@
   window.__researchApplyHlmHedgeBinding = researchApplyHlmHedgeBinding;
 
   function paneHasRealHedgeOpenOverlay(pane) {
-    if (hasRealHedgeOrderBound()) return true;
-    return (pane && (pane.pendingOverlays || [])).some(function (o) {
-      return hlmOverlayExitKind(o) === "hedge_open_real";
-    });
+    /* Block SIM hedge-open preview drag only when REAL order is bound — not stale hedge_open_real overlay cache. */
+    return hasRealHedgeOrderBound();
   }
 
   function coerceRealHedgeDragToExitOverlay(data) {

@@ -228,8 +228,29 @@ def _apply_flat_session_release(
     if meta.get("order_id"):
         session["last_terminal_entry_order_id"] = str(meta["order_id"])
     if preview is not None:
+        from .hlm_hedge_schema_v1 import EXECUTION_STATUS_DRAFT
+
         preview["real_session_active"] = False
         preview["pending_entry_session_active"] = False
+        ref = dict(preview.get("exchange_snapshot_ref") or {})
+        ref["long_qty"] = "0"
+        ref["short_qty"] = "0"
+        ref["long_avg"] = None
+        ref["open_orders_count"] = 0
+        ref["conditional_orders_count"] = 0
+        preview["exchange_snapshot_ref"] = ref
+        rd = dict(preview.get("readiness") or {})
+        rd["long_size"] = "0"
+        rd["short_size"] = "0"
+        rd["open_orders_count"] = 0
+        rd["conditional_orders_count"] = 0
+        preview["readiness"] = rd
+        for line in preview.get("action_lines") or []:
+            if not isinstance(line, dict):
+                continue
+            line.pop("exchange_order_id", None)
+            line.pop("exchange_trigger_price", None)
+            line["exchange_status"] = EXECUTION_STATUS_DRAFT
 
 
 def _maybe_release_symbol_guard(session: dict[str, Any], *, symbol: str, live_setup_id: str) -> None:
