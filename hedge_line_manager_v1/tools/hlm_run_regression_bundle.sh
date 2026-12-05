@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# HLM full lifecycle regression bundle (isolated env, no production writes)
+set -uo pipefail
+ROOT="${1:?worktree root}"
+LABEL="${2:?label}"
+OUT="${3:?output file}"
+VENV="${ROOT}/.venv/bin/python"
+if [ ! -x "$VENV" ]; then
+  VENV="/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/.venv/bin/python"
+fi
+cd "${ROOT}/dashboard" || exit 1
+MODULES=(
+  research_charts/tests/test_hlm_p1hfj_worker_open_orders_v1.py
+  research_charts/tests/test_hlm_p1hfh_hedge_execution_safety_v1.py
+  research_charts/tests/test_hlm_p1hfg_initial_hedge_partial_tp_v1.py
+  research_charts/tests/test_hlm_p1hfe_priority_fill_v1.py
+  research_charts/tests/test_hlm_p1hfd_cancel_outcome_ws_lock_v1.py
+  research_charts/tests/test_hlm_p1hfd_worker_lock_hold_v1.py
+  research_charts/tests/test_hlm_p1hfb_autonomous_worker_v1.py
+  research_charts/tests/test_hlm_p1hegf_entry_cancel_lifecycle_v1.py
+  research_charts/tests/test_hlm_p1hegl_entry_create_confirm_v1.py
+  research_charts/tests/test_hlm_p1hegl_create_fast_path_e2e_v1.py
+  research_charts/tests/test_hlm_p1heg_real_entry_amend_fast_path_v1.py
+  research_charts/tests/test_hlm_p1hege_entry_coordination_v1.py
+  research_charts/tests/test_hlm_p1hegb_entry_overlay_exclusivity_v1.py
+  research_charts/tests/test_hlm_p1ga_test_isolation_v1.py
+  research_charts/tests/test_hlm_p1hec_flat_position_reconcile_v1.py
+  research_charts/tests/test_hlm_worker_realtime_v1.py
+  research_charts/tests/test_hlm_p1gc_pending_entry_ownership_v1.py
+  research_charts/tests/test_hlm_p1hflb_preview_ui_sync_v1.py
+  research_charts/tests/test_hlm_p1hfld_real_hedge_dispatch_v1.py
+  research_charts/tests/test_hlm_p1hfle_dynamic_hedge_assign_sync_v1.py
+  research_charts/tests/test_hlm_p1hflh_v1.py
+  research_charts/tests/test_hlm_p1hflf1_stale_test_fault_v1.py
+  research_charts/tests/test_hlm_p1hfl_hedge_execution_scope_v1.py
+  research_charts/tests/test_hlm_live_p7d_fallback_emergency_v1.py
+  research_charts/tests/test_hlm_p1hee_production_state_isolation_v1.py
+  research_charts/tests/test_hlm_verified_hedge_create_path_restored_v1.py
+  research_charts/tests/test_hlm_partial_tp_native_amend_v1.py
+  research_charts/tests/test_hlm_cols_v1_native_hedge_amend_v1.py
+  research_charts/tests/test_hlm_prepared_line_price_sync_v1.py
+  research_charts/tests/test_hlm_cols_v1_simple_verification_v1.py
+  research_charts/tests/test_hlm_simple_trading_panel_v1.py
+  research_charts/tests/test_hlm_drawing_ownership_persistence_lifecycle_v1.py
+  research_charts/tests/test_hlm_automatic_close_rest_v1.py
+  research_charts/tests/test_hlm_close_rest_offset_v1.py
+  research_charts/tests/test_hlm_hedge_overlay_exclusivity_v1.py
+  research_charts/tests/test_hlm_real_drawing_ownership_lifecycle_v1.py
+)
+if [ -f research_charts/tests/test_hlm_dynamic_rehedge_v1.py ]; then
+  MODULES+=(research_charts/tests/test_hlm_dynamic_rehedge_v1.py)
+fi
+{
+  echo "=== HLM regression bundle: $LABEL ==="
+  echo "ROOT=$ROOT"
+  echo "HEAD=$(git -C "$ROOT" rev-parse HEAD)"
+  echo "DATE=$(date -u +%Y-%m-%dT%H:%MZ)"
+  echo "ENV: unset HLM_HEDGE_EXECUTION_ENABLED HLM_PARTIAL_TP_NATIVE_AMEND HLM_CLOSE_REST_* HLM_REHEDGE_*"
+  echo "HLM_AUDIT_READ_ONLY=1 HLM_FORBID_LIVE_EXCHANGE_WRITES=1"
+  echo "---"
+} > "$OUT"
+env -u HLM_HEDGE_EXECUTION_ENABLED \
+  -u HLM_PARTIAL_TP_NATIVE_AMEND \
+  -u HLM_CLOSE_REST_EXECUTION_ENABLED \
+  -u HLM_CLOSE_REST_NATIVE_AMEND \
+  -u HLM_REHEDGE_EXECUTION_ENABLED \
+  -u HLM_REHEDGE_NATIVE_AMEND \
+  POOLS_OB_DELTA_BOT_ROOT=/home/telgenbuescher/projects/pools+ob+delta_bot \
+  HLM_AUDIT_READ_ONLY=1 \
+  HLM_FORBID_LIVE_EXCHANGE_WRITES=1 \
+  PYTHONPATH=research_charts:.. \
+  "$VENV" -m pytest "${MODULES[@]}" \
+  -k "not test_selected_pytest_modules and not browser_e2e" \
+  -q 2>&1 | tee -a "$OUT"
+echo "exit_code=${PIPESTATUS[0]}" >> "$OUT"
