@@ -320,6 +320,8 @@ def reconcile_owned_session(
             skip_heavy_lifecycle = priority_ws and pending_entry_session_active(doc) is False and promoted_long_qty > 0
             if needs_flat_position_lifecycle_reconcile(doc) and not (priority_ws and pending_entry_session_active(doc)):
                 rest_calls_inside_setup_lock += 1
+                from research_charts.workspace_session import get_workspace
+
                 flat = reconcile_flat_position_lifecycle_session(
                     symbol=sym,
                     live_setup_id=live_setup_id,
@@ -330,6 +332,7 @@ def reconcile_owned_session(
                     persist_preview=True,
                     operator="hlm_autonomous_worker",
                     strict_entry_fill_proof=False,
+                    workspace=get_workspace(),
                 )
                 out["flat_position_reconcile"] = flat
                 timing.mark("flat_reconcile_done")

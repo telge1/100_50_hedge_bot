@@ -210,7 +210,10 @@ def _apply_flat_session_release(
     mapping: dict[str, Any],
     meta: dict[str, Any],
     exchange_snapshot: dict[str, Any] | None = None,
-) -> None:
+    workspace: Any | None = None,
+    open_orders: list[dict[str, Any]] | None = None,
+    executor: Any | None = None,
+) -> dict[str, Any] | None:
     _archive_generation_terminal_state(session, mapping=mapping, meta=meta)
     if exchange_snapshot:
         _terminalize_hedge_lifecycle_on_flat(session, exchange_snapshot=exchange_snapshot)
@@ -251,6 +254,28 @@ def _apply_flat_session_release(
             line.pop("exchange_order_id", None)
             line.pop("exchange_trigger_price", None)
             line["exchange_status"] = EXECUTION_STATUS_DRAFT
+
+    drawing_release = None
+    if workspace is not None and preview is not None:
+        sym = str(session.get("symbol") or preview.get("symbol") or "").upper()
+        sid = str(session.get("live_setup_id") or preview.get("live_setup_id") or "")
+        if sym and sid:
+            from .hlm_live_drawing_ownership_release_v1 import release_stale_real_hedge_drawings_for_preview
+
+            orders = open_orders
+            if orders is None and exchange_snapshot is not None:
+                orders = []
+            drawing_release = release_stale_real_hedge_drawings_for_preview(
+                workspace,
+                symbol=sym,
+                live_setup_id=sid,
+                session=session,
+                preview=preview,
+                open_orders=orders,
+                executor=executor,
+                operator="hlm_flat_position_reconcile",
+            )
+    return drawing_release
 
 
 def _maybe_release_symbol_guard(session: dict[str, Any], *, symbol: str, live_setup_id: str) -> None:
@@ -328,6 +353,7 @@ def reconcile_flat_position_lifecycle_session(
     positions_bundle: dict[str, Any] | None = None,
     open_orders_bundle: dict[str, Any] | None = None,
     strict_entry_fill_proof: bool = False,
+    workspace: Any | None = None,
 ) -> dict[str, Any]:
     from .hlm_live_real_store_v1 import resolve_real_exec_dir, save_real_session
     from .hlm_live_store_v1 import save_preview
@@ -387,13 +413,21 @@ def reconcile_flat_position_lifecycle_session(
         backup_path = _session_backup_path(root, sym, live_setup_id, prefix="pre_flat_position_reconcile")
         shutil.copy2(path, backup_path)
 
-    _apply_flat_session_release(
+    open_rows = []
+    if open_orders_bundle and open_orders_bundle.get("ok"):
+        open_rows = list(open_orders_bundle.get("orders") or [])
+    drawing_release = _apply_flat_session_release(
         session,
         preview=preview,
         mapping=mapping,
         meta=meta,
         exchange_snapshot=snap,
+        workspace=workspace,
+        open_orders=open_rows,
+        executor=executor,
     )
+    if drawing_release:
+        out["drawing_ownership_release"] = drawing_release
     _maybe_release_symbol_guard(session, symbol=sym, live_setup_id=live_setup_id)
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(session, indent=2), encoding="utf-8")
@@ -442,6 +476,8 @@ def recover_flat_real_session_operator(
     snap = exchange_snapshot or build_flat_reconcile_snapshot(symbol=sym, live_setup_id=live_setup_id, session=session)
     prow = resolve_live_preview_dir()
     preview = load_preview(sym, live_setup_id, root=prow)
+    from research_charts.workspace_session import get_workspace
+
     ex = HlmLiveRealExecutor()
     out = reconcile_flat_position_lifecycle_session(
         symbol=sym,
@@ -455,6 +491,7 @@ def recover_flat_real_session_operator(
         operator=operator,
         exchange_snapshot=snap,
         strict_entry_fill_proof=True,
+        workspace=get_workspace(),
     )
     out["recovery_reason"] = reason
     return out
@@ -485,6 +522,8 @@ def maybe_flat_reconcile_at_worker_tick(
     if al > 0 or ash > 0:
         return None
     preview = load_preview(sym, live_setup_id, root=resolve_live_preview_dir())
+    from research_charts.workspace_session import get_workspace
+
     return reconcile_flat_position_lifecycle_session(
         symbol=sym,
         live_setup_id=live_setup_id,
@@ -496,4 +535,5 @@ def maybe_flat_reconcile_at_worker_tick(
         exec_root=root,
         operator="hlm_worker_flat_reconcile",
         strict_entry_fill_proof=False,
+        workspace=get_workspace(),
     )

@@ -197,6 +197,10 @@ def live_get(body: dict[str, Any], session: Any | None = None) -> dict[str, Any]
     finalize_out: dict[str, Any] | None = None
     if preview:
         ws = session if session is not None else _workspace_session_or_none()
+        from .hlm_live_preview_sync_v1 import sync_preview_strategy_limit_from_prepared_bundle
+
+        if sync_preview_strategy_limit_from_prepared_bundle(preview, symbol=sym):
+            save_preview(preview, root=preview_root())
         finalize_out = _finalize_preview_from_session(ws, preview, body, mode=mode)
         if mode != FINALIZE_LIGHT:
             save_preview(preview, root=preview_root())
@@ -749,6 +753,7 @@ def _live_real_state_full(
         and doc
         and needs_flat_position_lifecycle_reconcile(doc)
     )
+    ws_for_reconcile = _workspace_session_or_none()
     if run_flat:
         sess_flat = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
         out["flat_position_reconcile"] = reconcile_flat_position_lifecycle_session(
@@ -763,12 +768,45 @@ def _live_real_state_full(
             positions_bundle=out.get("positions") if isinstance(out.get("positions"), dict) else None,
             open_orders_bundle=open_orders_bundle,
             strict_entry_fill_proof=False,
+            workspace=ws_for_reconcile,
         )
         doc = load_real_session(sym, sid)
         out["real_session_active"] = real_session_active(sym, sid)
         out["hlm_session_owned"] = bool(doc and (doc.get("real_session_active") or pending_entry_session_active(doc)))
         if doc:
             out["session"] = doc
+    if body.get("worker_tick") is not False and doc and not real_session_active(sym, sid) and ws_for_reconcile is not None:
+        from .hlm_live_drawing_ownership_release_v1 import maybe_repair_stale_real_hedge_drawings
+        from .hlm_live_flat_position_reconcile_v1 import build_flat_reconcile_snapshot
+
+        open_rows = []
+        if isinstance(open_orders_bundle, dict) and open_orders_bundle.get("ok"):
+            open_rows = list(open_orders_bundle.get("orders") or [])
+        preview_for_repair = preview_for_bind
+        if preview_for_repair is None:
+            from .hlm_live_store_v1 import load_preview as _load_preview_for_repair
+
+            preview_for_repair = _load_preview_for_repair(sym, sid, root=preview_root())
+        snap_repair = build_flat_reconcile_snapshot(
+            symbol=sym,
+            live_setup_id=sid,
+            session=dict(doc),
+            positions_bundle=out.get("positions") if isinstance(out.get("positions"), dict) else None,
+            open_orders_bundle=open_orders_bundle if isinstance(open_orders_bundle, dict) else None,
+        )
+        repair = maybe_repair_stale_real_hedge_drawings(
+            ws_for_reconcile,
+            symbol=sym,
+            live_setup_id=sid,
+            session=dict(doc),
+            preview=preview_for_repair,
+            exchange_snapshot=snap_repair,
+            open_orders=open_rows,
+            executor=HlmLiveRealSession.open(sym, sid, preview_root=preview_root()).executor,
+            operator="hlm_live_real_state",
+        )
+        if repair:
+            out["stale_real_drawing_repair"] = repair
     if run_reconcile:
         sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
         if needs_entry_lifecycle_reconcile(doc):

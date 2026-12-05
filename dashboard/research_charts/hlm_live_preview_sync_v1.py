@@ -110,6 +110,41 @@ def rebind_preview_action_lines_from_chart(session: Any, preview: dict[str, Any]
     return True
 
 
+def sync_preview_strategy_limit_from_prepared_bundle(
+    preview: dict[str, Any],
+    *,
+    symbol: str,
+    hedge_setup_id: str | None = None,
+) -> bool:
+    """Canonical prepared Limit price — SIM lab pending_entry, not UI placeholders."""
+    if not preview:
+        return False
+    strat = dict(preview.get("strategy") or {})
+    if str(strat.get("entry_type") or "Market").lower() != "limit":
+        return False
+    if strat.get("limit_price") not in (None, ""):
+        return False
+    sym = str(symbol or preview.get("symbol") or "").upper()
+    if not sym:
+        return False
+    try:
+        from .hlm_manual_sim_lab_v1 import load_bundle
+        from .hlm_setup_registry_v1 import setup_id_for_symbol
+
+        setup = str(hedge_setup_id or preview.get("hedge_setup_id") or setup_id_for_symbol(sym) or "")
+        setup = setup.replace("-live", "")
+        bundle = load_bundle(symbol=sym, hedge_setup_id=setup)
+        pe = bundle.pending_entry if bundle else None
+        if pe and pe.get("limit_price"):
+            strat["limit_price"] = str(pe["limit_price"])
+            preview["strategy"] = strat
+            preview["revision"] = int(preview.get("revision") or 0) + 1
+            return True
+    except Exception:
+        return False
+    return False
+
+
 def strategy_fields_from_prepare_body(body: dict[str, Any], *, existing: dict[str, Any] | None) -> dict[str, Any]:
     """Normalize entry fields from LIVE prepare body."""
     entry_type = str(body.get("entry_type") or (existing or {}).get("strategy", {}).get("entry_type") or "Market").strip()

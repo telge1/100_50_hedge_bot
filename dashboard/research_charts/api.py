@@ -3439,6 +3439,8 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         user: dict = Depends(require_auth),
         body: dict[str, Any] = Body(default_factory=dict),
     ):
+        from fastapi.responses import JSONResponse
+
         from .hlm_hedge_schema_v1 import HlmHedgeValidationError
         from .hlm_live_gate_v1 import HlmLivePreviewDisabled
         from .hlm_live_service_v1 import live_drag
@@ -3446,8 +3448,6 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         try:
             out = live_drag(get_workspace(), body)
             if out.get("chart_rollback") and out.get("ok") is False:
-                from fastapi.responses import JSONResponse
-
                 return JSONResponse(out, status_code=400)
             return out
         except HlmLivePreviewDisabled as exc:

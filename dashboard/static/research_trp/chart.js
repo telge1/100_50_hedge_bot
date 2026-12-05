@@ -8945,6 +8945,27 @@
         kind: hlmExitKind(rec.payload),
       };
     },
+    simulateUserDrawingDragRelease: function (overlayId, newPrice) {
+      const oid = String(overlayId || "");
+      const rec = overlayRegistry.get(oid);
+      if (!rec || !rec.payload) return { ok: false, reason: "overlay_missing" };
+      const p = rec.payload;
+      const ch = document.getElementById("chart");
+      if (!ch) return { ok: false, reason: "no_chart" };
+      const handle = hlmExitHandlePlotXY(p) || (p.price != null ? { x: ch.clientWidth / 2, y: yOf(Number(p.price)) } : null);
+      if (!handle) return { ok: false, reason: "no_handle" };
+      const rect = ch.getBoundingClientRect();
+      const cx = rect.left + handle.x;
+      const y0 = rect.top + handle.y;
+      onPointerDown(
+        makeFakePointer({ clientX: cx, clientY: y0, pointerId: 902, button: 0 })
+      );
+      const y1 = newPrice != null ? yOf(Number(newPrice)) : handle.y;
+      const cy1 = rect.top + (y1 != null ? y1 : handle.y);
+      onPointerMove(makeFakePointer({ clientX: cx, clientY: cy1, pointerId: 902, button: 0 }));
+      onPointerUp(makeFakePointer({ clientX: cx, clientY: cy1, pointerId: 902, button: 0 }));
+      return { ok: true, overlay_id: oid, price: p.price, hedge_action: (p.metadata || {}).hedge_action };
+    },
     hlmExitOverlaySummary: function () {
       const rows = [];
       overlayRegistry.forEach(function (rec) {
