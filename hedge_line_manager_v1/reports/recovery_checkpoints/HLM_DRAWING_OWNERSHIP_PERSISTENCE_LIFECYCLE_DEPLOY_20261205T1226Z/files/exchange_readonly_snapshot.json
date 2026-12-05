@@ -1,0 +1,22 @@
+{
+  "symbol": "DOGEUSDT",
+  "open_orders_count": 0,
+  "nonzero_positions": 0,
+  "positions": [],
+  "orders": [],
+  "real_session_active_disk": false,
+  "entry_submit_status": "ENTRY_POSITION_FLAT_RECONCILED",
+  "pending_entry_session_active": false,
+  "private_read": {
+    "private_read_enabled": true,
+    "hlm_dev_mode": false,
+    "pools_root": "/home/telgenbuescher/projects/pools+ob+delta_bot",
+    "order_execution_disabled": true
+  },
+  "worker": {
+    "worker_online": true,
+    "connected": true,
+    "authenticated": true,
+    "last_execution_fault": null
+  }
+}
