@@ -71,7 +71,15 @@ def preview_drag_update_price(
         prices=prices,
     )
     if block:
-        return {"ok": False, **block, "symbol": sym, "live_line_ref": line.get("live_line_ref")}
+        old_px = line.get("trigger_price_exchange") or line.get("trigger_price_raw")
+        return {
+            "ok": False,
+            **block,
+            "symbol": sym,
+            "live_line_ref": line.get("live_line_ref"),
+            "revert_price": old_px,
+            "chart_rollback": True,
+        }
     old_px = Decimal(str(line.get("trigger_price_exchange") or line.get("trigger_price_raw") or "0"))
     line["trigger_price_raw"] = format(px_raw, "f")
     line["trigger_price_exchange"] = format(px_ex, "f")

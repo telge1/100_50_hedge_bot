@@ -3444,11 +3444,45 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         from .hlm_live_service_v1 import live_drag
 
         try:
-            return live_drag(get_workspace(), body)
+            out = live_drag(get_workspace(), body)
+            if out.get("chart_rollback") and out.get("ok") is False:
+                from fastapi.responses import JSONResponse
+
+                return JSONResponse(out, status_code=400)
+            return out
         except HlmLivePreviewDisabled as exc:
             return _error(403, "hlm_live_preview_disabled", str(exc))
         except HlmHedgeValidationError as exc:
-            return _error(400, "hlm_live_validation", str(exc))
+            from .hlm_live_drawing_ref_v1 import drawing_id_from_overlay, resolve_preview_line
+            from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir, resolve_live_setup_id
+
+            detail: dict[str, Any] = {
+                "success": False,
+                "ok": False,
+                "error": "hlm_live_validation",
+                "message": str(exc),
+                "chart_rollback": True,
+            }
+            try:
+                sym = str(body.get("symbol") or "").upper()
+                sid = resolve_live_setup_id(body, sym)
+                preview = load_preview(sym, sid, root=resolve_live_preview_dir())
+                if preview:
+                    sim_id = str(body.get("sim_drawing_id") or "")
+                    if not sim_id and body.get("overlay_id"):
+                        sim_id = drawing_id_from_overlay(str(body.get("overlay_id")))
+                    line = resolve_preview_line(
+                        preview,
+                        live_line_ref=str(body.get("live_line_ref") or "") or None,
+                        sim_drawing_id=sim_id or None,
+                    )
+                    detail["revert_price"] = line.get("trigger_price_exchange") or line.get(
+                        "trigger_price_raw"
+                    )
+                    detail["preview_revision"] = preview.get("revision")
+            except Exception:
+                pass
+            return JSONResponse(detail, status_code=400)
 
     @router.post("/api/research/hlm/live/prepare/orders")
     async def api_hlm_live_prepare_orders(

@@ -264,3 +264,62 @@ def test_ack_without_price_confirm_unknown(monkeypatch):
     assert out.get("exchange_success")
     assert not out.get("ok")
     assert out.get("status") == "UNKNOWN_RECONCILIATION_REQUIRED"
+
+
+def test_session_amend_fast_abort_when_entry_already_filled(monkeypatch, tmp_path, _safe_entry_amend_prices):
+    """Filled long must not enter heavy lifecycle reconcile on stale amend drag."""
+    monkeypatch.setenv("HLM_LIVE_USER_REAL_ARMED", "1")
+    monkeypatch.setenv("HLM_LIVE_REAL_WRITES", "1")
+    monkeypatch.setenv("HLM_LIVE_REAL_EXEC_DATA_DIR", str(tmp_path))
+    from research_charts.hlm_live_real_store_v1 import save_real_session
+    from research_charts.hlm_live_store_v1 import save_preview
+
+    sym, sid = "DOGEUSDT", "hlm-doge-fill-abort-live"
+    save_preview(
+        {
+            "symbol": sym,
+            "live_setup_id": sid,
+            "revision": 3,
+            "strategy": {"planned_long_qty": "200", "entry_type": "Limit", "limit_price": "0.05403"},
+            "readiness": {"variant": "A"},
+            "action_lines": [],
+        },
+        root=tmp_path,
+    )
+    save_real_session(
+        {
+            "symbol": sym,
+            "live_setup_id": sid,
+            "entry_submit_status": "ORDER_CONFIRMED",
+            "entry_limit_price_exchange": "0.05403",
+            "pending_entry_session_active": False,
+            "order_map": {
+                LIVE_ENTRY_REF: {
+                    "order_id": "ex-oid-filled",
+                    "confirmed_limit_price": "0.05403",
+                }
+            },
+        },
+        root=tmp_path,
+    )
+    reconcile_calls: list[str] = []
+
+    def _must_not_reconcile(**_kw):
+        reconcile_calls.append("lifecycle")
+        raise AssertionError("reconcile_entry_lifecycle_session must not run on terminal fill abort")
+
+    monkeypatch.setattr(
+        "research_charts.hlm_live_entry_terminal_reconcile_v1.reconcile_entry_lifecycle_session",
+        _must_not_reconcile,
+    )
+    om = _FastAmendOM(open_orders=[])
+    sess = HlmLiveRealSession.open(sym, sid, preview_root=tmp_path)
+    sess.executor = HlmLiveRealExecutor(order_manager=om)
+    out = sess.execute_main_entry_limit_amend(new_limit_price="0.05378")
+    assert not out.get("ok")
+    assert out.get("fast_fill_amend_abort") is True
+    assert out.get("chart_rollback") is True
+    assert out.get("revert_price") == "0.05403"
+    assert out.get("actual_exchange_writes") == 0
+    assert not reconcile_calls
+    assert not [p for p in om.posts if p[0] == "/v5/order/amend"]

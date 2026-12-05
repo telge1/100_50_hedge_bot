@@ -143,7 +143,9 @@ async function main() {
       planned_long_qty: "200",
     });
     if (!r.body?.preview) throw new Error("preview_prepare_failed");
-    const line = (r.body.preview.action_lines || [])[0];
+    const line =
+      (r.body.preview.action_lines || []).find((l) => l.hedge_action === "hedge_open_50") ||
+      (r.body.preview.action_lines || [])[0];
     if (!line?.live_line_ref) throw new Error("no_action_line");
     const dragPrices = ["0.05120", "0.05135", "0.05150"];
     for (const px of dragPrices) {
@@ -158,6 +160,26 @@ async function main() {
       }
     }
     log.steps.push({ prepared_hedge_open_drags: dragPrices.length });
+
+    const lastGoodOpen =
+      r.body?.updated_line?.trigger_price_exchange ||
+      line.trigger_price_exchange ||
+      dragPrices[dragPrices.length - 1];
+    const badOpenR = await api(base, "POST", "/api/research/hlm/live/preview/drag", {
+      symbol: "DOGEUSDT",
+      overlay_id: line.overlay_id || `hlm-line:${line.live_line_ref}`,
+      trigger_price: "0.05680",
+      live_line_ref: line.live_line_ref,
+    });
+    if (badOpenR.status !== 400 || !badOpenR.body?.chart_rollback) {
+      throw new Error(`prepared_drag_reject_no_400:${JSON.stringify(badOpenR)}`);
+    }
+    if (String(badOpenR.body.revert_price) !== String(lastGoodOpen)) {
+      throw new Error(
+        `prepared_drag_revert_mismatch:${badOpenR.body.revert_price}!=${lastGoodOpen}`
+      );
+    }
+    log.steps.push({ prepared_drag_rejected_rollback: true, revert_price: lastGoodOpen });
 
     const tpLine =
       (r.body?.preview?.action_lines || []).find((l) => l.hedge_action === "hedge_close_25") ||

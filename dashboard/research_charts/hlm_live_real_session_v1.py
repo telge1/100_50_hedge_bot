@@ -599,6 +599,29 @@ class HlmLiveRealSession:
                     interactive_amend=True,
                 )
                 if pre_rec.get("needs_lifecycle_reconcile"):
+                    reason = str(pre_rec.get("reason") or "")
+                    if reason in (
+                        "no_open_entry_order_on_exchange",
+                        "entry_order_already_filled",
+                        "entry_order_terminal",
+                    ):
+                        timing.mark("lifecycle_reconcile_skipped_terminal_hot_path")
+                        revert = (doc.get("order_map") or {}).get(LIVE_ENTRY_REF) or {}
+                        confirmed = revert.get("confirmed_limit_price") or doc.get(
+                            "entry_limit_price_exchange"
+                        )
+                        out = {
+                            "ok": False,
+                            "blocked": True,
+                            "reason": reason,
+                            "revert_price": confirmed,
+                            "chart_rollback": True,
+                            "needs_state_refresh": True,
+                            "fast_fill_amend_abort": True,
+                            "actual_exchange_writes": 0,
+                        }
+                        out["timing"] = timing.to_dict()
+                        return out
                     from .hlm_live_entry_terminal_reconcile_v1 import reconcile_entry_lifecycle_session
 
                     timing.mark("lifecycle_reconcile_begin")
@@ -641,11 +664,18 @@ class HlmLiveRealSession:
                     out["timing"] = timing.to_dict()
                     return out
                 if doc.get("entry_submit_status") == "ORDER_CONFIRMED":
+                    revert = (doc.get("order_map") or {}).get(LIVE_ENTRY_REF) or {}
+                    confirmed = revert.get("confirmed_limit_price") or doc.get(
+                        "entry_limit_price_exchange"
+                    )
                     out = {
                         "ok": False,
                         "blocked": True,
                         "reason": "entry_order_already_filled",
-                        "needs_reconcile": True,
+                        "revert_price": confirmed,
+                        "chart_rollback": True,
+                        "needs_state_refresh": True,
+                        "fast_fill_amend_abort": True,
                         "actual_exchange_writes": 0,
                     }
                     out["timing"] = timing.to_dict()
@@ -901,6 +931,13 @@ class HlmLiveRealSession:
                 resolve_submit_order_id,
             )
 
+            workspace = None
+            try:
+                from .workspace_session import get_workspace
+
+                workspace = get_workspace()
+            except Exception:
+                workspace = None
             bind = bind_chart_line_to_exchange(
                 doc,
                 self.preview,
@@ -909,6 +946,7 @@ class HlmLiveRealSession:
                 prep=prep,
                 submit_out=out,
                 chart_kind=KIND_HEDGE_STOP_MARKET,
+                workspace=workspace,
             )
             self._order_map = dict(doc.get("order_map") or self._order_map)
             oid = bind.get("order_id") or resolve_submit_order_id(out)

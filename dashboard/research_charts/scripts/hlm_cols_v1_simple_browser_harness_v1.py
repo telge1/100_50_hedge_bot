@@ -269,8 +269,13 @@ def main() -> None:
 
     @app.post("/api/research/hlm/live/preview/drag")
     async def preview_drag(body: dict = Body(default_factory=dict)):
+        from fastapi.responses import JSONResponse
+
         ws = get_workspace()
-        return live_drag(ws, body)
+        out = live_drag(ws, body)
+        if out.get("chart_rollback") and out.get("ok") is False:
+            return JSONResponse(out, status_code=400)
+        return out
 
     @app.post("/api/research/hlm/live/real/hedge/stop/amend")
     async def hedge_stop_amend_route(body: dict = Body(default_factory=dict)):

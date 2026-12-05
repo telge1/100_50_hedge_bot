@@ -5701,6 +5701,17 @@
     addOverlay(payload);
   }
 
+  function patchOverlayPrice(id, price) {
+    const rec = overlayRegistry.get(id);
+    if (!rec || !rec.payload || price == null || Number.isNaN(Number(price))) return false;
+    const p = rec.payload;
+    p.price = Number(price);
+    if (p.end_price != null) p.end_price = Number(price);
+    layoutOverlays();
+    scheduleOverlayPaint(true);
+    return true;
+  }
+
   function removeOverlay(id) {
     if (researchMarkers.has(id)) {
       researchMarkers.delete(id);
@@ -7425,13 +7436,17 @@
     if (isUserDrawing(p)) {
       const uAction = String((p.metadata || {}).hedge_action || "");
       if (uAction === "hedge_open_50" || uAction === "re_hedge_50") {
-        var realHedgePresent = false;
-        overlayRegistry.forEach(function (rec) {
-          if (realHedgePresent) return;
-          if (rec && rec.payload && hlmExitKind(rec.payload) === "hedge_open_real") {
-            realHedgePresent = true;
-          }
-        });
+        var realHedgePresent = !!(
+          window.__HLM_REAL_HEDGE_ORDER_ID && window.__HLM_REAL_HEDGE_LIVE_LINE_REF
+        );
+        if (!realHedgePresent) {
+          overlayRegistry.forEach(function (rec) {
+            if (realHedgePresent) return;
+            if (rec && rec.payload && hlmExitKind(rec.payload) === "hedge_open_real") {
+              realHedgePresent = true;
+            }
+          });
+        }
         if (realHedgePresent) return;
       }
     }
@@ -8756,6 +8771,7 @@
     setSelectedMarker: setSelectedMarker,
     addOverlay: addOverlay,
     updateOverlay: updateOverlay,
+    patchOverlayPrice: patchOverlayPrice,
     removeOverlay: removeOverlay,
     clearOverlays: clearOverlays,
     setInteractionMode: setInteractionMode,

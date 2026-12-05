@@ -3042,6 +3042,7 @@
   function researchApplyHlmEntryCoordination(coord) {
     applyHlmEntryCoordinationToWindow(coord);
     syncHlmEntryCoordinationToPanes(coord);
+    syncHlmHedgeBindingToPanes();
   }
 
   window.__researchApplyHlmEntryCoordination = researchApplyHlmEntryCoordination;
@@ -3054,6 +3055,7 @@
         ? window.__RESEARCH_HLM_SIM_ENABLED
         : true;
     researchApplyHlmEntryCoordination(buildHlmEntryCoordinationFromWindow());
+    syncHlmHedgeBindingToPanes();
     win.bridge = {
       on_chart_ready: function () {
         pane.ready = true;
@@ -3596,10 +3598,127 @@
     });
   }
 
+  function buildHlmHedgeBindingFromWindow() {
+    return {
+      order_id: window.__HLM_REAL_HEDGE_ORDER_ID || null,
+      live_line_ref: window.__HLM_REAL_HEDGE_LIVE_LINE_REF || null,
+      drawing_id: window.__HLM_REAL_HEDGE_SIM_DRAWING_ID || null,
+      confirmed_trigger: window.__HLM_REAL_HEDGE_CONFIRMED_TRIGGER || null,
+      generation: window.__HLM_REAL_HEDGE_GENERATION,
+      setup_id:
+        (window.__HLM_HEDGE_SETUP_ID && String(window.__HLM_HEDGE_SETUP_ID)) ||
+        (window.__researchHlmFocusSetupId && String(window.__researchHlmFocusSetupId())) ||
+        null,
+    };
+  }
+
+  function hasRealHedgeOrderBound() {
+    const b = buildHlmHedgeBindingFromWindow();
+    return !!(b.order_id && b.live_line_ref);
+  }
+
+  function realHedgeExitOverlayId(setupId) {
+    const sid = String(setupId || "").replace(/-live$/, "");
+    return sid ? "hlm-exit:" + sid + ":hedge_open_real" : "";
+  }
+
+  function syncHlmHedgeBindingToPanes() {
+    const b = buildHlmHedgeBindingFromWindow();
+    visibleIds().forEach(function (pid) {
+      const win = state.panes[pid] && state.panes[pid].iframe && state.panes[pid].iframe.contentWindow;
+      if (!win) return;
+      win.__HLM_REAL_HEDGE_ORDER_ID = b.order_id;
+      win.__HLM_REAL_HEDGE_LIVE_LINE_REF = b.live_line_ref;
+      win.__HLM_REAL_HEDGE_SIM_DRAWING_ID = b.drawing_id;
+      win.__HLM_REAL_HEDGE_CONFIRMED_TRIGGER = b.confirmed_trigger;
+      win.__HLM_REAL_HEDGE_GENERATION = b.generation;
+    });
+  }
+
+  function researchApplyHlmHedgeBinding() {
+    syncHlmHedgeBindingToPanes();
+  }
+
+  window.__researchApplyHlmHedgeBinding = researchApplyHlmHedgeBinding;
+
   function paneHasRealHedgeOpenOverlay(pane) {
+    if (hasRealHedgeOrderBound()) return true;
     return (pane && (pane.pendingOverlays || [])).some(function (o) {
       return hlmOverlayExitKind(o) === "hedge_open_real";
     });
+  }
+
+  function coerceRealHedgeDragToExitOverlay(data) {
+    if (data.type !== "drag" || !hasRealHedgeOrderBound()) {
+      return { ok: true };
+    }
+    const meta = data.metadata || {};
+    const oid = String(data.overlay_id || "");
+    const isRealExit =
+      oid.indexOf("hlm-exit:") === 0 &&
+      (meta.hlm_exit_kind === "hedge_open_real" || oid.indexOf(":hedge_open_real") >= 0);
+    if (isRealExit) return { ok: true };
+    const b = buildHlmHedgeBindingFromWindow();
+    const action = String(meta.hedge_action || "");
+    const isBoundSim =
+      action === "hedge_open_50" ||
+      (b.drawing_id &&
+        (oid === b.drawing_id ||
+          oid === b.drawing_id + ":line" ||
+          oid.indexOf(b.drawing_id) >= 0));
+    if (!isBoundSim) return { ok: true };
+    if (
+      b.drawing_id &&
+      oid &&
+      oid !== b.drawing_id &&
+      oid !== b.drawing_id + ":line" &&
+      oid.indexOf(b.drawing_id) < 0
+    ) {
+      return { ok: false, error: "hedge_drag_binding_mismatch", bound_drawing_id: b.drawing_id };
+    }
+    const exitId = realHedgeExitOverlayId(b.setup_id);
+    if (!exitId) {
+      return { ok: false, error: "hedge_drag_missing_setup" };
+    }
+    data.overlay_id = exitId;
+    data.metadata = Object.assign({}, meta, {
+      hlm_exit_kind: "hedge_open_real",
+      live_line_ref: b.live_line_ref,
+      order_id: b.order_id,
+      drag_handler: "hedge_open_real",
+    });
+    return { ok: true, coerced: true };
+  }
+
+  async function rollbackHedgePreviewDragChart(sym, revertPrice) {
+    if (revertPrice == null || revertPrice === "") return;
+    const panes = panesForSymbol(sym);
+    for (let i = 0; i < panes.length; i++) {
+      const chart = api(panes[i]);
+      if (!chart || !chart.patchOverlayPrice) continue;
+      const did = window.__HLM_REAL_HEDGE_SIM_DRAWING_ID;
+      if (did) {
+        try {
+          chart.patchOverlayPrice(did + ":line", Number(revertPrice));
+        } catch (e1) {
+          /* ignore */
+        }
+        try {
+          chart.patchOverlayPrice(did, Number(revertPrice));
+        } catch (e2) {
+          /* ignore */
+        }
+      }
+      const setup = buildHlmHedgeBindingFromWindow().setup_id;
+      const exitId = realHedgeExitOverlayId(setup);
+      if (exitId) {
+        try {
+          chart.patchOverlayPrice(exitId, Number(revertPrice));
+        } catch (e3) {
+          /* ignore */
+        }
+      }
+    }
   }
 
   function mergeHlmEntryOverlayExclusivity(serverMerged, previousPending, sym) {
@@ -10494,6 +10613,15 @@
     data.pane_id = paneId;
     data.timeframe = pane.tf;
     data.symbol = paneSymbol(pane);
+    const hedgeCoerce = coerceRealHedgeDragToExitOverlay(data);
+    if (!hedgeCoerce.ok) {
+      setStatus(
+        "REAL Hedge Drag gesperrt: " + (hedgeCoerce.error || "binding_mismatch"),
+        "error"
+      );
+      await refreshOverlaysVisible(data.symbol);
+      return;
+    }
     const plainHlinePoint = isPlainHlinePoint(data);
     let hlineOptimistic = null;
     let hlinePersistDone = null;
@@ -10530,7 +10658,9 @@
           ? "long_limit_prepared"
           : String(data.overlay_id || "").indexOf("long_limit_real") >= 0
             ? "long_limit_real"
-            : "");
+            : String(data.overlay_id || "").indexOf("hedge_open_real") >= 0
+              ? "hedge_open_real"
+              : "");
       const pendingReal =
         window.__HLM_PENDING_ENTRY_SESSION === true ||
         window.__HLM_REAL_SESSION_ACTIVE === true ||
@@ -10571,27 +10701,58 @@
       window.__RESEARCH_HLM_LIVE_PREVIEW_ENABLED === true &&
       window.__HLM_LIVE_PREVIEW_ACTIVE === true &&
       String(data.overlay_id || "").indexOf("hlm-exit:") !== 0;
-    if (livePreviewDrag) {
+    if (livePreviewDrag && !hasRealHedgeOrderBound()) {
+      const sym = data.symbol || (pane && paneSymbol(pane));
       const dragMeta = data.metadata || {};
       const hedgeAction = String(dragMeta.hedge_action || "");
       if (paneHasRealHedgeOpenOverlay(pane) && hedgeAction === "hedge_open_50") {
         setStatus(
-          "REAL Hedge aktiv — bitte die REAL HEDGE STOP Linie (Order-Linie) verschieben.",
+          "REAL Hedge aktiv — REAL HEDGE STOP Linie verwenden (Order gebunden).",
           "error"
         );
         await refreshOverlaysVisible(sym);
         return;
       }
-      const sym = data.symbol || (pane && paneSymbol(pane));
-      const dragBody = await sendJson("/api/research/hlm/live/preview/drag", "POST", {
-        symbol: sym,
-        overlay_id: data.overlay_id,
-        trigger_price: data.price,
-        revision: window.__HLM_LIVE_PREVIEW_REVISION,
-      });
+      const preDragConfirm =
+        hedgeAction === "hedge_open_50" || hedgeAction === "hedge_close_25"
+          ? window.__HLM_LIVE_PREVIEW_HEDGE_CONFIRMED_TRIGGER
+          : null;
+      let dragBody = null;
+      try {
+        dragBody = await sendJson("/api/research/hlm/live/preview/drag", "POST", {
+          symbol: sym,
+          overlay_id: data.overlay_id,
+          trigger_price: data.price,
+          revision: window.__HLM_LIVE_PREVIEW_REVISION,
+          live_line_ref: dragMeta.live_line_ref || undefined,
+          sim_drawing_id: dragMeta.drawing_id || undefined,
+        });
+      } catch (dragErr) {
+        const rev =
+          (dragErr && dragErr.body && (dragErr.body.revert_price || dragErr.body.message)) ||
+          preDragConfirm;
+        if (dragErr && dragErr.body && dragErr.body.revert_price) {
+          await rollbackHedgePreviewDragChart(sym, dragErr.body.revert_price);
+        } else if (preDragConfirm) {
+          await rollbackHedgePreviewDragChart(sym, preDragConfirm);
+        }
+        setStatus(
+          "LIVE Preview Drag abgelehnt — Preis zurückgesetzt" +
+            (dragErr && dragErr.message ? ": " + String(dragErr.message).slice(0, 80) : ""),
+          "error"
+        );
+        await refreshOverlaysVisible(sym);
+        return;
+      }
       if (dragBody && dragBody.ok) {
         window.__HLM_LIVE_PREVIEW_REVISION =
           dragBody.preview && dragBody.preview.revision ? dragBody.preview.revision : window.__HLM_LIVE_PREVIEW_REVISION;
+        const openLine = (dragBody.preview && dragBody.preview.action_lines || []).find(function (l) {
+          return l && l.hedge_action === "hedge_open_50";
+        });
+        if (openLine && openLine.trigger_price_exchange) {
+          window.__HLM_LIVE_PREVIEW_HEDGE_CONFIRMED_TRIGGER = String(openLine.trigger_price_exchange);
+        }
         if (dragBody.workspace && typeof applyWorkspace === "function") {
           applyWorkspace(dragBody.workspace);
         }
@@ -10609,7 +10770,7 @@
         setStatus(
           cr && cr.ok
             ? "REAL: Linie verschoben — Cancel/Replace (writes: " + writes + ")"
-            : "LIVE Preview: Trigger aktualisiert" + (cr ? " (REAL: " + (cr.reason || "pending") + ")" : ""),
+            : "LIVE Preview: Trigger bestätigt" + (cr ? " (REAL: " + (cr.reason || "pending") + ")" : ""),
           cr && cr.ok ? "ok" : "info"
         );
         if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
@@ -10617,7 +10778,21 @@
         }
         return;
       }
-      setStatus("LIVE Preview Drag fehlgeschlagen — Chart-Sync", "error");
+      const revertPx =
+        (dragBody && (dragBody.revert_price || dragBody.confirmed_trigger)) || preDragConfirm;
+      if (dragBody && dragBody.chart_rollback && revertPx) {
+        await rollbackHedgePreviewDragChart(sym, revertPx);
+      }
+      setStatus(
+        "LIVE Preview Drag fehlgeschlagen" +
+          (dragBody && (dragBody.reason || dragBody.message)
+            ? ": " + (dragBody.reason || dragBody.message)
+            : "") +
+          (revertPx ? " — Rollback " + revertPx : ""),
+        "error"
+      );
+      await refreshOverlaysVisible(sym);
+      return;
     }
     const wsBody = await sendJson("/api/research/drawings/event", "POST", data);
     if (
