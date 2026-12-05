@@ -1,0 +1,25 @@
+{
+  "flat_ok": true,
+  "blockers": [],
+  "exchange_writes": 0,
+  "symbol": "DOGEUSDT",
+  "long_qty": 0.0,
+  "short_qty": 0.0,
+  "open_orders_total": 0,
+  "positions_ok": true,
+  "open_orders_ok": true,
+  "real_session_active": false,
+  "order_map_keys": [],
+  "entry_submit_inflight": null,
+  "entry_amend_inflight": false,
+  "worker_online": true,
+  "ws_connected": true,
+  "ws_authenticated": true,
+  "last_execution_fault": null,
+  "pre_deploy_drawing": {
+    "owner": "HLM_REAL",
+    "execution_status": "ACTIVE",
+    "hlm_exchange_order_id": "b1ca3f50-ab55-461e-af36-5555d9052596",
+    "price": 0.04557
+  }
+}

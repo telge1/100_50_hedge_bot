@@ -1,0 +1,116 @@
+{
+  "worker_online": true,
+  "pid": null,
+  "started_at": null,
+  "heartbeat_at": "2026-12-05T09:22:02Z",
+  "order_execution_disabled": true,
+  "ws": {
+    "connected": true,
+    "authenticated": true,
+    "subscriptions": {
+      "execution.fast.linear": true,
+      "execution.linear": true,
+      "position.linear": true,
+      "order.linear": true
+    },
+    "last_event_at": "2026-12-05T07:50:45Z",
+    "reconnect_count": 0,
+    "queue_depth": 6
+  },
+  "streams": {
+    "fast_execution": "online",
+    "full_execution": "online",
+    "position": "online",
+    "order": "online"
+  },
+  "last_reconciliation_at": null,
+  "setup_state": {
+    "hlm-dogeusdt-baee881d-live": {
+      "execution_fault": null,
+      "hlm_execution_status": "OK"
+    },
+    "hlm-dogeusdt-t-live": {
+      "execution_fault": null,
+      "hlm_execution_status": "OK"
+    }
+  },
+  "accounting_state": {},
+  "quarantine_count": 0,
+  "verification": {
+    "ws_connection": "WS_CONNECTION_VERIFIED",
+    "ws_subscription": "WS_SUBSCRIPTION_VERIFIED",
+    "local_event_processing": "LOCAL_EVENT_PROCESSING_VERIFIED",
+    "live_fill_processing": "AUTONOMOUS_OBSERVE_RECONCILE_V1"
+  },
+  "autonomous_worker": {
+    "running": true,
+    "started_at": "2026-12-05T08:35:16Z",
+    "observe_only": false,
+    "mode": "dashboard_singleton",
+    "stopped_at": "2026-12-05T08:35:15Z",
+    "ws_connected": false,
+    "last_reconcile_at": "2026-12-05T07:50:58Z",
+    "pending_sessions": 0,
+    "active_sessions": 0,
+    "queue_depth": 6,
+    "wake_queue_depth": 0,
+    "quarantine_count": 0,
+    "execution_armed": null,
+    "last_execution_wake_count": 0,
+    "last_ws_recv_at": "2026-12-05T07:50:45Z"
+  },
+  "ws_execution_telemetry": {
+    "counters": {
+      "ws_messages_received": 12,
+      "parser_rejected": 6,
+      "worker_wake_events": 8,
+      "reconcile_deferred": 1,
+      "reconcile_deferred:setup_lock_busy": 1,
+      "execution_fast_messages_received": 2,
+      "execution_messages_received": 4,
+      "parsed_executions": 16,
+      "parsed_fast_executions": 8,
+      "matched_hlm_entries": 1,
+      "worker_wake_ws_hint": 1,
+      "duplicate_executions": 8,
+      "promotion_events": 1,
+      "promotion_via:ws_hint": 1,
+      "unmatched_executions": 3,
+      "unmatched_reason:not_entry_buy_side": 3
+    },
+    "reject_samples": [
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      }
+    ]
+  },
+  "last_execution_fault": null,
+  "hlm_execution_status": "OK"
+}

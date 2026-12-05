@@ -1,0 +1,25 @@
+{
+  "repair": {
+    "ok": true,
+    "released": [
+      {
+        "ok": true,
+        "drawing_id": "d-6b9d95c75afa",
+        "owner": "HLM_SIM",
+        "price": "0.04557"
+      }
+    ],
+    "blocked": [],
+    "operator": "hlm_live_real_state",
+    "actual_exchange_writes": 0
+  },
+  "drawing": {
+    "drawing_id": "d-6b9d95c75afa",
+    "owner": "HLM_SIM",
+    "execution_status": "DRAFT",
+    "hlm_exchange_order_id": null,
+    "hlm_exchange_trigger_price": null,
+    "price": 0.04557
+  },
+  "limit_price": null
+}
