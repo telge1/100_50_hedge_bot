@@ -1,0 +1,68 @@
+........................................................................ [ 40%]
+.........................................................F.............. [ 80%]
+...................................                                      [100%]
+=================================== FAILURES ===================================
+___________ test_partial_tp_active_blocks_hedge_close_25_exchange_cr ___________
+
+p1hfle_env = {'drawing_id': 'd-93ac81ba9b61', 'exec_root': PosixPath('/tmp/pytest-of-telgenbuescher/pytest-1325/test_partial_tp_act...p_active_blocks_0/live_preview'), 'ws': <research_charts.workspace_session.ResearchWorkspace object at 0x7599f4563530>}
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7599f45600e0>
+
+    def test_partial_tp_active_blocks_hedge_close_25_exchange_cr(p1hfle_env, monkeypatch):
+        monkeypatch.setenv("HLM_LIVE_USER_REAL_ARMED", "1")
+        monkeypatch.setenv("HLM_LIVE_REAL_WRITES", "1")
+        ws = p1hfle_env["ws"]
+        dc = ws._trp["make_hline"](symbol="DOGEUSDT", price=float("0.05530"), created_on_timeframe="5m")
+        ws.drawings.add_drawing(dc)
+        ws.persist_drawings()
+        assign_hedge_action(ws, drawing_id=dc.drawing_id, hedge_action="hedge_close_25", trigger_direction="up")
+        ws.persist_drawings()
+        prep = live_prepare(ws, {"symbol": "DOGEUSDT", "planned_long_qty": "150"})
+        sid = prep["preview"]["live_setup_id"]
+        close_line = next(
+            ln for ln in prep["preview"]["action_lines"] if ln.get("hedge_action") == "hedge_close_25"
+        )
+        save_real_session(
+            {
+                "symbol": "DOGEUSDT",
+                "live_setup_id": sid,
+                "real_session_active": True,
+                "hedge_lifecycle_p1hfg": {"tp_ack": True, "tp_state": "TP_ACTIVE"},
+                "order_map": {close_line["live_line_ref"]: {"order_id": "o-close", "order_link_id": "lnk"}},
+            },
+            root=p1hfle_env["exec_root"],
+        )
+        sess = HlmLiveRealSession.open("DOGEUSDT", sid, preview_root=p1hfle_env["preview_root"])
+        out = sess.execute_hedge_line_cr(
+            line_ref=close_line["live_line_ref"],
+            sim_drawing_id=close_line["sim_drawing_id"],
+            new_trigger="0.05530",
+        )
+        assert out.get("blocked") is True
+>       assert out.get("reason") == "real_partial_tp_amend_blocked_no_safe_path"
+E       AssertionError: assert 'partial_tp_n...mend_required' == 'real_partial..._no_safe_path'
+E         
+E         - real_partial_tp_amend_blocked_no_safe_path
+E         + partial_tp_native_amend_required
+
+research_charts/tests/test_hlm_p1hfle_dynamic_hedge_assign_sync_v1.py:170: AssertionError
+=============================== warnings summary ===============================
+research_charts/tests/test_hlm_p1hegf_entry_cancel_lifecycle_v1.py:397
+  /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/tests/test_hlm_p1hegf_entry_cancel_lifecycle_v1.py:397: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(180)
+
+research_charts/tests/test_hlm_prepared_line_price_sync_v1.py:97
+  /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/tests/test_hlm_prepared_line_price_sync_v1.py:97: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(240)
+
+research_charts/tests/test_hlm_cols_v1_simple_verification_v1.py:17
+  /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/tests/test_hlm_cols_v1_simple_verification_v1.py:17: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(240)
+
+research_charts/tests/test_hlm_simple_trading_panel_v1.py:17
+  /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/tests/test_hlm_simple_trading_panel_v1.py:17: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(240)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED research_charts/tests/test_hlm_p1hfle_dynamic_hedge_assign_sync_v1.py::test_partial_tp_active_blocks_hedge_close_25_exchange_cr
+1 failed, 178 passed, 8 deselected, 4 warnings in 14.51s

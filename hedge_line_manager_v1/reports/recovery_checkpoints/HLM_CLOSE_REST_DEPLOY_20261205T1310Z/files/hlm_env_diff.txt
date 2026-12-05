@@ -1,0 +1,4 @@
+(no pre_restart_hlm_env snapshot — diff from partial TP activation baseline)
+
++HLM_CLOSE_REST_EXECUTION_ENABLED=1
++HLM_CLOSE_REST_NATIVE_AMEND=1
