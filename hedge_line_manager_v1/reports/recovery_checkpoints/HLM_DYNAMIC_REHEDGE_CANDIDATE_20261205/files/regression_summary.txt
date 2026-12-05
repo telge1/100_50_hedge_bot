@@ -1,1 +1,7 @@
 env: ‘../.venv/bin/python’: No such file or directory
+...........                                                              [100%]
+11 passed in 0.10s
+--- full bundle tail ---
+FAILED research_charts/tests/test_hlm_p1hegf_entry_cancel_lifecycle_v1.py::test_g_three_entry_cancel_cycles_without_manual_cleanup
+FAILED research_charts/tests/test_hlm_p1hegl_create_fast_path_e2e_v1.py::test_three_cycle_start_fast_path
+6 failed, 195 passed, 8 deselected, 4 warnings in 14.92s
