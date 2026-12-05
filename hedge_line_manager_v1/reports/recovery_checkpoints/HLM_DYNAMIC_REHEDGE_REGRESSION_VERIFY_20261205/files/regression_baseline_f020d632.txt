@@ -1,0 +1,252 @@
+=== HLM regression bundle: baseline-close-rest-f020d632 ===
+ROOT=/tmp/hlm-regression-wt-baseline
+HEAD=f020d632f72ac5290c1551522610556d494ca267
+DATE=2026-12-05T16:09Z
+ENV: unset HLM_HEDGE_EXECUTION_ENABLED HLM_PARTIAL_TP_NATIVE_AMEND HLM_CLOSE_REST_* HLM_REHEDGE_*
+HLM_AUDIT_READ_ONLY=1 HLM_FORBID_LIVE_EXCHANGE_WRITES=1
+---
+......................................................FFF.FF.......F.... [ 37%]
+........................................................................ [ 75%]
+......................F.......................                           [100%]
+=================================== FAILURES ===================================
+________________ test_b_real_line_cancel_single_exchange_write _________________
+
+p1hegf_env = {'om': <test_hlm_p1hegf_entry_cancel_lifecycle_v1._LifecycleFakeOM object at 0x7b214d031ca0>, 'paths': {'audit': Posix..., 'setup': 'hlm-dogeusdt-p1hegf', 'ws': <research_charts.workspace_session.ResearchWorkspace object at 0x7b214d031640>}
+
+    def test_b_real_line_cancel_single_exchange_write(p1hegf_env):
+        ws, om = p1hegf_env["ws"], p1hegf_env["om"]
+        st = _real_start(ws, om)
+>       assert st.get("pending_entry_session_active") or st.get("real_session_active")
+E       AssertionError: assert (None or None)
+E        +  where None = <built-in method get of dict object at 0x7b214cbcc2c0>('pending_entry_session_active')
+E        +    where <built-in method get of dict object at 0x7b214cbcc2c0> = {'action': 'start_real_trading', 'actual_exchange_writes': 0, 'blocked': True, 'exchange_writes': 0, ...}.get
+E        +  and   None = <built-in method get of dict object at 0x7b214cbcc2c0>('real_session_active')
+E        +    where <built-in method get of dict object at 0x7b214cbcc2c0> = {'action': 'start_real_trading', 'actual_exchange_writes': 0, 'blocked': True, 'exchange_writes': 0, ...}.get
+
+research_charts/tests/test_hlm_p1hegf_entry_cancel_lifecycle_v1.py:283: AssertionError
+------------------------------ Captured log call -------------------------------
+ERROR    fixed_cycle_hedge_bot.order_manager:order_manager.py:164 Bybit GET /v5/account/wallet-balance exception
+Traceback (most recent call last):
+  File "/tmp/hlm-regression-wt-baseline/fixed_cycle_hedge_bot/order_manager.py", line 150, in _get
+    resp = self._session.get(url, headers=headers, params=params, timeout=timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/.venv/lib/python3.12/site-packages/requests/sessions.py", line 602, in get
+    return self.request("GET", url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/hlm-regression-wt-baseline/dashboard/research_charts/hlm_test_bybit_network_guard_v1.py", line 38, in _guarded_request
+    raise HlmTestBybitNetworkLeakBlocked(
+research_charts.hlm_test_bybit_network_guard_v1.HlmTestBybitNetworkLeakBlocked: pytest blocked live Bybit HTTP GET https://api.bybit.com/v5/account/wallet-balance (patch fake OM loaders; set HLM_TEST_ALLOW_REAL_BYBIT_NETWORK=1 only for explicit net tests)
+_______________ test_c_external_cancel_reconcile_clears_overlay ________________
+
+p1hegf_env = {'om': <test_hlm_p1hegf_entry_cancel_lifecycle_v1._LifecycleFakeOM object at 0x7b2146821160>, 'paths': {'audit': Posix..., 'setup': 'hlm-dogeusdt-p1hegf', 'ws': <research_charts.workspace_session.ResearchWorkspace object at 0x7b214c0ffa70>}
+
+    def test_c_external_cancel_reconcile_clears_overlay(p1hegf_env):
+        ws, om = p1hegf_env["ws"], p1hegf_env["om"]
+        _real_start(ws, om)
+>       assert om._open
+E       assert []
+E        +  where [] = <test_hlm_p1hegf_entry_cancel_lifecycle_v1._LifecycleFakeOM object at 0x7b2146821160>._open
+
+research_charts/tests/test_hlm_p1hegf_entry_cancel_lifecycle_v1.py:302: AssertionError
+_________________ test_d_sim_reset_does_not_cancel_real_order __________________
+
+p1hegf_env = {'om': <test_hlm_p1hegf_entry_cancel_lifecycle_v1._LifecycleFakeOM object at 0x7b2146822f30>, 'paths': {'audit': Posix..., 'setup': 'hlm-dogeusdt-p1hegf', 'ws': <research_charts.workspace_session.ResearchWorkspace object at 0x7b2146823dd0>}
+
+    def test_d_sim_reset_does_not_cancel_real_order(p1hegf_env):
+        ws, om = p1hegf_env["ws"], p1hegf_env["om"]
+        _real_start(ws, om)
+        cancels_before = om.stats["cancel"]
+        out = sim_reset(ws, "DOGEUSDT", confirmed=True)
+        assert out.get("ok") is True
+        assert om.stats["cancel"] == cancels_before
+>       assert len(om._open) == 1
+E       assert 0 == 1
+E        +  where 0 = len([])
+E        +    where [] = <test_hlm_p1hegf_entry_cancel_lifecycle_v1._LifecycleFakeOM object at 0x7b2146822f30>._open
+
+research_charts/tests/test_hlm_p1hegf_entry_cancel_lifecycle_v1.py:319: AssertionError
+________________ test_f_unknown_cancel_still_blocks_fresh_start ________________
+
+p1hegf_env = {'om': <test_hlm_p1hegf_entry_cancel_lifecycle_v1._LifecycleFakeOM object at 0x7b2146821e50>, 'paths': {'audit': Posix..., 'setup': 'hlm-dogeusdt-p1hegf', 'ws': <research_charts.workspace_session.ResearchWorkspace object at 0x7b214cdfdd60>}
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7b214ce32180>
+
+    def test_f_unknown_cancel_still_blocks_fresh_start(p1hegf_env, monkeypatch):
+        ws, om = p1hegf_env["ws"], p1hegf_env["om"]
+        start = _real_start(ws, om)
+        sid = start.get("live_setup_id") or f"{p1hegf_env['setup']}-live"
+        before_doc = load_real_session("DOGEUSDT", sid) or {}
+    
+        import research_charts.hlm_live_real_execution_v1 as ex_mod
+    
+        def _blocked_terminal_cancel(self, **kwargs):
+            return {
+                "ok": True,
+                "cancel_ack": True,
+                "terminal_confirmed": False,
+                "terminal": {"terminal_confirmed": False, "status": "Ambiguous", "reason": "timeout_no_terminal_proof"},
+                "actual_exchange_writes": 1,
+            }
+    
+        monkeypatch.setattr(ex_mod.HlmLiveRealExecutor, "cancel_setup_order", _blocked_terminal_cancel)
+        sess = HlmLiveRealSession.open("DOGEUSDT", sid, preview_root=p1hegf_env["paths"]["preview"])
+        out = sess.cancel_line_order(live_line_ref=LIVE_ENTRY_REF)
+        assert not out.get("terminal_confirmed")
+        doc = load_real_session("DOGEUSDT", sid) or {}
+>       assert LIVE_ENTRY_REF in (doc.get("order_map") or {})
+E       AssertionError: assert 'live-entry' in ((None or {}))
+E        +  where None = <built-in method get of dict object at 0x7b214681a680>('order_map')
+E        +    where <built-in method get of dict object at 0x7b214681a680> = {}.get
+
+research_charts/tests/test_hlm_p1hegf_entry_cancel_lifecycle_v1.py:359: AssertionError
+___________ test_g_three_entry_cancel_cycles_without_manual_cleanup ____________
+
+p1hegf_env = {'om': <test_hlm_p1hegf_entry_cancel_lifecycle_v1._LifecycleFakeOM object at 0x7b2146822b40>, 'paths': {'audit': Posix..., 'setup': 'hlm-dogeusdt-p1hegf', 'ws': <research_charts.workspace_session.ResearchWorkspace object at 0x7b2146820320>}
+
+    def test_g_three_entry_cancel_cycles_without_manual_cleanup(p1hegf_env):
+        ws, om = p1hegf_env["ws"], p1hegf_env["om"]
+        sid = f"{p1hegf_env['setup']}-live"
+        for cycle in range(3):
+            om._open.clear()
+            om._history.clear()
+            om.stats = {"place_limit": 0, "cancel": 0, "amend": 0}
+            _real_start(ws, om, reset_stats=False)
+>           assert om.stats["place_limit"] == 1
+E           assert 0 == 1
+
+research_charts/tests/test_hlm_p1hegf_entry_cancel_lifecycle_v1.py:373: AssertionError
+_______________________ test_three_cycle_start_fast_path _______________________
+
+p1hegl_env = {'om': <test_hlm_p1hegl_create_fast_path_e2e_v1._GlFakeOM object at 0x7b2146867e30>, 'ws': <research_charts.workspace_session.ResearchWorkspace object at 0x7b21468658b0>}
+
+    def test_three_cycle_start_fast_path(p1hegl_env):
+        ws, om = p1hegl_env["ws"], p1hegl_env["om"]
+        sym = "DOGEUSDT"
+        timings: list[float] = []
+    
+        for cycle in range(3):
+            om._open.clear()
+            sim_prepare_entry(
+                ws,
+                {"symbol": sym, "qty": "200", "order_type": "Limit", "limit_price": "0.05459"},
+            )
+            live_prepare(
+                ws,
+                {
+                    "symbol": sym,
+                    "planned_long_qty": "200",
+                    "entry_type": "Limit",
+                    "limit_price": "0.05459",
+                    "readiness_variant": "A",
+                },
+            )
+            t0 = time.monotonic()
+            out = live_start(
+                {
+                    "symbol": sym,
+                    "user_confirmed_real_start": True,
+                    "user_confirmed_entry_only_no_hedge": True,
+                    "correlation_id": f"e2e-cycle-{cycle}",
+                }
+            )
+            elapsed = time.monotonic() - t0
+            timings.append(elapsed)
+>           assert out.get("pending_entry_session_active") or out.get("ok")
+E           AssertionError: assert (None or False)
+E            +  where None = <built-in method get of dict object at 0x7b214689b540>('pending_entry_session_active')
+E            +    where <built-in method get of dict object at 0x7b214689b540> = {'action': 'start_real_trading', 'actual_exchange_writes': 0, 'blocked': True, 'exchange_writes': 0, ...}.get
+E            +  and   False = <built-in method get of dict object at 0x7b214689b540>('ok')
+E            +    where <built-in method get of dict object at 0x7b214689b540> = {'action': 'start_real_trading', 'actual_exchange_writes': 0, 'blocked': True, 'exchange_writes': 0, ...}.get
+
+research_charts/tests/test_hlm_p1hegl_create_fast_path_e2e_v1.py:232: AssertionError
+____________ test_hlm_simple_trading_panel_automatic_live_sync_e2e _____________
+
+    @pytest.mark.timeout(240)
+    def test_hlm_simple_trading_panel_automatic_live_sync_e2e():
+        if not MJS.is_file():
+            pytest.skip("simple panel e2e script missing")
+        node = str(NODE) if NODE.is_file() else "node"
+        env = os.environ.copy()
+        env["HLM_AUDIT_READ_ONLY"] = "1"
+        env["HLM_FORBID_LIVE_EXCHANGE_WRITES"] = "1"
+        env["HLM_HEDGE_STOP_NATIVE_AMEND"] = "1"
+        env["HLM_SIMPLE_PANEL_E2E_PORT"] = os.environ.get("HLM_SIMPLE_PANEL_E2E_PORT", "3211")
+        proc = subprocess.run(
+            [node, str(MJS)],
+            cwd=str(REPO),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=220,
+        )
+        if proc.returncode != 0:
+            sys.stderr.write(proc.stdout)
+            sys.stderr.write(proc.stderr)
+>       assert proc.returncode == 0, (proc.stderr or proc.stdout)[-3000:]
+E       AssertionError: node:internal/modules/esm/resolve:857
+E           throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(base), null);
+E                 ^
+E         
+E         Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'playwright' imported from /tmp/hlm-regression-wt-baseline/hedge_line_manager_v1/tools/hlm_simple_trading_panel_browser_e2e.mjs
+E             at packageResolve (node:internal/modules/esm/resolve:857:9)
+E             at moduleResolve (node:internal/modules/esm/resolve:926:18)
+E             at defaultResolve (node:internal/modules/esm/resolve:1056:11)
+E             at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:654:12)
+E             at #cachedDefaultResolve (node:internal/modules/esm/loader:603:25)
+E             at ModuleLoader.resolve (node:internal/modules/esm/loader:586:38)
+E             at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:242:38)
+E             at ModuleJob._link (node:internal/modules/esm/module_job:135:49) {
+E           code: 'ERR_MODULE_NOT_FOUND'
+E         }
+E         
+E         Node.js v22.12.0
+E         
+E       assert 1 == 0
+E        +  where 1 = CompletedProcess(args=['/home/telgenbuescher/.nvm/versions/node/v22.12.0/bin/node', '/tmp/hlm-regression-wt-baseline/h...uleJob._link (node:internal/modules/esm/module_job:135:49) {\n  code: 'ERR_MODULE_NOT_FOUND'\n}\n\nNode.js v22.12.0\n").returncode
+
+research_charts/tests/test_hlm_simple_trading_panel_v1.py:38: AssertionError
+----------------------------- Captured stderr call -----------------------------
+node:internal/modules/esm/resolve:857
+  throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(base), null);
+        ^
+
+Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'playwright' imported from /tmp/hlm-regression-wt-baseline/hedge_line_manager_v1/tools/hlm_simple_trading_panel_browser_e2e.mjs
+    at packageResolve (node:internal/modules/esm/resolve:857:9)
+    at moduleResolve (node:internal/modules/esm/resolve:926:18)
+    at defaultResolve (node:internal/modules/esm/resolve:1056:11)
+    at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:654:12)
+    at #cachedDefaultResolve (node:internal/modules/esm/loader:603:25)
+    at ModuleLoader.resolve (node:internal/modules/esm/loader:586:38)
+    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:242:38)
+    at ModuleJob._link (node:internal/modules/esm/module_job:135:49) {
+  code: 'ERR_MODULE_NOT_FOUND'
+}
+
+Node.js v22.12.0
+=============================== warnings summary ===============================
+research_charts/tests/test_hlm_p1hegf_entry_cancel_lifecycle_v1.py:397
+  /tmp/hlm-regression-wt-baseline/dashboard/research_charts/tests/test_hlm_p1hegf_entry_cancel_lifecycle_v1.py:397: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(180)
+
+research_charts/tests/test_hlm_prepared_line_price_sync_v1.py:97
+  /tmp/hlm-regression-wt-baseline/dashboard/research_charts/tests/test_hlm_prepared_line_price_sync_v1.py:97: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(240)
+
+research_charts/tests/test_hlm_cols_v1_simple_verification_v1.py:17
+  /tmp/hlm-regression-wt-baseline/dashboard/research_charts/tests/test_hlm_cols_v1_simple_verification_v1.py:17: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(240)
+
+research_charts/tests/test_hlm_simple_trading_panel_v1.py:17
+  /tmp/hlm-regression-wt-baseline/dashboard/research_charts/tests/test_hlm_simple_trading_panel_v1.py:17: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(240)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED research_charts/tests/test_hlm_p1hegf_entry_cancel_lifecycle_v1.py::test_b_real_line_cancel_single_exchange_write
+FAILED research_charts/tests/test_hlm_p1hegf_entry_cancel_lifecycle_v1.py::test_c_external_cancel_reconcile_clears_overlay
+FAILED research_charts/tests/test_hlm_p1hegf_entry_cancel_lifecycle_v1.py::test_d_sim_reset_does_not_cancel_real_order
+FAILED research_charts/tests/test_hlm_p1hegf_entry_cancel_lifecycle_v1.py::test_f_unknown_cancel_still_blocks_fresh_start
+FAILED research_charts/tests/test_hlm_p1hegf_entry_cancel_lifecycle_v1.py::test_g_three_entry_cancel_cycles_without_manual_cleanup
+FAILED research_charts/tests/test_hlm_p1hegl_create_fast_path_e2e_v1.py::test_three_cycle_start_fast_path
+FAILED research_charts/tests/test_hlm_simple_trading_panel_v1.py::test_hlm_simple_trading_panel_automatic_live_sync_e2e
+7 failed, 183 passed, 8 deselected, 4 warnings in 6.56s
+exit_code=1

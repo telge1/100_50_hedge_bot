@@ -1,0 +1,97 @@
+=== HLM regression bundle: baseline_f020d632_test_stub_parity ===
+ROOT=/tmp/hlm-regression-wt-baseline
+HEAD=f020d632f72ac5290c1551522610556d494ca267
+DATE=2026-12-05T16:11Z
+ENV: unset HLM_HEDGE_EXECUTION_ENABLED HLM_PARTIAL_TP_NATIVE_AMEND HLM_CLOSE_REST_* HLM_REHEDGE_*
+HLM_AUDIT_READ_ONLY=1 HLM_FORBID_LIVE_EXCHANGE_WRITES=1
+---
+........................................................................ [ 37%]
+........................................................................ [ 75%]
+......................F.......................                           [100%]
+=================================== FAILURES ===================================
+____________ test_hlm_simple_trading_panel_automatic_live_sync_e2e _____________
+
+    @pytest.mark.timeout(240)
+    def test_hlm_simple_trading_panel_automatic_live_sync_e2e():
+        if not MJS.is_file():
+            pytest.skip("simple panel e2e script missing")
+        node = str(NODE) if NODE.is_file() else "node"
+        env = os.environ.copy()
+        env["HLM_AUDIT_READ_ONLY"] = "1"
+        env["HLM_FORBID_LIVE_EXCHANGE_WRITES"] = "1"
+        env["HLM_HEDGE_STOP_NATIVE_AMEND"] = "1"
+        env["HLM_SIMPLE_PANEL_E2E_PORT"] = os.environ.get("HLM_SIMPLE_PANEL_E2E_PORT", "3211")
+        proc = subprocess.run(
+            [node, str(MJS)],
+            cwd=str(REPO),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=220,
+        )
+        if proc.returncode != 0:
+            sys.stderr.write(proc.stdout)
+            sys.stderr.write(proc.stderr)
+>       assert proc.returncode == 0, (proc.stderr or proc.stdout)[-3000:]
+E       AssertionError: node:internal/modules/esm/resolve:857
+E           throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(base), null);
+E                 ^
+E         
+E         Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'playwright' imported from /tmp/hlm-regression-wt-baseline/hedge_line_manager_v1/tools/hlm_simple_trading_panel_browser_e2e.mjs
+E             at packageResolve (node:internal/modules/esm/resolve:857:9)
+E             at moduleResolve (node:internal/modules/esm/resolve:926:18)
+E             at defaultResolve (node:internal/modules/esm/resolve:1056:11)
+E             at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:654:12)
+E             at #cachedDefaultResolve (node:internal/modules/esm/loader:603:25)
+E             at ModuleLoader.resolve (node:internal/modules/esm/loader:586:38)
+E             at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:242:38)
+E             at ModuleJob._link (node:internal/modules/esm/module_job:135:49) {
+E           code: 'ERR_MODULE_NOT_FOUND'
+E         }
+E         
+E         Node.js v22.12.0
+E         
+E       assert 1 == 0
+E        +  where 1 = CompletedProcess(args=['/home/telgenbuescher/.nvm/versions/node/v22.12.0/bin/node', '/tmp/hlm-regression-wt-baseline/h...uleJob._link (node:internal/modules/esm/module_job:135:49) {\n  code: 'ERR_MODULE_NOT_FOUND'\n}\n\nNode.js v22.12.0\n").returncode
+
+research_charts/tests/test_hlm_simple_trading_panel_v1.py:38: AssertionError
+----------------------------- Captured stderr call -----------------------------
+node:internal/modules/esm/resolve:857
+  throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(base), null);
+        ^
+
+Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'playwright' imported from /tmp/hlm-regression-wt-baseline/hedge_line_manager_v1/tools/hlm_simple_trading_panel_browser_e2e.mjs
+    at packageResolve (node:internal/modules/esm/resolve:857:9)
+    at moduleResolve (node:internal/modules/esm/resolve:926:18)
+    at defaultResolve (node:internal/modules/esm/resolve:1056:11)
+    at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:654:12)
+    at #cachedDefaultResolve (node:internal/modules/esm/loader:603:25)
+    at ModuleLoader.resolve (node:internal/modules/esm/loader:586:38)
+    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:242:38)
+    at ModuleJob._link (node:internal/modules/esm/module_job:135:49) {
+  code: 'ERR_MODULE_NOT_FOUND'
+}
+
+Node.js v22.12.0
+=============================== warnings summary ===============================
+research_charts/tests/test_hlm_p1hegf_entry_cancel_lifecycle_v1.py:425
+  /tmp/hlm-regression-wt-baseline/dashboard/research_charts/tests/test_hlm_p1hegf_entry_cancel_lifecycle_v1.py:425: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(180)
+
+research_charts/tests/test_hlm_prepared_line_price_sync_v1.py:97
+  /tmp/hlm-regression-wt-baseline/dashboard/research_charts/tests/test_hlm_prepared_line_price_sync_v1.py:97: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(240)
+
+research_charts/tests/test_hlm_cols_v1_simple_verification_v1.py:17
+  /tmp/hlm-regression-wt-baseline/dashboard/research_charts/tests/test_hlm_cols_v1_simple_verification_v1.py:17: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(240)
+
+research_charts/tests/test_hlm_simple_trading_panel_v1.py:17
+  /tmp/hlm-regression-wt-baseline/dashboard/research_charts/tests/test_hlm_simple_trading_panel_v1.py:17: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(240)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED research_charts/tests/test_hlm_simple_trading_panel_v1.py::test_hlm_simple_trading_panel_automatic_live_sync_e2e
+1 failed, 189 passed, 8 deselected, 4 warnings in 5.87s
+exit_code=1

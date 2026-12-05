@@ -108,9 +108,24 @@ class _GlFakeOM(BybitOrderManager):
         return []
 
 
+def _stub_wallet_balance(account_type: str = "UNIFIED") -> dict:
+    return {
+        "ok": True,
+        "result": {
+            "list": [
+                {
+                    "coin": [{"coin": "USDT", "availableBalance": "100000"}],
+                    "totalAvailableBalance": "100000",
+                }
+            ]
+        },
+    }
+
+
 def _patch_exchange(monkeypatch, om: _GlFakeOM) -> None:
     monkeypatch.setenv("HLM_TEST_ALLOW_EXCHANGE_MOCK", "1")
     import research_charts.hlm_bybit_readonly_v1 as ro
+    import research_charts.hlm_live_preflight_v1 as pf
     import research_charts.hlm_canonical_order_manager_v1 as cam
 
     loader = lambda **kwargs: om  # noqa: E731
@@ -143,6 +158,19 @@ def _patch_exchange(monkeypatch, om: _GlFakeOM) -> None:
         ro,
         "fetch_positions",
         lambda symbol: {"ok": True, "long": [], "short": []},
+    )
+    monkeypatch.setattr(ro, "fetch_wallet_balance", _stub_wallet_balance)
+    monkeypatch.setattr(pf, "fetch_wallet_balance", _stub_wallet_balance)
+
+    def _stub_private_read() -> dict:
+        return {"private_read_enabled": True, "order_execution_disabled": True}
+
+    monkeypatch.setattr(ro, "private_read_status", _stub_private_read)
+    monkeypatch.setattr(pf, "private_read_status", _stub_private_read)
+    monkeypatch.setattr(
+        pf,
+        "fetch_linear_last_price_public",
+        lambda _sym: Decimal("0.05500"),
     )
 
 
