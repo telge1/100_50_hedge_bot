@@ -249,7 +249,7 @@
                 <div class="hlm-manager-head" id="hlmPanelDragHandle">
                     <div class="hlm-head-row hlm-head-title">
                         <span class="hlm-shield" aria-hidden="true">🛡</span>
-                        <span class="hlm-manager-title">Hedge Manager</span>
+                        <span class="hlm-manager-title">HLM Trading</span>
                         <div class="hlm-manager-actions">
                             <button type="button" class="trp-text-btn hlm-icon-btn" id="hlmPanelMinimize" title="Minimieren">−</button>
                             <button type="button" class="trp-text-btn hlm-icon-btn" id="hlmPanelClose" title="Schließen">×</button>
@@ -258,31 +258,89 @@
                     <div class="hlm-head-row hlm-head-meta">
                         <span id="hlmPanelSymbol" class="hlm-head-symbol">—</span>
                         <span id="hlmPanelMode" class="hlm-badge">DRAFT</span>
-                        <span class="hlm-preview-chip" title="Keine Orderausführung">PREVIEW</span>
-                        <span id="hlmDataSourceChip" class="hlm-sim-chip" hidden title="Simulierte Positionsdaten">SIMULATION</span>
+                        <span id="hlmTradingStatus" class="hlm-trading-status-chip">Vorbereitung</span>
                     </div>
                 </div>
                 <div class="hlm-manager-body hlm-scroll" id="hlmPanelBody">
+                    <div class="hlm-trading-core" id="hlmTradingCore">
+                    <div class="hlm-positions-row">
+                        <div class="hlm-pos-card">
+                            <span class="hlm-pos-label">LONG</span>
+                            <div class="hlm-pos-grid">
+                                <span>Menge</span><span id="hlmLongSize">—</span>
+                                <span>Entry</span><span id="hlmLongEntry">—</span>
+                                <span>P&amp;L</span><span id="hlmLongPnl" class="hlm-pnl-val">—</span>
+                            </div>
+                        </div>
+                        <div class="hlm-pos-card">
+                            <span class="hlm-pos-label">SHORT</span>
+                            <div class="hlm-pos-grid">
+                                <span>Menge</span><span id="hlmShortSize">—</span>
+                                <span>Entry</span><span id="hlmShortEntry">—</span>
+                                <span>P&amp;L</span><span id="hlmShortPnl" class="hlm-pnl-val">—</span>
+                            </div>
+                        </motion.div>
+                    </div>
+                    <section class="hlm-section hlm-trade-entry-section">
+                        <h3>Entry</h3>
+                        <div class="hlm-pnl-grid hlm-trade-entry-grid">
+                            <span>Typ</span>
+                            <select id="hlmTradeEntryType" class="hlm-sim-select" aria-label="Entry Typ">
+                                <option value="Market">Market</option>
+                                <option value="Limit">Limit</option>
+                            </select>
+                            <span>Menge (Coin)</span>
+                            <input type="text" id="hlmTradeQty" class="hlm-sim-input" inputmode="decimal" placeholder="400" aria-label="Entry Menge" />
+                            <span id="hlmTradeLimitLabel">Limit-Preis</span>
+                            <input type="text" id="hlmTradeLimitPrice" class="hlm-sim-input" inputmode="decimal" placeholder="0.04600" aria-label="Limit Preis" />
+                        </div>
+                    </section>
+                    <section class="hlm-section hlm-hedge-order-cards">
+                        <div class="hlm-hedge-order-card hlm-hedge-open-card">
+                            <span class="hlm-hedge-order-label">Hedge Open 50%</span>
+                            <div id="hlmHedgeOpenPx" class="hlm-hedge-order-price">—</div>
+                            <div class="hlm-hedge-order-meta">
+                                <span>Menge</span><span id="hlmHedgeOpenQty">—</span>
+                                <span>Status</span><span id="hlmHedgeOpenSt">—</span>
+                            </div>
+                        </div>
+                        <div class="hlm-hedge-order-card hlm-hedge-tp-card">
+                            <span class="hlm-hedge-order-label">Hedge TP 25%</span>
+                            <div id="hlmHedgeTpPx" class="hlm-hedge-order-price">—</div>
+                            <div class="hlm-hedge-order-meta">
+                                <span>Menge</span><span id="hlmHedgeTpQty">—</span>
+                                <span>Status</span><span id="hlmHedgeTpSt">—</span>
+                            </div>
+                        </div>
+                    </section>
+                    <section class="hlm-section hlm-trade-result-section">
+                        <h3>Ergebnis</h3>
+                        <div class="hlm-pnl-grid">
+                            <span>Combined BE</span><span id="hlmBreakEven" class="hlm-pnl-val hlm-be-val">—</span>
+                            <span>Netto P&amp;L (Mark)</span><span id="hlmTotalPnl" class="hlm-pnl-val">—</span>
+                        </motion.div>
+                    </section>
+                    <section class="hlm-section hlm-trade-ops-section">
+                        <h3>Bedienung</h3>
+                        <div class="hlm-sync-row">
+                            <span>Sync</span>
+                            <span id="hlmSyncStatus" class="hlm-sync-status hlm-sync-ok">Synchronisiert</span>
+                        </div>
+                        <p id="hlmSyncDetail" class="hlm-muted hlm-sync-detail" hidden></p>
+                        <p id="hlmOpsBlockers" class="hlm-muted hlm-ops-blockers">—</p>
+                        <div class="hlm-quick-grid hlm-trade-actions">
+                            <button type="button" id="hlmLiveStartBtn" disabled title="Setup muss gültig sein">START REAL TRADING 🔒</button>
+                            <button type="button" id="hlmRealCancelEntryBtn" class="hlm-sim-danger" hidden disabled>REAL Entry stornieren</button>
+                        </div>
+                    </section>
+                    </div>
+                    <details class="hlm-diagnostics" id="hlmDiagnostics">
+                        <summary>Details &amp; Diagnose</summary>
                     <div class="hlm-snapshot-meta" id="hlmSnapshotMeta">
                         <span>Bias</span><span id="hlmBias">—</span>
                         <span>Mark</span><span id="hlmMarkPrice">—</span>
                         <span>Snapshot</span><span id="hlmSnapshotStatus">—</span>
-                    </div>
-                    <div class="hlm-positions-row">
-                        <div class="hlm-pos-card">
-                            <span class="hlm-pos-label">LONG POSITION</span>
-                            <div class="hlm-pos-grid">
-                                <span>Größe</span><span id="hlmLongSize">—</span>
-                                <span>Ø Entry</span><span id="hlmLongEntry">—</span>
-                            </div>
-                        </div>
-                        <div class="hlm-pos-card">
-                            <span class="hlm-pos-label">SHORT HEDGE</span>
-                            <div class="hlm-pos-grid">
-                                <span>Größe</span><span id="hlmShortSize">—</span>
-                                <span>Ø Entry</span><span id="hlmShortEntry">—</span>
-                            </div>
-                        </div>
+                        <span id="hlmDataSourceChip" class="hlm-sim-chip" hidden title="Simulierte Positionsdaten">SIMULATION</span>
                     </div>
                     <div class="hlm-hedge-meter">
                         <div class="hlm-hedge-meter-head">
@@ -297,7 +355,6 @@
                     <section class="hlm-section hlm-pnl-section hlm-exit-levels-section">
                         <h3>Exit-Level &amp; Break-Even</h3>
                         <div class="hlm-pnl-grid hlm-exit-grid">
-                            <span>Combined BE</span><span id="hlmBreakEven" class="hlm-pnl-val hlm-be-val">—</span>
                             <span>Long TP</span><span id="hlmLongTpPrice" class="hlm-pnl-val">—</span>
                             <span>Long TP Δ BE</span><span id="hlmLongTpPct" class="hlm-pnl-val">—</span>
                             <span>Short SL</span><span id="hlmShortSlPrice" class="hlm-pnl-val">—</span>
@@ -328,10 +385,7 @@
                     <section class="hlm-section hlm-pnl-section hlm-mark-pnl-compact">
                         <h3>Aktueller P&amp;L (Mark)</h3>
                         <div class="hlm-pnl-grid hlm-mark-grid">
-                            <span>Long</span><span id="hlmLongPnl" class="hlm-pnl-val">—</span>
-                            <span>Short</span><span id="hlmShortPnl" class="hlm-pnl-val">—</span>
-                            <span>Netto</span><span id="hlmTotalPnl" class="hlm-pnl-val">—</span>
-                            <span>Hedge</span><span id="hlmHedgePnl" class="hlm-pnl-val">—</span>
+                            <span>Hedge realized</span><span id="hlmHedgePnl" class="hlm-pnl-val">—</span>
                             <span class="hlm-muted hlm-span-2">Geb. bisher / BE-Exit (kompakt)</span>
                             <span id="hlmFeesPaid" class="hlm-pnl-val">—</span>
                             <span id="hlmFeesExit" class="hlm-pnl-val">—</span>
@@ -379,11 +433,9 @@
                             ACHTUNG: Keine automatische Hedge-Absicherung konfiguriert. START nur nach persönlicher Bestätigung.
                         </p>
                         <div class="hlm-quick-grid hlm-sim-actions">
-                            <button type="button" id="hlmLivePrepareBtn">LIVE-Setup übernehmen</button>
-                            <button type="button" id="hlmLiveValidateBtn">LIVE-Setup prüfen</button>
+                            <button type="button" id="hlmLivePrepareBtn" hidden aria-hidden="true">LIVE-Setup übernehmen</button>
+                            <button type="button" id="hlmLiveValidateBtn" hidden aria-hidden="true">LIVE-Setup prüfen</button>
                             <button type="button" id="hlmLiveDiscardBtn" class="hlm-sim-danger">Preview verwerfen</button>
-                            <button type="button" id="hlmLiveStartBtn" disabled title="REAL gesperrt — HLM_LIVE_USER_REAL_ARMED + HLM_LIVE_REAL_WRITES">START REAL TRADING 🔒</button>
-                            <button type="button" id="hlmRealCancelEntryBtn" class="hlm-sim-danger" hidden disabled>REAL Entry stornieren</button>
                         </div>
                         <ul id="hlmLiveOrderPlan" class="hlm-lines-list"></ul>
                         <div class="hlm-live-mock-panel" id="hlmLiveMockPanel" hidden>
@@ -400,15 +452,7 @@
                         <h3>Aktionslinien</h3>
                         <ul id="hlmLinesList" class="hlm-lines-list"></ul>
                     </section>
-                    <section class="hlm-section hlm-quick-preview" aria-disabled="true">
-                        <h3>Schnellaktionen</h3>
-                        <div class="hlm-quick-grid">
-                            <button type="button" disabled>Close 25%</button>
-                            <button type="button" disabled>Close Rest</button>
-                            <button type="button" disabled>Re-Hedge</button>
-                            <button type="button" disabled>Close All</button>
-                        </div>
-                    </section>
+                    </details>
                 </div>
                 <button type="button" class="hlm-resize-handle" id="hlmPanelResize" title="Größe ändern" aria-label="Panelgröße ändern"></button>
             </div>
@@ -946,8 +990,8 @@
     <script src="{{ dp }}/static/js/research/mc_load_diag_v1.js?v=mc-load-p4i-v1"></script>
     <script src="{{ dp }}/static/js/research/research_orderbook_guard_v1.js?v=ob-guard-v1"></script>
     <script src="{{ dp }}/static/js/research/price_alert_chart.js?v=mc-alert-p2-v1"></script>
-    <script src="{{ dp }}/static/js/research/research_charts.js?v=hlm-three-concrete-bug-fixes-market-hedge-drag-v1"></script>
-    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-three-concrete-bug-fixes-market-hedge-drag-v1"></script>
+    <script src="{{ dp }}/static/js/research/research_charts.js?v=hlm-simple-trading-panel-automatic-live-sync-v1"></script>
+    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-simple-trading-panel-automatic-live-sync-v1"></script>
     <script src="{{ dp }}/static/js/dashboard.js"></script>
 </body>
 </html>

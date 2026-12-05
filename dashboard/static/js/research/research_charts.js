@@ -10774,6 +10774,13 @@
         if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
           await window.HlmHedgeManager.refreshRealState(sym);
         }
+        if (
+          window.HlmHedgeManager &&
+          window.HlmHedgeManager.scheduleCanonicalLiveSync &&
+          !(cr && cr.ok)
+        ) {
+          window.HlmHedgeManager.scheduleCanonicalLiveSync(sym, "preview_drag");
+        }
         return;
       }
       const revertPx =

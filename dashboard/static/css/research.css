@@ -1267,6 +1267,86 @@ body.research-multi-manual .trp-exact-origin-focus-pane {
     color: #8b93a7;
     letter-spacing: 0.06em;
 }
+.hlm-trading-status-chip {
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: #1e293b;
+    color: #cbd5e1;
+}
+.hlm-trading-core {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.hlm-trade-entry-grid {
+    margin-bottom: 4px;
+}
+.hlm-hedge-order-cards {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+.hlm-hedge-order-card {
+    border-radius: 6px;
+    padding: 6px 8px;
+    border: 1px solid #2a3348;
+}
+.hlm-hedge-open-card {
+    border-color: #b71c1c55;
+    background: rgba(183, 28, 28, 0.08);
+}
+.hlm-hedge-tp-card {
+    border-color: #e6510055;
+    background: rgba(230, 81, 0, 0.08);
+}
+.hlm-hedge-order-label {
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #9aa3b5;
+}
+.hlm-hedge-order-price {
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.2;
+    margin: 4px 0;
+    font-variant-numeric: tabular-nums;
+}
+.hlm-hedge-order-meta {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 2px 8px;
+    font-size: 10px;
+}
+.hlm-sync-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    margin-bottom: 4px;
+}
+.hlm-sync-status.hlm-sync-ok {
+    color: #4ade80;
+}
+.hlm-sync-status.hlm-sync-busy {
+    color: #fbbf24;
+}
+.hlm-sync-status.hlm-sync-err {
+    color: #f87171;
+}
+.hlm-ops-blockers {
+    font-size: 10px;
+    margin: 0 0 6px;
+    line-height: 1.35;
+}
+.hlm-diagnostics summary {
+    cursor: pointer;
+    font-size: 10px;
+    color: #8b93a7;
+    margin: 8px 0 4px;
+    user-select: none;
+}
 .hlm-positions-row {
     display: grid;
     grid-template-columns: 1fr 1fr;

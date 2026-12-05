@@ -270,6 +270,11 @@ def hlm_status(session: Any, *, symbol: str) -> dict[str, Any]:
     if setup_id:
         sid = live_setup_id_from_hedge(setup_id)
         real_sess = load_real_session(sym, sid) if sym and sid else None
+        if real_sess:
+            from .hlm_live_pending_entry_v1 import pending_entry_session_active
+
+            base["real_session_active"] = bool(real_sess.get("real_session_active"))
+            base["pending_entry_session_active"] = pending_entry_session_active(real_sess)
         if real_sess and real_sess.get("real_session_active"):
             from .hlm_live_real_status_v1 import enrich_hlm_status_from_real_session
             from .hlm_live_pending_entry_v1 import apply_real_pending_entry_to_status

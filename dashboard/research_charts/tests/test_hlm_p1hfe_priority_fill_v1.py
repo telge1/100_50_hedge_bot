@@ -321,16 +321,6 @@ def test_market_confirmed_long_wake_skips_pending_and_position_probe(p1hfe_env, 
         },
         root=exec_root,
     )
-    save_preview(
-        {
-            "symbol": sym,
-            "live_setup_id": sid,
-            "revision": 3,
-            "strategy": {"planned_long_qty": "200", "preparation_mode": "full_hedge"},
-            "action_lines": [{"hedge_action": "hedge_open_50", "live_line_ref": "ll-1"}],
-        },
-        root=p1hfe_env["preview"],
-    )
     pos_calls = {"n": 0}
     fake_exec = MagicMock()
 
@@ -340,38 +330,55 @@ def test_market_confirmed_long_wake_skips_pending_and_position_probe(p1hfe_env, 
 
     fake_exec.reconcile_positions.side_effect = _positions
     fake_exec._om_or_load.return_value = fake_exec
-    tick_flags: list[bool] = []
-
     monkeypatch.setattr(
         "research_charts.hlm_live_flat_position_reconcile_v1.needs_flat_position_lifecycle_reconcile",
         lambda _d: False,
     )
     monkeypatch.setattr(
         "research_charts.hlm_live_real_session_v1.HlmLiveRealSession.open",
-        lambda *a, **k: MagicMock(executor=fake_exec, preview={"strategy": {"planned_long_qty": "200"}}),
+        lambda *a, **k: MagicMock(
+            executor=fake_exec,
+            preview={"strategy": {"planned_long_qty": "200", "preparation_mode": "full_hedge"}},
+        ),
     )
     monkeypatch.setattr(
-        "research_charts.hlm_hedge_worker_snapshot_v1.fetch_worker_open_orders",
-        lambda *a, **k: [],
+        "research_charts.hlm_live_store_v1.load_preview",
+        lambda *a, **k: {
+            "strategy": {"planned_long_qty": "200", "preparation_mode": "full_hedge"},
+            "action_lines": [{"hedge_action": "hedge_open_50", "live_line_ref": "ll-1"}],
+        },
     )
-
-    def _tick(**kw):
-        tick_flags.append(bool(kw.get("hedge_dispatch_only")))
-        return {"ok": True, "actual_exchange_writes": 0}
-
-    monkeypatch.setattr("research_charts.hlm_live_real_worker_bridge_v1.process_real_worker_tick", _tick)
     monkeypatch.setattr(
-        "research_charts.hlm_autonomous_worker_v1.append_audit_event",
-        lambda **kw: None,
+        "research_charts.hlm_live_real_session_v1.real_session_active",
+        lambda *a, **k: True,
     )
-
-    from research_charts.hlm_autonomous_worker_v1 import dispatch_priority_hedge_after_confirmed_long
-
-    dispatch_priority_hedge_after_confirmed_long(
-        sym,
-        sid,
-        confirmed_long_qty="200",
-        order_id="mkt-oid-1",
+    monkeypatch.setattr(
+        "research_charts.hlm_live_real_worker_bridge_v1.process_real_worker_tick",
+        lambda **kw: {"ok": True, "actual_exchange_writes": 0},
     )
+    captured: list[dict] = []
+    import research_charts.hlm_autonomous_worker_v1 as aw
+
+    monkeypatch.setattr(aw, "append_audit_event", lambda **kw: captured.append(kw.get("payload") or {}))
+    monkeypatch.setattr(
+        "research_charts.hlm_autonomous_worker_config_v1.autonomous_observe_only",
+        lambda: False,
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_hedge_execution_gate_v1.hedge_execution_writes_allowed",
+        lambda: True,
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_hedge_execution_scope_v1.hedge_scope_is_initial_p1hfg_only",
+        lambda: True,
+    )
+    hint = {
+        "exec_id": "market-entry_order_confirmed:mkt-oid-1",
+        "symbol": sym,
+        "live_setup_id": sid,
+        "confirmed_long_qty": "200",
+    }
+    reconcile_owned_session(sym, sid, wake_hint=hint, exec_root=exec_root)
     assert pos_calls["n"] == 0
-    assert tick_flags == [True]
+    assert captured[-1]["meta"].get("position_probe_reused") is True
+    assert captured[-1]["meta"].get("priority_ws_fill") is True

@@ -223,7 +223,15 @@
       const setup = data.hedge_setup_id;
       symEl.title = setup ? "Setup: " + setup : "";
     }
-    $("hlmPanelMode").textContent = data.mode || "DRAFT";
+    let modeLabel = data.mode || "DRAFT";
+    if (modeLabel === "REAL_ACTIVE" && !data.real_session_active) {
+      modeLabel = data.pending_entry_session_active
+        ? "REAL_PENDING"
+        : window.__HLM_LIVE_PREVIEW_ACTIVE
+          ? "PREPARED"
+          : "DRAFT";
+    }
+    $("hlmPanelMode").textContent = modeLabel;
     const simChip = $("hlmDataSourceChip");
     if (simChip) {
       const sim = data.simulation === true || data.data_source === "SIMULATION";
@@ -473,29 +481,194 @@
     void refreshLivePreview(sym, { finalize: "light" });
   }
 
+  var _hlmCanonicalSyncTimer = null;
+  var _hlmCanonicalSyncInflight = null;
+
+  function setLiveSyncStatus(state, detail) {
+    const el = $("hlmSyncStatus");
+    const det = $("hlmSyncDetail");
+    if (!el) return;
+    el.classList.remove("hlm-sync-ok", "hlm-sync-busy", "hlm-sync-err");
+    if (state === "busy") {
+      el.textContent = "Aktualisierung läuft";
+      el.classList.add("hlm-sync-busy");
+    } else if (state === "error") {
+      el.textContent = "Fehler";
+      el.classList.add("hlm-sync-err");
+    } else {
+      el.textContent = "Synchronisiert";
+      el.classList.add("hlm-sync-ok");
+    }
+    if (det) {
+      if (detail) {
+        det.hidden = false;
+        det.textContent = String(detail);
+      } else {
+        det.hidden = true;
+        det.textContent = "";
+      }
+    }
+  }
+
+  function buildLivePreparePayload(sym) {
+    const ot =
+      ($("hlmTradeEntryType") && $("hlmTradeEntryType").value) ||
+      ($("hlmSimOrderType") && $("hlmSimOrderType").value) ||
+      "Market";
+    const qty =
+      ($("hlmTradeQty") && $("hlmTradeQty").value) ||
+      ($("hlmSimQty") && $("hlmSimQty").value) ||
+      "";
+    const px =
+      ($("hlmTradeLimitPrice") && $("hlmTradeLimitPrice").value) ||
+      ($("hlmSimPrice") && $("hlmSimPrice").value) ||
+      "";
+    const payload = {
+      symbol: sym || focusSymbol(),
+      planned_long_qty: qty,
+      entry_type: ot || "Market",
+    };
+    if (String(ot).toLowerCase() === "limit" && px) payload.limit_price = px;
+    return payload;
+  }
+
+  function renderTradingBoxFromPreview(prev, val) {
+    if (!prev) return;
+    const sym = String(prev.symbol || focusSymbol() || "").toUpperCase();
+    const strat = prev.strategy || {};
+    const ot = String(strat.entry_type || "Market");
+    const te = $("hlmTradeEntryType");
+    const tq = $("hlmTradeQty");
+    const tl = $("hlmTradeLimitPrice");
+    if (te && !te.dataset.userEditing) te.value = ot === "Limit" ? "Limit" : "Market";
+    if (tq && !tq.dataset.userEditing) tq.value = strat.planned_long_qty || "";
+    if (tl && strat.limit_price != null && !tl.dataset.userEditing) tl.value = String(strat.limit_price);
+    if ($("hlmSimOrderType") && !te.dataset.userEditing) $("hlmSimOrderType").value = te ? te.value : ot;
+    if ($("hlmSimQty") && !tq.dataset.userEditing) $("hlmSimQty").value = tq ? tq.value : strat.planned_long_qty || "";
+    if ($("hlmSimPrice") && tl && strat.limit_price != null) $("hlmSimPrice").value = tl.value;
+    const limRow = $("hlmTradeLimitLabel");
+    if (limRow) limRow.style.visibility = ot.toLowerCase() === "limit" ? "visible" : "hidden";
+    if (tl) tl.style.visibility = ot.toLowerCase() === "limit" ? "visible" : "hidden";
+    const lines = prev.action_lines || [];
+    const openL = lines.find(function (l) {
+      return l && l.hedge_action === "hedge_open_50";
+    });
+    const tpL = lines.find(function (l) {
+      return l && l.hedge_action === "hedge_close_25";
+    });
+    const q0 = Number(strat.planned_long_qty || 0);
+    const fmtQ = function (frac) {
+      if (!Number.isFinite(q0) || q0 <= 0) return "—";
+      return String(Math.floor(q0 * frac));
+    };
+    const pxEl = function (id, line) {
+      const el = $(id);
+      if (!el) return;
+      el.textContent =
+        line && line.trigger_price_exchange
+          ? fmtPrice(line.trigger_price_exchange, sym)
+          : line && line.trigger_price_raw
+            ? fmtPrice(line.trigger_price_raw, sym)
+            : "—";
+    };
+    pxEl("hlmHedgeOpenPx", openL);
+    pxEl("hlmHedgeTpPx", tpL);
+    const oq = $("hlmHedgeOpenQty");
+    if (oq) oq.textContent = fmtQ(0.5);
+    const tqEl = $("hlmHedgeTpQty");
+    if (tqEl) tqEl.textContent = fmtQ(0.25);
+    const st = function (id, line) {
+      const el = $(id);
+      if (!el) return;
+      if (!line) {
+        el.textContent = "nicht zugewiesen";
+        return;
+      }
+      const ex = line.exchange_status;
+      el.textContent = ex && ex !== "DRAFT" ? String(ex) : "vorbereitet";
+    };
+    st("hlmHedgeOpenSt", openL);
+    st("hlmHedgeTpSt", tpL);
+    const ops = $("hlmOpsBlockers");
+    if (ops && val) {
+      const parts = [];
+      if (val.display_reasons && val.display_reasons.length) parts.push(val.display_reasons.join(" · "));
+      else {
+        if (val.exchange_blockers && val.exchange_blockers.length) parts.push(val.exchange_blockers.join(", "));
+        if (val.policy_blockers && val.policy_blockers.length) parts.push(val.policy_blockers.join(", "));
+        if (val.real_arm_blockers && val.real_arm_blockers.length) parts.push(val.real_arm_blockers.join(", "));
+      }
+      ops.textContent = parts.length ? parts.join(" · ") : val.valid ? "Keine Blocker" : "Setup unvollständig";
+    }
+    const ts = $("hlmTradingStatus");
+    if (ts) {
+      if (window.__HLM_REAL_SESSION_ACTIVE) ts.textContent = "REAL aktiv";
+      else if (window.__HLM_PENDING_ENTRY_SESSION) ts.textContent = "REAL Entry ausstehend";
+      else if (val && val.valid) ts.textContent = "Bereit für START";
+      else if (prev.execution_locked) ts.textContent = "Vorbereitet";
+      else ts.textContent = "Entwurf";
+    }
+  }
+
   function schedulePreviewExchangeSync(sym, reason) {
+    scheduleCanonicalLiveSync(sym, reason);
+  }
+
+  function scheduleCanonicalLiveSync(sym, reason) {
     if (!livePreviewEnabled()) return;
-    clearTimeout(_hlmPreviewDebounceTimer);
-    _hlmPreviewDebounceTimer = setTimeout(function () {
-      sendJson("/api/research/hlm/live/preview/sync", "POST", { symbol: sym || focusSymbol() })
-        .then(function (body) {
-          if (!body || body.ok === false) {
-            reportHlmFailure("LIVE Preview Sync", body || { message: "sync failed" }, body && body.http_status);
-            return;
-          }
-          const rev = body.preview && body.preview.revision;
-          const symU = String(body.symbol || sym || focusSymbol()).toUpperCase();
-          if (rev != null && _hlmPreviewRevision[symU] != null && rev < _hlmPreviewRevision[symU]) {
-            return;
-          }
-          if (rev != null) _hlmPreviewRevision[symU] = rev;
-          hlmAssignPerf("preview_synced", { symbol: symU, revision: rev, exchange_sync: body.exchange_sync });
-          renderLivePreviewState(body);
-        })
-        .catch(function (err) {
-          reportHlmFailure("LIVE Preview Sync", { message: String(err) });
-        });
-    }, 480);
+    clearTimeout(_hlmCanonicalSyncTimer);
+    _hlmCanonicalSyncTimer = setTimeout(function () {
+      runCanonicalLiveSync(sym || focusSymbol(), reason);
+    }, 420);
+  }
+
+  async function runCanonicalLiveSync(sym, reason) {
+    if (!livePreviewEnabled()) return null;
+    const symU = String(sym || focusSymbol()).toUpperCase();
+    if (_hlmCanonicalSyncInflight) return _hlmCanonicalSyncInflight;
+    setLiveSyncStatus("busy");
+    const req = (async function () {
+      try {
+        const prep = await sendJson(
+          "/api/research/hlm/live/preview/prepare",
+          "POST",
+          buildLivePreparePayload(symU)
+        );
+        if (!prep || prep.ok === false) {
+          const msg =
+            (prep && (prep.message || prep.error || prep.reason)) || "LIVE prepare fehlgeschlagen";
+          setLiveSyncStatus("error", msg);
+          return prep;
+        }
+        const body = await sendJson("/api/research/hlm/live/preview/sync", "POST", { symbol: symU });
+        if (!body || body.ok === false) {
+          const msg = (body && (body.error || body.message)) || "Validierung fehlgeschlagen";
+          setLiveSyncStatus("error", msg);
+          if (prep.preview) renderLivePreviewState({ preview: prep.preview, validation: prep.validation || {} });
+          return body;
+        }
+        const rev = body.preview && body.preview.revision;
+        if (rev != null && _hlmPreviewRevision[symU] != null && rev < _hlmPreviewRevision[symU]) {
+          setLiveSyncStatus("ok");
+          return body;
+        }
+        if (rev != null) _hlmPreviewRevision[symU] = rev;
+        hlmAssignPerf("canonical_live_sync", { symbol: symU, revision: rev, reason: reason || "" });
+        renderLivePreviewState(body);
+        setLiveSyncStatus("ok");
+        if (!window.__HLM_REAL_SESSION_ACTIVE && !window.__HLM_PENDING_ENTRY_SESSION) {
+          void refreshRealStateLight(symU, { skip_overlay_refresh: false });
+        }
+        return body;
+      } catch (err) {
+        setLiveSyncStatus("error", String(err).slice(0, 160));
+        return null;
+      }
+    })();
+    _hlmCanonicalSyncInflight = req.finally(function () {
+      if (_hlmCanonicalSyncInflight === req) _hlmCanonicalSyncInflight = null;
+    });
+    return _hlmCanonicalSyncInflight;
   }
 
   async function executeAssignRequest(req, opts) {
@@ -1452,6 +1625,7 @@
     const mockPanel = $("hlmLiveMockPanel");
     if (mockPanel) mockPanel.hidden = !mockExecutionEnabled();
     if (mockExecutionEnabled()) refreshMockState(focusSymbol());
+    renderTradingBoxFromPreview(prev, val);
   }
 
   async function refreshLivePreview(sym, opts) {
@@ -1773,11 +1947,35 @@
     }
   }
 
+  function bindTradeEntryControls() {
+    const fields = ["hlmTradeEntryType", "hlmTradeQty", "hlmTradeLimitPrice"];
+    fields.forEach(function (id) {
+      const el = $(id);
+      if (!el) return;
+      el.addEventListener("focus", function () {
+        el.dataset.userEditing = "1";
+      });
+      el.addEventListener("blur", function () {
+        delete el.dataset.userEditing;
+      });
+      el.addEventListener("change", function () {
+        scheduleCanonicalLiveSync(focusSymbol(), "entry_field");
+      });
+    });
+    const tq = $("hlmTradeQty");
+    if (tq) {
+      tq.addEventListener("input", function () {
+        scheduleCanonicalLiveSync(focusSymbol(), "entry_qty");
+      });
+    }
+  }
+
   function init() {
     bindDrag();
     bindResize();
     bindChrome();
     bindSimLab();
+    bindTradeEntryControls();
     bindLivePreview();
     bindLiveMock();
     const sym = focusSymbol();
@@ -1788,6 +1986,7 @@
       if (data.manual_sim_lab) renderSimHistory(data.manual_sim_lab);
     });
     refreshLivePreview(sym, { finalize: "light" });
+    void refreshRealStateLight(sym, { skip_overlay_refresh: false });
   }
 
   window.__hlmRenderFromStatus = renderPanel;
@@ -1807,6 +2006,8 @@
     cancelRealEntry: cancelRealEntry,
     cancelPreparedEntry: cancelPreparedEntry,
     updateRealCancelButtonState: updateRealCancelButtonState,
+    scheduleCanonicalLiveSync: scheduleCanonicalLiveSync,
+    runCanonicalLiveSync: runCanonicalLiveSync,
   };
 
   window.HlmSimLab = { simulateLineFill: simulateLineFill };

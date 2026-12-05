@@ -67,8 +67,13 @@ async function main() {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "hlm-cols-v1-e2e-"));
   const log = { tmpRoot, port, steps: [], pass: false };
   const base = `http://127.0.0.1:${port}`;
+  const pyBin =
+    process.env.HLM_E2E_PYTHON ||
+    (fs.existsSync(path.join(repoRoot, "dashboard/.venv_test/bin/python3"))
+      ? path.join(repoRoot, "dashboard/.venv_test/bin/python3")
+      : "python3");
   const py = spawn(
-    "python3",
+    pyBin,
     [harness, "--port", String(port), "--root", tmpRoot],
     {
       cwd: repoRoot,

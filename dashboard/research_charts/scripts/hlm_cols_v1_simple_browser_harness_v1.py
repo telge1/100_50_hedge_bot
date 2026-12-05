@@ -186,7 +186,7 @@ def main() -> None:
     from fastapi import Body, FastAPI, Query
     from fastapi.staticfiles import StaticFiles
     from research_charts.hlm_instrument_precision_v1 import clear_instrument_cache_for_tests, prime_instrument_cache
-    from research_charts.hlm_live_service_v1 import live_drag, live_prepare, live_real_hedge_stop_amend
+    from research_charts.hlm_live_service_v1 import live_drag, live_get, live_prepare, live_real_hedge_stop_amend
     from research_charts.workspace_session import get_workspace, reset_workspace_for_tests
 
     ud = paths["ud"]
@@ -276,6 +276,18 @@ def main() -> None:
         if out.get("chart_rollback") and out.get("ok") is False:
             return JSONResponse(out, status_code=400)
         return out
+
+    @app.get("/api/research/hlm/live/preview")
+    async def preview_get(symbol: str, finalize: str = "light"):
+        ws = get_workspace()
+        return live_get({"symbol": symbol, "finalize": finalize}, session=ws)
+
+    @app.post("/api/research/hlm/live/preview/sync")
+    async def preview_sync(body: dict = Body(default_factory=dict)):
+        ws = get_workspace()
+        from research_charts.hlm_live_service_v1 import live_preview_sync
+
+        return live_preview_sync(body, session=ws)
 
     @app.post("/api/research/hlm/live/real/hedge/stop/amend")
     async def hedge_stop_amend_route(body: dict = Body(default_factory=dict)):
