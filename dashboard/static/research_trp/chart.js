@@ -3049,6 +3049,7 @@
     const hk = hlmExitKind(p);
     if (hk === "long_limit_prepared" || hk === "long_limit_real") return "long_limit";
     if (hk === "hedge_open_real") return "hedge_open_50";
+    if (hk === "hedge_close_25_real") return "hedge_close_25";
     const action = String((p.metadata && p.metadata.hedge_action) || "");
     if (action === "hedge_open_50" || action === "re_hedge_50") return "hedge_open_50";
     if (action === "hedge_close_25") return "hedge_close_25";
@@ -7485,13 +7486,28 @@
         }
         if (realHedgePresent) return;
       }
+      if (uAction === "hedge_close_25") {
+        var realTpPresent = !!(
+          window.__HLM_REAL_PARTIAL_TP_ORDER_ID && window.__HLM_REAL_PARTIAL_TP_LIVE_LINE_REF
+        );
+        if (!realTpPresent) {
+          overlayRegistry.forEach(function (rec) {
+            if (realTpPresent) return;
+            if (rec && rec.payload && hlmExitKind(rec.payload) === "hedge_close_25_real") {
+              realTpPresent = true;
+            }
+          });
+        }
+        if (realTpPresent) return;
+      }
     }
     const movable =
       (hlmKind === "long_tp" ||
         hlmKind === "short_sl" ||
         hlmKind === "long_limit_real" ||
         hlmKind === "long_limit_prepared" ||
-        hlmKind === "hedge_open_real") ||
+        hlmKind === "hedge_open_real" ||
+        hlmKind === "hedge_close_25_real") ||
       (p.type === "line" && (kind === "horizontal" || kind === "vertical" || kind === "arrow") && isUserDrawing(p)) ||
       isEditableUserSegment(p) ||
       (p.type === "zone" && (p.shape === "ellipse" || isEditableUserZone(p))) ||
@@ -7524,7 +7540,7 @@
       }
       return;
     }
-    if (hlmKind === "long_limit_real" || hlmKind === "hedge_open_real") {
+    if (hlmKind === "long_limit_real" || hlmKind === "hedge_open_real" || hlmKind === "hedge_close_25_real") {
       if (p.metadata && p.metadata.execution_status === "AMENDING") return;
       if (p.metadata && p.metadata.execution_status === "CANCELLING") return;
       if (p.metadata && p.metadata.execution_status === "REPLACING") return;

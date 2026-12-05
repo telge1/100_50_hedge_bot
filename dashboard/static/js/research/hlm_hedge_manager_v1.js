@@ -1593,6 +1593,10 @@
     window.__HLM_REAL_HEDGE_LIVE_LINE_REF = null;
     window.__HLM_REAL_HEDGE_CONFIRMED_TRIGGER = null;
     window.__HLM_REAL_HEDGE_GENERATION = null;
+    window.__HLM_REAL_PARTIAL_TP_ORDER_ID = null;
+    window.__HLM_REAL_PARTIAL_TP_LIVE_LINE_REF = null;
+    window.__HLM_REAL_PARTIAL_TP_SIM_DRAWING_ID = null;
+    window.__HLM_REAL_PARTIAL_TP_CONFIRMED_TRIGGER = null;
     if (merged.real_session_active === true) {
       Object.keys(sess.order_map || {}).forEach(function (ref) {
         if (ref === "live-entry") return;
@@ -1606,6 +1610,15 @@
               ? String(row.confirmed_trigger_price)
               : window.__HLM_REAL_HEDGE_CONFIRMED_TRIGGER;
           if (row.generation != null) window.__HLM_REAL_HEDGE_GENERATION = Number(row.generation);
+        }
+        if (row.chart_kind === "hedge_close_25_real" || row.hedge_action === "hedge_close_25") {
+          if (row.drawing_id) window.__HLM_REAL_PARTIAL_TP_SIM_DRAWING_ID = String(row.drawing_id);
+          window.__HLM_REAL_PARTIAL_TP_ORDER_ID = row.order_id ? String(row.order_id) : null;
+          window.__HLM_REAL_PARTIAL_TP_LIVE_LINE_REF = String(ref);
+          window.__HLM_REAL_PARTIAL_TP_CONFIRMED_TRIGGER =
+            row.confirmed_trigger_price != null
+              ? String(row.confirmed_trigger_price)
+              : window.__HLM_REAL_PARTIAL_TP_CONFIRMED_TRIGGER;
         }
       });
     }

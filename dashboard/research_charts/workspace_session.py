@@ -4502,6 +4502,12 @@ class ResearchWorkspace:
             safe = append_real_hedge_open_overlay(safe, symbol=str(symbol).upper())
         except Exception:
             pass
+        try:
+            from .hlm_live_partial_tp_overlay_v1 import append_real_partial_tp_overlay
+
+            safe = append_real_partial_tp_overlay(safe, symbol=str(symbol).upper())
+        except Exception:
+            pass
         return safe
 
     def lld_objects(self, candles, config=None) -> tuple[list, dict, dict]:

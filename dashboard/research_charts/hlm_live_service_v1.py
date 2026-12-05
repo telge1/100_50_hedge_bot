@@ -945,6 +945,49 @@ def live_real_hedge_stop_amend(body: dict[str, Any]) -> dict[str, Any]:
         return out
 
 
+def live_real_partial_tp_amend(body: dict[str, Any]) -> dict[str, Any]:
+    """Chart drag release for REAL partial TP — native trigger amend (gated, default off)."""
+    from .hlm_entry_amend_timing_v1 import entry_amend_timing_scope
+    from .hlm_live_drawing_ref_v1 import resolve_preview_line
+    from .hlm_live_partial_tp_amend_preflight_v1 import confirmed_partial_tp_trigger_revert
+    from .hlm_live_real_session_v1 import HlmLiveRealSession, real_session_active
+    from .hlm_live_real_store_v1 import load_real_session
+
+    require_live_preview_enabled()
+    sym = str(body.get("symbol") or "").upper()
+    sid = resolve_live_setup_id(body, sym)
+    if not real_session_active(sym, sid):
+        return {"ok": False, "reason": "no_real_session", "actual_exchange_writes": 0}
+    sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
+    live_ref = str(body.get("live_line_ref") or "")
+    sim_id = str(body.get("sim_drawing_id") or "")
+    if not live_ref:
+        line = resolve_preview_line(sess.preview, live_line_ref=None, sim_drawing_id=sim_id or None)
+        live_ref = str(line.get("live_line_ref") or "")
+        sim_id = str(line.get("sim_drawing_id") or sim_id)
+    drag_id = str(body.get("drag_id") or body.get("overlay_id") or "") or None
+    with entry_amend_timing_scope(drag_id=drag_id) as timing:
+        if body.get("client_dispatch_mono_ms") is not None:
+            timing.marks["frontend_dispatch_client_ms"] = float(body["client_dispatch_mono_ms"])
+        new_tr = str(body.get("trigger_price") or body.get("price") or "")
+        line = resolve_preview_line(sess.preview, live_line_ref=live_ref, sim_drawing_id=sim_id or None)
+        mapped_oid = str(body.get("order_id") or "") or None
+        out = sess.execute_partial_tp_line_native_trigger_amend(
+            line_ref=live_ref or str(line.get("live_line_ref") or ""),
+            line=line,
+            new_trigger=new_tr,
+            existing_order_id=mapped_oid,
+        )
+        if isinstance(out, dict) and "timing" not in out:
+            out["timing"] = timing.to_dict()
+        doc = load_real_session(sym, sid) or {}
+        rev = confirmed_partial_tp_trigger_revert(doc, line, live_ref)
+        if not out.get("ok") and rev:
+            out.setdefault("chart_rollback", True)
+            out.setdefault("revert_price", rev)
+        return out
+
+
 def live_real_exit_drag(body: dict[str, Any]) -> dict[str, Any]:
     from .hlm_live_real_session_v1 import HlmLiveRealSession, real_session_active
 

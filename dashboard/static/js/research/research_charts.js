@@ -3629,6 +3629,20 @@
     return !!(b.order_id && b.live_line_ref);
   }
 
+  function hasRealPartialTpOrderBound() {
+    if (window.__HLM_REAL_SESSION_ACTIVE !== true) {
+      return false;
+    }
+    return !!(
+      window.__HLM_REAL_PARTIAL_TP_ORDER_ID && window.__HLM_REAL_PARTIAL_TP_LIVE_LINE_REF
+    );
+  }
+
+  function realPartialTpExitOverlayId(setupId) {
+    const sid = String(setupId || "").replace(/-live$/, "");
+    return sid ? "hlm-exit:" + sid + ":hedge_close_25_real" : "";
+  }
+
   function realHedgeExitOverlayId(setupId) {
     const sid = String(setupId || "").replace(/-live$/, "");
     return sid ? "hlm-exit:" + sid + ":hedge_open_real" : "";
@@ -3644,6 +3658,10 @@
       win.__HLM_REAL_HEDGE_SIM_DRAWING_ID = b.drawing_id;
       win.__HLM_REAL_HEDGE_CONFIRMED_TRIGGER = b.confirmed_trigger;
       win.__HLM_REAL_HEDGE_GENERATION = b.generation;
+      win.__HLM_REAL_PARTIAL_TP_ORDER_ID = window.__HLM_REAL_PARTIAL_TP_ORDER_ID || null;
+      win.__HLM_REAL_PARTIAL_TP_LIVE_LINE_REF = window.__HLM_REAL_PARTIAL_TP_LIVE_LINE_REF || null;
+      win.__HLM_REAL_PARTIAL_TP_SIM_DRAWING_ID = window.__HLM_REAL_PARTIAL_TP_SIM_DRAWING_ID || null;
+      win.__HLM_REAL_PARTIAL_TP_CONFIRMED_TRIGGER = window.__HLM_REAL_PARTIAL_TP_CONFIRMED_TRIGGER || null;
     });
   }
 
@@ -10741,7 +10759,9 @@
             ? "long_limit_real"
             : String(data.overlay_id || "").indexOf("hedge_open_real") >= 0
               ? "hedge_open_real"
-              : "");
+              : String(data.overlay_id || "").indexOf("hedge_close_25_real") >= 0
+                ? "hedge_close_25_real"
+                : "");
       const pendingReal =
         window.__HLM_PENDING_ENTRY_SESSION === true ||
         window.__HLM_REAL_SESSION_ACTIVE === true ||
@@ -10776,6 +10796,9 @@
       if (exitKind === "hedge_open_real") {
         setStatus("REAL Hedge Stop Amend …", "info");
       }
+      if (exitKind === "hedge_close_25_real") {
+        setStatus("REAL Partial TP Amend …", "info");
+      }
       maybeBeginHlmLiveDragPending(data);
     }
     const livePreviewDrag =
@@ -10787,6 +10810,14 @@
       const sym = data.symbol || (pane && paneSymbol(pane));
       const dragMeta = data.metadata || {};
       const hedgeAction = String(dragMeta.hedge_action || "");
+      if (hasRealPartialTpOrderBound() && hedgeAction === "hedge_close_25") {
+        setStatus(
+          "REAL Partial TP aktiv — orangefarbene REAL PARTIAL TP Linie verwenden.",
+          "error"
+        );
+        await refreshOverlaysVisible(sym);
+        return;
+      }
       if (paneHasRealHedgeOpenOverlay(pane) && hedgeAction === "hedge_open_50") {
         setStatus(
           "REAL Hedge aktiv — REAL HEDGE STOP Linie verwenden (Order gebunden).",
@@ -11031,6 +11062,28 @@
       applyWorkspace(wsBody);
       await refreshOverlaysVisible();
       if (rh.ok) {
+        if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealStateLight) {
+          await window.HlmHedgeManager.refreshRealStateLight(paneSymbol(pane));
+        }
+      } else if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
+        await window.HlmHedgeManager.refreshRealState(paneSymbol(pane));
+      }
+      return;
+    }
+    if (isHlmExitDrag && wsBody && wsBody.real_partial_tp_amend) {
+      const rpt = wsBody.real_partial_tp_amend;
+      setStatus(
+        rpt.ok
+          ? "REAL PARTIAL TP amend (writes: " + (rpt.actual_exchange_writes || 0) + ")"
+          : "REAL Partial TP Amend: " + (rpt.reason || rpt.error || "fehlgeschlagen"),
+        rpt.ok ? "ok" : "error"
+      );
+      if (!rpt.ok && (wsBody.chart_rollback || rpt.revert_price)) {
+        await refreshOverlaysVisible();
+      }
+      applyWorkspace(wsBody);
+      await refreshOverlaysVisible();
+      if (rpt.ok) {
         if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealStateLight) {
           await window.HlmHedgeManager.refreshRealStateLight(paneSymbol(pane));
         }

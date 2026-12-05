@@ -1064,6 +1064,26 @@ class HlmLiveRealSession:
             mapped_order_id=existing_order_id,
         )
 
+    def execute_partial_tp_line_native_trigger_amend(
+        self,
+        *,
+        line_ref: str,
+        line: dict[str, Any],
+        new_trigger: str,
+        existing_order_id: str | None = None,
+        short_qty: Decimal | None = None,
+    ) -> dict[str, Any]:
+        from .hlm_live_partial_tp_native_amend_v1 import execute_partial_tp_native_trigger_amend
+
+        return execute_partial_tp_native_trigger_amend(
+            self,
+            live_line_ref=line_ref,
+            line=line,
+            new_trigger=new_trigger,
+            mapped_order_id=existing_order_id,
+            short_qty=short_qty,
+        )
+
     def execute_hedge_line_cr(
         self,
         *,
@@ -1090,18 +1110,30 @@ class HlmLiveRealSession:
                 "live_setup_id": self.live_setup_id,
             }
             if str(line.get("hedge_action") or "") == "hedge_close_25":
+                from .hlm_live_partial_tp_amend_gate_v1 import partial_tp_native_amend_enabled
+
                 lc = dict(doc.get("hedge_lifecycle_p1hfg") or {})
                 tp_ack = bool(lc.get("tp_ack"))
                 tp_state = str(lc.get("tp_state") or "")
                 if tp_ack or tp_state in ("TP_ACTIVE", "TP_SUBMITTED", "TP_SUBMITTING"):
+                    reason = (
+                        "partial_tp_native_amend_required"
+                        if partial_tp_native_amend_enabled()
+                        else "real_partial_tp_amend_blocked_no_safe_path"
+                    )
+                    msg = (
+                        "Partial TP cancel/replace blocked; use native partial TP amend drag when armed."
+                        if partial_tp_native_amend_enabled()
+                        else (
+                            "Active exchange partial TP cannot be amended safely; "
+                            "chart line not updated on exchange (P1HFL-E BLOCKED)"
+                        )
+                    )
                     return {
                         "ok": False,
                         "blocked": True,
-                        "reason": "real_partial_tp_amend_blocked_no_safe_path",
-                        "message": (
-                            "Active exchange partial TP cannot be amended safely; "
-                            "chart line not updated on exchange (P1HFL-E BLOCKED)"
-                        ),
+                        "reason": reason,
+                        "message": msg,
                         "actual_exchange_writes": 0,
                         "line": line,
                         "hedge_lifecycle_p1hfg": lc,

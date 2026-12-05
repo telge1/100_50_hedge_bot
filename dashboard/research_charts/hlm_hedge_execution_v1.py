@@ -346,6 +346,11 @@ def process_p1hfg_tick(
                 lifecycle.setdefault("blockers", []).append(str(prep.get("error") or "tp_prepare_failed"))
             else:
                 lifecycle["tp_state"] = TP_SUBMITTING
+                open_before_tp = list(book_rows or [])
+                if executor is not None and not open_before_tp:
+                    from .hlm_live_partial_tp_bind_v1 import fetch_open_order_rows
+
+                    open_before_tp = fetch_open_order_rows(executor, symbol=sym)
                 timing.mark("partial_tp_dispatch_begin")
                 tp_out = submit_tp_fn(prep=prep)
                 timing.mark("partial_tp_ack")
@@ -356,6 +361,21 @@ def process_p1hfg_tick(
                     lifecycle["tp_submitted_qty"] = format(tp_qty, "f")
                     lifecycle["first_tp_done"] = True
                     lifecycle["tp_ack"] = True
+                    if executor is not None and close_line:
+                        from .hlm_live_partial_tp_bind_v1 import bind_partial_tp_after_create
+
+                        bind_out = bind_partial_tp_after_create(
+                            session_doc=session_doc,
+                            preview=preview,
+                            live_line_ref=close_ref,
+                            line=close_line,
+                            expected_qty=tp_qty,
+                            expected_trigger=trigger_tp,
+                            executor=executor,
+                            symbol=sym,
+                            open_orders_before=open_before_tp,
+                        )
+                        tp_out["partial_tp_bind"] = bind_out
                 elif tp_out.get("exchange_status_unknown"):
                     lifecycle["tp_state"] = TP_UNKNOWN
                 else:

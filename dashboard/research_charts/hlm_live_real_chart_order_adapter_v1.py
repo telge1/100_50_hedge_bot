@@ -13,6 +13,7 @@ from .hlm_hedge_schema_v1 import EXECUTION_STATUS_ACTIVE
 # Exit overlay / drag_handler kinds (hlm-exit:<setup>:<kind>)
 KIND_LONG_LIMIT = "long_limit_real"
 KIND_HEDGE_STOP_MARKET = "hedge_open_real"
+KIND_HEDGE_CLOSE_PARTIAL_TP = "hedge_close_25_real"
 
 
 def resolve_submit_order_id(submit_out: dict[str, Any] | None) -> str | None:
