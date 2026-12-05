@@ -3613,6 +3613,10 @@
   }
 
   function hasRealHedgeOrderBound() {
+    /* Prepared preview drags must use the same path as hedge_close_25 — not stale order_map when flat. */
+    if (window.__HLM_REAL_SESSION_ACTIVE !== true) {
+      return false;
+    }
     const b = buildHlmHedgeBindingFromWindow();
     return !!(b.order_id && b.live_line_ref);
   }
@@ -3640,6 +3644,33 @@
   }
 
   window.__researchApplyHlmHedgeBinding = researchApplyHlmHedgeBinding;
+
+  function researchPreparedEntryLimitPrice(sym) {
+    const panes = panesForSymbol(sym);
+    for (let i = 0; i < panes.length; i++) {
+      const chart = api(panes[i]);
+      if (!chart || !chart.listOverlays) continue;
+      const list = chart.listOverlays() || [];
+      for (let j = 0; j < list.length; j++) {
+        const o = list[j];
+        if (hlmOverlayExitKind(o) !== "long_limit_prepared") continue;
+        const px =
+          o.price != null
+            ? o.price
+            : o.metadata && o.metadata.price != null
+              ? o.metadata.price
+              : o.metadata && o.metadata.confirmed_limit_price != null
+                ? o.metadata.confirmed_limit_price
+                : null;
+        if (px != null && Number(px) > 0) {
+          return formatDisplayPriceForSymbol(Number(px), sym || paneSymbol(panes[i]));
+        }
+      }
+    }
+    return "";
+  }
+
+  window.__researchPreparedEntryLimitPrice = researchPreparedEntryLimitPrice;
 
   function paneHasRealHedgeOpenOverlay(pane) {
     /* Block SIM hedge-open preview drag only when REAL order is bound — not stale hedge_open_real overlay cache. */

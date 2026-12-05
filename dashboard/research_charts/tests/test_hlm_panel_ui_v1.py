@@ -12,6 +12,12 @@ RC = ROOT / "static" / "js" / "research" / "research_charts.js"
 HLM = ROOT / "static" / "js" / "research" / "hlm_hedge_manager_v1.js"
 
 
+def test_panel_html_has_no_invalid_motion_closing_tags():
+    src = HTML.read_text(encoding="utf-8")
+    assert "motion.div" not in src
+    assert "</motion.div>" not in src
+
+
 def test_panel_html_has_compact_layout():
     src = HTML.read_text(encoding="utf-8")
     assert "hlmLongTpSync" in src

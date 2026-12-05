@@ -156,6 +156,22 @@ def apply_prepare_strategy_to_preview(
     strat = dict(preview.get("strategy") or {})
     changed = False
     sym = str(preview.get("symbol") or "").upper()
+    if (
+        want.get("limit_price") is None
+        and str(want.get("entry_type") or strat.get("entry_type") or "Market").lower() == "limit"
+        and session is not None
+    ):
+        try:
+            from .hlm_manual_sim_lab_v1 import ensure_bundle
+            from .hlm_setup_registry_v1 import setup_id_for_symbol
+
+            base_setup = str(preview.get("hedge_setup_id") or setup_id_for_symbol(sym) or "")
+            bundle = ensure_bundle(symbol=sym, hedge_setup_id=base_setup.replace("-live", ""))
+            pe = bundle.pending_entry if bundle else None
+            if pe and pe.get("limit_price"):
+                want["limit_price"] = str(pe["limit_price"])
+        except Exception:
+            pass
     if session is not None:
         mode = resolve_preparation_mode(body, chart_hedge_line_count=len(collect_sim_hlines(session, sym)))
         if str(strat.get("preparation_mode") or "") != mode:

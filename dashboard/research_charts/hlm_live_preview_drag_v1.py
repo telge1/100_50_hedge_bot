@@ -88,7 +88,15 @@ def preview_drag_update_price(
     preview["execution_locked"] = True
     preview["exchange_writes"] = 0
 
-    line["exchange_status"] = EXECUTION_STATUS_REPLACING
+    from .hlm_live_real_session_v1 import real_session_active
+
+    sid = str(preview.get("live_setup_id") or "")
+    if real_session_active(sym, sid):
+        line["exchange_status"] = EXECUTION_STATUS_REPLACING
+    else:
+        from .hlm_hedge_schema_v1 import EXECUTION_STATUS_DRAFT
+
+        line["exchange_status"] = EXECUTION_STATUS_DRAFT
     cr_plan = prepare_hedge_line_cancel_replace(
         preview=preview,
         line=line,
@@ -99,7 +107,6 @@ def preview_drag_update_price(
     )
     from .hlm_live_preview_sync_v1 import rebuild_body_from_exchange_ref, sync_chart_hedge_hline_price
     from .hlm_live_finalize_v1 import FINALIZE_SYNC, finalize_preview_from_session
-    from .hlm_live_real_session_v1 import real_session_active
     from .hlm_live_sync_coordinator_v1 import schedule_full_validate
 
     chart_sync = sync_chart_hedge_hline_price(
