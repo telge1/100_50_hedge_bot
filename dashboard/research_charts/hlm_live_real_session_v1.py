@@ -901,9 +901,49 @@ class HlmLiveRealSession:
     def submit_line_order(self, *, live_line_ref: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
         if not real_execution_armed():
             return {"ok": False, "blocked": True, "reason": "real_execution_locked", "actual_exchange_writes": 0}
+        from .hlm_hedge_execution_timing_v1 import HedgeExecutionTiming
+
+        body_in = dict(body or {})
+        line_timing = body_in.pop("_hedge_exec_timing", None)
+        if not isinstance(line_timing, HedgeExecutionTiming):
+            line_timing = HedgeExecutionTiming()
+        line_timing.mark("line_submit_begin")
+
+        def _tmark(name: str) -> None:
+            line_timing.mark(name)
+
         with serialized_setup(self.symbol, self.live_setup_id):
-            snap = self.reconcile_exchange_snapshot()
-            rebuild_order_preparation(self.preview, body=self._rebuild_body(body))
+            _tmark("setup_lock_acquired")
+            priority_dispatch = bool(body_in.get("priority_hedge_dispatch"))
+            confirmed_long = body_in.get("confirmed_long_qty")
+            reuse_snap = body_in.get("exchange_snapshot_reuse")
+            if priority_dispatch and confirmed_long is not None:
+                _tmark("freshness_check_begin")
+                try:
+                    lq = Decimal(str(confirmed_long))
+                except Exception:
+                    lq = Decimal("0")
+                ref_snap = reuse_snap if isinstance(reuse_snap, dict) else {}
+                rebuild_body = self._rebuild_body({**body_in, "readiness_variant": "B"})
+                snap = exchange_snapshot_for_preview(
+                    self.preview,
+                    {"exchange_snapshot": ref_snap, **rebuild_body},
+                )
+                snap.long_qty = lq
+                if isinstance(reuse_snap, dict) and reuse_snap.get("open_orders"):
+                    snap.open_orders = list(reuse_snap.get("open_orders") or [])
+                _tmark("position_read_skipped")
+                _tmark("open_orders_reused")
+                _tmark("freshness_check_end")
+            else:
+                _tmark("freshness_check_begin")
+                _tmark("position_read_begin")
+                snap = self.reconcile_exchange_snapshot()
+                _tmark("position_read_end")
+                _tmark("freshness_check_end")
+            _tmark("payload_build_begin")
+            rebuild_order_preparation(self.preview, body=self._rebuild_body(body_in))
+            _tmark("payload_build_end")
             prep = next(
                 (p for p in self.preview.get("prepared_orders") or [] if p.get("live_line_ref") == live_line_ref and p.get("ok")),
                 None,
@@ -925,8 +965,7 @@ class HlmLiveRealSession:
                         "reason": "hedge_execution_gate_off",
                         "actual_exchange_writes": 0,
                     }
-                snap_guard = exchange_snapshot_for_preview(self.preview, self._rebuild_body(body))
-                if snap_guard.long_qty <= 0:
+                if snap.long_qty <= 0:
                     return {
                         "ok": False,
                         "blocked": True,
@@ -936,8 +975,10 @@ class HlmLiveRealSession:
                     }
             from .hlm_live_real_fallback_v1 import real_submit_prepared_with_fallback
 
-            snap = exchange_snapshot_for_preview(self.preview, self._rebuild_body(body))
+            if not priority_dispatch:
+                snap = exchange_snapshot_for_preview(self.preview, self._rebuild_body(body_in))
             leg = "short_sl" if str(line.get("hedge_action") or "").startswith("hedge_close") else "long_tp"
+            _tmark("http_create_begin")
             out = real_submit_prepared_with_fallback(
                 self.executor,
                 prep=prep,
@@ -948,6 +989,8 @@ class HlmLiveRealSession:
                 long_qty=snap.long_qty,
                 short_qty=snap.short_qty,
             )
+            _tmark("http_create_end")
+            _tmark("exchange_confirm_end")
             from .hlm_live_real_chart_order_adapter_v1 import (
                 KIND_HEDGE_STOP_MARKET,
                 bind_chart_line_to_exchange,
@@ -961,6 +1004,7 @@ class HlmLiveRealSession:
                 workspace = get_workspace()
             except Exception:
                 workspace = None
+            _tmark("overlay_binding_begin")
             bind = bind_chart_line_to_exchange(
                 doc,
                 self.preview,
@@ -971,10 +1015,14 @@ class HlmLiveRealSession:
                 chart_kind=KIND_HEDGE_STOP_MARKET,
                 workspace=workspace,
             )
+            _tmark("overlay_binding_end")
             self._order_map = dict(doc.get("order_map") or self._order_map)
             oid = bind.get("order_id") or resolve_submit_order_id(out)
+            _tmark("persist_begin")
             save_preview(self.preview, root=self.preview_root)
             save_real_session(doc, root=self.exec_root)
+            _tmark("persist_end")
+            _tmark("line_submit_end")
             self._audit(
                 "line_submit",
                 setup_id=self.base_setup_id,
@@ -990,7 +1038,13 @@ class HlmLiveRealSession:
                 actual_exchange_writes=out.get("actual_exchange_writes"),
             )
             self._persist()
-            return {**out, "live_line_ref": live_line_ref, "line": line}
+            line_submit_timing = line_timing.to_dict()
+            return {
+                **out,
+                "live_line_ref": live_line_ref,
+                "line": line,
+                "hedge_line_timing": line_submit_timing,
+            }
 
     def execute_hedge_line_native_trigger_amend(
         self,

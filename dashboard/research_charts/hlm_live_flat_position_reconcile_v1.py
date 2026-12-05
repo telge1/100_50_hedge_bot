@@ -139,6 +139,30 @@ def needs_flat_position_lifecycle_reconcile(session: dict[str, Any] | None) -> b
     return True
 
 
+def can_skip_flat_reconcile_on_priority_confirmed_long(
+    *,
+    priority_ws_fill: bool,
+    promoted_long_qty: Decimal,
+    session: dict[str, Any],
+) -> bool:
+    """Skip flat REST snapshot when WS/pending reconcile already proved a non-flat long.
+
+    Flat release requires ``long_qty == 0`` (``assess_flat_release_eligibility``); deferral is
+    safe on the priority fill hot path only while confirmed long > 0.
+    """
+    if not priority_ws_fill:
+        return False
+    if promoted_long_qty <= 0:
+        return False
+    if not session or pending_entry_session_active(session):
+        return False
+    if not session.get("real_session_active"):
+        return False
+    if not needs_flat_position_lifecycle_reconcile(session):
+        return False
+    return True
+
+
 def _session_backup_path(exec_root: Path, sym: str, live_setup_id: str, *, prefix: str) -> Path:
     backup_dir = exec_root / "backups"
     backup_dir.mkdir(parents=True, exist_ok=True)

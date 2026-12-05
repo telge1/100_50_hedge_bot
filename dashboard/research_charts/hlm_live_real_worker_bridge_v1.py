@@ -197,6 +197,17 @@ def process_real_worker_tick(
             "readiness_variant": "B" if accounting.long_qty > 0 else "A",
             "mock_close_25_confirmed": sim_hedge_close_25_confirmed_in_cycle(st.fills),
         }
+        if hedge_dispatch_only and confirmed_long_qty is not None and confirmed_long_qty > 0:
+            from .hlm_hedge_execution_timing_v1 import HedgeExecutionTiming
+
+            tick_body["priority_hedge_dispatch"] = True
+            tick_body["confirmed_long_qty"] = format(confirmed_long_qty, "f")
+            tick_body["exchange_snapshot_reuse"] = {
+                "variant": "B",
+                "open_orders": open_rows if open_snapshot.ok else [],
+            }
+            _hedge_timing = HedgeExecutionTiming()
+            tick_body["_hedge_exec_timing"] = _hedge_timing
         sess = HlmLiveRealSession.open(sym, live_setup_id, preview_root=resolve_live_preview_dir())
         if executor is not None:
             sess.executor = executor

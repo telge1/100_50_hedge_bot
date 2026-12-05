@@ -318,25 +318,41 @@ def reconcile_owned_session(
                 doc = load_real_session(sym, live_setup_id, root=exec_root) or doc
 
             skip_heavy_lifecycle = priority_ws and pending_entry_session_active(doc) is False and promoted_long_qty > 0
-            if needs_flat_position_lifecycle_reconcile(doc) and not (priority_ws and pending_entry_session_active(doc)):
-                rest_calls_inside_setup_lock += 1
-                from research_charts.workspace_session import get_workspace
+            from .hlm_live_flat_position_reconcile_v1 import can_skip_flat_reconcile_on_priority_confirmed_long
 
-                flat = reconcile_flat_position_lifecycle_session(
-                    symbol=sym,
-                    live_setup_id=live_setup_id,
-                    session=dict(doc),
-                    executor=executor,
-                    preview=preview,
-                    preview_root=preview_root,
-                    persist_preview=True,
-                    operator="hlm_autonomous_worker",
-                    strict_entry_fill_proof=False,
-                    workspace=get_workspace(),
-                )
-                out["flat_position_reconcile"] = flat
-                timing.mark("flat_reconcile_done")
-                doc = load_real_session(sym, live_setup_id, root=exec_root) or doc
+            skip_flat_on_priority_long = can_skip_flat_reconcile_on_priority_confirmed_long(
+                priority_ws_fill=priority_ws,
+                promoted_long_qty=promoted_long_qty,
+                session=doc,
+            )
+            if needs_flat_position_lifecycle_reconcile(doc) and not (priority_ws and pending_entry_session_active(doc)):
+                if skip_flat_on_priority_long:
+                    out["flat_position_reconcile"] = {
+                        "ok": True,
+                        "skipped": "priority_ws_confirmed_long_flat_ineligible",
+                        "deferred": True,
+                    }
+                    timing.meta["flat_reconcile_skipped"] = "priority_ws_confirmed_long"
+                    timing.mark("flat_reconcile_done")
+                else:
+                    rest_calls_inside_setup_lock += 1
+                    from research_charts.workspace_session import get_workspace
+
+                    flat = reconcile_flat_position_lifecycle_session(
+                        symbol=sym,
+                        live_setup_id=live_setup_id,
+                        session=dict(doc),
+                        executor=executor,
+                        preview=preview,
+                        preview_root=preview_root,
+                        persist_preview=True,
+                        operator="hlm_autonomous_worker",
+                        strict_entry_fill_proof=False,
+                        workspace=get_workspace(),
+                    )
+                    out["flat_position_reconcile"] = flat
+                    timing.mark("flat_reconcile_done")
+                    doc = load_real_session(sym, live_setup_id, root=exec_root) or doc
 
             long_qty = promoted_long_qty
             if long_qty <= 0 and not (priority_ws and promoted_long_qty > 0):

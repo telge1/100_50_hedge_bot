@@ -1540,6 +1540,7 @@
   var _realStateInFlight = null;
   var _realPollTick = 0;
   var _realWorkerPollTimer = null;
+  var _lastKnownHedgeOrderId = null;
 
   function applyRealSessionClientFlags(body) {
     if (!body) return;
@@ -1610,6 +1611,30 @@
     }
     if (typeof window.__researchApplyHlmHedgeBinding === "function") {
       window.__researchApplyHlmHedgeBinding();
+    }
+    const hedgeOid =
+      window.__HLM_REAL_HEDGE_ORDER_ID != null ? String(window.__HLM_REAL_HEDGE_ORDER_ID) : null;
+    if (
+      merged.real_session_active === true &&
+      hedgeOid &&
+      hedgeOid !== _lastKnownHedgeOrderId
+    ) {
+      _lastKnownHedgeOrderId = hedgeOid;
+      const bindSym = String(
+        body.symbol || (body.session && body.session.symbol) || focusSymbol()
+      ).toUpperCase();
+      if (window.__researchBumpHlmOverlayFetch) {
+        window.__researchBumpHlmOverlayFetch(bindSym);
+      }
+      void refreshRealState(bindSym, {
+        full: true,
+        worker_tick: false,
+        skip_overlay_refresh: false,
+      }).then(function (st) {
+        if (st && st.ok && typeof window.__researchRefreshOverlays === "function") {
+          void window.__researchRefreshOverlays(bindSym);
+        }
+      });
     }
     if (
       !merged.real_session_active &&

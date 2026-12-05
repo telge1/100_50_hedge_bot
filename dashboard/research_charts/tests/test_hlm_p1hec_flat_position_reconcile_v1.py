@@ -15,6 +15,7 @@ from research_charts.hlm_live_flat_position_reconcile_v1 import (
     FLAT_RECONCILE_STATUS,
     assess_flat_release_eligibility,
     build_flat_reconcile_snapshot,
+    can_skip_flat_reconcile_on_priority_confirmed_long,
     needs_flat_position_lifecycle_reconcile,
     reconcile_flat_position_lifecycle_session,
 )
@@ -61,6 +62,26 @@ def test_needs_flat_when_order_confirmed_real_active():
     assert needs_flat_position_lifecycle_reconcile(_session())
     assert not needs_flat_position_lifecycle_reconcile(_session(entry_submit_status=FLAT_RECONCILE_STATUS))
     assert not needs_flat_position_lifecycle_reconcile(_session(entry_amend_inflight=True))
+
+
+def test_can_skip_flat_reconcile_on_priority_confirmed_long():
+    sess = _session()
+    assert needs_flat_position_lifecycle_reconcile(sess)
+    assert can_skip_flat_reconcile_on_priority_confirmed_long(
+        priority_ws_fill=True,
+        promoted_long_qty=Decimal("400"),
+        session=sess,
+    )
+    assert not can_skip_flat_reconcile_on_priority_confirmed_long(
+        priority_ws_fill=False,
+        promoted_long_qty=Decimal("400"),
+        session=sess,
+    )
+    assert not can_skip_flat_reconcile_on_priority_confirmed_long(
+        priority_ws_fill=True,
+        promoted_long_qty=Decimal("0"),
+        session=sess,
+    )
 
 
 def test_assess_flat_release_rules():

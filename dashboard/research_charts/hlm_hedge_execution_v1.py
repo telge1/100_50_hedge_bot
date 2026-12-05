@@ -169,6 +169,8 @@ def process_p1hfg_tick(
     else:
         book_rows = open_orders
         book_confirmed = bool(open_orders_snapshot_ok)
+    if book_confirmed and book_rows is not None:
+        timing.mark("open_orders_ready")
     cancel_out = None
     if long_qty <= 0:
         cancel_plan = plan_open_hedge_cancels(
@@ -269,9 +271,13 @@ def process_p1hfg_tick(
                         out["reason"] = "missing_submit_fn"
                     else:
                         lifecycle["hedge_state"] = HEDGE_SUBMITTING
+                        timing.mark("hedge_payload_gate_done")
                         timing.mark("hedge_dispatch_begin")
                         submit_out = submit_hedge_fn(live_line_ref=hedge_ref)
                         timing.mark("hedge_ack")
+                        sub_timing = submit_out.get("hedge_line_timing") if isinstance(submit_out, dict) else None
+                        if isinstance(sub_timing, dict):
+                            timing.meta["hedge_line_submit"] = sub_timing
                         writes += int(submit_out.get("actual_exchange_writes") or 0)
                         hedge_events.append(submit_out)
                         confirm_obj = (

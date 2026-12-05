@@ -294,6 +294,9 @@ def test_priority_ws_e2e_single_hedge_create(p1hfld_env, monkeypatch):
     tick = out.get("worker_tick") or out.get("worker_tick_error") or {}
     p1hfg = (tick.get("p1hfg_hedge_tick") or {}) if isinstance(tick, dict) else {}
     assert pend.get("promoted_to_real_session") is True, pend
+    flat = out.get("flat_position_reconcile") or {}
+    if flat.get("skipped") == "priority_ws_confirmed_long_flat_ineligible":
+        assert flat.get("deferred") is True
     assert tick, out
     hedge_posts = [b for p, b in om.posts if p == "/v5/order/create" and str(b.get("side")) == "Sell"]
     assert len(hedge_posts) == 1, (p1hfg, om.posts)
@@ -310,6 +313,12 @@ def test_priority_ws_e2e_single_hedge_create(p1hfld_env, monkeypatch):
     assert conf.get("conditional_confirmed") is True
     assert str(conf.get("normalized_status") or "").lower() == "untriggered"
     assert conf.get("order_id") == "hedge-oid-1"
+    line_timing = ev0.get("hedge_line_timing") or {}
+    marks = line_timing.get("perf_marks") or {}
+    assert "position_read_skipped" in marks
+    assert (line_timing.get("intervals_ms") or {}).get("total_ms") is not None
+    p1_timing = (p1hfg or {}).get("timing") or {}
+    assert (p1_timing.get("intervals_ms") or {}).get("total_ms") is not None
     session = load_real_session(_SYM, _SID, root=p1hfld_env["real_exec"]) or {}
     hedge_map = (session.get("order_map") or {}).get(_HEDGE_REF) or {}
     assert hedge_map.get("order_id") == "hedge-oid-1"
@@ -323,6 +332,51 @@ def test_priority_ws_e2e_single_hedge_create(p1hfld_env, monkeypatch):
     )
     assert overlay is not None
     assert (overlay.get("metadata") or {}).get("hlm_exit_kind") == "hedge_open_real"
+
+
+def test_priority_ws_skips_flat_reconcile_when_order_confirmed(p1hfld_env, monkeypatch):
+    from research_charts.hlm_live_flat_position_reconcile_v1 import (
+        needs_flat_position_lifecycle_reconcile as needs_flat_real,
+    )
+
+    om = _HedgeDispatchFakeOM()
+    _patch_exchange(monkeypatch, om)
+    import research_charts.hlm_live_flat_position_reconcile_v1 as flat_mod
+
+    monkeypatch.setattr(flat_mod, "needs_flat_position_lifecycle_reconcile", needs_flat_real)
+    doc = _pending_doc()
+    doc.update(
+        {
+            "real_session_active": True,
+            "pending_entry_session_active": False,
+            "entry_submit_status": "ORDER_CONFIRMED",
+        }
+    )
+    save_real_session(doc, root=p1hfld_env["real_exec"])
+    save_preview(_preview(), root=p1hfld_env["preview"])
+    flat_calls: list[int] = []
+
+    def _flat(**kw):
+        flat_calls.append(1)
+        return {"ok": False, "blocked": True, "reason": "position_not_flat"}
+
+    monkeypatch.setattr(flat_mod, "reconcile_flat_position_lifecycle_session", _flat)
+    hint = {
+        "exec_id": "exec-flat-skip-1",
+        "symbol": _SYM,
+        "live_setup_id": _SID,
+        "confirmed_long_qty": "400",
+        "long_qty_probe": "400",
+    }
+    out = reconcile_owned_session(_SYM, _SID, wake_hint=hint, exec_root=p1hfld_env["real_exec"])
+    assert out.get("reconcile_deferred") != "setup_lock_busy", out
+    assert flat_calls == [], out
+    loaded = load_real_session(_SYM, _SID, root=p1hfld_env["real_exec"]) or {}
+    from research_charts.hlm_live_flat_position_reconcile_v1 import needs_flat_position_lifecycle_reconcile
+
+    assert needs_flat_position_lifecycle_reconcile(loaded)
+    flat = out.get("flat_position_reconcile") or {}
+    assert flat.get("skipped") == "priority_ws_confirmed_long_flat_ineligible", (flat, out)
 
 
 def test_priority_ws_duplicate_wake_no_second_hedge(p1hfld_env, monkeypatch):
