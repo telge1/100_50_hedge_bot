@@ -1,0 +1,10 @@
+{
+  "rehedge_execution": true,
+  "rehedge_native_amend": true,
+  "close_rest_execution": true,
+  "close_rest_native_amend": true,
+  "partial_tp_native_amend": true,
+  "automatic_rehedge_scope": true,
+  "re_hedge_50_in_schema": true,
+  "re_hedge_meta_color": "#7e57c2"
+}
