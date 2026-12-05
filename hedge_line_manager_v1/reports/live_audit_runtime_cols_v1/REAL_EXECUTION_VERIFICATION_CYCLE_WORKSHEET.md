@@ -41,8 +41,38 @@ Use with **`hlm_cols_v1_live_monitor.sh`** output and on-disk audit JSONL. Fill 
 | Bybit `triggerPrice` after create | | exchange_confirm |
 | Hedge qty | | conditional body |
 | Conditional order ID | | order_map |
-| Δ long fill → hedge create (ms) | | execTime diff |
+| Δ long fill → hedge create (ms) | | `autonomous_fill_timing` / execTime (baseline **6948**) |
 | Exchange confirmation OK | | audit row |
+
+### B1 — Latency chain (fill through first amend)
+
+| Segment | ms | Evidence |
+|---------|-----|----------|
+| 1 Long fill → hedge create (worker dispatch end) | | `autonomous_fill_timing.marks_ms` |
+| 2 Hedge create → exchange confirmation | | `hedge_line_timing` / `line_submit` confirm |
+| 3 Exchange confirmation → REAL binding (`order_map`) | | `hedge_binding` / session persist ts |
+| 4 REAL binding → overlay refresh (client) | | frontend audit / first full state after bind |
+| 5 Binding → first successful native amend | | entry_drag / native amend audit |
+| 6 Trigger price parity (chart = box = payload = Bybit) | | preview line, POST body, readonly order |
+
+**Prior REAL baseline (2026-12-05):** fill → hedge create **6948 ms** (queue 170, pending reconcile ~1151, flat reconcile ~1158, worker tick ~4789).
+
+---
+
+## E — `HedgeExecutionTiming.intervals_ms` (post-deploy audit)
+
+Capture from `p1hfg_hedge_tick.timing` and `hedge_events[].hedge_line_timing` on `autonomous_fill_timing` priority path:
+
+| Interval key (non-overlapping) | ms | Notes |
+|--------------------------------|-----|-------|
+| `position_read_skipped` span (if present) | | priority dispatch |
+| `span_*_to_http_create_begin_ms` | | payload / gate |
+| `span_http_create_begin_to_http_create_end_ms` | | HTTP create |
+| `span_overlay_binding_begin_to_overlay_binding_end_ms` | | chart bind |
+| `span_persist_begin_to_persist_end_ms` | | disk |
+| `timing.intervals_ms.total_ms` (p1hfg + line_submit) | | |
+
+JSON path examples: `worker_tick.p1hfg_hedge_tick.timing`, `hedge_events[0].hedge_line_timing.intervals_ms`.
 
 ---
 

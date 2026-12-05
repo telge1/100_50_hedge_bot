@@ -1,0 +1,50 @@
+{
+  "private_read": {
+    "private_read_enabled": true,
+    "hlm_dev_mode": false,
+    "pools_root": "/home/telgenbuescher/projects/pools+ob+delta_bot",
+    "order_execution_disabled": true
+  },
+  "positions": {
+    "ok": true,
+    "symbol": "DOGEUSDT",
+    "long": [
+      {
+        "symbol": "DOGEUSDT",
+        "positionIdx": 1,
+        "side": "",
+        "size": "0",
+        "avgPrice": "0",
+        "markPrice": "0.04594",
+        "liqPrice": "",
+        "positionStatus": "Normal",
+        "isReduceOnly": false,
+        "leverage": "75",
+        "seq": 371554782389
+      }
+    ],
+    "short": [
+      {
+        "symbol": "DOGEUSDT",
+        "positionIdx": 2,
+        "side": "",
+        "size": "0",
+        "avgPrice": "0",
+        "markPrice": "0.04594",
+        "liqPrice": "",
+        "positionStatus": "Normal",
+        "isReduceOnly": false,
+        "leverage": "75",
+        "seq": 371554782388
+      }
+    ],
+    "source": "bybit_position_list",
+    "order_writes_disabled": true
+  },
+  "open_orders": {
+    "ok": true,
+    "symbol": "DOGEUSDT",
+    "orders": [],
+    "order_writes_disabled": true
+  }
+}
