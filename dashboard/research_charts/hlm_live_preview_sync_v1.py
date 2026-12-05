@@ -156,10 +156,14 @@ def strategy_fields_from_prepare_body(body: dict[str, Any], *, existing: dict[st
     planned = body.get("planned_long_qty")
     if planned is None and existing:
         planned = (existing.get("strategy") or {}).get("planned_long_qty")
+    offset = body.get("close_rest_offset_pct")
+    if offset is None and "close_rest_offset_pct" not in body and existing:
+        offset = (existing.get("strategy") or {}).get("close_rest_offset_pct")
     return {
         "entry_type": entry_type,
         "limit_price": str(limit_px) if limit_px is not None else None,
         "planned_long_qty": str(planned) if planned is not None else None,
+        "close_rest_offset_pct": str(offset).strip() if offset is not None and str(offset).strip() != "" else None,
     }
 
 
@@ -173,6 +177,8 @@ def prepare_strategy_differs(preview: dict[str, Any], body: dict[str, Any]) -> b
     old_lim = strat.get("limit_price")
     new_lim = want.get("limit_price")
     if str(old_lim or "") != str(new_lim or ""):
+        return True
+    if str(strat.get("close_rest_offset_pct") or "") != str(want.get("close_rest_offset_pct") or ""):
         return True
     return False
 
@@ -223,6 +229,20 @@ def apply_prepare_strategy_to_preview(
     if str(old_lim or "") != str(new_lim or ""):
         strat["limit_price"] = new_lim
         changed = True
+    if "close_rest_offset_pct" in body or want.get("close_rest_offset_pct") is not None:
+        new_off = want.get("close_rest_offset_pct")
+        if str(strat.get("close_rest_offset_pct") or "") != str(new_off or ""):
+            if new_off is None:
+                strat.pop("close_rest_offset_pct", None)
+            else:
+                from .hlm_live_close_rest_offset_v1 import parse_close_rest_offset_percent
+
+                parsed = parse_close_rest_offset_percent(str(new_off))
+                if parsed.get("ok"):
+                    strat["close_rest_offset_pct"] = str(parsed.get("display"))
+                else:
+                    strat["close_rest_offset_pct"] = str(new_off).strip()
+            changed = True
     if not changed:
         return False
     preview["strategy"] = strat

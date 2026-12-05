@@ -54,6 +54,7 @@ def process_automatic_close_rest_v1(
     partial_tp_fill_confirmed: bool = False,
     last_price: Decimal | None = None,
     mark_price: Decimal | None = None,
+    preview: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     out: dict[str, Any] = {"ok": True, "skipped": True, "actual_exchange_writes": 0}
     if not close_rest_execution_enabled() or not hedge_execution_writes_allowed():
@@ -133,11 +134,19 @@ def process_automatic_close_rest_v1(
         return out
 
     if lifecycle.get("close_rest_manual_trigger"):
-        trigger_s = str(lifecycle.get("close_rest_submitted_trigger") or lifecycle.get("close_rest_manual_trigger"))
+        trigger_s = str(lifecycle.get("close_rest_submitted_trigger") or "").strip()
+        if not trigger_s:
+            out["reason"] = "close_rest_manual_trigger_missing_price"
+            persist_lifecycle(session_doc, lifecycle)
+            return out
     else:
+        offset_raw = None
+        if preview and isinstance(preview.get("strategy"), dict):
+            offset_raw = (preview.get("strategy") or {}).get("close_rest_offset_pct")
         trigger_s = initial_close_rest_trigger(
             symbol=sym,
             confirmed_hedge_entry_price=Decimal(str(entry_raw)),
+            offset_pct_raw=offset_raw,
         )
         lifecycle["close_rest_submitted_trigger"] = trigger_s
 

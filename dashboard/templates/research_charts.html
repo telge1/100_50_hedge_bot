@@ -293,6 +293,11 @@
                             <input type="text" id="hlmTradeQty" class="hlm-sim-input" inputmode="decimal" placeholder="400" aria-label="Entry Menge" />
                             <span id="hlmTradeLimitLabel">Limit-Preis</span>
                             <input type="text" id="hlmTradeLimitPrice" class="hlm-sim-input" inputmode="decimal" placeholder="0.04600" aria-label="Limit Preis" />
+                            <span>Close Rest %</span>
+                            <input type="text" id="hlmCloseRestOffsetPct" class="hlm-sim-input" inputmode="decimal" placeholder="0.3" aria-label="Close Rest Prozent Offset" title="Bezug: Hedge-Open-Preis. Ohne Plus = darunter; +0.2 = darüber." />
+                            <span>Close Rest Trigger</span>
+                            <span id="hlmCloseRestTriggerPreview" class="hlm-pnl-val hlm-muted" aria-live="polite">—</span>
+                            <span id="hlmCloseRestOffsetError" class="hlm-muted hlm-span-2 hlm-close-rest-offset-err" hidden></span>
                         </div>
                     </section>
                     <section class="hlm-section hlm-hedge-order-cards">

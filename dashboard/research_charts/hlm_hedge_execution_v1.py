@@ -420,6 +420,7 @@ def process_p1hfg_tick(
             partial_tp_fill_confirmed=partial_tp_fill_confirmed,
             last_price=snap.last_price if snap else None,
             mark_price=snap.mark_price if snap else None,
+            preview=preview,
         )
         if close_rest_out and not close_rest_out.get("skipped"):
             writes += int(close_rest_out.get("actual_exchange_writes") or 0)

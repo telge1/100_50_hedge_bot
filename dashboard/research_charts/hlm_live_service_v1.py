@@ -171,6 +171,9 @@ def live_prepare(session: Any, body: dict[str, Any]) -> dict[str, Any]:
             out["idempotent"] = False
         out["validation"] = validate_preview_doc(preview)
         out["ready_for_start"] = out["validation"].get("ready_for_start")
+        from .hlm_live_close_rest_offset_v1 import close_rest_offset_status_for_preview
+
+        out["close_rest_offset"] = close_rest_offset_status_for_preview(preview)
     return out
 
 
@@ -205,6 +208,8 @@ def live_get(body: dict[str, Any], session: Any | None = None) -> dict[str, Any]
         if mode != FINALIZE_LIGHT:
             save_preview(preview, root=preview_root())
     validation = validate_preview_doc(preview, symbol=sym)
+    from .hlm_live_close_rest_offset_v1 import close_rest_offset_status_for_preview
+
     return {
         "ok": True,
         "symbol": sym,
@@ -216,6 +221,7 @@ def live_get(body: dict[str, Any], session: Any | None = None) -> dict[str, Any]
         "exchange_sync": exchange_sync_status(sym),
         "preview_revision": int((preview or {}).get("revision") or 0),
         "dynamic_exit_rules": DYNAMIC_EXIT_RULES,
+        "close_rest_offset": close_rest_offset_status_for_preview(preview),
     }
 
 
@@ -252,6 +258,8 @@ def live_preview_sync(body: dict[str, Any], session: Any | None = None) -> dict[
     out = run_full_validate_now(sym, live_setup_id=sid, workspace_getter=_ws)
     preview = out.get("preview")
     validation = validate_preview_doc(preview, symbol=sym) if preview else validate_preview_doc(None)
+    from .hlm_live_close_rest_offset_v1 import close_rest_offset_status_for_preview
+
     return {
         "ok": bool(out.get("ok")),
         "symbol": sym,
@@ -261,6 +269,7 @@ def live_preview_sync(body: dict[str, Any], session: Any | None = None) -> dict[
         "finalize_mode": FINALIZE_FULL,
         "exchange_sync": exchange_sync_status(sym),
         "error": out.get("error"),
+        "close_rest_offset": close_rest_offset_status_for_preview(preview),
     }
 
 
@@ -285,6 +294,17 @@ def live_update(session: Any, body: dict[str, Any]) -> dict[str, Any]:
         strat["entry_type"] = str(body["entry_type"])
     if "limit_price" in body:
         strat["limit_price"] = body.get("limit_price")
+    if "close_rest_offset_pct" in body:
+        raw_off = body.get("close_rest_offset_pct")
+        if raw_off is None or str(raw_off).strip() == "":
+            strat.pop("close_rest_offset_pct", None)
+        else:
+            from .hlm_live_close_rest_offset_v1 import parse_close_rest_offset_percent
+
+            parsed = parse_close_rest_offset_percent(str(raw_off))
+            strat["close_rest_offset_pct"] = (
+                str(parsed.get("display")) if parsed.get("ok") else str(raw_off).strip()
+            )
     preview["strategy"] = strat
     preview["revision"] = int(preview.get("revision") or 0) + 1
     from .hlm_live_gate_v1 import mock_execution_enabled
