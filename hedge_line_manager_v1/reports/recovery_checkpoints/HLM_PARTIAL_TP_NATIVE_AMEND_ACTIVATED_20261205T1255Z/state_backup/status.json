@@ -1,0 +1,86 @@
+{
+  "worker_online": true,
+  "pid": null,
+  "started_at": null,
+  "heartbeat_at": "2026-12-05T11:57:02Z",
+  "order_execution_disabled": true,
+  "ws": {
+    "connected": true,
+    "authenticated": true,
+    "subscriptions": {
+      "execution.fast.linear": true,
+      "execution.linear": true,
+      "position.linear": true,
+      "order.linear": true
+    },
+    "last_event_at": "2026-12-05T11:51:46Z",
+    "reconnect_count": 0,
+    "queue_depth": 22
+  },
+  "streams": {
+    "fast_execution": "online",
+    "full_execution": "online",
+    "position": "online",
+    "order": "online"
+  },
+  "last_reconciliation_at": null,
+  "setup_state": {
+    "hlm-dogeusdt-baee881d-live": {
+      "execution_fault": null,
+      "hlm_execution_status": "OK"
+    },
+    "hlm-dogeusdt-t-live": {
+      "execution_fault": null,
+      "hlm_execution_status": "OK"
+    }
+  },
+  "accounting_state": {},
+  "quarantine_count": 0,
+  "verification": {
+    "ws_connection": "WS_CONNECTION_VERIFIED",
+    "ws_subscription": "WS_SUBSCRIPTION_VERIFIED",
+    "local_event_processing": "LOCAL_EVENT_PROCESSING_VERIFIED",
+    "live_fill_processing": "LIVE_FILL_PROCESSING_PENDING"
+  },
+  "autonomous_worker": {
+    "running": true,
+    "started_at": "2026-12-05T11:10:01Z",
+    "observe_only": false,
+    "mode": "dashboard_singleton",
+    "stopped_at": "2026-12-05T11:10:00Z",
+    "ws_connected": false,
+    "last_reconcile_at": "2026-12-05T10:48:10Z",
+    "pending_sessions": 0,
+    "active_sessions": 0,
+    "queue_depth": 4,
+    "wake_queue_depth": 0,
+    "quarantine_count": 0,
+    "execution_armed": null,
+    "last_execution_wake_count": 0,
+    "last_ws_recv_at": "2026-12-05T10:47:56Z"
+  },
+  "ws_execution_telemetry": {
+    "counters": {
+      "ws_messages_received": 22,
+      "parser_rejected": 8,
+      "worker_wake_events": 12,
+      "reconcile_deferred": 1,
+      "reconcile_deferred:setup_lock_busy": 1,
+      "execution_fast_messages_received": 2,
+      "execution_messages_received": 4,
+      "parsed_executions": 14,
+      "parsed_fast_executions": 7,
+      "matched_hlm_entries": 1,
+      "worker_wake_ws_hint": 1,
+      "duplicate_executions": 7,
+      "promotion_events": 1,
+      "promotion_via:ws_hint": 1,
+      "unmatched_executions": 1,
+      "unmatched_reason:not_entry_buy_side": 1,
+      "unmatched_reason:missing_order_link_id": 1
+    },
+    "reject_samples": []
+  },
+  "last_execution_fault": null,
+  "hlm_execution_status": "OK"
+}

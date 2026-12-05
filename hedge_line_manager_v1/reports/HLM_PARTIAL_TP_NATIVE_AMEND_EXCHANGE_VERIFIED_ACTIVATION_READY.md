@@ -79,5 +79,5 @@ No performance work, no new order engine, no cancel/create fallback, hedge-creat
 
 ---
 
-**Status:** `HLM_PARTIAL_TP_NATIVE_AMEND_EXCHANGE_VERIFIED_ACTIVATION_READY`  
-**Flag on production:** **OFF** until flat preflight + separate deployment sign-off.
+**Status:** superseded by `HLM_PARTIAL_TP_NATIVE_AMEND_ACTIVATED_READY` (2026-12-05).  
+**Flag on production:** **`HLM_PARTIAL_TP_NATIVE_AMEND=1`** after flat preflight deploy `2802036`.

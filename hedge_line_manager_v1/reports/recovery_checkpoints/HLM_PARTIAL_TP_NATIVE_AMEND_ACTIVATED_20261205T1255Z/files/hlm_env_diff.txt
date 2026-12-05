@@ -1,0 +1,10 @@
+--- /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/hedge_line_manager_v1/reports/recovery_checkpoints/HLM_PARTIAL_TP_NATIVE_AMEND_ACTIVATED_20261205T1255Z/files/pre_restart_hlm_env.txt	2026-12-05 12:57:28.002301141 +0100
++++ /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/hedge_line_manager_v1/reports/recovery_checkpoints/HLM_PARTIAL_TP_NATIVE_AMEND_ACTIVATED_20261205T1255Z/files/post_restart_hlm_env.txt	2026-12-05 12:58:11.765246752 +0100
+@@ -8,6 +8,7 @@
+ HLM_LIVE_REAL_WRITES=1
+ HLM_LIVE_USER_REAL_ARMED=1
+ HLM_LIVE_V1_POLICY=1
++HLM_PARTIAL_TP_NATIVE_AMEND=1
+ HLM_PRIVATE_READ_ENABLED=1
+ HLM_SIM_ENABLED=1
+ HLM_SIM_USER_DATA_DIR=/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data/hlm_sim_prod_v1
