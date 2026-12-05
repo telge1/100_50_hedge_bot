@@ -1,0 +1,80 @@
+# /home/telgenbuescher/.config/systemd/user/dashboard.service
+[Unit]
+Description=Spread Recovery Hedge Dashboard (user unit)
+After=network.target
+StartLimitIntervalSec=120
+StartLimitBurst=3
+# Not PartOf any onboarding worker — workers must survive dashboard restarts.
+
+[Service]
+Type=simple
+WorkingDirectory=/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard
+Environment=PYTHONPATH=/home/telgenbuescher/projects/spread_recovery_hedge_short_dev:/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard:/home/telgenbuescher/projects/pools+ob+delta_bot:/home/telgenbuescher/projects/pools+ob+delta_bot/backtester/short
+Environment=POOLS_OB_DELTA_BOT_ROOT=/home/telgenbuescher/projects/pools+ob+delta_bot
+Environment=HLM_SIM_ENABLED=1
+Environment=HLM_CANONICAL_POOLS_ROOT=/home/telgenbuescher/projects/orders_hlm_dev
+Environment=HLM_SIM_USER_DATA_DIR=/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data/hlm_sim_prod_v1
+Environment=HISTORICAL_LMV2_BATCH_READER=1
+ExecStart=/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/.venv/bin/python app.py
+# Kill only the main process so accidental children are less coupled; onboarding
+# still uses a separate user unit and must not be PartOf this service.
+KillMode=process
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=dashboard-user
+
+[Install]
+WantedBy=default.target
+
+# /home/telgenbuescher/.config/systemd/user/dashboard.service.d/hlm-cols-v1-native-hedge-amend.conf
+# COLS V1 — native hedge conditional triggerPrice amend (no auto CR fallback on failure)
+[Service]
+Environment=HLM_HEDGE_STOP_NATIVE_AMEND=1
+
+# /home/telgenbuescher/.config/systemd/user/dashboard.service.d/hlm-live-p12-real-ready.conf
+# HLM-LIVE-P12C — REAL arm (operator preflight accepted 2026-12-03)
+[Service]
+Environment=HLM_LIVE_USER_REAL_ARMED=1
+Environment=HLM_LIVE_REAL_WRITES=1
+
+# /home/telgenbuescher/.config/systemd/user/dashboard.service.d/hlm-live-p7-production.conf
+# POOL-RECOVERY-P3: HLM production preview (no REAL, no MOCK)
+[Service]
+Environment=HLM_LIVE_PREVIEW_ENABLED=1
+Environment=HLM_LIVE_V1_POLICY=1
+Environment=HLM_PRIVATE_READ_ENABLED=1
+
+# /home/telgenbuescher/.config/systemd/user/dashboard.service.d/hlm-p1hfb-autonomous-observe-only.conf
+# P1HF-B — autonomous worker observe-only (explicit production flags)
+[Service]
+Environment=HLM_AUTONOMOUS_WORKER_ENABLED=1
+Environment=HLM_AUTONOMOUS_OBSERVE_ONLY=1
+
+# /home/telgenbuescher/.config/systemd/user/dashboard.service.d/hlm-p1hfl-real-initial-hedge-execution.conf
+# P1HF-L — controlled REAL initial hedge only (open 50% + partial TP + cancel-on-long-flat)
+[Service]
+Environment=HLM_HEDGE_EXECUTION_ENABLED=1
+Environment=HLM_HEDGE_EXECUTION_SCOPE=initial_p1hfg
+Environment=HLM_AUTONOMOUS_OBSERVE_ONLY=0
+
+# /home/telgenbuescher/.config/systemd/user/dashboard.service.d/hlm-partial-tp-native-amend.conf
+# Partial TP — native /v5/order/amend triggerPrice (gated; exchange-verified 2026-12-05)
+[Service]
+Environment=HLM_PARTIAL_TP_NATIVE_AMEND=1
+
+# /home/telgenbuescher/.config/systemd/user/dashboard.service.d/mc4l-c-compact-batch.conf
+# MC4L-C: Phase-5S compact batch loader (Spread dashboard only)
+[Service]
+Environment=PHASE5S_COMPACT_BATCH_LOADER=1
+
+# /home/telgenbuescher/.config/systemd/user/dashboard.service.d/mc4o-2-pane-gzip.conf
+[Service]
+Environment=RESEARCH_PANE_GZIP_ENABLED=1
+
+# /home/telgenbuescher/.config/systemd/user/dashboard.service.d/mc4r-c2-prefill-reuse.conf
+# MC4R-C2: Phase-5S cross-window member prefill reuse (default bounded LRU 4096 in code)
+[Service]
+Environment=PHASE5S_MEMBER_PREFILL_REUSE_ENABLED=1

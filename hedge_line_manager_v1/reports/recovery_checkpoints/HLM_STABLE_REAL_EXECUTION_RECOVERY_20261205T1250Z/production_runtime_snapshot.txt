@@ -1,0 +1,43 @@
+=== git ===
+6bb319540fcb9e07a7652d4e278a2d9bba096961
+6bb31954 Add read-only audit report for complete REAL cycle with partial TP.
+=== systemd ===
+Restart=on-failure
+MainPID=2813828
+ExecStart={ path=/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/.venv/bin/python ; argv[]=/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/.venv/bin/python app.py ; ignore_errors=no ; start_time=[Sat 2026-12-05 13:30:56 CET] ; stop_time=[n/a] ; pid=2813828 ; code=(null) ; status=0/0 }
+ActiveState=active
+SubState=running
+FragmentPath=/home/telgenbuescher/.config/systemd/user/dashboard.service
+DropInPaths=/home/telgenbuescher/.config/systemd/user/dashboard.service.d/hlm-cols-v1-native-hedge-amend.conf /home/telgenbuescher/.config/systemd/user/dashboard.service.d/hlm-live-p12-real-ready.conf /home/telgenbuescher/.config/systemd/user/dashboard.service.d/hlm-live-p7-production.conf /home/telgenbuescher/.config/systemd/user/dashboard.service.d/hlm-p1hfb-autonomous-observe-only.conf /home/telgenbuescher/.config/systemd/user/dashboard.service.d/hlm-p1hfl-real-initial-hedge-execution.conf /home/telgenbuescher/.config/systemd/user/dashboard.service.d/hlm-partial-tp-native-amend.conf /home/telgenbuescher/.config/systemd/user/dashboard.service.d/mc4l-c-compact-batch.conf /home/telgenbuescher/.config/systemd/user/dashboard.service.d/mc4o-2-pane-gzip.conf /home/telgenbuescher/.config/systemd/user/dashboard.service.d/mc4r-c2-prefill-reuse.conf /home/telgenbuescher/.config/systemd/user/dashboard.service.d/mc4s-c2-low-copy.conf /home/telgenbuescher/.config/systemd/user/dashboard.service.d/mc5j-direct-lookup.conf /home/telgenbuescher/.config/systemd/user/dashboard.service.d/ob-live-03-on-demand.conf
+● dashboard.service - Spread Recovery Hedge Dashboard (user unit)
+     Loaded: loaded (/home/telgenbuescher/.config/systemd/user/dashboard.service; disabled; preset: enabled)
+    Drop-In: /home/telgenbuescher/.config/systemd/user/dashboard.service.d
+             └─hlm-cols-v1-native-hedge-amend.conf, hlm-live-p12-real-ready.conf, hlm-live-p7-production.conf, hlm-p1hfb-autonomous-observe-only.conf, hlm-p1hfl-real-initial-hedge-execution.conf, hlm-partial-tp-native-amend.conf, mc4l-c-compact-batch.conf, mc4o-2-pane-gzip.conf, mc4r-c2-prefill-reuse.conf, mc4s-c2-low-copy.conf, mc5j-direct-lookup.conf, ob-live-03-on-demand.conf
+     Active: active (running) since Sat 2026-12-05 13:30:56 CET; 19min ago
+   Main PID: 2813828 (python)
+      Tasks: 41 (limit: 21419)
+     Memory: 561.8M (peak: 6.4G swap: 12.3M swap peak: 902.1M)
+        CPU: 1min 49.422s
+     CGroup: /user.slice/user-1000.slice/user@1000.service/app.slice/dashboard.service
+             ├─2228739 /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/.venv/bin/python -m orderbook_analyse.orderbook_v2_live --mode ram-only --health-file /home/telgenbuescher/projects/orderbook_analyse/logs/orderbook_v3_ram_only.health
+             └─2813828 /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/.venv/bin/python app.py
+
+Dec 05 13:49:04 server-telgenbuescher dashboard-user[2813828]: INFO:     197.186.6.76:0 - "GET /api/logs/changed HTTP/1.1" 200 OK
+Dec 05 13:49:05 server-telgenbuescher dashboard-user[2813828]: INFO:     197.186.6.76:0 - "POST /api/research/ob1000/lease HTTP/1.1" 200 OK
+Dec 05 13:49:06 server-telgenbuescher dashboard-user[2813828]: INFO:     197.186.6.76:0 - "GET /api/research/overlays?symbol=DOGEUSDT&timeframe=5m HTTP/1.1" 200 OK
+Dec 05 13:50:04 server-telgenbuescher dashboard-user[2813828]: INFO:     197.186.6.76:0 - "GET /api/logs/changed HTTP/1.1" 200 OK
+Dec 05 13:50:04 server-telgenbuescher dashboard-user[2813828]: INFO:     197.186.6.76:0 - "POST /api/research/hlm/live/real/state HTTP/1.1" 200 OK
+Dec 05 13:50:04 server-telgenbuescher dashboard-user[2813828]: INFO:     197.186.6.76:0 - "GET /api/price-alert/status HTTP/1.1" 200 OK
+Dec 05 13:50:04 server-telgenbuescher dashboard-user[2813828]: INFO:     197.186.6.76:0 - "GET /api/price-alert/events?since=1796473982 HTTP/1.1" 200 OK
+Dec 05 13:50:04 server-telgenbuescher dashboard-user[2813828]: INFO:     197.186.6.76:0 - "POST /api/research/ob1000/lease HTTP/1.1" 409 Conflict
+Dec 05 13:50:05 server-telgenbuescher dashboard-user[2813828]: INFO:     197.186.6.76:0 - "POST /api/research/ob1000/lease HTTP/1.1" 200 OK
+Dec 05 13:50:06 server-telgenbuescher dashboard-user[2813828]: INFO:     197.186.6.76:0 - "GET /api/research/overlays?symbol=DOGEUSDT&timeframe=5m HTTP/1.1" 200 OK
+=== listeners ===
+LISTEN 0      2048         0.0.0.0:3000       0.0.0.0:*    users:(("python",pid=2813828,fd=23))        
+LISTEN 0      2048       127.0.0.1:3001       0.0.0.0:*    users:(("python",pid=1554351,fd=16))        
+LISTEN 0      2048       127.0.0.1:3002       0.0.0.0:*    users:(("python",pid=1629228,fd=18))        
+LISTEN 0      2048       127.0.0.1:3003       0.0.0.0:*    users:(("python",pid=2795478,fd=14))        
+1554351 /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/.venv/bin/python app.py
+2813828 /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/.venv/bin/python app.py
+=== health ===
+health_http=200
