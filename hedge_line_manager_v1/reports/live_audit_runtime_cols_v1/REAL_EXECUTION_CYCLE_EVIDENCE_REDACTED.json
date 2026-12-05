@@ -1,0 +1,43 @@
+{
+  "schema": "hlm_real_execution_evidence_redacted_v1",
+  "cycle_utc": "2026-12-05T09:54:37Z/2026-12-05T09:59:30Z",
+  "baseline_tags": [
+    "stable-hlm-trading-panel-realtime-browser-verified-20261205",
+    "stable-hlm-real-hedge-create-amend-partial-tp-create-verified-20261205"
+  ],
+  "mainpid": 2756339,
+  "confirmed_execution": {
+    "long_limit_qty_doge": "400",
+    "hedge_stop_qty_doge": "200",
+    "hedge_trigger_at_create": "0.04501",
+    "hedge_order_id": "9d60444f-140e-4b2b-9b64-74e09b0ba6a1",
+    "long_order_id": "5825fd10-0635-4db7-a7f6-4397e89cfc83",
+    "native_hedge_amend_count": 5,
+    "final_hedge_trigger": "0.0455",
+    "partial_tp_qty_doge": "100",
+    "partial_tp_trigger": "0.04419",
+    "fill_to_hedge_create_ms": 6948
+  },
+  "latency_worker_marks_ms": {
+    "source": "autonomous_fill_timing L303 priority_ws_fill",
+    "queue_wait_ms": 170.39,
+    "pending_reconcile_done": 1151.29,
+    "flat_reconcile_done": 2309.42,
+    "position_confirmation": 2309.72,
+    "worker_tick_done": 7099.12,
+    "setup_lock_hold_ms": 7099.15,
+    "rest_calls_inside_setup_lock": 2,
+    "position_probe_reused": true
+  },
+  "hedge_drag_timing": {
+    "hedge_exchange_ack_utc": "2026-12-05T09:56:25.850Z",
+    "first_successful_amend_utc": "2026-12-05T09:57:03Z",
+    "delta_seconds_approx": 37
+  },
+  "partial_tp_chart_divergence": {
+    "exchange_trigger_preview": "0.04419",
+    "drawings_json_orange_line": "0.04538",
+    "owner": "HLM_SIM"
+  },
+  "redaction_note": "No API keys, wallet balances, or account identifiers. Order rows trimmed to ids, qty, prices, timestamps only."
+}
