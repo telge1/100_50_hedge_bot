@@ -1,0 +1,14 @@
+{
+  "symbol": "DOGEUSDT",
+  "preflight_ok": true,
+  "blockers": [],
+  "long_qty": "0",
+  "short_qty": "0",
+  "open_order_count": 0,
+  "stop_conditional_count": 0,
+  "real_session_active_any": false,
+  "worker_online": true,
+  "last_execution_fault": null,
+  "ws_connected": true,
+  "ws_authenticated": true
+}
