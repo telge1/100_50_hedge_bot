@@ -482,6 +482,8 @@
   }
 
   var _hlmCanonicalSyncTimer = null;
+  var _hlmCloseRestTriggerTimer = null;
+  var _hlmCloseRestTriggerInflight = null;
   var _hlmCanonicalSyncInflight = null;
 
   function syncStatusFromPreview(prev, val) {
@@ -598,6 +600,9 @@
     if (el) {
       el.textContent = disp;
       el.dataset.hlmLiveDrag = "1";
+    }
+    if (role === "hedge_open_50") {
+      scheduleCloseRestTriggerPreviewRefresh(sym, "hedge_open_drag");
     }
   }
 
@@ -761,20 +766,22 @@
     return payload;
   }
 
-  function applyCloseRestOffsetUi(payload) {
-    const prev = payload && payload.preview;
-    const strat = (prev && prev.strategy) || {};
-    const off = payload && payload.close_rest_offset;
-    const offIn = $("hlmCloseRestOffsetPct");
+  function closeRestOffsetFromPayload(payload) {
+    if (payload && payload.close_rest_offset) return payload.close_rest_offset;
+    return window.__HLM_LAST_CLOSE_REST_OFFSET || null;
+  }
+
+  function readHedgeOpenPxFromTradingBox() {
+    const el = $("hlmHedgeOpenPx");
+    if (!el || !el.textContent) return null;
+    const t = String(el.textContent).trim();
+    if (!t || t === "—" || t.indexOf("fehlt") >= 0) return null;
+    return t;
+  }
+
+  function paintCloseRestTriggerPreview(off, sym) {
     const prevEl = $("hlmCloseRestTriggerPreview");
     const errEl = $("hlmCloseRestOffsetError");
-    if (offIn && !offIn.dataset.userEditing) {
-      if (strat.close_rest_offset_pct != null && String(strat.close_rest_offset_pct).trim() !== "") {
-        offIn.value = String(strat.close_rest_offset_pct);
-      } else if (!offIn.value) {
-        offIn.value = "0.3";
-      }
-    }
     if (errEl) {
       if (off && off.ok === false && off.error) {
         errEl.hidden = false;
@@ -784,11 +791,70 @@
         errEl.textContent = "";
       }
     }
-    if (prevEl) {
-      if (off && off.trigger_preview) prevEl.textContent = fmtPrice(off.trigger_preview, prev && prev.symbol);
-      else if (off && off.reason === "missing_hedge_open_line") prevEl.textContent = "— (Hedge Open fehlt)";
-      else prevEl.textContent = "—";
+    if (!prevEl) return;
+    if (off && off.trigger_preview) {
+      prevEl.textContent = fmtPrice(off.trigger_preview, sym);
+      return;
     }
+    const openPx = readHedgeOpenPxFromTradingBox();
+    if (openPx) {
+      scheduleCloseRestTriggerPreviewRefresh(sym || focusSymbol(), "missing_trigger");
+      return;
+    }
+    if (off && off.reason === "missing_hedge_open_line") {
+      prevEl.textContent = "— (Hedge Open fehlt)";
+      return;
+    }
+    prevEl.textContent = "—";
+  }
+
+  function scheduleCloseRestTriggerPreviewRefresh(sym, reason) {
+    if (!livePreviewEnabled()) return;
+    clearTimeout(_hlmCloseRestTriggerTimer);
+    _hlmCloseRestTriggerTimer = setTimeout(function () {
+      void refreshCloseRestTriggerPreview(sym || focusSymbol(), reason);
+    }, reason === "hedge_open_drag" ? 60 : 120);
+  }
+
+  async function refreshCloseRestTriggerPreview(sym, reason) {
+    if (!livePreviewEnabled()) return null;
+    const symU = String(sym || focusSymbol()).toUpperCase();
+    const openPx = readHedgeOpenPxFromTradingBox();
+    if (!openPx) return null;
+    const offIn = $("hlmCloseRestOffsetPct");
+    const offset = offIn ? String(offIn.value || "0.3").trim() : "0.3";
+    if (_hlmCloseRestTriggerInflight) return _hlmCloseRestTriggerInflight;
+    const req = sendJson("/api/research/hlm/live/close_rest/trigger_preview", "POST", {
+      symbol: symU,
+      hedge_open_price: openPx,
+      close_rest_offset_pct: offset,
+    }).then(function (body) {
+      if (body && body.close_rest_offset) {
+        window.__HLM_LAST_CLOSE_REST_OFFSET = body.close_rest_offset;
+        paintCloseRestTriggerPreview(body.close_rest_offset, symU);
+      }
+      return body;
+    });
+    _hlmCloseRestTriggerInflight = req.finally(function () {
+      if (_hlmCloseRestTriggerInflight === req) _hlmCloseRestTriggerInflight = null;
+    });
+    return _hlmCloseRestTriggerInflight;
+  }
+
+  function applyCloseRestOffsetUi(payload) {
+    const prev = payload && payload.preview;
+    const strat = (prev && prev.strategy) || {};
+    const off = closeRestOffsetFromPayload(payload);
+    const sym = (prev && prev.symbol) || focusSymbol();
+    const offIn = $("hlmCloseRestOffsetPct");
+    if (offIn && !offIn.dataset.userEditing) {
+      if (strat.close_rest_offset_pct != null && String(strat.close_rest_offset_pct).trim() !== "") {
+        offIn.value = String(strat.close_rest_offset_pct);
+      } else if (!offIn.value) {
+        offIn.value = "0.3";
+      }
+    }
+    paintCloseRestTriggerPreview(off, sym);
   }
 
   function renderTradingBoxFromPreview(prev, val) {
@@ -847,6 +913,9 @@
     };
     if (!skipOpen) pxEl("hlmHedgeOpenPx", openL);
     if (!skipTp) pxEl("hlmHedgeTpPx", tpL);
+    if (!skipOpen && openL) {
+      scheduleCloseRestTriggerPreviewRefresh(sym, "trading_box_hedge_open");
+    }
     const oq = $("hlmHedgeOpenQty");
     if (oq) oq.textContent = fmtQ(0.5);
     const tqEl = $("hlmHedgeTpQty");
@@ -930,7 +999,13 @@
         if (!body || body.ok === false) {
           const msg = (body && (body.error || body.message)) || "Validierung fehlgeschlagen";
           setLiveSyncStatus("error", msg);
-          if (prep.preview) renderLivePreviewState({ preview: prep.preview, validation: prep.validation || {} });
+          if (prep.preview) {
+            renderLivePreviewState({
+              preview: prep.preview,
+              validation: prep.validation || {},
+              close_rest_offset: prep.close_rest_offset,
+            });
+          }
           return body;
         }
         const rev = body.preview && body.preview.revision;
@@ -1867,6 +1942,9 @@
       return;
     }
     sec.hidden = false;
+    if (payload && payload.close_rest_offset) {
+      window.__HLM_LAST_CLOSE_REST_OFFSET = payload.close_rest_offset;
+    }
     const prev = payload && payload.preview;
     const val = (payload && payload.validation) || {};
     const st = $("hlmLiveStatusText");
@@ -2200,7 +2278,11 @@
           reportHlmFailure("LIVE Prepare", body, body.http_status);
           return;
         }
-        renderLivePreviewState({ preview: body.preview, validation: body.validation || body });
+        renderLivePreviewState({
+          preview: body.preview,
+          validation: body.validation || body,
+          close_rest_offset: body.close_rest_offset,
+        });
         if (window.__researchSetStatus) {
           window.__researchSetStatus(body.idempotent ? "Preview bereits vorhanden" : "LIVE preview erstellt", "ok");
         }
@@ -2214,7 +2296,11 @@
           reportHlmFailure("LIVE Validate", body, body.http_status);
           return;
         }
-        renderLivePreviewState({ preview: body.preview, validation: body.validation || body });
+        renderLivePreviewState({
+          preview: body.preview,
+          validation: body.validation || body,
+          close_rest_offset: body.close_rest_offset,
+        });
       });
     }
     if (disc) {
@@ -2305,6 +2391,7 @@
     const offIn = $("hlmCloseRestOffsetPct");
     if (offIn) {
       offIn.addEventListener("input", function () {
+        scheduleCloseRestTriggerPreviewRefresh(focusSymbol(), "close_rest_offset_input");
         scheduleCanonicalLiveSync(focusSymbol(), "close_rest_offset_input");
       });
     }

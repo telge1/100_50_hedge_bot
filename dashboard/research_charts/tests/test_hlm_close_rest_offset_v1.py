@@ -11,6 +11,7 @@ import pytest
 from research_charts.hlm_hedge_lifecycle_v1 import TP_ACTIVE, merge_lifecycle
 from research_charts.hlm_instrument_precision_v1 import clear_instrument_cache_for_tests, prime_instrument_cache
 from research_charts.hlm_live_close_rest_offset_v1 import (
+    close_rest_offset_status,
     close_rest_offset_status_for_preview,
     close_rest_trigger_from_hedge_open,
     parse_close_rest_offset_percent,
@@ -55,6 +56,50 @@ def test_parse_zero_exact_open():
     )
     assert trig["ok"] is True
     assert trig["trigger_price"] == "0.04370"
+
+
+@pytest.mark.parametrize(
+    ("offset_raw", "expected"),
+    [
+        ("0.3", "0.04249"),
+        ("0.2", "0.04253"),
+        ("0", "0.04262"),
+        ("+0.2", "0.04271"),
+        ("+0.3", "0.04275"),
+    ],
+)
+def test_close_rest_trigger_preview_acceptance_matrix(offset_raw, expected):
+    st = close_rest_offset_status(
+        symbol="DOGEUSDT",
+        offset_raw=offset_raw,
+        hedge_open_price="0.04262",
+    )
+    assert st["ok"] is True
+    assert st["trigger_preview"] == expected
+
+
+def test_close_rest_status_chart_fallback_when_preview_lines_empty():
+    drawing = SimpleNamespace(
+        drawing_id="sim-open-1",
+        drawing_type="hline",
+        price=0.04262,
+        metadata={
+            "hedge_action": "hedge_open_50",
+            "trigger_direction": "down",
+            "owner": "HLM_SIM",
+        },
+    )
+    drawings = MagicMock()
+    drawings.get_drawings.return_value = [drawing]
+    session = SimpleNamespace(drawings=drawings)
+    preview = {
+        "symbol": "DOGEUSDT",
+        "strategy": {"close_rest_offset_pct": "0.3"},
+        "action_lines": [],
+    }
+    st = close_rest_offset_status_for_preview(preview, session=session)
+    assert st["ok"] is True
+    assert st["trigger_preview"] == "0.04249"
 
 
 def test_calc_below_hedge_open():

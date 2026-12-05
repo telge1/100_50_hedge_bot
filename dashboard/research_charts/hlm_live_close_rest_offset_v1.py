@@ -86,12 +86,41 @@ def _hedge_open_from_preview(preview: dict[str, Any]) -> str | None:
     return None
 
 
-def close_rest_offset_status_for_preview(preview: dict[str, Any] | None) -> dict[str, Any]:
-    if not preview:
-        return {"ok": False, "error": "no_preview"}
-    strat = preview.get("strategy") or {}
-    raw = strat.get("close_rest_offset_pct")
-    parsed = parse_close_rest_offset_percent(raw)
+def _hedge_open_from_chart(session: Any | None, symbol: str) -> str | None:
+    if session is None:
+        return None
+    from .hlm_live_transfer_v1 import collect_sim_hlines
+
+    sym = symbol.upper()
+    for row in collect_sim_hlines(session, sym):
+        if str(row.get("hedge_action") or "") != HEDGE_OPEN_ACTION:
+            continue
+        px = row.get("price")
+        if px is None:
+            continue
+        px_ex = round_trade_price(sym, Decimal(str(px)))
+        return format(px_ex, "f")
+    return None
+
+
+def resolve_hedge_open_price_for_close_rest(
+    preview: dict[str, Any],
+    session: Any | None = None,
+) -> str | None:
+    open_px = _hedge_open_from_preview(preview)
+    if open_px:
+        return open_px
+    return _hedge_open_from_chart(session, str(preview.get("symbol") or ""))
+
+
+def close_rest_offset_status(
+    *,
+    symbol: str,
+    offset_raw: str | None,
+    hedge_open_price: str | Decimal,
+) -> dict[str, Any]:
+    """Shared status shape for preview doc or inline hedge-open + offset (UI realtime)."""
+    parsed = parse_close_rest_offset_percent(offset_raw)
     if not parsed.get("ok"):
         return {
             "ok": False,
@@ -99,19 +128,19 @@ def close_rest_offset_status_for_preview(preview: dict[str, Any] | None) -> dict
             "display": parsed.get("display"),
             "trigger_preview": None,
         }
-    open_px = _hedge_open_from_preview(preview)
-    if not open_px:
+    try:
+        entry = hedge_open_price if isinstance(hedge_open_price, Decimal) else Decimal(str(hedge_open_price))
+    except Exception:
         return {
-            "ok": True,
+            "ok": False,
+            "error": "invalid_hedge_open_price",
             "display": parsed.get("display"),
             "trigger_preview": None,
-            "reason": "missing_hedge_open_line",
-            "parsed": {k: parsed[k] for k in parsed if k != "uses_default"},
         }
     calc = close_rest_trigger_from_hedge_open(
-        symbol=str(preview.get("symbol") or ""),
-        hedge_open_price=Decimal(open_px),
-        offset_raw=raw,
+        symbol=symbol.upper(),
+        hedge_open_price=entry,
+        offset_raw=offset_raw,
     )
     return {
         "ok": bool(calc.get("ok")),
@@ -120,3 +149,32 @@ def close_rest_offset_status_for_preview(preview: dict[str, Any] | None) -> dict
         "hedge_open_price": calc.get("hedge_open_price"),
         "error": calc.get("error"),
     }
+
+
+def close_rest_offset_status_for_preview(
+    preview: dict[str, Any] | None,
+    session: Any | None = None,
+) -> dict[str, Any]:
+    if not preview:
+        return {"ok": False, "error": "no_preview"}
+    strat = preview.get("strategy") or {}
+    raw = strat.get("close_rest_offset_pct")
+    sym = str(preview.get("symbol") or "")
+    open_px = resolve_hedge_open_price_for_close_rest(preview, session=session)
+    if not open_px:
+        parsed = parse_close_rest_offset_percent(raw)
+        if not parsed.get("ok"):
+            return {
+                "ok": False,
+                "error": parsed.get("error"),
+                "display": parsed.get("display"),
+                "trigger_preview": None,
+            }
+        return {
+            "ok": True,
+            "display": parsed.get("display"),
+            "trigger_preview": None,
+            "reason": "missing_hedge_open_line",
+            "parsed": {k: parsed[k] for k in parsed if k != "uses_default"},
+        }
+    return close_rest_offset_status(symbol=sym, offset_raw=raw, hedge_open_price=open_px)

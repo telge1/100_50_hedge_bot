@@ -173,7 +173,7 @@ def live_prepare(session: Any, body: dict[str, Any]) -> dict[str, Any]:
         out["ready_for_start"] = out["validation"].get("ready_for_start")
         from .hlm_live_close_rest_offset_v1 import close_rest_offset_status_for_preview
 
-        out["close_rest_offset"] = close_rest_offset_status_for_preview(preview)
+        out["close_rest_offset"] = close_rest_offset_status_for_preview(preview, session=session)
     return out
 
 
@@ -221,8 +221,27 @@ def live_get(body: dict[str, Any], session: Any | None = None) -> dict[str, Any]
         "exchange_sync": exchange_sync_status(sym),
         "preview_revision": int((preview or {}).get("revision") or 0),
         "dynamic_exit_rules": DYNAMIC_EXIT_RULES,
-        "close_rest_offset": close_rest_offset_status_for_preview(preview),
+        "close_rest_offset": close_rest_offset_status_for_preview(preview, session=ws),
     }
+
+
+def live_close_rest_trigger_preview(body: dict[str, Any]) -> dict[str, Any]:
+    """Tick-rounded Close Rest trigger from hedge open + % — same math as preview (no exchange)."""
+    require_live_preview_enabled()
+    sym = str(body.get("symbol") or "").upper()
+    if not sym:
+        raise HlmHedgeValidationError("symbol required")
+    open_raw = body.get("hedge_open_price")
+    if open_raw in (None, ""):
+        raise HlmHedgeValidationError("hedge_open_price required")
+    from .hlm_live_close_rest_offset_v1 import close_rest_offset_status
+
+    off = close_rest_offset_status(
+        symbol=sym,
+        offset_raw=body.get("close_rest_offset_pct"),
+        hedge_open_price=str(open_raw),
+    )
+    return {"ok": True, "symbol": sym, "close_rest_offset": off}
 
 
 def live_validate(body: dict[str, Any], session: Any | None = None) -> dict[str, Any]:
@@ -237,7 +256,17 @@ def live_validate(body: dict[str, Any], session: Any | None = None) -> dict[str,
         _finalize_preview_from_session(ws, preview, body, mode=FINALIZE_FULL, fresh_for_real=True)
         save_preview(preview, root=preview_root())
     validation = validate_preview_doc(preview, symbol=sym)
-    return {"ok": True, "symbol": sym, "live_setup_id": sid, "preview": preview, **validation}
+    ws = session if session is not None else _workspace_session_or_none()
+    from .hlm_live_close_rest_offset_v1 import close_rest_offset_status_for_preview
+
+    return {
+        "ok": True,
+        "symbol": sym,
+        "live_setup_id": sid,
+        "preview": preview,
+        "close_rest_offset": close_rest_offset_status_for_preview(preview, session=ws),
+        **validation,
+    }
 
 
 def live_preview_sync(body: dict[str, Any], session: Any | None = None) -> dict[str, Any]:
@@ -269,7 +298,7 @@ def live_preview_sync(body: dict[str, Any], session: Any | None = None) -> dict[
         "finalize_mode": FINALIZE_FULL,
         "exchange_sync": exchange_sync_status(sym),
         "error": out.get("error"),
-        "close_rest_offset": close_rest_offset_status_for_preview(preview),
+        "close_rest_offset": close_rest_offset_status_for_preview(preview, session=ws),
     }
 
 
