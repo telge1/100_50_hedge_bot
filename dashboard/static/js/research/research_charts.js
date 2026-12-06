@@ -3745,6 +3745,111 @@
     return { ok: true, coerced: true };
   }
 
+  var _hlmLivePreviewDragChainByKey = {};
+
+  function hlmLivePreviewPreDragConfirmPrice(hedgeAction, dragMeta) {
+    const action = String(hedgeAction || "");
+    if (!action) return null;
+    const prev = window.__HLM_LIVE_LAST_PREVIEW;
+    const lines = (prev && prev.action_lines) || [];
+    let line = null;
+    for (let i = 0; i < lines.length; i++) {
+      const row = lines[i];
+      if (row && String(row.hedge_action || "") === action) {
+        line = row;
+        break;
+      }
+    }
+    if (!line && dragMeta && dragMeta.drawing_id) {
+      for (let j = 0; j < lines.length; j++) {
+        const row2 = lines[j];
+        if (row2 && String(row2.sim_drawing_id || "") === String(dragMeta.drawing_id)) {
+          line = row2;
+          break;
+        }
+      }
+    }
+    if (line) {
+      const px = line.trigger_price_exchange || line.trigger_price_raw;
+      if (px != null && String(px) !== "") return String(px);
+    }
+    if (action === "hedge_open_50" && window.__HLM_LIVE_PREVIEW_HEDGE_CONFIRMED_TRIGGER) {
+      return String(window.__HLM_LIVE_PREVIEW_HEDGE_CONFIRMED_TRIGGER);
+    }
+    if (action === "hedge_close_25") {
+      const tpEl =
+        typeof document !== "undefined" && document.getElementById
+          ? document.getElementById("hlmHedgeTpPx")
+          : null;
+      if (tpEl && tpEl.textContent && String(tpEl.textContent).trim() !== "—") {
+        return String(tpEl.textContent).trim();
+      }
+    }
+    return null;
+  }
+
+  function hlmLivePreviewDragRejectIsStaleRevision(errBody, errMsg) {
+    if (errBody && errBody.error === "trigger_already_crossed") return false;
+    if (errBody && String(errBody.error || "") === "trigger_already_crossed") return false;
+    const m = String((errBody && errBody.message) || errMsg || "");
+    return m.indexOf("stale preview revision") >= 0;
+  }
+
+  async function hlmLivePreviewDragRecoverStaleRevision(sym, errBody, dragMeta) {
+    if (errBody && errBody.preview_revision != null) {
+      window.__HLM_LIVE_PREVIEW_REVISION = errBody.preview_revision;
+    }
+    const serverPx = errBody && errBody.revert_price;
+    const rollbackDid =
+      (errBody && errBody.sim_drawing_id) ||
+      (dragMeta && (dragMeta.drawing_id || dragMeta.sim_drawing_id)) ||
+      undefined;
+    if (serverPx != null && serverPx !== "" && rollbackDid) {
+      await rollbackHedgePreviewDragChart(sym, serverPx, rollbackDid);
+    }
+    try {
+      const snap = await sendJson(
+        "/api/research/hlm/live/preview?symbol=" + encodeURIComponent(String(sym || "").toUpperCase()),
+        "GET",
+        null
+      );
+      if (snap && snap.preview && window.HlmHedgeManager && window.HlmHedgeManager.renderLivePreviewState) {
+        window.__HLM_LIVE_PREVIEW_REVISION = snap.preview.revision;
+        window.HlmHedgeManager.renderLivePreviewState({
+          preview: snap.preview,
+          validation: snap.validation || window.__HLM_LIVE_LAST_VALIDATION || { valid: false },
+          close_rest_offset: snap.close_rest_offset,
+        });
+      }
+    } catch (e) {
+      /* fallback overlay refresh below */
+    }
+    if (typeof refreshOverlaysVisible === "function") {
+      await refreshOverlaysVisible(sym);
+    }
+  }
+
+  function dispatchHlmLivePreviewDrag(sym, payload) {
+    const key =
+      String(sym || "").toUpperCase() +
+      "|" +
+      String(payload.sim_drawing_id || payload.live_line_ref || payload.overlay_id || "");
+    const prev = _hlmLivePreviewDragChainByKey[key] || Promise.resolve();
+    const next = prev
+      .catch(function () {
+        return null;
+      })
+      .then(function () {
+        return sendJson("/api/research/hlm/live/preview/drag", "POST", payload);
+      });
+    _hlmLivePreviewDragChainByKey[key] = next.finally(function () {
+      if (_hlmLivePreviewDragChainByKey[key] === next) {
+        delete _hlmLivePreviewDragChainByKey[key];
+      }
+    });
+    return next;
+  }
+
   async function rollbackHedgePreviewDragChart(sym, revertPrice, drawingId) {
     if (revertPrice == null || revertPrice === "") return;
     const panes = panesForSymbol(sym);
@@ -10828,14 +10933,13 @@
         await refreshOverlaysVisible(sym);
         return;
       }
-      const preDragConfirm =
-        hedgeAction === "hedge_open_50" || hedgeAction === "hedge_close_25"
-          ? window.__HLM_LIVE_PREVIEW_HEDGE_CONFIRMED_TRIGGER
-          : null;
+      const preDragConfirm = hlmLivePreviewPreDragConfirmPrice(hedgeAction, dragMeta);
+      const rollbackDid =
+        dragMeta.drawing_id || dragMeta.sim_drawing_id || undefined;
       maybeBeginHlmLiveDragPending(data);
       let dragBody = null;
       try {
-        dragBody = await sendJson("/api/research/hlm/live/preview/drag", "POST", {
+        dragBody = await dispatchHlmLivePreviewDrag(sym, {
           symbol: sym,
           overlay_id: data.overlay_id,
           trigger_price: data.price,
@@ -10845,12 +10949,23 @@
         });
       } catch (dragErr) {
         const body = dragErr && dragErr.body ? dragErr.body : {};
+        if (hlmLivePreviewDragRejectIsStaleRevision(body, dragErr && dragErr.message)) {
+          await hlmLivePreviewDragRecoverStaleRevision(sym, body, dragMeta);
+          if (window.HlmHedgeManager && window.HlmHedgeManager.confirmLiveDragPriceDisplay) {
+            window.HlmHedgeManager.confirmLiveDragPriceDisplay(
+              window.__HLM_LIVE_LAST_PREVIEW,
+              window.__HLM_LIVE_LAST_VALIDATION
+            );
+          }
+          setStatus("LIVE Preview: Drag bereits übernommen — Ansicht aktualisiert", "info");
+          return;
+        }
         const rev = body.revert_price || preDragConfirm;
-        const rollbackDid = body.sim_drawing_id || dragMeta.drawing_id || undefined;
+        const rollbackDrawingId = body.sim_drawing_id || rollbackDid;
         if (body.revert_price) {
-          await rollbackHedgePreviewDragChart(sym, body.revert_price, rollbackDid);
+          await rollbackHedgePreviewDragChart(sym, body.revert_price, rollbackDrawingId);
         } else if (preDragConfirm) {
-          await rollbackHedgePreviewDragChart(sym, preDragConfirm, rollbackDid);
+          await rollbackHedgePreviewDragChart(sym, preDragConfirm, rollbackDrawingId);
         }
         const rejectMsg = hlmRejectLiveDrag(sym, body, dragErr && dragErr.message, rev);
         setStatus("LIVE Preview Drag abgelehnt — " + rejectMsg, "error");
@@ -10906,10 +11021,27 @@
         }
         return;
       }
+      if (
+        dragBody &&
+        dragBody.chart_rollback &&
+        hlmLivePreviewDragRejectIsStaleRevision(dragBody, dragBody.message)
+      ) {
+        await hlmLivePreviewDragRecoverStaleRevision(sym, dragBody, dragMeta);
+        if (window.HlmHedgeManager && window.HlmHedgeManager.confirmLiveDragPriceDisplay) {
+          window.HlmHedgeManager.confirmLiveDragPriceDisplay(
+            window.__HLM_LIVE_LAST_PREVIEW,
+            window.__HLM_LIVE_LAST_VALIDATION
+          );
+        }
+        setStatus("LIVE Preview: Drag bereits übernommen — Ansicht aktualisiert", "info");
+        return;
+      }
       const revertPx =
         (dragBody && (dragBody.revert_price || dragBody.confirmed_trigger)) || preDragConfirm;
+      const failRollbackDid =
+        (dragBody && dragBody.sim_drawing_id) || rollbackDid || undefined;
       if (dragBody && dragBody.chart_rollback && revertPx) {
-        await rollbackHedgePreviewDragChart(sym, revertPx);
+        await rollbackHedgePreviewDragChart(sym, revertPx, failRollbackDid);
       }
       const rejectMsg = hlmRejectLiveDrag(sym, dragBody || {}, dragBody && (dragBody.reason || dragBody.message), revertPx);
       setStatus("LIVE Preview Drag fehlgeschlagen — " + rejectMsg, "error");

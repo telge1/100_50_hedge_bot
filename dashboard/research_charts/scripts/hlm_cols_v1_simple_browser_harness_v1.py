@@ -308,15 +308,42 @@ def main() -> None:
         ws = get_workspace()
         return live_prepare(ws, body)
 
+    preview_drag_http_log: list[dict[str, Any]] = []
+
     @app.post("/api/research/hlm/live/preview/drag")
     async def preview_drag(body: dict = Body(default_factory=dict)):
         from fastapi.responses import JSONResponse
 
         ws = get_workspace()
+        preview_drag_http_log.append(
+            {
+                "ts": time.time(),
+                "sim_drawing_id": body.get("sim_drawing_id"),
+                "revision": body.get("revision"),
+                "trigger_price": body.get("trigger_price"),
+            }
+        )
         out = live_drag(ws, body)
+        preview_drag_http_log[-1]["ok"] = bool(out.get("ok"))
+        preview_drag_http_log[-1]["hedge_action"] = str(
+            (out.get("chart_line_unified") or {}).get("hedge_action")
+            or (out.get("updated_line") or {}).get("hedge_action")
+            or ""
+        )
         if out.get("chart_rollback") and out.get("ok") is False:
+            preview_drag_http_log[-1]["chart_rollback"] = True
+            preview_drag_http_log[-1]["message"] = out.get("message") or out.get("error")
             return JSONResponse(out, status_code=400)
         return out
+
+    @app.post("/api/research/e2e/reset-preview-drag-log")
+    async def reset_preview_drag_log():
+        preview_drag_http_log.clear()
+        return {"ok": True}
+
+    @app.get("/api/research/e2e/preview-drag-log")
+    async def get_preview_drag_log():
+        return {"ok": True, "log": preview_drag_http_log[-80:], "count": len(preview_drag_http_log)}
 
     @app.get("/api/research/hlm/live/preview")
     async def preview_get(symbol: str, finalize: str = "light"):
@@ -360,18 +387,32 @@ def main() -> None:
         if ev_type == "drag" and not is_exit and live_flags.get("active"):
             sym = str(body.get("symbol") or "DOGEUSDT").upper()
             try:
-                out = live_drag(
-                    ws,
+                drag_req = {
+                    "symbol": sym,
+                    "trigger_price": body.get("price"),
+                    "overlay_id": oid,
+                    "revision": live_flags.get("revision"),
+                    "live_line_ref": meta.get("live_line_ref"),
+                    "sim_drawing_id": meta.get("drawing_id"),
+                }
+                preview_drag_http_log.append(
                     {
-                        "symbol": sym,
-                        "trigger_price": body.get("price"),
-                        "overlay_id": oid,
-                        "revision": live_flags.get("revision"),
-                        "live_line_ref": meta.get("live_line_ref"),
-                        "sim_drawing_id": meta.get("drawing_id"),
-                    },
+                        "ts": time.time(),
+                        "via": "parent_handle_drawing_event",
+                        **drag_req,
+                    }
                 )
+                out = live_drag(ws, drag_req)
+                if preview_drag_http_log:
+                    preview_drag_http_log[-1]["ok"] = bool(out.get("ok"))
+                    preview_drag_http_log[-1]["hedge_action"] = str(
+                        (out.get("chart_line_unified") or {}).get("hedge_action")
+                        or (out.get("updated_line") or {}).get("hedge_action")
+                        or ""
+                    )
                 if out.get("chart_rollback") and out.get("ok") is False:
+                    if preview_drag_http_log:
+                        preview_drag_http_log[-1]["chart_rollback"] = True
                     return JSONResponse(out, status_code=400)
                 return out
             except HlmHedgeValidationError as exc:
