@@ -51,6 +51,7 @@
             </div>
             <aside class="hlm-trade-entry-actions">
               <button type="button" id="hlmTradePrepareLong" class="hlm-trade-prepare-btn">PREPARE LONG</button>
+              <p id="hlmTradePrepareLongErr" class="hlm-muted hlm-trade-prepare-err" hidden aria-live="polite"></p>
             </aside>
           </section>
           <section class="hlm-section hlm-hedge-order-cards">
@@ -93,11 +94,9 @@
       window.__RESEARCH_HLM_LIVE_PREVIEW_ENABLED = true;
       window.__researchHlmFocusSymbol = function () { return "DOGEUSDT"; };
     </script>
-    <script src="/static/js/research/hlm_hedge_manager_v1.js?v=hlm-compact-trading-panel-workflow-v1"></script>
+    <script src="/static/js/research/hlm_hedge_manager_v1.js?v=hlm-prepare-long-empty-setup-v1"></script>
     <script>
-      document.addEventListener("DOMContentLoaded", function () {
-        if (window.HlmHedgeManager) window.HlmHedgeManager.init();
-      });
+      /* hlm_hedge_manager_v1.js auto-inits; avoid double init() */
     </script>
   </body>
 </html>

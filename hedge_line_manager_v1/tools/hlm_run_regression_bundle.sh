@@ -49,6 +49,8 @@ MODULES=(
   research_charts/tests/test_hlm_canonical_setup_isolation_minimal_revert_v1.py
   research_charts/tests/test_hlm_safe_reset_setup_v1.py
   research_charts/tests/test_hlm_compact_trading_panel_workflow_v1.py
+  research_charts/tests/test_hlm_prepare_long_from_empty_setup_v1.py
+  research_charts/tests/test_hlm_prepare_long_from_empty_setup_browser_v1.py
   research_charts/tests/test_hlm_final_preview_sync_blocker_v1.py
   research_charts/tests/test_hlm_hedge_cancel_position_confirmation_v1.py
   research_charts/tests/test_hlm_hedge_overlay_exclusivity_v1.py

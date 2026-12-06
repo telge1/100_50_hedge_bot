@@ -187,6 +187,7 @@ def main() -> None:
     from fastapi.staticfiles import StaticFiles
     from research_charts.hlm_instrument_precision_v1 import clear_instrument_cache_for_tests, prime_instrument_cache
     from research_charts.hlm_live_service_v1 import live_drag, live_get, live_prepare, live_real_hedge_stop_amend, live_safe_reset_setup
+    from research_charts.hlm_manual_sim_service_v1 import sim_prepare_entry
     from research_charts.workspace_session import get_workspace, reset_workspace_for_tests
 
     ud = paths["ud"]
@@ -295,6 +296,11 @@ def main() -> None:
             hedge_action=str(body.get("hedge_action") or ""),
             trigger_direction=body.get("trigger_direction"),
         )
+
+    @app.post("/api/research/hlm/sim/entry/prepare")
+    async def sim_prepare(body: dict = Body(default_factory=dict)):
+        ws = get_workspace()
+        return sim_prepare_entry(ws, body)
 
     @app.post("/api/research/hlm/live/preview/prepare")
     async def preview_prepare(body: dict = Body(default_factory=dict)):
