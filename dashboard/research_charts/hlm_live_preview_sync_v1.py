@@ -91,6 +91,72 @@ def build_action_lines_from_chart(
     return out
 
 
+def chart_hedge_action_line_count(
+    session: Any,
+    symbol: str,
+    *,
+    preview: dict[str, Any] | None = None,
+) -> int:
+    sym = str(symbol or "").upper()
+    setup = _active_hedge_setup_id(preview, symbol=sym)
+    rows = collect_sim_hlines(session, sym, active_setup_id=setup)
+    return sum(
+        1
+        for row in rows
+        if chart_hline_in_preview_action_lines(str(row.get("hedge_action") or ""))
+    )
+
+
+def live_prepare_requires_full_transfer(
+    session: Any,
+    existing: dict[str, Any] | None,
+    body: dict[str, Any],
+    *,
+    symbol: str,
+) -> bool:
+    """Baseline transfer for structural setup changes; scalar patch when chart↔preview bindings match."""
+    if body.get("force_refresh") is True:
+        return True
+    if not existing:
+        return True
+    sym = str(symbol or "").upper()
+    from .hlm_live_entry_preparation_v1 import is_entry_only_preview
+
+    chart_n = chart_hedge_action_line_count(session, sym, preview=existing)
+    if is_entry_only_preview(existing) and chart_n > 0:
+        return True
+    sim_fp = sim_action_line_fingerprint(session, sym, preview=existing)
+    prev_fp = preview_action_line_fingerprint(existing)
+    if sim_fp != prev_fp:
+        return True
+    return False
+
+
+def _promote_entry_only_when_chart_has_hedge_lines(
+    session: Any,
+    preview: dict[str, Any],
+    *,
+    symbol: str,
+) -> bool:
+    from .hlm_live_entry_preparation_v1 import is_entry_only_preview, resolve_preparation_mode
+
+    if not is_entry_only_preview(preview):
+        return False
+    sym = str(symbol or "").upper()
+    chart_n = chart_hedge_action_line_count(session, sym, preview=preview)
+    if chart_n <= 0:
+        return False
+    mode = resolve_preparation_mode({}, chart_hedge_line_count=chart_n)
+    strat = dict(preview.get("strategy") or {})
+    if str(strat.get("preparation_mode") or "") == mode:
+        return False
+    strat["preparation_mode"] = mode
+    preview["strategy"] = strat
+    preview["revision"] = int(preview.get("revision") or 0) + 1
+    preview["exchange_writes"] = 0
+    return True
+
+
 def _fingerprint_action_lines(lines: list[dict[str, Any]], *, symbol: str) -> list[dict[str, Any]]:
     sym = symbol.upper()
     fp: list[dict[str, Any]] = []
@@ -113,7 +179,10 @@ def rebind_preview_action_lines_from_chart(session: Any, preview: dict[str, Any]
     from .hlm_live_entry_preparation_v1 import is_entry_only_preview
 
     sym = symbol.upper()
+    _promote_entry_only_when_chart_has_hedge_lines(session, preview, symbol=sym)
     if is_entry_only_preview(preview):
+        if chart_hedge_action_line_count(session, sym, preview=preview) > 0:
+            return False
         if list(preview.get("action_lines") or []):
             preview["action_lines"] = []
             preview["revision"] = int(preview.get("revision") or 0) + 1
@@ -432,6 +501,8 @@ def assess_preview_sync(session: Any, preview: dict[str, Any], *, symbol: str) -
         reasons_eo: list[str] = []
         if prev_lines:
             reasons_eo.append("entry_only_preview_has_stale_action_lines")
+        if sim_lines and not prev_lines:
+            reasons_eo.append("entry_only_chart_hedge_lines_not_bound")
         status_eo = SYNC_SYNCED if not reasons_eo else SYNC_STALE
         return {
             "status": status_eo,

@@ -1,0 +1,28 @@
+{
+  "tmpRoot": "/tmp/hlm-baseline-transfer-e2e-dxBWD1",
+  "port": 3222,
+  "steps": [
+    {
+      "reset": true
+    },
+    {
+      "prepared_price": 0.04847
+    },
+    {
+      "assigned": 4
+    },
+    {
+      "mode": "full_hedge",
+      "action_lines": 3,
+      "initial_long_tp": "0.062"
+    },
+    {
+      "drags": 3
+    },
+    {
+      "reload_qty": "480",
+      "sync": "SYNCED"
+    }
+  ],
+  "tag": "HLM_BASELINE_PREPARE_TRANSFER_BROWSER_VERIFIED"
+}

@@ -180,9 +180,11 @@ def live_prepare(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     sym = str(body.get("symbol") or "").upper()
     sid = resolve_live_setup_id(body, sym)
     existing = load_preview(sym, sid, root=root) if sym else None
-    force_full = body.get("force_refresh") is True
+    from .hlm_live_preview_sync_v1 import live_prepare_requires_full_transfer
 
-    # Canonical trading-box edits: patch strategy + rebind lines (no full SIM transfer).
+    force_full = live_prepare_requires_full_transfer(session, existing, body, symbol=sym)
+
+    # Scalar trading-box edits: patch strategy + rebind (no full SIM transfer).
     if existing and not force_full:
         from .hlm_live_preview_sync_v1 import (
             apply_prepare_strategy_to_preview,
@@ -197,7 +199,10 @@ def live_prepare(session: Any, body: dict[str, Any]) -> dict[str, Any]:
             save_preview(preview, root=root)
         return _live_prepare_out(session, preview, idempotent=not (strategy_changed or lines_changed))
 
-    out = prepare_live_preview(session, body, preview_root=root)
+    transfer_body = dict(body)
+    if force_full:
+        transfer_body["force_refresh"] = True
+    out = prepare_live_preview(session, transfer_body, preview_root=root)
     preview = out.get("preview")
     if preview:
         from .hlm_live_preview_sync_v1 import apply_prepare_strategy_to_preview, rebind_preview_action_lines_from_chart

@@ -760,7 +760,8 @@
     return _hlmDragLive.active === true || _hlmDragLive.pending === true;
   }
 
-  function buildLivePreparePayload(sym) {
+  function buildLivePreparePayload(sym, opts) {
+    opts = opts || {};
     const ot =
       ($("hlmTradeEntryType") && $("hlmTradeEntryType").value) ||
       ($("hlmSimOrderType") && $("hlmSimOrderType").value) ||
@@ -770,11 +771,12 @@
       ($("hlmSimQty") && $("hlmSimQty").value) ||
       "";
     const px = resolvedTradeLimitPrice();
+    const structural = opts.structural === true;
     const payload = {
       symbol: sym || focusSymbol(),
       planned_long_qty: qty,
       entry_type: ot || "Market",
-      force_refresh: false,
+      force_refresh: structural,
     };
     if (String(ot).toLowerCase() === "limit" && px) payload.limit_price = px;
     const offIn = $("hlmCloseRestOffsetPct");
@@ -1672,7 +1674,11 @@
         return null;
       }
       if (livePreviewEnabled()) {
-        const prep = await sendJson("/api/research/hlm/live/preview/prepare", "POST", buildLivePreparePayload(sym));
+        const prep = await sendJson(
+          "/api/research/hlm/live/preview/prepare",
+          "POST",
+          buildLivePreparePayload(sym, { structural: true })
+        );
         if (!prep || prep.ok === false) {
           const msg = (prep && (prep.message || prep.error || prep.reason)) || "LIVE-Preview Strategy fehlgeschlagen.";
           paintTradePrepareLongFeedback(String(msg), true);
