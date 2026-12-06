@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>HLM compact panel E2E</title>
+    <link rel="stylesheet" href="/static/css/research.css" />
+    <style>
+      body { margin: 0; background: #0b0f17; }
+      #hlmManagerPanel { position: relative !important; inset: auto !important; width: 380px; margin: 12px; }
+    </style>
+  </head>
+  <body>
+    <input type="hidden" id="researchSymbol" value="DOGEUSDT" />
+    <div id="hlmManagerPanel" class="hlm-manager-panel">
+      <span id="hlmPanelSymbol" hidden></span>
+      <span id="hlmPanelMode" hidden></span>
+      <div class="hlm-manager-body hlm-scroll" id="hlmPanelBody">
+        <div class="hlm-trading-core" id="hlmTradingCore">
+          <div class="hlm-positions-row">
+            <div class="hlm-pos-card">
+              <span class="hlm-pos-label">LONG</span>
+              <div class="hlm-pos-grid">
+                <span>Menge</span><span id="hlmLongSize">—</span>
+                <span>Entry</span><span id="hlmLongEntry">—</span>
+                <span>P&amp;L</span><span id="hlmLongPnl" class="hlm-pnl-val">—</span>
+              </div>
+            </div>
+            <div class="hlm-pos-card">
+              <span class="hlm-pos-label">SHORT</span>
+              <div class="hlm-pos-grid">
+                <span>Menge</span><span id="hlmShortSize">—</span>
+                <span>Entry</span><span id="hlmShortEntry">—</span>
+                <span>P&amp;L</span><span id="hlmShortPnl" class="hlm-pnl-val">—</span>
+              </div>
+            </div>
+          </div>
+          <section class="hlm-section hlm-trade-entry-section">
+            <h3>Entry</h3>
+            <div class="hlm-pnl-grid hlm-trade-entry-grid">
+              <span>Typ</span>
+              <select id="hlmTradeEntryType" class="hlm-sim-select">
+                <option value="Market">Market</option>
+                <option value="Limit">Limit</option>
+              </select>
+              <span>Menge (Coin)</span>
+              <input type="text" id="hlmTradeQty" class="hlm-sim-input" />
+              <span id="hlmTradeLimitLabel">Limit-Preis</span>
+              <input type="text" id="hlmTradeLimitPrice" class="hlm-sim-input" />
+              <span>Close Rest %</span>
+              <input type="text" id="hlmCloseRestOffsetPct" class="hlm-sim-input" value="0.3" />
+            </div>
+            <aside class="hlm-trade-entry-actions">
+              <button type="button" id="hlmTradePrepareLong" class="hlm-trade-prepare-btn">PREPARE LONG</button>
+            </aside>
+          </section>
+          <section class="hlm-section hlm-hedge-order-cards">
+            <div class="hlm-hedge-order-card hlm-hedge-open-card">
+              <span class="hlm-hedge-order-label">Hedge Open 50%</span>
+              <div id="hlmHedgeOpenPx" class="hlm-hedge-order-price">—</div>
+            </div>
+            <div class="hlm-hedge-order-card hlm-hedge-tp-card">
+              <span class="hlm-hedge-order-label">Hedge TP 25%</span>
+              <div id="hlmHedgeTpPx" class="hlm-hedge-order-price">—</div>
+            </div>
+          </section>
+          <section class="hlm-section hlm-trade-result-section">
+            <h3>Ergebnis</h3>
+            <div class="hlm-pnl-grid">
+              <span>Combined BE</span><span id="hlmBreakEven" class="hlm-pnl-val">—</span>
+              <span>Netto P&amp;L (Mark)</span><span id="hlmTotalPnl" class="hlm-pnl-val">—</span>
+            </div>
+          </section>
+          <section class="hlm-section hlm-trade-ops-section">
+            <div class="hlm-quick-grid hlm-trade-actions">
+              <button type="button" id="hlmSafeResetSetupBtn">RESET SETUP</button>
+            </div>
+            <span id="hlmSyncStatus" class="hlm-sync-status hlm-sync-ok">Synchronisiert</span>
+            <span id="hlmTradingStatus" class="hlm-trading-status-chip">Vorbereitung</span>
+            <p id="hlmOpsBlockers" class="hlm-muted">—</p>
+          </section>
+        </div>
+        <details class="hlm-diagnostics" id="hlmDiagnostics">
+          <summary>Details</summary>
+          <span id="hlmDataSourceChip" class="hlm-sim-chip" hidden>SIMULATION</span>
+          <span id="hlmCloseRestTriggerPreview">—</span>
+          <ul id="hlmLinesList"></ul>
+          <button type="button" id="hlmSimPrepareLong" hidden>sim</button>
+          <input id="hlmSimQty" hidden /><input id="hlmSimPrice" hidden /><select id="hlmSimOrderType" hidden></select>
+        </details>
+      </div>
+    </div>
+    <script>
+      window.__RESEARCH_HLM_LIVE_PREVIEW_ENABLED = true;
+      window.__researchHlmFocusSymbol = function () { return "DOGEUSDT"; };
+    </script>
+    <script src="/static/js/research/hlm_hedge_manager_v1.js?v=hlm-compact-trading-panel-workflow-v1"></script>
+    <script>
+      document.addEventListener("DOMContentLoaded", function () {
+        if (window.HlmHedgeManager) window.HlmHedgeManager.init();
+      });
+    </script>
+  </body>
+</html>

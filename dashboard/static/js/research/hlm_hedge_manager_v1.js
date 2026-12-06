@@ -231,7 +231,8 @@
           ? "PREPARED"
           : "DRAFT";
     }
-    $("hlmPanelMode").textContent = modeLabel;
+    const modeEl = $("hlmPanelMode");
+    if (modeEl) modeEl.textContent = modeLabel;
     const simChip = $("hlmDataSourceChip");
     if (simChip) {
       const sim = data.simulation === true || data.data_source === "SIMULATION";
@@ -1562,6 +1563,57 @@
     simEstimateTimer = setTimeout(refreshSimEntryEstimate, 280);
   }
 
+  function mirrorTradeEntryFieldsToSimLab() {
+    const te = $("hlmTradeEntryType");
+    const tq = $("hlmTradeQty");
+    const tl = $("hlmTradeLimitPrice");
+    const so = $("hlmSimOrderType");
+    const sq = $("hlmSimQty");
+    const sp = $("hlmSimPrice");
+    if (so && te) so.value = te.value || so.value;
+    if (sq && tq && String(tq.value || "").trim() !== "") sq.value = tq.value;
+    if (sp && tl && String(tl.value || "").trim() !== "") sp.value = tl.value;
+  }
+
+  async function runSimLabPrepareLong() {
+    mirrorTradeEntryFieldsToSimLab();
+    const sym = focusSymbol();
+    const qtyIn = $("hlmSimQty");
+    const pxIn = $("hlmSimPrice");
+    const qty = qtyIn && qtyIn.value;
+    const px = pxIn && pxIn.value;
+    const ot = $("hlmSimOrderType") && $("hlmSimOrderType").value;
+    if (window.__researchSetStatus) window.__researchSetStatus("Preparing long limit (SIM)…", "info");
+    const body = await sendJson("/api/research/hlm/sim/entry/prepare", "POST", {
+      symbol: sym,
+      order_type: ot || "Market",
+      qty: qty,
+      limit_price: ot === "Limit" ? px : null,
+      assumed_fill_price: px,
+    });
+    const msg = body.message || (body.pending_entry ? "Prepared successfully (SIM)" : "Prepared (SIM)");
+    return afterSimLabMutation(body, body.success === false || body.ok === false ? null : msg);
+  }
+
+  async function runOperatorLivePrepareLong(reason) {
+    if (!livePreviewEnabled()) {
+      if (window.__researchSetStatus) window.__researchSetStatus("LIVE preview nicht aktiv", "error");
+      return null;
+    }
+    const sym = focusSymbol();
+    const payload = buildLivePreparePayload(sym);
+    const ot = String(payload.entry_type || "Market");
+    if (ot.toLowerCase() === "limit" && !payload.limit_price) {
+      if (window.__researchSetStatus) window.__researchSetStatus("Limit-Entry: Preis fehlt", "error");
+      return null;
+    }
+    mirrorTradeEntryFieldsToSimLab();
+    if (window.__researchSetStatus) {
+      window.__researchSetStatus("PREPARE LONG (LIVE preview)…", "info");
+    }
+    return runCanonicalLiveSync(sym, reason || "trade_prepare_long");
+  }
+
   function bindSimLab() {
     const prep = $("hlmSimPrepareLong");
     const fill = $("hlmSimFillEntry");
@@ -1578,21 +1630,8 @@
       pxIn.addEventListener("change", scheduleSimEntryEstimate);
     }
     if (!prep) return;
-    prep.addEventListener("click", async function () {
-      const sym = focusSymbol();
-      const qty = qtyIn && qtyIn.value;
-      const px = pxIn && pxIn.value;
-      const ot = $("hlmSimOrderType") && $("hlmSimOrderType").value;
-      if (window.__researchSetStatus) window.__researchSetStatus("Preparing long limit (SIM)…", "info");
-      const body = await sendJson("/api/research/hlm/sim/entry/prepare", "POST", {
-        symbol: sym,
-        order_type: ot || "Market",
-        qty: qty,
-        limit_price: ot === "Limit" ? px : null,
-        assumed_fill_price: px,
-      });
-      const msg = body.message || (body.pending_entry ? "Prepared successfully (SIM)" : "Prepared (SIM)");
-      await afterSimLabMutation(body, body.success === false || body.ok === false ? null : msg);
+    prep.addEventListener("click", function () {
+      void runSimLabPrepareLong();
     });
     fill.addEventListener("click", async function () {
       if (window.__researchSetStatus) window.__researchSetStatus("Simulating entry fill…", "info");
@@ -2358,6 +2397,12 @@
         } else if (typeof window.__researchRefreshOverlays === "function") {
           await window.__researchRefreshOverlays(sym);
         }
+        if (body.snapshot && body.snapshot.hlm) {
+          renderPanel(body.snapshot.hlm);
+          if (body.snapshot.sim_lab) renderSimHistory(body.snapshot.sim_lab);
+        } else {
+          await refresh(sym);
+        }
         renderLivePreviewState({ validation: { valid: false } });
         if (window.__researchSetStatus) {
           window.__researchSetStatus(
@@ -2369,36 +2414,8 @@
       });
     }
     if (prep) {
-      prep.addEventListener("click", async function () {
-        const sym = focusSymbol();
-        if (window.__researchSetStatus) window.__researchSetStatus("SIM → LIVE preview…", "info");
-        const ot = $("hlmSimOrderType") && $("hlmSimOrderType").value;
-        const px = $("hlmSimPrice") && $("hlmSimPrice").value;
-        const prepPayload = {
-          symbol: sym,
-          planned_long_qty: $("hlmSimQty") && $("hlmSimQty").value,
-          entry_type: ot || "Market",
-        };
-        if ((ot || "Market") === "Limit") {
-          if (!px) {
-            if (window.__researchSetStatus) window.__researchSetStatus("Limit-Entry: Preis fehlt", "error");
-            return;
-          }
-          prepPayload.limit_price = px;
-        }
-        const body = await sendJson("/api/research/hlm/live/preview/prepare", "POST", prepPayload);
-        if (body.ok === false) {
-          reportHlmFailure("LIVE Prepare", body, body.http_status);
-          return;
-        }
-        renderLivePreviewState({
-          preview: body.preview,
-          validation: body.validation || body,
-          close_rest_offset: body.close_rest_offset,
-        });
-        if (window.__researchSetStatus) {
-          window.__researchSetStatus(body.idempotent ? "Preview bereits vorhanden" : "LIVE preview erstellt", "ok");
-        }
+      prep.addEventListener("click", function () {
+        void runOperatorLivePrepareLong("live_prepare_btn");
       });
     }
     if (valBtn) {
@@ -2481,6 +2498,12 @@
   }
 
   function bindTradeEntryControls() {
+    const tradePrep = $("hlmTradePrepareLong");
+    if (tradePrep) {
+      tradePrep.addEventListener("click", function () {
+        void runOperatorLivePrepareLong("trade_prepare_long_btn");
+      });
+    }
     const fields = ["hlmTradeEntryType", "hlmTradeQty", "hlmTradeLimitPrice", "hlmCloseRestOffsetPct"];
     fields.forEach(function (id) {
       const el = $(id);
@@ -2492,6 +2515,7 @@
         delete el.dataset.userEditing;
       });
       el.addEventListener("change", function () {
+        mirrorTradeEntryFieldsToSimLab();
         if (id !== "hlmCloseRestOffsetPct") markEntrySyncPending();
         scheduleCanonicalLiveSync(focusSymbol(), id === "hlmCloseRestOffsetPct" ? "close_rest_offset" : "entry_field");
       });
@@ -2499,6 +2523,7 @@
     const tq = $("hlmTradeQty");
     if (tq) {
       tq.addEventListener("input", function () {
+        mirrorTradeEntryFieldsToSimLab();
         markEntrySyncPending();
         scheduleCanonicalLiveSync(focusSymbol(), "entry_qty");
       });

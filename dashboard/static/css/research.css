@@ -1282,6 +1282,38 @@ body.research-multi-manual .trp-exact-origin-focus-pane {
 .hlm-trade-entry-grid {
     margin-bottom: 4px;
 }
+.hlm-trade-entry-actions {
+    margin: 6px 0 2px;
+}
+.hlm-trade-prepare-btn {
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px solid #2563eb;
+    background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
+    color: #f8fafc;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+}
+.hlm-trade-prepare-btn:hover:not(:disabled) {
+    filter: brightness(1.06);
+}
+.hlm-trade-prepare-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+.hlm-dev-fold {
+    margin: 4px 0;
+}
+.hlm-dev-fold > summary {
+    cursor: pointer;
+    font-size: 10px;
+    color: #8b93a7;
+    margin: 6px 0 4px;
+    user-select: none;
+}
 .hlm-hedge-order-cards {
     display: grid;
     grid-template-columns: 1fr 1fr;

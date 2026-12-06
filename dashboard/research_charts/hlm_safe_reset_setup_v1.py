@@ -26,6 +26,13 @@ def _archive_dir() -> Path:
     return base
 
 
+def _live_exchange_gate_reads_allowed() -> bool:
+    """Pytest isolation must not read production exchange for flat gate (fail closed)."""
+    if os.environ.get("HLM_TEST_ISOLATION_ACTIVE", "").strip() != "1":
+        return True
+    return os.environ.get("HLM_TEST_ALLOW_REAL_BYBIT_NETWORK", "").strip() == "1"
+
+
 def assess_safe_reset_flat_gate(*, symbol: str) -> dict[str, Any]:
     """Fresh exchange + session gate; fails closed on missing or stale private read."""
     from .hlm_bybit_readonly_v1 import HlmPrivateReadBlocked, fetch_open_orders, fetch_positions, private_read_status
@@ -37,6 +44,8 @@ def assess_safe_reset_flat_gate(*, symbol: str) -> dict[str, Any]:
     sid = f"{setup_id_for_symbol(sym) or f'hlm-{sym.lower()}'}-live"
     blockers: list[str] = []
 
+    exchange_reads_allowed = _live_exchange_gate_reads_allowed()
+
     try:
         private_read_status()
     except HlmPrivateReadBlocked as exc:
@@ -46,7 +55,11 @@ def assess_safe_reset_flat_gate(*, symbol: str) -> dict[str, Any]:
     order_count: int | None = None
     positions_ok = False
     orders_ok = False
+    if not exchange_reads_allowed:
+        blockers.append("test:isolated_exchange_gate_forbidden")
     try:
+        if not exchange_reads_allowed:
+            raise HlmPrivateReadBlocked("isolated test env")
         pos = fetch_positions(sym)
         if isinstance(pos, dict) and pos.get("ok"):
             positions_ok = True
@@ -63,6 +76,8 @@ def assess_safe_reset_flat_gate(*, symbol: str) -> dict[str, Any]:
         blockers.append("exchange:positions_error")
 
     try:
+        if not exchange_reads_allowed:
+            raise HlmPrivateReadBlocked("isolated test env")
         orders = fetch_open_orders(sym)
         if isinstance(orders, dict) and orders.get("ok"):
             orders_ok = True
@@ -264,11 +279,12 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
 
     from .hlm_manual_sim_lab_v1 import ensure_bundle, reset_bundle
 
-    reset_bundle(symbol=sym, hedge_setup_id=setup, mark_idle=True)
+    reset_bundle(symbol=sym, hedge_setup_id=setup, mark_idle=False)
     # Drop stale lab JSON for other setup ids on symbol (same as sim_reset orphan cleanup) without purge_sim_lab extreme?
     from .hlm_manual_sim_lab_v1 import purge_sim_lab_artifacts_for_symbol
 
     removed_lab = purge_sim_lab_artifacts_for_symbol(sym)
+    reset_bundle(symbol=sym, hedge_setup_id=setup, mark_idle=True)
     ensure_bundle(symbol=sym, hedge_setup_id=setup)
 
     from .hlm_exit_phase_v1 import clear_initial_long_tp_exit_state

@@ -381,9 +381,27 @@ def main() -> None:
     async def stats():
         return {"ok": True, "stats": om.stats, "open": om._open}
 
+    @app.get("/api/research/hlm/status")
+    async def hlm_status_route(symbol: str = Query(...)):
+        from research_charts.hlm_hedge_service_v1 import hlm_status
+
+        ws = get_workspace()
+        return hlm_status(ws, symbol=str(symbol or "").upper())
+
     static_root = DASH_ROOT / "static"
     if static_root.is_dir():
         app.mount("/static", StaticFiles(directory=str(static_root)), name="static")
+
+    if os.environ.get("HLM_E2E_COMPACT_PANEL", "").strip() == "1":
+        from fastapi.responses import HTMLResponse
+
+        shell = (
+            _REPO_ROOT / "hedge_line_manager_v1" / "tools" / "hlm_compact_trading_panel_e2e_shell.html"
+        )
+
+        @app.get("/e2e/compact-panel")
+        async def _compact_panel_shell():
+            return HTMLResponse(shell.read_text(encoding="utf-8"))
 
     import uvicorn
 

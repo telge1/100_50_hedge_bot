@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sys
 from copy import deepcopy
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -129,7 +130,40 @@ def test_safe_reset_blocked_when_gate_fails(reset_env, monkeypatch):
 def test_assess_gate_fails_closed_in_isolated_test_env(reset_env):
     gate = assess_safe_reset_flat_gate(symbol="DOGEUSDT")
     assert gate.get("ok") is False
-    assert gate.get("blockers")
+    blockers = gate.get("blockers") or []
+    assert any("isolated" in str(b) for b in blockers)
+
+
+def test_safe_reset_suppresses_dev_scenario_snapshot(reset_env, monkeypatch, tmp_path):
+    ws = reset_env["ws"]
+    from research_charts.hlm_hedge_service_v1 import hlm_status
+    from research_charts.hlm_manual_sim_lab_v1 import manual_sim_reset_pending
+
+    monkeypatch.setattr(
+        "research_charts.hlm_safe_reset_setup_v1.assess_safe_reset_flat_gate",
+        lambda **k: {
+            "ok": True,
+            "blockers": [],
+            "long_size": "0",
+            "short_size": "0",
+            "open_orders_count": 0,
+            "actual_exchange_writes": 0,
+        },
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_safe_reset_setup_v1._archive_dir",
+        lambda: tmp_path / "arch",
+    )
+    out = live_safe_reset_setup(ws, {"symbol": "DOGEUSDT", "confirm": True, "planned_long_qty": "400"})
+    assert out["ok"] is True
+    setup = out["hedge_setup_id"]
+    assert manual_sim_reset_pending(symbol="DOGEUSDT", hedge_setup_id=setup)
+    st = hlm_status(ws, symbol="DOGEUSDT")
+    assert st["position"]["long_size"] in ("0", None, "")
+    assert st["position"]["short_size"] in ("0", None, "")
+    assert st.get("data_source") in (None, "")
+    assert st.get("simulation") is False
+    assert Decimal(str(st["pnl"].get("total_net_pnl") or "0")) == 0
 
 
 REPO = Path(__file__).resolve().parents[3]

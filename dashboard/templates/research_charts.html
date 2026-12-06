@@ -295,10 +295,10 @@
                             <input type="text" id="hlmTradeLimitPrice" class="hlm-sim-input" inputmode="decimal" placeholder="0.04600" aria-label="Limit Preis" />
                             <span>Close Rest %</span>
                             <input type="text" id="hlmCloseRestOffsetPct" class="hlm-sim-input" inputmode="decimal" placeholder="0.3" aria-label="Close Rest Prozent Offset" title="Bezug: Hedge-Open-Preis. Ohne Plus = darunter; +0.2 = darüber." />
-                            <span>Close Rest Trigger</span>
-                            <span id="hlmCloseRestTriggerPreview" class="hlm-pnl-val hlm-muted" aria-live="polite">—</span>
-                            <span id="hlmCloseRestOffsetError" class="hlm-muted hlm-span-2 hlm-close-rest-offset-err" hidden></span>
                         </div>
+                        <aside class="hlm-trade-entry-actions">
+                            <button type="button" id="hlmTradePrepareLong" class="hlm-trade-prepare-btn">PREPARE LONG</button>
+                        </aside>
                     </section>
                     <section class="hlm-section hlm-hedge-order-cards">
                         <div class="hlm-hedge-order-card hlm-hedge-open-card">
@@ -350,6 +350,13 @@
                     </div>
                     <details class="hlm-diagnostics" id="hlmDiagnostics">
                         <summary>Details &amp; Diagnose</summary>
+                    <details class="hlm-dev-fold" id="hlmTechnicalDetailsFold">
+                        <summary>Technische Details (Close Rest, Exit, P&amp;L)</summary>
+                    <div class="hlm-pnl-grid hlm-close-rest-diag-grid">
+                            <span>Close Rest Trigger</span>
+                            <span id="hlmCloseRestTriggerPreview" class="hlm-pnl-val hlm-muted" aria-live="polite">—</span>
+                            <span id="hlmCloseRestOffsetError" class="hlm-muted hlm-span-2 hlm-close-rest-offset-err" hidden></span>
+                        </div>
                     <div class="hlm-snapshot-meta" id="hlmSnapshotMeta">
                         <span>Bias</span><span id="hlmBias">—</span>
                         <span>Mark</span><span id="hlmMarkPrice">—</span>
@@ -405,6 +412,9 @@
                             <span id="hlmFeesExit" class="hlm-pnl-val">—</span>
                         </div>
                     </section>
+                    </details>
+                    <details class="hlm-dev-fold" id="hlmSimLabFold">
+                        <summary>Manual Simulation Lab</summary>
                     <section class="hlm-section hlm-sim-lab-section">
                         <h3>Manual Simulation Lab</h3>
                         <p class="hlm-muted hlm-section-hint">SIM only — keine Exchange-Orders. Daten getrennt von Live.</p>
@@ -429,6 +439,9 @@
                         </div>
                         <ul id="hlmSimHistory" class="hlm-lines-list hlm-sim-history"></ul>
                     </section>
+                    </details>
+                    <details class="hlm-dev-fold" id="hlmLivePreviewFold">
+                        <summary>LIVE Preview Details</summary>
                     <section class="hlm-section hlm-live-preview-section" id="hlmLivePreviewSection" hidden>
                         <h3>LIVE Preview (V1)</h3>
                         <p class="hlm-muted hlm-section-hint">Setup-Konfiguration von SIM übernehmen — keine Exchange-Orders.</p>
@@ -462,10 +475,14 @@
                             <ul id="hlmMockConfirmedOrders" class="hlm-lines-list"></ul>
                         </div>
                     </section>
+                    </details>
+                    <details class="hlm-dev-fold" id="hlmActionLinesFold">
+                        <summary>Aktionslinien-Details</summary>
                     <section class="hlm-section">
                         <h3>Aktionslinien</h3>
                         <ul id="hlmLinesList" class="hlm-lines-list"></ul>
                     </section>
+                    </details>
                     </details>
                 </div>
                 <button type="button" class="hlm-resize-handle" id="hlmPanelResize" title="Größe ändern" aria-label="Panelgröße ändern"></button>
@@ -1004,8 +1021,8 @@
     <script src="{{ dp }}/static/js/research/mc_load_diag_v1.js?v=mc-load-p4i-v1"></script>
     <script src="{{ dp }}/static/js/research/research_orderbook_guard_v1.js?v=ob-guard-v1"></script>
     <script src="{{ dp }}/static/js/research/price_alert_chart.js?v=mc-alert-p2-v1"></script>
-    <script src="{{ dp }}/static/js/research/research_charts.js?v=hlm-safe-reset-setup-v1"></script>
-    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-safe-reset-setup-v1"></script>
+    <script src="{{ dp }}/static/js/research/research_charts.js?v=hlm-compact-trading-panel-workflow-v1"></script>
+    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-compact-trading-panel-workflow-v1"></script>
     <script src="{{ dp }}/static/js/dashboard.js"></script>
 </body>
 </html>

@@ -229,11 +229,11 @@ def ensure_bundle(*, symbol: str, hedge_setup_id: str) -> SimLabBundle:
 
 
 def purge_sim_lab_artifacts_for_symbol(symbol: str) -> int:
-    """Remove all manual-sim lab JSON/reset markers for a symbol (setup rotation orphans)."""
+    """Remove orphaned manual-sim lab JSON for a symbol (keep ``.reset`` tombstones)."""
     sym = symbol.upper()
     n = 0
     for path in _lab_dir().glob(f"{sym}_*"):
-        if path.suffix not in (".json", ".reset"):
+        if path.suffix != ".json":
             continue
         try:
             path.unlink()
