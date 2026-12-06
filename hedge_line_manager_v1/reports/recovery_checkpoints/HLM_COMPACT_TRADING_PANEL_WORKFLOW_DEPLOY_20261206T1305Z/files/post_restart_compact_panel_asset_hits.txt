@@ -1,0 +1,6 @@
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/static/js/research/hlm_hedge_manager_v1.js:2358:    const safeReset = $("hlmSafeResetSetupBtn");
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/static/js/research/hlm_hedge_manager_v1.js:2501:    const tradePrep = $("hlmTradePrepareLong");
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/templates/research_charts.html:300:                            <button type="button" id="hlmTradePrepareLong" class="hlm-trade-prepare-btn">PREPARE LONG</button>
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/templates/research_charts.html:346:                            <button type="button" id="hlmSafeResetSetupBtn" class="hlm-sim-danger" title="Flat-Check — altes Prepared-Setup bereinigen">RESET SETUP</button>
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/templates/research_charts.html:1024:    <script src="{{ dp }}/static/js/research/research_charts.js?v=hlm-compact-trading-panel-workflow-v1"></script>
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/templates/research_charts.html:1025:    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-compact-trading-panel-workflow-v1"></script>

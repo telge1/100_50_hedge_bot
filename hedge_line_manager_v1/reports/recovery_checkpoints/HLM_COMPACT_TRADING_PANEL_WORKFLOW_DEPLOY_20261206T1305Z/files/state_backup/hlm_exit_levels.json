@@ -1,0 +1,15 @@
+{
+  "hlm-dogeusdt-baee881d": {
+    "hedge_setup_id": "hlm-dogeusdt-baee881d",
+    "symbol": "DOGEUSDT",
+    "long_tp_price": "0.06222",
+    "short_sl_price": "0.0622",
+    "applied_revision": "44609e4224ea12426f20",
+    "exit_status": "SIMULATION",
+    "selected_exit": null,
+    "initial_long_tp_price": null,
+    "dynamic_exits_armed": false,
+    "setup_completed": false,
+    "deferred_disabled": false
+  }
+}

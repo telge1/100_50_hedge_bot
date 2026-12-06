@@ -1,0 +1,2 @@
+served_js_prepare_hits=4
+hlm-compact-trading-panel-workflow-v1
