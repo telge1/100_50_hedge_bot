@@ -36,4 +36,4 @@ def test_baseline_prepare_transfer_workflow_browser_e2e():
         sys.stderr.write(proc.stdout)
         sys.stderr.write(proc.stderr)
     assert proc.returncode == 0, (proc.stderr or proc.stdout)[-5000:]
-    assert "HLM_BASELINE_PREPARE_TRANSFER_OPERATOR_WORKFLOW_VERIFIED" in proc.stdout
+    assert "HLM_BASELINE_OPERATOR_SCALAR_SYNC_VERIFIED" in proc.stdout

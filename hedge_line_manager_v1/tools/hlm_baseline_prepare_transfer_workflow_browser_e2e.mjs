@@ -266,33 +266,22 @@ async function main() {
     });
 
     await page.locator("#hlmTradeQty").fill("480");
+    await page.locator("#hlmTradeQty").blur();
     await page.locator("#hlmTradeLimitPrice").fill("0.04847");
+    await page.locator("#hlmTradeLimitPrice").blur();
     await page.locator("#hlmCloseRestOffsetPct").fill("0.35");
-    await page.locator("#hlmCloseRestOffsetPct").press("Tab");
-    await page.click("#hlmTradePrepareLong");
-    await sleep(2200);
+    await page.locator("#hlmCloseRestOffsetPct").blur();
+    await sleep(2400);
 
-    let patched = await waitPreviewGet(
+    const patched = await waitPreviewGet(
       base,
       sym,
-      (p) => p.strategy?.planned_long_qty === "480" && (p.action_lines || []).length === 3,
-      25000
+      (p) =>
+        p.strategy?.planned_long_qty === "480" &&
+        String(p.strategy?.close_rest_offset_pct || "").startsWith("0.35") &&
+        (p.action_lines || []).length === 3,
+      35000
     );
-    const off = String(patched.strategy?.close_rest_offset_pct || "");
-    if (!off.startsWith("0.35")) {
-      await page.fill("#hlmCloseRestOffsetPct", "0.35");
-      await page.dispatchEvent("#hlmCloseRestOffsetPct", "change");
-      await page.evaluate(async () => {
-        await window.HlmHedgeManager.runCanonicalLiveSync("DOGEUSDT", "e2e_offset_only");
-      });
-      await sleep(1200);
-      patched = await waitPreviewGet(
-        base,
-        sym,
-        (p) => String(p.strategy?.close_rest_offset_pct || "").startsWith("0.35"),
-        15000
-      );
-    }
     log.steps.push({
       scalar_qty: patched.strategy.planned_long_qty,
       offset: patched.strategy.close_rest_offset_pct,
@@ -330,7 +319,7 @@ async function main() {
     if ((finalP.sync_state || {}).status === "STALE") throw new Error("stale_sync_after_reload");
 
     log.steps.push({ reload_qty: finalP.strategy.planned_long_qty, sync: finalP.sync_state?.status });
-    log.tag = "HLM_BASELINE_PREPARE_TRANSFER_OPERATOR_WORKFLOW_VERIFIED";
+    log.tag = "HLM_BASELINE_OPERATOR_SCALAR_SYNC_VERIFIED";
     await browser.close();
     console.log(JSON.stringify(log, null, 2));
     process.exitCode = 0;

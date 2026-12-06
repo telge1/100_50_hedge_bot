@@ -129,3 +129,65 @@ def test_entry_only_prepare_then_chart_hedges_use_full_transfer(transfer_env, mo
 
     val = live_validate({"symbol": "DOGEUSDT"}, session=ws)
     assert val["hedge_valid"] is True
+
+
+def test_scalar_patch_after_full_hedge_prepare_and_sync(transfer_env, monkeypatch):
+    """Trading-box qty/limit/offset after full_hedge — scalar prepare + FULL sync (canonical UI path)."""
+    from research_charts.hlm_live_preview_sync_v1 import live_prepare_requires_full_transfer  # noqa: E402
+    from research_charts.hlm_live_service_v1 import live_preview_sync  # noqa: E402
+
+    monkeypatch.setattr(
+        "research_charts.hlm_live_preflight_v1.fetch_linear_last_price_public",
+        lambda _sym: __import__("decimal").Decimal("0.05"),
+    )
+    ws = transfer_env
+    sim_prepare_entry(
+        ws,
+        {
+            "symbol": "DOGEUSDT",
+            "order_type": "Limit",
+            "qty": "500",
+            "limit_price": "0.048475",
+        },
+    )
+    live_prepare(
+        ws,
+        {
+            "symbol": "DOGEUSDT",
+            "planned_long_qty": "500",
+            "entry_type": "Limit",
+            "limit_price": "0.04847",
+            "force_refresh": True,
+        },
+    )
+    _hline(ws, "initial_long_tp", 0.062, "up")
+    _hline(ws, "hedge_open_50", 0.0512, "down")
+    _hline(ws, "hedge_close_25", 0.0555, "down")
+    _hline(ws, "re_hedge_50", 0.0508, "down")
+    existing = live_prepare(
+        ws,
+        {
+            "symbol": "DOGEUSDT",
+            "planned_long_qty": "500",
+            "entry_type": "Limit",
+            "limit_price": "0.04847",
+            "force_refresh": False,
+        },
+    )["preview"]
+    assert existing["strategy"]["preparation_mode"] == "full_hedge"
+    assert len(existing["action_lines"]) == 3
+
+    scalar_body = {
+        "symbol": "DOGEUSDT",
+        "planned_long_qty": "480",
+        "entry_type": "Limit",
+        "limit_price": "0.04847",
+        "close_rest_offset_pct": "0.35",
+        "force_refresh": False,
+    }
+    assert live_prepare_requires_full_transfer(ws, existing, scalar_body, symbol="DOGEUSDT") is False
+    prep = live_prepare(ws, scalar_body)
+    assert prep["preview"]["strategy"]["planned_long_qty"] == "480"
+    synced = live_preview_sync({"symbol": "DOGEUSDT"}, session=ws)
+    assert synced["preview"]["strategy"]["planned_long_qty"] == "480"
+    assert str(synced["preview"]["strategy"].get("close_rest_offset_pct") or "").startswith("0.35")

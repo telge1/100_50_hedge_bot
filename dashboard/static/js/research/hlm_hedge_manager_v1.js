@@ -486,6 +486,7 @@
   var _hlmCloseRestTriggerTimer = null;
   var _hlmCloseRestTriggerInflight = null;
   var _hlmCanonicalSyncInflight = null;
+  var _hlmCanonicalSyncChain = null;
   var _hlmEntrySyncPending = false;
 
   function markEntrySyncPending() {
@@ -498,6 +499,34 @@
 
   function entryFieldSyncPending() {
     return _hlmEntrySyncPending === true || _hlmCanonicalSyncInflight != null;
+  }
+
+  function entryFieldsDriftFromStrategy(strat) {
+    if (!strat) return false;
+    const te = $("hlmTradeEntryType");
+    const tq = $("hlmTradeQty");
+    const tl = $("hlmTradeLimitPrice");
+    const offIn = $("hlmCloseRestOffsetPct");
+    const wantOt = String(strat.entry_type || "Market").toLowerCase() === "limit" ? "Limit" : "Market";
+    if (te && String(te.value || "").trim() && String(te.value).trim() !== wantOt) return true;
+    if (
+      tq &&
+      strat.planned_long_qty != null &&
+      String(tq.value || "").trim() !== String(strat.planned_long_qty).trim()
+    ) {
+      return true;
+    }
+    if (tl && strat.limit_price != null && String(tl.value || "").trim() !== String(strat.limit_price).trim()) {
+      return true;
+    }
+    if (
+      offIn &&
+      strat.close_rest_offset_pct != null &&
+      String(offIn.value || "").trim() !== String(strat.close_rest_offset_pct).trim()
+    ) {
+      return true;
+    }
+    return false;
   }
 
   function syncStatusFromPreview(prev, val) {
@@ -908,7 +937,12 @@
     const te = $("hlmTradeEntryType");
     const tq = $("hlmTradeQty");
     const tl = $("hlmTradeLimitPrice");
-    const skipEntryFields = entryFieldSyncPending();
+    const entryDrift = entryFieldsDriftFromStrategy(strat);
+    const skipEntryFields = entryFieldSyncPending() || entryDrift;
+    if (entryDrift && !entryFieldSyncPending()) {
+      markEntrySyncPending();
+      scheduleCanonicalLiveSync(sym, "entry_field_drift");
+    }
     if (te && !te.dataset.userEditing && !skipEntryFields) te.value = ot === "Limit" ? "Limit" : "Market";
     if (tq && !tq.dataset.userEditing && !skipEntryFields) tq.value = strat.planned_long_qty || "";
     if (tl && !tl.dataset.userEditing && !skipLimit && !skipEntryFields) {
@@ -1032,60 +1066,73 @@
     }, 420);
   }
 
-  async function runCanonicalLiveSync(sym, reason) {
-    if (!livePreviewEnabled()) return null;
-    const symU = String(sym || focusSymbol()).toUpperCase();
-    if (_hlmCanonicalSyncInflight) return _hlmCanonicalSyncInflight;
+  async function runCanonicalLiveSyncWorker(symU, reason) {
     setLiveSyncStatus("busy");
-    const req = (async function () {
-      try {
-        const prep = await sendJson(
-          "/api/research/hlm/live/preview/prepare",
-          "POST",
-          buildLivePreparePayload(symU)
-        );
-        if (!prep || prep.ok === false) {
-          const msg =
-            (prep && (prep.message || prep.error || prep.reason)) || "LIVE prepare fehlgeschlagen";
-          setLiveSyncStatus("error", msg);
-          return prep;
-        }
-        const body = await sendJson("/api/research/hlm/live/preview/sync", "POST", { symbol: symU });
-        if (!body || body.ok === false) {
-          const msg = (body && (body.error || body.message)) || "Validierung fehlgeschlagen";
-          setLiveSyncStatus("error", msg);
-          if (prep.preview) {
-            renderLivePreviewState({
-              preview: prep.preview,
-              validation: prep.validation || {},
-              close_rest_offset: prep.close_rest_offset,
-            });
-          }
-          return body;
-        }
-        const rev = body.preview && body.preview.revision;
-        if (rev != null && _hlmPreviewRevision[symU] != null && rev < _hlmPreviewRevision[symU]) {
-          setLiveSyncStatus("ok");
-          return body;
-        }
-        if (rev != null) _hlmPreviewRevision[symU] = rev;
-        hlmAssignPerf("canonical_live_sync", { symbol: symU, revision: rev, reason: reason || "" });
-        renderLivePreviewState(body);
-        const syncUi = syncStatusFromPreview(body.preview, body.validation);
-        setLiveSyncStatus(syncUi.state, syncUi.detail);
-        if (!window.__HLM_REAL_SESSION_ACTIVE && !window.__HLM_PENDING_ENTRY_SESSION) {
-          void refreshRealStateLight(symU, { skip_overlay_refresh: false });
+    try {
+      const prep = await sendJson(
+        "/api/research/hlm/live/preview/prepare",
+        "POST",
+        buildLivePreparePayload(symU)
+      );
+      if (!prep || prep.ok === false) {
+        const msg =
+          (prep && (prep.message || prep.error || prep.reason)) || "LIVE prepare fehlgeschlagen";
+        setLiveSyncStatus("error", msg);
+        return prep;
+      }
+      const body = await sendJson("/api/research/hlm/live/preview/sync", "POST", { symbol: symU });
+      if (!body || body.ok === false) {
+        const msg = (body && (body.error || body.message)) || "Validierung fehlgeschlagen";
+        setLiveSyncStatus("error", msg);
+        if (prep.preview) {
+          renderLivePreviewState({
+            preview: prep.preview,
+            validation: prep.validation || {},
+            close_rest_offset: prep.close_rest_offset,
+          });
         }
         return body;
-      } catch (err) {
-        setLiveSyncStatus("error", String(err).slice(0, 160));
-        return null;
       }
-    })();
-    _hlmCanonicalSyncInflight = req.finally(function () {
-      if (_hlmCanonicalSyncInflight === req) _hlmCanonicalSyncInflight = null;
+      const rev = body.preview && body.preview.revision;
+      if (rev != null && _hlmPreviewRevision[symU] != null && rev < _hlmPreviewRevision[symU]) {
+        setLiveSyncStatus("ok");
+        return body;
+      }
+      if (rev != null) _hlmPreviewRevision[symU] = rev;
+      hlmAssignPerf("canonical_live_sync", { symbol: symU, revision: rev, reason: reason || "" });
+      renderLivePreviewState(body);
+      const syncUi = syncStatusFromPreview(body.preview, body.validation);
+      setLiveSyncStatus(syncUi.state, syncUi.detail);
+      if (!window.__HLM_REAL_SESSION_ACTIVE && !window.__HLM_PENDING_ENTRY_SESSION) {
+        void refreshRealStateLight(symU, { skip_overlay_refresh: false });
+      }
+      return body;
+    } catch (err) {
+      setLiveSyncStatus("error", String(err).slice(0, 160));
+      return null;
+    }
+  }
+
+  function runCanonicalLiveSync(sym, reason) {
+    if (!livePreviewEnabled()) return Promise.resolve(null);
+    const symU = String(sym || focusSymbol()).toUpperCase();
+    const run = function () {
+      const req = runCanonicalLiveSyncWorker(symU, reason);
+      _hlmCanonicalSyncInflight = req.finally(function () {
+        if (_hlmCanonicalSyncInflight === req) _hlmCanonicalSyncInflight = null;
+      });
+      return _hlmCanonicalSyncInflight;
+    };
+    if (!_hlmCanonicalSyncChain) {
+      _hlmCanonicalSyncChain = run();
+    } else {
+      _hlmCanonicalSyncChain = _hlmCanonicalSyncChain.then(run, run);
+    }
+    const queued = _hlmCanonicalSyncChain;
+    queued.finally(function () {
+      if (_hlmCanonicalSyncChain === queued) _hlmCanonicalSyncChain = null;
     });
-    return _hlmCanonicalSyncInflight;
+    return queued;
   }
 
   async function executeAssignRequest(req, opts) {
@@ -2615,6 +2662,8 @@
       });
       el.addEventListener("blur", function () {
         delete el.dataset.userEditing;
+        if (id !== "hlmCloseRestOffsetPct") markEntrySyncPending();
+        scheduleCanonicalLiveSync(focusSymbol(), "entry_blur_" + id);
       });
       el.addEventListener("change", function () {
         mirrorTradeEntryFieldsToSimLab();
