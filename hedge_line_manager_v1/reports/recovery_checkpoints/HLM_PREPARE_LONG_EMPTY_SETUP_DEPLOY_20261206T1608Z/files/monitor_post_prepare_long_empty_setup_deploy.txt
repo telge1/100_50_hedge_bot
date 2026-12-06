@@ -1,0 +1,20 @@
+=== HLM COLS V1 live monitor (READ-ONLY) ===
+Worker: /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data/hlm_worker/status.json
+Native amend flags: HLM_HEDGE_STOP_NATIVE_AMEND=1, HLM_PARTIAL_TP_NATIVE_AMEND=1
+Close Rest flags (when deployed): HLM_CLOSE_REST_EXECUTION_ENABLED=1, HLM_CLOSE_REST_NATIVE_AMEND=1
+Re-Hedge flags (when deployed): HLM_REHEDGE_EXECUTION_ENABLED=1, HLM_REHEDGE_NATIVE_AMEND=1
+HLM_CLOSE_REST_EXECUTION_ENABLED=1
+HLM_CLOSE_REST_NATIVE_AMEND=1
+HLM_HEDGE_STOP_NATIVE_AMEND=1
+HLM_REHEDGE_EXECUTION_ENABLED=1
+HLM_REHEDGE_NATIVE_AMEND=1
+HLM_PARTIAL_TP_NATIVE_AMEND=1
+--- worker / WS ---
+worker_online: True
+ws connected: True authenticated: True
+last_execution_fault: None
+--- journal (assign / preview / native amend / close rest / re-hedge / timing, last 80) ---
+--- audit jsonl (hedge / partial TP / close rest / re-hedge / timing, last 40) ---
+--- hedge cancel position decision (audit, last 25) ---
+--- journal (hedge cancel position / long_position_state, last 40) ---
+--- re-hedge qty amend latency hints (audit execution_timing + qty fields, last 15) ---

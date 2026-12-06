@@ -1,0 +1,4 @@
+served_simEntryPrepareRequest_hits=3
+served_runOperatorLivePrepareLong_hits=3
+    <script src="{{ dp }}/static/js/research/research_charts.js?v=hlm-prepare-long-empty-setup-v1"></script>
+    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-prepare-long-empty-setup-v1"></script>

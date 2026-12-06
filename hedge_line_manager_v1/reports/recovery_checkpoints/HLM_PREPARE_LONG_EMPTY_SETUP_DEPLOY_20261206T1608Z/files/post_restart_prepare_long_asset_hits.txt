@@ -1,0 +1,13 @@
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/static/js/research/hlm_hedge_manager_v1.js:1579:    const el = $("hlmTradePrepareLongErr");
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/static/js/research/hlm_hedge_manager_v1.js:1592:  async function simEntryPrepareRequest(sym, orderType, qty, limitPx) {
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/static/js/research/hlm_hedge_manager_v1.js:1612:    const body = await simEntryPrepareRequest(sym, ot || "Market", qty, px);
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/static/js/research/hlm_hedge_manager_v1.js:1617:  async function runOperatorLivePrepareLong(reason) {
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/static/js/research/hlm_hedge_manager_v1.js:1642:    const btn = $("hlmTradePrepareLong");
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/static/js/research/hlm_hedge_manager_v1.js:1647:      const body = await simEntryPrepareRequest(
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/static/js/research/hlm_hedge_manager_v1.js:2514:        void runOperatorLivePrepareLong("live_prepare_btn");
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/static/js/research/hlm_hedge_manager_v1.js:2597:    const tradePrep = $("hlmTradePrepareLong");
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/static/js/research/hlm_hedge_manager_v1.js:2600:        void runOperatorLivePrepareLong("trade_prepare_long_btn");
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/templates/research_charts.html:300:                            <button type="button" id="hlmTradePrepareLong" class="hlm-trade-prepare-btn">PREPARE LONG</button>
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/templates/research_charts.html:301:                            <p id="hlmTradePrepareLongErr" class="hlm-muted hlm-trade-prepare-err" hidden aria-live="polite"></p>
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/templates/research_charts.html:1025:    <script src="{{ dp }}/static/js/research/research_charts.js?v=hlm-prepare-long-empty-setup-v1"></script>
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/templates/research_charts.html:1026:    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-prepare-long-empty-setup-v1"></script>

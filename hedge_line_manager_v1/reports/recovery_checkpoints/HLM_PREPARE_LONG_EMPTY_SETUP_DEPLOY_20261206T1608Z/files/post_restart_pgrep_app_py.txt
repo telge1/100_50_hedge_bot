@@ -1,0 +1,2 @@
+1554351 /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/.venv/bin/python app.py
+3123776 /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/.venv/bin/python app.py
