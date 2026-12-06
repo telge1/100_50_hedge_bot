@@ -1,0 +1,38 @@
+{
+  "tmpRoot": "/tmp/hlm-canonical-setup-e2e-KcOstE",
+  "port": 3214,
+  "steps": [
+    {
+      "drag": "hedge_open_50-1",
+      "px": "0.04620",
+      "lines": 3
+    },
+    {
+      "drag": "hedge_open_50-2",
+      "px": "0.04625",
+      "lines": 3
+    },
+    {
+      "drag": "hedge_close_25-1",
+      "px": "0.04635",
+      "lines": 3
+    },
+    {
+      "drag": "hedge_close_25-2",
+      "px": "0.04630",
+      "lines": 3
+    },
+    {
+      "drag": "re_hedge_50-1",
+      "px": "0.04615",
+      "lines": 3
+    },
+    {
+      "drag": "re_hedge_50-2",
+      "px": "0.04618",
+      "lines": 3
+    }
+  ],
+  "pass": true,
+  "tag": "HLM_CANONICAL_SETUP_ISOLATION_BROWSER_VERIFIED"
+}

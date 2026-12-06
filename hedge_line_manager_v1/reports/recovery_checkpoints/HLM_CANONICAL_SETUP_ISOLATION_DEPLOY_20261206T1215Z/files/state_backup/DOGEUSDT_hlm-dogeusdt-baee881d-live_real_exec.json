@@ -1,0 +1,525 @@
+{
+  "entry_cancelled": false,
+  "disabled_line_refs": [
+    "live-entry"
+  ],
+  "symbol": "DOGEUSDT",
+  "live_setup_id": "hlm-dogeusdt-baee881d-live",
+  "order_map": {},
+  "real_session_active": false,
+  "updated_at": "2026-12-06T10:37:41Z",
+  "data_source": "HLM_LIVE_REAL",
+  "preview_revision": 212,
+  "exit_legs": {},
+  "hedge_close_25_fill_confirmed": false,
+  "worker_last_tick": {
+    "symbol": "DOGEUSDT",
+    "positionIdx": 2,
+    "reconciled": true
+  },
+  "setup_completed": false,
+  "deferred_disabled": false,
+  "recovered_at": "2026-12-03T11:56:55Z",
+  "recovered_by": "cursor_read_only_p3",
+  "recovery_note": "failed_real_session_recovered (lab P3)",
+  "entry_submit_status": "ENTRY_POSITION_FLAT_RECONCILED",
+  "orphan_entry_recovered_at": "2026-12-03T19:32:33Z",
+  "orphan_entry_recovered_by": "operator_p1gd_orphan_recovery",
+  "recovered_entry_mapping": {
+    "order_id": "",
+    "order_link_id": "hlm-setup:hlm-dogeusdt-baee881d:hline-live-entry-g1"
+  },
+  "pending_entry_session_active": false,
+  "last_entry_actual_exchange_writes": 1,
+  "terminal_entry_records": [
+    {
+      "archived_at": "2026-12-04T11:37:00Z",
+      "outcome": "cancelled_no_fill",
+      "order_id": "9493746c-ac75-4f4e-b245-3e279b27ea10",
+      "order_link_id": "h:bb600d70:af5e6ed2:g7",
+      "limit_price": "0.05404",
+      "cum_exec_qty": "0",
+      "cancel_type": "CancelByUser"
+    },
+    {
+      "archived_at": "2026-12-04T12:02:24Z",
+      "outcome": "cancelled_no_fill",
+      "order_id": "7198b2a4-fdc8-4ff4-833d-1990df625727",
+      "order_link_id": "h:bb600d70:0eac0af7:g8",
+      "limit_price": "0.05477",
+      "cum_exec_qty": "0",
+      "cancel_type": "CancelByUser"
+    },
+    {
+      "archived_at": "2026-12-04T12:20:20Z",
+      "outcome": "cancelled_no_fill",
+      "order_id": "9510f534-489a-41aa-af8c-1a1ed2962615",
+      "order_link_id": "h:bb600d70:6be5bdce:g9",
+      "limit_price": "0.05462",
+      "cum_exec_qty": "0",
+      "cancel_type": "CancelByUser"
+    },
+    {
+      "archived_at": "2026-12-04T12:52:49Z",
+      "outcome": "position_flat_externally",
+      "entry_order_link_generation": 10,
+      "order_id": "cf0af81a-5306-45c5-a36d-b66e7843ec9d",
+      "order_link_id": "h:bb600d70:6993dfd8:g10",
+      "limit_price": null,
+      "cum_exec_qty": null,
+      "prior_session_terminal_outcome": "cancelled_no_fill",
+      "prior_entry_submit_status": "ORDER_CONFIRMED"
+    },
+    {
+      "archived_at": "2026-12-04T12:53:34Z",
+      "outcome": "position_flat_externally",
+      "entry_order_link_generation": 11,
+      "order_id": "73df0bd7-0337-4926-8f51-f025f524f073",
+      "order_link_id": "h:bb600d70:45dceac1:g11",
+      "limit_price": null,
+      "cum_exec_qty": null,
+      "prior_session_terminal_outcome": "position_flat_externally",
+      "prior_entry_submit_status": "ORDER_CONFIRMED"
+    },
+    {
+      "archived_at": "2026-12-04T12:54:35Z",
+      "outcome": "position_flat_externally",
+      "entry_order_link_generation": 12,
+      "order_id": "aa8b4c8c-32b9-4620-b475-512f6b4630ff",
+      "order_link_id": "h:bb600d70:795bc849:g12",
+      "limit_price": null,
+      "cum_exec_qty": null,
+      "prior_session_terminal_outcome": "position_flat_externally",
+      "prior_entry_submit_status": "ORDER_CONFIRMED"
+    },
+    {
+      "archived_at": "2026-12-04T12:56:51Z",
+      "outcome": "position_flat_externally",
+      "entry_order_link_generation": 13,
+      "order_id": null,
+      "order_link_id": null,
+      "limit_price": null,
+      "cum_exec_qty": null,
+      "prior_session_terminal_outcome": "position_flat_externally",
+      "prior_entry_submit_status": "ORDER_CONFIRMED"
+    },
+    {
+      "archived_at": "2026-12-04T13:17:38Z",
+      "outcome": "cancelled_no_fill",
+      "order_id": "a3275f30-97ea-4cfd-91df-edc5c7b3155f",
+      "order_link_id": "h:bb600d70:aaf5b3d5:g14",
+      "limit_price": "0.05468",
+      "cum_exec_qty": "0",
+      "cancel_type": "CancelByUser"
+    },
+    {
+      "archived_at": "2026-12-04T13:21:52Z",
+      "outcome": "position_flat_externally",
+      "entry_order_link_generation": 15,
+      "order_id": "13109a71-f0fe-4f55-9aad-01ea2c4d83c5",
+      "order_link_id": "h:bb600d70:1de5c1b1:g15",
+      "limit_price": "0.05541",
+      "cum_exec_qty": null,
+      "prior_session_terminal_outcome": "cancelled_no_fill",
+      "prior_entry_submit_status": "ORDER_CONFIRMED"
+    },
+    {
+      "archived_at": "2026-12-04T14:23:02Z",
+      "outcome": "cancelled_no_fill",
+      "order_id": "c96c8179-a22d-4498-ab65-96761805d2c8",
+      "order_link_id": "h:bb600d70:93a63ce0:g16",
+      "limit_price": "0.05368",
+      "cum_exec_qty": "0",
+      "cancel_type": "CancelByUser"
+    },
+    {
+      "archived_at": "2026-12-04T14:42:44Z",
+      "outcome": "position_flat_externally",
+      "entry_order_link_generation": 17,
+      "order_id": "dda444b0-cb80-49ed-9005-5e71bb53a0d3",
+      "order_link_id": "h:bb600d70:ed466888:g17",
+      "limit_price": "0.05589",
+      "cum_exec_qty": null,
+      "prior_session_terminal_outcome": "cancelled_no_fill",
+      "prior_entry_submit_status": "ORDER_CONFIRMED"
+    },
+    {
+      "archived_at": "2026-12-04T15:30:26Z",
+      "outcome": "position_flat_externally",
+      "entry_order_link_generation": 18,
+      "order_id": "60e0d99b-b2f9-42ee-84ec-48826c964da8",
+      "order_link_id": "h:bb600d70:87dae684:g18",
+      "limit_price": "0.05473",
+      "cum_exec_qty": null,
+      "prior_session_terminal_outcome": "position_flat_externally",
+      "prior_entry_submit_status": "ORDER_CONFIRMED"
+    },
+    {
+      "archived_at": "2026-12-04T16:02:00Z",
+      "outcome": "position_flat_externally",
+      "entry_order_link_generation": 19,
+      "order_id": "cf7c8be6-a9f5-4130-91a5-7ef8a8ec09ae",
+      "order_link_id": "h:bb600d70:699989fb:g19",
+      "limit_price": null,
+      "cum_exec_qty": null,
+      "prior_session_terminal_outcome": "position_flat_externally",
+      "prior_entry_submit_status": "ORDER_CONFIRMED"
+    },
+    {
+      "archived_at": "2026-12-04T18:18:34Z",
+      "outcome": "position_flat_externally",
+      "entry_order_link_generation": 20,
+      "order_id": null,
+      "order_link_id": null,
+      "limit_price": null,
+      "cum_exec_qty": null,
+      "prior_session_terminal_outcome": "position_flat_externally",
+      "prior_entry_submit_status": "ORDER_CONFIRMED"
+    },
+    {
+      "archived_at": "2026-12-05T07:25:12Z",
+      "outcome": "position_flat_externally",
+      "entry_order_link_generation": 21,
+      "order_id": null,
+      "order_link_id": null,
+      "limit_price": null,
+      "cum_exec_qty": null,
+      "prior_session_terminal_outcome": "position_flat_externally",
+      "prior_entry_submit_status": "ORDER_CONFIRMED"
+    },
+    {
+      "archived_at": "2026-12-05T07:50:57Z",
+      "outcome": "position_flat_externally",
+      "entry_order_link_generation": 22,
+      "order_id": "c09cdb9f-e346-4ddc-a222-11f15bbb0701",
+      "order_link_id": "h:bb600d70:ff7b7cab:g22",
+      "limit_price": null,
+      "cum_exec_qty": null,
+      "prior_session_terminal_outcome": "position_flat_externally",
+      "prior_entry_submit_status": "ORDER_CONFIRMED"
+    },
+    {
+      "archived_at": "2026-12-05T09:59:29Z",
+      "outcome": "position_flat_externally",
+      "entry_order_link_generation": 23,
+      "order_id": null,
+      "order_link_id": null,
+      "limit_price": null,
+      "cum_exec_qty": null,
+      "prior_session_terminal_outcome": "position_flat_externally",
+      "prior_entry_submit_status": "ORDER_CONFIRMED"
+    },
+    {
+      "archived_at": "2026-12-05T10:48:09Z",
+      "outcome": "position_flat_externally",
+      "entry_order_link_generation": 24,
+      "order_id": null,
+      "order_link_id": null,
+      "limit_price": null,
+      "cum_exec_qty": null,
+      "prior_session_terminal_outcome": "position_flat_externally",
+      "prior_entry_submit_status": "ORDER_CONFIRMED"
+    },
+    {
+      "archived_at": "2026-12-05T12:40:30Z",
+      "outcome": "position_flat_externally",
+      "entry_order_link_generation": 25,
+      "order_id": null,
+      "order_link_id": null,
+      "limit_price": null,
+      "cum_exec_qty": null,
+      "prior_session_terminal_outcome": "position_flat_externally",
+      "prior_entry_submit_status": "ORDER_CONFIRMED"
+    },
+    {
+      "archived_at": "2026-12-06T10:37:41Z",
+      "outcome": "position_flat_externally",
+      "entry_order_link_generation": 26,
+      "order_id": "b0b7b6c9-dab7-4153-886d-a1369d6b259a",
+      "order_link_id": "h:bb600d70:b324e4a0:g26",
+      "limit_price": "0.04656",
+      "cum_exec_qty": null,
+      "prior_session_terminal_outcome": "position_flat_externally",
+      "prior_entry_submit_status": "ORDER_CONFIRMED"
+    }
+  ],
+  "entry_order_link_generation": 27,
+  "entry_amend_inflight": false,
+  "entry_terminal_outcome": "position_flat_externally",
+  "entry_terminal_reconciled_at": "2026-12-06T10:37:41Z",
+  "last_terminal_entry_order_id": "b0b7b6c9-dab7-4153-886d-a1369d6b259a",
+  "entry_limit_price_exchange": "0.04656",
+  "entry_cancel_inflight": false,
+  "hedge_lifecycle_p1hfg": {
+    "schema": "p1hfg_v1",
+    "hedge_state": null,
+    "tp_state": null,
+    "hedge_cum_filled_qty": "0",
+    "tp_submitted_qty": null,
+    "first_tp_done": false,
+    "blockers": [],
+    "timing": {}
+  },
+  "terminal_hedge_records": [
+    {
+      "archived_at": "2026-12-04T16:02:00Z",
+      "outcome": "position_flat_externally",
+      "hedge_state": "HEDGE_PENDING_TRIGGER",
+      "hedge_order_id": "966494bb-1574-400e-82e8-06694f352b44",
+      "hedge_order_link_id": null,
+      "exchange_snapshot": {
+        "long_qty": 0.0,
+        "short_qty": 0.0,
+        "open_orders_total": 0
+      }
+    },
+    {
+      "archived_at": "2026-12-04T18:18:34Z",
+      "outcome": "position_flat_externally",
+      "hedge_state": "HEDGE_PENDING_TRIGGER",
+      "hedge_order_id": "cf9277e6-614a-4ea8-b537-99ccabeca869",
+      "hedge_order_link_id": null,
+      "exchange_snapshot": {
+        "long_qty": 0.0,
+        "short_qty": 0.0,
+        "open_orders_total": 0
+      }
+    },
+    {
+      "archived_at": "2026-12-05T07:25:12Z",
+      "outcome": "position_flat_externally",
+      "hedge_state": "HEDGE_PENDING_TRIGGER",
+      "hedge_order_id": "1cbc2c47-7375-4c3f-b788-22fe72ee5c67",
+      "hedge_order_link_id": null,
+      "exchange_snapshot": {
+        "long_qty": 0.0,
+        "short_qty": 0.0,
+        "open_orders_total": 0
+      }
+    },
+    {
+      "archived_at": "2026-12-05T07:50:57Z",
+      "outcome": "position_flat_externally",
+      "hedge_state": "HEDGE_PENDING_TRIGGER",
+      "hedge_order_id": "b1ca3f50-ab55-461e-af36-5555d9052596",
+      "hedge_order_link_id": null,
+      "exchange_snapshot": {
+        "long_qty": 0.0,
+        "short_qty": 0.0,
+        "open_orders_total": 0
+      }
+    },
+    {
+      "archived_at": "2026-12-05T09:59:29Z",
+      "outcome": "position_flat_externally",
+      "hedge_state": "HEDGE_FILLED",
+      "hedge_order_id": "9d60444f-140e-4b2b-9b64-74e09b0ba6a1",
+      "hedge_order_link_id": null,
+      "exchange_snapshot": {
+        "long_qty": 0.0,
+        "short_qty": 0.0,
+        "open_orders_total": 0
+      }
+    },
+    {
+      "archived_at": "2026-12-05T10:48:09Z",
+      "outcome": "position_flat_externally",
+      "hedge_state": "HEDGE_REJECTED",
+      "hedge_order_id": null,
+      "hedge_order_link_id": null,
+      "exchange_snapshot": {
+        "long_qty": 0.0,
+        "short_qty": 0.0,
+        "open_orders_total": 0
+      }
+    },
+    {
+      "archived_at": "2026-12-05T12:40:30Z",
+      "outcome": "position_flat_externally",
+      "hedge_state": "HEDGE_FILLED",
+      "hedge_order_id": "42b067ab-ca7b-4879-a25a-b64089f23c44",
+      "hedge_order_link_id": null,
+      "exchange_snapshot": {
+        "long_qty": 0.0,
+        "short_qty": 0.0,
+        "open_orders_total": 0
+      }
+    },
+    {
+      "archived_at": "2026-12-06T10:37:41Z",
+      "outcome": "position_flat_externally",
+      "hedge_state": "HEDGE_PENDING_TRIGGER",
+      "hedge_order_id": "fe0c0cca-a1e2-4201-a3b4-5505819b5534",
+      "hedge_order_link_id": null,
+      "exchange_snapshot": {
+        "long_qty": 0.0,
+        "short_qty": 0.0,
+        "open_orders_total": 0
+      }
+    }
+  ],
+  "hedge_open_cancel_last": {
+    "at": "p1hfh",
+    "results": [
+      {
+        "live_line_ref": "ll-654743eb16ca",
+        "hedge_action": "hedge_open_50",
+        "order_id": "fe0c0cca-a1e2-4201-a3b4-5505819b5534",
+        "order_link_id": "h:bb600d70:929d07d9",
+        "order_status": "mapped_only",
+        "entry_generation": 26,
+        "ownership_ok": true,
+        "cancel": {
+          "ok": false,
+          "cancel_ack": false,
+          "terminal_confirmed": true,
+          "terminal_resolution": {
+            "ok": true,
+            "terminal_confirmed": true,
+            "status": "Deactivated",
+            "normalized_status": "deactivated",
+            "via": "order_history",
+            "order_id": "fe0c0cca-a1e2-4201-a3b4-5505819b5534",
+            "cum_exec_qty": "0",
+            "filled_during_wait": false,
+            "partial_fill": false,
+            "cancelled": true,
+            "row": {
+              "order_id": "fe0c0cca-a1e2-4201-a3b4-5505819b5534",
+              "order_link_id": "h:bb600d70:929d07d9",
+              "order_status": "Deactivated",
+              "cum_exec_qty": "0",
+              "leaves_qty": "0",
+              "raw": {
+                "symbol": "DOGEUSDT",
+                "orderType": "Market",
+                "orderLinkId": "h:bb600d70:929d07d9",
+                "slLimitPrice": "0",
+                "orderId": "fe0c0cca-a1e2-4201-a3b4-5505819b5534",
+                "stopOrderType": "Stop",
+                "takeProfit": "",
+                "tpslMode": "",
+                "smpType": "CancelMaker",
+                "rejectReason": "EC_NoError",
+                "price": "0",
+                "orderIv": "",
+                "rpiMatchedQty": "0",
+                "createdTime": "1796553376265",
+                "tpTriggerBy": "",
+                "positionIdx": 2,
+                "timeInForce": "IOC",
+                "leavesValue": "0",
+                "updatedTime": "1796553387580",
+                "smpGroup": "569840375",
+                "tpLimitPrice": "0",
+                "slTriggerBy": "",
+                "slippageToleranceType": "UNKNOWN",
+                "placeType": "",
+                "cumExecQty": "0",
+                "reduceOnly": false,
+                "qty": "250",
+                "smpOrderId": "",
+                "parentOrderLinkId": "",
+                "extraFees": "",
+                "cancelType": "CancelByUser",
+                "avgPrice": "",
+                "lastPriceOnCreated": "0.04652",
+                "orderStatus": "Deactivated",
+                "createType": "CreateByStopOrder",
+                "cumExecValue": "0",
+                "triggerDirection": 2,
+                "blockTradeId": "",
+                "cumFeeDetail": {},
+                "isLeverage": "",
+                "side": "Sell",
+                "triggerPrice": "0.04613",
+                "cumExecFee": "0",
+                "leavesQty": "0",
+                "closeOnTrigger": false,
+                "rpiTakerAccess": false,
+                "stopLoss": "",
+                "slippageTolerance": "0",
+                "triggerBy": "LastPrice"
+              }
+            }
+          },
+          "terminal": {
+            "ok": true,
+            "terminal_confirmed": true,
+            "status": "Deactivated",
+            "normalized_status": "deactivated",
+            "via": "order_history",
+            "order_id": "fe0c0cca-a1e2-4201-a3b4-5505819b5534",
+            "cum_exec_qty": "0",
+            "filled_during_wait": false,
+            "partial_fill": false,
+            "cancelled": true,
+            "row": {
+              "order_id": "fe0c0cca-a1e2-4201-a3b4-5505819b5534",
+              "order_link_id": "h:bb600d70:929d07d9",
+              "order_status": "Deactivated",
+              "cum_exec_qty": "0",
+              "leaves_qty": "0",
+              "raw": {
+                "symbol": "DOGEUSDT",
+                "orderType": "Market",
+                "orderLinkId": "h:bb600d70:929d07d9",
+                "slLimitPrice": "0",
+                "orderId": "fe0c0cca-a1e2-4201-a3b4-5505819b5534",
+                "stopOrderType": "Stop",
+                "takeProfit": "",
+                "tpslMode": "",
+                "smpType": "CancelMaker",
+                "rejectReason": "EC_NoError",
+                "price": "0",
+                "orderIv": "",
+                "rpiMatchedQty": "0",
+                "createdTime": "1796553376265",
+                "tpTriggerBy": "",
+                "positionIdx": 2,
+                "timeInForce": "IOC",
+                "leavesValue": "0",
+                "updatedTime": "1796553387580",
+                "smpGroup": "569840375",
+                "tpLimitPrice": "0",
+                "slTriggerBy": "",
+                "slippageToleranceType": "UNKNOWN",
+                "placeType": "",
+                "cumExecQty": "0",
+                "reduceOnly": false,
+                "qty": "250",
+                "smpOrderId": "",
+                "parentOrderLinkId": "",
+                "extraFees": "",
+                "cancelType": "CancelByUser",
+                "avgPrice": "",
+                "lastPriceOnCreated": "0.04652",
+                "orderStatus": "Deactivated",
+                "createType": "CreateByStopOrder",
+                "cumExecValue": "0",
+                "triggerDirection": 2,
+                "blockTradeId": "",
+                "cumFeeDetail": {},
+                "isLeverage": "",
+                "side": "Sell",
+                "triggerPrice": "0.04613",
+                "cumExecFee": "0",
+                "leavesQty": "0",
+                "closeOnTrigger": false,
+                "rpiTakerAccess": false,
+                "stopLoss": "",
+                "slippageTolerance": "0",
+                "triggerBy": "LastPrice"
+              }
+            }
+          },
+          "actual_exchange_writes": 0
+        },
+        "terminal_confirmed": true,
+        "ok": false,
+        "cancel_state": "HEDGE_CANCEL_SUBMITTING"
+      }
+    ],
+    "actual_exchange_writes": 0
+  }
+}

@@ -1,0 +1,5 @@
+3748:  async function rollbackHedgePreviewDragChart(sym, revertPrice, drawingId) {
+3767:      if (!did) {
+10851:          await rollbackHedgePreviewDragChart(sym, body.revert_price, rollbackDid);
+10853:          await rollbackHedgePreviewDragChart(sym, preDragConfirm, rollbackDid);
+10912:        await rollbackHedgePreviewDragChart(sym, revertPx);

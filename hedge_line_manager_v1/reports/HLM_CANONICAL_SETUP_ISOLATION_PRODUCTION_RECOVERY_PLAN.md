@@ -1,8 +1,9 @@
 # HLM — Canonical setup isolation production recovery plan (read-only)
 
-**Status:** Operator approval required before any drawing/preview/SIM write.  
-**Constraints:** `HLM_AUDIT_READ_ONLY=1`, `HLM_FORBID_LIVE_EXCHANGE_WRITES=1`, MainPID **3072276** unchanged, no restart/reset.  
-**Audit basis:** `931cc728` (`HLM_DUPLICATE_PREVIEW_ACTION_LINES_REGRESSION_AUDITED`).
+**Status:** **Phase 3 — await operator recovery approval.** Code deployed `13f10de1`; MainPID **3082485**. **No drawing/preview/SIM recovery performed.**  
+**Constraints:** No exchange writes; no REAL START; no blind restore of historic order/session bindings.  
+**Audit basis:** `931cc728` (`HLM_DUPLICATE_PREVIEW_ACTION_LINES_REGRESSION_AUDITED`).  
+**Post-deploy read-only capture:** `recovery_checkpoints/HLM_CANONICAL_SETUP_ISOLATION_DEPLOY_20261206T1215Z/files/post_deploy_readonly/recovery_inventory.json`
 
 ## Problem summary
 
@@ -21,7 +22,36 @@
 | Audit rev **226** | `recovery_checkpoints/HLM_DUPLICATE_PREVIEW_ACTION_LINES_AUDIT_20261206T1205Z/files/` | Broken preview + live drawings snapshot |
 | SIM lab audit | `.../sim_lab_bundle.json` | `pending_entry.qty` **400** vs preview **500** |
 
-## Vorher / Nachher (operator table)
+## Restorability — canonical productive drawing IDs
+
+All four canonical IDs exist in **deploy backup** `HLM_PREPARED_LIFECYCLE_SYNC_DEPLOY_20261206T1145Z/files/state_backup/drawings.json` (SHA in that checkpoint). **None** are present on live `drawings.json` after operator session (post-deploy inventory). Restoring chart geometry from backup is **technically possible** but requires **explicit operator sign-off per row** (price choice below). **Do not** restore REAL exchange order bindings or session docs from backup.
+
+| Drawing ID | Action | In deploy backup | On chart now (post-deploy) | Restorable from backup? |
+|------------|--------|------------------|----------------------------|-------------------------|
+| `d-386e2576b5b1` | `initial_long_tp` | Yes @ 0.04452 | **No** | Yes — chart hline + `strategy.initial_long_tp_price` already 0.04452 |
+| `d-6b9d95c75afa` | `hedge_open_50` | Yes @ **0.04613** | **No** (preview ghost @ 0.04613) | Yes — **conflicts** with test line @ **0.04658** |
+| `d-779b91ecd15c` | `hedge_close_25` | Yes @ **0.04639** | **No** | Yes — **conflicts** with test @ **0.04641** |
+| `d-a08f046955cd` | `re_hedge_50` | Yes @ **0.04613** | **No** | Yes — **conflicts** with test @ **0.04617** |
+
+Test-setup lines (`hlm-doge-test`) remain on chart: `d-b98842af708d`, `d-214b875875b8`, `d-98f61b0686a0`. **Isolate / hide** in recovery; **do not delete** without operator approval.
+
+**Qty gate:** LIVE preview `planned_long_qty` **500** vs SIM `pending_entry.qty` **400** (limit 0.04671) — resolve in recovery step; code path can sync after approval.
+
+## Operator recovery table (post-deploy 2026-12-06, rev **226**)
+
+| Drawing ID | Setup ID | Action | On chart? | Current price | Last confirmed (deploy rev 216) | **Conflict?** | Suggested recovery action (no auto) | Preview binding | Ownership |
+|------------|----------|--------|-----------|---------------|----------------------------------|---------------|--------------------------------------|-----------------|-----------|
+| `d-386e2576b5b1` | `hlm-dogeusdt-baee881d` | `initial_long_tp` | **No** | — | 0.04452 | No | Restore hline from deploy backup **or** leave strategy-only if operator prefers | No row in `action_lines` | — (missing) |
+| `d-6b9d95c75afa` | `hlm-dogeusdt-baee881d` | `hedge_open_50` | **No** | — (ghost in preview @ 0.04613) | 0.04613 | **Yes** — test `d-b98842af708d` @ 0.04658 on chart | Restore canonical hline **or** adopt operator drag price; clear duplicate preview row; unique `live_line_ref` | Yes — `ll-654743eb16ca` (duplicate ref) | `HLM_LIVE_PREVIEW` |
+| `d-779b91ecd15c` | `hlm-dogeusdt-baee881d` | `hedge_close_25` | **No** | — | 0.04639 | **Yes** — test `d-214b875875b8` @ 0.04641 bound in preview | Restore canonical **or** rebind preview to chosen ID/price | No (preview uses test ID) | — |
+| `d-a08f046955cd` | `hlm-dogeusdt-baee881d` | `re_hedge_50` | **No** | — | 0.04613 | **Yes** — test `d-98f61b0686a0` @ 0.04617 | Same as close | No (preview uses test ID) | — |
+| `d-b98842af708d` | `hlm-doge-test` | `hedge_open_50` | Yes | **0.04658** | — | **Yes** vs canonical 0.04613 | **Isolate** — remove from preview bindings for `baee881d`; keep drawing until operator decides | Yes — shares `ll-654743eb16ca` | `HLM_SIM` |
+| `d-214b875875b8` | `hlm-doge-test` | `hedge_close_25` | Yes | **0.04641** | — | **Yes** vs 0.04639 | Isolate from productive preview | Yes | `HLM_SIM` |
+| `d-98f61b0686a0` | `hlm-doge-test` | `re_hedge_50` | Yes | **0.04617** | — | **Yes** vs 0.04613 | Isolate from productive preview | Yes | `HLM_SIM` |
+
+Deployed code (`13f10de1`) prevents **new** cross-setup preview/rebind pollution; it does **not** rewrite existing polluted preview rows until operator recovery runs.
+
+## Vorher / Nachher (audit reference)
 
 | Item | Deploy backup (rev 216) — **Vorher** | Audit snapshot (rev 226) — **Nachher** | Recovery note |
 |------|--------------------------------------|----------------------------------------|---------------|

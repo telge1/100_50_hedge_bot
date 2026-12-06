@@ -1,0 +1,107 @@
+{
+  "captured_at_utc": "2026-12-06T12:15Z-post-deploy",
+  "preview_revision": 226,
+  "preview_planned_long_qty": "500",
+  "sim_pending_entry_qty": "400",
+  "sim_pending_entry_limit": "0.04671",
+  "preview_action_line_count": 4,
+  "chart_hedge_hline_count": 3,
+  "rows": [
+    {
+      "drawing_id": "d-386e2576b5b1",
+      "on_chart": false,
+      "setup_id": null,
+      "action": "initial_long_tp",
+      "current_price": null,
+      "last_confirmed_price": "0.04452",
+      "preview_binding": false,
+      "preview_live_line_ref": null,
+      "ownership": null,
+      "category": "canonical_productive"
+    },
+    {
+      "drawing_id": "d-6b9d95c75afa",
+      "on_chart": false,
+      "setup_id": null,
+      "action": "hedge_open_50",
+      "current_price": null,
+      "last_confirmed_price": "0.04613",
+      "preview_binding": true,
+      "preview_live_line_ref": "ll-654743eb16ca",
+      "ownership": "HLM_LIVE_PREVIEW",
+      "category": "canonical_productive"
+    },
+    {
+      "drawing_id": "d-779b91ecd15c",
+      "on_chart": false,
+      "setup_id": null,
+      "action": "hedge_close_25",
+      "current_price": null,
+      "last_confirmed_price": "0.04639",
+      "preview_binding": false,
+      "preview_live_line_ref": null,
+      "ownership": null,
+      "category": "canonical_productive"
+    },
+    {
+      "drawing_id": "d-a08f046955cd",
+      "on_chart": false,
+      "setup_id": null,
+      "action": "re_hedge_50",
+      "current_price": null,
+      "last_confirmed_price": "0.04613",
+      "preview_binding": false,
+      "preview_live_line_ref": null,
+      "ownership": null,
+      "category": "canonical_productive"
+    },
+    {
+      "drawing_id": "d-214b875875b8",
+      "on_chart": true,
+      "setup_id": "hlm-doge-test",
+      "action": "hedge_close_25",
+      "current_price": 0.04641,
+      "last_confirmed_price": null,
+      "preview_binding": true,
+      "preview_live_line_ref": "ll-b79b47bac827",
+      "ownership": "HLM_SIM",
+      "category": "test_or_other"
+    },
+    {
+      "drawing_id": "d-98f61b0686a0",
+      "on_chart": true,
+      "setup_id": "hlm-doge-test",
+      "action": "re_hedge_50",
+      "current_price": 0.04617,
+      "last_confirmed_price": null,
+      "preview_binding": true,
+      "preview_live_line_ref": "ll-91f75eacff0a",
+      "ownership": "HLM_SIM",
+      "category": "test_or_other"
+    },
+    {
+      "drawing_id": "d-b98842af708d",
+      "on_chart": true,
+      "setup_id": "hlm-doge-test",
+      "action": "hedge_open_50",
+      "current_price": 0.04658,
+      "last_confirmed_price": null,
+      "preview_binding": true,
+      "preview_live_line_ref": "ll-654743eb16ca",
+      "ownership": "HLM_SIM",
+      "category": "test_or_other"
+    },
+    {
+      "drawing_id": "d-6b9d95c75afa",
+      "on_chart": false,
+      "setup_id": null,
+      "action": "hedge_open_50",
+      "current_price": null,
+      "last_confirmed_price": "0.04613",
+      "preview_binding": true,
+      "preview_live_line_ref": "ll-654743eb16ca",
+      "ownership": "HLM_LIVE_PREVIEW",
+      "category": "preview_ghost"
+    }
+  ]
+}
