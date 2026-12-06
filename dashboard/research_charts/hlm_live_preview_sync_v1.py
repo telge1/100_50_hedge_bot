@@ -221,6 +221,15 @@ def apply_prepare_strategy_to_preview(
     if want.get("planned_long_qty") is not None and str(strat.get("planned_long_qty") or "") != str(want["planned_long_qty"]):
         strat["planned_long_qty"] = str(want["planned_long_qty"])
         changed = True
+        try:
+            q0 = Decimal(str(want["planned_long_qty"]))
+            if q0 > 0:
+                preview["order_plan"] = build_order_plan_rows(
+                    action_lines=list(preview.get("action_lines") or []),
+                    planned_long_qty=q0,
+                )
+        except Exception:
+            pass
     if str(strat.get("entry_type") or "Market") != str(want.get("entry_type") or "Market"):
         strat["entry_type"] = str(want.get("entry_type") or "Market")
         changed = True

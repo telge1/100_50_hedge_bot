@@ -8,7 +8,7 @@
     hedge_open_50: "#e53935",
     hedge_close_25: "#ff9800",
     hedge_close_rest: "#43a047",
-    re_hedge_50: "#e53935",
+    re_hedge_50: "#9c27b0",
     initial_long_tp: "#1565c0",
     combined_tp: "#9c27b0",
     emergency_exit: "#8b0000",
@@ -485,6 +485,19 @@
   var _hlmCloseRestTriggerTimer = null;
   var _hlmCloseRestTriggerInflight = null;
   var _hlmCanonicalSyncInflight = null;
+  var _hlmEntrySyncPending = false;
+
+  function markEntrySyncPending() {
+    _hlmEntrySyncPending = true;
+  }
+
+  function clearEntrySyncPending() {
+    _hlmEntrySyncPending = false;
+  }
+
+  function entryFieldSyncPending() {
+    return _hlmEntrySyncPending === true || _hlmCanonicalSyncInflight != null;
+  }
 
   function syncStatusFromPreview(prev, val) {
     if (!prev) return { state: "error", detail: "Kein Preview" };
@@ -757,6 +770,7 @@
       symbol: sym || focusSymbol(),
       planned_long_qty: qty,
       entry_type: ot || "Market",
+      force_refresh: false,
     };
     if (String(ot).toLowerCase() === "limit" && px) payload.limit_price = px;
     const offIn = $("hlmCloseRestOffsetPct");
@@ -868,9 +882,10 @@
     const te = $("hlmTradeEntryType");
     const tq = $("hlmTradeQty");
     const tl = $("hlmTradeLimitPrice");
-    if (te && !te.dataset.userEditing) te.value = ot === "Limit" ? "Limit" : "Market";
-    if (tq && !tq.dataset.userEditing) tq.value = strat.planned_long_qty || "";
-    if (tl && !tl.dataset.userEditing && !skipLimit) {
+    const skipEntryFields = entryFieldSyncPending();
+    if (te && !te.dataset.userEditing && !skipEntryFields) te.value = ot === "Limit" ? "Limit" : "Market";
+    if (tq && !tq.dataset.userEditing && !skipEntryFields) tq.value = strat.planned_long_qty || "";
+    if (tl && !tl.dataset.userEditing && !skipLimit && !skipEntryFields) {
       const lp =
         strat.limit_price != null
           ? String(strat.limit_price)
@@ -901,6 +916,9 @@
       if (!Number.isFinite(q0) || q0 <= 0) return "—";
       return String(Math.floor(q0 * frac));
     };
+    const reL = lines.find(function (l) {
+      return l && l.hedge_action === "re_hedge_50";
+    });
     const pxEl = function (id, line) {
       const el = $(id);
       if (!el) return;
@@ -920,6 +938,17 @@
     if (oq) oq.textContent = fmtQ(0.5);
     const tqEl = $("hlmHedgeTpQty");
     if (tqEl) tqEl.textContent = fmtQ(0.25);
+    const rqEl = $("hlmReHedgeQty");
+    if (rqEl) rqEl.textContent = reL ? fmtQ(0.25) : "—";
+    const rpEl = $("hlmReHedgePx");
+    if (rpEl) {
+      rpEl.textContent =
+        reL && reL.trigger_price_exchange
+          ? fmtPrice(reL.trigger_price_exchange, sym)
+          : reL && reL.trigger_price_raw
+            ? fmtPrice(reL.trigger_price_raw, sym)
+            : "—";
+    }
     const st = function (id, line) {
       const el = $(id);
       if (!el) return;
@@ -2034,6 +2063,15 @@
     confirmLiveDragPriceDisplay(prev, val);
     renderTradingBoxFromPreview(prev, val);
     applyCloseRestOffsetUi(payload);
+    const tqAfter = $("hlmTradeQty");
+    if (
+      tqAfter &&
+      prev &&
+      prev.strategy &&
+      String(tqAfter.value || "").trim() === String(prev.strategy.planned_long_qty || "").trim()
+    ) {
+      clearEntrySyncPending();
+    }
     clearLiveDragDatasetFlags();
     const syncUi = syncStatusFromPreview(prev, val);
     setLiveSyncStatus(syncUi.state, syncUi.detail);
@@ -2379,13 +2417,20 @@
         delete el.dataset.userEditing;
       });
       el.addEventListener("change", function () {
+        if (id !== "hlmCloseRestOffsetPct") markEntrySyncPending();
         scheduleCanonicalLiveSync(focusSymbol(), id === "hlmCloseRestOffsetPct" ? "close_rest_offset" : "entry_field");
       });
     });
     const tq = $("hlmTradeQty");
     if (tq) {
       tq.addEventListener("input", function () {
+        markEntrySyncPending();
         scheduleCanonicalLiveSync(focusSymbol(), "entry_qty");
+      });
+      tq.addEventListener("change", function () {
+        markEntrySyncPending();
+        clearTimeout(_hlmCanonicalSyncTimer);
+        void runCanonicalLiveSync(focusSymbol(), "entry_qty_change");
       });
     }
     const offIn = $("hlmCloseRestOffsetPct");

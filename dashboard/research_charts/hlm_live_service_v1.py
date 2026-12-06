@@ -154,10 +154,49 @@ def _finalize_preview_from_session(
     )
 
 
+def _live_prepare_out(
+    session: Any,
+    preview: dict[str, Any],
+    *,
+    idempotent: bool,
+) -> dict[str, Any]:
+    from .hlm_live_close_rest_offset_v1 import close_rest_offset_status_for_preview
+
+    validation = validate_preview_doc(preview)
+    return {
+        "ok": True,
+        "idempotent": idempotent,
+        "preview": preview,
+        "validation": validation,
+        "ready_for_start": validation.get("ready_for_start"),
+        "close_rest_offset": close_rest_offset_status_for_preview(preview, session=session),
+    }
+
+
 def live_prepare(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     require_live_preview_enabled()
     assert_live_execution_locked()
     root = preview_root()
+    sym = str(body.get("symbol") or "").upper()
+    sid = resolve_live_setup_id(body, sym)
+    existing = load_preview(sym, sid, root=root) if sym else None
+    force_full = body.get("force_refresh") is True
+
+    # Canonical trading-box edits: patch strategy + rebind lines (no full SIM transfer).
+    if existing and not force_full:
+        from .hlm_live_preview_sync_v1 import (
+            apply_prepare_strategy_to_preview,
+            rebind_preview_action_lines_from_chart,
+        )
+
+        preview = existing
+        strategy_changed = apply_prepare_strategy_to_preview(preview, body, session=session)
+        lines_changed = rebind_preview_action_lines_from_chart(session, preview, symbol=sym)
+        if strategy_changed or lines_changed:
+            _finalize_preview_from_session(session, preview, body, mode="full")
+            save_preview(preview, root=root)
+        return _live_prepare_out(session, preview, idempotent=not (strategy_changed or lines_changed))
+
     out = prepare_live_preview(session, body, preview_root=root)
     preview = out.get("preview")
     if preview:
@@ -165,15 +204,12 @@ def live_prepare(session: Any, body: dict[str, Any]) -> dict[str, Any]:
 
         strategy_changed = apply_prepare_strategy_to_preview(preview, body, session=session)
         lines_changed = rebind_preview_action_lines_from_chart(session, preview, symbol=str(preview.get("symbol") or ""))
-        if out.get("idempotent") or strategy_changed or lines_changed:
+        if strategy_changed or lines_changed:
             _finalize_preview_from_session(session, preview, body, mode="full")
             save_preview(preview, root=root)
             out["idempotent"] = False
-        out["validation"] = validate_preview_doc(preview)
-        out["ready_for_start"] = out["validation"].get("ready_for_start")
-        from .hlm_live_close_rest_offset_v1 import close_rest_offset_status_for_preview
-
-        out["close_rest_offset"] = close_rest_offset_status_for_preview(preview, session=session)
+        merged = _live_prepare_out(session, preview, idempotent=bool(out.get("idempotent")))
+        out.update(merged)
     return out
 
 
