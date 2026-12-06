@@ -220,6 +220,7 @@ def main() -> None:
         _safe_reset_mod.assess_safe_reset_flat_gate = _e2e_flat_gate  # type: ignore[assignment]
     drag_events: list[dict[str, Any]] = []
     drag_handler_results: list[dict[str, Any]] = []
+    drag_trace: list[dict[str, Any]] = []
 
     app = FastAPI()
 
@@ -334,6 +335,56 @@ def main() -> None:
         ws = get_workspace()
         return live_safe_reset_setup(ws, body)
 
+    @app.post("/api/research/hlm/live/real/chart/assign")
+    async def live_real_chart_assign_route(body: dict = Body(default_factory=dict)):
+        from research_charts.hlm_live_service_v1 import live_real_chart_assign
+
+        ws = get_workspace()
+        return live_real_chart_assign(ws, body)
+
+    @app.post("/api/research/e2e/parent-handle-drawing-event")
+    async def parent_handle_drawing_event(body: dict = Body(default_factory=dict)):
+        from fastapi.responses import JSONResponse
+
+        from research_charts.hlm_hedge_schema_v1 import HlmHedgeValidationError
+
+        ws = get_workspace()
+        drag_trace.append(dict(body))
+        ev_type = str(body.get("type") or "")
+        if ev_type in ("drag_move", "drag_start"):
+            return {"ok": True, "local_only": True}
+        oid = str(body.get("overlay_id") or "")
+        meta = body.get("metadata") or {}
+        live_flags = body.get("live_preview_flags") or {}
+        is_exit = oid.startswith("hlm-exit:")
+        if ev_type == "drag" and not is_exit and live_flags.get("active"):
+            sym = str(body.get("symbol") or "DOGEUSDT").upper()
+            try:
+                out = live_drag(
+                    ws,
+                    {
+                        "symbol": sym,
+                        "trigger_price": body.get("price"),
+                        "overlay_id": oid,
+                        "revision": live_flags.get("revision"),
+                        "live_line_ref": meta.get("live_line_ref"),
+                        "sim_drawing_id": meta.get("drawing_id"),
+                    },
+                )
+                if out.get("chart_rollback") and out.get("ok") is False:
+                    return JSONResponse(out, status_code=400)
+                return out
+            except HlmHedgeValidationError as exc:
+                return JSONResponse(
+                    {"ok": False, "chart_rollback": True, "message": str(exc)},
+                    status_code=400,
+                )
+        return ws.handle_event(body)
+
+    @app.get("/api/research/e2e/drag-trace")
+    async def drag_trace_route():
+        return {"ok": True, "events": drag_trace[-50:]}
+
     @app.post("/api/research/hlm/live/real/hedge/stop/amend")
     async def hedge_stop_amend_route(body: dict = Body(default_factory=dict)):
         return live_real_hedge_stop_amend(body)
@@ -408,6 +459,17 @@ def main() -> None:
         @app.get("/e2e/compact-panel")
         async def _compact_panel_shell():
             return HTMLResponse(shell.read_text(encoding="utf-8"))
+
+    if os.environ.get("HLM_E2E_OPERATOR_WORKFLOW", "").strip() == "1":
+        from fastapi.responses import HTMLResponse
+
+        op_shell = (
+            _REPO_ROOT / "hedge_line_manager_v1" / "tools" / "hlm_baseline_operator_workflow_e2e_shell.html"
+        )
+
+        @app.get("/e2e/operator-workflow")
+        async def _operator_workflow_shell():
+            return HTMLResponse(op_shell.read_text(encoding="utf-8"))
 
     import uvicorn
 

@@ -1,4 +1,4 @@
-"""Browser E2E — baseline prepare transfer full operator workflow."""
+"""Browser E2E — baseline prepare transfer operator UI workflow (chart + trading panel)."""
 
 from __future__ import annotations
 
@@ -36,4 +36,4 @@ def test_baseline_prepare_transfer_workflow_browser_e2e():
         sys.stderr.write(proc.stdout)
         sys.stderr.write(proc.stderr)
     assert proc.returncode == 0, (proc.stderr or proc.stdout)[-5000:]
-    assert "HLM_BASELINE_PREPARE_TRANSFER_BROWSER_VERIFIED" in proc.stdout
+    assert "HLM_BASELINE_PREPARE_TRANSFER_OPERATOR_WORKFLOW_VERIFIED" in proc.stdout

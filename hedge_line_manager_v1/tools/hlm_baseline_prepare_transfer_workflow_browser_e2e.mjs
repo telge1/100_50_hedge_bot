@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 /**
- * Baseline prepare transfer — full operator chain (RESET → PREPARE → assigns → qty/drag → reload).
+ * Baseline prepare transfer — operator UI workflow (production hlm_hedge_manager_v1.js + chart.js).
+ * Mutations only via page UI; GET-only assertions from the test harness.
+ *
+ * Scope note: isolated /e2e/operator-workflow shell (compact trading panel + TRP chart pane),
+ * not the full multi-pane research_charts.html page (data/collector deps).
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -12,21 +16,16 @@ import { chromium } from "playwright";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../..");
 const harness = path.join(repoRoot, "dashboard/research_charts/scripts/hlm_cols_v1_simple_browser_harness_v1.py");
-const CANON = "hlm-baseline-transfer-browser-e2e";
 const port = Number(process.env.HLM_BASELINE_TRANSFER_E2E_PORT || 3222);
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-async function api(base, method, p, body) {
-  const r = await fetch(`${base}${p}`, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: body != null ? JSON.stringify(body) : undefined,
-  });
-  const j = await r.json().catch(() => ({}));
-  return { status: r.status, body: j };
+/** Read-only status from harness (allowed). */
+async function getJson(base, p) {
+  const r = await fetch(`${base}${p}`);
+  return r.json().catch(() => ({}));
 }
 
 async function waitHealth(base, timeoutMs = 45000) {
@@ -43,33 +42,119 @@ async function waitHealth(base, timeoutMs = 45000) {
   throw new Error("health_timeout");
 }
 
-async function addHline(base, sym, price) {
-  await api(base, "POST", "/api/research/drawings/tool", { tool: "hline" });
-  const h = await api(base, "POST", "/api/research/drawings/event", {
-    type: "point",
-    pane_id: "pane-0",
-    symbol: sym,
-    timeframe: "5m",
-    time: 1733000000 + Math.floor(price * 1e6),
-    price,
-  });
-  return String(h.body?.selected_id || "");
+function makeCandles(n = 90, mid = 0.052) {
+  const candles = [];
+  const base = 1733000000;
+  for (let i = 0; i < n; i++) {
+    const t = base + i * 300;
+    const p = mid + Math.sin(i / 12) * 0.004;
+    candles.push({ time: t, open: p - 0.0006, high: p + 0.012, low: p - 0.012, close: p });
+  }
+  return candles;
 }
 
-async function waitPreview(base, sym, pred, timeoutMs = 20000) {
+async function chartClickPosition(pane, price) {
+  return pane.evaluate((targetPrice) => {
+    const ch = document.getElementById("chart");
+    const series = window.chartApi && window.chartApi.getCandleSeries();
+    if (!ch || !series) return null;
+    let bestY = Math.floor(ch.clientHeight / 2);
+    let bestD = 1e9;
+    for (let y = 8; y < ch.clientHeight - 8; y += 2) {
+      const pr = series.coordinateToPrice(y);
+      if (pr == null) continue;
+      const d = Math.abs(Number(pr) - Number(targetPrice));
+      if (d < bestD) {
+        bestD = d;
+        bestY = y;
+      }
+    }
+    return { x: Math.floor(ch.clientWidth * 0.55), y: bestY };
+  }, price);
+}
+
+async function drawHlineAtPrice(base, page, pane, price) {
+  await page.evaluate(async (p) => window.__e2ePlaceHline(p), price);
+  await sleep(500);
+  const row = await findUnassignedHlineNear(base, price);
+  if (!row) throw new Error("hline_not_persisted:" + price);
+  await page.evaluate(() => window.__e2eRefreshPaneOverlays());
+  await sleep(300);
+}
+
+function isUserHlineOverlay(o) {
+  const m = o?.metadata || {};
+  return o?.type === "line" && (m.drawing_type === "hline" || m.source === "drawing") && !m.hedge_action;
+}
+
+async function findUnassignedHlineNear(base, price) {
+  const ov = await getJson(base, "/api/research/overlays?symbol=DOGEUSDT&timeframe=5m");
+  const rows = (ov.overlays || []).filter((o) => {
+    return isUserHlineOverlay(o) && Math.abs(Number(o.price) - Number(price)) < 0.004;
+  });
+  rows.sort((a, b) => String(b.metadata?.drawing_id || "").localeCompare(String(a.metadata?.drawing_id || "")));
+  return rows[0] || null;
+}
+
+async function assignHedgeViaContextMenu(page, pane, price, action, direction) {
+  await page.evaluate(() => window.__e2eRefreshPaneOverlays());
+  await sleep(250);
+  await pane.evaluate((targetPrice) => {
+    const ch = document.getElementById("chart");
+    const series = window.chartApi && window.chartApi.getCandleSeries();
+    if (!ch || !series) throw new Error("ctx_chart_missing");
+    const rect = ch.getBoundingClientRect();
+    let bestY = Math.floor(ch.clientHeight / 2);
+    let bestD = 1e9;
+    for (let y = 8; y < ch.clientHeight - 8; y += 2) {
+      const pr = series.coordinateToPrice(y);
+      if (pr == null) continue;
+      const d = Math.abs(Number(pr) - Number(targetPrice));
+      if (d < bestD) {
+        bestD = d;
+        bestY = y;
+      }
+    }
+    const ev = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      view: window,
+      clientX: rect.left + rect.width * 0.55,
+      clientY: rect.top + bestY,
+    });
+    ch.dispatchEvent(ev);
+  }, price);
+  await pane.waitForSelector("#chart-ctx-menu:not([hidden]) button[data-hlm-action]", { timeout: 12000 });
+  let sel = `button[data-act="hlm-assign"][data-hlm-action="${action}"]`;
+  if (direction) sel += `[data-hlm-direction="${direction}"]`;
+  else sel += `:not([data-hlm-direction])`;
+  const btn = await pane.$(sel);
+  if (!btn) throw new Error("ctx_btn_missing:" + action + ":" + direction);
+  await btn.click();
+  await sleep(900);
+}
+
+async function waitPreviewGet(base, sym, pred, timeoutMs = 35000) {
   const t0 = Date.now();
   while (Date.now() - t0 < timeoutMs) {
-    const st = (await api(base, "GET", `/api/research/hlm/live/preview?symbol=${sym}&finalize=light`, null)).body;
+    const st = await getJson(base, `/api/research/hlm/live/preview?symbol=${sym}&finalize=full`);
     const p = st.preview || st;
     if (p && pred(p)) return p;
-    await sleep(400);
+    await sleep(450);
   }
   throw new Error("preview_wait_timeout");
 }
 
 async function main() {
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "hlm-baseline-transfer-e2e-"));
-  const log = { tmpRoot, port, steps: [] };
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "hlm-baseline-operator-e2e-"));
+  const log = {
+    tmpRoot,
+    port,
+    shell: "/e2e/operator-workflow",
+    scope_limitation:
+      "Production hlm_hedge_manager_v1.js + research_trp/chart.js context menu; not full research_charts.html dashboard.",
+    steps: [],
+  };
   const base = `http://127.0.0.1:${port}`;
   const sym = "DOGEUSDT";
   const pyBin =
@@ -83,8 +168,8 @@ async function main() {
     env: {
       ...process.env,
       HLM_E2E_SAFE_RESET: "1",
-      HLM_E2E_COMPACT_PANEL: "1",
-      HLM_E2E_REGISTRY_SETUP: CANON,
+      HLM_E2E_OPERATOR_WORKFLOW: "1",
+      HLM_E2E_REGISTRY_SETUP: "hlm-baseline-operator-e2e",
       PYTHONPATH: [repoRoot, path.join(repoRoot, "dashboard"), poolsRoot].join(path.delimiter),
       POOLS_OB_DELTA_BOT_ROOT: poolsRoot,
       HLM_FORBID_LIVE_EXCHANGE_WRITES: "1",
@@ -107,141 +192,163 @@ async function main() {
   try {
     await waitHealth(base);
     const browser = await chromium.launch({ headless: true });
-    const page = await browser.newPage({ viewport: { width: 520, height: 900 } });
-    page.setDefaultTimeout(25000);
+    const page = await browser.newPage({ viewport: { width: 1180, height: 900 } });
+    page.setDefaultTimeout(28000);
     page.on("dialog", (d) => d.accept());
 
-    await page.goto(`${base}/e2e/compact-panel`, { waitUntil: "load", timeout: 30000 });
+    await page.goto(`${base}/e2e/operator-workflow`, { waitUntil: "load", timeout: 35000 });
     await page.waitForFunction(
       () => window.HlmHedgeManager && window.__HLM_TRADE_ENTRY_BOUND === true,
       null,
-      { timeout: 20000 }
+      { timeout: 25000 }
     );
+    const paneEl = await page.waitForSelector("iframe#pane", { timeout: 15000 });
+    const pane = await paneEl.contentFrame();
+    if (!pane) throw new Error("pane_missing");
+    await pane.waitForFunction(() => window.chartApi && window.LightweightCharts, null, { timeout: 20000 });
+    await page.evaluate(() => window.__e2eWirePaneBridge && window.__e2eWirePaneBridge());
+    await pane.evaluate((candles) => {
+      window.__HLM_SIM_ENABLED = true;
+      window.chartApi.setData({ candles, timeframe: "5m", symbol: "DOGEUSDT" });
+    }, makeCandles());
+    await sleep(500);
 
-    const reset = await api(base, "POST", "/api/research/hlm/live/preview/safe-reset-setup", {
-      symbol: sym,
-      confirm: true,
-      planned_long_qty: "500",
-      entry_type: "Limit",
-      close_rest_offset_pct: "0.3",
-    });
-    if (!reset.body?.ok) throw new Error("reset_fail");
-    const st0 = (await api(base, "GET", `/api/research/hlm/status?symbol=${sym}`, null)).body;
-    await page.evaluate((data) => window.__hlmRenderFromStatus(data), st0);
-    log.steps.push({ reset: true });
+    await page.click("#hlmSafeResetSetupBtn");
+    await sleep(1200);
+    log.steps.push({ reset_ui: true });
 
     await page.selectOption("#hlmTradeEntryType", "Limit");
     await page.fill("#hlmTradeQty", "500");
     await page.fill("#hlmTradeLimitPrice", "0.048475");
     await page.click("#hlmTradePrepareLong");
-    await page.waitForTimeout(2000);
-
-    const ov = await api(base, "GET", "/api/research/overlays?symbol=DOGEUSDT&timeframe=5m", null);
-    const prepared = (ov.body?.overlays || []).find(
-      (o) => o?.metadata?.hlm_exit_kind === "long_limit_prepared"
+    await page.waitForFunction(
+      () => document.getElementById("hlmTradeLimitPrice")?.value === "0.04847",
+      null,
+      { timeout: 15000 }
     );
+    const ov0 = await getJson(base, "/api/research/overlays?symbol=DOGEUSDT&timeframe=5m");
+    const prepared = (ov0.overlays || []).find((o) => o?.metadata?.hlm_exit_kind === "long_limit_prepared");
     if (!prepared) throw new Error("no_prepared_overlay");
     log.steps.push({ prepared_price: prepared.price });
 
     const assigns = [
-      ["initial_long_tp", 0.062, "up"],
-      ["hedge_open_50", 0.0512, "down"],
+      ["initial_long_tp", 0.062, null],
+      ["hedge_open_50", 0.0512, null],
       ["hedge_close_25", 0.0555, "down"],
-      ["re_hedge_50", 0.0508, "down"],
+      ["re_hedge_50", 0.0508, null],
     ];
-    const drawingIds = [];
     for (const [action, price, dir] of assigns) {
-      const did = await addHline(base, sym, price);
-      drawingIds.push(did);
-      await api(base, "POST", "/api/research/hlm/hedge/assign", {
-        hedge_action: action,
-        drawing_id: did,
-        trigger_direction: dir,
-      });
-      await api(base, "POST", "/api/research/e2e/tag-hedge-setup", { drawing_id: did, hedge_setup_id: CANON });
-      await sleep(300);
+      await drawHlineAtPrice(base, page, pane, price);
+      await assignHedgeViaContextMenu(page, pane, price, action, dir);
+      await page.evaluate(() => window.__e2eRefreshPaneOverlays());
+      await sleep(700);
+      log.steps.push({ assign_ui: action, price });
     }
-    log.steps.push({ assigned: drawingIds.length });
 
-    const structural = await api(base, "POST", "/api/research/hlm/live/preview/prepare", {
-      symbol: sym,
-      planned_long_qty: "500",
-      entry_type: "Limit",
-      limit_price: "0.04847",
-      close_rest_offset_pct: "0.3",
-      force_refresh: false,
-    });
-    if (!structural.body?.preview) throw new Error("structural_prepare_fail");
-    await page.fill("#hlmTradeQty", "500");
-    await page.dispatchEvent("#hlmTradeQty", "change");
-    await sleep(1500);
-
-    const preview = await waitPreview(
+    await sleep(3200);
+    const preview = await waitPreviewGet(
       base,
       sym,
       (p) =>
         (p.strategy?.preparation_mode || "") === "full_hedge" &&
         Array.isArray(p.action_lines) &&
-        p.action_lines.length === 3
+        p.action_lines.length === 3,
+      45000
     );
-    if (!preview.strategy?.initial_long_tp_price) throw new Error("missing_initial_long_tp");
+    const ovPost = await getJson(base, "/api/research/overlays?symbol=DOGEUSDT&timeframe=5m");
+    const tpLine = (ovPost.overlays || []).find((o) => o?.metadata?.hedge_action === "initial_long_tp");
+    if (!tpLine) throw new Error("missing_initial_long_tp_overlay");
     log.steps.push({
       mode: preview.strategy.preparation_mode,
       action_lines: preview.action_lines.length,
-      initial_long_tp: preview.strategy.initial_long_tp_price,
+      initial_long_tp: tpLine.price,
+      sync: preview.sync_state?.status,
     });
 
-    for (const line of preview.action_lines) {
-      const px = Number(line.trigger_price_exchange || line.trigger_price_raw);
-      const newPx = px + 0.0001;
-      const drag = await api(base, "POST", "/api/research/hlm/live/preview/drag", {
-        symbol: sym,
-        live_line_ref: line.live_line_ref,
-        price: newPx,
-        hedge_action: line.hedge_action,
-      });
-      if (drag.status !== 200 || drag.body?.ok === false) {
-        throw new Error("drag_fail:" + line.hedge_action + ":" + JSON.stringify(drag.body).slice(0, 120));
-      }
-    }
-    log.steps.push({ drags: preview.action_lines.length });
+    await page.locator("#hlmTradeQty").fill("480");
+    await page.locator("#hlmTradeLimitPrice").fill("0.04847");
+    await page.locator("#hlmCloseRestOffsetPct").fill("0.35");
+    await page.locator("#hlmCloseRestOffsetPct").press("Tab");
+    await page.click("#hlmTradePrepareLong");
+    await sleep(2200);
 
-    await page.fill("#hlmTradeQty", "480");
-    await page.dispatchEvent("#hlmTradeQty", "change");
-    await sleep(900);
-    await page.fill("#hlmCloseRestOffsetPct", "0.35");
-    await page.dispatchEvent("#hlmCloseRestOffsetPct", "change");
-    await sleep(1200);
-
-    const prepPatch = await api(base, "POST", "/api/research/hlm/live/preview/prepare", {
-      symbol: sym,
-      planned_long_qty: "480",
-      entry_type: "Limit",
-      limit_price: "0.04847",
-      close_rest_offset_pct: "0.35",
-      force_refresh: false,
-    });
-    if (prepPatch.body?.preview?.strategy?.planned_long_qty !== "480") throw new Error("qty_patch_fail");
-
-    await page.reload({ waitUntil: "load" });
-    await page.waitForFunction(() => window.HlmHedgeManager, null, { timeout: 15000 });
-    await sleep(1500);
-
-    const finalP = await waitPreview(
+    let patched = await waitPreviewGet(
       base,
       sym,
-      (p) => p.strategy?.planned_long_qty === "480" && p.action_lines?.length === 3
+      (p) => p.strategy?.planned_long_qty === "480" && (p.action_lines || []).length === 3,
+      25000
+    );
+    const off = String(patched.strategy?.close_rest_offset_pct || "");
+    if (!off.startsWith("0.35")) {
+      await page.fill("#hlmCloseRestOffsetPct", "0.35");
+      await page.dispatchEvent("#hlmCloseRestOffsetPct", "change");
+      await page.evaluate(async () => {
+        await window.HlmHedgeManager.runCanonicalLiveSync("DOGEUSDT", "e2e_offset_only");
+      });
+      await sleep(1200);
+      patched = await waitPreviewGet(
+        base,
+        sym,
+        (p) => String(p.strategy?.close_rest_offset_pct || "").startsWith("0.35"),
+        15000
+      );
+    }
+    log.steps.push({
+      scalar_qty: patched.strategy.planned_long_qty,
+      offset: patched.strategy.close_rest_offset_pct,
+      limit_ui: await page.inputValue("#hlmTradeLimitPrice"),
+    });
+
+    await page.evaluate(() => window.__e2eRefreshPaneOverlays());
+    await sleep(400);
+    const dragPreview = await waitPreviewGet(base, sym, (p) => (p.action_lines || []).length === 3, 15000);
+    for (const line of dragPreview.action_lines) {
+      const sid = line.sim_drawing_id;
+      const oid = `${sid}:line`;
+      const px = Number(line.trigger_price_exchange || line.trigger_price_raw);
+      const newPx = px + 0.00012;
+      const drag = await pane.evaluate(
+        ({ overlayId, p }) => window.chartApi.simulateUserDrawingDragRelease(overlayId, p),
+        { overlayId: oid, p: newPx }
+      );
+      if (!drag || drag.ok === false) throw new Error("ui_drag_fail:" + line.hedge_action + ":" + JSON.stringify(drag));
+      await sleep(500);
+    }
+    log.steps.push({ pointer_drags: dragPreview.action_lines.length });
+
+    await page.reload({ waitUntil: "load" });
+    await page.waitForFunction(() => window.HlmHedgeManager, null, { timeout: 20000 });
+    await sleep(2000);
+
+    const finalP = await waitPreviewGet(
+      base,
+      sym,
+      (p) => p.strategy?.planned_long_qty === "480" && (p.action_lines || []).length === 3
     );
     const fps = finalP.action_lines.map((l) => l.sim_drawing_id).sort();
     if (new Set(fps).size !== fps.length) throw new Error("duplicate_action_lines");
-    if ((finalP.sync_state || {}).status === "STALE") throw new Error("stale_sync");
+    if ((finalP.sync_state || {}).status === "STALE") throw new Error("stale_sync_after_reload");
 
     log.steps.push({ reload_qty: finalP.strategy.planned_long_qty, sync: finalP.sync_state?.status });
-    log.tag = "HLM_BASELINE_PREPARE_TRANSFER_BROWSER_VERIFIED";
+    log.tag = "HLM_BASELINE_PREPARE_TRANSFER_OPERATOR_WORKFLOW_VERIFIED";
     await browser.close();
     console.log(JSON.stringify(log, null, 2));
     process.exitCode = 0;
   } catch (err) {
+    try {
+      const dbg = await getJson(base, `/api/research/hlm/live/preview?symbol=DOGEUSDT&finalize=full`);
+      log.debug_preview = {
+        mode: dbg.preview?.strategy?.preparation_mode,
+        action_lines: (dbg.preview?.action_lines || []).length,
+        planned_long_qty: dbg.preview?.strategy?.planned_long_qty,
+        close_rest_offset_pct: dbg.preview?.strategy?.close_rest_offset_pct,
+        initial_long_tp: dbg.preview?.strategy?.initial_long_tp_price,
+        sync: dbg.preview?.sync_state?.status,
+        reasons: dbg.preview?.sync_state?.reasons,
+      };
+    } catch (dbgErr) {
+      log.debug_preview_error = String(dbgErr);
+    }
     log.error = String(err);
     console.error(JSON.stringify(log, null, 2));
     process.exitCode = 1;

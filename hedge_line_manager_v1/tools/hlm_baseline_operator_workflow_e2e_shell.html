@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>HLM baseline operator workflow E2E</title>
+    <link rel="stylesheet" href="/static/css/research.css" />
+    <style>
+      body { margin: 0; background: #0b0f17; color: #e8ecf1; font-family: system-ui, sans-serif; }
+      #e2eTop { display: flex; gap: 8px; padding: 8px; border-bottom: 1px solid #2a3344; align-items: center; }
+      #e2eToolHline {
+        background: #1e293b; color: #e8ecf1; border: 1px solid #475569; padding: 6px 12px; cursor: pointer;
+      }
+      #e2eLayout { display: flex; height: calc(100vh - 46px); }
+      #pane { flex: 1; border: 0; min-width: 0; }
+      #hlmManagerPanel {
+        position: relative !important; inset: auto !important; width: 380px; flex-shrink: 0;
+        max-height: 100%; overflow: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="e2eTop">
+      <button type="button" id="e2eToolHline">Horizontale Linie (H)</button>
+      <span id="e2eToolStatus" class="hlm-muted">select</span>
+    </div>
+    <div id="e2eLayout">
+      <iframe id="pane" title="chart" src="/static/research_trp/pane.html"></iframe>
+      <div id="hlmMount"></div>
+    </div>
+
+    <template id="hlmPanelTpl">
+      <input type="hidden" id="researchSymbol" value="DOGEUSDT" />
+      <div id="hlmManagerPanel" class="hlm-manager-panel">
+        <span id="hlmPanelSymbol" hidden></span>
+        <span id="hlmPanelMode" hidden></span>
+        <div class="hlm-manager-body hlm-scroll" id="hlmPanelBody">
+          <div class="hlm-trading-core" id="hlmTradingCore">
+            <div class="hlm-positions-row">
+              <div class="hlm-pos-card">
+                <span class="hlm-pos-label">LONG</span>
+                <div class="hlm-pos-grid">
+                  <span>Menge</span><span id="hlmLongSize">—</span>
+                  <span>Entry</span><span id="hlmLongEntry">—</span>
+                  <span>P&amp;L</span><span id="hlmLongPnl" class="hlm-pnl-val">—</span>
+                </div>
+              </div>
+              <div class="hlm-pos-card">
+                <span class="hlm-pos-label">SHORT</span>
+                <div class="hlm-pos-grid">
+                  <span>Menge</span><span id="hlmShortSize">—</span>
+                  <span>Entry</span><span id="hlmShortEntry">—</span>
+                  <span>P&amp;L</span><span id="hlmShortPnl" class="hlm-pnl-val">—</span>
+                </div>
+              </div>
+            </div>
+            <section class="hlm-section hlm-trade-entry-section">
+              <h3>Entry</h3>
+              <div class="hlm-pnl-grid hlm-trade-entry-grid">
+                <span>Typ</span>
+                <select id="hlmTradeEntryType" class="hlm-sim-select">
+                  <option value="Market">Market</option>
+                  <option value="Limit">Limit</option>
+                </select>
+                <span>Menge (Coin)</span>
+                <input type="text" id="hlmTradeQty" class="hlm-sim-input" />
+                <span id="hlmTradeLimitLabel">Limit-Preis</span>
+                <input type="text" id="hlmTradeLimitPrice" class="hlm-sim-input" />
+                <span>Close Rest %</span>
+                <input type="text" id="hlmCloseRestOffsetPct" class="hlm-sim-input" value="0.3" />
+              </div>
+              <aside class="hlm-trade-entry-actions">
+                <button type="button" id="hlmTradePrepareLong" class="hlm-trade-prepare-btn">PREPARE LONG</button>
+                <p id="hlmTradePrepareLongErr" class="hlm-muted hlm-trade-prepare-err" hidden aria-live="polite"></p>
+              </aside>
+            </section>
+            <section class="hlm-section hlm-hedge-order-cards">
+              <div class="hlm-hedge-order-card hlm-hedge-open-card">
+                <span class="hlm-hedge-order-label">Hedge Open 50%</span>
+                <div id="hlmHedgeOpenPx" class="hlm-hedge-order-price">—</div>
+              </div>
+              <div class="hlm-hedge-order-card hlm-hedge-tp-card">
+                <span class="hlm-hedge-order-label">Hedge TP 25%</span>
+                <div id="hlmHedgeTpPx" class="hlm-hedge-order-price">—</div>
+              </div>
+            </section>
+            <section class="hlm-section hlm-trade-result-section">
+              <h3>Ergebnis</h3>
+              <div class="hlm-pnl-grid">
+                <span>Combined BE</span><span id="hlmBreakEven" class="hlm-pnl-val">—</span>
+                <span>Netto P&amp;L (Mark)</span><span id="hlmTotalPnl" class="hlm-pnl-val">—</span>
+              </div>
+            </section>
+            <section class="hlm-section hlm-trade-ops-section">
+              <div class="hlm-quick-grid hlm-trade-actions">
+                <button type="button" id="hlmSafeResetSetupBtn">RESET SETUP</button>
+              </div>
+              <span id="hlmSyncStatus" class="hlm-sync-status hlm-sync-ok">Synchronisiert</span>
+              <span id="hlmTradingStatus" class="hlm-trading-status-chip">Vorbereitung</span>
+              <p id="hlmOpsBlockers" class="hlm-muted">—</p>
+            </section>
+          </div>
+          <details class="hlm-diagnostics" id="hlmDiagnostics">
+            <summary>Details</summary>
+            <span id="hlmDataSourceChip" class="hlm-sim-chip" hidden>SIMULATION</span>
+            <span id="hlmCloseRestTriggerPreview">—</span>
+            <ul id="hlmLinesList"></ul>
+          </details>
+        </div>
+      </div>
+    </template>
+
+    <script>
+      window.__RESEARCH_HLM_LIVE_PREVIEW_ENABLED = true;
+      window.__HLM_LIVE_PREVIEW_ACTIVE = true;
+      window.__researchHlmFocusSymbol = function () { return "DOGEUSDT"; };
+      window.__researchRoundPriceToTick = function (p) { return Math.round(Number(p) * 1e5) / 1e5; };
+      window.__researchFormatTradePrice = function (p) { return Number(p).toFixed(5); };
+      window.__researchSetStatus = function () {};
+      window.__researchAwaitPendingToolSync = async function () {};
+      const liveFlags = { active: true, revision: 0 };
+      const SYM = "DOGEUSDT";
+      const TF = "5m";
+
+      async function refreshPaneOverlays(symbol) {
+        const sym = String(symbol || SYM).toUpperCase();
+        const r = await fetch("/api/research/overlays?symbol=" + encodeURIComponent(sym) + "&timeframe=" + TF);
+        const j = await r.json().catch(function () { return {}; });
+        const ovs = j.overlays || [];
+        const iframe = document.getElementById("pane");
+        const w = iframe && iframe.contentWindow;
+        if (!w || !w.chartApi) return ovs;
+        w.chartApi.clearOverlays();
+        ovs.forEach(function (ov) {
+          if (ov) w.chartApi.addOverlay(ov);
+        });
+        return ovs;
+      }
+
+      window.__researchRefreshOverlays = refreshPaneOverlays;
+      window.__researchApplyWorkspace = function () {};
+      window.__researchApplyWorkspaceSnapshot = async function (snap) {
+        if (snap && snap.hlm && window.HlmHedgeManager) window.HlmHedgeManager.renderFromSnap(snap.hlm);
+        await refreshPaneOverlays();
+      };
+
+      window.__researchPrepareHlmAssign = async function (payload) {
+        const p = Object.assign({}, payload || {});
+        if (p.drawing_id) return { mode: "ready", payload: p };
+        if (p.overlay_id) {
+          const hit = await fetch("/api/research/drawings/event", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              type: "hit",
+              overlay_id: p.overlay_id,
+              pane_id: "pane-0",
+              symbol: SYM,
+              timeframe: TF,
+            }),
+          });
+          const hj = await hit.json().catch(function () { return {}; });
+          if (hj && hj.selected_id) p.drawing_id = String(hj.selected_id);
+        }
+        return { mode: "ready", payload: p };
+      };
+
+      async function handleDrawingPayload(data) {
+        if (!data) return;
+        if (data.type === "drag_start") {
+          const role = window.HlmHedgeManager && window.HlmHedgeManager.resolveTradingDragRoleFromEvent(data);
+          if (role) window.HlmHedgeManager.beginLiveDragPriceDisplay({ sym: data.symbol, role: role, price: data.price, overlayId: data.overlay_id });
+          return;
+        }
+        if (data.type === "drag_move") {
+          const role2 = window.HlmHedgeManager && window.HlmHedgeManager.resolveTradingDragRoleFromEvent(data);
+          if (role2) window.HlmHedgeManager.updateLiveDragPriceDisplay(data.symbol, role2, data.price);
+          return;
+        }
+        if (data.type === "drag") {
+          const role3 = window.HlmHedgeManager && window.HlmHedgeManager.resolveTradingDragRoleFromEvent(data);
+          if (role3) window.HlmHedgeManager.setLiveDragPending(data.symbol, role3, data.price);
+          const body = Object.assign({}, data, { live_preview_flags: liveFlags });
+          const r = await fetch("/api/research/e2e/parent-handle-drawing-event", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          const j = await r.json().catch(function () { return {}; });
+          if (r.ok && j.preview) {
+            window.HlmHedgeManager.renderLivePreviewState({ preview: j.preview, validation: j.validation || {} });
+            if (j.preview.revision) liveFlags.revision = j.preview.revision;
+          } else if (window.HlmHedgeManager && window.HlmHedgeManager.rejectLiveDragPriceDisplay) {
+            window.HlmHedgeManager.rejectLiveDragPriceDisplay(j.message || "drag rejected", j.revert_price, data.symbol);
+          }
+          await refreshPaneOverlays(data.symbol);
+          return;
+        }
+        const ev = Object.assign({ pane_id: "pane-0", symbol: SYM, timeframe: TF }, data);
+        await fetch("/api/research/drawings/event", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(ev),
+        });
+        if (data.type === "point") {
+          const iframe = document.getElementById("pane");
+          const w = iframe && iframe.contentWindow;
+          if (w && w.chartApi) w.chartApi.setInteractionMode("select");
+          document.getElementById("e2eToolStatus").textContent = "select";
+        }
+        await refreshPaneOverlays();
+      }
+
+      function wirePaneBridge() {
+        const iframe = document.getElementById("pane");
+        const w = iframe.contentWindow;
+        if (!w) return;
+        w.__RESEARCH_HLM_LIVE_PREVIEW_ENABLED = true;
+        w.__HLM_LIVE_PREVIEW_ACTIVE = true;
+        w.__HLM_SIM_ENABLED = true;
+        w.bridge = {
+          on_drawing_event: function (blob) {
+            const data = typeof blob === "string" ? JSON.parse(blob) : blob;
+            void handleDrawingPayload(data);
+          },
+          on_hlm_hedge_assign: function (blob) {
+            if (window.HlmHedgeManager && window.HlmHedgeManager.handleAssign) {
+              void window.HlmHedgeManager.handleAssign(blob);
+            }
+          },
+          on_hlm_hedge_clear: function (blob) {
+            if (window.HlmHedgeManager && window.HlmHedgeManager.handleClear) {
+              void window.HlmHedgeManager.handleClear(blob);
+            }
+          },
+          on_drawing_delete: function (blob) {
+            let del = {};
+            try { del = typeof blob === "string" ? JSON.parse(blob) : blob || {}; } catch (e) { return; }
+            void fetch("/api/research/drawings/event", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                type: "delete",
+                drawing_id: del.drawing_id,
+                overlay_id: del.overlay_id,
+                pane_id: "pane-0",
+                symbol: SYM,
+                timeframe: TF,
+              }),
+            }).then(function () { return refreshPaneOverlays(); });
+          },
+        };
+      }
+
+      async function activateHlineTool() {
+        await fetch("/api/research/drawings/tool", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tool: "hline" }),
+        });
+        const iframe = document.getElementById("pane");
+        const w = iframe && iframe.contentWindow;
+        if (w && w.chartApi) w.chartApi.setInteractionMode("hline");
+        document.getElementById("e2eToolStatus").textContent = "hline";
+      }
+
+      window.__e2ePlaceHline = async function (targetPrice) {
+        await activateHlineTool();
+        const iframe = document.getElementById("pane");
+        const w = iframe && iframe.contentWindow;
+        let time = Math.floor(Date.now() / 1000);
+        if (w && w.chartApi) {
+          const chart = w.chartApi.getChart();
+          const ch = w.document.getElementById("chart");
+          if (chart && ch) {
+            const t = chart.timeScale().coordinateToTime(Math.floor(ch.clientWidth * 0.55));
+            if (t != null) time = Number(t);
+          }
+        }
+        await handleDrawingPayload({
+          type: "point",
+          time: time,
+          price: Number(targetPrice),
+          pane_id: "pane-0",
+          symbol: SYM,
+          timeframe: TF,
+        });
+        if (w && w.chartApi) w.chartApi.setInteractionMode("select");
+        document.getElementById("e2eToolStatus").textContent = "select";
+        return true;
+      };
+
+      document.getElementById("e2eToolHline").addEventListener("click", function () {
+        void activateHlineTool();
+      });
+
+      document.getElementById("hlmMount").appendChild(
+        document.getElementById("hlmPanelTpl").content.cloneNode(true)
+      );
+    </script>
+    <script src="/static/js/research/hlm_hedge_manager_v1.js?v=hlm-baseline-prepare-transfer-v1"></script>
+    <script>
+      document.getElementById("pane").addEventListener("load", function () {
+        wirePaneBridge();
+        void refreshPaneOverlays();
+      });
+      window.__e2eWirePaneBridge = wirePaneBridge;
+      window.__e2eRefreshPaneOverlays = refreshPaneOverlays;
+      window.__e2eLiveFlags = liveFlags;
+    </script>
+  </body>
+</html>
