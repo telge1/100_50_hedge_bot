@@ -1,0 +1,15 @@
+{
+  "tmpRoot": "/tmp/hlm-safe-reset-e2e-s5WXzY",
+  "port": 3216,
+  "steps": [
+    {
+      "reset": 3,
+      "prefs": {
+        "planned_long_qty": "500",
+        "entry_type": "Limit",
+        "close_rest_offset_pct": "0.3"
+      }
+    }
+  ],
+  "tag": "HLM_SAFE_RESET_SETUP_BROWSER_VERIFIED"
+}

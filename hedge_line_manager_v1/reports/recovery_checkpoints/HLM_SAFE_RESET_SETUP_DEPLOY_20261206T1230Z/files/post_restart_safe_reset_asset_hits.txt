@@ -1,0 +1,5 @@
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/static/js/research/hlm_hedge_manager_v1.js:2319:    const safeReset = $("hlmSafeResetSetupBtn");
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/static/js/research/hlm_hedge_manager_v1.js:2341:        const body = await sendJson("/api/research/hlm/live/preview/safe-reset-setup", "POST", payload);
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/templates/research_charts.html:346:                            <button type="button" id="hlmSafeResetSetupBtn" class="hlm-sim-danger" title="Flat-Check — altes Prepared-Setup bereinigen">RESET SETUP</button>
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/templates/research_charts.html:1007:    <script src="{{ dp }}/static/js/research/research_charts.js?v=hlm-safe-reset-setup-v1"></script>
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/templates/research_charts.html:1008:    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-safe-reset-setup-v1"></script>

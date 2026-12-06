@@ -1,0 +1,2 @@
+served_js_safe_reset_hits=1
+hlm-safe-reset-setup-v1
