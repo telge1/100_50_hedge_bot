@@ -735,6 +735,9 @@
   }
 
   function confirmLiveDragPriceDisplay(prev, val) {
+    if (_hlmDragLive.role === "hedge_open_50") {
+      scheduleCloseRestTriggerPreviewRefresh(_hlmDragLive.sym || focusSymbol(), "hedge_open_drag_confirm");
+    }
     _hlmDragLive.active = false;
     _hlmDragLive.pending = false;
   }
@@ -793,6 +796,22 @@
     return t;
   }
 
+  function normalizePxForCompare(price, sym) {
+    if (price == null || price === "") return "";
+    if (typeof window.__researchFormatTradePrice === "function") {
+      const t = window.__researchFormatTradePrice(price, sym);
+      if (t) return String(t).trim();
+    }
+    return String(price).trim().replace(",", ".");
+  }
+
+  function closeRestTriggerDriftsFromHedgeBox(off, sym) {
+    if (!off || !off.trigger_preview || !off.hedge_open_price) return false;
+    const box = readHedgeOpenPxFromTradingBox();
+    if (!box) return false;
+    return normalizePxForCompare(box, sym) !== normalizePxForCompare(off.hedge_open_price, sym);
+  }
+
   function paintCloseRestTriggerPreview(off, sym) {
     const prevEl = $("hlmCloseRestTriggerPreview");
     const errEl = $("hlmCloseRestOffsetError");
@@ -807,6 +826,10 @@
     }
     if (!prevEl) return;
     if (off && off.trigger_preview) {
+      if (closeRestTriggerDriftsFromHedgeBox(off, sym)) {
+        scheduleCloseRestTriggerPreviewRefresh(sym || focusSymbol(), "hedge_open_drift");
+        return;
+      }
       prevEl.textContent = fmtPrice(off.trigger_preview, sym);
       return;
     }
@@ -2480,6 +2503,8 @@
     updateRealCancelButtonState: updateRealCancelButtonState,
     scheduleCanonicalLiveSync: scheduleCanonicalLiveSync,
     runCanonicalLiveSync: runCanonicalLiveSync,
+    scheduleCloseRestTriggerPreviewRefresh: scheduleCloseRestTriggerPreviewRefresh,
+    refreshCloseRestTriggerPreview: refreshCloseRestTriggerPreview,
     resolveTradingDragRoleFromEvent: resolveTradingDragRoleFromEvent,
     beginLiveDragPriceDisplay: beginLiveDragPriceDisplay,
     updateLiveDragPriceDisplay: updateLiveDragPriceDisplay,

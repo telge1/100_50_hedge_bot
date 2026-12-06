@@ -14,6 +14,13 @@ from .hlm_live_transfer_v1 import collect_sim_hlines
 SYNC_STALE = "STALE"
 SYNC_SYNCED = "SYNCED"
 
+# Exit-phase long TP is persisted on strategy.initial_long_tp_price, not in LIVE action_lines.
+PREVIEW_ACTION_LINE_EXCLUDED_ACTIONS = frozenset({"initial_long_tp"})
+
+
+def chart_hline_in_preview_action_lines(hedge_action: str) -> bool:
+    return str(hedge_action or "") not in PREVIEW_ACTION_LINE_EXCLUDED_ACTIONS
+
 
 def _live_line_ref_for_action(existing_preview: dict[str, Any] | None, hedge_action: str) -> str:
     if existing_preview:
@@ -34,7 +41,7 @@ def build_action_lines_from_chart(
     lines_raw = collect_sim_hlines(session, sym)
     out: list[dict[str, Any]] = []
     for row in lines_raw:
-        if row.get("hedge_action") == "initial_long_tp":
+        if not chart_hline_in_preview_action_lines(str(row.get("hedge_action") or "")):
             continue
         px_raw = row.get("price")
         if px_raw is None:
@@ -279,6 +286,8 @@ def sim_action_line_fingerprint(session: Any, symbol: str) -> list[dict[str, Any
     rows = collect_sim_hlines(session, sym)
     out: list[dict[str, Any]] = []
     for row in rows:
+        if not chart_hline_in_preview_action_lines(str(row.get("hedge_action") or "")):
+            continue
         px = _exchange_px(sym, row.get("price"))
         out.append(
             {

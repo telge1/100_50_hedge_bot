@@ -138,6 +138,8 @@ def preview_drag_update_price(
     from .hlm_live_service_v1 import validate_preview_doc
 
     validation = validate_preview_doc(preview, symbol=sym)
+    from .hlm_live_close_rest_offset_v1 import close_rest_offset_status_for_preview
+
     out = {
         "ok": True,
         "preview": preview,
@@ -146,6 +148,7 @@ def preview_drag_update_price(
         "cancel_replace_plan": cr_plan,
         "exchange_writes": 0,
         "chart_line_unified": preview["chart_line_unified"],
+        "close_rest_offset": close_rest_offset_status_for_preview(preview, session=session),
     }
     try:
         ws_snap = session.snapshot()

@@ -10873,7 +10873,15 @@
           window.HlmHedgeManager.renderLivePreviewState({
             preview: dragBody.preview,
             validation: dragBody.validation || { valid: false },
+            close_rest_offset: dragBody.close_rest_offset,
           });
+        }
+        if (
+          dragMeta.hedge_action === "hedge_open_50" &&
+          window.HlmHedgeManager &&
+          window.HlmHedgeManager.scheduleCloseRestTriggerPreviewRefresh
+        ) {
+          window.HlmHedgeManager.scheduleCloseRestTriggerPreviewRefresh(sym, "hedge_open_drag_commit");
         }
         const cr = dragBody.real_cancel_replace;
         const writes = cr && cr.actual_exchange_writes != null ? cr.actual_exchange_writes : 0;
