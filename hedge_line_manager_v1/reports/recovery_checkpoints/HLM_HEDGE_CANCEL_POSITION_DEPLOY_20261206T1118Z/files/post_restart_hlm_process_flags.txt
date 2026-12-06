@@ -1,0 +1,5 @@
+HLM_LIVE_REAL_WRITES=1
+HLM_LIVE_USER_REAL_ARMED=1
+HLM_PRIVATE_READ_ENABLED=1
+POOLS_OB_DELTA_BOT_ROOT=/home/telgenbuescher/projects/pools+ob+delta_bot
+PYTHONPATH=/home/telgenbuescher/projects/spread_recovery_hedge_short_dev:/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard:/home/telgenbuescher/projects/pools+ob+delta_bot:/home/telgenbuescher/projects/pools+ob+delta_bot/backtester/short

@@ -322,6 +322,32 @@ def process_real_worker_tick(
             p1hfg_tick["open_orders_passed"] = len(open_rows)
             p1hfg_tick["open_orders_snapshot_ok"] = open_snapshot.ok
             writes += int(p1hfg_tick.get("actual_exchange_writes") or 0)
+            _reason = str(p1hfg_tick.get("reason") or "")
+            if p1hfg_tick.get("hedge_cancel") is not None or _reason.startswith("hedge_cancel_blocked") or _reason in (
+                "no_confirmed_long",
+                "positions_snapshot_invalid",
+            ):
+                assess = p1hfg_tick.get("long_position_assessment") or {}
+                hc = p1hfg_tick.get("hedge_cancel") or {}
+                append_audit_event(
+                    symbol=sym,
+                    live_setup_id=live_setup_id,
+                    event_type="hedge_cancel_position_decision",
+                    payload={
+                        "worker_run_reason": run_reason,
+                        "position_confirmation_status": p1hfg_tick.get("long_position_state"),
+                        "position_source": assess.get("sources"),
+                        "rest_norm_reason": assess.get("rest_norm_reason"),
+                        "allow_hedge_open_cancel": assess.get("allow_hedge_open_cancel"),
+                        "hedge_cancel_blocked": bool(hc.get("blocked")),
+                        "hedge_cancel_skipped_writes": bool(hc.get("skipped_writes")),
+                        "cancel_block_reason": assess.get("cancel_block_reason"),
+                        "reconciliation_result": assess.get("rest_norm_reason") or assess.get("state"),
+                        "tick_reason": _reason or None,
+                        "actual_exchange_writes": int(p1hfg_tick.get("actual_exchange_writes") or 0),
+                        "hedge_cancel_pending_count": hc.get("pending_count"),
+                    },
+                )
             disk_sess = load_real_session(sym, live_setup_id) or {}
             disk_map = disk_sess.get("order_map") or {}
             if disk_map:

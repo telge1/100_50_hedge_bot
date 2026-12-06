@@ -35,6 +35,16 @@ for f in $AUDIT_GLOB; do
   echo "# $f"
   rg -i 'native_trigger_amend|native_rehedge|trigger_price|hedge_conditional_trigger_amend|hedge_conditional_qty_amend|hedge_qty_only|hedge_dispatch|partial_tp|hedge_close_25|close_rest|close_rest_auto_v1|re_hedge|rehedge|REHEDGE|rehedge_coordination|rehedge_qty_amend|close_rest_cancel|OVER_HEDGE|confirm|order_id|qty_exchange|trigger_unchanged|actual_exchange_writes|flat_reconcile|drawing_ownership|ENTRY_POSITION_FLAT|execution_timing|close_rest_fill' "$f" 2>/dev/null | tail -40 || true
 done
+echo "--- hedge cancel position decision (audit, last 25) ---"
+for f in $AUDIT_GLOB; do
+  [ -f "$f" ] || continue
+  echo "# $f"
+  rg 'hedge_cancel_position_decision' "$f" 2>/dev/null | tail -25 || true
+done
+echo "--- journal (hedge cancel position / long_position_state, last 40) ---"
+journalctl --user -u dashboard.service -n 1200 --no-pager 2>/dev/null \
+  | rg -i 'hedge_cancel_position_decision|hedge_cancel_blocked|long_position_state|cancel_on_long_flat|no_confirmed_long|allow_hedge_open_cancel' \
+  | tail -40 || true
 echo "--- re-hedge qty amend latency hints (audit execution_timing + qty fields, last 15) ---"
 for f in $AUDIT_GLOB; do
   [ -f "$f" ] || continue
