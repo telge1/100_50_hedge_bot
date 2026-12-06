@@ -22,11 +22,33 @@ def chart_hline_in_preview_action_lines(hedge_action: str) -> bool:
     return str(hedge_action or "") not in PREVIEW_ACTION_LINE_EXCLUDED_ACTIONS
 
 
-def _live_line_ref_for_action(existing_preview: dict[str, Any] | None, hedge_action: str) -> str:
+def _active_hedge_setup_id(preview: dict[str, Any] | None, *, symbol: str) -> str | None:
+    if preview:
+        raw = str(preview.get("hedge_setup_id") or "").strip()
+        if raw:
+            return raw.replace("-live", "")
+    from .hlm_setup_registry_v1 import setup_id_for_symbol
+
+    return setup_id_for_symbol(symbol.upper())
+
+
+def _live_line_ref_for_action(
+    existing_preview: dict[str, Any] | None,
+    hedge_action: str,
+    *,
+    sim_drawing_id: str,
+) -> str:
     if existing_preview:
         for row in existing_preview.get("action_lines") or []:
-            if str(row.get("hedge_action") or "") == hedge_action and row.get("live_line_ref"):
+            if str(row.get("sim_drawing_id") or "") == sim_drawing_id and row.get("live_line_ref"):
                 return str(row["live_line_ref"])
+        matches = [
+            row
+            for row in existing_preview.get("action_lines") or []
+            if str(row.get("hedge_action") or "") == hedge_action and row.get("live_line_ref")
+        ]
+        if len(matches) == 1:
+            return str(matches[0]["live_line_ref"])
     return new_live_line_ref()
 
 
@@ -38,7 +60,8 @@ def build_action_lines_from_chart(
 ) -> list[dict[str, Any]]:
     """Current SIM hedge hlines as LIVE preview action_lines (preserve live_line_ref by hedge_action)."""
     sym = symbol.upper()
-    lines_raw = collect_sim_hlines(session, sym)
+    setup = _active_hedge_setup_id(existing_preview, symbol=sym)
+    lines_raw = collect_sim_hlines(session, sym, active_setup_id=setup)
     out: list[dict[str, Any]] = []
     for row in lines_raw:
         if not chart_hline_in_preview_action_lines(str(row.get("hedge_action") or "")):
@@ -47,9 +70,14 @@ def build_action_lines_from_chart(
         if px_raw is None:
             continue
         px_ex = round_trade_price(sym, Decimal(str(px_raw)))
+        sid = str(row.get("sim_drawing_id") or "")
         out.append(
             {
-                "live_line_ref": _live_line_ref_for_action(existing_preview, str(row["hedge_action"])),
+                "live_line_ref": _live_line_ref_for_action(
+                    existing_preview,
+                    str(row["hedge_action"]),
+                    sim_drawing_id=sid,
+                ),
                 "sim_drawing_id": row["sim_drawing_id"],
                 "hedge_action": row["hedge_action"],
                 "trigger_direction": row["trigger_direction"],
@@ -221,7 +249,11 @@ def apply_prepare_strategy_to_preview(
         except Exception:
             pass
     if session is not None:
-        mode = resolve_preparation_mode(body, chart_hedge_line_count=len(collect_sim_hlines(session, sym)))
+        setup = _active_hedge_setup_id(preview, symbol=sym)
+        mode = resolve_preparation_mode(
+            body,
+            chart_hedge_line_count=len(collect_sim_hlines(session, sym, active_setup_id=setup)),
+        )
         if str(strat.get("preparation_mode") or "") != mode:
             strat["preparation_mode"] = mode
             changed = True
@@ -349,10 +381,11 @@ def _exchange_px(symbol: str, price: float | Decimal | str | None) -> str | None
         return None
 
 
-def sim_action_line_fingerprint(session: Any, symbol: str) -> list[dict[str, Any]]:
+def sim_action_line_fingerprint(session: Any, symbol: str, *, preview: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Current hedge hlines from chart (SIM owner), exchange-rounded prices."""
     sym = symbol.upper()
-    rows = collect_sim_hlines(session, sym)
+    setup = _active_hedge_setup_id(preview, symbol=sym)
+    rows = collect_sim_hlines(session, sym, active_setup_id=setup)
     out: list[dict[str, Any]] = []
     for row in rows:
         if not chart_hline_in_preview_action_lines(str(row.get("hedge_action") or "")):
@@ -393,7 +426,7 @@ def assess_preview_sync(session: Any, preview: dict[str, Any], *, symbol: str) -
     from .hlm_live_entry_preparation_v1 import is_entry_only_preview
 
     sym = symbol.upper()
-    sim_lines = sim_action_line_fingerprint(session, sym)
+    sim_lines = sim_action_line_fingerprint(session, sym, preview=preview)
     prev_lines = preview_action_line_fingerprint(preview)
     if is_entry_only_preview(preview):
         reasons_eo: list[str] = []

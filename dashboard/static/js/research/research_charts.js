@@ -3764,13 +3764,15 @@
           /* ignore */
         }
       }
-      const setup = buildHlmHedgeBindingFromWindow().setup_id;
-      const exitId = realHedgeExitOverlayId(setup);
-      if (exitId) {
-        try {
-          chart.patchOverlayPrice(exitId, Number(revertPrice));
-        } catch (e3) {
-          /* ignore */
+      if (!did) {
+        const setup = buildHlmHedgeBindingFromWindow().setup_id;
+        const exitId = realHedgeExitOverlayId(setup);
+        if (exitId) {
+          try {
+            chart.patchOverlayPrice(exitId, Number(revertPrice));
+          } catch (e3) {
+            /* ignore */
+          }
         }
       }
     }

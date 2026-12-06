@@ -198,8 +198,10 @@ def main() -> None:
     lab_mod._LAB_DIR_FN = lambda: ud / "sim_lab"
     clear_instrument_cache_for_tests()
     prime_instrument_cache("DOGEUSDT", _DOGE)
-    setup = "hlm-dogeusdt-cols-v1-e2e"
-    (ud / "hlm_symbol_setups.json").write_text(json.dumps({"DOGEUSDT": setup}), encoding="utf-8")
+    reg_path = ud / "hlm_symbol_setups.json"
+    if not reg_path.is_file():
+        setup = os.environ.get("HLM_E2E_REGISTRY_SETUP", "hlm-dogeusdt-cols-v1-e2e").strip()
+        reg_path.write_text(json.dumps({"DOGEUSDT": setup}), encoding="utf-8")
     reset_workspace_for_tests()
     drag_events: list[dict[str, Any]] = []
     drag_handler_results: list[dict[str, Any]] = []
@@ -243,6 +245,24 @@ def main() -> None:
     @app.get("/api/research/e2e/last-drag-handler")
     async def last_drag_handler_route():
         return {"ok": True, "result": drag_handler_results[-1] if drag_handler_results else None}
+
+    @app.post("/api/research/e2e/tag-hedge-setup")
+    async def e2e_tag_hedge_setup(body: dict = Body(default_factory=dict)):
+        """Test harness — set hedge_setup_id on an assigned hedge hline."""
+        ws = get_workspace()
+        did = str(body.get("drawing_id") or "")
+        setup = str(body.get("hedge_setup_id") or "")
+        if not did or not setup:
+            return {"ok": False, "error": "drawing_id_and_hedge_setup_id_required"}
+        drawing = ws.drawings.get_drawing(did)
+        if drawing is None:
+            return {"ok": False, "error": "drawing_not_found"}
+        meta = dict(drawing.metadata or {})
+        meta["hedge_setup_id"] = setup
+        updated = ws._trp["dc_replace"](drawing, metadata=meta)
+        ws.drawings.update_drawing(updated)
+        ws.persist_drawings()
+        return {"ok": True, "drawing_id": did, "hedge_setup_id": setup}
 
     @app.post("/api/research/hlm/hedge/assign")
     async def hedge_assign(body: dict = Body(default_factory=dict)):

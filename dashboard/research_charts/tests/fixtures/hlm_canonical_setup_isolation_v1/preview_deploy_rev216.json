@@ -1,0 +1,516 @@
+{
+  "preview_version": 1,
+  "preview_id": "hlm-prev-109d1ba9b2ba25d1",
+  "live_setup_id": "hlm-dogeusdt-baee881d-live",
+  "sim_setup_id": "hlm-dogeusdt-baee881d-manual-sim",
+  "hedge_setup_id": "hlm-dogeusdt-baee881d",
+  "symbol": "DOGEUSDT",
+  "revision": 216,
+  "status": "PREVIEW",
+  "live_armed": false,
+  "execution_locked": true,
+  "bias": "LONG",
+  "strategy": {
+    "planned_long_qty": "500",
+    "entry_type": "Limit",
+    "limit_price": "0.04674",
+    "preparation_mode": "full_hedge",
+    "max_hedge_pct": 50,
+    "initial_long_tp_price": "0.04452",
+    "exit_phase": "initial",
+    "close_rest_offset_pct": "0.3"
+  },
+  "source_sim_ref": {
+    "sim_ledger_path": "SANITIZED/sim_lab/DOGEUSDT_hlm-dogeusdt-baee881d-manual-sim.json",
+    "sim_ledger_sha256": "d7fa14e1c0a7200638e564d57568fd8ef6b9d356e9681fdf44c9665665356088",
+    "transfer_at": "2026-12-06T08:51:46Z",
+    "sim_fill_count": 0,
+    "note": "sanitized audit fixture"
+  },
+  "action_lines": [
+    {
+      "live_line_ref": "ll-b79b47bac827",
+      "sim_drawing_id": "d-779b91ecd15c",
+      "hedge_action": "hedge_close_25",
+      "trigger_direction": "down",
+      "trigger_price_raw": "0.04639",
+      "trigger_price_exchange": "0.04639",
+      "hlm_repeat_pair": false,
+      "ownership": "HLM_LIVE_PREVIEW",
+      "exchange_status": "DRAFT"
+    },
+    {
+      "live_line_ref": "ll-654743eb16ca",
+      "sim_drawing_id": "d-6b9d95c75afa",
+      "hedge_action": "hedge_open_50",
+      "trigger_direction": "down",
+      "trigger_price_raw": "0.04613",
+      "trigger_price_exchange": "0.04613",
+      "hlm_repeat_pair": false,
+      "ownership": "HLM_LIVE_PREVIEW"
+    },
+    {
+      "live_line_ref": "ll-91f75eacff0a",
+      "sim_drawing_id": "d-a08f046955cd",
+      "hedge_action": "re_hedge_50",
+      "trigger_direction": "down",
+      "trigger_price_raw": "0.04613",
+      "trigger_price_exchange": "0.04613",
+      "hlm_repeat_pair": false,
+      "ownership": "HLM_LIVE_PREVIEW",
+      "exchange_status": "DRAFT"
+    }
+  ],
+  "order_plan": [
+    {
+      "live_line_ref": "ll-b79b47bac827",
+      "sim_drawing_id": "d-779b91ecd15c",
+      "action": "hedge_close_25",
+      "trigger_price_exchange": "0.04639",
+      "trigger_direction": "down",
+      "exchange_order_kind": "partial_short_tp_or_sl",
+      "position_idx": 2,
+      "qty_rule": "0.25 * 500",
+      "reduce_only": true,
+      "placeable_at_start": "NO",
+      "start_prerequisite": "short_qty >= 0.25 * Q0",
+      "endpoint_family": "POST /v5/position/trading-stop Partial",
+      "executable_in_p2": false,
+      "safety_blockers": [
+        "F0F"
+      ]
+    },
+    {
+      "live_line_ref": "ll-654743eb16ca",
+      "sim_drawing_id": "d-6b9d95c75afa",
+      "action": "hedge_open_50",
+      "trigger_price_exchange": "0.04613",
+      "trigger_direction": "down",
+      "exchange_order_kind": "conditional_sell_stop_market",
+      "position_idx": 2,
+      "qty_rule": "0.5 * 500",
+      "reduce_only": false,
+      "placeable_at_start": "CONDITIONAL",
+      "start_prerequisite": "confirmed_long_position_on_exchange",
+      "endpoint_family": "POST /v5/order/create",
+      "executable_in_p2": false,
+      "safety_blockers": []
+    },
+    {
+      "live_line_ref": "ll-91f75eacff0a",
+      "sim_drawing_id": "d-a08f046955cd",
+      "action": "re_hedge_50",
+      "trigger_price_exchange": "0.04613",
+      "trigger_direction": "down",
+      "exchange_order_kind": "conditional_sell_stop_market",
+      "position_idx": 2,
+      "qty_rule": "max(0, 0.5*500 - short_qty)",
+      "reduce_only": false,
+      "placeable_at_start": "NO",
+      "start_prerequisite": "short_below_target_50pct",
+      "endpoint_family": "POST /v5/order/create",
+      "executable_in_p2": false,
+      "safety_blockers": [
+        "F0F"
+      ]
+    }
+  ],
+  "readiness": {
+    "data_source": "BYBIT_READONLY",
+    "exchange_verification": "AUTHENTICATED_READ",
+    "variant": "A",
+    "symbol": "DOGEUSDT",
+    "hedge_mode_ok": true,
+    "position_idx_ok": true,
+    "long_size": "0",
+    "short_size": "0",
+    "open_orders_count": 0,
+    "conditional_orders_count": 0,
+    "margin_ok": null,
+    "margin_estimate": {
+      "leverage_used": "75",
+      "mark_price": "0.04678",
+      "long_notional_usdt": "23.39000",
+      "hedge_50_notional_usdt": "11.695000",
+      "emergency_hedge_notional_usdt": "23.39000",
+      "est_initial_margin_long_usdt": "0.3118666666666666666666666667",
+      "est_initial_margin_long_plus_hedge_50_usdt": "0.5099020000",
+      "est_initial_margin_long_plus_emergency_100_usdt": "0.6658353333333333333333333333",
+      "est_fee_buffer_usdt": "0.0421020000",
+      "margin_ok": null
+    },
+    "instrument_ok": true,
+    "mark_price": "0.04678",
+    "leverage_reported": "75",
+    "conflicts": [],
+    "notes": [
+      "exchange snapshot \u2014 SIM fills not imported"
+    ]
+  },
+  "safety_blockers": [
+    "INVALID_HEDGE_TRIGGER_LADDER"
+  ],
+  "exchange_blockers": [
+    "INVALID_HEDGE_TRIGGER_LADDER"
+  ],
+  "policy_blockers": [],
+  "real_arm_blockers": [],
+  "dynamic_exit_rules": {
+    "combined_be": "recomputed_after_each_relevant_live_fill",
+    "long_tp": "manual_draggable_between_fills",
+    "short_sl": "manual_draggable_between_fills",
+    "math_be_not_draggable": true,
+    "p2": "rules_only_no_live_fills"
+  },
+  "drawing_refs": {
+    "sim_unchanged": true,
+    "ownership_live_preview": "HLM_LIVE_PREVIEW",
+    "mapping": "server_side_action_lines"
+  },
+  "exchange_writes": 0,
+  "exchange_snapshot_ref": {
+    "data_source": "EXCHANGE_RECONCILE",
+    "variant": "A",
+    "symbol": "DOGEUSDT",
+    "long_qty": "0",
+    "short_qty": "0",
+    "long_avg": null,
+    "short_avg": null,
+    "planned_q0": "500",
+    "open_orders_count": 0,
+    "reserved_short_qty": "0",
+    "hedge_close_25_fill_confirmed": false,
+    "adopt_existing_long": false
+  },
+  "exchange_preflight": {
+    "ok": true,
+    "private_authenticated": true,
+    "available_margin_usdt": null,
+    "open_orders_count": 0,
+    "position_conflict": false,
+    "min_planned_long_qty": "428",
+    "min_planned_long_qty_re_hedge": "428",
+    "planned_qty_exchange_ok": true,
+    "planned_qty_lifecycle_ok": true,
+    "reference_price": "0.04678",
+    "min_notional_value": "5",
+    "start_gated_actions": [
+      "hedge_close_25",
+      "hedge_open_50",
+      "main_long_open",
+      "re_hedge_50"
+    ],
+    "configured_actions": [
+      "hedge_close_25",
+      "hedge_open_50",
+      "re_hedge_50"
+    ],
+    "re_hedge_below_min_notional": false,
+    "re_hedge_notional_detail": null,
+    "re_hedge_hypothetical": null,
+    "lifecycle_checks": [
+      {
+        "action": "main_long_open",
+        "direction": "down",
+        "resolve_ok": true,
+        "qty": "500",
+        "rule": "planned_q0",
+        "resolve_error": null,
+        "exchange_ok": true,
+        "blockers": [],
+        "configured": false,
+        "blocks_start": true,
+        "lifecycle_only": false
+      },
+      {
+        "action": "hedge_open_50",
+        "direction": "down",
+        "resolve_ok": true,
+        "qty": "250",
+        "rule": "0.5*confirmed_long-short-pending_open",
+        "resolve_error": null,
+        "exchange_ok": true,
+        "blockers": [],
+        "configured": true,
+        "blocks_start": true,
+        "lifecycle_only": false
+      },
+      {
+        "action": "hedge_close_25",
+        "direction": "down",
+        "resolve_ok": true,
+        "qty": "125",
+        "rule": "0.25*q0",
+        "resolve_error": null,
+        "exchange_ok": true,
+        "blockers": [
+          "F0F"
+        ],
+        "configured": true,
+        "blocks_start": true,
+        "lifecycle_only": false
+      },
+      {
+        "action": "re_hedge_50",
+        "direction": "down",
+        "resolve_ok": true,
+        "qty": "125",
+        "rule": "max(0,0.5*q0-short)",
+        "resolve_error": null,
+        "exchange_ok": true,
+        "blockers": [],
+        "configured": true,
+        "blocks_start": true,
+        "lifecycle_only": false
+      },
+      {
+        "action": "hedge_close_rest",
+        "direction": "up",
+        "resolve_ok": true,
+        "qty": "125",
+        "rule": "remaining_short",
+        "resolve_error": null,
+        "exchange_ok": true,
+        "blockers": [
+          "F0F"
+        ],
+        "configured": false,
+        "blocks_start": false,
+        "lifecycle_only": true
+      },
+      {
+        "action": "emergency_exit",
+        "direction": "up",
+        "resolve_ok": true,
+        "qty": "500",
+        "rule": "long-short",
+        "resolve_error": null,
+        "exchange_ok": true,
+        "blockers": [
+          "G-phase"
+        ],
+        "configured": false,
+        "blocks_start": false,
+        "lifecycle_only": true
+      }
+    ]
+  },
+  "canonical_execution_preflight": {
+    "ok": true,
+    "capabilities": {
+      "ok": true,
+      "manager_class": "fixed_cycle_hedge_bot.order_manager.BybitOrderManager",
+      "manager_path": "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/fixed_cycle_hedge_bot/order_manager.py",
+      "is_canonical_class": true,
+      "is_legacy_vendor_class": false,
+      "missing_required_methods": [],
+      "missing_optional_methods": [
+        "cancel_order_by_link",
+        "fetch_positions_direct"
+      ],
+      "canonical_class_expected": "fixed_cycle_hedge_bot.order_manager.BybitOrderManager"
+    },
+    "guard": {
+      "ok": true,
+      "require_env": false,
+      "guard_path": "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data/hlm_live_real_exec_v1/hlm_active_live_symbols.json",
+      "error": null,
+      "env_paths": {
+        "ok": true,
+        "guard_path": "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data/hlm_live_real_exec_v1/hlm_active_live_symbols.json",
+        "hlm_live_real_exec_data_dir": "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data/hlm_live_real_exec_v1",
+        "hlm_symbol_guard_path": "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data/hlm_live_real_exec_v1/hlm_active_live_symbols.json",
+        "hlm_dev_user_data_dir": "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data"
+      },
+      "note": "Watchdog uses hlm_active_live_symbols.json to avoid cancelling hlm-setup orders during unrelated bot safety sweeps."
+    },
+    "blockers": [],
+    "actual_exchange_writes": 0
+  },
+  "readiness_notes": [
+    "HLM_LIVE_V1_POLICY_ACTIVE"
+  ],
+  "prepared_orders": [
+    {
+      "ok": false,
+      "prepare_only": true,
+      "action": "hedge_close_25",
+      "error": "close_25_requires_full_50_hedge",
+      "qty_resolution": {
+        "ok": false,
+        "qty": "125",
+        "rule": "close_25",
+        "error": "close_25_requires_full_50_hedge",
+        "blockers": []
+      },
+      "safety_blockers": [],
+      "live_line_ref": "ll-b79b47bac827",
+      "sim_drawing_id": "d-779b91ecd15c"
+    },
+    {
+      "ok": false,
+      "prepare_only": true,
+      "action": "hedge_open_50",
+      "error": "no_confirmed_long",
+      "qty_resolution": {
+        "ok": false,
+        "qty": "0",
+        "rule": "hedge_open",
+        "error": "no_confirmed_long",
+        "blockers": []
+      },
+      "safety_blockers": [],
+      "live_line_ref": "ll-654743eb16ca",
+      "sim_drawing_id": "d-6b9d95c75afa"
+    },
+    {
+      "ok": false,
+      "prepare_only": true,
+      "action": "re_hedge_50",
+      "error": "no_long",
+      "qty_resolution": {
+        "ok": false,
+        "qty": "0",
+        "rule": "re_hedge",
+        "error": "no_long",
+        "blockers": []
+      },
+      "safety_blockers": [],
+      "live_line_ref": "ll-91f75eacff0a",
+      "sim_drawing_id": "d-a08f046955cd"
+    }
+  ],
+  "order_state_matrix": [
+    {
+      "state": "BLOCKED",
+      "action": "hedge_close_25",
+      "live_line_ref": "ll-b79b47bac827",
+      "placeable_at_start": false,
+      "reasons": [
+        "close_25_requires_full_50_hedge",
+        "close_25_requires_full_50_hedge"
+      ],
+      "safety_blockers": [],
+      "qty_resolution": {
+        "ok": false,
+        "qty": "125",
+        "rule": "close_25",
+        "error": "close_25_requires_full_50_hedge",
+        "blockers": []
+      }
+    },
+    {
+      "state": "BLOCKED",
+      "action": "hedge_open_50",
+      "live_line_ref": "ll-654743eb16ca",
+      "placeable_at_start": false,
+      "reasons": [
+        "no_confirmed_long",
+        "no_confirmed_long"
+      ],
+      "safety_blockers": [],
+      "qty_resolution": {
+        "ok": false,
+        "qty": "0",
+        "rule": "hedge_open",
+        "error": "no_confirmed_long",
+        "blockers": []
+      }
+    },
+    {
+      "state": "BLOCKED",
+      "action": "re_hedge_50",
+      "live_line_ref": "ll-91f75eacff0a",
+      "placeable_at_start": false,
+      "reasons": [
+        "no_long",
+        "no_long"
+      ],
+      "safety_blockers": [],
+      "qty_resolution": {
+        "ok": false,
+        "qty": "0",
+        "rule": "re_hedge",
+        "error": "no_long",
+        "blockers": []
+      }
+    }
+  ],
+  "start_plan": {
+    "scenario": "A",
+    "long_qty": "0",
+    "short_qty": "0",
+    "eligible_count": 0,
+    "eligible_lines": [],
+    "start_armed": false,
+    "note": "P3 prepare-only \u2014 no START placement"
+  },
+  "preparation_only": true,
+  "sync_state": {
+    "status": "SYNCED",
+    "reasons": [],
+    "checked_at": "2026-12-06T11:28:56Z",
+    "missing_sim_drawing_ids": []
+  },
+  "perf_request_id": "39e24d1f-99c",
+  "exchange_sync": {
+    "status": "ok",
+    "last_sync_finalize": "full",
+    "checked_at": "2026-12-06T11:28:56Z",
+    "request_id": "39e24d1f-99c"
+  },
+  "last_drag_at": "2026-12-06T11:28:53Z",
+  "last_drag_cr_plan": {
+    "ok": false,
+    "prepare_only": true,
+    "action": "hedge_line_cancel_replace",
+    "pipeline": "conditional_cancel_replace",
+    "not_mlb_amend_limit": true,
+    "symbol": "DOGEUSDT",
+    "live_line_ref": "ll-91f75eacff0a",
+    "live_setup_id": "hlm-dogeusdt-baee881d-live",
+    "old_trigger_price": "0.04538",
+    "new_trigger_price": "0.04613",
+    "cancel_order_id": null,
+    "cancel_order_link_id": "h:bb600d70:bee6ea36",
+    "replacement": {
+      "ok": false,
+      "prepare_only": true,
+      "action": "re_hedge_50",
+      "error": "no_long",
+      "qty_resolution": {
+        "ok": false,
+        "qty": "0",
+        "rule": "re_hedge",
+        "error": "no_long",
+        "blockers": []
+      },
+      "safety_blockers": []
+    },
+    "steps": [
+      "1_validate_target",
+      "3_resolve_order_id",
+      "4_cancel_targeted",
+      "5_await_terminal_status",
+      "6_reconcile_fills",
+      "7_re_eval_replace_need",
+      "8_prepare_replace"
+    ],
+    "exchange_writes": 0,
+    "await_cancel_ack": true,
+    "fill_race_reconcile": true
+  },
+  "chart_line_unified": {
+    "drawing_id": "d-a08f046955cd",
+    "trigger_price_exchange": "0.04613",
+    "chart_sync": {
+      "ok": true,
+      "drawing_id": "d-a08f046955cd",
+      "price_exchange": "0.04613",
+      "price_raw": 0.04613
+    },
+    "sync_state": "SYNCED"
+  },
+  "real_session_active": false,
+  "pending_entry_session_active": false
+}

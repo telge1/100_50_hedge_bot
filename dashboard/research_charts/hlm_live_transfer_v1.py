@@ -33,14 +33,25 @@ def _sha256_file(path) -> str | None:
         return None
 
 
-def collect_sim_hlines(session: Any, symbol: str) -> list[dict[str, Any]]:
+def collect_sim_hlines(
+    session: Any,
+    symbol: str,
+    *,
+    active_setup_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Hedge hlines on chart for preview/rebind (same setup filter as SIM panel list_hedge_lines)."""
+    from .hlm_hedge_service_v1 import _hedge_line_visible_for_active_setup
+
     sym = symbol.upper()
+    active = str(active_setup_id or setup_id_for_symbol(sym) or "").strip() or None
     out: list[dict[str, Any]] = []
     for d in session.drawings.get_drawings(sym, include_hidden=True):
         if d.drawing_type != "hline":
             continue
         meta = dict(d.metadata or {})
         if not is_hedge_hline_metadata(meta):
+            continue
+        if not _hedge_line_visible_for_active_setup(meta, active_setup_id=active):
             continue
         action = str(meta.get("hedge_action") or "")
         if action not in HEDGE_ACTIONS or action == "main_long_open":
@@ -126,7 +137,8 @@ def prepare_live_preview(
     entry_type = str(body.get("entry_type") or "Market").strip()
     limit_px = body.get("limit_price")
 
-    lines_raw = collect_sim_hlines(session, sym)
+    setup_filter = base_setup
+    lines_raw = collect_sim_hlines(session, sym, active_setup_id=setup_filter)
     from .hlm_live_entry_preparation_v1 import PREP_ENTRY_ONLY, resolve_preparation_mode
     from .hlm_live_preview_sync_v1 import SYNC_SYNCED, apply_sync_state, assess_preview_sync, build_action_lines_from_chart
 
@@ -143,7 +155,8 @@ def prepare_live_preview(
     if prep_mode == PREP_ENTRY_ONLY:
         action_lines: list[dict[str, Any]] = []
     else:
-        action_lines = build_action_lines_from_chart(session, symbol=sym, existing_preview=existing)
+        chart_ctx = existing if existing else {"hedge_setup_id": base_setup}
+        action_lines = build_action_lines_from_chart(session, symbol=sym, existing_preview=chart_ctx)
         if not action_lines:
             raise HlmHedgeValidationError("no hedge action hlines for symbol")
 

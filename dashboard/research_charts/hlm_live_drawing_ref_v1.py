@@ -11,6 +11,13 @@ from .hlm_hedge_schema_v1 import HlmHedgeValidationError, is_hedge_hline_metadat
 HLM_LIVE_PREVIEW_OWNERSHIP = "HLM_LIVE_PREVIEW"
 
 
+def _assert_drawing_setup_matches_preview(meta: dict[str, Any], preview: dict[str, Any]) -> None:
+    active = str(preview.get("hedge_setup_id") or "").replace("-live", "").strip()
+    line_setup = str(meta.get("hedge_setup_id") or "").strip()
+    if active and line_setup and line_setup != active:
+        raise HlmHedgeValidationError("hedge setup mismatch on drawing")
+
+
 def assert_sim_source_drawing(session: Any, *, drawing_id: str, symbol: str) -> dict[str, Any]:
     try:
         drawing = session.drawings.get_drawing(drawing_id)
@@ -125,6 +132,9 @@ def resolve_preview_drag_target(
             )
             sid = str(line.get("sim_drawing_id") or sim_id)
             assert_sim_source_drawing(session, drawing_id=sid, symbol=sym)
+            d0 = session.drawings.get_drawing(sid)
+            meta0 = dict(d0.metadata or {}) if d0 is not None else {}
+            _assert_drawing_setup_matches_preview(meta0, preview)
             return {
                 "kind": "action_line",
                 "line": line,
@@ -137,9 +147,10 @@ def resolve_preview_drag_target(
                 raise
     if not sim_id:
         raise HlmHedgeValidationError("preview line not found")
-    assert_sim_source_drawing(session, drawing_id=sim_id, symbol=sym)
+    src = assert_sim_source_drawing(session, drawing_id=sim_id, symbol=sym)
     d = session.drawings.get_drawing(sim_id)
     meta = dict(d.metadata or {}) if d is not None else {}
+    _assert_drawing_setup_matches_preview(meta or src, preview)
     if str(meta.get("hedge_action") or "") != "initial_long_tp":
         raise HlmHedgeValidationError("preview line not found")
     strat = preview.get("strategy") or {}
@@ -162,12 +173,12 @@ def resolve_preview_line(
     sim_drawing_id: str | None = None,
 ) -> dict[str, Any]:
     idx = index_preview_lines(preview)
-    if live_line_ref:
-        row = idx["by_ref"].get(str(live_line_ref))
-        if row:
-            return row
     if sim_drawing_id:
         row = idx["by_sim"].get(str(sim_drawing_id))
+        if row:
+            return row
+    if live_line_ref:
+        row = idx["by_ref"].get(str(live_line_ref))
         if row:
             return row
     raise HlmHedgeValidationError("preview line not found")

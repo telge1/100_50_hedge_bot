@@ -86,13 +86,18 @@ def _hedge_open_from_preview(preview: dict[str, Any]) -> str | None:
     return None
 
 
-def _hedge_open_from_chart(session: Any | None, symbol: str) -> str | None:
+def _hedge_open_from_chart(
+    session: Any | None,
+    symbol: str,
+    *,
+    active_setup_id: str | None = None,
+) -> str | None:
     if session is None:
         return None
     from .hlm_live_transfer_v1 import collect_sim_hlines
 
     sym = symbol.upper()
-    for row in collect_sim_hlines(session, sym):
+    for row in collect_sim_hlines(session, sym, active_setup_id=active_setup_id):
         if str(row.get("hedge_action") or "") != HEDGE_OPEN_ACTION:
             continue
         px = row.get("price")
@@ -110,7 +115,8 @@ def resolve_hedge_open_price_for_close_rest(
     open_px = _hedge_open_from_preview(preview)
     if open_px:
         return open_px
-    return _hedge_open_from_chart(session, str(preview.get("symbol") or ""))
+    setup = str(preview.get("hedge_setup_id") or "").replace("-live", "") or None
+    return _hedge_open_from_chart(session, str(preview.get("symbol") or ""), active_setup_id=setup)
 
 
 def close_rest_offset_status(

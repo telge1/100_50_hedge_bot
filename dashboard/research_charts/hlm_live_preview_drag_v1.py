@@ -121,35 +121,16 @@ def preview_drag_update_price(
 
     from .hlm_live_preview_sync_v1 import apply_sync_state, assess_preview_sync, rebuild_body_from_exchange_ref
     from .hlm_live_finalize_v1 import FINALIZE_SYNC, finalize_preview_from_session
-    from .hlm_live_sync_coordinator_v1 import schedule_full_validate
 
     rb = dict(body or {})
     rb.update(rebuild_body_from_exchange_ref(preview))
     if real_session_active(sym, sid):
         from .hlm_live_finalize_v1 import FINALIZE_FULL
 
-        finalize_preview_from_session(
-            session,
-            preview,
-            rb,
-            FINALIZE_FULL,
-            use_exchange_cache=False,
-            rebind_chart_lines=False,
-        )
+        finalize_preview_from_session(session, preview, rb, FINALIZE_FULL, use_exchange_cache=False)
     else:
-        finalize_preview_from_session(
-            session,
-            preview,
-            rb,
-            FINALIZE_SYNC,
-            rebind_chart_lines=False,
-        )
+        finalize_preview_from_session(session, preview, rb, FINALIZE_SYNC)
         apply_sync_state(preview, assess_preview_sync(session, preview, symbol=sym))
-
-        def _ws() -> Any:
-            return session
-
-        schedule_full_validate(sym, live_setup_id=sid, workspace_getter=_ws, reason="preview_drag")
 
     preview["last_drag_cr_plan"] = cr_plan
     preview["chart_line_unified"] = {
