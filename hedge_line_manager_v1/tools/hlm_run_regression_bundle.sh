@@ -45,6 +45,7 @@ MODULES=(
   research_charts/tests/test_hlm_automatic_close_rest_v1.py
   research_charts/tests/test_hlm_close_rest_offset_v1.py
   research_charts/tests/test_hlm_prepare_entry_qty_sync_v1.py
+  research_charts/tests/test_hlm_prepared_drawing_preview_lifecycle_sync_v1.py
   research_charts/tests/test_hlm_final_preview_sync_blocker_v1.py
   research_charts/tests/test_hlm_hedge_cancel_position_confirmation_v1.py
   research_charts/tests/test_hlm_hedge_overlay_exclusivity_v1.py

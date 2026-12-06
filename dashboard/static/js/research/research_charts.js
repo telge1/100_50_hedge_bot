@@ -3745,13 +3745,13 @@
     return { ok: true, coerced: true };
   }
 
-  async function rollbackHedgePreviewDragChart(sym, revertPrice) {
+  async function rollbackHedgePreviewDragChart(sym, revertPrice, drawingId) {
     if (revertPrice == null || revertPrice === "") return;
     const panes = panesForSymbol(sym);
     for (let i = 0; i < panes.length; i++) {
       const chart = api(panes[i]);
       if (!chart || !chart.patchOverlayPrice) continue;
-      const did = window.__HLM_REAL_HEDGE_SIM_DRAWING_ID;
+      const did = drawingId || window.__HLM_REAL_HEDGE_SIM_DRAWING_ID;
       if (did) {
         try {
           chart.patchOverlayPrice(did + ":line", Number(revertPrice));
@@ -10844,10 +10844,11 @@
       } catch (dragErr) {
         const body = dragErr && dragErr.body ? dragErr.body : {};
         const rev = body.revert_price || preDragConfirm;
+        const rollbackDid = body.sim_drawing_id || dragMeta.drawing_id || undefined;
         if (body.revert_price) {
-          await rollbackHedgePreviewDragChart(sym, body.revert_price);
+          await rollbackHedgePreviewDragChart(sym, body.revert_price, rollbackDid);
         } else if (preDragConfirm) {
-          await rollbackHedgePreviewDragChart(sym, preDragConfirm);
+          await rollbackHedgePreviewDragChart(sym, preDragConfirm, rollbackDid);
         }
         const rejectMsg = hlmRejectLiveDrag(sym, body, dragErr && dragErr.message, rev);
         setStatus("LIVE Preview Drag abgelehnt — " + rejectMsg, "error");

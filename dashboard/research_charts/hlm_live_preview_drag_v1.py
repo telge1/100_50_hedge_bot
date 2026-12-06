@@ -7,11 +7,7 @@ from typing import Any
 
 from .hlm_hedge_schema_v1 import HlmHedgeValidationError
 from .hlm_instrument_precision_v1 import round_trade_price
-from .hlm_live_drawing_ref_v1 import (
-    assert_sim_source_drawing,
-    drawing_id_from_overlay,
-    resolve_preview_line,
-)
+from .hlm_live_drawing_ref_v1 import resolve_preview_drag_target
 from .hlm_live_gate_v1 import assert_live_execution_locked
 from .hlm_live_hedge_line_drag_sync_v1 import prepare_hedge_line_cancel_replace
 from .hlm_hedge_schema_v1 import EXECUTION_STATUS_REPLACING
@@ -37,16 +33,9 @@ def preview_drag_update_price(
     if expected_rev is not None and int(expected_rev) != int(preview.get("revision") or 0):
         raise HlmHedgeValidationError("stale preview revision")
 
-    sim_id = str(body.get("sim_drawing_id") or "")
-    if not sim_id and body.get("overlay_id"):
-        sim_id = drawing_id_from_overlay(str(body.get("overlay_id")))
-    line = resolve_preview_line(
-        preview,
-        live_line_ref=str(body.get("live_line_ref") or "") or None,
-        sim_drawing_id=sim_id or None,
-    )
-    sim_id = str(line.get("sim_drawing_id") or "")
-    assert_sim_source_drawing(session, drawing_id=sim_id, symbol=sym)
+    target = resolve_preview_drag_target(session, preview, body)
+    sim_id = str(target.get("sim_drawing_id") or "")
+    kind = str(target.get("kind") or "action_line")
 
     raw = body.get("trigger_price") or body.get("price")
     if raw is None:
@@ -59,7 +48,15 @@ def preview_drag_update_price(
         raise HlmHedgeValidationError("trigger_price must be positive")
 
     px_ex = round_trade_price(sym, px_raw)
-    direction = str(line.get("trigger_direction") or "down")
+    direction = str(target.get("trigger_direction") or "down")
+
+    if kind == "initial_long_tp":
+        old_px = target.get("confirmed_price")
+        line: dict[str, Any] | None = None
+    else:
+        line = target["line"]
+        old_px = line.get("trigger_price_exchange") or line.get("trigger_price_raw")
+
     snap = exchange_snapshot_for_preview(preview, body)
     prices = fetch_live_price_snapshot(sym)
     if snap.last_price is not None:
@@ -71,67 +68,96 @@ def preview_drag_update_price(
         prices=prices,
     )
     if block:
-        old_px = line.get("trigger_price_exchange") or line.get("trigger_price_raw")
         return {
             "ok": False,
             **block,
             "symbol": sym,
-            "live_line_ref": line.get("live_line_ref"),
+            "live_line_ref": (line or {}).get("live_line_ref"),
+            "sim_drawing_id": sim_id,
             "revert_price": old_px,
             "chart_rollback": True,
         }
-    old_px = Decimal(str(line.get("trigger_price_exchange") or line.get("trigger_price_raw") or "0"))
-    line["trigger_price_raw"] = format(px_raw, "f")
-    line["trigger_price_exchange"] = format(px_ex, "f")
-    preview["revision"] = int(preview.get("revision") or 0) + 1
-    preview["last_drag_at"] = _utc()
-    preview["execution_locked"] = True
-    preview["exchange_writes"] = 0
 
     from .hlm_live_real_session_v1 import real_session_active
 
     sid = str(preview.get("live_setup_id") or "")
-    if real_session_active(sym, sid):
-        line["exchange_status"] = EXECUTION_STATUS_REPLACING
-    else:
-        from .hlm_hedge_schema_v1 import EXECUTION_STATUS_DRAFT
+    cr_plan: dict[str, Any]
 
-        line["exchange_status"] = EXECUTION_STATUS_DRAFT
-    cr_plan = prepare_hedge_line_cancel_replace(
-        preview=preview,
-        line=line,
-        old_trigger=old_px,
-        new_trigger=px_ex,
-        snap=snap,
-        existing_order=body.get("existing_order") if isinstance(body.get("existing_order"), dict) else None,
-    )
-    from .hlm_live_preview_sync_v1 import rebuild_body_from_exchange_ref, sync_chart_hedge_hline_price
+    if kind == "initial_long_tp":
+        from .hlm_live_preview_sync_v1 import apply_initial_long_tp_drag_to_preview, sync_chart_hedge_hline_price
+
+        old_dec = Decimal(str(old_px or "0"))
+        updated_line = apply_initial_long_tp_drag_to_preview(preview, price_exchange=px_ex, price_raw=px_raw)
+        cr_plan = {"ok": True, "skipped": True, "reason": "initial_long_tp_strategy_field"}
+        chart_sync = sync_chart_hedge_hline_price(session, drawing_id=sim_id, symbol=sym, price_exchange=px_ex)
+    else:
+        assert line is not None
+        old_dec = Decimal(str(line.get("trigger_price_exchange") or line.get("trigger_price_raw") or "0"))
+        line["trigger_price_raw"] = format(px_raw, "f")
+        line["trigger_price_exchange"] = format(px_ex, "f")
+        if real_session_active(sym, sid):
+            line["exchange_status"] = EXECUTION_STATUS_REPLACING
+        else:
+            from .hlm_hedge_schema_v1 import EXECUTION_STATUS_DRAFT
+
+            line["exchange_status"] = EXECUTION_STATUS_DRAFT
+        cr_plan = prepare_hedge_line_cancel_replace(
+            preview=preview,
+            line=line,
+            old_trigger=old_dec,
+            new_trigger=px_ex,
+            snap=snap,
+            existing_order=body.get("existing_order") if isinstance(body.get("existing_order"), dict) else None,
+        )
+        from .hlm_live_preview_sync_v1 import sync_chart_hedge_hline_price
+
+        chart_sync = sync_chart_hedge_hline_price(session, drawing_id=sim_id, symbol=sym, price_exchange=px_ex)
+        updated_line = line
+
+    preview["last_drag_at"] = _utc()
+    preview["execution_locked"] = True
+    preview["exchange_writes"] = 0
+    preview["revision"] = int(preview.get("revision") or 0) + 1
+
+    from .hlm_live_preview_sync_v1 import apply_sync_state, assess_preview_sync, rebuild_body_from_exchange_ref
     from .hlm_live_finalize_v1 import FINALIZE_SYNC, finalize_preview_from_session
     from .hlm_live_sync_coordinator_v1 import schedule_full_validate
 
-    chart_sync = sync_chart_hedge_hline_price(
-        session, drawing_id=sim_id, symbol=sym, price_exchange=px_ex
-    )
     rb = dict(body or {})
     rb.update(rebuild_body_from_exchange_ref(preview))
-    sid = str(preview.get("live_setup_id") or "")
     if real_session_active(sym, sid):
         from .hlm_live_finalize_v1 import FINALIZE_FULL
 
-        finalize_preview_from_session(session, preview, rb, FINALIZE_FULL, use_exchange_cache=False)
+        finalize_preview_from_session(
+            session,
+            preview,
+            rb,
+            FINALIZE_FULL,
+            use_exchange_cache=False,
+            rebind_chart_lines=False,
+        )
     else:
-        finalize_preview_from_session(session, preview, rb, FINALIZE_SYNC)
+        finalize_preview_from_session(
+            session,
+            preview,
+            rb,
+            FINALIZE_SYNC,
+            rebind_chart_lines=False,
+        )
+        apply_sync_state(preview, assess_preview_sync(session, preview, symbol=sym))
 
         def _ws() -> Any:
             return session
 
         schedule_full_validate(sym, live_setup_id=sid, workspace_getter=_ws, reason="preview_drag")
+
     preview["last_drag_cr_plan"] = cr_plan
     preview["chart_line_unified"] = {
         "drawing_id": sim_id,
         "trigger_price_exchange": format(px_ex, "f"),
         "chart_sync": chart_sync,
         "sync_state": (preview.get("sync_state") or {}).get("status"),
+        "hedge_action": str(target.get("hedge_action") or ""),
     }
     save_preview(preview, root=preview_root)
     from .hlm_hedge_service_v1 import hlm_status
@@ -144,11 +170,12 @@ def preview_drag_update_price(
         "ok": True,
         "preview": preview,
         "validation": validation,
-        "updated_line": line,
+        "updated_line": updated_line,
         "cancel_replace_plan": cr_plan,
         "exchange_writes": 0,
         "chart_line_unified": preview["chart_line_unified"],
         "close_rest_offset": close_rest_offset_status_for_preview(preview, session=session),
+        "sim_drawing_id": sim_id,
     }
     try:
         ws_snap = session.snapshot()

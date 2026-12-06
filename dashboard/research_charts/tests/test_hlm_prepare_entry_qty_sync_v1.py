@@ -14,7 +14,9 @@ sys.path.insert(0, str(DASHBOARD_ROOT))
 from research_charts.hlm_hedge_service_v1 import assign_hedge_action  # noqa: E402
 from research_charts.hlm_instrument_precision_v1 import clear_instrument_cache_for_tests, prime_instrument_cache  # noqa: E402
 from research_charts.hlm_live_service_v1 import live_prepare, live_validate  # noqa: E402
+from research_charts.hlm_manual_sim_service_v1 import sim_prepare_entry  # noqa: E402
 from research_charts.hlm_live_store_v1 import load_preview, resolve_live_preview_dir  # noqa: E402
+from research_charts.hlm_setup_registry_v1 import setup_id_for_symbol  # noqa: E402
 from research_charts.workspace_session import reset_workspace_for_tests  # noqa: E402
 
 _DOGE = {
@@ -74,6 +76,10 @@ def test_prepare_patches_planned_qty_and_hedge_fractions(qty_sync_env, monkeypat
         lambda _sym: Decimal("0.04450"),
     )
     ws = qty_sync_env["ws"]
+    sim_prepare_entry(
+        ws,
+        {"symbol": "DOGEUSDT", "qty": "400", "order_type": "Limit", "limit_price": "0.04447"},
+    )
     prep1 = live_prepare(
         ws,
         {
@@ -116,3 +122,9 @@ def test_prepare_patches_planned_qty_and_hedge_fractions(qty_sync_env, monkeypat
 
     val = live_validate({"symbol": "DOGEUSDT"}, session=ws)
     assert val["preview"]["strategy"]["planned_long_qty"] == "500"
+
+    from research_charts.hlm_manual_sim_lab_v1 import ensure_bundle
+
+    bundle = ensure_bundle(symbol="DOGEUSDT", hedge_setup_id=setup_id_for_symbol("DOGEUSDT"))
+    assert bundle.pending_entry is not None
+    assert bundle.pending_entry["qty"] == "500"

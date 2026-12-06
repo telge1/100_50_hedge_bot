@@ -264,7 +264,76 @@ def apply_prepare_strategy_to_preview(
     preview["strategy"] = strat
     preview["revision"] = int(preview.get("revision") or 0) + 1
     preview["exchange_writes"] = 0
+    sync_sim_lab_pending_entry_from_strategy(preview)
     return True
+
+
+def sync_sim_lab_pending_entry_from_strategy(preview: dict[str, Any]) -> bool:
+    """Keep SIM lab pending_entry qty/limit aligned with LIVE preview strategy (prepare path)."""
+    strat = preview.get("strategy") or {}
+    sym = str(preview.get("symbol") or "").upper()
+    setup = str(preview.get("hedge_setup_id") or "").replace("-live", "")
+    if not sym or not setup:
+        return False
+    try:
+        q0 = Decimal(str(strat.get("planned_long_qty") or "0"))
+    except Exception:
+        return False
+    if q0 <= 0:
+        return False
+    try:
+        from .hlm_manual_sim_lab_v1 import ensure_bundle, estimate_entry, save_bundle
+
+        bundle = ensure_bundle(symbol=sym, hedge_setup_id=setup)
+        if not bundle or not bundle.pending_entry:
+            return False
+        pe = dict(bundle.pending_entry)
+        pe["qty"] = format(q0, "f")
+        entry_type = str(strat.get("entry_type") or pe.get("order_type") or "Market")
+        pe["order_type"] = entry_type
+        limit_raw = strat.get("limit_price")
+        if str(entry_type).lower() == "limit" and limit_raw not in (None, ""):
+            px = Decimal(str(limit_raw))
+            est = estimate_entry(symbol=sym, qty=q0, price=px)
+            px = Decimal(str(est["order_price"]))
+            pe["limit_price"] = format(px, "f")
+            pe["assumed_fill_price"] = format(px, "f")
+            pe["input_price"] = est["input_price"]
+            pe["price_normalized"] = est["price_normalized"]
+            pe["estimated_notional"] = est["estimated_notional"]
+            pe["estimated_fee"] = est["estimated_fee"]
+            pe["fee_note"] = est["fee_note"]
+        bundle.pending_entry = pe
+        save_bundle(bundle)
+        return True
+    except Exception:
+        return False
+
+
+def apply_initial_long_tp_drag_to_preview(
+    preview: dict[str, Any],
+    *,
+    price_exchange: Decimal,
+    price_raw: Decimal,
+) -> dict[str, Any]:
+    """Update strategy.initial_long_tp_price (not action_lines)."""
+    sym = str(preview.get("symbol") or "").upper()
+    strat = dict(preview.get("strategy") or {})
+    strat["initial_long_tp_price"] = format(price_exchange, "f")
+    preview["strategy"] = strat
+    preview["revision"] = int(preview.get("revision") or 0) + 1
+    preview["exchange_writes"] = 0
+    setup = str(preview.get("hedge_setup_id") or "").replace("-live", "")
+    if setup:
+        from .hlm_exit_phase_v1 import persist_initial_long_tp
+
+        persist_initial_long_tp(hedge_setup_id=setup, symbol=sym, price=price_exchange)
+    return {
+        "hedge_action": "initial_long_tp",
+        "trigger_price_exchange": format(price_exchange, "f"),
+        "trigger_price_raw": format(price_raw, "f"),
+        "trigger_direction": "up",
+    }
 
 
 def _line_key(row: dict[str, Any]) -> str:

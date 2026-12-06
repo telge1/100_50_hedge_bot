@@ -3469,7 +3469,7 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         except HlmLivePreviewDisabled as exc:
             return _error(403, "hlm_live_preview_disabled", str(exc))
         except HlmHedgeValidationError as exc:
-            from .hlm_live_drawing_ref_v1 import drawing_id_from_overlay, resolve_preview_line
+            from .hlm_live_drawing_ref_v1 import drag_revert_price_hint, drag_request_sim_drawing_id
             from .hlm_live_service_v1 import resolve_live_setup_id
             from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir
 
@@ -3484,18 +3484,12 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
                 sym = str(body.get("symbol") or "").upper()
                 sid = resolve_live_setup_id(body, sym)
                 preview = load_preview(sym, sid, root=resolve_live_preview_dir())
+                ws = get_workspace()
                 if preview:
-                    sim_id = str(body.get("sim_drawing_id") or "")
-                    if not sim_id and body.get("overlay_id"):
-                        sim_id = drawing_id_from_overlay(str(body.get("overlay_id")))
-                    line = resolve_preview_line(
-                        preview,
-                        live_line_ref=str(body.get("live_line_ref") or "") or None,
-                        sim_drawing_id=sim_id or None,
-                    )
-                    detail["revert_price"] = line.get("trigger_price_exchange") or line.get(
-                        "trigger_price_raw"
-                    )
+                    detail["sim_drawing_id"] = drag_request_sim_drawing_id(body) or None
+                    rev_px = drag_revert_price_hint(preview, body=body, session=ws)
+                    if rev_px is not None:
+                        detail["revert_price"] = rev_px
                     detail["preview_revision"] = preview.get("revision")
             except Exception:
                 pass
