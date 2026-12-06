@@ -1,0 +1,20 @@
+{
+  "files": [
+    {
+      "path": "drawings.json",
+      "sha256": "c6268e3f0bdccb02645b84163cdd0bd6ba0f2fbe2ce3827928a522aa1539dae5"
+    },
+    {
+      "path": "hlm_exit_levels.json",
+      "sha256": "4e55a86cb903a1cdad25fb796cf0bea2fb336e935dae84eb156350ecb765a14c"
+    },
+    {
+      "path": "hlm_live_preview_v1/DOGEUSDT_hlm-dogeusdt-baee881d-live_preview.json",
+      "sha256": "5cacfd3e74149c65090d63bfb7c0cde6ea3ce9f95fc07311e1f871516460f91e"
+    },
+    {
+      "path": "hlm_symbol_setups.json",
+      "sha256": "0c969e90693d33fdc08846b8f088ad95cd86991f00bc1525b4718dad846ce7dc"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+489:  var _hlmCanonicalSyncChain = null;
+504:  function entryFieldsDriftFromStrategy(strat) {
+940:    const entryDrift = entryFieldsDriftFromStrategy(strat);
+1069:  async function runCanonicalLiveSyncWorker(symU, reason) {
+1120:      const req = runCanonicalLiveSyncWorker(symU, reason);
+1126:    if (!_hlmCanonicalSyncChain) {
+1127:      _hlmCanonicalSyncChain = run();
+1129:      _hlmCanonicalSyncChain = _hlmCanonicalSyncChain.then(run, run);
+1131:    const queued = _hlmCanonicalSyncChain;
+1133:      if (_hlmCanonicalSyncChain === queued) _hlmCanonicalSyncChain = null;
