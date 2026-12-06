@@ -128,32 +128,41 @@ def process_p1hfg_tick(
         out["timing"] = timing.to_dict()
         return out
 
-    long_qty = _dec(getattr(accounting, "long_qty", None) if accounting else None)
-    short_qty = _dec(getattr(accounting, "short_qty", None) if accounting else None)
-    if fresh_positions_fn:
-        timing.mark("position_refresh_begin")
-        pos = fresh_positions_fn(symbol=sym)
-        timing.mark("position_refresh_end")
-        if pos:
-            long_qty = _dec(pos.get("long_qty", long_qty))
-            short_qty = _dec(pos.get("short_qty", short_qty))
-    elif executor is not None and long_qty <= 0:
-        timing.mark("position_refresh_begin")
-        rec = executor.reconcile_positions(symbol=sym)
-        timing.mark("position_refresh_end")
-        from .hlm_reconcile_positions_normalize_v1 import normalize_reconcile_positions_bundle
+    from .hlm_hedge_cancel_position_confirm_v1 import resolve_long_position_for_hedge_tick
 
-        norm = normalize_reconcile_positions_bundle(rec, symbol=sym)
-        if not norm.get("ok"):
-            out["reason"] = str(norm.get("reason") or "positions_snapshot_invalid")
-            out["skipped"] = False
-            lifecycle.setdefault("blockers", []).append("positions_snapshot_invalid")
-            persist_lifecycle(session_doc, lifecycle)
-            out["lifecycle"] = lifecycle_panel_snapshot(lifecycle, gate=gate)
-            out["timing"] = timing.to_dict()
-            return out
-        long_qty = norm["long_qty"]
-        short_qty = norm["short_qty"]
+    accounting_long = _dec(getattr(accounting, "long_qty", None) if accounting else None)
+    accounting_short = _dec(getattr(accounting, "short_qty", None) if accounting else None)
+    timing.mark("position_refresh_begin")
+    pos_assess = resolve_long_position_for_hedge_tick(
+        symbol=sym,
+        session_doc=session_doc,
+        preview=preview,
+        accounting_long=accounting_long,
+        accounting_short=accounting_short,
+        fresh_positions_fn=fresh_positions_fn,
+        executor=executor,
+    )
+    timing.mark("position_refresh_end")
+    long_qty = _dec(pos_assess.get("long_qty"))
+    short_qty = _dec(pos_assess.get("short_qty"))
+    out["long_position_state"] = pos_assess.get("state")
+    out["long_position_assessment"] = {
+        k: v
+        for k, v in pos_assess.items()
+        if k not in ("long_qty", "short_qty") and not callable(v)
+    }
+    if pos_assess.get("state") in ("POSITION_READ_FAILED", "POSITION_UNKNOWN") and long_qty <= 0:
+        out["reason"] = str(
+            pos_assess.get("rest_norm_reason")
+            or pos_assess.get("cancel_block_reason")
+            or "positions_snapshot_invalid"
+        )
+        out["skipped"] = False
+        lifecycle.setdefault("blockers", []).append("positions_snapshot_invalid")
+        persist_lifecycle(session_doc, lifecycle)
+        out["lifecycle"] = lifecycle_panel_snapshot(lifecycle, gate=gate)
+        out["timing"] = timing.to_dict()
+        return out
 
     crit = reconcile_orphan_short_without_long(long_qty=long_qty, short_qty=short_qty, lifecycle=lifecycle)
     if crit:
@@ -178,6 +187,26 @@ def process_p1hfg_tick(
         timing.mark("open_orders_ready")
     cancel_out = None
     if long_qty <= 0:
+        if not pos_assess.get("allow_hedge_open_cancel"):
+            cancel_plan = plan_open_hedge_cancels(
+                session_doc=session_doc,
+                open_orders=book_rows,
+                setup_id=setup_id,
+                preview=preview,
+                open_orders_snapshot_ok=book_confirmed,
+            )
+            reason = str(pos_assess.get("cancel_block_reason") or pos_assess.get("state") or "hedge_cancel_blocked")
+            lifecycle["hedge_cancel_position_state"] = pos_assess.get("state")
+            lifecycle.setdefault("blockers", []).append(reason)
+            lifecycle["opening_writes_blocked"] = True
+            persist_lifecycle(session_doc, lifecycle)
+            out["reason"] = reason
+            out["hedge_cancel"] = {"ok": True, **cancel_plan, "skipped_writes": True, "blocked": True}
+            out["lifecycle"] = lifecycle_panel_snapshot(lifecycle, gate=gate)
+            out["timing"] = timing.to_dict()
+            out["skipped"] = False
+            out["actual_exchange_writes"] = writes
+            return out
         cancel_plan = plan_open_hedge_cancels(
             session_doc=session_doc,
             open_orders=book_rows,

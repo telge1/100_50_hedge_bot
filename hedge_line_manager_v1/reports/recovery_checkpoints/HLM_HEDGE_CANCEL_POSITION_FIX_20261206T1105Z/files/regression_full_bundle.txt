@@ -1,0 +1,31 @@
+=== HLM regression bundle: hedge_cancel_position_fix ===
+ROOT=/home/telgenbuescher/projects/spread_recovery_hedge_short_dev
+HEAD=d337ae4316c66c502ee47978e369f4c841d19326
+DATE=2026-12-06T10:54Z
+ENV: unset HLM_HEDGE_EXECUTION_ENABLED HLM_PARTIAL_TP_NATIVE_AMEND HLM_CLOSE_REST_* HLM_REHEDGE_*
+HLM_AUDIT_READ_ONLY=1 HLM_FORBID_LIVE_EXCHANGE_WRITES=1
+---
+........................................................................ [ 31%]
+........................................................................ [ 63%]
+........................................................................ [ 94%]
+............                                                             [100%]
+=============================== warnings summary ===============================
+research_charts/tests/test_hlm_p1hegf_entry_cancel_lifecycle_v1.py:425
+  /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/tests/test_hlm_p1hegf_entry_cancel_lifecycle_v1.py:425: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(180)
+
+research_charts/tests/test_hlm_prepared_line_price_sync_v1.py:97
+  /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/tests/test_hlm_prepared_line_price_sync_v1.py:97: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(240)
+
+research_charts/tests/test_hlm_cols_v1_simple_verification_v1.py:17
+  /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/tests/test_hlm_cols_v1_simple_verification_v1.py:17: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(240)
+
+research_charts/tests/test_hlm_simple_trading_panel_v1.py:17
+  /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/tests/test_hlm_simple_trading_panel_v1.py:17: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(240)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+228 passed, 8 deselected, 4 warnings in 13.16s
+exit_code=0

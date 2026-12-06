@@ -278,6 +278,11 @@ def compute_preview_blockers(preview: dict[str, Any]) -> dict[str, Any]:
             exchange_blockers.append("INSUFFICIENT_MARGIN_ESTIMATE")
 
     lines = list(preview.get("action_lines") or [])
+    from .hlm_hedge_trigger_ladder_v1 import long_hedge_trigger_ladder_blockers
+
+    for blk in long_hedge_trigger_ladder_blockers(preview):
+        if blk not in exchange_blockers:
+            exchange_blockers.append(blk)
     close25 = [ln for ln in lines if str(ln.get("hedge_action") or "") == "hedge_close_25"]
     if len(close25) > 1 and not any(bool(ln.get("hlm_repeat_pair")) for ln in close25[1:]):
         exchange_blockers.append("F0F_REPEAT_PAIR_REQUIRED")

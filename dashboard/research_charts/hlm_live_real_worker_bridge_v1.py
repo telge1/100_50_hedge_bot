@@ -110,6 +110,8 @@ def process_real_worker_tick(
     open_orders: list[dict[str, Any]] | None = None,
     hedge_dispatch_only: bool = False,
     confirmed_long_qty: Decimal | None = None,
+    worker_position_long_qty: Decimal | None = None,
+    worker_position_short_qty: Decimal | None = None,
 ) -> dict[str, Any]:
     """Drain WS queue → worker → accounting → dynamic exits (when armed)."""
     if observe_only is None:
@@ -212,16 +214,27 @@ def process_real_worker_tick(
         if executor is not None:
             sess.executor = executor
         fresh_positions_fn = None
-        if confirmed_long_qty is not None and confirmed_long_qty > 0:
+        _long_hint = (
+            confirmed_long_qty
+            if confirmed_long_qty is not None and confirmed_long_qty > 0
+            else (
+                worker_position_long_qty
+                if worker_position_long_qty is not None and worker_position_long_qty > 0
+                else None
+            )
+        )
+        _short_hint = worker_position_short_qty if worker_position_short_qty is not None else Decimal("0")
+        if _long_hint is not None and _long_hint > 0:
+            _src = "promoted_long_qty_probe" if confirmed_long_qty and confirmed_long_qty > 0 else "worker_position_probe"
 
-            def _fresh_positions_from_promotion(**kwargs: Any) -> dict[str, str]:
+            def _fresh_positions_from_hint(**kwargs: Any) -> dict[str, str]:
                 return {
-                    "long_qty": format(confirmed_long_qty, "f"),
-                    "short_qty": "0",
-                    "source": "promoted_long_qty_probe",
+                    "long_qty": format(_long_hint, "f"),
+                    "short_qty": format(_short_hint, "f"),
+                    "source": _src,
                 }
 
-            fresh_positions_fn = _fresh_positions_from_promotion
+            fresh_positions_fn = _fresh_positions_from_hint
         if run_p1hfg and gate_on:
             from .hlm_hedge_execution_v1 import process_p1hfg_tick
 

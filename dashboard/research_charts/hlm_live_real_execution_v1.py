@@ -432,6 +432,9 @@ class HlmLiveRealExecutor:
             err = exchange_error_from_result(result)
             out["exchange_error"] = err or {"message": "exchange_trigger_amend_failed"}
             out["needs_reconcile"] = True
+            if int(result.ret_code or 0) == 110001:
+                out["reason"] = "order_not_exists_or_terminal"
+                out["chart_rollback"] = True
             return out
         from .hlm_live_hedge_trigger_amend_confirm_v1 import confirm_hedge_conditional_trigger_amend
 

@@ -83,9 +83,13 @@ def execute_hedge_native_trigger_amend(
         writes = int(amend_out.get("actual_exchange_writes") or 0)
         if not amend_out.get("ok") or writes <= 0:
             rev = old_tr
+            reason = str(amend_out.get("reason") or "")
+            if not reason and isinstance(amend_out.get("exchange_error"), dict):
+                reason = str(amend_out["exchange_error"].get("message") or "")
             return {
                 **amend_out,
                 "adapter": "native_trigger_amend",
+                "reason": reason or amend_out.get("error") or "hedge_trigger_amend_failed",
                 "chart_rollback": True,
                 "revert_price": rev,
                 "needs_reconcile": bool(amend_out.get("needs_reconcile", True)),

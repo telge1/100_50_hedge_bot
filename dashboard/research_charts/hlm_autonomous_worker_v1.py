@@ -403,6 +403,7 @@ def reconcile_owned_session(
 
                 worker_open_snap = fetch_worker_open_orders(sym, executor)
                 confirmed_long = long_qty if priority_ws and promoted_long_qty > 0 else None
+                worker_long_hint = long_qty if long_qty > 0 and confirmed_long is None else None
                 try:
                     tick = process_real_worker_tick(
                         symbol=sym,
@@ -413,6 +414,7 @@ def reconcile_owned_session(
                         open_orders=worker_open_snap.as_list() if worker_open_snap.ok else None,
                         hedge_dispatch_only=run_priority_hedge_only,
                         confirmed_long_qty=confirmed_long,
+                        worker_position_long_qty=worker_long_hint,
                     )
                 except Exception as exc:
                     from .hlm_worker_execution_fault_v1 import record_worker_execution_fault
