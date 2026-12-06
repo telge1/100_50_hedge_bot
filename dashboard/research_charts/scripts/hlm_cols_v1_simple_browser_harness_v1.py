@@ -186,7 +186,7 @@ def main() -> None:
     from fastapi import Body, FastAPI, Query
     from fastapi.staticfiles import StaticFiles
     from research_charts.hlm_instrument_precision_v1 import clear_instrument_cache_for_tests, prime_instrument_cache
-    from research_charts.hlm_live_service_v1 import live_drag, live_get, live_prepare, live_real_hedge_stop_amend
+    from research_charts.hlm_live_service_v1 import live_drag, live_get, live_prepare, live_real_hedge_stop_amend, live_safe_reset_setup
     from research_charts.workspace_session import get_workspace, reset_workspace_for_tests
 
     ud = paths["ud"]
@@ -203,6 +203,20 @@ def main() -> None:
         setup = os.environ.get("HLM_E2E_REGISTRY_SETUP", "hlm-dogeusdt-cols-v1-e2e").strip()
         reg_path.write_text(json.dumps({"DOGEUSDT": setup}), encoding="utf-8")
     reset_workspace_for_tests()
+    if os.environ.get("HLM_E2E_SAFE_RESET", "").strip() == "1":
+        import research_charts.hlm_safe_reset_setup_v1 as _safe_reset_mod
+
+        def _e2e_flat_gate(**_kwargs: Any) -> dict[str, Any]:
+            return {
+                "ok": True,
+                "blockers": [],
+                "long_size": "0",
+                "short_size": "0",
+                "open_orders_count": 0,
+                "actual_exchange_writes": 0,
+            }
+
+        _safe_reset_mod.assess_safe_reset_flat_gate = _e2e_flat_gate  # type: ignore[assignment]
     drag_events: list[dict[str, Any]] = []
     drag_handler_results: list[dict[str, Any]] = []
 
@@ -308,6 +322,11 @@ def main() -> None:
         from research_charts.hlm_live_service_v1 import live_preview_sync
 
         return live_preview_sync(body, session=ws)
+
+    @app.post("/api/research/hlm/live/preview/safe-reset-setup")
+    async def preview_safe_reset(body: dict = Body(default_factory=dict)):
+        ws = get_workspace()
+        return live_safe_reset_setup(ws, body)
 
     @app.post("/api/research/hlm/live/real/hedge/stop/amend")
     async def hedge_stop_amend_route(body: dict = Body(default_factory=dict)):

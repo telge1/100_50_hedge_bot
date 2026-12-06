@@ -2316,6 +2316,58 @@
       await refreshLivePreview(sym, { finalize: "full" });
     });
   }
+    const safeReset = $("hlmSafeResetSetupBtn");
+    if (safeReset) {
+      safeReset.addEventListener("click", async function () {
+        const sym = focusSymbol();
+        const msg =
+          "RESET SETUP — bereinigt HLM Prepared-Daten für " +
+          sym +
+          ".\n\n" +
+          "• Hedge-Action-Linien werden archiviert und vom Chart entfernt\n" +
+          "• LIVE-Preview wird verworfen\n" +
+          "• SIM pending_entry wird zurückgesetzt\n" +
+          "• Long-Menge, Entry-Typ und Close-Rest-Offset bleiben in der Trading-Box\n" +
+          "• Keine alten Triggerpreise\n\n" +
+          "Nur bei bestätigtem Exchange-Flat. Fortfahren?";
+        if (!window.confirm(msg)) return;
+        const payload = {
+          symbol: sym,
+          confirm: true,
+          planned_long_qty: $("hlmTradeQty") && $("hlmTradeQty").value,
+          entry_type: $("hlmTradeEntryType") && $("hlmTradeEntryType").value,
+          close_rest_offset_pct: $("hlmCloseRestOffsetPct") && $("hlmCloseRestOffsetPct").value,
+        };
+        const body = await sendJson("/api/research/hlm/live/preview/safe-reset-setup", "POST", payload);
+        if (body.ok === false) {
+          reportHlmFailure("RESET SETUP", body, body.http_status);
+          return;
+        }
+        const prefs = body.preserved_preferences || {};
+        if (prefs.planned_long_qty && $("hlmTradeQty")) $("hlmTradeQty").value = prefs.planned_long_qty;
+        if (prefs.entry_type && $("hlmTradeEntryType")) $("hlmTradeEntryType").value = prefs.entry_type;
+        if (prefs.close_rest_offset_pct && $("hlmCloseRestOffsetPct")) {
+          $("hlmCloseRestOffsetPct").value = prefs.close_rest_offset_pct;
+        }
+        if ($("hlmTradeLimitPrice")) $("hlmTradeLimitPrice").value = "";
+        window.__HLM_LIVE_PREVIEW_ACTIVE = false;
+        window.__HLM_LIVE_LAST_PREVIEW = null;
+        window.__HLM_LIVE_LAST_VALIDATION = { valid: false };
+        if (body.snapshot && typeof window.__researchApplyWorkspaceSnapshot === "function") {
+          window.__researchApplyWorkspaceSnapshot(body.snapshot);
+        } else if (typeof window.__researchRefreshOverlays === "function") {
+          await window.__researchRefreshOverlays(sym);
+        }
+        renderLivePreviewState({ validation: { valid: false } });
+        if (window.__researchSetStatus) {
+          window.__researchSetStatus(
+            "RESET SETUP OK — neue Linien zeichnen und zuweisen",
+            "ok"
+          );
+        }
+        await refreshLivePreview(sym, { finalize: "light" });
+      });
+    }
     if (prep) {
       prep.addEventListener("click", async function () {
         const sym = focusSymbol();

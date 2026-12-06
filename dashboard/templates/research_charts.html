@@ -343,6 +343,7 @@
                         <p id="hlmOpsBlockers" class="hlm-muted hlm-ops-blockers">—</p>
                         <div class="hlm-quick-grid hlm-trade-actions">
                             <button type="button" id="hlmLiveStartBtn" disabled title="Setup muss gültig sein">START REAL TRADING 🔒</button>
+                            <button type="button" id="hlmSafeResetSetupBtn" class="hlm-sim-danger" title="Flat-Check — altes Prepared-Setup bereinigen">RESET SETUP</button>
                             <button type="button" id="hlmRealCancelEntryBtn" class="hlm-sim-danger" hidden disabled>REAL Entry stornieren</button>
                         </div>
                     </section>
@@ -1003,8 +1004,8 @@
     <script src="{{ dp }}/static/js/research/mc_load_diag_v1.js?v=mc-load-p4i-v1"></script>
     <script src="{{ dp }}/static/js/research/research_orderbook_guard_v1.js?v=ob-guard-v1"></script>
     <script src="{{ dp }}/static/js/research/price_alert_chart.js?v=mc-alert-p2-v1"></script>
-    <script src="{{ dp }}/static/js/research/research_charts.js?v=hlm-canonical-setup-isolation-v1"></script>
-    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-canonical-setup-isolation-v1"></script>
+    <script src="{{ dp }}/static/js/research/research_charts.js?v=hlm-safe-reset-setup-v1"></script>
+    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-safe-reset-setup-v1"></script>
     <script src="{{ dp }}/static/js/dashboard.js"></script>
 </body>
 </html>

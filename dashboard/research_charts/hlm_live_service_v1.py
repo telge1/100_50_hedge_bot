@@ -414,6 +414,13 @@ def live_discard(body: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "discarded": deleted, "symbol": sym, "live_setup_id": sid}
 
 
+def live_safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
+    require_live_preview_enabled()
+    from .hlm_safe_reset_setup_v1 import safe_reset_setup
+
+    return safe_reset_setup(session, body)
+
+
 def live_drag(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     from .hlm_live_p6_real_gate_v1 import real_execution_armed
     from .hlm_live_real_session_v1 import HlmLiveRealSession, real_session_active

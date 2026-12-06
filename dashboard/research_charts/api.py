@@ -3450,6 +3450,22 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         except HlmLivePreviewDisabled as exc:
             return _error(403, "hlm_live_preview_disabled", str(exc))
 
+    @router.post("/api/research/hlm/live/preview/safe-reset-setup")
+    async def api_hlm_live_preview_safe_reset_setup(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_hedge_schema_v1 import HlmHedgeValidationError
+        from .hlm_live_gate_v1 import HlmLivePreviewDisabled
+        from .hlm_live_service_v1 import live_safe_reset_setup
+
+        try:
+            return live_safe_reset_setup(get_workspace(), body)
+        except HlmLivePreviewDisabled as exc:
+            return _error(403, "hlm_live_preview_disabled", str(exc))
+        except HlmHedgeValidationError as exc:
+            return _error(400, "hlm_safe_reset_blocked", str(exc))
+
     @router.post("/api/research/hlm/live/preview/drag")
     async def api_hlm_live_preview_drag(
         user: dict = Depends(require_auth),
