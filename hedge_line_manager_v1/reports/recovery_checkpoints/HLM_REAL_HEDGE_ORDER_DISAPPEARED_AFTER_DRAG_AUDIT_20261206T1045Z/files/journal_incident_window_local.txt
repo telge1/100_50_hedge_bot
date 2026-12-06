@@ -1,0 +1,7 @@
+Dec 06 11:35:52 server-telgenbuescher dashboard-user[3046598]: INFO:     197.186.6.76:0 - "POST /api/research/hlm/live/preview/drag HTTP/1.1" 400 Bad Request
+Dec 06 11:36:43 server-telgenbuescher dashboard-user[3046598]: 2026-12-06 11:36:43,601 - fixed_cycle_hedge_bot.order_manager - WARNING - Bybit POST /v5/order/cancel returned 110001 order not exists or too late to cancel
+Dec 06 11:36:44 server-telgenbuescher dashboard-user[3046598]: 2026-12-06 11:36:44,104 - fixed_cycle_hedge_bot.order_manager - WARNING - Bybit POST /v5/order/amend returned 110001 order not exists or too late to replace
+Dec 06 11:36:58 server-telgenbuescher dashboard-user[3046598]: 2026-12-06 11:36:58,564 - fixed_cycle_hedge_bot.order_manager - WARNING - Bybit POST /v5/order/cancel returned 110001 order not exists or too late to cancel
+Dec 06 11:37:12 server-telgenbuescher dashboard-user[3046598]: 2026-12-06 11:37:12,754 - fixed_cycle_hedge_bot.order_manager - WARNING - Bybit POST /v5/order/cancel returned 110001 order not exists or too late to cancel
+Dec 06 11:37:13 server-telgenbuescher dashboard-user[3046598]: 2026-12-06 11:37:13,271 - fixed_cycle_hedge_bot.order_manager - WARNING - Bybit POST /v5/order/amend returned 110001 order not exists or too late to replace
+Dec 06 11:37:27 server-telgenbuescher dashboard-user[3046598]: 2026-12-06 11:37:27,966 - fixed_cycle_hedge_bot.order_manager - WARNING - Bybit POST /v5/order/cancel returned 110001 order not exists or too late to cancel

@@ -1,0 +1,20 @@
+{
+  "symbol": "DOGEUSDT",
+  "last_price": "0.04668",
+  "long_size": 0,
+  "short_size": 0,
+  "open_orders_count": 0,
+  "real_session_active_disk": false,
+  "entry_submit_status": "ENTRY_POSITION_FLAT_RECONCILED",
+  "order_map": {},
+  "flat_snapshot": {
+    "ok": true,
+    "long_qty": 0.0,
+    "short_qty": 0.0,
+    "open_orders_total": 0,
+    "setup_open_orders": 0,
+    "entry_open_matches": 0,
+    "setup_order_links": [],
+    "order_writes_disabled": true
+  }
+}
