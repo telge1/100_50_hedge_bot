@@ -1,0 +1,2 @@
+    <script src="{{ dp }}/static/js/research/research_charts.js?v=hlm-final-preview-sync-v1"></script>
+    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-final-preview-sync-v1"></script>
