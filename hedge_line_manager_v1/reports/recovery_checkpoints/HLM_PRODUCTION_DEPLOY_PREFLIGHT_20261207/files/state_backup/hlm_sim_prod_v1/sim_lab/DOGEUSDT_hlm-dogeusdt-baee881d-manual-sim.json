@@ -1,0 +1,26 @@
+{
+  "simulation_mode": "MANUAL_LAB",
+  "data_source": "SIMULATION",
+  "order_execution_disabled": true,
+  "hedge_setup_id": "hlm-dogeusdt-baee881d",
+  "sim_setup_id": "hlm-dogeusdt-baee881d-manual-sim",
+  "symbol": "DOGEUSDT",
+  "mark_price": null,
+  "pending_entry": {
+    "order_type": "Limit",
+    "qty": "500",
+    "limit_price": "0.05",
+    "assumed_fill_price": "0.05",
+    "input_price": "0.05000",
+    "price_normalized": true,
+    "estimated_notional": "25.00000000",
+    "estimated_fee": "0.01375000",
+    "fee_note": "estimate (taker 0.00055)",
+    "status": "PREPARED_SIM"
+  },
+  "fills": [],
+  "order_intent_log": [],
+  "history": [],
+  "line_fills": {},
+  "updated_at": "2026-12-07T07:56:41Z"
+}

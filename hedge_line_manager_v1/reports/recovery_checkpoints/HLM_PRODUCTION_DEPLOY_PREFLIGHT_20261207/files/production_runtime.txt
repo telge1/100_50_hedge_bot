@@ -1,0 +1,4 @@
+disk_head=a5e2507f50d131c2b7ae95bbd656482fd4c85727
+disk_branch=feature/hlm-state-machine-p6
+mainpid=3285076
+active_enter=Mon 2026-12-07 08:45:39 CET

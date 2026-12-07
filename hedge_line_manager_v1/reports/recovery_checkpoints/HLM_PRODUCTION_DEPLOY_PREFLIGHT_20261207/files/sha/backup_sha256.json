@@ -1,0 +1,274 @@
+{
+  "files": [
+    {
+      "path": "drawings.json",
+      "sha256": "1642cbc0fce03984a073e441f42f71180030e2718f26b61fd3457629b5ebfcbe",
+      "bytes": 26648
+    },
+    {
+      "path": "hlm_exit_levels.json",
+      "sha256": "4e55a86cb903a1cdad25fb796cf0bea2fb336e935dae84eb156350ecb765a14c",
+      "bytes": 1146
+    },
+    {
+      "path": "hlm_live_preview_v1/DOGEUSDT_hlm-dogeusdt-baee881d-live_preview.json",
+      "sha256": "e5bbd5b1bc10fd6a7351f0a1be8551d88259ccd8cebb5dcf106de739c5e9f62e",
+      "bytes": 14050
+    },
+    {
+      "path": "hlm_live_real_exec_v1/DOGEUSDT_hlm-dogeusdt-621beba0-live_real_exec.json",
+      "sha256": "78e641ab183ba79d0f1e5a8dfe1a841ceaf64dbc2e52b13683ad39410981445a",
+      "bytes": 538
+    },
+    {
+      "path": "hlm_live_real_exec_v1/DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json",
+      "sha256": "643067b2c32efc89d52c8cf074f7f2d3c2d486e3764e5ddf5e0b18e2a25678bf",
+      "bytes": 18597
+    },
+    {
+      "path": "hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json.20261204T084226Z",
+      "sha256": "8f425841ad044a057945bd41b5d4459b64937286a7d8fbc3af246c880830c5c2",
+      "bytes": 2114
+    },
+    {
+      "path": "hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json.20261204T125249Z",
+      "sha256": "4dc024409a3fb4bf1decccc2c634dd14d54ad768c1e5fe4ecc0cee7163d4260f",
+      "bytes": 4342
+    },
+    {
+      "path": "hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json.20261204T125334Z",
+      "sha256": "e261ac3be4f88f28ee6ee1f382e3f7006eaf7a0ee97c1f24482d8cb0eb593ba1",
+      "bytes": 4770
+    },
+    {
+      "path": "hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json.20261204T125435Z",
+      "sha256": "cf5496e1cf77e19f246341b0e9e014ce22803fc74938313d996f71e2d7583232",
+      "bytes": 5198
+    },
+    {
+      "path": "hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json.20261204T125651Z",
+      "sha256": "a8f465b72d70b7243b1acde3ac92e4d333171d7519b7f2c1c64cdea3cfe18565",
+      "bytes": 5490
+    },
+    {
+      "path": "hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json.20261204T132152Z",
+      "sha256": "adac863eb4987a4f081924c9936a67d93a8909018e5721024236f7f5f6edf158",
+      "bytes": 6333
+    },
+    {
+      "path": "hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json.20261204T144244Z",
+      "sha256": "b94703f0a583331251be681d9cc1d0b9db72788f552e3a6ae62c2b63f9b1807d",
+      "bytes": 7058
+    },
+    {
+      "path": "hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json.20261204T153026Z",
+      "sha256": "1eccd8d495de0deb403cc0bd43cd13f1b181dcdc86dfbad03f5a94d38202cf20",
+      "bytes": 7807
+    },
+    {
+      "path": "hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json.20261204T160200Z",
+      "sha256": "11a1bab25b35113574d1b253a20d54065131c164fa40f4e8d2aaa28fbdac538c",
+      "bytes": 8198
+    },
+    {
+      "path": "hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json.20261204T181834Z",
+      "sha256": "46a05de07a4c3d7a0c89a1bf851a594f0606d89f45b75f1fc1707ae5da774d02",
+      "bytes": 15288
+    },
+    {
+      "path": "hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json.20261205T072512Z",
+      "sha256": "fb1912958bd477d04f6b4aa3d2d100c1234189214e0d869e3ef1bb3b58282623",
+      "bytes": 15995
+    },
+    {
+      "path": "hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json.20261205T075057Z",
+      "sha256": "5d8f3fafbee522039fc3d5f5a0174ef4602776c3356345b7bbd847acefc7d31b",
+      "bytes": 16610
+    },
+    {
+      "path": "hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json.20261205T095929Z",
+      "sha256": "878d2acb795f1c190f67c802dfe83924774cbed64b152b92b33664276232578e",
+      "bytes": 16959
+    },
+    {
+      "path": "hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json.20261205T104809Z",
+      "sha256": "b3de05ca8ed0d0357218422aaa8c116172846dca4569123796f195adde821fad",
+      "bytes": 16821
+    },
+    {
+      "path": "hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json.20261205T124030Z",
+      "sha256": "a0a9b8e8c3a75cf825a4568ca70e3e2fad4d821fe935f057a19b9652226dbc3a",
+      "bytes": 18006
+    },
+    {
+      "path": "hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json.20261206T103741Z",
+      "sha256": "93b467dbb6fc2f8b1bbfac206f38353049798d30c337ebf1fc818de986d2a584",
+      "bytes": 18414
+    },
+    {
+      "path": "hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json.20261207T075915Z",
+      "sha256": "6f2aef5f6ffdc4b9f863a72d451017b4fed1ec6881dfaf2ea67fe62054ba5a62",
+      "bytes": 18729
+    },
+    {
+      "path": "hlm_live_real_exec_v1/backups/pre_p1ga_orphan_recover_DOGEUSDT_hlm-dogeusdt-621beba0-live_real_exec.json.2026-12-03T190105Z",
+      "sha256": "5d5b4641ff5a1f56ba1c06a088d452df0157187784b4c582c9281c51072cfd9e",
+      "bytes": 339
+    },
+    {
+      "path": "hlm_live_real_exec_v1/backups/pre_p1gd_orphan_entry_DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json.20261203T193233Z",
+      "sha256": "517726d26ccef14e90a05c92018ce03bc850820ca4e9f8cccc3852370f31180a",
+      "bytes": 752
+    },
+    {
+      "path": "hlm_live_real_exec_v1/backups/pre_p1ha_terminal_entry_DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json.20261204T072140Z",
+      "sha256": "d46cc7f4c2ca9de826be09a197d54bde4742e08b5e08b0e6d2bbec6c39bbb308",
+      "bytes": 1124
+    },
+    {
+      "path": "hlm_live_real_exec_v1/backups/pre_p1ha_terminal_entry_DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json.20261204T080925Z",
+      "sha256": "3f336ff1608b34eb2790e479ce00e3bf97f187010de485e965e5544cc8b27bb9",
+      "bytes": 1745
+    },
+    {
+      "path": "hlm_live_real_exec_v1/backups/pre_p1ha_terminal_entry_DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json.20261204T094020Z",
+      "sha256": "86d15749400e6d364926bea8e33e052c9a077b48401c4976ce7d6f139aa8c501",
+      "bytes": 2595
+    },
+    {
+      "path": "hlm_live_real_exec_v1/backups/pre_p1ha_terminal_entry_DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json.20261204T101138Z",
+      "sha256": "224c23b8dd1b466b8002b866d99c81cb138cdbf033c9703bfc10b10bd894933f",
+      "bytes": 2846
+    },
+    {
+      "path": "hlm_live_real_exec_v1/backups/pre_p1ha_terminal_entry_DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json.20261204T102845Z",
+      "sha256": "44af1dc54db2b5684fda3c57d1b6de27d35519e0b4f48760ca7e765676714b4c",
+      "bytes": 3182
+    },
+    {
+      "path": "hlm_live_real_exec_v1/backups/pre_recover_DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json.2026-12-03T115655Z",
+      "sha256": "1456c1b5a3769bface7a4cf7c0399697936205aecd4c5a239f9b62e832a2437a",
+      "bytes": 554
+    },
+    {
+      "path": "hlm_live_real_exec_v1/hlm_active_live_symbols.json",
+      "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "bytes": 2
+    },
+    {
+      "path": "hlm_sim_prod_v1/hlm_exit_levels.json",
+      "sha256": "01685076d12d79e711da9de9eab26793e66a94e7201687d73ba6b4e437fe7627",
+      "bytes": 760
+    },
+    {
+      "path": "hlm_sim_prod_v1/hlm_panel_state.json",
+      "sha256": "42f2f5e6f2f9b1d1596295dc84422714b6c9821ff128440ffc763e77073aaadd",
+      "bytes": 105
+    },
+    {
+      "path": "hlm_sim_prod_v1/hlm_symbol_setups.json",
+      "sha256": "26e76a07354748d63f762e004e5c14d7c36ab3863d499f7120fe4fab5ebe260f",
+      "bytes": 189
+    },
+    {
+      "path": "hlm_sim_prod_v1/sim_lab/DOGEUSDT_hlm-dogeusdt-baee881d-manual-sim.json",
+      "sha256": "8ad28212f9367628863d8628826e2ac4d465ca84781d38760be6ec5370b50d3d",
+      "bytes": 708
+    },
+    {
+      "path": "hlm_symbol_setups.json",
+      "sha256": "0c969e90693d33fdc08846b8f088ad95cd86991f00bc1525b4718dad846ce7dc",
+      "bytes": 33
+    },
+    {
+      "path": "hlm_worker/status.json",
+      "sha256": "96ae8e2c59edc54f55051035c590e0c42ffad94f7d8be803b8d0d3efd71933bd",
+      "bytes": 3899
+    },
+    {
+      "path": "indicator_settings.json",
+      "sha256": "1705c30ff61d0053ebd61ad7f9bf770d3fb59f9c7ebf95b8424cbe3668fafabc",
+      "bytes": 2143
+    },
+    {
+      "path": "pool_config_inventory.txt",
+      "sha256": "880ca4f2e3abb9385d48605e99b3f59e4ccd76c41356287439c2e2ee22116efe",
+      "bytes": 318
+    },
+    {
+      "path": "systemd_dropins/dashboard.service",
+      "sha256": "00611346fe54d1e406d61f5691bfcc5122c6bd41ca037684a07d6489a8587552",
+      "bytes": 1407
+    },
+    {
+      "path": "systemd_dropins/hlm-close-rest-native-amend.conf",
+      "sha256": "06820f02b8763cdae76cfe810b95aaf0ec7cea7aaee23e0d73d45fca10bb8dea",
+      "bytes": 195
+    },
+    {
+      "path": "systemd_dropins/hlm-cols-v1-native-hedge-amend.conf",
+      "sha256": "9197c37e2ec85f4a595a0a1c2712661fe4926ac33f29be35835fe8b971ff0c16",
+      "bytes": 142
+    },
+    {
+      "path": "systemd_dropins/hlm-dynamic-rehedge.conf",
+      "sha256": "cc4d1175a09d077ade0aff0ce8e19935993e447a81efa89f239d0c5e0e261767",
+      "bytes": 188
+    },
+    {
+      "path": "systemd_dropins/hlm-live-p12-real-ready.conf",
+      "sha256": "318b7efdfcc8f009addcaaa566b8efc7374e53561f9cae488905a60d17e30686",
+      "bytes": 153
+    },
+    {
+      "path": "systemd_dropins/hlm-live-p7-production.conf",
+      "sha256": "3a5521304bce9770e7745810fe0ee8f50d4ef65b8e718d8f9cfccc404db13b8c",
+      "bytes": 182
+    },
+    {
+      "path": "systemd_dropins/hlm-p1hfb-autonomous-observe-only.conf",
+      "sha256": "e580acab54987f2ec9bf392a9e60d7ed61eb964c0408e13844d6967e65561353",
+      "bytes": 167
+    },
+    {
+      "path": "systemd_dropins/hlm-p1hfl-real-initial-hedge-execution.conf",
+      "sha256": "298f726d8f1d68dd92f44beceecdf88197a1f0d33fe7d2f9d69d67feb620f4b5",
+      "bytes": 239
+    },
+    {
+      "path": "systemd_dropins/hlm-partial-tp-native-amend.conf",
+      "sha256": "6eb9fcf514ff15dbbc8598f81874c81172b0fb5ff531de5f3e4a6d451cfdcc38",
+      "bytes": 142
+    },
+    {
+      "path": "systemd_dropins/mc4l-c-compact-batch.conf",
+      "sha256": "60315ff51055d5413dfea799de43256c5ba25fdbe69cf0d5fcdd43ea585803af",
+      "bytes": 117
+    },
+    {
+      "path": "systemd_dropins/mc4o-2-pane-gzip.conf",
+      "sha256": "1e2d944e48436c0e35757f9db7395ddd75f1ff8101e08b2cb32a104ee8725571",
+      "bytes": 50
+    },
+    {
+      "path": "systemd_dropins/mc4r-c2-prefill-reuse.conf",
+      "sha256": "3289ed2b5a154b06cf0b4fd390c06d2b63098fce1b7811e60f9dce5fec13f833",
+      "bytes": 149
+    },
+    {
+      "path": "systemd_dropins/mc4s-c2-low-copy.conf",
+      "sha256": "5be7a34a8bf19a1e7bda4a5b853c1a7b4c76214c766a153020446bed98052056",
+      "bytes": 63
+    },
+    {
+      "path": "systemd_dropins/mc5j-direct-lookup.conf",
+      "sha256": "f840f9d46bc6e5aade1752c5428386a681222b3df278355cf54191b35fbbef0c",
+      "bytes": 139
+    },
+    {
+      "path": "systemd_dropins/ob-live-03-on-demand.conf",
+      "sha256": "34e2757066da1aa51f37d59ec425c932cdf35085a554c4226fc5fe682984917c",
+      "bytes": 255
+    }
+  ]
+}

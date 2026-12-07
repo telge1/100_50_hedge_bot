@@ -1,0 +1,8 @@
+./source_inventory.json
+./scanner_config.json
+./research/doge_live_p8_probe_results_v1.json
+./research/doge_live_p12_backend_window_probe_v1.json
+./configs/long_v3_trend_continuation_research_v1.yaml
+./configs/pilot_bt_d21_pool_first_24h.yaml
+./configs/pilot_bt_d26_entry_offset_0p1_24h.yaml
+./configs/backtester.yaml

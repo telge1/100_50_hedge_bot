@@ -1,0 +1,165 @@
+{
+  "real_sessions": [],
+  "preview_setups": [
+    {
+      "path": "research_charts/user_data/hlm_live_preview_v1/DOGEUSDT_hlm-dogeusdt-baee881d-live_preview.json",
+      "live_setup_id": "hlm-dogeusdt-baee881d-live",
+      "real_session_active": false,
+      "pending_entry": false
+    }
+  ],
+  "pending_intents": [],
+  "unknown_flags": [],
+  "worker_status": {
+    "worker_online": true,
+    "pid": null,
+    "started_at": null,
+    "heartbeat_at": "2026-12-07T16:50:42Z",
+    "order_execution_disabled": true,
+    "ws": {
+      "connected": true,
+      "authenticated": true,
+      "subscriptions": {
+        "execution.fast.linear": true,
+        "execution.linear": true,
+        "position.linear": true,
+        "order.linear": true
+      },
+      "last_event_at": "2026-12-07T07:59:07Z",
+      "reconnect_count": 0,
+      "queue_depth": 4
+    },
+    "streams": {
+      "fast_execution": "online",
+      "full_execution": "online",
+      "position": "online",
+      "order": "online"
+    },
+    "last_reconciliation_at": null,
+    "setup_state": {
+      "hlm-dogeusdt-baee881d-live": {
+        "execution_fault": null,
+        "hlm_execution_status": "OK"
+      },
+      "hlm-dogeusdt-t-live": {
+        "execution_fault": null,
+        "hlm_execution_status": "OK"
+      }
+    },
+    "accounting_state": {},
+    "quarantine_count": 0,
+    "verification": {
+      "ws_connection": "WS_CONNECTION_VERIFIED",
+      "ws_subscription": "WS_SUBSCRIPTION_VERIFIED",
+      "local_event_processing": "LOCAL_EVENT_PROCESSING_VERIFIED",
+      "live_fill_processing": "LIVE_FILL_PROCESSING_PENDING"
+    },
+    "autonomous_worker": {
+      "running": true,
+      "started_at": "2026-12-07T07:45:40Z",
+      "observe_only": true,
+      "mode": "dashboard_singleton",
+      "stopped_at": "2026-12-07T07:45:39Z",
+      "ws_connected": false,
+      "last_reconcile_at": "2026-12-07T16:26:03Z",
+      "pending_sessions": 0,
+      "active_sessions": 0,
+      "queue_depth": 0,
+      "wake_queue_depth": 0,
+      "quarantine_count": 0,
+      "execution_armed": false,
+      "last_execution_wake_count": 0,
+      "last_ws_recv_at": "2026-12-07T07:59:07Z"
+    },
+    "ws_execution_telemetry": {
+      "counters": {
+        "ws_messages_received": 18,
+        "parser_rejected": 12,
+        "worker_wake_events": 16,
+        "reconcile_deferred": 1,
+        "reconcile_deferred:setup_lock_busy": 1,
+        "execution_fast_messages_received": 2,
+        "execution_messages_received": 4,
+        "parsed_executions": 20,
+        "parsed_fast_executions": 10,
+        "matched_hlm_entries": 1,
+        "worker_wake_ws_hint": 1,
+        "duplicate_executions": 10,
+        "promotion_events": 1,
+        "promotion_via:ws_hint": 1,
+        "unmatched_executions": 4,
+        "unmatched_reason:not_entry_buy_side": 4,
+        "unmatched_reason:missing_order_link_id": 1,
+        "promotion_via:rest_fallback": 1
+      },
+      "reject_samples": [
+        {
+          "reason": "unknown_topic_or_shape",
+          "topic": "order.linear",
+          "order_id": ""
+        },
+        {
+          "reason": "unknown_topic_or_shape",
+          "topic": "position.linear",
+          "order_id": ""
+        },
+        {
+          "reason": "unknown_topic_or_shape",
+          "topic": "order.linear",
+          "order_id": ""
+        },
+        {
+          "reason": "unknown_topic_or_shape",
+          "topic": "position.linear",
+          "order_id": ""
+        },
+        {
+          "reason": "unknown_topic_or_shape",
+          "topic": "order.linear",
+          "order_id": ""
+        },
+        {
+          "reason": "unknown_topic_or_shape",
+          "topic": "position.linear",
+          "order_id": ""
+        },
+        {
+          "reason": "unknown_topic_or_shape",
+          "topic": "order.linear",
+          "order_id": ""
+        },
+        {
+          "reason": "unknown_topic_or_shape",
+          "topic": "position.linear",
+          "order_id": ""
+        },
+        {
+          "reason": "unknown_topic_or_shape",
+          "topic": "order.linear",
+          "order_id": ""
+        },
+        {
+          "reason": "unknown_topic_or_shape",
+          "topic": "position.linear",
+          "order_id": ""
+        },
+        {
+          "reason": "unknown_topic_or_shape",
+          "topic": "order.linear",
+          "order_id": ""
+        },
+        {
+          "reason": "unknown_topic_or_shape",
+          "topic": "position.linear",
+          "order_id": ""
+        }
+      ]
+    },
+    "last_execution_fault": null,
+    "hlm_execution_status": "OK"
+  },
+  "symbol_setups": {
+    "DOGEUSDT": "hlm-doge-test"
+  },
+  "session_preflight_ok": true
+}

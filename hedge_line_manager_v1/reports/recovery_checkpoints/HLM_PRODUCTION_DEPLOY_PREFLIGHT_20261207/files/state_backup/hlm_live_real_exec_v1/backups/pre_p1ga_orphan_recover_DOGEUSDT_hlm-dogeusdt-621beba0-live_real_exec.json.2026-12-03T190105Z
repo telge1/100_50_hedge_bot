@@ -1,0 +1,13 @@
+{
+  "entry_cancelled": false,
+  "disabled_line_refs": [],
+  "setup_completed": false,
+  "deferred_disabled": false,
+  "symbol": "DOGEUSDT",
+  "live_setup_id": "hlm-dogeusdt-621beba0-live",
+  "order_map": {},
+  "real_session_active": true,
+  "updated_at": "2026-12-03T17:22:01Z",
+  "data_source": "HLM_LIVE_REAL",
+  "preview_revision": 1
+}

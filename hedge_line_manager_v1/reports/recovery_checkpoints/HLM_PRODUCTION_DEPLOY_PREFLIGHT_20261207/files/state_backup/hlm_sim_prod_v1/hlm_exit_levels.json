@@ -1,0 +1,28 @@
+{
+  "hlm-scalar-e2e": {
+    "hedge_setup_id": "hlm-scalar-e2e",
+    "symbol": "DOGEUSDT",
+    "long_tp_price": "0.062",
+    "short_sl_price": null,
+    "applied_revision": null,
+    "exit_status": "SIMULATION",
+    "selected_exit": null,
+    "initial_long_tp_price": "0.062",
+    "dynamic_exits_armed": false,
+    "setup_completed": false,
+    "deferred_disabled": false
+  },
+  "hlm-scalar-sync-e2e": {
+    "hedge_setup_id": "hlm-scalar-sync-e2e",
+    "symbol": "DOGEUSDT",
+    "long_tp_price": "0.062",
+    "short_sl_price": null,
+    "applied_revision": null,
+    "exit_status": "SIMULATION",
+    "selected_exit": null,
+    "initial_long_tp_price": "0.062",
+    "dynamic_exits_armed": false,
+    "setup_completed": false,
+    "deferred_disabled": false
+  }
+}

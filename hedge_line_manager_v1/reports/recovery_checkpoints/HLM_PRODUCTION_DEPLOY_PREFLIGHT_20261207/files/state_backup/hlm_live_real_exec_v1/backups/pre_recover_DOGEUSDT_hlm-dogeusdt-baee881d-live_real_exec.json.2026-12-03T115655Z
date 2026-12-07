@@ -1,0 +1,21 @@
+{
+  "entry_cancelled": false,
+  "disabled_line_refs": [],
+  "symbol": "DOGEUSDT",
+  "live_setup_id": "hlm-dogeusdt-baee881d-live",
+  "order_map": {
+    "live-entry": {
+      "order_id": "",
+      "order_link_id": "hlm-setup:hlm-dogeusdt-baee881d:hline-live-entry-g1"
+    }
+  },
+  "real_session_active": true,
+  "updated_at": "2026-12-03T11:56:26Z",
+  "data_source": "HLM_LIVE_REAL",
+  "preview_revision": 1,
+  "exit_legs": {},
+  "hedge_close_25_fill_confirmed": false,
+  "worker_last_tick": null,
+  "setup_completed": true,
+  "deferred_disabled": true
+}
