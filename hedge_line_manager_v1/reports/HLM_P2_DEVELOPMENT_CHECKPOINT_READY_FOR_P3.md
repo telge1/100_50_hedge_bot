@@ -35,4 +35,4 @@
 
 ## Commit SHA
 
-*(nach Commit aktualisieren)*
+**`3a7f472a`** — `feature/hlm-state-machine-p2`
