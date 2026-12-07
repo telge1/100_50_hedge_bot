@@ -210,21 +210,45 @@ def test_g_old_generation_exit_no_cancel(env):
 
 
 def test_h_rest_recovery_cancel(env):
+    from research_charts.hlm_long_exit_evidence_v1 import (
+        get_long_exit_evidence,
+        record_ws_long_entry_fill,
+        record_ws_long_exit_fill,
+    )
+
     setup = "hlm-dogeusdt-h"
     session = _session(setup)
     ex = MagicMock()
 
     def _recover(**_kw):
-        return {
-            "ok": True,
-            "exec_id": "rest-exit-1",
-            "exit_qty": "500",
-            "reference_long_qty": "500",
-            "observation_timestamp": 2_000_000.0,
-        }
+        record_ws_long_exit_fill(
+            symbol="DOGEUSDT",
+            live_setup_id=session["live_setup_id"],
+            trade_generation=1,
+            exec_id="rest-exit-1",
+            exit_qty=Decimal("500"),
+            long_qty_before=Decimal("500"),
+            observation_timestamp=2_000_000.0,
+        )
+        record_ws_long_entry_fill(
+            symbol="DOGEUSDT",
+            live_setup_id=session["live_setup_id"],
+            trade_generation=1,
+            exec_id="rest-entry-1",
+            entry_qty=Decimal("500"),
+            observation_timestamp=1_500_000.0,
+        )
+        ev = get_long_exit_evidence(
+            symbol="DOGEUSDT", live_setup_id=session["live_setup_id"], trade_generation=1
+        )
+        return {**(ev or {}), "ok": True}
 
     ex.recover_long_exit_evidence_for_hlm = _recover
-    ex.reconcile_positions.return_value = {"ok": True, "positions": {"ok": True, "long": [], "short": []}}
+    ex.reconcile_positions.return_value = {
+        "ok": True,
+        "positions": {"ok": True, "long": [], "short": []},
+        "positions_read": {"ok": True, "transport_status": "success", "observation_timestamp": 2_500_000.0},
+    }
     clear_long_exit_evidence_store()
     ex.cancel_setup_order.return_value = {
         "ok": True,

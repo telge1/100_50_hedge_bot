@@ -891,7 +891,33 @@ class BybitOrderManager:
         order_id: str | None = None,
         order_link_id: str | None = None,
         limit: int = 100,
+        start_time_ms: int | None = None,
+        cursor: str | None = None,
     ) -> list[Mapping[str, Any]] | None:
+        page = self.fetch_execution_list_result(
+            symbol=symbol,
+            category=category,
+            order_id=order_id,
+            order_link_id=order_link_id,
+            limit=limit,
+            start_time_ms=start_time_ms,
+            cursor=cursor,
+        )
+        if not page or not page.get("ok"):
+            return None
+        return list(page.get("list") or [])
+
+    def fetch_execution_list_result(
+        self,
+        symbol: str | None = None,
+        category: str = "linear",
+        *,
+        order_id: str | None = None,
+        order_link_id: str | None = None,
+        limit: int = 100,
+        start_time_ms: int | None = None,
+        cursor: str | None = None,
+    ) -> dict[str, Any] | None:
         params: dict[str, Any] = {"category": category, "limit": max(1, min(int(limit), 100))}
         if symbol:
             params["symbol"] = symbol.upper()
@@ -899,11 +925,20 @@ class BybitOrderManager:
             params["orderId"] = order_id
         if order_link_id:
             params["orderLinkId"] = order_link_id
+        if start_time_ms is not None:
+            params["startTime"] = int(start_time_ms)
+        if cursor:
+            params["cursor"] = cursor
         data = self._get("/v5/execution/list", params, raise_on_retryable=True)
         if not data:
             return None
         result = data.get("result") or {}
-        return result.get("list", []) or result.get("data", []) or []
+        rows = result.get("list", []) or result.get("data", []) or []
+        return {
+            "ok": True,
+            "list": list(rows),
+            "nextPageCursor": result.get("nextPageCursor") or result.get("cursor"),
+        }
 
     def fetch_order_history(
         self,

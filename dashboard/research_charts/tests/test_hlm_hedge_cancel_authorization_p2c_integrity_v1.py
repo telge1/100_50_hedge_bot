@@ -129,7 +129,9 @@ def test_integrity_rest_recovery_via_order_manager_fetch_execution_list(env):
     entry_link = session["order_map"]["live-entry"]["order_link_id"]
     close_link = compact_order_link_id(setup, "long-tp", generation=1)
     om = MagicMock()
-    om.fetch_execution_list.return_value = [
+    om.fetch_execution_list_result.return_value = {
+        "ok": True,
+        "list": [
         {
             "execId": "rest-ex-1",
             "execQty": "300",
@@ -146,8 +148,12 @@ def test_integrity_rest_recovery_via_order_manager_fetch_execution_list(env):
             "orderLinkId": close_link,
             "execTime": "2000000001000",
         },
+        ],
+        "nextPageCursor": None,
+    }
+    om.fetch_order_history.return_value = [
+        {"cumExecQty": "500", "orderLinkId": entry_link, "updatedTime": "1000000000000", "positionIdx": 1}
     ]
-    om.fetch_order_history.return_value = [{"cumExecQty": "500", "orderLinkId": entry_link}]
     raw = recover_long_exit_evidence_from_order_manager(
         om, symbol="DOGEUSDT", live_setup_id=sid, trade_generation=1, session_doc=session
     )
@@ -172,6 +178,7 @@ def test_integrity_f_hedge_short_buy_close_not_long_exit(env):
         _is_long_exit_execution(
             {"side": "Buy", "positionIdx": 2, "orderLinkId": close_link},
             setup_id=setup,
+            position_idx=2,
         )
         is False
     )
@@ -179,6 +186,7 @@ def test_integrity_f_hedge_short_buy_close_not_long_exit(env):
         _is_long_exit_execution(
             {"side": "Sell", "positionIdx": 1, "orderLinkId": compact_order_link_id(setup, "long-tp", generation=1)},
             setup_id=setup,
+            position_idx=1,
         )
         is True
     )

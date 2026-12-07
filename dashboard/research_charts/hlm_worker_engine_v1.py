@@ -213,7 +213,7 @@ class HlmWorkerEngine:
         )
         if status == "applied":
             from .hlm_execution_merge_v1 import raw_to_setup_fill
-            from .hlm_long_exit_evidence_v1 import record_ws_long_exit_fill
+            from .hlm_order_ownership_v1 import order_belongs_to_setup
             from .hlm_position_authority_integration_v1 import resolve_trade_generation_for_live_setup
 
             fill = raw_to_setup_fill(merged, hedge_setup_id=st.setup_id, action=action, data_source="WORKER_WS")
@@ -224,9 +224,36 @@ class HlmWorkerEngine:
                 self._publish_accounting(st)
                 side = str(merged.side or "").lower()
                 idx = int(merged.position_idx or 0)
-                if merged.qty and idx == 1:
+                exec_id = str(merged.exec_id or "").strip()
+                if merged.qty and idx == 1 and exec_id:
                     live_sid = st.setup_id if str(st.setup_id).endswith("-live") else f"{st.setup_id}-live"
-                    gen = resolve_trade_generation_for_live_setup(symbol=st.symbol, live_setup_id=live_sid)
+                    setup_base = st.setup_id.replace("-live", "")
+                    link = str(merged.order_link_id or "")
+                    session_gen = resolve_trade_generation_for_live_setup(
+                        symbol=st.symbol, live_setup_id=live_sid
+                    )
+                    import re
+
+                    link_gen = None
+                    if link:
+                        m = re.search(r":g(\d+)$", link, re.I)
+                        if m:
+                            try:
+                                link_gen = int(m.group(1))
+                            except ValueError:
+                                link_gen = None
+                        elif order_belongs_to_setup(link, setup_base):
+                            link_gen = 1
+                    if link and not order_belongs_to_setup(link, setup_base):
+                        gen = None
+                    elif link_gen is not None and session_gen is not None and str(link_gen) != str(session_gen):
+                        gen = None
+                    elif link_gen is not None:
+                        gen = link_gen
+                    else:
+                        gen = session_gen
+                    if gen is None:
+                        return status
                     obs_ts = None
                     if merged.exec_time:
                         try:

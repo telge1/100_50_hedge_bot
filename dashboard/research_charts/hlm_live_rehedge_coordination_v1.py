@@ -150,15 +150,17 @@ def process_rehedge_coordination_tick_v1(
             preview=preview,
             open_orders_snapshot_ok=open_orders is not None,
         )
-        position_authority = None
-        if isinstance(session_doc.get("position_authority"), dict):
-            position_authority = session_doc.get("position_authority")
-        if position_authority is None and executor is not None:
-            from .hlm_position_authority_integration_v1 import (
-                accounting_hint_from_values,
-                update_position_authority_from_reconcile,
-            )
+        from .hlm_hedge_cancel_authorization_v1 import position_authority_usable_for_cancel
+        from .hlm_position_authority_integration_v1 import (
+            accounting_hint_from_values,
+            update_position_authority_from_reconcile,
+        )
 
+        position_authority = (
+            session_doc.get("position_authority") if isinstance(session_doc.get("position_authority"), dict) else None
+        )
+        usable, _ = position_authority_usable_for_cancel(position_authority)
+        if not usable and executor is not None:
             try:
                 rec = executor.reconcile_positions(symbol=symbol.upper())
             except Exception:

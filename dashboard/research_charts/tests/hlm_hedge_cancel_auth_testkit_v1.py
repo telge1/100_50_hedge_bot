@@ -7,8 +7,20 @@ from typing import Any
 
 from research_charts.hlm_hedge_cancel_authorization_v1 import evaluate_opening_hedge_cancel_authorization
 from research_charts.hlm_hedge_open_cancel_v1 import plan_open_hedge_cancels
-from research_charts.hlm_long_exit_evidence_v1 import record_ws_long_exit_fill
+import time
+
+from research_charts.hlm_long_exit_evidence_v1 import record_ws_long_entry_fill, record_ws_long_exit_fill
 from research_charts.hlm_position_authority_v1 import ingest_rest_reconcile
+
+
+def with_positions_read_for_tests(reconcile: dict[str, Any]) -> dict[str, Any]:
+    if reconcile.get("positions_read"):
+        return reconcile
+    obs = float(time.time())
+    return {
+        **reconcile,
+        "positions_read": {"ok": True, "transport_status": "success", "observation_timestamp": obs},
+    }
 
 
 def seed_full_long_exit_evidence(
@@ -20,6 +32,14 @@ def seed_full_long_exit_evidence(
     exec_id: str = "test-long-exit-exec",
 ) -> dict[str, Any]:
     ref = Decimal(str(long_qty_before))
+    record_ws_long_entry_fill(
+        symbol=symbol.upper(),
+        live_setup_id=live_setup_id,
+        trade_generation=trade_generation,
+        exec_id=f"{exec_id}-entry",
+        entry_qty=ref,
+        observation_timestamp=time.time() - 10.0,
+    )
     return record_ws_long_exit_fill(
         symbol=symbol.upper(),
         live_setup_id=live_setup_id,
@@ -27,6 +47,7 @@ def seed_full_long_exit_evidence(
         exec_id=exec_id,
         exit_qty=ref,
         long_qty_before=ref,
+        observation_timestamp=time.time() - 5.0,
     )
 
 
@@ -44,12 +65,14 @@ def build_open_hedge_cancel_authorization(
 ) -> dict[str, Any] | None:
     sym = symbol.upper()
     gen = session_doc.get("trade_generation")
+    reconcile = with_positions_read_for_tests(reconcile)
     bundle = ingest_rest_reconcile(
         symbol=sym,
         live_setup_id=live_setup_id,
         trade_generation=gen,
         reconcile=reconcile,
     )
+    session_doc["position_authority"] = bundle
     plan = plan_open_hedge_cancels(
         session_doc=session_doc,
         open_orders=open_orders,

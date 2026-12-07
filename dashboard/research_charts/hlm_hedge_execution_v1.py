@@ -238,6 +238,9 @@ def process_p1hfg_tick(
         if cancel_plan.get("pending_count"):
             from .hlm_hedge_cancel_authorization_v1 import evaluate_opening_hedge_cancel_authorization
 
+            pa_bundle = pos_assess.get("position_authority")
+            if isinstance(pa_bundle, dict):
+                session_doc["position_authority"] = pa_bundle
             auth_eval = evaluate_opening_hedge_cancel_authorization(
                 source_path="p1hfh_hedge_execution",
                 symbol=sym,

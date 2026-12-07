@@ -125,18 +125,23 @@ def execute_open_hedge_cancel_batch(
         out["skipped_writes"] = True
         out["reason"] = "hedge_execution_gate_off_or_no_executor"
         return out
-    from .hlm_hedge_cancel_authorization_v1 import validate_hedge_cancel_authorization
+    from .hlm_hedge_cancel_authorization_v1 import confirm_hedge_cancel_at_write_boundary
 
-    if not validate_hedge_cancel_authorization(
+    position_authority = session_doc.get("position_authority")
+    if not isinstance(position_authority, dict):
+        position_authority = None
+    write_ok, write_reason = confirm_hedge_cancel_at_write_boundary(
         hedge_cancel_authorization,
         symbol=symbol.upper(),
         live_setup_id=live_setup_id,
         session_doc=session_doc,
         cancel_plan=plan,
-    ):
+        position_authority=position_authority,
+    )
+    if not write_ok:
         out["skipped_writes"] = True
         out["blocked"] = True
-        out["reason"] = "hedge_cancel_authorization_missing_or_invalid"
+        out["reason"] = write_reason or "hedge_cancel_authorization_missing_or_invalid"
         out["cancel_state"] = HEDGE_CANCEL_UNKNOWN
         out["no_blind_retry"] = True
         try:

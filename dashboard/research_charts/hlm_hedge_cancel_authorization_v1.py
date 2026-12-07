@@ -10,18 +10,42 @@ from .hlm_long_exit_evidence_v1 import (
     attempt_rest_long_exit_recovery,
     get_long_exit_evidence,
 )
-from .hlm_position_authority_v1 import READ_FAILED, SOURCE_REST, STALE
+from .hlm_position_authority_v1 import CONFLICTING, READ_FAILED, SOURCE_REST, STALE, UNKNOWN
 
-AUTH_VERSION = "p2c_integrity_v1"
+AUTH_VERSION = "p2c_fail_closed_v1"
+AUTH_MAX_AGE_SEC = 120.0
 
 
-def _dec(val: Any) -> Decimal:
-    if val is None:
-        return Decimal("0")
+def _dec_strict(val: Any) -> Decimal | None:
+    if val is None or val == "":
+        return None
     try:
-        return Decimal(str(val))
+        d = Decimal(str(val))
     except Exception:
-        return Decimal("0")
+        return None
+    if not d.is_finite():
+        return None
+    return d
+
+
+def position_authority_usable_for_cancel(bundle: dict[str, Any] | None) -> tuple[bool, str]:
+    if not bundle:
+        return False, "position_authority_missing"
+    if bundle.get("freshness") == "hint_only":
+        return False, "hint_only_not_rest_confirmed"
+    if bundle.get("source") != SOURCE_REST:
+        return False, "rest_snapshot_required"
+    if str(bundle.get("freshness") or "") != "fresh":
+        return False, "position_authority_not_fresh"
+    if bundle.get("data_validity") != "valid":
+        return False, "rest_data_invalid"
+    long_state = str(bundle.get("long_state") or "")
+    if long_state in (READ_FAILED, STALE, UNKNOWN, CONFLICTING):
+        return False, f"rest_long_state_{long_state.lower()}"
+    conflicts = list(bundle.get("conflicts") or [])
+    if CONFLICTING in conflicts or "accounting_long_mismatch" in conflicts:
+        return False, "position_authority_conflicting"
+    return True, ""
 
 
 def _trace(
@@ -57,22 +81,18 @@ def _trace(
 
 
 def _validated_rest_long_zero(bundle: dict[str, Any] | None) -> tuple[bool, str]:
-    if not bundle:
-        return False, "position_authority_missing"
-    if bundle.get("freshness") == "hint_only":
-        return False, "hint_only_not_rest_confirmed"
-    if bundle.get("source") != SOURCE_REST:
-        return False, "rest_snapshot_required"
-    if bundle.get("data_validity") != "valid":
-        return False, "rest_data_invalid"
-    if bundle.get("long_state") in (READ_FAILED, STALE):
-        return False, "rest_long_state_not_valid"
-    obs = bundle.get("observed_rest_long_qty")
+    ok, reason = position_authority_usable_for_cancel(bundle)
+    if not ok:
+        return False, reason
+    obs = (bundle or {}).get("observed_rest_long_qty")
     if obs is None:
         return False, "rest_long_qty_unknown"
-    if _dec(obs) != 0:
+    obs_dec = _dec_strict(obs)
+    if obs_dec is None:
+        return False, "rest_long_qty_invalid"
+    if obs_dec != 0:
         return False, "rest_long_not_zero"
-    if "rest_snapshot_timestamp_regression" in (bundle.get("conflicts") or []):
+    if "rest_snapshot_timestamp_regression" in ((bundle or {}).get("conflicts") or []):
         return False, "rest_snapshot_stale"
     return True, ""
 
@@ -162,14 +182,16 @@ def evaluate_opening_hedge_cancel_authorization(
     evidence = exit_evidence or get_long_exit_evidence(
         symbol=sym, live_setup_id=sid, trade_generation=trade_generation
     )
-    if not evidence:
-        evidence = attempt_rest_long_exit_recovery(
+    if not evidence or not evidence.get("full_exit_confirmed"):
+        recovered = attempt_rest_long_exit_recovery(
             executor,
             symbol=sym,
             live_setup_id=sid,
             trade_generation=trade_generation,
             session_doc=session_doc,
         )
+        if recovered:
+            evidence = recovered
     out["exit_evidence"] = evidence
     if not evidence:
         out["blocked_reason"] = "long_exit_evidence_missing"
@@ -233,8 +255,8 @@ def evaluate_opening_hedge_cancel_authorization(
         )
         return out
 
-    ref_long = _dec(evidence.get("reference_long_qty"))
-    if ref_long <= 0:
+    ref_long = _dec_strict(evidence.get("reference_long_qty"))
+    if ref_long is None or ref_long <= 0:
         out["blocked_reason"] = "no_prior_confirmed_long_fill"
         _trace(
             source_path=source_path,
@@ -280,6 +302,59 @@ def evaluate_opening_hedge_cancel_authorization(
         cancel_plan=cancel_plan,
     )
     return out
+
+
+def confirm_hedge_cancel_at_write_boundary(
+    authorization: dict[str, Any] | None,
+    *,
+    symbol: str,
+    live_setup_id: str,
+    session_doc: dict[str, Any],
+    cancel_plan: dict[str, Any] | None,
+    position_authority: dict[str, Any] | None,
+) -> tuple[bool, str]:
+    if not validate_hedge_cancel_authorization(
+        authorization,
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+        session_doc=session_doc,
+        cancel_plan=cancel_plan,
+    ):
+        return False, "hedge_cancel_authorization_missing_or_invalid"
+    issued = float(authorization.get("issued_at") or 0)
+    if issued <= 0 or (time.time() - issued) > AUTH_MAX_AGE_SEC:
+        return False, "authorization_stale"
+    rest_ok, rest_reason = _validated_rest_long_zero(position_authority)
+    if not rest_ok:
+        return False, rest_reason
+    pa_ts = authorization.get("position_authority_snapshot_timestamp")
+    cur_ts = (position_authority or {}).get("snapshot_timestamp")
+    if pa_ts is not None and cur_ts is not None and float(pa_ts) != float(cur_ts):
+        return False, "position_authority_snapshot_changed"
+    pa_obs = authorization.get("position_authority_observed_rest_long_qty")
+    cur_obs = (position_authority or {}).get("observed_rest_long_qty")
+    if pa_obs is not None and cur_obs is not None and str(pa_obs) != str(cur_obs):
+        return False, "position_authority_observation_changed"
+    trade_generation = session_doc.get("trade_generation")
+    evidence = get_long_exit_evidence(
+        symbol=symbol.upper(), live_setup_id=live_setup_id, trade_generation=trade_generation
+    )
+    if not evidence or not evidence.get("full_exit_confirmed"):
+        return False, "exit_evidence_not_current"
+    if evidence.get("trade_generation") not in (None, trade_generation):
+        return False, "exit_evidence_generation_mismatch"
+    auth_exec = sorted(str(x) for x in (authorization.get("exit_evidence_exec_ids") or []) if x)
+    cur_exec = sorted(str(x) for x in (evidence.get("exec_ids") or []) if x)
+    if auth_exec and cur_exec != auth_exec:
+        return False, "exit_evidence_exec_ids_changed"
+    ref = _dec_strict(evidence.get("reference_long_qty"))
+    if ref is None or ref <= 0:
+        return False, "no_prior_confirmed_long_fill"
+    exit_obs = float(evidence.get("latest_observation_timestamp") or 0)
+    rest_obs = float((position_authority or {}).get("snapshot_timestamp") or 0)
+    if exit_obs and rest_obs and rest_obs < exit_obs:
+        return False, "rest_snapshot_before_exit_evidence"
+    return True, ""
 
 
 def validate_hedge_cancel_authorization(

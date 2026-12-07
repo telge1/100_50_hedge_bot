@@ -58,7 +58,11 @@ def _recompute_summary(entry: dict[str, Any], *, trade_generation: int | str | N
         latest_obs = max(latest_obs, float(f.get("observation_timestamp") or 0))
         latest_recv = max(latest_recv, float(f.get("received_timestamp") or 0))
 
-    reference = stored_ref or max(entry_qty_total, max_long_before)
+    computed_ref = max(entry_qty_total, max_long_before)
+    if stored_ref is not None and stored_ref > computed_ref:
+        reference = stored_ref
+    else:
+        reference = computed_ref if computed_ref > 0 else (stored_ref or Decimal("0"))
     full_exit = reference > 0 and exit_qty_total >= reference
     sym = str(entry.get("symbol") or "")
     sid = str(entry.get("live_setup_id") or "")
@@ -95,8 +99,10 @@ def _append_fill(
         "live_setup_id": live_setup_id,
     }
     seen = set(entry.get("seen_exec_ids") or set())
-    exec_id = str(fill.get("exec_id") or "")
-    if exec_id and exec_id in seen:
+    exec_id = str(fill.get("exec_id") or "").strip()
+    if not exec_id:
+        return dict(entry.get("summary") or {})
+    if exec_id in seen:
         return dict(entry.get("summary") or {})
     if exec_id:
         seen.add(exec_id)
@@ -193,8 +199,10 @@ def record_rest_long_exit_recovery(
         "live_setup_id": live_setup_id,
     }
     ref = _dec(reference_long_qty)
-    if ref and ref > 0:
-        entry["reference_long_qty_override"] = format(ref, "f")
+    if ref is not None and ref > 0:
+        prev = _dec(entry.get("reference_long_qty_override"))
+        if prev is None or ref > prev:
+            entry["reference_long_qty_override"] = format(ref, "f")
     fill = {
         "kind": "exit",
         "source": "rest_history",
@@ -227,25 +235,22 @@ def ingest_rest_execution_rows(
     rows: list[dict[str, Any]],
     reference_long_qty: Decimal | None = None,
 ) -> dict[str, Any] | None:
-    if reference_long_qty is not None and reference_long_qty > 0:
-        key = _key(symbol=symbol, live_setup_id=live_setup_id, trade_generation=trade_generation)
-        entry = _EXIT_STORE.get(key) or {
-            "fills": [],
-            "seen_exec_ids": set(),
-            "symbol": symbol.upper(),
-            "live_setup_id": live_setup_id,
-        }
-        entry["reference_long_qty_override"] = format(reference_long_qty, "f")
-        _EXIT_STORE[key] = entry
     summary: dict[str, Any] | None = None
     for row in rows:
+        eid = str(row.get("exec_id") or "").strip()
+        if not eid:
+            continue
+        ref = _dec(row.get("reference_long_qty"))
+        qty = _dec(row.get("exit_qty"))
+        if ref is None or ref <= 0 or qty is None or qty <= 0:
+            continue
         summary = record_rest_long_exit_recovery(
             symbol=symbol,
             live_setup_id=live_setup_id,
             trade_generation=trade_generation,
-            exec_id=str(row.get("exec_id") or ""),
-            exit_qty=_dec(row.get("exit_qty")) or Decimal("0"),
-            reference_long_qty=_dec(row.get("reference_long_qty")) or Decimal("0"),
+            exec_id=eid,
+            exit_qty=qty,
+            reference_long_qty=ref,
             observation_timestamp=row.get("observation_timestamp"),
             received_timestamp=row.get("received_timestamp"),
             order_id=str(row.get("order_id") or "") or None,
@@ -262,9 +267,12 @@ def get_long_exit_evidence(
 ) -> dict[str, Any] | None:
     key = _key(symbol=symbol, live_setup_id=live_setup_id, trade_generation=trade_generation)
     entry = _EXIT_STORE.get(key)
-    if not entry:
+    if not entry or not entry.get("fills"):
         return None
-    return dict(entry.get("summary") or {})
+    summary = entry.get("summary")
+    if not summary:
+        return None
+    return dict(summary)
 
 
 def attempt_rest_long_exit_recovery(
@@ -296,15 +304,11 @@ def attempt_rest_long_exit_recovery(
         return None
     if not isinstance(raw, dict) or not raw.get("ok"):
         return None
-    if raw.get("recovery") and isinstance(raw["recovery"], dict) and raw["recovery"].get("full_exit_confirmed"):
-        return dict(raw["recovery"])
-    return record_rest_long_exit_recovery(
-        symbol=symbol,
-        live_setup_id=live_setup_id,
-        trade_generation=trade_generation,
-        exec_id=str(raw.get("exec_id") or raw.get("execution_id") or f"rest-{time.time()}"),
-        exit_qty=_dec(raw.get("exit_qty")) or Decimal("0"),
-        reference_long_qty=_dec(raw.get("reference_long_qty")) or Decimal("0"),
-        observation_timestamp=raw.get("observation_timestamp"),
-        received_timestamp=raw.get("received_timestamp"),
+    if raw.get("full_exit_confirmed"):
+        ingested = get_long_exit_evidence(
+            symbol=symbol.upper(), live_setup_id=live_setup_id, trade_generation=trade_generation
+        )
+        return ingested if ingested else dict(raw)
+    return get_long_exit_evidence(
+        symbol=symbol.upper(), live_setup_id=live_setup_id, trade_generation=trade_generation
     )
