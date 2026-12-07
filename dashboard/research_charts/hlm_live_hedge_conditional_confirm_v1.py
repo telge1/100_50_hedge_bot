@@ -152,6 +152,30 @@ def _row_matches_hedge_conditional(
     }
 
 
+def _trace_confirm_ret(
+    operation: str,
+    sym: str,
+    out: dict[str, Any],
+    *,
+    order_id: str | None = None,
+    order_link_id: str | None = None,
+) -> dict[str, Any]:
+    try:
+        from .hlm_execution_trace_v1 import trace_order_confirmation_result
+
+        trace_order_confirmation_result(
+            operation=operation,
+            symbol=sym,
+            result=out,
+            order_id=order_id,
+            order_link_id=order_link_id,
+            source="confirm_hedge_stop_market_create",
+        )
+    except Exception:
+        pass
+    return out
+
+
 def confirm_hedge_stop_market_create(
     order_manager: Any,
     *,
@@ -171,7 +195,13 @@ def confirm_hedge_stop_market_create(
     try:
         want_trig = round_trade_price(sym, Decimal(str(expected_trigger)))
     except Exception:
-        return {"ok": False, "create_confirmed": False, "reason": "invalid_expected_trigger"}
+        return _trace_confirm_ret(
+            "create",
+            sym,
+            {"ok": False, "create_confirmed": False, "reason": "invalid_expected_trigger"},
+            order_id=order_id,
+            order_link_id=order_link_id,
+        )
 
     timing = current_start_timing()
     orders = list(open_orders or [])
@@ -269,7 +299,13 @@ def confirm_hedge_stop_market_create(
             orders = rows
         v = _verdict(rows)
         if v and not v.get("_pending"):
-            return v
+            return _trace_confirm_ret(
+                "create",
+                sym,
+                v,
+                order_id=order_id,
+                order_link_id=order_link_id,
+            )
         if v and v.get("_pending"):
             last = v
         if time.monotonic() >= deadline:
@@ -278,23 +314,35 @@ def confirm_hedge_stop_market_create(
         orders = []
 
     if last and last.get("row"):
-        return {
+        return _trace_confirm_ret(
+            "create",
+            sym,
+            {
+                "ok": False,
+                "create_confirmed": False,
+                "status": "UNKNOWN_RECONCILIATION_REQUIRED",
+                "reason": "conditional_fields_not_confirmed_before_timeout",
+                "order_status": last["row"].get("orderStatus"),
+                "checks": last.get("checks"),
+                "last_open": last["row"],
+                "order_id": last["row"].get("orderId"),
+                "order_link_id": last["row"].get("orderLinkId"),
+            },
+            order_id=order_id,
+            order_link_id=order_link_id,
+        )
+    return _trace_confirm_ret(
+        "create",
+        sym,
+        {
             "ok": False,
             "create_confirmed": False,
             "status": "UNKNOWN_RECONCILIATION_REQUIRED",
-            "reason": "conditional_fields_not_confirmed_before_timeout",
-            "order_status": last["row"].get("orderStatus"),
-            "checks": last.get("checks"),
-            "last_open": last["row"],
-            "order_id": last["row"].get("orderId"),
-            "order_link_id": last["row"].get("orderLinkId"),
-        }
-    return {
-        "ok": False,
-        "create_confirmed": False,
-        "status": "UNKNOWN_RECONCILIATION_REQUIRED",
-        "reason": "conditional_open_order_not_found",
-        "note": "missing stop/conditional row after create ACK",
-        "order_id": order_id,
-        "order_link_id": order_link_id,
-    }
+            "reason": "conditional_open_order_not_found",
+            "note": "missing stop/conditional row after create ACK",
+            "order_id": order_id,
+            "order_link_id": order_link_id,
+        },
+        order_id=order_id,
+        order_link_id=order_link_id,
+    )

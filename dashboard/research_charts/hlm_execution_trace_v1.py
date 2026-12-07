@@ -96,6 +96,7 @@ class TraceContext:
     live_setup_id: str = ""
     trade_generation: int | None = None
     correlation_id: str | None = None
+    action_id: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -105,6 +106,7 @@ class TraceContext:
             "live_setup_id": self.live_setup_id or None,
             "trade_generation": self.trade_generation,
             "correlation_id": self.correlation_id,
+            "action_id": self.action_id,
         }
 
 
@@ -174,6 +176,7 @@ def bind_trace_context(
     live_setup_id: str | None = None,
     trade_generation: int | None = None,
     correlation_id: str | None = None,
+    action_id: str | None = None,
 ) -> TraceContext:
     cur = _ctx.get() or TraceContext()
     if trace_id:
@@ -190,6 +193,8 @@ def bind_trace_context(
         cur.trade_generation = trade_generation
     if correlation_id:
         cur.correlation_id = correlation_id
+    if action_id:
+        cur.action_id = action_id
     _ctx.set(cur)
     return cur
 
@@ -360,6 +365,7 @@ def trace_emit(
     symbol: str | None = None,
     live_setup_id: str | None = None,
     trade_generation: int | None = None,
+    action_id: str | None = None,
 ) -> dict[str, Any] | None:
     if not _should_emit(event_type, stage):
         _METRICS["dropped_mode_off"] += 1
@@ -371,6 +377,8 @@ def trace_emit(
         ctx.live_setup_id = live_setup_id
     if trade_generation is not None:
         ctx.trade_generation = trade_generation
+    if action_id:
+        ctx.action_id = action_id
     _ctx.set(ctx)
     eid = event_id or new_event_id()
     row: dict[str, Any] = {
@@ -386,6 +394,7 @@ def trace_emit(
         "live_setup_id": ctx.live_setup_id or live_setup_id,
         "trade_generation": ctx.trade_generation if trade_generation is None else trade_generation,
         "correlation_id": ctx.correlation_id,
+        "action_id": action_id or ctx.action_id,
         "payload": sanitize_for_trace(payload or {}),
     }
     try:
@@ -969,6 +978,31 @@ def trace_order_pipeline_stage(
     trace_emit(stage=stage, event_type=event_type, payload=payload)
 
 
+def pending_intent_trace_snapshot(raw: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not raw or not isinstance(raw, dict):
+        return None
+    try:
+        from .hlm_trade_coordinator_v1 import normalize_pending_intent
+
+        pi = normalize_pending_intent(raw)
+    except Exception:
+        pi = dict(raw)
+    if not pi or not pi.get("action_id"):
+        return None
+    return {
+        "schema": pi.get("schema"),
+        "action_id": pi.get("action_id"),
+        "action": pi.get("action"),
+        "status": pi.get("status"),
+        "outcome": pi.get("outcome"),
+        "order_id": pi.get("order_id"),
+        "order_link_id": pi.get("order_link_id"),
+        "started_at": pi.get("started_at"),
+        "finished_at": pi.get("finished_at"),
+        "trade_generation": pi.get("trade_generation"),
+    }
+
+
 def _session_trace_snapshot(doc: dict[str, Any] | None) -> dict[str, Any]:
     if not doc:
         return {}
@@ -976,6 +1010,7 @@ def _session_trace_snapshot(doc: dict[str, Any] | None) -> dict[str, Any]:
     acct = doc.get("accounting") if isinstance(doc.get("accounting"), dict) else {}
     be = doc.get("combined_be") if isinstance(doc.get("combined_be"), dict) else {}
     order_map = doc.get("order_map") if isinstance(doc.get("order_map"), dict) else {}
+    pi_snap = pending_intent_trace_snapshot(doc.get("pending_intent") if isinstance(doc.get("pending_intent"), dict) else None)
     return {
         "entry_submit_status": doc.get("entry_submit_status"),
         "entry_terminal_outcome": doc.get("entry_terminal_outcome"),
@@ -988,7 +1023,209 @@ def _session_trace_snapshot(doc: dict[str, Any] | None) -> dict[str, Any]:
         "combined_be": be,
         "worker_position_hint": doc.get("worker_position_hint"),
         "trade_generation": doc.get("trade_generation"),
+        "state_revision": doc.get("state_revision"),
+        "pending_intent": pi_snap,
     }
+
+
+def _order_identity_from_session(
+    session_doc: dict[str, Any] | None,
+    *,
+    action: str,
+) -> dict[str, Any]:
+    if not session_doc:
+        return {}
+    from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
+
+    omap = session_doc.get("order_map") if isinstance(session_doc.get("order_map"), dict) else {}
+    pi = pending_intent_trace_snapshot(session_doc.get("pending_intent") if isinstance(session_doc.get("pending_intent"), dict) else None) or {}
+    out: dict[str, Any] = {}
+    if pi.get("order_id"):
+        out["order_id"] = pi.get("order_id")
+    if pi.get("order_link_id"):
+        out["order_link_id"] = pi.get("order_link_id")
+    lc = session_doc.get("hedge_lifecycle_p1hfg") if isinstance(session_doc.get("hedge_lifecycle_p1hfg"), dict) else {}
+    act = str(action or "")
+    if act in ("MAIN_LONG_OPEN", "ENTRY_LIMIT_AMEND"):
+        row = omap.get(LIVE_ENTRY_REF) or {}
+        out.setdefault("order_id", row.get("order_id"))
+        out.setdefault("order_link_id", row.get("order_link_id"))
+    elif act.startswith("HEDGE_") or act in ("RE_HEDGE_50", "REHEDGE_QTY_AMEND", "CLOSE_REST_CANCEL"):
+        if lc.get("hedge_order_id"):
+            out.setdefault("order_id", lc.get("hedge_order_id"))
+        if lc.get("hedge_order_link_id"):
+            out.setdefault("order_link_id", lc.get("hedge_order_link_id"))
+    return {k: v for k, v in out.items() if v}
+
+
+def trace_coordinator_write_gate(
+    *,
+    authorized: bool,
+    enforcement: str,
+    requested_action: str,
+    reason: str | None,
+    symbol: str,
+    live_setup_id: str,
+    session_doc: dict[str, Any] | None,
+    action_id: str | None = None,
+    source_path: str = "enforcement_gate",
+    main_state: str | None = None,
+) -> None:
+    if execution_trace_mode() == MODE_OFF:
+        return
+    doc = session_doc or {}
+    sym = symbol.upper()
+    sid = str(live_setup_id or doc.get("live_setup_id") or "")
+    if main_state is None:
+        try:
+            from .hlm_central_state_snapshot_v1 import derive_hlm_main_state
+
+            main_state = derive_hlm_main_state(doc, open_orders=[]).get("main_state")
+        except Exception:
+            main_state = doc.get("hlm_main_state")
+    trade_gen = doc.get("trade_generation")
+    if action_id:
+        bind_trace_context(
+            symbol=sym,
+            live_setup_id=sid or None,
+            trade_generation=int(trade_gen) if trade_gen is not None else None,
+            action_id=str(action_id),
+        )
+    trace_emit(
+        stage="validation",
+        event_type="coordinator_write_gate",
+        payload={
+            "authorized": bool(authorized),
+            "enforcement": enforcement,
+            "requested_action": requested_action,
+            "reason": reason,
+            "source_path": source_path,
+            "main_state": main_state,
+            "state_revision": doc.get("state_revision"),
+            "trade_generation": trade_gen,
+            "action_id": action_id,
+            "order_identity": _order_identity_from_session(doc, action=requested_action),
+            "pending_intent": pending_intent_trace_snapshot(doc.get("pending_intent") if isinstance(doc.get("pending_intent"), dict) else None),
+        },
+        symbol=sym,
+        live_setup_id=sid or None,
+        trade_generation=int(trade_gen) if trade_gen is not None else None,
+        action_id=action_id,
+    )
+
+
+def trace_pending_intent_transition(
+    *,
+    transition: str,
+    symbol: str,
+    live_setup_id: str,
+    action: str | None = None,
+    action_id: str | None = None,
+    from_status: str | None = None,
+    to_status: str | None = None,
+    outcome: str | None = None,
+    persist_ok: bool | None = None,
+    reason: str | None = None,
+    order_id: str | None = None,
+    order_link_id: str | None = None,
+    trade_generation: int | str | None = None,
+) -> None:
+    if execution_trace_mode() == MODE_OFF:
+        return
+    sym = symbol.upper()
+    aid = action_id or (current_trace_context().action_id if current_trace_context() else None)
+    if aid:
+        bind_trace_context(symbol=sym, live_setup_id=live_setup_id, action_id=str(aid))
+    trace_emit(
+        stage="session_persist",
+        event_type="pending_intent_transition",
+        payload={
+            "transition": transition,
+            "action": action,
+            "action_id": aid,
+            "from_status": from_status,
+            "to_status": to_status,
+            "outcome": outcome,
+            "persist_ok": persist_ok,
+            "reason": reason,
+            "order_id": order_id,
+            "order_link_id": order_link_id,
+        },
+        symbol=sym,
+        live_setup_id=live_setup_id,
+        trade_generation=int(trade_generation) if trade_generation is not None else None,
+        action_id=aid,
+    )
+
+
+def _order_confirmation_event_type(*, operation: str, result: dict[str, Any]) -> tuple[str, bool]:
+    op = str(operation or "").lower()
+    r = result or {}
+    if op == "create":
+        ok = bool(r.get("create_confirmed") or r.get("conditional_confirmed"))
+        return ("order_create_confirmed" if ok else "order_create_confirm_failed", ok)
+    if op == "amend":
+        ok = bool(r.get("price_confirmed") or r.get("confirmed"))
+        return ("order_amend_confirmed" if ok else "order_amend_confirm_failed", ok)
+    if op == "cancel":
+        ok = bool(r.get("terminal_confirmed"))
+        return ("order_cancel_terminal_confirmed" if ok else "order_cancel_terminal_confirm_failed", ok)
+    ok = bool(r.get("ok"))
+    return ("order_confirmation" if ok else "order_confirm_failed", ok)
+
+
+def trace_order_confirmation_result(
+    *,
+    operation: str,
+    symbol: str,
+    result: dict[str, Any],
+    order_id: str | None = None,
+    order_link_id: str | None = None,
+    action_id: str | None = None,
+    live_setup_id: str | None = None,
+    source: str | None = None,
+) -> None:
+    if execution_trace_mode() == MODE_OFF:
+        return
+    sym = symbol.upper()
+    r = dict(result or {})
+    event_type, _ok = _order_confirmation_event_type(operation=operation, result=r)
+    ctx = current_trace_context()
+    aid = action_id or ctx.action_id
+    oid = order_id or r.get("order_id")
+    link = order_link_id or r.get("order_link_id")
+    trace_emit(
+        stage="order_engine",
+        event_type=event_type,
+        payload={
+            "operation": operation,
+            "source": source,
+            "confirmed": event_type.endswith("_confirmed"),
+            "failure_reason": r.get("reason") or r.get("status"),
+            "order_id": oid,
+            "order_link_id": link,
+            "normalized_status": r.get("normalized_status") or r.get("order_status"),
+            "terminal_confirmed": r.get("terminal_confirmed"),
+            "summary": {
+                k: r.get(k)
+                for k in (
+                    "ok",
+                    "create_confirmed",
+                    "conditional_confirmed",
+                    "price_confirmed",
+                    "confirmed",
+                    "terminal_confirmed",
+                    "reason",
+                    "status",
+                    "via",
+                )
+                if k in r
+            },
+        },
+        symbol=sym,
+        live_setup_id=live_setup_id or ctx.live_setup_id or None,
+        action_id=aid,
+    )
 
 
 def trace_position_authority_decision(

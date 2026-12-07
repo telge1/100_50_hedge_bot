@@ -1152,9 +1152,34 @@ def test_hlm_final_e2e_functional_acceptance_enforcement_on(final_e2e_env, monke
 
     flush_execution_trace_for_tests()
     trace_path = central_trace_path(symbol=_SYM, live_setup_id=_SID)
+    flush_execution_trace_for_tests()
+    trace_types: set[str] = set()
+    if trace_path.is_file():
+        import json as _json
+
+        trace_types = {
+            (_json.loads(line).get("event_type") or "")
+            for line in trace_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        }
     evidence["trace_full"] = {
-        "pass": execution_trace_mode() == "FULL" and trace_path.is_file(),
+        "pass": execution_trace_mode() == "FULL"
+        and trace_path.is_file()
+        and "coordinator_write_gate" in trace_types
+        and bool(trace_types & {"order_create_confirmed", "order_amend_confirmed", "order_cancel_terminal_confirmed"}),
         "path": str(trace_path),
+        "has_coordinator_write_gate": "coordinator_write_gate" in trace_types,
+        "has_order_confirmation": bool(
+            trace_types
+            & {
+                "order_create_confirmed",
+                "order_create_confirm_failed",
+                "order_amend_confirmed",
+                "order_amend_confirm_failed",
+                "order_cancel_terminal_confirmed",
+                "order_cancel_terminal_confirm_failed",
+            }
+        ),
     }
 
     failed = [k for k, v in evidence.items() if not v.get("pass") and not v.get("skipped")]

@@ -98,6 +98,30 @@ def _row_matches_expectations(
     }
 
 
+def _trace_confirm_ret(
+    operation: str,
+    sym: str,
+    out: dict[str, Any],
+    *,
+    order_id: str | None = None,
+    order_link_id: str | None = None,
+) -> dict[str, Any]:
+    try:
+        from .hlm_execution_trace_v1 import trace_order_confirmation_result
+
+        trace_order_confirmation_result(
+            operation=operation,
+            symbol=sym,
+            result=out,
+            order_id=order_id,
+            order_link_id=order_link_id,
+            source="confirm_entry_limit_create",
+        )
+    except Exception:
+        pass
+    return out
+
+
 def confirm_entry_limit_create(
     order_manager: Any,
     *,
@@ -119,11 +143,17 @@ def confirm_entry_limit_create(
     try:
         want_px = round_trade_price(sym, Decimal(str(expected_price)))
     except Exception:
-        return {
-            "ok": False,
-            "create_confirmed": False,
-            "reason": "invalid_expected_price",
-        }
+        return _trace_confirm_ret(
+            "create",
+            sym,
+            {
+                "ok": False,
+                "create_confirmed": False,
+                "reason": "invalid_expected_price",
+            },
+            order_id=order_id,
+            order_link_id=order_link_id,
+        )
 
     timing = current_start_timing()
     orders = list(open_orders or [])
@@ -215,7 +245,13 @@ def confirm_entry_limit_create(
         if verdict and not verdict.get("_pending"):
             if verdict.get("create_confirmed") and timing:
                 timing.mark("order_confirmation")
-            return verdict
+            return _trace_confirm_ret(
+                "create",
+                sym,
+                verdict,
+                order_id=order_id,
+                order_link_id=order_link_id,
+            )
         if verdict and verdict.get("_pending"):
             last_pending = verdict
         if time.monotonic() >= deadline:
@@ -224,19 +260,31 @@ def confirm_entry_limit_create(
         orders = []
 
     if last_pending and last_pending.get("row"):
-        return {
+        return _trace_confirm_ret(
+            "create",
+            sym,
+            {
+                "ok": False,
+                "create_confirmed": False,
+                "status": "UNKNOWN_RECONCILIATION_REQUIRED",
+                "reason": "create_fields_not_confirmed_before_timeout",
+                "order_status": last_pending["row"].get("orderStatus"),
+                "checks": last_pending.get("checks"),
+                "last_open": last_pending["row"],
+            },
+            order_id=order_id,
+            order_link_id=order_link_id,
+        )
+    return _trace_confirm_ret(
+        "create",
+        sym,
+        {
             "ok": False,
             "create_confirmed": False,
             "status": "UNKNOWN_RECONCILIATION_REQUIRED",
-            "reason": "create_fields_not_confirmed_before_timeout",
-            "order_status": last_pending["row"].get("orderStatus"),
-            "checks": last_pending.get("checks"),
-            "last_open": last_pending["row"],
-        }
-    return {
-        "ok": False,
-        "create_confirmed": False,
-        "status": "UNKNOWN_RECONCILIATION_REQUIRED",
-        "reason": "open_order_not_found",
-        "note": "missing open row after create ACK",
-    }
+            "reason": "open_order_not_found",
+            "note": "missing open row after create ACK",
+        },
+        order_id=order_id,
+        order_link_id=order_link_id,
+    )

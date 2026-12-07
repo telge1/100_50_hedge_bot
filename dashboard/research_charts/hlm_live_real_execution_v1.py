@@ -306,7 +306,7 @@ class HlmLiveRealExecutor:
             order_link_id=order_link_id,
             timeout=12.0,
         )
-        return {
+        out = {
             "ok": ok and bool(terminal.get("terminal_confirmed")),
             "cancel_ack": ok,
             "terminal_confirmed": bool(terminal.get("terminal_confirmed")),
@@ -314,6 +314,21 @@ class HlmLiveRealExecutor:
             "terminal": terminal,
             "actual_exchange_writes": 1 if ok else 0,
         }
+        try:
+            from .hlm_execution_trace_v1 import trace_order_confirmation_result
+
+            trace_order_confirmation_result(
+                operation="cancel",
+                symbol=symbol,
+                result={**terminal, "terminal_confirmed": out["terminal_confirmed"], "ok": out["ok"]},
+                order_id=order_id,
+                order_link_id=order_link_id,
+                live_setup_id=f"{setup_id}-live",
+                source="cancel_setup_order",
+            )
+        except Exception:
+            pass
+        return out
 
     def submit_entry_limit_amend(
         self,

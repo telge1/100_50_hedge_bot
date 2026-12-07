@@ -430,6 +430,24 @@ def infer_legacy_primary_action_from_p1hfg_out(out: dict[str, Any]) -> str:
     return ACTION_WAIT
 
 
+def _trace_pending_intent(**kwargs: Any) -> None:
+    try:
+        from .hlm_execution_trace_v1 import trace_pending_intent_transition
+
+        trace_pending_intent_transition(**kwargs)
+    except Exception:
+        pass
+
+
+def _trace_coordinator_gate(**kwargs: Any) -> None:
+    try:
+        from .hlm_execution_trace_v1 import trace_coordinator_write_gate
+
+        trace_coordinator_write_gate(**kwargs)
+    except Exception:
+        pass
+
+
 def _assert_no_conflicting_pending(doc: dict[str, Any], *, action: str, action_id: str) -> None:
     existing = normalize_pending_intent(doc.get("pending_intent"))
     if not existing or not existing.get("action_id"):
@@ -444,7 +462,27 @@ def _assert_no_conflicting_pending(doc: dict[str, Any], *, action: str, action_i
         # ACK-complete for another leg (e.g. partial TP) must not block parallel re-hedge preplace.
         return
     if status == "unknown":
+        _trace_pending_intent(
+            transition="intent_conflict",
+            symbol=str(doc.get("symbol") or ""),
+            live_setup_id=str(doc.get("live_setup_id") or ""),
+            action=action,
+            action_id=action_id,
+            from_status=status,
+            reason=f"unknown_pending_intent:{existing_id}",
+            trade_generation=doc.get("trade_generation"),
+        )
         raise HlmPendingIntentConflictError(f"unknown_pending_intent:{existing_id}")
+    _trace_pending_intent(
+        transition="intent_conflict",
+        symbol=str(doc.get("symbol") or ""),
+        live_setup_id=str(doc.get("live_setup_id") or ""),
+        action=action,
+        action_id=action_id,
+        from_status=status,
+        reason=f"pending_intent_in_flight:{existing_id}",
+        trade_generation=doc.get("trade_generation"),
+    )
     raise HlmPendingIntentConflictError(f"pending_intent_in_flight:{existing_id}")
 
 
@@ -492,6 +530,16 @@ def stage_pending_intent_for_write(
         session_doc["pending_intent"] = pi
     else:
         session_doc["pending_intent"] = pi
+    _trace_pending_intent(
+        transition="reserved",
+        symbol=sym,
+        live_setup_id=sid,
+        action=action,
+        action_id=action_id,
+        to_status="pending",
+        persist_ok=True,
+        trade_generation=session_doc.get("trade_generation"),
+    )
     return pi
 
 
@@ -517,6 +565,7 @@ def finalize_pending_intent_from_submit_out(
         return pi
     if action_id and str(pi.get("action_id") or "") != str(action_id):
         return pi
+    prior_status = str(pi.get("status") or "pending")
     out = submit_out or {}
     unknown = bool(
         out.get("exchange_status_unknown")
@@ -535,14 +584,45 @@ def finalize_pending_intent_from_submit_out(
         pi["status"] = "discarded"
         pi["outcome"] = "rejected_or_skipped"
     pi["finished_at"] = time.time()
+    persist_ok = True
     try:
         from .hlm_live_real_store_v1 import persist_real_session_patch
 
         persist_real_session_patch(symbol.upper(), live_setup_id, {"pending_intent": pi})
     except Exception as exc:
+        persist_ok = False
+        _trace_pending_intent(
+            transition="finalized",
+            symbol=symbol.upper(),
+            live_setup_id=live_setup_id,
+            action=action,
+            action_id=str(pi.get("action_id") or action_id or ""),
+            from_status=prior_status,
+            to_status=str(pi.get("status") or ""),
+            outcome=str(pi.get("outcome") or ""),
+            persist_ok=False,
+            reason=str(exc),
+            order_id=str(pi.get("order_id") or "") or None,
+            order_link_id=str(pi.get("order_link_id") or "") or None,
+            trade_generation=session_doc.get("trade_generation"),
+        )
         if trade_coordinator_enforcement_enabled():
             raise HlmPendingIntentPersistError(str(exc)) from exc
     session_doc["pending_intent"] = pi
+    _trace_pending_intent(
+        transition="finalized",
+        symbol=symbol.upper(),
+        live_setup_id=live_setup_id,
+        action=action,
+        action_id=str(pi.get("action_id") or action_id or ""),
+        from_status=prior_status,
+        to_status=str(pi.get("status") or ""),
+        outcome=str(pi.get("outcome") or ""),
+        persist_ok=persist_ok,
+        order_id=str(pi.get("order_id") or "") or None,
+        order_link_id=str(pi.get("order_link_id") or "") or None,
+        trade_generation=session_doc.get("trade_generation"),
+    )
     return pi
 
 
@@ -660,7 +740,19 @@ def require_coordinator_write_authorization(
     stage_pending: bool = True,
 ) -> dict[str, Any]:
     """Fail-closed gate before legacy exchange writes (no writes when enforcement disabled)."""
+    sym_u = symbol.upper()
+    sid_s = str(live_setup_id or "")
     if not trade_coordinator_enforcement_enabled():
+        _trace_coordinator_gate(
+            authorized=True,
+            enforcement="off",
+            requested_action=action,
+            reason=None,
+            symbol=sym_u,
+            live_setup_id=sid_s,
+            session_doc=session_doc,
+            source_path=source_path,
+        )
         return {"authorized": True, "enforcement": "off", "action": action}
     coord = evaluate_trade_coordinator(
         session_doc=session_doc,
@@ -677,6 +769,17 @@ def require_coordinator_write_authorization(
     if row is None:
         blocked = [b for b in coord.get("blocked_actions") or [] if b.get("action") in (action, "*")]
         reason = blocked[0].get("reason") if blocked else "coordinator_action_not_allowed"
+        _trace_coordinator_gate(
+            authorized=False,
+            enforcement="on",
+            requested_action=action,
+            reason=str(reason),
+            symbol=sym_u,
+            live_setup_id=sid_s,
+            session_doc=session_doc,
+            source_path=source_path,
+            main_state=coord.get("main_state"),
+        )
         return {
             "authorized": False,
             "enforcement": "on",
@@ -696,6 +799,18 @@ def require_coordinator_write_authorization(
                 action_id=action_id,
             )
         except (HlmPendingIntentPersistError, HlmPendingIntentConflictError) as exc:
+            _trace_coordinator_gate(
+                authorized=False,
+                enforcement="on",
+                requested_action=action,
+                reason=str(exc),
+                symbol=sym_u,
+                live_setup_id=sid_s,
+                session_doc=session_doc,
+                action_id=action_id,
+                source_path=source_path,
+                main_state=coord.get("main_state"),
+            )
             return {
                 "authorized": False,
                 "enforcement": "on",
@@ -703,6 +818,31 @@ def require_coordinator_write_authorization(
                 "reason": str(exc),
                 "coordinator": coord,
             }
+    try:
+        from .hlm_execution_trace_v1 import bind_trace_context
+
+        bind_trace_context(
+            symbol=sym_u,
+            live_setup_id=sid_s or None,
+            trade_generation=int(session_doc.get("trade_generation"))
+            if session_doc.get("trade_generation") is not None
+            else None,
+            action_id=action_id,
+        )
+    except Exception:
+        pass
+    _trace_coordinator_gate(
+        authorized=True,
+        enforcement="on",
+        requested_action=action,
+        reason=None,
+        symbol=sym_u,
+        live_setup_id=sid_s,
+        session_doc=session_doc,
+        action_id=action_id,
+        source_path=source_path,
+        main_state=coord.get("main_state"),
+    )
     return {
         "authorized": True,
         "enforcement": "on",

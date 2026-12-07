@@ -66,6 +66,30 @@ def _classify_row(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _trace_confirm_ret(
+    operation: str,
+    sym: str,
+    out: dict[str, Any],
+    *,
+    order_id: str | None = None,
+    order_link_id: str | None = None,
+) -> dict[str, Any]:
+    try:
+        from .hlm_execution_trace_v1 import trace_order_confirmation_result
+
+        trace_order_confirmation_result(
+            operation=operation,
+            symbol=sym,
+            result=out,
+            order_id=order_id,
+            order_link_id=order_link_id,
+            source="confirm_entry_limit_amend",
+        )
+    except Exception:
+        pass
+    return out
+
+
 def confirm_entry_limit_amend(
     order_manager: Any,
     *,
@@ -87,11 +111,13 @@ def confirm_entry_limit_amend(
     try:
         want_px = round_trade_price(sym, Decimal(str(expected_price)))
     except Exception:
-        return {
-            "ok": False,
-            "price_confirmed": False,
-            "reason": "invalid_expected_price",
-        }
+        return _trace_confirm_ret(
+            "amend",
+            sym,
+            {"ok": False, "price_confirmed": False, "reason": "invalid_expected_price"},
+            order_id=oid,
+            order_link_id=link,
+        )
 
     timing = current_timing()
     orders = list(open_orders or [])
@@ -178,7 +204,7 @@ def confirm_entry_limit_amend(
         if verdict and not verdict.get("_pending"):
             if verdict.get("price_confirmed") and timing:
                 timing.note_price_confirmed()
-            return verdict
+            return _trace_confirm_ret("amend", sym, verdict, order_id=oid, order_link_id=link)
         if verdict and verdict.get("_pending"):
             last_pending = verdict
         if time.monotonic() >= deadline:
@@ -188,18 +214,30 @@ def confirm_entry_limit_amend(
 
     if last_pending and last_pending.get("row"):
         row = last_pending["row"]
-        return {
+        return _trace_confirm_ret(
+            "amend",
+            sym,
+            {
+                "ok": False,
+                "price_confirmed": False,
+                "status": "UNKNOWN_RECONCILIATION_REQUIRED",
+                "reason": "price_not_confirmed_before_timeout",
+                "order_status": row.get("orderStatus"),
+                "last_open": row,
+            },
+            order_id=oid,
+            order_link_id=link,
+        )
+    return _trace_confirm_ret(
+        "amend",
+        sym,
+        {
             "ok": False,
             "price_confirmed": False,
             "status": "UNKNOWN_RECONCILIATION_REQUIRED",
-            "reason": "price_not_confirmed_before_timeout",
-            "order_status": row.get("orderStatus"),
-            "last_open": row,
-        }
-    return {
-        "ok": False,
-        "price_confirmed": False,
-        "status": "UNKNOWN_RECONCILIATION_REQUIRED",
-        "reason": "open_order_not_found",
-        "note": "missing open row after amend ACK",
-    }
+            "reason": "open_order_not_found",
+            "note": "missing open row after amend ACK",
+        },
+        order_id=oid,
+        order_link_id=link,
+    )

@@ -27,6 +27,22 @@ def _find_row(open_orders: list[dict[str, Any]], *, order_id: str) -> dict[str, 
     return None
 
 
+def _trace_confirm_ret(operation: str, sym: str, out: dict[str, Any], *, order_id: str) -> dict[str, Any]:
+    try:
+        from .hlm_execution_trace_v1 import trace_order_confirmation_result
+
+        trace_order_confirmation_result(
+            operation=operation,
+            symbol=sym,
+            result=out,
+            order_id=order_id,
+            source="confirm_hedge_conditional_trigger_amend",
+        )
+    except Exception:
+        pass
+    return out
+
+
 def confirm_hedge_conditional_trigger_amend(
     order_manager: Any,
     *,
@@ -53,26 +69,36 @@ def confirm_hedge_conditional_trigger_amend(
             got = _row_trigger_price(sym, row)
             st = str(row.get("orderStatus") or "")
             if got is not None and got == want:
-                return {
-                    "ok": True,
-                    "confirmed": True,
-                    "trigger_price_exchange": format(got, "f"),
-                    "order_status": st,
-                    "order_row": row,
-                }
+                return _trace_confirm_ret(
+                    "amend",
+                    sym,
+                    {
+                        "ok": True,
+                        "confirmed": True,
+                        "trigger_price_exchange": format(got, "f"),
+                        "order_status": st,
+                        "order_row": row,
+                    },
+                    order_id=oid,
+                )
             if st.lower() in ("triggered", "filled", "deactivated"):
-                return {
-                    "ok": False,
-                    "confirmed": False,
-                    "reason": "order_no_longer_untriggered",
-                    "order_status": st,
-                    "needs_reconcile": True,
-                }
+                return _trace_confirm_ret(
+                    "amend",
+                    sym,
+                    {
+                        "ok": False,
+                        "confirmed": False,
+                        "reason": "order_no_longer_untriggered",
+                        "order_status": st,
+                        "needs_reconcile": True,
+                    },
+                    order_id=oid,
+                )
         time.sleep(poll_sec)
         rows = []
-    return {
-        "ok": False,
-        "confirmed": False,
-        "reason": "trigger_price_confirm_timeout",
-        "needs_reconcile": True,
-    }
+    return _trace_confirm_ret(
+        "amend",
+        sym,
+        {"ok": False, "confirmed": False, "reason": "trigger_price_confirm_timeout", "needs_reconcile": True},
+        order_id=oid,
+    )
