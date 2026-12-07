@@ -776,15 +776,37 @@ def process_p1hfg_tick(
                     else:
                         lifecycle["tp_state"] = TP_REJECTED
 
+    if partial_tp_fill_confirmed:
+        session_doc["hedge_close_25_fill_confirmed"] = True
+        lifecycle = merge_lifecycle(session_doc)
+        if lifecycle.get("first_tp_done") or lifecycle.get("tp_ack"):
+            lifecycle["tp_state"] = TP_FILLED
+        persist_lifecycle(session_doc, lifecycle)
+        try:
+            from .hlm_central_state_snapshot_v1 import apply_central_state_snapshot_dual_write
+
+            apply_central_state_snapshot_dual_write(session_doc)
+        except Exception:
+            pass
+
     close_rest_out = None
     try:
+        from types import SimpleNamespace
+
         from .hlm_live_close_rest_execution_v1 import process_automatic_close_rest_v1
 
+        cr_accounting = accounting
+        if long_qty > 0:
+            cr_accounting = SimpleNamespace(
+                long_qty=long_qty,
+                short_qty=short_qty if short_qty > 0 else accounting_short,
+                short_avg=getattr(accounting, "short_avg", None) if accounting else None,
+            )
         close_rest_out = process_automatic_close_rest_v1(
             symbol=sym,
             live_setup_id=live_setup_id,
             session_doc=session_doc,
-            accounting=accounting,
+            accounting=cr_accounting,
             executor=executor,
             submit_close_rest_fn=submit_close_rest_fn,
             partial_tp_fill_confirmed=partial_tp_fill_confirmed,

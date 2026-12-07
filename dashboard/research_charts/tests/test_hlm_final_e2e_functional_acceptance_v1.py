@@ -12,6 +12,7 @@ import pytest
 
 from fixed_cycle_hedge_bot.order_manager import BybitOrderManager
 from research_charts.hlm_autonomous_worker_v1 import (
+    enqueue_ws_message,
     inject_ws_message_for_tests,
     reconcile_owned_session,
 )
@@ -26,6 +27,7 @@ from research_charts.hlm_hedge_lifecycle_v1 import (
 )
 from research_charts.hlm_hedge_service_v1 import assign_hedge_action
 from research_charts.hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
+from research_charts.hlm_live_order_link_v1 import hedge_line_order_link_id
 from research_charts.hlm_live_exchange_snapshot_v1 import LiveExchangeSnapshot
 from research_charts.hlm_live_order_prepare_v1 import rebuild_order_preparation
 from research_charts.hlm_live_real_execution_v1 import HlmLiveRealExecutor
@@ -230,11 +232,19 @@ def _snap(**kw) -> LiveExchangeSnapshot:
         short_avg=Decimal("0.05567"),
         planned_q0=Decimal("400"),
         open_orders=[],
-        last_price=Decimal("0.05550"),
-        mark_price=Decimal("0.05550"),
+        last_price=Decimal("0.05540"),
+        mark_price=Decimal("0.05540"),
     )
     defaults.update(kw)
     return LiveExchangeSnapshot(**defaults)
+
+
+def _e2e_market_price(om: _FinalE2EFakeOM) -> Decimal:
+    """Hedge open (down @0.05567) needs last above trigger; close-rest (up ~0.05550) needs last below."""
+    short = Decimal(om._short_qty or "0")
+    if short <= 0:
+        return Decimal("0.05580")
+    return Decimal("0.05545")
 
 
 def _patch_exchange(monkeypatch, om: _FinalE2EFakeOM, *, snap_fn) -> HlmLiveRealExecutor:
@@ -274,7 +284,10 @@ def _patch_exchange(monkeypatch, om: _FinalE2EFakeOM, *, snap_fn) -> HlmLiveReal
     )
     monkeypatch.setattr(
         "research_charts.hlm_live_price_snapshot_v1.fetch_live_price_snapshot",
-        lambda *a, **k: SimpleNamespace(last_price=Decimal("0.05550"), mark_price=Decimal("0.05550")),
+        lambda *a, **k: SimpleNamespace(
+            last_price=_e2e_market_price(om),
+            mark_price=_e2e_market_price(om),
+        ),
     )
     monkeypatch.setenv("HLM_TEST_ALLOW_EXCHANGE_MOCK", "1")
     return ex
@@ -332,11 +345,12 @@ def final_e2e_env(tmp_path, monkeypatch):
     om = _FinalE2EFakeOM()
 
     def _live_snap() -> LiveExchangeSnapshot:
+        px = _e2e_market_price(om)
         return _snap(
             long_qty=Decimal(om._long_qty or "0"),
             short_qty=Decimal(om._short_qty or "0"),
-            last_price=Decimal("0.05589"),
-            mark_price=Decimal("0.05589"),
+            last_price=px,
+            mark_price=px,
         )
 
     ex = _patch_exchange(monkeypatch, om, snap_fn=_live_snap)
@@ -549,12 +563,26 @@ def test_hlm_final_e2e_functional_acceptance_enforcement_on(final_e2e_env, monke
 
     # 5–8 — hedge fill + TP + re-hedge + close-rest (productive worker only; no manual lifecycle patches)
     om._short_qty = "200"
-    engine = __import__("research_charts.hlm_live_real_worker_bridge_v1", fromlist=["get_engine"]).get_engine(
-        symbol=_SYM, setup_id=_SID
+    session = load_real_session(_SYM, _SID, root=exec_root) or session
+    hedge_map = (session.get("order_map") or {}).get(hedge_ref) or {}
+    hedge_oid = str(hedge_map.get("order_id") or "hedge-final-1")
+    hedge_link = hedge_line_order_link_id(
+        _SID, hedge_ref, generation=link_gen, hedge_action="hedge_open_50"
     )
-    st = engine.ensure_setup(_SYM, _BASE)
-    st.accounting.long_qty = Decimal("400")
-    st.accounting.short_qty = Decimal("200")
+    hedge_exec_row = {
+        "symbol": _SYM,
+        "execId": "final-hedge-exec-1",
+        "orderId": hedge_oid,
+        "orderLinkId": hedge_link,
+        "side": "Sell",
+        "execType": "Trade",
+        "execQty": "200",
+        "execPrice": "0.05567",
+        "execTime": str(int(time.time() * 1000)),
+        "positionIdx": 2,
+    }
+    enqueue_ws_message({"topic": "execution.fast.linear", "data": [dict(hedge_exec_row)]})
+    enqueue_ws_message({"topic": "execution.linear", "data": [dict(hedge_exec_row)]})
 
     tick2 = process_real_worker_tick(
         symbol=_SYM,
@@ -595,6 +623,46 @@ def test_hlm_final_e2e_functional_acceptance_enforcement_on(final_e2e_env, monke
         "order_map_rehedge": rehedge_in_map,
     }
 
+    # Partial TP full fill (productive WS + worker tick — no manual lifecycle patches)
+    session = load_real_session(_SYM, _SID, root=exec_root) or session
+    tp_map = (session.get("order_map") or {}).get(tp_ref) or {}
+    tp_oid = str(tp_map.get("order_id") or "")
+    tp_link = hedge_line_order_link_id(
+        _SID, tp_ref, generation=link_gen, hedge_action="hedge_close_25"
+    )
+    om._short_qty = "200"
+    if tp_oid:
+        om._conditional = [r for r in om._conditional if str(r.get("orderId")) != tp_oid]
+    exec_time = str(int(time.time() * 1000))
+    tp_exec_row = {
+        "symbol": _SYM,
+        "execId": "final-tp-exec-1",
+        "orderId": tp_oid or "final-tp-fill",
+        "orderLinkId": tp_link,
+        "side": "Buy",
+        "execType": "Trade",
+        "execQty": "100",
+        "execPrice": "0.05506",
+        "execTime": exec_time,
+        "positionIdx": 2,
+    }
+    enqueue_ws_message({"topic": "execution.fast.linear", "data": [dict(tp_exec_row)]})
+    enqueue_ws_message({"topic": "execution.linear", "data": [dict(tp_exec_row)]})
+    tick3 = process_real_worker_tick(
+        symbol=_SYM,
+        live_setup_id=_SID,
+        setup_id=_SID,
+        executor=ex,
+        observe_only=False,
+        open_orders=om.fetch_open_orders(_SYM),
+        worker_position_long_qty=Decimal("400"),
+        worker_position_short_qty=Decimal("100"),
+    )
+    p1hfg3 = tick3.get("p1hfg_hedge_tick") or {}
+    session = load_real_session(_SYM, _SID, root=exec_root) or session
+    lc_doc = (session.get("hedge_lifecycle_p1hfg") or {})
+    main_after_tp_fill = derive_hlm_main_state(session, open_orders=om.fetch_open_orders(_SYM))
+
     close_rest_posts = [
         b for p, b in om.posts if str(b.get("side")) == "Buy" and b.get("reduceOnly") and b.get("triggerPrice")
     ]
@@ -602,6 +670,10 @@ def test_hlm_final_e2e_functional_acceptance_enforcement_on(final_e2e_env, monke
         "pass": len(close_rest_posts) >= 1 or lc_doc.get("close_rest_state") == CLOSE_REST_ACTIVE,
         "close_rest_posts": len(close_rest_posts),
         "close_rest_state": lc_doc.get("close_rest_state"),
+        "hedge_close_25_fill_confirmed": session.get("hedge_close_25_fill_confirmed")
+        or tick3.get("hedge_close_25_fill_confirmed"),
+        "main_state": main_after_tp_fill.get("main_state"),
+        "p1hfg_close_rest": (p1hfg3.get("close_rest") or {}).get("reason"),
     }
 
     preview = load_preview(_SYM, _SID, root=preview_root) or preview

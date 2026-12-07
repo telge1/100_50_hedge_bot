@@ -264,6 +264,8 @@ def process_real_worker_tick(
                 return hint_out
 
             fresh_positions_fn = _fresh_positions_from_hint
+        if close_25:
+            sess_doc["hedge_close_25_fill_confirmed"] = True
         if run_p1hfg and gate_on:
             from .hlm_hedge_execution_v1 import process_p1hfg_tick
 
