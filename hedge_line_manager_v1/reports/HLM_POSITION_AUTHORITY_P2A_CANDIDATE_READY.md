@@ -129,4 +129,4 @@ Ist-Verhalten unverändert; nur dokumentiert in P1C.
 
 ## Commit SHA
 
-*(nach Push gesetzt — siehe `git log -1` auf `feature/hlm-state-machine-p2`)*
+**`bfdd5579`** — `feature/hlm-state-machine-p2` (gepusht)
