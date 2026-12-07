@@ -121,8 +121,11 @@ def test_f_invalid_position_fields(env):
     from fixed_cycle_hedge_bot.order_manager import BybitOrderManager
 
     om = BybitOrderManager(api_key="k", secret_key="s", base_url="https://api-testnet.bybit.com")
-    om.last_get_outcome = {"ok": True}
-    om._get = MagicMock(return_value={"retCode": 0, "result": {"list": rec["positions"]}})
+    outcome = {"ok": True, "path": "/v5/position/list", "http_status": 200, "ret_code": 0}
+    om._get_with_outcome = MagicMock(  # type: ignore[method-assign]
+        return_value=({"retCode": 0, "result": {"list": rec["positions"]}}, dict(outcome))
+    )
+    om.last_get_outcome = dict(outcome)
     read = om.fetch_positions_read_result(symbol="DOGEUSDT")
     assert read["ok"] is False
     assert read["data_validity"] == "invalid_fields"

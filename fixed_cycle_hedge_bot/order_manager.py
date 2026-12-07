@@ -129,14 +129,14 @@ class BybitOrderManager:
             logger.exception("Bybit POST %s exception", path, exc_info=exc)
             return None
 
-    def _get(
+    def _get_with_outcome(
         self,
         path: str,
         params: Mapping[str, Any],
         timeout: int = 10,
         *,
         raise_on_retryable: bool = False,
-    ) -> Mapping[str, Any] | None:
+    ) -> tuple[Mapping[str, Any] | None, dict[str, Any]]:
         query = urlencode({key: value for key, value in params.items() if value is not None})
         signature, timestamp = self._sign(query)
         headers = {
@@ -151,7 +151,7 @@ class BybitOrderManager:
             resp = self._session.get(url, headers=headers, params=params, timeout=timeout)
             if resp.status_code != 200:
                 logger.warning("Bybit GET %s failed %s – %s", path, resp.status_code, resp.text[:200])
-                self.last_get_outcome = {
+                outcome = {
                     "path": path,
                     "http_status": resp.status_code,
                     "ret_code": None,
@@ -159,11 +159,11 @@ class BybitOrderManager:
                     "error_kind": "http_error",
                     "message": resp.text[:200],
                 }
-                return None
+                return None, outcome
             try:
                 data = resp.json()
             except (ValueError, json.JSONDecodeError) as exc:
-                self.last_get_outcome = {
+                outcome = {
                     "path": path,
                     "http_status": resp.status_code,
                     "ret_code": None,
@@ -171,9 +171,9 @@ class BybitOrderManager:
                     "error_kind": "json_error",
                     "message": str(exc)[:200],
                 }
-                return None
+                return None, outcome
             if not isinstance(data, Mapping):
-                self.last_get_outcome = {
+                outcome = {
                     "path": path,
                     "http_status": resp.status_code,
                     "ret_code": None,
@@ -181,12 +181,12 @@ class BybitOrderManager:
                     "error_kind": "json_error",
                     "message": "response_not_object",
                 }
-                return None
+                return None, outcome
             if data.get("retCode") != 0:
                 logger.warning(
                     "Bybit GET %s returned %s %s", path, data.get("retCode"), data.get("retMsg")
                 )
-                self.last_get_outcome = {
+                outcome = {
                     "path": path,
                     "http_status": resp.status_code,
                     "ret_code": data.get("retCode"),
@@ -194,8 +194,8 @@ class BybitOrderManager:
                     "error_kind": "retcode_error",
                     "message": str(data.get("retMsg") or ""),
                 }
-                return None
-            self.last_get_outcome = {
+                return None, outcome
+            outcome = {
                 "path": path,
                 "http_status": resp.status_code,
                 "ret_code": data.get("retCode"),
@@ -203,9 +203,9 @@ class BybitOrderManager:
                 "error_kind": None,
                 "message": None,
             }
-            return data
+            return data, outcome
         except requests.exceptions.Timeout as exc:
-            self.last_get_outcome = {
+            outcome = {
                 "path": path,
                 "http_status": None,
                 "ret_code": None,
@@ -216,9 +216,9 @@ class BybitOrderManager:
             if raise_on_retryable and is_retryable_exchange_error(exc):
                 raise ExchangeUnavailableError(endpoint=path, original_exception=exc) from exc
             logger.exception("Bybit GET %s timeout", path, exc_info=exc)
-            return None
+            return None, outcome
         except requests.exceptions.ConnectionError as exc:
-            self.last_get_outcome = {
+            outcome = {
                 "path": path,
                 "http_status": None,
                 "ret_code": None,
@@ -229,9 +229,9 @@ class BybitOrderManager:
             if raise_on_retryable and is_retryable_exchange_error(exc):
                 raise ExchangeUnavailableError(endpoint=path, original_exception=exc) from exc
             logger.exception("Bybit GET %s connection error", path, exc_info=exc)
-            return None
+            return None, outcome
         except Exception as exc:
-            self.last_get_outcome = {
+            outcome = {
                 "path": path,
                 "http_status": None,
                 "ret_code": None,
@@ -242,7 +242,21 @@ class BybitOrderManager:
             if raise_on_retryable and is_retryable_exchange_error(exc):
                 raise ExchangeUnavailableError(endpoint=path, original_exception=exc) from exc
             logger.exception("Bybit GET %s exception", path, exc_info=exc)
-            return None
+            return None, outcome
+
+    def _get(
+        self,
+        path: str,
+        params: Mapping[str, Any],
+        timeout: int = 10,
+        *,
+        raise_on_retryable: bool = False,
+    ) -> Mapping[str, Any] | None:
+        data, outcome = self._get_with_outcome(
+            path, params, timeout=timeout, raise_on_retryable=raise_on_retryable
+        )
+        self.last_get_outcome = outcome
+        return data
 
     def ensure_hedge_mode(self, symbol: str, category: str = "linear") -> bool:
         logger.info(
@@ -949,8 +963,9 @@ class BybitOrderManager:
         elif settle_coin:
             params["settleCoin"] = settle_coin.upper()
         path = "/v5/position/list"
-        data = self._get(path, params)
-        outcome = dict(self.last_get_outcome or {})
+        recv = time.time()
+        data, outcome = self._get_with_outcome(path, params)
+        self.last_get_outcome = outcome
         if outcome.get("path") and outcome.get("path") != path:
             return {
                 "ok": False,
@@ -961,6 +976,8 @@ class BybitOrderManager:
                 "http_status": outcome.get("http_status"),
                 "ret_code": outcome.get("ret_code"),
                 "message": outcome.get("message"),
+                "received_timestamp": recv,
+                "observation_timestamp": recv,
             }
         if not data:
             kind = str(outcome.get("error_kind") or "read_failed")
@@ -973,6 +990,8 @@ class BybitOrderManager:
                 "http_status": outcome.get("http_status"),
                 "ret_code": outcome.get("ret_code"),
                 "message": outcome.get("message"),
+                "received_timestamp": recv,
+                "observation_timestamp": recv,
             }
         result = data.get("result") if isinstance(data, Mapping) else {}
         if not isinstance(result, Mapping):
@@ -985,6 +1004,8 @@ class BybitOrderManager:
                 "http_status": outcome.get("http_status"),
                 "ret_code": outcome.get("ret_code"),
                 "message": "result_not_object",
+                "received_timestamp": recv,
+                "observation_timestamp": recv,
             }
         if "list" not in result:
             return {
@@ -996,6 +1017,8 @@ class BybitOrderManager:
                 "http_status": outcome.get("http_status"),
                 "ret_code": outcome.get("ret_code"),
                 "message": None,
+                "received_timestamp": recv,
+                "observation_timestamp": recv,
             }
         raw_list = result.get("list")
         if raw_list is None:
@@ -1008,6 +1031,8 @@ class BybitOrderManager:
                 "http_status": outcome.get("http_status"),
                 "ret_code": outcome.get("ret_code"),
                 "message": None,
+                "received_timestamp": recv,
+                "observation_timestamp": recv,
             }
         if isinstance(raw_list, (str, dict, Mapping)) or not isinstance(raw_list, list):
             return {
@@ -1019,6 +1044,8 @@ class BybitOrderManager:
                 "http_status": outcome.get("http_status"),
                 "ret_code": outcome.get("ret_code"),
                 "message": None,
+                "received_timestamp": recv,
+                "observation_timestamp": recv,
             }
         validity = "valid"
         reason: str | None = None
@@ -1064,6 +1091,8 @@ class BybitOrderManager:
                 "http_status": outcome.get("http_status"),
                 "ret_code": outcome.get("ret_code"),
                 "message": None,
+                "received_timestamp": recv,
+                "observation_timestamp": recv,
             }
         return {
             "ok": True,
@@ -1074,6 +1103,8 @@ class BybitOrderManager:
             "http_status": outcome.get("http_status"),
             "ret_code": outcome.get("ret_code"),
             "message": None,
+            "received_timestamp": recv,
+            "observation_timestamp": recv,
         }
 
     def fetch_instrument_info(self, symbol: str, category: str = "linear") -> Mapping[str, Any] | None:

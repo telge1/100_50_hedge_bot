@@ -135,19 +135,24 @@ def normalize_reconcile_positions_bundle(
         if positions.get("ok") is False:
             out["reason"] = "positions_bundle_not_ok"
             return _finish(out)
-        for row in positions.get("long") or []:
-            if isinstance(row, dict):
-                long_rows_in.append(row)
-            else:
-                out["reason"] = "long_row_invalid"
+        for leg_key, dest in (("long", long_rows_in), ("short", short_rows_in)):
+            if leg_key not in positions:
+                out["reason"] = f"{leg_key}_missing"
                 return _finish(out)
-        for row in positions.get("short") or []:
-            if isinstance(row, dict):
-                short_rows_in.append(row)
-            else:
-                out["reason"] = "short_row_invalid"
+            leg_val = positions.get(leg_key)
+            if leg_val is None:
+                out["reason"] = f"{leg_key}_null"
                 return _finish(out)
+            if not isinstance(leg_val, list):
+                out["reason"] = f"{leg_key}_not_list"
+                return _finish(out)
+            for row in leg_val:
+                if not isinstance(row, dict):
+                    out["reason"] = f"{leg_key}_row_invalid"
+                    return _finish(out)
+                dest.append(row)
     elif isinstance(positions, list):
+        matched_rows = 0
         for row in positions:
             if not isinstance(row, dict):
                 out["reason"] = "positions_list_row_invalid"
@@ -159,11 +164,15 @@ def normalize_reconcile_positions_bundle(
             rsym = _row_symbol(row, default=sym)
             if rsym and rsym != sym:
                 continue
+            matched_rows += 1
             norm_row = _norm_row(row)
             if idx == 1:
                 long_rows_in.append(norm_row)
             elif idx == 2:
                 short_rows_in.append(norm_row)
+        if positions and matched_rows == 0:
+            out["reason"] = "wrong_symbol_rows"
+            return _finish(out)
     else:
         out["reason"] = "positions_shape_unknown"
         return _finish(out)

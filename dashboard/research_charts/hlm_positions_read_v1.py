@@ -48,12 +48,14 @@ def read_positions_for_symbol(
     """
     Production path: ``fetch_positions_read_result`` on canonical OM.
 
-    Test doubles may override ``fetch_positions`` / ``fetch_positions_direct`` explicitly.
+    Isolated tests set ``hlm_test_positions_double`` and override ``fetch_positions`` /
+    ``fetch_positions_direct`` — method override alone is not treated as a test double.
     """
     sym = symbol.strip().upper()
     recv = time.time()
+    test_double = bool(getattr(om, "hlm_test_positions_double", False))
 
-    if _om_overrides("fetch_positions", om):
+    if test_double and _om_overrides("fetch_positions", om):
         return _read_from_test_double_fetch_positions(om, sym=sym, category=category, recv=recv)
 
     if hasattr(om, "fetch_positions_read_result"):
@@ -63,7 +65,7 @@ def read_positions_for_symbol(
             return out
         return _fail(transport_status="read_failed", reason="read_result_invalid", recv=recv)
 
-    if _om_overrides("fetch_positions_direct", om):
+    if test_double and _om_overrides("fetch_positions_direct", om):
         return _read_from_fetch_positions_direct(om, sym=sym, recv=recv)
 
     return _fail(transport_status="read_failed", reason="strict_read_unavailable", recv=recv)

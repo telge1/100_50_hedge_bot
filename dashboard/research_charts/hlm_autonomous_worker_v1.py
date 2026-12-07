@@ -381,10 +381,12 @@ def reconcile_owned_session(
                             pass
 
             long_qty = promoted_long_qty
+            periodic_positions_reconcile: dict[str, Any] | None = None
             if long_qty <= 0 and not (priority_ws and promoted_long_qty > 0):
                 try:
                     rest_calls_inside_setup_lock += 1
                     rec = executor.reconcile_positions(symbol=sym)
+                    periodic_positions_reconcile = rec
                     from .hlm_reconcile_positions_probe_v1 import probe_long_qty_from_reconcile
 
                     if rec.get("ok"):
@@ -395,8 +397,38 @@ def reconcile_owned_session(
                         out["position_probe_error"] = str(rec.get("reason") or "reconcile_failed")[:120]
                 except Exception as exc:
                     out["position_probe_error"] = str(exc)[:120]
-            elif priority_ws and promoted_long_qty > 0:
-                timing.meta["position_probe_reused"] = True
+            if periodic_positions_reconcile is not None or (priority_ws and promoted_long_qty > 0):
+                from .hlm_position_authority_integration_v1 import (
+                    attach_position_authority,
+                    update_position_authority_from_hints,
+                    update_position_authority_from_reconcile,
+                    ws_position_hint_from_probe,
+                )
+
+                if periodic_positions_reconcile is not None:
+                    _, auth_bundle = update_position_authority_from_reconcile(
+                        symbol=sym,
+                        live_setup_id=live_setup_id,
+                        trade_generation=doc.get("trade_generation"),
+                        reconcile=periodic_positions_reconcile,
+                        ws_position_hint=ws_position_hint_from_probe(
+                            long_qty=promoted_long_qty if promoted_long_qty > 0 else None,
+                            source="worker_promoted_long",
+                        ),
+                    )
+                else:
+                    auth_bundle = update_position_authority_from_hints(
+                        symbol=sym,
+                        live_setup_id=live_setup_id,
+                        trade_generation=doc.get("trade_generation"),
+                        ws_position_hint=ws_position_hint_from_probe(
+                            long_qty=promoted_long_qty,
+                            source="worker_priority_ws",
+                        ),
+                    )
+                    if priority_ws and promoted_long_qty > 0:
+                        timing.meta["position_probe_reused"] = True
+                attach_position_authority(out, auth_bundle)
             timing.mark("position_confirmation")
 
             run_priority_hedge_only = (

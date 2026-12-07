@@ -39,8 +39,13 @@ def _row(idx: int, size: str):
 
 def _om_with_result(result_body: dict) -> BybitOrderManager:
     om = BybitOrderManager(api_key="k", secret_key="s", base_url="https://api-testnet.bybit.com")
-    om.last_get_outcome = {"ok": True, "path": "/v5/position/list", "http_status": 200, "ret_code": 0}
-    om._get = MagicMock(return_value={"retCode": 0, "result": result_body})
+    outcome = {"ok": True, "path": "/v5/position/list", "http_status": 200, "ret_code": 0}
+
+    def _fake_get_with_outcome(path, params, timeout=10, **kwargs):
+        return {"retCode": 0, "result": result_body}, dict(outcome)
+
+    om._get_with_outcome = _fake_get_with_outcome  # type: ignore[method-assign]
+    om.last_get_outcome = dict(outcome)
     return om
 
 

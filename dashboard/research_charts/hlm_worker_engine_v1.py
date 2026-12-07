@@ -222,6 +222,13 @@ class HlmWorkerEngine:
         return status
 
     def _ingest_position(self, message: dict[str, Any]) -> list[dict[str, Any]]:
+        import time
+
+        from .hlm_position_authority_integration_v1 import (
+            update_position_authority_from_hints,
+            ws_position_hint_from_probe,
+        )
+
         setups = self.active_setups()
         rows = message.get("data") or []
         out: list[dict[str, Any]] = []
@@ -239,7 +246,34 @@ class HlmWorkerEngine:
                 st.position_long = bucket
             elif idx == 2:
                 st.position_short = bucket
-            out.append({"symbol": sym, "positionIdx": idx, "reconciled": True})
+            def _bucket_qty(bucket: dict[str, Any] | None) -> Decimal | None:
+                if not bucket:
+                    return None
+                try:
+                    qty = Decimal(str(bucket.get("size") or "0"))
+                except Exception:
+                    return None
+                return qty if qty > 0 else None
+
+            authority_bundle = update_position_authority_from_hints(
+                symbol=sym,
+                live_setup_id=st.setup_id,
+                trade_generation=None,
+                ws_position_hint=ws_position_hint_from_probe(
+                    long_qty=_bucket_qty(st.position_long),
+                    short_qty=_bucket_qty(st.position_short),
+                    source="ws_position",
+                    timestamp=time.time(),
+                ),
+            )
+            out.append(
+                {
+                    "symbol": sym,
+                    "positionIdx": idx,
+                    "reconciled": True,
+                    "position_authority": authority_bundle,
+                }
+            )
         return out
 
     def _position_snapshot(self, st: WorkerSetupState) -> HlmPositionSnapshot | None:

@@ -38,6 +38,8 @@ _ENTRY_OID = "dda444b0-cb80-49ed-9005-5e71bb53a0d3"
 class _HedgeDispatchFakeOM(BybitOrderManager):
     """Central ops transport; positions as CCXT list (production-shaped)."""
 
+    hlm_test_positions_double = True
+
     def __init__(self, *, long_qty: str = "400", positions_shape: str = "list"):
         super().__init__("", "")
         self.posts: list[tuple[str, dict]] = []

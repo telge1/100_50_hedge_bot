@@ -561,7 +561,9 @@ class HlmLiveRealExecutor:
 
             if isinstance(raw_payload, dict):
                 pass
-            elif hasattr(om, "fetch_positions_direct") and _om_overrides("fetch_positions_direct", om):
+            elif getattr(om, "hlm_test_positions_double", False) and _om_overrides(
+                "fetch_positions_direct", om
+            ):
                 long_rows: list[dict[str, Any]] = []
                 short_rows: list[dict[str, Any]] = []
                 for row in raw_list:

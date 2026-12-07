@@ -327,6 +327,50 @@ def pending_entry_pre_amend_reconcile(
     return out
 
 
+def _attach_pending_entry_position_authority(
+    out: dict[str, Any],
+    *,
+    symbol: str,
+    live_setup_id: str,
+    session_doc: dict[str, Any],
+    reconcile: dict[str, Any] | None,
+    long_qty_probe: Decimal,
+    priority_ws_fill: bool,
+) -> None:
+    from .hlm_position_authority_integration_v1 import (
+        attach_position_authority,
+        update_position_authority_from_hints,
+        update_position_authority_from_reconcile,
+        ws_position_hint_from_probe,
+    )
+
+    trade_generation = session_doc.get("trade_generation")
+    if reconcile is not None:
+        _, bundle = update_position_authority_from_reconcile(
+            symbol=symbol,
+            live_setup_id=live_setup_id,
+            trade_generation=trade_generation,
+            reconcile=reconcile,
+            ws_position_hint=ws_position_hint_from_probe(
+                long_qty=long_qty_probe if long_qty_probe > 0 else None,
+                source="pending_entry_ws_priority" if priority_ws_fill else "pending_entry_rest",
+            ),
+        )
+        attach_position_authority(out, bundle)
+        return
+    if long_qty_probe > 0:
+        bundle = update_position_authority_from_hints(
+            symbol=symbol,
+            live_setup_id=live_setup_id,
+            trade_generation=trade_generation,
+            ws_position_hint=ws_position_hint_from_probe(
+                long_qty=long_qty_probe,
+                source="pending_entry_ws_priority",
+            ),
+        )
+        attach_position_authority(out, bundle)
+
+
 def reconcile_pending_entry_session(
     *,
     symbol: str,
@@ -361,8 +405,10 @@ def reconcile_pending_entry_session(
     om = executor._om_or_load() if hasattr(executor, "_om_or_load") else executor
 
     long_qty = Decimal("0")
+    positions_reconcile_rec: dict[str, Any] | None = None
     try:
         rec = executor.reconcile_positions(symbol=sym)
+        positions_reconcile_rec = rec
         positions = rec.get("positions")
         rows: list[dict[str, Any]] = []
         if isinstance(positions, dict) and positions.get("ok"):
@@ -481,6 +527,15 @@ def reconcile_pending_entry_session(
                 out["entry_submit_status"] = doc.get("entry_submit_status")
                 out["real_session_active"] = bool(doc.get("real_session_active"))
                 out["pending_entry_session_active"] = pending_entry_session_active(doc)
+                _attach_pending_entry_position_authority(
+                    out,
+                    symbol=sym,
+                    live_setup_id=live_setup_id,
+                    session_doc=doc,
+                    reconcile=positions_reconcile_rec,
+                    long_qty_probe=long_qty,
+                    priority_ws_fill=priority_ws_fill,
+                )
                 return out
             new_status = "DEFINITIVELY_REJECTED"
 
@@ -513,4 +568,13 @@ def reconcile_pending_entry_session(
     out["entry_submit_status"] = new_status
     out["real_session_active"] = bool(doc.get("real_session_active"))
     out["pending_entry_session_active"] = pending_entry_session_active(doc)
+    _attach_pending_entry_position_authority(
+        out,
+        symbol=sym,
+        live_setup_id=live_setup_id,
+        session_doc=doc,
+        reconcile=positions_reconcile_rec,
+        long_qty_probe=long_qty,
+        priority_ws_fill=priority_ws_fill,
+    )
     return out

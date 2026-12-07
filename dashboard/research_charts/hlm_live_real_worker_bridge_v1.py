@@ -247,16 +247,18 @@ def process_real_worker_tick(
                 else None
             )
         )
-        _short_hint = worker_position_short_qty if worker_position_short_qty is not None else Decimal("0")
+        _short_hint = worker_position_short_qty
         if _long_hint is not None and _long_hint > 0:
             _src = "promoted_long_qty_probe" if confirmed_long_qty and confirmed_long_qty > 0 else "worker_position_probe"
 
             def _fresh_positions_from_hint(**kwargs: Any) -> dict[str, str]:
-                return {
+                hint_out: dict[str, str] = {
                     "long_qty": format(_long_hint, "f"),
-                    "short_qty": format(_short_hint, "f"),
                     "source": _src,
                 }
+                if _short_hint is not None:
+                    hint_out["short_qty"] = format(_short_hint, "f")
+                return hint_out
 
             fresh_positions_fn = _fresh_positions_from_hint
         if run_p1hfg and gate_on:
@@ -451,10 +453,17 @@ def process_real_worker_tick(
         doc["setup_completed"] = True
         doc["deferred_disabled"] = True
     save_real_session(doc)
+    ws_position_authority = None
+    for row in reversed(results):
+        pa = row.get("position_authority")
+        if pa:
+            ws_position_authority = pa
+            break
     return {
         "ok": True,
         "observe_only": bool(observe_only),
         "worker_results": results,
+        "position_authority": ws_position_authority,
         "accounting": accounting.to_dict() if accounting else None,
         "combined_be": be.to_dict() if be else None,
         "hedge_close_25_fill_confirmed": close_25,
