@@ -41,4 +41,4 @@
 
 ## Commit SHA
 
-*(nach Push eingetragen)*
+**`ec953fc1`** — `feature/hlm-state-machine-p2` (gepusht)
