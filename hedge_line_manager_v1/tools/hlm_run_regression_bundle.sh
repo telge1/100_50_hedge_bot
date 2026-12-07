@@ -61,6 +61,7 @@ MODULES=(
   research_charts/tests/test_hlm_execution_trace_e2e_v1.py
   research_charts/tests/test_hlm_execution_trace_root_cause_v1.py
   research_charts/tests/test_hlm_pre_live_trace_completion_v1.py
+  research_charts/tests/test_hlm_real_amend_intent_completion_v1.py
   research_charts/tests/test_hlm_position_authority_p2a_v1.py
   research_charts/tests/test_hlm_position_authority_p2a_integrity_v1.py
   research_charts/tests/test_hlm_position_authority_p2b_integration_v1.py

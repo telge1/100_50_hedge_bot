@@ -79,6 +79,14 @@ _WRITE_ACTIONS = frozenset(
     }
 )
 
+_AMEND_WRITE_ACTIONS = frozenset(
+    {
+        ACTION_ENTRY_LIMIT_AMEND,
+        ACTION_ORDER_TRIGGER_AMEND,
+        ACTION_REHEDGE_QTY_AMEND,
+    }
+)
+
 
 class HlmPendingIntentPersistError(RuntimeError):
     """Coordinator could not persist pending_intent before authorizing a write."""
@@ -551,6 +559,18 @@ def pending_intent_action_id(session_doc: dict[str, Any], action: str) -> str | 
     return str(aid) if aid else None
 
 
+def _submit_out_amend_exchange_confirmed(action: str, out: dict[str, Any]) -> bool:
+    """True only when amend confirm path succeeded — not REST ack alone."""
+    confirm = out.get("confirm") if isinstance(out.get("confirm"), dict) else {}
+    if action == ACTION_ENTRY_LIMIT_AMEND:
+        return bool(out.get("price_confirmed") or confirm.get("price_confirmed"))
+    if action == ACTION_ORDER_TRIGGER_AMEND:
+        return bool(confirm.get("confirmed"))
+    if action == ACTION_REHEDGE_QTY_AMEND:
+        return bool(confirm.get("confirmed"))
+    return False
+
+
 def finalize_pending_intent_from_submit_out(
     *,
     session_doc: dict[str, Any],
@@ -565,8 +585,16 @@ def finalize_pending_intent_from_submit_out(
         return pi
     if action_id and str(pi.get("action_id") or "") != str(action_id):
         return pi
-    prior_status = str(pi.get("status") or "pending")
+    tg_doc = session_doc.get("trade_generation")
+    tg_pi = pi.get("trade_generation")
+    if tg_pi is not None and tg_doc is not None and int(tg_pi) != int(tg_doc):
+        return pi
     out = submit_out or {}
+    out_oid = str(out.get("order_id") or "").strip()
+    pi_oid = str(pi.get("order_id") or "").strip()
+    if pi_oid and out_oid and pi_oid != out_oid:
+        return pi
+    prior_status = str(pi.get("status") or "pending")
     unknown = bool(
         out.get("exchange_status_unknown")
         or str((out.get("confirm") or {}).get("status") or "") == "UNKNOWN_RECONCILIATION_REQUIRED"
@@ -574,6 +602,16 @@ def finalize_pending_intent_from_submit_out(
     if unknown:
         pi["status"] = "unknown"
         pi["outcome"] = "unknown_reconciliation_required"
+    elif action in _AMEND_WRITE_ACTIONS and _submit_out_amend_exchange_confirmed(action, out):
+        pi["status"] = "completed"
+        pi["outcome"] = "amend_confirmed"
+    elif action in _AMEND_WRITE_ACTIONS:
+        if out.get("ok"):
+            pi["status"] = "unknown"
+            pi["outcome"] = "amend_unconfirmed"
+        else:
+            pi["status"] = "discarded"
+            pi["outcome"] = "rejected_or_skipped"
     elif out.get("ok") or (out.get("confirm") or {}).get("conditional_confirmed"):
         pi["status"] = "acked"
         pi["outcome"] = "exchange_ack"
