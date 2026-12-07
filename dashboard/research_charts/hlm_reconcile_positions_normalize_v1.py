@@ -51,12 +51,22 @@ def normalize_reconcile_positions_bundle(
         "short_rows": [],
         "reason": None,
     }
+
+    def _finish(result: dict[str, Any]) -> dict[str, Any]:
+        try:
+            from .hlm_execution_trace_v1 import trace_positions_normalize_step
+
+            trace_positions_normalize_step(symbol=sym, raw_bundle=rec, normalized=result)
+        except Exception:
+            pass
+        return result
+
     if not rec or not isinstance(rec, dict):
         out["reason"] = "reconcile_missing"
-        return out
+        return _finish(out)
     if not rec.get("ok"):
         out["reason"] = str(rec.get("reason") or "reconcile_not_ok")
-        return out
+        return _finish(out)
     positions = rec.get("positions")
     long_rows: list[dict[str, Any]] = []
     short_rows: list[dict[str, Any]] = []
@@ -64,7 +74,7 @@ def normalize_reconcile_positions_bundle(
     if isinstance(positions, dict):
         if positions.get("ok") is False:
             out["reason"] = "positions_bundle_not_ok"
-            return out
+            return _finish(out)
         for row in positions.get("long") or []:
             if isinstance(row, dict):
                 long_rows.append(row)
@@ -75,12 +85,12 @@ def normalize_reconcile_positions_bundle(
         for row in positions:
             if not isinstance(row, dict):
                 out["reason"] = "positions_list_row_invalid"
-                return out
+                return _finish(out)
             idx = _row_position_idx(row)
             norm_row = row.get("info") if isinstance(row.get("info"), dict) else row
             if not isinstance(norm_row, dict):
                 out["reason"] = "positions_list_row_invalid"
-                return out
+                return _finish(out)
             rsym = _row_symbol(row)
             if rsym and rsym != sym:
                 continue
@@ -90,10 +100,10 @@ def normalize_reconcile_positions_bundle(
                 short_rows.append(norm_row)
     elif positions is None:
         out["reason"] = "positions_missing"
-        return out
+        return _finish(out)
     else:
         out["reason"] = "positions_shape_unknown"
-        return out
+        return _finish(out)
 
     long_qty = Decimal("0")
     short_qty = Decimal("0")
@@ -113,4 +123,4 @@ def normalize_reconcile_positions_bundle(
     out["short_qty"] = short_qty
     out["long_rows"] = long_rows
     out["short_rows"] = short_rows
-    return out
+    return _finish(out)

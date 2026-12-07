@@ -43,6 +43,7 @@ def save_real_session(doc: dict[str, Any], *, root: Path | None = None) -> Path:
     sym = str(doc.get("symbol") or "").upper()
     sid = str(doc.get("live_setup_id") or "")
     path = session_path(sym, sid, root=root)
+    previous = load_real_session(sym, sid, root=root)
     from .hlm_test_isolation_v1 import assert_hlm_state_write_allowed
 
     assert_hlm_state_write_allowed(path)
@@ -52,7 +53,7 @@ def save_real_session(doc: dict[str, Any], *, root: Path | None = None) -> Path:
     try:
         from .hlm_execution_trace_v1 import trace_session_persist
 
-        trace_session_persist(doc, path=path)
+        trace_session_persist(doc, path=path, previous=previous)
     except Exception:
         pass
     return path

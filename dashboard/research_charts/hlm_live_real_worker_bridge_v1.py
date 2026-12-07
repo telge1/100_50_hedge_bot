@@ -128,15 +128,24 @@ def process_real_worker_tick(
         from .hlm_execution_trace_v1 import bind_trace_context, trace_emit
 
         bind_trace_context(symbol=sym, live_setup_id=live_setup_id)
-        trace_emit(
-            stage="worker",
-            event_type="worker_tick",
-            payload={
-                "setup_id": setup_id,
-                "hedge_dispatch_only": hedge_dispatch_only,
-                "observe_only": observe_only,
-            },
-        )
+        tick_payload: dict[str, Any] = {
+            "setup_id": setup_id,
+            "hedge_dispatch_only": hedge_dispatch_only,
+            "observe_only": observe_only,
+        }
+        from .hlm_execution_trace_v1 import execution_trace_mode
+
+        if execution_trace_mode() == "FULL":
+            tick_payload["worker_position_long_qty"] = (
+                format(worker_position_long_qty, "f") if worker_position_long_qty is not None else None
+            )
+            tick_payload["worker_position_short_qty"] = (
+                format(worker_position_short_qty, "f") if worker_position_short_qty is not None else None
+            )
+            tick_payload["confirmed_long_qty"] = (
+                format(confirmed_long_qty, "f") if confirmed_long_qty is not None else None
+            )
+        trace_emit(stage="worker", event_type="worker_tick", payload=tick_payload)
     except Exception:
         pass
     if not real_session_active(sym, live_setup_id):

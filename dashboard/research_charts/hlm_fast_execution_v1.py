@@ -192,6 +192,12 @@ def ingest_ws_message(
     kind, rows = iter_execution_items(message)
     if kind == "unknown":
         record_parser_rejection("unknown_topic_or_shape", topic=topic)
+        try:
+            from .hlm_execution_trace_v1 import trace_ws_parser_rejection
+
+            trace_ws_parser_rejection("unknown_topic_or_shape", topic=topic)
+        except Exception:
+            pass
         return []
     out: list[HlmRawExecution] = []
     for row in rows:
@@ -215,4 +221,14 @@ def ingest_ws_message(
             out.append(view)
         else:
             record_parser_rejection("classify_rejected", topic=topic)
+            try:
+                from .hlm_execution_trace_v1 import trace_ws_parser_rejection
+
+                trace_ws_parser_rejection(
+                    "classify_rejected",
+                    topic=topic,
+                    detail={"row_keys": list(row.keys())[:40] if isinstance(row, dict) else []},
+                )
+            except Exception:
+                pass
     return out
