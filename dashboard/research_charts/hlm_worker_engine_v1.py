@@ -198,6 +198,7 @@ class HlmWorkerEngine:
             return merge_status
         if st.accounting is None:
             st.accounting = replay_ledger([], hedge_setup_id=st.setup_id, symbol=st.symbol, data_source="WORKER")
+        long_before_apply = st.accounting.long_qty if st.accounting else Decimal("0")
         dedupe = st.dedupe_store()
         if merged.exec_id and dedupe.seen(merged.exec_id):
             return "duplicate"
@@ -212,6 +213,8 @@ class HlmWorkerEngine:
         )
         if status == "applied":
             from .hlm_execution_merge_v1 import raw_to_setup_fill
+            from .hlm_long_exit_evidence_v1 import record_ws_long_exit_fill
+            from .hlm_position_authority_integration_v1 import resolve_trade_generation_for_live_setup
 
             fill = raw_to_setup_fill(merged, hedge_setup_id=st.setup_id, action=action, data_source="WORKER_WS")
             if fill:
@@ -219,14 +222,28 @@ class HlmWorkerEngine:
                 dedupe.mark(merged.exec_id)
                 self._persist_fills(st)
                 self._publish_accounting(st)
+                side = str(merged.side or "").lower()
+                if side == "sell" and int(merged.position_idx or 0) == 1 and merged.qty:
+                    live_sid = st.setup_id if str(st.setup_id).endswith("-live") else f"{st.setup_id}-live"
+                    record_ws_long_exit_fill(
+                        symbol=st.symbol,
+                        live_setup_id=live_sid,
+                        trade_generation=resolve_trade_generation_for_live_setup(
+                            symbol=st.symbol, live_setup_id=live_sid
+                        ),
+                        exec_id=str(merged.exec_id or ""),
+                        exit_qty=merged.qty,
+                        long_qty_before=long_before_apply,
+                    )
         return status
 
     def _ingest_position(self, message: dict[str, Any]) -> list[dict[str, Any]]:
         import time
 
         from .hlm_position_authority_integration_v1 import (
+            resolve_trade_generation_for_live_setup,
             update_position_authority_from_hints,
-            ws_position_hint_from_probe,
+            ws_position_leg_hint,
         )
 
         setups = self.active_setups()
@@ -246,24 +263,31 @@ class HlmWorkerEngine:
                 st.position_long = bucket
             elif idx == 2:
                 st.position_short = bucket
-            def _bucket_qty(bucket: dict[str, Any] | None) -> Decimal | None:
-                if not bucket:
-                    return None
-                try:
-                    qty = Decimal(str(bucket.get("size") or "0"))
-                except Exception:
-                    return None
-                return qty if qty > 0 else None
-
+            live_sid = st.setup_id if str(st.setup_id).endswith("-live") else f"{st.setup_id}-live"
+            recv_ts = time.time()
+            try:
+                obs_ms = int(item.get("updatedTime") or item.get("updated_time") or 0)
+                obs_ts = obs_ms / 1000.0 if obs_ms > 10_000_000_000 else float(obs_ms or recv_ts)
+            except (TypeError, ValueError):
+                obs_ts = recv_ts
+            leg = "long" if idx == 1 else "short"
+            try:
+                raw_size = item.get("size")
+                qty = Decimal(str(raw_size)) if raw_size is not None else None
+            except Exception:
+                qty = None
+            explicit_zero = qty is not None and qty == 0
             authority_bundle = update_position_authority_from_hints(
                 symbol=sym,
-                live_setup_id=st.setup_id,
-                trade_generation=None,
-                ws_position_hint=ws_position_hint_from_probe(
-                    long_qty=_bucket_qty(st.position_long),
-                    short_qty=_bucket_qty(st.position_short),
+                live_setup_id=live_sid,
+                trade_generation=resolve_trade_generation_for_live_setup(symbol=sym, live_setup_id=live_sid),
+                ws_position_hint=ws_position_leg_hint(
+                    leg=leg,
+                    qty=qty if qty is not None and qty > 0 else None,
+                    explicit_zero=explicit_zero,
                     source="ws_position",
-                    timestamp=time.time(),
+                    observation_timestamp=obs_ts,
+                    received_timestamp=recv_ts,
                 ),
             )
             out.append(

@@ -233,6 +233,7 @@ def resolve_long_position_for_hedge_tick(
             "long_qty": long_qty,
             "short_qty": short_qty,
             "sources": sources,
-            "allow_hedge_open_cancel": True,
+            "allow_hedge_open_cancel": False,
+            "cancel_block_reason": "hedge_cancel_requires_p2c_authorization",
         }
     )

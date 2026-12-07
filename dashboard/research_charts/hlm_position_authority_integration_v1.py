@@ -25,6 +25,39 @@ def accounting_hint_from_values(*, long_qty: Any, short_qty: Any) -> dict[str, s
     }
 
 
+def resolve_trade_generation_for_live_setup(*, symbol: str, live_setup_id: str) -> int | str | None:
+    try:
+        from .hlm_live_real_store_v1 import load_real_session
+
+        doc = load_real_session(symbol.upper(), live_setup_id) or {}
+        return doc.get("trade_generation")
+    except Exception:
+        return None
+
+
+def ws_position_leg_hint(
+    *,
+    leg: str,
+    qty: Decimal | None,
+    explicit_zero: bool = False,
+    source: str | None = None,
+    observation_timestamp: float | None = None,
+    received_timestamp: float | None = None,
+) -> dict[str, Any]:
+    leg_key = leg.strip().lower()
+    hint: dict[str, Any] = {"update_leg": leg_key, "source": source or "ws_position"}
+    if observation_timestamp is not None:
+        hint["observation_timestamp"] = observation_timestamp
+    if received_timestamp is not None:
+        hint["received_timestamp"] = received_timestamp
+    if explicit_zero:
+        hint["long_qty_explicit_zero" if leg_key == "long" else "short_qty_explicit_zero"] = True
+        hint[f"{leg_key}_qty"] = "0"
+    elif qty is not None:
+        hint[f"{leg_key}_qty"] = format(qty, "f")
+    return hint
+
+
 def ws_position_hint_from_probe(
     *,
     long_qty: Decimal | None = None,

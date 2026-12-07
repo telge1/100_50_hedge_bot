@@ -32,6 +32,8 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("HLM_LIVE_USER_REAL_ARMED", "1")
     monkeypatch.setenv("HLM_LIVE_REAL_WRITES", "1")
     monkeypatch.setenv("HLM_LIVE_MOCK_EXECUTION", "1")
+    monkeypatch.setattr("research_charts.hlm_hedge_execution_v1.hedge_auto_placement_allowed", lambda _p: True)
+    monkeypatch.setattr("research_charts.hlm_hedge_execution_v1.is_entry_only_preview", lambda _p: False)
     yield tmp_path
 
 
@@ -105,13 +107,25 @@ def test_g26_stale_zero_long_blocks_hedge_cancel(env, monkeypatch):
 
 
 def test_confirmed_long_flat_still_cancels(env):
+    from research_charts.hlm_long_exit_evidence_v1 import clear_long_exit_evidence_store
+
+    from research_charts.tests.hlm_hedge_cancel_auth_testkit_v1 import seed_full_long_exit_evidence
+
+    clear_long_exit_evidence_store()
     setup = "hlm-dogeusdt-t"
     link = compact_order_link_id(setup, "hedge-open-50", generation=1)
     session = {
         "live_setup_id": f"{setup}-live",
-        "entry_submit_status": "ENTRY_POSITION_FLAT_RECONCILED",
+        "entry_submit_status": "ORDER_CONFIRMED",
+        "trade_generation": 1,
         "order_map": {"hedge-50": {"order_id": "oid-h", "order_link_id": link}},
     }
+    seed_full_long_exit_evidence(
+        symbol="DOGEUSDT",
+        live_setup_id=f"{setup}-live",
+        trade_generation=1,
+        long_qty_before="500",
+    )
     open_orders = [{"orderId": "oid-h", "orderLinkId": link, "orderStatus": "Untriggered", "side": "Sell"}]
     ex = MagicMock()
     ex.reconcile_positions.return_value = {
@@ -135,8 +149,8 @@ def test_confirmed_long_flat_still_cancels(env):
         open_orders=open_orders,
         open_orders_snapshot_ok=True,
     )
-    assert out.get("long_position_state") == CONFIRMED_LONG_FLAT
     assert out.get("actual_exchange_writes") == 1
+    assert out.get("hedge_cancel_authorization", {}).get("allowed") is True
     ex.cancel_setup_order.assert_called_once()
 
 
@@ -232,7 +246,7 @@ def test_native_amend_path_unchanged_submit_still_called(env, monkeypatch):
     assert submits == ["hedge-50"]
 
 
-def test_execute_cancel_batch_unchanged_when_flat_confirmed(env):
+def test_execute_cancel_batch_requires_p2c_authorization(env):
     setup = "hlm-dogeusdt-t"
     link = compact_order_link_id(setup, "hedge-open-50", generation=1)
     session = {"order_map": {"hedge-50": {"order_id": "oid-h", "order_link_id": link}}}
@@ -252,5 +266,68 @@ def test_execute_cancel_batch_unchanged_when_flat_confirmed(env):
         open_orders=[{"orderId": "oid-h", "orderLinkId": link, "orderStatus": "Untriggered"}],
         executor=ex,
         allow_exchange_writes=True,
+    )
+    assert out["actual_exchange_writes"] == 0
+    assert out.get("reason") == "hedge_cancel_authorization_missing_or_invalid"
+    ex.cancel_setup_order.assert_not_called()
+
+
+def _authorized_cancel_batch(session, preview, open_orders, ex):
+    from research_charts.tests.hlm_hedge_cancel_auth_testkit_v1 import (
+        build_open_hedge_cancel_authorization,
+        seed_full_long_exit_evidence,
+    )
+
+    setup = session["live_setup_id"].replace("-live", "")
+    session.setdefault("trade_generation", 1)
+    seed_full_long_exit_evidence(
+        symbol="DOGEUSDT",
+        live_setup_id=session["live_setup_id"],
+        trade_generation=session["trade_generation"],
+    )
+    rec = {"ok": True, "positions": {"ok": True, "long": [], "short": []}}
+    auth = build_open_hedge_cancel_authorization(
+        symbol="DOGEUSDT",
+        setup_id=setup,
+        live_setup_id=session["live_setup_id"],
+        session_doc=session,
+        preview=preview,
+        open_orders=open_orders,
+        reconcile=rec,
+    )
+    assert auth is not None
+    return execute_open_hedge_cancel_batch(
+        symbol="DOGEUSDT",
+        setup_id=setup,
+        live_setup_id=session["live_setup_id"],
+        session_doc=session,
+        preview=preview,
+        open_orders=open_orders,
+        executor=ex,
+        allow_exchange_writes=True,
+        hedge_cancel_authorization=auth,
+    )
+
+
+def test_execute_cancel_batch_with_authorization_writes(env):
+    setup = "hlm-dogeusdt-t"
+    link = compact_order_link_id(setup, "hedge-open-50", generation=1)
+    session = {
+        "live_setup_id": f"{setup}-live",
+        "trade_generation": 1,
+        "order_map": {"hedge-50": {"order_id": "oid-h", "order_link_id": link}},
+    }
+    ex = MagicMock()
+    ex.cancel_setup_order.return_value = {
+        "ok": True,
+        "terminal_confirmed": True,
+        "actual_exchange_writes": 1,
+        "terminal": {"terminal_confirmed": True, "status": "Cancelled"},
+    }
+    out = _authorized_cancel_batch(
+        session,
+        _preview(),
+        [{"orderId": "oid-h", "orderLinkId": link, "orderStatus": "Untriggered"}],
+        ex,
     )
     assert out["actual_exchange_writes"] == 1

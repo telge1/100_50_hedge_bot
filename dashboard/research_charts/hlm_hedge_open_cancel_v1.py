@@ -94,6 +94,7 @@ def execute_open_hedge_cancel_batch(
     open_orders: list[dict[str, Any]] | None,
     executor: Any | None,
     allow_exchange_writes: bool | None = None,
+    hedge_cancel_authorization: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Canonical cancel + terminal wait per mapped hedge open order."""
     if allow_exchange_writes is None:
@@ -123,6 +124,37 @@ def execute_open_hedge_cancel_batch(
     if not allow_exchange_writes or executor is None:
         out["skipped_writes"] = True
         out["reason"] = "hedge_execution_gate_off_or_no_executor"
+        return out
+    from .hlm_hedge_cancel_authorization_v1 import validate_hedge_cancel_authorization
+
+    if not validate_hedge_cancel_authorization(
+        hedge_cancel_authorization,
+        symbol=symbol.upper(),
+        live_setup_id=live_setup_id,
+        session_doc=session_doc,
+    ):
+        out["skipped_writes"] = True
+        out["blocked"] = True
+        out["reason"] = "hedge_cancel_authorization_missing_or_invalid"
+        out["cancel_state"] = HEDGE_CANCEL_UNKNOWN
+        out["no_blind_retry"] = True
+        try:
+            from .hlm_execution_trace_v1 import trace_hedge_cancel_authorization_decision
+
+            trace_hedge_cancel_authorization_decision(
+                source_path="execute_open_hedge_cancel_batch",
+                symbol=symbol.upper(),
+                live_setup_id=live_setup_id,
+                trade_generation=session_doc.get("trade_generation"),
+                position_authority=None,
+                exit_evidence=None,
+                allowed=False,
+                reason=out["reason"],
+                cancel_plan=plan,
+                actual_exchange_writes=0,
+            )
+        except Exception:
+            pass
         return out
 
     writes = 0

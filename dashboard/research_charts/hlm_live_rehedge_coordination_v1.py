@@ -139,34 +139,49 @@ def process_rehedge_coordination_tick_v1(
         return out
 
     if long_qty <= 0:
-        try:
-            from .hlm_execution_trace_v1 import trace_cancel_path
+        from .hlm_hedge_open_cancel_v1 import execute_open_hedge_cancel_batch, plan_open_hedge_cancels
+        from .hlm_hedge_cancel_authorization_v1 import evaluate_opening_hedge_cancel_authorization
 
-            trace_cancel_path(
-                path_id="rehedge_coordination_accounting_long_zero",
-                symbol=symbol,
-                live_setup_id=live_setup_id,
-                payload={
-                    "long_qty": format(long_qty, "f"),
-                    "short_qty": format(short_qty, "f"),
-                    "source": "accounting_only",
-                    "audit_finding_4": "no P1HF-H position confirm gate on this path",
-                    "open_orders_count": len(open_orders or []),
-                },
-            )
-        except Exception:
-            pass
-        from .hlm_hedge_open_cancel_v1 import execute_open_hedge_cancel_batch
-
+        setup_base = live_setup_id.replace("-live", "")
+        cancel_plan = plan_open_hedge_cancels(
+            session_doc=session_doc,
+            open_orders=open_orders,
+            setup_id=setup_base,
+            preview=preview,
+            open_orders_snapshot_ok=open_orders is not None,
+        )
+        position_authority = None
+        if isinstance(session_doc.get("position_authority"), dict):
+            position_authority = session_doc.get("position_authority")
+        auth_eval = evaluate_opening_hedge_cancel_authorization(
+            source_path="rehedge_coordination",
+            symbol=symbol.upper(),
+            live_setup_id=live_setup_id,
+            session_doc=session_doc,
+            position_authority=position_authority,
+            cancel_plan=cancel_plan,
+            executor=executor,
+        )
+        out["hedge_cancel_authorization"] = auth_eval
+        if not auth_eval.get("allowed"):
+            out["long_flat_rehedge_cancel"] = {
+                "ok": True,
+                "skipped_writes": True,
+                "blocked": True,
+                "reason": auth_eval.get("blocked_reason"),
+                **auth_eval,
+            }
+            return out
         cancel_out = execute_open_hedge_cancel_batch(
             symbol=symbol.upper(),
-            setup_id=live_setup_id.replace("-live", ""),
+            setup_id=setup_base,
             live_setup_id=live_setup_id,
             session_doc=session_doc,
             preview=preview,
             open_orders=open_orders,
             executor=executor,
             allow_exchange_writes=hedge_execution_writes_allowed(),
+            hedge_cancel_authorization=auth_eval.get("authorization"),
         )
         out["long_flat_rehedge_cancel"] = cancel_out
         out["actual_exchange_writes"] += int(cancel_out.get("actual_exchange_writes") or 0)

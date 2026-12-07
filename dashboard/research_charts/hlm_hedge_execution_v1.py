@@ -128,7 +128,10 @@ def process_p1hfg_tick(
         out["timing"] = timing.to_dict()
         return out
 
-    from .hlm_hedge_cancel_position_confirm_v1 import resolve_long_position_for_hedge_tick
+    from .hlm_hedge_cancel_position_confirm_v1 import (
+        POSITION_STALE,
+        resolve_long_position_for_hedge_tick,
+    )
 
     accounting_long = _dec(getattr(accounting, "long_qty", None) if accounting else None)
     accounting_short = _dec(getattr(accounting, "short_qty", None) if accounting else None)
@@ -187,26 +190,6 @@ def process_p1hfg_tick(
         timing.mark("open_orders_ready")
     cancel_out = None
     if long_qty <= 0:
-        if not pos_assess.get("allow_hedge_open_cancel"):
-            cancel_plan = plan_open_hedge_cancels(
-                session_doc=session_doc,
-                open_orders=book_rows,
-                setup_id=setup_id,
-                preview=preview,
-                open_orders_snapshot_ok=book_confirmed,
-            )
-            reason = str(pos_assess.get("cancel_block_reason") or pos_assess.get("state") or "hedge_cancel_blocked")
-            lifecycle["hedge_cancel_position_state"] = pos_assess.get("state")
-            lifecycle.setdefault("blockers", []).append(reason)
-            lifecycle["opening_writes_blocked"] = True
-            persist_lifecycle(session_doc, lifecycle)
-            out["reason"] = reason
-            out["hedge_cancel"] = {"ok": True, **cancel_plan, "skipped_writes": True, "blocked": True}
-            out["lifecycle"] = lifecycle_panel_snapshot(lifecycle, gate=gate)
-            out["timing"] = timing.to_dict()
-            out["skipped"] = False
-            out["actual_exchange_writes"] = writes
-            return out
         cancel_plan = plan_open_hedge_cancels(
             session_doc=session_doc,
             open_orders=book_rows,
@@ -214,6 +197,34 @@ def process_p1hfg_tick(
             preview=preview,
             open_orders_snapshot_ok=book_confirmed,
         )
+        if pos_assess.get("state") == POSITION_STALE:
+            from .hlm_long_exit_evidence_v1 import attempt_rest_long_exit_recovery, get_long_exit_evidence
+
+            exit_ev = get_long_exit_evidence(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                trade_generation=session_doc.get("trade_generation"),
+            )
+            if not (exit_ev and exit_ev.get("full_exit_confirmed")):
+                exit_ev = attempt_rest_long_exit_recovery(
+                    executor,
+                    symbol=sym,
+                    live_setup_id=live_setup_id,
+                    trade_generation=session_doc.get("trade_generation"),
+                )
+            if not (exit_ev and exit_ev.get("full_exit_confirmed")):
+                reason = str(pos_assess.get("cancel_block_reason") or pos_assess.get("state") or "hedge_cancel_blocked")
+                lifecycle["hedge_cancel_position_state"] = pos_assess.get("state")
+                lifecycle.setdefault("blockers", []).append(reason)
+                lifecycle["opening_writes_blocked"] = True
+                persist_lifecycle(session_doc, lifecycle)
+                out["reason"] = reason
+                out["hedge_cancel"] = {"ok": True, **cancel_plan, "skipped_writes": True, "blocked": True}
+                out["lifecycle"] = lifecycle_panel_snapshot(lifecycle, gate=gate)
+                out["timing"] = timing.to_dict()
+                out["skipped"] = False
+                out["actual_exchange_writes"] = writes
+                return out
         race = assess_long_flat_hedge_race(
             long_qty=long_qty,
             short_qty=short_qty,
@@ -224,6 +235,30 @@ def process_p1hfg_tick(
             lifecycle["opening_writes_blocked"] = True
             lifecycle.setdefault("blockers", []).append(race["code"])
         if cancel_plan.get("pending_count"):
+            from .hlm_hedge_cancel_authorization_v1 import evaluate_opening_hedge_cancel_authorization
+
+            auth_eval = evaluate_opening_hedge_cancel_authorization(
+                source_path="p1hfh_hedge_execution",
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                session_doc=session_doc,
+                position_authority=pos_assess.get("position_authority"),
+                cancel_plan=cancel_plan,
+                executor=executor,
+            )
+            out["hedge_cancel_authorization"] = auth_eval
+            if not auth_eval.get("allowed"):
+                reason = str(auth_eval.get("blocked_reason") or "hedge_cancel_not_authorized")
+                lifecycle.setdefault("blockers", []).append(reason)
+                lifecycle["opening_writes_blocked"] = True
+                persist_lifecycle(session_doc, lifecycle)
+                out["reason"] = reason
+                out["hedge_cancel"] = {**cancel_plan, "skipped_writes": True, "blocked": True, **auth_eval}
+                out["lifecycle"] = lifecycle_panel_snapshot(lifecycle, gate=gate)
+                out["timing"] = timing.to_dict()
+                out["skipped"] = False
+                out["actual_exchange_writes"] = writes
+                return out
             try:
                 from .hlm_execution_trace_v1 import trace_cancel_path
 
@@ -234,13 +269,8 @@ def process_p1hfg_tick(
                     payload={
                         "long_qty": format(long_qty, "f"),
                         "short_qty": format(short_qty, "f"),
-                        "pos_assess": {
-                            k: v
-                            for k, v in pos_assess.items()
-                            if k not in ("long_qty", "short_qty") and not callable(v)
-                        },
-                        "allow_hedge_open_cancel": pos_assess.get("allow_hedge_open_cancel"),
                         "pending_count": cancel_plan.get("pending_count"),
+                        "authorization": auth_eval.get("authorization"),
                     },
                 )
             except Exception:
@@ -254,6 +284,7 @@ def process_p1hfg_tick(
                 open_orders=open_orders,
                 executor=executor,
                 allow_exchange_writes=allow_cancel_writes,
+                hedge_cancel_authorization=auth_eval.get("authorization"),
             )
             writes += int(cancel_out.get("actual_exchange_writes") or 0)
             lifecycle = merge_lifecycle(session_doc)

@@ -147,8 +147,14 @@ def test_c_long_closed_before_hedge_submit(p1hfh_env, monkeypatch):
 def test_d_long_flat_cancel_batch_confirmed(p1hfh_env):
     setup = "hlm-dogeusdt-t"
     link = compact_order_link_id(setup, "hedge-open-50", generation=1)
+    from research_charts.tests.hlm_hedge_cancel_auth_testkit_v1 import (
+        build_open_hedge_cancel_authorization,
+        seed_full_long_exit_evidence,
+    )
+
     session = {
         "live_setup_id": f"{setup}-live",
+        "trade_generation": 1,
         "order_map": {"hedge-50": {"order_id": "oid-h", "order_link_id": link}},
     }
     open_orders = [{"orderId": "oid-h", "orderLinkId": link, "orderStatus": "Untriggered", "side": "Sell"}]
@@ -159,6 +165,21 @@ def test_d_long_flat_cancel_batch_confirmed(p1hfh_env):
         "actual_exchange_writes": 1,
         "terminal": {"terminal_confirmed": True, "status": "Cancelled"},
     }
+    seed_full_long_exit_evidence(
+        symbol="DOGEUSDT",
+        live_setup_id=f"{setup}-live",
+        trade_generation=1,
+    )
+    rec = {"ok": True, "positions": {"ok": True, "long": [], "short": []}}
+    auth = build_open_hedge_cancel_authorization(
+        symbol="DOGEUSDT",
+        setup_id=setup,
+        live_setup_id=f"{setup}-live",
+        session_doc=session,
+        preview=_preview(),
+        open_orders=open_orders,
+        reconcile=rec,
+    )
     out = execute_open_hedge_cancel_batch(
         symbol="DOGEUSDT",
         setup_id=setup,
@@ -168,6 +189,7 @@ def test_d_long_flat_cancel_batch_confirmed(p1hfh_env):
         open_orders=open_orders,
         executor=ex,
         allow_exchange_writes=True,
+        hedge_cancel_authorization=auth,
     )
     assert out["actual_exchange_writes"] == 1
     assert out["cancel_state"] == HEDGE_CANCEL_CONFIRMED
@@ -250,9 +272,18 @@ def test_g_trigger_crossed_no_submit(p1hfh_env, monkeypatch):
 
 
 def test_cancel_unknown_no_blind_retry_flag(p1hfh_env):
+    from research_charts.tests.hlm_hedge_cancel_auth_testkit_v1 import (
+        build_open_hedge_cancel_authorization,
+        seed_full_long_exit_evidence,
+    )
+
     setup = "hlm-dogeusdt-t"
     link = compact_order_link_id(setup, "hedge-open-50", generation=1)
-    session = {"order_map": {"hedge-50": {"order_id": "oid-h", "order_link_id": link}}}
+    session = {
+        "live_setup_id": f"{setup}-live",
+        "trade_generation": 1,
+        "order_map": {"hedge-50": {"order_id": "oid-h", "order_link_id": link}},
+    }
     ex = MagicMock()
     ex.cancel_setup_order.return_value = {
         "ok": False,
@@ -260,6 +291,21 @@ def test_cancel_unknown_no_blind_retry_flag(p1hfh_env):
         "actual_exchange_writes": 1,
         "terminal": {"status": "Unknown"},
     }
+    seed_full_long_exit_evidence(
+        symbol="DOGEUSDT",
+        live_setup_id=f"{setup}-live",
+        trade_generation=1,
+    )
+    rec = {"ok": True, "positions": {"ok": True, "long": [], "short": []}}
+    auth = build_open_hedge_cancel_authorization(
+        symbol="DOGEUSDT",
+        setup_id=setup,
+        live_setup_id=f"{setup}-live",
+        session_doc=session,
+        preview=_preview(),
+        open_orders=[{"orderId": "oid-h", "orderLinkId": link}],
+        reconcile=rec,
+    )
     out = execute_open_hedge_cancel_batch(
         symbol="DOGEUSDT",
         setup_id=setup,
@@ -269,6 +315,7 @@ def test_cancel_unknown_no_blind_retry_flag(p1hfh_env):
         open_orders=[{"orderId": "oid-h", "orderLinkId": link}],
         executor=ex,
         allow_exchange_writes=True,
+        hedge_cancel_authorization=auth,
     )
     assert out["cancel_results"][0].get("no_blind_retry") is True
     assert out["cancel_state"] == HEDGE_CANCEL_UNKNOWN

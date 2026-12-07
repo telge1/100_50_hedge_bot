@@ -302,6 +302,19 @@ def ingest_rest_reconcile(
     return _bundle_to_public(bundle)
 
 
+def _leg_qty_from_hint(hint: dict[str, Any], leg: str) -> tuple[Decimal | None, bool]:
+    """Return (qty, explicit) — unknown qty when not present and not explicit zero."""
+    explicit_zero = bool(hint.get(f"{leg}_qty_explicit_zero"))
+    if explicit_zero:
+        return Decimal("0"), True
+    key = f"{leg}_qty"
+    if key in hint:
+        return _qty_decimal(hint.get(key)), True
+    if hint.get("update_leg") == leg and "leg_qty" in hint:
+        return _qty_decimal(hint.get("leg_qty")), True
+    return None, False
+
+
 def ingest_position_hints(
     *,
     symbol: str,
@@ -322,24 +335,56 @@ def ingest_position_hints(
     evidence: list[str] = []
     conflicts: list[str] = []
 
-    current_long: Decimal | None = None
-    current_short: Decimal | None = None
+    prev_current_long = _qty_decimal(prev_bundle.get("current_long_qty")) if prev_bundle else None
+    prev_current_short = _qty_decimal(prev_bundle.get("current_short_qty")) if prev_bundle else None
+    current_long = prev_current_long
+    current_short = prev_current_short
     long_ws_conflict = False
     short_ws_conflict = False
+    long_ws_obs_ts = float(prev_bundle.get("long_ws_observation_timestamp") or 0) if prev_bundle else 0.0
+    short_ws_obs_ts = float(prev_bundle.get("short_ws_observation_timestamp") or 0) if prev_bundle else 0.0
+    recv_ts = now
 
     if ws_execution_hint:
         evidence.append("ws_execution_hint")
 
     if ws_position_hint:
-        ws_ts = float(ws_position_hint.get("timestamp") or ws_position_hint.get("ts") or 0)
-        if ws_ts and (now - ws_ts) > max_ws_age_sec:
+        hint = dict(ws_position_hint)
+        recv_ts = float(hint.get("received_timestamp") or hint.get("timestamp") or hint.get("ts") or now)
+        obs_ts = float(hint.get("observation_timestamp") or hint.get("timestamp") or hint.get("ts") or recv_ts)
+        if obs_ts and (now - obs_ts) > max_ws_age_sec:
             evidence.append("ws_position_hint_stale_ignored")
         else:
-            evidence.append("ws_position_observation")
-            if "long_qty" in ws_position_hint:
-                current_long = _qty_decimal(ws_position_hint.get("long_qty"))
-            if "short_qty" in ws_position_hint:
-                current_short = _qty_decimal(ws_position_hint.get("short_qty"))
+            update_leg = str(hint.get("update_leg") or "").lower()
+            if update_leg in ("long", "short"):
+                if update_leg == "long":
+                    if obs_ts and long_ws_obs_ts and obs_ts < long_ws_obs_ts:
+                        conflicts.append("ws_long_observation_regression")
+                    else:
+                        qty, explicit = _leg_qty_from_hint(hint, "long")
+                        if explicit:
+                            evidence.append("ws_position_observation")
+                            current_long = qty
+                            long_ws_obs_ts = obs_ts
+                elif update_leg == "short":
+                    if obs_ts and short_ws_obs_ts and obs_ts < short_ws_obs_ts:
+                        conflicts.append("ws_short_observation_regression")
+                    else:
+                        qty, explicit = _leg_qty_from_hint(hint, "short")
+                        if explicit:
+                            evidence.append("ws_position_observation")
+                            current_short = qty
+                            short_ws_obs_ts = obs_ts
+            else:
+                evidence.append("ws_position_observation")
+                if "long_qty" in hint:
+                    qty, _ = _leg_qty_from_hint(hint, "long")
+                    current_long = qty
+                    long_ws_obs_ts = obs_ts
+                if "short_qty" in hint:
+                    qty, _ = _leg_qty_from_hint(hint, "short")
+                    current_short = qty
+                    short_ws_obs_ts = obs_ts
 
     last_conf_long = _qty_decimal(prev_bundle.get("last_confirmed_long_qty")) if prev_bundle else None
     last_conf_short = _qty_decimal(prev_bundle.get("last_confirmed_short_qty")) if prev_bundle else None
@@ -381,7 +426,9 @@ def ingest_position_hints(
         "snapshot_timestamp": last_conf_ts,
         "last_confirmed_snapshot_timestamp": last_conf_ts,
         "failed_read_timestamp": prev_bundle.get("failed_read_timestamp") if prev_bundle else None,
-        "received_timestamp": now,
+        "received_timestamp": recv_ts,
+        "long_ws_observation_timestamp": long_ws_obs_ts or None,
+        "short_ws_observation_timestamp": short_ws_obs_ts or None,
         "freshness": "hint_only",
         "transport_status": prev_bundle.get("transport_status") if prev_bundle else "not_applicable",
         "data_validity": "hint",

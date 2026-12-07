@@ -80,6 +80,7 @@ _STANDARD_EVENT_TYPES = frozenset(
         "worker_tick",
         "session_saved",
         "position_authority_decision",
+        "hedge_cancel_authorization",
         "validation_result",
         "drag_release",
         "drag_payload_sent",
@@ -1113,6 +1114,44 @@ def trace_positions_normalize_step(
             },
         },
         symbol=symbol.upper(),
+    )
+
+
+def trace_hedge_cancel_authorization_decision(
+    *,
+    source_path: str,
+    symbol: str,
+    live_setup_id: str | None,
+    trade_generation: Any,
+    position_authority: dict[str, Any] | None,
+    exit_evidence: dict[str, Any] | None,
+    allowed: bool,
+    reason: str | None,
+    cancel_plan: dict[str, Any] | None,
+    actual_exchange_writes: int = 0,
+) -> None:
+    if execution_trace_mode() == MODE_OFF:
+        return
+    trace_emit(
+        stage="worker",
+        event_type="hedge_cancel_authorization",
+        payload={
+            "source_path": source_path,
+            "trade_generation": trade_generation,
+            "allowed": allowed,
+            "blocked_reason": reason,
+            "actual_exchange_writes": actual_exchange_writes,
+            "position_authority": sanitize_for_trace(position_authority or {}),
+            "exit_evidence": sanitize_for_trace(exit_evidence or {}),
+            "cancel_plan": sanitize_for_trace(
+                {
+                    "pending_count": (cancel_plan or {}).get("pending_count"),
+                    "open_orders_snapshot_ok": (cancel_plan or {}).get("open_orders_snapshot_ok"),
+                }
+            ),
+        },
+        symbol=symbol.upper(),
+        live_setup_id=live_setup_id,
     )
 
 
