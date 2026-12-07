@@ -16,24 +16,25 @@ READ_FAILED = "READ_FAILED"
 CONFLICTING = "CONFLICTING"
 
 SOURCE_REST = "rest_position_snapshot"
-SOURCE_WS_POSITION = "ws_position_snapshot"
-SOURCE_ACCOUNTING = "accounting_state"
-SOURCE_FAST_HINT = "fast_execution_hint"
 
 _CONFIRMED_STORE: dict[str, dict[str, Any]] = {}
 
 
-def _store_key(*, symbol: str, live_setup_id: str) -> str:
-    return f"{symbol.upper()}:{live_setup_id}"
+def _store_key(*, symbol: str, live_setup_id: str, trade_generation: int | str | None) -> str:
+    gen = trade_generation if trade_generation is not None else "0"
+    return f"{symbol.upper()}:{live_setup_id}:{gen}"
 
 
-def _dec(val: Any) -> Decimal:
+def _qty_decimal(val: Any) -> Decimal | None:
     if val is None:
-        return Decimal("0")
+        return None
     try:
-        return Decimal(str(val))
+        d = Decimal(str(val))
     except Exception:
-        return Decimal("0")
+        return None
+    if not d.is_finite():
+        return None
+    return d
 
 
 def _avg_from_rows(rows: list[dict[str, Any]]) -> Decimal | None:
@@ -42,10 +43,10 @@ def _avg_from_rows(rows: list[dict[str, Any]]) -> Decimal | None:
     total_sz = Decimal("0")
     weighted = Decimal("0")
     for row in rows:
-        sz = _dec(row.get("size") or row.get("qty"))
-        if sz <= 0:
+        sz = _qty_decimal(row.get("size") or row.get("qty"))
+        if sz is None or sz <= 0:
             continue
-        ap = _dec(row.get("avgPrice") or row.get("avg_price"))
+        ap = _qty_decimal(row.get("avgPrice") or row.get("avg_price")) or Decimal("0")
         weighted += sz * ap
         total_sz += sz
     if total_sz <= 0:
@@ -53,30 +54,26 @@ def _avg_from_rows(rows: list[dict[str, Any]]) -> Decimal | None:
     return weighted / total_sz
 
 
-def _classify_leg(
-    *,
-    qty: Decimal,
-    transport_ok: bool,
-    data_valid: bool,
-    stale: bool,
-    conflicting: bool,
-) -> str:
+def _classify_observed_leg(*, qty: Decimal, conflicting: bool) -> str:
     if conflicting:
         return CONFLICTING
-    if not transport_ok or not data_valid:
-        return READ_FAILED
-    if stale:
-        return STALE
     if qty > 0:
         return CONFIRMED_ACTIVE
     return CONFIRMED_FLAT
 
 
-def _bundle_to_public(
-    bundle: dict[str, Any],
-) -> dict[str, Any]:
+def _bundle_to_public(bundle: dict[str, Any]) -> dict[str, Any]:
     out = dict(bundle)
-    for key in ("long_qty", "short_qty", "long_avg_price", "short_avg_price"):
+    for key in (
+        "current_long_qty",
+        "current_short_qty",
+        "last_confirmed_long_qty",
+        "last_confirmed_short_qty",
+        "observed_rest_long_qty",
+        "observed_rest_short_qty",
+        "long_avg_price",
+        "short_avg_price",
+    ):
         val = out.get(key)
         if isinstance(val, Decimal):
             out[key] = format(val, "f")
@@ -94,69 +91,72 @@ def ingest_rest_reconcile(
     snapshot_timestamp: float | None = None,
     max_ws_age_sec: float = 30.0,
 ) -> dict[str, Any]:
-    """
-  Build evidence bundle from REST reconcile payload.
-
-  On READ_FAILED retains last confirmed snapshot with ``freshness=stale`` on quantities.
-    """
     sym = symbol.upper()
     sid = str(live_setup_id or "")
-    key = _store_key(symbol=sym, live_setup_id=sid)
+    key = _store_key(symbol=sym, live_setup_id=sid, trade_generation=trade_generation)
     prev = _CONFIRMED_STORE.get(key)
     now = time.time()
-    recv_ts = snapshot_timestamp or now
+    recv_ts = float(snapshot_timestamp or now)
 
     read_meta = (reconcile or {}).get("positions_read") if isinstance(reconcile, dict) else None
-    transport_ok = bool((reconcile or {}).get("ok")) and bool(
-        (read_meta or {}).get("ok", (reconcile or {}).get("ok"))
-    )
-    if read_meta and not read_meta.get("ok"):
-        transport_ok = False
+    transport_ok = bool((reconcile or {}).get("ok"))
+    if read_meta is not None:
+        transport_ok = transport_ok and bool(read_meta.get("ok"))
 
     norm = normalize_reconcile_positions_bundle(reconcile, symbol=sym)
     data_valid = bool(norm.get("ok"))
-    long_qty = _dec(norm.get("long_qty"))
-    short_qty = _dec(norm.get("short_qty"))
-    long_avg = _avg_from_rows(list(norm.get("long_rows") or []))
-    short_avg = _avg_from_rows(list(norm.get("short_rows") or []))
+
+    observed_long: Decimal | None = _qty_decimal(norm.get("long_qty")) if data_valid else None
+    observed_short: Decimal | None = _qty_decimal(norm.get("short_qty")) if data_valid else None
 
     conflicts: list[str] = []
     evidence: list[str] = []
+
     if transport_ok and data_valid:
         evidence.append("rest_snapshot")
 
-    acct_long = _dec((accounting or {}).get("long_qty"))
-    acct_short = _dec((accounting or {}).get("short_qty"))
+    acct_long = _qty_decimal((accounting or {}).get("long_qty"))
+    acct_short = _qty_decimal((accounting or {}).get("short_qty"))
     if accounting is not None:
-        if data_valid and acct_long != long_qty and (acct_long > 0 or long_qty > 0):
-            conflicts.append("accounting_long_mismatch")
-        if data_valid and acct_short != short_qty and (acct_short > 0 or short_qty > 0):
-            conflicts.append("accounting_short_mismatch")
         evidence.append("accounting_hint")
+        if data_valid and observed_long is not None and acct_long is not None:
+            if acct_long != observed_long and (acct_long > 0 or observed_long > 0):
+                conflicts.append("accounting_long_mismatch")
+        if data_valid and observed_short is not None and acct_short is not None:
+            if acct_short != observed_short and (acct_short > 0 or observed_short > 0):
+                conflicts.append("accounting_short_mismatch")
 
-    ws_stale = False
+    long_ws_conflict = False
+    short_ws_conflict = False
     if ws_position_hint:
         ws_ts = float(ws_position_hint.get("timestamp") or ws_position_hint.get("ts") or 0)
         if ws_ts and (now - ws_ts) > max_ws_age_sec:
-            ws_stale = True
-            evidence.append("ws_position_hint_stale")
+            evidence.append("ws_position_hint_stale_ignored")
         else:
             evidence.append("ws_position_hint")
-            ws_long = ws_position_hint.get("long_qty")
-            if ws_long is not None and data_valid and _dec(ws_long) != long_qty:
+            ws_long = _qty_decimal(ws_position_hint.get("long_qty"))
+            if ws_long is not None and data_valid and observed_long is not None and ws_long != observed_long:
                 conflicts.append("ws_long_mismatch")
+                long_ws_conflict = True
+            ws_short = _qty_decimal(ws_position_hint.get("short_qty"))
+            if ws_short is not None and data_valid and observed_short is not None and ws_short != observed_short:
+                conflicts.append("ws_short_mismatch")
+                short_ws_conflict = True
 
-    conflicting = bool(conflicts)
-    if not transport_ok or not data_valid:
-        if prev and isinstance(prev.get("bundle"), dict):
-            base = dict(prev["bundle"])
-            prev_long = _dec(base.get("long_qty"))
-            prev_short = _dec(base.get("short_qty"))
+    prev_bundle = prev.get("bundle") if isinstance(prev, dict) else None
+    last_conf_long = _qty_decimal(prev_bundle.get("last_confirmed_long_qty")) if prev_bundle else None
+    last_conf_short = _qty_decimal(prev_bundle.get("last_confirmed_short_qty")) if prev_bundle else None
+    last_conf_ts = float(prev_bundle.get("last_confirmed_snapshot_timestamp") or 0) if prev_bundle else None
+
+    def _failed_bundle(*, retain_prev: bool) -> dict[str, Any]:
+        if retain_prev and prev_bundle:
+            base = dict(prev_bundle)
             base.update(
                 {
-                    "source": SOURCE_REST,
-                    "snapshot_timestamp": recv_ts,
-                    "received_timestamp": now,
+                    "current_long_qty": None,
+                    "current_short_qty": None,
+                    "observed_rest_long_qty": None,
+                    "observed_rest_short_qty": None,
                     "freshness": "stale",
                     "transport_status": str(
                         (read_meta or {}).get("transport_status")
@@ -164,26 +164,36 @@ def ingest_rest_reconcile(
                         or READ_FAILED
                     ),
                     "data_validity": str((read_meta or {}).get("data_validity") or "unknown"),
+                    "failed_read_timestamp": now,
+                    "received_timestamp": now,
+                    "snapshot_timestamp": last_conf_ts,
+                    "last_confirmed_snapshot_timestamp": last_conf_ts,
                     "evidence": list(set(evidence + ["previous_confirmed_retained"])),
-                    "conflicts": conflicts,
+                    "conflicts": list(conflicts),
                     "reason": str(norm.get("reason") or (reconcile or {}).get("reason") or READ_FAILED),
-                    "long_state": STALE if prev_long > 0 else READ_FAILED,
-                    "short_state": STALE if prev_short > 0 else READ_FAILED,
+                    "long_state": STALE if (last_conf_long or Decimal("0")) > 0 else READ_FAILED,
+                    "short_state": STALE if (last_conf_short or Decimal("0")) > 0 else READ_FAILED,
+                    "long_exit_authoritative": False,
+                    "short_exit_authoritative": False,
                 }
             )
-            _emit_trace(base, previous=prev.get("bundle"), incoming=reconcile)
-            return _bundle_to_public(base)
-
-        bundle = {
+            return base
+        return {
             "symbol": sym,
             "live_setup_id": sid,
             "trade_generation": trade_generation,
-            "long_qty": Decimal("0"),
-            "short_qty": Decimal("0"),
+            "current_long_qty": None,
+            "current_short_qty": None,
+            "last_confirmed_long_qty": None,
+            "last_confirmed_short_qty": None,
+            "observed_rest_long_qty": None,
+            "observed_rest_short_qty": None,
             "long_avg_price": None,
             "short_avg_price": None,
             "source": SOURCE_REST,
-            "snapshot_timestamp": recv_ts,
+            "snapshot_timestamp": None,
+            "last_confirmed_snapshot_timestamp": None,
+            "failed_read_timestamp": now,
             "received_timestamp": now,
             "freshness": "unknown",
             "transport_status": str((read_meta or {}).get("transport_status") or READ_FAILED),
@@ -193,40 +203,48 @@ def ingest_rest_reconcile(
             "reason": str(norm.get("reason") or READ_FAILED),
             "long_state": READ_FAILED,
             "short_state": READ_FAILED,
+            "long_exit_authoritative": False,
+            "short_exit_authoritative": False,
         }
-        _emit_trace(bundle, previous=None, incoming=reconcile)
+
+    if not transport_ok or not data_valid:
+        bundle = _failed_bundle(retain_prev=bool(prev_bundle))
+        _emit_trace(bundle, previous=prev_bundle, incoming=reconcile)
         return _bundle_to_public(bundle)
 
-    long_state = _classify_leg(
-        qty=long_qty,
-        transport_ok=True,
-        data_valid=True,
-        stale=ws_stale,
-        conflicting=conflicting and "accounting_long_mismatch" in conflicts,
-    )
-    short_state = _classify_leg(
-        qty=short_qty,
-        transport_ok=True,
-        data_valid=True,
-        stale=ws_stale,
-        conflicting=conflicting and "accounting_short_mismatch" in conflicts,
-    )
-    if conflicting:
-        if "ws_long_mismatch" in conflicts:
-            long_state = CONFLICTING
-        if conflicts:
-            short_state = CONFLICTING if short_state != CONFIRMED_ACTIVE else short_state
+    if last_conf_ts and recv_ts < last_conf_ts:
+        conflicts.append("rest_snapshot_timestamp_regression")
+        bundle = dict(prev_bundle or {})
+        bundle.update(
+            {
+                "conflicts": list(set(list(bundle.get("conflicts") or []) + conflicts)),
+                "reason": "rest_snapshot_timestamp_regression",
+                "received_timestamp": now,
+            }
+        )
+        _emit_trace(bundle, previous=prev_bundle, incoming=reconcile)
+        return _bundle_to_public(bundle)
+
+    assert observed_long is not None and observed_short is not None
+    long_state = _classify_observed_leg(qty=observed_long, conflicting=long_ws_conflict)
+    short_state = _classify_observed_leg(qty=observed_short, conflicting=short_ws_conflict)
 
     bundle = {
         "symbol": sym,
         "live_setup_id": sid,
         "trade_generation": trade_generation,
-        "long_qty": long_qty,
-        "short_qty": short_qty,
-        "long_avg_price": long_avg,
-        "short_avg_price": short_avg,
+        "current_long_qty": observed_long,
+        "current_short_qty": observed_short,
+        "observed_rest_long_qty": observed_long,
+        "observed_rest_short_qty": observed_short,
+        "last_confirmed_long_qty": observed_long,
+        "last_confirmed_short_qty": observed_short,
+        "long_avg_price": _avg_from_rows(list(norm.get("long_rows") or [])),
+        "short_avg_price": _avg_from_rows(list(norm.get("short_rows") or [])),
         "source": SOURCE_REST,
         "snapshot_timestamp": recv_ts,
+        "last_confirmed_snapshot_timestamp": recv_ts,
+        "failed_read_timestamp": None,
         "received_timestamp": now,
         "freshness": "fresh",
         "transport_status": str((read_meta or {}).get("transport_status") or "success"),
@@ -236,14 +254,17 @@ def ingest_rest_reconcile(
         "reason": None,
         "long_state": long_state,
         "short_state": short_state,
+        "long_rest_observed_flat": observed_long == 0,
+        "short_rest_observed_flat": observed_short == 0,
+        "long_exit_authoritative": False,
+        "short_exit_authoritative": False,
     }
     _CONFIRMED_STORE[key] = {"bundle": dict(bundle), "ts": now}
-    _emit_trace(bundle, previous=prev.get("bundle") if prev else None, incoming=reconcile)
+    _emit_trace(bundle, previous=prev_bundle, incoming=reconcile)
     return _bundle_to_public(bundle)
 
 
 def clear_position_authority_store() -> None:
-    """Test isolation."""
     _CONFIRMED_STORE.clear()
 
 

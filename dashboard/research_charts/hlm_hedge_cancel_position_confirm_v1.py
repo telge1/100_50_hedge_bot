@@ -73,8 +73,11 @@ def resolve_long_position_for_hedge_tick(
     sources: list[str] = ["accounting"]
     rest_reconcile_raw: dict[str, Any] | None = None
     worker_position_hint: dict[str, Any] | None = None
+    position_authority_bundle: dict[str, Any] | None = None
 
     def _finish(assessment: dict[str, Any]) -> dict[str, Any]:
+        if position_authority_bundle is not None:
+            assessment["position_authority"] = position_authority_bundle
         try:
             from .hlm_execution_trace_v1 import trace_position_cancel_assessment
 
@@ -132,8 +135,24 @@ def resolve_long_position_for_hedge_tick(
             )
         from .hlm_reconcile_positions_normalize_v1 import normalize_reconcile_positions_bundle
 
-        rest_norm = normalize_reconcile_positions_bundle(rest_reconcile_raw, symbol=symbol)
         sources.append("rest_reconcile")
+        try:
+            from .hlm_position_authority_v1 import ingest_rest_reconcile
+
+            position_authority_bundle = ingest_rest_reconcile(
+                symbol=symbol.upper(),
+                live_setup_id=str(session_doc.get("live_setup_id") or ""),
+                trade_generation=session_doc.get("trade_generation"),
+                reconcile=rest_reconcile_raw,
+                accounting={
+                    "long_qty": format(accounting_long, "f"),
+                    "short_qty": format(accounting_short, "f"),
+                },
+                ws_position_hint=worker_position_hint,
+            )
+        except Exception:
+            position_authority_bundle = None
+        rest_norm = normalize_reconcile_positions_bundle(rest_reconcile_raw, symbol=symbol)
         if not rest_norm.get("ok"):
             state = POSITION_UNKNOWN if mapped_opening_hedge_pending(session_doc, preview) else POSITION_READ_FAILED
             return _finish(

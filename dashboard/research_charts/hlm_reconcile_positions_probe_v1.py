@@ -19,11 +19,19 @@ def probe_quantities_from_reconcile(
     Returns normalized quantities when ``rec.ok``; otherwise ok=False without implying flat.
     """
     norm = normalize_reconcile_positions_bundle(rec, symbol=symbol)
+    if not norm.get("ok"):
+        return {
+            "ok": False,
+            "long_qty": None,
+            "short_qty": None,
+            "reason": norm.get("reason"),
+            "positions_shape": type((rec or {}).get("positions")).__name__ if rec else "none",
+        }
     return {
-        "ok": bool(norm.get("ok")),
-        "long_qty": norm.get("long_qty") or Decimal("0"),
-        "short_qty": norm.get("short_qty") or Decimal("0"),
-        "reason": norm.get("reason"),
+        "ok": True,
+        "long_qty": norm.get("long_qty"),
+        "short_qty": norm.get("short_qty"),
+        "reason": None,
         "positions_shape": type((rec or {}).get("positions")).__name__ if rec else "none",
     }
 

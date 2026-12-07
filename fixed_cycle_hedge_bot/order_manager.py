@@ -948,8 +948,20 @@ class BybitOrderManager:
             params["symbol"] = sym
         elif settle_coin:
             params["settleCoin"] = settle_coin.upper()
-        data = self._get("/v5/position/list", params)
+        path = "/v5/position/list"
+        data = self._get(path, params)
         outcome = dict(self.last_get_outcome or {})
+        if outcome.get("path") and outcome.get("path") != path:
+            return {
+                "ok": False,
+                "transport_status": "outcome_path_mismatch",
+                "data_validity": "unknown",
+                "positions": None,
+                "reason": "last_get_outcome_path_mismatch",
+                "http_status": outcome.get("http_status"),
+                "ret_code": outcome.get("ret_code"),
+                "message": outcome.get("message"),
+            }
         if not data:
             kind = str(outcome.get("error_kind") or "read_failed")
             return {
@@ -974,8 +986,30 @@ class BybitOrderManager:
                 "ret_code": outcome.get("ret_code"),
                 "message": "result_not_object",
             }
-        raw_list = result.get("list", []) or []
-        if not isinstance(raw_list, list):
+        if "list" not in result:
+            return {
+                "ok": False,
+                "transport_status": "success",
+                "data_validity": "invalid_shape",
+                "positions": None,
+                "reason": "list_missing",
+                "http_status": outcome.get("http_status"),
+                "ret_code": outcome.get("ret_code"),
+                "message": None,
+            }
+        raw_list = result.get("list")
+        if raw_list is None:
+            return {
+                "ok": False,
+                "transport_status": "success",
+                "data_validity": "invalid_shape",
+                "positions": None,
+                "reason": "list_null",
+                "http_status": outcome.get("http_status"),
+                "ret_code": outcome.get("ret_code"),
+                "message": None,
+            }
+        if isinstance(raw_list, (str, dict, Mapping)) or not isinstance(raw_list, list):
             return {
                 "ok": False,
                 "transport_status": "success",
@@ -1003,6 +1037,21 @@ class BybitOrderManager:
             except (TypeError, ValueError):
                 validity = "invalid_fields"
                 reason = "position_idx_invalid"
+                break
+            size_raw = row.get("size")
+            if size_raw is None:
+                validity = "invalid_fields"
+                reason = "size_missing"
+                break
+            try:
+                sz = Decimal(str(size_raw))
+            except Exception:
+                validity = "invalid_fields"
+                reason = "size_not_numeric"
+                break
+            if not sz.is_finite() or sz < 0:
+                validity = "invalid_fields"
+                reason = "size_invalid"
                 break
             cleaned.append(row)
         if validity != "valid":

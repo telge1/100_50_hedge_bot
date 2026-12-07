@@ -53,7 +53,7 @@ def test_a_rest_long_500_short_0(env):
     )
     assert bundle["long_state"] == CONFIRMED_ACTIVE
     assert bundle["short_state"] == CONFIRMED_FLAT
-    assert Decimal(bundle["long_qty"]) == Decimal("500")
+    assert Decimal(bundle["current_long_qty"]) == Decimal("500")
 
 
 def test_b_rest_long_500_short_250(env):
@@ -64,8 +64,8 @@ def test_b_rest_long_500_short_250(env):
         trade_generation=1,
         reconcile=rec,
     )
-    assert Decimal(bundle["long_qty"]) == Decimal("500")
-    assert Decimal(bundle["short_qty"]) == Decimal("250")
+    assert Decimal(bundle["current_long_qty"]) == Decimal("500")
+    assert Decimal(bundle["current_short_qty"]) == Decimal("250")
 
 
 def test_c_http_503_after_confirmed_long(env):
@@ -88,7 +88,8 @@ def test_c_http_503_after_confirmed_long(env):
         trade_generation=1,
         reconcile=rec_fail,
     )
-    assert Decimal(bundle["long_qty"]) == Decimal("500")
+    assert Decimal(bundle["last_confirmed_long_qty"]) == Decimal("500")
+    assert bundle["current_long_qty"] is None
     assert bundle["long_state"] == STALE
     assert bundle["freshness"] == "stale"
 
@@ -147,7 +148,7 @@ def test_h_long_0_short_125(env):
         trade_generation=1,
         reconcile=rec,
     )
-    assert Decimal(bundle["short_qty"]) == Decimal("125")
+    assert Decimal(bundle["current_short_qty"]) == Decimal("125")
     assert bundle["long_state"] == CONFIRMED_FLAT
 
 
@@ -160,7 +161,7 @@ def test_i_accounting_zero_with_confirmed_long(env):
         reconcile=rec,
         accounting={"long_qty": "0", "short_qty": "0"},
     )
-    assert Decimal(bundle["long_qty"]) == Decimal("500")
+    assert Decimal(bundle["current_long_qty"]) == Decimal("500")
     assert "accounting_long_mismatch" in bundle["conflicts"]
 
 
@@ -174,7 +175,7 @@ def test_j_stale_ws_hint(env):
         ws_position_hint={"long_qty": "400", "timestamp": 1.0},
         max_ws_age_sec=1.0,
     )
-    assert "ws_position_hint_stale" in bundle["evidence"]
+    assert "ws_position_hint_stale_ignored" in bundle["evidence"]
 
 
 def test_k_worker_probe_list_shape(env):
