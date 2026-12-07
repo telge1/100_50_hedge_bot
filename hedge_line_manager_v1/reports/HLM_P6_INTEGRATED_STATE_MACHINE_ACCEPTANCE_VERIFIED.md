@@ -75,4 +75,4 @@ Siehe Commit — Coordinator-Intent-Hardening, Entry/Amend-Gates, P6 E2E-Tests, 
 
 ## Commit
 
-*(nach Push: HEAD-SHA)*
+**`2155a17a`** — `feature/hlm-state-machine-p6`
