@@ -623,6 +623,25 @@ class HlmLiveRealExecutor:
             pass
         return out
 
+    def recover_long_exit_evidence_for_hlm(
+        self,
+        *,
+        symbol: str,
+        live_setup_id: str,
+        trade_generation: int | str | None = None,
+        session_doc: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """REST execution/order history recovery for missed WS long exit (read-only)."""
+        from .hlm_long_exit_rest_recovery_v1 import recover_long_exit_evidence_for_hlm_executor
+
+        return recover_long_exit_evidence_for_hlm_executor(
+            self,
+            symbol=symbol.upper(),
+            live_setup_id=live_setup_id,
+            trade_generation=trade_generation,
+            session_doc=session_doc,
+        )
+
     def submit_trading_stop_prep(self, prep: dict[str, Any], *, symbol: str, setup_id: str) -> dict[str, Any]:
         """POST /v5/position/trading-stop via canonical OM (Full TP/SL)."""
         guard = _blocked_by_exchange_write_guard("submit_trading_stop_prep")

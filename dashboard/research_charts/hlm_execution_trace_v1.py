@@ -1147,6 +1147,15 @@ def trace_hedge_cancel_authorization_decision(
                 {
                     "pending_count": (cancel_plan or {}).get("pending_count"),
                     "open_orders_snapshot_ok": (cancel_plan or {}).get("open_orders_snapshot_ok"),
+                    "pending_cancels": [
+                        {
+                            "live_line_ref": p.get("live_line_ref"),
+                            "order_id": p.get("order_id"),
+                            "order_link_id": p.get("order_link_id"),
+                            "ownership_ok": p.get("ownership_ok"),
+                        }
+                        for p in (cancel_plan or {}).get("pending_cancels") or []
+                    ],
                 }
             ),
         },

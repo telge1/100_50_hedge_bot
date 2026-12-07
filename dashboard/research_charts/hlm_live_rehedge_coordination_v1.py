@@ -153,6 +153,25 @@ def process_rehedge_coordination_tick_v1(
         position_authority = None
         if isinstance(session_doc.get("position_authority"), dict):
             position_authority = session_doc.get("position_authority")
+        if position_authority is None and executor is not None:
+            from .hlm_position_authority_integration_v1 import (
+                accounting_hint_from_values,
+                update_position_authority_from_reconcile,
+            )
+
+            try:
+                rec = executor.reconcile_positions(symbol=symbol.upper())
+            except Exception:
+                rec = None
+            if isinstance(rec, dict) and rec.get("ok"):
+                _norm, position_authority = update_position_authority_from_reconcile(
+                    symbol=symbol.upper(),
+                    live_setup_id=live_setup_id,
+                    trade_generation=session_doc.get("trade_generation"),
+                    reconcile=rec,
+                    accounting=accounting_hint_from_values(long_qty=long_qty, short_qty=short_qty),
+                )
+                session_doc["position_authority"] = position_authority
         auth_eval = evaluate_opening_hedge_cancel_authorization(
             source_path="rehedge_coordination",
             symbol=symbol.upper(),

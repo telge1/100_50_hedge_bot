@@ -211,6 +211,7 @@ def process_p1hfg_tick(
                     symbol=sym,
                     live_setup_id=live_setup_id,
                     trade_generation=session_doc.get("trade_generation"),
+                    session_doc=session_doc,
                 )
             if not (exit_ev and exit_ev.get("full_exit_confirmed")):
                 reason = str(pos_assess.get("cancel_block_reason") or pos_assess.get("state") or "hedge_cancel_blocked")

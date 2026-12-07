@@ -132,6 +132,7 @@ def execute_open_hedge_cancel_batch(
         symbol=symbol.upper(),
         live_setup_id=live_setup_id,
         session_doc=session_doc,
+        cancel_plan=plan,
     ):
         out["skipped_writes"] = True
         out["blocked"] = True

@@ -883,6 +883,28 @@ class BybitOrderManager:
         result = data.get("result") or {}
         return result.get("list", []) or result.get("data", []) or []
 
+    def fetch_execution_list(
+        self,
+        symbol: str | None = None,
+        category: str = "linear",
+        *,
+        order_id: str | None = None,
+        order_link_id: str | None = None,
+        limit: int = 100,
+    ) -> list[Mapping[str, Any]] | None:
+        params: dict[str, Any] = {"category": category, "limit": max(1, min(int(limit), 100))}
+        if symbol:
+            params["symbol"] = symbol.upper()
+        if order_id:
+            params["orderId"] = order_id
+        if order_link_id:
+            params["orderLinkId"] = order_link_id
+        data = self._get("/v5/execution/list", params, raise_on_retryable=True)
+        if not data:
+            return None
+        result = data.get("result") or {}
+        return result.get("list", []) or result.get("data", []) or []
+
     def fetch_order_history(
         self,
         symbol: str | None = None,

@@ -12,7 +12,7 @@ from .hlm_long_exit_evidence_v1 import (
 )
 from .hlm_position_authority_v1 import READ_FAILED, SOURCE_REST, STALE
 
-AUTH_VERSION = "p2c_v1"
+AUTH_VERSION = "p2c_integrity_v1"
 
 
 def _dec(val: Any) -> Decimal:
@@ -168,6 +168,7 @@ def evaluate_opening_hedge_cancel_authorization(
             symbol=sym,
             live_setup_id=sid,
             trade_generation=trade_generation,
+            session_doc=session_doc,
         )
     out["exit_evidence"] = evidence
     if not evidence:
@@ -248,6 +249,7 @@ def evaluate_opening_hedge_cancel_authorization(
         )
         return out
 
+    pending = list(cancel_plan.get("pending_cancels") or [])
     auth = {
         "version": AUTH_VERSION,
         "allowed": True,
@@ -257,6 +259,12 @@ def evaluate_opening_hedge_cancel_authorization(
         "source_path": source_path,
         "issued_at": time.time(),
         "exit_evidence_exec_total": evidence.get("exit_qty_total"),
+        "exit_evidence_exec_ids": list(evidence.get("exec_ids") or []),
+        "exit_evidence_reference_long_qty": evidence.get("reference_long_qty"),
+        "position_authority_snapshot_timestamp": (position_authority or {}).get("snapshot_timestamp"),
+        "position_authority_observed_rest_long_qty": (position_authority or {}).get("observed_rest_long_qty"),
+        "authorized_order_ids": [str(p.get("order_id")) for p in pending if p.get("order_id")],
+        "authorized_order_link_ids": [str(p.get("order_link_id")) for p in pending if p.get("order_link_id")],
     }
     out["allowed"] = True
     out["authorization"] = auth
@@ -280,6 +288,7 @@ def validate_hedge_cancel_authorization(
     symbol: str,
     live_setup_id: str,
     session_doc: dict[str, Any],
+    cancel_plan: dict[str, Any] | None = None,
 ) -> bool:
     if not authorization or not authorization.get("allowed"):
         return False
@@ -291,4 +300,16 @@ def validate_hedge_cancel_authorization(
         return False
     if authorization.get("trade_generation") != session_doc.get("trade_generation"):
         return False
+    if cancel_plan:
+        pending = list(cancel_plan.get("pending_cancels") or [])
+        if pending:
+            auth_ids = set(authorization.get("authorized_order_ids") or [])
+            auth_links = set(authorization.get("authorized_order_link_ids") or [])
+            for row in pending:
+                oid = str(row.get("order_id") or "")
+                link = str(row.get("order_link_id") or "")
+                if oid and oid not in auth_ids:
+                    return False
+                if link and auth_links and link not in auth_links:
+                    return False
     return True

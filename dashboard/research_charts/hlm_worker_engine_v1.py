@@ -223,18 +223,46 @@ class HlmWorkerEngine:
                 self._persist_fills(st)
                 self._publish_accounting(st)
                 side = str(merged.side or "").lower()
-                if side == "sell" and int(merged.position_idx or 0) == 1 and merged.qty:
+                idx = int(merged.position_idx or 0)
+                if merged.qty and idx == 1:
                     live_sid = st.setup_id if str(st.setup_id).endswith("-live") else f"{st.setup_id}-live"
-                    record_ws_long_exit_fill(
-                        symbol=st.symbol,
-                        live_setup_id=live_sid,
-                        trade_generation=resolve_trade_generation_for_live_setup(
-                            symbol=st.symbol, live_setup_id=live_sid
-                        ),
-                        exec_id=str(merged.exec_id or ""),
-                        exit_qty=merged.qty,
-                        long_qty_before=long_before_apply,
+                    gen = resolve_trade_generation_for_live_setup(symbol=st.symbol, live_setup_id=live_sid)
+                    obs_ts = None
+                    if merged.exec_time:
+                        try:
+                            raw_t = int(str(merged.exec_time))
+                            obs_ts = raw_t / 1000.0 if raw_t > 10_000_000_000 else float(raw_t)
+                        except (TypeError, ValueError):
+                            obs_ts = None
+                    import time as _time
+
+                    recv_ts = _time.time()
+                    from .hlm_long_exit_evidence_v1 import (
+                        record_ws_long_entry_fill,
+                        record_ws_long_exit_fill,
                     )
+
+                    if side == "sell":
+                        record_ws_long_exit_fill(
+                            symbol=st.symbol,
+                            live_setup_id=live_sid,
+                            trade_generation=gen,
+                            exec_id=str(merged.exec_id or ""),
+                            exit_qty=merged.qty,
+                            long_qty_before=long_before_apply,
+                            observation_timestamp=obs_ts,
+                            received_timestamp=recv_ts,
+                        )
+                    elif side == "buy":
+                        record_ws_long_entry_fill(
+                            symbol=st.symbol,
+                            live_setup_id=live_sid,
+                            trade_generation=gen,
+                            exec_id=str(merged.exec_id or ""),
+                            entry_qty=merged.qty,
+                            observation_timestamp=obs_ts,
+                            received_timestamp=recv_ts,
+                        )
         return status
 
     def _ingest_position(self, message: dict[str, Any]) -> list[dict[str, Any]]:
