@@ -141,6 +141,11 @@ def test_confirmed_long_flat_still_cancels(env):
 
 
 def test_worker_long_hint_avoids_stale_cancel(env, monkeypatch):
+    ex = MagicMock()
+    ex.reconcile_positions.return_value = {
+        "ok": True,
+        "positions": {"ok": True, "long": [{"size": "500", "positionIdx": 1}], "short": []},
+    }
     assess = resolve_long_position_for_hedge_tick(
         symbol="DOGEUSDT",
         session_doc={"entry_submit_status": "ORDER_CONFIRMED"},
@@ -148,7 +153,7 @@ def test_worker_long_hint_avoids_stale_cancel(env, monkeypatch):
         accounting_long=Decimal("0"),
         accounting_short=Decimal("0"),
         fresh_positions_fn=lambda **kw: {"long_qty": "500", "short_qty": "0", "source": "worker_position_probe"},
-        executor=MagicMock(),
+        executor=ex,
     )
     assert assess["state"] == CONFIRMED_LONG_ACTIVE
     assert assess["long_qty"] == Decimal("500")

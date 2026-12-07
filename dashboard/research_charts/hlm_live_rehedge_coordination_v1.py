@@ -139,19 +139,34 @@ def process_rehedge_coordination_tick_v1(
         return out
 
     if long_qty <= 0:
+        from .hlm_hedge_cancel_position_confirm_v1 import resolve_long_position_for_hedge_tick
         from .hlm_hedge_open_cancel_v1 import execute_open_hedge_cancel_batch
 
+        setup_id = live_setup_id.replace("-live", "")
+        pos_assess = resolve_long_position_for_hedge_tick(
+            symbol=symbol.upper(),
+            session_doc=session_doc,
+            preview=preview,
+            accounting_long=long_qty,
+            accounting_short=short_qty,
+            fresh_positions_fn=None,
+            executor=executor,
+        )
         cancel_out = execute_open_hedge_cancel_batch(
             symbol=symbol.upper(),
-            setup_id=live_setup_id.replace("-live", ""),
+            setup_id=setup_id,
             live_setup_id=live_setup_id,
             session_doc=session_doc,
             preview=preview,
             open_orders=open_orders,
             executor=executor,
             allow_exchange_writes=hedge_execution_writes_allowed(),
+            position_assess=pos_assess,
+            cancel_path="rehedge_coordination",
+            cancel_reason="long_flat_rehedge_cancel",
         )
         out["long_flat_rehedge_cancel"] = cancel_out
+        out["long_position_assessment"] = pos_assess
         out["actual_exchange_writes"] += int(cancel_out.get("actual_exchange_writes") or 0)
         return out
 

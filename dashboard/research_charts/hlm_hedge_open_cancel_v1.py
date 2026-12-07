@@ -94,6 +94,9 @@ def execute_open_hedge_cancel_batch(
     open_orders: list[dict[str, Any]] | None,
     executor: Any | None,
     allow_exchange_writes: bool | None = None,
+    position_assess: dict[str, Any] | None = None,
+    cancel_path: str = "execute_open_hedge_cancel_batch",
+    cancel_reason: str | None = None,
 ) -> dict[str, Any]:
     """Canonical cancel + terminal wait per mapped hedge open order."""
     if allow_exchange_writes is None:
@@ -114,6 +117,12 @@ def execute_open_hedge_cancel_batch(
     }
     if not plan.get("pending_count"):
         return out
+    if position_assess is not None and not position_assess.get("allow_hedge_open_cancel"):
+        out["skipped_writes"] = True
+        out["blocked"] = True
+        out["reason"] = str(position_assess.get("cancel_block_reason") or position_assess.get("state") or "hedge_cancel_blocked")
+        out["cancel_state"] = HEDGE_CANCEL_PLANNED
+        return out
     if not plan.get("open_orders_snapshot_ok", True):
         out["skipped_writes"] = True
         out["reason"] = "open_orders_snapshot_unavailable"
@@ -133,6 +142,19 @@ def execute_open_hedge_cancel_batch(
             results.append({**item, "ok": False, "blocked": True, "reason": "ownership_failed"})
             continue
         ref = str(item.get("live_line_ref") or "")
+        assess = dict(position_assess or {})
+        from .hlm_hedge_cancel_audit_v1 import persist_hedge_cancel_position_decision
+
+        persist_hedge_cancel_position_decision(
+            symbol=symbol.upper(),
+            live_setup_id=live_setup_id,
+            cancel_path=cancel_path,
+            cancel_reason=cancel_reason,
+            session_doc=session_doc,
+            position_assess=assess,
+            cancel_plan={"pending_cancels": [item], "pending_count": 1},
+            hedge_cancel_out=None,
+        )
         cancel_out = executor.cancel_setup_order(
             symbol=symbol.upper(),
             setup_id=setup_id.replace("-live", ""),

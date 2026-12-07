@@ -96,6 +96,7 @@ def process_p1hfg_tick(
     submit_rehedge_fn: Any | None = None,
     submit_rehedge_qty_amend_fn: Any | None = None,
     cancel_close_rest_fn: Any | None = None,
+    worker_run_reason: str | None = None,
 ) -> dict[str, Any]:
     """One worker tick: optional hedge open submit + first partial TP (gated)."""
     timing = HedgeExecutionTiming()
@@ -187,14 +188,14 @@ def process_p1hfg_tick(
         timing.mark("open_orders_ready")
     cancel_out = None
     if long_qty <= 0:
+        cancel_plan = plan_open_hedge_cancels(
+            session_doc=session_doc,
+            open_orders=book_rows,
+            setup_id=setup_id,
+            preview=preview,
+            open_orders_snapshot_ok=book_confirmed,
+        )
         if not pos_assess.get("allow_hedge_open_cancel"):
-            cancel_plan = plan_open_hedge_cancels(
-                session_doc=session_doc,
-                open_orders=book_rows,
-                setup_id=setup_id,
-                preview=preview,
-                open_orders_snapshot_ok=book_confirmed,
-            )
             reason = str(pos_assess.get("cancel_block_reason") or pos_assess.get("state") or "hedge_cancel_blocked")
             lifecycle["hedge_cancel_position_state"] = pos_assess.get("state")
             lifecycle.setdefault("blockers", []).append(reason)
@@ -206,14 +207,18 @@ def process_p1hfg_tick(
             out["timing"] = timing.to_dict()
             out["skipped"] = False
             out["actual_exchange_writes"] = writes
+            from .hlm_hedge_cancel_audit_v1 import audit_payload_for_tick
+
+            audit_payload_for_tick(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                session_doc=session_doc,
+                pos_assess=pos_assess,
+                out=out,
+                cancel_plan=cancel_plan,
+                worker_run_reason=worker_run_reason,
+            )
             return out
-        cancel_plan = plan_open_hedge_cancels(
-            session_doc=session_doc,
-            open_orders=book_rows,
-            setup_id=setup_id,
-            preview=preview,
-            open_orders_snapshot_ok=book_confirmed,
-        )
         race = assess_long_flat_hedge_race(
             long_qty=long_qty,
             short_qty=short_qty,
@@ -233,6 +238,9 @@ def process_p1hfg_tick(
                 open_orders=open_orders,
                 executor=executor,
                 allow_exchange_writes=allow_cancel_writes,
+                position_assess=pos_assess,
+                cancel_path="p1hfh_process_tick",
+                cancel_reason="no_confirmed_long",
             )
             writes += int(cancel_out.get("actual_exchange_writes") or 0)
             lifecycle = merge_lifecycle(session_doc)
@@ -243,6 +251,17 @@ def process_p1hfg_tick(
         out["timing"] = timing.to_dict()
         out["actual_exchange_writes"] = writes
         out["skipped"] = False
+        from .hlm_hedge_cancel_audit_v1 import audit_payload_for_tick
+
+        audit_payload_for_tick(
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            session_doc=session_doc,
+            pos_assess=pos_assess,
+            out=out,
+            cancel_plan=cancel_plan,
+            worker_run_reason=worker_run_reason,
+        )
         return out
 
     order_map = dict(session_doc.get("order_map") or {})
