@@ -63,8 +63,20 @@ _STANDARD_EVENT_TYPES = frozenset(
         "order_plan",
         "bybit_request",
         "bybit_response",
+        "bybit_transport",
+        "bybit_method_return",
+        "fetch_positions_return",
+        "reconcile_positions_outcome",
+        "positions_rest_chain",
         "ws_execution_raw",
         "ws_execution_parsed",
+        "ws_entry_match",
+        "ws_merge_status",
+        "ws_ownership_verdict",
+        "accounting_apply",
+        "accounting_ledger_snapshot",
+        "worker_position_probe",
+        "cancel_path",
         "worker_tick",
         "session_saved",
         "validation_result",
@@ -382,8 +394,6 @@ def trace_emit(
         row["payload"] = {"serialization_error": True}
     if _QUEUE.qsize() >= _MAX_QUEUE:
         _METRICS["dropped_queue_full"] += 1
-        row["trace_drop_reason"] = "queue_full"
-        _write_overflow_notice(row)
         return row
     _ensure_writer()
     _QUEUE.put(row)
@@ -509,25 +519,6 @@ def trace_api_roundtrip(
     return out
 
 
-def _write_overflow_notice(row: dict[str, Any]) -> None:
-    try:
-        path = resolve_trace_dir() / "hlm_execution_trace_overflow.jsonl"
-        from .hlm_test_isolation_v1 import assert_hlm_state_write_allowed
-
-        assert_hlm_state_write_allowed(path)
-        slim = {
-            "ts_utc": row.get("ts_utc"),
-            "event_type": row.get("event_type"),
-            "stage": row.get("stage"),
-            "trace_drop_reason": row.get("trace_drop_reason"),
-            "metrics": trace_metrics_snapshot(),
-        }
-        with path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(slim, default=_json_default) + "\n")
-    except Exception:
-        _METRICS["writer_errors"] += 1
-
-
 def _ws_topic_is_private_trade_channel(topic: str) -> bool:
     t = topic.lower()
     if not t:
@@ -583,12 +574,224 @@ def bind_ws_trace_context(message: dict[str, Any]) -> dict[str, Any]:
         bind_trace_context(symbol=sym, live_setup_id=sid)
         info.update({"bound": True, "symbol": sym, "live_setup_id": sid})
         return info
+    ctx = current_trace_context()
+    ctx.symbol = ""
+    ctx.live_setup_id = ""
+    _ctx.set(ctx)
+    info["cleared_stale_ws_context"] = True
     if len(candidates) > 1:
         info["unbound_reason"] = "ambiguous_multi_session"
         info["candidates"] = candidates
         return info
     info["unbound_reason"] = "symbol_not_owned"
     return info
+
+
+def accounting_state_snapshot(state: Any) -> dict[str, Any]:
+    if state is None:
+        return {"present": False}
+    out: dict[str, Any] = {"present": True}
+    for attr in ("long_qty", "short_qty", "long_avg", "short_avg", "hedge_setup_id", "symbol"):
+        if hasattr(state, attr):
+            val = getattr(state, attr)
+            out[attr] = format(val, "f") if isinstance(val, Decimal) else val
+    return out
+
+
+def trace_accounting_flow(
+    *,
+    event_type: str,
+    payload: dict[str, Any],
+    symbol: str | None = None,
+    live_setup_id: str | None = None,
+) -> None:
+    if execution_trace_mode() == MODE_OFF:
+        return
+    trace_emit(
+        stage="worker",
+        event_type=event_type,
+        payload=payload,
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+    )
+
+
+def trace_cancel_path(
+    *,
+    path_id: str,
+    symbol: str,
+    live_setup_id: str | None,
+    payload: dict[str, Any],
+) -> None:
+    if execution_trace_mode() == MODE_OFF:
+        return
+    trace_emit(
+        stage="worker",
+        event_type="cancel_path",
+        payload={"path_id": path_id, **payload},
+        symbol=symbol.upper(),
+        live_setup_id=live_setup_id,
+    )
+
+
+def trace_positions_rest_chain(
+    *,
+    symbol: str,
+    steps: list[dict[str, Any]],
+    live_setup_id: str | None = None,
+) -> None:
+    if execution_trace_mode() == MODE_OFF:
+        return
+    trace_emit(
+        stage="bybit_rest",
+        event_type="positions_rest_chain",
+        payload={"symbol": symbol.upper(), "steps": steps},
+        symbol=symbol.upper(),
+        live_setup_id=live_setup_id,
+    )
+
+
+def trace_reconcile_positions_outcome(
+    *,
+    symbol: str,
+    outcome: dict[str, Any],
+    live_setup_id: str | None = None,
+) -> None:
+    if execution_trace_mode() == MODE_OFF:
+        return
+    trace_emit(
+        stage="bybit_rest",
+        event_type="reconcile_positions_outcome",
+        payload=outcome,
+        symbol=symbol.upper(),
+        live_setup_id=live_setup_id,
+    )
+
+
+def _attach_http_session_trace(om: Any) -> None:
+    if getattr(om, "_hlm_session_transport_traced", False):
+        return
+    session = getattr(om, "_session", None)
+    if session is None:
+        return
+    try:
+        om._hlm_last_transport = {}
+    except Exception:
+        return
+
+    def _record(method: str, url: str, entry: dict[str, Any]) -> None:
+        try:
+            om._hlm_last_transport["last"] = entry
+        except Exception:
+            pass
+        if not _should_emit("bybit_transport", "bybit_rest"):
+            return
+        trace_emit(
+            stage="bybit_rest",
+            event_type="bybit_transport",
+            payload={"http_method": method, "url": url, **entry},
+        )
+
+    orig_get = session.get
+    orig_post = session.post
+
+    def probed_get(url: str, *args: Any, **kwargs: Any) -> Any:
+        entry: dict[str, Any] = {}
+        t0 = time.monotonic()
+        try:
+            resp = orig_get(url, *args, **kwargs)
+            entry["http_status"] = int(getattr(resp, "status_code", 0) or 0)
+            text = getattr(resp, "text", "") or ""
+            entry["raw_body_preview"] = text[:8000]
+            try:
+                body = resp.json()
+                entry["bybit_retCode"] = body.get("retCode")
+                entry["bybit_retMsg"] = body.get("retMsg")
+            except Exception as exc:
+                entry["json_parse_error"] = type(exc).__name__
+            entry["wall_ms"] = round((time.monotonic() - t0) * 1000.0, 2)
+            _record("GET", str(url), entry)
+            return resp
+        except Exception as exc:
+            entry["exception"] = type(exc).__name__
+            entry["exception_msg"] = str(exc)[:500]
+            entry["wall_ms"] = round((time.monotonic() - t0) * 1000.0, 2)
+            _record("GET", str(url), entry)
+            raise
+
+    def probed_post(url: str, *args: Any, **kwargs: Any) -> Any:
+        entry: dict[str, Any] = {}
+        t0 = time.monotonic()
+        try:
+            resp = orig_post(url, *args, **kwargs)
+            entry["http_status"] = int(getattr(resp, "status_code", 0) or 0)
+            text = getattr(resp, "text", "") or ""
+            entry["raw_body_preview"] = text[:8000]
+            try:
+                body = resp.json()
+                entry["bybit_retCode"] = body.get("retCode")
+                entry["bybit_retMsg"] = body.get("retMsg")
+            except Exception as exc:
+                entry["json_parse_error"] = type(exc).__name__
+            entry["wall_ms"] = round((time.monotonic() - t0) * 1000.0, 2)
+            _record("POST", str(url), entry)
+            return resp
+        except Exception as exc:
+            entry["exception"] = type(exc).__name__
+            entry["exception_msg"] = str(exc)[:500]
+            entry["wall_ms"] = round((time.monotonic() - t0) * 1000.0, 2)
+            _record("POST", str(url), entry)
+            raise
+
+    session.get = probed_get  # type: ignore[method-assign]
+    session.post = probed_post  # type: ignore[method-assign]
+    try:
+        om._hlm_session_transport_traced = True
+    except Exception:
+        pass
+
+
+def _attach_fetch_positions_trace(om: Any) -> None:
+    if getattr(om, "_hlm_fetch_positions_traced", False) or not hasattr(om, "fetch_positions"):
+        return
+    import types
+
+    orig = om.fetch_positions
+
+    def wrapped(self: Any, *args: Any, **kwargs: Any) -> Any:
+        transport = dict(getattr(self, "_hlm_last_transport", {}).get("last") or {})
+        out = orig(*args, **kwargs)
+        get_return_none = transport.get("bybit_retCode") not in (0, "0", None) or transport.get(
+            "http_status"
+        ) not in (200, None)
+        trace_emit(
+            stage="bybit_rest",
+            event_type="fetch_positions_return",
+            payload={
+                "symbol": args[0] if args else kwargs.get("symbol"),
+                "return_type": type(out).__name__,
+                "return_len": len(out) if isinstance(out, list) else None,
+                "return_is_empty_list": isinstance(out, list) and len(out) == 0,
+                "last_transport": transport,
+                "inferred_get_failure_to_empty_list": get_return_none and isinstance(out, list) and len(out) == 0,
+            },
+        )
+        if isinstance(out, list) and len(out) == 0:
+            trace_positions_rest_chain(
+                symbol=str(args[0] if args else kwargs.get("symbol") or ""),
+                steps=[
+                    {"step": "order_manager._get", "note": "returns None on HTTP/retCode/exception"},
+                    {"step": "fetch_positions", "return": "[]"},
+                    {"step": "reconcile_positions", "note": "may still set ok=True"},
+                ],
+            )
+        return out
+
+    om.fetch_positions = types.MethodType(wrapped, om)
+    try:
+        om._hlm_fetch_positions_traced = True
+    except Exception:
+        pass
 
 
 def maybe_wrap_order_manager_for_trace(om: Any) -> Any:
@@ -623,6 +826,7 @@ def maybe_wrap_order_manager_for_trace(om: Any) -> Any:
         )
         t0 = time.monotonic()
         data = self._hlm_trace_orig_post(path, body, timeout=timeout)
+        transport = dict(getattr(self, "_hlm_last_transport", {}).get("last") or {})
         trace_emit(
             stage="bybit_rest",
             event_type="bybit_response",
@@ -632,6 +836,21 @@ def maybe_wrap_order_manager_for_trace(om: Any) -> Any:
                 "path": path,
                 "wall_ms": round((time.monotonic() - t0) * 1000.0, 2),
                 "response": data,
+                "last_transport": transport,
+                "last_post_error": getattr(self, "last_post_error", None),
+            },
+            symbol=ctx.symbol or None,
+            live_setup_id=ctx.live_setup_id or None,
+        )
+        trace_emit(
+            stage="bybit_rest",
+            event_type="bybit_method_return",
+            parent_event_id=parent.get("event_id") if parent else None,
+            payload={
+                "method": "POST",
+                "path": path,
+                "_post_return_is_none": data is None,
+                "last_transport": transport,
             },
             symbol=ctx.symbol or None,
             live_setup_id=ctx.live_setup_id or None,
@@ -653,6 +872,7 @@ def maybe_wrap_order_manager_for_trace(om: Any) -> Any:
         )
         t0 = time.monotonic()
         data = self._hlm_trace_orig_get(path, params, *args, **kwargs)
+        transport = dict(getattr(self, "_hlm_last_transport", {}).get("last") or {})
         trace_emit(
             stage="bybit_rest",
             event_type="bybit_response",
@@ -662,6 +882,20 @@ def maybe_wrap_order_manager_for_trace(om: Any) -> Any:
                 "path": path,
                 "wall_ms": round((time.monotonic() - t0) * 1000.0, 2),
                 "response": data,
+                "last_transport": transport,
+            },
+            symbol=ctx.symbol or None,
+            live_setup_id=ctx.live_setup_id or None,
+        )
+        trace_emit(
+            stage="bybit_rest",
+            event_type="bybit_method_return",
+            parent_event_id=parent.get("event_id") if parent else None,
+            payload={
+                "method": "GET",
+                "path": path,
+                "_get_return_is_none": data is None,
+                "last_transport": transport,
             },
             symbol=ctx.symbol or None,
             live_setup_id=ctx.live_setup_id or None,
@@ -672,6 +906,8 @@ def maybe_wrap_order_manager_for_trace(om: Any) -> Any:
         om._post = types.MethodType(_traced_post, om)
     if orig_get is not None:
         om._get = types.MethodType(_traced_get, om)
+    _attach_http_session_trace(om)
+    _attach_fetch_positions_trace(om)
     try:
         om._hlm_trace_wrapped = True
     except Exception:
@@ -766,11 +1002,17 @@ def trace_session_persist(
             long_flat_transition = True
     except Exception:
         pass
+    stale_overwrite_risk = False
+    if previous and doc.get("updated_at") and previous.get("updated_at"):
+        stale_overwrite_risk = str(previous.get("updated_at")) > str(doc.get("updated_at"))
     payload: dict[str, Any] = {
         "path": str(path),
         "before": before,
         "after": after,
         "long_to_flat_transition": long_flat_transition,
+        "stale_overwrite_risk": stale_overwrite_risk,
+        "previous_updated_at": previous.get("updated_at") if previous else None,
+        "new_updated_at": doc.get("updated_at"),
     }
     if execution_trace_mode() != MODE_FULL:
         payload = {

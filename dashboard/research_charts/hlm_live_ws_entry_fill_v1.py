@@ -97,6 +97,24 @@ def match_execution_to_owned_session(
         link = mapped_link
     if not link:
         out["reason"] = "missing_order_link_id"
+        try:
+            from .hlm_execution_trace_v1 import trace_accounting_flow
+
+            trace_accounting_flow(
+                event_type="ws_entry_match",
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                payload={
+                    "path": "fast_entry_matching",
+                    "exec_id": raw.exec_id,
+                    "verdict": out,
+                    "order_link_id": raw.order_link_id,
+                    "order_id": raw.order_id,
+                    "mapped_order_id": mapped_oid,
+                },
+            )
+        except Exception:
+            pass
         return out
     if not order_belongs_to_setup(link, base):
         out["reason"] = "foreign_setup_link"
@@ -134,6 +152,29 @@ def match_execution_to_owned_session(
     out["partial_label"] = raw.partial_label
     out["cum_exec_qty_session"] = format(acc.cum_exec_qty, "f")
     out["exec_id"] = raw.exec_id
+    try:
+        from .hlm_execution_trace_v1 import trace_accounting_flow
+
+        trace_accounting_flow(
+            event_type="ws_entry_match",
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            payload={
+                "path": "fast_entry_matching",
+                "exec_id": raw.exec_id,
+                "verdict": out,
+                "order_link_id": raw.order_link_id,
+                "order_id": raw.order_id,
+                "mapped_order_id_fallback": bool(
+                    not str(raw.order_link_id or "").strip()
+                    and mapped_oid
+                    and raw.order_id
+                    and mapped_oid == raw.order_id
+                ),
+            },
+        )
+    except Exception:
+        pass
     return out
 
 
@@ -178,4 +219,21 @@ def analyze_ws_message_for_sessions(
             )
         if not matched_any:
             record_match_result(matched=False, quarantine=last_quarantine, reason=last_reason)
+            try:
+                from .hlm_execution_trace_v1 import trace_accounting_flow
+
+                trace_accounting_flow(
+                    event_type="ws_entry_match",
+                    payload={
+                        "path": "fast_entry_matching",
+                        "exec_id": raw.exec_id,
+                        "matched": False,
+                        "reason": last_reason,
+                        "quarantine": last_quarantine,
+                        "order_link_id": raw.order_link_id,
+                        "order_id": raw.order_id,
+                    },
+                )
+            except Exception:
+                pass
     return wakes

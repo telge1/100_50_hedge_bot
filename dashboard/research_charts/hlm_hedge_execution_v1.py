@@ -224,6 +224,27 @@ def process_p1hfg_tick(
             lifecycle["opening_writes_blocked"] = True
             lifecycle.setdefault("blockers", []).append(race["code"])
         if cancel_plan.get("pending_count"):
+            try:
+                from .hlm_execution_trace_v1 import trace_cancel_path
+
+                trace_cancel_path(
+                    path_id="p1hfh_hedge_execution",
+                    symbol=sym,
+                    live_setup_id=live_setup_id,
+                    payload={
+                        "long_qty": format(long_qty, "f"),
+                        "short_qty": format(short_qty, "f"),
+                        "pos_assess": {
+                            k: v
+                            for k, v in pos_assess.items()
+                            if k not in ("long_qty", "short_qty") and not callable(v)
+                        },
+                        "allow_hedge_open_cancel": pos_assess.get("allow_hedge_open_cancel"),
+                        "pending_count": cancel_plan.get("pending_count"),
+                    },
+                )
+            except Exception:
+                pass
             cancel_out = execute_open_hedge_cancel_batch(
                 symbol=sym,
                 setup_id=setup_id,

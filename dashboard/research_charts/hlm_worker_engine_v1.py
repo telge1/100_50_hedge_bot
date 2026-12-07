@@ -112,6 +112,13 @@ class HlmWorkerEngine:
         return {str(k).upper(): str(v) for k, v in reg.items()}
 
     def ingest_ws_message(self, message: dict[str, Any]) -> list[dict[str, Any]]:
+        try:
+            from .hlm_execution_trace_v1 import execution_trace_mode, trace_ws_message_raw
+
+            if execution_trace_mode() == "FULL":
+                trace_ws_message_raw(message)
+        except Exception:
+            pass
         topic = str(message.get("topic") or "")
         results: list[dict[str, Any]] = []
         if topic_kind(topic) in ("fast", "full"):
@@ -127,14 +134,58 @@ class HlmWorkerEngine:
                         symbol=merged.symbol or sym,
                         active_setups=setups,
                     )
+                    try:
+                        from .hlm_execution_trace_v1 import (
+                            accounting_state_snapshot,
+                            trace_accounting_flow,
+                        )
+
+                        trace_accounting_flow(
+                            event_type="ws_ownership_verdict",
+                            symbol=sym,
+                            payload={
+                                "path": "worker_engine",
+                                "topic": topic,
+                                "exec_id": merged.exec_id,
+                                "merge_status": status,
+                                "ownership": owner,
+                                "require_full": self._require_full,
+                                "order_link_id": merged.order_link_id,
+                                "fast_seen": merged.fast_seen,
+                                "full_seen": merged.full_seen,
+                                "position_idx": merged.position_idx,
+                            },
+                        )
+                    except Exception:
+                        pass
                     if owner.get("ownership") != "accepted":
                         st.quarantine.append({**owner, "exec_id": merged.exec_id, "ts": utc_now()})
                         row["ownership"] = owner
                         results.append(row)
                         continue
+                    before_ledger = accounting_state_snapshot(st.accounting)
                     applied = self._try_apply(st, merged, owner["action"], status)
+                    after_ledger = accounting_state_snapshot(st.accounting)
                     row["ownership"] = owner
                     row["applied"] = applied
+                    try:
+                        from .hlm_execution_trace_v1 import trace_accounting_flow
+
+                        trace_accounting_flow(
+                            event_type="accounting_apply",
+                            symbol=sym,
+                            payload={
+                                "path": "worker_engine",
+                                "exec_id": merged.exec_id,
+                                "merge_status": status,
+                                "apply_result": applied,
+                                "ledger_before": before_ledger,
+                                "ledger_after": after_ledger,
+                                "quarantine_len": len(st.quarantine),
+                            },
+                        )
+                    except Exception:
+                        pass
                     results.append(row)
         elif "position" in topic.lower():
             results.extend(self._ingest_position(message))

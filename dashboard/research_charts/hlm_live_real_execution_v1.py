@@ -539,7 +539,8 @@ class HlmLiveRealExecutor:
         if not real_execution_armed():
             return {"ok": False, "blocked": True, "reason": "real_execution_locked", "actual_exchange_writes": 0}
         om = self._om_or_load()
-        if hasattr(om, "fetch_positions_direct"):
+        via_direct = hasattr(om, "fetch_positions_direct")
+        if via_direct:
             raw = om.fetch_positions_direct(symbol=symbol.upper()) or []
             long_rows: list[dict[str, Any]] = []
             short_rows: list[dict[str, Any]] = []
@@ -562,7 +563,33 @@ class HlmLiveRealExecutor:
             positions = {"ok": True, "symbol": symbol.upper(), "long": long_rows, "short": short_rows}
         else:
             positions = om.fetch_positions(symbol=symbol.upper(), category="linear") or []
-        return {"ok": True, "positions": positions, "actual_exchange_writes": 0}
+        out = {"ok": True, "positions": positions, "actual_exchange_writes": 0}
+        try:
+            from .hlm_execution_trace_v1 import trace_reconcile_positions_outcome
+
+            long_count = 0
+            short_count = 0
+            if isinstance(positions, dict):
+                long_count = len(positions.get("long") or [])
+                short_count = len(positions.get("short") or [])
+            elif isinstance(positions, list):
+                long_count = len(positions)
+            trace_reconcile_positions_outcome(
+                symbol=symbol,
+                outcome={
+                    "ok": out.get("ok"),
+                    "via_fetch_positions_direct": via_direct,
+                    "positions_shape": type(positions).__name__,
+                    "long_row_count": long_count,
+                    "short_row_count": short_count,
+                    "empty_positions": long_count == 0 and short_count == 0,
+                    "audit_note": "ok=True even when REST _get failed into fetch_positions []",
+                    "positions_preview": positions if isinstance(positions, dict) else {"list_len": len(positions)},
+                },
+            )
+        except Exception:
+            pass
+        return out
 
     def submit_trading_stop_prep(self, prep: dict[str, Any], *, symbol: str, setup_id: str) -> dict[str, Any]:
         """POST /v5/position/trading-stop via canonical OM (Full TP/SL)."""

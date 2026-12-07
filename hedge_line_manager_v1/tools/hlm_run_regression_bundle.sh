@@ -59,6 +59,7 @@ MODULES=(
   research_charts/tests/test_hlm_hedge_cancel_position_confirmation_v1.py
   research_charts/tests/test_hlm_execution_trace_v1.py
   research_charts/tests/test_hlm_execution_trace_e2e_v1.py
+  research_charts/tests/test_hlm_execution_trace_root_cause_v1.py
   research_charts/tests/test_hlm_hedge_overlay_exclusivity_v1.py
   research_charts/tests/test_hlm_real_drawing_ownership_lifecycle_v1.py
 )

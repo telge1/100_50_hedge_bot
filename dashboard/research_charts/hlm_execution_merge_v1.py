@@ -92,6 +92,29 @@ class ExecutionMergeBook:
         for ev in events:
             status, merged = self._ingest_one(ev)
             results.append((status, merged))
+            try:
+                from .hlm_execution_trace_v1 import trace_accounting_flow
+
+                trace_accounting_flow(
+                    event_type="ws_merge_status",
+                    symbol=merged.symbol or None,
+                    payload={
+                        "path": "execution_merge_book",
+                        "topic": message.get("topic"),
+                        "merge_status": status,
+                        "exec_id": merged.exec_id,
+                        "order_link_id": merged.order_link_id,
+                        "order_id": merged.order_id,
+                        "fast_seen": merged.fast_seen,
+                        "full_seen": merged.full_seen,
+                        "position_idx": merged.position_idx,
+                        "duplicate": ev.duplicate,
+                        "ignored_reason": ev.ignored_reason,
+                        "merged": merged.to_dict(),
+                    },
+                )
+            except Exception:
+                pass
         return results
 
     def _ingest_one(self, ev: HlmRawExecution) -> tuple[MergeStatus, MergedExecution]:

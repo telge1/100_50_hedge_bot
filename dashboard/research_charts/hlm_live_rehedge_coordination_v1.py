@@ -139,6 +139,23 @@ def process_rehedge_coordination_tick_v1(
         return out
 
     if long_qty <= 0:
+        try:
+            from .hlm_execution_trace_v1 import trace_cancel_path
+
+            trace_cancel_path(
+                path_id="rehedge_coordination_accounting_long_zero",
+                symbol=symbol,
+                live_setup_id=live_setup_id,
+                payload={
+                    "long_qty": format(long_qty, "f"),
+                    "short_qty": format(short_qty, "f"),
+                    "source": "accounting_only",
+                    "audit_finding_4": "no P1HF-H position confirm gate on this path",
+                    "open_orders_count": len(open_orders or []),
+                },
+            )
+        except Exception:
+            pass
         from .hlm_hedge_open_cancel_v1 import execute_open_hedge_cancel_batch
 
         cancel_out = execute_open_hedge_cancel_batch(

@@ -71,6 +71,13 @@ def _priority_p1hfg_dispatch_required(
 
 
 def enqueue_ws_message(msg: dict[str, Any]) -> None:
+    try:
+        from .hlm_execution_trace_v1 import execution_trace_mode, trace_ws_message_raw
+
+        if execution_trace_mode() == "FULL":
+            trace_ws_message_raw(msg)
+    except Exception:
+        pass
     MESSAGE_QUEUE.append(msg)
 
 
@@ -404,6 +411,28 @@ def reconcile_owned_session(
                 worker_open_snap = fetch_worker_open_orders(sym, executor)
                 confirmed_long = long_qty if priority_ws and promoted_long_qty > 0 else None
                 worker_long_hint = long_qty if long_qty > 0 and confirmed_long is None else None
+                try:
+                    from .hlm_execution_trace_v1 import trace_accounting_flow
+
+                    trace_accounting_flow(
+                        event_type="worker_position_probe",
+                        symbol=sym,
+                        live_setup_id=live_setup_id,
+                        payload={
+                            "promoted_long_qty": format(promoted_long_qty, "f"),
+                            "long_qty_after_probe": format(long_qty, "f"),
+                            "priority_ws": priority_ws,
+                            "position_probe_reused": timing.meta.get("position_probe_reused"),
+                            "position_probe_error": out.get("position_probe_error"),
+                            "confirmed_long_qty": format(confirmed_long, "f") if confirmed_long is not None else None,
+                            "worker_position_long_hint": format(worker_long_hint, "f")
+                            if worker_long_hint is not None
+                            else None,
+                            "audit_finding_3": "promoted_long_qty defaults to 0; bridge takes positive hints only",
+                        },
+                    )
+                except Exception:
+                    pass
                 try:
                     tick = process_real_worker_tick(
                         symbol=sym,
