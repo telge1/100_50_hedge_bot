@@ -605,6 +605,7 @@
   function liveDragBoxElementId(role) {
     if (role === "hedge_open_50") return "hlmHedgeOpenPx";
     if (role === "hedge_close_25") return "hlmHedgeTpPx";
+    if (role === "re_hedge_50") return "hlmReHedgePx";
     return null;
   }
 
@@ -650,7 +651,7 @@
   }
 
   function clearLiveDragDatasetFlags() {
-    ["hlmHedgeOpenPx", "hlmHedgeTpPx"].forEach(function (id) {
+    ["hlmHedgeOpenPx", "hlmHedgeTpPx", "hlmReHedgePx"].forEach(function (id) {
       const el = $(id);
       if (el) delete el.dataset.hlmLiveDrag;
     });
@@ -714,7 +715,8 @@
     if (exitKind === "long_limit_prepared" || exitKind === "long_limit_real") return "long_limit";
     if (exitKind === "hedge_open_real") return "hedge_open_50";
     const action = String(meta.hedge_action || "");
-    if (action === "hedge_open_50" || action === "re_hedge_50") return "hedge_open_50";
+    if (action === "hedge_open_50") return "hedge_open_50";
+    if (action === "re_hedge_50") return "re_hedge_50";
     if (action === "hedge_close_25") return "hedge_close_25";
     return null;
   }
@@ -932,6 +934,7 @@
     const strat = prev.strategy || {};
     const skipOpen = isLiveDragUiLockActive() && _hlmDragLive.role === "hedge_open_50";
     const skipTp = isLiveDragUiLockActive() && _hlmDragLive.role === "hedge_close_25";
+    const skipReHedge = isLiveDragUiLockActive() && _hlmDragLive.role === "re_hedge_50";
     const skipLimit = isLiveDragUiLockActive() && _hlmDragLive.role === "long_limit";
     const ot = String(strat.entry_type || "Market");
     const te = $("hlmTradeEntryType");
@@ -1000,15 +1003,7 @@
     if (tqEl) tqEl.textContent = fmtQ(0.25);
     const rqEl = $("hlmReHedgeQty");
     if (rqEl) rqEl.textContent = reL ? fmtQ(0.25) : "—";
-    const rpEl = $("hlmReHedgePx");
-    if (rpEl) {
-      rpEl.textContent =
-        reL && reL.trigger_price_exchange
-          ? fmtPrice(reL.trigger_price_exchange, sym)
-          : reL && reL.trigger_price_raw
-            ? fmtPrice(reL.trigger_price_raw, sym)
-            : "—";
-    }
+    if (!skipReHedge) pxEl("hlmReHedgePx", reL);
     const st = function (id, line) {
       const el = $(id);
       if (!el) return;

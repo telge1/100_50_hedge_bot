@@ -3051,7 +3051,8 @@
     if (hk === "hedge_open_real") return "hedge_open_50";
     if (hk === "hedge_close_25_real") return "hedge_close_25";
     const action = String((p.metadata && p.metadata.hedge_action) || "");
-    if (action === "hedge_open_50" || action === "re_hedge_50") return "hedge_open_50";
+    if (action === "hedge_open_50") return "hedge_open_50";
+    if (action === "re_hedge_50") return "re_hedge_50";
     if (action === "hedge_close_25") return "hedge_close_25";
     return null;
   }

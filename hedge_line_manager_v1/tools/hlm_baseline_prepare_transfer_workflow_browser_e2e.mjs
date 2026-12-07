@@ -22,6 +22,52 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+function normPx(v) {
+  if (v == null || v === "" || v === "—") return "";
+  const n = Number(String(v).replace(/,/g, ""));
+  return Number.isFinite(n) ? n.toFixed(5) : String(v).trim();
+}
+
+function previewLineMap(preview) {
+  const out = {};
+  for (const line of preview.action_lines || []) {
+    if (line && line.hedge_action) {
+      out[line.hedge_action] = normPx(line.trigger_price_exchange || line.trigger_price_raw);
+    }
+  }
+  return out;
+}
+
+async function readTradingBoxPrices(page) {
+  return page.evaluate(() => ({
+    hedge_open_50: document.getElementById("hlmHedgeOpenPx")?.textContent?.trim() || "",
+    hedge_close_25: document.getElementById("hlmHedgeTpPx")?.textContent?.trim() || "",
+    re_hedge_50: document.getElementById("hlmReHedgePx")?.textContent?.trim() || "",
+  }));
+}
+
+async function assertTradingBoxMatchesPreview(page, preview, draggedAction) {
+  const expect = previewLineMap(preview);
+  const boxes = await readTradingBoxPrices(page);
+  for (const action of ["hedge_open_50", "hedge_close_25", "re_hedge_50"]) {
+    const boxPx = normPx(boxes[action]);
+    const want = expect[action];
+    if (!want) continue;
+    if (boxPx !== want) {
+      throw new Error(
+        "trading_box_mismatch:" +
+          action +
+          ":box=" +
+          boxPx +
+          ":preview=" +
+          want +
+          ":after_drag=" +
+          String(draggedAction || "")
+      );
+    }
+  }
+}
+
 /** Read-only status from harness (allowed). */
 async function getJson(base, p) {
   const r = await fetch(`${base}${p}`);
@@ -291,6 +337,7 @@ async function main() {
     await page.evaluate(() => window.__e2eRefreshPaneOverlays());
     await sleep(400);
     const dragPreview = await waitPreviewGet(base, sym, (p) => (p.action_lines || []).length === 3, 15000);
+    const dragIsolation = [];
     for (const line of dragPreview.action_lines) {
       const sid = line.sim_drawing_id;
       const oid = `${sid}:line`;
@@ -301,9 +348,29 @@ async function main() {
         { overlayId: oid, p: newPx }
       );
       if (!drag || drag.ok === false) throw new Error("ui_drag_fail:" + line.hedge_action + ":" + JSON.stringify(drag));
-      await sleep(500);
+      await sleep(700);
+      const afterPreview = await waitPreviewGet(
+        base,
+        sym,
+        (p) =>
+          (p.action_lines || []).some(
+            (l) => l.hedge_action === line.hedge_action && Math.abs(Number(l.trigger_price_exchange || l.trigger_price_raw) - newPx) < 0.00002
+          ),
+        20000
+      );
+      await assertTradingBoxMatchesPreview(page, afterPreview, line.hedge_action);
+      const boxRead = await readTradingBoxPrices(page);
+      dragIsolation.push({
+        action: line.hedge_action,
+        preview: previewLineMap(afterPreview),
+        boxes: {
+          hedge_open_50: normPx(boxRead.hedge_open_50),
+          hedge_close_25: normPx(boxRead.hedge_close_25),
+          re_hedge_50: normPx(boxRead.re_hedge_50),
+        },
+      });
     }
-    log.steps.push({ pointer_drags: dragPreview.action_lines.length });
+    log.steps.push({ pointer_drags: dragPreview.action_lines.length, trading_box_isolation: dragIsolation });
 
     await page.reload({ waitUntil: "load" });
     await page.waitForFunction(() => window.HlmHedgeManager, null, { timeout: 20000 });
