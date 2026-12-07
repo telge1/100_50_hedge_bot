@@ -182,6 +182,12 @@ def ingest_ws_message(
 ) -> list[HlmRawExecution]:
     from .hlm_ws_execution_telemetry_v1 import record_parser_rejection, record_parsed_execution
 
+    try:
+        from .hlm_execution_trace_v1 import trace_ws_message_raw
+
+        trace_ws_message_raw(message)
+    except Exception:
+        pass
     topic = str(message.get("topic") or "")
     kind, rows = iter_execution_items(message)
     if kind == "unknown":
@@ -196,6 +202,16 @@ def ingest_ws_message(
                 duplicate=bool(view.duplicate),
                 ignored=bool(view.ignored_reason),
             )
+            try:
+                from .hlm_execution_trace_v1 import trace_emit
+
+                trace_emit(
+                    stage="ws_parser",
+                    event_type="ws_execution_parsed",
+                    payload=view.to_dict(),
+                )
+            except Exception:
+                pass
             out.append(view)
         else:
             record_parser_rejection("classify_rejected", topic=topic)

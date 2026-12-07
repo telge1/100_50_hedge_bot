@@ -57,6 +57,7 @@ MODULES=(
   research_charts/tests/test_hlm_hedge_close_25_preview_drag_stale_revision_v1.py
   research_charts/tests/test_hlm_trading_drag_role_price_isolation_v1.py
   research_charts/tests/test_hlm_hedge_cancel_position_confirmation_v1.py
+  research_charts/tests/test_hlm_execution_trace_v1.py
   research_charts/tests/test_hlm_hedge_overlay_exclusivity_v1.py
   research_charts/tests/test_hlm_real_drawing_ownership_lifecycle_v1.py
 )

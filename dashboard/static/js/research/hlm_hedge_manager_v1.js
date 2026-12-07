@@ -73,7 +73,7 @@
     return path.charAt(0) === "/" && p ? p + path : path;
   }
 
-  async function sendJson(url, method, payload) {
+  const _sendJsonCore = async function (url, method, payload) {
     url = dashUrl(url);
     const opts = {
       method: method,
@@ -97,7 +97,11 @@
       };
     }
     return body;
-  }
+  };
+  const sendJson =
+    window.HlmExecutionTrace && typeof window.HlmExecutionTrace.wrapSendJson === "function"
+      ? window.HlmExecutionTrace.wrapSendJson(_sendJsonCore)
+      : _sendJsonCore;
 
   function focusSymbol() {
     if (typeof window.__researchHlmFocusSymbol === "function") {
@@ -2417,6 +2421,9 @@
         } catch (_e) {}
       }
       postStartFrontendAudit("start_click_confirmed", {});
+      if (window.HlmExecutionTrace) {
+        window.HlmExecutionTrace.operatorAction("START_REAL", payload || {});
+      }
       window.__HLM_REAL_SESSION_ACTIVE = false;
       window.__HLM_PENDING_ENTRY_SESSION = false;
       window.__HLM_ENTRY_COORDINATION_ACTIVE = true;

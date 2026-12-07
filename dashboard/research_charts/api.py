@@ -3466,6 +3466,30 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         except HlmHedgeValidationError as exc:
             return _error(400, "hlm_safe_reset_blocked", str(exc))
 
+    @router.get("/api/research/hlm/execution-trace/config")
+    async def api_hlm_execution_trace_config(user: dict = Depends(require_auth)):
+        from .hlm_execution_trace_v1 import execution_trace_mode, new_trace_id, trace_metrics_snapshot
+
+        return {
+            "ok": True,
+            "mode": execution_trace_mode(),
+            "trace_id": new_trace_id(),
+            "metrics": trace_metrics_snapshot(),
+        }
+
+    @router.post("/api/research/hlm/execution-trace/ingest")
+    async def api_hlm_execution_trace_ingest(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] = Body(default_factory=dict),
+    ):
+        from .hlm_execution_trace_v1 import trace_ingest_frontend_batch
+        from .hlm_test_isolation_v1 import HlmTestProductionWriteForbidden
+
+        try:
+            return trace_ingest_frontend_batch(body if isinstance(body, dict) else {})
+        except HlmTestProductionWriteForbidden as exc:
+            return _error(403, "hlm_state_write_forbidden", str(exc))
+
     @router.post("/api/research/hlm/live/preview/drag")
     async def api_hlm_live_preview_drag(
         user: dict = Depends(require_auth),
@@ -3474,11 +3498,16 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         from fastapi.responses import JSONResponse
 
         from .hlm_hedge_schema_v1 import HlmHedgeValidationError
+        from .hlm_execution_trace_v1 import trace_api_roundtrip
         from .hlm_live_gate_v1 import HlmLivePreviewDisabled
         from .hlm_live_service_v1 import live_drag
 
         try:
-            out = live_drag(get_workspace(), body)
+            out = trace_api_roundtrip(
+                endpoint="POST /api/research/hlm/live/preview/drag",
+                body=body,
+                fn=lambda: live_drag(get_workspace(), body),
+            )
             if out.get("chart_rollback") and out.get("ok") is False:
                 return JSONResponse(out, status_code=400)
             return out
@@ -3518,10 +3547,15 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
     ):
         from .hlm_hedge_schema_v1 import HlmHedgeValidationError
         from .hlm_live_gate_v1 import HlmLivePreviewDisabled
+        from .hlm_execution_trace_v1 import trace_api_roundtrip
         from .hlm_live_service_v1 import live_reprepare_orders
 
         try:
-            return live_reprepare_orders(body)
+            return trace_api_roundtrip(
+                endpoint="POST /api/research/hlm/live/prepare/orders",
+                body=body,
+                fn=lambda: live_reprepare_orders(body),
+            )
         except HlmLivePreviewDisabled as exc:
             return _error(403, "hlm_live_preview_disabled", str(exc))
         except HlmHedgeValidationError as exc:
@@ -3549,10 +3583,15 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
     ):
         from .hlm_live_gate_v1 import HlmLivePreviewDisabled
         from .hlm_hedge_schema_v1 import HlmHedgeValidationError
+        from .hlm_execution_trace_v1 import trace_api_roundtrip
         from .hlm_live_service_v1 import live_real_line_submit
 
         try:
-            return live_real_line_submit(body)
+            return trace_api_roundtrip(
+                endpoint="POST /api/research/hlm/live/real/line/submit",
+                body=body,
+                fn=lambda: live_real_line_submit(body),
+            )
         except HlmLivePreviewDisabled as exc:
             return _error(403, "hlm_live_preview_disabled", str(exc))
         except HlmHedgeValidationError as exc:
@@ -3686,10 +3725,16 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
 
         corr = str(body.get("correlation_id") or body.get("symbol") or "")
         try:
+            from .hlm_execution_trace_v1 import trace_api_roundtrip
+
             with http_request_timing_scope(
                 endpoint="POST /api/research/hlm/live/start", correlation_id=corr
             ) as http_t:
-                out = live_start(body)
+                out = trace_api_roundtrip(
+                    endpoint="POST /api/research/hlm/live/start",
+                    body=body,
+                    fn=lambda: live_start(body),
+                )
                 exchange_ok = bool(out.get("ok")) and (
                     bool(out.get("real_session_active")) or bool(out.get("pending_entry_session_active"))
                 )

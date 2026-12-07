@@ -1,0 +1,225 @@
+/**
+ * HLM execution trace client (passive). Mode via HLM_EXECUTION_TRACE_MODE on server.
+ */
+(function (global) {
+  "use strict";
+
+  const MODE = { OFF: "OFF", STANDARD: "STANDARD", FULL: "FULL" };
+  let traceMode = MODE.OFF;
+  let traceId = "";
+  let flushTimer = null;
+  const pending = [];
+  const dragBuffers = {};
+  const MAX_PENDING = 400;
+  let dropped = 0;
+
+  function dashUrl(path) {
+    const p = typeof global.DASH_URL_PREFIX === "string" ? global.DASH_URL_PREFIX : "";
+    return path.charAt(0) === "/" && p ? p + path : path;
+  }
+
+  function nowMs() {
+    return typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
+  }
+
+  function monoMs() {
+    return Date.now();
+  }
+
+  function ensureTraceId() {
+    if (traceId) return traceId;
+    try {
+      const k = "hlm_execution_trace_id";
+      const existing = sessionStorage.getItem(k);
+      if (existing) {
+        traceId = existing;
+        return traceId;
+      }
+      traceId = "hlm-tr-" + Math.random().toString(16).slice(2) + Date.now().toString(16);
+      sessionStorage.setItem(k, traceId);
+    } catch (e) {
+      traceId = "hlm-tr-" + Date.now();
+    }
+    return traceId;
+  }
+
+  function isActive() {
+    return traceMode !== MODE.OFF;
+  }
+
+  function isFull() {
+    return traceMode === MODE.FULL;
+  }
+
+  function focusSymbol() {
+    if (typeof global.__researchHlmFocusSymbol === "function") {
+      return String(global.__researchHlmFocusSymbol() || "").toUpperCase();
+    }
+    const el = document.getElementById("researchSymbol");
+    return el && el.value ? String(el.value).toUpperCase() : "";
+  }
+
+  function focusSetupId() {
+    const prev = global.__HLM_LIVE_LAST_PREVIEW || global.__HLM_LIVE_LAST_VALIDATION;
+    if (prev && prev.live_setup_id) return String(prev.live_setup_id);
+    return "";
+  }
+
+  function enqueue(ev) {
+    if (!isActive()) return;
+    if (pending.length >= MAX_PENDING) {
+      dropped += 1;
+      return;
+    }
+    pending.push(ev);
+    scheduleFlush();
+  }
+
+  function scheduleFlush() {
+    if (flushTimer) return;
+    flushTimer = setTimeout(flush, 400);
+  }
+
+  async function flush() {
+    flushTimer = null;
+    if (!pending.length || !isActive()) return;
+    const batch = pending.splice(0, 120);
+    const body = {
+      trace_id: ensureTraceId(),
+      symbol: focusSymbol(),
+      live_setup_id: focusSetupId(),
+      dropped_client_overflow: dropped,
+      events: batch,
+    };
+    try {
+      await fetch(dashUrl("/api/research/hlm/execution-trace/ingest"), {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        keepalive: true,
+      });
+    } catch (e) {
+      /* best-effort */
+    }
+  }
+
+  function emit(stage, eventType, payload, parentEventId) {
+    enqueue({
+      stage: stage,
+      event_type: eventType,
+      parent_event_id: parentEventId || null,
+      trace_id: ensureTraceId(),
+      symbol: focusSymbol(),
+      live_setup_id: focusSetupId(),
+      client_mono_ms: monoMs(),
+      client_perf_ms: nowMs(),
+      payload: payload || {},
+    });
+  }
+
+  function operatorAction(action, detail) {
+    emit("chart", "operator_action", { action: action, detail: detail || {} });
+  }
+
+  function apiRequest(url, method, payload) {
+    const ev = emit("frontend_api", "api_request", {
+      url: url,
+      method: method,
+      payload: payload,
+    });
+    return ev;
+  }
+
+  function apiResponse(parentHint, url, status, body, wallMs) {
+    emit("frontend_api", "api_response", {
+      url: url,
+      http_status: status,
+      body: body,
+      wall_ms: wallMs,
+      optimistic_vs_confirmed: body && body.confirmed_price != null ? {
+        requested: body.requested_price,
+        confirmed: body.confirmed_price,
+      } : undefined,
+    }, parentHint);
+  }
+
+  function dragStart(key, meta) {
+    dragBuffers[key] = {
+      started_ms: nowMs(),
+      moves: [],
+      meta: meta || {},
+    };
+    if (isFull()) {
+      emit("chart", "drag_start", meta || {});
+    }
+  }
+
+  function dragMove(key, price) {
+    const buf = dragBuffers[key];
+    if (!buf) return;
+    const t = nowMs();
+    if (buf.moves.length && t - buf.moves[buf.moves.length - 1].t < 50) return;
+    buf.moves.push({ t: t, price: price });
+    if (buf.moves.length > 80) buf.moves.shift();
+  }
+
+  function dragRelease(key, detail) {
+    const buf = dragBuffers[key] || { moves: [], meta: {} };
+  const payload = Object.assign({}, buf.meta, detail || {}, {
+      move_samples: buf.moves,
+      duration_ms: buf.started_ms ? nowMs() - buf.started_ms : null,
+    });
+    emit("chart", "drag_release", payload);
+    emit("chart", "drag_payload_sent", payload);
+    delete dragBuffers[key];
+    flush();
+  }
+
+  async function loadConfig() {
+    try {
+      const res = await fetch(dashUrl("/api/research/hlm/execution-trace/config"), {
+        credentials: "same-origin",
+      });
+      const body = await res.json();
+      traceMode = String(body.mode || MODE.OFF).toUpperCase();
+      if (body.trace_id) traceId = body.trace_id;
+      else ensureTraceId();
+    } catch (e) {
+      traceMode = MODE.OFF;
+    }
+  }
+
+  function wrapSendJson(original) {
+    return async function tracedSendJson(url, method, payload) {
+      if (!isActive()) return original(url, method, payload);
+      const t0 = nowMs();
+      apiRequest(url, method, payload);
+      const out = await original(url, method, payload);
+      const status = out && out.http_status != null ? out.http_status : 200;
+      apiResponse(null, url, status, out, nowMs() - t0);
+      if (isFull() && url.indexOf("/hlm/") !== -1) flush();
+      return out;
+    };
+  }
+
+  const api = {
+    loadConfig: loadConfig,
+    isActive: isActive,
+    isFull: isFull,
+    ensureTraceId: ensureTraceId,
+    operatorAction: operatorAction,
+    emit: emit,
+    dragStart: dragStart,
+    dragMove: dragMove,
+    dragRelease: dragRelease,
+    wrapSendJson: wrapSendJson,
+    flush: flush,
+    metrics: function () {
+      return { pending: pending.length, dropped: dropped, mode: traceMode };
+    },
+  };
+
+  global.HlmExecutionTrace = api;
+  void loadConfig();
+})(typeof window !== "undefined" ? window : globalThis);

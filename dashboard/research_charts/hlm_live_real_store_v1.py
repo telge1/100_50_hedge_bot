@@ -49,4 +49,10 @@ def save_real_session(doc: dict[str, Any], *, root: Path | None = None) -> Path:
     doc["updated_at"] = _utc()
     doc["data_source"] = DATA_SOURCE
     path.write_text(json.dumps(doc, indent=2, sort_keys=False) + "\n", encoding="utf-8")
+    try:
+        from .hlm_execution_trace_v1 import trace_session_persist
+
+        trace_session_persist(doc, path=path)
+    except Exception:
+        pass
     return path

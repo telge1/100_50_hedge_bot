@@ -186,8 +186,12 @@ class HlmLiveRealExecutor:
     def _om_or_load(self) -> Any:
         assert_p6_exchange_writes_forbidden()
         if self._om is not None:
-            return self._om
-        return _load_order_manager()
+            from .hlm_execution_trace_v1 import maybe_wrap_order_manager_for_trace
+
+            return maybe_wrap_order_manager_for_trace(self._om)
+        from .hlm_execution_trace_v1 import maybe_wrap_order_manager_for_trace
+
+        return maybe_wrap_order_manager_for_trace(_load_order_manager())
 
     @staticmethod
     def build_place_request(prep: dict[str, Any], *, setup_id: str) -> dict[str, Any]:
@@ -227,6 +231,21 @@ class HlmLiveRealExecutor:
         req = self.build_place_request(prep, setup_id=setup_id)
         if not req.get("ok") or req.get("blocked"):
             return {**req, "actual_exchange_writes": 0}
+        try:
+            from .hlm_execution_trace_v1 import bind_trace_context, trace_order_pipeline_stage
+
+            bind_trace_context(symbol=symbol.upper(), live_setup_id=f"{setup_id}-live")
+            trace_order_pipeline_stage(
+                stage="order_engine",
+                event_type="order_plan",
+                payload={
+                    "prep": prep,
+                    "request": req,
+                    "transform_notes": prep.get("transform_notes"),
+                },
+            )
+        except Exception:
+            pass
         om = self._om_or_load()
         caps = audit_order_manager_capabilities(om)
         if not caps.get("is_canonical_class"):

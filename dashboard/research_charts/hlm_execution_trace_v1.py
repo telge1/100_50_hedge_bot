@@ -1,0 +1,592 @@
+"""HLM end-to-end execution trace (async JSONL, HLM_EXECUTION_TRACE_MODE)."""
+
+from __future__ import annotations
+
+import json
+import os
+import queue
+import re
+import threading
+import time
+import uuid
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from decimal import Decimal
+from pathlib import Path
+from typing import Any, Callable
+
+MODE_OFF = "OFF"
+MODE_STANDARD = "STANDARD"
+MODE_FULL = "FULL"
+
+_STAGE_ORDER = (
+    "chart",
+    "frontend_api",
+    "backend_http",
+    "validation",
+    "live_preview",
+    "strategy",
+    "order_plan",
+    "order_engine",
+    "bybit_rest",
+    "bybit_rest_normalized",
+    "bybit_ws_raw",
+    "ws_parser",
+    "worker",
+    "session_persist",
+    "chart_feedback",
+)
+
+_REDACT_KEYS = frozenset(
+    {
+        "api_key",
+        "apikey",
+        "api-key",
+        "secret",
+        "sign",
+        "signature",
+        "x-bapi-sign",
+        "x-bapi-api-key",
+        "authorization",
+        "token",
+        "password",
+        "passphrase",
+    }
+)
+
+_STANDARD_EVENT_TYPES = frozenset(
+    {
+        "operator_action",
+        "api_request",
+        "api_response",
+        "order_plan",
+        "bybit_request",
+        "bybit_response",
+        "ws_execution_raw",
+        "ws_execution_parsed",
+        "worker_tick",
+        "session_saved",
+        "validation_result",
+        "drag_release",
+        "drag_payload_sent",
+    }
+)
+
+
+@dataclass
+class TraceContext:
+    trace_id: str = ""
+    parent_event_id: str | None = None
+    symbol: str = ""
+    live_setup_id: str = ""
+    trade_generation: int | None = None
+    correlation_id: str | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "trace_id": self.trace_id or None,
+            "parent_event_id": self.parent_event_id,
+            "symbol": self.symbol or None,
+            "live_setup_id": self.live_setup_id or None,
+            "trade_generation": self.trade_generation,
+            "correlation_id": self.correlation_id,
+        }
+
+
+_ctx: ContextVar[TraceContext | None] = ContextVar("hlm_execution_trace_ctx", default=None)
+
+_QUEUE: queue.SimpleQueue[dict[str, Any] | None] = queue.SimpleQueue()
+_WRITER_STARTED = False
+_WRITER_LOCK = threading.Lock()
+_METRICS = {
+    "enqueued": 0,
+    "written": 0,
+    "dropped_queue_full": 0,
+    "dropped_mode_off": 0,
+    "writer_errors": 0,
+    "last_flush_mono": 0.0,
+}
+_MAX_QUEUE = int(os.environ.get("HLM_EXECUTION_TRACE_QUEUE_MAX", "8000") or "8000")
+_MAX_JSON_CHARS = int(os.environ.get("HLM_EXECUTION_TRACE_MAX_EVENT_CHARS", "120000") or "120000")
+
+
+def execution_trace_mode() -> str:
+    raw = str(os.environ.get("HLM_EXECUTION_TRACE_MODE", MODE_OFF) or MODE_OFF).strip().upper()
+    if raw in (MODE_OFF, MODE_STANDARD, MODE_FULL):
+        return raw
+    return MODE_OFF
+
+
+def trace_is_active() -> bool:
+    return execution_trace_mode() != MODE_OFF
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+def new_trace_id() -> str:
+    return f"hlm-tr-{uuid.uuid4().hex}"
+
+
+def new_event_id() -> str:
+    return f"hlm-ev-{uuid.uuid4().hex[:20]}"
+
+
+def resolve_trace_dir() -> Path:
+    parent = Path(__file__).resolve().parent / "user_data"
+    raw = os.environ.get("HLM_EXECUTION_TRACE_DIR", "").strip()
+    path = Path(raw).expanduser().resolve() if raw else parent / "hlm_execution_trace_v1"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def central_trace_path(*, symbol: str, live_setup_id: str) -> Path:
+    sym = symbol.upper().replace("/", "_") or "UNKNOWN"
+    sid = str(live_setup_id or "unknown").replace("/", "_")
+    return resolve_trace_dir() / f"{sym}_{sid}_e2e_execution_trace.jsonl"
+
+
+def bind_trace_context(
+    *,
+    trace_id: str | None = None,
+    parent_event_id: str | None = None,
+    symbol: str | None = None,
+    live_setup_id: str | None = None,
+    trade_generation: int | None = None,
+    correlation_id: str | None = None,
+) -> TraceContext:
+    cur = _ctx.get() or TraceContext()
+    if trace_id:
+        cur.trace_id = trace_id
+    elif not cur.trace_id:
+        cur.trace_id = new_trace_id()
+    if parent_event_id is not None:
+        cur.parent_event_id = parent_event_id
+    if symbol:
+        cur.symbol = symbol.upper()
+    if live_setup_id:
+        cur.live_setup_id = live_setup_id
+    if trade_generation is not None:
+        cur.trade_generation = trade_generation
+    if correlation_id:
+        cur.correlation_id = correlation_id
+    _ctx.set(cur)
+    return cur
+
+
+def current_trace_context() -> TraceContext:
+    return _ctx.get() or TraceContext(trace_id=new_trace_id())
+
+
+def _json_default(obj: Any) -> Any:
+    if isinstance(obj, Decimal):
+        return format(obj, "f")
+    if isinstance(obj, Path):
+        return str(obj)
+    raise TypeError(type(obj).__name__)
+
+
+def sanitize_for_trace(value: Any, *, depth: int = 0) -> Any:
+    if depth > 12:
+        return "<max_depth>"
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for k, v in value.items():
+            key = str(k).lower().replace("-", "_")
+            if key in _REDACT_KEYS or "secret" in key or key.endswith("_sign"):
+                out[str(k)] = "<redacted>"
+            else:
+                out[str(k)] = sanitize_for_trace(v, depth=depth + 1)
+        return out
+    if isinstance(value, list):
+        return [sanitize_for_trace(x, depth=depth + 1) for x in value[:200]]
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        if isinstance(value, str) and len(value) > 16000:
+            return value[:16000] + "…<truncated>"
+        return value
+    if isinstance(value, Decimal):
+        return format(value, "f")
+    return str(value)[:4000]
+
+
+def _should_emit(event_type: str, stage: str) -> bool:
+    mode = execution_trace_mode()
+    if mode == MODE_OFF:
+        return False
+    if mode == MODE_FULL:
+        return True
+    if event_type in _STANDARD_EVENT_TYPES:
+        return True
+    if stage in ("bybit_rest", "bybit_ws_raw", "worker", "order_engine", "session_persist"):
+        return True
+    return False
+
+
+def _ensure_writer() -> None:
+    global _WRITER_STARTED
+    with _WRITER_LOCK:
+        if _WRITER_STARTED:
+            return
+        t = threading.Thread(target=_writer_loop, name="hlm-execution-trace-writer", daemon=True)
+        t.start()
+        _WRITER_STARTED = True
+
+
+def _rotate_if_needed(path: Path) -> None:
+    try:
+        max_mb = float(os.environ.get("HLM_EXECUTION_TRACE_MAX_MB", "256") or "256")
+    except ValueError:
+        max_mb = 256.0
+    if max_mb <= 0 or not path.is_file():
+        return
+    if path.stat().st_size < max_mb * 1024 * 1024:
+        return
+    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    rotated = path.with_name(f"{path.stem}_{ts}{path.suffix}")
+    path.rename(rotated)
+    retain = int(os.environ.get("HLM_EXECUTION_TRACE_RETENTION_FILES", "12") or "12")
+    if retain > 0:
+        siblings = sorted(path.parent.glob(f"{path.stem}_*{path.suffix}"), key=lambda p: p.stat().st_mtime)
+        for old in siblings[:-retain]:
+            try:
+                old.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _writer_loop() -> None:
+    batch: list[dict[str, Any]] = []
+    last_flush = time.monotonic()
+    while True:
+        try:
+            item = _QUEUE.get(timeout=0.25)
+        except queue.Empty:
+            item = None
+        if item is None and batch:
+            _flush_batch(batch)
+            batch = []
+            last_flush = time.monotonic()
+            continue
+        if item is None:
+            continue
+        batch.append(item)
+        if len(batch) >= 40 or (time.monotonic() - last_flush) > 0.5:
+            _flush_batch(batch)
+            batch = []
+            last_flush = time.monotonic()
+
+
+def _flush_batch(batch: list[dict[str, Any]]) -> None:
+    if not batch:
+        return
+    by_path: dict[Path, list[dict[str, Any]]] = {}
+    for row in batch:
+        sym = str(row.get("symbol") or "")
+        sid = str(row.get("live_setup_id") or "")
+        path = central_trace_path(symbol=sym, live_setup_id=sid) if sym and sid else resolve_trace_dir() / "hlm_e2e_execution_trace.jsonl"
+        by_path.setdefault(path, []).append(row)
+    try:
+        from .hlm_test_isolation_v1 import assert_hlm_state_write_allowed
+
+        for path, rows in by_path.items():
+            assert_hlm_state_write_allowed(path)
+            _rotate_if_needed(path)
+            with path.open("a", encoding="utf-8") as fh:
+                for row in rows:
+                    fh.write(json.dumps(row, default=_json_default, sort_keys=False) + "\n")
+                    _METRICS["written"] += 1
+        _METRICS["last_flush_mono"] = time.monotonic()
+    except Exception:
+        _METRICS["writer_errors"] += 1
+
+
+def trace_emit(
+    *,
+    stage: str,
+    event_type: str,
+    payload: dict[str, Any] | None = None,
+    event_id: str | None = None,
+    parent_event_id: str | None = None,
+    symbol: str | None = None,
+    live_setup_id: str | None = None,
+    trade_generation: int | None = None,
+) -> dict[str, Any] | None:
+    if not _should_emit(event_type, stage):
+        _METRICS["dropped_mode_off"] += 1
+        return None
+    ctx = current_trace_context()
+    if symbol:
+        ctx.symbol = symbol.upper()
+    if live_setup_id:
+        ctx.live_setup_id = live_setup_id
+    if trade_generation is not None:
+        ctx.trade_generation = trade_generation
+    _ctx.set(ctx)
+    eid = event_id or new_event_id()
+    row: dict[str, Any] = {
+        "ts_utc": _utc_now(),
+        "mono_ms": round(time.monotonic() * 1000.0, 3),
+        "event_id": eid,
+        "parent_event_id": parent_event_id or ctx.parent_event_id,
+        "trace_id": ctx.trace_id or new_trace_id(),
+        "stage": stage,
+        "event_type": event_type,
+        "trace_mode": execution_trace_mode(),
+        "symbol": ctx.symbol or symbol,
+        "live_setup_id": ctx.live_setup_id or live_setup_id,
+        "trade_generation": ctx.trade_generation if trade_generation is None else trade_generation,
+        "correlation_id": ctx.correlation_id,
+        "payload": sanitize_for_trace(payload or {}),
+    }
+    try:
+        blob = json.dumps(row, default=_json_default)
+        if len(blob) > _MAX_JSON_CHARS:
+            row["payload"] = {"truncated": True, "event_type": event_type, "stage": stage}
+    except Exception:
+        row["payload"] = {"serialization_error": True}
+    if _QUEUE.qsize() >= _MAX_QUEUE:
+        _METRICS["dropped_queue_full"] += 1
+        row["trace_drop_reason"] = "queue_full"
+        return row
+    _ensure_writer()
+    _QUEUE.put(row)
+    _METRICS["enqueued"] += 1
+    return row
+
+
+def flush_execution_trace_for_tests(*, block_ms: int = 800) -> None:
+    """Drain async queue synchronously (pytest only)."""
+    deadline = time.monotonic() + block_ms / 1000.0
+    batch: list[dict[str, Any]] = []
+    while time.monotonic() < deadline:
+        try:
+            item = _QUEUE.get_nowait()
+        except queue.Empty:
+            if batch:
+                _flush_batch(batch)
+                batch = []
+            if _QUEUE.qsize() == 0 and _METRICS["enqueued"] == _METRICS["written"]:
+                return
+            time.sleep(0.05)
+            continue
+        if item is not None:
+            batch.append(item)
+    if batch:
+        _flush_batch(batch)
+
+
+def trace_metrics_snapshot() -> dict[str, Any]:
+    return {
+        **dict(_METRICS),
+        "queue_depth": _QUEUE.qsize(),
+        "mode": execution_trace_mode(),
+        "max_queue": _MAX_QUEUE,
+    }
+
+
+def trace_ingest_frontend_batch(body: dict[str, Any]) -> dict[str, Any]:
+    events = body.get("events") if isinstance(body, dict) else None
+    if not isinstance(events, list):
+        return {"ok": False, "error": "events_required"}
+    sym = str(body.get("symbol") or "").upper()
+    sid = str(body.get("live_setup_id") or "")
+    trace_id = str(body.get("trace_id") or "") or None
+    if trace_id:
+        bind_trace_context(trace_id=trace_id, symbol=sym or None, live_setup_id=sid or None)
+    accepted = 0
+    for ev in events[:500]:
+        if not isinstance(ev, dict):
+            continue
+        trace_emit(
+            stage=str(ev.get("stage") or "chart"),
+            event_type=str(ev.get("event_type") or "frontend_event"),
+            payload=ev.get("payload") if isinstance(ev.get("payload"), dict) else ev,
+            parent_event_id=str(ev.get("parent_event_id") or "") or None,
+            symbol=str(ev.get("symbol") or sym or "") or None,
+            live_setup_id=str(ev.get("live_setup_id") or sid or "") or None,
+            trade_generation=int(ev["trade_generation"]) if ev.get("trade_generation") is not None else None,
+        )
+        accepted += 1
+    return {"ok": True, "accepted": accepted, "metrics": trace_metrics_snapshot()}
+
+
+def trace_api_roundtrip(
+    *,
+    endpoint: str,
+    body: dict[str, Any] | None,
+    fn: Callable[[], Any],
+    symbol: str | None = None,
+    live_setup_id: str | None = None,
+) -> Any:
+    if not trace_is_active():
+        return fn()
+    b = body if isinstance(body, dict) else {}
+    sym = symbol or str(b.get("symbol") or "").upper()
+    sid = live_setup_id or str(b.get("live_setup_id") or b.get("hedge_setup_id") or "")
+    corr = str(b.get("correlation_id") or b.get("trace_id") or "") or None
+    ctx = bind_trace_context(
+        trace_id=str(b.get("trace_id") or "") or new_trace_id(),
+        symbol=sym or None,
+        live_setup_id=sid or None,
+        correlation_id=corr,
+    )
+    ingress = trace_emit(
+        stage="backend_http",
+        event_type="api_request",
+        payload={"endpoint": endpoint, "body": b},
+        symbol=sym or None,
+        live_setup_id=sid or None,
+    )
+    t0 = time.monotonic()
+    try:
+        out = fn()
+    except Exception as exc:
+        trace_emit(
+            stage="backend_http",
+            event_type="api_response",
+            parent_event_id=ingress.get("event_id") if ingress else None,
+            payload={
+                "endpoint": endpoint,
+                "ok": False,
+                "error": type(exc).__name__,
+                "message": str(exc)[:500],
+                "wall_ms": round((time.monotonic() - t0) * 1000.0, 2),
+            },
+            symbol=ctx.symbol or None,
+            live_setup_id=ctx.live_setup_id or None,
+        )
+        raise
+    trace_emit(
+        stage="backend_http",
+        event_type="api_response",
+        parent_event_id=ingress.get("event_id") if ingress else None,
+        payload={
+            "endpoint": endpoint,
+            "ok": bool(out.get("ok", True)) if isinstance(out, dict) else True,
+            "response": out if isinstance(out, dict) else {"result_type": type(out).__name__},
+            "wall_ms": round((time.monotonic() - t0) * 1000.0, 2),
+        },
+        symbol=ctx.symbol or None,
+        live_setup_id=ctx.live_setup_id or None,
+    )
+    return out
+
+
+def maybe_wrap_order_manager_for_trace(om: Any) -> Any:
+    if not trace_is_active() or getattr(om, "_hlm_trace_wrapped", False):
+        return om
+    if not hasattr(om, "_post") and not hasattr(om, "_get"):
+        return om
+
+    class _TracedOMProxy:
+        __slots__ = ("_inner",)
+
+        def __init__(self, inner: Any) -> None:
+            self._inner = inner
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self._inner, name)
+
+        def _post(self, path: str, body: str, timeout: int = 10) -> Any:
+            ctx = current_trace_context()
+            parent = trace_emit(
+                stage="bybit_rest",
+                event_type="bybit_request",
+                payload={"method": "POST", "path": path, "body_raw": body[:8000]},
+            )
+            t0 = time.monotonic()
+            data = self._inner._post(path, body, timeout=timeout)
+            trace_emit(
+                stage="bybit_rest",
+                event_type="bybit_response",
+                parent_event_id=parent.get("event_id") if parent else None,
+                payload={
+                    "method": "POST",
+                    "path": path,
+                    "wall_ms": round((time.monotonic() - t0) * 1000.0, 2),
+                    "response": data,
+                },
+                symbol=ctx.symbol or None,
+                live_setup_id=ctx.live_setup_id or None,
+            )
+            if execution_trace_mode() == MODE_FULL:
+                trace_emit(
+                    stage="bybit_rest_normalized",
+                    event_type="bybit_response_normalized",
+                    parent_event_id=parent.get("event_id") if parent else None,
+                    payload={"path": path, "response": data},
+                )
+            return data
+
+        def _get(self, path: str, params: dict[str, Any] | None = None, *args: Any, **kwargs: Any) -> Any:
+            ctx = current_trace_context()
+            parent = trace_emit(
+                stage="bybit_rest",
+                event_type="bybit_request",
+                payload={"method": "GET", "path": path, "params": params or {}},
+            )
+            t0 = time.monotonic()
+            data = self._inner._get(path, params, *args, **kwargs)
+            trace_emit(
+                stage="bybit_rest",
+                event_type="bybit_response",
+                parent_event_id=parent.get("event_id") if parent else None,
+                payload={
+                    "method": "GET",
+                    "path": path,
+                    "wall_ms": round((time.monotonic() - t0) * 1000.0, 2),
+                    "response": data,
+                },
+                symbol=ctx.symbol or None,
+                live_setup_id=ctx.live_setup_id or None,
+            )
+            return data
+
+    proxy = _TracedOMProxy(om)
+    try:
+        setattr(om, "_hlm_trace_wrapped", True)
+    except Exception:
+        pass
+    return proxy
+
+
+def trace_ws_message_raw(message: dict[str, Any]) -> None:
+    if execution_trace_mode() != MODE_FULL:
+        return
+    topic = str(message.get("topic") or "")
+    if "execution" not in topic.lower() and "position" not in topic.lower():
+        return
+    ctx = current_trace_context()
+    trace_emit(
+        stage="bybit_ws_raw",
+        event_type="ws_execution_raw",
+        payload={"topic": topic, "message": message},
+        symbol=ctx.symbol or None,
+        live_setup_id=ctx.live_setup_id or None,
+    )
+
+
+def trace_order_pipeline_stage(
+    *,
+    stage: str,
+    event_type: str,
+    payload: dict[str, Any] | None = None,
+) -> None:
+    trace_emit(stage=stage, event_type=event_type, payload=payload)
+
+
+def trace_session_persist(doc: dict[str, Any], *, path: Path) -> None:
+    trace_emit(
+        stage="session_persist",
+        event_type="session_saved",
+        payload={
+            "path": str(path),
+            "entry_submit_status": doc.get("entry_submit_status"),
+            "order_map_keys": list((doc.get("order_map") or {}).keys()),
+            "hedge_state": (doc.get("hedge_lifecycle_p1hfg") or {}).get("hedge_state"),
+        },
+        symbol=str(doc.get("symbol") or ""),
+        live_setup_id=str(doc.get("live_setup_id") or ""),
+    )
