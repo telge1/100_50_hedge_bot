@@ -46,6 +46,35 @@ HEDGE_OPEN_ACTION = "hedge_open_50"
 HEDGE_CLOSE_LINE_ACTION = "hedge_close_25"
 
 
+def _attach_p1hfg_trade_coordinator_shadow(
+    *,
+    session_doc: dict[str, Any],
+    symbol: str,
+    live_setup_id: str,
+    accounting: Any | None,
+    open_orders: list[dict[str, Any]] | None,
+    open_orders_snapshot_ok: bool,
+    preview: dict[str, Any] | None,
+    out: dict[str, Any],
+) -> dict[str, Any]:
+    try:
+        from .hlm_trade_coordinator_v1 import run_trade_coordinator_shadow_for_p1hfg
+
+        run_trade_coordinator_shadow_for_p1hfg(
+            session_doc=session_doc,
+            symbol=symbol,
+            live_setup_id=live_setup_id,
+            accounting=accounting,
+            open_orders=open_orders,
+            open_orders_snapshot_ok=open_orders_snapshot_ok,
+            preview=preview,
+            legacy_out=out,
+        )
+    except Exception:
+        pass
+    return out
+
+
 def _find_line(preview: dict[str, Any], hedge_action: str) -> dict[str, Any] | None:
     for row in preview.get("action_lines") or []:
         if str(row.get("hedge_action") or "") == hedge_action:
@@ -119,14 +148,32 @@ def process_p1hfg_tick(
         persist_lifecycle(session_doc, lifecycle)
         out["lifecycle"] = lifecycle_panel_snapshot(lifecycle, gate=gate)
         out["timing"] = timing.to_dict()
-        return out
+        return _attach_p1hfg_trade_coordinator_shadow(
+            session_doc=session_doc,
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            accounting=accounting,
+            open_orders=open_orders,
+            open_orders_snapshot_ok=open_orders_snapshot_ok,
+            preview=preview,
+            out=out,
+        )
 
     if not preview or is_entry_only_preview(preview) or not hedge_auto_placement_allowed(preview):
         out["reason"] = "entry_only_or_no_hedge_setup"
         persist_lifecycle(session_doc, lifecycle)
         out["lifecycle"] = lifecycle_panel_snapshot(lifecycle, gate=gate)
         out["timing"] = timing.to_dict()
-        return out
+        return _attach_p1hfg_trade_coordinator_shadow(
+            session_doc=session_doc,
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            accounting=accounting,
+            open_orders=open_orders,
+            open_orders_snapshot_ok=open_orders_snapshot_ok,
+            preview=preview,
+            out=out,
+        )
 
     from .hlm_hedge_cancel_position_confirm_v1 import (
         POSITION_STALE,
@@ -165,14 +212,32 @@ def process_p1hfg_tick(
         persist_lifecycle(session_doc, lifecycle)
         out["lifecycle"] = lifecycle_panel_snapshot(lifecycle, gate=gate)
         out["timing"] = timing.to_dict()
-        return out
+        return _attach_p1hfg_trade_coordinator_shadow(
+            session_doc=session_doc,
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            accounting=accounting,
+            open_orders=open_orders,
+            open_orders_snapshot_ok=open_orders_snapshot_ok,
+            preview=preview,
+            out=out,
+        )
 
     crit = reconcile_orphan_short_without_long(long_qty=long_qty, short_qty=short_qty, lifecycle=lifecycle)
     if crit:
         persist_lifecycle(session_doc, lifecycle)
         out.update({"skipped": False, "critical": crit, "lifecycle": lifecycle_panel_snapshot(lifecycle, gate=gate)})
         out["timing"] = timing.to_dict()
-        return out
+        return _attach_p1hfg_trade_coordinator_shadow(
+            session_doc=session_doc,
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            accounting=accounting,
+            open_orders=open_orders,
+            open_orders_snapshot_ok=open_orders_snapshot_ok,
+            preview=preview,
+            out=out,
+        )
 
     snapshot_failed = open_orders is None and not open_orders_snapshot_ok
     book_rows: list[dict[str, Any]] | None
@@ -225,7 +290,16 @@ def process_p1hfg_tick(
                 out["timing"] = timing.to_dict()
                 out["skipped"] = False
                 out["actual_exchange_writes"] = writes
-                return out
+                return _attach_p1hfg_trade_coordinator_shadow(
+                    session_doc=session_doc,
+                    symbol=sym,
+                    live_setup_id=live_setup_id,
+                    accounting=accounting,
+                    open_orders=open_orders,
+                    open_orders_snapshot_ok=open_orders_snapshot_ok,
+                    preview=preview,
+                    out=out,
+                )
         race = assess_long_flat_hedge_race(
             long_qty=long_qty,
             short_qty=short_qty,
@@ -262,7 +336,16 @@ def process_p1hfg_tick(
                 out["timing"] = timing.to_dict()
                 out["skipped"] = False
                 out["actual_exchange_writes"] = writes
-                return out
+                return _attach_p1hfg_trade_coordinator_shadow(
+                    session_doc=session_doc,
+                    symbol=sym,
+                    live_setup_id=live_setup_id,
+                    accounting=accounting,
+                    open_orders=open_orders,
+                    open_orders_snapshot_ok=open_orders_snapshot_ok,
+                    preview=preview,
+                    out=out,
+                )
             try:
                 from .hlm_execution_trace_v1 import trace_cancel_path
 
@@ -299,7 +382,16 @@ def process_p1hfg_tick(
         out["timing"] = timing.to_dict()
         out["actual_exchange_writes"] = writes
         out["skipped"] = False
-        return out
+        return _attach_p1hfg_trade_coordinator_shadow(
+            session_doc=session_doc,
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            accounting=accounting,
+            open_orders=open_orders,
+            open_orders_snapshot_ok=open_orders_snapshot_ok,
+            preview=preview,
+            out=out,
+        )
 
     order_map = dict(session_doc.get("order_map") or {})
     open_line = _find_line(preview, HEDGE_OPEN_ACTION)
@@ -547,7 +639,16 @@ def process_p1hfg_tick(
             "timing": timing.to_dict(),
         }
     )
-    return out
+    return _attach_p1hfg_trade_coordinator_shadow(
+        session_doc=session_doc,
+        symbol=sym,
+        live_setup_id=live_setup_id,
+        accounting=accounting,
+        open_orders=open_orders,
+        open_orders_snapshot_ok=open_orders_snapshot_ok,
+        preview=preview,
+        out=out,
+    )
 
 
 def _first_partial_tp_prep(

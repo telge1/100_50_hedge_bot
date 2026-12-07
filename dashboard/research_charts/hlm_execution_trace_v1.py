@@ -1185,6 +1185,23 @@ def trace_hedge_cancel_authorization_decision(
     )
 
 
+def trace_trade_coordinator_shadow(
+    *,
+    symbol: str,
+    live_setup_id: str | None,
+    payload: dict[str, Any],
+) -> None:
+    if execution_trace_mode() == MODE_OFF:
+        return
+    trace_emit(
+        stage="worker",
+        event_type="trade_coordinator_shadow",
+        payload=sanitize_for_trace(payload),
+        symbol=symbol.upper(),
+        live_setup_id=live_setup_id,
+    )
+
+
 def trace_position_cancel_assessment(
     *,
     symbol: str,
