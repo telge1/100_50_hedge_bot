@@ -82,4 +82,4 @@ Geändert: `hlm_live_real_store_v1.py`, `hlm_execution_trace_v1.py`, Regression-
 
 ## Commit SHA
 
-*(nach Commit aktualisieren)*
+**`fcc8a557`** — `feature/hlm-state-machine-p3`
