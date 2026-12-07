@@ -40,4 +40,4 @@
 
 ## Commit SHA
 
-*(nach Commit aktualisieren)*
+**`d8e03331`** — `feature/hlm-state-machine-p3`
