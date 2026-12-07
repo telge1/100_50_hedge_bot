@@ -103,6 +103,7 @@ def test_cancel_skipped_when_open_orders_snapshot_unavailable(p1hfj_env):
         open_orders=None,
         executor=MagicMock(),
         allow_exchange_writes=True,
+        position_assess={"allow_hedge_open_cancel": True, "state": "CONFIRMED_LONG_FLAT"},
     )
     assert out.get("reason") == "open_orders_snapshot_unavailable"
     assert out.get("no_blind_retry") is True

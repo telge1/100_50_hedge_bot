@@ -1,0 +1,363 @@
+diff --git a/dashboard/research_charts/hlm_hedge_cancel_position_confirm_v1.py b/dashboard/research_charts/hlm_hedge_cancel_position_confirm_v1.py
+index 26c781aa..eb164966 100644
+--- a/dashboard/research_charts/hlm_hedge_cancel_position_confirm_v1.py
++++ b/dashboard/research_charts/hlm_hedge_cancel_position_confirm_v1.py
+@@ -71,6 +71,97 @@ def recent_confirmed_long_fill_evidence(session_doc: dict[str, Any]) -> bool:
+     return bool(lc.get("hedge_order_id") and hedge_state in _OPENING_HEDGE_STATES)
+ 
+ 
++def _entry_row(session_doc: dict[str, Any]) -> dict[str, Any]:
++    return dict((session_doc.get("order_map") or {}).get(LIVE_ENTRY_REF) or {})
++
++
++def entry_order_open_on_exchange_book(
++    *,
++    session_doc: dict[str, Any],
++    live_setup_id: str,
++    open_orders: list[dict[str, Any]] | None,
++) -> bool:
++    """True when mapped entry still appears as an open order on the exchange book."""
++    row = _entry_row(session_doc)
++    if not row:
++        return False
++    from .hlm_live_entry_dedup_v1 import matching_setup_open_orders
++
++    matched = matching_setup_open_orders(open_orders, setup_id=live_setup_id, entry_row=row)
++    if not matched:
++        return False
++    st = str((matched[0] or {}).get("orderStatus") or (matched[0] or {}).get("status") or "").lower()
++    return st not in ("filled", "cancelled", "rejected", "deactivated")
++
++
++def owned_opening_hedge_open_on_book(
++    *,
++    session_doc: dict[str, Any],
++    preview: dict[str, Any] | None,
++    setup_id: str,
++    open_orders: list[dict[str, Any]] | None,
++) -> bool:
++    plan = plan_open_hedge_cancels(
++        session_doc=session_doc,
++        open_orders=open_orders,
++        setup_id=setup_id.replace("-live", ""),
++        preview=preview,
++        open_orders_snapshot_ok=open_orders is not None,
++    )
++    for row in plan.get("pending_cancels") or []:
++        st = str(row.get("order_status") or "").lower()
++        if st and st not in ("mapped_only", "filled", "cancelled", "rejected", "deactivated"):
++            return True
++        if st == "mapped_only":
++            continue
++        if row.get("order_id") or row.get("order_link_id"):
++            return True
++    return False
++
++
++def exchange_corroborates_long_flat_for_hedge_cancel(
++    *,
++    session_doc: dict[str, Any],
++    preview: dict[str, Any] | None,
++    live_setup_id: str,
++    setup_id: str,
++    accounting_long: Decimal,
++    ws_long: Decimal | None,
++    rest_long: Decimal | None,
++    rest_norm_ok: bool,
++    open_orders: list[dict[str, Any]] | None,
++    open_orders_snapshot_ok: bool,
++) -> tuple[bool, str | None]:
++    """
++    Belastbare Long-Flat-Bestätigung für Cancel (getrennt von ENTRY_POSITION_FLAT_RECONCILED).
++    Ein einzelner REST-Zero nach Fill genügt nicht ohne zweite Quelle (WS-Probe oder Orderbuch-Muster).
++    """
++    if str(session_doc.get("entry_terminal_outcome") or "") == "position_flat_externally":
++        return True, "entry_terminal_position_flat_externally"
++    if not rest_norm_ok or rest_long is None or rest_long > 0 or accounting_long > 0:
++        return False, "positions_not_confirmed_flat"
++    if ws_long is not None:
++        if ws_long > 0:
++            return False, "hedge_cancel_blocked_conflicting_position_reads"
++        return True, "corroborated_rest_and_worker_probe_zero"
++    if not open_orders_snapshot_ok or open_orders is None:
++        return False, "hedge_cancel_blocked_incomplete_open_orders_corroboration"
++    if entry_order_open_on_exchange_book(
++        session_doc=session_doc,
++        live_setup_id=live_setup_id,
++        open_orders=open_orders,
++    ):
++        return False, "hedge_cancel_blocked_entry_still_open_on_book"
++    if not owned_opening_hedge_open_on_book(
++        session_doc=session_doc,
++        preview=preview,
++        setup_id=setup_id,
++        open_orders=open_orders,
++    ):
++        return False, "hedge_cancel_blocked_no_owned_hedge_on_book"
++    return True, "corroborated_positions_flat_entry_closed_hedge_on_book"
++
++
+ def mapped_opening_hedge_pending(session_doc: dict[str, Any], preview: dict[str, Any] | None) -> bool:
+     plan = plan_open_hedge_cancels(
+         session_doc=session_doc,
+@@ -91,6 +182,10 @@ def resolve_long_position_for_hedge_tick(
+     accounting_short: Decimal,
+     fresh_positions_fn: SessionLongProbe | None,
+     executor: Any | None,
++    setup_id: str = "",
++    live_setup_id: str = "",
++    open_orders: list[dict[str, Any]] | None = None,
++    open_orders_snapshot_ok: bool = False,
+ ) -> dict[str, Any]:
+     """
+     Classify long position for hedge worker / cancel decisions.
+@@ -188,11 +283,25 @@ def resolve_long_position_for_hedge_tick(
+             }
+ 
+     pending_hedge = mapped_opening_hedge_pending(session_doc, preview)
+-    flat_proof = entry_flat_reconciled_for_hedge_cancel(session_doc)
+     fill_proof = recent_confirmed_long_fill_evidence(session_doc)
++    rest_ok = bool(rest_norm and rest_norm.get("ok"))
++    sid = live_setup_id or str(session_doc.get("live_setup_id") or "")
++    sym_setup = setup_id or sid.replace("-live", "")
+ 
+     if pending_hedge:
+-        if flat_proof:
++        corroborated, corr_reason = exchange_corroborates_long_flat_for_hedge_cancel(
++            session_doc=session_doc,
++            preview=preview,
++            live_setup_id=sid,
++            setup_id=sym_setup,
++            accounting_long=acct_long,
++            ws_long=ws_long,
++            rest_long=rest_long,
++            rest_norm_ok=rest_ok,
++            open_orders=open_orders,
++            open_orders_snapshot_ok=open_orders_snapshot_ok,
++        )
++        if corroborated:
+             return {
+                 **base,
+                 "state": CONFIRMED_LONG_FLAT,
+@@ -201,17 +310,25 @@ def resolve_long_position_for_hedge_tick(
+                 "sources": sources,
+                 "allow_hedge_open_cancel": True,
+                 "mapped_opening_hedge": True,
+-                "session_flat_reconciled": True,
++                "long_flat_corroboration": corr_reason,
+             }
+         if fill_proof:
++            reason = corr_reason or "hedge_cancel_blocked_stale_zero_long_with_active_session"
++            state = POSITION_STALE if reason.startswith("hedge_cancel_blocked_stale") else POSITION_UNKNOWN
++            if reason in (
++                "hedge_cancel_blocked_incomplete_open_orders_corroboration",
++                "hedge_cancel_blocked_no_owned_hedge_on_book",
++            ):
++                state = POSITION_STALE
++                reason = "hedge_cancel_blocked_stale_zero_long_with_active_session"
+             return {
+                 **base,
+-                "state": POSITION_STALE,
++                "state": state,
+                 "long_qty": long_qty,
+                 "short_qty": short_qty,
+                 "sources": sources,
+                 "allow_hedge_open_cancel": False,
+-                "cancel_block_reason": "hedge_cancel_blocked_stale_zero_long_with_active_session",
++                "cancel_block_reason": reason,
+                 "session_fill_proof": True,
+                 "mapped_opening_hedge": True,
+             }
+@@ -222,7 +339,7 @@ def resolve_long_position_for_hedge_tick(
+             "short_qty": short_qty,
+             "sources": sources,
+             "allow_hedge_open_cancel": False,
+-            "cancel_block_reason": "hedge_cancel_blocked_mapped_hedge_without_confirmed_flat",
++            "cancel_block_reason": corr_reason or "hedge_cancel_blocked_mapped_hedge_without_confirmed_flat",
+             "mapped_opening_hedge": True,
+         }
+ 
+diff --git a/dashboard/research_charts/hlm_hedge_execution_v1.py b/dashboard/research_charts/hlm_hedge_execution_v1.py
+index 8993ea3a..7a604f08 100644
+--- a/dashboard/research_charts/hlm_hedge_execution_v1.py
++++ b/dashboard/research_charts/hlm_hedge_execution_v1.py
+@@ -133,6 +133,18 @@ def process_p1hfg_tick(
+ 
+     accounting_long = _dec(getattr(accounting, "long_qty", None) if accounting else None)
+     accounting_short = _dec(getattr(accounting, "short_qty", None) if accounting else None)
++    snapshot_failed = open_orders is None and not open_orders_snapshot_ok
++    book_rows: list[dict[str, Any]] | None
++    book_confirmed: bool
++    if snapshot_failed:
++        book_rows = None
++        book_confirmed = False
++    elif open_orders is None:
++        book_rows = []
++        book_confirmed = True
++    else:
++        book_rows = open_orders
++        book_confirmed = bool(open_orders_snapshot_ok)
+     timing.mark("position_refresh_begin")
+     pos_assess = resolve_long_position_for_hedge_tick(
+         symbol=sym,
+@@ -142,6 +154,10 @@ def process_p1hfg_tick(
+         accounting_short=accounting_short,
+         fresh_positions_fn=fresh_positions_fn,
+         executor=executor,
++        setup_id=setup_id,
++        live_setup_id=live_setup_id,
++        open_orders=book_rows,
++        open_orders_snapshot_ok=book_confirmed,
+     )
+     timing.mark("position_refresh_end")
+     long_qty = _dec(pos_assess.get("long_qty"))
+@@ -172,18 +188,6 @@ def process_p1hfg_tick(
+         out["timing"] = timing.to_dict()
+         return out
+ 
+-    snapshot_failed = open_orders is None and not open_orders_snapshot_ok
+-    book_rows: list[dict[str, Any]] | None
+-    book_confirmed: bool
+-    if snapshot_failed:
+-        book_rows = None
+-        book_confirmed = False
+-    elif open_orders is None:
+-        book_rows = []
+-        book_confirmed = True
+-    else:
+-        book_rows = open_orders
+-        book_confirmed = bool(open_orders_snapshot_ok)
+     if book_confirmed and book_rows is not None:
+         timing.mark("open_orders_ready")
+     cancel_out = None
+diff --git a/dashboard/research_charts/hlm_hedge_open_cancel_v1.py b/dashboard/research_charts/hlm_hedge_open_cancel_v1.py
+index 8267013e..fc0aa28d 100644
+--- a/dashboard/research_charts/hlm_hedge_open_cancel_v1.py
++++ b/dashboard/research_charts/hlm_hedge_open_cancel_v1.py
+@@ -117,12 +117,21 @@ def execute_open_hedge_cancel_batch(
+     }
+     if not plan.get("pending_count"):
+         return out
+-    if position_assess is not None and not position_assess.get("allow_hedge_open_cancel"):
+-        out["skipped_writes"] = True
+-        out["blocked"] = True
+-        out["reason"] = str(position_assess.get("cancel_block_reason") or position_assess.get("state") or "hedge_cancel_blocked")
+-        out["cancel_state"] = HEDGE_CANCEL_PLANNED
+-        return out
++    if allow_exchange_writes:
++        if position_assess is None:
++            out["skipped_writes"] = True
++            out["blocked"] = True
++            out["reason"] = "hedge_cancel_blocked_missing_position_assess"
++            out["cancel_state"] = HEDGE_CANCEL_PLANNED
++            return out
++        if not position_assess.get("allow_hedge_open_cancel"):
++            out["skipped_writes"] = True
++            out["blocked"] = True
++            out["reason"] = str(
++                position_assess.get("cancel_block_reason") or position_assess.get("state") or "hedge_cancel_blocked"
++            )
++            out["cancel_state"] = HEDGE_CANCEL_PLANNED
++            return out
+     if not plan.get("open_orders_snapshot_ok", True):
+         out["skipped_writes"] = True
+         out["reason"] = "open_orders_snapshot_unavailable"
+diff --git a/dashboard/research_charts/hlm_live_rehedge_coordination_v1.py b/dashboard/research_charts/hlm_live_rehedge_coordination_v1.py
+index c32851f1..04c8043d 100644
+--- a/dashboard/research_charts/hlm_live_rehedge_coordination_v1.py
++++ b/dashboard/research_charts/hlm_live_rehedge_coordination_v1.py
+@@ -151,6 +151,10 @@ def process_rehedge_coordination_tick_v1(
+             accounting_short=short_qty,
+             fresh_positions_fn=None,
+             executor=executor,
++            setup_id=setup_id,
++            live_setup_id=live_setup_id,
++            open_orders=open_orders,
++            open_orders_snapshot_ok=open_orders is not None,
+         )
+         cancel_out = execute_open_hedge_cancel_batch(
+             symbol=symbol.upper(),
+diff --git a/dashboard/research_charts/tests/test_hlm_hedge_cancel_position_confirmation_v1.py b/dashboard/research_charts/tests/test_hlm_hedge_cancel_position_confirmation_v1.py
+index 98755737..7a98d7e3 100644
+--- a/dashboard/research_charts/tests/test_hlm_hedge_cancel_position_confirmation_v1.py
++++ b/dashboard/research_charts/tests/test_hlm_hedge_cancel_position_confirmation_v1.py
+@@ -109,8 +109,10 @@ def test_confirmed_long_flat_still_cancels(env):
+     link = compact_order_link_id(setup, "hedge-open-50", generation=1)
+     session = {
+         "live_setup_id": f"{setup}-live",
+-        "entry_submit_status": "ENTRY_POSITION_FLAT_RECONCILED",
++        "real_session_active": True,
++        "entry_submit_status": "ORDER_CONFIRMED",
+         "order_map": {"hedge-50": {"order_id": "oid-h", "order_link_id": link}},
++        "hedge_lifecycle_p1hfg": {"hedge_state": "HEDGE_PENDING_TRIGGER", "hedge_order_id": "oid-h"},
+     }
+     open_orders = [{"orderId": "oid-h", "orderLinkId": link, "orderStatus": "Untriggered", "side": "Sell"}]
+     ex = MagicMock()
+@@ -257,5 +259,6 @@ def test_execute_cancel_batch_unchanged_when_flat_confirmed(env):
+         open_orders=[{"orderId": "oid-h", "orderLinkId": link, "orderStatus": "Untriggered"}],
+         executor=ex,
+         allow_exchange_writes=True,
++        position_assess={"allow_hedge_open_cancel": True, "state": "CONFIRMED_LONG_FLAT"},
+     )
+     assert out["actual_exchange_writes"] == 1
+\ No newline at end of file
+diff --git a/dashboard/research_charts/tests/test_hlm_hedge_cancel_recurrence_v1.py b/dashboard/research_charts/tests/test_hlm_hedge_cancel_recurrence_v1.py
+index b6ec9961..aec5c85e 100644
+--- a/dashboard/research_charts/tests/test_hlm_hedge_cancel_recurrence_v1.py
++++ b/dashboard/research_charts/tests/test_hlm_hedge_cancel_recurrence_v1.py
+@@ -185,8 +185,10 @@ def test_d_confirmed_flat_still_cancels(env):
+     link = compact_order_link_id(setup, "hedge-open-50", generation=1)
+     session = {
+         "live_setup_id": f"{setup}-live",
+-        "entry_submit_status": "ENTRY_POSITION_FLAT_RECONCILED",
++        "real_session_active": True,
++        "entry_submit_status": "ORDER_CONFIRMED",
+         "order_map": {"hedge-50": {"order_id": "oid-h", "order_link_id": link}},
++        "hedge_lifecycle_p1hfg": {"hedge_state": "HEDGE_PENDING_TRIGGER", "hedge_order_id": "oid-h"},
+     }
+     open_orders = [{"orderId": "oid-h", "orderLinkId": link, "orderStatus": "Untriggered", "side": "Sell"}]
+     ex = MagicMock()
+diff --git a/dashboard/research_charts/tests/test_hlm_p1hfh_hedge_execution_safety_v1.py b/dashboard/research_charts/tests/test_hlm_p1hfh_hedge_execution_safety_v1.py
+index 0952c185..af63ea4a 100644
+--- a/dashboard/research_charts/tests/test_hlm_p1hfh_hedge_execution_safety_v1.py
++++ b/dashboard/research_charts/tests/test_hlm_p1hfh_hedge_execution_safety_v1.py
+@@ -168,6 +168,7 @@ def test_d_long_flat_cancel_batch_confirmed(p1hfh_env):
+         open_orders=open_orders,
+         executor=ex,
+         allow_exchange_writes=True,
++        position_assess={"allow_hedge_open_cancel": True, "state": "CONFIRMED_LONG_FLAT"},
+     )
+     assert out["actual_exchange_writes"] == 1
+     assert out["cancel_state"] == HEDGE_CANCEL_CONFIRMED
+@@ -269,6 +270,7 @@ def test_cancel_unknown_no_blind_retry_flag(p1hfh_env):
+         open_orders=[{"orderId": "oid-h", "orderLinkId": link}],
+         executor=ex,
+         allow_exchange_writes=True,
++        position_assess={"allow_hedge_open_cancel": True, "state": "CONFIRMED_LONG_FLAT"},
+     )
+     assert out["cancel_results"][0].get("no_blind_retry") is True
+     assert out["cancel_state"] == HEDGE_CANCEL_UNKNOWN
+diff --git a/dashboard/research_charts/tests/test_hlm_p1hfj_worker_open_orders_v1.py b/dashboard/research_charts/tests/test_hlm_p1hfj_worker_open_orders_v1.py
+index af7c8dfc..811492be 100644
+--- a/dashboard/research_charts/tests/test_hlm_p1hfj_worker_open_orders_v1.py
++++ b/dashboard/research_charts/tests/test_hlm_p1hfj_worker_open_orders_v1.py
+@@ -103,6 +103,7 @@ def test_cancel_skipped_when_open_orders_snapshot_unavailable(p1hfj_env):
+         open_orders=None,
+         executor=MagicMock(),
+         allow_exchange_writes=True,
++        position_assess={"allow_hedge_open_cancel": True, "state": "CONFIRMED_LONG_FLAT"},
+     )
+     assert out.get("reason") == "open_orders_snapshot_unavailable"
+     assert out.get("no_blind_retry") is True
+diff --git a/hedge_line_manager_v1/tools/hlm_run_regression_bundle.sh b/hedge_line_manager_v1/tools/hlm_run_regression_bundle.sh
+index 00b3fc4a..4c0a5c09 100755
+--- a/hedge_line_manager_v1/tools/hlm_run_regression_bundle.sh
++++ b/hedge_line_manager_v1/tools/hlm_run_regression_bundle.sh
+@@ -58,6 +58,7 @@ MODULES=(
+   research_charts/tests/test_hlm_trading_drag_role_price_isolation_v1.py
+   research_charts/tests/test_hlm_hedge_cancel_position_confirmation_v1.py
+   research_charts/tests/test_hlm_hedge_cancel_recurrence_v1.py
++  research_charts/tests/test_hlm_hedge_cancel_flat_lifecycle_integration_v1.py
+   research_charts/tests/test_hlm_hedge_overlay_exclusivity_v1.py
+   research_charts/tests/test_hlm_real_drawing_ownership_lifecycle_v1.py
+ )

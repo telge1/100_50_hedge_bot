@@ -117,12 +117,21 @@ def execute_open_hedge_cancel_batch(
     }
     if not plan.get("pending_count"):
         return out
-    if position_assess is not None and not position_assess.get("allow_hedge_open_cancel"):
-        out["skipped_writes"] = True
-        out["blocked"] = True
-        out["reason"] = str(position_assess.get("cancel_block_reason") or position_assess.get("state") or "hedge_cancel_blocked")
-        out["cancel_state"] = HEDGE_CANCEL_PLANNED
-        return out
+    if allow_exchange_writes:
+        if position_assess is None:
+            out["skipped_writes"] = True
+            out["blocked"] = True
+            out["reason"] = "hedge_cancel_blocked_missing_position_assess"
+            out["cancel_state"] = HEDGE_CANCEL_PLANNED
+            return out
+        if not position_assess.get("allow_hedge_open_cancel"):
+            out["skipped_writes"] = True
+            out["blocked"] = True
+            out["reason"] = str(
+                position_assess.get("cancel_block_reason") or position_assess.get("state") or "hedge_cancel_blocked"
+            )
+            out["cancel_state"] = HEDGE_CANCEL_PLANNED
+            return out
     if not plan.get("open_orders_snapshot_ok", True):
         out["skipped_writes"] = True
         out["reason"] = "open_orders_snapshot_unavailable"

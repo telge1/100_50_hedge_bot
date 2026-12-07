@@ -133,6 +133,18 @@ def process_p1hfg_tick(
 
     accounting_long = _dec(getattr(accounting, "long_qty", None) if accounting else None)
     accounting_short = _dec(getattr(accounting, "short_qty", None) if accounting else None)
+    snapshot_failed = open_orders is None and not open_orders_snapshot_ok
+    book_rows: list[dict[str, Any]] | None
+    book_confirmed: bool
+    if snapshot_failed:
+        book_rows = None
+        book_confirmed = False
+    elif open_orders is None:
+        book_rows = []
+        book_confirmed = True
+    else:
+        book_rows = open_orders
+        book_confirmed = bool(open_orders_snapshot_ok)
     timing.mark("position_refresh_begin")
     pos_assess = resolve_long_position_for_hedge_tick(
         symbol=sym,
@@ -142,6 +154,10 @@ def process_p1hfg_tick(
         accounting_short=accounting_short,
         fresh_positions_fn=fresh_positions_fn,
         executor=executor,
+        setup_id=setup_id,
+        live_setup_id=live_setup_id,
+        open_orders=book_rows,
+        open_orders_snapshot_ok=book_confirmed,
     )
     timing.mark("position_refresh_end")
     long_qty = _dec(pos_assess.get("long_qty"))
@@ -172,18 +188,6 @@ def process_p1hfg_tick(
         out["timing"] = timing.to_dict()
         return out
 
-    snapshot_failed = open_orders is None and not open_orders_snapshot_ok
-    book_rows: list[dict[str, Any]] | None
-    book_confirmed: bool
-    if snapshot_failed:
-        book_rows = None
-        book_confirmed = False
-    elif open_orders is None:
-        book_rows = []
-        book_confirmed = True
-    else:
-        book_rows = open_orders
-        book_confirmed = bool(open_orders_snapshot_ok)
     if book_confirmed and book_rows is not None:
         timing.mark("open_orders_ready")
     cancel_out = None

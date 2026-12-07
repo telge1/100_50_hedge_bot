@@ -151,6 +151,10 @@ def process_rehedge_coordination_tick_v1(
             accounting_short=short_qty,
             fresh_positions_fn=None,
             executor=executor,
+            setup_id=setup_id,
+            live_setup_id=live_setup_id,
+            open_orders=open_orders,
+            open_orders_snapshot_ok=open_orders is not None,
         )
         cancel_out = execute_open_hedge_cancel_batch(
             symbol=symbol.upper(),

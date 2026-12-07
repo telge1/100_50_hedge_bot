@@ -168,6 +168,7 @@ def test_d_long_flat_cancel_batch_confirmed(p1hfh_env):
         open_orders=open_orders,
         executor=ex,
         allow_exchange_writes=True,
+        position_assess={"allow_hedge_open_cancel": True, "state": "CONFIRMED_LONG_FLAT"},
     )
     assert out["actual_exchange_writes"] == 1
     assert out["cancel_state"] == HEDGE_CANCEL_CONFIRMED
@@ -269,6 +270,7 @@ def test_cancel_unknown_no_blind_retry_flag(p1hfh_env):
         open_orders=[{"orderId": "oid-h", "orderLinkId": link}],
         executor=ex,
         allow_exchange_writes=True,
+        position_assess={"allow_hedge_open_cancel": True, "state": "CONFIRMED_LONG_FLAT"},
     )
     assert out["cancel_results"][0].get("no_blind_retry") is True
     assert out["cancel_state"] == HEDGE_CANCEL_UNKNOWN

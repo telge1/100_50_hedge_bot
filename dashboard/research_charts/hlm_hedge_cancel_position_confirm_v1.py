@@ -71,6 +71,97 @@ def recent_confirmed_long_fill_evidence(session_doc: dict[str, Any]) -> bool:
     return bool(lc.get("hedge_order_id") and hedge_state in _OPENING_HEDGE_STATES)
 
 
+def _entry_row(session_doc: dict[str, Any]) -> dict[str, Any]:
+    return dict((session_doc.get("order_map") or {}).get(LIVE_ENTRY_REF) or {})
+
+
+def entry_order_open_on_exchange_book(
+    *,
+    session_doc: dict[str, Any],
+    live_setup_id: str,
+    open_orders: list[dict[str, Any]] | None,
+) -> bool:
+    """True when mapped entry still appears as an open order on the exchange book."""
+    row = _entry_row(session_doc)
+    if not row:
+        return False
+    from .hlm_live_entry_dedup_v1 import matching_setup_open_orders
+
+    matched = matching_setup_open_orders(open_orders, setup_id=live_setup_id, entry_row=row)
+    if not matched:
+        return False
+    st = str((matched[0] or {}).get("orderStatus") or (matched[0] or {}).get("status") or "").lower()
+    return st not in ("filled", "cancelled", "rejected", "deactivated")
+
+
+def owned_opening_hedge_open_on_book(
+    *,
+    session_doc: dict[str, Any],
+    preview: dict[str, Any] | None,
+    setup_id: str,
+    open_orders: list[dict[str, Any]] | None,
+) -> bool:
+    plan = plan_open_hedge_cancels(
+        session_doc=session_doc,
+        open_orders=open_orders,
+        setup_id=setup_id.replace("-live", ""),
+        preview=preview,
+        open_orders_snapshot_ok=open_orders is not None,
+    )
+    for row in plan.get("pending_cancels") or []:
+        st = str(row.get("order_status") or "").lower()
+        if st and st not in ("mapped_only", "filled", "cancelled", "rejected", "deactivated"):
+            return True
+        if st == "mapped_only":
+            continue
+        if row.get("order_id") or row.get("order_link_id"):
+            return True
+    return False
+
+
+def exchange_corroborates_long_flat_for_hedge_cancel(
+    *,
+    session_doc: dict[str, Any],
+    preview: dict[str, Any] | None,
+    live_setup_id: str,
+    setup_id: str,
+    accounting_long: Decimal,
+    ws_long: Decimal | None,
+    rest_long: Decimal | None,
+    rest_norm_ok: bool,
+    open_orders: list[dict[str, Any]] | None,
+    open_orders_snapshot_ok: bool,
+) -> tuple[bool, str | None]:
+    """
+    Belastbare Long-Flat-Bestätigung für Cancel (getrennt von ENTRY_POSITION_FLAT_RECONCILED).
+    Ein einzelner REST-Zero nach Fill genügt nicht ohne zweite Quelle (WS-Probe oder Orderbuch-Muster).
+    """
+    if str(session_doc.get("entry_terminal_outcome") or "") == "position_flat_externally":
+        return True, "entry_terminal_position_flat_externally"
+    if not rest_norm_ok or rest_long is None or rest_long > 0 or accounting_long > 0:
+        return False, "positions_not_confirmed_flat"
+    if ws_long is not None:
+        if ws_long > 0:
+            return False, "hedge_cancel_blocked_conflicting_position_reads"
+        return True, "corroborated_rest_and_worker_probe_zero"
+    if not open_orders_snapshot_ok or open_orders is None:
+        return False, "hedge_cancel_blocked_incomplete_open_orders_corroboration"
+    if entry_order_open_on_exchange_book(
+        session_doc=session_doc,
+        live_setup_id=live_setup_id,
+        open_orders=open_orders,
+    ):
+        return False, "hedge_cancel_blocked_entry_still_open_on_book"
+    if not owned_opening_hedge_open_on_book(
+        session_doc=session_doc,
+        preview=preview,
+        setup_id=setup_id,
+        open_orders=open_orders,
+    ):
+        return False, "hedge_cancel_blocked_no_owned_hedge_on_book"
+    return True, "corroborated_positions_flat_entry_closed_hedge_on_book"
+
+
 def mapped_opening_hedge_pending(session_doc: dict[str, Any], preview: dict[str, Any] | None) -> bool:
     plan = plan_open_hedge_cancels(
         session_doc=session_doc,
@@ -91,6 +182,10 @@ def resolve_long_position_for_hedge_tick(
     accounting_short: Decimal,
     fresh_positions_fn: SessionLongProbe | None,
     executor: Any | None,
+    setup_id: str = "",
+    live_setup_id: str = "",
+    open_orders: list[dict[str, Any]] | None = None,
+    open_orders_snapshot_ok: bool = False,
 ) -> dict[str, Any]:
     """
     Classify long position for hedge worker / cancel decisions.
@@ -188,11 +283,25 @@ def resolve_long_position_for_hedge_tick(
             }
 
     pending_hedge = mapped_opening_hedge_pending(session_doc, preview)
-    flat_proof = entry_flat_reconciled_for_hedge_cancel(session_doc)
     fill_proof = recent_confirmed_long_fill_evidence(session_doc)
+    rest_ok = bool(rest_norm and rest_norm.get("ok"))
+    sid = live_setup_id or str(session_doc.get("live_setup_id") or "")
+    sym_setup = setup_id or sid.replace("-live", "")
 
     if pending_hedge:
-        if flat_proof:
+        corroborated, corr_reason = exchange_corroborates_long_flat_for_hedge_cancel(
+            session_doc=session_doc,
+            preview=preview,
+            live_setup_id=sid,
+            setup_id=sym_setup,
+            accounting_long=acct_long,
+            ws_long=ws_long,
+            rest_long=rest_long,
+            rest_norm_ok=rest_ok,
+            open_orders=open_orders,
+            open_orders_snapshot_ok=open_orders_snapshot_ok,
+        )
+        if corroborated:
             return {
                 **base,
                 "state": CONFIRMED_LONG_FLAT,
@@ -201,17 +310,25 @@ def resolve_long_position_for_hedge_tick(
                 "sources": sources,
                 "allow_hedge_open_cancel": True,
                 "mapped_opening_hedge": True,
-                "session_flat_reconciled": True,
+                "long_flat_corroboration": corr_reason,
             }
         if fill_proof:
+            reason = corr_reason or "hedge_cancel_blocked_stale_zero_long_with_active_session"
+            state = POSITION_STALE if reason.startswith("hedge_cancel_blocked_stale") else POSITION_UNKNOWN
+            if reason in (
+                "hedge_cancel_blocked_incomplete_open_orders_corroboration",
+                "hedge_cancel_blocked_no_owned_hedge_on_book",
+            ):
+                state = POSITION_STALE
+                reason = "hedge_cancel_blocked_stale_zero_long_with_active_session"
             return {
                 **base,
-                "state": POSITION_STALE,
+                "state": state,
                 "long_qty": long_qty,
                 "short_qty": short_qty,
                 "sources": sources,
                 "allow_hedge_open_cancel": False,
-                "cancel_block_reason": "hedge_cancel_blocked_stale_zero_long_with_active_session",
+                "cancel_block_reason": reason,
                 "session_fill_proof": True,
                 "mapped_opening_hedge": True,
             }
@@ -222,7 +339,7 @@ def resolve_long_position_for_hedge_tick(
             "short_qty": short_qty,
             "sources": sources,
             "allow_hedge_open_cancel": False,
-            "cancel_block_reason": "hedge_cancel_blocked_mapped_hedge_without_confirmed_flat",
+            "cancel_block_reason": corr_reason or "hedge_cancel_blocked_mapped_hedge_without_confirmed_flat",
             "mapped_opening_hedge": True,
         }
 

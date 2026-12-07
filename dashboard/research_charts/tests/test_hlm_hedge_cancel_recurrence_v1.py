@@ -185,8 +185,10 @@ def test_d_confirmed_flat_still_cancels(env):
     link = compact_order_link_id(setup, "hedge-open-50", generation=1)
     session = {
         "live_setup_id": f"{setup}-live",
-        "entry_submit_status": "ENTRY_POSITION_FLAT_RECONCILED",
+        "real_session_active": True,
+        "entry_submit_status": "ORDER_CONFIRMED",
         "order_map": {"hedge-50": {"order_id": "oid-h", "order_link_id": link}},
+        "hedge_lifecycle_p1hfg": {"hedge_state": "HEDGE_PENDING_TRIGGER", "hedge_order_id": "oid-h"},
     }
     open_orders = [{"orderId": "oid-h", "orderLinkId": link, "orderStatus": "Untriggered", "side": "Sell"}]
     ex = MagicMock()
