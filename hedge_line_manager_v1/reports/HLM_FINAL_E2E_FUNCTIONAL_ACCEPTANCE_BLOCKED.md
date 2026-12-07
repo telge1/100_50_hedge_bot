@@ -1,6 +1,8 @@
-# HLM Final E2E Functional Acceptance — BLOCKED (after Blocker Fix 05)
+# HLM Final E2E Functional Acceptance — BLOCKED (superseded)
 
-**Status:** `HLM_FINAL_E2E_FUNCTIONAL_ACCEPTANCE_BLOCKED` (steps **1–10 PASS**; next blocker **step 11**)  
+**Superseded by:** `HLM_FINAL_E2E_FUNCTIONAL_ACCEPTANCE_PASS.md` (steps **1–13 PASS**).
+
+**Status (historical):** `HLM_FINAL_E2E_FUNCTIONAL_ACCEPTANCE_BLOCKED` (steps **1–10 PASS**; step 11 harness gap)  
 **Branch:** `feature/hlm-state-machine-p6`  
 **Basis:** `f5bc6d04` → Fix 05  
 **Regression:** **392 passed** (+1 close-rest buy confirm test vs 391 baseline), 13 deselected

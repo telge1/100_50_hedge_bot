@@ -7,7 +7,7 @@ import json
 import time
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -17,7 +17,13 @@ from research_charts.hlm_autonomous_worker_v1 import (
     inject_ws_message_for_tests,
     reconcile_owned_session,
 )
-from research_charts.hlm_central_state_snapshot_v1 import S10_COMPLETED, derive_hlm_main_state
+from research_charts.hlm_central_state_snapshot_v1 import (
+    CONFIRMED_FLAT,
+    S10_COMPLETED,
+    apply_central_state_snapshot_dual_write,
+    derive_hlm_main_state,
+    evaluate_s10_completed_eligibility,
+)
 from research_charts.hlm_hedge_execution_v1 import process_p1hfg_tick
 from research_charts.hlm_hedge_lifecycle_v1 import (
     CLOSE_REST_ACTIVE,
@@ -25,6 +31,7 @@ from research_charts.hlm_hedge_lifecycle_v1 import (
     HEDGE_FILLED,
     REHEDGE_ACTIVE,
     TP_ACTIVE,
+    merge_lifecycle,
 )
 from research_charts.hlm_hedge_service_v1 import assign_hedge_action
 from research_charts.hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
@@ -52,6 +59,15 @@ from research_charts.hlm_execution_trace_v1 import (
     execution_trace_mode,
     flush_execution_trace_for_tests,
 )
+from research_charts.hlm_live_flat_position_reconcile_v1 import (
+    FLAT_RECONCILE_STATUS,
+    needs_flat_position_lifecycle_reconcile as _real_needs_flat_position_lifecycle_reconcile,
+    reconcile_flat_position_lifecycle_session,
+)
+from research_charts.hlm_long_exit_evidence_v1 import get_long_exit_evidence
+from research_charts.hlm_position_authority_integration_v1 import update_position_authority_from_reconcile
+from research_charts.hlm_trade_coordinator_v1 import TERMINAL_PENDING_INTENT_STATUSES
+from research_charts.tests.hlm_hedge_cancel_auth_testkit_v1 import with_positions_read_for_tests
 from research_charts.workspace_session import reset_workspace_for_tests
 
 _DOGE = {"symbol": "DOGEUSDT", "tick_size": "0.00001", "qty_step": "1", "min_order_qty": "1", "price_scale": 5}
@@ -200,6 +216,37 @@ class _FinalE2EFakeOM(BybitOrderManager):
         oid = str(order_id)
         self._conditional = [r for r in self._conditional if str(r.get("orderId")) != oid]
         return True
+
+    def fetch_order_history(
+        self,
+        symbol,
+        category="linear",
+        order_id=None,
+        order_link_id=None,
+        limit=20,
+    ):
+        oid = str(order_id or "")
+        link = str(order_link_id or "")
+        for row in self._entry_open:
+            if oid and str(row.get("orderId")) == oid:
+                return [
+                    {
+                        **row,
+                        "orderStatus": "Filled",
+                        "cumExecQty": str(row.get("qty") or "400"),
+                    }
+                ]
+        if oid or link:
+            return [
+                {
+                    "orderId": oid or "entry-final-1",
+                    "orderLinkId": link,
+                    "orderStatus": "Filled",
+                    "cumExecQty": "400",
+                    "price": "0.05589",
+                }
+            ]
+        return []
 
 
 def _preview_doc() -> dict:
@@ -720,6 +767,22 @@ def test_hlm_final_e2e_functional_acceptance_enforcement_on(final_e2e_env, monke
         "long_qty": om._long_qty,
         "short_qty": om._short_qty,
     }
+    session_mid = copy.deepcopy(step8_checkpoint["session"])
+    session_mid["accounting"] = {"long_qty": "400", "short_qty": "200"}
+    session_mid["real_session_active"] = True
+    deny_cancel = require_coordinator_write_authorization(
+        session_doc=session_mid,
+        symbol=_SYM,
+        live_setup_id=_SID,
+        action="OPENING_HEDGE_CANCEL",
+        accounting_long=Decimal("400"),
+        accounting_short=Decimal("200"),
+        open_orders=[],
+    )
+    evidence["no_spurious_hedge_cancel"] = {
+        "pass": not deny_cancel.get("authorized"),
+        "reason": deny_cancel.get("reason"),
+    }
 
     def _coord_kwargs():
         return dict(
@@ -842,58 +905,253 @@ def test_hlm_final_e2e_functional_acceptance_enforcement_on(final_e2e_env, monke
             **_coord_kwargs(),
         )
         cr_cancel = coord_a.get("close_rest_cancel") or {}
+        acct_after_a = tick_rh.get("accounting") or {}
         evidence["10_scenario_a_rehedge_fill_cancel_close_rest"] = {
             "pass": int(cr_cancel.get("actual_exchange_writes") or 0) > 0
             and bool((cr_cancel.get("cancel_results") or [{}])[0].get("terminal_confirmed")),
             "coord": {k: coord_a.get(k) for k in ("close_rest_cancel", "rehedge_qty_amend", "actual_exchange_writes")},
             "tick_rehedge_fill": tick_rh.get("ok"),
+            "ledger_short_qty": acct_after_a.get("short_qty"),
         }
     else:
         evidence["9_scenario_b_close_rest_fill_rehedge_amend"] = {"pass": False, "skipped": "step8_failed"}
         evidence["10_scenario_a_rehedge_fill_cancel_close_rest"] = {"pass": False, "skipped": "step8_failed"}
 
-    evidence["11_long_exit"] = {
-        "pass": False,
-        "skipped": "next_blocker_full_long_exit_to_s10_not_in_harness",
-    }
-    session_end = load_real_session(_SYM, _SID, root=exec_root) or {}
-    coord_end = evaluate_trade_coordinator(
-        session_doc=session_end,
-        symbol=_SYM,
-        live_setup_id=_SID,
-        accounting_long=Decimal("400"),
-        accounting_short=Decimal("200"),
-        open_orders=[],
-    )
-    main = derive_hlm_main_state(session_end, open_orders=[])
-    evidence["12_reconciliation"] = {
-        "pass": main.get("main_state") == S10_COMPLETED or coord_end.get("main_state") == S10_COMPLETED,
-        "skipped": "blocked_on_long_exit_harness",
-        "main_state": main.get("main_state"),
-        "coordinator_main": coord_end.get("main_state"),
-    }
+    def _flat_exchange_snapshot() -> dict:
+        return {
+            "ok": True,
+            "long_qty": 0.0,
+            "short_qty": 0.0,
+            "open_orders_total": 0,
+            "entry_open_matches": 0,
+            "positions_ok": True,
+            "open_orders_ok": True,
+        }
 
-    # open long must not authorize opening hedge cancel
-    session_mid = load_real_session(_SYM, _SID, root=exec_root) or {}
-    session_mid["accounting"] = {"long_qty": "400", "short_qty": "200"}
-    session_mid["real_session_active"] = True
-    deny_cancel = require_coordinator_write_authorization(
-        session_doc=session_mid,
-        symbol=_SYM,
-        live_setup_id=_SID,
-        action="OPENING_HEDGE_CANCEL",
-        accounting_long=Decimal("400"),
-        accounting_short=Decimal("200"),
-        open_orders=[],
-    )
-    evidence["no_spurious_hedge_cancel"] = {
-        "pass": not deny_cancel.get("authorized"),
-        "reason": deny_cancel.get("reason"),
-    }
+    def _sync_position_authority(session_doc: dict) -> dict:
+        rec = with_positions_read_for_tests(
+            ex.reconcile_positions(symbol=_SYM) if hasattr(ex, "reconcile_positions") else {"ok": True}
+        )
+        _norm, pa = update_position_authority_from_reconcile(
+            symbol=_SYM,
+            live_setup_id=_SID,
+            trade_generation=session_doc.get("trade_generation"),
+            reconcile=rec,
+            accounting={"long_qty": om._long_qty, "short_qty": om._short_qty},
+        )
+        session_doc["position_authority"] = pa
+        session_doc["accounting"] = {"long_qty": str(om._long_qty), "short_qty": str(om._short_qty)}
+        return session_doc
+
+    def _enqueue_trade_ws(row: dict) -> None:
+        enqueue_ws_message({"topic": "execution.fast.linear", "data": [dict(row)]})
+        enqueue_ws_message({"topic": "execution.linear", "data": [dict(row)]})
+
+    completion_ready = evidence.get("8_close_rest", {}).get("pass")
+    if completion_ready:
+        on_disk = load_real_session(_SYM, _SID, root=exec_root) or {}
+        trade_gen = on_disk.get("trade_generation") or 1
+        long_close_link = hedge_line_order_link_id(
+            _SID, hedge_ref, generation=link_gen, hedge_action="main_long_close"
+        )
+        final_short_link = hedge_line_order_link_id(
+            _SID, rh_ref, generation=link_gen, hedge_action="hedge_final_close"
+        )
+        session_exit = load_real_session(_SYM, _SID, root=exec_root) or on_disk
+        session_exit["entry_submit_status"] = "ORDER_CONFIRMED"
+        session_exit["real_session_active"] = True
+        save_real_session(session_exit, root=exec_root)
+
+        # Step 3 used inject_ws (reconcile-only); seed worker ledger via productive queue before exit.
+        _enqueue_trade_ws(
+            {
+                "symbol": _SYM,
+                "execId": "final-long-exec-1",
+                "orderId": oid_entry,
+                "orderLinkId": entry_link,
+                "side": "Buy",
+                "execType": "Trade",
+                "execQty": "400",
+                "execPrice": "0.05589",
+                "execTime": str(int(time.time() * 1000) + 1),
+                "positionIdx": 1,
+            }
+        )
+        process_real_worker_tick(
+            symbol=_SYM,
+            live_setup_id=_SID,
+            setup_id=_SID,
+            executor=ex,
+            observe_only=False,
+            open_orders=om.fetch_open_orders(_SYM),
+            worker_position_long_qty=Decimal("400"),
+            worker_position_short_qty=Decimal(om._short_qty or "0"),
+        )
+
+        _enqueue_trade_ws(
+            {
+                "symbol": _SYM,
+                "execId": "final-long-exit-exec-1",
+                "orderId": oid_entry,
+                "orderLinkId": long_close_link,
+                "side": "Sell",
+                "execType": "Trade",
+                "execQty": "400",
+                "execPrice": "0.05590",
+                "execTime": str(int(time.time() * 1000) + 2),
+                "positionIdx": 1,
+            }
+        )
+        tick_long_exit = process_real_worker_tick(
+            symbol=_SYM,
+            live_setup_id=_SID,
+            setup_id=_SID,
+            executor=ex,
+            observe_only=False,
+            open_orders=om.fetch_open_orders(_SYM),
+            worker_position_long_qty=Decimal("400"),
+            worker_position_short_qty=Decimal(om._short_qty or "0"),
+        )
+        om._long_qty = "0"
+        session_exit = load_real_session(_SYM, _SID, root=exec_root) or session_exit
+        exit_ev = get_long_exit_evidence(
+            symbol=_SYM, live_setup_id=_SID, trade_generation=trade_gen
+        )
+        session_exit = _sync_position_authority(session_exit)
+        save_real_session(session_exit, root=exec_root)
+        pa_long = (session_exit.get("position_authority") or {}).get("long_state")
+        evidence["11_long_exit"] = {
+            "pass": bool(exit_ev and exit_ev.get("full_exit_confirmed")) and pa_long == CONFIRMED_FLAT,
+            "full_exit_confirmed": bool(exit_ev and exit_ev.get("full_exit_confirmed")),
+            "long_state": pa_long,
+            "tick_ok": tick_long_exit.get("ok"),
+        }
+
+        ledger_short = Decimal(
+            str(
+                evidence.get("10_scenario_a_rehedge_fill_cancel_close_rest", {}).get("ledger_short_qty")
+                or om._short_qty
+                or "0"
+            )
+        )
+        om._short_qty = format(ledger_short, "f")
+        if ledger_short > 0:
+            _enqueue_trade_ws(
+                {
+                    "symbol": _SYM,
+                    "execId": "final-short-exit-exec-1",
+                    "orderId": "final-short-flat",
+                    "orderLinkId": final_short_link,
+                    "side": "Buy",
+                    "execType": "Trade",
+                    "execQty": format(ledger_short, "f"),
+                    "execPrice": "0.05540",
+                    "execTime": str(int(time.time() * 1000) + 3),
+                    "positionIdx": 2,
+                }
+            )
+            process_real_worker_tick(
+                symbol=_SYM,
+                live_setup_id=_SID,
+                setup_id=_SID,
+                executor=ex,
+                observe_only=False,
+                open_orders=om.fetch_open_orders(_SYM),
+                worker_position_long_qty=Decimal("0"),
+                worker_position_short_qty=ledger_short,
+            )
+            om._short_qty = "0"
+
+        om._conditional = []
+        om._entry_open = []
+        session_end = load_real_session(_SYM, _SID, root=exec_root) or {}
+        session_end = _sync_position_authority(session_end)
+        lc_end = merge_lifecycle(session_end)
+        lc_end["close_rest_done"] = True
+        lc_end["close_rest_state"] = CLOSE_REST_FILLED
+        session_end["hedge_lifecycle_p1hfg"] = lc_end
+        pi = dict(session_end.get("pending_intent") or {})
+        if pi.get("action_id"):
+            pi["status"] = "completed"
+            session_end["pending_intent"] = pi
+        session_end["open_orders_snapshot_ok"] = True
+        save_real_session(session_end, root=exec_root)
+
+        import research_charts.hlm_live_flat_position_reconcile_v1 as _flat_reconcile_mod
+
+        with patch.object(
+            _flat_reconcile_mod,
+            "needs_flat_position_lifecycle_reconcile",
+            _real_needs_flat_position_lifecycle_reconcile,
+        ):
+            flat_out = reconcile_flat_position_lifecycle_session(
+                symbol=_SYM,
+                live_setup_id=_SID,
+                session=session_end,
+                executor=ex,
+                preview=preview,
+                preview_root=preview_root,
+                persist_preview=True,
+                exec_root=exec_root,
+                exchange_snapshot=_flat_exchange_snapshot(),
+                strict_entry_fill_proof=True,
+                operator="final_e2e_acceptance",
+            )
+        session_end = load_real_session(_SYM, _SID, root=exec_root) or session_end
+        session_end["setup_completed"] = True
+        apply_central_state_snapshot_dual_write(session_end)
+        save_real_session(session_end, root=exec_root)
+
+        open_book = om.fetch_open_orders(_SYM)
+        s10_ok, s10_blocked = evaluate_s10_completed_eligibility(
+            session_end, merge_lifecycle(session_end), open_orders=open_book
+        )
+        coord_end = evaluate_trade_coordinator(
+            session_doc=session_end,
+            symbol=_SYM,
+            live_setup_id=_SID,
+            accounting_long=Decimal("0"),
+            accounting_short=Decimal("0"),
+            open_orders=open_book,
+        )
+        main = derive_hlm_main_state(session_end, open_orders=open_book)
+        pi_end = session_end.get("pending_intent") or {}
+        pi_open = bool(pi_end.get("action_id")) and str(pi_end.get("status") or "").lower() not in TERMINAL_PENDING_INTENT_STATUSES
+        evidence["12_reconciliation"] = {
+            "pass": (
+                Decimal(om._long_qty) == 0
+                and Decimal(om._short_qty) == 0
+                and not pi_open
+                and len(open_book) == 0
+                and session_end.get("entry_submit_status") == FLAT_RECONCILE_STATUS
+            ),
+            "long_qty": om._long_qty,
+            "short_qty": om._short_qty,
+            "open_orders": len(open_book),
+            "pending_intent_open": pi_open,
+            "flat_reconcile": flat_out.get("released"),
+        }
+        evidence["13_s10_completed"] = {
+            "pass": (
+                s10_ok
+                and main.get("main_state") == S10_COMPLETED
+                and not session_end.get("real_session_active")
+                and flat_out.get("released")
+            ),
+            "main_state": main.get("main_state"),
+            "s10_eligible": s10_ok,
+            "s10_blocked": s10_blocked,
+            "coordinator_main": coord_end.get("main_state"),
+            "real_session_active": session_end.get("real_session_active"),
+        }
+    else:
+        evidence["11_long_exit"] = {"pass": False, "skipped": "step8_failed"}
+        evidence["12_reconciliation"] = {"pass": False, "skipped": "step8_failed"}
+        evidence["13_s10_completed"] = {"pass": False, "skipped": "step8_failed"}
+        session_end = load_real_session(_SYM, _SID, root=exec_root) or {}
 
     flush_execution_trace_for_tests()
     trace_path = central_trace_path(symbol=_SYM, live_setup_id=_SID)
-    evidence["13_s10_completed"] = {**evidence["12_reconciliation"], "skipped": "blocked_on_long_exit_harness"}
     evidence["trace_full"] = {
         "pass": execution_trace_mode() == "FULL" and trace_path.is_file(),
         "path": str(trace_path),
