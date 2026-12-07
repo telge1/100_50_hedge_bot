@@ -79,6 +79,7 @@ _STANDARD_EVENT_TYPES = frozenset(
         "cancel_path",
         "worker_tick",
         "session_saved",
+        "position_authority_decision",
         "validation_result",
         "drag_release",
         "drag_payload_sent",
@@ -759,11 +760,14 @@ def _attach_fetch_positions_trace(om: Any) -> None:
     orig = om.fetch_positions
 
     def wrapped(self: Any, *args: Any, **kwargs: Any) -> Any:
-        transport = dict(getattr(self, "_hlm_last_transport", {}).get("last") or {})
         out = orig(*args, **kwargs)
-        get_return_none = transport.get("bybit_retCode") not in (0, "0", None) or transport.get(
-            "http_status"
-        ) not in (200, None)
+        transport = dict(getattr(self, "_hlm_last_transport", {}).get("last") or {})
+        outcome = dict(getattr(self, "last_get_outcome", None) or {})
+        get_return_none = bool(outcome and not outcome.get("ok")) or transport.get("bybit_retCode") not in (
+            0,
+            "0",
+            None,
+        ) or transport.get("http_status") not in (200, None)
         trace_emit(
             stage="bybit_rest",
             event_type="fetch_positions_return",
@@ -773,16 +777,17 @@ def _attach_fetch_positions_trace(om: Any) -> None:
                 "return_len": len(out) if isinstance(out, list) else None,
                 "return_is_empty_list": isinstance(out, list) and len(out) == 0,
                 "last_transport": transport,
+                "last_get_outcome": outcome or None,
                 "inferred_get_failure_to_empty_list": get_return_none and isinstance(out, list) and len(out) == 0,
             },
         )
-        if isinstance(out, list) and len(out) == 0:
+        if isinstance(out, list) and len(out) == 0 and get_return_none:
             trace_positions_rest_chain(
                 symbol=str(args[0] if args else kwargs.get("symbol") or ""),
                 steps=[
                     {"step": "order_manager._get", "note": "returns None on HTTP/retCode/exception"},
                     {"step": "fetch_positions", "return": "[]"},
-                    {"step": "reconcile_positions", "note": "may still set ok=True"},
+                    {"step": "reconcile_positions", "note": "P2A: ok=False when positions_read fails"},
                 ],
             )
         return out
@@ -985,11 +990,45 @@ def _session_trace_snapshot(doc: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def trace_position_authority_decision(
+    *,
+    bundle: dict[str, Any],
+    previous_confirmed: dict[str, Any] | None,
+    incoming: Any,
+) -> None:
+    sym = str(bundle.get("symbol") or "")
+    sid = str(bundle.get("live_setup_id") or "")
+    trace_emit(
+        stage="bybit_rest_normalized",
+        event_type="position_authority_decision",
+        payload={
+            "input_source": bundle.get("source"),
+            "validity": bundle.get("data_validity"),
+            "transport_status": bundle.get("transport_status"),
+            "previous_confirmed_snapshot": previous_confirmed,
+            "incoming_snapshot": incoming,
+            "classification": {
+                "long_state": bundle.get("long_state"),
+                "short_state": bundle.get("short_state"),
+                "freshness": bundle.get("freshness"),
+            },
+            "conflicts": bundle.get("conflicts"),
+            "reason": bundle.get("reason"),
+            "long_qty": bundle.get("long_qty"),
+            "short_qty": bundle.get("short_qty"),
+        },
+        symbol=sym,
+        live_setup_id=sid,
+    )
+
+
 def trace_session_persist(
     doc: dict[str, Any],
     *,
     path: Path,
     previous: dict[str, Any] | None = None,
+    pre_write_updated_at: str | None = None,
+    pre_write_revision: int | str | None = None,
 ) -> None:
     sym = str(doc.get("symbol") or "")
     sid = str(doc.get("live_setup_id") or "")
@@ -1003,16 +1042,30 @@ def trace_session_persist(
     except Exception:
         pass
     stale_overwrite_risk = False
-    if previous and doc.get("updated_at") and previous.get("updated_at"):
-        stale_overwrite_risk = str(previous.get("updated_at")) > str(doc.get("updated_at"))
+    prev_ut = pre_write_updated_at if pre_write_updated_at is not None else (previous.get("updated_at") if previous else None)
+    new_ut = doc.get("updated_at")
+    if prev_ut and new_ut:
+        try:
+            stale_overwrite_risk = str(prev_ut) > str(new_ut)
+        except Exception:
+            pass
+    if pre_write_revision is not None:
+        new_rev = doc.get("state_revision")
+        try:
+            if new_rev is not None and int(new_rev) < int(pre_write_revision):
+                stale_overwrite_risk = True
+        except (TypeError, ValueError):
+            pass
     payload: dict[str, Any] = {
         "path": str(path),
         "before": before,
         "after": after,
         "long_to_flat_transition": long_flat_transition,
         "stale_overwrite_risk": stale_overwrite_risk,
-        "previous_updated_at": previous.get("updated_at") if previous else None,
-        "new_updated_at": doc.get("updated_at"),
+        "previous_updated_at": prev_ut,
+        "pre_write_revision": pre_write_revision,
+        "new_updated_at": new_ut,
+        "new_revision": doc.get("state_revision"),
     }
     if execution_trace_mode() != MODE_FULL:
         payload = {

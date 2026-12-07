@@ -69,11 +69,27 @@ class _RestFailOM:
         _sig, _ts = self._sign(query)
         resp = self._session.get(f"{self.base_url}{path}", params=params, timeout=timeout)
         if resp.status_code != 200:
+            self.last_get_outcome = {
+                "path": path,
+                "http_status": resp.status_code,
+                "ok": False,
+                "error_kind": "http_error",
+            }
             return None
         data = resp.json()
         if data.get("retCode") != 0:
+            self.last_get_outcome = {
+                "path": path,
+                "http_status": resp.status_code,
+                "ok": False,
+                "error_kind": "retcode_error",
+                "ret_code": data.get("retCode"),
+            }
             return None
+        self.last_get_outcome = {"path": path, "http_status": 200, "ok": True, "error_kind": None}
         return data
+
+    last_get_outcome = None
 
     def fetch_positions(self, symbol: str | None = None, category: str = "linear"):
         params = {"category": category}
@@ -96,9 +112,9 @@ def test_rest_none_empty_ok_true_flat_normalize_chain(env):
     ex = HlmLiveRealExecutor(order_manager=om)
     rec = ex.reconcile_positions(symbol="DOGEUSDT")
     norm = normalize_reconcile_positions_bundle(rec, symbol="DOGEUSDT")
-    assert rec.get("ok") is True
-    assert norm.get("ok") is True
-    assert norm.get("long_qty") == 0
+    assert rec.get("ok") is False
+    assert norm.get("ok") is False
+    assert norm.get("reason")
     flush_execution_trace_for_tests()
     assert trace_metrics_snapshot()["enqueued"] >= 4
     rows = _trace_rows(env, bind["symbol"], bind["live_setup_id"])

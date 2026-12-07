@@ -385,14 +385,14 @@ def reconcile_owned_session(
                 try:
                     rest_calls_inside_setup_lock += 1
                     rec = executor.reconcile_positions(symbol=sym)
-                    positions = rec.get("positions")
-                    rows: list[dict[str, Any]] = []
-                    if isinstance(positions, dict) and positions.get("ok"):
-                        rows = list(positions.get("long") or [])
-                    for row in rows:
-                        long_qty = Decimal(str(row.get("size") or row.get("qty") or "0"))
-                        if long_qty > 0:
-                            break
+                    from .hlm_reconcile_positions_probe_v1 import probe_long_qty_from_reconcile
+
+                    if rec.get("ok"):
+                        probed = probe_long_qty_from_reconcile(rec, symbol=sym)
+                        if probed > 0:
+                            long_qty = probed
+                    else:
+                        out["position_probe_error"] = str(rec.get("reason") or "reconcile_failed")[:120]
                 except Exception as exc:
                     out["position_probe_error"] = str(exc)[:120]
             elif priority_ws and promoted_long_qty > 0:

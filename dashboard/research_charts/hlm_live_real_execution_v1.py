@@ -539,34 +539,63 @@ class HlmLiveRealExecutor:
         if not real_execution_armed():
             return {"ok": False, "blocked": True, "reason": "real_execution_locked", "actual_exchange_writes": 0}
         om = self._om_or_load()
-        via_direct = hasattr(om, "fetch_positions_direct")
-        if via_direct:
-            raw = om.fetch_positions_direct(symbol=symbol.upper()) or []
-            long_rows: list[dict[str, Any]] = []
-            short_rows: list[dict[str, Any]] = []
-            for row in raw:
-                info = row.get("info") if isinstance(row, dict) else row
-                if not isinstance(info, dict):
-                    info = row if isinstance(row, dict) else {}
-                idx = int(info.get("positionIdx") or 0)
-                norm = {
-                    "symbol": symbol.upper(),
-                    "positionIdx": idx,
-                    "size": info.get("size"),
-                    "avgPrice": info.get("avgPrice"),
-                    "side": info.get("side"),
-                }
-                if idx == 1:
-                    long_rows.append(norm)
-                elif idx == 2:
-                    short_rows.append(norm)
-            positions = {"ok": True, "symbol": symbol.upper(), "long": long_rows, "short": short_rows}
+        from .hlm_positions_read_v1 import read_positions_for_symbol
+
+        sym = symbol.upper()
+        positions_read = read_positions_for_symbol(om, symbol=sym, category="linear")
+        if not positions_read.get("ok"):
+            out: dict[str, Any] = {
+                "ok": False,
+                "reason": str(positions_read.get("reason") or positions_read.get("transport_status") or "read_failed"),
+                "positions": None,
+                "positions_read": positions_read,
+                "actual_exchange_writes": 0,
+            }
         else:
-            positions = om.fetch_positions(symbol=symbol.upper(), category="linear") or []
-        out = {"ok": True, "positions": positions, "actual_exchange_writes": 0}
+            raw_payload = positions_read.get("positions")
+            if isinstance(raw_payload, dict):
+                positions = raw_payload
+            else:
+                raw_list = list(raw_payload or [])
+            from .hlm_positions_read_v1 import _om_overrides
+
+            if isinstance(raw_payload, dict):
+                pass
+            elif hasattr(om, "fetch_positions_direct") and _om_overrides("fetch_positions_direct", om):
+                long_rows: list[dict[str, Any]] = []
+                short_rows: list[dict[str, Any]] = []
+                for row in raw_list:
+                    info = row.get("info") if isinstance(row, dict) else row
+                    if not isinstance(info, dict):
+                        info = row if isinstance(row, dict) else {}
+                    try:
+                        idx = int(info.get("positionIdx") or 0)
+                    except (TypeError, ValueError):
+                        continue
+                    norm = {
+                        "symbol": sym,
+                        "positionIdx": idx,
+                        "size": info.get("size"),
+                        "avgPrice": info.get("avgPrice"),
+                        "side": info.get("side"),
+                    }
+                    if idx == 1:
+                        long_rows.append(norm)
+                    elif idx == 2:
+                        short_rows.append(norm)
+                positions = {"ok": True, "symbol": sym, "long": long_rows, "short": short_rows}
+            else:
+                positions = raw_list
+            out = {
+                "ok": True,
+                "positions": positions,
+                "positions_read": positions_read,
+                "actual_exchange_writes": 0,
+            }
         try:
             from .hlm_execution_trace_v1 import trace_reconcile_positions_outcome
 
+            positions = out.get("positions")
             long_count = 0
             short_count = 0
             if isinstance(positions, dict):
@@ -578,13 +607,14 @@ class HlmLiveRealExecutor:
                 symbol=symbol,
                 outcome={
                     "ok": out.get("ok"),
-                    "via_fetch_positions_direct": via_direct,
-                    "positions_shape": type(positions).__name__,
+                    "via_positions_read_v1": True,
+                    "transport_status": (positions_read or {}).get("transport_status"),
+                    "data_validity": (positions_read or {}).get("data_validity"),
+                    "positions_shape": type(positions).__name__ if positions is not None else "none",
                     "long_row_count": long_count,
                     "short_row_count": short_count,
-                    "empty_positions": long_count == 0 and short_count == 0,
-                    "audit_note": "ok=True even when REST _get failed into fetch_positions []",
-                    "positions_preview": positions if isinstance(positions, dict) else {"list_len": len(positions)},
+                    "empty_positions": bool(out.get("ok")) and long_count == 0 and short_count == 0,
+                    "positions_preview": positions if isinstance(positions, dict) else {"list_len": long_count},
                 },
             )
         except Exception:

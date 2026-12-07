@@ -88,6 +88,7 @@ class BybitOrderManager:
         self._instrument_cache: dict[tuple[str, str], Mapping[str, Any]] = {}
         self._max_leverage_cache: set[tuple[str, str]] = set()
         self.last_post_error: dict[str, Any] | None = None
+        self.last_get_outcome: dict[str, Any] | None = None
 
     def _sign(self, body: str) -> str:
         timestamp = str(int(time.time() * 1_000))
@@ -150,15 +151,94 @@ class BybitOrderManager:
             resp = self._session.get(url, headers=headers, params=params, timeout=timeout)
             if resp.status_code != 200:
                 logger.warning("Bybit GET %s failed %s – %s", path, resp.status_code, resp.text[:200])
+                self.last_get_outcome = {
+                    "path": path,
+                    "http_status": resp.status_code,
+                    "ret_code": None,
+                    "ok": False,
+                    "error_kind": "http_error",
+                    "message": resp.text[:200],
+                }
                 return None
-            data = resp.json()
+            try:
+                data = resp.json()
+            except (ValueError, json.JSONDecodeError) as exc:
+                self.last_get_outcome = {
+                    "path": path,
+                    "http_status": resp.status_code,
+                    "ret_code": None,
+                    "ok": False,
+                    "error_kind": "json_error",
+                    "message": str(exc)[:200],
+                }
+                return None
+            if not isinstance(data, Mapping):
+                self.last_get_outcome = {
+                    "path": path,
+                    "http_status": resp.status_code,
+                    "ret_code": None,
+                    "ok": False,
+                    "error_kind": "json_error",
+                    "message": "response_not_object",
+                }
+                return None
             if data.get("retCode") != 0:
                 logger.warning(
                     "Bybit GET %s returned %s %s", path, data.get("retCode"), data.get("retMsg")
                 )
+                self.last_get_outcome = {
+                    "path": path,
+                    "http_status": resp.status_code,
+                    "ret_code": data.get("retCode"),
+                    "ok": False,
+                    "error_kind": "retcode_error",
+                    "message": str(data.get("retMsg") or ""),
+                }
                 return None
+            self.last_get_outcome = {
+                "path": path,
+                "http_status": resp.status_code,
+                "ret_code": data.get("retCode"),
+                "ok": True,
+                "error_kind": None,
+                "message": None,
+            }
             return data
+        except requests.exceptions.Timeout as exc:
+            self.last_get_outcome = {
+                "path": path,
+                "http_status": None,
+                "ret_code": None,
+                "ok": False,
+                "error_kind": "timeout",
+                "message": str(exc)[:200],
+            }
+            if raise_on_retryable and is_retryable_exchange_error(exc):
+                raise ExchangeUnavailableError(endpoint=path, original_exception=exc) from exc
+            logger.exception("Bybit GET %s timeout", path, exc_info=exc)
+            return None
+        except requests.exceptions.ConnectionError as exc:
+            self.last_get_outcome = {
+                "path": path,
+                "http_status": None,
+                "ret_code": None,
+                "ok": False,
+                "error_kind": "connection_error",
+                "message": str(exc)[:200],
+            }
+            if raise_on_retryable and is_retryable_exchange_error(exc):
+                raise ExchangeUnavailableError(endpoint=path, original_exception=exc) from exc
+            logger.exception("Bybit GET %s connection error", path, exc_info=exc)
+            return None
         except Exception as exc:
+            self.last_get_outcome = {
+                "path": path,
+                "http_status": None,
+                "ret_code": None,
+                "ok": False,
+                "error_kind": "connection_error",
+                "message": str(exc)[:200],
+            }
             if raise_on_retryable and is_retryable_exchange_error(exc):
                 raise ExchangeUnavailableError(endpoint=path, original_exception=exc) from exc
             logger.exception("Bybit GET %s exception", path, exc_info=exc)
@@ -842,16 +922,110 @@ class BybitOrderManager:
         category: str = "linear",
         settle_coin: str | None = None,
     ) -> list[Mapping[str, Any]]:
+        """Legacy list return — transport failures surface as ``[]`` (unchanged for Fixed Cycle)."""
+        read = self.fetch_positions_read_result(
+            symbol=symbol, category=category, settle_coin=settle_coin
+        )
+        if not read.get("ok"):
+            return []
+        positions = read.get("positions")
+        return list(positions) if isinstance(positions, list) else []
+
+    def fetch_positions_read_result(
+        self,
+        symbol: str | None = None,
+        category: str = "linear",
+        settle_coin: str | None = None,
+    ) -> dict[str, Any]:
+        """
+        Strict HLM positions read — does not treat transport failure as an empty book.
+
+        ``positions`` is ``None`` when transport/read failed; ``[]`` when success with no rows.
+        """
         params: dict[str, Any] = {"category": category}
-        if symbol:
-            params["symbol"] = symbol.upper()
+        sym = symbol.upper() if symbol else None
+        if sym:
+            params["symbol"] = sym
         elif settle_coin:
             params["settleCoin"] = settle_coin.upper()
         data = self._get("/v5/position/list", params)
+        outcome = dict(self.last_get_outcome or {})
         if not data:
-            return []
-        result = data.get("result") or {}
-        return result.get("list", []) or []
+            kind = str(outcome.get("error_kind") or "read_failed")
+            return {
+                "ok": False,
+                "transport_status": kind,
+                "data_validity": "unknown",
+                "positions": None,
+                "reason": kind,
+                "http_status": outcome.get("http_status"),
+                "ret_code": outcome.get("ret_code"),
+                "message": outcome.get("message"),
+            }
+        result = data.get("result") if isinstance(data, Mapping) else {}
+        if not isinstance(result, Mapping):
+            return {
+                "ok": False,
+                "transport_status": "success",
+                "data_validity": "invalid_shape",
+                "positions": None,
+                "reason": "result_missing",
+                "http_status": outcome.get("http_status"),
+                "ret_code": outcome.get("ret_code"),
+                "message": "result_not_object",
+            }
+        raw_list = result.get("list", []) or []
+        if not isinstance(raw_list, list):
+            return {
+                "ok": False,
+                "transport_status": "success",
+                "data_validity": "invalid_shape",
+                "positions": None,
+                "reason": "list_not_array",
+                "http_status": outcome.get("http_status"),
+                "ret_code": outcome.get("ret_code"),
+                "message": None,
+            }
+        validity = "valid"
+        reason: str | None = None
+        cleaned: list[Mapping[str, Any]] = []
+        for row in raw_list:
+            if not isinstance(row, Mapping):
+                validity = "invalid_fields"
+                reason = "position_row_not_object"
+                break
+            idx_raw = row.get("positionIdx")
+            sym_raw = row.get("symbol")
+            if sym and sym_raw and str(sym_raw).upper() != sym:
+                continue
+            try:
+                int(idx_raw)
+            except (TypeError, ValueError):
+                validity = "invalid_fields"
+                reason = "position_idx_invalid"
+                break
+            cleaned.append(row)
+        if validity != "valid":
+            return {
+                "ok": False,
+                "transport_status": "success",
+                "data_validity": validity,
+                "positions": None,
+                "reason": reason,
+                "http_status": outcome.get("http_status"),
+                "ret_code": outcome.get("ret_code"),
+                "message": None,
+            }
+        return {
+            "ok": True,
+            "transport_status": "success",
+            "data_validity": "valid",
+            "positions": cleaned,
+            "reason": None,
+            "http_status": outcome.get("http_status"),
+            "ret_code": outcome.get("ret_code"),
+            "message": None,
+        }
 
     def fetch_instrument_info(self, symbol: str, category: str = "linear") -> Mapping[str, Any] | None:
         cache_key = (category, symbol.upper())

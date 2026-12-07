@@ -67,6 +67,9 @@ def normalize_reconcile_positions_bundle(
     if not rec.get("ok"):
         out["reason"] = str(rec.get("reason") or "reconcile_not_ok")
         return _finish(out)
+    if rec.get("positions") is None:
+        out["reason"] = str(rec.get("reason") or "positions_missing_after_read_failure")
+        return _finish(out)
     positions = rec.get("positions")
     long_rows: list[dict[str, Any]] = []
     short_rows: list[dict[str, Any]] = []
