@@ -35,4 +35,8 @@ hedge_line_manager_v1/reports/recovery_checkpoints/HLM_REAL_HEDGE_CANCEL_RECURRE
 
 ## Remote commit
 
-*(filled after push)*
+| Field | Value |
+|-------|--------|
+| Branch | `feature/ema-touch-structure-v2` |
+| SHA | `6cc5bd75` (`6cc5bd750e53609eca843001e8bf95b0606f4495`) |
+| Parent (prod baseline on branch) | `37c05665` → prior prod hedge path `8b932585` |
