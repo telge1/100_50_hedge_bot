@@ -90,4 +90,4 @@ Bundle: `hedge_line_manager_v1/tools/hlm_run_regression_bundle.sh` — **368 pas
 
 ## Commit
 
-**`d3ab5bc2`** — `feature/hlm-state-machine-p4`
+**`d6f77142`** — `feature/hlm-state-machine-p4`
