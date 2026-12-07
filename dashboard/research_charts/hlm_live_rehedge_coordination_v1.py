@@ -159,7 +159,12 @@ def process_rehedge_coordination_tick_v1(
         position_authority = (
             session_doc.get("position_authority") if isinstance(session_doc.get("position_authority"), dict) else None
         )
-        usable, _ = position_authority_usable_for_cancel(position_authority)
+        usable, _ = position_authority_usable_for_cancel(
+            position_authority,
+            symbol=symbol.upper(),
+            live_setup_id=live_setup_id,
+            trade_generation=session_doc.get("trade_generation"),
+        )
         if not usable and executor is not None:
             try:
                 rec = executor.reconcile_positions(symbol=symbol.upper())

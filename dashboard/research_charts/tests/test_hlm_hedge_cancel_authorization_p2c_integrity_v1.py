@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from decimal import Decimal
 from unittest.mock import MagicMock
 
@@ -273,7 +274,11 @@ def test_integrity_n_rehedge_productive_path_with_authority_and_cancel(env):
             "long": [],
             "short": [{"size": "50", "positionIdx": 2, "symbol": "DOGEUSDT"}],
         },
-        "positions_read": {"ok": True, "transport_status": "success", "observation_timestamp": 5000.0},
+        "positions_read": {
+            "ok": True,
+            "transport_status": "success",
+            "observation_timestamp": time.time(),
+        },
     }
     ex.cancel_setup_order.return_value = {
         "ok": True,

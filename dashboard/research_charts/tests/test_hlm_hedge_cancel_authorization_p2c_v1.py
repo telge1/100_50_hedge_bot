@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from decimal import Decimal
 from unittest.mock import MagicMock
 
@@ -247,7 +248,11 @@ def test_h_rest_recovery_cancel(env):
     ex.reconcile_positions.return_value = {
         "ok": True,
         "positions": {"ok": True, "long": [], "short": []},
-        "positions_read": {"ok": True, "transport_status": "success", "observation_timestamp": 2_500_000.0},
+        "positions_read": {
+            "ok": True,
+            "transport_status": "success",
+            "observation_timestamp": time.time(),
+        },
     }
     clear_long_exit_evidence_store()
     ex.cancel_setup_order.return_value = {

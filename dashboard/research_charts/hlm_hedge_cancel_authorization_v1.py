@@ -14,6 +14,7 @@ from .hlm_position_authority_v1 import CONFLICTING, READ_FAILED, SOURCE_REST, ST
 
 AUTH_VERSION = "p2c_fail_closed_v1"
 AUTH_MAX_AGE_SEC = 120.0
+SNAPSHOT_MAX_AGE_SEC = 120.0
 
 
 def _dec_strict(val: Any) -> Decimal | None:
@@ -28,7 +29,34 @@ def _dec_strict(val: Any) -> Decimal | None:
     return d
 
 
-def position_authority_usable_for_cancel(bundle: dict[str, Any] | None) -> tuple[bool, str]:
+def _snapshot_timestamp_valid(
+    raw_ts: Any,
+    *,
+    decision_time: float,
+) -> tuple[float | None, str | None]:
+    if raw_ts is None or raw_ts == "":
+        return None, "position_authority_snapshot_timestamp_missing"
+    try:
+        ts = float(raw_ts)
+    except (TypeError, ValueError):
+        return None, "position_authority_snapshot_timestamp_invalid"
+    if not ts > 0:
+        return None, "position_authority_snapshot_timestamp_invalid"
+    if ts > decision_time:
+        return None, "position_authority_snapshot_timestamp_future"
+    if (decision_time - ts) > SNAPSHOT_MAX_AGE_SEC:
+        return None, "position_authority_snapshot_too_old"
+    return ts, None
+
+
+def position_authority_usable_for_cancel(
+    bundle: dict[str, Any] | None,
+    *,
+    symbol: str | None = None,
+    live_setup_id: str | None = None,
+    trade_generation: Any = None,
+    decision_time: float | None = None,
+) -> tuple[bool, str]:
     if not bundle:
         return False, "position_authority_missing"
     if bundle.get("freshness") == "hint_only":
@@ -39,6 +67,21 @@ def position_authority_usable_for_cancel(bundle: dict[str, Any] | None) -> tuple
         return False, "position_authority_not_fresh"
     if bundle.get("data_validity") != "valid":
         return False, "rest_data_invalid"
+    now = float(decision_time if decision_time is not None else time.time())
+    if symbol:
+        if str(bundle.get("symbol") or "").upper() != symbol.upper():
+            return False, "position_authority_symbol_mismatch"
+    if live_setup_id:
+        if str(bundle.get("live_setup_id") or "") != str(live_setup_id):
+            return False, "position_authority_setup_mismatch"
+    if trade_generation is not None:
+        if bundle.get("trade_generation") not in (None, trade_generation):
+            return False, "position_authority_generation_mismatch"
+    ts, ts_reason = _snapshot_timestamp_valid(bundle.get("snapshot_timestamp"), decision_time=now)
+    if ts_reason:
+        return False, ts_reason
+    if "rest_snapshot_timestamp_regression" in (bundle.get("conflicts") or []):
+        return False, "rest_snapshot_stale"
     long_state = str(bundle.get("long_state") or "")
     if long_state in (READ_FAILED, STALE, UNKNOWN, CONFLICTING):
         return False, f"rest_long_state_{long_state.lower()}"
@@ -80,8 +123,21 @@ def _trace(
         pass
 
 
-def _validated_rest_long_zero(bundle: dict[str, Any] | None) -> tuple[bool, str]:
-    ok, reason = position_authority_usable_for_cancel(bundle)
+def _validated_rest_long_zero(
+    bundle: dict[str, Any] | None,
+    *,
+    symbol: str | None = None,
+    live_setup_id: str | None = None,
+    trade_generation: Any = None,
+    decision_time: float | None = None,
+) -> tuple[bool, str]:
+    ok, reason = position_authority_usable_for_cancel(
+        bundle,
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+        trade_generation=trade_generation,
+        decision_time=decision_time,
+    )
     if not ok:
         return False, reason
     obs = (bundle or {}).get("observed_rest_long_qty")
@@ -163,7 +219,14 @@ def evaluate_opening_hedge_cancel_authorization(
         )
         return out
 
-    rest_ok, rest_reason = _validated_rest_long_zero(position_authority)
+    decision_time = time.time()
+    rest_ok, rest_reason = _validated_rest_long_zero(
+        position_authority,
+        symbol=sym,
+        live_setup_id=sid,
+        trade_generation=trade_generation,
+        decision_time=decision_time,
+    )
     if not rest_ok:
         out["blocked_reason"] = rest_reason
         _trace(
@@ -313,6 +376,7 @@ def confirm_hedge_cancel_at_write_boundary(
     cancel_plan: dict[str, Any] | None,
     position_authority: dict[str, Any] | None,
 ) -> tuple[bool, str]:
+    decision_time = time.time()
     if not validate_hedge_cancel_authorization(
         authorization,
         symbol=symbol,
@@ -322,9 +386,18 @@ def confirm_hedge_cancel_at_write_boundary(
     ):
         return False, "hedge_cancel_authorization_missing_or_invalid"
     issued = float(authorization.get("issued_at") or 0)
-    if issued <= 0 or (time.time() - issued) > AUTH_MAX_AGE_SEC:
+    if issued <= 0 or (decision_time - issued) > AUTH_MAX_AGE_SEC:
         return False, "authorization_stale"
-    rest_ok, rest_reason = _validated_rest_long_zero(position_authority)
+    sym = symbol.upper()
+    sid = str(live_setup_id or "")
+    trade_generation = session_doc.get("trade_generation")
+    rest_ok, rest_reason = _validated_rest_long_zero(
+        position_authority,
+        symbol=sym,
+        live_setup_id=sid,
+        trade_generation=trade_generation,
+        decision_time=decision_time,
+    )
     if not rest_ok:
         return False, rest_reason
     pa_ts = authorization.get("position_authority_snapshot_timestamp")

@@ -77,7 +77,11 @@ def _rest_flat_bundle(setup: str, *, conflicts: list[str] | None = None, long_st
     rec = {
         "ok": True,
         "positions": {"ok": True, "long": [], "short": []},
-        "positions_read": {"ok": True, "transport_status": "success", "observation_timestamp": 9000.0},
+        "positions_read": {
+            "ok": True,
+            "transport_status": "success",
+            "observation_timestamp": time.time(),
+        },
     }
     bundle = ingest_rest_reconcile(
         symbol="DOGEUSDT",
@@ -288,7 +292,11 @@ def test_i_stale_rehedge_authority_reconciled(env):
     ex.reconcile_positions.return_value = {
         "ok": True,
         "positions": {"ok": True, "long": [], "short": [{"size": "50", "positionIdx": 2, "symbol": "DOGEUSDT"}]},
-        "positions_read": {"ok": True, "transport_status": "success", "observation_timestamp": 9000.0},
+        "positions_read": {
+            "ok": True,
+            "transport_status": "success",
+            "observation_timestamp": time.time(),
+        },
     }
     record_ws_long_exit_fill(
         symbol="DOGEUSDT",
@@ -353,7 +361,11 @@ def test_productive_p1hfg_cancel_requires_fresh_write_confirmation(env):
     ex.reconcile_positions.return_value = {
         "ok": True,
         "positions": {"ok": True, "long": [], "short": []},
-        "positions_read": {"ok": True, "transport_status": "success", "observation_timestamp": 9_000.0},
+        "positions_read": {
+            "ok": True,
+            "transport_status": "success",
+            "observation_timestamp": time.time(),
+        },
     }
     ex.cancel_setup_order.return_value = {
         "ok": True,

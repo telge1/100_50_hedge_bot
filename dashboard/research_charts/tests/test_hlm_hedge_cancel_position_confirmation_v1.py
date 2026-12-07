@@ -268,7 +268,7 @@ def test_execute_cancel_batch_requires_p2c_authorization(env):
         allow_exchange_writes=True,
     )
     assert out["actual_exchange_writes"] == 0
-    assert "hedge_cancel_authorization" in (out.get("reason") or "")
+    assert out["cancel_results"][0].get("reason") == "hedge_cancel_authorization_missing_or_invalid"
     ex.cancel_setup_order.assert_not_called()
 
 

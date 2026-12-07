@@ -294,8 +294,9 @@ def recover_long_exit_evidence_from_order_manager(
         if link:
             if not _generation_matches(link, trade_generation):
                 continue
-        elif anchor.observation_timestamp is not None:
-            continue
+        else:
+            if anchor.observation_timestamp is None:
+                continue
         position_idx = _resolve_position_idx(om, symbol=sym, row=row, cache=idx_cache)
         if not _is_long_exit_execution(row, setup_id=setup_id, position_idx=position_idx):
             continue

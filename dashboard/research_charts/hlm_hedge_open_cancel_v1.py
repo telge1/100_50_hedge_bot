@@ -130,38 +130,6 @@ def execute_open_hedge_cancel_batch(
     position_authority = session_doc.get("position_authority")
     if not isinstance(position_authority, dict):
         position_authority = None
-    write_ok, write_reason = confirm_hedge_cancel_at_write_boundary(
-        hedge_cancel_authorization,
-        symbol=symbol.upper(),
-        live_setup_id=live_setup_id,
-        session_doc=session_doc,
-        cancel_plan=plan,
-        position_authority=position_authority,
-    )
-    if not write_ok:
-        out["skipped_writes"] = True
-        out["blocked"] = True
-        out["reason"] = write_reason or "hedge_cancel_authorization_missing_or_invalid"
-        out["cancel_state"] = HEDGE_CANCEL_UNKNOWN
-        out["no_blind_retry"] = True
-        try:
-            from .hlm_execution_trace_v1 import trace_hedge_cancel_authorization_decision
-
-            trace_hedge_cancel_authorization_decision(
-                source_path="execute_open_hedge_cancel_batch",
-                symbol=symbol.upper(),
-                live_setup_id=live_setup_id,
-                trade_generation=session_doc.get("trade_generation"),
-                position_authority=None,
-                exit_evidence=None,
-                allowed=False,
-                reason=out["reason"],
-                cancel_plan=plan,
-                actual_exchange_writes=0,
-            )
-        except Exception:
-            pass
-        return out
 
     writes = 0
     results: list[dict[str, Any]] = []
@@ -169,6 +137,39 @@ def execute_open_hedge_cancel_batch(
     for item in plan.get("pending_cancels") or []:
         if not item.get("ownership_ok"):
             results.append({**item, "ok": False, "blocked": True, "reason": "ownership_failed"})
+            continue
+        item_plan = {
+            **plan,
+            "pending_cancels": [item],
+            "pending_count": 1,
+        }
+        write_ok, write_reason = confirm_hedge_cancel_at_write_boundary(
+            hedge_cancel_authorization,
+            symbol=symbol.upper(),
+            live_setup_id=live_setup_id,
+            session_doc=session_doc,
+            cancel_plan=item_plan,
+            position_authority=position_authority,
+        )
+        if not write_ok:
+            results.append({**item, "ok": False, "blocked": True, "reason": write_reason})
+            try:
+                from .hlm_execution_trace_v1 import trace_hedge_cancel_authorization_decision
+
+                trace_hedge_cancel_authorization_decision(
+                    source_path="execute_open_hedge_cancel_batch",
+                    symbol=symbol.upper(),
+                    live_setup_id=live_setup_id,
+                    trade_generation=session_doc.get("trade_generation"),
+                    position_authority=position_authority,
+                    exit_evidence=None,
+                    allowed=False,
+                    reason=write_reason,
+                    cancel_plan=item_plan,
+                    actual_exchange_writes=writes,
+                )
+            except Exception:
+                pass
             continue
         ref = str(item.get("live_line_ref") or "")
         cancel_out = executor.cancel_setup_order(
