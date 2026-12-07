@@ -1030,6 +1030,8 @@ def trace_session_persist(
     previous: dict[str, Any] | None = None,
     pre_write_updated_at: str | None = None,
     pre_write_revision: int | str | None = None,
+    central_state_dual_write: dict[str, Any] | None = None,
+    session_revision_stale_catch_up: bool = False,
 ) -> None:
     sym = str(doc.get("symbol") or "")
     sid = str(doc.get("live_setup_id") or "")
@@ -1062,12 +1064,31 @@ def trace_session_persist(
         "before": before,
         "after": after,
         "long_to_flat_transition": long_flat_transition,
-        "stale_overwrite_risk": stale_overwrite_risk,
+        "stale_overwrite_risk": stale_overwrite_risk or session_revision_stale_catch_up,
+        "session_revision_stale_catch_up": session_revision_stale_catch_up,
         "previous_updated_at": prev_ut,
         "pre_write_revision": pre_write_revision,
         "new_updated_at": new_ut,
         "new_revision": doc.get("state_revision"),
+        "hlm_main_state": doc.get("hlm_main_state"),
+        "hlm_legacy_main_state_hint": doc.get("hlm_legacy_main_state_hint"),
     }
+    if central_state_dual_write is not None:
+        payload["central_state_dual_write"] = {
+            "hlm_main_state": central_state_dual_write.get("main_state"),
+            "legacy_main_state_hint": central_state_dual_write.get("legacy_main_state_hint"),
+            "dual_write_mismatch": central_state_dual_write.get("dual_write_mismatch"),
+            "derivation_reasons": central_state_dual_write.get("derivation_reasons"),
+            "order_substates": central_state_dual_write.get("order_substates"),
+            "flat_evidence": central_state_dual_write.get("flat_evidence"),
+        }
+    elif execution_trace_mode() == MODE_FULL:
+        try:
+            from .hlm_central_state_snapshot_v1 import dual_write_trace_payload
+
+            payload["central_state_dual_write"] = dual_write_trace_payload(doc)
+        except Exception:
+            pass
     if execution_trace_mode() != MODE_FULL:
         payload = {
             "path": str(path),
