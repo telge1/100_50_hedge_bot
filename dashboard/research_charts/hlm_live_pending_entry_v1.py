@@ -571,6 +571,23 @@ def reconcile_pending_entry_session(
     else:
         doc["pending_entry_session_active"] = pending_entry_session_active(doc)
 
+    if new_status == "ORDER_CONFIRMED":
+        from .hlm_trade_coordinator_v1 import finalize_main_long_open_pending_intent_on_entry_confirmed
+
+        fin_pi = finalize_main_long_open_pending_intent_on_entry_confirmed(
+            session_doc=doc,
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            entry_order_id=str(mapped.get("order_id") or "") or None,
+            entry_order_link_id=str(mapped.get("order_link_id") or "") or None,
+        )
+        if fin_pi is not None:
+            out["main_long_open_pending_intent"] = {
+                "status": fin_pi.get("status"),
+                "outcome": fin_pi.get("outcome"),
+                "action_id": fin_pi.get("action_id"),
+            }
+
     persist_real_session_patch(sym, live_setup_id, doc)
     out["entry_submit_status"] = new_status
     out["real_session_active"] = bool(doc.get("real_session_active"))

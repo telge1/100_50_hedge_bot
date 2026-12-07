@@ -543,6 +543,51 @@ def finalize_pending_intent_from_submit_out(
     return pi
 
 
+def finalize_main_long_open_pending_intent_on_entry_confirmed(
+    *,
+    session_doc: dict[str, Any],
+    symbol: str,
+    live_setup_id: str,
+    entry_order_id: str | None = None,
+    entry_order_link_id: str | None = None,
+) -> dict[str, Any] | None:
+    """Complete MAIN_LONG_OPEN pending_intent after productive entry fill confirmation (not ack-only)."""
+    pi = normalize_pending_intent(session_doc.get("pending_intent"))
+    if not pi or str(pi.get("action") or "") != ACTION_MAIN_LONG_OPEN:
+        return None
+    status = str(pi.get("status") or "pending").lower()
+    if status in TERMINAL_PENDING_INTENT_STATUSES:
+        return pi
+
+    tg_doc = session_doc.get("trade_generation")
+    tg_pi = pi.get("trade_generation")
+    if tg_pi is not None and tg_doc is not None and int(tg_pi) != int(tg_doc):
+        return pi
+    if pi.get("order_id") and entry_order_id and str(pi.get("order_id")) != str(entry_order_id):
+        return pi
+    if pi.get("order_link_id") and entry_order_link_id and str(pi.get("order_link_id")) != str(entry_order_link_id):
+        return pi
+    if entry_order_link_id:
+        from .hlm_live_entry_terminal_reconcile_v1 import resolve_entry_order_link_generation
+        from .hlm_order_ownership_v1 import setup_order_link_id
+
+        setup = str(live_setup_id or "").replace("-live", "")
+        gen = resolve_entry_order_link_generation(session_doc)
+        expected = setup_order_link_id(setup, "live-entry", generation=gen)
+        if str(entry_order_link_id) != str(expected):
+            return pi
+
+    action_id = str(pi.get("action_id") or "")
+    return finalize_pending_intent_from_submit_out(
+        session_doc=session_doc,
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+        action=ACTION_MAIN_LONG_OPEN,
+        submit_out={"fill_confirmed": True},
+        action_id=action_id or None,
+    )
+
+
 def require_coordinator_write_authorization(
     *,
     session_doc: dict[str, Any],
