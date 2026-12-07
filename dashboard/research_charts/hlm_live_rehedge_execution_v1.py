@@ -162,6 +162,25 @@ def process_automatic_rehedge_v1(
         out["reason"] = prep.get("error") or "rehedge_prepare_failed"
         return out
 
+    from .hlm_trade_coordinator_v1 import ACTION_RE_HEDGE_50, require_coordinator_write_authorization
+
+    gate = require_coordinator_write_authorization(
+        session_doc=session_doc,
+        symbol=symbol.upper(),
+        live_setup_id=live_setup_id,
+        action=ACTION_RE_HEDGE_50,
+        accounting_long=long_qty,
+        accounting_short=short_qty,
+        open_orders=None,
+        open_orders_snapshot_ok=bool(session_doc.get("open_orders_snapshot_ok", True)),
+        preview=preview,
+        source_path="automatic_rehedge_submit",
+    )
+    if not gate.get("authorized"):
+        out["reason"] = gate.get("reason") or "coordinator_denied"
+        out["trade_coordinator_enforcement"] = gate
+        return out
+
     session_doc["rehedge_create_locked"] = True
     lifecycle["rehedge_state"] = REHEDGE_SUBMITTING
     open_before = []
@@ -170,6 +189,15 @@ def process_automatic_rehedge_v1(
 
         open_before = fetch_open_order_rows(executor, symbol=symbol.upper())
     submit_out = submit_rehedge_fn(prep)
+    from .hlm_trade_coordinator_v1 import finalize_pending_intent_from_submit_out
+
+    finalize_pending_intent_from_submit_out(
+        session_doc=session_doc,
+        symbol=symbol.upper(),
+        live_setup_id=live_setup_id,
+        action=ACTION_RE_HEDGE_50,
+        submit_out=submit_out if isinstance(submit_out, dict) else None,
+    )
     writes = int(submit_out.get("actual_exchange_writes") or 0)
     session_doc.pop("rehedge_create_locked", None)
 

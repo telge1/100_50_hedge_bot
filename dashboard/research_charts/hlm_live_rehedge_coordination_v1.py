@@ -220,6 +220,33 @@ def process_rehedge_coordination_tick_v1(
         short_qty=short_qty,
     )
     if cr_plan.get("pending_count"):
+        from .hlm_trade_coordinator_v1 import (
+            ACTION_CLOSE_REST_CANCEL,
+            finalize_pending_intent_from_submit_out,
+            require_coordinator_write_authorization,
+        )
+
+        gate = require_coordinator_write_authorization(
+            session_doc=session_doc,
+            symbol=symbol.upper(),
+            live_setup_id=live_setup_id,
+            action=ACTION_CLOSE_REST_CANCEL,
+            accounting_long=long_qty,
+            accounting_short=short_qty,
+            open_orders=open_orders,
+            open_orders_snapshot_ok=open_orders is not None,
+            preview=preview,
+            source_path="rehedge_coord_close_rest_cancel",
+        )
+        if not gate.get("authorized"):
+            out["close_rest_cancel"] = {
+                "ok": True,
+                "skipped_writes": True,
+                "blocked": True,
+                "reason": gate.get("reason"),
+                "trade_coordinator_enforcement": gate,
+            }
+            return out
         cr_cancel = execute_close_rest_cancel_for_rehedge(
             symbol=symbol,
             session_doc=session_doc,
@@ -229,6 +256,13 @@ def process_rehedge_coordination_tick_v1(
         )
         out["close_rest_cancel"] = cr_cancel
         out["actual_exchange_writes"] += int(cr_cancel.get("actual_exchange_writes") or 0)
+        finalize_pending_intent_from_submit_out(
+            session_doc=session_doc,
+            symbol=symbol.upper(),
+            live_setup_id=live_setup_id,
+            action=ACTION_CLOSE_REST_CANCEL,
+            submit_out=cr_cancel if isinstance(cr_cancel, dict) else None,
+        )
         lifecycle = merge_lifecycle(session_doc)
 
     close_rest_filled = str(lifecycle.get("close_rest_state") or "") == CLOSE_REST_FILLED or (

@@ -158,6 +158,28 @@ def partial_tp_ack_without_fill(*, session_doc: dict[str, Any], lifecycle: dict[
     return bool(lifecycle.get("first_tp_done") or lifecycle.get("tp_ack"))
 
 
+def partial_tp_order_bound(
+    session_doc: dict[str, Any],
+    *,
+    preview: dict[str, Any] | None = None,
+) -> bool:
+    lifecycle = merge_lifecycle(session_doc)
+    if lifecycle.get("tp_order_id") or lifecycle.get("tp_order_link_id"):
+        return True
+    omap = session_doc.get("order_map") if isinstance(session_doc.get("order_map"), dict) else {}
+    refs: list[str] = []
+    for row in (preview or {}).get("action_lines") or []:
+        if str(row.get("hedge_action") or "") == "hedge_close_25" and row.get("live_line_ref"):
+            refs.append(str(row["live_line_ref"]))
+    if not refs:
+        refs = [k for k, v in omap.items() if str((v or {}).get("hedge_action") or "") == "hedge_close_25"]
+    for ref in refs:
+        mapped = omap.get(ref)
+        if isinstance(mapped, dict) and mapped.get("order_id"):
+            return True
+    return False
+
+
 def classify_flat_evidence(session_doc: dict[str, Any]) -> dict[str, Any]:
     pa = _position_authority_bundle(session_doc)
     long_q, short_q, long_state, short_state, qty_known = _position_qtys(session_doc)

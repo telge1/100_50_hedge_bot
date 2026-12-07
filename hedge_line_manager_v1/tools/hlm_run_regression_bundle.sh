@@ -70,6 +70,7 @@ MODULES=(
   research_charts/tests/test_hlm_central_state_snapshot_p3_v1.py
   research_charts/tests/test_hlm_p3_state_integrity_v1.py
   research_charts/tests/test_hlm_trade_coordinator_p4_shadow_v1.py
+  research_charts/tests/test_hlm_trade_coordinator_p5_enforcement_v1.py
   research_charts/tests/test_hlm_hedge_overlay_exclusivity_v1.py
   research_charts/tests/test_hlm_real_drawing_ownership_lifecycle_v1.py
 )

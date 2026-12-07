@@ -46,6 +46,57 @@ HEDGE_OPEN_ACTION = "hedge_open_50"
 HEDGE_CLOSE_LINE_ACTION = "hedge_close_25"
 
 
+def _coordinator_exchange_gate(
+    *,
+    action: str,
+    session_doc: dict[str, Any],
+    symbol: str,
+    live_setup_id: str,
+    accounting_long: Decimal,
+    accounting_short: Decimal,
+    open_orders: list[dict[str, Any]] | None,
+    open_orders_snapshot_ok: bool,
+    preview: dict[str, Any] | None,
+    source_path: str,
+) -> dict[str, Any] | None:
+    from .hlm_trade_coordinator_v1 import require_coordinator_write_authorization
+
+    gate = require_coordinator_write_authorization(
+        session_doc=session_doc,
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+        action=action,
+        accounting_long=accounting_long,
+        accounting_short=accounting_short,
+        open_orders=open_orders,
+        open_orders_snapshot_ok=open_orders_snapshot_ok,
+        preview=preview,
+        source_path=source_path,
+    )
+    if gate.get("authorized"):
+        return None
+    return gate
+
+
+def _coordinator_finalize_submit(
+    *,
+    action: str,
+    session_doc: dict[str, Any],
+    symbol: str,
+    live_setup_id: str,
+    submit_out: dict[str, Any] | None,
+) -> None:
+    from .hlm_trade_coordinator_v1 import finalize_pending_intent_from_submit_out
+
+    finalize_pending_intent_from_submit_out(
+        session_doc=session_doc,
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+        action=action,
+        submit_out=submit_out,
+    )
+
+
 def _attach_p1hfg_trade_coordinator_shadow(
     *,
     session_doc: dict[str, Any],
@@ -362,6 +413,42 @@ def process_p1hfg_tick(
                 )
             except Exception:
                 pass
+            from .hlm_trade_coordinator_v1 import ACTION_OPENING_HEDGE_CANCEL
+
+            cancel_deny = _coordinator_exchange_gate(
+                action=ACTION_OPENING_HEDGE_CANCEL,
+                session_doc=session_doc,
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                accounting_long=long_qty,
+                accounting_short=short_qty,
+                open_orders=open_orders,
+                open_orders_snapshot_ok=open_orders_snapshot_ok,
+                preview=preview,
+                source_path="p1hfg_opening_hedge_cancel",
+            )
+            if cancel_deny:
+                lifecycle.setdefault("blockers", []).append(
+                    str(cancel_deny.get("reason") or "coordinator_denied_cancel")
+                )
+                out["reason"] = "coordinator_denied"
+                out["trade_coordinator_enforcement"] = cancel_deny
+                out["hedge_cancel"] = {**cancel_plan, "skipped_writes": True, "blocked": True, **cancel_deny}
+                persist_lifecycle(session_doc, lifecycle)
+                out["lifecycle"] = lifecycle_panel_snapshot(lifecycle, gate=gate)
+                out["timing"] = timing.to_dict()
+                out["skipped"] = False
+                out["actual_exchange_writes"] = writes
+                return _attach_p1hfg_trade_coordinator_shadow(
+                    session_doc=session_doc,
+                    symbol=sym,
+                    live_setup_id=live_setup_id,
+                    accounting=accounting,
+                    open_orders=open_orders,
+                    open_orders_snapshot_ok=open_orders_snapshot_ok,
+                    preview=preview,
+                    out=out,
+                )
             cancel_out = execute_open_hedge_cancel_batch(
                 symbol=sym,
                 setup_id=setup_id,
@@ -374,6 +461,13 @@ def process_p1hfg_tick(
                 hedge_cancel_authorization=auth_eval.get("authorization"),
             )
             writes += int(cancel_out.get("actual_exchange_writes") or 0)
+            _coordinator_finalize_submit(
+                action=ACTION_OPENING_HEDGE_CANCEL,
+                session_doc=session_doc,
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                submit_out=cancel_out if isinstance(cancel_out, dict) else None,
+            )
             lifecycle = merge_lifecycle(session_doc)
         out["reason"] = "no_confirmed_long"
         out["hedge_cancel"] = cancel_out or cancel_plan
@@ -452,43 +546,71 @@ def process_p1hfg_tick(
                     elif submit_hedge_fn is None:
                         out["reason"] = "missing_submit_fn"
                     else:
-                        lifecycle["hedge_state"] = HEDGE_SUBMITTING
-                        timing.mark("hedge_payload_gate_done")
-                        timing.mark("hedge_dispatch_begin")
-                        submit_out = submit_hedge_fn(live_line_ref=hedge_ref)
-                        timing.mark("hedge_ack")
-                        sub_timing = submit_out.get("hedge_line_timing") if isinstance(submit_out, dict) else None
-                        if isinstance(sub_timing, dict):
-                            timing.meta["hedge_line_submit"] = sub_timing
-                        writes += int(submit_out.get("actual_exchange_writes") or 0)
-                        hedge_events.append(submit_out)
-                        confirm_obj = (
-                            (submit_out.get("confirm") or {})
-                            if isinstance(submit_out.get("confirm"), dict)
-                            else {}
+                        from .hlm_trade_coordinator_v1 import ACTION_HEDGE_OPEN_50
+
+                        deny = _coordinator_exchange_gate(
+                            action=ACTION_HEDGE_OPEN_50,
+                            session_doc=session_doc,
+                            symbol=sym,
+                            live_setup_id=live_setup_id,
+                            accounting_long=long_qty,
+                            accounting_short=short_qty,
+                            open_orders=book_rows if book_confirmed else open_orders,
+                            open_orders_snapshot_ok=book_confirmed,
+                            preview=preview,
+                            source_path="p1hfg_hedge_open_submit",
                         )
-                        unknown = bool(
-                            submit_out.get("exchange_status_unknown")
-                            or (
-                                confirm_obj.get("status") == "UNKNOWN_RECONCILIATION_REQUIRED"
-                                and not confirm_obj.get("ok")
+                        if deny:
+                            lifecycle.setdefault("blockers", []).append(
+                                str(deny.get("reason") or "coordinator_denied_hedge_open")
                             )
-                        )
-                        rejected = not submit_out.get("ok") and not unknown
-                        transition_hedge_from_submit(
-                            lifecycle,
-                            submit_ok=bool(submit_out.get("ok")),
-                            confirm=confirm_obj,
-                            unknown=unknown,
-                            rejected=rejected,
-                        )
-                        if submit_out.get("ok") or confirm_obj.get("conditional_confirmed"):
-                            oid = confirm_obj.get("order_id") or submit_out.get("order_id")
-                            if oid:
-                                lifecycle["hedge_order_id"] = str(oid)
-                            link = confirm_obj.get("order_link_id")
-                            if link:
-                                lifecycle["hedge_order_link_id"] = str(link)
+                            out["reason"] = "coordinator_denied"
+                            out["trade_coordinator_enforcement"] = deny
+                        else:
+                            lifecycle["hedge_state"] = HEDGE_SUBMITTING
+                            timing.mark("hedge_payload_gate_done")
+                            timing.mark("hedge_dispatch_begin")
+                            submit_out = submit_hedge_fn(live_line_ref=hedge_ref)
+                            timing.mark("hedge_ack")
+                            _coordinator_finalize_submit(
+                                action=ACTION_HEDGE_OPEN_50,
+                                session_doc=session_doc,
+                                symbol=sym,
+                                live_setup_id=live_setup_id,
+                                submit_out=submit_out if isinstance(submit_out, dict) else None,
+                            )
+                            sub_timing = submit_out.get("hedge_line_timing") if isinstance(submit_out, dict) else None
+                            if isinstance(sub_timing, dict):
+                                timing.meta["hedge_line_submit"] = sub_timing
+                            writes += int(submit_out.get("actual_exchange_writes") or 0)
+                            hedge_events.append(submit_out)
+                            confirm_obj = (
+                                (submit_out.get("confirm") or {})
+                                if isinstance(submit_out.get("confirm"), dict)
+                                else {}
+                            )
+                            unknown = bool(
+                                submit_out.get("exchange_status_unknown")
+                                or (
+                                    confirm_obj.get("status") == "UNKNOWN_RECONCILIATION_REQUIRED"
+                                    and not confirm_obj.get("ok")
+                                )
+                            )
+                            rejected = not submit_out.get("ok") and not unknown
+                            transition_hedge_from_submit(
+                                lifecycle,
+                                submit_ok=bool(submit_out.get("ok")),
+                                confirm=confirm_obj,
+                                unknown=unknown,
+                                rejected=rejected,
+                            )
+                            if submit_out.get("ok") or confirm_obj.get("conditional_confirmed"):
+                                oid = confirm_obj.get("order_id") or submit_out.get("order_id")
+                                if oid:
+                                    lifecycle["hedge_order_id"] = str(oid)
+                                link = confirm_obj.get("order_link_id")
+                                if link:
+                                    lifecycle["hedge_order_link_id"] = str(link)
 
     elif hedge_state == HEDGE_PENDING_TRIGGER and short_qty > 0:
         lifecycle["hedge_state"] = HEDGE_FILLED if short_qty >= _dec(lifecycle.get("hedge_target_qty") or "0") else HEDGE_PARTIALLY_FILLED
@@ -527,61 +649,89 @@ def process_p1hfg_tick(
             if not prep.get("ok"):
                 lifecycle.setdefault("blockers", []).append(str(prep.get("error") or "tp_prepare_failed"))
             else:
-                lifecycle["tp_state"] = TP_SUBMITTING
-                open_before_tp = list(book_rows or [])
-                if executor is not None and not open_before_tp:
-                    from .hlm_live_partial_tp_bind_v1 import fetch_open_order_rows
+                from .hlm_trade_coordinator_v1 import ACTION_HEDGE_CLOSE_25
 
-                    open_before_tp = fetch_open_order_rows(executor, symbol=sym)
-                timing.mark("partial_tp_dispatch_begin")
-                tp_out = submit_tp_fn(prep=prep)
-                timing.mark("partial_tp_ack")
-                writes += int(tp_out.get("actual_exchange_writes") or 0)
-                tp_events.append(tp_out)
-                if tp_out.get("ok"):
-                    lifecycle["tp_state"] = TP_ACTIVE
-                    lifecycle["tp_submitted_qty"] = format(tp_qty, "f")
-                    lifecycle["first_tp_done"] = True
-                    lifecycle["tp_ack"] = True
-                    if executor is not None and close_line:
-                        from .hlm_live_partial_tp_bind_v1 import bind_partial_tp_after_create
+                tp_deny = _coordinator_exchange_gate(
+                    action=ACTION_HEDGE_CLOSE_25,
+                    session_doc=session_doc,
+                    symbol=sym,
+                    live_setup_id=live_setup_id,
+                    accounting_long=long_qty,
+                    accounting_short=short_qty,
+                    open_orders=book_rows if book_confirmed else open_orders,
+                    open_orders_snapshot_ok=book_confirmed,
+                    preview=preview,
+                    source_path="p1hfg_partial_tp_submit",
+                )
+                if tp_deny:
+                    lifecycle.setdefault("blockers", []).append(
+                        str(tp_deny.get("reason") or "coordinator_denied_partial_tp")
+                    )
+                    out["reason"] = "coordinator_denied"
+                    out["trade_coordinator_enforcement"] = tp_deny
+                else:
+                    lifecycle["tp_state"] = TP_SUBMITTING
+                    open_before_tp = list(book_rows or [])
+                    if executor is not None and not open_before_tp:
+                        from .hlm_live_partial_tp_bind_v1 import fetch_open_order_rows
 
-                        bind_out = bind_partial_tp_after_create(
-                            session_doc=session_doc,
-                            preview=preview,
-                            live_line_ref=close_ref,
-                            line=close_line,
-                            expected_qty=tp_qty,
-                            expected_trigger=trigger_tp,
-                            executor=executor,
-                            symbol=sym,
-                            open_orders_before=open_before_tp,
-                        )
-                        tp_out["partial_tp_bind"] = bind_out
-                        try:
-                            from .hlm_live_rehedge_execution_v1 import process_automatic_rehedge_v1
+                        open_before_tp = fetch_open_order_rows(executor, symbol=sym)
+                    timing.mark("partial_tp_dispatch_begin")
+                    tp_out = submit_tp_fn(prep=prep)
+                    timing.mark("partial_tp_ack")
+                    _coordinator_finalize_submit(
+                        action=ACTION_HEDGE_CLOSE_25,
+                        session_doc=session_doc,
+                        symbol=sym,
+                        live_setup_id=live_setup_id,
+                        submit_out=tp_out if isinstance(tp_out, dict) else None,
+                    )
+                    writes += int(tp_out.get("actual_exchange_writes") or 0)
+                    tp_events.append(tp_out)
+                    if tp_out.get("ok"):
+                        lifecycle["tp_state"] = TP_ACTIVE
+                        lifecycle["tp_submitted_qty"] = format(tp_qty, "f")
+                        lifecycle["first_tp_done"] = True
+                        lifecycle["tp_ack"] = True
+                        if executor is not None and close_line:
+                            from .hlm_live_partial_tp_bind_v1 import bind_partial_tp_after_create
 
-                            rehedge_out = process_automatic_rehedge_v1(
-                                symbol=sym,
-                                live_setup_id=live_setup_id,
+                            bind_out = bind_partial_tp_after_create(
                                 session_doc=session_doc,
                                 preview=preview,
-                                accounting=accounting,
+                                live_line_ref=close_ref,
+                                line=close_line,
+                                expected_qty=tp_qty,
+                                expected_trigger=trigger_tp,
                                 executor=executor,
-                                submit_rehedge_fn=submit_rehedge_fn,
-                                last_price=snap.last_price if snap else None,
-                                mark_price=snap.mark_price if snap else None,
+                                symbol=sym,
+                                open_orders_before=open_before_tp,
                             )
-                            if rehedge_out and not rehedge_out.get("skipped"):
-                                writes += int(rehedge_out.get("actual_exchange_writes") or 0)
-                                tp_events.append(rehedge_out)
-                                lifecycle = merge_lifecycle(session_doc)
-                        except Exception:
-                            pass
-                elif tp_out.get("exchange_status_unknown"):
-                    lifecycle["tp_state"] = TP_UNKNOWN
-                else:
-                    lifecycle["tp_state"] = TP_REJECTED
+                            tp_out["partial_tp_bind"] = bind_out
+                            try:
+                                from .hlm_live_rehedge_execution_v1 import process_automatic_rehedge_v1
+
+                                rehedge_out = process_automatic_rehedge_v1(
+                                    symbol=sym,
+                                    live_setup_id=live_setup_id,
+                                    session_doc=session_doc,
+                                    preview=preview,
+                                    accounting=accounting,
+                                    executor=executor,
+                                    submit_rehedge_fn=submit_rehedge_fn,
+                                    last_price=snap.last_price if snap else None,
+                                    mark_price=snap.mark_price if snap else None,
+                                )
+                                if rehedge_out and not rehedge_out.get("skipped"):
+                                    writes += int(rehedge_out.get("actual_exchange_writes") or 0)
+                                    tp_events.append(rehedge_out)
+                                    lifecycle = merge_lifecycle(session_doc)
+                            except Exception:
+                                pass
+                    elif tp_out.get("exchange_status_unknown"):
+                        lifecycle["tp_state"] = TP_UNKNOWN
+                    else:
+                        lifecycle["tp_state"] = TP_REJECTED
 
     close_rest_out = None
     try:

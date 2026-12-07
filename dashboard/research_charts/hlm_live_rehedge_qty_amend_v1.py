@@ -94,6 +94,31 @@ def process_rehedge_qty_amend_v1(
         out["reason"] = "missing_submit_fn"
         return out
 
+    long_qty = Decimal(str(getattr(accounting, "long_qty", None) if accounting else 0))
+    short_qty = Decimal(str(getattr(accounting, "short_qty", None) if accounting else 0))
+    from .hlm_trade_coordinator_v1 import (
+        ACTION_REHEDGE_QTY_AMEND,
+        finalize_pending_intent_from_submit_out,
+        require_coordinator_write_authorization,
+    )
+
+    gate = require_coordinator_write_authorization(
+        session_doc=session_doc,
+        symbol=symbol.upper(),
+        live_setup_id=str(session_doc.get("live_setup_id") or ""),
+        action=ACTION_REHEDGE_QTY_AMEND,
+        accounting_long=long_qty,
+        accounting_short=short_qty,
+        open_orders=open_orders,
+        open_orders_snapshot_ok=open_orders is not None,
+        preview=preview,
+        source_path="rehedge_qty_amend",
+    )
+    if not gate.get("authorized"):
+        out["reason"] = gate.get("reason") or "coordinator_denied"
+        out["trade_coordinator_enforcement"] = gate
+        return out
+
     session_doc["rehedge_qty_amend_locked"] = True
     lifecycle["rehedge_qty_amend_state"] = REHEDGE_QTY_AMEND_SUBMITTING
     persist_lifecycle(session_doc, lifecycle)
@@ -105,6 +130,13 @@ def process_rehedge_qty_amend_v1(
             "order_link_id": mapped.get("order_link_id"),
             "live_line_ref": ref,
         }
+    )
+    finalize_pending_intent_from_submit_out(
+        session_doc=session_doc,
+        symbol=symbol.upper(),
+        live_setup_id=str(session_doc.get("live_setup_id") or ""),
+        action=ACTION_REHEDGE_QTY_AMEND,
+        submit_out=amend_out if isinstance(amend_out, dict) else None,
     )
     session_doc.pop("rehedge_qty_amend_locked", None)
     writes = int(amend_out.get("actual_exchange_writes") or 0)

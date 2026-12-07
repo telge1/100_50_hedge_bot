@@ -185,10 +185,43 @@ def process_automatic_close_rest_v1(
         persist_lifecycle(session_doc, lifecycle)
         return out
 
+    long_qty = _dec(getattr(accounting, "long_qty", None) if accounting else None)
+    short_qty = _dec(getattr(accounting, "short_qty", None) if accounting else None)
+    from .hlm_trade_coordinator_v1 import (
+        ACTION_HEDGE_CLOSE_REST,
+        finalize_pending_intent_from_submit_out,
+        require_coordinator_write_authorization,
+    )
+
+    gate = require_coordinator_write_authorization(
+        session_doc=session_doc,
+        symbol=sym,
+        live_setup_id=live_setup_id,
+        action=ACTION_HEDGE_CLOSE_REST,
+        accounting_long=long_qty,
+        accounting_short=short_qty,
+        open_orders=None,
+        open_orders_snapshot_ok=bool(session_doc.get("open_orders_snapshot_ok", True)),
+        preview=preview,
+        source_path="automatic_close_rest_submit",
+    )
+    if not gate.get("authorized"):
+        out["reason"] = gate.get("reason") or "coordinator_denied"
+        out["trade_coordinator_enforcement"] = gate
+        persist_lifecycle(session_doc, lifecycle)
+        return out
+
     session_doc["close_rest_create_locked"] = True
     lifecycle["close_rest_state"] = CLOSE_REST_SUBMITTING
     open_before = fetch_open_order_rows(executor, symbol=sym) if executor is not None else []
     submit_out = submit_close_rest_fn(prep)
+    finalize_pending_intent_from_submit_out(
+        session_doc=session_doc,
+        symbol=sym,
+        live_setup_id=live_setup_id,
+        action=ACTION_HEDGE_CLOSE_REST,
+        submit_out=submit_out if isinstance(submit_out, dict) else None,
+    )
     writes = int(submit_out.get("actual_exchange_writes") or 0)
     session_doc.pop("close_rest_create_locked", None)
 

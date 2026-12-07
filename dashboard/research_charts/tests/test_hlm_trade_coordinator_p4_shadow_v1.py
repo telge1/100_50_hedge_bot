@@ -145,6 +145,7 @@ def test_s5_recommends_partial_tp(env):
 
 def test_s6_rehedge_after_tp_ack_blocks_close_rest(env):
     doc = _session(
+        order_map={"hedge-25": {"order_id": "tp-order-1", "hedge_action": "hedge_close_25"}},
         hedge_lifecycle_p1hfg={
             "schema": "p1hfg_v1",
             "hedge_state": HEDGE_FILLED,
@@ -152,8 +153,9 @@ def test_s6_rehedge_after_tp_ack_blocks_close_rest(env):
             "tp_state": TP_ACTIVE,
             "tp_ack": True,
             "first_tp_done": True,
+            "tp_order_id": "tp-order-1",
             "rehedge_state": None,
-        }
+        },
     )
     out = evaluate_trade_coordinator(
         session_doc=doc,

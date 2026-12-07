@@ -1,13 +1,15 @@
-"""P4 — central trade coordinator (shadow mode; no exchange writes)."""
+"""P5 — central trade coordinator (shadow + optional enforcement gate)."""
 
 from __future__ import annotations
 
 import os
+import time
 import uuid
 from decimal import Decimal
 from typing import Any
 
 from .hlm_central_state_snapshot_v1 import (
+    PENDING_INTENT_SCHEMA,
     S10_COMPLETED,
     S3_LONG_CONFIRMED,
     S4_HEDGE_PENDING,
@@ -21,21 +23,33 @@ from .hlm_central_state_snapshot_v1 import (
     S2_ENTRY_PENDING,
     build_central_state_snapshot,
     evaluate_s10_completed_eligibility,
+    normalize_pending_intent,
     partial_tp_ack_without_fill,
     partial_tp_fill_confirmed,
+    partial_tp_order_bound,
     _unresolved_pending_intent,
 )
 from .hlm_hedge_cancel_authorization_v1 import position_authority_usable_for_cancel
 from .hlm_hedge_lifecycle_v1 import (
+    CLOSE_REST_ACTIVE,
+    CLOSE_REST_FILLED,
+    CLOSE_REST_SUBMITTING,
+    HEDGE_PREPARED,
+    HEDGE_SUBMITTING,
+    HEDGE_PENDING_TRIGGER,
+    HEDGE_PARTIALLY_FILLED,
     REHEDGE_ACTIVE,
+    REHEDGE_FILLED,
     REHEDGE_SUBMITTING,
     TP_ACTIVE,
     TP_SUBMITTING,
     merge_lifecycle,
 )
+from .hlm_hedge_targets_v1 import initial_hedge_qty
+from .hlm_live_pending_entry_v1 import pending_entry_session_active
 from .hlm_position_authority_v1 import CONFLICTING, READ_FAILED, STALE, UNKNOWN
 
-COORDINATOR_VERSION = "p4_shadow_v1"
+COORDINATOR_VERSION = "p5_enforcement_v1"
 
 ACTION_WAIT = "WAIT"
 ACTION_MAIN_LONG_OPEN = "MAIN_LONG_OPEN"
@@ -65,6 +79,10 @@ def trade_coordinator_shadow_enabled() -> bool:
     return os.environ.get("HLM_TRADE_COORDINATOR_SHADOW", "1").strip() != "0"
 
 
+def trade_coordinator_enforcement_enabled() -> bool:
+    return os.environ.get("HLM_TRADE_COORDINATOR_ENFORCEMENT", "0").strip() == "1"
+
+
 def _dec(val: Any) -> Decimal:
     if val is None:
         return Decimal("0")
@@ -92,10 +110,46 @@ def _pending_blocks_action(session_doc: dict[str, Any], action: str) -> bool:
     if not isinstance(pi, dict) or not pi.get("action_id"):
         return False
     status = str(pi.get("status") or "pending").lower()
-    if status in ("completed", "discarded", "cleared"):
+    if status in ("completed", "discarded", "cleared", "acked"):
         return False
     pending_action = str(pi.get("action") or "")
-    return pending_action == action or status == "pending"
+    if status == "unknown":
+        return pending_action == action
+    return pending_action == action
+
+
+def _entry_submit_in_flight(session_doc: dict[str, Any]) -> bool:
+    if pending_entry_session_active(session_doc):
+        return True
+    status = str(session_doc.get("entry_submit_status") or "")
+    if status in ("EXCHANGE_ACCEPTED", "SUBMIT_PENDING", "UNKNOWN_RECONCILIATION_REQUIRED"):
+        return True
+    omap = session_doc.get("order_map") if isinstance(session_doc.get("order_map"), dict) else {}
+    entry_row = omap.get("entry") or omap.get("main-long") or {}
+    if entry_row.get("order_id") and status not in (
+        "ORDER_CONFIRMED",
+        "DEFINITIVELY_REJECTED",
+        "ENTRY_TERMINAL_CANCELLED",
+        "ENTRY_POSITION_FLAT_RECONCILED",
+    ):
+        return True
+    return False
+
+
+def _hedge_open_in_flight(lifecycle: dict[str, Any]) -> bool:
+    st = str(lifecycle.get("hedge_state") or "")
+    return st in (
+        HEDGE_SUBMITTING,
+        HEDGE_PENDING_TRIGGER,
+        HEDGE_PARTIALLY_FILLED,
+    ) or bool(lifecycle.get("hedge_order_id"))
+
+
+def _allowed_action_entry(coord: dict[str, Any], action: str) -> dict[str, Any] | None:
+    for row in coord.get("allowed_actions") or []:
+        if row.get("action") == action:
+            return row
+    return None
 
 
 def _snapshot_open_orders_ok(open_orders: list[dict[str, Any]] | None, snapshot_ok: bool) -> bool:
@@ -179,19 +233,26 @@ def evaluate_trade_coordinator(
             primary_reason = pa_reason or "exit_reconcile_wait"
     elif main_state in (S0_IDLE, S1_PREPARED, S2_ENTRY_PENDING):
         if main_state == S2_ENTRY_PENDING:
-            allow(ACTION_MAIN_LONG_OPEN, "entry_pending_ack_not_fill")
-        primary_reason = f"entry_phase_{main_state}"
+            deny(ACTION_MAIN_LONG_OPEN, "entry_pending_no_duplicate_submit")
+            if _entry_submit_in_flight(session_doc):
+                primary_reason = "entry_ack_in_flight_wait"
+            else:
+                primary_reason = "entry_phase_s2_wait"
+        else:
+            primary_reason = f"entry_phase_{main_state}"
     elif main_state == S3_LONG_CONFIRMED:
-        if long_q > 0 and book_ok:
+        hs = str(lifecycle.get("hedge_state") or HEDGE_PREPARED)
+        if long_q > 0 and book_ok and hs in (HEDGE_PREPARED, "", None) and not _hedge_open_in_flight(lifecycle):
             allow(ACTION_HEDGE_OPEN_50, "long_confirmed_initial_hedge")
             primary = ACTION_HEDGE_OPEN_50
             primary_reason = "place_initial_hedge_50pct"
         else:
+            deny(ACTION_HEDGE_OPEN_50, "hedge_open_not_ready_or_already_started")
             primary_reason = "await_long_confirmation_or_open_orders"
     elif main_state == S4_HEDGE_PENDING:
         primary = ACTION_WAIT
         primary_reason = "await_hedge_fill_not_ack"
-        allow(ACTION_HEDGE_OPEN_50, "hedge_open_incomplete_optional_submit")
+        deny(ACTION_HEDGE_OPEN_50, "hedge_already_pending_no_duplicate")
     elif main_state == S5_HEDGE_CONFIRMED:
         tp_state = str(lifecycle.get("tp_state") or "")
         if tp_state not in (TP_ACTIVE, TP_SUBMITTING) and not lifecycle.get("first_tp_done"):
@@ -202,17 +263,27 @@ def evaluate_trade_coordinator(
             primary_reason = "partial_tp_already_in_flight"
     elif main_state == S6_PARTIAL_TP_PENDING:
         deny(ACTION_HEDGE_CLOSE_REST, "close_rest_requires_full_partial_tp_fill")
-        if partial_tp_ack_without_fill(session_doc=session_doc, lifecycle=lifecycle):
+        tp_bound = partial_tp_order_bound(session_doc, preview=preview)
+        ack_ready = partial_tp_ack_without_fill(session_doc=session_doc, lifecycle=lifecycle) and tp_bound
+        if ack_ready:
             rh = str(lifecycle.get("rehedge_state") or "")
             if rh not in (REHEDGE_ACTIVE, REHEDGE_SUBMITTING) and book_ok:
                 allow(ACTION_RE_HEDGE_50, "rehedge_preplace_after_tp_ack_binding")
                 primary = ACTION_RE_HEDGE_50
-                primary_reason = "rehedge_after_tp_ack_not_after_fill_only"
-        if not lifecycle.get("first_tp_done") and not lifecycle.get("tp_ack"):
-            allow(ACTION_HEDGE_CLOSE_25, "place_or_complete_partial_tp")
-            if primary == ACTION_WAIT:
-                primary = ACTION_HEDGE_CLOSE_25
-                primary_reason = "partial_tp_submit"
+                primary_reason = "rehedge_after_tp_ack_and_binding"
+            elif not tp_bound:
+                deny(ACTION_RE_HEDGE_50, "partial_tp_ack_without_order_binding")
+        elif partial_tp_ack_without_fill(session_doc=session_doc, lifecycle=lifecycle) and not tp_bound:
+            deny(ACTION_RE_HEDGE_50, "rehedge_requires_partial_tp_order_binding")
+        tp_state = str(lifecycle.get("tp_state") or "")
+        if tp_state not in (TP_ACTIVE, TP_SUBMITTING) and not lifecycle.get("first_tp_done"):
+            if book_ok:
+                allow(ACTION_HEDGE_CLOSE_25, "place_or_complete_partial_tp")
+                if primary == ACTION_WAIT:
+                    primary = ACTION_HEDGE_CLOSE_25
+                    primary_reason = "partial_tp_submit"
+        else:
+            deny(ACTION_HEDGE_CLOSE_25, "partial_tp_already_in_flight")
     elif main_state == S7_PARTIAL_TP_COMPLETE:
         if partial_tp_fill_confirmed(session_doc=session_doc, lifecycle=lifecycle) and book_ok:
             allow(ACTION_HEDGE_CLOSE_REST, "partial_tp_filled_place_close_rest")
@@ -221,12 +292,46 @@ def evaluate_trade_coordinator(
         else:
             deny(ACTION_HEDGE_CLOSE_REST, "partial_tp_fill_not_confirmed")
     elif main_state == S8_HEDGE_CYCLE_ACTIVE:
-        allow(ACTION_HEDGE_CLOSE_REST, "hedge_cycle_close_rest_coordination")
-        allow(ACTION_RE_HEDGE_50, "hedge_cycle_rehedge_coordination")
-        allow(ACTION_REHEDGE_QTY_AMEND, "hedge_cycle_qty_amend")
-        allow(ACTION_CLOSE_REST_CANCEL, "hedge_cycle_close_rest_cancel")
-        primary = ACTION_HEDGE_CLOSE_REST
-        primary_reason = "post_tp_cycle_coordination"
+        cr = str(lifecycle.get("close_rest_state") or "")
+        rh = str(lifecycle.get("rehedge_state") or "")
+        target_short = initial_hedge_qty(long_q, step=None) if long_q > 0 else Decimal("0")
+        rehedge_full = target_short > 0 and short_q >= target_short
+        close_rest_filled = cr == CLOSE_REST_FILLED or (
+            lifecycle.get("close_rest_done") and short_q <= 0
+        )
+        if cr == CLOSE_REST_ACTIVE and rehedge_full and rh in (REHEDGE_ACTIVE, REHEDGE_FILLED) and book_ok:
+            allow(ACTION_CLOSE_REST_CANCEL, "rehedge_fill_obsoletes_close_rest")
+            primary = ACTION_CLOSE_REST_CANCEL
+            primary_reason = "scenario_a_close_rest_cancel"
+        elif close_rest_filled and rh == REHEDGE_ACTIVE and book_ok:
+            allow(ACTION_REHEDGE_QTY_AMEND, "close_rest_filled_amend_rehedge_qty")
+            primary = ACTION_REHEDGE_QTY_AMEND
+            primary_reason = "scenario_b_rehedge_qty_amend"
+        else:
+            if (
+                partial_tp_fill_confirmed(session_doc=session_doc, lifecycle=lifecycle)
+                and book_ok
+                and cr not in (CLOSE_REST_ACTIVE, CLOSE_REST_SUBMITTING, CLOSE_REST_FILLED)
+                and not lifecycle.get("close_rest_done")
+            ):
+                allow(ACTION_HEDGE_CLOSE_REST, "place_close_rest_when_cycle_open")
+                if primary == ACTION_WAIT:
+                    primary = ACTION_HEDGE_CLOSE_REST
+                    primary_reason = "close_rest_placement"
+            rh_idle = rh not in (REHEDGE_ACTIVE, REHEDGE_SUBMITTING, REHEDGE_FILLED)
+            rehedge_evidence = partial_tp_fill_confirmed(
+                session_doc=session_doc, lifecycle=lifecycle
+            ) or (
+                partial_tp_order_bound(session_doc, preview=preview)
+                and partial_tp_ack_without_fill(session_doc=session_doc, lifecycle=lifecycle)
+            )
+            if rh_idle and book_ok and rehedge_evidence:
+                allow(ACTION_RE_HEDGE_50, "rehedge_when_cycle_incomplete")
+                if primary == ACTION_WAIT:
+                    primary = ACTION_RE_HEDGE_50
+                    primary_reason = "rehedge_placement"
+        if primary == ACTION_WAIT:
+            primary_reason = primary_reason if primary_reason != "no_action_required" else "hedge_cycle_wait"
 
     s10_ok, s10_blocked = evaluate_s10_completed_eligibility(
         session_doc, lifecycle, open_orders=open_orders
@@ -236,9 +341,10 @@ def evaluate_trade_coordinator(
         primary_reason = "completed_snapshot_blocked:" + ",".join(s10_blocked[:3])
 
     allowed_actions = [a["action"] for a in allowed]
-    if primary != ACTION_WAIT and primary not in allowed_actions and not auth_block:
-        if primary in _WRITE_ACTIONS:
-            blocked.append({"action": primary, "reason": "primary_not_in_allowed_set"})
+    if primary != ACTION_WAIT and primary not in allowed_actions:
+        blocked.append({"action": primary, "reason": "primary_not_authorized"})
+        primary = ACTION_WAIT
+        primary_reason = "primary_demoted_not_in_allowed_set"
 
     return {
         "version": COORDINATOR_VERSION,
@@ -286,6 +392,136 @@ def infer_legacy_primary_action_from_p1hfg_out(out: dict[str, Any]) -> str:
     if out.get("reason") == "no_confirmed_long":
         return ACTION_OPENING_HEDGE_CANCEL
     return ACTION_WAIT
+
+
+def _persist_pending_intent_patch(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    pending_intent: dict[str, Any],
+) -> None:
+    try:
+        from .hlm_live_real_store_v1 import persist_real_session_patch
+
+        persist_real_session_patch(symbol.upper(), live_setup_id, {"pending_intent": pending_intent})
+    except Exception:
+        pass
+
+
+def stage_pending_intent_for_write(
+    *,
+    session_doc: dict[str, Any],
+    symbol: str,
+    live_setup_id: str,
+    action: str,
+    action_id: str,
+) -> dict[str, Any]:
+    pi = normalize_pending_intent(
+        {
+            "schema": PENDING_INTENT_SCHEMA,
+            "action_id": action_id,
+            "action": action,
+            "status": "pending",
+            "started_at": time.time(),
+        }
+    )
+    assert pi is not None
+    session_doc["pending_intent"] = pi
+    _persist_pending_intent_patch(symbol=symbol, live_setup_id=live_setup_id, pending_intent=pi)
+    return pi
+
+
+def finalize_pending_intent_from_submit_out(
+    *,
+    session_doc: dict[str, Any],
+    symbol: str,
+    live_setup_id: str,
+    action: str,
+    submit_out: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    pi = normalize_pending_intent(session_doc.get("pending_intent"))
+    if not pi or str(pi.get("action") or "") != action:
+        return pi
+    out = submit_out or {}
+    unknown = bool(
+        out.get("exchange_status_unknown")
+        or str((out.get("confirm") or {}).get("status") or "") == "UNKNOWN_RECONCILIATION_REQUIRED"
+    )
+    if unknown:
+        pi["status"] = "unknown"
+        pi["outcome"] = "unknown_reconciliation_required"
+    elif out.get("ok") or (out.get("confirm") or {}).get("conditional_confirmed"):
+        pi["status"] = "acked"
+        pi["outcome"] = "exchange_ack"
+    elif out.get("terminal_confirmed") or out.get("fill_confirmed"):
+        pi["status"] = "completed"
+        pi["outcome"] = "fill_confirmed"
+    else:
+        pi["status"] = "discarded"
+        pi["outcome"] = "rejected_or_skipped"
+    pi["finished_at"] = time.time()
+    session_doc["pending_intent"] = pi
+    _persist_pending_intent_patch(symbol=symbol, live_setup_id=live_setup_id, pending_intent=pi)
+    return pi
+
+
+def require_coordinator_write_authorization(
+    *,
+    session_doc: dict[str, Any],
+    symbol: str,
+    live_setup_id: str,
+    action: str,
+    accounting_long: Decimal | None = None,
+    accounting_short: Decimal | None = None,
+    open_orders: list[dict[str, Any]] | None = None,
+    open_orders_snapshot_ok: bool = True,
+    preview: dict[str, Any] | None = None,
+    source_path: str = "enforcement_gate",
+    stage_pending: bool = True,
+) -> dict[str, Any]:
+    """Fail-closed gate before legacy exchange writes (no writes when enforcement disabled)."""
+    if not trade_coordinator_enforcement_enabled():
+        return {"authorized": True, "enforcement": "off", "action": action}
+    coord = evaluate_trade_coordinator(
+        session_doc=session_doc,
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+        accounting_long=accounting_long,
+        accounting_short=accounting_short,
+        open_orders=open_orders,
+        open_orders_snapshot_ok=open_orders_snapshot_ok,
+        preview=preview,
+        source_path=source_path,
+    )
+    row = _allowed_action_entry(coord, action)
+    if row is None:
+        blocked = [b for b in coord.get("blocked_actions") or [] if b.get("action") in (action, "*")]
+        reason = blocked[0].get("reason") if blocked else "coordinator_action_not_allowed"
+        return {
+            "authorized": False,
+            "enforcement": "on",
+            "action": action,
+            "reason": reason,
+            "coordinator": coord,
+        }
+    action_id = str(row.get("action_id") or _new_action_id(action))
+    pending: dict[str, Any] | None = None
+    if stage_pending:
+        pending = stage_pending_intent_for_write(
+            session_doc=session_doc,
+            symbol=symbol,
+            live_setup_id=live_setup_id,
+            action=action,
+            action_id=action_id,
+        )
+    return {
+        "authorized": True,
+        "enforcement": "on",
+        "action": action,
+        "action_id": action_id,
+        "pending_intent": pending,
+        "coordinator": coord,
+    }
 
 
 def compare_coordinator_shadow(
