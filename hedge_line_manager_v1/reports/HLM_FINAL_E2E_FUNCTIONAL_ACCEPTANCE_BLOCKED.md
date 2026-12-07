@@ -1,9 +1,8 @@
-# HLM Final E2E Functional Acceptance — BLOCKED (after Blocker Fix 01)
+# HLM Final E2E Functional Acceptance — BLOCKED (after Blocker Fix 02)
 
 **Status:** `HLM_FINAL_E2E_FUNCTIONAL_ACCEPTANCE_BLOCKED`  
 **Branch:** `feature/hlm-state-machine-p6`  
-**Fix:** MAIN_LONG_OPEN pending_intent completes on `ORDER_CONFIRMED` entry reconcile  
-**Regression:** **384 passed**, 13 deselected (381 legacy + 3 new blocker tests)
+**Regression:** **387 passed**, 13 deselected
 
 ## Blocker Fix 01 — RESOLVED (steps 1–4)
 

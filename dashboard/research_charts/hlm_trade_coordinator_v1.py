@@ -543,6 +543,43 @@ def finalize_pending_intent_from_submit_out(
     return pi
 
 
+def finalize_pending_intent_on_fill_confirmed(
+    *,
+    session_doc: dict[str, Any],
+    symbol: str,
+    live_setup_id: str,
+    action: str,
+    order_id: str | None = None,
+    order_link_id: str | None = None,
+) -> dict[str, Any] | None:
+    """Complete matching pending_intent after productive fill confirmation (not exchange ack-only)."""
+    pi = normalize_pending_intent(session_doc.get("pending_intent"))
+    if not pi or str(pi.get("action") or "") != action:
+        return None
+    status = str(pi.get("status") or "pending").lower()
+    if status in TERMINAL_PENDING_INTENT_STATUSES:
+        return pi
+
+    tg_doc = session_doc.get("trade_generation")
+    tg_pi = pi.get("trade_generation")
+    if tg_pi is not None and tg_doc is not None and int(tg_pi) != int(tg_doc):
+        return pi
+    if pi.get("order_id") and order_id and str(pi.get("order_id")) != str(order_id):
+        return pi
+    if pi.get("order_link_id") and order_link_id and str(pi.get("order_link_id")) != str(order_link_id):
+        return pi
+
+    action_id = str(pi.get("action_id") or "")
+    return finalize_pending_intent_from_submit_out(
+        session_doc=session_doc,
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+        action=action,
+        submit_out={"fill_confirmed": True},
+        action_id=action_id or None,
+    )
+
+
 def finalize_main_long_open_pending_intent_on_entry_confirmed(
     *,
     session_doc: dict[str, Any],
@@ -555,18 +592,6 @@ def finalize_main_long_open_pending_intent_on_entry_confirmed(
     pi = normalize_pending_intent(session_doc.get("pending_intent"))
     if not pi or str(pi.get("action") or "") != ACTION_MAIN_LONG_OPEN:
         return None
-    status = str(pi.get("status") or "pending").lower()
-    if status in TERMINAL_PENDING_INTENT_STATUSES:
-        return pi
-
-    tg_doc = session_doc.get("trade_generation")
-    tg_pi = pi.get("trade_generation")
-    if tg_pi is not None and tg_doc is not None and int(tg_pi) != int(tg_doc):
-        return pi
-    if pi.get("order_id") and entry_order_id and str(pi.get("order_id")) != str(entry_order_id):
-        return pi
-    if pi.get("order_link_id") and entry_order_link_id and str(pi.get("order_link_id")) != str(entry_order_link_id):
-        return pi
     if entry_order_link_id:
         from .hlm_live_entry_terminal_reconcile_v1 import resolve_entry_order_link_generation
         from .hlm_order_ownership_v1 import setup_order_link_id
@@ -576,15 +601,44 @@ def finalize_main_long_open_pending_intent_on_entry_confirmed(
         expected = setup_order_link_id(setup, "live-entry", generation=gen)
         if str(entry_order_link_id) != str(expected):
             return pi
-
-    action_id = str(pi.get("action_id") or "")
-    return finalize_pending_intent_from_submit_out(
+    return finalize_pending_intent_on_fill_confirmed(
         session_doc=session_doc,
         symbol=symbol,
         live_setup_id=live_setup_id,
         action=ACTION_MAIN_LONG_OPEN,
-        submit_out={"fill_confirmed": True},
-        action_id=action_id or None,
+        order_id=entry_order_id,
+        order_link_id=entry_order_link_id,
+    )
+
+
+def finalize_hedge_open_pending_intent_on_hedge_filled(
+    *,
+    session_doc: dict[str, Any],
+    symbol: str,
+    live_setup_id: str,
+    lifecycle: dict[str, Any],
+    hedge_line_ref: str,
+    order_map: dict[str, Any],
+    short_qty: Decimal,
+    hedge_target_qty: Decimal,
+) -> dict[str, Any] | None:
+    """Complete HEDGE_OPEN_50 pending_intent after confirmed full hedge fill (not ack-only)."""
+    from .hlm_hedge_lifecycle_v1 import HEDGE_FILLED
+
+    if str(lifecycle.get("hedge_state") or "") != HEDGE_FILLED:
+        return None
+    if hedge_target_qty > 0 and short_qty < hedge_target_qty:
+        return None
+    mapped = (order_map or {}).get(hedge_line_ref) or {}
+    oid = lifecycle.get("hedge_order_id") or mapped.get("order_id")
+    link = lifecycle.get("hedge_order_link_id") or mapped.get("order_link_id")
+    return finalize_pending_intent_on_fill_confirmed(
+        session_doc=session_doc,
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+        action=ACTION_HEDGE_OPEN_50,
+        order_id=str(oid) if oid else None,
+        order_link_id=str(link) if link else None,
     )
 
 

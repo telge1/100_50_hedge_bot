@@ -73,6 +73,7 @@ MODULES=(
   research_charts/tests/test_hlm_trade_coordinator_p5_enforcement_v1.py
   research_charts/tests/test_hlm_p6_integrated_state_machine_e2e_v1.py
   research_charts/tests/test_hlm_main_long_open_intent_entry_fill_finalize_v1.py
+  research_charts/tests/test_hlm_hedge_open_intent_fill_finalize_v1.py
   research_charts/tests/test_hlm_hedge_overlay_exclusivity_v1.py
   research_charts/tests/test_hlm_real_drawing_ownership_lifecycle_v1.py
 )

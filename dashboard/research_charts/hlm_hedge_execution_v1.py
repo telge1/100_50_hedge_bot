@@ -624,6 +624,33 @@ def process_p1hfg_tick(
         if hedge_state not in (HEDGE_FILLED, HEDGE_REJECTED, HEDGE_UNKNOWN, HEDGE_TRIGGER_ALREADY_CROSSED):
             lifecycle["hedge_state"] = HEDGE_PARTIALLY_FILLED if short_qty < initial_target(long_qty, step) else HEDGE_FILLED
 
+    hedge_target = _dec(lifecycle.get("hedge_target_qty") or "0")
+    if hedge_target <= 0:
+        hedge_target = initial_target(long_qty, step)
+    try:
+        from .hlm_trade_coordinator_v1 import finalize_hedge_open_pending_intent_on_hedge_filled
+
+        finalize_hedge_open_pending_intent_on_hedge_filled(
+            session_doc=session_doc,
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            lifecycle=lifecycle,
+            hedge_line_ref=hedge_ref,
+            order_map=order_map,
+            short_qty=short_qty,
+            hedge_target_qty=hedge_target,
+        )
+    except Exception:
+        pass
+    if str(lifecycle.get("hedge_state") or "") == HEDGE_FILLED:
+        persist_lifecycle(session_doc, lifecycle)
+        try:
+            from .hlm_central_state_snapshot_v1 import apply_central_state_snapshot_dual_write
+
+            apply_central_state_snapshot_dual_write(session_doc)
+        except Exception:
+            pass
+
     if (
         not lifecycle.get("first_tp_done")
         and cum_hedge > 0
