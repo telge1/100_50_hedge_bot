@@ -29,4 +29,4 @@
 
 ## Commit SHA
 
-**** — feature/hlm-state-machine-p2 (gepusht)
+**`14cf82a4`** (Implementierung), **`bb2b6711`** (Report) — `feature/hlm-state-machine-p2` (gepusht)
