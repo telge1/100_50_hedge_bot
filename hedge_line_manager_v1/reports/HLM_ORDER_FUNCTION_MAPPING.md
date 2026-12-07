@@ -1,6 +1,22 @@
 # HLM_ORDER_FUNCTION_MAPPING
 
-**Zweck:** Bestehende Order-Funktionen der State Machine zuordnen — **wiederverwenden**, nicht neu bauen.
+**Zweck:** Bestehende Order-Funktionen der State Machine zuordnen — **wiederverwenden**, nicht neu bauen.  
+**Status:** P1B Review Corrected — siehe `HLM_STATE_MACHINE_SPECIFICATION.md` §3 für verbindliche Semantik.
+
+---
+
+## 0. Kanonische Aktion → Prepare / WS-Fill (Ist, keine Payload-Änderung)
+
+| Action | Prepare / Submit | WS Fill erwartet | reduceOnly / closeOnTrigger (create) |
+|--------|------------------|------------------|--------------------------------------|
+| MAIN_LONG_OPEN | `prepare_main_long_open` → GTC Limit / Market | **Buy**, idx=1 | false / false |
+| MAIN_LONG_CLOSE | `prepare_full_long_tp_market` / exit adapter / trading-stop | **Sell**, idx=1 (close) | true (context) |
+| HEDGE_OPEN_50 | `prepare_sell_stop_market_conditional` | **Sell**, idx=2 | false / false; IOC |
+| HEDGE_CLOSE_25 | `prepare_partial_short_close` → trading-stop Partial TP | **Buy**, idx=2 | Partial TP API |
+| HEDGE_CLOSE_REST | `prepare_automatic_close_rest` | **Buy**, idx=2 | true / true; triggerDir=1 |
+| RE_HEDGE_50 | wie HEDGE_OPEN_50 | **Sell**, idx=2 | wie Hedge open |
+
+**P1B-Korrektur:** Partial-TP-Fill ist **Buy idx=2** — nicht Sell reduce.
 
 ---
 
@@ -53,13 +69,13 @@
 
 | Funktion | Modul | Input | Writes | Position gate |
 |----------|-------|-------|--------|----------------|
-| `execute_open_hedge_cancel_batch` | `hlm_hedge_open_cancel_v1` | session, open orders | POST cancel | **P1HF-H:** `resolve_long_position_for_hedge_tick` |
+| `execute_open_hedge_cancel_batch` | `hlm_hedge_open_cancel_v1` | session, open orders | POST cancel | Ist: P1HF-H `resolve_long_position_for_hedge_tick` — **Ziel:** gleiche Authority-Evidence wie S9 (kein Sonderpfad) |
 | `plan_open_hedge_cancels` | hlm_hedge_open_cancel_v1 | session, preview | 0 | — |
 | Entry cancel flows | `hlm_live_entry_cancel_v1` | session | POST | entry status |
 | Close-rest cancel (rehedge) | `hlm_live_rehedge_coordination_v1` | plan | POST | lifecycle |
-| Rehedge long≤0 cancel | `process_rehedge_coordination_tick_v1` | accounting | POST | **nur accounting (Finding 4)** |
+| Rehedge long≤0 cancel | `process_rehedge_coordination_tick_v1` | accounting | POST | Ist: **nur accounting (Finding 4)** — **Ziel:** Position Authority + Coordinator (identisch zu P1HF-H-Pfad) |
 
-**SM-Anpassung:** Rehedge-Pfad an Position Authority koppeln (Migration Phase 2).
+**SM-Anpassung (P1B):** Eine Cancel-Policy; keine parallele Legacy-Autorisierung über unterschiedliche Nachweise.
 
 ---
 
@@ -90,18 +106,19 @@
 | `HlmWorkerEngine.ingest_ws_message` | `hlm_worker_engine_v1` | apply/quarantine | 0 |
 | `process_real_worker_tick` | `hlm_live_real_worker_bridge_v1` | worker + P1HFG | indirekt |
 
-**SM-Anpassung:** Merge/Apply nur bei SM-freigegebenem `accounting_advance` Event (Phase 3).
+**SM-Anpassung (P1B):** Merge/Apply für **bestätigte** Fills immer — SM blockiert nur **Writes**. Unklare Ownership → Quarantine mit Trace.
 
 ---
 
-## 7. Position Authority (bestehend, zentralisieren)
+## 7. Position Authority (Fakten) vs Trade Coordinator (Entscheidung)
 
-| Funktion | Modul | Input | Output |
-|----------|-------|-------|--------|
-| `normalize_reconcile_positions_bundle` | `hlm_reconcile_positions_normalize_v1` | reconcile dict | long/short qty, ok/reason |
-| `resolve_long_position_for_hedge_tick` | `hlm_hedge_cancel_position_confirm_v1` | accounting, executor, session | CONFIRMED_* / STALE / READ_FAILED |
+| Funktion | Modul | Rolle P1B |
+|----------|-------|-----------|
+| `normalize_reconcile_positions_bundle` | `hlm_reconcile_positions_normalize_v1` | **Authority:** REST-Fakten normalisieren; niemals Flat aus leerem Erfolg nach Transport-Fehler |
+| `resolve_long_position_for_hedge_tick` | `hlm_hedge_cancel_position_confirm_v1` | Ist-Hilfslogik — **nicht** 1:1 als Authority übernehmen ohne Review; Facts extrahieren, Policy in **Coordinator** |
+| *(Ziel)* `hlm_trade_coordinator_v1` | neu Phase 4 | **Coordinator:** `AuthorizedIntent` / Forbidden aus Evidence Bundle |
 
-**Zuständigkeit Ziel:** Einzige Policy-API für „darf opening hedge cancel“ und „ist long confirmed“.
+**Evidence Bundle (Ziel):** WS Long-Exit + valide REST; `accounting.long_qty==0` nur Hinweis; READ_FAILED → keine Auto-Cancels.
 
 ---
 
@@ -137,7 +154,7 @@
 | `reconcile_positions` + Normalize | READ_FAILED bei leerem Erfolg nach Transport-Fehler | P0 Design → P2 Code |
 | `process_rehedge_coordination_tick_v1` | Position Authority statt accounting-only cancel | P1 |
 | `process_p1hfg_tick` | Lifecycle-Mutation nur via SM snapshot | P2 |
-| `hlm_worker_engine_v1._try_apply` | SM token für ledger apply | P3 |
-| Session saves | `trade_generation` + monotonic updated_at | P2 |
+| `hlm_worker_engine_v1._try_apply` | Quarantine-Regeln für unklare Fills; **kein** accounting_frozen | P3 |
+| Session saves | `trade_generation` + `state_revision` + `pending_intent`/`action_id` | P2 |
 
 **Keine** Änderung an `order_engine` Payload-Buildern oder Bybit-Semantik in P1.

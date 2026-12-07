@@ -1,6 +1,6 @@
 # HLM_CURRENT_ARCHITECTURE
 
-**Phase:** READ-ONLY Architecture P1 (Design only)  
+**Phase:** READ-ONLY Architecture P1B Review Corrected (Design only — Implementation NOT approved)  
 **Production reference:** `8b932585`  
 **Trace reference:** `fbbd9bfc` (`feature/hlm-full-e2e-debug-trace`)  
 **Out of scope:** Nicht deployte Cancel-/Exit-Evidence-Kandidaten (separate Branches)
@@ -66,14 +66,22 @@ Analysiert: `fixed_cycle_hedge_bot/cycle_sequence.py`, `fixed_cycle_strategy.py`
 - **Fill-Bestätigung:** Fast Entry Matcher vs Worker Merge/Apply (getrennte Codepfade, unterschiedliche `orderLinkId`-Anforderungen).
 - **Lifecycle:** Direkte Mutation von `hedge_lifecycle_p1hfg` in `hlm_hedge_execution_v1.py`, `hlm_hedge_open_cancel_v1.py`, Rehedge-Coordination, Amend-Modulen.
 
-### 4.2 Cancel-Pfade (mehrere, unterschiedliche Gates)
+### 4.2 Cancel-Pfade (mehrere, unterschiedliche Gates) — P1B Ziel
 
-| Pfad | Modul | Positionsnachweis |
-|------|--------|-------------------|
-| P1HF-H Hedge Open Cancel | `hlm_hedge_execution_v1.py` → `execute_open_hedge_cancel_batch` | `resolve_long_position_for_hedge_tick` (Production `8b932585`; Evidence-Kandidaten separat) |
-| Rehedge Coordination | `hlm_live_rehedge_coordination_v1.py` | **Nur** Accounting `long_qty` |
-| Entry Cancel | `hlm_live_entry_cancel_v1.py` | Entry-Lifecycle |
-| Open-Order-Pläne | `hlm_hedge_open_cancel_v1.py` | Plan + Executor |
+| Pfad | Modul | Positionsnachweis (Ist) | P1B Ziel |
+|------|--------|-------------------------|----------|
+| P1HF-H Hedge Open Cancel | `hlm_hedge_execution_v1.py` → `execute_open_hedge_cancel_batch` | `resolve_long_position_for_hedge_tick` | **Coordinator** + einheitliches Evidence (WS exit + REST valid) |
+| Rehedge Coordination | `hlm_live_rehedge_coordination_v1.py` | **Nur** Accounting `long_qty` | **Gleiche** Policy wie P1HF-H — **kein** accounting-only Auto-Cancel |
+| Entry Cancel | `hlm_live_entry_cancel_v1.py` | Entry-Lifecycle | Unverändert; kein IDLE ohne Flat bei Partial Entry |
+| Open-Order-Pläne | `hlm_hedge_open_cancel_v1.py` | Plan + Executor | Coordinator autorisiert Batch |
+
+### 4.2a ACK vs Fill (Ist-Risiko)
+
+- `first_tp_done` / `tp_ack` in `hlm_hedge_execution_v1.py` können **Submit-ACK** vor **Fill** setzen — Close Rest in `hlm_live_close_rest_execution_v1.py` prüft zusätzlich Fill-Flags; Ziel-SM trennt strikt (Spec §4).
+
+### 4.2b Partial TP WS-Semantik
+
+- Short-Hedge Partial TP: Exchange-Fill **Buy, positionIdx=2** — Spec und Matrix korrigiert (vorher fälschlich „sell reduce“ in Matrix-Entwurf).
 
 ### 4.3 REST → scheinbar Flat (Architecture Audit)
 
@@ -140,4 +148,4 @@ flowchart LR
 
 ## 8. Nächster Schritt (Design, kein Code)
 
-`HLM_STATE_MACHINE_SPECIFICATION.md` — verbindlicher Fahrplan als Spezifikation; Implementierung nur nach Freigabe und über `HLM_INCREMENTAL_MIGRATION_PLAN.md`.
+P1B-corrected Spec-Suite — Status `HLM_STATE_MACHINE_SPECIFICATION_P1B_REVIEW_CORRECTED` in `HLM_STATE_MACHINE_ARCHITECTURE_SPECIFICATION_READY.md`. Implementierung nur nach expliziter Freigabe und über `HLM_INCREMENTAL_MIGRATION_PLAN.md` (260+ Tests, Trace `fbbd9bfc`).

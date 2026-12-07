@@ -1,138 +1,204 @@
 # HLM_STATE_MACHINE_SPECIFICATION
 
-**Status:** Diskussions- und Designentwurf (P1) — **keine Implementierungsvorgabe**  
-**Referenzen:** Production `8b932585`, Trace `fbbd9bfc`
+**Status:** P1B Review Corrected (Design only — **Implementation NOT approved**)  
+**Referenzen:** Production `8b932585`, Trace `fbbd9bfc`, Architecture checkpoint `fbfeeb8e`
 
 ---
 
 ## 1. Ziele der State Machine
 
-1. **Ein** verbindlicher Trading-Fahrplan pro `symbol` + `live_setup_id` (Trade-Generation).
-2. **Koordination** bestehender Funktionen (Prepare, Executor, Worker, Lifecycle) — keine neue Order Engine.
-3. **Explizite Evidence** vor Exchange-Writes und vor Cancel-on-flat.
-4. **Parallele Orders** über unabhängige Order-Substates, nicht über versteckte Side-Effects.
-5. **Kompatibel** mit Fixed-Cycle-Prinzipien: `next_required_event`, unexpected handling, duplicate protection.
+1. **Ein** verbindlicher Trading-Fahrplan pro `symbol` + `live_setup_id` + `trade_generation` + `state_revision`.
+2. **Koordination** bestehender Funktionen — keine neue Order Engine, **keine Payload-Änderungen** in P1B.
+3. **Coordinator** autorisiert Exchange-**Writes**; **Accounting** verarbeitet bestätigte Exchange-Fills unabhängig davon.
+4. **Position Authority** liefert **Fakten + Evidence**; Coordinator entscheidet Cancel/Flat/Writes (kein Legacy-Sonderpfad P1HF-H).
+5. Fixed-Cycle-Disziplin: unexpected fill, duplicate protection, pending REST reconcile.
 
 ---
 
-## 2. Hauptzustände (S0–S10, vereinfacht)
+## 2. Hauptzustände (S0–S10)
 
-| ID | Name | Bedeutung (Diskussion) | Ist-Nähe |
-|----|------|------------------------|----------|
-| **S0** | IDLE | Kein aktiver REAL-Trade, Setup leer oder abgeschlossen | Kein `real_session_active` |
-| **S1** | PREPARED | Preview/Prepared-Linien, noch kein Exchange-Entry | PREPARED overlays, `PREP_ENTRY_ONLY` |
-| **S2** | ENTRY_PENDING | Entry submitted/accepted, Long noch nicht bestätigt | `EXCHANGE_ACCEPTED`, pending entry session |
-| **S3** | LONG_CONFIRMED | Long-Position evidenzbasiert offen | `ORDER_CONFIRMED` + Position confirm ACTIVE |
-| **S4** | HEDGE_PENDING | Initial-Hedge-Order live, Short noch nicht Ziel | `HEDGE_PENDING_TRIGGER` / SUBMITTING |
-| **S5** | HEDGE_CONFIRMED | Initial-Hedge-Ziel erfüllt (ggf. partial als Substate) | `HEDGE_FILLED` / PARTIALLY |
-| **S6** | PARTIAL_TP_PENDING | Erste Partial-TP-Order aktiv | `TP_ACTIVE` / SUBMITTING |
-| **S7** | PARTIAL_TP_CONFIRMED | Erster TP-Anteil gefüllt | `TP_FILLED` / PARTIALLY |
-| **S8** | HEDGE_CYCLE_ACTIVE | Close Rest / Re-Hedge / dynamische Exits innerhalb Scope | `CLOSE_REST_*`, `REHEDGE_*` |
-| **S9** | EXIT_RECONCILIATION | Flat/Terminal/externer Exit wird verifiziert | Flat reconcile, `ENTRY_POSITION_FLAT_RECONCILED` |
-| **S10** | COMPLETED | Trade terminal, Session geschlossen oder read-only | Terminal outcomes |
+Übergeordneter Fahrplan; **Write-Autorisierung** erfolgt über **konkrete Order-Substates + Pending Operations**, nicht über eine unbestimmte „dominante Phase“.
 
-**Hinweis:** S4–S8 können zeitlich **überlappen** (parallele Orders). Der Hauptzustand beschreibt die **dominante Phase**; Detail über Order-Substates.
+| ID | Name | Eintrittsregel (Design) |
+|----|------|------------------------|
+| **S0** | IDLE | Kein aktiver REAL-Trade; alle relevanten Orders terminal oder abwesend |
+| **S1** | PREPARED | Preview/Prepared; kein offenes REAL-Entry |
+| **S2** | ENTRY_PENDING | Entry-Order Substate ∉ {FILLED, CANCELED, REJECTED}; Long noch nicht **CONFIRMED_ACTIVE** |
+| **S3** | LONG_CONFIRMED | Position Authority **CONFIRMED_ACTIVE** (Long); Entry-Rest kann noch offen sein (Partial Entry) |
+| **S4** | HEDGE_PENDING | Initial-Hedge-Order Substate aktiv (SUBMITTING…UNTRIGGERED/PARTIAL) |
+| **S5** | HEDGE_CONFIRMED | Hedge-Zielqty **vollständig** per Fill-Evidence (Substate FILLED oder cum ≥ target) |
+| **S6** | PARTIAL_TP_PENDING | Partial-TP-Mechanismus aktiv (trading-stop / gebundene Order); Ziel-TP-Qty noch nicht vollständig gefüllt |
+| **S7** | PARTIAL_TP_COMPLETE | **Vorgesehene** Partial-TP-Menge vollständig bestätigt (siehe §4) — nicht „irgendein Teilfill“ |
+| **S8** | HEDGE_CYCLE_ACTIVE | Close Rest und/oder Re-Hedge Substates aktiv (parallel erlaubt) |
+| **S9** | EXIT_RECONCILIATION | Long-Exit-Signal; Flat noch nicht **CONFIRMED_FLAT** oder Orders unklear |
+| **S10** | COMPLETED | **CONFIRMED_FLAT** + bereinigte Orders + keine unbekannten Pending Actions |
 
----
-
-## 3. Order-Substates (parallel, pro `order_map` Ref)
-
-Jeder Eintrag in `order_map` (z. B. `live_entry`, hedge open, partial tp, close rest, rehedge) führt einen eigenen Substate:
-
-| Substate | Semantik |
-|----------|----------|
-| **SUBMITTING** | Request gesendet, keine stabile Exchange-Antwort |
-| **ACCEPTED** | Exchange hat Order registriert (New/Untriggered) |
-| **UNTRIGGERED** | Conditional/Stop nicht getriggert |
-| **PARTIALLY_FILLED** | Teilausführung |
-| **FILLED** | Terminal fill |
-| **AMEND_PENDING** | Amend unterwegs, Preis/Qty/Trigger unbestätigt |
-| **CANCEL_PENDING** | Cancel angefordert |
-| **CANCELED** | Terminal canceled |
-| **REJECTED** | Terminal rejected |
-| **UNKNOWN** | Reconcile/Timeout — keine weiteren Writes bis Klärung |
-
-**Mapping Ist:** Lifecycle-Konstanten in `hlm_hedge_lifecycle_v1.py` sind feiner granular; Migration mappt diese auf Substates + Hauptphase.
+**Deterministische Ableitung:** `hlm_main_state` = f(Order-Substates, Position Authority, Pending Operations) — feste Prioritätsregel in `HLM_STATE_TRANSITION_MATRIX.md` §G.
 
 ---
 
-## 4. Events (eingehend)
+## 3. Verbindliche Order-Semantik (Side / Idx / Payload-Ist)
 
-| Klasse | Beispiele |
-|--------|-----------|
-| **Operator** | PREPARE, START_REAL, Drag-Release, Manual Reset |
-| **Exchange REST** | Submit response, Amend response, Position list, Open orders |
-| **WS Fast** | Execution.fast (Qty/Price-Hint) |
-| **WS Full** | Execution.linear (Fee, positionIdx) |
-| **WS Order** | Order status lifecycle |
-| **WS Position** | Position snapshot |
-| **Timer** | Reconcile tick, pending REST retry, worker periodic |
-| **System** | Restart, session reload, stale revision |
+Kanonische **Trading-Richtung** (Short-Hedge-Modell). WS-Fill-Validierung und Matrix müssen dieselbe Semantik verwenden.
 
----
+| Action (`hlm_setup_actions_v1`) | Side | positionIdx | Leg-Richtung | Endpoint (Ist-Prepare) | reduceOnly | closeOnTrigger | triggerBy | TIF / orderType |
+|-----------------------------------|------|-------------|--------------|-------------------------|------------|----------------|-----------|----------------|
+| **MAIN_LONG_OPEN** | Buy | 1 | Long **öffnen** | `POST /v5/order/create` | false | false | — | Limit **GTC** oder Market |
+| **MAIN_LONG_CLOSE** | Sell | 1 | Long **schließen** | `POST /v5/position/trading-stop` oder Exit-Adapter | true | kontextabh. | LastPrice | Market (Full/Partial TP SL) |
+| **HEDGE_OPEN_50** | Sell | 2 | Short **öffnen** | `POST /v5/order/create` | false | false | LastPrice | Conditional **Market**, **IOC** |
+| **HEDGE_CLOSE_25** | Buy (Fill) | 2 | Short **schließen** (Partial) | `POST /v5/position/trading-stop` Partial TP | via TP API | — | LastPrice (tpTriggerBy) | tpOrderType Market |
+| **HEDGE_CLOSE_REST** | Buy | 2 | Short **schließen** (Rest) | `POST /v5/order/create` | **true** | **true** | LastPrice | Conditional Market IOC |
+| **RE_HEDGE_50** | Sell | 2 | Short **öffnen** (nach CR) | wie HEDGE_OPEN_50 | false | false | LastPrice | Conditional Market IOC |
 
-## 5. Zentraler Positionszustand (normativ, Design)
+**triggerDirection (Bybit, Ist-Builder):**
 
-**Autoritative Komponente (Ziel):** Ein **Position Authority Service** (logisch — zunächst Orchestrierung um bestehende Funktionen):
+| Aktion | Schema `trigger_direction` | Bybit `triggerDirection` |
+|--------|---------------------------|---------------------------|
+| HEDGE_OPEN_50 / RE_HEDGE_50 (Typisch Short-Stop unten) | `down` | **2** (falling) |
+| HEDGE_OPEN_50 / RE_HEDGE_50 (up) | `up` | **1** (rising) |
+| HEDGE_CLOSE_REST (auto) | — (fixed prepare) | **1** (rising) — `short_close_buy_stop_market_conditional` |
+| HEDGE_CLOSE_25 Partial TP | `down` | takeProfit auf Short-Position (kein separates conditional create) |
 
-1. `hlm_live_real_execution_v1.reconcile_positions` (REST-Rohdaten)
-2. `hlm_reconcile_positions_normalize_v1.normalize_reconcile_positions_bundle` (strukturierte Qty)
-3. `hlm_hedge_cancel_position_confirm_v1.resolve_long_position_for_hedge_tick` (Policy + Session-Proof)
+**Referenz-Code (nur Dokumentation):** `order_engine/payload_builders.py`, `hlm_live_conditional_prepare_v1.py`, `hlm_live_close_rest_prepare_v1.py`.
 
-**Klassifikation:**
-
-| Zustand | Definition |
-|---------|------------|
-| **CONFIRMED_ACTIVE** | REST-Normalize oder WS-Position + konsistente Session; `long_qty > 0` |
-| **CONFIRMED_FLAT** | REST-Normalize `long_qty == 0` **und** kein Session-Fill-Proof-Widerspruch **oder** autoritativer Exit-Fill |
-| **UNKNOWN** | Pending hedge + zero long, oder Reconcile `ok=False` mit pending context |
-| **STALE** | Session behauptet Fill, REST/Accounting zeigen 0 ohne Exit-Evidence |
-| **READ_FAILED** | REST `_get` fehlgeschlagen / Exception — **nicht** als Flat interpretieren |
-| **CONFLICTING** | Accounting vs REST vs Session widersprechen sich oberhalb Toleranz |
-
-**Norm (Design):**
-
-- `accounting.long_qty == 0` → **Hinweis**, kein alleiniger Flat-Nachweis.
-- `fetch_positions` → `[]` nach REST-Fehler → **READ_FAILED** oder **UNKNOWN**, nicht CONFIRMED_FLAT.
+**Korrektur P1B:** Partial-TP-Fill in WS ist **Buy, positionIdx=2** (Short reduzieren) — **nicht** „Sell reduce“.
 
 ---
 
-## 6. Verbindliche Regeln (Draft)
+## 4. ACK, Partial Fill und Full Fill (strikt getrennt)
 
-1. **Kein Exchange-Write** ohne `(Hauptstate, Substate)`-Freigabe und Gate-Flags (`real_execution_armed`, hedge gate, scope).
-2. **Cancel opening hedge** nur wenn Position Authority `CONFIRMED_FLAT` oder expliziter Policy-Pfad (P1HF-H) — Rehedge-Pfad an dieselbe Policy koppeln (Migration).
-3. **Unexpected WS Fill:** Quarantine + kein State-Advance ohne Operator/Reconcile (Fixed-Cycle-Analog).
-4. **AMEND während Fill:** AMEND_PENDING blockiert konkurrierende Amends auf dieselbe Order-Ref.
-5. **Session persist:** nur durch State-Machine-Persister; Felder `hedge_lifecycle_p1hfg` / `entry_submit_status` aus einem Snapshot abgeleitet.
+| Begriff | Bedeutung | Darf nicht verwechselt werden mit |
+|---------|-----------|-----------------------------------|
+| **REST ACK** | Order auf Exchange registriert (`retCode=0`, orderId) | Fill |
+| **ORDER_ACCEPTED / UNTRIGGERED** | Order lebt, qty offen | PARTIALLY_FILLED |
+| **PARTIAL_FILL** | `0 < cum_exec_qty < target_qty` | S7 / `first_tp_done` / Close-Rest-Freigabe |
+| **FULL_FILL (Order)** | `cum_exec_qty ≥ target_qty` für diese Order | PARTIAL_FILL |
+| **POSITION_CONFIRMED** | Authority: REST+WS konsistent für Positionsgröße | Accounting-Snapshot |
 
----
+### 4.1 Partial TP und `first_tp_done` (Ist vs Ziel-Semantik)
 
-## 7. Koordination bestehender Module (Rolle)
+**Ist-Code (`hlm_hedge_execution_v1.py`):** setzt `first_tp_done` u. a. nach TP-Submit-ACK — **semantisch missverständlich** (Submit ≠ Fill).
 
-| Modul | Rolle unter State Machine |
-|-------|---------------------------|
-| `HlmLiveRealExecutor` | **Effector** — führt autorisierte REST-Writes aus |
-| `hlm_live_order_prepare_v1` | **Planner** — erzeugt Prepare-Bodies, keine Writes |
-| `process_p1hfg_tick` | **Phase driver** S4–S8 (wird zu „dispatch authorized intents“) |
-| `hlm_autonomous_worker_v1` | **Scheduler** — weckt Ticks, liefert Probes (keine eigene Positionswahrheit) |
-| `hlm_worker_engine_v1` | **Accounting effector** — Ledger nur nach Merge-Regeln |
-| `hlm_live_ws_entry_fill_v1` | **Entry evidence** — WS → wake / promote |
-| `hlm_hedge_cancel_position_confirm_v1` | **Position policy** — Cancel-Freigabe |
+**Ziel-Spezifikation (P1B):**
 
----
+- **`partial_tp_target_qty`** = `first_hedge_partial_tp_qty(filled_hedge_qty)` (50% der initial gefüllten Hedge-Menge).
+- **`partial_tp_filled_qty`** = Summe bestätigter Buy-Fills (idx=2) für Partial-TP-Action.
+- **S7 / `partial_tp_complete`** nur wenn `partial_tp_filled_qty ≥ partial_tp_target_qty` (WS Full + REST optional korroborieren).
+- **Close Rest** (`process_automatic_close_rest_v1`) nur wenn `_confirmed_partial_tp_fill(...)` true — d. h. **nicht** allein durch TP-ACK oder beliebigen Teilstück.
 
-## 8. Debug Trace Bindung
+### 4.2 Re-Hedge Preplacement (bestehende Strategie, separat modellieren)
 
-Jeder autorisierte Übergang emittiert (bereits teilweise in `fbbd9bfc`):
+- Re-Hedge-Order kann **vor** Close-Rest-Fill **platziert** sein (Preplacement) — **Overhedging-Risiko**: zusätzliche Short-Exposure wenn CR noch nicht gefüllt und RH bereits getriggert.
+- **Keine** automatische Exposure-Korrektur ohne Operator-Freigabe (Design).
+- Coordinator modelliert **RH_PREPLACED** vs **RH_ACTIVE_FILL** unabhängig von S7; Freigabe von CR/RH-Writes gemäß Matrix §F.
 
-- `positions_rest_chain`, `cancel_position_assessment`, `ws_entry_match`, `accounting_apply`, `cancel_path`
-
-State Machine fügt logische Felder hinzu: `main_state`, `order_substate`, `transition_id`, `evidence_bundle_hash` (Design; Implementierung später).
+**Offene Strategieentscheidung (nicht erfunden):** Exakter Zeitpunkt der RH-Preplacement-Freigabe relativ zu TP — Ist in `hlm_live_rehedge_gate_v1` / Coordination; SM dokumentiert nur Evidence-Anforderungen.
 
 ---
 
-## 9. Abgrenzung
+## 5. Position Authority (verbindlich)
 
-- Keine Änderung der **Trading-Strategie** (50% Hedge, Partial TP, Close Rest, Re-Hedge Mathematik).
-- Keine neuen Runtime-Module in P1.
-- Cancel-Evidence-Kandidaten **nicht** als Production-Wahrheit übernehmen, bis merge-freigegeben.
+### 5.1 Rollentrennung
+
+| Komponente | Rolle |
+|----------|--------|
+| **Position Authority** | Sammelt REST-Rohdaten, Normalisierung, WS-Position, Session-Metadaten → **Evidence Bundle** |
+| **Trade Coordinator** | Liest Evidence → **erlaubt/verbietet** Exchange-Writes und Cancel-Pfade |
+
+**Nicht zulässig:** Alternative Cancel-Autorisierung nur weil Legacy-P1HF-H-Pfad (`process_p1hfg_tick`) anders prüft als Rehedge (`accounting long≤0`).
+
+### 5.2 Evidence-Regeln (normativ)
+
+| Regel | Inhalt |
+|-------|--------|
+| R1 | REST-Transport-Fehler → **READ_FAILED** oder **UNKNOWN** — **niemals CONFIRMED_FLAT** |
+| R2 | `accounting.long_qty == 0` → **Hinweis nur**, kein Flat-Nachweis |
+| R3 | **CONFIRMED_FLAT** erfordert: aktuelle **valide** REST-Positionsbestätigung (`long_qty==0`) **und** (WS Long-Exit-Fill **oder** reconciled exit proof **oder** terminal entry outcome) |
+| R4 | **STALE / CONFLICTING** blockiert Cancel-on-flat und neue Opening-Writes bis Reconcile |
+
+### 5.3 Recovery bei verpasstem WS
+
+1. Periodic / tick-getriebene **REST position list** (bestehend `reconcile_positions`).
+2. Abgleich mit `order_map`, offenen Orders, Accounting-Fills (kein Freeze).
+3. Wenn REST zeigt Long=0 und Exit-Order/Fills in History → Coordinator darf S9/S10 vorbereiten.
+4. Wenn REST READ_FAILED → Remain S9, **no cancel**, retry mit Backoff (Trace: `positions_rest_chain`).
+
+### 5.4 Bestehende `resolve_long_position_for_hedge_tick`
+
+Wird **nicht ungeprüft** als Authority übernommen. P2 extrahiert Fakten in Authority-Bundle; Coordinator implementiert **eine** Cancel-Policy. Until then: Ist-Verhalten Production `8b932585` unverändert.
+
+---
+
+## 6. Accounting und Exchange-Ereignisse
+
+- **Entfernt (Design):** `accounting_frozen`, SM-Token-Pflicht für Ledger-Apply.
+- **Regel:** Bestätigte Exchange-Fills (WS Full oder reconciled REST) **immer** in Merge/Ledger verarbeiten — auch bei Hauptzustand UNKNOWN oder Unexpected Fill.
+- **Unklare Ownership:** Quarantine-Liste mit vollem Trace (`ws_ownership_verdict`); **kein** stilles Verwerfen.
+- **SM blockiert:** unzulässige **Writes**, nicht die **Verarbeitung** tatsächlicher Fills.
+
+---
+
+## 7. Entry Partial Fill und Entry Cancel (Beispiel)
+
+**Szenario:** Planned Long **500**, gefüllt **400**, Entry-Rest **100** offen.
+
+| Event | Position Authority | Hauptzustand | Verboten |
+|-------|-------------------|--------------|----------|
+| Partial fill 400 | CONFIRMED_ACTIVE, long=400 | S3 (Long confirmed; entry substate PARTIAL) | S0/S1 ohne Flat-Nachweis |
+| Cancel entry rest 100 | REST: long=400, entry order CANCELED | S3 (bleibt) | IDLE wegen „Cancel“ allein |
+| Hedge open | long=400 bestätigt | S4 erlaubt wenn Policy | Hedge auf 500 planen ohne Qty-Anpassung — **Operator-Strategieentscheidung** |
+
+**Hedge-Zeitpunkt bei Partial Entry:** Wenn Ist-Policy nicht eindeutig aus Code/Runbook belegt → **OFFENE STRATEGIEENTSCHEIDUNG** (nicht in SM erfinden). Coordinator verlangt dokumentierte Policy-Flag.
+
+---
+
+## 8. Parallele Order-Zustände und Operationen
+
+Pro `order_map` Ref:
+
+| Dimension | Felder |
+|-----------|--------|
+| **Order lifecycle substate** | SUBMITTING … FILLED / CANCELED / … |
+| **Pending operation** | none \| submit \| amend \| cancel (max one in flight) |
+| **Quantities** | `target_qty`, `cum_filled_qty`, `remaining_qty` |
+| **Identity** | `order_id`, `order_link_id`, `action`, generation |
+
+**Fill während AMEND_PENDING oder CANCEL_PENDING:** sofort verarbeiten; `cum_filled_qty` aktualisieren; Pending-Operation mit neuem Exchange-Truth reconciliieren.
+
+**Terminal-Regel:** FILLED/CANCELED/REJECTED ist **terminal** — spätere ACK darf Substate **nicht** reaktivieren (nur UNKNOWN-Reconcile mit Beweis).
+
+---
+
+## 9. Session Persistence und Action Identity
+
+| Feld | Zweck |
+|------|--------|
+| `trade_generation` | Neuer Trade nach S10 |
+| `state_revision` | Monoton pro erfolgreicher Session-Mutation |
+| `mutation_serial` | Single-writer Queue pro setup |
+| `pending_intent` | Vor Exchange-Write persistent: `action_id`, action, semantics hash, prep idempotency_key |
+
+**Restart:** Keine blinde Wiederholung von `pending_intent` — zuerst open orders + positions reconcile; dann fortsetzen oder intent verwerfen mit Trace.
+
+**Single writer:** Alle `save_real_session` über einen Hook (Phase 3 Migration); atomar write temp+rename.
+
+---
+
+## 10. COMPLETED (S10) — harte Bedingungen
+
+- Position Authority **CONFIRMED_FLAT**
+- Keine relevanten Orders in non-terminal UNKNOWN
+- Kein `pending_intent` ohne Reconcile
+- Coordinator-Freigabe für Session-Abschluss
+
+---
+
+## 11. Debug Trace
+
+Unverändert `fbbd9bfc`; P1B ergänzt semantische Felder in Spec: `partial_tp_target_qty`, `partial_tp_filled_qty`, `action_id`, `state_revision`.
+
+---
+
+## 12. Abgrenzung
+
+Keine Implementierung, keine Payload-Änderungen, keine Strategieparameter-Änderung ohne Freigabe. Cancel-Evidence-Kandidaten nicht mergen.
