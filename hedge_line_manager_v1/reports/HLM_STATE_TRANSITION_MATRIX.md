@@ -1,6 +1,6 @@
 # HLM_STATE_TRANSITION_MATRIX
 
-**Phase:** P1B Review Corrected — verbindliche Spezifikationsvorlage (**Implementation NOT approved**)  
+**Phase:** P1C Final Strategy Clarified — verbindliche Spezifikationsvorlage (**Implementation NOT approved**)  
 **Legende:** WS = WebSocket, REST = Bybit REST, SM = Session persist, TP = Partial TP (`hedge_close_25`), CR = Close Rest, RH = Re-Hedge  
 **Order-Semantik:** `HLM_STATE_MACHINE_SPECIFICATION.md` §3
 
@@ -22,48 +22,50 @@
 | S2 | REST_ENTRY_CONFIRM | entry: ACCEPTED→FILLED | order status / position | — | — | Set ORDER_CONFIRMED | Cancel hedge | reconcile pending | REST | S3 | UNKNOWN → S2 | entry terminal reconcile | orderId | reconcile_positions_outcome |
 | S2 | OPERATOR_ENTRY_CANCEL | entry: CANCEL_PENDING | open order | — | MAIN_LONG_OPEN cancel | Entry cancel batch | Hedge | cancel pending | REST/WS CANCELED | S1/S9* | reject → UNKNOWN | cancel retry | link | cancel_path |
 | S3 | WORKER_P1HFG_TICK | hedge: — | **Position Authority** long confirmed | hedge gate, scope | HEDGE_OPEN_50 prepare | Plan hedge submit | TP/CR/RH | submit pending | REST ACK | S4 | trigger crossed → substate | tick | intent registry | worker_tick, order_plan |
-| S4 | WS_HEDGE_FILL | hedge: PARTIAL/FILLED | **Sell idx=2**, execId | — | HEDGE_OPEN_50 | Update hedge substate | Second open hedge | — | WS fill | S5 | unexpected → quarantine | — | execId | ws_merge_status, accounting_apply |
-| S5 | P1HFG_TP_PLAN | tp: SUBMITTING | hedge filled qty, step | TP gate | HEDGE_CLOSE_25 trading-stop | Submit partial TP | CR/RH **open** before TP complete policy | submit pending | REST ACK only → **S6** | S6 | below min qty → S5 | — | action_id | order_plan, bybit_* |
-| S6 | WS_TP_FILL_PARTIAL | tp: PARTIALLY_FILLED | **Buy idx=2**, cum < target | — | HEDGE_CLOSE_25 close | TP substate PARTIAL; **stay S6** | S7, CR auto | — | WS partial | S6 | — | — | execId | accounting_apply |
-| S6 | WS_TP_FILL_FULL | tp: FILLED | **Buy idx=2**, cum ≥ partial_tp_target | partial_tp complete evidence | HEDGE_CLOSE_25 | Mark partial_tp_complete | CR ohne confirmed partial | — | WS full (+ opt REST) | **S7** | qty mismatch → S6 UNKNOWN | REST corroborate | execId | accounting_apply |
-| S6 | WS_TP_ACK_ONLY | tp: ACTIVE | tp_ack / first_tp_done (Ist) | — | — | **Kein S7** (P1B) | Treat ack as fill | — | REST ACK | S6 | — | — | — | order_plan |
-| S7 | CR_PLAN | cr: PLANNED | S7 evidence, short qty | close_rest gate | HEDGE_CLOSE_REST | CR submit/amend | RH qty up policy | submit pending | REST ACK | S8 | gate off | preflight | order ref | order_plan |
-| S7 | RH_PREPLACE | rh: UNTRIGGERED | rehedge gate, lifecycle | **Over-hedge risk** | RE_HEDGE_50 | RH place (preplacement) | Auto exposure fix | submit pending | REST ACK | S8 | gate off | — | link | order_plan |
-| S8 | WS_CR_FILL | cr: PARTIAL/FILLED | Buy idx=2 reduce | — | HEDGE_CLOSE_REST | Lifecycle CR update | — | — | WS | S8 | — | — | execId | accounting_apply |
-| S8 | WS_RH_FILL | rh: PARTIAL/FILLED | Sell idx=2 open | — | RE_HEDGE_50 | Lifecycle RH update | Second RH | — | WS | S8 | — | — | execId | accounting_apply |
+| S4 | WS_HEDGE_FILL_PARTIAL | hedge: PARTIALLY_FILLED | **Sell idx=2**, cum < target | — | HEDGE_OPEN_50 | Update cum; **remain S4** | S5, TP plan | — | WS partial | **S4** | unexpected → quarantine | — | execId | ws_merge_status, accounting_apply |
+| S4 | WS_HEDGE_FILL_FULL | hedge: FILLED | **Sell idx=2**, cum ≥ target | — | HEDGE_OPEN_50 | Hedge complete | Second open hedge | — | WS full | **S5** | — | — | execId | accounting_apply |
+| S5 | P1HFG_TP_PLAN | tp: SUBMITTING | hedge filled qty, step | TP gate | HEDGE_CLOSE_25 trading-stop | Submit partial TP | CR before TP fill | submit pending | REST ACK → **S6** | S6 | below min qty → S5 | — | action_id | order_plan, bybit_* |
+| S6 | TP_PLACE_ACK_BIND | tp: ACTIVE + bound | TP REST ACK + binding confirmed | rehedge gate | HEDGE_CLOSE_25 | **RH_PREPLACE** 125 (P1C) | CR auto; wait for RH until TP bound | submit pending | REST ACK | **S6** | gate off | — | action_id | order_plan |
+| S6 | WS_TP_FILL_PARTIAL | tp: PARTIALLY_FILLED | **Buy idx=2**, cum < target | RH may be UNTRIGGERED | HEDGE_CLOSE_25 | TP PARTIAL; **stay S6**; TP sichtbar | S7, CR auto | — | WS partial | S6 | — | — | execId | accounting_apply |
+| S6 | WS_TP_FILL_FULL | tp: FILLED | **Buy idx=2**, cum ≥ partial_tp_target | partial_tp complete | HEDGE_CLOSE_25 | → S7; then CR plan | CR ohne confirmed partial | — | WS full | **S7** | qty mismatch → S6 UNKNOWN | REST corroborate | execId | accounting_apply |
+| S6 | WS_TP_ACK_ONLY | tp: ACTIVE | tp_ack only (Ist) | — | — | **Kein S7**; RH_PREPLACE ok after bind | Treat ack as fill | — | REST ACK | S6 | — | — | — | order_plan |
+| S7 | CR_PLAN | cr: PLANNED | S7 fill evidence, short qty | close_rest gate | HEDGE_CLOSE_REST | CR submit (post full TP) | CR before full TP | submit pending | REST ACK | S8 | gate off | preflight | order ref | order_plan |
+| S8 | WS_CR_FILL | cr: PARTIAL/FILLED | Buy idx=2 reduce | CR first path | HEDGE_CLOSE_REST | CR lifecycle; **RH amend 125→250** | Auto exposure fix | amend pending | WS | S8 | — | native qty amend | execId | accounting_apply |
+| S8 | WS_RH_FILL | rh: PARTIAL/FILLED | Sell idx=2 open | RH first path | RE_HEDGE_50 | RH lifecycle; **cancel CR** + terminal | Second RH | cancel pending | WS | S8 | — | cancel_path | execId | accounting_apply |
 | S8 | FILL_DURING_CANCEL | *: CANCEL_PENDING | exec while cancel open | — | per action table | Process fill first; reconcile cancel outcome | Ignore fill | cancel pending | WS+REST | S8 | UNKNOWN | reconcile tick | execId | cancel_path |
-| S8→S9 | LONG_FLAT_SIGNAL | — | **WS exit Buy/Sell idx=1** + REST valid | **Not** accounting-only; **not** READ_FAILED | MAIN_LONG_CLOSE | Cancel batch **one policy** | New entry; P1HF-only cancel | cancel pending | REST flat corroborate | S9 | READ_FAILED → **no cancel** | REST backoff | — | cancel_position_assessment, positions_rest_chain |
-| S9 | FLAT_RECONCILE_OK | all relevant terminal | **CONFIRMED_FLAT** + orders clean | no unknown pending_intent | — | Session terminal | New hedge writes | — | REST+WS | S10 | STALE → S9 | flat reconcile | — | session_saved |
+| S8→S9 | LONG_FLAT_SIGNAL | — | **WS Sell idx=1** (MAIN_LONG_CLOSE) + REST valid long=0 | **Not** Buy idx=1; not accounting-only; not READ_FAILED | MAIN_LONG_CLOSE | Cancel batch **one policy** | New entry; P1HF-only cancel | cancel pending | LONG_CONFIRMED_FLAT | S9 | READ_FAILED → **no cancel** | REST backoff | — | cancel_position_assessment, positions_rest_chain |
+| S9 | FLAT_RECONCILE_OK | all relevant terminal | **ALL_POSITIONS_CONFIRMED_FLAT** + orders clean | short=0; no unknown orders; no pending_intent | — | → **S10** | S10 if short>0 | — | REST+WS both legs | S10 | STALE → S9 | flat reconcile | — | session_saved |
 | S10 | OPERATOR_NEW_TRADE | — | explicit reset | S10 stable | — | generation++ | Auto REAL | — | — | S1 | — | live_setup_id | operator_action |
 
 \* S1 nur wenn Flat-Nachweis; sonst S3/S9 mit long>0.
 
 ---
 
-## B. Partial TP / Close Rest / Re-Hedge — Event-Reihenfolge-Matrix (vollständig)
+## B. Partial TP / Close Rest / Re-Hedge — Event-Reihenfolge-Matrix (P1C)
 
-**Normregel:** S7 nur bei **vollständiger** Partial-TP-Zielmenge (§4 Spec). Close Rest nur mit `_confirmed_partial_tp_fill`-Äquivalent in Zielarchitektur.
+**Normregeln:**
 
-| # | Event order (examples) | TP substate | CR substate | RH substate | Allowed coordinator actions | Forbidden | Hauptzustand | Offene Strategie? |
-|---|------------------------|-------------|-------------|-------------|------------------------------|-----------|--------------|-------------------|
-| 1 | Partial TP fill **before** any RH fill | PARTIAL→FILLED | — | — | Complete TP tracking; then CR/RH per gates | CR on partial TP only | S6→S7 | No |
-| 2 | RH fill **before** partial TP complete | PARTIAL | — | FILLED/PARTIAL | Process RH fill in ledger; **no auto de-hedge** | RH cancel via accounting long≤0 alone | S6/S8 | **Over-hedge** — operator |
-| 3 | RH **preplaced**, TP still partial | PARTIAL | — | UNTRIGGERED | Document exposure; block second RH | Auto qty correction | S6/S8 | Preplacement timing |
-| 4 | Close Rest **before** RH fill | FILLED | SUBMITTING→FILLED | UNTRIGGERED/PARTIAL | CR lifecycle; RH per coordination module | New hedge open | S8 | Ist policy in rehedge_coordination |
-| 5 | RH **before** Close Rest | FILLED | — | FILLED then CR | Coordination tick ordering (Ist) | Contradicting simultaneous submits without dedupe | S8 | Yes — document Ist flags |
-| 6 | CR and RH **near-simultaneous** | FILLED | FILLED | FILLED | Process fills in WS order; reconcile short qty once | Double-submit same action_id | S8 | No |
-| 7 | Partial fills on **each** order | PARTIAL | PARTIAL | PARTIAL | Update cum per order; main state from §G | Promote to S7 on any slice | Derive | No |
-| 8 | Long exit during S6/S7/S8 | — | * | * | S9; cancel **authorized** hedge orders | P1HF-H-only vs rehedge-only paths | S9 | No — **one** cancel evidence |
-| 9 | Order trigger during **CANCEL_PENDING** | * | CANCEL_PENDING | * | Fill first; then terminal cancel or partial cancel outcome | Drop fill | S8/S9 | No |
-| 10 | Unknown submit/amend/cancel | UNKNOWN | UNKNOWN | UNKNOWN | Block writes; reconcile open orders | Blind retry submit | S* + UNKNOWN | Recovery §5.3 Spec |
+- S7 nur bei **vollständiger** Partial-TP-Zielmenge (Fill).
+- Close Rest **erst nach** vollem Partial-TP-Fill.
+- **RH_PREPLACE in S6** nach TP-Platzierung + Binding — **nicht** erst S7 (Operator-Strategie verbindlich).
+- Extreme Fill-Reihenfolgen: Logging + Reconciliation; **keine** neue automatische Exposure-Korrektur.
 
-**Overhedging-Risiko (RH preplaced):** Zusätzliche Short-Exposure wenn RH triggert während Short noch > Ziel nach Partial TP. **Keine** automatische Exposure-Korrektur ohne Operator-Freigabe.
+| # | Event order | TP | CR | RH | Coordinator (Ist-Strategie) | Forbidden | Hauptzustand | Offen? |
+|---|-------------|----|----|-----|----------------------------|-----------|--------------|--------|
+| 0 | **Nominal 500 DOGE** (P1C) | 125 plan→bind | nach TP full | 125 **sofort** nach bind | Schritte 1–8 Spec §4.2 | CR vor TP full | S6 mit RH parallel | **Nein** |
+| 1 | CR filled **before** RH | FILLED | FILLED | UNTRIGGERED→amend | **RH qty amend 125→250** | Auto de-hedge | S8 | Nein |
+| 2 | RH filled **before** CR | FILLED | ACTIVE | FILLED | **Cancel CR**; terminal confirm | accounting-only cancel | S8 | Nein |
+| 3 | RH fill **before** partial TP complete | PARTIAL | — | FILLED/PARTIAL | Ledger update; log; reconcile | Auto exposure fix | **S6** (TP sichtbar) | Nein |
+| 4 | RH preplaced, TP partial | PARTIAL | — | UNTRIGGERED | Stay **S6**; TP substate explicit | Promote to S8 hiding TP | **S6** | Nein |
+| 5 | Partial fills on each leg | PARTIAL | PARTIAL | PARTIAL | Per-order cum; §G | S7 on TP slice only | Derive | Nein |
+| 6 | Long exit S3–S8 | — | * | * | S9; **Sell idx=1** evidence | Buy idx=1 as exit | S9 | Nein |
+| 7 | Trigger during CANCEL_PENDING | * | CANCEL_PENDING | * | Fill first | Drop fill | S8/S9 | Nein |
+| 8 | Unknown op | UNKNOWN | UNKNOWN | UNKNOWN | Block writes; reconcile | Blind retry | S* | Nein |
 
-**Offene Strategieentscheidungen (nicht erfunden — separat tracken):**
+**Offene Strategieentscheidungen (nur verbleibend):**
 
-- Hedge-Zeitpunkt bei Partial Entry (Long 400 von 500).
-- Exakte RH-Preplacement-Freigabe vs Partial-TP-ACK (Ist lifecycle flags vs Fill-Evidence).
-- `rehedge_execution_enabled` Interaktion mit CR-first in allen Symbol-Configs.
+- Hedge-Zeitpunkt bei **Partial Entry** (Long 400 von 500).
+- Partial-TP-Zeitpunkt bei **Initial Hedge Partial Fill** (S4), falls Policy nicht eindeutig belegt.
 
 ---
 
@@ -95,18 +97,19 @@
 |------|----------|----------------|---------|-------|
 | Entry partial fill 400/500 | WS cumQty Buy idx=1 | S2/S3; entry PARTIALLY_FILLED | Entry rest cancel only | ws_entry_match |
 | Entry cancel rest 100 | REST CANCELED; REST long=400 | **S3** (not S0) | — | cancel_path |
-| Hedge partial fill | Sell idx=2 | S4→S5 partial | nicht opening cancel ohne policy | accounting_apply |
+| Hedge partial fill | Sell idx=2 | **S4** (not S5) | S5 before target full; TP timing → open strategy if unclear | accounting_apply |
+| Hedge fill complete | cum ≥ target | **S5** | — | accounting_apply |
 | TP partial fill | **Buy idx=2** | **S6 only** | S7, CR | ws_merge_status |
 | TP full fill | cum ≥ target | S7 | CR without confirm | accounting_apply |
 | TP REST ACK only | orderId | S6; lifecycle ack separate | `first_tp_done` als Fill (Ziel) | order_plan |
-| Manual long exit | REST flat + WS | S9 | hedge cancel if CONFIRMED_FLAT | positions_rest_chain |
+| Manual long exit | REST long=0 + **Sell idx=1** WS | S9 | S10 if short>0; Buy idx=1 ≠ exit | positions_rest_chain |
 | WS outage | no full within T | UNKNOWN substates | no new submits | ws_parser_rejected |
 | REST outage | _get None | READ_FAILED | **no** cancel-on-flat | bybit_transport |
 | accounting.long==0 alone | accounting | **not flat** | no auto cancel | positions_normalize |
 | Unknown submit | reconcile | UNKNOWN | block writes | bybit_method_return |
 | Stale duplicate WS | duplicate execId | no re-apply | — | ws_merge_status duplicate |
 | Server restart | session + state_revision | reconcile unknown intents | no blind resubmit | session_saved |
-| S10 COMPLETED | flat + clean orders | S10 | — | session_saved |
+| S10 COMPLETED | ALL_POSITIONS_CONFIRMED_FLAT | S10 only | S10 from S0/S1; long=0 short>0 | session_saved |
 
 ---
 
@@ -137,20 +140,26 @@
 
 ---
 
-## G. Deterministische Hauptzustands-Ableitung (kein „dominant phase“)
+## G. Deterministische Hauptzustands-Ableitung (P1C — inkl. S10 Guards)
 
-Priority (first match wins) when deriving display `main_state`:
+**Hard guards (vor Prioritätsliste):**
 
-1. S9 if long flat **signal** or exit reconcile active and not S10  
-2. S10 if CONFIRMED_FLAT + no blocking unknowns  
-3. S8 if CR or RH substate ∈ {SUBMITTING, ACTIVE, PARTIAL, AMEND_PENDING, CANCEL_PENDING}  
-4. S7 if partial_tp_complete  
-5. S6 if TP mechanism active and partial_tp incomplete  
-6. S5 if hedge filled ≥ target and not in S6–S8  
-7. S4 if hedge open order not terminal  
-8. S3 if Position Authority CONFIRMED_ACTIVE long  
-9. S2 if entry order not terminal or entry pending  
-10. S1/S0 otherwise  
+- **Niemals S10** für **S0 IDLE** / **S1 PREPARED**.
+- **Niemals S10** bei `long_qty==0` autoritativ **und** `short_qty>0` (nur **LONG_CONFIRMED_FLAT**).
+- **Niemals S10** ohne **ALL_POSITIONS_CONFIRMED_FLAT** (Spec §10).
+
+Priority (first match wins) for display `main_state`:
+
+1. **S9** if long-exit reconcile active (**Sell idx=1** signal or S9 entered) and not yet S10-eligible  
+2. **S10** iff **ALL_POSITIONS_CONFIRMED_FLAT** **and** all relevant orders terminal **and** no unknown orders **and** no unresolved `pending_intent`  
+3. **S8** if `partial_tp_complete` **and** (CR or RH **post-TP** substates ∈ {SUBMITTING, ACTIVE, PARTIAL, AMEND_PENDING, CANCEL_PENDING}) — **not** RH-only preplace while TP incomplete  
+4. **S7** if `partial_tp_complete` and CR/RH post-TP not yet active  
+5. **S6** if TP mechanism active and `partial_tp` incomplete — **includes RH_PREPLACED (UNTRIGGERED)**; **TP-Substate muss explizit geführt werden**  
+6. **S5** if hedge `cum_filled ≥ hedge_target` and not in S6–S8  
+7. **S4** if hedge open and `cum_filled < hedge_target`  
+8. **S3** if Position Authority CONFIRMED_ACTIVE long  
+9. **S2** if entry order not terminal or entry pending  
+10. **S1 / S0** otherwise (**never** alias as S10)
 
 **Write authorization** uses **action-specific** substate + pending op + evidence — not this priority alone.
 
@@ -159,12 +168,12 @@ Priority (first match wins) when deriving display `main_state`:
 ## H. Exit-Reconciliation Erreichbarkeit
 
 From **S3–S8**: `LONG_FLAT_SIGNAL` or operator exit → **S9** always reachable.  
-From **S9**: success → **S10** only with CONFIRMED_FLAT + cleaned orders + no unresolved `pending_intent`.
+From **S9**: success → **S10** only with **ALL_POSITIONS_CONFIRMED_FLAT** (Spec §5.2a, §10).
 
 ---
 
 ## I. Nicht-Ziele
 
-- Keine Payload-Änderungen in P1B.
+- Keine Payload-Änderungen in P1C.
 - Production `8b932585` unverändert bis Implementierungsfreigabe.
 - Trace candidate `fbbd9bfc` preserved for E2E replay.

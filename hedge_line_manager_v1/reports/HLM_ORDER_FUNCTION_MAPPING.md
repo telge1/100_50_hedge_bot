@@ -1,7 +1,7 @@
 # HLM_ORDER_FUNCTION_MAPPING
 
 **Zweck:** Bestehende Order-Funktionen der State Machine zuordnen — **wiederverwenden**, nicht neu bauen.  
-**Status:** P1B Review Corrected — siehe `HLM_STATE_MACHINE_SPECIFICATION.md` §3 für verbindliche Semantik.
+**Status:** P1C Final Strategy Clarified — siehe `HLM_STATE_MACHINE_SPECIFICATION.md` §3–§4.2 für Semantik und Re-Hedge-Ablauf.
 
 ---
 
@@ -84,7 +84,7 @@
 | Funktion | Modul | Rolle | Writes (indirekt) |
 |----------|-------|-------|-------------------|
 | `process_p1hfg_tick` | `hlm_hedge_execution_v1` | Hedge open, TP plan, cancel batch | über Executor |
-| `process_rehedge_coordination_tick_v1` | `hlm_live_rehedge_coordination_v1` | CR/RH ordering | über Executor |
+| `process_rehedge_coordination_tick_v1` | `hlm_live_rehedge_coordination_v1` | CR/RH ordering; RH amend 125→250; CR cancel if RH first (P1C Spec §4.2) | über Executor |
 | `sync_dynamic_exits_to_real_exchange` | `hlm_live_real_exit_sync_v1` | BE/exit sync | ggf. amend |
 | `reconcile_pending_entry_session` | `hlm_live_pending_entry_v1` | S2→S3 promotion | reconcile GET |
 | `reconcile_flat_position_lifecycle_session` | `hlm_live_flat_position_reconcile_v1` | S9 | GET + session |

@@ -1,7 +1,7 @@
 # HLM_INCREMENTAL_MIGRATION_PLAN
 
 **Prinzip:** Schrittweise; jeder Schritt behält **260+** Regression-Tests grün (Trace-Baseline `fbbd9bfc`); **kein Big Bang**.  
-**P1B (aktuell):** Nur Dokumentation — **kein Code**, **Implementation NOT approved**.  
+**P1C (aktuell):** Gezielte Strategie-Klarstellungen in Docs — **kein Code**, **Implementation NOT approved**.  
 **Production:** bleibt `8b932585` bis explizite Merge-Freigaben.
 
 ---
@@ -17,7 +17,7 @@
 
 ## Phase 1 — Specification & Read Model (kein Runtime-Modul)
 
-**Deliverables:** Report-Suite P1B — `HLM_STATE_MACHINE_SPECIFICATION_P1B_REVIEW_CORRECTED`
+**Deliverables:** Report-Suite P1C — `HLM_STATE_MACHINE_SPECIFICATION_P1C_FINAL_STRATEGY_CLARIFIED`
 
 | Task | Outcome |
 |------|---------|

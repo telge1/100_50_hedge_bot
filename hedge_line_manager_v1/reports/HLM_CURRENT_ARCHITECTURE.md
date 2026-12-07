@@ -1,6 +1,6 @@
 # HLM_CURRENT_ARCHITECTURE
 
-**Phase:** READ-ONLY Architecture P1B Review Corrected (Design only — Implementation NOT approved)  
+**Phase:** READ-ONLY Architecture P1C Final Strategy Clarified (Design only — Implementation NOT approved)  
 **Production reference:** `8b932585`  
 **Trace reference:** `fbbd9bfc` (`feature/hlm-full-e2e-debug-trace`)  
 **Out of scope:** Nicht deployte Cancel-/Exit-Evidence-Kandidaten (separate Branches)
@@ -83,6 +83,21 @@ Analysiert: `fixed_cycle_hedge_bot/cycle_sequence.py`, `fixed_cycle_strategy.py`
 
 - Short-Hedge Partial TP: Exchange-Fill **Buy, positionIdx=2** — Spec und Matrix korrigiert (vorher fälschlich „sell reduce“ in Matrix-Entwurf).
 
+### 4.2c Re-Hedge-Strategie (P1C — Operator-bestätigt, Ist unverändert)
+
+- Nach Partial-TP-Platzierung + Binding: **Re-Hedge sofort** (S6), Linie unterhalb TP; Close Rest erst nach vollem TP-Fill.
+- Coordination: `hlm_live_rehedge_coordination_v1` — CR-first → RH qty amend; RH-first → CR cancel.
+- Extreme Fill-Reihenfolgen: Reconcile only, keine neue Auto-Korrektur.
+
+### 4.2d Flat-Evidence (P1C)
+
+- **LONG_CONFIRMED_FLAT** ≠ **S10**; S10 nur **ALL_POSITIONS_CONFIRMED_FLAT** (Long=0 und Short=0 autoritativ).
+- Long-Exit-WS: **Sell idx=1** — Buy idx=1 ist kein Exit-Nachweis.
+
+### 4.2e Hedge Partial Fill
+
+- Initial Hedge unvollständig → **S4** bleibt; **S5** erst bei voller Zielmenge.
+
 ### 4.3 REST → scheinbar Flat (Architecture Audit)
 
 `order_manager._get` → `None`; `fetch_positions` → `[]`; `reconcile_positions` → `ok=True`; Normalize → `long_qty=0`. **Kein** dedizierter POSITION_READ_FAILED an dieser Kette (Normalize fail-closed nur bei Formfehlern, nicht bei leerem Erfolg).
@@ -148,4 +163,4 @@ flowchart LR
 
 ## 8. Nächster Schritt (Design, kein Code)
 
-P1B-corrected Spec-Suite — Status `HLM_STATE_MACHINE_SPECIFICATION_P1B_REVIEW_CORRECTED` in `HLM_STATE_MACHINE_ARCHITECTURE_SPECIFICATION_READY.md`. Implementierung nur nach expliziter Freigabe und über `HLM_INCREMENTAL_MIGRATION_PLAN.md` (260+ Tests, Trace `fbbd9bfc`).
+P1C Spec-Suite — Status `HLM_STATE_MACHINE_SPECIFICATION_P1C_FINAL_STRATEGY_CLARIFIED` in `HLM_STATE_MACHINE_ARCHITECTURE_SPECIFICATION_READY.md`. Implementierung nur nach expliziter Freigabe und über `HLM_INCREMENTAL_MIGRATION_PLAN.md` (260+ Tests, Trace `fbbd9bfc`).

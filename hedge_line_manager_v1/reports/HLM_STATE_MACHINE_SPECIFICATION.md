@@ -1,7 +1,7 @@
 # HLM_STATE_MACHINE_SPECIFICATION
 
-**Status:** P1B Review Corrected (Design only — **Implementation NOT approved**)  
-**Referenzen:** Production `8b932585`, Trace `fbbd9bfc`, Architecture checkpoint `fbfeeb8e`
+**Status:** P1C Final Strategy Clarified (Design only — **Implementation NOT approved**)  
+**Referenzen:** Production `8b932585`, Trace `fbbd9bfc`, Architecture docs `d127ca03` (P1B)
 
 ---
 
@@ -25,13 +25,13 @@
 | **S1** | PREPARED | Preview/Prepared; kein offenes REAL-Entry |
 | **S2** | ENTRY_PENDING | Entry-Order Substate ∉ {FILLED, CANCELED, REJECTED}; Long noch nicht **CONFIRMED_ACTIVE** |
 | **S3** | LONG_CONFIRMED | Position Authority **CONFIRMED_ACTIVE** (Long); Entry-Rest kann noch offen sein (Partial Entry) |
-| **S4** | HEDGE_PENDING | Initial-Hedge-Order Substate aktiv (SUBMITTING…UNTRIGGERED/PARTIAL) |
-| **S5** | HEDGE_CONFIRMED | Hedge-Zielqty **vollständig** per Fill-Evidence (Substate FILLED oder cum ≥ target) |
-| **S6** | PARTIAL_TP_PENDING | Partial-TP-Mechanismus aktiv (trading-stop / gebundene Order); Ziel-TP-Qty noch nicht vollständig gefüllt |
+| **S4** | HEDGE_PENDING | Initial-Hedge **Zielqty noch nicht vollständig** gefüllt (Substate PARTIAL oder offen) |
+| **S5** | HEDGE_CONFIRMED | Hedge-Zielqty **vollständig** bestätigt (`cum_filled ≥ hedge_target`) — **nicht** bei Teilstück allein |
+| **S6** | PARTIAL_TP_PENDING | Partial-TP aktiv; Ziel-TP-Qty noch nicht vollständig gefüllt; **Re-Hedge-Preplacement erlaubt** (P1C); TP-Substate bleibt sichtbar |
 | **S7** | PARTIAL_TP_COMPLETE | **Vorgesehene** Partial-TP-Menge vollständig bestätigt (siehe §4) — nicht „irgendein Teilfill“ |
 | **S8** | HEDGE_CYCLE_ACTIVE | Close Rest und/oder Re-Hedge Substates aktiv (parallel erlaubt) |
 | **S9** | EXIT_RECONCILIATION | Long-Exit-Signal; Flat noch nicht **CONFIRMED_FLAT** oder Orders unklear |
-| **S10** | COMPLETED | **CONFIRMED_FLAT** + bereinigte Orders + keine unbekannten Pending Actions |
+| **S10** | COMPLETED | **`ALL_POSITIONS_CONFIRMED_FLAT`** (Long=0 **und** Short=0 autoritativ) + Orders terminal + keine Unknowns (§5.2a, §10) |
 
 **Deterministische Ableitung:** `hlm_main_state` = f(Order-Substates, Position Authority, Pending Operations) — feste Prioritätsregel in `HLM_STATE_TRANSITION_MATRIX.md` §G.
 
@@ -63,6 +63,8 @@ Kanonische **Trading-Richtung** (Short-Hedge-Modell). WS-Fill-Validierung und Ma
 
 **Korrektur P1B:** Partial-TP-Fill in WS ist **Buy, positionIdx=2** (Short reduzieren) — **nicht** „Sell reduce“.
 
+**Exit-Fill (P1C):** **MAIN_LONG_CLOSE** bestätigter Fill = **Sell, positionIdx=1**. **Buy, positionIdx=1** ist **kein** Long-Exit (z. B. Entry/Open) — darf Exit-Reconciliation nicht allein triggern.
+
 ---
 
 ## 4. ACK, Partial Fill und Full Fill (strikt getrennt)
@@ -86,13 +88,27 @@ Kanonische **Trading-Richtung** (Short-Hedge-Modell). WS-Fill-Validierung und Ma
 - **S7 / `partial_tp_complete`** nur wenn `partial_tp_filled_qty ≥ partial_tp_target_qty` (WS Full + REST optional korroborieren).
 - **Close Rest** (`process_automatic_close_rest_v1`) nur wenn `_confirmed_partial_tp_fill(...)` true — d. h. **nicht** allein durch TP-ACK oder beliebigen Teilstück.
 
-### 4.2 Re-Hedge Preplacement (bestehende Strategie, separat modellieren)
+### 4.2 Operator-bestätigte Re-Hedge-Strategie (P1C — verbindlich, Ist unverändert)
 
-- Re-Hedge-Order kann **vor** Close-Rest-Fill **platziert** sein (Preplacement) — **Overhedging-Risiko**: zusätzliche Short-Exposure wenn CR noch nicht gefüllt und RH bereits getriggert.
-- **Keine** automatische Exposure-Korrektur ohne Operator-Freigabe (Design).
-- Coordinator modelliert **RH_PREPLACED** vs **RH_ACTIVE_FILL** unabhängig von S7; Freigabe von CR/RH-Writes gemäß Matrix §F.
+Re-Hedge-Linie wird **bewusst ausreichend weit unterhalb** der Partial-TP-Linie platziert. **Keine offene Strategieentscheidung.**
 
-**Offene Strategieentscheidung (nicht erfunden):** Exakter Zeitpunkt der RH-Preplacement-Freigabe relativ zu TP — Ist in `hlm_live_rehedge_gate_v1` / Coordination; SM dokumentiert nur Evidence-Anforderungen.
+**Referenzablauf (500 DOGE Long):**
+
+| Schritt | Aktion | Menge | Hauptzustand / Hinweis |
+|--------|--------|-------|-------------------------|
+| 1 | Initial Hedge gefüllt | 250 Short | S5 |
+| 2 | Partial TP anlegen | 125 | Prepare |
+| 3 | Partial TP Exchange-Platzierung **und Binding** bestätigt | 125 | S6 (`tp`: ACTIVE/gebunden) |
+| 4 | **Re-Hedge sofort platzieren** | 125 | **S6** — `RH_PREPLACE` **erlaubt**; **nicht** auf vollständigen Partial-TP-Fill warten |
+| 5 | — | — | Close Rest **erst nach** vollständigem Partial-TP-Fill |
+| 6 | Nach vollem Partial-TP-Fill | 125 CR erstellen | S7 → S8 |
+| 7a | **Close Rest zuerst** gefüllt | — | Vorhandene RH-Order: **Native Qty Amend** 125 → 250 (`hlm_live_rehedge_coordination_v1`) |
+| 7b | **Re-Hedge zuerst** gefüllt | — | Vorhandene Close-Rest-Order **canceln**; Terminalstatus bestätigen |
+
+- **S7** = Partial-TP-Ziel vollständig gefüllt (Fill-Evidence). **S6** darf parallel **RH_UNTRIGGERED** führen.
+- **Abweichende Fill-Reihenfolgen** (extreme Moves): Logging + Reconciliation; **keine** neue automatische Exposure-Korrektur.
+
+**Partial-TP bei Hedge Partial Fill (Initial):** Wenn Initial-Hedge nur teilweise gefüllt (S4), Zeitpunkt für Partial-TP-Erstellung → **OFFENE STRATEGIEENTSCHEIDUNG** (nur wenn bestehende freigegebene Policy nicht eindeutig belegt).
 
 ---
 
@@ -111,16 +127,26 @@ Kanonische **Trading-Richtung** (Short-Hedge-Modell). WS-Fill-Validierung und Ma
 
 | Regel | Inhalt |
 |-------|--------|
-| R1 | REST-Transport-Fehler → **READ_FAILED** oder **UNKNOWN** — **niemals CONFIRMED_FLAT** |
-| R2 | `accounting.long_qty == 0` → **Hinweis nur**, kein Flat-Nachweis |
-| R3 | **CONFIRMED_FLAT** erfordert: aktuelle **valide** REST-Positionsbestätigung (`long_qty==0`) **und** (WS Long-Exit-Fill **oder** reconciled exit proof **oder** terminal entry outcome) |
-| R4 | **STALE / CONFLICTING** blockiert Cancel-on-flat und neue Opening-Writes bis Reconcile |
+| R1 | REST-Transport-Fehler → **READ_FAILED** oder **UNKNOWN** — **niemals** Flat-Nachweis |
+| R2 | `accounting.long_qty == 0` oder `short_qty == 0` allein → **Hinweis nur**, kein autoritativer Flat-Nachweis |
+| R3 | **LONG_CONFIRMED_FLAT:** valide REST `long_qty==0` **und** (WS **Sell idx=1** Exit-Fill **oder** reconciled long-exit proof). **Nicht:** terminaler Entry-Outcome allein, wenn zuvor eine Long-Position **tatsächlich gefüllt** war |
+| R4 | **SHORT_CONFIRMED_FLAT:** valide REST `short_qty==0` **und** Short-Close-Fills / reconciled short-flat proof |
+| R5 | **ALL_POSITIONS_CONFIRMED_FLAT** = R3 **und** R4 gleichzeitig. **Long=0 bei Short>0 darf niemals S10 auslösen** |
+| R6 | **STALE / CONFLICTING** blockiert Cancel-on-flat und neue Opening-Writes bis Reconcile |
+
+### 5.2a Flat-Typen vs Hauptzustand
+
+| Evidence-Typ | Verwendung |
+|--------------|------------|
+| LONG_CONFIRMED_FLAT | S9 Long-Exit abgeschlossen; Hedge-Cancel-Policy; **nicht** S10 allein |
+| SHORT_CONFIRMED_FLAT | Short-Lifecycle terminal; **nicht** S10 allein |
+| ALL_POSITIONS_CONFIRMED_FLAT | **Einzige** Basis für **S10 COMPLETED** |
 
 ### 5.3 Recovery bei verpasstem WS
 
 1. Periodic / tick-getriebene **REST position list** (bestehend `reconcile_positions`).
 2. Abgleich mit `order_map`, offenen Orders, Accounting-Fills (kein Freeze).
-3. Wenn REST zeigt Long=0 und Exit-Order/Fills in History → Coordinator darf S9/S10 vorbereiten.
+3. Wenn REST zeigt Long=0 und **Sell idx=1** Exit-Fills / reconciled proof → S9; **S10** erst bei **ALL_POSITIONS_CONFIRMED_FLAT**.
 4. Wenn REST READ_FAILED → Remain S9, **no cancel**, retry mit Backoff (Trace: `positions_rest_chain`).
 
 ### 5.4 Bestehende `resolve_long_position_for_hedge_tick`
@@ -186,10 +212,15 @@ Pro `order_map` Ref:
 
 ## 10. COMPLETED (S10) — harte Bedingungen
 
-- Position Authority **CONFIRMED_FLAT**
-- Keine relevanten Orders in non-terminal UNKNOWN
-- Kein `pending_intent` ohne Reconcile
-- Coordinator-Freigabe für Session-Abschluss
+**S10 nur bei `ALL_POSITIONS_CONFIRMED_FLAT`:**
+
+1. Long=0 autoritativ bestätigt (**LONG_CONFIRMED_FLAT**).
+2. Short=0 autoritativ bestätigt (**SHORT_CONFIRMED_FLAT**).
+3. Alle **relevanten** Orders terminal (FILLED / CANCELED / REJECTED — kein ACTIVE/UNKNOWN).
+4. Keine **Unknown Orders** (unowned / unreconciled open orders für dieses Setup).
+5. Keine ungeklärten **`pending_intent`** / Pending Operations.
+
+**Verboten:** S10 aus **S0 IDLE** oder **S1 PREPARED**; Long=0 allein bei Short>0; Entry-Outcome ohne Positions-/Exit-Evidence nach realer Long-Fill.
 
 ---
 
