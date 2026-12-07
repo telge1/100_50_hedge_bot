@@ -303,9 +303,45 @@ class HlmLiveRealSession:
                     order_link_generation=link_gen,
                 )
                 if prep.get("ok"):
+                    from .hlm_trade_coordinator_v1 import (
+                        ACTION_MAIN_LONG_OPEN,
+                        finalize_pending_intent_from_submit_out,
+                        pending_intent_action_id,
+                        require_coordinator_write_authorization,
+                    )
+
+                    entry_gate = require_coordinator_write_authorization(
+                        session_doc=exec_doc,
+                        symbol=self.symbol,
+                        live_setup_id=self.live_setup_id,
+                        action=ACTION_MAIN_LONG_OPEN,
+                        accounting_long=snap.long_qty,
+                        accounting_short=snap.short_qty,
+                        open_orders=open_rows,
+                        open_orders_snapshot_ok=True,
+                        preview=self.preview,
+                        source_path="real_session_main_long_open",
+                    )
+                    if not entry_gate.get("authorized"):
+                        return {
+                            "ok": False,
+                            "blocked": True,
+                            "reason": entry_gate.get("reason") or "coordinator_denied_entry",
+                            "actual_exchange_writes": 0,
+                            "trade_coordinator_enforcement": entry_gate,
+                        }
                     if st:
                         st.mark("create_dispatch")
                     out = self.executor.submit_prepared_order(prep, symbol=self.symbol, setup_id=self.base_setup_id)
+                    finalize_pending_intent_from_submit_out(
+                        session_doc=exec_doc,
+                        symbol=self.symbol,
+                        live_setup_id=self.live_setup_id,
+                        action=ACTION_MAIN_LONG_OPEN,
+                        submit_out=out if isinstance(out, dict) else None,
+                        action_id=pending_intent_action_id(exec_doc, ACTION_MAIN_LONG_OPEN)
+                        or entry_gate.get("action_id"),
+                    )
                     writes += int(out.get("actual_exchange_writes") or 0)
                     confirm = out.get("confirm") or {}
                     oid = confirm.get("order_id") or out.get("order_id") or (confirm.get("orderId"))
@@ -774,6 +810,39 @@ class HlmLiveRealSession:
                     new_price=rounded,
                     setup_id=self.base_setup_id,
                 )
+                from .hlm_trade_coordinator_v1 import (
+                    ACTION_ENTRY_LIMIT_AMEND,
+                    finalize_pending_intent_from_submit_out,
+                    pending_intent_action_id,
+                    require_coordinator_write_authorization,
+                )
+
+                amend_gate = require_coordinator_write_authorization(
+                    session_doc=doc,
+                    symbol=self.symbol,
+                    live_setup_id=self.live_setup_id,
+                    action=ACTION_ENTRY_LIMIT_AMEND,
+                    open_orders=open_rows,
+                    open_orders_snapshot_ok=True,
+                    preview=self.preview,
+                    source_path="real_session_entry_limit_amend",
+                )
+                if not amend_gate.get("authorized"):
+                    persist_real_session_patch(
+                        self.symbol,
+                        self.live_setup_id,
+                        {"entry_amend_inflight": False},
+                        root=self.exec_root,
+                    )
+                    out = {
+                        "ok": False,
+                        "blocked": True,
+                        "reason": amend_gate.get("reason") or "coordinator_denied_entry_amend",
+                        "actual_exchange_writes": 0,
+                        "trade_coordinator_enforcement": amend_gate,
+                    }
+                    out["timing"] = timing.to_dict()
+                    return out
                 timing.mark("amend_dispatch")
                 amend_out = self.executor.submit_entry_limit_amend(
                     symbol=self.symbol,
@@ -784,6 +853,15 @@ class HlmLiveRealSession:
                     open_orders=None,
                 )
                 writes = int(amend_out.get("actual_exchange_writes") or 0)
+                finalize_pending_intent_from_submit_out(
+                    session_doc=doc,
+                    symbol=self.symbol,
+                    live_setup_id=self.live_setup_id,
+                    action=ACTION_ENTRY_LIMIT_AMEND,
+                    submit_out=amend_out if isinstance(amend_out, dict) else None,
+                    action_id=pending_intent_action_id(doc, ACTION_ENTRY_LIMIT_AMEND)
+                    or amend_gate.get("action_id"),
+                )
                 doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or doc
                 if amend_out.get("ok") and writes > 0:
                     amend_result_to_session_updates(

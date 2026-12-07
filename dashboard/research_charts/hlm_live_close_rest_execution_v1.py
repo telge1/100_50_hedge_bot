@@ -190,6 +190,7 @@ def process_automatic_close_rest_v1(
     from .hlm_trade_coordinator_v1 import (
         ACTION_HEDGE_CLOSE_REST,
         finalize_pending_intent_from_submit_out,
+        pending_intent_action_id,
         require_coordinator_write_authorization,
     )
 
@@ -221,6 +222,7 @@ def process_automatic_close_rest_v1(
         live_setup_id=live_setup_id,
         action=ACTION_HEDGE_CLOSE_REST,
         submit_out=submit_out if isinstance(submit_out, dict) else None,
+        action_id=pending_intent_action_id(session_doc, ACTION_HEDGE_CLOSE_REST),
     )
     writes = int(submit_out.get("actual_exchange_writes") or 0)
     session_doc.pop("close_rest_create_locked", None)

@@ -99,6 +99,7 @@ def process_rehedge_qty_amend_v1(
     from .hlm_trade_coordinator_v1 import (
         ACTION_REHEDGE_QTY_AMEND,
         finalize_pending_intent_from_submit_out,
+        pending_intent_action_id,
         require_coordinator_write_authorization,
     )
 
@@ -137,6 +138,7 @@ def process_rehedge_qty_amend_v1(
         live_setup_id=str(session_doc.get("live_setup_id") or ""),
         action=ACTION_REHEDGE_QTY_AMEND,
         submit_out=amend_out if isinstance(amend_out, dict) else None,
+        action_id=pending_intent_action_id(session_doc, ACTION_REHEDGE_QTY_AMEND),
     )
     session_doc.pop("rehedge_qty_amend_locked", None)
     writes = int(amend_out.get("actual_exchange_writes") or 0)

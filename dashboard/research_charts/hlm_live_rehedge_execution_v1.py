@@ -189,7 +189,7 @@ def process_automatic_rehedge_v1(
 
         open_before = fetch_open_order_rows(executor, symbol=symbol.upper())
     submit_out = submit_rehedge_fn(prep)
-    from .hlm_trade_coordinator_v1 import finalize_pending_intent_from_submit_out
+    from .hlm_trade_coordinator_v1 import finalize_pending_intent_from_submit_out, pending_intent_action_id
 
     finalize_pending_intent_from_submit_out(
         session_doc=session_doc,
@@ -197,6 +197,7 @@ def process_automatic_rehedge_v1(
         live_setup_id=live_setup_id,
         action=ACTION_RE_HEDGE_50,
         submit_out=submit_out if isinstance(submit_out, dict) else None,
+        action_id=pending_intent_action_id(session_doc, ACTION_RE_HEDGE_50),
     )
     writes = int(submit_out.get("actual_exchange_writes") or 0)
     session_doc.pop("rehedge_create_locked", None)

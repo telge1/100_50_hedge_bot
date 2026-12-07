@@ -86,7 +86,7 @@ def _coordinator_finalize_submit(
     live_setup_id: str,
     submit_out: dict[str, Any] | None,
 ) -> None:
-    from .hlm_trade_coordinator_v1 import finalize_pending_intent_from_submit_out
+    from .hlm_trade_coordinator_v1 import finalize_pending_intent_from_submit_out, pending_intent_action_id
 
     finalize_pending_intent_from_submit_out(
         session_doc=session_doc,
@@ -94,6 +94,7 @@ def _coordinator_finalize_submit(
         live_setup_id=live_setup_id,
         action=action,
         submit_out=submit_out,
+        action_id=pending_intent_action_id(session_doc, action),
     )
 
 

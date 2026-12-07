@@ -1,4 +1,4 @@
-"""P5 — central trade coordinator (shadow + optional enforcement gate)."""
+"""P6 — central trade coordinator (shadow + enforcement gate + intent reservation)."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ from .hlm_central_state_snapshot_v1 import (
     build_central_state_snapshot,
     evaluate_s10_completed_eligibility,
     normalize_pending_intent,
+    TERMINAL_PENDING_INTENT_STATUSES,
     partial_tp_ack_without_fill,
     partial_tp_fill_confirmed,
     partial_tp_order_bound,
@@ -49,7 +50,7 @@ from .hlm_hedge_targets_v1 import initial_hedge_qty
 from .hlm_live_pending_entry_v1 import pending_entry_session_active
 from .hlm_position_authority_v1 import CONFLICTING, READ_FAILED, STALE, UNKNOWN
 
-COORDINATOR_VERSION = "p5_enforcement_v1"
+COORDINATOR_VERSION = "p6_acceptance_v1"
 
 ACTION_WAIT = "WAIT"
 ACTION_MAIN_LONG_OPEN = "MAIN_LONG_OPEN"
@@ -60,6 +61,8 @@ ACTION_HEDGE_CLOSE_REST = "HEDGE_CLOSE_REST"
 ACTION_OPENING_HEDGE_CANCEL = "OPENING_HEDGE_CANCEL"
 ACTION_REHEDGE_QTY_AMEND = "REHEDGE_QTY_AMEND"
 ACTION_CLOSE_REST_CANCEL = "CLOSE_REST_CANCEL"
+ACTION_ENTRY_LIMIT_AMEND = "ENTRY_LIMIT_AMEND"
+ACTION_ORDER_TRIGGER_AMEND = "ORDER_TRIGGER_AMEND"
 
 _WRITE_ACTIONS = frozenset(
     {
@@ -71,8 +74,18 @@ _WRITE_ACTIONS = frozenset(
         ACTION_OPENING_HEDGE_CANCEL,
         ACTION_REHEDGE_QTY_AMEND,
         ACTION_CLOSE_REST_CANCEL,
+        ACTION_ENTRY_LIMIT_AMEND,
+        ACTION_ORDER_TRIGGER_AMEND,
     }
 )
+
+
+class HlmPendingIntentPersistError(RuntimeError):
+    """Coordinator could not persist pending_intent before authorizing a write."""
+
+
+class HlmPendingIntentConflictError(RuntimeError):
+    """Competing or unknown pending_intent blocks a new reservation."""
 
 
 def trade_coordinator_shadow_enabled() -> bool:
@@ -232,7 +245,12 @@ def evaluate_trade_coordinator(
             deny(ACTION_OPENING_HEDGE_CANCEL, pa_reason or "cancel_evidence_not_ready")
             primary_reason = pa_reason or "exit_reconcile_wait"
     elif main_state in (S0_IDLE, S1_PREPARED, S2_ENTRY_PENDING):
-        if main_state == S2_ENTRY_PENDING:
+        if main_state in (S0_IDLE, S1_PREPARED) and not _entry_submit_in_flight(session_doc) and book_ok:
+            if not pending_entry_session_active(session_doc):
+                allow(ACTION_MAIN_LONG_OPEN, "prepared_first_entry_submit")
+                primary = ACTION_MAIN_LONG_OPEN
+                primary_reason = "prepared_entry_submit"
+        elif main_state == S2_ENTRY_PENDING:
             deny(ACTION_MAIN_LONG_OPEN, "entry_pending_no_duplicate_submit")
             if _entry_submit_in_flight(session_doc):
                 primary_reason = "entry_ack_in_flight_wait"
@@ -240,6 +258,8 @@ def evaluate_trade_coordinator(
                 primary_reason = "entry_phase_s2_wait"
         else:
             primary_reason = f"entry_phase_{main_state}"
+        if pending_entry_session_active(session_doc) and book_ok:
+            allow(ACTION_ENTRY_LIMIT_AMEND, "pending_entry_chart_amend")
     elif main_state == S3_LONG_CONFIRMED:
         hs = str(lifecycle.get("hedge_state") or HEDGE_PREPARED)
         if long_q > 0 and book_ok and hs in (HEDGE_PREPARED, "", None) and not _hedge_open_in_flight(lifecycle):
@@ -333,6 +353,22 @@ def evaluate_trade_coordinator(
         if primary == ACTION_WAIT:
             primary_reason = primary_reason if primary_reason != "no_action_required" else "hedge_cycle_wait"
 
+    if (
+        session_doc.get("real_session_active")
+        and book_ok
+        and not auth_block
+        and main_state
+        in (
+            S3_LONG_CONFIRMED,
+            S4_HEDGE_PENDING,
+            S5_HEDGE_CONFIRMED,
+            S6_PARTIAL_TP_PENDING,
+            S7_PARTIAL_TP_COMPLETE,
+            S8_HEDGE_CYCLE_ACTIVE,
+        )
+    ):
+        allow(ACTION_ORDER_TRIGGER_AMEND, "chart_trigger_amend_on_mapped_order")
+
     s10_ok, s10_blocked = evaluate_s10_completed_eligibility(
         session_doc, lifecycle, open_orders=open_orders
     )
@@ -394,18 +430,19 @@ def infer_legacy_primary_action_from_p1hfg_out(out: dict[str, Any]) -> str:
     return ACTION_WAIT
 
 
-def _persist_pending_intent_patch(
-    *,
-    symbol: str,
-    live_setup_id: str,
-    pending_intent: dict[str, Any],
-) -> None:
-    try:
-        from .hlm_live_real_store_v1 import persist_real_session_patch
-
-        persist_real_session_patch(symbol.upper(), live_setup_id, {"pending_intent": pending_intent})
-    except Exception:
-        pass
+def _assert_no_conflicting_pending(doc: dict[str, Any], *, action: str, action_id: str) -> None:
+    existing = normalize_pending_intent(doc.get("pending_intent"))
+    if not existing or not existing.get("action_id"):
+        return
+    status = str(existing.get("status") or "pending").lower()
+    if status in TERMINAL_PENDING_INTENT_STATUSES:
+        return
+    existing_id = str(existing.get("action_id"))
+    if existing_id == action_id:
+        return
+    if status == "unknown":
+        raise HlmPendingIntentConflictError(f"unknown_pending_intent:{existing_id}")
+    raise HlmPendingIntentConflictError(f"pending_intent_in_flight:{existing_id}")
 
 
 def stage_pending_intent_for_write(
@@ -426,9 +463,41 @@ def stage_pending_intent_for_write(
         }
     )
     assert pi is not None
-    session_doc["pending_intent"] = pi
-    _persist_pending_intent_patch(symbol=symbol, live_setup_id=live_setup_id, pending_intent=pi)
+    sym = symbol.upper()
+    sid = str(live_setup_id or "")
+    enforcement = trade_coordinator_enforcement_enabled()
+
+    from .hlm_live_real_store_v1 import HlmSessionRevisionStaleError, mutate_real_session
+
+    def mutator(doc: dict[str, Any]) -> None:
+        _assert_no_conflicting_pending(doc, action=action, action_id=action_id)
+        doc["pending_intent"] = dict(pi)
+
+    try:
+        updated = mutate_real_session(sym, sid, mutator, base_doc=session_doc)
+        session_doc.clear()
+        session_doc.update(updated)
+    except (HlmPendingIntentConflictError,):
+        raise
+    except HlmSessionRevisionStaleError as exc:
+        if enforcement:
+            raise HlmPendingIntentPersistError(str(exc)) from exc
+        session_doc["pending_intent"] = pi
+    except Exception as exc:
+        if enforcement:
+            raise HlmPendingIntentPersistError(str(exc)) from exc
+        session_doc["pending_intent"] = pi
+    else:
+        session_doc["pending_intent"] = pi
     return pi
+
+
+def pending_intent_action_id(session_doc: dict[str, Any], action: str) -> str | None:
+    pi = normalize_pending_intent(session_doc.get("pending_intent"))
+    if not pi or str(pi.get("action") or "") != action:
+        return None
+    aid = pi.get("action_id")
+    return str(aid) if aid else None
 
 
 def finalize_pending_intent_from_submit_out(
@@ -438,9 +507,12 @@ def finalize_pending_intent_from_submit_out(
     live_setup_id: str,
     action: str,
     submit_out: dict[str, Any] | None,
+    action_id: str | None = None,
 ) -> dict[str, Any] | None:
     pi = normalize_pending_intent(session_doc.get("pending_intent"))
     if not pi or str(pi.get("action") or "") != action:
+        return pi
+    if action_id and str(pi.get("action_id") or "") != str(action_id):
         return pi
     out = submit_out or {}
     unknown = bool(
@@ -460,8 +532,14 @@ def finalize_pending_intent_from_submit_out(
         pi["status"] = "discarded"
         pi["outcome"] = "rejected_or_skipped"
     pi["finished_at"] = time.time()
+    try:
+        from .hlm_live_real_store_v1 import persist_real_session_patch
+
+        persist_real_session_patch(symbol.upper(), live_setup_id, {"pending_intent": pi})
+    except Exception as exc:
+        if trade_coordinator_enforcement_enabled():
+            raise HlmPendingIntentPersistError(str(exc)) from exc
     session_doc["pending_intent"] = pi
-    _persist_pending_intent_patch(symbol=symbol, live_setup_id=live_setup_id, pending_intent=pi)
     return pi
 
 
@@ -507,13 +585,22 @@ def require_coordinator_write_authorization(
     action_id = str(row.get("action_id") or _new_action_id(action))
     pending: dict[str, Any] | None = None
     if stage_pending:
-        pending = stage_pending_intent_for_write(
-            session_doc=session_doc,
-            symbol=symbol,
-            live_setup_id=live_setup_id,
-            action=action,
-            action_id=action_id,
-        )
+        try:
+            pending = stage_pending_intent_for_write(
+                session_doc=session_doc,
+                symbol=symbol,
+                live_setup_id=live_setup_id,
+                action=action,
+                action_id=action_id,
+            )
+        except (HlmPendingIntentPersistError, HlmPendingIntentConflictError) as exc:
+            return {
+                "authorized": False,
+                "enforcement": "on",
+                "action": action,
+                "reason": str(exc),
+                "coordinator": coord,
+            }
     return {
         "authorized": True,
         "enforcement": "on",

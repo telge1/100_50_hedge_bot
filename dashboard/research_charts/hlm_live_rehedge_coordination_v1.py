@@ -223,6 +223,7 @@ def process_rehedge_coordination_tick_v1(
         from .hlm_trade_coordinator_v1 import (
             ACTION_CLOSE_REST_CANCEL,
             finalize_pending_intent_from_submit_out,
+            pending_intent_action_id,
             require_coordinator_write_authorization,
         )
 
@@ -262,6 +263,7 @@ def process_rehedge_coordination_tick_v1(
             live_setup_id=live_setup_id,
             action=ACTION_CLOSE_REST_CANCEL,
             submit_out=cr_cancel if isinstance(cr_cancel, dict) else None,
+            action_id=pending_intent_action_id(session_doc, ACTION_CLOSE_REST_CANCEL),
         )
         lifecycle = merge_lifecycle(session_doc)
 

@@ -54,6 +54,33 @@ def execute_partial_tp_native_trigger_amend(
                 "adapter": "native_partial_tp_trigger_amend",
             }
 
+        from .hlm_trade_coordinator_v1 import (
+            ACTION_ORDER_TRIGGER_AMEND,
+            finalize_pending_intent_from_submit_out,
+            pending_intent_action_id,
+            require_coordinator_write_authorization,
+        )
+
+        gate = require_coordinator_write_authorization(
+            session_doc=doc,
+            symbol=sym,
+            live_setup_id=sess.live_setup_id,
+            action=ACTION_ORDER_TRIGGER_AMEND,
+            open_orders=None,
+            open_orders_snapshot_ok=bool(doc.get("open_orders_snapshot_ok", True)),
+            preview=None,
+            source_path="native_partial_tp_trigger_amend",
+        )
+        if not gate.get("authorized"):
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": gate.get("reason") or "coordinator_denied",
+                "actual_exchange_writes": 0,
+                "adapter": "native_partial_tp_trigger_amend",
+                "trade_coordinator_enforcement": gate,
+            }
+
         amend_out = sess.executor.submit_hedge_conditional_trigger_amend(
             symbol=sym,
             order_id=oid,
@@ -61,6 +88,14 @@ def execute_partial_tp_native_trigger_amend(
             order_link_id=str(mapped.get("order_link_id") or pre.get("mapped_order_link_id") or "") or None,
         )
         writes = int(amend_out.get("actual_exchange_writes") or 0)
+        finalize_pending_intent_from_submit_out(
+            session_doc=doc,
+            symbol=sym,
+            live_setup_id=sess.live_setup_id,
+            action=ACTION_ORDER_TRIGGER_AMEND,
+            submit_out=amend_out if isinstance(amend_out, dict) else None,
+            action_id=pending_intent_action_id(doc, ACTION_ORDER_TRIGGER_AMEND) or gate.get("action_id"),
+        )
         if not amend_out.get("ok") or writes <= 0:
             return {
                 **amend_out,
