@@ -26,4 +26,5 @@ Checkpoint: `recovery_checkpoints/HLM_CANCEL_FLAT_LIFECYCLE_RECOVERY_COMMIT/`
 
 | Field | Value |
 |-------|--------|
-| SHA | *(after push)* |
+| SHA | `9f1345ac` (`9f1345ac79ae77ee8e8fe9ca73ce954e601e5760`) |
+| Remote verify | `git ls-remote origin feature/ema-touch-structure-v2` → `9f1345ac…` |
