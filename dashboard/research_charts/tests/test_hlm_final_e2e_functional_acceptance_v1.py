@@ -113,8 +113,26 @@ class _FinalE2EFakeOM(BybitOrderManager):
                     "symbol": _SYM,
                 }
                 self._entry_open.append(row)
-        if data.get("takeProfit"):
-            self._tp_rows.append({"orderId": f"tp-{oid}", "tpSize": data.get("tpSize")})
+        if data.get("takeProfit") and data.get("tpSize"):
+            tp_oid = f"final-tp-{self._nid}"
+            self._tp_rows.append({"orderId": tp_oid, "tpSize": data.get("tpSize")})
+            # Partial TP via trading-stop must appear in open-order book for bind_partial_tp_after_create.
+            self._conditional.append(
+                {
+                    "symbol": _SYM,
+                    "orderId": tp_oid,
+                    "orderLinkId": str(data.get("orderLinkId") or ""),
+                    "orderStatus": "Untriggered",
+                    "side": str(data.get("side") or "Buy"),
+                    "positionIdx": int(data.get("positionIdx") or 2),
+                    "triggerPrice": str(data.get("takeProfit")),
+                    "qty": str(data.get("tpSize")),
+                    "leavesQty": str(data.get("tpSize")),
+                    "reduceOnly": True,
+                    "closeOnTrigger": True,
+                    "orderType": "Market",
+                }
+            )
         return {"retCode": 0, "retMsg": "OK", "result": {"orderId": oid}}
 
     def place_limit_order(self, payload):

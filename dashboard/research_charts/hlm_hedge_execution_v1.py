@@ -736,15 +736,30 @@ def process_p1hfg_tick(
                                 open_orders_before=open_before_tp,
                             )
                             tp_out["partial_tp_bind"] = bind_out
+                            persist_lifecycle(session_doc, lifecycle)
                             try:
+                                from .hlm_central_state_snapshot_v1 import apply_central_state_snapshot_dual_write
+
+                                apply_central_state_snapshot_dual_write(session_doc)
+                            except Exception:
+                                pass
+                            try:
+                                from types import SimpleNamespace
+
                                 from .hlm_live_rehedge_execution_v1 import process_automatic_rehedge_v1
 
+                                rh_accounting = accounting
+                                if long_qty > 0:
+                                    rh_accounting = SimpleNamespace(
+                                        long_qty=long_qty,
+                                        short_qty=short_qty if short_qty > 0 else accounting_short,
+                                    )
                                 rehedge_out = process_automatic_rehedge_v1(
                                     symbol=sym,
                                     live_setup_id=live_setup_id,
                                     session_doc=session_doc,
                                     preview=preview,
-                                    accounting=accounting,
+                                    accounting=rh_accounting,
                                     executor=executor,
                                     submit_rehedge_fn=submit_rehedge_fn,
                                     last_price=snap.last_price if snap else None,

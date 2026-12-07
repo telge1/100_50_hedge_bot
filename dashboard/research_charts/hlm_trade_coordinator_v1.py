@@ -440,6 +440,9 @@ def _assert_no_conflicting_pending(doc: dict[str, Any], *, action: str, action_i
     existing_id = str(existing.get("action_id"))
     if existing_id == action_id:
         return
+    if status == "acked" and str(existing.get("action") or "") != action:
+        # ACK-complete for another leg (e.g. partial TP) must not block parallel re-hedge preplace.
+        return
     if status == "unknown":
         raise HlmPendingIntentConflictError(f"unknown_pending_intent:{existing_id}")
     raise HlmPendingIntentConflictError(f"pending_intent_in_flight:{existing_id}")

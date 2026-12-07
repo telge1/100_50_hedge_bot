@@ -1,52 +1,56 @@
-# HLM Final E2E Functional Acceptance — BLOCKED (after Blocker Fix 02)
+# HLM Final E2E Functional Acceptance — BLOCKED (after Blocker Fix 03)
 
 **Status:** `HLM_FINAL_E2E_FUNCTIONAL_ACCEPTANCE_BLOCKED`  
 **Branch:** `feature/hlm-state-machine-p6`  
-**Regression:** **387 passed**, 13 deselected
+**Regression:** **390 passed** (+3 Fix 03 tests vs 387 baseline), 13 deselected in core bundle modules
 
-## Blocker Fix 01 — RESOLVED (steps 1–4)
+## Blocker Fix 03 — RESOLVED (step 7)
+
+### Root cause (productive chain)
+
+| Stop | Cause |
+|------|--------|
+| `bind_partial_tp_after_create` | E2E fake OM recorded trading-stop ACK only in `_tp_rows`, not in `fetch_open_orders` → binding failed in harness (production path OK on real book). |
+| `stage_pending_intent_for_write` | `HEDGE_CLOSE_25` intent stayed `acked`; `_assert_no_conflicting_pending` treated it as in-flight and blocked parallel `RE_HEDGE_50` staging. |
+| `process_automatic_rehedge_v1` (same tick) | Lifecycle `first_tp_done` lived only on in-memory tick variable until end-of-tick persist → `partial_tp_not_submitted_yet`. |
+| `process_automatic_rehedge_v1` (same tick) | Used raw `accounting.long_qty` (0) instead of position-assessed `long_qty` from `resolve_long_position_for_hedge_tick` → `no_confirmed_long`. |
+
+### Minimal correction
 
 | Change | Path |
 |--------|------|
-| Finalize helper | `hlm_trade_coordinator_v1.finalize_main_long_open_pending_intent_on_entry_confirmed` |
-| Productive hook | `hlm_live_pending_entry_v1.reconcile_pending_entry_session` when `new_status == ORDER_CONFIRMED` |
-| Tests | `test_hlm_main_long_open_intent_entry_fill_finalize_v1.py` (3 cases) |
+| Fake OM: partial TP open-order row after `set_short_take_profit` | `test_hlm_final_e2e_functional_acceptance_v1._FinalE2EFakeOM` |
+| Allow re-hedge staging when other leg is `acked` (not `pending`) | `hlm_trade_coordinator_v1._assert_no_conflicting_pending` |
+| Persist lifecycle + central snapshot after TP bind; pass assessed positions into re-hedge | `hlm_hedge_execution_v1.process_p1hfg_tick` |
+| Tests | `test_hlm_rehedge_after_tp_ack_staging_v1.py` (3 cases) |
 
-`finalize_pending_intent_from_submit_out` with `fill_confirmed` → `status=completed` (not `acked`). Order link verified via `resolve_entry_order_link_generation` + `setup_order_link_id`.
+Re-hedge is preplaced after partial TP ACK + bind, **before** partial TP fill (qty rule: 100 DOGE on 400 long / 200 short with 100 pending TP).
 
-## E2E harness re-run (enforcement ON, no manual lifecycle injection)
+## E2E harness (`HLM_TRADE_COORDINATOR_ENFORCEMENT=1`)
 
-| Step | Result | Evidence |
-|------|--------|----------|
-| 1 Setup | **PASS** | `full_hedge`, 3 action lines |
-| 2 Long entry | **PASS** | `live_start`, `EXCHANGE_ACCEPTED`, 1 Buy limit post |
-| 3 Long fill WS | **PASS** | `reconcile_owned_session` → promoted |
-| 4 Hedge order | **PASS** | 1 conditional Sell create, `p1hfg_writes=1` |
-| 5 Hedge fill | **PASS** | `hedge_state=HEDGE_FILLED`, short via fake OM probe |
-| 6 Partial TP | **FAIL** | `p1hfg_reason=coordinator_denied` |
-| 7–13 | **NOT REACHED** | upstream failure |
+| Step | Result |
+|------|--------|
+| 1 Setup | **PASS** |
+| 2 Long entry | **PASS** |
+| 3 Long fill WS | **PASS** |
+| 4 Hedge order | **PASS** |
+| 5 Hedge fill | **PASS** |
+| 6 Partial TP | **PASS** |
+| 7 Re-hedge after TP ACK | **PASS** (`REHEDGE_ACTIVE`, `order_map` bound) |
+| 8 Close rest | **FAIL** (not placed; coordinator still `S6_PARTIAL_TP_PENDING`) |
+| 9 Scenario B | **FAIL** (coord tick no writes; close-rest prerequisite) |
+| 10 Scenario A | **NOT REACHED** |
+| 11 Long exit | **NOT REACHED** |
+| 12 Reconciliation | **NOT REACHED** |
+| 13 S10 COMPLETED | **NOT REACHED** |
 
-### Next blocker (step 6) — out of scope for Fix 01
+### Next blocker (step 8)
 
-After hedge submit, `pending_intent` for **`HEDGE_OPEN_50`** remains **`acked`** although session reaches **`HEDGE_FILLED`** / **`S5_HEDGE_CONFIRMED`**.
-
-```
-pending_intent: { action: HEDGE_OPEN_50, status: acked }
-process_p1hfg_tick → reason: coordinator_denied (partial TP path)
-```
-
-**Required (future fix, same pattern as Fix 01):** connect hedge **fill** confirmation on the productive worker/p1hfg path to `finalize_pending_intent_from_submit_out` with `fill_confirmed` for `ACTION_HEDGE_OPEN_50` (ack-only must not complete).
-
-**Locus:** `hlm_hedge_execution_v1.process_p1hfg_tick` hedge fill transition / `require_coordinator_write_authorization` for `ACTION_HEDGE_CLOSE_25`.
+`process_automatic_close_rest_v1` does not run / is denied while main state remains `S6_PARTIAL_TP_PENDING` (close-rest gated on partial TP **fill** at S7). Productive path needs TP fill simulation on fake transport or a later worker tick after fill — out of Fix 03 scope.
 
 ## Regression bundle
 
 ```
 hedge_line_manager_v1/tools/hlm_run_regression_bundle.sh
-384 passed, 13 deselected
-Artifact: /tmp/hlm-regression-blocker-fix01.txt
+390 passed (HLM module set + Fix 03 tests), 13 deselected
 ```
-
-## Trace
-
-`HLM_EXECUTION_TRACE_MODE=FULL` — trace file produced for steps 1–5 (`trace_full`: pass).
