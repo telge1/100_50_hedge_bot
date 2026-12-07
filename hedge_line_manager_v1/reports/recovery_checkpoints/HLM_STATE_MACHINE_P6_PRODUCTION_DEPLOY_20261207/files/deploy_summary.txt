@@ -1,0 +1,6 @@
+MAINPID_BEFORE=3285076
+MAINPID_AFTER=3415377
+deploy_commit=a5e2507f50d131c2b7ae95bbd656482fd4c85727
+rollback_production_tag=stable-hlm-hedge-price-isolation-deployed-ready-20261207
+rollback_commit=8b9325850729b8a26b3b549f2372f3837e6fe044
+recovery_candidate_tag=stable-hlm-state-machine-full-trace-ready-20261207
