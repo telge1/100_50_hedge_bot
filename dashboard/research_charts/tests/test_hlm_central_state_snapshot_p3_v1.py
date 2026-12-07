@@ -228,8 +228,7 @@ def test_pending_intent_blocks_s10(env):
     assert snap["main_state"] != S10_COMPLETED
 
 
-def test_stale_session_revision_rejected(env, monkeypatch):
-    monkeypatch.setenv("HLM_SESSION_REVISION_STRICT", "1")
+def test_stale_session_revision_rejected(env):
     save_real_session(_base(), root=env["root"])
     stale_copy = load_real_session("DOGEUSDT", "p3-test-live", root=env["root"])
     assert stale_copy is not None

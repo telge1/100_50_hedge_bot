@@ -60,7 +60,7 @@ def sync_pending_entry_order_binding(
 
     from .hlm_instrument_precision_v1 import round_trade_price
     from .hlm_live_entry_amend_v1 import resolve_entry_open_order
-    from .hlm_live_real_store_v1 import save_real_session
+    from .hlm_live_real_store_v1 import persist_real_session_patch
     from .hlm_live_store_v1 import save_preview
 
     sym = symbol.upper()
@@ -127,7 +127,14 @@ def sync_pending_entry_order_binding(
             changed = True
 
     if changed:
-        save_real_session(doc)
+        persist_real_session_patch(
+            sym,
+            live_setup_id,
+            {
+                "order_map": doc.get("order_map"),
+                "entry_limit_price_exchange": doc.get("entry_limit_price_exchange"),
+            },
+        )
         if preview is not None and preview.get("symbol"):
             from .hlm_live_store_v1 import resolve_live_preview_dir
 
@@ -387,7 +394,7 @@ def reconcile_pending_entry_session(
 ) -> dict[str, Any]:
     """Read-only exchange poll; may persist session/preview when fill promotes session."""
     from .hlm_live_order_terminal_v1 import resolve_order_terminal, _norm_status
-    from .hlm_live_real_store_v1 import save_real_session
+    from .hlm_live_real_store_v1 import persist_real_session_patch
     from .hlm_live_store_v1 import save_preview
     from .hlm_exit_state_v1 import init_real_exit_state_from_preview
 
@@ -564,7 +571,7 @@ def reconcile_pending_entry_session(
     else:
         doc["pending_entry_session_active"] = pending_entry_session_active(doc)
 
-    save_real_session(doc)
+    persist_real_session_patch(sym, live_setup_id, doc)
     out["entry_submit_status"] = new_status
     out["real_session_active"] = bool(doc.get("real_session_active"))
     out["pending_entry_session_active"] = pending_entry_session_active(doc)

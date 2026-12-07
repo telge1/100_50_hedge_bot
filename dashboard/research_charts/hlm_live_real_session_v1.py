@@ -18,7 +18,7 @@ from .hlm_live_order_prepare_v1 import (
 from .hlm_live_p6_real_gate_v1 import real_execution_armed
 from .hlm_live_real_audit_v1 import append_audit_event
 from .hlm_live_real_execution_v1 import HlmLiveRealExecutor
-from .hlm_live_real_store_v1 import load_real_session, save_real_session
+from .hlm_live_real_store_v1 import load_real_session, persist_real_session_patch, save_real_session
 from .hlm_live_store_v1 import load_preview, save_preview
 from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF, run_deferred_submissions
 from .hlm_live_entry_submit_v1 import (
@@ -762,8 +762,12 @@ class HlmLiveRealSession:
                     out["timing"] = timing.to_dict()
                     return out
 
-                doc["entry_amend_inflight"] = True
-                save_real_session(doc, root=self.exec_root)
+                persist_real_session_patch(
+                    self.symbol,
+                    self.live_setup_id,
+                    {"entry_amend_inflight": True},
+                    root=self.exec_root,
+                )
                 self._audit(
                     "entry_limit_amend_begin",
                     order_id=pre.get("order_id"),

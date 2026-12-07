@@ -61,33 +61,62 @@ def load_real_session(symbol: str, live_setup_id: str, *, root: Path | None = No
     return _read_session_file(path)
 
 
-def _revision_strict_enforced() -> bool:
-    return os.environ.get("HLM_SESSION_REVISION_STRICT", "").strip() == "1"
-
-
-def _prepare_revision(doc: dict[str, Any], previous: dict[str, Any] | None) -> bool:
-    """Returns True when a stale in-memory revision was caught up (dual-write migration)."""
+def _prepare_revision(doc: dict[str, Any], previous: dict[str, Any] | None) -> None:
     prev_rev = int((previous or {}).get("state_revision") or 0)
     incoming = doc.get("state_revision")
-    stale_catch_up = False
     if incoming is not None:
         try:
             incoming_rev = int(incoming)
         except (TypeError, ValueError) as exc:
             raise HlmSessionRevisionStaleError("invalid state_revision on session doc") from exc
         if incoming_rev < prev_rev:
-            if _revision_strict_enforced():
-                raise HlmSessionRevisionStaleError(
-                    f"stale session revision {incoming_rev} < on_disk {prev_rev}"
-                )
-            doc["state_revision"] = prev_rev + 1
-            doc["hlm_session_revision_stale_catch_up"] = True
-            return True
+            raise HlmSessionRevisionStaleError(
+                f"stale session revision {incoming_rev} < on_disk {prev_rev}"
+            )
         if incoming_rev == prev_rev:
             doc["state_revision"] = prev_rev + 1
-        return stale_catch_up
+        return
     doc["state_revision"] = prev_rev + 1
-    return stale_catch_up
+
+
+def _merge_mapping_field(target: dict[str, Any], key: str, value: Any) -> None:
+    if not isinstance(value, dict):
+        target[key] = value
+        return
+    cur = target.get(key)
+    if isinstance(cur, dict):
+        merged = dict(cur)
+        merged.update(value)
+        target[key] = merged
+    else:
+        target[key] = dict(value)
+
+
+def merge_session_doc_patch(target: dict[str, Any], patch: dict[str, Any]) -> None:
+    """Apply in-memory session mutations onto the latest on-disk document (no full replace)."""
+    skip = frozenset({"state_revision", "updated_at", "data_source", "hlm_session_revision_stale_catch_up"})
+    for key, value in patch.items():
+        if key in skip:
+            continue
+        if key in ("order_map", "hedge_submit_pending_identity"):
+            _merge_mapping_field(target, key, value)
+        else:
+            target[key] = value
+
+
+def persist_real_session_patch(
+    symbol: str,
+    live_setup_id: str,
+    patch: dict[str, Any],
+    *,
+    root: Path | None = None,
+) -> dict[str, Any]:
+    """Serialized read-modify-write for competing production writers."""
+
+    def mutator(doc: dict[str, Any]) -> None:
+        merge_session_doc_patch(doc, patch)
+
+    return mutate_real_session(symbol, live_setup_id, mutator, root=root)
 
 
 def _atomic_write_json(path: Path, doc: dict[str, Any]) -> None:
@@ -109,7 +138,7 @@ def _save_real_session_locked(
     from .hlm_test_isolation_v1 import assert_hlm_state_write_allowed
 
     assert_hlm_state_write_allowed(path)
-    stale_catch_up = _prepare_revision(doc, previous if isinstance(previous, dict) else None)
+    _prepare_revision(doc, previous if isinstance(previous, dict) else None)
     try:
         from .hlm_central_state_snapshot_v1 import apply_central_state_snapshot_dual_write
 
@@ -129,7 +158,7 @@ def _save_real_session_locked(
             pre_write_updated_at=pre_write_updated_at,
             pre_write_revision=pre_write_revision,
             central_state_dual_write=dual_snap,
-            session_revision_stale_catch_up=stale_catch_up,
+            session_revision_stale_catch_up=False,
         )
     except Exception:
         pass

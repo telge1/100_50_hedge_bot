@@ -15,7 +15,12 @@ from .hlm_live_p6_real_gate_v1 import real_execution_armed
 from .hlm_live_real_audit_v1 import append_audit_event
 from .hlm_live_real_exit_sync_v1 import sync_dynamic_exits_to_real_exchange
 from .hlm_live_real_session_v1 import real_session_active
-from .hlm_live_real_store_v1 import load_real_session, save_real_session
+from .hlm_live_real_store_v1 import (
+    HlmSessionRevisionStaleError,
+    load_real_session,
+    persist_real_session_patch,
+    save_real_session,
+)
 from .hlm_setup_actions_v1 import HEDGE_CLOSE_25
 from .hlm_worker_engine_v1 import HlmWorkerEngine
 
@@ -95,9 +100,7 @@ def _exit_legs_from_session(symbol: str, live_setup_id: str) -> dict[str, Any]:
 
 
 def _persist_exit_legs(symbol: str, live_setup_id: str, legs: dict[str, Any]) -> None:
-    doc = load_real_session(symbol, live_setup_id) or {"symbol": symbol.upper(), "live_setup_id": live_setup_id}
-    doc["exit_legs"] = legs
-    save_real_session(doc)
+    persist_real_session_patch(symbol, live_setup_id, {"exit_legs": legs})
 
 
 def process_real_worker_tick(
@@ -374,15 +377,12 @@ def process_real_worker_tick(
                         "hedge_cancel_pending_count": hc.get("pending_count"),
                     },
                 )
-            disk_sess = load_real_session(sym, live_setup_id) or {}
-            disk_map = disk_sess.get("order_map") or {}
-            if disk_map:
-                sess_doc["order_map"] = {**(sess_doc.get("order_map") or {}), **disk_map}
-            if disk_sess.get("hedge_submit_pending_identity"):
-                sess_doc.setdefault("hedge_submit_pending_identity", {}).update(
-                    disk_sess.get("hedge_submit_pending_identity") or {}
-                )
-            save_real_session(sess_doc)
+            try:
+                persist_real_session_patch(sym, live_setup_id, sess_doc)
+            except HlmSessionRevisionStaleError as exc:
+                p1hfg_tick["execution_fault"] = type(exc).__name__
+                p1hfg_tick["message"] = str(exc)
+                p1hfg_tick["session_persist_blocked"] = True
             if not p1hfg_tick.get("execution_fault"):
                 from .hlm_worker_execution_fault_v1 import clear_worker_execution_fault
 
@@ -446,13 +446,24 @@ def process_real_worker_tick(
                 session_doc=sess_doc,
             )
             writes += int(initial_tp_completion.get("actual_exchange_writes") or 0)
-    doc = load_real_session(sym, live_setup_id) or {"symbol": sym, "live_setup_id": live_setup_id}
-    doc["hedge_close_25_fill_confirmed"] = close_25
-    doc["worker_last_tick"] = results[-1] if results else doc.get("worker_last_tick")
+    tail_patch: dict[str, Any] = {
+        "hedge_close_25_fill_confirmed": close_25,
+        "worker_last_tick": results[-1] if results else None,
+    }
     if initial_tp_completion and initial_tp_completion.get("setup_completed"):
-        doc["setup_completed"] = True
-        doc["deferred_disabled"] = True
-    save_real_session(doc)
+        tail_patch["setup_completed"] = True
+        tail_patch["deferred_disabled"] = True
+    try:
+        persist_real_session_patch(sym, live_setup_id, tail_patch)
+    except HlmSessionRevisionStaleError as exc:
+        return {
+            "ok": False,
+            "execution_fault": type(exc).__name__,
+            "message": str(exc),
+            "session_persist_blocked": True,
+            "actual_exchange_writes": writes,
+            "worker_results": results,
+        }
     ws_position_authority = None
     for row in reversed(results):
         pa = row.get("position_authority")

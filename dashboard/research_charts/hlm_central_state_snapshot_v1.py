@@ -27,7 +27,14 @@ from .hlm_hedge_lifecycle_v1 import (
 )
 from .hlm_hedge_targets_v1 import initial_hedge_qty
 from .hlm_live_pending_entry_v1 import pending_entry_session_active
-from .hlm_position_authority_v1 import CONFIRMED_ACTIVE, CONFIRMED_FLAT
+from .hlm_position_authority_v1 import (
+    CONFIRMED_ACTIVE,
+    CONFIRMED_FLAT,
+    CONFLICTING,
+    READ_FAILED,
+    STALE,
+    UNKNOWN,
+)
 
 SCHEMA_VERSION = "p3_central_snapshot_v1"
 
@@ -65,6 +72,11 @@ PENDING_INTENT_SCHEMA = "p3_pending_intent_v1"
 TERMINAL_PENDING_INTENT_STATUSES = frozenset({"completed", "discarded", "cleared"})
 
 _ENTRY_ACK_ONLY = frozenset({"EXCHANGE_ACCEPTED", "SUBMIT_PENDING", "UNKNOWN_RECONCILIATION_REQUIRED"})
+_TERMINAL_OPEN_ORDER_STATUSES = frozenset({"filled", "cancelled", "rejected", "deactivated"})
+_NON_TERMINAL_LIFECYCLE_UNKNOWN = frozenset(
+    {"HEDGE_UNKNOWN", "TP_UNKNOWN", "CLOSE_REST_UNKNOWN", "REHEDGE_UNKNOWN"}
+)
+
 _ENTRY_TERMINAL = frozenset(
     {
         "ORDER_CONFIRMED",
@@ -87,25 +99,46 @@ def _dec(val: Any) -> Decimal:
     return d
 
 
-def _position_qtys(session_doc: dict[str, Any] | None) -> tuple[Decimal, Decimal, str | None, str | None]:
+def _position_authority_bundle(session_doc: dict[str, Any] | None) -> dict[str, Any]:
     doc = session_doc or {}
-    pa = doc.get("position_authority") if isinstance(doc.get("position_authority"), dict) else {}
+    pa = doc.get("position_authority")
+    return pa if isinstance(pa, dict) else {}
+
+
+def _position_qtys(session_doc: dict[str, Any] | None) -> tuple[Decimal, Decimal, str | None, str | None, bool]:
+    doc = session_doc or {}
+    pa = _position_authority_bundle(doc)
     long_state = pa.get("long_state")
     short_state = pa.get("short_state")
-    long_q = _dec(pa.get("observed_rest_long_qty") if pa.get("observed_rest_long_qty") is not None else pa.get("long_qty"))
-    short_q = _dec(pa.get("observed_rest_short_qty") if pa.get("observed_rest_short_qty") is not None else pa.get("short_qty"))
-    if long_q == 0 and short_q == 0 and not pa:
+    long_known = pa.get("observed_rest_long_qty") is not None or pa.get("long_qty") is not None
+    short_known = pa.get("observed_rest_short_qty") is not None or pa.get("short_qty") is not None
+    long_q = _dec(pa.get("observed_rest_long_qty") if long_known else None)
+    short_q = _dec(pa.get("observed_rest_short_qty") if short_known else None)
+    qty_known = long_known and short_known
+    if not qty_known:
         acct = doc.get("accounting") if isinstance(doc.get("accounting"), dict) else {}
-        long_q = _dec(acct.get("long_qty"))
-        short_q = _dec(acct.get("short_qty"))
-    return long_q, short_q, long_state, short_state
+        if not long_known and acct.get("long_qty") is not None:
+            long_q = _dec(acct.get("long_qty"))
+            long_known = True
+        if not short_known and acct.get("short_qty") is not None:
+            short_q = _dec(acct.get("short_qty"))
+            short_known = True
+        qty_known = long_known and short_known
+    return long_q, short_q, long_state, short_state, qty_known
+
+
+def _leg_state_confirmed_flat(state: Any) -> bool:
+    return str(state or "") == CONFIRMED_FLAT
+
+
+def _leg_state_blocks_flat(state: Any) -> bool:
+    return str(state or "") in (UNKNOWN, READ_FAILED, STALE, CONFLICTING)
 
 
 def _long_confirmed_active(session_doc: dict[str, Any]) -> bool:
-    _, _, long_state, _ = _position_qtys(session_doc)
+    long_q, _, long_state, ls, _ = _position_qtys(session_doc)
     if long_state == CONFIRMED_ACTIVE:
         return True
-    long_q, _, ls, _ = _position_qtys(session_doc)
     if ls in (None, "") and long_q > 0:
         return True
     if str(session_doc.get("entry_submit_status") or "") == "ORDER_CONFIRMED" and long_q > 0:
@@ -126,20 +159,24 @@ def partial_tp_ack_without_fill(*, session_doc: dict[str, Any], lifecycle: dict[
 
 
 def classify_flat_evidence(session_doc: dict[str, Any]) -> dict[str, Any]:
-    long_q, short_q, long_state, short_state = _position_qtys(session_doc)
+    pa = _position_authority_bundle(session_doc)
+    long_q, short_q, long_state, short_state, qty_known = _position_qtys(session_doc)
     out: dict[str, Any] = {
-        "long_qty": format(long_q, "f"),
-        "short_qty": format(short_q, "f"),
+        "long_qty": format(long_q, "f") if qty_known or pa else None,
+        "short_qty": format(short_q, "f") if qty_known or pa else None,
         "long_state": long_state,
         "short_state": short_state,
+        "position_authority_present": bool(pa),
+        "qty_known": qty_known,
     }
-    long_flat = long_state == CONFIRMED_FLAT or (long_state in (None, "") and long_q == 0 and session_doc.get("real_session_active"))
-    short_flat = short_state == CONFIRMED_FLAT or (short_state in (None, "") and short_q == 0)
-    if long_flat and long_q == 0:
+    if _leg_state_blocks_flat(long_state) or _leg_state_blocks_flat(short_state):
+        out["authority_blocks_flat"] = True
+        return out
+    if _leg_state_confirmed_flat(long_state) and long_q == 0:
         out["long_confirmed_flat"] = True
-    if short_flat and short_q == 0:
+    if _leg_state_confirmed_flat(short_state) and short_q == 0:
         out["short_confirmed_flat"] = True
-    if out.get("long_confirmed_flat") and out.get("short_confirmed_flat") and long_q == 0 and short_q == 0:
+    if out.get("long_confirmed_flat") and out.get("short_confirmed_flat"):
         out["all_positions_confirmed_flat"] = True
     return out
 
@@ -152,18 +189,44 @@ def _unresolved_pending_intent(session_doc: dict[str, Any]) -> bool:
     return status not in TERMINAL_PENDING_INTENT_STATUSES
 
 
-def _relevant_orders_terminal(session_doc: dict[str, Any], lifecycle: dict[str, Any]) -> bool:
-    hedge_state = str(lifecycle.get("hedge_state") or "")
-    if hedge_state and hedge_state not in TERMINAL_HEDGE and session_doc.get("real_session_active"):
-        if hedge_state not in (None, "HEDGE_PREPARED"):
+def _order_status_terminal(raw: Any) -> bool:
+    status = str(raw or "").lower()
+    if not status:
+        return False
+    return status in _TERMINAL_OPEN_ORDER_STATUSES
+
+
+def _open_orders_book_confirmed(session_doc: dict[str, Any], open_orders: list[dict[str, Any]] | None) -> bool:
+    if open_orders is None:
+        return False
+    if not session_doc.get("open_orders_snapshot_ok", True):
+        return False
+    for row in open_orders:
+        status = str(row.get("orderStatus") or row.get("status") or "").lower()
+        if not status:
             return False
-    tp_state = str(lifecycle.get("tp_state") or "")
-    if tp_state and tp_state not in TERMINAL_TP:
-        return False
-    cr = str(lifecycle.get("close_rest_state") or "")
-    if cr and cr not in TERMINAL_CLOSE_REST:
-        return False
+        if status not in _TERMINAL_OPEN_ORDER_STATUSES:
+            return False
+    return True
+
+
+def _relevant_orders_terminal(session_doc: dict[str, Any], lifecycle: dict[str, Any]) -> bool:
+    for state_key, terminal in (
+        ("hedge_state", TERMINAL_HEDGE),
+        ("tp_state", TERMINAL_TP),
+        ("close_rest_state", TERMINAL_CLOSE_REST),
+    ):
+        st = str(lifecycle.get(state_key) or "")
+        if st in _NON_TERMINAL_LIFECYCLE_UNKNOWN:
+            return False
+        if st and st not in terminal and session_doc.get("real_session_active"):
+            if state_key == "hedge_state" and st in (None, "HEDGE_PREPARED"):
+                continue
+            if st not in (None, "HEDGE_PREPARED"):
+                return False
     rh = str(lifecycle.get("rehedge_state") or "")
+    if rh in _NON_TERMINAL_LIFECYCLE_UNKNOWN:
+        return False
     if rh in (REHEDGE_SUBMITTING, REHEDGE_ACTIVE, "REHEDGE_QTY_AMEND_SUBMITTING"):
         return False
     entry_status = str(session_doc.get("entry_submit_status") or "")
@@ -171,6 +234,53 @@ def _relevant_orders_terminal(session_doc: dict[str, Any], lifecycle: dict[str, 
         if entry_status in _ENTRY_ACK_ONLY:
             return False
     return True
+
+
+def _completed_trade_lifecycle(session_doc: dict[str, Any], lifecycle: dict[str, Any]) -> bool:
+    if session_doc.get("setup_completed"):
+        return True
+    if lifecycle.get("close_rest_done") and str(lifecycle.get("close_rest_state") or "") in (
+        CLOSE_REST_FILLED,
+        "CLOSE_REST_REJECTED",
+        "CLOSE_REST_TRIGGER_ALREADY_CROSSED",
+    ):
+        return True
+    if str(session_doc.get("hlm_main_state") or "") == S10_COMPLETED:
+        return True
+    return False
+
+
+def evaluate_s10_completed_eligibility(
+    session_doc: dict[str, Any],
+    lifecycle: dict[str, Any],
+    *,
+    flat: dict[str, Any] | None = None,
+    open_orders: list[dict[str, Any]] | None = None,
+) -> tuple[bool, list[str]]:
+    flat = flat or classify_flat_evidence(session_doc)
+    blocked: list[str] = []
+    pa = _position_authority_bundle(session_doc)
+    if not pa:
+        blocked.append("position_authority_missing")
+    if not flat.get("qty_known"):
+        blocked.append("position_qty_unknown")
+    if flat.get("authority_blocks_flat"):
+        blocked.append("position_authority_not_valid_for_flat")
+    if not flat.get("long_confirmed_flat"):
+        blocked.append("long_not_confirmed_flat")
+    if not flat.get("short_confirmed_flat"):
+        blocked.append("short_not_confirmed_flat")
+    if not flat.get("all_positions_confirmed_flat"):
+        blocked.append("not_all_positions_confirmed_flat")
+    if _unresolved_pending_intent(session_doc):
+        blocked.append("unresolved_pending_intent")
+    if not _relevant_orders_terminal(session_doc, lifecycle):
+        blocked.append("non_terminal_lifecycle_orders")
+    if not _open_orders_book_confirmed(session_doc, open_orders):
+        blocked.append("open_orders_book_not_confirmed")
+    if not _completed_trade_lifecycle(session_doc, lifecycle):
+        blocked.append("trade_lifecycle_not_completed")
+    return (not blocked, blocked)
 
 
 def _exit_reconciliation_active(session_doc: dict[str, Any], flat: dict[str, Any]) -> bool:
@@ -186,7 +296,7 @@ def _exit_reconciliation_active(session_doc: dict[str, Any], flat: dict[str, Any
             live_setup_id=str(session_doc.get("live_setup_id") or ""),
             trade_generation=session_doc.get("trade_generation"),
         )
-        if ev and (ev.get("full_exit_confirmed") or ev.get("latest_observation_timestamp")):
+        if ev and ev.get("full_exit_confirmed"):
             if not flat.get("all_positions_confirmed_flat"):
                 return True
     except Exception:
@@ -288,11 +398,34 @@ def derive_hlm_main_state(
     doc = session_doc or {}
     lifecycle = merge_lifecycle(doc)
     flat = classify_flat_evidence(doc)
-    long_q = _dec(flat.get("long_qty"))
-    short_q = _dec(flat.get("short_qty"))
+    long_q = _dec(flat.get("long_qty") or "0")
+    short_q = _dec(flat.get("short_qty") or "0")
     reasons: list[str] = []
     real_active = bool(doc.get("real_session_active"))
     pending_entry = pending_entry_session_active(doc)
+
+    s10_ok, s10_blocked = evaluate_s10_completed_eligibility(
+        doc, lifecycle, flat=flat, open_orders=open_orders
+    )
+    if s10_ok:
+        reasons.append("s10_eligibility_confirmed")
+        return {"main_state": S10_COMPLETED, "flat": flat, "reasons": reasons}
+
+    retained_completed = (
+        not real_active
+        and not pending_entry
+        and (
+            str(doc.get("hlm_main_state") or "") == S10_COMPLETED
+            or doc.get("setup_completed")
+        )
+        and flat.get("long_confirmed_flat")
+        and flat.get("short_confirmed_flat")
+        and _completed_trade_lifecycle(doc, lifecycle)
+    )
+    if retained_completed:
+        reasons.append("completed_trade_retained_until_operator_reset")
+        reasons.extend(f"s10_blocked:{r}" for r in s10_blocked)
+        return {"main_state": S10_COMPLETED, "flat": flat, "reasons": reasons}
 
     if not real_active and not pending_entry:
         reasons.append("no_real_or_pending_entry_session")
@@ -302,32 +435,13 @@ def derive_hlm_main_state(
         reasons.append("pending_entry_prepared")
         return {"main_state": S1_PREPARED, "flat": flat, "reasons": reasons}
 
-    s10_blocked_reasons: list[str] = []
-    if _unresolved_pending_intent(doc):
-        s10_blocked_reasons.append("unresolved_pending_intent")
-    if not _relevant_orders_terminal(doc, lifecycle):
-        s10_blocked_reasons.append("non_terminal_orders")
-    if open_orders:
-        for row in open_orders:
-            status = str(row.get("orderStatus") or row.get("status") or "").lower()
-            if status and status not in ("filled", "cancelled", "rejected", "deactivated"):
-                s10_blocked_reasons.append("open_orders_snapshot_non_terminal")
-                break
-
     exit_active = _exit_reconciliation_active(doc, flat)
     if exit_active:
-        all_flat = bool(flat.get("all_positions_confirmed_flat"))
-        if all_flat and not s10_blocked_reasons:
-            reasons.append("exit_reconcile_complete_all_flat")
-            return {"main_state": S10_COMPLETED, "flat": flat, "reasons": reasons}
         reasons.append("exit_reconciliation_active")
         if long_q == 0 and short_q > 0:
             reasons.append("long_flat_short_open_not_s10")
+        reasons.extend(f"s10_blocked:{r}" for r in s10_blocked)
         return {"main_state": S9_EXIT_RECONCILIATION, "flat": flat, "reasons": reasons}
-
-    if flat.get("all_positions_confirmed_flat") and not s10_blocked_reasons:
-        reasons.append("all_positions_confirmed_flat")
-        return {"main_state": S10_COMPLETED, "flat": flat, "reasons": reasons}
 
     if long_q == 0 and short_q > 0:
         reasons.append("long_zero_short_positive_never_s10")
@@ -400,7 +514,7 @@ def derive_legacy_main_state_hint(session_doc: dict[str, Any] | None) -> str:
     if not doc.get("real_session_active"):
         return S0_IDLE if not pending_entry_session_active(doc) else S1_PREPARED
     lifecycle = merge_lifecycle(doc)
-    long_q, short_q, _, _ = _position_qtys(doc)
+    long_q, short_q, _, _, _ = _position_qtys(doc)
     if long_q == 0 and short_q == 0 and lifecycle.get("close_rest_done"):
         return S10_COMPLETED
     if long_q == 0 and short_q > 0:
