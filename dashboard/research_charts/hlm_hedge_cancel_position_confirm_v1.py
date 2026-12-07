@@ -134,8 +134,6 @@ def exchange_corroborates_long_flat_for_hedge_cancel(
     Belastbare Long-Flat-Bestätigung für Cancel (getrennt von ENTRY_POSITION_FLAT_RECONCILED).
     Requires REST long=0, authoritative long-exit evidence, and no conflicting position reads.
     """
-    if str(session_doc.get("entry_terminal_outcome") or "") == "position_flat_externally":
-        return True, "entry_terminal_position_flat_externally"
     if not rest_norm_ok or rest_long is None or rest_long > 0 or accounting_long > 0:
         return False, "positions_not_confirmed_flat"
     if ws_long is not None and ws_long > 0:

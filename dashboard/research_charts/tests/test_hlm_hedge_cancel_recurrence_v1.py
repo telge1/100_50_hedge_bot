@@ -23,8 +23,15 @@ from research_charts.hlm_authoritative_long_exit_evidence_v1 import persist_auth
 from research_charts.hlm_test_isolation_v1 import apply_hlm_test_isolation
 
 
-def _stamp_full_long_exit(session: dict, preview: dict) -> None:
-    qty = Decimal(str(preview["strategy"]["planned_long_qty"]))
+def _stamp_full_long_exit(session: dict, preview: dict, *, entry_qty: str | None = None) -> None:
+    qty = Decimal(entry_qty or str(preview["strategy"]["planned_long_qty"]))
+    gen = int(session.get("entry_order_link_generation") or 1)
+    session["authoritative_entry_fill_evidence"] = {
+        "exec_time_ms": 1_700_000_000_000,
+        "generation": gen,
+        "cum_exec_qty": format(qty, "f"),
+        "via": "test",
+    }
     persist_authoritative_long_exit_evidence(
         session,
         preview=preview,

@@ -65,7 +65,11 @@ def _session(*, setup: str = "hlm-dogeusdt-t", gen: int = 1) -> dict:
         "live_setup_id": f"{setup}-live",
         "entry_submit_status": "ORDER_CONFIRMED",
         "entry_order_link_generation": gen,
-        "authoritative_entry_fill_evidence": {"exec_time_ms": 1_700_000_000_000, "generation": gen},
+        "authoritative_entry_fill_evidence": {
+            "exec_time_ms": 1_700_000_000_000,
+            "generation": gen,
+            "cum_exec_qty": "500",
+        },
         "order_map": {"hedge-50": {"order_id": "h1", "order_link_id": link}},
         "hedge_lifecycle_p1hfg": {"hedge_state": "HEDGE_PENDING_TRIGGER", "hedge_order_id": "h1"},
     }
@@ -82,7 +86,7 @@ def _sell_raw(*, qty: str, pidx: int = 1, link: str = "", exec_id: str = "e1") -
         exec_type="Trade",
         exec_qty=Decimal(qty),
         exec_price=Decimal("0.05"),
-        exec_time="1700000001000",
+        exec_time="1700000100000",
         seq=1,
         position_idx=pidx,
         fee=None,
@@ -147,6 +151,20 @@ def test_d_stale_generation_exit_ignored(env):
     )
     assert not ok
     assert reason == "hedge_cancel_blocked_no_authoritative_long_exit"
+
+
+def test_missing_position_idx_without_link_rejected(env):
+    setup = "hlm-dogeusdt-t"
+    preview = _preview()
+    session = _session(setup=setup)
+    v = match_execution_for_long_exit(
+        _sell_raw(qty="500", pidx=0, link="", exec_id="anon"),
+        symbol="DOGEUSDT",
+        live_setup_id=f"{setup}-live",
+        session_doc=session,
+        preview=preview,
+    )
+    assert not v.get("matched")
 
 
 def test_e_hedge_sell_idx2_not_long_exit(env):

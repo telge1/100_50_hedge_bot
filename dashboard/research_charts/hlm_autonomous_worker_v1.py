@@ -146,10 +146,6 @@ def _on_ws_message(msg: dict[str, Any]) -> None:
     from .hlm_fast_execution_v1 import ingest_ws_message as _ingest_ws_message
 
     ws_events = _ingest_ws_message(msg, seen_exec_ids=_SEEN_EXEC_IDS)
-    if sessions:
-        from .hlm_authoritative_long_exit_evidence_v1 import record_long_exit_from_ws_events
-
-        record_long_exit_from_ws_events(ws_events, sessions)
     if not sessions:
         save_worker_status(
             {
@@ -165,6 +161,14 @@ def _on_ws_message(msg: dict[str, Any]) -> None:
         ws_recv_monotonic=recv_mono,
         pre_parsed_events=ws_events,
     )
+    if sessions:
+        from .hlm_authoritative_long_exit_evidence_v1 import (
+            flush_authoritative_evidence_sessions,
+            record_long_exit_from_ws_events,
+        )
+
+        record_long_exit_from_ws_events(ws_events, sessions)
+        flush_authoritative_evidence_sessions(sessions)
     for hint in wakes:
         if hint.get("verdict", {}).get("quarantine"):
             _QUARANTINE.append({**hint, "ts": utc_now()})
@@ -595,8 +599,29 @@ def autonomous_worker_status_snapshot() -> dict[str, Any]:
 
 # test hooks
 def inject_ws_message_for_tests(msg: dict[str, Any]) -> list[dict[str, Any]]:
+    from .hlm_fast_execution_v1 import ingest_ws_message as _ingest_ws_message
+
     sessions = list(iter_owned_real_sessions())
-    return analyze_ws_message_for_sessions(msg, sessions, seen_exec_ids=_SEEN_EXEC_IDS)
+    ws_events = _ingest_ws_message(msg, seen_exec_ids=_SEEN_EXEC_IDS)
+    wakes = analyze_ws_message_for_sessions(
+        msg,
+        sessions,
+        seen_exec_ids=_SEEN_EXEC_IDS,
+        pre_parsed_events=ws_events,
+    )
+    if sessions:
+        from .hlm_authoritative_long_exit_evidence_v1 import (
+            flush_authoritative_evidence_sessions,
+            record_long_exit_from_ws_events,
+        )
+
+        record_long_exit_from_ws_events(ws_events, sessions)
+        flush_authoritative_evidence_sessions(sessions)
+    return wakes
+
+
+def reset_seen_exec_ids_for_tests() -> None:
+    _SEEN_EXEC_IDS.clear()
 
 
 def drain_wake_queue_for_tests() -> list[tuple[str, str, dict[str, Any]]]:
