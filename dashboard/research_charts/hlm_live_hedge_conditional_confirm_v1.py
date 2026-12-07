@@ -113,6 +113,7 @@ def _row_matches_hedge_conditional(
         idx = int(row.get("positionIdx") or 0)
     except (TypeError, ValueError):
         idx = 0
+    reduce_only = row.get("reduceOnly") in (True, "true", "True", 1)
     row_sym = str(row.get("symbol") or sym).upper()
     trig = _rounded_trigger(sym, row)
     qty_ok = True
@@ -130,9 +131,15 @@ def _row_matches_hedge_conditional(
     trigger_by = str(row.get("triggerBy") or "").strip() or "LastPrice"
     cancelled = st in TERMINAL_STATUSES and st not in ("filled",)
     conditional_live = st in CONDITIONAL_LIVE_STATUSES and not cancelled
+    if side == "sell":
+        side_ok = idx == 2
+    elif side == "buy":
+        side_ok = idx == 2 and reduce_only
+    else:
+        side_ok = False
     return {
         "symbol_ok": row_sym == sym,
-        "side_ok": side == "sell",
+        "side_ok": side_ok,
         "position_idx_ok": idx == 2,
         "trigger_ok": trig is not None and trig == want_trigger,
         "qty_ok": qty_ok,

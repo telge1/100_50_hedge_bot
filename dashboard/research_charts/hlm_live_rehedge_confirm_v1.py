@@ -6,7 +6,7 @@ import time
 from decimal import Decimal
 from typing import Any
 
-from .hlm_instrument_precision_v1 import round_qty
+from .hlm_hedge_targets_v1 import round_qty
 from .hlm_live_exchange_snapshot_v1 import qty_step
 
 

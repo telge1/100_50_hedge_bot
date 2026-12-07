@@ -79,6 +79,34 @@ def test_conditional_confirm_untriggered_is_success():
     assert out.get("order_id") == row["orderId"]
 
 
+def test_close_rest_buy_stop_confirms_on_open_book():
+    row = {
+        "orderId": "cr-buy-1",
+        "orderLinkId": "h:test:cr",
+        "symbol": "DOGEUSDT",
+        "side": "Buy",
+        "positionIdx": 2,
+        "orderStatus": "Untriggered",
+        "triggerPrice": "0.05550",
+        "triggerBy": "LastPrice",
+        "qty": "100",
+        "leavesQty": "100",
+        "reduceOnly": True,
+        "orderType": "Market",
+    }
+    om = _OmStop([row])
+    out = confirm_hedge_stop_market_create(
+        om,
+        symbol="DOGEUSDT",
+        order_id=row["orderId"],
+        order_link_id=row["orderLinkId"],
+        expected_trigger="0.05550",
+        expected_qty="100",
+        timeout=0.2,
+    )
+    assert out.get("conditional_confirmed") is True
+
+
 def test_bind_chart_line_requires_confirmed_create():
     session: dict = {"order_map": {}, "entry_order_link_generation": 3}
     preview = {

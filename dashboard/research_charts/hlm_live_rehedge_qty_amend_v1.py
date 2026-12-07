@@ -85,6 +85,8 @@ def process_rehedge_qty_amend_v1(
         return out
 
     want_qty = plan["qty"]
+    if force_after_close_rest and plan.get("target") is not None:
+        want_qty = Decimal(str(plan["target"]))
     cur_qty = Decimal(str(mapped.get("rehedge_qty") or lifecycle.get("rehedge_submitted_qty") or "0"))
     if cur_qty == want_qty and not force_after_close_rest:
         out["reason"] = "rehedge_qty_already_target"
