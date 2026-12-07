@@ -22,7 +22,21 @@ from research_charts.hlm_hedge_trigger_ladder_v1 import (
 )
 from research_charts.hlm_live_readiness_v1 import compute_preview_blockers
 from research_charts.hlm_order_ownership_v1 import compact_order_link_id
+from research_charts.hlm_authoritative_long_exit_evidence_v1 import persist_authoritative_long_exit_evidence
 from research_charts.hlm_test_isolation_v1 import apply_hlm_test_isolation
+
+
+def _stamp_full_long_exit(session: dict, preview: dict) -> None:
+    qty = Decimal(str(preview["strategy"]["planned_long_qty"]))
+    persist_authoritative_long_exit_evidence(
+        session,
+        preview=preview,
+        cum_exit_qty=qty,
+        entry_qty=qty,
+        exec_ids=["test-long-exit"],
+        last_exec_time_ms=9_000_000_000_000,
+        via="test",
+    )
 
 
 @pytest.fixture
@@ -106,6 +120,7 @@ def test_g26_stale_zero_long_blocks_hedge_cancel(env, monkeypatch):
 
 def test_confirmed_long_flat_still_cancels(env):
     setup = "hlm-dogeusdt-t"
+    preview = _preview()
     link = compact_order_link_id(setup, "hedge-open-50", generation=1)
     session = {
         "live_setup_id": f"{setup}-live",
@@ -114,6 +129,7 @@ def test_confirmed_long_flat_still_cancels(env):
         "order_map": {"hedge-50": {"order_id": "oid-h", "order_link_id": link}},
         "hedge_lifecycle_p1hfg": {"hedge_state": "HEDGE_PENDING_TRIGGER", "hedge_order_id": "oid-h"},
     }
+    _stamp_full_long_exit(session, preview)
     open_orders = [{"orderId": "oid-h", "orderLinkId": link, "orderStatus": "Untriggered", "side": "Sell"}]
     ex = MagicMock()
     ex.reconcile_positions.return_value = {
@@ -130,7 +146,7 @@ def test_confirmed_long_flat_still_cancels(env):
         symbol="DOGEUSDT",
         live_setup_id=f"{setup}-live",
         setup_id=setup,
-        preview=_preview(),
+        preview=preview,
         session_doc=session,
         accounting=MagicMock(long_qty=Decimal("0"), short_qty=Decimal("0")),
         executor=ex,

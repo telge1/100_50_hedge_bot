@@ -18,7 +18,21 @@ from research_charts.hlm_live_flat_position_reconcile_v1 import (
 )
 from research_charts.hlm_live_real_audit_v1 import audit_log_path
 from research_charts.hlm_order_ownership_v1 import compact_order_link_id
+from research_charts.hlm_authoritative_long_exit_evidence_v1 import persist_authoritative_long_exit_evidence
 from research_charts.hlm_test_isolation_v1 import apply_hlm_test_isolation
+
+
+def _stamp_full_long_exit(session: dict, preview: dict) -> None:
+    qty = Decimal(str(preview["strategy"]["planned_long_qty"]))
+    persist_authoritative_long_exit_evidence(
+        session,
+        preview=preview,
+        cum_exit_qty=qty,
+        entry_qty=qty,
+        exec_ids=["test-long-exit"],
+        last_exec_time_ms=9_000_000_000_000,
+        via="test",
+    )
 
 
 @pytest.fixture
@@ -85,7 +99,10 @@ def _positions_flat_bundle():
 
 def test_a_g29_regression_blocks_cancel_with_audit(env):
     setup = "hlm-dogeusdt-baee881d"
+    preview = _preview(setup=setup)
     session = _session_after_fill(setup=setup)
+    link = session["order_map"]["hedge-50"]["order_link_id"]
+    hedge_open = [{"orderId": "hedge-oid-1", "orderLinkId": link, "orderStatus": "Untriggered", "side": "Sell"}]
     ex = MagicMock()
     ex.reconcile_positions.return_value = _positions_flat_bundle()
     ex.cancel_setup_order = MagicMock()
@@ -93,11 +110,11 @@ def test_a_g29_regression_blocks_cancel_with_audit(env):
         symbol="DOGEUSDT",
         live_setup_id=f"{setup}-live",
         setup_id=setup,
-        preview=_preview(setup=setup),
+        preview=preview,
         session_doc=session,
         accounting=MagicMock(long_qty=Decimal("0"), short_qty=Decimal("0")),
         executor=ex,
-        open_orders=[],
+        open_orders=hedge_open,
         open_orders_snapshot_ok=True,
         worker_run_reason="background_periodic",
     )
@@ -113,7 +130,9 @@ def test_a_g29_regression_blocks_cancel_with_audit(env):
 def test_b_true_long_exit_cancel_then_flat_reconcile(env, monkeypatch):
     setup = "hlm-dogeusdt-baee881d"
     sid = f"{setup}-live"
+    preview = _preview(setup=setup)
     session = _session_after_fill(setup=setup)
+    _stamp_full_long_exit(session, preview)
     link = session["order_map"]["hedge-50"]["order_link_id"]
     hedge_open = [{"orderId": "hedge-oid-1", "orderLinkId": link, "orderStatus": "Untriggered", "side": "Sell"}]
     ex = MagicMock()
@@ -129,7 +148,7 @@ def test_b_true_long_exit_cancel_then_flat_reconcile(env, monkeypatch):
         symbol="DOGEUSDT",
         live_setup_id=sid,
         setup_id=setup,
-        preview=_preview(setup=setup),
+        preview=preview,
         session_doc=session,
         accounting=MagicMock(long_qty=Decimal("0"), short_qty=Decimal("0")),
         executor=ex,

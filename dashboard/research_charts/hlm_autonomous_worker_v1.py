@@ -143,6 +143,13 @@ def _on_ws_message(msg: dict[str, Any]) -> None:
     _WS_CONNECTED = True
     enqueue_ws_message(msg)
     sessions = list(iter_owned_real_sessions())
+    from .hlm_fast_execution_v1 import ingest_ws_message as _ingest_ws_message
+
+    ws_events = _ingest_ws_message(msg, seen_exec_ids=_SEEN_EXEC_IDS)
+    if sessions:
+        from .hlm_authoritative_long_exit_evidence_v1 import record_long_exit_from_ws_events
+
+        record_long_exit_from_ws_events(ws_events, sessions)
     if not sessions:
         save_worker_status(
             {
@@ -156,6 +163,7 @@ def _on_ws_message(msg: dict[str, Any]) -> None:
         sessions,
         seen_exec_ids=_SEEN_EXEC_IDS,
         ws_recv_monotonic=recv_mono,
+        pre_parsed_events=ws_events,
     )
     for hint in wakes:
         if hint.get("verdict", {}).get("quarantine"):

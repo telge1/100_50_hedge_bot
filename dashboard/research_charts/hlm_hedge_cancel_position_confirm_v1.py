@@ -123,43 +123,35 @@ def exchange_corroborates_long_flat_for_hedge_cancel(
     *,
     session_doc: dict[str, Any],
     preview: dict[str, Any] | None,
-    live_setup_id: str,
-    setup_id: str,
+    symbol: str,
     accounting_long: Decimal,
     ws_long: Decimal | None,
     rest_long: Decimal | None,
     rest_norm_ok: bool,
-    open_orders: list[dict[str, Any]] | None,
-    open_orders_snapshot_ok: bool,
+    executor: Any | None = None,
 ) -> tuple[bool, str | None]:
     """
     Belastbare Long-Flat-Bestätigung für Cancel (getrennt von ENTRY_POSITION_FLAT_RECONCILED).
-    Ein einzelner REST-Zero nach Fill genügt nicht ohne zweite Quelle (WS-Probe oder Orderbuch-Muster).
+    Requires REST long=0, authoritative long-exit evidence, and no conflicting position reads.
     """
     if str(session_doc.get("entry_terminal_outcome") or "") == "position_flat_externally":
         return True, "entry_terminal_position_flat_externally"
     if not rest_norm_ok or rest_long is None or rest_long > 0 or accounting_long > 0:
         return False, "positions_not_confirmed_flat"
-    if ws_long is not None:
-        if ws_long > 0:
-            return False, "hedge_cancel_blocked_conflicting_position_reads"
-        return True, "corroborated_rest_and_worker_probe_zero"
-    if not open_orders_snapshot_ok or open_orders is None:
-        return False, "hedge_cancel_blocked_incomplete_open_orders_corroboration"
-    if entry_order_open_on_exchange_book(
-        session_doc=session_doc,
-        live_setup_id=live_setup_id,
-        open_orders=open_orders,
-    ):
-        return False, "hedge_cancel_blocked_entry_still_open_on_book"
-    if not owned_opening_hedge_open_on_book(
+    if ws_long is not None and ws_long > 0:
+        return False, "hedge_cancel_blocked_conflicting_position_reads"
+    from .hlm_authoritative_long_exit_evidence_v1 import authoritative_long_exit_confirmed
+
+    confirmed, reason, _ev = authoritative_long_exit_confirmed(
         session_doc=session_doc,
         preview=preview,
-        setup_id=setup_id,
-        open_orders=open_orders,
-    ):
-        return False, "hedge_cancel_blocked_no_owned_hedge_on_book"
-    return True, "corroborated_positions_flat_entry_closed_hedge_on_book"
+        symbol=symbol,
+        executor=executor,
+        allow_history_reconcile=executor is not None,
+    )
+    if confirmed:
+        return True, reason
+    return False, reason
 
 
 def mapped_opening_hedge_pending(session_doc: dict[str, Any], preview: dict[str, Any] | None) -> bool:
@@ -292,14 +284,12 @@ def resolve_long_position_for_hedge_tick(
         corroborated, corr_reason = exchange_corroborates_long_flat_for_hedge_cancel(
             session_doc=session_doc,
             preview=preview,
-            live_setup_id=sid,
-            setup_id=sym_setup,
+            symbol=symbol,
             accounting_long=acct_long,
             ws_long=ws_long,
             rest_long=rest_long,
             rest_norm_ok=rest_ok,
-            open_orders=open_orders,
-            open_orders_snapshot_ok=open_orders_snapshot_ok,
+            executor=executor,
         )
         if corroborated:
             return {
@@ -314,13 +304,11 @@ def resolve_long_position_for_hedge_tick(
             }
         if fill_proof:
             reason = corr_reason or "hedge_cancel_blocked_stale_zero_long_with_active_session"
-            state = POSITION_STALE if reason.startswith("hedge_cancel_blocked_stale") else POSITION_UNKNOWN
-            if reason in (
-                "hedge_cancel_blocked_incomplete_open_orders_corroboration",
-                "hedge_cancel_blocked_no_owned_hedge_on_book",
-            ):
-                state = POSITION_STALE
+            if reason == "long_exit_partial_only":
+                reason = "hedge_cancel_blocked_partial_long_exit_only"
+            elif reason == "hedge_cancel_blocked_no_authoritative_long_exit":
                 reason = "hedge_cancel_blocked_stale_zero_long_with_active_session"
+            state = POSITION_STALE
             return {
                 **base,
                 "state": state,

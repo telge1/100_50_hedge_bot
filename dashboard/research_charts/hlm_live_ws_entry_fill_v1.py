@@ -134,6 +134,16 @@ def match_execution_to_owned_session(
     out["partial_label"] = raw.partial_label
     out["cum_exec_qty_session"] = format(acc.cum_exec_qty, "f")
     out["exec_id"] = raw.exec_id
+    from .hlm_authoritative_long_exit_evidence_v1 import record_authoritative_entry_fill_evidence
+
+    record_authoritative_entry_fill_evidence(
+        doc,
+        exec_time=raw.exec_time,
+        exec_id=raw.exec_id,
+        generation=sess_gen,
+        cum_exec_qty=acc.cum_exec_qty,
+        via="ws_entry_execution",
+    )
     return out
 
 
@@ -143,11 +153,16 @@ def analyze_ws_message_for_sessions(
     *,
     seen_exec_ids: set[str],
     ws_recv_monotonic: float | None = None,
+    pre_parsed_events: list[Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Return wake hints for sessions with entry-relevant executions."""
     from .hlm_ws_execution_telemetry_v1 import record_match_result
 
-    events = ingest_ws_message(message, seen_exec_ids=seen_exec_ids)
+    events = (
+        pre_parsed_events
+        if pre_parsed_events is not None
+        else ingest_ws_message(message, seen_exec_ids=seen_exec_ids)
+    )
     recv_ms = round((ws_recv_monotonic or time.monotonic()) * 1000.0, 3)
     wakes: list[dict[str, Any]] = []
     for raw in events:
