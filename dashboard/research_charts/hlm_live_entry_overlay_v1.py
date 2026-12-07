@@ -19,6 +19,69 @@ def _coin_label(symbol: str) -> str:
     return sym
 
 
+def _entry_fill_price_from_session(session: dict[str, Any]) -> str | None:
+    for src in (
+        session.get("confirmed_entry_fill_price"),
+        session.get("entry_fill_price_exchange"),
+        (session.get("order_map") or {}).get(LIVE_ENTRY_REF, {}).get("confirmed_limit_price"),
+    ):
+        if src not in (None, ""):
+            return str(src)
+    return None
+
+
+def build_real_market_entry_fill_overlay(
+    *,
+    symbol: str,
+    setup_id: str,
+    session: dict[str, Any] | None,
+    preview: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    if not session or not session.get("real_session_active"):
+        return None
+    strat = (preview or {}).get("strategy") or {}
+    if str(strat.get("entry_type") or "Market").lower() != "market":
+        return None
+    px = _entry_fill_price_from_session(session)
+    if not px:
+        return None
+    try:
+        lpx = float(px)
+    except (TypeError, ValueError):
+        return None
+    if lpx <= 0:
+        return None
+    qty = strat.get("planned_long_qty") or "0"
+    sid = setup_id.replace("-live", "")
+    coin = _coin_label(symbol)
+    return {
+        "id": overlay_id(sid, "long_market_fill_real"),
+        "type": "line",
+        "kind": "horizontal",
+        "symbol": symbol.upper(),
+        "price": lpx,
+        "label_text": f"LONG ENTRY | {qty} {coin}",
+        "axis_price_label": str(px),
+        "style": {"color": "#2e7d32", "width": 2, "line_style": "solid", "opacity": 1.0},
+        "metadata": {
+            "hlm_system": True,
+            "hlm_exit_kind": "long_market_fill_real",
+            "hedge_action": "main_long_open",
+            "hedge_setup_id": sid,
+            "live_line_ref": LIVE_ENTRY_REF,
+            "locked": True,
+            "draggable": False,
+            "limit_price": str(px),
+            "execution_status": "FILLED",
+            "pending_entry": False,
+            "not_live_filled": False,
+            "hit_test": False,
+            "drag_handler": None,
+        },
+        "visible": True,
+    }
+
+
 def build_real_limit_entry_overlay(
     *,
     symbol: str,
@@ -183,6 +246,16 @@ def append_real_limit_entry_overlay(
         open_orders=open_orders,
         preview=preview,
     )
+    market_fill = build_real_market_entry_fill_overlay(
+        symbol=sym,
+        setup_id=live_setup_id,
+        session=sess,
+        preview=preview,
+    )
+    if market_fill:
+        mf_id = str(market_fill.get("id") or "")
+        out = [o for o in out if str(o.get("id") or "") != mf_id]
+        out.append(market_fill)
     if not row:
         return out
     rid = str(row.get("id") or "")

@@ -612,3 +612,118 @@ def rebuild_body_from_exchange_ref(preview: dict[str, Any]) -> dict[str, Any]:
     if ref.get("long_qty") is not None or ref.get("data_source"):
         body["exchange_snapshot"] = {**ref, "data_source": ref.get("data_source") or "EXCHANGE"}
     return body
+
+
+def _preview_line_for_ref(preview: dict[str, Any] | None, live_line_ref: str) -> dict[str, Any] | None:
+    if not preview or not live_line_ref:
+        return None
+    for row in preview.get("action_lines") or []:
+        if str(row.get("live_line_ref") or "") == str(live_line_ref):
+            return row
+    return None
+
+
+def persist_confirmed_hedge_trigger_to_session_preview(
+    *,
+    session_doc: dict[str, Any],
+    preview: dict[str, Any],
+    live_line_ref: str,
+    trigger_price_exchange: str,
+) -> dict[str, Any]:
+    """After confirmed native hedge trigger amend — session order_map + preview line stay aligned."""
+    ref = str(live_line_ref or "")
+    px = format(Decimal(str(trigger_price_exchange)), "f")
+    omap = dict(session_doc.get("order_map") or {})
+    mapped = dict(omap.get(ref) or {})
+    if not mapped:
+        return {"ok": False, "reason": "no_order_map_row"}
+    mapped["confirmed_trigger_price"] = px
+    omap[ref] = mapped
+    session_doc["order_map"] = omap
+    lc = dict(session_doc.get("hedge_lifecycle_p1hfg") or {})
+    if str(mapped.get("order_id") or "") == str(lc.get("hedge_order_id") or "") or not lc.get("hedge_trigger_price"):
+        lc["hedge_trigger_price"] = px
+        session_doc["hedge_lifecycle_p1hfg"] = lc
+    line = _preview_line_for_ref(preview, ref)
+    chart_sync: dict[str, Any] = {"ok": False, "skipped": "no_preview_line"}
+    if line is not None:
+        line["trigger_price_exchange"] = px
+        line["trigger_price_raw"] = px
+        line["exchange_trigger_price"] = px
+        preview["revision"] = int(preview.get("revision") or 0) + 1
+        chart_sync = {"ok": True, "live_line_ref": ref, "trigger_price_exchange": px}
+    return {"ok": True, "live_line_ref": ref, "confirmed_trigger_price": px, "chart_sync": chart_sync}
+
+
+def persist_confirmed_ws_entry_fill(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    fill_price: Decimal,
+    order_id: str | None = None,
+    order_link_id: str | None = None,
+    preview: dict[str, Any] | None = None,
+    preview_root: Any = None,
+    exec_root: Any = None,
+    workspace: Any | None = None,
+) -> dict[str, Any]:
+    """Persist confirmed market/limit entry fill price for chart overlays and preview (informational)."""
+    from .hlm_instrument_precision_v1 import round_trade_price
+    from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
+    from .hlm_live_real_store_v1 import load_real_session, save_real_session
+    from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir, save_preview
+
+    sym = symbol.upper()
+    px = round_trade_price(sym, fill_price)
+    px_s = format(px, "f")
+    prev_root = preview_root if preview_root is not None else resolve_live_preview_dir()
+    sess_root = exec_root if exec_root is not None else prev_root
+    doc = load_real_session(sym, live_setup_id, root=sess_root) or {
+        "symbol": sym,
+        "live_setup_id": live_setup_id,
+    }
+    doc["entry_fill_price_exchange"] = px_s
+    doc["confirmed_entry_fill_price"] = px_s
+    disabled = [str(x) for x in (doc.get("disabled_line_refs") or []) if str(x) != LIVE_ENTRY_REF]
+    doc["disabled_line_refs"] = disabled
+    omap = dict(doc.get("order_map") or {})
+    entry_row = dict(omap.get(LIVE_ENTRY_REF) or {})
+    entry_row["confirmed_limit_price"] = px_s
+    if order_id:
+        entry_row["order_id"] = str(order_id)
+    if order_link_id:
+        entry_row["order_link_id"] = str(order_link_id)
+    omap[LIVE_ENTRY_REF] = entry_row
+    doc["order_map"] = omap
+    save_real_session(doc, root=sess_root)
+
+    prev = preview if preview is not None else load_preview(sym, live_setup_id, root=prev_root)
+    chart_sync: dict[str, Any] = {"ok": False, "skipped": "no_preview"}
+    if prev is not None:
+        strat = dict(prev.get("strategy") or {})
+        strat["confirmed_entry_fill_price"] = px_s
+        prev["strategy"] = strat
+        pe = dict(prev.get("pending_entry") or {})
+        pe["assumed_fill_price"] = px_s
+        prev["pending_entry"] = pe
+        for line in prev.get("action_lines") or []:
+            if str(line.get("hedge_action") or "") != "main_long_open":
+                continue
+            line["trigger_price_exchange"] = px_s
+            line["trigger_price_raw"] = px_s
+            sim_id = str(line.get("sim_drawing_id") or "")
+            if workspace is not None and sim_id:
+                chart_sync = sync_chart_hedge_hline_price(
+                    workspace,
+                    drawing_id=sim_id,
+                    symbol=sym,
+                    price_exchange=px,
+                )
+            break
+        prev["revision"] = int(prev.get("revision") or 0) + 1
+        save_preview(prev, root=prev_root)
+    return {
+        "ok": True,
+        "entry_fill_price_exchange": px_s,
+        "chart_sync": chart_sync,
+    }

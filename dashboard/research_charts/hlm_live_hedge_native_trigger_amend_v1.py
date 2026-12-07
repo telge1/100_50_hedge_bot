@@ -148,10 +148,30 @@ def execute_hedge_native_trigger_amend(
 
         mapped["confirmed_trigger_price"] = confirm.get("trigger_price_exchange") or rounded
         doc.setdefault("order_map", {})[ref] = mapped
+        from .hlm_live_preview_sync_v1 import persist_confirmed_hedge_trigger_to_session_preview
+
+        sync_out = persist_confirmed_hedge_trigger_to_session_preview(
+            session_doc=doc,
+            preview=sess.preview,
+            live_line_ref=ref,
+            trigger_price_exchange=mapped["confirmed_trigger_price"],
+        )
         line["trigger_price_exchange"] = mapped["confirmed_trigger_price"]
         save_real_session(doc, root=sess.exec_root)
         sess._order_map = dict(doc.get("order_map") or {})
         sess._persist()
+        sim_id = str(line.get("sim_drawing_id") or "")
+        drawing_sync: dict[str, Any] = {"ok": False, "skipped": "no_workspace"}
+        ws = getattr(sess, "workspace", None)
+        if ws is not None and sim_id:
+            from .hlm_live_preview_sync_v1 import sync_chart_hedge_hline_price
+
+            drawing_sync = sync_chart_hedge_hline_price(
+                ws,
+                drawing_id=sim_id,
+                symbol=sym,
+                price_exchange=Decimal(str(mapped["confirmed_trigger_price"])),
+            )
         return {
             "ok": True,
             "new_trigger": mapped["confirmed_trigger_price"],
@@ -159,4 +179,6 @@ def execute_hedge_native_trigger_amend(
             "adapter": "native_trigger_amend",
             "confirm": confirm,
             "amend": amend_out,
+            "preview_sync": sync_out,
+            "drawing_sync": drawing_sync,
         }

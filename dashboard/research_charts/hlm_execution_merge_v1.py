@@ -125,11 +125,22 @@ class ExecutionMergeBook:
             return "ignored", stub
         if ev.duplicate and ev.exec_id in self.merges:
             merged = self.merges[ev.exec_id]
+            had_full = merged.full_seen
+            had_qty_price = merged.qty is not None and merged.price is not None
             if ev.source == "full" and not merged.full_seen:
-                had_full = merged.full_seen
                 merged.enrich_from(ev)
                 if not had_full and merged.fast_seen:
                     return "upgraded", merged
+            elif not ev.ignored_reason:
+                merged.enrich_from(ev)
+            if (
+                not merged.accounting_applied
+                and merged.ready_for_accounting()
+                and not had_qty_price
+                and merged.qty is not None
+                and merged.price is not None
+            ):
+                return "upgraded", merged
             return "duplicate", merged
         merged = self.merges.get(ev.exec_id)
         if merged is None:
@@ -156,6 +167,31 @@ class ExecutionMergeBook:
         )
 
 
+def position_idx_for_fill_action(action: str) -> int | None:
+    """Bybit WS often omits positionIdx on execution payloads; infer from HLM fill action."""
+    from .hlm_setup_actions_v1 import (
+        HEDGE_CLOSE_25,
+        HEDGE_CLOSE_REST,
+        HEDGE_FINAL_CLOSE,
+        HEDGE_OPEN_50,
+        MAIN_LONG_CLOSE,
+        MAIN_LONG_OPEN,
+        RE_HEDGE_50,
+    )
+
+    if action in (MAIN_LONG_OPEN, MAIN_LONG_CLOSE):
+        return 1
+    if action in (HEDGE_OPEN_50, RE_HEDGE_50, HEDGE_CLOSE_25, HEDGE_CLOSE_REST, HEDGE_FINAL_CLOSE):
+        return 2
+    return None
+
+
+def resolve_merged_position_idx(merged: MergedExecution, action: str) -> int | None:
+    if merged.position_idx is not None:
+        return int(merged.position_idx)
+    return position_idx_for_fill_action(action)
+
+
 def raw_to_setup_fill(
     merged: MergedExecution,
     *,
@@ -165,7 +201,8 @@ def raw_to_setup_fill(
 ) -> HlmSetupFill | None:
     if merged.qty is None or merged.price is None:
         return None
-    if merged.position_idx is None:
+    idx = resolve_merged_position_idx(merged, action)
+    if idx is None:
         return None
     return HlmSetupFill(
         hedge_setup_id=hedge_setup_id,
@@ -175,7 +212,7 @@ def raw_to_setup_fill(
         order_link_id=merged.order_link_id or None,
         timestamp=merged.exec_time or utc_now_iso(),
         side=merged.side,
-        position_idx=int(merged.position_idx),
+        position_idx=idx,
         action=action,
         qty=merged.qty,
         fill_price=merged.price,

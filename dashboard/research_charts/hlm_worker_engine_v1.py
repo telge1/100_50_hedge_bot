@@ -222,9 +222,30 @@ class HlmWorkerEngine:
                 dedupe.mark(merged.exec_id)
                 self._persist_fills(st)
                 self._publish_accounting(st)
+                from .hlm_execution_merge_v1 import resolve_merged_position_idx
+                from .hlm_setup_actions_v1 import MAIN_LONG_OPEN
+
                 side = str(merged.side or "").lower()
-                idx = int(merged.position_idx or 0)
+                idx = int(resolve_merged_position_idx(merged, action) or 0)
                 exec_id = str(merged.exec_id or "").strip()
+                if action == MAIN_LONG_OPEN and fill and fill.fill_price:
+                    try:
+                        from .hlm_live_preview_sync_v1 import persist_confirmed_ws_entry_fill
+                        from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir
+
+                        live_sid = st.setup_id if str(st.setup_id).endswith("-live") else f"{st.setup_id}-live"
+                        preview_doc = load_preview(st.symbol, live_sid, root=resolve_live_preview_dir())
+                        persist_confirmed_ws_entry_fill(
+                            symbol=st.symbol,
+                            live_setup_id=live_sid,
+                            fill_price=fill.fill_price,
+                            order_id=merged.order_id,
+                            order_link_id=merged.order_link_id,
+                            preview=preview_doc,
+                            preview_root=resolve_live_preview_dir(),
+                        )
+                    except Exception:
+                        pass
                 if merged.qty and idx == 1 and exec_id:
                     live_sid = st.setup_id if str(st.setup_id).endswith("-live") else f"{st.setup_id}-live"
                     setup_base = st.setup_id.replace("-live", "")
