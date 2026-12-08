@@ -137,6 +137,42 @@ def test_full_then_fast_null_position_idx(env):
     assert r2 == "duplicate"
 
 
+def test_worker_persists_market_entry_fill_to_canonical_exec_root(env):
+    entry_link = setup_order_link_id(_SETUP, "live-entry", generation=1)
+    sym, sid = "DOGEUSDT", _SID
+    save_real_session(
+        {
+            "symbol": sym,
+            "live_setup_id": sid,
+            "real_session_active": True,
+            "order_map": {LIVE_ENTRY_REF: {"order_link_id": entry_link}},
+        },
+        root=env["real_exec"],
+    )
+    save_preview(
+        {
+            "symbol": sym,
+            "live_setup_id": sid,
+            "revision": 1,
+            "strategy": {"entry_type": "Market", "planned_long_qty": "500"},
+            "action_lines": [{"live_line_ref": LIVE_ENTRY_REF, "hedge_action": "main_long_open"}],
+        },
+        root=env["preview"],
+    )
+    engine = HlmWorkerEngine()
+    engine._require_full = True
+    engine.ensure_setup("DOGEUSDT", _SETUP)
+    eid = "4263334f-b6f6-58d0-8b6d-cd19c24958d6"
+    for m in (
+        _ws_msg(exec_id=eid, link=entry_link, side="Buy", qty="500", price="0.04897", fast=True),
+        _ws_msg(exec_id=eid, link=entry_link, side="Buy", qty="500", price="0.04897", fast=False),
+    ):
+        engine.ingest_ws_message(m)
+    doc = load_real_session(sym, sid, root=env["real_exec"])
+    assert doc.get("entry_fill_price_exchange") == "0.04897"
+    assert (doc.get("order_map") or {}).get(LIVE_ENTRY_REF, {}).get("confirmed_limit_price") == "0.04897"
+
+
 def test_worker_ingest_real_sequence_long_and_hedge(env):
     entry_link = setup_order_link_id(_SETUP, "live-entry", generation=1)
     hedge_link = setup_order_link_id(_SETUP, "hedge-open-50", generation=1)
@@ -211,6 +247,8 @@ def test_persist_market_entry_fill_and_overlay(env):
 def test_persist_hedge_trigger_amend_syncs_order_map_and_preview(env):
     ref = "ll-hedge-1"
     session = {
+        "symbol": "DOGEUSDT",
+        "live_setup_id": _SID,
         "order_map": {
             ref: {
                 "order_id": "92249afd",
@@ -229,14 +267,54 @@ def test_persist_hedge_trigger_amend_syncs_order_map_and_preview(env):
             }
         ],
     }
+    preview_path = env["preview"]
+    save_preview({**preview, "symbol": "DOGEUSDT", "live_setup_id": _SID}, root=preview_path)
     out = persist_confirmed_hedge_trigger_to_session_preview(
         session_doc=session,
         preview=preview,
         live_line_ref=ref,
         trigger_price_exchange="0.04893",
+        preview_root=preview_path,
     )
     assert out["ok"]
     assert session["order_map"][ref]["confirmed_trigger_price"] == "0.04893"
     assert session["hedge_lifecycle_p1hfg"]["hedge_trigger_price"] == "0.04893"
     line = preview["action_lines"][0]
     assert line["trigger_price_exchange"] == "0.04893"
+    reloaded = load_preview("DOGEUSDT", _SID, root=preview_path)
+    assert reloaded["action_lines"][0]["trigger_price_exchange"] == "0.04893"
+
+
+def test_real_session_persist_merges_entry_fill_order_map(env):
+    from research_charts.hlm_live_real_session_v1 import HlmLiveRealSession
+
+    sym, sid = "DOGEUSDT", _SID
+    entry_link = setup_order_link_id(_SETUP, "live-entry", generation=1)
+    save_real_session(
+        {
+            "symbol": sym,
+            "live_setup_id": sid,
+            "real_session_active": True,
+            "entry_fill_price_exchange": "0.04897",
+            "confirmed_entry_fill_price": "0.04897",
+            "order_map": {
+                LIVE_ENTRY_REF: {
+                    "order_id": "oid-1",
+                    "order_link_id": entry_link,
+                    "confirmed_limit_price": "0.04897",
+                }
+            },
+        },
+        root=env["real_exec"],
+    )
+    save_preview(
+        {"symbol": sym, "live_setup_id": sid, "revision": 1, "strategy": {"entry_type": "Market"}},
+        root=env["preview"],
+    )
+    sess = HlmLiveRealSession.open(sym, sid, preview_root=env["preview"])
+    sess._order_map = {LIVE_ENTRY_REF: {"order_id": "oid-1", "order_link_id": entry_link}}
+    sess._persist()
+    doc = load_real_session(sym, sid, root=env["real_exec"])
+    row = (doc.get("order_map") or {}).get(LIVE_ENTRY_REF) or {}
+    assert doc.get("entry_fill_price_exchange") == "0.04897"
+    assert row.get("confirmed_limit_price") == "0.04897"

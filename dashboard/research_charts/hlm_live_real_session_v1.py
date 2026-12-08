@@ -141,13 +141,28 @@ class HlmLiveRealSession:
             merged["mock_close_25_confirmed"] = True
         return merged
 
+    @staticmethod
+    def _merge_order_map_with_disk(disk_map: dict[str, Any], memory_map: dict[str, Any]) -> dict[str, Any]:
+        merged = dict(disk_map or {})
+        for ref, row in (memory_map or {}).items():
+            if isinstance(row, dict) and isinstance(merged.get(ref), dict):
+                omap_row = dict(merged[ref])
+                omap_row.update(row)
+                merged[ref] = omap_row
+            else:
+                merged[ref] = row
+        return merged
+
     def _persist(self, *, real_session_active: bool | None = None) -> None:
         doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {
             "symbol": self.symbol,
             "live_setup_id": self.live_setup_id,
             "setup_id": self.base_setup_id,
         }
-        doc["order_map"] = self._order_map
+        doc["order_map"] = self._merge_order_map_with_disk(
+            dict(doc.get("order_map") or {}),
+            dict(self._order_map or {}),
+        )
         doc["real_session_active"] = (
             bool(real_session_active) if real_session_active is not None else doc.get("real_session_active")
         )

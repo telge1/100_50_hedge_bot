@@ -629,6 +629,7 @@ def persist_confirmed_hedge_trigger_to_session_preview(
     preview: dict[str, Any],
     live_line_ref: str,
     trigger_price_exchange: str,
+    preview_root: Any | None = None,
 ) -> dict[str, Any]:
     """After confirmed native hedge trigger amend — session order_map + preview line stay aligned."""
     ref = str(live_line_ref or "")
@@ -652,6 +653,13 @@ def persist_confirmed_hedge_trigger_to_session_preview(
         line["exchange_trigger_price"] = px
         preview["revision"] = int(preview.get("revision") or 0) + 1
         chart_sync = {"ok": True, "live_line_ref": ref, "trigger_price_exchange": px}
+        from .hlm_live_store_v1 import resolve_live_preview_dir, save_preview
+
+        if not preview.get("symbol") and session_doc.get("symbol"):
+            preview["symbol"] = session_doc["symbol"]
+        if not preview.get("live_setup_id") and session_doc.get("live_setup_id"):
+            preview["live_setup_id"] = session_doc["live_setup_id"]
+        save_preview(preview, root=preview_root if preview_root is not None else resolve_live_preview_dir())
     return {"ok": True, "live_line_ref": ref, "confirmed_trigger_price": px, "chart_sync": chart_sync}
 
 

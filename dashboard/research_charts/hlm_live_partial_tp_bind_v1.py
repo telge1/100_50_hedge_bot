@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import time
 from decimal import Decimal
 from typing import Any
 
+from .hlm_hedge_schema_v1 import EXECUTION_STATUS_ACTIVE
 from .hlm_live_real_chart_order_adapter_v1 import KIND_HEDGE_CLOSE_PARTIAL_TP
 
 
@@ -22,38 +24,18 @@ def fetch_open_order_rows(executor: Any | None, *, symbol: str) -> list[dict[str
         return []
 
 
-def bind_partial_tp_after_create(
+_PARTIAL_TP_BIND_POLL_TIMEOUT_S = 1.5
+_PARTIAL_TP_BIND_POLL_INTERVAL_S = 0.12
+
+
+def _apply_partial_tp_bind(
     *,
     session_doc: dict[str, Any],
     preview: dict[str, Any] | None,
     live_line_ref: str,
     line: dict[str, Any],
-    expected_qty: Decimal,
-    expected_trigger: Decimal,
-    executor: Any | None,
-    symbol: str,
-    open_orders_before: list[dict[str, Any]] | None = None,
+    resolved: dict[str, Any],
 ) -> dict[str, Any]:
-    from .hlm_live_partial_tp_order_resolve_v1 import resolve_new_partial_tp_order
-
-    sym = symbol.upper()
-    before = list(open_orders_before or [])
-    if not before and executor is not None:
-        before = fetch_open_order_rows(executor, symbol=sym)
-    after = fetch_open_order_rows(executor, symbol=sym)
-    resolved = resolve_new_partial_tp_order(
-        symbol=sym,
-        open_orders_before=before,
-        open_orders_after=after,
-        expected_qty=expected_qty,
-        expected_trigger=expected_trigger,
-    )
-    if not resolved.get("ok"):
-        lc = dict(session_doc.get("hedge_lifecycle_p1hfg") or {})
-        lc.setdefault("blockers", []).append(str(resolved.get("reason") or "partial_tp_order_unresolved"))
-        session_doc["hedge_lifecycle_p1hfg"] = lc
-        return {**resolved, "bound": False}
-
     gen = int(session_doc.get("entry_order_link_generation") or 1)
     oid = str(resolved["order_id"])
     omap = dict(session_doc.get("order_map") or {})
@@ -73,9 +55,210 @@ def bind_partial_tp_after_create(
     if resolved.get("order_link_id"):
         lc["tp_order_link_id"] = resolved["order_link_id"]
     lc.pop("partial_tp_order_unresolved", None)
+    blockers = [str(x) for x in (lc.get("blockers") or []) if str(x) != "partial_tp_order_not_found"]
+    lc["blockers"] = blockers
     session_doc["hedge_lifecycle_p1hfg"] = lc
     if preview and line:
         line["exchange_order_id"] = oid
         line["exchange_trigger_price"] = resolved.get("trigger_price")
         line["trigger_price_exchange"] = resolved.get("trigger_price")
+        line["trigger_price_raw"] = resolved.get("trigger_price")
+        line["exchange_status"] = EXECUTION_STATUS_ACTIVE
+        preview["revision"] = int(preview.get("revision") or 0) + 1
+        try:
+            from .hlm_live_store_v1 import resolve_live_preview_dir, save_preview
+
+            sym = str(session_doc.get("symbol") or line.get("symbol") or "").upper()
+            sid = str(session_doc.get("live_setup_id") or preview.get("live_setup_id") or "")
+            if sym and sid:
+                save_preview(preview, root=resolve_live_preview_dir())
+        except Exception:
+            pass
     return {**resolved, "bound": True, "live_line_ref": live_line_ref}
+
+
+def _resolve_partial_tp_with_optional_poll(
+    *,
+    executor: Any | None,
+    symbol: str,
+    open_orders_before: list[dict[str, Any]],
+    expected_qty: Decimal,
+    expected_trigger: Decimal,
+    poll_for_delayed_row: bool,
+) -> dict[str, Any]:
+    from .hlm_live_partial_tp_order_resolve_v1 import resolve_new_partial_tp_order
+
+    sym = symbol.upper()
+    before = list(open_orders_before or [])
+    if not before and executor is not None:
+        before = fetch_open_order_rows(executor, symbol=sym)
+
+    def _attempt() -> dict[str, Any]:
+        after = fetch_open_order_rows(executor, symbol=sym) if executor is not None else []
+        return resolve_new_partial_tp_order(
+            symbol=sym,
+            open_orders_before=before,
+            open_orders_after=after,
+            expected_qty=expected_qty,
+            expected_trigger=expected_trigger,
+        )
+
+    resolved = _attempt()
+    if resolved.get("ok") or resolved.get("reason") == "partial_tp_order_ambiguous" or not poll_for_delayed_row:
+        return resolved
+
+    deadline = time.perf_counter() + _PARTIAL_TP_BIND_POLL_TIMEOUT_S
+    while time.perf_counter() < deadline:
+        time.sleep(_PARTIAL_TP_BIND_POLL_INTERVAL_S)
+        resolved = _attempt()
+        if resolved.get("ok") or resolved.get("reason") == "partial_tp_order_ambiguous":
+            return resolved
+    return resolved
+
+
+def bind_partial_tp_after_create(
+    *,
+    session_doc: dict[str, Any],
+    preview: dict[str, Any] | None,
+    live_line_ref: str,
+    line: dict[str, Any],
+    expected_qty: Decimal,
+    expected_trigger: Decimal,
+    executor: Any | None,
+    symbol: str,
+    open_orders_before: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    resolved = _resolve_partial_tp_with_optional_poll(
+        executor=executor,
+        symbol=symbol,
+        open_orders_before=list(open_orders_before or []),
+        expected_qty=expected_qty,
+        expected_trigger=expected_trigger,
+        poll_for_delayed_row=True,
+    )
+    if not resolved.get("ok"):
+        lc = dict(session_doc.get("hedge_lifecycle_p1hfg") or {})
+        reason = str(resolved.get("reason") or "partial_tp_order_unresolved")
+        if reason not in (lc.get("blockers") or []):
+            lc.setdefault("blockers", []).append(reason)
+        session_doc["hedge_lifecycle_p1hfg"] = lc
+        return {**resolved, "bound": False}
+
+    return _apply_partial_tp_bind(
+        session_doc=session_doc,
+        preview=preview,
+        live_line_ref=live_line_ref,
+        line=line,
+        resolved=resolved,
+    )
+
+
+def reconcile_partial_tp_chart_bind_if_needed(
+    *,
+    session_doc: dict[str, Any],
+    preview: dict[str, Any] | None,
+    close_line: dict[str, Any] | None,
+    executor: Any | None,
+    symbol: str,
+    expected_qty: Decimal | None = None,
+    expected_trigger: Decimal | None = None,
+) -> dict[str, Any] | None:
+    """Retry bind when TP was acked on exchange but chart order_map is still empty (no trading-stop resubmit)."""
+    from .hlm_central_state_snapshot_v1 import partial_tp_order_bound
+
+    if partial_tp_order_bound(session_doc, preview=preview):
+        return None
+    lc = dict(session_doc.get("hedge_lifecycle_p1hfg") or {})
+    if not lc.get("tp_ack") and str(lc.get("tp_state") or "") not in ("TP_ACTIVE", "TP_SUBMITTING"):
+        return None
+    if not close_line or executor is None:
+        return None
+    ref = str(close_line.get("live_line_ref") or "")
+    if not ref:
+        return None
+    qty = expected_qty
+    if qty is None:
+        try:
+            qty = Decimal(str(lc.get("tp_submitted_qty") or "0"))
+        except Exception:
+            qty = Decimal("0")
+    trig = expected_trigger
+    if trig is None:
+        try:
+            trig = Decimal(str(close_line.get("trigger_price_exchange") or "0"))
+        except Exception:
+            trig = Decimal("0")
+    if qty <= 0 or trig <= 0:
+        return None
+    return bind_partial_tp_after_create(
+        session_doc=session_doc,
+        preview=preview,
+        live_line_ref=ref,
+        line=close_line,
+        expected_qty=qty,
+        expected_trigger=trig,
+        executor=executor,
+        symbol=symbol,
+        open_orders_before=[],
+    )
+
+
+def _row_trigger_price(symbol: str, row: dict[str, Any]) -> str | None:
+    from .hlm_instrument_precision_v1 import round_trade_price
+
+    raw = row.get("triggerPrice") or row.get("trigger_price")
+    if raw in (None, ""):
+        return None
+    try:
+        return format(round_trade_price(symbol.upper(), Decimal(str(raw))), "f")
+    except Exception:
+        return None
+
+
+def sync_bound_partial_tp_trigger_from_exchange(
+    *,
+    session_doc: dict[str, Any],
+    preview: dict[str, Any] | None,
+    live_line_ref: str,
+    line: dict[str, Any] | None,
+    executor: Any | None,
+    symbol: str,
+) -> dict[str, Any]:
+    """Refresh chart/session trigger from open-order row (e.g. external Bybit amend on bound partial TP)."""
+    sym = symbol.upper()
+    ref = str(live_line_ref or "")
+    omap = dict(session_doc.get("order_map") or {})
+    mapped = dict(omap.get(ref) or {})
+    lc = dict(session_doc.get("hedge_lifecycle_p1hfg") or {})
+    oid = str(mapped.get("order_id") or lc.get("tp_order_id") or "").strip()
+    if not oid or executor is None:
+        return {"ok": False, "skipped": "no_bound_partial_tp"}
+    for row in fetch_open_order_rows(executor, symbol=sym):
+        if str(row.get("orderId") or row.get("order_id") or "") != oid:
+            continue
+        px = _row_trigger_price(sym, row)
+        if not px:
+            return {"ok": False, "skipped": "no_trigger_on_row", "order_id": oid}
+        if str(mapped.get("confirmed_trigger_price") or "") == px and line and str(
+            line.get("exchange_trigger_price") or line.get("trigger_price_exchange") or ""
+        ) == px:
+            return {"ok": True, "skipped": "unchanged", "order_id": oid, "trigger_price_exchange": px}
+        mapped["confirmed_trigger_price"] = px
+        omap[ref] = mapped
+        session_doc["order_map"] = omap
+        if line is not None:
+            line["exchange_trigger_price"] = px
+            line["trigger_price_exchange"] = px
+            line["trigger_price_raw"] = px
+            line["exchange_order_id"] = oid
+            line["exchange_status"] = EXECUTION_STATUS_ACTIVE
+        if preview is not None:
+            preview["revision"] = int(preview.get("revision") or 0) + 1
+            try:
+                from .hlm_live_store_v1 import resolve_live_preview_dir, save_preview
+
+                save_preview(preview, root=resolve_live_preview_dir())
+            except Exception:
+                pass
+        return {"ok": True, "order_id": oid, "trigger_price_exchange": px, "source": "open_orders"}
+    return {"ok": False, "skipped": "order_not_in_open_book", "order_id": oid}

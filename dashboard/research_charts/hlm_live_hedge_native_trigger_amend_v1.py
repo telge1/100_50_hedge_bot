@@ -108,13 +108,65 @@ def execute_hedge_native_trigger_amend(
             order_link_id=str(mapped.get("order_link_id") or "") or None,
         )
         writes = int(amend_out.get("actual_exchange_writes") or 0)
+        confirm = amend_out.get("confirm") or {}
+        action_id = pending_intent_action_id(doc, ACTION_ORDER_TRIGGER_AMEND) or gate.get("action_id")
+
+        if confirm.get("confirmed"):
+            mapped = dict((doc.get("order_map") or {}).get(ref) or mapped)
+            confirmed_px = confirm.get("trigger_price_exchange") or rounded
+            mapped["confirmed_trigger_price"] = confirmed_px
+            doc.setdefault("order_map", {})[ref] = mapped
+            from .hlm_live_preview_sync_v1 import persist_confirmed_hedge_trigger_to_session_preview
+
+            sync_out = persist_confirmed_hedge_trigger_to_session_preview(
+                session_doc=doc,
+                preview=sess.preview,
+                live_line_ref=ref,
+                trigger_price_exchange=mapped["confirmed_trigger_price"],
+                preview_root=sess.preview_root,
+            )
+            line["trigger_price_exchange"] = mapped["confirmed_trigger_price"]
+            save_real_session(doc, root=sess.exec_root)
+            sess._order_map = dict(doc.get("order_map") or {})
+            finalize_pending_intent_from_submit_out(
+                session_doc=doc,
+                symbol=sym,
+                live_setup_id=sess.live_setup_id,
+                action=ACTION_ORDER_TRIGGER_AMEND,
+                submit_out=amend_out if isinstance(amend_out, dict) else None,
+                action_id=action_id,
+            )
+            sess._persist()
+            sim_id = str(line.get("sim_drawing_id") or "")
+            drawing_sync: dict[str, Any] = {"ok": False, "skipped": "no_workspace"}
+            ws = getattr(sess, "workspace", None)
+            if ws is not None and sim_id:
+                from .hlm_live_preview_sync_v1 import sync_chart_hedge_hline_price
+
+                drawing_sync = sync_chart_hedge_hline_price(
+                    ws,
+                    drawing_id=sim_id,
+                    symbol=sym,
+                    price_exchange=Decimal(str(mapped["confirmed_trigger_price"])),
+                )
+            return {
+                "ok": True,
+                "new_trigger": mapped["confirmed_trigger_price"],
+                "actual_exchange_writes": max(writes, 1),
+                "adapter": "native_trigger_amend",
+                "confirm": confirm,
+                "amend": amend_out,
+                "preview_sync": sync_out,
+                "drawing_sync": drawing_sync,
+            }
+
         finalize_pending_intent_from_submit_out(
             session_doc=doc,
             symbol=sym,
             live_setup_id=sess.live_setup_id,
             action=ACTION_ORDER_TRIGGER_AMEND,
             submit_out=amend_out if isinstance(amend_out, dict) else None,
-            action_id=pending_intent_action_id(doc, ACTION_ORDER_TRIGGER_AMEND) or gate.get("action_id"),
+            action_id=action_id,
         )
         if not amend_out.get("ok") or writes <= 0:
             rev = old_tr
@@ -131,54 +183,15 @@ def execute_hedge_native_trigger_amend(
                 "no_cr_fallback": True,
             }
 
-        confirm = amend_out.get("confirm") or {}
-        if not confirm.get("confirmed"):
-            return {
-                "ok": False,
-                "blocked": True,
-                "reason": confirm.get("reason") or "trigger_confirm_failed",
-                "actual_exchange_writes": writes,
-                "adapter": "native_trigger_amend",
-                "chart_rollback": True,
-                "revert_price": old_tr,
-                "needs_reconcile": True,
-                "no_cr_fallback": True,
-                "confirm": confirm,
-            }
-
-        mapped["confirmed_trigger_price"] = confirm.get("trigger_price_exchange") or rounded
-        doc.setdefault("order_map", {})[ref] = mapped
-        from .hlm_live_preview_sync_v1 import persist_confirmed_hedge_trigger_to_session_preview
-
-        sync_out = persist_confirmed_hedge_trigger_to_session_preview(
-            session_doc=doc,
-            preview=sess.preview,
-            live_line_ref=ref,
-            trigger_price_exchange=mapped["confirmed_trigger_price"],
-        )
-        line["trigger_price_exchange"] = mapped["confirmed_trigger_price"]
-        save_real_session(doc, root=sess.exec_root)
-        sess._order_map = dict(doc.get("order_map") or {})
-        sess._persist()
-        sim_id = str(line.get("sim_drawing_id") or "")
-        drawing_sync: dict[str, Any] = {"ok": False, "skipped": "no_workspace"}
-        ws = getattr(sess, "workspace", None)
-        if ws is not None and sim_id:
-            from .hlm_live_preview_sync_v1 import sync_chart_hedge_hline_price
-
-            drawing_sync = sync_chart_hedge_hline_price(
-                ws,
-                drawing_id=sim_id,
-                symbol=sym,
-                price_exchange=Decimal(str(mapped["confirmed_trigger_price"])),
-            )
         return {
-            "ok": True,
-            "new_trigger": mapped["confirmed_trigger_price"],
+            "ok": False,
+            "blocked": True,
+            "reason": confirm.get("reason") or "trigger_confirm_failed",
             "actual_exchange_writes": writes,
             "adapter": "native_trigger_amend",
+            "chart_rollback": True,
+            "revert_price": old_tr,
+            "needs_reconcile": True,
+            "no_cr_fallback": True,
             "confirm": confirm,
-            "amend": amend_out,
-            "preview_sync": sync_out,
-            "drawing_sync": drawing_sync,
         }

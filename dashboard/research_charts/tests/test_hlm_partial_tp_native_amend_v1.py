@@ -70,6 +70,45 @@ def test_resolve_ambiguous_blocked():
     assert out.get("reason") == "partial_tp_order_ambiguous"
 
 
+def test_bind_partial_tp_polls_delayed_open_order(monkeypatch):
+    calls = {"n": 0}
+
+    class _DelayedOM(BybitOrderManager):
+        def __init__(self) -> None:
+            super().__init__("", "")
+
+        def fetch_open_orders(self, symbol, category="linear"):
+            calls["n"] += 1
+            if calls["n"] < 3:
+                return []
+            return [_partial_tp_row()]
+
+    monkeypatch.setattr("research_charts.hlm_live_partial_tp_bind_v1.time.sleep", lambda _s: None)
+    ex = MagicMock()
+    ex._om_or_load = lambda: _DelayedOM()
+    ex.reconcile_positions = MagicMock(return_value={})
+    session: dict = {"entry_order_link_generation": 1, "order_map": {}, "hedge_lifecycle_p1hfg": {}}
+    line = {"hedge_action": "hedge_close_25", "sim_drawing_id": "d-tp"}
+    preview = {"action_lines": [line], "revision": 1, "symbol": "DOGEUSDT", "live_setup_id": "x-live"}
+    from research_charts.hlm_live_partial_tp_bind_v1 import bind_partial_tp_after_create
+
+    out = bind_partial_tp_after_create(
+        session_doc=session,
+        preview=preview,
+        live_line_ref="close-ref",
+        line=line,
+        expected_qty=Decimal("100"),
+        expected_trigger=Decimal("0.04400"),
+        executor=ex,
+        symbol="DOGEUSDT",
+        open_orders_before=[],
+    )
+    assert out.get("bound") is True
+    assert calls["n"] >= 3
+    assert line.get("exchange_status") == "ACTIVE"
+    assert line.get("exchange_order_id") == "ptp-1"
+
+
 def test_bind_partial_tp_after_create(monkeypatch, tmp_path):
     class _OM(BybitOrderManager):
         def __init__(self) -> None:
@@ -104,6 +143,7 @@ def test_bind_partial_tp_after_create(monkeypatch, tmp_path):
     assert session["order_map"]["close-ref"]["order_id"] == "ptp-1"
     assert session["order_map"]["close-ref"]["chart_kind"] == "hedge_close_25_real"
     assert session["hedge_lifecycle_p1hfg"]["tp_order_id"] == "ptp-1"
+    assert line.get("exchange_status") == "ACTIVE"
 
 
 def test_partial_tp_amend_gate_off_blocks_preflight(monkeypatch):

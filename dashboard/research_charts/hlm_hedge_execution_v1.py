@@ -34,6 +34,7 @@ from .hlm_hedge_open_cancel_v1 import (
     assess_long_flat_hedge_race,
     execute_open_hedge_cancel_batch,
     plan_open_hedge_cancels,
+    process_long_exit_order_cleanup_tick,
 )
 from .hlm_hedge_worker_snapshot_v1 import OPEN_ORDERS_SNAPSHOT_UNAVAILABLE
 from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
@@ -275,22 +276,6 @@ def process_p1hfg_tick(
             out=out,
         )
 
-    crit = reconcile_orphan_short_without_long(long_qty=long_qty, short_qty=short_qty, lifecycle=lifecycle)
-    if crit:
-        persist_lifecycle(session_doc, lifecycle)
-        out.update({"skipped": False, "critical": crit, "lifecycle": lifecycle_panel_snapshot(lifecycle, gate=gate)})
-        out["timing"] = timing.to_dict()
-        return _attach_p1hfg_trade_coordinator_shadow(
-            session_doc=session_doc,
-            symbol=sym,
-            live_setup_id=live_setup_id,
-            accounting=accounting,
-            open_orders=open_orders,
-            open_orders_snapshot_ok=open_orders_snapshot_ok,
-            preview=preview,
-            out=out,
-        )
-
     snapshot_failed = open_orders is None and not open_orders_snapshot_ok
     book_rows: list[dict[str, Any]] | None
     book_confirmed: bool
@@ -305,6 +290,46 @@ def process_p1hfg_tick(
         book_confirmed = bool(open_orders_snapshot_ok)
     if book_confirmed and book_rows is not None:
         timing.mark("open_orders_ready")
+
+    crit = reconcile_orphan_short_without_long(long_qty=long_qty, short_qty=short_qty, lifecycle=lifecycle)
+    long_exit_cleanup = None
+    if long_qty <= 0:
+        long_exit_cleanup = process_long_exit_order_cleanup_tick(
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            setup_id=setup_id,
+            session_doc=session_doc,
+            preview=preview,
+            executor=executor,
+            open_orders=book_rows if book_confirmed else None,
+            open_orders_snapshot_ok=book_confirmed,
+            long_qty=long_qty,
+            short_qty=short_qty,
+            position_authority=pos_assess.get("position_authority"),
+            allow_exchange_writes=allow_cancel_writes,
+        )
+        if long_exit_cleanup and not long_exit_cleanup.get("skipped"):
+            out["long_exit_order_cleanup"] = long_exit_cleanup
+            writes += int(long_exit_cleanup.get("actual_exchange_writes") or 0)
+            lifecycle = merge_lifecycle(session_doc)
+    if crit and not (long_exit_cleanup and long_exit_cleanup.get("full_exit_confirmed")):
+        persist_lifecycle(session_doc, lifecycle)
+        out.update({"skipped": False, "critical": crit, "lifecycle": lifecycle_panel_snapshot(lifecycle, gate=gate)})
+        out["timing"] = timing.to_dict()
+        out["actual_exchange_writes"] = writes
+        return _attach_p1hfg_trade_coordinator_shadow(
+            session_doc=session_doc,
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            accounting=accounting,
+            open_orders=open_orders,
+            open_orders_snapshot_ok=open_orders_snapshot_ok,
+            preview=preview,
+            out=out,
+        )
+    if crit and long_exit_cleanup and long_exit_cleanup.get("full_exit_confirmed"):
+        lifecycle.setdefault("blockers", []).append("SHORT_WITHOUT_LONG")
+        lifecycle["opening_writes_blocked"] = True
     cancel_out = None
     if long_qty <= 0:
         cancel_plan = plan_open_hedge_cancels(
@@ -361,7 +386,16 @@ def process_p1hfg_tick(
             lifecycle["long_flat_hedge_race"] = race
             lifecycle["opening_writes_blocked"] = True
             lifecycle.setdefault("blockers", []).append(race["code"])
-        if cancel_plan.get("pending_count"):
+        opening_cleanup_done = bool(
+            long_exit_cleanup
+            and long_exit_cleanup.get("full_exit_confirmed")
+            and isinstance(long_exit_cleanup.get("opening_cancel"), dict)
+        )
+        if opening_cleanup_done:
+            cancel_out = long_exit_cleanup.get("opening_cancel")
+            if long_exit_cleanup.get("hedge_cancel_authorization") is not None:
+                out["hedge_cancel_authorization"] = long_exit_cleanup.get("hedge_cancel_authorization")
+        elif cancel_plan.get("pending_count"):
             from .hlm_hedge_cancel_authorization_v1 import evaluate_opening_hedge_cancel_authorization
 
             pa_bundle = pos_assess.get("position_authority")
@@ -648,6 +682,35 @@ def process_p1hfg_tick(
             from .hlm_central_state_snapshot_v1 import apply_central_state_snapshot_dual_write
 
             apply_central_state_snapshot_dual_write(session_doc)
+        except Exception:
+            pass
+
+    if close_line and executor is not None and preview is not None:
+        try:
+            from .hlm_central_state_snapshot_v1 import partial_tp_order_bound
+            from .hlm_live_partial_tp_bind_v1 import (
+                reconcile_partial_tp_chart_bind_if_needed,
+                sync_bound_partial_tp_trigger_from_exchange,
+            )
+
+            close_ref = str(close_line.get("live_line_ref") or "")
+            if partial_tp_order_bound(session_doc, preview=preview):
+                sync_bound_partial_tp_trigger_from_exchange(
+                    session_doc=session_doc,
+                    preview=preview,
+                    live_line_ref=close_ref,
+                    line=close_line,
+                    executor=executor,
+                    symbol=sym,
+                )
+            elif lifecycle.get("tp_ack") or str(lifecycle.get("tp_state") or "") == TP_ACTIVE:
+                reconcile_partial_tp_chart_bind_if_needed(
+                    session_doc=session_doc,
+                    preview=preview,
+                    close_line=close_line,
+                    executor=executor,
+                    symbol=sym,
+                )
         except Exception:
             pass
 

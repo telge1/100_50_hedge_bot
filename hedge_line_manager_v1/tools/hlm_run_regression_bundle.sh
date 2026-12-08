@@ -63,6 +63,7 @@ MODULES=(
   research_charts/tests/test_hlm_pre_live_trace_completion_v1.py
   research_charts/tests/test_hlm_real_amend_intent_completion_v1.py
   research_charts/tests/test_hlm_real_ws_accounting_and_chart_fix_v1.py
+  research_charts/tests/test_hlm_long_exit_order_cleanup_v1.py
   research_charts/tests/test_hlm_position_authority_p2a_v1.py
   research_charts/tests/test_hlm_position_authority_p2a_integrity_v1.py
   research_charts/tests/test_hlm_position_authority_p2b_integration_v1.py

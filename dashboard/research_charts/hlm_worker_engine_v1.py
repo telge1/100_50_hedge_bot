@@ -231,6 +231,7 @@ class HlmWorkerEngine:
                 if action == MAIN_LONG_OPEN and fill and fill.fill_price:
                     try:
                         from .hlm_live_preview_sync_v1 import persist_confirmed_ws_entry_fill
+                        from .hlm_live_real_store_v1 import resolve_real_exec_dir
                         from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir
 
                         live_sid = st.setup_id if str(st.setup_id).endswith("-live") else f"{st.setup_id}-live"
@@ -243,6 +244,7 @@ class HlmWorkerEngine:
                             order_link_id=merged.order_link_id,
                             preview=preview_doc,
                             preview_root=resolve_live_preview_dir(),
+                            exec_root=resolve_real_exec_dir(),
                         )
                     except Exception:
                         pass
