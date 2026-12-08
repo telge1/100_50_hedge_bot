@@ -98,7 +98,7 @@ Related operator decision (S8 follow-up): **Preserve Manual SIM Lab** as a separ
 | **P2** | Active REAL synchronization isolation | **ACCEPTANCE_RETURNED** (tag `HLM_SEPARATION_P2_ACTIVE_REAL_SYNC_ISOLATION_VERIFIED`). Browser/production evidence still required for panel/stale UX |
 | **P3** | Unified REAL exit overlays and chart interaction corrections | **ACCEPTANCE_RETURNED** (`HLM_SEPARATION_P3_CANONICAL_REAL_EXIT_OVERLAYS_REGRESSION_VERIFIED`; P3A `6f1d4e7e`) |
 | **P4** | Separate SIM/REAL UI and productive drawing assignment | **ACCEPTANCE_RETURNED** (tag `HLM_SEPARATION_P4_PRODUCTIVE_SIM_REAL_UI_ISOLATION_VERIFIED`; productive browser lifecycle still **P6**) |
-| **P5** | Status API correction and confirmed latent API exception | Not authorized |
+| **P5** | Status API correction (F15-B dual-price) | **ACCEPTANCE_RETURNED** (tag `HLM_SEPARATION_P5_CANONICAL_DUAL_PRICE_STATUS_REGRESSION_VERIFIED`) |
 | **P6** | Complete original-dashboard acceptance and execution lifecycle verification | Not authorized |
 | **P7** | Planned draggable Close Rest line (separate feature after core stabilization) | Not authorized; not a defect closer |
 
@@ -356,6 +356,58 @@ Do **not** mark `FULL_BROWSER_VERIFIED` or `REAL_VERIFIED` without original-dash
 | P0–P4 separation + canonical chart lines | **54 passed** (P4 **4** new) |
 | Coordinator shadow + enforcement + P6 module | **22 passed** |
 | F40 | Pre-existing fixture gap — **unchanged** |
+
+### 5.8 P5 — Canonical dual-price status correction (F15-B) (2026-12-08)
+
+**Base checkpoint:** `f7f8ceb1` (P4). No deploy. No REAL exchange writes.
+
+#### Semantics (canonical, pre-existing)
+
+| Field | Meaning | Canonical source |
+|-------|---------|------------------|
+| `lines[].price` | Chart hline geometry (drawing y) | `session.drawings` `drawing.price` |
+| `lines[].exchange_trigger_price` | Confirmed exchange conditional trigger | REAL `order_map.confirmed_trigger_price` SSOT when bound; else `metadata.hlm_exchange_trigger_price` |
+| Preview card columns | Planned/confirmed hedge trigger for trading box | `preview.action_lines[].exchange_trigger_price` then `trigger_price_exchange` |
+
+Chart overlays (F15-A) already use `order_map.confirmed_trigger_price` via overlay builders — unchanged.
+
+#### Root cause (F15-B reproduced)
+
+Status panel **Aktionslinien** rendered only `lines[].price` (drawing geometry). During native amend / draft drift, geometry (**0.04908**) diverged from exchange trigger (**0.04883**) while `hlm/status` already carried both fields — operators saw a single misleading price. Trading box used `trigger_price_exchange` without preferring bound `exchange_trigger_price`.
+
+#### Fix (minimal)
+
+| Layer | Change |
+|-------|--------|
+| `hlm_hedge_service_v1.list_hedge_lines` | `_canonical_exchange_trigger_for_status_line` — order_map SSOT; distinct `price` + `exchange_trigger_price` |
+| `hlm_hedge_manager_v1.js` | `formatHlmStatusLinePrices` dual display; `canonicalPreviewLineExchangePrice` for trading box; removed REAL→SIM field mirroring in preview render |
+
+#### P5 acceptance P5-A–P5-M
+
+| ID | Result |
+|----|--------|
+| P5-A | **PASS** — incident shape tests (`0.04908` / `0.04883`) |
+| P5-B | **PASS** — documented sources in §5.8 |
+| P5-C | **PASS** — both prices returned when divergent |
+| P5-D / P5-E | **PASS** — REAL order_map enrichment; SIM line no bogus exchange price |
+| P5-F | **PASS** — unrelated `drawing_id` not enriched from order_map |
+| P5-G / P5-H | **PASS** — via `hlm_status` integration test |
+| P5-I | **PASS** — no tab/session changes in P5 scope |
+| P5-J | **PASS** — `exchange_trigger_price` null when unbound |
+| P5-K | **PASS** — bundle **424**, separation **60** |
+| P5-L / P5-M | **PASS** — no execution path changes |
+
+**Browser/E2E status panel:** **not claimed** — **P6**.
+
+#### P5 regression gates
+
+| Gate | Result |
+|------|--------|
+| Canonical bundle | **424 passed**, 13 deselected (`/tmp/hlm_reg_p5.txt`) |
+| P0–P5 separation + chart lines | **60 passed** (P5 **6** new) |
+| Coordinator + P6 module | **22 passed** |
+
+Report: `hedge_line_manager_v1/reports/HLM_SEPARATION_P5_CANONICAL_DUAL_PRICE_STATUS_REGRESSION_VERIFIED.md`
 
 ---
 
@@ -731,8 +783,8 @@ Field contract for every item:
 | **Full regression result** | §5.6 **424** + P3A |
 | **Original-dashboard browser** | Prior status mismatch **confirmed**; chart overlay not browser-verified |
 | **Production verification** | Prior **confirmed** @ 12:22:47Z |
-| **Remaining risks / blockers** | **Track B (status panel dual fields)** → **P5**. Chart overlay **A** backend **REGRESSION_VERIFIED** |
-| **Status** | **SPLIT** — chart overlay (A) **IMPLEMENTED_UNVERIFIED** / unit **REGRESSION_VERIFIED**; status (B) **CONFIRMED_OPEN** (**P5**) |
+| **Remaining risks / blockers** | Suppressed canonical-bound hlines omitted from list (P3A) — by design. Ambiguous legacy hlines unchanged. |
+| **Status** | **SPLIT** — chart overlay (A) unit **REGRESSION_VERIFIED**; status (B) **REGRESSION_VERIFIED** (P5 tag `HLM_SEPARATION_P5_CANONICAL_DUAL_PRICE_STATUS_REGRESSION_VERIFIED`); **not** BROWSER_VERIFIED |
 
 ---
 
@@ -1260,7 +1312,7 @@ These were not in the F01–F29 prompt list. They are tracked so they cannot be 
 | P2 | F05 active, F06, F07, F08, F09, F10, F30 | **IN_IMPLEMENTATION** — wait for P2 acceptance report |
 | P3 | F11–F18, F20 (scoped overlay/drag); F32, F33 | **ACCEPTANCE_RETURNED** (tag `HLM_SEPARATION_P3_CANONICAL_REAL_EXIT_OVERLAYS_REGRESSION_VERIFIED`); browser/production **not** closed |
 | P4 | F21, F22, F10 display, F31 | **ACCEPTANCE_RETURNED** (tag `HLM_SEPARATION_P4_PRODUCTIVE_SIM_REAL_UI_ISOLATION_VERIFIED`); F31/F10 polish may remain |
-| P5 | F23, F24 | **CONFIRMED_OPEN**. **Do not start** |
+| P5 | F15-B (dual-price status), F23, F24 | F15-B **ACCEPTANCE_RETURNED**; F23/F24 **CONFIRMED_OPEN** |
 | P6 | F25, F26, F27, F28, F29, F34, F35, F18/F19 re-verify | **CONFIRMED_OPEN**. **Do not start** |
 | P7 | F39 planned Close Rest line | After core stabilization |
 | P6 / test debt | F40 P1HFG enforcement fixture | **CONFIRMED_OPEN** (fixture); product path **REGRESSION_VERIFIED** via §5.4 suite |

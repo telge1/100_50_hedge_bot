@@ -295,6 +295,47 @@
     return dir === "up" ? "↑" : "↓";
   }
 
+  function priceNumericEqual(a, b) {
+    const na = Number(a);
+    const nb = Number(b);
+    if (Number.isFinite(na) && Number.isFinite(nb)) return na === nb;
+    return String(a || "") === String(b || "");
+  }
+
+  function canonicalPreviewLineExchangePrice(line) {
+    if (!line) return null;
+    if (line.exchange_trigger_price != null && line.exchange_trigger_price !== "") {
+      return line.exchange_trigger_price;
+    }
+    if (line.trigger_price_exchange != null && line.trigger_price_exchange !== "") {
+      return line.trigger_price_exchange;
+    }
+    if (line.trigger_price_raw != null && line.trigger_price_raw !== "") {
+      return line.trigger_price_raw;
+    }
+    return null;
+  }
+
+  function formatHlmStatusLinePrices(row, sym) {
+    const chartPx = row && row.price;
+    const exchPx = row && row.exchange_trigger_price;
+    const chartStr = fmtPrice(chartPx, sym);
+    if (exchPx == null || exchPx === "") return chartStr;
+    if (!priceNumericEqual(chartPx, exchPx)) {
+      return chartStr + " · Exch " + fmtPrice(exchPx, sym);
+    }
+    return chartStr;
+  }
+
+  function formatHlmStatusLinePriceTitle(row) {
+    if (!row) return "";
+    var parts = ["Chart " + (row.price != null ? row.price : "—")];
+    if (row.exchange_trigger_price != null && row.exchange_trigger_price !== "") {
+      parts.push("Exchange " + row.exchange_trigger_price);
+    }
+    return parts.join(" · ");
+  }
+
   async function loadStatus(sym) {
     const symbol = (sym || focusSymbol() || "").toUpperCase();
     if (!symbol) return null;
@@ -486,8 +527,10 @@
         "'>" +
         label +
         "</span>" +
-        "<span class='hlm-line-price'>" +
-        fmtPrice(row.price, sym) +
+        "<span class='hlm-line-price' title='" +
+        formatHlmStatusLinePriceTitle(row).replace(/'/g, "&#39;") +
+        "'>" +
+        formatHlmStatusLinePrices(row, sym) +
         "</span>" +
         "<span class='hlm-line-st'>" +
         (row.execution_status || "DRAFT") +
@@ -1052,9 +1095,6 @@
             : "";
       if (lp) tl.value = lp;
     }
-    if ($("hlmSimOrderType") && !te.dataset.userEditing) $("hlmSimOrderType").value = te ? te.value : ot;
-    if ($("hlmSimQty") && !tq.dataset.userEditing) $("hlmSimQty").value = tq ? tq.value : strat.planned_long_qty || "";
-    if ($("hlmSimPrice") && tl && strat.limit_price != null && !skipLimit) $("hlmSimPrice").value = tl.value;
     const offIn = $("hlmCloseRestOffsetPct");
     if (offIn && !offIn.dataset.userEditing && strat.close_rest_offset_pct != null) {
       offIn.value = String(strat.close_rest_offset_pct);
@@ -1077,12 +1117,21 @@
     const pxEl = function (id, line) {
       const el = $(id);
       if (!el) return;
-      el.textContent =
-        line && line.trigger_price_exchange
-          ? fmtPrice(line.trigger_price_exchange, sym)
-          : line && line.trigger_price_raw
-            ? fmtPrice(line.trigger_price_raw, sym)
-            : "—";
+      const canon = canonicalPreviewLineExchangePrice(line);
+      el.textContent = canon != null ? fmtPrice(canon, sym) : "—";
+      if (line && line.trigger_price_exchange && line.exchange_trigger_price) {
+        if (!priceNumericEqual(line.trigger_price_exchange, line.exchange_trigger_price)) {
+          el.title =
+            "Preview " +
+            fmtPrice(line.trigger_price_exchange, sym) +
+            " · Exchange " +
+            fmtPrice(line.exchange_trigger_price, sym);
+        } else {
+          el.removeAttribute("title");
+        }
+      } else {
+        el.removeAttribute("title");
+      }
     };
     if (!skipOpen) pxEl("hlmHedgeOpenPx", openL);
     if (!skipTp) pxEl("hlmHedgeTpPx", tpL);
@@ -2852,6 +2901,9 @@
     getOperatorUiMode: getOperatorUiMode,
     setOperatorUiMode: setOperatorUiMode,
     applyOperatorUiMode: applyOperatorUiMode,
+    canonicalPreviewLineExchangePrice: canonicalPreviewLineExchangePrice,
+    formatHlmStatusLinePrices: formatHlmStatusLinePrices,
+    priceNumericEqual: priceNumericEqual,
   };
 
   window.HlmSimLab = { simulateLineFill: simulateLineFill };

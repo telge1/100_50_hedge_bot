@@ -203,11 +203,48 @@ def _hedge_line_visible_for_active_setup(meta: dict[str, Any], *, active_setup_i
     return hedge_line_visible_for_active_setup(meta, active_setup_id=active_setup_id)
 
 
+def _canonical_exchange_trigger_for_status_line(
+    *,
+    drawing_id: str,
+    meta: dict[str, Any],
+    sess_doc: dict[str, Any] | None,
+) -> str | None:
+    """Confirmed REAL exchange trigger for status (F15-B): order_map SSOT, then drawing metadata."""
+    did = str(drawing_id or "")
+    if sess_doc:
+        omap = dict(sess_doc.get("order_map") or {})
+        for mapped in omap.values():
+            if not isinstance(mapped, dict):
+                continue
+            if str(mapped.get("drawing_id") or "") != did:
+                continue
+            oid = str(mapped.get("order_id") or "").strip()
+            confirmed = mapped.get("confirmed_trigger_price")
+            if oid and confirmed not in (None, ""):
+                return str(confirmed)
+    meta_trig = meta.get("hlm_exchange_trigger_price")
+    if meta_trig not in (None, ""):
+        return str(meta_trig)
+    return None
+
+
 def list_hedge_lines(session: Any, *, symbol: str) -> list[dict[str, Any]]:
     sym = str(symbol or "").strip().upper()
     from .hlm_setup_lane_v1 import active_setup_id_for_sim_lane
 
     active_setup_id = active_setup_id_for_sim_lane(sym)
+    sess_doc: dict[str, Any] | None = None
+    preview_doc: dict[str, Any] | None = None
+    try:
+        from .hlm_live_preview_sync_v1 import _load_real_session_doc_for_preview
+        from .hlm_live_store_v1 import live_setup_id_from_hedge, load_preview, resolve_live_preview_dir
+
+        sid = live_setup_id_from_hedge(active_setup_id) if active_setup_id else None
+        preview_doc = load_preview(sym, sid, root=resolve_live_preview_dir()) if sid else None
+        sess_doc = _load_real_session_doc_for_preview(preview_doc, symbol=sym)
+    except Exception:
+        sess_doc = None
+        preview_doc = None
     rows: list[dict[str, Any]] = []
     for drawing in session.drawings.get_drawings(sym, include_hidden=True):
         if drawing.drawing_type != "hline":
@@ -219,16 +256,16 @@ def list_hedge_lines(session: Any, *, symbol: str) -> list[dict[str, Any]]:
             continue
         try:
             from .hlm_hedge_overlay_exclusivity_v1 import sim_hline_suppressed_for_canonical_real
-            from .hlm_live_preview_sync_v1 import _load_real_session_doc_for_preview
-            from .hlm_live_store_v1 import live_setup_id_from_hedge, load_preview, resolve_live_preview_dir
 
-            sid = live_setup_id_from_hedge(active_setup_id) if active_setup_id else None
-            preview_doc = load_preview(sym, sid, root=resolve_live_preview_dir()) if sid else None
-            sess_doc = _load_real_session_doc_for_preview(preview_doc, symbol=sym)
             if sim_hline_suppressed_for_canonical_real(sess_doc, preview_doc, str(drawing.drawing_id or ""), meta):
                 continue
         except Exception:
             pass
+        exch_trig = _canonical_exchange_trigger_for_status_line(
+            drawing_id=str(drawing.drawing_id or ""),
+            meta=meta,
+            sess_doc=sess_doc,
+        )
         rows.append(
             {
                 "drawing_id": drawing.drawing_id,
@@ -241,7 +278,7 @@ def list_hedge_lines(session: Any, *, symbol: str) -> list[dict[str, Any]]:
                 "execution_status": meta.get("exchange_status") or meta["execution_status"],
                 "armed": meta["armed"],
                 "exchange_order_id": meta.get("hlm_exchange_order_id"),
-                "exchange_trigger_price": meta.get("hlm_exchange_trigger_price"),
+                "exchange_trigger_price": exch_trig,
                 "hedge_setup_id": meta.get("hedge_setup_id"),
                 "overlay_id": f"{drawing.drawing_id}:line",
             }
