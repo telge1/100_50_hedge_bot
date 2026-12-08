@@ -3,6 +3,7 @@
 **Target tag:** `HLM_MASTER_FORENSIC_DEFECT_REGISTER_CREATED_AND_TRACKED`  
 **P2A classification tag (analysis):** `HLM_SEPARATION_P2A_COORDINATOR_REGRESSION_CLASSIFIED`  
 **P3 checkpoint tag (scoped):** `HLM_SEPARATION_P3_CANONICAL_REAL_EXIT_OVERLAYS_REGRESSION_VERIFIED`  
+**P3A classification tag (scoped):** `HLM_SEPARATION_P3A_REMAINING_CHART_DEFECTS_CLASSIFIED`  
 **Created:** 2026-12-08  
 **Repository:** `/home/telgenbuescher/projects/spread_recovery_hedge_short_dev`  
 **Absolute path of this file:** `/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/hedge_line_manager_v1/reports/HLM_MASTER_FORENSIC_DEFECT_REGISTER.md`
@@ -251,6 +252,53 @@ Do **not** mark `FULL_BROWSER_VERIFIED` or `REAL_VERIFIED` without original-dash
 | F19 | no qty fallback introduced | binding tests use exchange qty | anchor preserved | not re-tested on prod |
 | F20 | no writer identified; binding path unchanged | bind tests in bundle | durable metadata **CONFIRMED_OPEN** | **CONFIRMED_OPEN** |
 | F40 | unchanged — fixture gap | enforcement 19/19 + 1 fixture fail | N/A | N/A |
+
+### 5.6 P3A — Remaining chart defect verification (2026-12-08)
+
+**Base checkpoint:** `57b3521d` + this pass (lifecycle guard + P3A tests). No deploy. No REAL writes.
+
+#### F20 — Metadata revert writer (classified)
+
+| Question | Finding |
+|----------|---------|
+| **Identified disk revert writer** | `release_hedge_drawing_to_sim_prepared` (`hlm_live_drawing_ownership_release_v1.py:157–201`) — strips `hlm_exchange_*`, sets `owner=HLM_SIM`, `execution_status=DRAFT` |
+| **Call paths** | `release_stale_real_hedge_drawings_for_preview` ← `maybe_repair_stale_real_hedge_drawings` / `_light` ← `live_get` light repair, `reconcile_flat_position_lifecycle_session` (flat retire), autonomous worker post-flat |
+| **Promotion writer (opposite)** | `_sync_drawing_exchange_binding` / `sync_automatic_real_chart_binding` (`hlm_live_real_chart_order_adapter_v1.py:374+`) → HLM_REAL ACTIVE |
+| **During active REAL trade** | `assess_stale_real_hedge_drawing_release` blocks `real_session_active`, `order_map_still_bound`, open exchange orders — **no mid-trade release** in reproduced tests |
+| **Incident disk SIM/DRAFT @ 12:24** | **Consistent with intentional post-flat release** (F29 flat reconcile + `test_flat_reconcile_persist_before_release_with_stale_disk`) — **not** proven as mid-trade revert at 12:22:53–12:24:20 without trace |
+| **Mid-trade TP metadata loss** | **HYPOTHESIS_REQUIRES_PROOF** — likely preview DRAFT display (F07/F08) distinct from disk; no second writer found that sets HLM_SIM DRAFT on bound TP while `real_session_active` |
+| **P3A narrow guard** | `_lifecycle_blocks_real_drawing_release` blocks release when `tp_ack`/`rehedge_order_id` lifecycle still active even if `order_map` empty; `re_hedge_50` added to ownership repair line set |
+
+**Tests:** `test_hlm_separation_p3a_remaining_chart_defects_v1.py` (F20 paths); existing `test_hlm_drawing_ownership_persistence_lifecycle_v1.py`, `test_hlm_real_drawing_ownership_lifecycle_v1.py`.
+
+#### F15 — Chart vs status price (split)
+
+| Track | Finding |
+|-------|---------|
+| **A — Chart overlay** | **REGRESSION_VERIFIED:** `build_real_partial_tp_overlay` / `build_real_rehedge_overlay` use `order_map.confirmed_trigger_price` (not draft preview `0.04908`); rejected-amend revert via `confirmed_partial_tp_trigger_revert` prefers confirmed trigger |
+| **B — Status panel** | **P5 scope:** `list_hedge_lines` exposes `price` (drawing geometry) **and** `exchange_trigger_price`; P3A adds suppression so canonical-bound promoted hlines **omit** from list when `sim_hline_suppressed_for_canonical_real` — reduces dual-line panel noise; full status/trigger parity remains **P5** |
+| **Pending amend** | Native amend updates `order_map`/exchange only after confirm path in `execute_partial_tp_native_trigger_amend`; failed amend returns `revert_price` / `chart_rollback` (bundle tests) — overlay composition reads **confirmed** fields |
+
+#### F16–F18 — Pointer hygiene (verification only)
+
+| Item | Evidence | Status |
+|------|----------|--------|
+| dragState on `removeOverlay` | P3 `chart.js` change; **no** automated TRP unit test in repo | **IMPLEMENTED_UNVERIFIED** — P6 pointer required |
+| drag_start coercion | P3 `research_charts.js`; trace metadata only | **IMPLEMENTED_UNVERIFIED** |
+| Suppressed hlines in hit/list | P3A `test_f17_*`, `test_f15_status_list_suppresses_*`, P3 exclusivity | **REGRESSION_VERIFIED** (composition layer) |
+| Filled hedge stop hittable | `sim_hline_suppressed` after `HEDGE_FILLED`; `build_real_hedge_open_overlay` None | **REGRESSION_VERIFIED** backend; productive pointer **P6** |
+
+#### P3A regression gates
+
+| Gate | Result |
+|------|--------|
+| Canonical bundle | **424 passed**, 13 deselected |
+| P0–P3A separation | **44 passed** (P3A **9** new) |
+| Coordinator enforcement (6 modules) | **19 passed** (F40 excluded) |
+
+#### P4 proceed recommendation
+
+**YES — P4 (SIM/REAL UI tabs, productive assign lane) may start.** Chart overlay architecture and backend exclusivity are **REGRESSION_VERIFIED** for P3 scope. **Do not** treat F12/F16/F17/F18 as closed: **P6** mandatory for productive pointer and worker-driven browser lifecycle. **F15-B** and **F21–F22** remain **P4/P5**. **F20** mid-trade writer remains **HYPOTHESIS_REQUIRES_PROOF**; post-flat release is **by design**.
 
 ---
 
@@ -621,13 +669,13 @@ Field contract for every item:
 | **Confirmed root cause** | Status/chart display used drawing geometry / prepared mark band; exchange trigger stored separately. Confirmed dual-price on the same logical TP. |
 | **Unresolved hypothesis** | 0.04908 matches mark/BE neighborhood; in-progress drag may have distorted `drawing.price` (S1 hypotheses). Not proven. |
 | **Assigned phase** | **P3** (+ status consistency; related **P5** display is independent) |
-| **Implementation commit** | None |
-| **Targeted regression test** | No productive dual-price regression. P5A asserts 0.04883 on chart and **fails** |
-| **Full regression result** | Not covered |
-| **Original-dashboard browser** | **Confirmed** mismatch in status snapshot |
-| **Production verification** | **Confirmed** @ 12:22:47Z. Production submit used `takeProfit: "0.04883"` (S7) |
-| **Remaining risks / blockers** | P5A worker bind used expected trigger 0.04908 vs exchange 0.04883 (F27) — harness must not be “fixed” by changing production resolver. Chart must follow **confirmed** trigger. |
-| **Status** | **CONFIRMED_OPEN** |
+| **Implementation commit** | P3/P3A — overlay confirmed trigger; P3A list suppression for canonical-bound hlines |
+| **Targeted regression test** | `test_hlm_separation_p3a_remaining_chart_defects_v1.py` (chart overlay A); status list suppression |
+| **Full regression result** | §5.6 **424** + P3A |
+| **Original-dashboard browser** | Prior status mismatch **confirmed**; chart overlay not browser-verified |
+| **Production verification** | Prior **confirmed** @ 12:22:47Z |
+| **Remaining risks / blockers** | **Track B (status panel dual fields)** → **P5**. Chart overlay **A** backend **REGRESSION_VERIFIED** |
+| **Status** | **SPLIT** — chart overlay (A) **IMPLEMENTED_UNVERIFIED** / unit **REGRESSION_VERIFIED**; status (B) **CONFIRMED_OPEN** (**P5**) |
 
 ---
 
@@ -643,13 +691,13 @@ Field contract for every item:
 | **Confirmed root cause (code)** | `removeOverlay` deletes the `overlayRegistry` entry only and **does not** clear `dragState`, hover, or selection. Confirmed by code inspection on `407fae45`. |
 | **Unresolved hypothesis (incident causality)** | That this stale `dragState` **caused** the production 12:22:43 TP failure. **Not proven.** S7: once P5A `countHlmExitKind("hedge_open_real") === 0`, stale registry does **not** explain subsequent `hedge_open_real` hits. Production hit a SIM hline id instead. |
 | **Assigned phase** | **P3** (chart interaction). Cleanup is still required even if not the 12:22 causal path |
-| **Implementation commit** | None |
-| **Targeted regression test** | `hlm_p5b_pointer_lifecycle_instrumentation.js` (instrumentation only) |
-| **Full regression result** | Not in 432 baseline |
-| **Original-dashboard browser** | Not run on original dashboard. P5A used parent bridge + `syncOverlays` |
-| **Production verification** | Code gap exists on production `chart.js` `v=hlm-canonical-chart-lines-20261208`. Causal link to 12:22 **not** verified |
-| **Remaining risks / blockers** | Must not “fix” by leaving filled hedge overlay in registry. Must clear drag/hover/selection on remove **and** fix hit-test (F17). |
-| **Status** | **CONFIRMED_OPEN** (cleanup gap). Causality to production TP drag: **HYPOTHESIS_REQUIRES_PROOF**. |
+| **Implementation commit** | P3 — `chart.js` `removeOverlay` clears matching `dragState` |
+| **Targeted regression test** | Instrumentation only; **no** TRP unit test |
+| **Full regression result** | Bundle green post-P3A |
+| **Original-dashboard browser** | **Not verified** |
+| **Production verification** | Causal link to 12:22 **not** verified |
+| **Remaining risks / blockers** | P6 productive pointer proof required |
+| **Status** | **IMPLEMENTED_UNVERIFIED** — code present. Causality: **HYPOTHESIS_REQUIRES_PROOF**. |
 
 ---
 
@@ -665,13 +713,13 @@ Field contract for every item:
 | **Confirmed root cause** | Ambiguous stacked overlays + hit-test order. Production: SIM hline remained hittable. Harness: hit preferred `hedge_open_real` band. Confirmed wrong targets in both environments; **not** proven to be the same first hit function in both. |
 | **Unresolved hypothesis** | `hitTestHlmExitXY` prefers `hedge_open_real` when multiple exits are within band (~3131–3135). P5A Y-mapping may have aimed at hedge Y (~0.04932) while intending TP (~0.04908). |
 | **Assigned phase** | **P3** |
-| **Implementation commit** | None |
-| **Targeted regression test** | P5/P5A pointer assertions (failing by design). No production-parent `handleDrawingEvent` E2E (F26) |
-| **Full regression result** | Not covered |
-| **Original-dashboard browser** | Production failed. Harness failed with a **related but not identical** hit id |
-| **Production verification** | **Confirmed** wrong target `d-3ccb37947f51:line` |
-| **Remaining risks / blockers** | Unifying overlays (F14) without hit-test priority can still fail. Must not use `simulateHlmExitDragRelease`. |
-| **Status** | **CONFIRMED_OPEN** |
+| **Implementation commit** | P3 exclusivity + composition suppression (not global hit-test rewrite) |
+| **Targeted regression test** | P3A `test_f17_*`; P5/P5A still failing harness anchors |
+| **Full regression result** | §5.6 |
+| **Original-dashboard browser** | **Not verified** — prior production/harness failures stand |
+| **Production verification** | Wrong target **confirmed** historically |
+| **Remaining risks / blockers** | P6 actual pointer path mandatory |
+| **Status** | **IMPLEMENTED_UNVERIFIED** (backend suppression). Productive hit-test: **CONFIRMED_OPEN** until P6 |
 
 ---
 
@@ -725,17 +773,17 @@ Field contract for every item:
 | **Defect ID** | F20 |
 | **Original symptom** | After automatic REAL binding, TP drawing did not durably remain `HLM_REAL` / ACTIVE. Post-incident disk: `d-3ccb37947f51` **HLM_SIM DRAFT @ 0.04883**; RH `d-1fc6e5684e57` **HLM_REAL ACTIVE**. Flat reconcile cleared `order_map`. |
 | **Original incident timestamp** | Bind **12:22:40.668Z** (`metadata_updated: true`); disk after **12:24:20.664Z** |
-| **Relevant report / trace** | S1 §H.1, §H.4–H.5, §L; S8 §5 |
-| **Exact source file and function** | `hlm_live_real_chart_order_adapter_v1._sync_drawing_exchange_binding` / `sync_automatic_real_chart_binding`; `hlm_live_drawing_ownership_release_v1.release_hedge_drawing_to_sim_prepared`; `hlm_live_flat_position_reconcile_v1.reconcile_flat_position_lifecycle_session` |
-| **Confirmed root cause** | Binding wrote REAL metadata, then a later writer left SIM/DRAFT on disk. **Which writer is not identified** (S1 §K). Flat reconcile clearing `order_map` is a separate confirmed event at 12:24:20Z (F29). |
-| **Assigned phase** | **P3** (post-fill metadata). Preview rebuild **P2** (F07). Reconcile **P6** (F29) |
-| **Implementation commit** | None for the unidentified revert |
-| **Targeted regression test** | None that freeze TP owner across finalize+reconcile |
-| **Full regression result** | Not covered |
+| **Relevant report / trace** | S1 §H.1, §H.4–H.5, §L; S8 §5; **§5.6 P3A** |
+| **Exact source file and function** | **Revert:** `release_hedge_drawing_to_sim_prepared` ← `release_stale_real_hedge_drawings_for_preview`. **Promote:** `sync_automatic_real_chart_binding` / `_sync_drawing_exchange_binding`. **Flat:** `reconcile_flat_position_lifecycle_session` |
+| **Confirmed root cause (P3A)** | Disk **HLM_SIM DRAFT** matches **intentional** `release_hedge_drawing_to_sim_prepared` after flat / stale repair when session not active — **not** active-trade overlay composition. Mid-trade revert writer **not reproduced**. |
+| **Assigned phase** | **P3A** guard; preview **P2** (F07); reconcile **P6** (F29) |
+| **Implementation commit** | P3A — `_lifecycle_blocks_real_drawing_release`; `re_hedge_50` in ownership repair set |
+| **Targeted regression test** | `test_hlm_separation_p3a_remaining_chart_defects_v1.py`; `test_hlm_drawing_ownership_persistence_lifecycle_v1.py` |
+| **Full regression result** | §5.6 **424** bundle |
 | **Original-dashboard browser** | Pending |
-| **Production verification** | Disk state **confirmed** |
-| **Remaining risks / blockers** | Do not guess the writer. Need dedicated trace between 12:22:53 and 12:24:20 class events. |
-| **Status** | **CONFIRMED_OPEN** (durable metadata lost). Writer identity **HYPOTHESIS_REQUIRES_PROOF**. |
+| **Production verification** | Post-flat disk **consistent** with release path; mid-trade **not** re-tested |
+| **Remaining risks / blockers** | Mid-trade metadata loss remains **HYPOTHESIS_REQUIRES_PROOF**; trace class events if it recurs |
+| **Status** | **CLASSIFIED** — post-flat revert **by design**; active-trade durability **HYPOTHESIS_REQUIRES_PROOF** |
 
 ---
 

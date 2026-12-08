@@ -12,7 +12,7 @@ from .hlm_live_real_session_v1 import real_session_active
 
 HLM_REAL_OWNER = "HLM_REAL"
 
-HEDGE_ACTIONS_OWNERSHIP_LIFECYCLE = frozenset({"hedge_open_50", "hedge_close_25"})
+HEDGE_ACTIONS_OWNERSHIP_LIFECYCLE = frozenset({"hedge_open_50", "hedge_close_25", "re_hedge_50"})
 
 REAL_EXCHANGE_META_KEYS = (
     "hlm_exchange_order_id",
@@ -97,6 +97,43 @@ def _confirmed_price_for_drawing(drawing: Any, meta: dict[str, Any], preview_lin
     return None
 
 
+def _lifecycle_blocks_real_drawing_release(
+    sess: dict[str, Any],
+    drawing_meta: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Fail-closed when P1HFG lifecycle still owns an active automatic exit order."""
+    from .hlm_hedge_lifecycle_v1 import TERMINAL_TP
+
+    action = str(drawing_meta.get("hedge_action") or "")
+    lc = dict(sess.get("hedge_lifecycle_p1hfg") or {})
+    meta_oid = _norm_oid(drawing_meta.get("hlm_exchange_order_id"))
+    if action == "hedge_close_25" and lc.get("tp_ack"):
+        tp_oid = _norm_oid(lc.get("tp_order_id"))
+        if tp_oid and meta_oid == tp_oid:
+            st = str(lc.get("tp_state") or "")
+            if st not in TERMINAL_TP:
+                return {
+                    "ok": False,
+                    "blocked": True,
+                    "reason": "partial_tp_lifecycle_active",
+                    "tp_state": st or None,
+                    "order_id": tp_oid,
+                }
+    if action == "re_hedge_50":
+        rh_oid = _norm_oid(lc.get("rehedge_order_id"))
+        if rh_oid and meta_oid == rh_oid:
+            st = str(lc.get("rehedge_state") or "")
+            if st in ("REHEDGE_ACTIVE", "REHEDGE_SUBMITTING", "REHEDGE_UNKNOWN"):
+                return {
+                    "ok": False,
+                    "blocked": True,
+                    "reason": "rehedge_lifecycle_active",
+                    "rehedge_state": st,
+                    "order_id": rh_oid,
+                }
+    return None
+
+
 def assess_stale_real_hedge_drawing_release(
     *,
     session: dict[str, Any] | None,
@@ -113,6 +150,9 @@ def assess_stale_real_hedge_drawing_release(
         return {"ok": False, "blocked": True, "reason": "not_hedge_hline"}
 
     sess = session or {}
+    lifecycle_block = _lifecycle_blocks_real_drawing_release(sess, drawing_meta)
+    if lifecycle_block is not None:
+        return lifecycle_block
     sym = str(sess.get("symbol") or "").upper()
     sid = str(sess.get("live_setup_id") or "")
     if session_real_session_active(sess, symbol=sym, live_setup_id=sid):
