@@ -306,6 +306,34 @@ class HlmLiveRealSession:
 
             link_gen = resolve_entry_order_link_generation(exec_doc)
             if not adopt and snap.long_qty <= 0 and q0 > 0:
+                from .hlm_worker_engine_v1 import reconcile_stale_worker_accounting_before_new_entry
+
+                acct_recon = reconcile_stale_worker_accounting_before_new_entry(
+                    exec_doc,
+                    long_qty=snap.long_qty,
+                    short_qty=snap.short_qty,
+                    open_orders=open_rows,
+                    executor=self.executor,
+                )
+                if acct_recon.get("blocked"):
+                    self._audit(
+                        "new_entry_worker_accounting_blocked",
+                        reconciliation=acct_recon,
+                        actual_exchange_writes=0,
+                    )
+                    return {
+                        "ok": False,
+                        "blocked": True,
+                        "reason": acct_recon.get("reason") or "worker_accounting_reconcile_blocked",
+                        "actual_exchange_writes": 0,
+                        "worker_accounting_reconcile": acct_recon,
+                    }
+                if acct_recon.get("retired"):
+                    self._audit(
+                        "new_entry_worker_accounting_retired",
+                        reconciliation=acct_recon,
+                        actual_exchange_writes=0,
+                    )
                 lim = strat.get("limit_price")
                 prep = prepare_main_long_open(
                     symbol=self.symbol,

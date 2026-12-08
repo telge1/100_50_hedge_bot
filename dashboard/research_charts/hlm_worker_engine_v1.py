@@ -598,6 +598,114 @@ def worker_accounting_safe_to_retire(
     return False
 
 
+def _worker_ledger_has_stale_positions(st: WorkerSetupState) -> bool:
+    if st.fills:
+        return True
+    if st.accounting is None:
+        return False
+    return st.accounting.long_qty > 0 or st.accounting.short_qty > 0
+
+
+def _worker_ledger_matches_disk(engine: HlmWorkerEngine, st: WorkerSetupState) -> bool:
+    path = engine._ledger_path(st.setup_id)
+    if not path.is_file():
+        return not st.fills and st.recorded_trade_generation is None
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, ValueError):
+        return False
+    disk_fills = raw.get("fills") or []
+    if len(disk_fills) != len(st.fills):
+        return False
+    disk_tg = raw.get("trade_generation")
+    disk_gen = int(disk_tg) if disk_tg is not None else None
+    return disk_gen == st.recorded_trade_generation
+
+
+def _session_ready_for_pre_entry_ledger_retire(session_doc: dict[str, Any]) -> bool:
+    from .hlm_live_flat_position_reconcile_v1 import FLAT_RECONCILE_STATUS
+    from .hlm_live_pending_entry_v1 import pending_entry_session_active
+
+    if session_doc.get("entry_submit_inflight") or session_doc.get("entry_amend_inflight"):
+        return False
+    if session_doc.get("entry_terminal_reconcile_required"):
+        return False
+    if session_doc.get("real_session_active"):
+        return False
+    if pending_entry_session_active(session_doc):
+        return False
+    status = str(session_doc.get("entry_submit_status") or "")
+    return status == FLAT_RECONCILE_STATUS
+
+
+def reconcile_stale_worker_accounting_before_new_entry(
+    session_doc: dict[str, Any],
+    *,
+    long_qty: Decimal,
+    short_qty: Decimal,
+    open_orders: list[dict[str, Any]] | None = None,
+    executor: Any | None = None,
+) -> dict[str, Any]:
+    """Before the first entry write of a new trade, clear prior-trade worker ledger when book is flat."""
+    sym = str(session_doc.get("symbol") or "").upper()
+    live_sid = str(session_doc.get("live_setup_id") or "")
+    if not sym or not live_sid:
+        return {"ok": False, "blocked": True, "reason": "session_incomplete"}
+    if not _session_ready_for_pre_entry_ledger_retire(session_doc):
+        return {"ok": True, "skipped": True, "reason": "session_not_flat_for_pre_entry"}
+
+    from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
+    from .hlm_live_entry_dedup_v1 import matching_setup_open_orders
+    from .hlm_live_flat_position_reconcile_v1 import assess_flat_release_eligibility
+
+    entry_row = dict((session_doc.get("order_map") or {}).get(LIVE_ENTRY_REF) or {})
+    orders = list(open_orders or [])
+    matched = matching_setup_open_orders(orders, setup_id=live_sid, entry_row=entry_row)
+    exchange_snapshot = {
+        "ok": True,
+        "symbol": sym,
+        "long_qty": float(long_qty),
+        "short_qty": float(short_qty),
+        "open_orders_total": len(orders),
+        "entry_open_matches": len(matched),
+    }
+    elig = assess_flat_release_eligibility(session=session_doc, exchange_snapshot=exchange_snapshot)
+    if not elig.get("ok"):
+        return {
+            "ok": False,
+            "blocked": True,
+            "reason": elig.get("reason") or "exchange_not_flat_for_new_entry",
+            "exchange_snapshot": exchange_snapshot,
+        }
+
+    base = live_sid.replace("-live", "")
+    engine = HlmWorkerEngine()
+    engine._require_full = True
+    st = engine.ensure_setup(sym, base)
+    engine._load_fills(st)
+    if not _worker_ledger_matches_disk(engine, st):
+        engine._load_fills(st)
+    if not _worker_ledger_matches_disk(engine, st):
+        return {"ok": False, "blocked": True, "reason": "worker_ledger_state_divergent"}
+
+    if not _worker_ledger_has_stale_positions(st):
+        return {"ok": True, "skipped": True, "reason": "ledger_clean"}
+
+    if not worker_accounting_safe_to_retire(session_doc, executor=executor, symbol=sym):
+        return {"ok": False, "blocked": True, "reason": "retire_not_safe"}
+
+    trade_gen = int(session_doc.get("trade_generation") or 1)
+    if st.recorded_trade_generation is not None and st.recorded_trade_generation != trade_gen:
+        return {"ok": False, "blocked": True, "reason": "trade_generation_mismatch_unresolved"}
+
+    retired = engine.retire_setup_trade_state(
+        st,
+        trade_generation=trade_gen,
+        reason="new_entry_start_accounting_reconcile",
+    )
+    return {"ok": True, "retired": True, **retired}
+
+
 def ensure_worker_accounting_matches_session(
     engine: HlmWorkerEngine,
     st: WorkerSetupState,
@@ -609,6 +717,16 @@ def ensure_worker_accounting_matches_session(
     expected = int(session_doc.get("trade_generation") or 1)
     ledger_gen = st.recorded_trade_generation
     if ledger_gen == expected:
+        if (
+            _worker_ledger_has_stale_positions(st)
+            and _session_ready_for_pre_entry_ledger_retire(session_doc)
+            and worker_accounting_safe_to_retire(session_doc, executor=executor, symbol=st.symbol)
+        ):
+            return engine.retire_setup_trade_state(
+                st,
+                trade_generation=expected,
+                reason="stale_ledger_flat_session",
+            )
         return None
     if ledger_gen is None and not st.fills:
         st.recorded_trade_generation = expected

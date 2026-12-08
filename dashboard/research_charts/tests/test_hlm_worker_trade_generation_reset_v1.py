@@ -87,7 +87,7 @@ def _ingest_pair(engine: HlmWorkerEngine, exec_id: str, *, link: str, side: str,
 
 def _session(*, entry_gen: int = 1, trade_gen: int = 1, active: bool = True) -> dict:
     link = setup_order_link_id(_BASE, "live-entry", generation=entry_gen)
-    return {
+    sess = {
         "symbol": _SYM,
         "live_setup_id": _SID,
         "trade_generation": trade_gen,
@@ -100,12 +100,15 @@ def _session(*, entry_gen: int = 1, trade_gen: int = 1, active: bool = True) -> 
         },
         "hedge_lifecycle_p1hfg": {
             "schema": "p1hfg_v1",
-            "hedge_state": None,
+            "hedge_state": "HEDGE_PREPARED" if active else None,
             "hedge_cum_filled_qty": "0",
             "first_tp_done": False,
             "blockers": [],
         },
     }
+    if active:
+        sess["accounting"] = {"long_qty": "500", "short_qty": "0"}
+    return sess
 
 
 def _preview() -> dict:
@@ -162,6 +165,7 @@ def trade_gen_env(tmp_path, monkeypatch):
     monkeypatch.setenv("HLM_LIVE_USER_REAL_ARMED", "1")
     monkeypatch.setenv("HLM_AUTONOMOUS_OBSERVE_ONLY", "0")
     monkeypatch.setenv("HLM_AUTONOMOUS_WORKER_ENABLED", "1")
+    monkeypatch.setenv("HLM_TRADE_COORDINATOR_ENFORCEMENT", "0")
     monkeypatch.delenv("HLM_FORBID_LIVE_EXCHANGE_WRITES", raising=False)
     clear_instrument_cache_for_tests()
     prime_instrument_cache(_SYM, _DOGE)
