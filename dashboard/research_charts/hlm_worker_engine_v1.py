@@ -24,9 +24,30 @@ from .hlm_position_model_v1 import (
 from .hlm_recovery_v1 import PersistedExecDedupe
 from .hlm_setup_ledger_v1 import HlmAccountingState, HlmSetupFill, replay_ledger
 from .hlm_setup_registry_v1 import registry_snapshot
+from .hlm_setup_actions_v1 import HEDGE_OPEN_50, MAIN_LONG_OPEN
 from .hlm_worker_guard_v1 import assert_worker_orders_disabled
 from .hlm_worker_ownership_v1 import classify_event_ownership
 from .hlm_worker_status_v1 import save_worker_status, utc_now
+
+
+def _session_bound_hedge_order_ids(session_doc: dict[str, Any]) -> set[str]:
+    ids: set[str] = set()
+    omap = session_doc.get("order_map") or {}
+    if isinstance(omap, dict):
+        for key, row in omap.items():
+            if not str(key).startswith("ll-"):
+                continue
+            if isinstance(row, dict):
+                oid = str(row.get("order_id") or "").strip()
+                if oid:
+                    ids.add(oid)
+    lc = session_doc.get("hedge_lifecycle_p1hfg") or {}
+    if isinstance(lc, dict):
+        for field in ("hedge_order_id", "rehedge_order_id", "close_rest_order_id"):
+            oid = str(lc.get(field) or "").strip()
+            if oid:
+                ids.add(oid)
+    return ids
 
 
 @dataclass
@@ -260,9 +281,24 @@ class HlmWorkerEngine:
             live_sid = st.setup_id if str(st.setup_id).endswith("-live") else f"{st.setup_id}-live"
             session_doc = load_real_session(st.symbol, live_sid) or {}
             sess_link_gen = int(session_doc.get("entry_order_link_generation") or 1)
-            link_gen = parse_link_generation(link)
-            if link_gen is not None and link_gen != sess_link_gen:
-                return "stale_entry_link_generation"
+            if action == MAIN_LONG_OPEN:
+                link_gen = parse_link_generation(link)
+                if link_gen is not None and link_gen != sess_link_gen:
+                    return "stale_entry_link_generation"
+            elif action == HEDGE_OPEN_50:
+                lc = session_doc.get("hedge_lifecycle_p1hfg") or {}
+                hedge_ids = _session_bound_hedge_order_ids(session_doc)
+                oid = str(merged.order_id or "").strip()
+                if hedge_ids and oid and oid not in hedge_ids:
+                    return "stale_entry_link_generation"
+                if not hedge_ids and oid and (sess_link_gen > 1 or int(session_doc.get("trade_generation") or 1) > 1):
+                    state = str(lc.get("hedge_state") or "")
+                    try:
+                        cum = Decimal(str(lc.get("hedge_cum_filled_qty") or "0"))
+                    except Exception:
+                        cum = Decimal("0")
+                    if state == "HEDGE_PREPARED" and cum <= 0:
+                        return "stale_entry_link_generation"
             sess_trade_gen = int(session_doc.get("trade_generation") or 1)
             if st.recorded_trade_generation is not None and st.recorded_trade_generation != sess_trade_gen:
                 return "stale_trade_generation"
@@ -301,7 +337,6 @@ class HlmWorkerEngine:
                 self._persist_fills(st)
                 self._publish_accounting(st)
                 from .hlm_execution_merge_v1 import resolve_merged_position_idx
-                from .hlm_setup_actions_v1 import MAIN_LONG_OPEN
 
                 side = str(merged.side or "").lower()
                 idx = int(resolve_merged_position_idx(merged, action) or 0)
