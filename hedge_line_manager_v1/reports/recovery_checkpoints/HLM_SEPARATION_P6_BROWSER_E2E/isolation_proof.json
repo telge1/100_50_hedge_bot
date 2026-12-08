@@ -1,0 +1,10 @@
+{
+  "ok": true,
+  "hlm_forbid_live_exchange_writes": "1",
+  "hlm_test_allow_exchange_mock": "1",
+  "isolation_root": "/tmp/hlm-p6-sep-OEZ4aX",
+  "symbol": "DOGEUSDT",
+  "setup": "hlm-dogeusdt-p5-incident-e2e",
+  "exchange_post_count": 0,
+  "no_production_credentials": true
+}

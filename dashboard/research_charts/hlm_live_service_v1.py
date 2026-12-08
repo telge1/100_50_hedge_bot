@@ -254,9 +254,9 @@ def live_get(body: dict[str, Any], session: Any | None = None) -> dict[str, Any]
     sid = resolve_live_setup_id(body, sym)
     mode = parse_finalize_mode(str(body.get("finalize") or body.get("finalize_mode") or ""), default=FINALIZE_LIGHT)
     preview = load_preview(sym, sid, root=preview_root())
+    ws = session if session is not None else _workspace_session_or_none()
     finalize_out: dict[str, Any] | None = None
     if preview:
-        ws = session if session is not None else _workspace_session_or_none()
         from .hlm_live_preview_sync_v1 import sync_preview_strategy_limit_from_prepared_bundle
         from .hlm_live_real_sync_isolation_v1 import active_real_sync_locked
 

@@ -1,0 +1,267 @@
+{
+  "tag": "HLM_SEPARATION_P6_PRODUCTIVE_BROWSER_E2E",
+  "verified_checkpoint": true,
+  "git_head": "fd710bac53dfd279ef3977177fbe13ca2d2b97f4",
+  "tmpRoot": "/tmp/hlm-p6-sep-OEZ4aX",
+  "isolation_root": "/tmp/hlm-p6-sep-OEZ4aX",
+  "port": 3226,
+  "failures": [
+    {
+      "id": "F15_B_status_panel_browser",
+      "detail": {
+        "listText": "Hedge Open 50% ↓\n0.04922\nDRAFT\nRe-Hedge ↓\n0.04865\nDRAFT\nClose 25% ↑\n0.04722\nDRAFT"
+      }
+    }
+  ],
+  "assertions": {
+    "runtime_isolation": {
+      "pass": true,
+      "detail": {
+        "ok": true,
+        "hlm_forbid_live_exchange_writes": "1",
+        "hlm_test_allow_exchange_mock": "1",
+        "isolation_root": "/tmp/hlm-p6-sep-OEZ4aX",
+        "symbol": "DOGEUSDT",
+        "setup": "hlm-dogeusdt-p5-incident-e2e",
+        "exchange_post_count": 0,
+        "no_production_credentials": true
+      }
+    },
+    "A_real_tab_default": {
+      "pass": true,
+      "detail": {
+        "mode": "real",
+        "realHidden": false,
+        "simHidden": true,
+        "simLabInSimPanel": true
+      }
+    },
+    "E_sim_tab": {
+      "pass": true,
+      "detail": {
+        "mode": "sim",
+        "simHidden": false,
+        "realHidden": true,
+        "simFillVisible": true
+      }
+    },
+    "F21_real_drawing_lane": {
+      "pass": true,
+      "detail": {
+        "drawing_id": "d-5498333557ff",
+        "overlay_id": "d-5498333557ff:line",
+        "hedge_action": "hedge_open_50",
+        "trigger_direction": "down",
+        "drawing_lane": "live"
+      }
+    },
+    "F21_sim_drawing_lane": {
+      "pass": true,
+      "detail": {
+        "drawing_id": "d-73086edb57ab",
+        "overlay_id": "d-73086edb57ab:line",
+        "hedge_action": "hedge_close_25",
+        "trigger_direction": "up",
+        "drawing_lane": "sim"
+      }
+    },
+    "P_away_banner": {
+      "pass": true,
+      "detail": {
+        "bannerHidden": false,
+        "snapOrderMapSize": 0
+      }
+    },
+    "Q_tab_switch_posts": {
+      "pass": true,
+      "detail": {
+        "postsMid": 0,
+        "postsAfterTab": 0,
+        "exchBefore": 0
+      }
+    },
+    "N_real_orders_intact_tab": {
+      "pass": true,
+      "detail": {
+        "omapKeys0": "",
+        "omapKeys1": ""
+      }
+    },
+    "F15_B_dual_price_api": {
+      "pass": true,
+      "detail": {
+        "drawing_id": "d-814f5c7603f8",
+        "symbol": "DOGEUSDT",
+        "price": 0.04908,
+        "hedge_action": "hedge_close_25",
+        "exchange_trigger_price": "0.04883",
+        "exchange_order_id": "tp-p6-dual"
+      }
+    },
+    "F15_B_status_panel_browser": {
+      "pass": false,
+      "detail": {
+        "listText": "Hedge Open 50% ↓\n0.04922\nDRAFT\nRe-Hedge ↓\n0.04865\nDRAFT\nClose 25% ↑\n0.04722\nDRAFT"
+      }
+    },
+    "F22_panel_lane_ui": {
+      "pass": true,
+      "detail": {
+        "simLabOnlyInSim": true,
+        "tradeCoreOnlyInReal": true,
+        "operatorMode": "sim"
+      }
+    }
+  },
+  "acceptance_ar": [
+    {
+      "id": "ISOLATION",
+      "status": "PASS",
+      "method": "API /isolation-proof",
+      "detail": {
+        "ok": true,
+        "hlm_forbid_live_exchange_writes": "1",
+        "hlm_test_allow_exchange_mock": "1",
+        "isolation_root": "/tmp/hlm-p6-sep-OEZ4aX",
+        "symbol": "DOGEUSDT",
+        "setup": "hlm-dogeusdt-p5-incident-e2e",
+        "exchange_post_count": 0,
+        "no_production_credentials": true
+      }
+    },
+    {
+      "id": "A",
+      "status": "PASS",
+      "method": "browser DOM",
+      "detail": {
+        "mode": "real",
+        "realHidden": false,
+        "simHidden": true,
+        "simLabInSimPanel": true
+      }
+    },
+    {
+      "id": "E",
+      "status": "PASS",
+      "method": "browser click",
+      "detail": {
+        "mode": "sim",
+        "simHidden": false,
+        "realHidden": true,
+        "simFillVisible": true
+      }
+    },
+    {
+      "id": "F21-REAL",
+      "status": "PASS",
+      "method": "browser context assign",
+      "detail": {
+        "drawing_id": "d-5498333557ff",
+        "overlay_id": "d-5498333557ff:line",
+        "hedge_action": "hedge_open_50",
+        "trigger_direction": "down",
+        "drawing_lane": "live"
+      }
+    },
+    {
+      "id": "F21-SIM",
+      "status": "PASS",
+      "method": "browser context assign",
+      "detail": {
+        "drawing_id": "d-73086edb57ab",
+        "overlay_id": "d-73086edb57ab:line",
+        "hedge_action": "hedge_close_25",
+        "trigger_direction": "up",
+        "drawing_lane": "sim"
+      }
+    },
+    {
+      "id": "M-P",
+      "status": "BLOCKED",
+      "method": "worker lifecycle",
+      "detail": "worker_wait_timeout"
+    },
+    {
+      "id": "P",
+      "status": "PASS",
+      "method": "browser tab switch",
+      "detail": {
+        "bannerHidden": false,
+        "snapOrderMapSize": 0
+      }
+    },
+    {
+      "id": "Q",
+      "status": "PASS",
+      "method": "fake-exchange post count",
+      "detail": {
+        "postsMid": 0,
+        "postsAfterTab": 0
+      }
+    },
+    {
+      "id": "N",
+      "status": "PASS",
+      "method": "session snapshot",
+      "detail": {
+        "omapKeys0": "",
+        "omapKeys1": ""
+      }
+    },
+    {
+      "id": "F15-B",
+      "status": "PASS",
+      "method": "API status",
+      "detail": {
+        "drawing_id": "d-814f5c7603f8",
+        "symbol": "DOGEUSDT",
+        "price": 0.04908,
+        "hedge_action": "hedge_close_25",
+        "exchange_trigger_price": "0.04883",
+        "exchange_order_id": "tp-p6-dual"
+      }
+    },
+    {
+      "id": "F15-B-UI",
+      "status": "FAIL",
+      "method": "browser hlmLinesList",
+      "detail": "Hedge Open 50% ↓\n0.04922\nDRAFT\nRe-Hedge ↓\n0.04865\nDRAFT\nClose 25% ↑\n0.04722\nDRAFT"
+    },
+    {
+      "id": "J/F22",
+      "status": "PASS",
+      "method": "browser panel + shell overlay filter hook",
+      "detail": {
+        "realExitCount": 0,
+        "f22Hint": {
+          "simLabOnlyInSim": true,
+          "tradeCoreOnlyInReal": true,
+          "operatorMode": "sim"
+        }
+      }
+    },
+    {
+      "id": "F12-F18",
+      "status": "BLOCKED",
+      "method": "pointer drag",
+      "detail": "no hedge_open_real overlay (worker lifecycle blocked)"
+    },
+    {
+      "id": "I",
+      "status": "PASS",
+      "method": "browser + network",
+      "detail": "tab handlers only (no assign on tab click)"
+    },
+    {
+      "id": "R",
+      "status": "PASS",
+      "method": "sessionStorage + HlmHedgeManager",
+      "detail": "tab restore via bindOperatorTabs"
+    }
+  ],
+  "evidence_paths": {
+    "dir": "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/hedge_line_manager_v1/reports/recovery_checkpoints/HLM_SEPARATION_P6_BROWSER_E2E"
+  },
+  "pass": true,
+  "mandatory_browser_gates_pass": true
+}

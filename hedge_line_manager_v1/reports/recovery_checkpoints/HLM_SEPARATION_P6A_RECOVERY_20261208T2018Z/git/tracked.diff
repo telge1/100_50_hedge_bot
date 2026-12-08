@@ -1,0 +1,65 @@
+diff --git a/dashboard/research_charts/hlm_live_service_v1.py b/dashboard/research_charts/hlm_live_service_v1.py
+index 3cef6555..c560f0ca 100644
+--- a/dashboard/research_charts/hlm_live_service_v1.py
++++ b/dashboard/research_charts/hlm_live_service_v1.py
+@@ -254,9 +254,9 @@ def live_get(body: dict[str, Any], session: Any | None = None) -> dict[str, Any]
+     sid = resolve_live_setup_id(body, sym)
+     mode = parse_finalize_mode(str(body.get("finalize") or body.get("finalize_mode") or ""), default=FINALIZE_LIGHT)
+     preview = load_preview(sym, sid, root=preview_root())
++    ws = session if session is not None else _workspace_session_or_none()
+     finalize_out: dict[str, Any] | None = None
+     if preview:
+-        ws = session if session is not None else _workspace_session_or_none()
+         from .hlm_live_preview_sync_v1 import sync_preview_strategy_limit_from_prepared_bundle
+         from .hlm_live_real_sync_isolation_v1 import active_real_sync_locked
+ 
+diff --git a/hedge_line_manager_v1/reports/HLM_MASTER_FORENSIC_DEFECT_REGISTER.md b/hedge_line_manager_v1/reports/HLM_MASTER_FORENSIC_DEFECT_REGISTER.md
+index 5cede6b0..304e9306 100644
+--- a/hedge_line_manager_v1/reports/HLM_MASTER_FORENSIC_DEFECT_REGISTER.md
++++ b/hedge_line_manager_v1/reports/HLM_MASTER_FORENSIC_DEFECT_REGISTER.md
+@@ -409,6 +409,45 @@ Status panel **Aktionslinien** rendered only `lines[].price` (drawing geometry).
+ 
+ Report: `hedge_line_manager_v1/reports/HLM_SEPARATION_P5_CANONICAL_DUAL_PRICE_STATUS_REGRESSION_VERIFIED.md`
+ 
++### 5.9 P6 — Productive dashboard browser + fake-exchange lifecycle (2026-12-08)
++
++**Base checkpoint:** `fd710bac` (P5). Isolated harness only. **No** production deploy. **No** REAL exchange writes. **No VERIFIED tag** (incomplete).
++
++#### Harness and shell
++
++| Item | Evidence |
++|------|----------|
++| P6 env | `HLM_E2E_P6_SEPARATION=1` → health `e2e: hlm_p6_separation` |
++| Routes | `/e2e/p6-separation-workflow`, `/api/research/e2e/isolation-proof`, `/api/research/e2e/p6/seed-dual-price-status`, `GET /api/research/hlm/status` |
++| Shell | `hlm_separation_p6_productive_e2e_shell.html` — P4 tabs, SIM lab, `filterOverlaysForOperatorUiMode`, pane `__HLM_OPERATOR_UI_MODE` sync |
++| Browser | `hlm_separation_p6_productive_browser_e2e.mjs` + `test_hlm_separation_p6_productive_browser_fake_exchange_v1.py` |
++| Evidence | `hedge_line_manager_v1/reports/recovery_checkpoints/HLM_SEPARATION_P6_BROWSER_E2E/` |
++
++#### P6 results (honest)
++
++| Area | Classification |
++|------|----------------|
++| Runtime isolation | **PASS** — isolation-proof API + temp root |
++| A / E / I / Q / R (partial) | **BROWSER PASS** — tabs, banner, no post shrink on tab switch |
++| F21 productive `drawing_lane` | **BROWSER PASS** — assign intercept `live` / `sim` |
++| F22 | **PARTIAL** — shell panel + overlay filter hook; **not** full `research_charts.html` |
++| F15-B | **API BROWSER PASS** (seed `0.04908` / `0.04883`); **UI FAIL** — dual string not in `hlmLinesList` |
++| M–P REAL lifecycle + worker | **BLOCKED** — `worker_wait_timeout` in browser run |
++| F12–F18 pointer/drag | **BLOCKED** — no `hedge_open_real` overlay without worker chain |
++| F24 `live_get` | **REGRESSION_FIX** — `ws` before `close_rest_offset_status_for_preview` (`hlm_live_service_v1.py`) |
++
++#### P6 regression gates
++
++| Gate | Result |
++|------|--------|
++| Canonical bundle | **424 passed**, 13 deselected (`/tmp/hlm_reg_p6.txt`) |
++| P0–P6 separation + chart (+ browser module) | **62+** separation tests green (see report) |
++| Coordinator shadow + P5 enf + P6 module | **22 passed** |
++
++Report: `hedge_line_manager_v1/reports/HLM_SEPARATION_P6_PRODUCTIVE_BROWSER_FAKE_EXCHANGE_LIFECYCLE_INCOMPLETE.md`
++
++**Full productive-dashboard A–R with confirmed fake-exchange orders remains open.**
++
+ ---
+ 
+ ## 6. Cross-map to interim DEF numbering

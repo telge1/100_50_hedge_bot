@@ -1,0 +1,53 @@
+{
+  "tmp": "/tmp/hlm-p6a-pytest-4mxdwhez",
+  "prep_action_lines": 3,
+  "preparation_mode": "full_hedge",
+  "start_ok": true,
+  "real_session_active": true,
+  "hedge_ok": true,
+  "order_map": {
+    "live-entry": {
+      "order_id": "p5-oid-7001",
+      "order_link_id": "h:b75e0d57:6b6742d2"
+    },
+    "ll-50e6b70a0b26": {
+      "order_id": "p5-oid-7002",
+      "order_link_id": "h:b75e0d57:929d07d9",
+      "confirmed_limit_price": null,
+      "confirmed_trigger_price": "0.04922",
+      "hedge_action": "hedge_open_50",
+      "drawing_id": "d-ac2abe41a34d",
+      "generation": 1,
+      "chart_kind": "hedge_open_real"
+    }
+  },
+  "lifecycle": {
+    "schema": "p1hfg_v1",
+    "hedge_state": "HEDGE_PENDING_TRIGGER",
+    "tp_state": null,
+    "hedge_cum_filled_qty": "0",
+    "tp_submitted_qty": null,
+    "first_tp_done": false,
+    "close_rest_state": null,
+    "close_rest_done": false,
+    "rehedge_state": null,
+    "rehedge_qty_amend_state": null,
+    "rehedge_cycle_gen": 0,
+    "blockers": [],
+    "timing": {},
+    "hedge_order_id": "p5-oid-7002"
+  },
+  "exchange_posts": 2,
+  "hedge_open_real_overlays": 0,
+  "isolation": {
+    "ok": true,
+    "hlm_forbid_live_exchange_writes": "1",
+    "hlm_test_allow_exchange_mock": "1",
+    "isolation_root": "/tmp/hlm-p6a-pytest-4mxdwhez",
+    "symbol": "DOGEUSDT",
+    "setup": "hlm-dogeusdt-p5-incident-e2e",
+    "exchange_post_count": 2,
+    "no_production_credentials": false
+  },
+  "last_tick_reason": null
+}

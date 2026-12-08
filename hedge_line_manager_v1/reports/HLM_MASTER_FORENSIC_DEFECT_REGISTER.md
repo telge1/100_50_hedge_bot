@@ -409,6 +409,59 @@ Status panel **Aktionslinien** rendered only `lines[].price` (drawing geometry).
 
 Report: `hedge_line_manager_v1/reports/HLM_SEPARATION_P5_CANONICAL_DUAL_PRICE_STATUS_REGRESSION_VERIFIED.md`
 
+### 5.9 P6 — Productive dashboard browser + fake-exchange lifecycle (2026-12-08)
+
+**Base checkpoint:** `fd710bac` (P5). Isolated harness only. **No** production deploy. **No** REAL exchange writes. **No VERIFIED tag** (incomplete).
+
+#### Harness and shell
+
+| Item | Evidence |
+|------|----------|
+| P6 env | `HLM_E2E_P6_SEPARATION=1` → health `e2e: hlm_p6_separation` |
+| Routes | `/e2e/p6-separation-workflow`, `/api/research/e2e/isolation-proof`, `/api/research/e2e/p6/seed-dual-price-status`, `GET /api/research/hlm/status` |
+| Shell | `hlm_separation_p6_productive_e2e_shell.html` — P4 tabs, SIM lab, `filterOverlaysForOperatorUiMode`, pane `__HLM_OPERATOR_UI_MODE` sync |
+| Browser | `hlm_separation_p6_productive_browser_e2e.mjs` + `test_hlm_separation_p6_productive_browser_fake_exchange_v1.py` |
+| Evidence | `hedge_line_manager_v1/reports/recovery_checkpoints/HLM_SEPARATION_P6_BROWSER_E2E/` |
+
+#### P6 results (honest)
+
+| Area | Classification |
+|------|----------------|
+| Runtime isolation | **PASS** — isolation-proof API + temp root |
+| A / E / I / Q / R (partial) | **BROWSER PASS** — tabs, banner, no post shrink on tab switch |
+| F21 productive `drawing_lane` | **BROWSER PASS** — assign intercept `live` / `sim` |
+| F22 | **PARTIAL** — shell panel + overlay filter hook; **not** full `research_charts.html` |
+| F15-B | **API BROWSER PASS** (seed `0.04908` / `0.04883`); **UI FAIL** — dual string not in `hlmLinesList` |
+| M–P REAL lifecycle + worker | **BLOCKED** — `worker_wait_timeout` in browser run |
+| F12–F18 pointer/drag | **BLOCKED** — no `hedge_open_real` overlay without worker chain |
+| F24 `live_get` | **REGRESSION_FIX** — `ws` before `close_rest_offset_status_for_preview` (`hlm_live_service_v1.py`) |
+
+#### P6 regression gates
+
+| Gate | Result |
+|------|--------|
+| Canonical bundle | **424 passed**, 13 deselected (`/tmp/hlm_reg_p6.txt`) |
+| P0–P6 separation + chart (+ browser module) | **62+** separation tests green (see report) |
+| Coordinator shadow + P5 enf + P6 module | **22 passed** |
+
+Report: `hedge_line_manager_v1/reports/HLM_SEPARATION_P6_PRODUCTIVE_BROWSER_FAKE_EXCHANGE_LIFECYCLE_INCOMPLETE.md`
+
+**Full productive-dashboard A–R with confirmed fake-exchange orders remains open.**
+
+#### P6A — canonical worker lifecycle (isolated harness) — VERIFIED
+
+| Item | Detail |
+|------|--------|
+| Status | **P6A VERIFIED** — API harness lifecycle only; **not** full browser A–R |
+| Root cause | Harness `hedge/assign` omitted `drawing_lane` → SIM-lane metadata → `entry_only` preview → blocked `live/start` → `no_real_session` / `worker_wait_timeout` symptom |
+| Classification | **Harness / test setup (B)** — not production worker defect |
+| Fix | Forward `drawing_lane`; LIVE-aware `e2e/tag-hedge-setup`; `e2e/place-hline`; P6A pytest 3× runs |
+| Evidence | `HLM_SEPARATION_P6A_CANONICAL_WORKER_LIFECYCLE_REPORT.md`, `recovery_checkpoints/HLM_SEPARATION_P6A_LIFECYCLE_RUNS/` |
+| Regression | Bundle **424 passed**; P6A module **4 passed** (`/tmp/hlm_reg_p6a.txt`) |
+| Tag | `HLM_SEPARATION_P6A_CANONICAL_WORKER_FAKE_EXCHANGE_LIFECYCLE_VERIFIED` |
+
+P6 browser M–P / F12–F18 remain **open** until P6B+; fake-exchange OM extension **not required** for canonical hedge create in isolation.
+
 ---
 
 ## 6. Cross-map to interim DEF numbering
