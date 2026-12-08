@@ -638,19 +638,58 @@ def _session_ready_for_pre_entry_ledger_retire(session_doc: dict[str, Any]) -> b
     return status == FLAT_RECONCILE_STATUS
 
 
+def _merge_pre_entry_session_identity(
+    session_doc: dict[str, Any] | None,
+    *,
+    symbol: str,
+    live_setup_id: str,
+) -> dict[str, Any] | None:
+    """Attach canonical REAL session identity; fail closed on disk vs context mismatch."""
+    sym = str(symbol or "").upper()
+    sid = str(live_setup_id or "")
+    if not sym or not sid:
+        return None
+    doc = dict(session_doc or {})
+    disk_sym = str(doc.get("symbol") or "").upper()
+    disk_sid = str(doc.get("live_setup_id") or "")
+    if disk_sym and disk_sym != sym:
+        return None
+    if disk_sid and disk_sid != sid:
+        return None
+    doc["symbol"] = sym
+    doc["live_setup_id"] = sid
+    return doc
+
+
 def reconcile_stale_worker_accounting_before_new_entry(
     session_doc: dict[str, Any],
     *,
+    symbol: str,
+    live_setup_id: str,
     long_qty: Decimal,
     short_qty: Decimal,
     open_orders: list[dict[str, Any]] | None = None,
     executor: Any | None = None,
 ) -> dict[str, Any]:
     """Before the first entry write of a new trade, clear prior-trade worker ledger when book is flat."""
+    merged = _merge_pre_entry_session_identity(
+        session_doc,
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+    )
+    if merged is None:
+        disk_sym = str((session_doc or {}).get("symbol") or "").upper()
+        disk_sid = str((session_doc or {}).get("live_setup_id") or "")
+        canon_sym = str(symbol or "").upper()
+        canon_sid = str(live_setup_id or "")
+        if not canon_sym or not canon_sid:
+            return {"ok": False, "blocked": True, "reason": "session_incomplete"}
+        if (disk_sym and disk_sym != canon_sym) or (disk_sid and disk_sid != canon_sid):
+            return {"ok": False, "blocked": True, "reason": "session_identity_mismatch"}
+        return {"ok": False, "blocked": True, "reason": "session_incomplete"}
+    session_doc = merged
     sym = str(session_doc.get("symbol") or "").upper()
     live_sid = str(session_doc.get("live_setup_id") or "")
-    if not sym or not live_sid:
-        return {"ok": False, "blocked": True, "reason": "session_incomplete"}
     if not _session_ready_for_pre_entry_ledger_retire(session_doc):
         return {"ok": True, "skipped": True, "reason": "session_not_flat_for_pre_entry"}
 

@@ -310,6 +310,8 @@ class HlmLiveRealSession:
 
                 acct_recon = reconcile_stale_worker_accounting_before_new_entry(
                     exec_doc,
+                    symbol=self.symbol,
+                    live_setup_id=self.live_setup_id,
                     long_qty=snap.long_qty,
                     short_qty=snap.short_qty,
                     open_orders=open_rows,

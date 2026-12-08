@@ -207,6 +207,8 @@ def test_flat_session_stale_ledger_cleared_before_entry_and_hedges(stale_ledger_
 
     recon = reconcile_stale_worker_accounting_before_new_entry(
         flat,
+        symbol=_SYM,
+        live_setup_id=_SID,
         long_qty=Decimal("0"),
         short_qty=Decimal("0"),
         open_orders=[],
@@ -269,6 +271,22 @@ def test_flat_session_stale_ledger_cleared_before_entry_and_hedges(stale_ledger_
     assert int(out.get("actual_exchange_writes") or 0) >= 1
 
 
+def test_reconcile_blocks_on_disk_identity_mismatch(stale_ledger_env):
+    flat = _flat_session(trade_gen=1)
+    flat["symbol"] = "BTCUSDT"
+    out = reconcile_stale_worker_accounting_before_new_entry(
+        flat,
+        symbol=_SYM,
+        live_setup_id=_SID,
+        long_qty=Decimal("0"),
+        short_qty=Decimal("0"),
+        open_orders=[],
+        executor=_HedgeOM(),
+    )
+    assert out.get("blocked") is True
+    assert out.get("reason") == "session_identity_mismatch"
+
+
 def test_reconcile_blocks_when_exchange_not_flat(stale_ledger_env):
     iso = stale_ledger_env
     engine = HlmWorkerEngine()
@@ -284,6 +302,8 @@ def test_reconcile_blocks_when_exchange_not_flat(stale_ledger_env):
     om._long = "500"
     out = reconcile_stale_worker_accounting_before_new_entry(
         flat,
+        symbol=_SYM,
+        live_setup_id=_SID,
         long_qty=Decimal("500"),
         short_qty=Decimal("0"),
         open_orders=[],
