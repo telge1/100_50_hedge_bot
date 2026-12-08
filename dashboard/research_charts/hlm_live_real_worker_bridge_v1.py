@@ -170,6 +170,16 @@ def process_real_worker_tick(
     _start_ws_listener_if_needed()
     engine = get_engine(symbol=sym, setup_id=live_setup_id)
     st = engine.ensure_setup(sym, base)
+    sess_doc = load_real_session(sym, live_setup_id) or sess_doc
+    from .hlm_worker_engine_v1 import (
+        ensure_worker_accounting_matches_session,
+        maybe_correct_phantom_worker_short,
+    )
+
+    ensure_worker_accounting_matches_session(
+        engine, st, sess_doc, executor=executor
+    )
+    maybe_correct_phantom_worker_short(engine, st, sess_doc, executor=executor)
     results: list[dict[str, Any]] = []
     q = _message_queue()
     while q:

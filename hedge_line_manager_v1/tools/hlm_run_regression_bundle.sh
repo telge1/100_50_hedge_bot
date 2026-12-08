@@ -25,6 +25,7 @@ MODULES=(
   research_charts/tests/test_hlm_p1hegb_entry_overlay_exclusivity_v1.py
   research_charts/tests/test_hlm_p1ga_test_isolation_v1.py
   research_charts/tests/test_hlm_p1hec_flat_position_reconcile_v1.py
+  research_charts/tests/test_hlm_worker_trade_generation_reset_v1.py
   research_charts/tests/test_hlm_worker_realtime_v1.py
   research_charts/tests/test_hlm_p1gc_pending_entry_ownership_v1.py
   research_charts/tests/test_hlm_p1hflb_preview_ui_sync_v1.py

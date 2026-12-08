@@ -236,6 +236,14 @@ def _apply_flat_session_release(
     exchange_snapshot: dict[str, Any] | None = None,
 ) -> None:
     _archive_generation_terminal_state(session, mapping=mapping, meta=meta)
+    session["trade_generation"] = int(session.get("trade_generation") or 1) + 1
+    pi = dict(session.get("pending_intent") or {}) if session.get("pending_intent") else None
+    if pi and str(pi.get("status") or "") == "pending":
+        pi["status"] = "discarded"
+        pi["outcome"] = "trade_retired_flat_reconcile"
+        session["pending_intent"] = pi
+    else:
+        session.pop("pending_intent", None)
     if exchange_snapshot:
         _terminalize_hedge_lifecycle_on_flat(session, exchange_snapshot=exchange_snapshot)
     omap = dict(session.get("order_map") or {})
@@ -275,6 +283,22 @@ def _apply_flat_session_release(
             line.pop("exchange_order_id", None)
             line.pop("exchange_trigger_price", None)
             line["exchange_status"] = EXECUTION_STATUS_DRAFT
+    try:
+        from .hlm_central_state_snapshot_v1 import apply_central_state_snapshot_dual_write
+
+        apply_central_state_snapshot_dual_write(session)
+    except Exception:
+        pass
+    try:
+        from .hlm_worker_engine_v1 import retire_worker_trade_for_completed_session
+
+        retire_worker_trade_for_completed_session(
+            session,
+            reason="flat_position_reconcile",
+            executor=None,
+        )
+    except Exception:
+        pass
 
 
 def _release_stale_hedge_drawings_after_flat_persist(

@@ -40,6 +40,7 @@ class WorkerSetupState:
     position_long: dict[str, Any] = field(default_factory=dict)
     position_short: dict[str, Any] = field(default_factory=dict)
     quarantine: list[dict[str, Any]] = field(default_factory=list)
+    recorded_trade_generation: int | None = None
 
     def dedupe_store(self) -> PersistedExecDedupe:
         if self.dedupe is None:
@@ -71,9 +72,12 @@ class HlmWorkerEngine:
         path = self._ledger_path(st.setup_id)
         if not path.is_file():
             st.accounting = replay_ledger([], hedge_setup_id=st.setup_id, symbol=st.symbol, data_source="WORKER")
+            st.recorded_trade_generation = None
             return
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
+            tg = raw.get("trade_generation")
+            st.recorded_trade_generation = int(tg) if tg is not None else None
             fills_raw = raw.get("fills") or []
             fills: list[HlmSetupFill] = []
             for row in fills_raw:
@@ -99,13 +103,63 @@ class HlmWorkerEngine:
             st.accounting = replay_ledger(fills, hedge_setup_id=st.setup_id, symbol=st.symbol, data_source="WORKER")
         except (OSError, json.JSONDecodeError, KeyError, ValueError):
             st.accounting = replay_ledger([], hedge_setup_id=st.setup_id, symbol=st.symbol, data_source="WORKER")
+            st.recorded_trade_generation = None
 
     def _persist_fills(self, st: WorkerSetupState) -> None:
         path = self._ledger_path(st.setup_id)
-        payload = {"setup_id": st.setup_id, "symbol": st.symbol, "fills": [f.to_dict() for f in st.fills]}
+        payload = {
+            "setup_id": st.setup_id,
+            "symbol": st.symbol,
+            "trade_generation": st.recorded_trade_generation,
+            "fills": [f.to_dict() for f in st.fills],
+        }
         path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         if st.dedupe:
             st.dedupe.save()
+
+    def retire_setup_trade_state(
+        self,
+        st: WorkerSetupState,
+        *,
+        trade_generation: int | None,
+        reason: str,
+    ) -> dict[str, Any]:
+        """Drop in-memory + on-disk fills/ledger for a completed trade (exchange already flat)."""
+        before = {
+            "long_qty": format(st.accounting.long_qty, "f") if st.accounting else "0",
+            "short_qty": format(st.accounting.short_qty, "f") if st.accounting else "0",
+            "fill_count": len(st.fills),
+            "recorded_trade_generation": st.recorded_trade_generation,
+        }
+        st.fills = []
+        st.merge_book = ExecutionMergeBook()
+        st.quarantine = []
+        st.position_long = {}
+        st.position_short = {}
+        st.accounting = replay_ledger([], hedge_setup_id=st.setup_id, symbol=st.symbol, data_source="WORKER")
+        st.recorded_trade_generation = int(trade_generation) if trade_generation is not None else None
+        if st.dedupe is not None:
+            st.dedupe._seen = set()
+            st.dedupe.save()
+        self._persist_fills(st)
+        self._publish_accounting(st)
+        out = {
+            "ok": True,
+            "reason": reason,
+            "trade_generation": st.recorded_trade_generation,
+            "before": before,
+        }
+        try:
+            from .hlm_execution_trace_v1 import trace_accounting_flow
+
+            trace_accounting_flow(
+                event_type="worker_trade_accounting_retired",
+                symbol=st.symbol,
+                payload={"setup_id": st.setup_id, **out},
+            )
+        except Exception:
+            pass
+        return out
 
     def active_setups(self) -> dict[str, str]:
         reg = registry_snapshot().get("symbol_setups") or {}
@@ -198,6 +252,20 @@ class HlmWorkerEngine:
             return merge_status
         if st.accounting is None:
             st.accounting = replay_ledger([], hedge_setup_id=st.setup_id, symbol=st.symbol, data_source="WORKER")
+        link = str(merged.order_link_id or "")
+        if link:
+            from .hlm_live_real_store_v1 import load_real_session
+            from .hlm_live_ws_entry_fill_v1 import parse_link_generation
+
+            live_sid = st.setup_id if str(st.setup_id).endswith("-live") else f"{st.setup_id}-live"
+            session_doc = load_real_session(st.symbol, live_sid) or {}
+            sess_link_gen = int(session_doc.get("entry_order_link_generation") or 1)
+            link_gen = parse_link_generation(link)
+            if link_gen is not None and link_gen != sess_link_gen:
+                return "stale_entry_link_generation"
+            sess_trade_gen = int(session_doc.get("trade_generation") or 1)
+            if st.recorded_trade_generation is not None and st.recorded_trade_generation != sess_trade_gen:
+                return "stale_trade_generation"
         long_before_apply = st.accounting.long_qty if st.accounting else Decimal("0")
         dedupe = st.dedupe_store()
         if merged.exec_id and dedupe.seen(merged.exec_id):
@@ -220,6 +288,16 @@ class HlmWorkerEngine:
             if fill:
                 st.fills.append(fill)
                 dedupe.mark(merged.exec_id)
+                try:
+                    from .hlm_live_real_store_v1 import load_real_session
+
+                    live_sid = st.setup_id if str(st.setup_id).endswith("-live") else f"{st.setup_id}-live"
+                    sess_doc = load_real_session(st.symbol, live_sid) or {}
+                    tg = sess_doc.get("trade_generation")
+                    if tg is not None:
+                        st.recorded_trade_generation = int(tg)
+                except Exception:
+                    pass
                 self._persist_fills(st)
                 self._publish_accounting(st)
                 from .hlm_execution_merge_v1 import resolve_merged_position_idx
@@ -475,3 +553,136 @@ class HlmWorkerEngine:
                 "quarantine_count": len(st.quarantine),
             }
         return {"setups": setups, "accounting": accounting}
+
+
+def _session_exchange_flat_confirmed(session_doc: dict[str, Any], executor: Any | None, symbol: str) -> bool:
+    """True only when REST (or bundled snapshot) shows flat book with no open orders."""
+    if session_doc.get("entry_submit_inflight") or session_doc.get("entry_amend_inflight"):
+        return False
+    if executor is not None and hasattr(executor, "reconcile_positions"):
+        try:
+            from .hlm_live_flat_position_reconcile_v1 import assess_flat_release_eligibility, build_flat_reconcile_snapshot
+
+            snap = build_flat_reconcile_snapshot(
+                symbol=symbol,
+                live_setup_id=str(session_doc.get("live_setup_id") or ""),
+                session=session_doc,
+            )
+            if snap.get("ok"):
+                return bool(assess_flat_release_eligibility(session=session_doc, exchange_snapshot=snap).get("ok"))
+        except Exception:
+            pass
+    status = str(session_doc.get("entry_submit_status") or "")
+    return status == "ENTRY_POSITION_FLAT_RECONCILED" and not session_doc.get("real_session_active")
+
+
+def worker_accounting_safe_to_retire(
+    session_doc: dict[str, Any],
+    *,
+    executor: Any | None = None,
+    symbol: str | None = None,
+) -> bool:
+    sym = (symbol or str(session_doc.get("symbol") or "")).upper()
+    if not sym:
+        return False
+    if session_doc.get("entry_submit_inflight"):
+        return False
+    if session_doc.get("real_session_active") and session_doc.get("pending_entry_session_active"):
+        return False
+    if _session_exchange_flat_confirmed(session_doc, executor, sym):
+        return True
+    if not session_doc.get("real_session_active"):
+        return True
+    if executor is not None:
+        return _session_exchange_flat_confirmed(session_doc, executor, sym)
+    return False
+
+
+def ensure_worker_accounting_matches_session(
+    engine: HlmWorkerEngine,
+    st: WorkerSetupState,
+    session_doc: dict[str, Any],
+    *,
+    executor: Any | None = None,
+) -> dict[str, Any] | None:
+    """Retire stale ledger when session trade_generation advanced after flat reconcile."""
+    expected = int(session_doc.get("trade_generation") or 1)
+    ledger_gen = st.recorded_trade_generation
+    if ledger_gen == expected:
+        return None
+    if ledger_gen is None and not st.fills:
+        st.recorded_trade_generation = expected
+        engine._persist_fills(st)
+        return None
+    if ledger_gen != expected or (ledger_gen is None and st.fills):
+        if not worker_accounting_safe_to_retire(session_doc, executor=executor, symbol=st.symbol):
+            return None
+        return engine.retire_setup_trade_state(
+            st,
+            trade_generation=expected,
+            reason="trade_generation_mismatch",
+        )
+    return None
+
+
+def maybe_correct_phantom_worker_short(
+    engine: HlmWorkerEngine,
+    st: WorkerSetupState,
+    session_doc: dict[str, Any],
+    *,
+    executor: Any | None,
+) -> bool:
+    """Replay ledger without hedge legs when exchange short is zero but worker still shows short."""
+    if st.accounting is None or st.accounting.short_qty <= 0:
+        return False
+    lc = dict(session_doc.get("hedge_lifecycle_p1hfg") or {})
+    if lc.get("hedge_state") in ("HEDGE_FILLED", "HEDGE_TRIGGERED", "HEDGE_PENDING"):
+        return False
+    omap = session_doc.get("order_map") or {}
+    if any(str(k).startswith("ll-") for k in omap):
+        return False
+    if executor is None or not hasattr(executor, "reconcile_positions"):
+        return False
+    try:
+        from .hlm_reconcile_positions_normalize_v1 import normalize_reconcile_positions_bundle
+
+        raw = executor.reconcile_positions(symbol=st.symbol)
+        norm = normalize_reconcile_positions_bundle(raw if isinstance(raw, dict) else {"ok": True, "positions": raw})
+    except Exception:
+        return False
+    if not norm.get("ok"):
+        return False
+    rest_short = Decimal(str(norm.get("short_qty") or "0"))
+    if rest_short > 0:
+        return False
+    from .hlm_setup_actions_v1 import HEDGE_CLOSE_25, HEDGE_OPEN_50, RE_HEDGE_50
+
+    hedge_actions = {HEDGE_OPEN_50, HEDGE_CLOSE_25, RE_HEDGE_50}
+    kept = [f for f in st.fills if f.action not in hedge_actions]
+    if len(kept) == len(st.fills):
+        return False
+    st.fills = kept
+    st.accounting = replay_ledger(kept, hedge_setup_id=st.setup_id, symbol=st.symbol, data_source="WORKER")
+    engine._persist_fills(st)
+    engine._publish_accounting(st)
+    return True
+
+
+def retire_worker_trade_for_completed_session(
+    session_doc: dict[str, Any],
+    *,
+    reason: str,
+    executor: Any | None = None,
+) -> dict[str, Any] | None:
+    sym = str(session_doc.get("symbol") or "").upper()
+    live_sid = str(session_doc.get("live_setup_id") or "")
+    if not sym or not live_sid:
+        return None
+    base = live_sid.replace("-live", "")
+    if not worker_accounting_safe_to_retire(session_doc, executor=executor, symbol=sym):
+        return {"ok": False, "skipped": True, "reason": "retire_not_safe"}
+    engine = HlmWorkerEngine()
+    engine._require_full = True
+    st = engine.ensure_setup(sym, base)
+    trade_gen = int(session_doc.get("trade_generation") or 1)
+    return engine.retire_setup_trade_state(st, trade_generation=trade_gen, reason=reason)
