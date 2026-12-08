@@ -23,10 +23,19 @@ def chart_hline_in_preview_action_lines(hedge_action: str) -> bool:
 
 
 def _active_hedge_setup_id(preview: dict[str, Any] | None, *, symbol: str) -> str | None:
+    from .hlm_setup_lane_v1 import active_setup_id_for_live_lane
+
+    live = active_setup_id_for_live_lane(preview, symbol=symbol)
+    return live or None
+
+
+def _active_sim_hedge_setup_id(preview: dict[str, Any] | None, *, symbol: str) -> str | None:
     if preview:
         raw = str(preview.get("hedge_setup_id") or "").strip()
         if raw:
-            return raw.replace("-live", "")
+            from .hlm_setup_lane_v1 import sim_chart_setup_id
+
+            return sim_chart_setup_id(raw)
     from .hlm_setup_registry_v1 import setup_id_for_symbol
 
     return setup_id_for_symbol(symbol.upper())
@@ -225,6 +234,27 @@ def build_action_lines_from_chart(
                 )
             except Exception:
                 pass
+    present_sim = {str(r.get("sim_drawing_id") or "") for r in out if str(r.get("sim_drawing_id") or "")}
+    for prior in (existing_preview or {}).get("action_lines") or []:
+        if not isinstance(prior, dict):
+            continue
+        sid = str(prior.get("sim_drawing_id") or "")
+        action = str(prior.get("hedge_action") or "")
+        if not sid or sid in present_sim or not chart_hline_in_preview_action_lines(action):
+            continue
+        try:
+            d = session.drawings.get_drawing(sid)
+        except Exception:
+            d = None
+        if d is None or str(d.symbol or "").upper() != sym:
+            continue
+        meta = dict(d.metadata or {})
+        from .hlm_hedge_schema_v1 import is_hedge_hline_metadata
+
+        if not is_hedge_hline_metadata(meta) or str(meta.get("hedge_action") or "") != action:
+            continue
+        out.append(dict(prior))
+        present_sim.add(sid)
     out.sort(key=lambda r: (str(r.get("hedge_action") or ""), str(r.get("sim_drawing_id") or "")))
     return merge_confirmed_exchange_metadata_on_action_lines(
         out,
@@ -320,8 +350,11 @@ def _fingerprint_action_lines(lines: list[dict[str, Any]], *, symbol: str) -> li
 def rebind_preview_action_lines_from_chart(session: Any, preview: dict[str, Any], *, symbol: str) -> bool:
     """Sync preview action_lines from chart; bump revision when they change."""
     from .hlm_live_entry_preparation_v1 import is_entry_only_preview
+    from .hlm_live_real_sync_isolation_v1 import preparation_chart_rebind_forbidden
 
     sym = symbol.upper()
+    if preparation_chart_rebind_forbidden(preview, symbol=sym):
+        return False
     _promote_entry_only_when_chart_has_hedge_lines(session, preview, symbol=sym)
     if is_entry_only_preview(preview):
         if chart_hedge_action_line_count(session, sym, preview=preview) > 0:
@@ -363,13 +396,20 @@ def sync_preview_strategy_limit_from_prepared_bundle(
     symbol: str,
     hedge_setup_id: str | None = None,
 ) -> bool:
-    """Canonical prepared Limit price — SIM lab pending_entry, not UI placeholders."""
+    """SIM lab pending_entry → preview limit (skipped when REAL operator already set limit)."""
     if not preview:
+        return False
+    from .hlm_live_real_sync_isolation_v1 import active_real_sync_locked
+
+    sym0 = str(symbol or preview.get("symbol") or "").upper()
+    if active_real_sync_locked(preview, symbol=sym0):
         return False
     strat = dict(preview.get("strategy") or {})
     if str(strat.get("entry_type") or "Market").lower() != "limit":
         return False
     if strat.get("limit_price") not in (None, ""):
+        return False
+    if str(strat.get("limit_price_source") or "") == "real_operator":
         return False
     sym = str(symbol or preview.get("symbol") or "").upper()
     if not sym:
@@ -444,11 +484,12 @@ def apply_prepare_strategy_to_preview(
     strat = dict(preview.get("strategy") or {})
     changed = False
     sym = str(preview.get("symbol") or "").upper()
-    if (
-        want.get("limit_price") is None
-        and str(want.get("entry_type") or strat.get("entry_type") or "Market").lower() == "limit"
-        and session is not None
-    ):
+    if sym and body.get("limit_price") is not None and want.get("limit_price") not in (None, ""):
+        try:
+            want["limit_price"] = format(round_trade_price(sym, Decimal(str(want["limit_price"]))), "f")
+        except Exception:
+            pass
+    if body.get("use_sim_pending_entry_limit") is True and want.get("limit_price") is None:
         try:
             from .hlm_manual_sim_lab_v1 import ensure_bundle
             from .hlm_setup_registry_v1 import setup_id_for_symbol
@@ -488,6 +529,8 @@ def apply_prepare_strategy_to_preview(
     new_lim = want.get("limit_price")
     if str(old_lim or "") != str(new_lim or ""):
         strat["limit_price"] = new_lim
+        if body.get("limit_price") is not None:
+            strat["limit_price_source"] = "real_operator"
         changed = True
     if "close_rest_offset_pct" in body or want.get("close_rest_offset_pct") is not None:
         new_off = want.get("close_rest_offset_pct")
@@ -508,7 +551,12 @@ def apply_prepare_strategy_to_preview(
     preview["strategy"] = strat
     preview["revision"] = int(preview.get("revision") or 0) + 1
     preview["exchange_writes"] = 0
-    sync_sim_lab_pending_entry_from_strategy(preview)
+    if body.get("sync_sim_pending_entry") is True:
+        from .hlm_live_real_sync_isolation_v1 import active_real_sync_locked
+
+        sym_lock = str(preview.get("symbol") or "").upper()
+        if not active_real_sync_locked(preview, symbol=sym_lock):
+            sync_sim_lab_pending_entry_from_strategy(preview)
     return True
 
 

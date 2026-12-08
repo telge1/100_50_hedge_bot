@@ -307,6 +307,7 @@ def main() -> None:
             drawing_id=did,
             hedge_action=str(body.get("hedge_action") or ""),
             trigger_direction=body.get("trigger_direction"),
+            drawing_lane=body.get("drawing_lane"),
         )
 
     @app.post("/api/research/hlm/sim/entry/prepare")

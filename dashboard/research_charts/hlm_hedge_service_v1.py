@@ -33,6 +33,7 @@ def assign_hedge_action(
     drawing_id: str,
     hedge_action: str,
     trigger_direction: str | None = None,
+    drawing_lane: str | None = None,
 ) -> dict[str, Any]:
     from .hlm_perf_v1 import perf_begin, perf_log, perf_span, perf_bybit_calls
 
@@ -44,7 +45,7 @@ def assign_hedge_action(
     rid = perf_begin(symbol=sym0)
     t_all = perf_span("hlm.assign.total", drawing_id=drawing_id, hedge_action=hedge_action)
     t_all.__enter__()
-    setup_id = get_or_create_setup_id(drawing.symbol)
+    registry_id = get_or_create_setup_id(drawing.symbol)
     meta = dict(drawing.metadata or {})
     if not meta.get("hlm_pre_style") and not is_hedge_hline_metadata(meta):
         meta["hlm_pre_style"] = {
@@ -52,12 +53,29 @@ def assign_hedge_action(
             "width": float(drawing.style.width),
             "line_style": drawing.style.line_style,
         }
-    meta = build_hedge_metadata(
-        hedge_setup_id=setup_id,
-        hedge_action=hedge_action,
-        trigger_direction=trigger_direction,
-        preserve=meta,
-    )
+    from .hlm_live_drawing_ref_v1 import HLM_LIVE_PREVIEW_OWNERSHIP
+    from .hlm_setup_lane_v1 import LANE_LIVE, live_chart_setup_id, sim_chart_setup_id
+
+    lane = str(drawing_lane or "sim").strip().lower()
+    if lane == LANE_LIVE:
+        stamp_setup = live_chart_setup_id(registry_id)
+        meta = build_hedge_metadata(
+            hedge_setup_id=stamp_setup,
+            hedge_action=hedge_action,
+            trigger_direction=trigger_direction,
+            preserve=meta,
+        )
+        meta["owner"] = HLM_LIVE_PREVIEW_OWNERSHIP
+        meta["ownership"] = HLM_LIVE_PREVIEW_OWNERSHIP
+    else:
+        stamp_setup = sim_chart_setup_id(registry_id)
+        meta = build_hedge_metadata(
+            hedge_setup_id=stamp_setup,
+            hedge_action=hedge_action,
+            trigger_direction=trigger_direction,
+            preserve=meta,
+        )
+    setup_id = registry_id
     spec = ACTION_DISPLAY[str(hedge_action)]
     style = replace(drawing.style, color=spec["color"], width=max(2.0, float(drawing.style.width)))
     updated = dc_replace(drawing, metadata=meta, style=style)
@@ -180,21 +198,16 @@ def purge_sim_hedge_hlines_for_reset(session: Any, *, symbol: str, hedge_setup_i
 
 
 def _hedge_line_visible_for_active_setup(meta: dict[str, Any], *, active_setup_id: str | None) -> bool:
-    """REAL/LIVE lines always list; SIM lines only when tied to the registry setup id."""
-    if is_protected_real_hedge_hline(meta):
-        return True
-    line_setup = str(meta.get("hedge_setup_id") or "").strip()
-    active = str(active_setup_id or "").strip()
-    if not active:
-        return True
-    if not line_setup:
-        return True
-    return line_setup == active
+    from .hlm_setup_lane_v1 import hedge_line_visible_for_active_setup
+
+    return hedge_line_visible_for_active_setup(meta, active_setup_id=active_setup_id)
 
 
 def list_hedge_lines(session: Any, *, symbol: str) -> list[dict[str, Any]]:
     sym = str(symbol or "").strip().upper()
-    active_setup_id = setup_id_for_symbol(sym)
+    from .hlm_setup_lane_v1 import active_setup_id_for_sim_lane
+
+    active_setup_id = active_setup_id_for_sim_lane(sym)
     rows: list[dict[str, Any]] = []
     for drawing in session.drawings.get_drawings(sym, include_hidden=True):
         if drawing.drawing_type != "hline":

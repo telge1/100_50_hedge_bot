@@ -113,6 +113,7 @@ async function main() {
       hedge_action: "hedge_open_50",
       drawing_id: dOpen,
       trigger_direction: "down",
+      drawing_lane: "live",
     });
     r = await api(base, "POST", "/api/research/hlm/live/preview/prepare", {
       symbol: "DOGEUSDT",
@@ -145,6 +146,7 @@ async function main() {
       hedge_action: "hedge_close_25",
       drawing_id: dTp,
       trigger_direction: "down",
+      drawing_lane: "live",
     });
     await api(base, "POST", "/api/research/hlm/live/preview/prepare", {
       symbol: "DOGEUSDT",

@@ -60,7 +60,9 @@ def qty_sync_env(monkeypatch, tmp_path):
         d = ws._trp["make_hline"](symbol="DOGEUSDT", price=float(price), created_on_timeframe="5m")
         ws.drawings.add_drawing(d)
         ws.persist_drawings()
-        assign_hedge_action(ws, drawing_id=d.drawing_id, hedge_action=action, trigger_direction=direction)
+        assign_hedge_action(
+            ws, drawing_id=d.drawing_id, hedge_action=action, trigger_direction=direction, drawing_lane="live"
+        )
         ws.persist_drawings()
         return d.drawing_id
 
@@ -127,4 +129,4 @@ def test_prepare_patches_planned_qty_and_hedge_fractions(qty_sync_env, monkeypat
 
     bundle = ensure_bundle(symbol="DOGEUSDT", hedge_setup_id=setup_id_for_symbol("DOGEUSDT"))
     assert bundle.pending_entry is not None
-    assert bundle.pending_entry["qty"] == "500"
+    assert bundle.pending_entry["qty"] == "400", "REAL prepare must not mutate SIM pending_entry qty (P0/P2 isolation)"

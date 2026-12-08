@@ -4491,8 +4491,14 @@ class ResearchWorkspace:
         except Exception:
             pass
         try:
-            from .hlm_live_entry_overlay_v1 import append_real_limit_entry_overlay
+            from .hlm_live_entry_overlay_v1 import (
+                append_live_preview_prepared_limit_overlay,
+                append_real_limit_entry_overlay,
+            )
 
+            safe = append_live_preview_prepared_limit_overlay(
+                safe, symbol=str(symbol).upper(), workspace=self
+            )
             safe = append_real_limit_entry_overlay(safe, symbol=str(symbol).upper(), workspace=self)
         except Exception:
             pass

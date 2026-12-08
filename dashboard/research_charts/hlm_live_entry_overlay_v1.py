@@ -270,3 +270,99 @@ def append_real_limit_entry_overlay(
     ]
     out.append(row)
     return out
+
+
+def build_live_preview_prepared_limit_overlay(
+    *,
+    symbol: str,
+    setup_id: str,
+    preview: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Green draggable prepared LONG limit from LIVE preview only (no SIM lab)."""
+    if str(preview.get("status") or "") != "PREVIEW":
+        return None
+    strat = preview.get("strategy") or {}
+    if str(strat.get("entry_type") or "Market").lower() != "limit":
+        return None
+    px = strat.get("limit_price")
+    if px in (None, ""):
+        return None
+    try:
+        lpx = float(px)
+    except (TypeError, ValueError):
+        return None
+    if lpx <= 0:
+        return None
+    qty = str(strat.get("planned_long_qty") or "")
+    sid = setup_id.replace("-live", "")
+    coin = _coin_label(symbol)
+    return {
+        "id": overlay_id(sid, "long_limit_prepared_real"),
+        "type": "line",
+        "kind": "horizontal",
+        "symbol": symbol.upper(),
+        "price": lpx,
+        "label_text": f"LONG LIMIT (LIVE PREPARED) · {qty} @ {px}",
+        "axis_price_label": str(px),
+        "style": {"color": "#2e7d32", "width": 2, "line_style": "dashed", "opacity": 0.98},
+        "metadata": {
+            "hlm_system": True,
+            "hlm_exit_kind": "long_limit_prepared_real",
+            "hedge_action": "main_long_open",
+            "hedge_setup_id": sid,
+            "live_line_ref": LIVE_ENTRY_REF,
+            "locked": False,
+            "draggable": True,
+            "simulation_only": False,
+            "prepared_entry": True,
+            "hit_test": True,
+            "drag_handler": "long_limit_prepared_real",
+            "execution_status": "PREVIEW_PREPARED",
+            "not_live_filled": True,
+            "limit_price_source": str(strat.get("limit_price_source") or "real_operator"),
+        },
+        "visible": True,
+    }
+
+
+def append_live_preview_prepared_limit_overlay(
+    overlays: list[dict[str, Any]],
+    *,
+    symbol: str,
+    workspace: Any,
+) -> list[dict[str, Any]]:
+    from .hlm_live_gate_v1 import live_preview_enabled
+    from .hlm_live_pending_entry_v1 import pending_entry_session_active
+    from .hlm_live_real_store_v1 import load_real_session
+    from .hlm_live_store_v1 import load_preview, live_setup_id_from_hedge, resolve_live_preview_dir
+    from .hlm_setup_registry_v1 import setup_id_for_symbol
+
+    if not live_preview_enabled():
+        return overlays
+    sym = str(symbol or "").upper()
+    setup = setup_id_for_symbol(sym)
+    if not setup:
+        return overlays
+    live_setup_id = live_setup_id_from_hedge(setup)
+    sess = load_real_session(sym, live_setup_id) or {}
+    if sess.get("real_session_active") or pending_entry_session_active(sess):
+        return overlays
+    preview = load_preview(sym, live_setup_id, root=resolve_live_preview_dir())
+    if not preview:
+        return overlays
+    row = build_live_preview_prepared_limit_overlay(
+        symbol=sym,
+        setup_id=live_setup_id,
+        preview=preview,
+    )
+    if not row:
+        return overlays
+    rid = str(row.get("id") or "")
+    out = [o for o in overlays if str(o.get("id") or "") != rid]
+    out = [
+        o
+        for o in out
+        if str((o.get("metadata") or {}).get("hlm_exit_kind") or "") != "long_limit_prepared_real"
+    ]
+    out.append(row)
+    return out

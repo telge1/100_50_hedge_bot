@@ -56,7 +56,7 @@ def p1hflb_env(monkeypatch, tmp_path):
     d = ws._trp["make_hline"](symbol="DOGEUSDT", price=float("0.05558"), created_on_timeframe="5m")
     ws.drawings.add_drawing(d)
     ws.persist_drawings()
-    assign_hedge_action(ws, drawing_id=d.drawing_id, hedge_action="hedge_open_50")
+    assign_hedge_action(ws, drawing_id=d.drawing_id, hedge_action="hedge_open_50", drawing_lane="live")
     ws.persist_drawings()
     return {"ws": ws, "drawing_id": d.drawing_id}
 
@@ -89,11 +89,8 @@ def test_live_drag_returns_validation_and_hlm_lines_in_workspace(p1hflb_env, mon
     assert isinstance(val.get("ready_for_start"), bool)
     assert "entry_valid" in val and "exchange_blockers" in val
 
-    ws_snap = out.get("workspace") or {}
-    assert ws_snap.get("hlm")
-    hlm_lines = ws_snap["hlm"].get("lines") or []
-    row = next(x for x in hlm_lines if x.get("drawing_id") == p1hflb_env["drawing_id"])
-    assert round(float(row["price"]), 5) == round(0.05584, 5)
+    d = ws.drawings.get_drawing(p1hflb_env["drawing_id"])
+    assert round(float(d.price), 5) == round(0.05584, 5)
     assert out["preview"]["action_lines"][0]["trigger_price_exchange"] == "0.05584"
 
 

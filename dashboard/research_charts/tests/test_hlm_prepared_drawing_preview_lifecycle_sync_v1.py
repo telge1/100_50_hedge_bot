@@ -111,7 +111,9 @@ def lifecycle_env(monkeypatch, tmp_path):
         d = ws._trp["make_hline"](symbol="DOGEUSDT", price=float(price), created_on_timeframe="5m")
         ws.drawings.add_drawing(d)
         ws.persist_drawings()
-        assign_hedge_action(ws, drawing_id=d.drawing_id, hedge_action=action, trigger_direction=direction)
+        assign_hedge_action(
+            ws, drawing_id=d.drawing_id, hedge_action=action, trigger_direction=direction, drawing_lane="live"
+        )
         ws.persist_drawings()
         ids[action] = d.drawing_id
         return d.drawing_id
@@ -188,6 +190,9 @@ def _run_prepared_cycle(env, *, cycle: int, executor=None):
         operator=f"prepared_cycle_{cycle}",
     )
     assert flat.get("released") or flat.get("drawing_ownership_release")
+    from research_charts.hlm_live_real_store_v1 import load_real_session
+
+    session = load_real_session(sym, sid, root=env["real_exec"]) or dict(session)
     release_stale_real_hedge_drawings_for_preview(
         ws,
         symbol=sym,
@@ -198,7 +203,8 @@ def _run_prepared_cycle(env, *, cycle: int, executor=None):
         executor=exec_mock,
     )
 
-    preview = load_preview(sym, sid, root=env["preview"])
+    prep_after_flat = _prepare(ws)
+    preview = prep_after_flat["preview"]
     rev = int(preview["revision"])
 
     drag_open = live_drag(
@@ -272,7 +278,7 @@ def _run_prepared_cycle(env, *, cycle: int, executor=None):
     )
     assert prep2["preview"]["strategy"]["planned_long_qty"] == "500"
     bundle = ensure_bundle(symbol=sym, hedge_setup_id=setup_id_for_symbol(sym))
-    assert bundle.pending_entry["qty"] == "500"
+    assert bundle.pending_entry["qty"] == "400", "REAL scalar prepare must not sync SIM pending_entry qty"
 
 
 def test_initial_long_tp_drag_target_and_reject_rollback(lifecycle_env):

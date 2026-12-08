@@ -66,7 +66,9 @@ def four_line_env(monkeypatch, tmp_path):
         d = ws._trp["make_hline"](symbol="DOGEUSDT", price=float(price), created_on_timeframe="5m")
         ws.drawings.add_drawing(d)
         ws.persist_drawings()
-        assign_hedge_action(ws, drawing_id=d.drawing_id, hedge_action=action, trigger_direction=direction)
+        assign_hedge_action(
+            ws, drawing_id=d.drawing_id, hedge_action=action, trigger_direction=direction, drawing_lane="live"
+        )
         ws.persist_drawings()
         ids[action] = d.drawing_id
         return d.drawing_id

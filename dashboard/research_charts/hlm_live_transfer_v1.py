@@ -115,7 +115,11 @@ def prepare_live_preview(
 
     from .hlm_live_real_session_v1 import real_session_active
 
-    if real_session_active(sym, live_setup_id):
+    from .hlm_live_pending_entry_v1 import pending_entry_session_active
+    from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
+
+    exec_doc = load_real_session(sym, live_setup_id, root=resolve_real_exec_dir()) or {}
+    if real_session_active(sym, live_setup_id) or pending_entry_session_active(exec_doc):
         raise HlmHedgeValidationError("real_session_active — SIM transfer blocked")
 
     force_explicit = body.get("force_refresh")
@@ -151,8 +155,15 @@ def prepare_live_preview(
 
     entry_type = str(body.get("entry_type") or "Market").strip()
     limit_px = body.get("limit_price")
+    if limit_px is not None and str(entry_type).lower() == "limit":
+        try:
+            limit_px = format(round_trade_price(sym, Decimal(str(limit_px))), "f")
+        except Exception:
+            limit_px = str(limit_px)
 
-    setup_filter = base_setup
+    from .hlm_setup_lane_v1 import live_chart_setup_id
+
+    setup_filter = live_chart_setup_id(base_setup)
     lines_raw = collect_sim_hlines(session, sym, active_setup_id=setup_filter)
     from .hlm_live_entry_preparation_v1 import PREP_ENTRY_ONLY, resolve_preparation_mode
     from .hlm_live_preview_sync_v1 import SYNC_SYNCED, apply_sync_state, assess_preview_sync, build_action_lines_from_chart
@@ -209,6 +220,7 @@ def prepare_live_preview(
             "planned_long_qty": format(planned_qty, "f"),
             "entry_type": entry_type,
             "limit_price": str(limit_px) if limit_px is not None else None,
+            "limit_price_source": "real_operator" if body.get("limit_price") is not None else None,
             "preparation_mode": prep_mode,
             "max_hedge_pct": 50,
             "initial_long_tp_price": initial_long_tp_price,

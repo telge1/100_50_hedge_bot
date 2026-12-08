@@ -77,8 +77,18 @@ def _seed_dual_setup_chart(ws) -> dict[tuple[str, str], str]:
         d = ws._trp["make_hline"](symbol="DOGEUSDT", price=float(price), created_on_timeframe="5m")
         ws.drawings.add_drawing(d)
         ws.persist_drawings()
-        assign_hedge_action(ws, drawing_id=d.drawing_id, hedge_action=action, trigger_direction=direction)
-        _tag_setup(ws, d.drawing_id, setup)
+        lane = "live" if setup == _CANON else "sim"
+        assign_hedge_action(
+            ws,
+            drawing_id=d.drawing_id,
+            hedge_action=action,
+            trigger_direction=direction,
+            drawing_lane=lane,
+        )
+        if lane == "sim":
+            _tag_setup(ws, d.drawing_id, setup)
+        else:
+            _tag_setup(ws, d.drawing_id, f"{setup}-live")
         ids[(setup, action)] = d.drawing_id
     return ids
 
@@ -127,13 +137,13 @@ def iso_env(monkeypatch, tmp_path):
 def test_collect_sim_hlines_respects_registry_setup(iso_env):
     ws = iso_env["ws"]
     registry_default = collect_sim_hlines(ws, "DOGEUSDT")
-    assert len(registry_default) == 4
-    canon = collect_sim_hlines(ws, "DOGEUSDT", active_setup_id=_CANON)
-    assert len(canon) == 4
+    assert len(registry_default) == 0
+    canon_live = collect_sim_hlines(ws, "DOGEUSDT", active_setup_id=f"{_CANON}-live")
+    assert len(canon_live) == 4
     test_rows = collect_sim_hlines(ws, "DOGEUSDT", active_setup_id=_TEST)
     assert len(test_rows) == 3
     assert len(iso_env["ids"]) == 7
-    actions_canon = {r["hedge_action"] for r in canon}
+    actions_canon = {r["hedge_action"] for r in canon_live}
     assert actions_canon == {"hedge_close_25", "hedge_open_50", "re_hedge_50", "initial_long_tp"}
 
 

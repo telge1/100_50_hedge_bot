@@ -46,8 +46,19 @@ def finalize_preview_from_session(
     from .hlm_live_readiness_v1 import refresh_preview_exchange_state
 
     sym = str(preview.get("symbol") or "").upper()
+    from .hlm_live_real_sync_isolation_v1 import (
+        active_real_sync_locked,
+        assess_preview_sync_for_finalize,
+        finalize_mode_under_active_real,
+        preparation_chart_rebind_forbidden,
+    )
+
+    locked = active_real_sync_locked(preview, symbol=sym)
+    mode = finalize_mode_under_active_real(mode, locked=locked)  # type: ignore[assignment]
     if rebind_chart_lines is None:
         rebind_chart_lines = mode in (FINALIZE_SYNC, FINALIZE_FULL)
+    if preparation_chart_rebind_forbidden(preview, symbol=sym):
+        rebind_chart_lines = False
     rid = preview.get("perf_request_id") or perf_begin(symbol=sym)
     preview["perf_request_id"] = rid
     perf_set_symbol(sym)
@@ -58,7 +69,7 @@ def finalize_preview_from_session(
     with t_all:
         if mode == FINALIZE_LIGHT:
             if session is not None:
-                apply_sync_state(preview, assess_preview_sync(session, preview, symbol=sym))
+                apply_sync_state(preview, assess_preview_sync_for_finalize(session, preview, symbol=sym))
             else:
                 preview.setdefault("sync_state", {"status": "SYNCED", "reasons": [], "checked_at": _utc()})
             _apply_blockers(preview)
@@ -70,7 +81,7 @@ def finalize_preview_from_session(
                 from .hlm_live_preview_sync_v1 import rebind_preview_action_lines_from_chart
 
                 rebind_preview_action_lines_from_chart(session, preview, symbol=sym)
-            apply_sync_state(preview, assess_preview_sync(session, preview, symbol=sym))
+            apply_sync_state(preview, assess_preview_sync_for_finalize(session, preview, symbol=sym))
 
         rb = dict(body or {})
         rb.update(rebuild_body_from_exchange_ref(preview))
@@ -96,7 +107,7 @@ def finalize_preview_from_session(
                 from .hlm_live_preview_sync_v1 import rebind_preview_action_lines_from_chart
 
                 rebind_preview_action_lines_from_chart(session, preview, symbol=sym)
-            apply_sync_state(preview, assess_preview_sync(session, preview, symbol=sym))
+            apply_sync_state(preview, assess_preview_sync_for_finalize(session, preview, symbol=sym))
         _apply_blockers(preview)
         preview["exchange_sync"] = {
             "status": "ok",

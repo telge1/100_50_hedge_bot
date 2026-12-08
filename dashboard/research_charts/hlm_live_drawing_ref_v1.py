@@ -11,10 +11,15 @@ from .hlm_hedge_schema_v1 import HlmHedgeValidationError, is_hedge_hline_metadat
 HLM_LIVE_PREVIEW_OWNERSHIP = "HLM_LIVE_PREVIEW"
 
 
-def _assert_drawing_setup_matches_preview(meta: dict[str, Any], preview: dict[str, Any]) -> None:
-    active = str(preview.get("hedge_setup_id") or "").replace("-live", "").strip()
-    line_setup = str(meta.get("hedge_setup_id") or "").strip()
-    if active and line_setup and line_setup != active:
+def _assert_drawing_setup_matches_preview(
+    meta: dict[str, Any],
+    preview: dict[str, Any],
+    *,
+    sim_drawing_id: str | None = None,
+) -> None:
+    from .hlm_setup_lane_v1 import drawing_setup_matches_preview_lane
+
+    if not drawing_setup_matches_preview_lane(meta, preview, sim_drawing_id=sim_drawing_id):
         raise HlmHedgeValidationError("hedge setup mismatch on drawing")
 
 
@@ -30,11 +35,18 @@ def assert_sim_source_drawing(session: Any, *, drawing_id: str, symbol: str) -> 
     meta = dict(drawing.metadata or {})
     if not is_hedge_hline_metadata(meta):
         raise HlmHedgeValidationError("drawing is not a hedge action hline")
-    if not is_hlm_sim_metadata(meta):
-        raise HlmHedgeValidationError("drawing must remain HLM_SIM owned")
     owner = str(meta.get("owner") or "")
-    if owner and owner != HLM_SIM_OWNER:
-        raise HlmHedgeValidationError("invalid drawing ownership for SIM source")
+    from .hlm_setup_lane_v1 import LANE_LIVE, classify_drawing_lane
+
+    lane = classify_drawing_lane(meta)
+    if lane == LANE_LIVE:
+        if owner not in ("", HLM_LIVE_PREVIEW_OWNERSHIP, "HLM_LIVE_REAL", "HLM_REAL"):
+            raise HlmHedgeValidationError("invalid drawing ownership for LIVE preview source")
+    else:
+        if not is_hlm_sim_metadata(meta):
+            raise HlmHedgeValidationError("drawing must remain HLM_SIM owned")
+        if owner and owner != HLM_SIM_OWNER:
+            raise HlmHedgeValidationError("invalid drawing ownership for SIM source")
     return {
         "sim_drawing_id": drawing_id,
         "hedge_action": str(meta.get("hedge_action") or ""),
@@ -134,7 +146,7 @@ def resolve_preview_drag_target(
             assert_sim_source_drawing(session, drawing_id=sid, symbol=sym)
             d0 = session.drawings.get_drawing(sid)
             meta0 = dict(d0.metadata or {}) if d0 is not None else {}
-            _assert_drawing_setup_matches_preview(meta0, preview)
+            _assert_drawing_setup_matches_preview(meta0, preview, sim_drawing_id=sid)
             return {
                 "kind": "action_line",
                 "line": line,
@@ -150,7 +162,7 @@ def resolve_preview_drag_target(
     src = assert_sim_source_drawing(session, drawing_id=sim_id, symbol=sym)
     d = session.drawings.get_drawing(sim_id)
     meta = dict(d.metadata or {}) if d is not None else {}
-    _assert_drawing_setup_matches_preview(meta or src, preview)
+    _assert_drawing_setup_matches_preview(meta or src, preview, sim_drawing_id=sim_id)
     if str(meta.get("hedge_action") or "") != "initial_long_tp":
         raise HlmHedgeValidationError("preview line not found")
     strat = preview.get("strategy") or {}

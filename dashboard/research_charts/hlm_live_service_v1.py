@@ -183,6 +183,22 @@ def live_prepare(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     from .hlm_live_preview_sync_v1 import live_prepare_requires_full_transfer
 
     force_full = live_prepare_requires_full_transfer(session, existing, body, symbol=sym)
+    from .hlm_live_real_sync_isolation_v1 import active_real_sync_locked, preparation_chart_rebind_forbidden
+
+    if existing and preparation_chart_rebind_forbidden(existing, symbol=sym):
+        if force_full or body.get("force_refresh"):
+            out = _live_prepare_out(session, existing, idempotent=True)
+            out["real_sync_isolated"] = True
+            out["prepare_blocked"] = "active_real_session"
+            return out
+        preview = existing
+        from .hlm_live_preview_sync_v1 import apply_prepare_strategy_to_preview
+
+        strategy_changed = apply_prepare_strategy_to_preview(preview, body, session=session)
+        if strategy_changed:
+            _finalize_preview_from_session(session, preview, body, mode="light")
+            save_preview(preview, root=root)
+        return _live_prepare_out(session, preview, idempotent=not strategy_changed)
 
     # Scalar trading-box edits: patch strategy + rebind (no full SIM transfer).
     if existing and not force_full:
@@ -242,8 +258,11 @@ def live_get(body: dict[str, Any], session: Any | None = None) -> dict[str, Any]
     if preview:
         ws = session if session is not None else _workspace_session_or_none()
         from .hlm_live_preview_sync_v1 import sync_preview_strategy_limit_from_prepared_bundle
+        from .hlm_live_real_sync_isolation_v1 import active_real_sync_locked
 
-        if sync_preview_strategy_limit_from_prepared_bundle(preview, symbol=sym):
+        if not active_real_sync_locked(preview, symbol=sym) and sync_preview_strategy_limit_from_prepared_bundle(
+            preview, symbol=sym
+        ):
             save_preview(preview, root=preview_root())
         finalize_out = _finalize_preview_from_session(ws, preview, body, mode=mode)
         if mode != FINALIZE_LIGHT:
@@ -286,7 +305,8 @@ def live_close_rest_trigger_preview(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def live_validate(body: dict[str, Any], session: Any | None = None) -> dict[str, Any]:
-    from .hlm_live_finalize_v1 import FINALIZE_FULL
+    from .hlm_live_finalize_v1 import FINALIZE_FULL, FINALIZE_LIGHT
+    from .hlm_live_real_sync_isolation_v1 import active_real_sync_locked
 
     require_live_preview_enabled()
     sym = str(body.get("symbol") or "").upper()
@@ -294,7 +314,15 @@ def live_validate(body: dict[str, Any], session: Any | None = None) -> dict[str,
     preview = load_preview(sym, sid, root=preview_root())
     if preview:
         ws = session if session is not None else _workspace_session_or_none()
-        _finalize_preview_from_session(ws, preview, body, mode=FINALIZE_FULL, fresh_for_real=True)
+        locked = active_real_sync_locked(preview, symbol=sym)
+        fin_mode = FINALIZE_LIGHT if locked else FINALIZE_FULL
+        _finalize_preview_from_session(
+            ws,
+            preview,
+            body,
+            mode=fin_mode,
+            fresh_for_real=not locked,
+        )
         save_preview(preview, root=preview_root())
     validation = validate_preview_doc(preview, symbol=sym)
     ws = session if session is not None else _workspace_session_or_none()

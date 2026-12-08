@@ -3203,6 +3203,7 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
                 drawing_id=did,
                 hedge_action=str(body.get("hedge_action") or ""),
                 trigger_direction=body.get("trigger_direction"),
+                drawing_lane=body.get("drawing_lane"),
             )
         except HlmHedgeValidationError as exc:
             return _error(400, "hlm_validation", str(exc))

@@ -123,10 +123,11 @@ async function main() {
         hedge_action: action,
         drawing_id: did,
         trigger_direction: "down",
+        drawing_lane: "live",
       });
       await api(base, "POST", "/api/research/e2e/tag-hedge-setup", {
         drawing_id: did,
-        hedge_setup_id: CANON,
+        hedge_setup_id: `${CANON}-live`,
       });
       canonIds[action] = did;
     }

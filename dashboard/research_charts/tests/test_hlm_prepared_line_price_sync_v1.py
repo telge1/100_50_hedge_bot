@@ -57,7 +57,7 @@ def p1hflb_env(monkeypatch, tmp_path):
     d = ws._trp["make_hline"](symbol="DOGEUSDT", price=float("0.05558"), created_on_timeframe="5m")
     ws.drawings.add_drawing(d)
     ws.persist_drawings()
-    assign_hedge_action(ws, drawing_id=d.drawing_id, hedge_action="hedge_open_50")
+    assign_hedge_action(ws, drawing_id=d.drawing_id, hedge_action="hedge_open_50", drawing_lane="live")
     ws.persist_drawings()
     return {"ws": ws, "drawing_id": d.drawing_id}
 

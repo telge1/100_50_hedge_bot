@@ -62,7 +62,7 @@ def p1hfle_env(monkeypatch, tmp_path):
     d = ws._trp["make_hline"](symbol="DOGEUSDT", price=float("0.05558"), created_on_timeframe="5m")
     ws.drawings.add_drawing(d)
     ws.persist_drawings()
-    assign_hedge_action(ws, drawing_id=d.drawing_id, hedge_action="hedge_open_50")
+    assign_hedge_action(ws, drawing_id=d.drawing_id, hedge_action="hedge_open_50", drawing_lane="live")
     ws.persist_drawings()
     return {"ws": ws, "drawing_id": d.drawing_id, "preview_root": preview, "exec_root": exec_root}
 
@@ -143,7 +143,9 @@ def test_partial_tp_active_blocks_hedge_close_25_exchange_cr(p1hfle_env, monkeyp
     dc = ws._trp["make_hline"](symbol="DOGEUSDT", price=float("0.05530"), created_on_timeframe="5m")
     ws.drawings.add_drawing(dc)
     ws.persist_drawings()
-    assign_hedge_action(ws, drawing_id=dc.drawing_id, hedge_action="hedge_close_25", trigger_direction="up")
+    assign_hedge_action(
+        ws, drawing_id=dc.drawing_id, hedge_action="hedge_close_25", trigger_direction="up", drawing_lane="live"
+    )
     ws.persist_drawings()
     prep = live_prepare(ws, {"symbol": "DOGEUSDT", "planned_long_qty": "150"})
     sid = prep["preview"]["live_setup_id"]

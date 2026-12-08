@@ -797,14 +797,17 @@
 
   function buildLivePreparePayload(sym, opts) {
     opts = opts || {};
-    const ot =
-      ($("hlmTradeEntryType") && $("hlmTradeEntryType").value) ||
-      ($("hlmSimOrderType") && $("hlmSimOrderType").value) ||
-      "Market";
-    const qty =
-      ($("hlmTradeQty") && $("hlmTradeQty").value) ||
-      ($("hlmSimQty") && $("hlmSimQty").value) ||
-      "";
+    const tradeFieldsOnly = opts.trade_fields_only === true;
+    const ot = tradeFieldsOnly
+      ? ($("hlmTradeEntryType") && $("hlmTradeEntryType").value) || "Market"
+      : ($("hlmTradeEntryType") && $("hlmTradeEntryType").value) ||
+        ($("hlmSimOrderType") && $("hlmSimOrderType").value) ||
+        "Market";
+    const qty = tradeFieldsOnly
+      ? ($("hlmTradeQty") && $("hlmTradeQty").value) || ""
+      : ($("hlmTradeQty") && $("hlmTradeQty").value) ||
+        ($("hlmSimQty") && $("hlmSimQty").value) ||
+        "";
     const px = resolvedTradeLimitPrice();
     const structural = opts.structural === true;
     const payload = {
@@ -1065,6 +1068,16 @@
   async function runCanonicalLiveSyncWorker(symU, reason) {
     setLiveSyncStatus("busy");
     try {
+      if (window.__HLM_REAL_SESSION_ACTIVE || window.__HLM_PENDING_ENTRY_SESSION) {
+        const light = await refreshLivePreview(symU, { finalize: "light" });
+        const syncUi = syncStatusFromPreview(
+          light && light.preview,
+          light && light.validation
+        );
+        setLiveSyncStatus(syncUi.state || "ok", syncUi.detail);
+        await refreshRealStateLight(symU, { skip_overlay_refresh: false });
+        return light;
+      }
       const prep = await sendJson(
         "/api/research/hlm/live/preview/prepare",
         "POST",
@@ -1669,8 +1682,11 @@
       paintTradePrepareLongFeedback("Symbol fehlt.", true);
       return null;
     }
-    mirrorTradeEntryFieldsToSimLab();
-    const payload = buildLivePreparePayload(sym);
+    if (!livePreviewEnabled()) {
+      paintTradePrepareLongFeedback("LIVE-Preview nicht aktiv.", true);
+      return null;
+    }
+    const payload = buildLivePreparePayload(sym, { structural: true, trade_fields_only: true });
     const ot = String(payload.entry_type || "Market");
     const qty = String(payload.planned_long_qty || "").trim();
     if (!qty) {
@@ -1684,72 +1700,56 @@
         return null;
       }
       payload.limit_price = limitPx;
-    } else {
-      limitPx = limitPx || null;
     }
     const btn = $("hlmTradePrepareLong");
     if (btn) btn.disabled = true;
     setLiveSyncStatus("busy", "PREPARE LONG …");
     try {
       if (window.__researchSetStatus) window.__researchSetStatus("PREPARE LONG …", "info");
-      const body = await simEntryPrepareRequest(
-        sym,
-        ot,
-        qty,
-        String(ot).toLowerCase() === "limit" ? limitPx : limitPx
-      );
-      if (body.success === false || body.ok === false) {
+      const prep = await sendJson("/api/research/hlm/live/preview/prepare", "POST", payload);
+      if (!prep || prep.ok === false) {
         const msg =
-          body.message ||
-          body.error ||
-          (body.raw && (body.raw.detail || body.raw.message)) ||
-          "Prepare fehlgeschlagen.";
+          (prep && (prep.message || prep.error || prep.reason)) ||
+          (prep && prep.raw && (prep.raw.detail || prep.raw.message)) ||
+          "LIVE-Preview Strategy fehlgeschlagen.";
         paintTradePrepareLongFeedback(String(msg), true);
         setLiveSyncStatus("error", String(msg).slice(0, 120));
-        reportHlmFailure("PREPARE LONG", body.raw || body, body.http_status);
+        reportHlmFailure("PREPARE LONG", prep && (prep.raw || prep), prep && prep.http_status);
         return null;
       }
-      if (body.pending_entry && body.pending_entry.limit_price && $("hlmTradeLimitPrice")) {
-        $("hlmTradeLimitPrice").value = String(body.pending_entry.limit_price);
-        if ($("hlmSimPrice")) $("hlmSimPrice").value = String(body.pending_entry.limit_price);
-      }
-      const ok = await afterSimLabMutation(body, null);
-      if (!ok) {
-        paintTradePrepareLongFeedback("Prepare fehlgeschlagen (SIM).", true);
-        setLiveSyncStatus("error", "SIM Prepare fehlgeschlagen");
-        return null;
-      }
-      if (livePreviewEnabled()) {
-        const prep = await sendJson(
-          "/api/research/hlm/live/preview/prepare",
-          "POST",
-          buildLivePreparePayload(sym, { structural: true })
-        );
-        if (!prep || prep.ok === false) {
-          const msg = (prep && (prep.message || prep.error || prep.reason)) || "LIVE-Preview Strategy fehlgeschlagen.";
-          paintTradePrepareLongFeedback(String(msg), true);
-          setLiveSyncStatus("error", String(msg).slice(0, 120));
-          return body;
-        }
-        if (prep.preview) {
-          renderLivePreviewState({
-            preview: prep.preview,
-            validation: prep.validation || { valid: false },
-            close_rest_offset: prep.close_rest_offset,
-          });
+      if (prep.preview) {
+        renderLivePreviewState({
+          preview: prep.preview,
+          validation: prep.validation || { valid: false },
+          close_rest_offset: prep.close_rest_offset,
+        });
+        const strat = prep.preview.strategy || {};
+        if (
+          String(ot).toLowerCase() === "limit" &&
+          strat.limit_price &&
+          $("hlmTradeLimitPrice")
+        ) {
+          $("hlmTradeLimitPrice").value = String(strat.limit_price);
         }
       }
-      const tickNote = body.price_normalized ? " Preis auf Tick gerundet." : "";
+      await refresh(sym);
+      await afterOverlayCoordinationRefresh(prep, sym);
+      if (typeof window.__researchRefreshOverlays === "function") {
+        await window.__researchRefreshOverlays(sym);
+      }
+      const isLimit = String(ot).toLowerCase() === "limit";
       paintTradePrepareLongFeedback(
-        "LONG LIMIT vorbereitet (grüne Linie). Hedge-Linien zuweisen, dann Sync." + tickNote,
+        isLimit
+          ? "LONG Limit vorbereitet (LIVE). Hedge-Linien zuweisen, dann Sync."
+          : "LONG Market vorbereitet (LIVE). Hedge-Linien zuweisen, dann Sync.",
         false
       );
-      setLiveSyncStatus("ok", "Entry vorbereitet — Hedge-Linien noch offen");
+      setLiveSyncStatus("ok", "LIVE Entry vorbereitet");
       if (window.__researchSetStatus) {
-        window.__researchSetStatus(body.message || "PREPARE LONG OK", "ok");
+        window.__researchSetStatus("PREPARE LONG OK (LIVE)", "ok");
       }
       if (reason) hlmAssignPerf("trade_prepare_long", { reason: reason });
-      return body;
+      return prep;
     } catch (err) {
       const msg = String(err).slice(0, 200);
       paintTradePrepareLongFeedback(msg, true);

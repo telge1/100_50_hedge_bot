@@ -61,11 +61,17 @@ def transfer_env(monkeypatch, tmp_path):
     return ws
 
 
-def _hline(ws, action: str, price: float, direction: str) -> str:
+def _hline(ws, action: str, price: float, direction: str, *, lane: str = "live") -> str:
     d = ws._trp["make_hline"](symbol="DOGEUSDT", price=float(price), created_on_timeframe="5m")
     ws.drawings.add_drawing(d)
     ws.persist_drawings()
-    assign_hedge_action(ws, drawing_id=d.drawing_id, hedge_action=action, trigger_direction=direction)
+    assign_hedge_action(
+        ws,
+        drawing_id=d.drawing_id,
+        hedge_action=action,
+        trigger_direction=direction,
+        drawing_lane=lane,
+    )
     ws.persist_drawings()
     return d.drawing_id
 

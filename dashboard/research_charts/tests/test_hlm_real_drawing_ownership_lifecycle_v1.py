@@ -108,10 +108,28 @@ def ownership_env(monkeypatch, tmp_path):
     return {"ws": ws, "preview": preview, "session": session, "drawing_id": did, "iso": iso, "sym": sym, "sid": sid}
 
 
-def test_assert_sim_blocks_hlm_real_before_release(ownership_env):
+def test_assert_sim_accepts_live_lane_real_drawing(ownership_env):
+    """P1 lane policy: HLM_REAL on chart is LIVE lane, not rejected by assert_sim_source_drawing."""
     ws = ownership_env["ws"]
-    with pytest.raises(HlmHedgeValidationError, match="invalid drawing ownership"):
-        assert_sim_source_drawing(ws, drawing_id=ownership_env["drawing_id"], symbol="DOGEUSDT")
+    assert_sim_source_drawing(ws, drawing_id=ownership_env["drawing_id"], symbol="DOGEUSDT")
+
+
+def test_assert_sim_rejects_corrupt_sim_owner(ownership_env):
+    ws = ownership_env["ws"]
+    did = ownership_env["drawing_id"]
+    d = ws.drawings.get_drawing(did)
+    meta = dict(d.metadata or {})
+    meta["owner"] = HLM_SIM_OWNER
+    meta["hedge_setup_id"] = "hlm-doge-ownership"
+    updated = ws._trp["dc_replace"](d, metadata=meta)
+    ws.drawings.update_drawing(updated)
+    ws.persist_drawings()
+    corrupt = dict(ws.drawings.get_drawing(did).metadata or {})
+    corrupt["owner"] = "HLM_CORRUPT"
+    ws.drawings.update_drawing(ws._trp["dc_replace"](ws.drawings.get_drawing(did), metadata=corrupt))
+    ws.persist_drawings()
+    with pytest.raises(HlmHedgeValidationError, match="invalid drawing ownership for SIM source"):
+        assert_sim_source_drawing(ws, drawing_id=did, symbol="DOGEUSDT")
 
 
 def test_release_restores_sim_and_preview_drag(ownership_env, monkeypatch):
