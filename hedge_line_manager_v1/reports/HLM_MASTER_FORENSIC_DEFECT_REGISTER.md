@@ -96,8 +96,8 @@ Related operator decision (S8 follow-up): **Preserve Manual SIM Lab** as a separ
 | **P0** | Independent REAL preparation | Completed in working tree (uncommitted). Tests reported 8/8. Original-dashboard / production **not** done |
 | **P1** | Independent SIM/REAL drawing ownership | Completed in working tree (uncommitted). Tests reported with P0/canonical subset 27 passed. Productive assign UI still open (F21) |
 | **P2** | Active REAL synchronization isolation | **ACCEPTANCE_RETURNED** (tag `HLM_SEPARATION_P2_ACTIVE_REAL_SYNC_ISOLATION_VERIFIED`). Browser/production evidence still required for panel/stale UX |
-| **P3** | Unified REAL exit overlays and chart interaction corrections | **Not authorized** until P2 acceptance returns |
-| **P4** | Separate SIM/REAL UI and productive drawing assignment | Not authorized |
+| **P3** | Unified REAL exit overlays and chart interaction corrections | **ACCEPTANCE_RETURNED** (`HLM_SEPARATION_P3_CANONICAL_REAL_EXIT_OVERLAYS_REGRESSION_VERIFIED`; P3A `6f1d4e7e`) |
+| **P4** | Separate SIM/REAL UI and productive drawing assignment | **ACCEPTANCE_RETURNED** (tag `HLM_SEPARATION_P4_PRODUCTIVE_SIM_REAL_UI_ISOLATION_VERIFIED`; productive browser lifecycle still **P6**) |
 | **P5** | Status API correction and confirmed latent API exception | Not authorized |
 | **P6** | Complete original-dashboard acceptance and execution lifecycle verification | Not authorized |
 | **P7** | Planned draggable Close Rest line (separate feature after core stabilization) | Not authorized; not a defect closer |
@@ -299,6 +299,63 @@ Do **not** mark `FULL_BROWSER_VERIFIED` or `REAL_VERIFIED` without original-dash
 #### P4 proceed recommendation
 
 **YES — P4 (SIM/REAL UI tabs, productive assign lane) may start.** Chart overlay architecture and backend exclusivity are **REGRESSION_VERIFIED** for P3 scope. **Do not** treat F12/F16/F17/F18 as closed: **P6** mandatory for productive pointer and worker-driven browser lifecycle. **F15-B** and **F21–F22** remain **P4/P5**. **F20** mid-trade writer remains **HYPOTHESIS_REQUIRES_PROOF**; post-flat release is **by design**.
+
+### 5.7 P4 — Productive SIM/REAL UI and drawing lane isolation (2026-12-08)
+
+**Base checkpoint:** `6f1d4e7e` (P3A) → this pass. No deploy. No REAL exchange writes.
+
+#### UI operator mode (REAL default)
+
+| Item | Implementation |
+|------|----------------|
+| Tabs | `research_charts.html` — `REAL TRADING` / `SIMULATOR`; Manual SIM Lab only under `hlmTabPanelSim` |
+| Mode persistence | `sessionStorage` key `hlm_operator_ui_mode:{SYMBOL}`; `window.__HLM_OPERATOR_UI_MODE`; default **real** |
+| Tab switch safety | `setOperatorUiMode` — presentation only (no prepare/start/reset/API side effects) |
+| Active REAL away | `hlmRealActiveAwayBanner` when `__HLM_REAL_SESSION_ACTIVE` or pending entry and SIM tab selected |
+| Field isolation | Removed `mirrorTradeEntryFieldsToSimLab` from REAL trade entry listeners and SIM prepare path |
+
+#### F21 — Productive assign `drawing_lane`
+
+| Item | Evidence |
+|------|----------|
+| Chart context assign | `chart.js` → `on_hlm_hedge_assign` → `handleAssign` / `executeAssignRequest` |
+| Lane wiring | `drawing_lane: getOperatorUiMode() === "sim" ? "sim" : "live"` — **no** backend default on productive path |
+| REAL | `owner=HLM_LIVE_PREVIEW`, `hedge_setup_id` `*-live` — `test_p4_assign_live_lane_metadata` |
+| SIM | `owner=HLM_SIM`, registry setup id — `test_p4_assign_sim_lane_independent_of_real_prepare` |
+
+#### F22 — Chart presentation isolation
+
+| Item | Evidence |
+|------|----------|
+| Overlay filter | `filterOverlaysForOperatorUiMode` in `syncOverlays` (lane classifier mirrors `hlm_setup_lane_v1`) |
+| Interaction guard | `hlmChartInteractionAllowedForOperatorMode` on drag/hit; SIM fill bridge gated to SIM tab |
+| Context menu | REAL tab: assign + REAL entry cancel; SIM tab: assign + manual SIM fill (no cross-lane menus) |
+| Drag on tab switch | `applyOperatorUiMode` rejects incompatible REAL drag; overlay removal clears TRP `dragState` (F16 hygiene) |
+| P3 overlay uniqueness | Unchanged — filter is lane-only; `mergeHlmHedgeOverlayExclusivity` still runs before filter |
+
+#### P4 acceptance A–R (evidence class)
+
+| ID | Result | Evidence class |
+|----|--------|----------------|
+| A–D | **PASS** | Backend + JS contract: independent REAL prepare/assign (`P0`/`P1`/`P4` tests) |
+| E–H | **PASS** | SIM lane assign + setup ids (`test_p4_assign_sim_lane_*`, `test_p4_ui_*_contract`) |
+| I | **PASS (contract)** | Tab handlers call only `setOperatorUiMode` — code inspection + no session APIs in `bindOperatorTabs` |
+| J | **PASS (contract)** | Overlay filter + interaction guard in `research_charts.js` / `chart.js` |
+| K–L | **PASS** | `P0`/`P2`/`test_p4_sim_reset_preserves_live_lane_drawings` |
+| M–P | **NOT CLAIMED** | Fake-exchange lifecycle during tab switch requires **P6** productive browser/worker harness |
+| Q | **PASS (contract)** | SIM fill gated in UI; tab switch has no exchange/write APIs |
+| R | **PASS (contract)** | `sessionStorage` restore in `bindOperatorTabs`; drag reject on mode/lane mismatch |
+
+**Full original-dashboard productive acceptance (A–R live gestures) remains P6 — not claimed here.**
+
+#### P4 regression gates
+
+| Gate | Result |
+|------|--------|
+| Canonical bundle | **424 passed**, 13 deselected (`/tmp/hlm_reg_p4.txt`) |
+| P0–P4 separation + canonical chart lines | **54 passed** (P4 **4** new) |
+| Coordinator shadow + enforcement + P6 module | **22 passed** |
+| F40 | Pre-existing fixture gap — **unchanged** |
 
 ---
 
@@ -735,8 +792,8 @@ Field contract for every item:
 | **Confirmed root cause** | Backend composition drops filled hedge overlay. **P5** reproduced stale red when parent used `clearOverlays`. **P5A** did **not** reproduce leftover registry entries when using production `removeOverlay` sync (`countHlmExitKind == 0`), but pointer still emitted `hedge_open_real` (F16/F17). |
 | **Unresolved hypothesis** | Production paths that skip `syncOverlays` could still leave a visible red line. Not proven in P5A. |
 | **Assigned phase** | **P3** |
-| **Implementation commit** | None |
-| **Targeted regression test** | P5A overlay-count after fill (registry 0 — **not reproduced**). Pointer identity still wrong (F17) |
+| **Implementation commit** | P3 — no hedge_open overlay after fill; P3A suppression tests |
+| **Targeted regression test** | `test_hedge_open_overlay_hidden_after_fill`; P3A `test_f17_f18_*` |
 | **Full regression result** | Not covered |
 | **Original-dashboard browser** | Not fully loaded (F26) |
 | **Production verification** | SIM hedge_open suppressed in trace; REAL overlay omission inferred from lifecycle. Interactive leftover **not** shown as `hedge_open_real` drags in FULL trace |
@@ -798,13 +855,13 @@ Field contract for every item:
 | **Exact source file and function** | `hlm_hedge_service_v1.assign_hedge_action` — `lane = str(drawing_lane or "sim")` (line 59 at register creation); chart UI assign path does not pass lane |
 | **Confirmed root cause** | Backend default is SIM; productive TRP assign not wired to `drawing_lane: "live"`. Confirmed. |
 | **Assigned phase** | **P4** |
-| **Implementation commit** | None (API supports `drawing_lane`; UI not wired) |
-| **Targeted regression test** | P1 tests pass `drawing_lane="live"` **explicitly**. No productive-gesture test |
-| **Full regression result** | Not covered |
-| **Original-dashboard browser** | Not done on productive assign gesture |
-| **Production verification** | RCA mixed SIM/REAL bindings |
-| **Remaining risks / blockers** | Do **not** silently route new REAL drawings into SIM when UI is implemented. Must not break Manual SIM Lab assign. |
-| **Status** | **CONFIRMED_OPEN** |
+| **Implementation commit** | P4 pass — `hlm_hedge_manager_v1.js` (`handleAssign`, `executeAssignRequest`), tag `HLM_SEPARATION_P4_PRODUCTIVE_SIM_REAL_UI_ISOLATION_VERIFIED` |
+| **Targeted regression test** | `test_hlm_separation_p4_productive_sim_real_ui_v1.py` (`test_p4_ui_tabs_and_sim_panel_contract`, `test_p4_assign_live_lane_metadata`); P1 lane tests retained |
+| **Full regression result** | Canonical bundle **424 passed** with P4 changes |
+| **Original-dashboard browser** | Contract/static + backend only — productive right-click assign **P6** |
+| **Production verification** | Not in scope (no deploy) |
+| **Remaining risks / blockers** | Legacy ambiguous hlines still fail-closed for LIVE collect (P1). Ambiguous legacy **visible on SIM tab only** in overlay filter. |
+| **Status** | **REGRESSION_VERIFIED** (productive assign path wired). **P6** for live gesture proof |
 
 ---
 
@@ -819,13 +876,13 @@ Field contract for every item:
 | **Exact source file and function** | Shared `drawings.json`; `hlm_status` REAL vs SIM branches; `runCanonicalLiveSync`; `ensureRealPoll`; SIM `afterSimLabMutation`; `source_sim_ref` from `ensure_bundle()` |
 | **Confirmed root cause** | Isolation is partial: REAL status supersedes SIM **display** after START, but shared chart + preview fingerprint remain. Confirmed. Dual SIM+REAL **execution** of hedge fill **rejected** (no `/hlm/sim/*` in 12:21–12:24). |
 | **Assigned phase** | **P4** (UI/state). P0–P2 address prepare/lanes/sync. P3 addresses overlays |
-| **Implementation commit** | Partial uncommitted P0/P1 only |
-| **Targeted regression test** | P0/P1 isolation tests; none for tab-level UI |
-| **Full regression result** | Incomplete |
-| **Original-dashboard browser** | Pending |
-| **Production verification** | Shared chart **confirmed** in incident |
-| **Remaining risks / blockers** | Preserve Manual SIM Lab (operator decision). Do not remove sim APIs. Combined BE/fees/PnL libraries may stay shared. |
-| **Status** | **CONFIRMED_OPEN** |
+| **Implementation commit** | P4 pass — `research_charts.html` tabs; `hlm_hedge_manager_v1.js` mode; `research_charts.js` overlay filter; `chart.js` context-menu lane gates |
+| **Targeted regression test** | `test_hlm_separation_p4_productive_sim_real_ui_v1.py`; P0–P2 isolation retained |
+| **Full regression result** | P0–P4 separation **54 passed**; bundle **424 passed** |
+| **Original-dashboard browser** | Tab/overlay isolation **contract verified** — repeated tab switch during REAL lifecycle **P6** |
+| **Production verification** | Not in scope (no deploy) |
+| **Remaining risks / blockers** | Shared chart engine and preview `sim_drawing_id` naming unchanged (by design). REAL monitoring independent of tab (poll/worker unchanged). **F12–F18** not closed by P4 alone. |
+| **Status** | **REGRESSION_VERIFIED** (UI/state isolation for P4 scope). Residual shared-chart naming **CLASSIFIED** not a P4 blocker |
 
 ---
 
@@ -1202,7 +1259,7 @@ These were not in the F01–F29 prompt list. They are tracked so they cannot be 
 | P1 | F02, F03, F04, F05 prepare-path | Unit **REGRESSION_VERIFIED**; F21 remains open |
 | P2 | F05 active, F06, F07, F08, F09, F10, F30 | **IN_IMPLEMENTATION** — wait for P2 acceptance report |
 | P3 | F11–F18, F20 (scoped overlay/drag); F32, F33 | **ACCEPTANCE_RETURNED** (tag `HLM_SEPARATION_P3_CANONICAL_REAL_EXIT_OVERLAYS_REGRESSION_VERIFIED`); browser/production **not** closed |
-| P4 | F21, F22, F10 display, F31 | **CONFIRMED_OPEN**. **Do not start** |
+| P4 | F21, F22, F10 display, F31 | **ACCEPTANCE_RETURNED** (tag `HLM_SEPARATION_P4_PRODUCTIVE_SIM_REAL_UI_ISOLATION_VERIFIED`); F31/F10 polish may remain |
 | P5 | F23, F24 | **CONFIRMED_OPEN**. **Do not start** |
 | P6 | F25, F26, F27, F28, F29, F34, F35, F18/F19 re-verify | **CONFIRMED_OPEN**. **Do not start** |
 | P7 | F39 planned Close Rest line | After core stabilization |
@@ -1312,6 +1369,7 @@ P2 may not be marked complete in this register until that report exists.
 | 2026-12-08 | Master register created from S1–S15. P2 recorded as **IN_IMPLEMENTATION**. No application source, tests, configuration, branch, commit, or service restart in this documentation pass. |
 | 2026-12-08 | **P2A** §5.4 + **F40**: isolated worktree baseline compare `407fae45` vs `ab9da05c` for `test_full_lifecycle_hedge_then_tp` under coordinator enforcement; classified **not** P0–P2 regression; canonical enforcement lifecycle **19/19** both baselines. Documentation only. |
 | 2026-12-08 | **P3** §5.5: canonical REAL Partial TP / Re-Hedge exit overlays; exclusivity; re-hedge skip removed; minimal `chart.js` / `research_charts.js` pointer hygiene. Regression **424** + **45** separation; enforcement **19** + F40 fail. No deploy. |
+| 2026-12-08 | **P3A** §5.6: F20 writer classified (`release_hedge_drawing_to_sim_prepared`); lifecycle release guard; F15 A/B split; F16–F18 verification tests. Regression **424** + **44** separation; enforcement **19**. No deploy. |
 
 ---
 

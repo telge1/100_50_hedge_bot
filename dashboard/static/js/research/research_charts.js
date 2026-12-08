@@ -3186,6 +3186,12 @@
         } catch (e) {
           return;
         }
+        if (window.__HLM_OPERATOR_UI_MODE === "sim") {
+          /* allowed */
+        } else {
+          setStatus("SIM-Fill nur im SIMULATOR-Tab verfügbar.", "error");
+          return;
+        }
         const meta = data.metadata || data.meta || {};
         const pending =
           meta.hlm_pending_entry ||
@@ -3537,6 +3543,71 @@
 
   function hlmOverlayExitKind(o) {
     return o && o.metadata ? String(o.metadata.hlm_exit_kind || "") : "";
+  }
+
+  var HLM_OPERATOR_SIM_DISPLAY_EXIT_KINDS = {
+    combined_be: true,
+    projected_combined_be: true,
+    actual_long_avg: true,
+    actual_short_avg: true,
+    short_sl: true,
+    effective_long_be: true,
+  };
+
+  function getOperatorUiModeForChart() {
+    return window.__HLM_OPERATOR_UI_MODE === "sim" ? "sim" : "real";
+  }
+
+  function classifyHlmOverlayLane(o) {
+    const meta = (o && o.metadata) || {};
+    const exitKind = hlmOverlayExitKind(o);
+    const action = String(meta.hedge_action || "");
+    if (!exitKind && !action) return null;
+    const owner = String(meta.owner || "");
+    if (owner === "HLM_SIM") return "sim";
+    if (owner === "HLM_LIVE_PREVIEW" || owner === "HLM_LIVE_REAL" || owner === "HLM_REAL") return "live";
+    if (String(meta.ownership || "") === "HLM_LIVE_PREVIEW") return "live";
+    const lineSetup = String(meta.hedge_setup_id || "");
+    if (lineSetup.endsWith("-live")) return "live";
+    if (exitKind === "long_limit_prepared" || exitKind === "long_limit_real") return "live";
+    if (exitKind.indexOf("_real") >= 0) return "live";
+    if (exitKind && HLM_OPERATOR_SIM_DISPLAY_EXIT_KINDS[exitKind]) return "sim";
+    if (lineSetup) return "sim";
+    return "ambiguous";
+  }
+
+  function overlayVisibleForOperatorUiMode(o) {
+    const lane = classifyHlmOverlayLane(o);
+    if (!lane) return true;
+    const mode = getOperatorUiModeForChart();
+    if (lane === "ambiguous") return mode === "sim";
+    return lane === mode;
+  }
+
+  function filterOverlaysForOperatorUiMode(list) {
+    return (list || []).filter(overlayVisibleForOperatorUiMode);
+  }
+
+  function hlmChartInteractionAllowedForOperatorMode(data) {
+    const meta = (data && data.metadata) || {};
+    const oid = String((data && data.overlay_id) || "");
+    let exitKind = String(meta.hlm_exit_kind || "");
+    if (!exitKind && oid.indexOf("hlm-exit:") === 0) {
+      if (oid.indexOf("long_limit_real") >= 0) exitKind = "long_limit_real";
+      else if (oid.indexOf("long_limit_prepared") >= 0) exitKind = "long_limit_prepared";
+      else if (oid.indexOf("hedge_open_real") >= 0) exitKind = "hedge_open_real";
+      else if (oid.indexOf("hedge_close_25_real") >= 0) exitKind = "hedge_close_25_real";
+      else if (oid.indexOf("re_hedge_real") >= 0) exitKind = "re_hedge_real";
+    }
+    const pseudo = {
+      metadata: Object.assign({}, meta, exitKind ? { hlm_exit_kind: exitKind } : {}),
+      id: oid,
+    };
+    const lane = classifyHlmOverlayLane(pseudo);
+    if (!lane) return true;
+    const mode = getOperatorUiModeForChart();
+    if (lane === "ambiguous") return mode === "sim";
+    return lane === mode;
   }
 
   function hlmOverlayFetchGeneration(sym) {
@@ -4344,10 +4415,11 @@
     if (!chart) {
       return;
     }
+    const laneList = filterOverlaysForOperatorUiMode(list);
     const chartList =
       SC_HELPERS && SC_HELPERS.filterOverlaysForChartRender
-        ? SC_HELPERS.filterOverlaysForChartRender(list, pane, chart)
-        : list;
+        ? SC_HELPERS.filterOverlaysForChartRender(laneList, pane, chart)
+        : laneList;
     const wanted = {};
     chartList.forEach(function (p) {
       if (p && p.id) wanted[p.id] = p;
@@ -10936,6 +11008,9 @@
     if (!pane) return;
     syncFocusSymbolFromPane(pane);
     if (data.type === "drag_move") {
+      if (!hlmChartInteractionAllowedForOperatorMode(data)) {
+        return;
+      }
       const role = hlmTradingDragRoleFromData(data);
       if (role && window.HlmHedgeManager && window.HlmHedgeManager.updateLiveDragPriceDisplay) {
         window.HlmHedgeManager.updateLiveDragPriceDisplay(data.symbol, role, data.price);
@@ -10946,6 +11021,9 @@
       return;
     }
     if (data.type === "drag_start") {
+      if (!hlmChartInteractionAllowedForOperatorMode(data)) {
+        return;
+      }
       const prevEvtType = data.type;
       data.type = "drag";
       const hedgeStartCoerce = coerceCanonicalRealExitDrag(data);
@@ -10979,6 +11057,23 @@
     data.pane_id = paneId;
     data.timeframe = pane.tf;
     data.symbol = paneSymbol(pane);
+    if (
+      (data.type === "drag" || data.type === "hit" || data.type === "point") &&
+      !hlmChartInteractionAllowedForOperatorMode(data)
+    ) {
+      if (
+        data.type === "drag" &&
+        window.HlmHedgeManager &&
+        window.HlmHedgeManager.rejectLiveDragPriceDisplay
+      ) {
+        window.HlmHedgeManager.rejectLiveDragPriceDisplay(
+          "Linie gehört zum anderen Betriebsmodus (REAL/SIM).",
+          null,
+          data.symbol
+        );
+      }
+      return;
+    }
     const hedgeCoerce = coerceCanonicalRealExitDrag(data);
     if (!hedgeCoerce.ok) {
       setStatus(

@@ -111,6 +111,93 @@
     return el && el.value ? String(el.value).toUpperCase() : "";
   }
 
+  var HLM_UI_MODE_STORAGE_PREFIX = "hlm_operator_ui_mode:";
+  window.__HLM_OPERATOR_UI_MODE = "real";
+
+  function operatorUiModeStorageKey(sym) {
+    return HLM_UI_MODE_STORAGE_PREFIX + String(sym || focusSymbol() || "").toUpperCase();
+  }
+
+  function getOperatorUiMode(sym) {
+    try {
+      const stored = sessionStorage.getItem(operatorUiModeStorageKey(sym));
+      if (stored === "sim" || stored === "real") return stored;
+    } catch (modeErr) {
+      /* ignore */
+    }
+    return "real";
+  }
+
+  function applyOperatorUiMode(opts) {
+    opts = opts || {};
+    const mode = window.__HLM_OPERATOR_UI_MODE === "sim" ? "sim" : "real";
+    const realPanel = $("hlmTabPanelReal");
+    const simPanel = $("hlmTabPanelSim");
+    const btnReal = $("hlmTabBtnReal");
+    const btnSim = $("hlmTabBtnSim");
+    const banner = $("hlmRealActiveAwayBanner");
+    const realActive = !!(window.__HLM_REAL_SESSION_ACTIVE || window.__HLM_PENDING_ENTRY_SESSION);
+    if (realPanel) realPanel.hidden = mode !== "real";
+    if (simPanel) simPanel.hidden = mode !== "sim";
+    if (btnReal) {
+      btnReal.classList.toggle("hlm-operator-tab-active", mode === "real");
+      btnReal.setAttribute("aria-selected", mode === "real" ? "true" : "false");
+    }
+    if (btnSim) {
+      btnSim.classList.toggle("hlm-operator-tab-active", mode === "sim");
+      btnSim.setAttribute("aria-selected", mode === "sim" ? "true" : "false");
+    }
+    if (banner) banner.hidden = !(realActive && mode === "sim");
+    const modeChip = $("hlmPanelMode");
+    if (modeChip && !modeChip.dataset.lifecycleMode) {
+      modeChip.textContent = mode === "sim" ? "SIMULATOR" : "REAL UI";
+    }
+    if (!opts.skip_overlay_refresh && typeof window.__researchRefreshOverlays === "function") {
+      void window.__researchRefreshOverlays(focusSymbol());
+    }
+    if (
+      _hlmDragLive.pending &&
+      mode === "sim" &&
+      _hlmDragLive.role &&
+      String(_hlmDragLive.role).indexOf("real") >= 0
+    ) {
+      rejectLiveDragPriceDisplay("operator_tab_sim");
+    }
+  }
+
+  function setOperatorUiMode(mode, sym, opts) {
+    const m = mode === "sim" ? "sim" : "real";
+    try {
+      sessionStorage.setItem(operatorUiModeStorageKey(sym), m);
+    } catch (storeErr) {
+      /* ignore */
+    }
+    window.__HLM_OPERATOR_UI_MODE = m;
+    applyOperatorUiMode(opts || {});
+  }
+
+  function bindOperatorTabs() {
+    const btnReal = $("hlmTabBtnReal");
+    const btnSim = $("hlmTabBtnSim");
+    const ret = $("hlmReturnRealTabBtn");
+    if (btnReal) {
+      btnReal.addEventListener("click", function () {
+        setOperatorUiMode("real");
+      });
+    }
+    if (btnSim) {
+      btnSim.addEventListener("click", function () {
+        setOperatorUiMode("sim");
+      });
+    }
+    if (ret) {
+      ret.addEventListener("click", function () {
+        setOperatorUiMode("real");
+      });
+    }
+    setOperatorUiMode(getOperatorUiMode(focusSymbol()), focusSymbol(), { skip_overlay_refresh: true });
+  }
+
   function fmtPrice(v, sym, minPrec) {
     if (v == null || v === "") return "—";
     if (typeof window.__researchFormatDisplayPrice === "function") {
@@ -482,6 +569,7 @@
   function onFocusSymbolChange(sym) {
     const panel = $("hlmManagerPanel");
     if (!panel || panel.hidden) return;
+    setOperatorUiMode(getOperatorUiMode(sym), sym, { skip_overlay_refresh: true });
     void refresh(sym);
     void refreshLivePreview(sym, { finalize: "light" });
   }
@@ -1162,6 +1250,9 @@
       ms: (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0,
       pending: opts.origin === "deferred_persist",
     });
+    if (!req.drawing_lane) {
+      req.drawing_lane = getOperatorUiMode() === "sim" ? "sim" : "live";
+    }
     hlmAssignLog("request", req);
     try {
       const body = await sendJson("/api/research/hlm/hedge/assign", "POST", req);
@@ -1248,11 +1339,13 @@
       return;
     }
     hlmAssignLog("bridge", payload);
+    const lane = getOperatorUiMode() === "sim" ? "sim" : "live";
     const req = {
       drawing_id: payload.drawing_id,
       overlay_id: payload.overlay_id || null,
       hedge_action: payload.hedge_action,
       trigger_direction: payload.trigger_direction || null,
+      drawing_lane: lane,
     };
     await executeAssignRequest(req, { origin: "user" });
   }
@@ -1662,7 +1755,6 @@
   }
 
   async function runSimLabPrepareLong() {
-    mirrorTradeEntryFieldsToSimLab();
     const sym = focusSymbol();
     const qtyIn = $("hlmSimQty");
     const pxIn = $("hlmSimPrice");
@@ -2030,6 +2122,7 @@
       const sev = panel.severity === "critical" ? " · KRITISCH" : panel.severity === "warning" ? " · Hinweis" : "";
       $("hlmLiveStatusText").textContent = label + sev;
     }
+    applyOperatorUiMode({ skip_overlay_refresh: true });
   }
 
   function realStatePostBody(sym, opts) {
@@ -2681,7 +2774,6 @@
         scheduleCanonicalLiveSync(focusSymbol(), "entry_blur_" + id);
       });
       el.addEventListener("change", function () {
-        mirrorTradeEntryFieldsToSimLab();
         if (id !== "hlmCloseRestOffsetPct") markEntrySyncPending();
         scheduleCanonicalLiveSync(focusSymbol(), id === "hlmCloseRestOffsetPct" ? "close_rest_offset" : "entry_field");
       });
@@ -2689,7 +2781,6 @@
     const tq = $("hlmTradeQty");
     if (tq) {
       tq.addEventListener("input", function () {
-        mirrorTradeEntryFieldsToSimLab();
         markEntrySyncPending();
         scheduleCanonicalLiveSync(focusSymbol(), "entry_qty");
       });
@@ -2709,6 +2800,7 @@
   }
 
   function init() {
+    bindOperatorTabs();
     bindDrag();
     bindResize();
     bindChrome();
@@ -2757,6 +2849,9 @@
     rejectLiveDragPriceDisplay: rejectLiveDragPriceDisplay,
     hlmDragRejectMessage: hlmDragRejectMessage,
     isLiveDragUiLockActive: isLiveDragUiLockActive,
+    getOperatorUiMode: getOperatorUiMode,
+    setOperatorUiMode: setOperatorUiMode,
+    applyOperatorUiMode: applyOperatorUiMode,
   };
 
   window.HlmSimLab = { simulateLineFill: simulateLineFill };

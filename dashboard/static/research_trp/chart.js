@@ -6986,6 +6986,14 @@
     return window.__HLM_SIM_ENABLED !== false;
   }
 
+  function hlmOperatorUiModeIsSim() {
+    return window.__HLM_OPERATOR_UI_MODE === "sim";
+  }
+
+  function hlmOperatorUiModeIsReal() {
+    return window.__HLM_OPERATOR_UI_MODE !== "sim";
+  }
+
   /** User hlines only — avoids hitTestHlmExitXY stealing assign/sim menu targets. */
   function pickUserHlineAtXY(x, y, predicate) {
     if (!isPlotInteractionX(x)) return null;
@@ -7220,9 +7228,14 @@
     menu.style.top = pos.y + "px";
     let html = "";
     if (hlmSimContextMenusEnabled()) {
-      html = appendHlmEntryCancelMenu(html, entryCancelTarget);
-      html = appendHlmSimFillMenu(html, simFillTarget);
-      html = appendHlmContextMenu(html, hlmTarget);
+      if (hlmOperatorUiModeIsReal()) {
+        html = appendHlmEntryCancelMenu(html, entryCancelTarget);
+        html = appendHlmContextMenu(html, hlmTarget);
+      }
+      if (hlmOperatorUiModeIsSim()) {
+        html = appendHlmSimFillMenu(html, simFillTarget);
+        html = appendHlmContextMenu(html, hlmTarget);
+      }
     }
     if (near && near.alert_key) {
       html += '<button type="button" data-act="delete-alert">Preisalarm löschen</button>';

@@ -260,8 +260,17 @@
                         <span id="hlmPanelMode" class="hlm-badge">DRAFT</span>
                         <span id="hlmTradingStatus" class="hlm-trading-status-chip">Vorbereitung</span>
                     </div>
+                    <div class="hlm-operator-tabs" role="tablist" aria-label="HLM Betriebsmodus">
+                        <button type="button" class="hlm-operator-tab hlm-operator-tab-active" id="hlmTabBtnReal" data-hlm-ui-mode="real" role="tab" aria-selected="true">REAL TRADING</button>
+                        <button type="button" class="hlm-operator-tab" id="hlmTabBtnSim" data-hlm-ui-mode="sim" role="tab" aria-selected="false">SIMULATOR</button>
+                    </div>
+                    <div id="hlmRealActiveAwayBanner" class="hlm-real-away-banner" hidden>
+                        <span class="hlm-real-away-text">REAL aktiv — Monitoring läuft weiter</span>
+                        <button type="button" class="trp-text-btn" id="hlmReturnRealTabBtn">REAL TRADING</button>
+                    </div>
                 </div>
                 <div class="hlm-manager-body hlm-scroll" id="hlmPanelBody">
+                    <div id="hlmTabPanelReal" class="hlm-operator-tab-panel" role="tabpanel">
                     <div class="hlm-trading-core" id="hlmTradingCore">
                     <div class="hlm-positions-row">
                         <div class="hlm-pos-card">
@@ -414,33 +423,6 @@
                         </div>
                     </section>
                     </details>
-                    <details class="hlm-dev-fold" id="hlmSimLabFold">
-                        <summary>Manual Simulation Lab</summary>
-                    <section class="hlm-section hlm-sim-lab-section">
-                        <h3>Manual Simulation Lab</h3>
-                        <p class="hlm-muted hlm-section-hint">SIM only — keine Exchange-Orders. Daten getrennt von Live.</p>
-                        <div class="hlm-pnl-grid">
-                            <span>Typ</span>
-                            <select id="hlmSimOrderType" class="hlm-sim-select">
-                                <option value="Market">Market</option>
-                                <option value="Limit">Limit</option>
-                            </select>
-                            <span>Menge (Coin)</span>
-                            <input type="text" id="hlmSimQty" class="hlm-sim-input" placeholder="10000" inputmode="decimal" />
-                            <span>Limit / Fill-Preis</span>
-                            <input type="text" id="hlmSimPrice" class="hlm-sim-input" placeholder="0.06000" inputmode="decimal" />
-                            <span>~ Notional</span><span id="hlmSimNotional" class="hlm-pnl-val">—</span>
-                            <span>~ Fee</span><span id="hlmSimFeeEst" class="hlm-pnl-val">—</span>
-                        </div>
-                        <div class="hlm-quick-grid hlm-sim-actions">
-                            <button type="button" id="hlmSimPrepareLong">Prepare Long</button>
-                            <button type="button" id="hlmSimFillEntry">Simulate Entry Fill</button>
-                            <button type="button" id="hlmSimCancelEntry">Cancel Entry</button>
-                            <button type="button" id="hlmSimReset" class="hlm-sim-danger">Reset Simulation</button>
-                        </div>
-                        <ul id="hlmSimHistory" class="hlm-lines-list hlm-sim-history"></ul>
-                    </section>
-                    </details>
                     <details class="hlm-dev-fold" id="hlmLivePreviewFold">
                         <summary>LIVE Preview Details</summary>
                     <section class="hlm-section hlm-live-preview-section" id="hlmLivePreviewSection" hidden>
@@ -485,6 +467,34 @@
                     </section>
                     </details>
                     </details>
+                    </div>
+                    <div id="hlmTabPanelSim" class="hlm-operator-tab-panel" role="tabpanel" hidden>
+                    <section class="hlm-section hlm-sim-lab-section" id="hlmSimLabSection">
+                        <h3>Manual Simulation Lab</h3>
+                        <p class="hlm-muted hlm-section-hint">SIM only — keine Exchange-Orders. Getrennt von REAL TRADING.</p>
+                        <p id="hlmSimTabBlocker" class="hlm-muted hlm-ops-blockers" hidden></p>
+                        <div class="hlm-pnl-grid">
+                            <span>Typ</span>
+                            <select id="hlmSimOrderType" class="hlm-sim-select" aria-label="SIM Entry Typ">
+                                <option value="Market">Market</option>
+                                <option value="Limit">Limit</option>
+                            </select>
+                            <span>Menge (Coin)</span>
+                            <input type="text" id="hlmSimQty" class="hlm-sim-input" placeholder="10000" inputmode="decimal" aria-label="SIM Menge" />
+                            <span>Limit / Fill-Preis</span>
+                            <input type="text" id="hlmSimPrice" class="hlm-sim-input" placeholder="0.06000" inputmode="decimal" aria-label="SIM Preis" />
+                            <span>~ Notional</span><span id="hlmSimNotional" class="hlm-pnl-val">—</span>
+                            <span>~ Fee</span><span id="hlmSimFeeEst" class="hlm-pnl-val">—</span>
+                        </div>
+                        <div class="hlm-quick-grid hlm-sim-actions" id="hlmSimLabActions">
+                            <button type="button" id="hlmSimPrepareLong">Prepare Long (SIM)</button>
+                            <button type="button" id="hlmSimFillEntry">Simulate Entry Fill</button>
+                            <button type="button" id="hlmSimCancelEntry">Cancel Entry</button>
+                            <button type="button" id="hlmSimReset" class="hlm-sim-danger">Reset Simulation</button>
+                        </div>
+                        <ul id="hlmSimHistory" class="hlm-lines-list hlm-sim-history"></ul>
+                    </section>
+                    </div>
                 </div>
                 <button type="button" class="hlm-resize-handle" id="hlmPanelResize" title="Größe ändern" aria-label="Panelgröße ändern"></button>
             </div>

@@ -1114,6 +1114,48 @@ body.research-multi-manual .trp-exact-origin-focus-pane {
     margin-top: 4px;
     gap: 10px;
 }
+.hlm-operator-tabs {
+    display: flex;
+    gap: 6px;
+    margin: 8px 10px 0;
+    padding: 0 2px;
+}
+.hlm-operator-tab {
+    flex: 1;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    padding: 6px 8px;
+    border: 1px solid var(--rc-border, #2a3142);
+    border-radius: 6px;
+    background: var(--rc-panel-2, #141922);
+    color: var(--rc-muted, #9aa3b5);
+    cursor: pointer;
+}
+.hlm-operator-tab-active {
+    color: var(--rc-text, #e8ecf4);
+    border-color: var(--rc-accent, #4caf88);
+    background: rgba(76, 175, 136, 0.12);
+}
+.hlm-operator-tab-panel[hidden] {
+    display: none !important;
+}
+.hlm-real-away-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 6px 10px 0;
+    padding: 6px 8px;
+    font-size: 11px;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 152, 0, 0.45);
+    background: rgba(255, 152, 0, 0.1);
+    color: #ffcc80;
+}
+.hlm-real-away-text {
+    flex: 1;
+}
 .hlm-shield {
     font-size: 14px;
     line-height: 1;
