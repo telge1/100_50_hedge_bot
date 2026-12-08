@@ -32,6 +32,105 @@ P5_SETUP = "hlm-dogeusdt-p5-incident-e2e"
 SYMBOL = "DOGEUSDT"
 
 
+def _patch_p6b_market_fixtures() -> None:
+    """Deterministic candle/symbol data for original research_charts.html (no ClickHouse)."""
+    from research_charts.demo import demo_candles, demo_symbols
+
+    import research_charts.service as svc
+
+    def _p6b_incident_candles(tf: str, *, limit: int = 240) -> list[dict[str, Any]]:
+        import math
+
+        step = {"1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400}.get(tf, 300)
+        n = max(60, min(limit, 500))
+        end = int(_time.time()) // step * step
+        mid = 0.0493
+        out: list[dict[str, Any]] = []
+        for i in range(n):
+            t = end - (n - 1 - i) * step
+            p = mid + math.sin(i / 15.0) * 0.0008
+            out.append(
+                {
+                    "time": int(t),
+                    "open": round(p - 0.0003, 6),
+                    "high": round(p + 0.002, 6),
+                    "low": round(p - 0.002, 6),
+                    "close": round(p, 6),
+                    "volume": 1200.0 + (i % 11) * 10,
+                }
+            )
+        return out
+
+    def _e2e_load_candles(
+        symbol: str,
+        timeframe: str,
+        start: int | None = None,
+        end: int | None = None,
+        limit: int | None = None,
+        **_kwargs: Any,
+    ) -> dict[str, Any]:
+        lim = max(60, min(int(limit or 240), 500))
+        tf = str(timeframe or "5m")
+        candles = _p6b_incident_candles(tf, limit=lim)
+        return {
+            "symbol": str(symbol).upper(),
+            "timeframe": tf,
+            "source": "p6b_e2e_fixture",
+            "aggregation": "none" if tf == "1m" else "trp_aggregate_strict",
+            "strict_complete_buckets": tf != "1m",
+            "feed_ready": True,
+            "candles": candles,
+            "from": start,
+            "to": end,
+            "limit": lim,
+            "cache": "miss",
+            "candles_returned": len(candles),
+            "timings_ms": {"total": 0},
+        }
+
+    import time as _time
+    from types import SimpleNamespace
+
+    def _list_symbol_meta() -> list[dict[str, Any]]:
+        now = int(_time.time())
+        return [
+            {
+                "symbol": str(row["symbol"]).upper(),
+                "first_time": now - 86400 * 90,
+                "last_time": now - 120,
+                "first_time_iso": "2026-06-01T00:00:00Z",
+                "last_time_iso": "2026-12-08T20:00:00Z",
+                "candle_count": 120000,
+                "timeframe": "1m",
+                "exchange": "e2e",
+                "source": "p6b_e2e_fixture",
+                "timeframes": list(row.get("timeframes") or []),
+            }
+            for row in demo_symbols()
+        ]
+
+    _src = SimpleNamespace(
+        source_name="p6b_e2e_fixture",
+        list_symbol_meta=_list_symbol_meta,
+        get_1m_candles=lambda *_a, **_k: [],
+    )
+
+    svc.load_candles = _e2e_load_candles  # type: ignore[assignment]
+    svc.get_source = lambda: _src  # type: ignore[assignment]
+    svc.clear_candle_cache_for_tests()
+
+
+def _p6b_render_template(name: str, context: dict) -> str:
+    from jinja2 import Environment, FileSystemLoader, select_autoescape
+
+    tmpl_dir = _DASHBOARD_STATIC / "templates"
+    env = Environment(
+        loader=FileSystemLoader(str(tmpl_dir)),
+        autoescape=select_autoescape(["html"]),
+    )
+    return env.get_template(name).render(**context)
+
+
 def _apply_p5_env() -> None:
     os.environ.setdefault("HLM_HEDGE_STOP_NATIVE_AMEND", "1")
     os.environ.setdefault("HLM_PARTIAL_TP_NATIVE_AMEND", "1")
@@ -198,18 +297,34 @@ def main() -> None:
     drawing_event_log: list[dict[str, Any]] = []
     state_poll_log: list[dict[str, Any]] = []
 
+    p6b_original = os.environ.get("HLM_E2E_P6B_ORIGINAL_DASHBOARD", "").strip() == "1"
+    if p6b_original:
+        os.environ.setdefault("HLM_E2E_P6_SEPARATION", "1")
+        os.environ.setdefault("HLM_DEV_MODE", "1")
+        os.environ.setdefault("HLM_SIM_ENABLED", "1")
+        _patch_p6b_market_fixtures()
+
     app = FastAPI()
 
     @app.get("/api/health")
     async def health():
+        p6b = os.environ.get("HLM_E2E_P6B_ORIGINAL_DASHBOARD", "").strip() == "1"
         p6 = os.environ.get("HLM_E2E_P6_SEPARATION", "").strip() == "1"
+        e2e = (
+            "hlm_p6b_original_dashboard"
+            if p6b
+            else ("hlm_p6_separation" if p6 else "hlm_p5_production_chart_failure")
+        )
         return {
             "ok": True,
-            "e2e": "hlm_p6_separation" if p6 else "hlm_p5_production_chart_failure",
+            "e2e": e2e,
             "p5a": os.environ.get("HLM_P5A") == "1",
             "p6_separation": p6,
+            "p6b_original_dashboard": p6b,
             "setup": P5_SETUP,
             "code_root": str(_CODE_ROOT),
+            "dashboard_template": str(_DASHBOARD_STATIC / "templates" / "research_charts.html"),
+            "dashboard_route": "/live-charts/research",
         }
 
     @app.get("/api/research/e2e/exchange-inspect")
@@ -228,149 +343,170 @@ def main() -> None:
     async def get_drag_events():
         return {"ok": True, "events": drag_events[-40:]}
 
-    @app.post("/api/research/drawings/tool")
-    async def drawings_tool(body: dict = Body(default_factory=dict)):
-        return get_workspace().set_drawing_tool(str(body.get("tool") or "hline"))
-
-    @app.post("/api/research/drawings/event")
-    async def drawings_event(body: dict = Body(default_factory=dict)):
-        ws = get_workspace()
-        ev = dict(body)
-        drawing_event_log.append({"ts": time.time(), **ev})
-        if str(ev.get("type") or "") == "drag":
-            drag_events.append(ev)
-        return ws.handle_event(ev)
-
-    @app.get("/api/research/overlays")
-    async def overlays(symbol: str = Query(...), timeframe: str = Query("5m")):
-        ws = get_workspace()
-        sym = str(symbol).upper()
-        return {
-            "success": True,
-            "symbol": sym,
-            "timeframe": timeframe,
-            "overlays": ws.composed_overlays(sym, timeframe, []),
-        }
-
-    @app.post("/api/research/e2e/place-hline")
-    async def e2e_place_hline(body: dict = Body(default_factory=dict)):
-        ws = get_workspace()
-        ws.set_drawing_tool("hline")
-        price = body.get("price")
-        if price is None:
-            return {"ok": False, "error": "price_required"}
-        snap = ws.handle_event(
-            {
-                "type": "point",
-                "time": body.get("time") or int(time.time()),
-                "price": float(price),
-                "pane_id": str(body.get("pane_id") or "pane-0"),
-                "symbol": str(body.get("symbol") or SYMBOL).upper(),
-                "timeframe": str(body.get("timeframe") or "5m"),
-            }
-        )
-        did = snap.get("selected_id") or getattr(ws, "_selected_drawing_id", None)
-        return {"ok": bool(did), "drawing_id": did, "snapshot_tool": snap.get("tool")}
-
-    @app.post("/api/research/e2e/tag-hedge-setup")
-    async def e2e_tag_hedge_setup(body: dict = Body(default_factory=dict)):
-        from research_charts.hlm_live_drawing_ref_v1 import HLM_LIVE_PREVIEW_OWNERSHIP
-        from research_charts.hlm_setup_lane_v1 import live_chart_setup_id, sim_chart_setup_id
-
-        ws = get_workspace()
-        did = str(body.get("drawing_id") or "")
-        setup = str(body.get("hedge_setup_id") or P5_SETUP)
-        if not did:
-            return {"ok": False, "error": "drawing_id_required"}
-        drawing = ws.drawings.get_drawing(did)
-        if drawing is None:
-            return {"ok": False, "error": "drawing_not_found"}
-        meta = dict(drawing.metadata or {})
-        live_lane = str(body.get("drawing_lane") or body.get("live_lane") or "").strip().lower() == "live"
-        if not live_lane:
-            live_lane = str(meta.get("owner") or meta.get("ownership") or "").strip() in (
-                HLM_LIVE_PREVIEW_OWNERSHIP,
-                "HLM_LIVE_REAL",
-                "HLM_REAL",
-            )
-        meta["hedge_setup_id"] = live_chart_setup_id(setup) if live_lane else sim_chart_setup_id(setup)
-        updated = ws._trp["dc_replace"](drawing, metadata=meta)
-        ws.drawings.update_drawing(updated)
-        ws.persist_drawings()
-        return {"ok": True, "drawing_id": did, "hedge_setup_id": meta.get("hedge_setup_id"), "drawing_lane": "live" if live_lane else "sim"}
-
-    @app.get("/api/research/hlm/status")
-    async def hlm_status_route(symbol: str = Query(...)):
-        from research_charts.hlm_hedge_service_v1 import hlm_status
-
-        return hlm_status(get_workspace(), symbol=str(symbol).upper())
-
-    @app.post("/api/research/hlm/hedge/assign")
-    async def hedge_assign(body: dict = Body(default_factory=dict)):
-        from research_charts.hlm_hedge_assign_resolve_v1 import resolve_assign_drawing_id
-        from research_charts.hlm_hedge_service_v1 import assign_hedge_action
-
-        ws = get_workspace()
-        did = resolve_assign_drawing_id(
-            ws,
-            drawing_id=str(body.get("drawing_id") or "") or None,
-            overlay_id=str(body.get("overlay_id") or "") or None,
-        )
-        return assign_hedge_action(
-            ws,
-            drawing_id=did,
-            hedge_action=str(body.get("hedge_action") or ""),
-            trigger_direction=body.get("trigger_direction"),
-            drawing_lane=body.get("drawing_lane"),
-        )
-
-    @app.post("/api/research/hlm/sim/entry/prepare")
-    async def sim_prepare(body: dict = Body(default_factory=dict)):
-        return sim_prepare_entry(get_workspace(), body)
-
-    @app.post("/api/research/hlm/live/preview/prepare")
-    async def preview_prepare(body: dict = Body(default_factory=dict)):
-        return live_prepare(get_workspace(), body)
-
-    @app.post("/api/research/hlm/live/preview/validate")
-    async def preview_validate(body: dict = Body(default_factory=dict)):
-        return live_validate(body, session=get_workspace())
-
-    @app.get("/api/research/hlm/live/preview")
-    async def preview_get(symbol: str, finalize: str = "light"):
-        ws = get_workspace()
-        return live_get({"symbol": symbol, "finalize": finalize}, session=ws)
-
-    @app.get("/api/research/e2e/probe-live-get")
-    async def probe_live_get(symbol: str = Query("DOGEUSDT"), finalize: str = Query("full")):
-        """Surface live_get bugs (e.g. UnboundLocalError) without bypass."""
-        ws = get_workspace()
-        try:
-            out = live_get({"symbol": str(symbol).upper(), "finalize": finalize}, session=ws)
-            return {"ok": True, "live_get": out}
-        except Exception as exc:
-            import traceback
-
+    if not p6b_original:
+        @app.post("/api/research/drawings/tool")
+        async def drawings_tool(body: dict = Body(default_factory=dict)):
+            return get_workspace().set_drawing_tool(str(body.get("tool") or "hline"))
+    
+        @app.post("/api/research/drawings/event")
+        async def drawings_event(body: dict = Body(default_factory=dict)):
+            ws = get_workspace()
+            ev = dict(body)
+            drawing_event_log.append({"ts": time.time(), **ev})
+            if str(ev.get("type") or "") == "drag":
+                drag_events.append(ev)
+            return ws.handle_event(ev)
+    
+        @app.get("/api/research/overlays")
+        async def overlays(symbol: str = Query(...), timeframe: str = Query("5m")):
+            ws = get_workspace()
+            sym = str(symbol).upper()
             return {
-                "ok": False,
-                "error_type": type(exc).__name__,
-                "error": str(exc),
-                "traceback": traceback.format_exc()[-1200:],
+                "success": True,
+                "symbol": sym,
+                "timeframe": timeframe,
+                "overlays": ws.composed_overlays(sym, timeframe, []),
             }
+    
+        @app.post("/api/research/e2e/place-hline")
+        async def e2e_place_hline(body: dict = Body(default_factory=dict)):
+            ws = get_workspace()
+            ws.set_drawing_tool("hline")
+            price = body.get("price")
+            if price is None:
+                return {"ok": False, "error": "price_required"}
+            snap = ws.handle_event(
+                {
+                    "type": "point",
+                    "time": body.get("time") or int(time.time()),
+                    "price": float(price),
+                    "pane_id": str(body.get("pane_id") or "pane-0"),
+                    "symbol": str(body.get("symbol") or SYMBOL).upper(),
+                    "timeframe": str(body.get("timeframe") or "5m"),
+                }
+            )
+            did = snap.get("selected_id") or getattr(ws, "_selected_drawing_id", None)
+            return {"ok": bool(did), "drawing_id": did, "snapshot_tool": snap.get("tool")}
+    
+        @app.post("/api/research/e2e/tag-hedge-setup")
+        async def e2e_tag_hedge_setup(body: dict = Body(default_factory=dict)):
+            from research_charts.hlm_live_drawing_ref_v1 import HLM_LIVE_PREVIEW_OWNERSHIP
+            from research_charts.hlm_setup_lane_v1 import live_chart_setup_id, sim_chart_setup_id
+    
+            ws = get_workspace()
+            did = str(body.get("drawing_id") or "")
+            setup = str(body.get("hedge_setup_id") or P5_SETUP)
+            if not did:
+                return {"ok": False, "error": "drawing_id_required"}
+            drawing = ws.drawings.get_drawing(did)
+            if drawing is None:
+                return {"ok": False, "error": "drawing_not_found"}
+            meta = dict(drawing.metadata or {})
+            live_lane = str(body.get("drawing_lane") or body.get("live_lane") or "").strip().lower() == "live"
+            if not live_lane:
+                live_lane = str(meta.get("owner") or meta.get("ownership") or "").strip() in (
+                    HLM_LIVE_PREVIEW_OWNERSHIP,
+                    "HLM_LIVE_REAL",
+                    "HLM_REAL",
+                )
+            meta["hedge_setup_id"] = live_chart_setup_id(setup) if live_lane else sim_chart_setup_id(setup)
+            updated = ws._trp["dc_replace"](drawing, metadata=meta)
+            ws.drawings.update_drawing(updated)
+            ws.persist_drawings()
+            return {"ok": True, "drawing_id": did, "hedge_setup_id": meta.get("hedge_setup_id"), "drawing_lane": "live" if live_lane else "sim"}
+    
+        @app.get("/api/research/hlm/status")
+        async def hlm_status_route(symbol: str = Query(...)):
+            from research_charts.hlm_hedge_service_v1 import hlm_status
+    
+            return hlm_status(get_workspace(), symbol=str(symbol).upper())
+    
+        @app.post("/api/research/hlm/hedge/assign")
+        async def hedge_assign(body: dict = Body(default_factory=dict)):
+            from research_charts.hlm_hedge_assign_resolve_v1 import resolve_assign_drawing_id
+            from research_charts.hlm_hedge_service_v1 import assign_hedge_action
+    
+            ws = get_workspace()
+            did = resolve_assign_drawing_id(
+                ws,
+                drawing_id=str(body.get("drawing_id") or "") or None,
+                overlay_id=str(body.get("overlay_id") or "") or None,
+            )
+            return assign_hedge_action(
+                ws,
+                drawing_id=did,
+                hedge_action=str(body.get("hedge_action") or ""),
+                trigger_direction=body.get("trigger_direction"),
+                drawing_lane=body.get("drawing_lane"),
+            )
+    
+        @app.post("/api/research/hlm/sim/entry/prepare")
+        async def sim_prepare(body: dict = Body(default_factory=dict)):
+            return sim_prepare_entry(get_workspace(), body)
+    
+        @app.post("/api/research/hlm/live/preview/prepare")
+        async def preview_prepare(body: dict = Body(default_factory=dict)):
+            return live_prepare(get_workspace(), body)
+    
+        @app.post("/api/research/hlm/live/preview/validate")
+        async def preview_validate(body: dict = Body(default_factory=dict)):
+            return live_validate(body, session=get_workspace())
+    
+        @app.get("/api/research/hlm/live/preview")
+        async def preview_get(symbol: str, finalize: str = "light"):
+            ws = get_workspace()
+            return live_get({"symbol": symbol, "finalize": finalize}, session=ws)
+    
+        @app.get("/api/research/e2e/probe-live-get")
+        async def probe_live_get(symbol: str = Query("DOGEUSDT"), finalize: str = Query("full")):
+            """Surface live_get bugs (e.g. UnboundLocalError) without bypass."""
+            ws = get_workspace()
+            try:
+                out = live_get({"symbol": str(symbol).upper(), "finalize": finalize}, session=ws)
+                return {"ok": True, "live_get": out}
+            except Exception as exc:
+                import traceback
+    
+                return {
+                    "ok": False,
+                    "error_type": type(exc).__name__,
+                    "error": str(exc),
+                    "traceback": traceback.format_exc()[-1200:],
+                }
+    
+        @app.post("/api/research/hlm/live/preview/drag")
+        async def preview_drag(body: dict = Body(default_factory=dict)):
+            return live_drag(get_workspace(), body)
+    
+        @app.post("/api/research/hlm/live/start")
+        async def live_start_route(body: dict = Body(default_factory=dict)):
+            out = live_start(body)
+            return {"success": bool(out.get("ok")), **out}
+    
+        @app.post("/api/research/hlm/live/real/state")
+        async def real_state_route(body: dict = Body(default_factory=dict)):
+            state_poll_log.append({"ts": time.time(), "body": {k: body.get(k) for k in ("ui_poll", "full_state")}})
+            return live_real_state(body)
+    
 
-    @app.post("/api/research/hlm/live/preview/drag")
-    async def preview_drag(body: dict = Body(default_factory=dict)):
-        return live_drag(get_workspace(), body)
+    if p6b_original:
+        from research_charts.api import build_router
 
-    @app.post("/api/research/hlm/live/start")
-    async def live_start_route(body: dict = Body(default_factory=dict)):
-        out = live_start(body)
-        return {"success": bool(out.get("ok")), **out}
+        async def _p6b_auth():
+            return {"username": "hlm-p6b-e2e"}
 
-    @app.post("/api/research/hlm/live/real/state")
-    async def real_state_route(body: dict = Body(default_factory=dict)):
-        state_poll_log.append({"ts": time.time(), "body": {k: body.get(k) for k in ("ui_poll", "full_state")}})
-        return live_real_state(body)
+        app.include_router(build_router(require_auth=_p6b_auth, render_template=_p6b_render_template))
+
+        @app.get("/api/research/e2e/p6b/page-identity")
+        async def p6b_page_identity():
+            rc = _DASHBOARD_STATIC / "templates" / "research_charts.html"
+            return {
+                "ok": True,
+                "dashboard_route": "/live-charts/research",
+                "template_path": str(rc),
+                "template_exists": rc.is_file(),
+                "not_p6_separation_shell": True,
+            }
 
     @app.post("/api/research/e2e/ws-long-fill")
     async def ws_long_fill(body: dict = Body(default_factory=dict)):
@@ -662,9 +798,11 @@ def main() -> None:
                 "hlm_status": st,
             }
 
-        @app.get("/e2e/p6-separation-workflow")
-        async def p6_shell_route():
-            return HTMLResponse(p6_shell.read_text(encoding="utf-8"))
+        if not p6b_original:
+
+            @app.get("/e2e/p6-separation-workflow")
+            async def p6_shell_route():
+                return HTMLResponse(p6_shell.read_text(encoding="utf-8"))
 
     @app.get("/e2e/p5-workflow")
     async def p5_shell():

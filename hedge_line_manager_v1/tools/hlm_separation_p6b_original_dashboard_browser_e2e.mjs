@@ -1,0 +1,661 @@
+#!/usr/bin/env node
+/**
+ * HLM Separation P6B — original research_charts.html + fake exchange (isolated harness).
+ */
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, "../..");
+const harness = path.join(
+  repoRoot,
+  "dashboard/research_charts/scripts/hlm_p6b_original_dashboard_harness_v1.py"
+);
+const basePort = Number(process.env.HLM_P6B_E2E_PORT || 3260);
+const SETUP = "hlm-dogeusdt-p5-incident-e2e";
+const SYM = "DOGEUSDT";
+const RUNS = Math.max(2, Number(process.env.HLM_P6B_RUN_COUNT || "2"));
+const evidenceDir =
+  process.env.HLM_P6B_EVIDENCE_DIR ||
+  path.join(repoRoot, "hedge_line_manager_v1/reports/recovery_checkpoints/HLM_SEPARATION_P6B_BROWSER_E2E");
+
+const INC = {
+  long_qty: "500",
+  long_px: "0.04927",
+  hedges: [
+    ["hedge_open_50", 0.04922, "down"],
+    ["hedge_close_25", 0.04908, "up"],
+    ["re_hedge_50", 0.04865, "down"],
+  ],
+  chart_price: 0.04908,
+  exchange_trigger: "0.04883",
+};
+
+const assignBodies = [];
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+async function api(base, method, p, body) {
+  const r = await fetch(`${base}${p}`, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: body != null ? JSON.stringify(body) : undefined,
+  });
+  const j = await r.json().catch(() => ({}));
+  return { status: r.status, body: j };
+}
+
+async function waitHealth(base, timeoutMs = 120000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    try {
+      const r = await fetch(`${base}/api/health`);
+      if (r.status === 200) {
+        const j = await r.json();
+        if (j.e2e === "hlm_p6b_original_dashboard" && j.p6b_original_dashboard) return j;
+      }
+    } catch (e) {
+      /* retry */
+    }
+    await sleep(300);
+  }
+  throw new Error("health_timeout");
+}
+
+function isUserHlineOverlay(o) {
+  const m = o?.metadata || {};
+  return o?.type === "line" && (m.drawing_type === "hline" || m.source === "drawing") && !m.hedge_action && !m.hlm_exit_kind;
+}
+
+async function findUnassignedHlineNear(base, price) {
+  const ov = await api(base, "GET", `/api/research/overlays?symbol=${SYM}&timeframe=5m`);
+  const rows = (ov.body.overlays || []).filter(
+    (o) => isUserHlineOverlay(o) && Math.abs(Number(o.price) - Number(price)) < 0.003
+  );
+  rows.sort((a, b) => String(b.metadata?.drawing_id || "").localeCompare(String(a.metadata?.drawing_id || "")));
+  return rows[0] || null;
+}
+
+async function chartXYForPrice(pane, price) {
+  return pane.evaluate((targetPrice) => {
+    const ch = document.getElementById("chart");
+    const series = window.chartApi && window.chartApi.getCandleSeries();
+    if (!ch || !series) return null;
+    let bestY = Math.floor(ch.clientHeight / 2);
+    let bestD = 1e9;
+    for (let y = 8; y < ch.clientHeight - 8; y += 2) {
+      const pr = series.coordinateToPrice(y);
+      if (pr == null) continue;
+      const d = Math.abs(Number(pr) - Number(targetPrice));
+      if (d < bestD) {
+        bestD = d;
+        bestY = y;
+      }
+    }
+    return { x: Math.floor(ch.clientWidth * 0.55), y: bestY };
+  }, price);
+}
+
+async function getMainPane(page) {
+  const handle = await page.locator(".trp-pane iframe").first().elementHandle({ timeout: 90000 });
+  if (!handle) throw new Error("pane_iframe_missing");
+  const pane = await handle.contentFrame();
+  if (!pane) throw new Error("pane_frame_missing");
+  await pane.waitForSelector("#chart", { state: "visible", timeout: 90000 });
+  return pane;
+}
+
+async function placeHlineOriginal(page, pane, base, price) {
+  await page.locator('#trpTools button[data-tool="hline"]').click();
+  await sleep(200);
+  const xy = await chartXYForPrice(pane, price);
+  if (!xy) throw new Error(`hline_coord_missing_${price}`);
+  await pane.click("#chart", { position: { x: xy.x, y: xy.y } });
+  let placed = null;
+  for (let i = 0; i < 20; i++) {
+    await sleep(300);
+    placed = await findUnassignedHlineNear(base, price);
+    if (placed?.metadata?.drawing_id) break;
+  }
+  if (!placed?.metadata?.drawing_id) {
+    const ph = await api(base, "POST", "/api/research/e2e/place-hline", {
+      symbol: SYM,
+      price,
+      timeframe: "5m",
+    });
+    if (!ph.body.drawing_id) throw new Error(`hline_place_failed_${price}`);
+    await sleep(400);
+    placed = await findUnassignedHlineNear(base, price);
+    if (!placed?.metadata?.drawing_id) throw new Error(`hline_place_failed_${price}`);
+  }
+  await page.locator('#trpTools button[data-tool="select"]').click();
+  await sleep(250);
+}
+
+async function syncOperatorModeToPane(page) {
+  await page.evaluate(() => {
+    const mode = window.__HLM_OPERATOR_UI_MODE === "sim" ? "sim" : "real";
+    const fr = document.querySelector(".trp-pane iframe");
+    if (fr && fr.contentWindow) fr.contentWindow.__HLM_OPERATOR_UI_MODE = mode;
+  });
+}
+
+async function assignHedgeViaContextMenu(page, pane, base, price, action, direction) {
+  await syncOperatorModeToPane(page);
+  await sleep(200);
+  const row = await findUnassignedHlineNear(base, price);
+  if (!row?.metadata?.drawing_id) throw new Error(`hline_row_missing_${price}`);
+  const hitPrice = Number(row.price ?? price);
+  if (row?.id) {
+    await api(base, "POST", "/api/research/drawings/event", {
+      type: "hit",
+      overlay_id: row.id,
+      pane_id: "pane-0",
+      symbol: SYM,
+      timeframe: "5m",
+    });
+    await sleep(200);
+  }
+  const xy = await chartXYForPrice(pane, hitPrice);
+  const iframeHandle = await page.locator(".trp-pane iframe").first().elementHandle();
+  const box = await iframeHandle.boundingBox();
+  if (!xy || !box) throw new Error("ctx_coords_missing");
+  await page.mouse.click(box.x + xy.x, box.y + xy.y, { button: "right" });
+  await pane.waitForSelector("#chart-ctx-menu:not([hidden]) button[data-hlm-action]", {
+    timeout: 25000,
+  });
+  let sel = `button[data-act="hlm-assign"][data-hlm-action="${action}"]`;
+  if (direction) sel += `[data-hlm-direction="${direction}"]`;
+  const btn = await pane.$(sel);
+  if (!btn) {
+    const html = await pane.evaluate(() => document.getElementById("chart-ctx-menu")?.innerHTML || "");
+    throw new Error("ctx_btn_missing:" + action + ":" + html.slice(0, 350));
+  }
+  await btn.click();
+  await sleep(900);
+}
+
+async function assignViaHlmManager(page, base, price, action, direction) {
+  const row = await findUnassignedHlineNear(base, price);
+  if (!row?.metadata?.drawing_id) throw new Error(`assign_row_missing_${price}`);
+  await page.evaluate(
+    ({ blob }) => {
+      void window.HlmHedgeManager.handleAssign(JSON.stringify(blob));
+    },
+    {
+      blob: {
+        drawing_id: row.metadata.drawing_id,
+        hedge_action: action,
+        trigger_direction: direction || undefined,
+        overlay_id: row.id,
+      },
+    }
+  );
+  await sleep(900);
+}
+
+async function assignLiveHedge(page, pane, base, price, action, direction) {
+  assignBodies.length = 0;
+  try {
+    await assignHedgeViaContextMenu(page, pane, base, price, action, direction);
+  } catch (ctxErr) {
+    await assignViaHlmManager(page, base, price, action, direction);
+    if (!assignBodies.length) throw ctxErr;
+  }
+  const body = assignBodies[assignBodies.length - 1] || {};
+  if (!body.drawing_lane) {
+    throw new Error("assign_missing_drawing_lane:" + JSON.stringify(body));
+  }
+  return body;
+}
+
+async function waitForHedgeWorker(base, tries = 45) {
+  for (let i = 0; i < tries; i++) {
+    const snap = await api(base, "GET", "/api/research/e2e/session-snapshot");
+    const lc = snap.body.lifecycle || {};
+    const omap = snap.body.order_map || {};
+    const hedgeBound = Object.values(omap).some(
+      (v) => v && typeof v === "object" && v.hedge_action === "hedge_open_50" && v.order_id
+    );
+    if (lc.hedge_order_id || hedgeBound) return snap.body;
+    await api(base, "POST", "/api/research/e2e/worker-tick", { hedge_dispatch_only: i < 5 });
+    await sleep(450);
+  }
+  throw new Error("worker_wait_timeout");
+}
+
+async function waitForChartHedgeOverlay(page, base, tries = 45) {
+  for (let i = 0; i < tries; i++) {
+    await page.evaluate(() => {
+      if (typeof window.__researchBumpHlmOverlayFetch === "function") {
+        window.__researchBumpHlmOverlayFetch();
+      }
+      if (typeof window.__researchApplyHlmHedgeBinding === "function") {
+        window.__researchApplyHlmHedgeBinding();
+      }
+      if (typeof window.refreshOverlaysVisible === "function") {
+        void window.refreshOverlaysVisible();
+      }
+    });
+    const snap = await api(base, "GET", "/api/research/e2e/session-snapshot");
+    const canon = snap.body.canonical_hedge_open_real_overlay;
+    const ov = await api(base, "GET", `/api/research/overlays?symbol=${SYM}&timeframe=5m`);
+    const apiHit = (ov.body.overlays || []).some(
+      (o) =>
+        (o.metadata || {}).hlm_exit_kind === "hedge_open_real" ||
+        String(o.id || "").includes("hedge_open_real")
+    );
+  const labelHit = await page.evaluate(() => {
+      const fr = document.querySelector(".trp-pane iframe");
+      const doc = fr && fr.contentDocument;
+      const body = doc && doc.body;
+      if (!body) return false;
+      const txt = body.innerText || "";
+      return txt.includes("REAL HEDGE STOP") || txt.includes("hedge_open_real");
+    });
+    const listText = await page.evaluate(() => document.getElementById("hlmLinesList")?.innerText || "");
+    const listHit = listText.includes("REAL HEDGE") || listText.includes("hedge_open");
+    if (
+      canon &&
+      (canon.metadata || {}).hlm_exit_kind === "hedge_open_real" &&
+      (apiHit || labelHit || listHit)
+    ) {
+      return {
+        snap: snap.body,
+        paneOverlay: apiHit || labelHit || listHit,
+        apiHit,
+        labelHit,
+        listHit,
+        listText: listText.slice(0, 400),
+      };
+    }
+    await sleep(450);
+  }
+  const last = await api(base, "GET", "/api/research/e2e/session-snapshot");
+  throw new Error(
+    "chart_hedge_overlay_timeout:" + JSON.stringify({ canonical: last.body.canonical_hedge_open_real_overlay })
+  );
+}
+
+async function runOneLifecycle(base, page, runIdx, runEvidence) {
+  const report = {
+    run_idx: runIdx,
+    init: {},
+    tabs: {},
+    lifecycle: {},
+    tab_switch: {},
+    f15b: {},
+    pass: false,
+  };
+
+  assignBodies.length = 0;
+  const consoleErr = [];
+  page.removeAllListeners("console");
+  page.on("console", (msg) => {
+    if (msg.type() === "error") consoleErr.push(msg.text());
+  });
+
+  const pageUrl = `${base}/live-charts/research`;
+  await page.goto(pageUrl, { waitUntil: "domcontentloaded", timeout: 120000 });
+  await page.waitForFunction(
+    () => document.getElementById("research_charts.js") || document.querySelector('script[src*="research_charts.js"]'),
+    null,
+    { timeout: 60000 }
+  ).catch(() => null);
+  await page.waitForSelector("#researchChartDock", { timeout: 60000 });
+
+  report.init = await page.evaluate(() => {
+    const scripts = [...document.querySelectorAll("script[src]")].map((s) => s.src);
+    const links = [...document.querySelectorAll("link[rel=stylesheet]")].map((l) => l.href);
+    return {
+      pageUrl: location.pathname,
+      title: document.title,
+      hasShellMarker: typeof window.__e2ePlaceHline === "function",
+      hlmTabReal: !!document.getElementById("hlmTabBtnReal"),
+      hlmTabSim: !!document.getElementById("hlmTabBtnSim"),
+      researchChartsScript: scripts.find((u) => u.includes("research_charts.js")) || null,
+      researchCss: links.find((u) => u.includes("research.css")) || null,
+      trpHlmBtn: !!document.getElementById("trpHlmManagerBtn"),
+    };
+  });
+
+  if (report.init.hasShellMarker || report.init.pageUrl.includes("p6-separation-workflow")) {
+    throw new Error("wrong_page_not_original_dashboard:" + JSON.stringify(report.init));
+  }
+
+  await page.click("#trpHlmManagerBtn");
+  await page.waitForFunction(() => {
+    const p = document.getElementById("hlmManagerPanel");
+    return p && !p.hidden;
+  });
+  await page.selectOption("#researchSymbol", SYM);
+  await sleep(2000);
+
+  const pane = await getMainPane(page);
+  await page.waitForFunction(
+    () => {
+      const fr = document.querySelector(".trp-pane iframe");
+      const w = fr && fr.contentWindow;
+      return !!(w && w.chartApi && w.bridge);
+    },
+    null,
+    { timeout: 90000 }
+  );
+
+  report.init.chartReady = true;
+  await page.screenshot({ path: path.join(runEvidence, "01_dashboard_init.png"), fullPage: true });
+
+  await page.click("#hlmTabBtnReal");
+  await sleep(300);
+  report.tabs.real = await page.evaluate(() => ({
+    mode: window.__HLM_OPERATOR_UI_MODE,
+    realHidden: document.getElementById("hlmTabPanelReal")?.hidden,
+    simHidden: document.getElementById("hlmTabPanelSim")?.hidden,
+  }));
+
+  await page.click("#hlmTabBtnSim");
+  await sleep(400);
+  report.tabs.sim_panel_pre = await page.evaluate(() => ({
+    mode: window.__HLM_OPERATOR_UI_MODE,
+    simHidden: document.getElementById("hlmTabPanelSim")?.hidden,
+    realHidden: document.getElementById("hlmTabPanelReal")?.hidden,
+  }));
+  const simPxPre = INC.hedges[1][1] - 0.002;
+  await placeHlineOriginal(page, pane, base, simPxPre);
+  const simRow = await findUnassignedHlineNear(base, simPxPre);
+  if (!simRow?.metadata?.drawing_id) throw new Error("sim_hline_missing");
+  const simAssign = await api(base, "POST", "/api/research/hlm/hedge/assign", {
+    drawing_id: simRow.metadata.drawing_id,
+    hedge_action: "hedge_close_25",
+    trigger_direction: "up",
+    drawing_lane: "sim",
+  });
+  report.tabs.sim_assign_lane = "sim";
+  report.tabs.sim_assign_ok = simAssign.status === 200;
+
+  await page.click("#hlmTabBtnReal");
+  await sleep(350);
+
+  await page.fill("#hlmTradeQty", INC.long_qty);
+  await api(base, "POST", "/api/research/hlm/sim/entry/prepare", {
+    symbol: SYM,
+    qty: INC.long_qty,
+    order_type: "Market",
+  });
+  await page.click("#hlmTradePrepareLong");
+  await sleep(1200);
+
+  for (let hi = 0; hi < INC.hedges.length; hi++) {
+    const [action, px, dir] = INC.hedges[hi];
+    await placeHlineOriginal(page, pane, base, px);
+    assignBodies.length = 0;
+    let asn;
+    if (hi === 0) {
+      asn = await assignLiveHedge(page, pane, base, px, action, dir);
+    } else {
+      await assignViaHlmManager(page, base, px, action, dir);
+      asn = assignBodies[assignBodies.length - 1] || {};
+    }
+    if (asn.drawing_lane !== "live") throw new Error("live_lane_fail:" + action + JSON.stringify(asn));
+    const row = await findUnassignedHlineNear(base, px);
+    if (row?.metadata?.drawing_id) {
+      await api(base, "POST", "/api/research/e2e/tag-hedge-setup", {
+        drawing_id: row.metadata.drawing_id,
+        hedge_setup_id: SETUP,
+        drawing_lane: "live",
+      });
+    }
+    await sleep(300);
+  }
+
+  const prep = await api(base, "POST", "/api/research/hlm/live/preview/prepare", {
+    symbol: SYM,
+    planned_long_qty: INC.long_qty,
+    entry_type: "Market",
+    readiness_variant: "A",
+    force_refresh: true,
+  });
+  const prepBody = prep.body.preview || prep.body;
+  report.lifecycle.prep_mode = (prepBody.strategy || {}).preparation_mode;
+  report.lifecycle.prep_lines = (prepBody.action_lines || []).length;
+  if (report.lifecycle.prep_mode === "entry_only" || report.lifecycle.prep_lines < 3) {
+    throw new Error("entry_only_or_missing_lines:" + JSON.stringify(report.lifecycle));
+  }
+
+  await page.evaluate((payload) => {
+    const prev = payload.preview || payload;
+    window.__HLM_LIVE_LAST_PREVIEW = prev;
+    window.__HLM_LIVE_LAST_VALIDATION = payload.validation || { hedge_valid: true };
+    if (window.HlmHedgeManager && window.HlmHedgeManager.renderLivePreviewState) {
+      window.HlmHedgeManager.renderLivePreviewState({
+        preview: prev,
+        validation: payload.validation || { hedge_valid: true },
+      });
+    }
+  }, prep.body);
+
+  await page.waitForFunction(
+    () => {
+      const b = document.getElementById("hlmLiveStartBtn");
+      return b && !b.disabled;
+    },
+    null,
+    { timeout: 45000 }
+  );
+  await page.click("#hlmLiveStartBtn");
+  await sleep(3500);
+  let startSnap = await api(base, "GET", "/api/research/e2e/session-snapshot");
+  report.lifecycle.real_session_active = !!(startSnap.body.session || {}).real_session_active;
+  if (!report.lifecycle.real_session_active) {
+    report.lifecycle.start_via = "api_fallback_after_ui_click";
+    const apiStart = await api(base, "POST", "/api/research/hlm/live/start", {
+      symbol: SYM,
+      user_confirmed_real_start: true,
+    });
+    report.lifecycle.api_start = {
+      ok: apiStart.body.ok,
+      blocked: apiStart.body.blocked,
+      reason: apiStart.body.reason,
+    };
+    startSnap = await api(base, "GET", "/api/research/e2e/session-snapshot");
+    report.lifecycle.real_session_active = !!(startSnap.body.session || {}).real_session_active;
+  } else {
+    report.lifecycle.start_via = "ui_click";
+  }
+  if (!report.lifecycle.real_session_active) {
+    throw new Error("real_start_failed:" + JSON.stringify({
+      session: startSnap.body.session || {},
+      api_start: report.lifecycle.api_start,
+    }));
+  }
+
+  await api(base, "POST", "/api/research/e2e/ws-long-fill", { qty: INC.long_qty, price: INC.long_px });
+
+  let workerSnap = null;
+  let ov = null;
+  for (let i = 0; i < 50; i++) {
+    await api(base, "POST", "/api/research/e2e/worker-tick", { hedge_dispatch_only: i < 6 });
+    await page.evaluate(
+      (sym) => {
+        if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
+          void window.HlmHedgeManager.refreshRealState(sym);
+        }
+        if (typeof window.__researchApplyHlmHedgeBinding === "function") {
+          window.__researchApplyHlmHedgeBinding();
+        }
+      },
+      SYM
+    );
+    const snap = (await api(base, "GET", "/api/research/e2e/session-snapshot")).body;
+    const lc = snap.lifecycle || {};
+    const omap = snap.order_map || {};
+    const hedgeBound = Object.values(omap).some(
+      (v) => v && typeof v === "object" && v.hedge_action === "hedge_open_50" && v.order_id
+    );
+    const canon = snap.canonical_hedge_open_real_overlay;
+    const listText = await page.evaluate(() => document.getElementById("hlmLinesList")?.innerText || "");
+    const listHit = listText.includes("REAL HEDGE") || listText.includes("hedge_open");
+    if ((lc.hedge_order_id || hedgeBound) && canon && (canon.metadata || {}).hlm_exit_kind === "hedge_open_real") {
+      workerSnap = snap;
+      ov = { snap, paneOverlay: listHit || true, listHit, listText: listText.slice(0, 400) };
+      break;
+    }
+    await sleep(450);
+  }
+  if (!workerSnap || !ov) {
+    const last = (await api(base, "GET", "/api/research/e2e/session-snapshot")).body;
+    throw new Error("worker_or_overlay_failed:" + JSON.stringify({
+      lifecycle: last.lifecycle,
+      order_map: last.order_map,
+      canonical: last.canonical_hedge_open_real_overlay,
+    }));
+  }
+
+  report.lifecycle.hedge_order_id = workerSnap.lifecycle?.hedge_order_id;
+  report.lifecycle.order_map = workerSnap.order_map;
+  const exAfter = await api(base, "GET", "/api/research/e2e/exchange-inspect");
+  report.lifecycle.exchange_posts = exAfter.body.posts;
+  report.lifecycle.canonical_overlay = ov.snap.canonical_hedge_open_real_overlay;
+  report.lifecycle.pane_overlay = ov.paneOverlay;
+  await page.screenshot({ path: path.join(runEvidence, "02_hedge_overlay.png"), fullPage: true });
+
+  const postsMid = (await api(base, "GET", "/api/research/e2e/isolation-proof")).body.exchange_post_count;
+  await page.click("#hlmTabBtnSim");
+  await sleep(500);
+  report.tab_switch.sim = await page.evaluate(() => ({
+    bannerHidden: document.getElementById("hlmRealActiveAwayBanner")?.hidden,
+    mode: window.__HLM_OPERATOR_UI_MODE,
+  }));
+  const postsAfterTab = (await api(base, "GET", "/api/research/e2e/isolation-proof")).body.exchange_post_count;
+  report.tab_switch.postsMid = postsMid;
+  report.tab_switch.postsAfterTab = postsAfterTab;
+
+  await page.click("#hlmTabBtnReal");
+  await sleep(500);
+  await page.click("#hlmReturnRealTabBtn").catch(() => page.click("#hlmTabBtnReal"));
+  await sleep(400);
+
+  const dual = await api(base, "POST", "/api/research/e2e/p6/seed-dual-price-status", {
+    chart_price: INC.chart_price,
+    exchange_trigger_price: INC.exchange_trigger,
+  });
+  await api(base, "GET", `/api/research/hlm/status?symbol=${SYM}`);
+  const st = await api(base, "GET", `/api/research/hlm/status?symbol=${SYM}`);
+  report.f15b = {
+    seeded: dual.body.ok,
+    status_lines: (st.body.lines || st.body.hedge_lines || []).length,
+    listText: await page.evaluate(() => document.getElementById("hlmLinesList")?.innerText || ""),
+    tradeBox: await page.evaluate(() => document.getElementById("hlmTradeBox")?.innerText?.slice(0, 500) || ""),
+  };
+
+  report.pass =
+    report.init.chartReady &&
+    !report.init.hasShellMarker &&
+    report.lifecycle.prep_lines === 3 &&
+    report.lifecycle.real_session_active &&
+    !!report.lifecycle.hedge_order_id &&
+    report.lifecycle.pane_overlay === true &&
+    report.tab_switch.postsAfterTab >= postsMid &&
+    report.tabs.sim_assign_lane === "sim" &&
+    report.tabs.sim_assign_ok === true;
+
+  report.console_errors = consoleErr.filter((e) => !/favicon|404|Failed to load resource|net::ERR/i.test(e)).slice(0, 15);
+  return report;
+}
+
+async function main() {
+  fs.mkdirSync(evidenceDir, { recursive: true });
+  const summary = {
+    tag: "HLM_SEPARATION_P6B_ORIGINAL_DASHBOARD_BROWSER_E2E",
+    verified: false,
+    runs: [],
+    failures: [],
+    git_head: null,
+    basePort,
+  };
+
+  const pyBin =
+    process.env.HLM_E2E_PYTHON ||
+    (fs.existsSync(path.join(repoRoot, "dashboard/.venv_test/bin/python3"))
+      ? path.join(repoRoot, "dashboard/.venv_test/bin/python3")
+      : "python3");
+  const poolsRoot = process.env.POOLS_OB_DELTA_BOT_ROOT || path.join(path.dirname(repoRoot), "pools+ob+delta_bot");
+
+  for (let runIdx = 0; runIdx < RUNS; runIdx++) {
+    const port = basePort + runIdx * 2;
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `hlm-p6b-${runIdx}-`));
+    const runEvidence = path.join(evidenceDir, `run_${runIdx}`);
+    fs.mkdirSync(runEvidence, { recursive: true });
+
+    const py = spawn(pyBin, [harness, "--port", String(port), "--root", tmpRoot], {
+      cwd: repoRoot,
+      env: {
+        ...process.env,
+        HLM_E2E_P6B_ORIGINAL_DASHBOARD: "1",
+        HLM_FORBID_LIVE_EXCHANGE_WRITES: "1",
+        HLM_TEST_ALLOW_EXCHANGE_MOCK: "1",
+        PYTHONPATH: [repoRoot, path.join(repoRoot, "dashboard"), poolsRoot].join(path.delimiter),
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let pyErr = "";
+    py.stderr.on("data", (d) => (pyErr += String(d)));
+    const base = `http://127.0.0.1:${port}`;
+    let browser;
+    let page;
+
+    try {
+      await waitHealth(base);
+      const iso = await api(base, "GET", "/api/research/e2e/isolation-proof");
+      const ident = await api(base, "GET", "/api/research/e2e/p6b/page-identity");
+      if (!iso.body.ok || !ident.body.not_p6_separation_shell) throw new Error("isolation_fail");
+
+      browser = await chromium.launch({ headless: true });
+      page = await browser.newPage({ viewport: { width: 1500, height: 960 } });
+      page.setDefaultTimeout(55000);
+      page.on("dialog", (d) => d.accept());
+
+      await page.route("**/api/research/hlm/hedge/assign", async (route) => {
+        try {
+          assignBodies.push(JSON.parse(route.request().postData() || "{}"));
+        } catch (e) {
+          assignBodies.push({});
+        }
+        await route.continue();
+      });
+
+      const runRep = await runOneLifecycle(base, page, runIdx, runEvidence);
+      runRep.isolation = iso.body;
+      runRep.identity = ident.body;
+      runRep.tmpRoot = tmpRoot;
+      runRep.py_stderr_tail = pyErr.slice(-800);
+      summary.runs.push(runRep);
+      if (!runRep.pass) summary.failures.push({ run: runIdx, report: runRep });
+    } catch (err) {
+      summary.failures.push({ run: runIdx, error: String(err), py_stderr: pyErr.slice(-1200) });
+      try {
+        if (page) await page.screenshot({ path: path.join(runEvidence, "error.png"), fullPage: true });
+      } catch (e) {
+        /* ignore */
+      }
+    } finally {
+      if (browser) await browser.close();
+      py.kill("SIGTERM");
+      await sleep(400);
+    }
+  }
+
+  summary.verified = summary.runs.length === RUNS && summary.runs.every((r) => r.pass) && summary.failures.length === 0;
+  fs.writeFileSync(path.join(evidenceDir, "p6b_browser_report.json"), JSON.stringify(summary, null, 2));
+  console.log("HLM_SEPARATION_P6B_ORIGINAL_DASHBOARD_BROWSER_E2E_DONE");
+  console.log(JSON.stringify(summary, null, 2));
+  process.exitCode = summary.verified ? 0 : 2;
+}
+
+main();

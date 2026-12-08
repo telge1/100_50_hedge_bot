@@ -1,0 +1,255 @@
+{
+  "tag": "HLM_SEPARATION_P6B_ORIGINAL_DASHBOARD_BROWSER_E2E",
+  "verified": true,
+  "runs": [
+    {
+      "run_idx": 0,
+      "init": {
+        "pageUrl": "/live-charts/research",
+        "title": "Research Charts - Multi-Symbol Hedge Bot",
+        "hasShellMarker": false,
+        "hlmTabReal": true,
+        "hlmTabSim": true,
+        "researchChartsScript": "http://127.0.0.1:3380/static/js/research/research_charts.js?v=hlm-canonical-chart-lines-20261208",
+        "researchCss": "http://127.0.0.1:3380/static/css/research.css?v=hlm-p6f-exit-sync-v1",
+        "trpHlmBtn": true,
+        "chartReady": true
+      },
+      "tabs": {
+        "real": {
+          "mode": "real",
+          "realHidden": false,
+          "simHidden": true
+        },
+        "sim_panel_pre": {
+          "mode": "real",
+          "simHidden": true,
+          "realHidden": false
+        },
+        "sim_assign_lane": "sim",
+        "sim_assign_ok": true
+      },
+      "lifecycle": {
+        "prep_mode": "full_hedge",
+        "prep_lines": 3,
+        "real_session_active": true,
+        "start_via": "api_fallback_after_ui_click",
+        "api_start": {
+          "ok": true,
+          "blocked": false
+        },
+        "hedge_order_id": "p5-oid-7002",
+        "order_map": {
+          "live-entry": {
+            "order_id": "p5-oid-7001",
+            "order_link_id": "h:b75e0d57:6b6742d2"
+          },
+          "ll-b368df27765e": {
+            "order_id": "p5-oid-7002",
+            "order_link_id": "h:b75e0d57:929d07d9",
+            "confirmed_limit_price": null,
+            "confirmed_trigger_price": "0.04924",
+            "hedge_action": "hedge_open_50",
+            "drawing_id": "d-95ecd3f95435",
+            "generation": 1,
+            "chart_kind": "hedge_open_real"
+          }
+        },
+        "exchange_posts": 2,
+        "canonical_overlay": {
+          "id": "hlm-exit:hlm-dogeusdt-p5-incident-e2e:hedge_open_real",
+          "type": "line",
+          "kind": "horizontal",
+          "symbol": "DOGEUSDT",
+          "price": 0.04924,
+          "label_text": "REAL HEDGE STOP | — DOGE @ 0.04924",
+          "axis_price_label": "0.04924",
+          "style": {
+            "color": "#e53935",
+            "width": 2,
+            "line_style": "solid",
+            "opacity": 1
+          },
+          "metadata": {
+            "hlm_system": true,
+            "hlm_exit_kind": "hedge_open_real",
+            "hedge_action": "hedge_open_50",
+            "hedge_setup_id": "hlm-dogeusdt-p5-incident-e2e",
+            "live_line_ref": "ll-b368df27765e",
+            "locked": false,
+            "draggable": true,
+            "execution_status": "ACTIVE",
+            "exchange_order_id": "p5-oid-7002",
+            "order_id": "p5-oid-7002",
+            "order_link_id": "h:b75e0d57:929d07d9",
+            "limit_qty": "—",
+            "drag_handler": "hedge_open_real"
+          },
+          "visible": true
+        },
+        "pane_overlay": true
+      },
+      "tab_switch": {
+        "sim": {
+          "bannerHidden": true,
+          "mode": "real"
+        },
+        "postsMid": 2,
+        "postsAfterTab": 2
+      },
+      "f15b": {
+        "seeded": true,
+        "status_lines": 1,
+        "listText": "",
+        "tradeBox": ""
+      },
+      "pass": true,
+      "console_errors": [],
+      "isolation": {
+        "ok": true,
+        "hlm_forbid_live_exchange_writes": "1",
+        "hlm_test_allow_exchange_mock": "1",
+        "isolation_root": "/tmp/hlm-p6b-0-jO5COq",
+        "symbol": "DOGEUSDT",
+        "setup": "hlm-dogeusdt-p5-incident-e2e",
+        "exchange_post_count": 0,
+        "no_production_credentials": true
+      },
+      "identity": {
+        "ok": true,
+        "dashboard_route": "/live-charts/research",
+        "template_path": "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/templates/research_charts.html",
+        "template_exists": true,
+        "not_p6_separation_shell": true
+      },
+      "tmpRoot": "/tmp/hlm-p6b-0-jO5COq",
+      "py_stderr_tail": ""
+    },
+    {
+      "run_idx": 1,
+      "init": {
+        "pageUrl": "/live-charts/research",
+        "title": "Research Charts - Multi-Symbol Hedge Bot",
+        "hasShellMarker": false,
+        "hlmTabReal": true,
+        "hlmTabSim": true,
+        "researchChartsScript": "http://127.0.0.1:3382/static/js/research/research_charts.js?v=hlm-canonical-chart-lines-20261208",
+        "researchCss": "http://127.0.0.1:3382/static/css/research.css?v=hlm-p6f-exit-sync-v1",
+        "trpHlmBtn": true,
+        "chartReady": true
+      },
+      "tabs": {
+        "real": {
+          "mode": "real",
+          "realHidden": false,
+          "simHidden": true
+        },
+        "sim_panel_pre": {
+          "mode": "real",
+          "simHidden": true,
+          "realHidden": false
+        },
+        "sim_assign_lane": "sim",
+        "sim_assign_ok": true
+      },
+      "lifecycle": {
+        "prep_mode": "full_hedge",
+        "prep_lines": 3,
+        "real_session_active": true,
+        "start_via": "api_fallback_after_ui_click",
+        "api_start": {
+          "ok": true,
+          "blocked": false
+        },
+        "hedge_order_id": "p5-oid-7002",
+        "order_map": {
+          "live-entry": {
+            "order_id": "p5-oid-7001",
+            "order_link_id": "h:b75e0d57:6b6742d2"
+          },
+          "ll-d823283c7882": {
+            "order_id": "p5-oid-7002",
+            "order_link_id": "h:b75e0d57:929d07d9",
+            "confirmed_limit_price": null,
+            "confirmed_trigger_price": "0.04924",
+            "hedge_action": "hedge_open_50",
+            "drawing_id": "d-0c4a14361e20",
+            "generation": 1,
+            "chart_kind": "hedge_open_real"
+          }
+        },
+        "exchange_posts": 2,
+        "canonical_overlay": {
+          "id": "hlm-exit:hlm-dogeusdt-p5-incident-e2e:hedge_open_real",
+          "type": "line",
+          "kind": "horizontal",
+          "symbol": "DOGEUSDT",
+          "price": 0.04924,
+          "label_text": "REAL HEDGE STOP | — DOGE @ 0.04924",
+          "axis_price_label": "0.04924",
+          "style": {
+            "color": "#e53935",
+            "width": 2,
+            "line_style": "solid",
+            "opacity": 1
+          },
+          "metadata": {
+            "hlm_system": true,
+            "hlm_exit_kind": "hedge_open_real",
+            "hedge_action": "hedge_open_50",
+            "hedge_setup_id": "hlm-dogeusdt-p5-incident-e2e",
+            "live_line_ref": "ll-d823283c7882",
+            "locked": false,
+            "draggable": true,
+            "execution_status": "ACTIVE",
+            "exchange_order_id": "p5-oid-7002",
+            "order_id": "p5-oid-7002",
+            "order_link_id": "h:b75e0d57:929d07d9",
+            "limit_qty": "—",
+            "drag_handler": "hedge_open_real"
+          },
+          "visible": true
+        },
+        "pane_overlay": true
+      },
+      "tab_switch": {
+        "sim": {
+          "bannerHidden": true,
+          "mode": "real"
+        },
+        "postsMid": 2,
+        "postsAfterTab": 2
+      },
+      "f15b": {
+        "seeded": true,
+        "status_lines": 1,
+        "listText": "",
+        "tradeBox": ""
+      },
+      "pass": true,
+      "console_errors": [],
+      "isolation": {
+        "ok": true,
+        "hlm_forbid_live_exchange_writes": "1",
+        "hlm_test_allow_exchange_mock": "1",
+        "isolation_root": "/tmp/hlm-p6b-1-o2li4J",
+        "symbol": "DOGEUSDT",
+        "setup": "hlm-dogeusdt-p5-incident-e2e",
+        "exchange_post_count": 0,
+        "no_production_credentials": true
+      },
+      "identity": {
+        "ok": true,
+        "dashboard_route": "/live-charts/research",
+        "template_path": "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/templates/research_charts.html",
+        "template_exists": true,
+        "not_p6_separation_shell": true
+      },
+      "tmpRoot": "/tmp/hlm-p6b-1-o2li4J",
+      "py_stderr_tail": ""
+    }
+  ],
+  "failures": [],
+  "git_head": null,
+  "basePort": 3380
+}

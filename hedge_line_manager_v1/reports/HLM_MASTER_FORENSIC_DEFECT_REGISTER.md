@@ -462,6 +462,19 @@ Report: `hedge_line_manager_v1/reports/HLM_SEPARATION_P6_PRODUCTIVE_BROWSER_FAKE
 
 P6 browser M–P / F12–F18 remain **open** until P6B+; fake-exchange OM extension **not required** for canonical hedge create in isolation.
 
+#### P6B — original `research_charts.html` integration — SUBSTANTIALLY COMPLETE (no VERIFIED tag)
+
+| Item | Detail |
+|------|--------|
+| Status | Browser integration **verified** in harness (`p6b_browser_report.json`); **P6B-L FAIL** — UI `hlmLiveStartBtn` does not arm REAL session in headless (API `live/start` fallback required) |
+| Harness | `HLM_E2E_P6B_ORIGINAL_DASHBOARD=1` + `build_router` + Jinja `templates/research_charts.html` @ `/live-charts/research` |
+| Evidence | `HLM_SEPARATION_P6B_ORIGINAL_DASHBOARD_BROWSER_INTEGRATION_REPORT.md`, `recovery_checkpoints/HLM_SEPARATION_P6B_BROWSER_E2E/` |
+| F26 | **Partial** — canonical parent dashboard + TRP iframe exercised; full pointer/drag acceptance still open (P6D) |
+| F15-B | **Still open** in UI list (API seed only in P6B observation) |
+| Tag | **Not applied** — mandatory P6B-L blocked |
+
+---
+
 ---
 
 ## 6. Cross-map to interim DEF numbering
