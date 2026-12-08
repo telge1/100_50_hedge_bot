@@ -216,15 +216,12 @@ def real_rehedge_binding(
                 sim_did = str(line.get("sim_drawing_id") or "")
                 ref = ref or str(line.get("live_line_ref") or "")
                 break
-    rep = "hlm_exit_overlay"
-    if sim_did:
-        rep = "promoted_drawing_or_overlay"
     return {
         "live_line_ref": ref,
         "order_id": str(mapped.get("order_id") or ""),
         "sim_drawing_id": sim_did,
         "chart_kind": _RE_HEDGE_REAL_KIND,
-        "representation": rep,
+        "representation": "hlm_exit_overlay",
     }
 
 
@@ -268,8 +265,6 @@ def sim_hline_suppressed_for_canonical_real(
         return False
     action = str(meta.get("hedge_action") or "")
     owner = str(meta.get("owner") or "")
-    if action == "re_hedge_50" and owner == HLM_REAL_OWNER and meta.get("hlm_exchange_order_id"):
-        return False
     if action == "hedge_open_50":
         bind = real_hedge_open_overlay_active(session, preview)
         lc = dict((session or {}).get("hedge_lifecycle_p1hfg") or {})
@@ -280,16 +275,22 @@ def sim_hline_suppressed_for_canonical_real(
             return True
     if action == "hedge_close_25":
         tp_bind = real_partial_tp_binding(session, preview)
-        if tp_bind and str(tp_bind.get("sim_drawing_id") or "") == did:
-            return True
+        if tp_bind:
+            if str(tp_bind.get("sim_drawing_id") or "") == did:
+                return True
+            tp_oid = str(tp_bind.get("order_id") or "")
+            ex_oid = str(meta.get("hlm_exchange_order_id") or meta.get("exchange_order_id") or "")
+            if tp_oid and ex_oid == tp_oid:
+                return True
     if action == "re_hedge_50":
         rh_bind = real_rehedge_binding(session, preview)
         if not rh_bind:
             return False
-        promoted = str(meta.get("hlm_exchange_order_id") or "") and owner != HLM_SIM_OWNER
-        if promoted:
-            return False
         if str(rh_bind.get("sim_drawing_id") or "") == did:
+            return True
+        rh_oid = str(rh_bind.get("order_id") or "")
+        ex_oid = str(meta.get("hlm_exchange_order_id") or meta.get("exchange_order_id") or "")
+        if rh_oid and ex_oid == rh_oid:
             return True
     return False
 
@@ -318,6 +319,54 @@ def overlay_conflicts_with_real_partial_tp(
         if sim_did:
             return True
     return False
+
+
+def overlay_conflicts_with_real_rehedge(
+    o: dict[str, Any],
+    *,
+    hedge_setup_id: str,
+    bind: dict[str, Any],
+) -> bool:
+    if not isinstance(o, dict):
+        return False
+    setup = str(hedge_setup_id or "").replace("-live", "")
+    real_oid = overlay_id(setup, _RE_HEDGE_REAL_KIND)
+    oid = str(o.get("id") or "")
+    meta = o.get("metadata") or {}
+    kind = _exit_kind(meta)
+    if kind == _RE_HEDGE_REAL_KIND:
+        return bool(oid and oid != real_oid)
+    sim_did = str(bind.get("sim_drawing_id") or "")
+    if sim_did:
+        did = str(meta.get("drawing_id") or "")
+        if did == sim_did or oid == f"{sim_did}:line" or oid == sim_did:
+            return True
+    if str(meta.get("hedge_action") or "") == "re_hedge_50" and not kind:
+        rh_oid = str(bind.get("order_id") or "")
+        ex_oid = str(meta.get("hlm_exchange_order_id") or meta.get("exchange_order_id") or "")
+        if rh_oid and ex_oid == rh_oid:
+            return True
+        if sim_did:
+            return True
+    return False
+
+
+def strip_conflicting_rehedge_drawing_overlays(
+    overlays: list[dict[str, Any]],
+    *,
+    hedge_setup_id: str,
+    session: dict[str, Any] | None = None,
+    preview: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    bind = real_rehedge_binding(session, preview)
+    if not bind:
+        return overlays
+    return [
+        o
+        for o in overlays
+        if isinstance(o, dict)
+        and not overlay_conflicts_with_real_rehedge(o, hedge_setup_id=hedge_setup_id, bind=bind)
+    ]
 
 
 def strip_conflicting_partial_tp_drawing_overlays(

@@ -5761,6 +5761,10 @@
     }
     const rec = overlayRegistry.get(id);
     if (!rec) return;
+  if (dragState && dragState.overlayId === id) {
+      dragState = null;
+      setPanEnabled(interactionMode === "select");
+    }
     destroyOverlayVisual(rec);
     overlayRegistry.delete(id);
   }

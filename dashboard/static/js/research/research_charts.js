@@ -10946,6 +10946,10 @@
       return;
     }
     if (data.type === "drag_start") {
+      const prevEvtType = data.type;
+      data.type = "drag";
+      const hedgeStartCoerce = coerceCanonicalRealExitDrag(data);
+      data.type = prevEvtType;
       const role = hlmTradingDragRoleFromData(data);
       if (role && window.HlmHedgeManager && window.HlmHedgeManager.beginLiveDragPriceDisplay) {
         window.HlmHedgeManager.beginLiveDragPriceDisplay({
@@ -10961,6 +10965,8 @@
           hlmChartDragTraceMeta(data, {
             old_price: hlmChartDragExitOldPrice(data) || data.price,
             drag_role: role,
+            routing: hedgeStartCoerce.routing || null,
+            coerced_start: Boolean(hedgeStartCoerce.coerced),
           })
         );
       }

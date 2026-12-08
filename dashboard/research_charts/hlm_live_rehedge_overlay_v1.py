@@ -99,53 +99,31 @@ def append_real_rehedge_overlay(
     if not sess or not sess.get("real_session_active"):
         return overlays
     preview = load_preview(sym, live_setup_id, root=resolve_live_preview_dir())
-    from .hlm_hedge_overlay_exclusivity_v1 import rehedge_canonical_on_promoted_drawing
-
-    try:
-        from .workspace_session import get_workspace
-
-        promoted_did = rehedge_canonical_on_promoted_drawing(get_workspace(), symbol=sym)
-    except Exception:
-        promoted_did = None
-    if promoted_did:
-        try:
-            from .hlm_execution_trace_v1 import trace_chart_line_canonical
-
-            oid = ""
-            for _ref, mapped in (sess.get("order_map") or {}).items():
-                if str((mapped or {}).get("hedge_action") or "") == "re_hedge_50":
-                    oid = str((mapped or {}).get("order_id") or "")
-                    break
-            trace_chart_line_canonical(
-                decision="rehedge_skip_exit_overlay",
-                drawing_id=promoted_did,
-                order_id=oid or None,
-                hedge_action="re_hedge_50",
-                representation="promoted_drawing",
-                duplicate_suppressed=True,
-                symbol=sym,
-                live_setup_id=live_setup_id,
-            )
-        except Exception:
-            pass
-        return overlays
     row = build_real_rehedge_overlay(symbol=sym, setup_id=live_setup_id, session=sess, preview=preview)
     if not row:
         return overlays
-    rid = str(row.get("id") or "")
-    base = [o for o in overlays if str(o.get("id") or "") != rid]
-    from .hlm_hedge_overlay_exclusivity_v1 import real_rehedge_binding
+    from .hlm_hedge_overlay_exclusivity_v1 import real_rehedge_binding, strip_conflicting_rehedge_drawing_overlays
 
     rh_bind = real_rehedge_binding(sess, preview)
     sim_did = str((rh_bind or {}).get("sim_drawing_id") or "")
-    if sim_did:
-        base_setup = setup if not setup.endswith("-live") else setup.replace("-live", "")
-        for o in list(base):
-            meta = o.get("metadata") or {}
-            did = str(meta.get("drawing_id") or "")
-            oid_line = str(o.get("id") or "")
-            if did == sim_did or oid_line == f"{sim_did}:line":
-                base = [x for x in base if x is not o]
+    mapped: dict[str, Any] = {}
+    if rh_bind and rh_bind.get("live_line_ref"):
+        mapped = dict((sess.get("order_map") or {}).get(str(rh_bind["live_line_ref"]) or {}) or {})
+    bind_did = sim_did or str(mapped.get("drawing_id") or "")
+    if bind_did:
+        meta = dict(row.get("metadata") or {})
+        meta["drawing_id"] = bind_did
+        row = dict(row)
+        row["metadata"] = meta
+    base_setup = setup if not setup.endswith("-live") else setup.replace("-live", "")
+    rid = str(row.get("id") or "")
+    base = strip_conflicting_rehedge_drawing_overlays(
+        overlays,
+        hedge_setup_id=base_setup,
+        session=sess,
+        preview=preview,
+    )
+    base = [o for o in base if str(o.get("id") or "") != rid]
     try:
         from .hlm_execution_trace_v1 import trace_chart_line_canonical
 
