@@ -964,9 +964,6 @@
     if ($("hlmSimOrderType") && !te.dataset.userEditing) $("hlmSimOrderType").value = te ? te.value : ot;
     if ($("hlmSimQty") && !tq.dataset.userEditing) $("hlmSimQty").value = tq ? tq.value : strat.planned_long_qty || "";
     if ($("hlmSimPrice") && tl && strat.limit_price != null && !skipLimit) $("hlmSimPrice").value = tl.value;
-    const limRow = $("hlmTradeLimitLabel");
-    if (limRow) limRow.style.visibility = ot.toLowerCase() === "limit" ? "visible" : "hidden";
-    if (tl) tl.style.visibility = ot.toLowerCase() === "limit" ? "visible" : "hidden";
     const offIn = $("hlmCloseRestOffsetPct");
     if (offIn && !offIn.dataset.userEditing && strat.close_rest_offset_pct != null) {
       offIn.value = String(strat.close_rest_offset_pct);
@@ -1639,13 +1636,16 @@
 
   async function simEntryPrepareRequest(sym, orderType, qty, limitPx) {
     const ot = orderType === "Limit" ? "Limit" : "Market";
-    return sendJson("/api/research/hlm/sim/entry/prepare", "POST", {
+    const body = {
       symbol: sym,
       order_type: ot,
       qty: qty,
       limit_price: ot === "Limit" ? limitPx : null,
-      assumed_fill_price: limitPx,
-    });
+    };
+    if (ot === "Limit" && limitPx) {
+      body.assumed_fill_price = limitPx;
+    }
+    return sendJson("/api/research/hlm/sim/entry/prepare", "POST", body);
   }
 
   async function runSimLabPrepareLong() {

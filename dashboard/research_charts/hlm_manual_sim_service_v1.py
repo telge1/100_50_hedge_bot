@@ -124,10 +124,14 @@ def sim_prepare_entry(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     qty = Decimal(str(body.get("qty") or "0"))
     limit_price = Decimal(str(body["limit_price"])) if body.get("limit_price") is not None else None
     assumed = body.get("assumed_fill_price")
-    assumed_d = Decimal(str(assumed)) if assumed is not None else limit_price
+    ot = order_type if order_type in ("Market", "Limit") else "Market"
+    if ot == "Market":
+        assumed_d = Decimal(str(assumed)) if assumed is not None else None
+    else:
+        assumed_d = Decimal(str(assumed)) if assumed is not None else limit_price
     out = prepare_entry(
         b,
-        order_type=order_type if order_type in ("Market", "Limit") else "Market",
+        order_type=ot,
         qty=qty,
         limit_price=limit_price,
         assumed_fill_price=assumed_d,

@@ -99,6 +99,23 @@ def test_prepare_long_without_hedge_lines_creates_pending_and_overlay(empty_setu
     assert str(strat.get("planned_long_qty")) == "500"
 
 
+def test_prepare_long_market_without_limit_uses_reference_price(empty_setup_env, monkeypatch):
+    ws = empty_setup_env
+    monkeypatch.setattr(
+        "research_charts.hlm_manual_sim_lab_v1._market_entry_reference_price",
+        lambda _sym: Decimal("0.048500"),
+    )
+    body = sim_prepare_entry(
+        ws,
+        {"symbol": "DOGEUSDT", "order_type": "Market", "qty": "500"},
+    )
+    assert body.get("ok") is True
+    pe = body["pending_entry"]
+    assert pe["order_type"] == "Market"
+    assert pe["limit_price"] is None
+    assert Decimal(str(pe["assumed_fill_price"])) == Decimal("0.04850")
+
+
 def test_prepare_long_after_idle_reset_tombstone(empty_setup_env):
     ws = empty_setup_env
     setup = "hlm-prepare-empty-e2e"

@@ -749,6 +749,12 @@ def projected_be_with_initial_hedge(
     }
 
 
+def _market_entry_reference_price(symbol: str) -> Decimal | None:
+    from .hlm_instrument_precision_v1 import fetch_linear_last_price_public
+
+    return fetch_linear_last_price_public(symbol.upper())
+
+
 def prepare_entry(
     bundle: SimLabBundle,
     *,
@@ -759,9 +765,16 @@ def prepare_entry(
 ) -> dict[str, Any]:
     assert_exit_exchange_writes_forbidden()
     sym = bundle.symbol
-    raw_assumed = assumed_fill_price if order_type == "Market" else (limit_price or assumed_fill_price)
-    if raw_assumed is None:
-        raise HlmHedgeValidationError("fill/limit price required")
+    if order_type == "Market":
+        raw_assumed = assumed_fill_price
+        if raw_assumed is None:
+            raw_assumed = _market_entry_reference_price(sym)
+        if raw_assumed is None:
+            raise HlmHedgeValidationError("reference_price_missing")
+    else:
+        raw_assumed = limit_price or assumed_fill_price
+        if raw_assumed is None:
+            raise HlmHedgeValidationError("fill/limit price required")
     est = estimate_entry(symbol=sym, qty=qty, price=raw_assumed)
     q = Decimal(str(est["qty"]))
     px = Decimal(str(est["order_price"]))
