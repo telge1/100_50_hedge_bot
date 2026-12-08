@@ -98,6 +98,7 @@ def build_readiness(
     planned_long_qty: Decimal,
     variant: str | None = None,
     exchange_bundle: dict[str, Any] | None = None,
+    hedge_setup_id: str | None = None,
 ) -> dict[str, Any]:
     sym = symbol.upper()
     if _mock_mode():
@@ -223,9 +224,26 @@ def build_readiness(
     conflicts: list[str] = []
     if long_sz > 0 and short_sz > 0:
         conflicts.append("existing_hedge_position")
-    foreign = [
-        o for o in order_rows if not str(o.get("orderLinkId") or "").startswith("hlm-setup:")
-    ]
+    setup_for_orders = str(hedge_setup_id or "").strip().replace("-live", "")
+    if not setup_for_orders:
+        try:
+            from .hlm_setup_registry_v1 import setup_id_for_symbol
+
+            setup_for_orders = str(setup_id_for_symbol(sym) or "").strip()
+        except Exception:
+            setup_for_orders = ""
+    if setup_for_orders:
+        from .hlm_order_ownership_v1 import order_belongs_to_setup
+
+        foreign = [
+            o
+            for o in order_rows
+            if not order_belongs_to_setup(str(o.get("orderLinkId") or ""), setup_for_orders)
+        ]
+    else:
+        foreign = [
+            o for o in order_rows if not str(o.get("orderLinkId") or "").startswith("hlm-setup:")
+        ]
     if foreign:
         conflicts.append("non_hlm_open_orders")
 
@@ -426,10 +444,17 @@ def refresh_preview_exchange_state(
 
     sym = str(preview.get("symbol") or "").upper()
     q0 = Decimal(str((preview.get("strategy") or {}).get("planned_long_qty") or "0"))
+    live_sid = str(preview.get("live_setup_id") or "")
+    hedge_setup_id = live_sid.replace("-live", "") if live_sid.endswith("-live") else None
     bundle = exchange_bundle
     if bundle is None:
         bundle = fetch_exchange_bundle(sym, use_cache=use_exchange_cache and not fresh_for_real)
-    preview["readiness"] = build_readiness(symbol=sym, planned_long_qty=q0, exchange_bundle=bundle)
+    preview["readiness"] = build_readiness(
+        symbol=sym,
+        planned_long_qty=q0,
+        exchange_bundle=bundle,
+        hedge_setup_id=hedge_setup_id,
+    )
     preview["exchange_snapshot_ref"] = exchange_snapshot_from_readiness(preview)
     attach_preflight_summary(preview, exchange_bundle=bundle)
     block = compute_preview_blockers(preview)

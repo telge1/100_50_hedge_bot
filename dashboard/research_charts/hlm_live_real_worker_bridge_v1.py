@@ -395,6 +395,13 @@ def process_real_worker_tick(
                 p1hfg_tick["execution_fault"] = type(exc).__name__
                 p1hfg_tick["message"] = str(exc)
                 p1hfg_tick["session_persist_blocked"] = True
+            if preview_doc is not None and not p1hfg_tick.get("execution_fault"):
+                try:
+                    from .hlm_live_store_v1 import resolve_live_preview_dir, save_preview
+
+                    save_preview(preview_doc, root=resolve_live_preview_dir())
+                except Exception:
+                    pass
             if not p1hfg_tick.get("execution_fault"):
                 from .hlm_worker_execution_fault_v1 import clear_worker_execution_fault
 

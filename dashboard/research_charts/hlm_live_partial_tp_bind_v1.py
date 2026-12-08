@@ -35,6 +35,7 @@ def _apply_partial_tp_bind(
     live_line_ref: str,
     line: dict[str, Any],
     resolved: dict[str, Any],
+    workspace: Any | None = None,
 ) -> dict[str, Any]:
     gen = int(session_doc.get("entry_order_link_generation") or 1)
     oid = str(resolved["order_id"])
@@ -58,23 +59,58 @@ def _apply_partial_tp_bind(
     blockers = [str(x) for x in (lc.get("blockers") or []) if str(x) != "partial_tp_order_not_found"]
     lc["blockers"] = blockers
     session_doc["hedge_lifecycle_p1hfg"] = lc
+    drawing_sync: dict[str, Any] = {"ok": False, "skipped": "no_preview_line"}
+    dup_purge: dict[str, Any] = {"ok": False, "skipped": "no_workspace"}
+    demote: dict[str, Any] = {"ok": False, "skipped": "not_called"}
     if preview and line:
-        line["exchange_order_id"] = oid
-        line["exchange_trigger_price"] = resolved.get("trigger_price")
-        line["trigger_price_exchange"] = resolved.get("trigger_price")
-        line["trigger_price_raw"] = resolved.get("trigger_price")
-        line["exchange_status"] = EXECUTION_STATUS_ACTIVE
+        from .hlm_live_real_chart_order_adapter_v1 import (
+            demote_filled_hedge_open_chart_binding,
+            remove_duplicate_draft_hedge_drawings,
+            sync_automatic_real_chart_binding,
+        )
+
+        drawing_sync = sync_automatic_real_chart_binding(
+            preview=preview,
+            line=line,
+            resolved=resolved,
+            workspace=workspace,
+            hlm_exit_kind=KIND_HEDGE_CLOSE_PARTIAL_TP,
+        )
+        sim_id = str(line.get("sim_drawing_id") or "")
+        sym = str(session_doc.get("symbol") or line.get("symbol") or preview.get("symbol") or "").upper()
+        ws_dup = workspace
+        if ws_dup is None:
+            from .hlm_live_real_chart_order_adapter_v1 import resolve_chart_workspace
+
+            ws_dup = resolve_chart_workspace()
+        dup_purge = remove_duplicate_draft_hedge_drawings(
+            ws_dup,
+            symbol=sym,
+            bound_drawing_id=sim_id,
+            hedge_action=str(line.get("hedge_action") or "hedge_close_25"),
+        )
+        demote = demote_filled_hedge_open_chart_binding(
+            session_doc=session_doc,
+            preview=preview,
+            workspace=workspace,
+        )
         preview["revision"] = int(preview.get("revision") or 0) + 1
         try:
             from .hlm_live_store_v1 import resolve_live_preview_dir, save_preview
 
-            sym = str(session_doc.get("symbol") or line.get("symbol") or "").upper()
             sid = str(session_doc.get("live_setup_id") or preview.get("live_setup_id") or "")
             if sym and sid:
                 save_preview(preview, root=resolve_live_preview_dir())
         except Exception:
             pass
-    return {**resolved, "bound": True, "live_line_ref": live_line_ref}
+    return {
+        **resolved,
+        "bound": True,
+        "live_line_ref": live_line_ref,
+        "drawing_sync": drawing_sync,
+        "duplicate_draft_purge": dup_purge,
+        "hedge_open_demote": demote,
+    }
 
 
 def _resolve_partial_tp_with_optional_poll(
@@ -127,6 +163,7 @@ def bind_partial_tp_after_create(
     executor: Any | None,
     symbol: str,
     open_orders_before: list[dict[str, Any]] | None = None,
+    workspace: Any | None = None,
 ) -> dict[str, Any]:
     resolved = _resolve_partial_tp_with_optional_poll(
         executor=executor,
@@ -144,12 +181,21 @@ def bind_partial_tp_after_create(
         session_doc["hedge_lifecycle_p1hfg"] = lc
         return {**resolved, "bound": False}
 
+    ws = workspace
+    if ws is None:
+        try:
+            from .hlm_live_real_chart_order_adapter_v1 import resolve_chart_workspace
+
+            ws = resolve_chart_workspace()
+        except Exception:
+            ws = None
     return _apply_partial_tp_bind(
         session_doc=session_doc,
         preview=preview,
         live_line_ref=live_line_ref,
         line=line,
         resolved=resolved,
+        workspace=ws,
     )
 
 

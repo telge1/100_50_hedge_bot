@@ -684,6 +684,13 @@ def process_p1hfg_tick(
             apply_central_state_snapshot_dual_write(session_doc)
         except Exception:
             pass
+        if preview is not None:
+            try:
+                from .hlm_live_real_chart_order_adapter_v1 import demote_filled_hedge_open_chart_binding
+
+                demote_filled_hedge_open_chart_binding(session_doc=session_doc, preview=preview)
+            except Exception:
+                pass
 
     if close_line and executor is not None and preview is not None:
         try:

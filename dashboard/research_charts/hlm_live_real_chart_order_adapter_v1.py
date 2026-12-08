@@ -8,7 +8,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
-from .hlm_hedge_schema_v1 import EXECUTION_STATUS_ACTIVE
+from .hlm_hedge_schema_v1 import EXECUTION_STATUS_ACTIVE, EXECUTION_STATUS_DRAFT, EXECUTION_STATUS_FILLED
 
 # Exit overlay / drag_handler kinds (hlm-exit:<setup>:<kind>)
 KIND_LONG_LIMIT = "long_limit_real"
@@ -216,6 +216,132 @@ def bind_chart_line_to_exchange(
     }
 
 
+def resolve_chart_workspace() -> Any | None:
+    try:
+        from .workspace_session import get_workspace
+
+        return get_workspace()
+    except Exception:
+        return None
+
+
+def sync_automatic_real_chart_binding(
+    *,
+    preview: dict[str, Any] | None,
+    line: dict[str, Any],
+    resolved: dict[str, Any],
+    workspace: Any | None = None,
+    hlm_exit_kind: str | None = None,
+) -> dict[str, Any]:
+    """Promote persisted hline to HLM_REAL ACTIVE after automatic exchange create (partial TP / re-hedge)."""
+    oid = str(resolved.get("order_id") or "")
+    if not oid or not line:
+        return {"ok": False, "skipped": "no_order_or_line"}
+    link = resolved.get("order_link_id")
+    trig = resolved.get("trigger_price")
+    line["exchange_status"] = EXECUTION_STATUS_ACTIVE
+    line["exchange_order_id"] = oid
+    if trig:
+        line["exchange_trigger_price"] = trig
+        line["trigger_price_exchange"] = trig
+        line["trigger_price_raw"] = trig
+    ws = workspace if workspace is not None else resolve_chart_workspace()
+    return _sync_drawing_exchange_binding(
+        ws,
+        line=line,
+        preview=preview or {},
+        order_id=oid,
+        link=str(link) if link else None,
+        trigger=str(trig) if trig is not None else None,
+        hlm_exit_kind=hlm_exit_kind,
+    )
+
+
+def demote_filled_hedge_open_chart_binding(
+    *,
+    session_doc: dict[str, Any] | None,
+    preview: dict[str, Any] | None,
+    workspace: Any | None = None,
+) -> dict[str, Any]:
+    """Filled hedge stop must not remain an active pending chart line."""
+    from .hlm_hedge_lifecycle_v1 import HEDGE_FILLED, HEDGE_PARTIALLY_FILLED
+
+    if not preview:
+        return {"ok": False, "skipped": "no_preview"}
+    hedge_line: dict[str, Any] | None = None
+    sim_id = ""
+    for line in preview.get("action_lines") or []:
+        if str(line.get("hedge_action") or "") == "hedge_open_50":
+            hedge_line = line
+            sim_id = str(line.get("sim_drawing_id") or "")
+            break
+    if hedge_line is None:
+        return {"ok": False, "skipped": "no_hedge_open_line"}
+    lc = dict((session_doc or {}).get("hedge_lifecycle_p1hfg") or {})
+    state = str(lc.get("hedge_state") or "")
+    if state not in (HEDGE_FILLED, HEDGE_PARTIALLY_FILLED) and not hedge_line.get("hedge_fill_demoted"):
+        return {"ok": False, "skipped": "hedge_not_filled", "hedge_state": state}
+    hedge_line["exchange_status"] = EXECUTION_STATUS_FILLED
+    hedge_line["armed"] = False
+    hedge_line["hedge_fill_demoted"] = True
+    ws = workspace if workspace is not None else resolve_chart_workspace()
+    if ws is None or not sim_id:
+        return {"ok": True, "preview_only": True, "drawing_id": sim_id or None}
+    try:
+        d = ws.drawings.get_drawing(sim_id)
+        meta = dict(d.metadata or {})
+        meta["execution_status"] = EXECUTION_STATUS_FILLED
+        meta["exchange_status"] = EXECUTION_STATUS_FILLED
+        meta["armed"] = False
+        for key in ("hlm_exchange_order_id", "hlm_exchange_trigger_price", "hlm_exchange_order_link_id"):
+            meta.pop(key, None)
+        trp = ws._trp
+        updated = trp["dc_replace"](d, metadata=meta)
+        ws.drawings.update_drawing(updated)
+        ws.persist_drawings()
+        return {"ok": True, "drawing_id": sim_id, "execution_status": EXECUTION_STATUS_FILLED}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)[:160], "drawing_id": sim_id}
+
+
+def remove_duplicate_draft_hedge_drawings(
+    workspace: Any | None,
+    *,
+    symbol: str,
+    bound_drawing_id: str,
+    hedge_action: str,
+) -> dict[str, Any]:
+    """Drop extra SIM DRAFT hlines for the same hedge action after REAL bind."""
+    from .hlm_drawing_ownership_v1 import HLM_SIM_OWNER, is_hlm_sim_metadata
+
+    sym = str(symbol or "").upper()
+    bound = str(bound_drawing_id or "").strip()
+    action = str(hedge_action or "").strip()
+    if workspace is None or not bound or not action:
+        return {"ok": False, "skipped": "missing_args"}
+    removed: list[str] = []
+    for drawing in list(workspace.drawings.get_drawings(sym, include_hidden=True)):
+        if drawing.drawing_type != "hline":
+            continue
+        did = str(drawing.drawing_id or "")
+        if not did or did == bound:
+            continue
+        meta = dict(drawing.metadata or {})
+        if str(meta.get("hedge_action") or "") != action:
+            continue
+        status = str(meta.get("exchange_status") or meta.get("execution_status") or EXECUTION_STATUS_DRAFT)
+        if status != EXECUTION_STATUS_DRAFT:
+            continue
+        owner = str(meta.get("owner") or "")
+        if owner != HLM_SIM_OWNER and not is_hlm_sim_metadata(meta):
+            continue
+        workspace.drawings.remove_drawing(did)
+        removed.append(did)
+    if removed:
+        workspace.persist_drawings()
+    return {"ok": True, "removed_drawing_ids": removed}
+
+
 def _sync_drawing_exchange_binding(
     workspace: Any | None,
     *,
@@ -224,6 +350,7 @@ def _sync_drawing_exchange_binding(
     order_id: str,
     link: str | None,
     trigger: str | None,
+    hlm_exit_kind: str | None = None,
 ) -> dict[str, Any]:
     sim_id = str(line.get("sim_drawing_id") or "")
     sym = str(preview.get("symbol") or "").upper()
@@ -244,18 +371,22 @@ def _sync_drawing_exchange_binding(
             drawing_sync = {"ok": True, "skipped": "no_trigger"}
         d = workspace.drawings.get_drawing(sim_id)
         meta = dict(d.metadata or {})
-        meta.update(
-            patch_hlm_overlay_payload(
-                {
-                    "execution_status": EXECUTION_STATUS_ACTIVE,
-                    "armed": True,
-                    "owner": "HLM_REAL",
-                    "hlm_exchange_order_id": order_id,
-                    "hlm_exchange_trigger_price": trigger,
-                    "hlm_exchange_order_link_id": link or None,
-                }
-            )
-        )
+        payload: dict[str, Any] = {
+            "execution_status": EXECUTION_STATUS_ACTIVE,
+            "exchange_status": EXECUTION_STATUS_ACTIVE,
+            "armed": True,
+            "owner": "HLM_REAL",
+            "hlm_exchange_order_id": order_id,
+            "hlm_exchange_trigger_price": trigger,
+            "hlm_exchange_order_link_id": link or None,
+        }
+        if hlm_exit_kind:
+            payload["hlm_exit_kind"] = hlm_exit_kind
+        if line.get("hedge_action"):
+            payload["hedge_action"] = str(line.get("hedge_action"))
+        if line.get("live_line_ref"):
+            payload["live_line_ref"] = str(line.get("live_line_ref"))
+        meta.update(patch_hlm_overlay_payload(payload))
         trp = workspace._trp
         updated = trp["dc_replace"](d, metadata=meta)
         workspace.drawings.update_drawing(updated)

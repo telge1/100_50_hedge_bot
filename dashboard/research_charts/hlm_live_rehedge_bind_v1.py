@@ -5,6 +5,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
+from .hlm_hedge_schema_v1 import EXECUTION_STATUS_ACTIVE
 from .hlm_live_partial_tp_bind_v1 import fetch_open_order_rows
 from .hlm_live_rehedge_gate_v1 import RE_HEDGE_REAL_KIND
 
@@ -20,6 +21,7 @@ def bind_rehedge_after_create(
     executor: Any | None,
     symbol: str,
     open_orders_before: list[dict[str, Any]] | None = None,
+    workspace: Any | None = None,
 ) -> dict[str, Any]:
     sym = symbol.upper()
     before = list(open_orders_before or [])
@@ -61,11 +63,48 @@ def bind_rehedge_after_create(
     if resolved.get("order_link_id"):
         lc["rehedge_order_link_id"] = resolved["order_link_id"]
     session_doc["hedge_lifecycle_p1hfg"] = lc
+    drawing_sync: dict[str, Any] = {"ok": False, "skipped": "no_preview_line"}
+    dup_purge: dict[str, Any] = {"ok": False, "skipped": "no_workspace"}
     if preview and line:
-        line["exchange_order_id"] = oid
-        line["exchange_trigger_price"] = resolved.get("trigger_price")
-        line["trigger_price_exchange"] = resolved.get("trigger_price")
-    return {**resolved, "bound": True, "live_line_ref": live_line_ref}
+        from .hlm_live_real_chart_order_adapter_v1 import (
+            remove_duplicate_draft_hedge_drawings,
+            resolve_chart_workspace,
+            sync_automatic_real_chart_binding,
+        )
+
+        ws = workspace if workspace is not None else resolve_chart_workspace()
+        drawing_sync = sync_automatic_real_chart_binding(
+            preview=preview,
+            line=line,
+            resolved=resolved,
+            workspace=ws,
+            hlm_exit_kind=RE_HEDGE_REAL_KIND,
+        )
+        sim_id = str(line.get("sim_drawing_id") or "")
+        sym_u = str(session_doc.get("symbol") or preview.get("symbol") or symbol or "").upper()
+        dup_purge = remove_duplicate_draft_hedge_drawings(
+            ws,
+            symbol=sym_u,
+            bound_drawing_id=sim_id,
+            hedge_action="re_hedge_50",
+        )
+        line["exchange_status"] = EXECUTION_STATUS_ACTIVE
+        preview["revision"] = int(preview.get("revision") or 0) + 1
+        try:
+            from .hlm_live_store_v1 import resolve_live_preview_dir, save_preview
+
+            sid = str(session_doc.get("live_setup_id") or preview.get("live_setup_id") or "")
+            if sym_u and sid:
+                save_preview(preview, root=resolve_live_preview_dir())
+        except Exception:
+            pass
+    return {
+        **resolved,
+        "bound": True,
+        "live_line_ref": live_line_ref,
+        "drawing_sync": drawing_sync,
+        "duplicate_draft_purge": dup_purge,
+    }
 
 
 def _resolve_new_rehedge_order(
