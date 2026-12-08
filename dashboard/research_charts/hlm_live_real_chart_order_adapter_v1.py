@@ -246,7 +246,7 @@ def sync_automatic_real_chart_binding(
         line["trigger_price_exchange"] = trig
         line["trigger_price_raw"] = trig
     ws = workspace if workspace is not None else resolve_chart_workspace()
-    return _sync_drawing_exchange_binding(
+    out = _sync_drawing_exchange_binding(
         ws,
         line=line,
         preview=preview or {},
@@ -255,6 +255,23 @@ def sync_automatic_real_chart_binding(
         trigger=str(trig) if trig is not None else None,
         hlm_exit_kind=hlm_exit_kind,
     )
+    try:
+        from .hlm_execution_trace_v1 import trace_chart_line_canonical
+
+        trace_chart_line_canonical(
+            decision="automatic_real_chart_binding",
+            drawing_id=str(line.get("sim_drawing_id") or "") or None,
+            order_id=oid,
+            hedge_action=str(line.get("hedge_action") or "") or None,
+            representation="promoted_drawing",
+            binding_ok=bool(out.get("ok")),
+            binding_detail=out if isinstance(out, dict) else None,
+            symbol=str((preview or {}).get("symbol") or ""),
+            live_setup_id=str((preview or {}).get("live_setup_id") or ""),
+        )
+    except Exception:
+        pass
+    return out
 
 
 def demote_filled_hedge_open_chart_binding(
@@ -339,6 +356,18 @@ def remove_duplicate_draft_hedge_drawings(
         removed.append(did)
     if removed:
         workspace.persist_drawings()
+    try:
+        from .hlm_execution_trace_v1 import trace_chart_line_canonical
+
+        trace_chart_line_canonical(
+            decision="duplicate_draft_hedge_purge",
+            drawing_id=bound or None,
+            hedge_action=action,
+            duplicate_suppressed=bool(removed),
+            binding_detail={"removed_drawing_ids": removed},
+        )
+    except Exception:
+        pass
     return {"ok": True, "removed_drawing_ids": removed}
 
 

@@ -291,6 +291,7 @@ def _parse_exit_overlay_id(overlay_id: str) -> tuple[str, str] | None:
         "long_limit_prepared",
         "hedge_open_real",
         "hedge_close_25_real",
+        "re_hedge_real",
     ):
         return None
     return setup, kind

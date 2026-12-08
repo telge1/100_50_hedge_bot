@@ -4506,12 +4506,38 @@ class ResearchWorkspace:
             from .hlm_live_partial_tp_overlay_v1 import append_real_partial_tp_overlay
 
             safe = append_real_partial_tp_overlay(safe, symbol=str(symbol).upper())
+        except Exception:
+            pass
+        try:
             from .hlm_live_close_rest_overlay_v1 import append_real_close_rest_overlay
 
             safe = append_real_close_rest_overlay(safe, symbol=str(symbol).upper())
+        except Exception:
+            pass
+        try:
             from .hlm_live_rehedge_overlay_v1 import append_real_rehedge_overlay
 
             safe = append_real_rehedge_overlay(safe, symbol=str(symbol).upper())
+        except Exception:
+            pass
+        try:
+            from .hlm_hedge_overlay_exclusivity_v1 import filter_canonical_suppressed_drawing_overlays
+            from .hlm_live_real_store_v1 import load_real_session
+            from .hlm_live_store_v1 import live_setup_id_from_hedge, load_preview, resolve_live_preview_dir
+            from .hlm_setup_registry_v1 import setup_id_for_symbol
+
+            sym_u = str(symbol or "").upper()
+            setup = setup_id_for_symbol(sym_u)
+            if setup:
+                sid = live_setup_id_from_hedge(setup)
+                sess_doc = load_real_session(sym_u, sid)
+                preview_doc = load_preview(sym_u, sid, root=resolve_live_preview_dir())
+                safe = filter_canonical_suppressed_drawing_overlays(
+                    safe,
+                    symbol=sym_u,
+                    session=sess_doc,
+                    preview=preview_doc,
+                )
         except Exception:
             pass
         return safe

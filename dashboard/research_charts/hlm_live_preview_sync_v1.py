@@ -32,6 +32,99 @@ def _active_hedge_setup_id(preview: dict[str, Any] | None, *, symbol: str) -> st
     return setup_id_for_symbol(symbol.upper())
 
 
+def _load_real_session_doc_for_preview(preview: dict[str, Any] | None, *, symbol: str) -> dict[str, Any] | None:
+    if not preview:
+        return None
+    sym = str(symbol or preview.get("symbol") or "").upper()
+    sid = str(preview.get("live_setup_id") or "").strip()
+    if not sym or not sid:
+        return None
+    try:
+        from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
+
+        return load_real_session(sym, sid, root=resolve_real_exec_dir())
+    except Exception:
+        return None
+
+
+def merge_confirmed_exchange_metadata_on_action_lines(
+    lines: list[dict[str, Any]],
+    *,
+    preview: dict[str, Any] | None,
+    symbol: str,
+    session_doc: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Preserve REAL order_map bindings when chart-driven preview lines are rebuilt."""
+    from .hlm_hedge_schema_v1 import EXECUTION_STATUS_ACTIVE, EXECUTION_STATUS_FILLED
+
+    sess = session_doc if session_doc is not None else _load_real_session_doc_for_preview(preview, symbol=symbol)
+    omap = dict((sess or {}).get("order_map") or {})
+    lc = dict((sess or {}).get("hedge_lifecycle_p1hfg") or {})
+    existing = {str(r.get("sim_drawing_id") or ""): r for r in (preview or {}).get("action_lines") or [] if isinstance(r, dict)}
+    out: list[dict[str, Any]] = []
+    merged_count = 0
+    for line in lines:
+        row = dict(line)
+        ref = str(row.get("live_line_ref") or "")
+        did = str(row.get("sim_drawing_id") or "")
+        action = str(row.get("hedge_action") or "")
+        mapped = dict(omap.get(ref) or {}) if ref else {}
+        if not mapped.get("order_id") and did:
+            for _r, m in omap.items():
+                if str((m or {}).get("drawing_id") or "") == did and str((m or {}).get("order_id") or ""):
+                    mapped = dict(m)
+                    ref = ref or str(_r)
+                    row["live_line_ref"] = ref
+                    break
+        oid = str(mapped.get("order_id") or "").strip()
+        if oid:
+            row["exchange_status"] = EXECUTION_STATUS_ACTIVE
+            row["exchange_order_id"] = oid
+            trig = mapped.get("confirmed_trigger_price")
+            if trig not in (None, ""):
+                row["exchange_trigger_price"] = str(trig)
+                row["trigger_price_exchange"] = str(trig)
+                row["trigger_price_raw"] = str(trig)
+            merged_count += 1
+        elif action == "hedge_open_50" and (
+            str(lc.get("hedge_state") or "") in ("HEDGE_FILLED", "HEDGE_PARTIALLY_FILLED") or row.get("hedge_fill_demoted")
+        ):
+            row["exchange_status"] = EXECUTION_STATUS_FILLED
+            row["armed"] = False
+            row["hedge_fill_demoted"] = True
+        else:
+            prior = existing.get(did) if did else None
+            if prior and str(prior.get("exchange_order_id") or "") and sess and sess.get("real_session_active"):
+                for key in (
+                    "exchange_status",
+                    "exchange_order_id",
+                    "exchange_trigger_price",
+                    "trigger_price_exchange",
+                    "trigger_price_raw",
+                    "hedge_fill_demoted",
+                    "armed",
+                ):
+                    if prior.get(key) is not None:
+                        row[key] = prior[key]
+                merged_count += 1
+        out.append(row)
+    if merged_count:
+        try:
+            from .hlm_execution_trace_v1 import trace_chart_line_canonical
+
+            trace_chart_line_canonical(
+                decision="preview_action_lines_merge_order_map",
+                representation="session_order_map",
+                binding_ok=True,
+                binding_detail={"merged_lines": merged_count},
+                symbol=str(symbol or "").upper(),
+                live_setup_id=str((preview or {}).get("live_setup_id") or (sess or {}).get("live_setup_id") or "") or None,
+            )
+        except Exception:
+            pass
+    return out
+
+
 def _live_line_ref_for_action(
     existing_preview: dict[str, Any] | None,
     hedge_action: str,
@@ -87,8 +180,58 @@ def build_action_lines_from_chart(
                 "ownership": "HLM_LIVE_PREVIEW",
             }
         )
+    sess_doc = _load_real_session_doc_for_preview(existing_preview, symbol=sym)
+    if sess_doc and sess_doc.get("real_session_active"):
+        from .hlm_hedge_lifecycle_v1 import HEDGE_FILLED, HEDGE_PARTIALLY_FILLED
+        from .hlm_hedge_schema_v1 import EXECUTION_STATUS_FILLED
+        from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
+
+        omap = dict(sess_doc.get("order_map") or {})
+        lc = dict(sess_doc.get("hedge_lifecycle_p1hfg") or {})
+        present_refs = {str(r.get("live_line_ref") or "") for r in out if str(r.get("live_line_ref") or "")}
+        for prior in (existing_preview or {}).get("action_lines") or []:
+            if not isinstance(prior, dict):
+                continue
+            ref = str(prior.get("live_line_ref") or "")
+            action = str(prior.get("hedge_action") or "")
+            if not ref or ref == LIVE_ENTRY_REF or ref in present_refs:
+                continue
+            if not chart_hline_in_preview_action_lines(action):
+                continue
+            mapped = dict(omap.get(ref) or {})
+            oid = str(mapped.get("order_id") or prior.get("exchange_order_id") or "").strip()
+            hedge_filled = action == "hedge_open_50" and (
+                str(lc.get("hedge_state") or "") in (HEDGE_FILLED, HEDGE_PARTIALLY_FILLED)
+                or str(prior.get("exchange_status") or "") == EXECUTION_STATUS_FILLED
+                or prior.get("hedge_fill_demoted")
+            )
+            if not oid and not hedge_filled:
+                continue
+            kept = dict(prior)
+            out.append(kept)
+            present_refs.add(ref)
+            try:
+                from .hlm_execution_trace_v1 import trace_chart_line_canonical
+
+                trace_chart_line_canonical(
+                    decision="preview_preserve_real_line_off_chart",
+                    drawing_id=str(mapped.get("drawing_id") or prior.get("sim_drawing_id") or "") or None,
+                    order_id=oid or None,
+                    hedge_action=action,
+                    representation="preview_action_line",
+                    symbol=sym,
+                    live_setup_id=str((existing_preview or {}).get("live_setup_id") or sess_doc.get("live_setup_id") or "")
+                    or None,
+                )
+            except Exception:
+                pass
     out.sort(key=lambda r: (str(r.get("hedge_action") or ""), str(r.get("sim_drawing_id") or "")))
-    return out
+    return merge_confirmed_exchange_metadata_on_action_lines(
+        out,
+        preview=existing_preview,
+        symbol=sym,
+        session_doc=sess_doc,
+    )
 
 
 def chart_hedge_action_line_count(

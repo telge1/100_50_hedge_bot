@@ -204,6 +204,18 @@ def list_hedge_lines(session: Any, *, symbol: str) -> list[dict[str, Any]]:
             continue
         if not _hedge_line_visible_for_active_setup(meta, active_setup_id=active_setup_id):
             continue
+        try:
+            from .hlm_hedge_overlay_exclusivity_v1 import sim_hline_suppressed_for_canonical_real
+            from .hlm_live_preview_sync_v1 import _load_real_session_doc_for_preview
+            from .hlm_live_store_v1 import live_setup_id_from_hedge, load_preview, resolve_live_preview_dir
+
+            sid = live_setup_id_from_hedge(active_setup_id) if active_setup_id else None
+            preview_doc = load_preview(sym, sid, root=resolve_live_preview_dir()) if sid else None
+            sess_doc = _load_real_session_doc_for_preview(preview_doc, symbol=sym)
+            if sim_hline_suppressed_for_canonical_real(sess_doc, preview_doc, str(drawing.drawing_id or ""), meta):
+                continue
+        except Exception:
+            pass
         rows.append(
             {
                 "drawing_id": drawing.drawing_id,

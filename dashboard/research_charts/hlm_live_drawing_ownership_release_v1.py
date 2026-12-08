@@ -18,6 +18,8 @@ REAL_EXCHANGE_META_KEYS = (
     "hlm_exchange_order_id",
     "hlm_exchange_trigger_price",
     "hlm_exchange_order_link_id",
+    "hlm_exit_kind",
+    "exchange_status",
 )
 
 

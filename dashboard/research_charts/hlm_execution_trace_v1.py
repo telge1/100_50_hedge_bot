@@ -1260,6 +1260,41 @@ def trace_position_authority_decision(
     )
 
 
+def trace_chart_line_canonical(
+    *,
+    decision: str,
+    drawing_id: str | None = None,
+    order_id: str | None = None,
+    hedge_action: str | None = None,
+    representation: str | None = None,
+    duplicate_suppressed: bool | None = None,
+    drag_target: str | None = None,
+    routing: str | None = None,
+    binding_ok: bool | None = None,
+    binding_detail: dict[str, Any] | None = None,
+    symbol: str | None = None,
+    live_setup_id: str | None = None,
+) -> None:
+    payload: dict[str, Any] = {
+        "decision": decision,
+        "drawing_id": drawing_id,
+        "order_id": order_id,
+        "hedge_action": hedge_action,
+        "representation": representation,
+    }
+    if duplicate_suppressed is not None:
+        payload["duplicate_suppressed"] = duplicate_suppressed
+    if drag_target:
+        payload["drag_target"] = drag_target
+    if routing:
+        payload["routing"] = routing
+    if binding_ok is not None:
+        payload["binding_ok"] = binding_ok
+    if binding_detail:
+        payload["binding_detail"] = binding_detail
+    trace_emit(stage="chart", event_type="chart_line_canonical", payload=payload, symbol=symbol, live_setup_id=live_setup_id)
+
+
 def trace_session_persist(
     doc: dict[str, Any],
     *,

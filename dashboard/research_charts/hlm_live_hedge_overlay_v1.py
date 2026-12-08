@@ -17,6 +17,10 @@ def build_real_hedge_open_overlay(
 ) -> dict[str, Any] | None:
     lc = dict(session.get("hedge_lifecycle_p1hfg") or {})
     state = str(lc.get("hedge_state") or "")
+    from .hlm_hedge_lifecycle_v1 import HEDGE_FILLED, HEDGE_PARTIALLY_FILLED
+
+    if state in (HEDGE_FILLED, HEDGE_PARTIALLY_FILLED):
+        return None
     if state not in ("HEDGE_PENDING_TRIGGER", "HEDGE_SUBMITTING", "HEDGE_UNKNOWN"):
         if not lc.get("hedge_order_id"):
             return None
@@ -67,13 +71,26 @@ def build_real_hedge_open_overlay(
     if px <= 0:
         return None
 
-    qty = "200"
-    for line in (preview or {}).get("action_lines") or []:
-        if str(line.get("live_line_ref") or "") == str(live_line_ref):
+    qty: str | None = None
+    cum = lc.get("hedge_cum_filled_qty")
+    if cum not in (None, "", "0"):
+        qty = str(cum)
+    if qty is None:
+        q = mapped.get("partial_tp_qty") or mapped.get("hedge_qty")
+        if q not in (None, ""):
+            qty = str(q)
+    if qty is None and preview:
+        for line in (preview or {}).get("action_lines") or []:
+            if str(line.get("live_line_ref") or "") != str(live_line_ref):
+                continue
             for po in (preview or {}).get("prepared_orders") or []:
                 if po.get("live_line_ref") == live_line_ref:
-                    qty = str((po.get("body") or {}).get("qty") or qty)
+                    body_q = (po.get("body") or {}).get("qty")
+                    if body_q not in (None, ""):
+                        qty = str(body_q)
             break
+    if qty is None:
+        qty = "—"
 
     sid = setup_id.replace("-live", "") if setup_id.endswith("-live") else setup_id
     coin = symbol.upper().replace("USDT", "")
@@ -83,7 +100,7 @@ def build_real_hedge_open_overlay(
             exec_st = str(line.get("exchange_status") or "ACTIVE")
             break
 
-    draggable = exec_st not in ("REPLACING", "CANCELLING", "ERROR")
+    draggable = exec_st not in ("REPLACING", "CANCELLING", "ERROR", "FILLED")
     oid = str(mapped.get("order_id") or lc.get("hedge_order_id") or "")
     label = f"REAL HEDGE STOP | {qty} {coin} @ {trig}"
 

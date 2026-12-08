@@ -3662,6 +3662,10 @@
       win.__HLM_REAL_PARTIAL_TP_LIVE_LINE_REF = window.__HLM_REAL_PARTIAL_TP_LIVE_LINE_REF || null;
       win.__HLM_REAL_PARTIAL_TP_SIM_DRAWING_ID = window.__HLM_REAL_PARTIAL_TP_SIM_DRAWING_ID || null;
       win.__HLM_REAL_PARTIAL_TP_CONFIRMED_TRIGGER = window.__HLM_REAL_PARTIAL_TP_CONFIRMED_TRIGGER || null;
+      win.__HLM_REAL_REHEDGE_ORDER_ID = window.__HLM_REAL_REHEDGE_ORDER_ID || null;
+      win.__HLM_REAL_REHEDGE_LIVE_LINE_REF = window.__HLM_REAL_REHEDGE_LIVE_LINE_REF || null;
+      win.__HLM_REAL_REHEDGE_SIM_DRAWING_ID = window.__HLM_REAL_REHEDGE_SIM_DRAWING_ID || null;
+      win.__HLM_REAL_REHEDGE_CONFIRMED_TRIGGER = window.__HLM_REAL_REHEDGE_CONFIRMED_TRIGGER || null;
     });
   }
 
@@ -3743,6 +3747,64 @@
       drag_handler: "hedge_open_real",
     });
     return { ok: true, coerced: true };
+  }
+
+  function coerceCanonicalRealExitDrag(data) {
+    if (data.type !== "drag") {
+      return { ok: true };
+    }
+    const meta = data.metadata || {};
+    const oid = String(data.overlay_id || "");
+    const action = String(meta.hedge_action || "");
+    const setupId =
+      (window.__HLM_HEDGE_SETUP_ID && String(window.__HLM_HEDGE_SETUP_ID)) ||
+      (window.__researchHlmFocusSetupId && String(window.__researchHlmFocusSetupId())) ||
+      "";
+    if (hasRealPartialTpOrderBound() && action === "hedge_close_25") {
+      const isRealTp =
+        oid.indexOf("hlm-exit:") === 0 &&
+        (meta.hlm_exit_kind === "hedge_close_25_real" || oid.indexOf(":hedge_close_25_real") >= 0);
+      if (isRealTp) return { ok: true };
+      const exitId = realPartialTpExitOverlayId(setupId);
+      if (!exitId) {
+        return { ok: false, error: "partial_tp_drag_missing_setup" };
+      }
+      data.overlay_id = exitId;
+      data.metadata = Object.assign({}, meta, {
+        hlm_exit_kind: "hedge_close_25_real",
+        hedge_action: "hedge_close_25",
+        live_line_ref: window.__HLM_REAL_PARTIAL_TP_LIVE_LINE_REF,
+        order_id: window.__HLM_REAL_PARTIAL_TP_ORDER_ID,
+        drag_handler: "hedge_close_25_real",
+      });
+      return { ok: true, coerced: true, routing: "hedge_close_25_real" };
+    }
+    if (
+      window.__HLM_REAL_SESSION_ACTIVE === true &&
+      window.__HLM_REAL_REHEDGE_ORDER_ID &&
+      window.__HLM_REAL_REHEDGE_LIVE_LINE_REF &&
+      action === "re_hedge_50"
+    ) {
+      const isRealRh =
+        oid.indexOf("hlm-exit:") === 0 &&
+        (meta.hlm_exit_kind === "re_hedge_real" || oid.indexOf(":re_hedge_real") >= 0);
+      if (isRealRh) return { ok: true };
+      const sid = String(setupId || "").replace(/-live$/, "");
+      const exitId = sid ? "hlm-exit:" + sid + ":re_hedge_real" : "";
+      if (!exitId) {
+        return { ok: false, error: "rehedge_drag_missing_setup" };
+      }
+      data.overlay_id = exitId;
+      data.metadata = Object.assign({}, meta, {
+        hlm_exit_kind: "re_hedge_real",
+        hedge_action: "re_hedge_50",
+        live_line_ref: window.__HLM_REAL_REHEDGE_LIVE_LINE_REF,
+        order_id: window.__HLM_REAL_REHEDGE_ORDER_ID,
+        drag_handler: "re_hedge_real",
+      });
+      return { ok: true, coerced: true, routing: "re_hedge_real" };
+    }
+    return coerceRealHedgeDragToExitOverlay(data);
   }
 
   var _hlmLivePreviewDragChainByKey = {};
@@ -10911,7 +10973,7 @@
     data.pane_id = paneId;
     data.timeframe = pane.tf;
     data.symbol = paneSymbol(pane);
-    const hedgeCoerce = coerceRealHedgeDragToExitOverlay(data);
+    const hedgeCoerce = coerceCanonicalRealExitDrag(data);
     if (!hedgeCoerce.ok) {
       setStatus(
         "REAL Hedge Drag gesperrt: " + (hedgeCoerce.error || "binding_mismatch"),
@@ -11013,18 +11075,22 @@
       window.__RESEARCH_HLM_LIVE_PREVIEW_ENABLED === true &&
       window.__HLM_LIVE_PREVIEW_ACTIVE === true &&
       String(data.overlay_id || "").indexOf("hlm-exit:") !== 0;
+  if (
+      livePreviewDrag &&
+      hasRealPartialTpOrderBound() &&
+      String((data.metadata || {}).hedge_action || "") === "hedge_close_25"
+    ) {
+      setStatus(
+        "REAL Partial TP aktiv — orangefarbene REAL PARTIAL TP Linie verwenden.",
+        "error"
+      );
+      await refreshOverlaysVisible(data.symbol || (pane && paneSymbol(pane)));
+      return;
+    }
     if (livePreviewDrag && !hasRealHedgeOrderBound()) {
       const sym = data.symbol || (pane && paneSymbol(pane));
       const dragMeta = data.metadata || {};
       const hedgeAction = String(dragMeta.hedge_action || "");
-      if (hasRealPartialTpOrderBound() && hedgeAction === "hedge_close_25") {
-        setStatus(
-          "REAL Partial TP aktiv — orangefarbene REAL PARTIAL TP Linie verwenden.",
-          "error"
-        );
-        await refreshOverlaysVisible(sym);
-        return;
-      }
       if (paneHasRealHedgeOpenOverlay(pane) && hedgeAction === "hedge_open_50") {
         setStatus(
           "REAL Hedge aktiv — REAL HEDGE STOP Linie verwenden (Order gebunden).",

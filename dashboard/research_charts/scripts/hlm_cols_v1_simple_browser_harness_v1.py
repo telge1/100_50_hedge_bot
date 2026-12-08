@@ -178,6 +178,17 @@ def main() -> None:
     os.environ["HLM_HEDGE_STOP_NATIVE_AMEND"] = os.environ.get("HLM_HEDGE_STOP_NATIVE_AMEND", "1")
     os.environ.setdefault("HLM_FORBID_LIVE_EXCHANGE_WRITES", "1")
     os.environ.setdefault("HLM_TEST_ALLOW_EXCHANGE_MOCK", "1")
+    if os.environ.get("HLM_E2E_CANONICAL_CHART_LINES", "").strip() == "1":
+        os.environ["HLM_LIVE_PREVIEW_ENABLED"] = "1"
+        os.environ["HLM_PARTIAL_TP_NATIVE_AMEND"] = "1"
+        os.environ["HLM_REHEDGE_NATIVE_AMEND"] = "1"
+        os.environ["HLM_REHEDGE_EXECUTION_ENABLED"] = "1"
+        os.environ["HLM_LIVE_USER_REAL_ARMED"] = "1"
+        os.environ["HLM_LIVE_REAL_WRITES"] = "1"
+        os.environ["HLM_FORBID_LIVE_EXCHANGE_WRITES"] = "0"
+        os.environ["HLM_TRADE_COORDINATOR_ENFORCEMENT"] = os.environ.get(
+            "HLM_TRADE_COORDINATOR_ENFORCEMENT", "off"
+        )
     om = _install_cols_fake_exchange()
 
     import research_charts.hlm_manual_sim_lab_v1 as lab_mod
@@ -369,6 +380,50 @@ def main() -> None:
         ws = get_workspace()
         return live_real_chart_assign(ws, body)
 
+    def _coerce_canonical_real_exit_drag_body(raw: dict[str, Any]) -> dict[str, Any]:
+        """Route promoted REAL re-hedge / partial-TP hline drags to native exit amend handlers."""
+        from research_charts.hlm_live_real_chart_order_adapter_v1 import KIND_HEDGE_CLOSE_PARTIAL_TP
+        from research_charts.hlm_live_rehedge_gate_v1 import RE_HEDGE_REAL_KIND
+        from research_charts.hlm_setup_registry_v1 import setup_id_for_symbol
+
+        body = dict(raw)
+        oid = str(body.get("overlay_id") or "")
+        if oid.startswith("hlm-exit:"):
+            return body
+        meta = dict(body.get("metadata") or {})
+        action = str(meta.get("hedge_action") or "")
+        sym = str(body.get("symbol") or "DOGEUSDT").upper()
+        setup = (
+            os.environ.get("HLM_E2E_REGISTRY_SETUP", "").strip()
+            or str(setup_id_for_symbol(sym) or "")
+            or ""
+        ).replace("-live", "")
+        if not setup:
+            return body
+        exit_kind: str | None = None
+        if action == "re_hedge_50" and (
+            str(meta.get("hlm_exit_kind") or "") == RE_HEDGE_REAL_KIND
+            or str(meta.get("hlm_exchange_order_id") or meta.get("exchange_order_id") or "").strip()
+        ):
+            exit_kind = RE_HEDGE_REAL_KIND
+        elif action == "hedge_close_25" and (
+            str(meta.get("hlm_exit_kind") or "") == KIND_HEDGE_CLOSE_PARTIAL_TP
+            or str(meta.get("hlm_exchange_order_id") or meta.get("exchange_order_id") or "").strip()
+        ):
+            exit_kind = KIND_HEDGE_CLOSE_PARTIAL_TP
+        if not exit_kind:
+            return body
+        body["overlay_id"] = f"hlm-exit:{setup}:{exit_kind}"
+        body["metadata"] = {
+            **meta,
+            "hlm_exit_kind": exit_kind,
+            "hedge_action": action,
+            "order_id": meta.get("order_id")
+            or meta.get("hlm_exchange_order_id")
+            or meta.get("exchange_order_id"),
+        }
+        return body
+
     @app.post("/api/research/e2e/parent-handle-drawing-event")
     async def parent_handle_drawing_event(body: dict = Body(default_factory=dict)):
         from fastapi.responses import JSONResponse
@@ -380,10 +435,18 @@ def main() -> None:
         ev_type = str(body.get("type") or "")
         if ev_type in ("drag_move", "drag_start"):
             return {"ok": True, "local_only": True}
+        if ev_type == "drag":
+            body = _coerce_canonical_real_exit_drag_body(body)
         oid = str(body.get("overlay_id") or "")
         meta = body.get("metadata") or {}
         live_flags = body.get("live_preview_flags") or {}
         is_exit = oid.startswith("hlm-exit:")
+        if ev_type == "drag" and is_exit:
+            from research_charts.hlm_exit_service_v1 import handle_exit_chart_event
+
+            out = handle_exit_chart_event(ws, body)
+            drag_handler_results.append(out if isinstance(out, dict) else {"raw": out})
+            return out
         if ev_type == "drag" and not is_exit and live_flags.get("active"):
             sym = str(body.get("symbol") or "DOGEUSDT").upper()
             try:
@@ -429,6 +492,230 @@ def main() -> None:
     @app.post("/api/research/hlm/live/real/hedge/stop/amend")
     async def hedge_stop_amend_route(body: dict = Body(default_factory=dict)):
         return live_real_hedge_stop_amend(body)
+
+    @app.post("/api/research/e2e/seed-canonical-p1hfg-exits")
+    async def seed_canonical_p1hfg(body: dict = Body(default_factory=dict)):
+        """REAL-shaped post-fill session: partial TP overlay + promoted re-hedge drawing."""
+        from fastapi.responses import JSONResponse
+
+        try:
+            return _seed_canonical_p1hfg_impl(body, paths, om)
+        except Exception as exc:
+            return JSONResponse({"ok": False, "error": str(exc)[:240]}, status_code=500)
+
+    def _seed_canonical_p1hfg_impl(body: dict, paths: dict, om: Any) -> dict:
+        from research_charts.hlm_hedge_schema_v1 import EXECUTION_STATUS_ACTIVE, EXECUTION_STATUS_FILLED
+        from research_charts.hlm_live_real_store_v1 import load_real_session, save_real_session
+        from research_charts.hlm_live_real_chart_order_adapter_v1 import (
+            KIND_HEDGE_CLOSE_PARTIAL_TP,
+            sync_automatic_real_chart_binding,
+        )
+        from research_charts.hlm_live_rehedge_gate_v1 import RE_HEDGE_REAL_KIND
+        from research_charts.hlm_live_store_v1 import load_preview, resolve_live_preview_dir, save_preview
+
+        from research_charts.hlm_hedge_service_v1 import assign_hedge_action
+
+        setup = os.environ.get("HLM_E2E_REGISTRY_SETUP", "hlm-dogeusdt-cols-v1-e2e").strip()
+        live_setup_id = f"{setup}-live"
+        ws = get_workspace()
+        tp_did = str(body.get("tp_drawing_id") or "")
+        rh_did = str(body.get("rehedge_drawing_id") or "")
+        ho_did = str(body.get("hedge_open_drawing_id") or "")
+
+        def _place_assign(action: str, price: float, direction: str | None = None) -> str:
+            ws.set_drawing_tool("hline")
+            ws.handle_event(
+                {
+                    "type": "point",
+                    "symbol": "DOGEUSDT",
+                    "price": price,
+                    "timeframe": "5m",
+                }
+            )
+            pick = None
+            for d in ws.drawings.get_drawings("DOGEUSDT", include_hidden=True):
+                if d.drawing_type != "hline":
+                    continue
+                if d.price is not None and abs(float(d.price) - float(price)) < 1e-8:
+                    meta = dict(d.metadata or {})
+                    if not meta.get("hedge_action"):
+                        pick = d
+                        break
+            if pick is None:
+                raise ValueError(f"seed_hline_missing:{action}")
+            did = str(pick.drawing_id)
+            assign_hedge_action(
+                ws,
+                drawing_id=did,
+                hedge_action=action,
+                trigger_direction=direction,
+            )
+            return did
+
+        if not tp_did:
+            tp_did = _place_assign("hedge_close_25", float(body.get("tp_trigger") or 0.04875), "down")
+        if not ho_did:
+            ho_did = _place_assign("hedge_open_50", float(body.get("hedge_open_trigger") or 0.04885), "down")
+        if not rh_did:
+            rh_did = _place_assign("re_hedge_50", float(body.get("rehedge_trigger") or 0.04854), "down")
+        tp_px = str(body.get("tp_trigger") or "0.04875")
+        rh_px = str(body.get("rehedge_trigger") or "0.04854")
+        tp_oid = str(body.get("tp_order_id") or "cols-tp-oid-1")
+        rh_oid = str(body.get("rehedge_order_id") or "cols-rh-oid-1")
+        hedge_oid = str(body.get("hedge_order_id") or "cols-hedge-filled-1")
+        tp_ref = str(body.get("tp_live_line_ref") or "ll-tp-canonical")
+        rh_ref = str(body.get("rehedge_live_line_ref") or "ll-rh-canonical")
+        ho_ref = str(body.get("hedge_open_live_line_ref") or "ll-hedge-canonical")
+        om._open.append(
+            {
+                "orderId": tp_oid,
+                "orderStatus": "Untriggered",
+                "triggerPrice": tp_px,
+                "side": "Buy",
+                "orderType": "Market",
+                "positionIdx": 2,
+                "qty": "125",
+                "reduceOnly": True,
+                "symbol": "DOGEUSDT",
+            }
+        )
+        om._open.append(
+            {
+                "orderId": rh_oid,
+                "orderStatus": "Untriggered",
+                "triggerPrice": rh_px,
+                "side": "Sell",
+                "orderType": "Market",
+                "positionIdx": 2,
+                "qty": "125",
+                "symbol": "DOGEUSDT",
+            }
+        )
+        preview = load_preview("DOGEUSDT", live_setup_id, root=resolve_live_preview_dir()) or {
+            "symbol": "DOGEUSDT",
+            "live_setup_id": live_setup_id,
+            "hedge_setup_id": setup,
+            "action_lines": [],
+            "revision": 1,
+        }
+        lines = list(preview.get("action_lines") or [])
+        by_action = {str(r.get("hedge_action") or ""): r for r in lines if isinstance(r, dict)}
+
+        def _ensure_line(action: str, did: str, ref: str, px: str) -> dict[str, Any]:
+            row = dict(by_action.get(action) or {})
+            row.setdefault("hedge_action", action)
+            row["sim_drawing_id"] = did
+            row["live_line_ref"] = ref
+            row["trigger_direction"] = row.get("trigger_direction") or "down"
+            row["trigger_price_exchange"] = px
+            row["trigger_price_raw"] = px
+            row["ownership"] = "HLM_LIVE_PREVIEW"
+            by_action[action] = row
+            return row
+
+        tp_line = _ensure_line("hedge_close_25", tp_did, tp_ref, tp_px) if tp_did else by_action.get("hedge_close_25")
+        rh_line = _ensure_line("re_hedge_50", rh_did, rh_ref, rh_px) if rh_did else by_action.get("re_hedge_50")
+        ho_line = _ensure_line("hedge_open_50", ho_did, ho_ref, "0.04885") if ho_did else by_action.get("hedge_open_50")
+        preview["action_lines"] = [by_action[k] for k in ("hedge_close_25", "hedge_open_50", "re_hedge_50") if k in by_action]
+        if tp_line and tp_did:
+            sync_automatic_real_chart_binding(
+                preview=preview,
+                line=tp_line,
+                resolved={"order_id": tp_oid, "trigger_price": tp_px, "qty": "125"},
+                workspace=ws,
+                hlm_exit_kind=KIND_HEDGE_CLOSE_PARTIAL_TP,
+            )
+        if rh_line and rh_did:
+            sync_automatic_real_chart_binding(
+                preview=preview,
+                line=rh_line,
+                resolved={"order_id": rh_oid, "trigger_price": rh_px, "qty": "125"},
+                workspace=ws,
+                hlm_exit_kind=RE_HEDGE_REAL_KIND,
+            )
+        if ho_line:
+            ho_line["exchange_status"] = EXECUTION_STATUS_FILLED
+            ho_line["hedge_fill_demoted"] = True
+            ho_line["armed"] = False
+        preview["revision"] = int(preview.get("revision") or 0) + 3
+        save_preview(preview, root=resolve_live_preview_dir())
+        session_doc = {
+            "symbol": "DOGEUSDT",
+            "live_setup_id": live_setup_id,
+            "real_session_active": True,
+            "entry_order_link_generation": 39,
+            "hedge_lifecycle_p1hfg": {
+                "hedge_state": "HEDGE_FILLED",
+                "tp_state": "TP_ACTIVE",
+                "hedge_cum_filled_qty": "250",
+                "tp_submitted_qty": "125",
+                "tp_ack": True,
+                "tp_order_id": tp_oid,
+                "rehedge_state": "REHEDGE_ACTIVE",
+                "rehedge_order_id": rh_oid,
+                "rehedge_submitted_qty": "125",
+                "rehedge_submitted_trigger": rh_px,
+                "hedge_order_id": hedge_oid,
+            },
+            "order_map": {
+                ho_ref: {
+                    "order_id": hedge_oid,
+                    "hedge_action": "hedge_open_50",
+                    "drawing_id": ho_did,
+                    "chart_kind": "hedge_open_real",
+                    "confirmed_trigger_price": "0.04885",
+                },
+                tp_ref: {
+                    "order_id": tp_oid,
+                    "hedge_action": "hedge_close_25",
+                    "drawing_id": tp_did,
+                    "chart_kind": KIND_HEDGE_CLOSE_PARTIAL_TP,
+                    "confirmed_trigger_price": tp_px,
+                    "partial_tp_qty": "125",
+                },
+                rh_ref: {
+                    "order_id": rh_oid,
+                    "hedge_action": "re_hedge_50",
+                    "drawing_id": rh_did,
+                    "chart_kind": RE_HEDGE_REAL_KIND,
+                    "confirmed_trigger_price": rh_px,
+                    "rehedge_qty": "125",
+                },
+            },
+        }
+        if ho_did:
+            d = ws.drawings.get_drawing(ho_did)
+            meta = dict(d.metadata or {})
+            meta["execution_status"] = EXECUTION_STATUS_FILLED
+            meta["exchange_status"] = EXECUTION_STATUS_FILLED
+            meta["armed"] = False
+            updated = ws._trp["dc_replace"](d, metadata=meta)
+            ws.drawings.update_drawing(updated)
+            ws.persist_drawings()
+        save_real_session(session_doc, root=paths["real_exec"])
+        from research_charts.hlm_live_partial_tp_overlay_v1 import build_real_partial_tp_overlay
+
+        reloaded = load_real_session("DOGEUSDT", live_setup_id, root=paths["real_exec"])
+        prev2 = load_preview("DOGEUSDT", live_setup_id, root=resolve_live_preview_dir())
+        tp_ov = build_real_partial_tp_overlay(
+            symbol="DOGEUSDT",
+            setup_id=live_setup_id,
+            session=reloaded or session_doc,
+            preview=prev2 or preview,
+        )
+        ov_test = ws.composed_overlays("DOGEUSDT", "5m", [])
+        return {
+            "ok": True,
+            "live_setup_id": live_setup_id,
+            "tp_order_id": tp_oid,
+            "rehedge_order_id": rh_oid,
+            "preview_revision": preview.get("revision"),
+            "real_session_active": bool((reloaded or {}).get("real_session_active")),
+            "partial_tp_overlay_built": bool(tp_ov),
+            "partial_tp_overlay_id": (tp_ov or {}).get("id"),
+            "preview_action_lines": len((prev2 or preview).get("action_lines") or []),
+            "composed_overlay_ids": [str(o.get("id") or "") for o in ov_test],
+        }
 
     @app.post("/api/research/e2e/seed-hedge-order")
     async def seed_hedge(body: dict = Body(default_factory=dict)):
