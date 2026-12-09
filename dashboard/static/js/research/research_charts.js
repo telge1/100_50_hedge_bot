@@ -3053,6 +3053,22 @@
   function attachBridge(pane) {
     const win = pane.iframe && pane.iframe.contentWindow;
     if (!win) return;
+    const bridgeGeneration = (pane._hlmBridgeGeneration = (pane._hlmBridgeGeneration | 0) + 1);
+    function dispatchHlmPaneDrawingEvent(blob) {
+      const run = handleDrawingEvent(pane.id, blob);
+      if (run && typeof run.catch === "function") {
+        run.catch(function (err) {
+          try {
+            console.error("[research] handleDrawingEvent failed", pane.id, err);
+          } catch (logErr) {
+            /* ignore */
+          }
+        });
+      }
+    }
+    win.__HLM_PANE_BRIDGE_GENERATION = bridgeGeneration;
+    win.__HLM_PANE_BRIDGE_PANE_ID = pane.id;
+    win.__HLM_PANE_DRAWING_DISPATCH = dispatchHlmPaneDrawingEvent;
     win.__HLM_SIM_ENABLED =
       typeof window.__RESEARCH_HLM_SIM_ENABLED === "boolean"
         ? window.__RESEARCH_HLM_SIM_ENABLED
@@ -3131,15 +3147,8 @@
         }
       },
       on_drawing_event: function (blob) {
-        const run = handleDrawingEvent(pane.id, blob);
-        if (run && typeof run.catch === "function") {
-          run.catch(function (err) {
-            try {
-              console.error("[research] handleDrawingEvent failed", pane.id, err);
-            } catch (logErr) {
-              /* ignore */
-            }
-          });
+        if (typeof win.__HLM_PANE_DRAWING_DISPATCH === "function") {
+          return win.__HLM_PANE_DRAWING_DISPATCH(blob);
         }
       },
       on_tool_idle: function () { deactivateToolsLocal(); },

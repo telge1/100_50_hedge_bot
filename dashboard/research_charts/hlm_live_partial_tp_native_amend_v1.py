@@ -8,7 +8,7 @@ from typing import Any
 from .hlm_instrument_precision_v1 import format_trade_price, round_trade_price
 from .hlm_live_hedge_trigger_amend_confirm_v1 import confirm_hedge_conditional_trigger_amend
 from .hlm_live_partial_tp_amend_preflight_v1 import partial_tp_amend_preflight
-from .hlm_live_real_store_v1 import load_real_session, save_real_session
+from .hlm_live_real_store_v1 import load_real_session, mutate_real_session
 
 
 def execute_partial_tp_native_trigger_amend(
@@ -135,18 +135,24 @@ def execute_partial_tp_native_trigger_amend(
                 "confirm": confirm,
             }
 
-        mapped["confirmed_trigger_price"] = confirm.get("trigger_price_exchange") or rounded
-        doc.setdefault("order_map", {})[ref] = mapped
-        line["trigger_price_exchange"] = mapped["confirmed_trigger_price"]
-        lc = dict(doc.get("hedge_lifecycle_p1hfg") or {})
-        lc["tp_order_id"] = oid
-        doc["hedge_lifecycle_p1hfg"] = lc
-        save_real_session(doc, root=sess.exec_root)
+        confirmed_px = confirm.get("trigger_price_exchange") or rounded
+
+        def _apply_confirm(target: dict[str, Any]) -> None:
+            omap = dict(target.get("order_map") or {})
+            mapped_local = dict(omap.get(ref) or {})
+            mapped_local["confirmed_trigger_price"] = confirmed_px
+            omap[ref] = mapped_local
+            target["order_map"] = omap
+            lc = dict(target.get("hedge_lifecycle_p1hfg") or {})
+            lc["tp_order_id"] = oid
+            target["hedge_lifecycle_p1hfg"] = lc
+
+        doc = mutate_real_session(sym, sess.live_setup_id, _apply_confirm, root=sess.exec_root)
+        line["trigger_price_exchange"] = confirmed_px
         sess._order_map = dict(doc.get("order_map") or {})
-        sess._persist()
         return {
             "ok": True,
-            "new_trigger": mapped["confirmed_trigger_price"],
+            "new_trigger": confirmed_px,
             "actual_exchange_writes": writes,
             "adapter": "native_partial_tp_trigger_amend",
             "confirm": confirm,

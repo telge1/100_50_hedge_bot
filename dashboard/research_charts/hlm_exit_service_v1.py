@@ -607,11 +607,12 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
             from decimal import Decimal
 
             from .hlm_entry_drag_audit_v1 import audit_drag_release
-            from .hlm_live_drawing_ref_v1 import resolve_preview_line
+            from .hlm_live_drawing_ref_v1 import drag_request_sim_drawing_id, resolve_preview_line
             from .hlm_live_partial_tp_amend_preflight_v1 import (
                 confirmed_partial_tp_trigger_revert,
                 partial_tp_amend_preflight,
             )
+            from .hlm_live_rehedge_validation_v1 import find_partial_tp_preview_line
             from .hlm_live_real_store_v1 import load_real_session
             from .hlm_live_service_v1 import live_real_partial_tp_amend
             from .hlm_live_store_v1 import live_setup_id_from_hedge, load_preview, resolve_live_preview_dir
@@ -621,66 +622,89 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
             preview = load_preview(sym, sid, root=resolve_live_preview_dir()) or {}
             meta = body.get("metadata") or {}
             live_ref = str(meta.get("live_line_ref") or "")
-            line = resolve_preview_line(preview, live_line_ref=live_ref or None, sim_drawing_id=None)
-            if not live_ref:
-                live_ref = str(line.get("live_line_ref") or "")
-            old_confirmed = confirmed_partial_tp_trigger_revert(doc, line, live_ref)
-            preflight = partial_tp_amend_preflight(
-                symbol=sym,
-                session=doc,
-                line=line,
-                live_line_ref=live_ref,
-                new_trigger_raw=Decimal(str(price)),
-            )
-            if preflight.get("ok"):
-                mapped = (doc.get("order_map") or {}).get(live_ref) or {}
-                tp_out = live_real_partial_tp_amend(
-                    {
-                        "symbol": sym,
-                        "live_setup_id": sid,
-                        "trigger_price": str(price),
-                        "price": str(price),
-                        "live_line_ref": live_ref,
-                        "sim_drawing_id": line.get("sim_drawing_id"),
-                        "order_id": meta.get("order_id") or mapped.get("order_id"),
-                        "overlay_id": oid,
-                        "drag_id": oid,
-                        "client_dispatch_mono_ms": body.get("client_dispatch_mono_ms"),
-                    }
+            sim_id = str(meta.get("drawing_id") or "") or drag_request_sim_drawing_id(body) or None
+            try:
+                line = resolve_preview_line(
+                    preview,
+                    live_line_ref=live_ref or None,
+                    sim_drawing_id=sim_id,
                 )
+            except HlmHedgeValidationError:
+                line = find_partial_tp_preview_line(preview) or {}
+            if not line:
+                tp_out = {"ok": False, "error": "partial_tp_preview_line_not_found"}
+            if not live_ref and line:
+                live_ref = str(line.get("live_line_ref") or "")
+            if tp_out is not None:
+                pass
             else:
-                tp_out = {"ok": False, **(preflight or {})}
-            audit_drag_release(
-                symbol=sym,
-                hedge_setup_id=setup_id,
-                live_setup_id=sid,
-                overlay_id=oid,
-                overlay_role="hedge_close_25_real",
-                handler="live_real_partial_tp_amend",
-                old_confirmed_price=old_confirmed,
-                requested_price=price,
-                preflight=preflight or {},
-                real_entry=tp_out or {},
-                success=bool(tp_out and tp_out.get("ok")),
-                actual_exchange_writes=int((tp_out or {}).get("actual_exchange_writes") or 0),
-                confirmed_exchange_price=(tp_out or {}).get("new_trigger") if tp_out and tp_out.get("ok") else old_confirmed,
-                error=str((tp_out or {}).get("reason") or (tp_out or {}).get("error") or "") or None,
-                timing=(tp_out or {}).get("timing") if isinstance(tp_out, dict) else None,
-            )
-            from .hlm_execution_timing_audit_v1 import append_execution_timing_audit
-
-            append_execution_timing_audit(
-                symbol=sym,
-                live_setup_id=sid,
-                operation="real_partial_tp_amend_drag",
-                extra={
-                    "ok": bool(tp_out and tp_out.get("ok")),
-                    "actual_exchange_writes": int((tp_out or {}).get("actual_exchange_writes") or 0),
-                    "overlay_id": oid,
-                },
-            )
+                old_confirmed = confirmed_partial_tp_trigger_revert(doc, line, live_ref)
+            if tp_out is None:
+                preflight = partial_tp_amend_preflight(
+                    symbol=sym,
+                    session=doc,
+                    line=line,
+                    live_line_ref=live_ref,
+                    new_trigger_raw=Decimal(str(price)),
+                )
+                if preflight.get("ok"):
+                    mapped = (doc.get("order_map") or {}).get(live_ref) or {}
+                    tp_out = live_real_partial_tp_amend(
+                        {
+                            "symbol": sym,
+                            "live_setup_id": sid,
+                            "trigger_price": str(price),
+                            "price": str(price),
+                            "live_line_ref": live_ref,
+                            "sim_drawing_id": line.get("sim_drawing_id"),
+                            "order_id": meta.get("order_id") or mapped.get("order_id"),
+                            "overlay_id": oid,
+                            "drag_id": oid,
+                            "client_dispatch_mono_ms": body.get("client_dispatch_mono_ms"),
+                        }
+                    )
+                else:
+                    tp_out = {"ok": False, **(preflight or {})}
+        except HlmHedgeValidationError as exc:
+            tp_out = {"ok": False, "error": str(exc)}
         except Exception:
             tp_out = {"ok": False, "error": "partial_tp_amend_hook_failed"}
+        if tp_out is not None:
+            try:
+                from .hlm_entry_drag_audit_v1 import audit_drag_release
+                from .hlm_execution_timing_audit_v1 import append_execution_timing_audit
+                from .hlm_live_store_v1 import live_setup_id_from_hedge
+
+                sid = live_setup_id_from_hedge(setup_id)
+                audit_drag_release(
+                    symbol=sym,
+                    hedge_setup_id=setup_id,
+                    live_setup_id=sid,
+                    overlay_id=oid,
+                    overlay_role="hedge_close_25_real",
+                    handler="live_real_partial_tp_amend",
+                    old_confirmed_price=old_confirmed,
+                    requested_price=price,
+                    preflight=preflight or {},
+                    real_entry=tp_out or {},
+                    success=bool(tp_out and tp_out.get("ok")),
+                    actual_exchange_writes=int((tp_out or {}).get("actual_exchange_writes") or 0),
+                    confirmed_exchange_price=(tp_out or {}).get("new_trigger") if tp_out and tp_out.get("ok") else old_confirmed,
+                    error=str((tp_out or {}).get("reason") or (tp_out or {}).get("error") or "") or None,
+                    timing=(tp_out or {}).get("timing") if isinstance(tp_out, dict) else None,
+                )
+                append_execution_timing_audit(
+                    symbol=sym,
+                    live_setup_id=sid,
+                    operation="real_partial_tp_amend_drag",
+                    extra={
+                        "ok": bool(tp_out and tp_out.get("ok")),
+                        "actual_exchange_writes": int((tp_out or {}).get("actual_exchange_writes") or 0),
+                        "overlay_id": oid,
+                    },
+                )
+            except Exception:
+                pass
         snap = _timed_workspace_snapshot(workspace)
         if tp_out is not None:
             snap = {**snap, "real_partial_tp_amend": tp_out}

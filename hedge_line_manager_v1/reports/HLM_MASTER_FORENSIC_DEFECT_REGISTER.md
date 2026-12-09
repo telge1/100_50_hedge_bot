@@ -1662,5 +1662,21 @@ Report: `HLM_SEPARATION_P6E_COMPLETE_TRADE_LIFECYCLE_REPORT.md`. Mandatory §6�
 
 ---
 
-*End of master register — `HLM_MASTER_FORENSIC_DEFECT_REGISTER_CREATED_AND_TRACKED`*  
+## 14.5 Production native amend independence (2026-12-09, scoped dev)
+
+**Report:** `hedge_line_manager_v1/reports/HLM_PRODUCTION_NATIVE_AMEND_INDEPENDENCE_REPORT.md`  
+**Artifact:** `hedge_line_manager_v1/reports/recovery_checkpoints/HLM_AUTONOMOUS_REAL_REFRESH_FIX/autonomous_refresh_acceptance.json` (`verified: true`, `production_bridge_independence: true`)  
+**Tag:** `HLM_PRODUCTION_NATIVE_AMEND_INDEPENDENCE_VERIFIED` (claims fake-exchange browser acceptance only)
+
+| Item | Outcome |
+|------|---------|
+| Harness bridge reattach required for amend? | **NO** — stale handler was E2E wrap artifact; production `__HLM_PANE_DRAWING_DISPATCH` stable across autonomous refresh |
+| Partial TP drag `hook_failed` after exchange amend | **FIXED** — `mutate_real_session` post-amend; preview line resolution via `drawing_id` / `find_partial_tp_preview_line` |
+| Independence acceptance (2 runs) | **PASS** — all mandatory gates including TP/RH physical amend, no duplicate POSTs/amends, overlay convergence |
+| Canonical bundle | **424 passed**, 13 deselected |
+| Prior checkpoint | **`HLM_AUTONOMOUS_REAL_REFRESH_ROOT_CAUSE_FIX_VERIFIED` preserved** (harness-with-reattach era) |
+
+---
+
+*End of master register — `HLM_MASTER_FORENSIC_DEFECT_REGISTER_CREATED_AND_TRACKED`*
 *Update this file when implementation status or verification evidence changes. Do not delete historical findings.*

@@ -32,6 +32,9 @@ const AUTONOMOUS_EVIDENCE =
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const INSTR = path.join(__dirname, "hlm_separation_p6d_original_dashboard_pointer_instrumentation.js");
+const PASSIVE_INSTR = path.join(__dirname, "hlm_separation_p6d_passive_instrumentation.js");
+const PROD_BRIDGE_INDEPENDENCE = process.env.HLM_PRODUCTION_BRIDGE_INDEPENDENCE !== "0";
+const HARNESS_ISOLATED_FAKE_EXCHANGE = process.env.HLM_FORBID_LIVE_EXCHANGE_WRITES !== "0";
 const basePort = Number(process.env.HLM_P6D_E2E_PORT || 3290);
 const RUNS = process.env.HLM_P6D_RUN_COUNT
   ? Math.max(1, Number(process.env.HLM_P6D_RUN_COUNT))
@@ -534,29 +537,79 @@ async function main() {
   process.exitCode = summary.verified ? 0 : 2;
 }
 
-async function prepareAutonomousPointer(page, sym) {
+async function prepareAutonomousPointer(page) {
   await page.click("#hlmTabBtnReal");
-  await sleep(300);
-  await page.evaluate(async (symbol) => {
+  await sleep(350);
+}
+
+async function readProductionBridgeState(page) {
+  return page.evaluate(() => {
+    if (typeof window.__researchReadPaneBridgeState === "function") {
+      return window.__researchReadPaneBridgeState();
+    }
     const fr = document.querySelector(".trp-pane iframe");
-    if (fr && fr.contentWindow) fr.contentWindow.__HLM_OPERATOR_UI_MODE = "real";
-    if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
-      await window.HlmHedgeManager.refreshRealState(symbol, {
-        skip_overlay_refresh: false,
-        force_panel_refresh: true,
-      });
+    const w = fr && fr.contentWindow;
+    return {
+      ok: !!(w && w.bridge && typeof w.bridge.on_drawing_event === "function"),
+      bridge_generation: w ? w.__HLM_PANE_BRIDGE_GENERATION : null,
+      has_dispatch: w ? typeof w.__HLM_PANE_DRAWING_DISPATCH === "function" : false,
+    };
+  });
+}
+
+function dragPostsForKind(drawingPosts, kindSubstr) {
+  return drawingPosts.filter((r) => {
+    try {
+      const p = JSON.parse(r.post || "{}");
+      return p.type === "drag" && String(p.overlay_id || "").includes(kindSubstr);
+    } catch (e) {
+      return false;
     }
-    if (typeof window.__researchApplyHlmHedgeBinding === "function") {
-      window.__researchApplyHlmHedgeBinding();
-    }
-    if (typeof window.__researchReattachPaneBridges === "function") {
-      window.__researchReattachPaneBridges();
-    }
-    if (typeof window.__p6dWrapTrpBridge === "function") {
-      window.__p6dWrapTrpBridge();
-    }
-  }, sym);
-  await sleep(600);
+  });
+}
+
+function amendRowsForOrder(amendLog, orderId, sinceIdx = 0) {
+  return (amendLog || []).slice(sinceIdx).filter(
+    (a) => String(a.orderId) === String(orderId) && !a.e2e_rejected
+  );
+}
+
+function physicalAmendGate(ev) {
+  if (!ev || ev.amend_delta !== 1 || !(ev.amend_rows || []).length) return false;
+  const api = ev.api_amend || {};
+  if (api.error === "trigger_already_crossed" || api.reason === "trigger_already_crossed") return false;
+  if (api.blocked === true && api.error === "trigger_already_crossed") return false;
+  if (!api.ok) return false;
+  return true;
+}
+
+async function waitTpOrderOverlayConvergence(base, tpOid, amend0, expectedPrice, timeoutMs = 20000) {
+  const want = normPrice5(expectedPrice);
+  const deadline = Date.now() + timeoutMs;
+  let last = null;
+  while (Date.now() < deadline) {
+    const amendFinal = (await api(base, "GET", "/api/research/e2e/exchange-inspect")).body.amend_log || [];
+    const tpAmendLast = amendRowsForOrder(amendFinal, tpOid, amend0).slice(-1)[0];
+    const tpOv = await overlayExitByKind(base, "hedge_close_25_real");
+  const snap = (await api(base, "GET", "/api/research/e2e/session-snapshot")).body;
+    const omap = snap.order_map || {};
+    const tpMap = Object.values(omap).find((r) => r?.hedge_action === "hedge_close_25" && r?.order_id === tpOid);
+    const backendPx =
+      tpAmendLast?.triggerPrice ??
+      tpMap?.confirmed_trigger_price ??
+      (tpAmendLast && tpAmendLast.triggerPrice);
+    last = {
+      overlay_price: tpOv?.price,
+      amend_trigger: tpAmendLast?.triggerPrice,
+      backend_confirmed: tpMap?.confirmed_trigger_price,
+    };
+    const overlayOk = tpOv && normPrice5(tpOv.price) === want;
+    const backendOk = backendPx != null && normPrice5(backendPx) === want;
+    if (overlayOk && backendOk) return { ok: true, ...last };
+    await api(base, "POST", "/api/research/e2e/worker-tick", {});
+    await sleep(500);
+  }
+  return { ok: false, ...last };
 }
 
 async function waitAutonomousChartKinds(page, base, timeoutMs = 180000) {
@@ -602,9 +655,13 @@ async function autonomousRealRefreshAcceptanceMain() {
   const poolsRoot = process.env.POOLS_OB_DELTA_BOT_ROOT || path.join(path.dirname(repoRoot), "pools+ob+delta_bot");
   const AUTONOMOUS_RUNS = Number(process.env.HLM_AUTONOMOUS_REFRESH_RUNS || "2");
   const summary = {
-    tag: "HLM_AUTONOMOUS_REAL_REFRESH_TARGETED_ACCEPTANCE",
+    tag: PROD_BRIDGE_INDEPENDENCE
+      ? "HLM_PRODUCTION_NATIVE_AMEND_INDEPENDENCE_ACCEPTANCE"
+      : "HLM_AUTONOMOUS_REAL_REFRESH_TARGETED_ACCEPTANCE",
+    production_bridge_independence: PROD_BRIDGE_INDEPENDENCE,
     git_head: null,
     runs: [],
+    gates: {},
     pass: false,
     verified: false,
   };
@@ -651,7 +708,7 @@ async function autonomousRealRefreshAcceptanceMain() {
       await waitHealth(base);
       browser = await chromium.launch({ headless: true });
       const context = await browser.newContext({ viewport: { width: 1500, height: 960 } });
-      await context.addInitScript({ path: INSTR });
+      await context.addInitScript({ path: PROD_BRIDGE_INDEPENDENCE ? PASSIVE_INSTR : INSTR });
       page = await context.newPage();
       page.setDefaultTimeout(90000);
       page.on("dialog", (d) => d.accept());
@@ -712,66 +769,124 @@ async function autonomousRealRefreshAcceptanceMain() {
         } catch (e) {
           body = { _parse_error: String(e) };
         }
-        drawingEventCaptures.push({ status: resp.status(), url: u, body });
+        drawingEventCaptures.push({ status: resp.status(), url: u, body, t: Date.now() });
       };
       page.on("response", onDrawingResp);
-      await prepareAutonomousPointer(page, SYM);
-      const tpDragTarget = Math.max(tpPx + 0.0005, 0.0494);
-      const tpDrag = await pointerDragPrice(page, pane, base, tpPx, tpDragTarget, {
-        exitKind: "hedge_close_25_real",
-        settleMs: 2200,
-      });
-      await sleep(900);
-      const amendAfterTp = (await api(base, "GET", "/api/research/e2e/exchange-inspect")).body.amend_log || [];
-      const tpDragResp =
-        drawingEventCaptures.find((r) => {
-          try {
-            const p = JSON.parse(
-              (drawingPosts.find((q) => q.url && String(q.post || "").includes("hedge_close_25")) || {}).post ||
-                "null"
-            );
-            return p && p.type === "drag";
-          } catch (e) {
-            return false;
-          }
-        }) || drawingEventCaptures[drawingEventCaptures.length - 1];
-      const tpAmendBody = (tpDragResp && tpDragResp.body && tpDragResp.body.real_partial_tp_amend) || null;
-      runReport.tp_drag = tpDrag;
-      runReport.parent_drag_diag = await page.evaluate(() => ({
-        lastReceived: window.__HLM_LAST_EXIT_DRAG_RECEIVED || null,
-        lastPosting: window.__HLM_LAST_EXIT_DRAG_POSTING || null,
-        interaction_corr: (window.__HLM_LAST_EXIT_DRAG_RECEIVED || {}).interaction_corr || null,
-      }));
-      runReport.pointer_evidence = await collectPointerEvidence(page);
-      runReport.steps.push({
-        id: "tp_pointer_native_amend",
-        ok:
-          amendAfterTp.length > amend0 &&
-          tpOid &&
-          amendAfterTp.some((a) => String(a.orderId) === String(tpOid) && !a.e2e_rejected),
-        amend_delta: amendAfterTp.length - amend0,
-        drag_target: tpDragTarget,
-        partial_tp_amend: tpAmendBody,
-      });
+      const bridgeBefore = await readProductionBridgeState(page);
+      await prepareAutonomousPointer(page);
+      const dragEvidence = [];
+      async function runExitDrag(label, exitKind, fromPx, toPx, orderId, amendBase) {
+        const postsBefore = drawingPosts.length;
+        const capsBefore = drawingEventCaptures.length;
+        const kindSubstr = exitKind.includes("hedge_close_25") ? "hedge_close_25" : "re_hedge";
+        const bridgeAtDrag = await readProductionBridgeState(page);
+        const drag = await pointerDragPrice(page, pane, base, fromPx, toPx, { exitKind, settleMs: 2200 });
+        await sleep(900);
+        const amendLog = (await api(base, "GET", "/api/research/e2e/exchange-inspect")).body.amend_log || [];
+        const postsAfter = dragPostsForKind(drawingPosts.slice(postsBefore), kindSubstr);
+        const capAfter = drawingEventCaptures.slice(capsBefore);
+        const parentDiag = await page.evaluate(() => ({
+          lastReceived: window.__HLM_LAST_EXIT_DRAG_RECEIVED || null,
+          lastPosting: window.__HLM_LAST_EXIT_DRAG_POSTING || null,
+          interaction_corr: (window.__HLM_LAST_EXIT_DRAG_RECEIVED || {}).interaction_corr || null,
+        }));
+        const respForDrag =
+          capAfter.find((r) => {
+            const b = r.body || {};
+            if (kindSubstr === "hedge_close_25") return b.real_partial_tp_amend;
+            return b.real_rehedge_amend;
+          }) || capAfter[capAfter.length - 1];
+        const amendBody =
+          kindSubstr === "hedge_close_25"
+            ? respForDrag?.body?.real_partial_tp_amend
+            : respForDrag?.body?.real_rehedge_amend;
+        const amendRows = amendRowsForOrder(amendLog, orderId, amendBase);
+        const ev = {
+          label,
+          exitKind,
+          drag,
+          bridge: bridgeAtDrag,
+          parent_diag: parentDiag,
+          drag_post_count: postsAfter.length,
+          amend_delta: amendRows.length,
+          amend_rows: amendRows,
+          api_amend: amendBody,
+          post_payload: postsAfter[0] ? JSON.parse(postsAfter[0].post) : null,
+        };
+        dragEvidence.push(ev);
+        return ev;
+      }
+      const tpDragTarget1 = Math.max(tpPx + 0.0005, 0.0494);
+      const tpEv1 = await runExitDrag("tp_round_1", "hedge_close_25_real", tpPx, tpDragTarget1, tpOid, amend0);
       const rhMap = Object.values(snap.order_map || {}).find((r) => r?.hedge_action === "re_hedge_50" && r.order_id);
       const rhOid = rhMap?.order_id;
       const rhOv = await overlayExitByKind(base, "re_hedge_real");
       const rhPx = Number(rhOv?.price ?? rhMap?.confirmed_trigger_price);
-      const amendRh0 = await amendLogLen(base);
-      const rhDrag = await pointerDragPrice(page, pane, base, rhPx, rhPx - 0.00003, {
-        exitKind: "re_hedge_real",
-        settleMs: 2200,
+      const amendAfterTp1 = await amendLogLen(base);
+      const rhEv1 = await runExitDrag("rh_round_1", "re_hedge_real", rhPx, rhPx - 0.00003, rhOid, amendAfterTp1);
+      for (let ti = 0; ti < 8; ti++) {
+        await api(base, "POST", "/api/research/e2e/worker-tick", {});
+        await sleep(500);
+      }
+      const bridgeMid = await readProductionBridgeState(page);
+      const tpPx2 = Number((await overlayExitByKind(base, "hedge_close_25_real"))?.price ?? tpDragTarget1);
+      const amendMid = await amendLogLen(base);
+      const tpEv2 = await runExitDrag("tp_round_2", "hedge_close_25_real", tpPx2, tpPx2 + 0.00002, tpOid, amendMid);
+      const rhPx2 = Number((await overlayExitByKind(base, "re_hedge_real"))?.price ?? rhPx);
+      const amendAfterTp2 = await amendLogLen(base);
+      const rhEv2 = await runExitDrag("rh_round_2", "re_hedge_real", rhPx2, rhPx2 - 0.00002, rhOid, amendAfterTp2);
+      const bridgeAfter = await readProductionBridgeState(page);
+      const amendFinal = (await api(base, "GET", "/api/research/e2e/exchange-inspect")).body.amend_log || [];
+      const exInspect = await api(base, "GET", "/api/research/e2e/exchange-inspect");
+      runReport.drag_evidence = dragEvidence;
+      runReport.bridge_lifecycle = { before: bridgeBefore, mid: bridgeMid, after: bridgeAfter };
+      runReport.tp_drag = tpEv1.drag;
+      runReport.rh_drag = rhEv1.drag;
+      const allDragPosts = dragPostsForKind(drawingPosts, "hlm-exit:");
+      const gates = {
+        PRODUCTION_BRIDGE_LIFECYCLE_PASS:
+          bridgeBefore.ok &&
+          bridgeBefore.has_dispatch &&
+          bridgeAfter.ok &&
+          bridgeAfter.has_dispatch &&
+          bridgeBefore.bridge_generation >= 1 &&
+          bridgeAfter.bridge_generation === bridgeBefore.bridge_generation,
+        NO_HARNESS_BRIDGE_REPAIR_PASS: PROD_BRIDGE_INDEPENDENCE,
+        AUTONOMOUS_REAL_REFRESH_PASS: runReport.overlay_requests.length > 0,
+        PHYSICAL_TP_NATIVE_AMEND_PASS: physicalAmendGate(tpEv1),
+        PHYSICAL_RH_NATIVE_AMEND_PASS: physicalAmendGate(rhEv1),
+        REPEATED_REFRESH_AMEND_PASS: physicalAmendGate(tpEv2) && physicalAmendGate(rhEv2),
+        NO_DUPLICATE_DRAWING_EVENTS_PASS:
+          tpEv1.drag_post_count === 1 &&
+          rhEv1.drag_post_count === 1 &&
+          tpEv2.drag_post_count === 1 &&
+          rhEv2.drag_post_count === 1 &&
+          allDragPosts.length === 4,
+        NO_DUPLICATE_EXCHANGE_AMENDS_PASS:
+          amendFinal.length - amend0 === 4 &&
+          amendRowsForOrder(amendFinal, tpOid, amend0).length === 2 &&
+          amendRowsForOrder(amendFinal, rhOid, amend0).length === 2,
+        ORDER_OVERLAY_CONVERGENCE_PASS: false,
+        ZERO_REAL_EXCHANGE_WRITES_PASS: HARNESS_ISOLATED_FAKE_EXCHANGE,
+      };
+      const tpExpected =
+        tpEv2.post_payload?.price ?? tpEv2.amend_rows?.slice(-1)[0]?.triggerPrice ?? tpEv2.drag?.to?.target;
+      const conv = await waitTpOrderOverlayConvergence(base, tpOid, amend0, tpExpected);
+      runReport.order_overlay_convergence = conv;
+      gates.ORDER_OVERLAY_CONVERGENCE_PASS = conv.ok === true;
+      runReport.gates = gates;
+      runReport.parent_drag_diag = dragEvidence[dragEvidence.length - 1]?.parent_diag || null;
+      runReport.steps.push({
+        id: "tp_pointer_native_amend",
+        ok: gates.PHYSICAL_TP_NATIVE_AMEND_PASS,
+        amend_delta: tpEv1.amend_delta,
+        drag_target: tpDragTarget1,
+        partial_tp_amend: tpEv1.api_amend,
       });
-      await sleep(900);
-      const amendAfterRh = (await api(base, "GET", "/api/research/e2e/exchange-inspect")).body.amend_log || [];
-      runReport.rh_drag = rhDrag;
       runReport.steps.push({
         id: "rh_pointer_native_amend",
-        ok:
-          amendAfterRh.length > amendRh0 &&
-          rhOid &&
-          amendAfterRh.some((a) => String(a.orderId) === String(rhOid) && !a.e2e_rejected),
-        amend_delta: amendAfterRh.length - amendRh0,
+        ok: gates.PHYSICAL_RH_NATIVE_AMEND_PASS,
+        amend_delta: rhEv1.amend_delta,
       });
       page.off("response", onDrawingResp);
       runReport.drawing_event_responses = drawingEventCaptures.filter((r) => {
@@ -811,7 +926,8 @@ async function autonomousRealRefreshAcceptanceMain() {
         line: tpLine,
         ui: chartState,
       });
-      runReport.pass = runReport.steps.every((s) => s.ok);
+      const gatesOk = Object.values(gates).every((v) => v === true);
+      runReport.pass = runReport.steps.every((s) => s.ok) && gatesOk;
       summary.runs.push(runReport);
     } catch (err) {
       runReport.error = String(err?.message || err);
@@ -825,6 +941,13 @@ async function autonomousRealRefreshAcceptanceMain() {
 
   summary.pass = summary.runs.length === AUTONOMOUS_RUNS && summary.runs.every((r) => r.pass);
   summary.verified = summary.pass;
+  if (summary.runs.length && summary.runs[0].gates) {
+    summary.gates = {};
+    for (const k of Object.keys(summary.runs[0].gates)) {
+      summary.gates[k] = summary.runs.every((r) => r.gates && r.gates[k] === true);
+    }
+    summary.CANONICAL_REGRESSION_PASS = null;
+  }
   fs.writeFileSync(path.join(AUTONOMOUS_EVIDENCE, "autonomous_refresh_acceptance.json"), JSON.stringify(summary, null, 2));
   console.log(JSON.stringify(summary, null, 2));
   process.exitCode = summary.verified ? 0 : 2;

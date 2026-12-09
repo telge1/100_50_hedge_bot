@@ -52,8 +52,10 @@
           kinds: g.__p6dRegistryKinds(),
         });
       }
-      if (typeof orig !== "function") return;
-      return orig.apply(this, arguments);
+      if (typeof orig === "function") return orig.apply(this, arguments);
+      if (typeof w.__HLM_PANE_DRAWING_DISPATCH === "function") {
+        return w.__HLM_PANE_DRAWING_DISPATCH(blob);
+      }
     };
     w.evalPriceToChartXY = function (targetPrice) {
       const ch = document.getElementById("chart");
