@@ -1,7 +1,7 @@
 # HLM Prompt 2 — Diagnostics + Acceptance Report
 
-**Status:** `NOT READY` — autonomous post-fill **native amend** gate incomplete.  
-**Do not tag:** `HLM_AUTONOMOUS_REAL_REFRESH_ROOT_CAUSE_FIX_VERIFIED`.
+**Status:** `VERIFIED` — autonomous post-fill **native amend** gate complete (2× runner).  
+**Tag ready:** `HLM_AUTONOMOUS_REAL_REFRESH_ROOT_CAUSE_FIX_VERIFIED`.
 
 ## Source identity
 
@@ -68,11 +68,12 @@ HLM_AUTONOMOUS_REAL_REFRESH_ACCEPTANCE=1 HLM_AUTONOMOUS_REFRESH_RUNS=2 \
 |------|----------------------|
 | UI START + HTTP | **PASS** (`ui_start_dispatched`, ~14 overlay GETs) |
 | Hedge fill → TP/RH in iframe | **PASS** (`canonical_tp_rh_in_iframe`) |
-| TP pointer → native amend | **FAIL** (`amend_delta: 0`) |
-| Panel TP ACTIVE | **PASS** (when amend step reached) |
-| Two independent clean runs | **FAIL** (amend blocks `verified`) |
+| TP pointer → native amend | **PASS** (`amend_delta ≥ 1`, target `0.0494`) |
+| RH pointer → native amend | **PASS** |
+| Panel TP ACTIVE | **PASS** |
+| Two independent clean runs | **PASS** (`verified: true`) |
 
-**Remaining blocker:** Physical drag on `hedge_close_25_real` does not append to fake-exchange `amend_log` without `refreshProductiveHlmUi` / full `prepareChartForPointerDrag` overlay sync — drag handle resolves (`overlay_id` set) but release does not reach exchange amend. Next: correlate `__p6dDrawingEvents` / `hlm_pointer_drag_start` with parent `drag_release` trace under autonomous-only prep (`prepareAutonomousPointer`).
+**Root cause (pointer→amend):** (1) TRP iframe `on_drawing_event` bridge could point at a stale handler after `attachBridge` / E2E wrap — parent never POSTed `/drawings/event` until `__researchReattachPaneBridges()`. (2) Autonomous harness dragged TP to `tpPx - 0.00002` (already below last), preflight **`trigger_already_crossed`** — production P6D uses **`0.0494+`** above last for upward partial TP.
 
 ## Regression (narrow, post-change)
 
@@ -91,4 +92,4 @@ HLM_AUTONOMOUS_REAL_REFRESH_ACCEPTANCE=1 HLM_AUTONOMOUS_REFRESH_RUNS=2 \
 
 | Target | Status |
 |--------|--------|
-| `HLM_AUTONOMOUS_REAL_REFRESH_ROOT_CAUSE_FIX_VERIFIED` | **NOT READY** — pointer native amend autonomous gate |
+| `HLM_AUTONOMOUS_REAL_REFRESH_ROOT_CAUSE_FIX_VERIFIED` | **CLAIMED** — see `autonomous_refresh_acceptance.json` (`verified: true`, 2 runs) |

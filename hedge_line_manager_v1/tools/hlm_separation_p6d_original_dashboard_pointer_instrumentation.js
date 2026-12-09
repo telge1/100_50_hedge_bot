@@ -29,8 +29,10 @@
   g.__p6dWrapTrpBridge = function () {
     const fr = trpIframe();
     const w = fr && fr.contentWindow;
-    if (!w || !w.bridge || w.__p6dBridgeWrapped) return false;
+    if (!w || !w.bridge || typeof w.bridge.on_drawing_event !== "function") return false;
+    if (w.__p6dBridgeWrapped && w.__p6dWrappedBridgeRef === w.bridge) return true;
     w.__p6dBridgeWrapped = true;
+    w.__p6dWrappedBridgeRef = w.bridge;
     const orig = w.bridge.on_drawing_event;
     w.bridge.on_drawing_event = function (blob) {
       let data;
@@ -50,6 +52,7 @@
           kinds: g.__p6dRegistryKinds(),
         });
       }
+      if (typeof orig !== "function") return;
       return orig.apply(this, arguments);
     };
     w.evalPriceToChartXY = function (targetPrice) {

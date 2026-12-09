@@ -1625,8 +1625,9 @@ Report: `HLM_SEPARATION_P6E_COMPLETE_TRADE_LIFECYCLE_REPORT.md`. Mandatory §6�
 |------|---------|
 | START 90s timeout | **A** — harness missing `dialog.accept`; production START path healthy with diagnostics |
 | Autonomous overlay refresh | **PARTIAL PASS** — UI START, overlay GETs, TP/RH in iframe without `skipClientRealStatePump` |
-| TP native amend (autonomous) | **FAIL** — `amend_delta: 0` with `prepareAutonomousPointer` only |
-| `HLM_AUTONOMOUS_REAL_REFRESH_ROOT_CAUSE_FIX_VERIFIED` | **NOT READY** |
+| TP native amend (autonomous) | **VERIFIED** — bridge reattach + P6D-equivalent drag target (`0.0494`); 2× `autonomous_refresh_acceptance.json` |
+| RH native amend (autonomous) | **VERIFIED** — same runner |
+| `HLM_AUTONOMOUS_REAL_REFRESH_ROOT_CAUSE_FIX_VERIFIED` | **CLAIMED** (no deploy) |
 
 ---
 

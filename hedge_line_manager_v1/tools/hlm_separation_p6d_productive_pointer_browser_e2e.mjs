@@ -538,7 +538,6 @@ async function prepareAutonomousPointer(page, sym) {
   await page.click("#hlmTabBtnReal");
   await sleep(300);
   await page.evaluate(async (symbol) => {
-    if (typeof window.__p6dWrapTrpBridge === "function") window.__p6dWrapTrpBridge();
     const fr = document.querySelector(".trp-pane iframe");
     if (fr && fr.contentWindow) fr.contentWindow.__HLM_OPERATOR_UI_MODE = "real";
     if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
@@ -549,6 +548,12 @@ async function prepareAutonomousPointer(page, sym) {
     }
     if (typeof window.__researchApplyHlmHedgeBinding === "function") {
       window.__researchApplyHlmHedgeBinding();
+    }
+    if (typeof window.__researchReattachPaneBridges === "function") {
+      window.__researchReattachPaneBridges();
+    }
+    if (typeof window.__p6dWrapTrpBridge === "function") {
+      window.__p6dWrapTrpBridge();
     }
   }, sym);
   await sleep(600);
@@ -650,6 +655,12 @@ async function autonomousRealRefreshAcceptanceMain() {
       page = await context.newPage();
       page.setDefaultTimeout(90000);
       page.on("dialog", (d) => d.accept());
+      const drawingPosts = [];
+      page.on("request", (req) => {
+        if (req.method() === "POST" && req.url().includes("/api/research/drawings/event")) {
+          drawingPosts.push({ url: req.url(), post: req.postData() });
+        }
+      });
       page.on("request", (req) => {
         if (req.url().includes("/api/research/overlays")) {
           runReport.overlay_requests.push({ url: req.url(), t: Date.now() });
@@ -691,19 +702,103 @@ async function autonomousRealRefreshAcceptanceMain() {
       const tpOv = await overlayExitByKind(base, "hedge_close_25_real");
       const amend0 = await amendLogLen(base);
       const tpPx = Number(tpOv?.price ?? TP_CONFIRMED);
+      const drawingEventCaptures = [];
+      const onDrawingResp = async (resp) => {
+        const u = resp.url();
+        if (!u.includes("/api/research/drawings/event")) return;
+        let body = null;
+        try {
+          body = await resp.json();
+        } catch (e) {
+          body = { _parse_error: String(e) };
+        }
+        drawingEventCaptures.push({ status: resp.status(), url: u, body });
+      };
+      page.on("response", onDrawingResp);
       await prepareAutonomousPointer(page, SYM);
-      const tpDrag = await pointerDragPrice(page, pane, base, tpPx, tpPx - 0.00002, {
+      const tpDragTarget = Math.max(tpPx + 0.0005, 0.0494);
+      const tpDrag = await pointerDragPrice(page, pane, base, tpPx, tpDragTarget, {
         exitKind: "hedge_close_25_real",
         settleMs: 2200,
       });
-      runReport.tp_drag = tpDrag;
       await sleep(900);
-      const amend1 = (await api(base, "GET", "/api/research/e2e/exchange-inspect")).body.amend_log || [];
+      const amendAfterTp = (await api(base, "GET", "/api/research/e2e/exchange-inspect")).body.amend_log || [];
+      const tpDragResp =
+        drawingEventCaptures.find((r) => {
+          try {
+            const p = JSON.parse(
+              (drawingPosts.find((q) => q.url && String(q.post || "").includes("hedge_close_25")) || {}).post ||
+                "null"
+            );
+            return p && p.type === "drag";
+          } catch (e) {
+            return false;
+          }
+        }) || drawingEventCaptures[drawingEventCaptures.length - 1];
+      const tpAmendBody = (tpDragResp && tpDragResp.body && tpDragResp.body.real_partial_tp_amend) || null;
+      runReport.tp_drag = tpDrag;
+      runReport.parent_drag_diag = await page.evaluate(() => ({
+        lastReceived: window.__HLM_LAST_EXIT_DRAG_RECEIVED || null,
+        lastPosting: window.__HLM_LAST_EXIT_DRAG_POSTING || null,
+        interaction_corr: (window.__HLM_LAST_EXIT_DRAG_RECEIVED || {}).interaction_corr || null,
+      }));
+      runReport.pointer_evidence = await collectPointerEvidence(page);
       runReport.steps.push({
         id: "tp_pointer_native_amend",
-        ok: amend1.length > amend0 && tpOid && amend1.some((a) => String(a.orderId) === String(tpOid)),
-        amend_delta: amend1.length - amend0,
+        ok:
+          amendAfterTp.length > amend0 &&
+          tpOid &&
+          amendAfterTp.some((a) => String(a.orderId) === String(tpOid) && !a.e2e_rejected),
+        amend_delta: amendAfterTp.length - amend0,
+        drag_target: tpDragTarget,
+        partial_tp_amend: tpAmendBody,
       });
+      const rhMap = Object.values(snap.order_map || {}).find((r) => r?.hedge_action === "re_hedge_50" && r.order_id);
+      const rhOid = rhMap?.order_id;
+      const rhOv = await overlayExitByKind(base, "re_hedge_real");
+      const rhPx = Number(rhOv?.price ?? rhMap?.confirmed_trigger_price);
+      const amendRh0 = await amendLogLen(base);
+      const rhDrag = await pointerDragPrice(page, pane, base, rhPx, rhPx - 0.00003, {
+        exitKind: "re_hedge_real",
+        settleMs: 2200,
+      });
+      await sleep(900);
+      const amendAfterRh = (await api(base, "GET", "/api/research/e2e/exchange-inspect")).body.amend_log || [];
+      runReport.rh_drag = rhDrag;
+      runReport.steps.push({
+        id: "rh_pointer_native_amend",
+        ok:
+          amendAfterRh.length > amendRh0 &&
+          rhOid &&
+          amendAfterRh.some((a) => String(a.orderId) === String(rhOid) && !a.e2e_rejected),
+        amend_delta: amendAfterRh.length - amendRh0,
+      });
+      page.off("response", onDrawingResp);
+      runReport.drawing_event_responses = drawingEventCaptures.filter((r) => {
+        const b = r.body || {};
+        return (
+          b.real_partial_tp_amend ||
+          b.real_rehedge_amend ||
+          b.real_hedge_stop_amend ||
+          (b.type === "drag" && String(b.overlay_id || "").includes("hlm-exit:"))
+        );
+      });
+      runReport.drawing_event_requests = drawingPosts.filter((r) => {
+        try {
+          const p = JSON.parse(r.post || "{}");
+          return p.type === "drag" && String(p.overlay_id || "").includes("hlm-exit:");
+        } catch (e) {
+          return false;
+        }
+      });
+      try {
+        const tr = await api(base, "GET", `/api/research/hlm/execution-trace/query?symbol=${SYM}&limit=120`);
+        runReport.trace_events = (tr.body.events || tr.body.rows || []).filter((e) =>
+          /pointer|drag|amend|partial_tp|rehedge/i.test(JSON.stringify(e))
+        );
+      } catch (trErr) {
+        runReport.trace_query_error = String(trErr?.message || trErr);
+      }
       const st = await api(base, "GET", `/api/research/hlm/status?symbol=${SYM}`);
       const tpLine = (st.body.lines || []).find((r) => r.hedge_action === "hedge_close_25");
       runReport.steps.push({

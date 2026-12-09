@@ -3130,7 +3130,18 @@
           PD1ExactOriginResearch.scheduleViewport(pane, from, to);
         }
       },
-      on_drawing_event: function (blob) { handleDrawingEvent(pane.id, blob); },
+      on_drawing_event: function (blob) {
+        const run = handleDrawingEvent(pane.id, blob);
+        if (run && typeof run.catch === "function") {
+          run.catch(function (err) {
+            try {
+              console.error("[research] handleDrawingEvent failed", pane.id, err);
+            } catch (logErr) {
+              /* ignore */
+            }
+          });
+        }
+      },
       on_tool_idle: function () { deactivateToolsLocal(); },
       on_chart_key: function (key) { handleChartKey(key); },
       on_price_alert_create: function (priceStr) {
@@ -3747,7 +3758,15 @@
     syncHlmHedgeBindingToPanes();
   }
 
+  function researchReattachPaneBridges() {
+    visibleIds().forEach(function (pid) {
+      const pane = state.panes[pid];
+      if (pane) attachBridge(pane);
+    });
+  }
+
   window.__researchApplyHlmHedgeBinding = researchApplyHlmHedgeBinding;
+  window.__researchReattachPaneBridges = researchReattachPaneBridges;
 
   function researchPreparedEntryLimitPrice(sym) {
     const panes = panesForSymbol(sym);
@@ -11004,6 +11023,20 @@
   async function handleDrawingEvent(paneId, blob) {
     let data = {};
     try { data = typeof blob === "string" ? JSON.parse(blob) : blob || {}; } catch (e) { return; }
+    if (
+      data.type === "drag" &&
+      String(data.overlay_id || "").indexOf("hlm-exit:") === 0 &&
+      (data.metadata || {}).hlm_exit_kind
+    ) {
+      window.__HLM_LAST_EXIT_DRAG_RECEIVED = {
+        pane_id: paneId,
+        overlay_id: data.overlay_id,
+        hlm_exit_kind: (data.metadata || {}).hlm_exit_kind,
+        price: data.price,
+        client_ms: Date.now(),
+        interaction_corr: "hlm-drag:" + String(data.overlay_id || "") + ":" + Date.now(),
+      };
+    }
     if (data.type === "cancel_preview") {
       return;
     }
@@ -11376,6 +11409,12 @@
           symbol: data.symbol,
         }
       : null;
+    if (isHlmExitDrag && window.__HLM_LAST_EXIT_DRAG_RECEIVED) {
+      window.__HLM_LAST_EXIT_DRAG_POSTING = Object.assign({}, window.__HLM_LAST_EXIT_DRAG_RECEIVED, {
+        posting_ms: Date.now(),
+        api_payload: hlmExitDragApiPayload,
+      });
+    }
     const wsBody = await sendJson("/api/research/drawings/event", "POST", data);
     const wsBodyExitBranch =
       wsBody &&
