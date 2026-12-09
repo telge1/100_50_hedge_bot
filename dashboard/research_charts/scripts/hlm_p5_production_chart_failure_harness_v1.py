@@ -189,7 +189,10 @@ def _enrich_session_for_coordinator_after_long_fill(
     }
     lc = dict(out.get("hedge_lifecycle_p1hfg") or {})
     lc.setdefault("schema", "p1hfg_v1")
-    lc.setdefault("hedge_state", "HEDGE_PREPARED")
+    if str(lc.get("hedge_state") or "") in ("", "HEDGE_TRIGGER_ALREADY_CROSSED", None):
+        lc["hedge_state"] = "HEDGE_PREPARED"
+    else:
+        lc.setdefault("hedge_state", "HEDGE_PREPARED")
     lc.setdefault("hedge_target_qty", "250")
     lc["blockers"] = [
         b
@@ -198,8 +201,166 @@ def _enrich_session_for_coordinator_after_long_fill(
         not in (
             "coordinator_action_not_allowed",
             "positions_snapshot_invalid",
+            "HEDGE_TRIGGER_ALREADY_CROSSED",
         )
     ]
+    out["hedge_lifecycle_p1hfg"] = lc
+    return out
+
+
+def _reload_real_session(exec_root: Path, sid: str) -> dict[str, Any]:
+    from research_charts.hlm_live_real_store_v1 import load_real_session
+
+    return load_real_session(SYMBOL, sid, root=exec_root) or {}
+
+
+def _save_real_session_doc(sess: dict[str, Any], exec_root: Path, sid: str) -> dict[str, Any]:
+    from research_charts.hlm_live_real_store_v1 import HlmSessionRevisionStaleError, load_real_session, save_real_session
+
+    pending = dict(sess)
+    for _ in range(4):
+        try:
+            on_disk = load_real_session(SYMBOL, sid, root=exec_root) or {}
+            merged = dict(on_disk)
+            for key, val in pending.items():
+                if key == "state_revision":
+                    continue
+                merged[key] = val
+            save_real_session(merged, root=exec_root)
+            return merged
+        except HlmSessionRevisionStaleError:
+            continue
+    save_real_session(pending, root=exec_root)
+    return pending
+
+
+def _run_productive_rehedge_coordination(
+    *,
+    sess: dict[str, Any],
+    executor: Any,
+    om: P5IncidentFakeOM,
+    live_sid: str,
+    preview_root: Path,
+) -> dict[str, Any]:
+    from research_charts.hlm_live_rehedge_coordination_v1 import process_rehedge_coordination_tick_v1
+    from research_charts.hlm_live_store_v1 import load_preview, resolve_live_preview_dir
+
+    preview = load_preview(SYMBOL, live_sid, root=resolve_live_preview_dir()) or {}
+    open_orders = om.fetch_open_orders(SYMBOL)
+    base = live_sid.replace("-live", "")
+    acc = SimpleNamespace(
+        long_qty=Decimal(om._long_qty or "0"),
+        short_qty=Decimal(om._short_qty or "0"),
+        short_avg=Decimal("0.04922"),
+    )
+    return process_rehedge_coordination_tick_v1(
+        symbol=SYMBOL,
+        live_setup_id=live_sid,
+        session_doc=sess,
+        preview=preview,
+        accounting=acc,
+        executor=executor,
+        open_orders=open_orders,
+        submit_qty_amend_fn=lambda body: executor.submit_hedge_conditional_qty_amend(
+            symbol=SYMBOL,
+            order_id=str(body.get("order_id") or ""),
+            qty=str(body.get("qty") or ""),
+            order_link_id=body.get("order_link_id"),
+            open_orders=open_orders,
+        ),
+        cancel_close_rest_fn=lambda row: executor.cancel_setup_order(
+            symbol=SYMBOL,
+            setup_id=base,
+            order_id=str(row.get("order_id") or ""),
+            order_link_id=row.get("order_link_id"),
+        ),
+    )
+
+
+def _enrich_e2e_position_authority(
+    sess: dict[str, Any],
+    *,
+    long_qty: str,
+    short_qty: str,
+    live_sid: str,
+    executor: Any,
+) -> dict[str, Any]:
+    from research_charts.hlm_position_authority_integration_v1 import (
+        accounting_hint_from_values,
+        update_position_authority_from_reconcile,
+    )
+    from research_charts.hlm_position_authority_v1 import CONFIRMED_ACTIVE, CONFIRMED_FLAT
+
+    out = dict(sess or {})
+    out["open_orders_snapshot_ok"] = True
+    out["accounting"] = {"long_qty": str(long_qty), "short_qty": str(short_qty)}
+    rec = executor.reconcile_positions(symbol=SYMBOL) if executor is not None else {"ok": False}
+    if isinstance(rec, dict) and rec.get("ok"):
+        _norm, pa = update_position_authority_from_reconcile(
+            symbol=SYMBOL,
+            live_setup_id=live_sid,
+            trade_generation=out.get("trade_generation"),
+            reconcile=rec,
+            accounting=accounting_hint_from_values(
+                long_qty=Decimal(long_qty),
+                short_qty=Decimal(short_qty),
+            ),
+        )
+        out["position_authority"] = pa
+    else:
+        out["position_authority"] = {
+            "source": "e2e_position_enrich",
+            "data_validity": "valid",
+            "freshness": "fresh",
+            "long_state": CONFIRMED_ACTIVE if Decimal(long_qty) > 0 else CONFIRMED_FLAT,
+            "short_state": CONFIRMED_ACTIVE if Decimal(short_qty) > 0 else CONFIRMED_FLAT,
+            "observed_rest_long_qty": str(long_qty),
+            "observed_rest_short_qty": str(short_qty),
+            "current_long_qty": str(long_qty),
+            "current_short_qty": str(short_qty),
+            "snapshot_timestamp": time.time(),
+            "symbol": SYMBOL,
+            "live_setup_id": live_sid,
+            "trade_generation": int(out.get("trade_generation") or 1),
+        }
+    return out
+
+
+def _enrich_session_after_partial_tp_fill(
+    sess: dict[str, Any],
+    *,
+    long_qty: str,
+    short_qty: str,
+    live_sid: str,
+) -> dict[str, Any]:
+    from research_charts.hlm_position_authority_v1 import CONFIRMED_ACTIVE
+
+    out = dict(sess or {})
+    out["hedge_close_25_fill_confirmed"] = True
+    out["open_orders_snapshot_ok"] = True
+    out["accounting"] = {"long_qty": str(long_qty), "short_qty": str(short_qty)}
+    pa = dict(out.get("position_authority") or {})
+    pa.update(
+        {
+            "source": "e2e_partial_tp_fill",
+            "data_validity": "valid",
+            "freshness": "fresh",
+            "long_state": CONFIRMED_ACTIVE,
+            "short_state": CONFIRMED_ACTIVE if Decimal(short_qty) > 0 else "CONFIRMED_FLAT",
+            "observed_rest_long_qty": str(long_qty),
+            "observed_rest_short_qty": str(short_qty),
+            "current_long_qty": str(long_qty),
+            "current_short_qty": str(short_qty),
+            "snapshot_timestamp": time.time(),
+            "symbol": SYMBOL,
+            "live_setup_id": live_sid,
+            "trade_generation": int(out.get("trade_generation") or 1),
+        }
+    )
+    out["position_authority"] = pa
+    lc = dict(out.get("hedge_lifecycle_p1hfg") or {})
+    lc["tp_state"] = "TP_FILLED"
+    lc["first_tp_done"] = True
     out["hedge_lifecycle_p1hfg"] = lc
     return out
 
@@ -218,6 +379,7 @@ def _patch_worker_support(om: P5IncidentFakeOM, paths: dict[str, Path]) -> Any:
     def _snap() -> LiveExchangeSnapshot:
         long_qty = Decimal(om._long_qty or "0")
         readiness_variant = "B" if long_qty > 0 else "A"
+        last = om._override_last_price or Decimal("0.04935")
         return LiveExchangeSnapshot(
             symbol=SYMBOL,
             data_source="P5_E2E",
@@ -228,8 +390,8 @@ def _patch_worker_support(om: P5IncidentFakeOM, paths: dict[str, Path]) -> Any:
             short_avg=Decimal("0.04922"),
             planned_q0=Decimal("500"),
             open_orders=[],
-            last_price=Decimal("0.04935"),
-            mark_price=Decimal("0.04935"),
+            last_price=last,
+            mark_price=last,
         )
 
     import research_charts.hlm_live_order_prepare_v1 as prep_mod
@@ -256,7 +418,7 @@ def _patch_worker_support(om: P5IncidentFakeOM, paths: dict[str, Path]) -> Any:
 
     ro.fetch_wallet_balance = _wallet  # type: ignore[assignment]
     pf.fetch_wallet_balance = _wallet  # type: ignore[assignment]
-    pf.fetch_linear_last_price_public = lambda _s: Decimal("0.04935")
+    pf.fetch_linear_last_price_public = lambda _s: om._override_last_price or Decimal("0.04935")
     pf.private_read_status = lambda: {"private_read_enabled": True, "order_execution_disabled": True}
     ro.private_read_status = pf.private_read_status  # type: ignore[assignment]
 
@@ -347,20 +509,23 @@ def main() -> None:
     drawing_event_log: list[dict[str, Any]] = []
     state_poll_log: list[dict[str, Any]] = []
 
+    p6e_lifecycle = os.environ.get("HLM_E2E_P6E_LIFECYCLE", "").strip() == "1"
     p6d_pointer = os.environ.get("HLM_E2E_P6D_POINTER", "").strip() == "1"
     p6b_original = os.environ.get("HLM_E2E_P6B_ORIGINAL_DASHBOARD", "").strip() == "1"
-    if p6b_original or p6d_pointer:
+    if p6b_original or p6d_pointer or p6e_lifecycle:
         os.environ.setdefault("HLM_E2E_P6_SEPARATION", "1")
         os.environ.setdefault("HLM_DEV_MODE", "1")
         os.environ.setdefault("HLM_SIM_ENABLED", "1")
         _patch_p6b_market_fixtures()
-    if p6d_pointer:
+    if p6d_pointer or p6e_lifecycle:
         os.environ["HLM_TRADE_COORDINATOR_ENFORCEMENT"] = "1"
         os.environ.setdefault("HLM_EXECUTION_TRACE_MODE", "FULL")
         os.environ.setdefault("HLM_HEDGE_EXECUTION_ENABLED", "1")
         os.environ.setdefault("HLM_LIVE_USER_REAL_ARMED", "1")
         os.environ.setdefault("HLM_LIVE_REAL_WRITES", "1")
         os.environ.setdefault("HLM_LIVE_MOCK_EXECUTION", "1")
+    if p6e_lifecycle:
+        os.environ.setdefault("HLM_CLOSE_REST_NATIVE_AMEND", "1")
 
     app = FastAPI()
 
@@ -368,14 +533,19 @@ def main() -> None:
     async def health():
         p6b = os.environ.get("HLM_E2E_P6B_ORIGINAL_DASHBOARD", "").strip() == "1"
         p6d = os.environ.get("HLM_E2E_P6D_POINTER", "").strip() == "1"
+        p6e = os.environ.get("HLM_E2E_P6E_LIFECYCLE", "").strip() == "1"
         p6 = os.environ.get("HLM_E2E_P6_SEPARATION", "").strip() == "1"
         e2e = (
-            "hlm_p6d_pointer"
-            if p6d
+            "hlm_p6e_lifecycle"
+            if p6e
             else (
-                "hlm_p6b_original_dashboard"
-                if p6b
-                else ("hlm_p6_separation" if p6 else "hlm_p5_production_chart_failure")
+                "hlm_p6d_pointer"
+                if p6d
+                else (
+                    "hlm_p6b_original_dashboard"
+                    if p6b
+                    else ("hlm_p6_separation" if p6 else "hlm_p5_production_chart_failure")
+                )
             )
         )
         return {
@@ -383,6 +553,7 @@ def main() -> None:
             "e2e": e2e,
             "p5a": os.environ.get("HLM_P5A") == "1",
             "p6_separation": p6,
+            "p6e_lifecycle": p6e,
             "p6d_pointer": p6d,
             "p6b_original_dashboard": p6b,
             "coordinator_enforcement": os.environ.get("HLM_TRADE_COORDINATOR_ENFORCEMENT"),
@@ -390,6 +561,134 @@ def main() -> None:
             "code_root": str(_CODE_ROOT),
             "dashboard_template": str(_DASHBOARD_STATIC / "templates" / "research_charts.html"),
             "dashboard_route": "/live-charts/research",
+            "process": {
+                "pid": os.getpid(),
+                "harness_root": str(args.root),
+                "user_data_dir": str(ud),
+                "exec_root": str(exec_root),
+                "preview_root": str(preview_root),
+                "live_setup_id": live_sid,
+                "sim_lab_dir": str(ud / "sim_lab"),
+            },
+        }
+
+    @app.get("/api/research/e2e/process-identity")
+    async def process_identity():
+        return {
+            "ok": True,
+            "pid": os.getpid(),
+            "harness_root": str(args.root),
+            "user_data_dir": str(ud),
+            "exec_root": str(exec_root),
+            "preview_root": str(preview_root),
+            "live_setup_id": live_sid,
+            "sim_lab_dir": str(ud / "sim_lab"),
+            "drawings_path": str(ws_mod.DRAWINGS_PATH),
+        }
+
+    @app.post("/api/research/e2e/sim-lab-chart-purge")
+    async def sim_lab_chart_purge():
+        from research_charts.hlm_manual_sim_service_v1 import sim_reset
+
+        return sim_reset(get_workspace(), SYMBOL, confirmed=True)
+
+    @app.post("/api/research/e2e/after-flat-cleanup-for-next-real")
+    async def after_flat_cleanup_for_next_real():
+        """E2E: after authoritative flat — release stale SIM-owned chart lines; refresh preview (no REAL session mutation)."""
+        from research_charts.hlm_manual_sim_service_v1 import sim_reset
+
+        from decimal import Decimal
+
+        from research_charts.hlm_live_flat_position_reconcile_v1 import FLAT_RECONCILE_STATUS
+        from research_charts.hlm_live_store_v1 import load_preview, resolve_live_preview_dir
+        from research_charts.hlm_live_drawing_ownership_release_v1 import (
+            HEDGE_ACTIONS_OWNERSHIP_LIFECYCLE,
+            HLM_REAL_OWNER,
+            assess_stale_real_hedge_drawing_release,
+            release_hedge_drawing_to_sim_prepared,
+            release_stale_real_hedge_drawings_for_preview,
+        )
+
+        ws = get_workspace()
+        sess = _reload_real_session(exec_root, live_sid)
+        if sess.get("real_session_active"):
+            return {"ok": False, "blocked": True, "reason": "real_session_still_active"}
+        sim_out = sim_reset(ws, SYMBOL, confirmed=True)
+        preview = load_preview(SYMBOL, live_sid, root=resolve_live_preview_dir()) or {}
+        drawing_release = release_stale_real_hedge_drawings_for_preview(
+            ws,
+            symbol=SYMBOL,
+            live_setup_id=live_sid,
+            session=sess,
+            preview=preview,
+            open_orders=[],
+            executor=executor,
+            operator="p6e_after_flat_cleanup",
+        )
+        released_orphan: list[dict[str, Any]] = []
+        if str(sess.get("entry_submit_status") or "") == FLAT_RECONCILE_STATUS:
+            omap = dict(sess.get("order_map") or {})
+            terminal = {"ok": True, "terminal_confirmed": True, "reason": "e2e_flat_all_terminal"}
+            for drawing in list(ws.drawings.get_drawings(SYMBOL, include_hidden=True)):
+                meta = dict(drawing.metadata or {})
+                if str(meta.get("owner") or "") != HLM_REAL_OWNER:
+                    continue
+                action = str(meta.get("hedge_action") or "")
+                if action not in HEDGE_ACTIONS_OWNERSHIP_LIFECYCLE:
+                    continue
+                elig = assess_stale_real_hedge_drawing_release(
+                    session=sess,
+                    drawing_meta=meta,
+                    live_line_ref=None,
+                    order_map=omap,
+                    open_orders=[],
+                    order_terminal=terminal,
+                )
+                if not elig.get("ok"):
+                    continue
+                out = release_hedge_drawing_to_sim_prepared(
+                    ws,
+                    drawing_id=drawing.drawing_id,
+                    symbol=SYMBOL,
+                    confirmed_price=Decimal(str(drawing.price or "0")),
+                )
+                if out.get("ok"):
+                    released_orphan.append(out)
+            if released_orphan:
+                ws.persist_drawings()
+        return {
+            "ok": True,
+            "sim_reset": sim_out,
+            "drawing_release": drawing_release,
+            "released_orphan_real_hedges": released_orphan,
+            "trade_generation": sess.get("trade_generation"),
+        }
+
+    @app.get("/api/research/e2e/start-readiness")
+    async def start_readiness():
+        from research_charts.hlm_live_real_store_v1 import load_real_session
+
+        sess = load_real_session(SYMBOL, live_sid, root=exec_root) or {}
+        prep = live_prepare(
+            get_workspace(),
+            {
+                "symbol": SYMBOL,
+                "planned_long_qty": str(sess.get("planned_long_qty") or "500"),
+                "entry_type": "Market",
+                "readiness_variant": "B",
+                "force_refresh": False,
+            },
+        )
+        val = (prep or {}).get("validation") or {}
+        return {
+            "ok": True,
+            "real_session_active": sess.get("real_session_active"),
+            "entry_submit_status": sess.get("entry_submit_status"),
+            "trade_generation": sess.get("trade_generation"),
+            "ready_for_start": val.get("ready_for_start"),
+            "structural_valid": val.get("structural_valid"),
+            "execution_locked": val.get("execution_locked"),
+            "flat_reconcile_status": sess.get("flat_reconcile_status"),
         }
 
     @app.get("/api/research/e2e/exchange-inspect")
@@ -577,6 +876,58 @@ def main() -> None:
                 "not_p6_separation_shell": True,
             }
 
+        @app.post("/api/research/e2e/place-hline")
+        async def e2e_place_hline_p6b(body: dict = Body(default_factory=dict)):
+            ws = get_workspace()
+            ws.set_drawing_tool("hline")
+            price = body.get("price")
+            if price is None:
+                return {"ok": False, "error": "price_required"}
+            snap = ws.handle_event(
+                {
+                    "type": "point",
+                    "time": body.get("time") or int(time.time()),
+                    "price": float(price),
+                    "pane_id": str(body.get("pane_id") or "pane-0"),
+                    "symbol": str(body.get("symbol") or SYMBOL).upper(),
+                    "timeframe": str(body.get("timeframe") or "5m"),
+                }
+            )
+            did = snap.get("selected_id") or getattr(ws, "_selected_drawing_id", None)
+            return {"ok": bool(did), "drawing_id": did, "snapshot_tool": snap.get("tool")}
+
+        @app.post("/api/research/e2e/tag-hedge-setup")
+        async def e2e_tag_hedge_setup_p6b(body: dict = Body(default_factory=dict)):
+            from research_charts.hlm_live_drawing_ref_v1 import HLM_LIVE_PREVIEW_OWNERSHIP
+            from research_charts.hlm_setup_lane_v1 import live_chart_setup_id, sim_chart_setup_id
+
+            ws = get_workspace()
+            did = str(body.get("drawing_id") or "")
+            setup = str(body.get("hedge_setup_id") or P5_SETUP)
+            if not did:
+                return {"ok": False, "error": "drawing_id_required"}
+            drawing = ws.drawings.get_drawing(did)
+            if drawing is None:
+                return {"ok": False, "error": "drawing_not_found"}
+            meta = dict(drawing.metadata or {})
+            live_lane = str(body.get("drawing_lane") or body.get("live_lane") or "").strip().lower() == "live"
+            if not live_lane:
+                live_lane = str(meta.get("owner") or meta.get("ownership") or "").strip() in (
+                    HLM_LIVE_PREVIEW_OWNERSHIP,
+                    "HLM_LIVE_REAL",
+                    "HLM_REAL",
+                )
+            meta["hedge_setup_id"] = live_chart_setup_id(setup) if live_lane else sim_chart_setup_id(setup)
+            updated = ws._trp["dc_replace"](drawing, metadata=meta)
+            ws.drawings.update_drawing(updated)
+            ws.persist_drawings()
+            return {
+                "ok": True,
+                "drawing_id": did,
+                "hedge_setup_id": meta.get("hedge_setup_id"),
+                "drawing_lane": "live" if live_lane else "sim",
+            }
+
     @app.post("/api/research/e2e/ws-long-fill")
     async def ws_long_fill(body: dict = Body(default_factory=dict)):
         from research_charts.hlm_autonomous_worker_v1 import inject_ws_message_for_tests, reconcile_owned_session
@@ -679,23 +1030,33 @@ def main() -> None:
         from research_charts.hlm_autonomous_worker_v1 import enqueue_ws_message
         from research_charts.hlm_live_real_store_v1 import load_real_session
 
+        from research_charts.hlm_live_order_link_v1 import hedge_line_order_link_id
+
         exec_qty = str(body.get("exec_qty") or "250")
         exec_px = str(body.get("exec_price") or "0.04922")
         sess = load_real_session(SYMBOL, live_sid, root=exec_root) or {}
         hedge_oid = ""
-        for _ref, row in (sess.get("order_map") or {}).items():
+        hedge_ref = ""
+        hedge_map: dict[str, Any] = {}
+        for ref, row in (sess.get("order_map") or {}).items():
             if str((row or {}).get("hedge_action") or "") == "hedge_open_50":
-                hedge_oid = str(row.get("order_id") or "")
+                hedge_ref = str(ref)
+                hedge_map = row if isinstance(row, dict) else {}
+                hedge_oid = str(hedge_map.get("order_id") or "")
                 break
         if not hedge_oid:
             hedge_oid = str((sess.get("hedge_lifecycle_p1hfg") or {}).get("hedge_order_id") or "")
+        link_gen = int(sess.get("entry_order_link_generation") or 1)
+        hedge_link = str(hedge_map.get("order_link_id") or "") or hedge_line_order_link_id(
+            live_sid, hedge_ref or "ll-hedge-open", generation=link_gen, hedge_action="hedge_open_50"
+        )
         om.fill_hedge_conditional(hedge_oid, exec_qty=exec_qty)
         om._short_qty = exec_qty
         row = {
             "symbol": SYMBOL,
             "execId": f"p5-hedge-{int(time.time())}",
             "orderId": hedge_oid,
-            "orderLinkId": "",
+            "orderLinkId": hedge_link,
             "side": "Sell",
             "execType": "Trade",
             "execQty": exec_qty,
@@ -707,6 +1068,510 @@ def main() -> None:
         enqueue_ws_message({"topic": "execution.linear", "data": [dict(row)]})
         tick_body = await worker_tick({})
         return {"ok": True, "hedge_order_id": hedge_oid, "worker": tick_body}
+
+    def _omap_by_action(sess: dict[str, Any], action: str) -> tuple[str, dict[str, Any]]:
+        for ref, row in (sess.get("order_map") or {}).items():
+            if isinstance(row, dict) and str(row.get("hedge_action") or "") == action:
+                return str(ref), row
+        return "", {}
+
+    async def _enqueue_fill_ws(row: dict[str, Any]) -> None:
+        from research_charts.hlm_autonomous_worker_v1 import enqueue_ws_message
+
+        payload = dict(row)
+        enqueue_ws_message({"topic": "execution.fast.linear", "data": [payload]})
+        enqueue_ws_message({"topic": "execution.linear", "data": [payload]})
+
+    @app.post("/api/research/e2e/ws-partial-tp-fill")
+    async def ws_partial_tp_fill(body: dict = Body(default_factory=dict)):
+        from research_charts.hlm_live_order_link_v1 import hedge_line_order_link_id
+        from research_charts.hlm_live_real_store_v1 import load_real_session
+
+        exec_qty = str(body.get("exec_qty") or "125")
+        exec_px = str(body.get("exec_price") or "0.04883")
+        sess = load_real_session(SYMBOL, live_sid, root=exec_root) or {}
+        tp_ref, tp_map = _omap_by_action(sess, "hedge_close_25")
+        tp_oid = str(tp_map.get("order_id") or "")
+        link_gen = int(sess.get("entry_order_link_generation") or 1)
+        tp_link = str(tp_map.get("order_link_id") or "") or hedge_line_order_link_id(
+            live_sid, tp_ref or "ll-hedge-close-25", generation=link_gen, hedge_action="hedge_close_25"
+        )
+        om._override_last_price = Decimal("0.04840")
+        if tp_oid:
+            om.fill_conditional_order(tp_oid)
+        fill_row = {
+            "symbol": SYMBOL,
+            "execId": f"p5-tp-{int(time.time())}",
+            "orderId": tp_oid or "p5-tp-fill",
+            "orderLinkId": tp_link,
+            "side": "Buy",
+            "execType": "Trade",
+            "execQty": exec_qty,
+            "execPrice": exec_px,
+            "execTime": str(int(time.time() * 1000)),
+            "positionIdx": 2,
+        }
+        await _enqueue_fill_ws(fill_row)
+        last_tick: dict[str, Any] = {}
+        for _ in range(6):
+            last_tick = (await worker_tick({})).get("tick") or {}
+        cur_short = Decimal(om._short_qty or "250")
+        om._short_qty = format(max(Decimal("0"), cur_short - Decimal(exec_qty)), "f")
+        from research_charts.hlm_live_real_store_v1 import save_real_session
+
+        sess_after = _reload_real_session(exec_root, live_sid)
+        sess_after = _enrich_session_after_partial_tp_fill(
+            sess_after,
+            long_qty=str(om._long_qty or "500"),
+            short_qty=str(om._short_qty or "125"),
+            live_sid=live_sid,
+        )
+        _save_real_session_doc(sess_after, exec_root, live_sid)
+        for _ in range(8):
+            last_tick = (await worker_tick({})).get("tick") or {}
+        sess_after = _reload_real_session(exec_root, live_sid)
+        lc = sess_after.get("hedge_lifecycle_p1hfg") or {}
+        return {
+            "ok": True,
+            "tp_order_id": tp_oid,
+            "tp_ref": tp_ref,
+            "fill_row": fill_row,
+            "short_qty": om._short_qty,
+            "long_qty": om._long_qty,
+            "close_rest_state": lc.get("close_rest_state"),
+            "hedge_close_25_fill_confirmed": sess_after.get("hedge_close_25_fill_confirmed"),
+            "worker": last_tick,
+        }
+
+    @app.post("/api/research/e2e/ws-close-rest-fill")
+    async def ws_close_rest_fill(body: dict = Body(default_factory=dict)):
+        from research_charts.hlm_live_close_rest_gate_v1 import CLOSE_REST_AUTO_LINE_REF
+        from research_charts.hlm_live_order_link_v1 import hedge_line_order_link_id
+        from research_charts.hlm_live_real_store_v1 import load_real_session
+
+        exec_qty = str(body.get("exec_qty") or "125")
+        exec_px = str(body.get("exec_price") or "0.04890")
+        sess = load_real_session(SYMBOL, live_sid, root=exec_root) or {}
+        omap = sess.get("order_map") or {}
+        cr_map = omap.get(CLOSE_REST_AUTO_LINE_REF) or {}
+        cr_oid = str(cr_map.get("order_id") or lc_cr_oid(sess) or "")
+        cr_link = str(
+            cr_map.get("order_link_id")
+            or hedge_line_order_link_id(live_sid, CLOSE_REST_AUTO_LINE_REF, hedge_action="hedge_close_rest")
+        )
+        if cr_oid:
+            om.fill_conditional_order(cr_oid)
+        fill_row = {
+            "symbol": SYMBOL,
+            "execId": f"p5-cr-{int(time.time())}",
+            "orderId": cr_oid or "p5-cr-fill",
+            "orderLinkId": cr_link,
+            "side": "Buy",
+            "execType": "Trade",
+            "execQty": exec_qty,
+            "execPrice": exec_px,
+            "execTime": str(int(time.time() * 1000)),
+            "positionIdx": 2,
+        }
+        await _enqueue_fill_ws(fill_row)
+        last_tick: dict[str, Any] = {}
+        for _ in range(5):
+            last_tick = (await worker_tick({})).get("tick") or {}
+        om._short_qty = "0"
+        from research_charts.hlm_live_real_store_v1 import save_real_session
+
+        sess_after = _reload_real_session(exec_root, live_sid)
+        sess_after = _enrich_e2e_position_authority(
+            sess_after,
+            long_qty=str(om._long_qty or "500"),
+            short_qty="0",
+            live_sid=live_sid,
+            executor=executor,
+        )
+        from research_charts.hlm_hedge_lifecycle_v1 import CLOSE_REST_FILLED
+
+        lc_pre = dict(sess_after.get("hedge_lifecycle_p1hfg") or {})
+        lc_pre["close_rest_state"] = CLOSE_REST_FILLED
+        lc_pre["close_rest_done"] = True
+        sess_after["hedge_lifecycle_p1hfg"] = lc_pre
+        _save_real_session_doc(sess_after, exec_root, live_sid)
+        try:
+            coord = _run_productive_rehedge_coordination(
+                sess=sess_after, executor=executor, om=om, live_sid=live_sid, preview_root=preview_root
+            )
+        except Exception as exc:
+            coord = {"ok": False, "error": str(exc), "error_type": type(exc).__name__}
+        _save_real_session_doc(sess_after, exec_root, live_sid)
+        for _ in range(3):
+            last_tick = (await worker_tick({})).get("tick") or {}
+        sess_after = _reload_real_session(exec_root, live_sid)
+        lc = sess_after.get("hedge_lifecycle_p1hfg") or {}
+        rh_ref, rh_map = _omap_by_action(sess_after, "re_hedge_50")
+        return {
+            "ok": True,
+            "close_rest_order_id": cr_oid,
+            "rehedge_coordination": coord,
+            "fill_row": fill_row,
+            "short_qty": om._short_qty,
+            "rehedge_order_id": rh_map.get("order_id"),
+            "rehedge_qty": rh_map.get("limit_qty") or rh_map.get("qty"),
+            "close_rest_state": lc.get("close_rest_state"),
+            "amend_log_tail": om.amend_log[-8:],
+            "worker": last_tick,
+            "rh_ref": rh_ref,
+        }
+
+    def lc_cr_oid(sess: dict[str, Any]) -> str:
+        lc = sess.get("hedge_lifecycle_p1hfg") or {}
+        return str(lc.get("close_rest_order_id") or "")
+
+    @app.post("/api/research/e2e/ws-rehedge-fill")
+    async def ws_rehedge_fill(body: dict = Body(default_factory=dict)):
+        from research_charts.hlm_live_order_link_v1 import hedge_line_order_link_id
+        from research_charts.hlm_live_real_store_v1 import load_real_session
+
+        exec_qty = str(body.get("exec_qty") or "125")
+        exec_px = str(body.get("exec_price") or "0.04865")
+        sess = load_real_session(SYMBOL, live_sid, root=exec_root) or {}
+        rh_ref, rh_map = _omap_by_action(sess, "re_hedge_50")
+        rh_oid = str(rh_map.get("order_id") or "")
+        link_gen = int(sess.get("entry_order_link_generation") or 1)
+        rh_link = str(rh_map.get("order_link_id") or "") or hedge_line_order_link_id(
+            live_sid, rh_ref or "ll-rehedge", generation=link_gen, hedge_action="re_hedge_50"
+        )
+        if rh_oid:
+            om.fill_conditional_order(rh_oid)
+        fill_row = {
+            "symbol": SYMBOL,
+            "execId": f"p5-rh-{int(time.time())}",
+            "orderId": rh_oid or "p5-rh-fill",
+            "orderLinkId": rh_link,
+            "side": "Sell",
+            "execType": "Trade",
+            "execQty": exec_qty,
+            "execPrice": exec_px,
+            "execTime": str(int(time.time() * 1000) + 1),
+            "positionIdx": 2,
+        }
+        await _enqueue_fill_ws(fill_row)
+        last_tick: dict[str, Any] = {}
+        for _ in range(5):
+            last_tick = (await worker_tick({})).get("tick") or {}
+        cur_short = Decimal(om._short_qty or "0")
+        om._short_qty = format(cur_short + Decimal(exec_qty), "f")
+        from research_charts.hlm_live_real_store_v1 import save_real_session
+
+        sess_after = _reload_real_session(exec_root, live_sid)
+        sess_after = _enrich_e2e_position_authority(
+            sess_after,
+            long_qty=str(om._long_qty or "500"),
+            short_qty=str(om._short_qty or "0"),
+            live_sid=live_sid,
+            executor=executor,
+        )
+        _save_real_session_doc(sess_after, exec_root, live_sid)
+        try:
+            coord = _run_productive_rehedge_coordination(
+                sess=sess_after, executor=executor, om=om, live_sid=live_sid, preview_root=preview_root
+            )
+        except Exception as exc:
+            coord = {"ok": False, "error": str(exc), "error_type": type(exc).__name__}
+        _save_real_session_doc(sess_after, exec_root, live_sid)
+        for _ in range(3):
+            last_tick = (await worker_tick({})).get("tick") or {}
+        sess_after = _reload_real_session(exec_root, live_sid)
+        lc = sess_after.get("hedge_lifecycle_p1hfg") or {}
+        return {
+            "ok": True,
+            "rehedge_order_id": rh_oid,
+            "rehedge_coordination": coord,
+            "fill_row": fill_row,
+            "short_qty": om._short_qty,
+            "close_rest_state": lc.get("close_rest_state"),
+            "amend_log_tail": om.amend_log[-8:],
+            "worker": last_tick,
+        }
+
+    @app.post("/api/research/e2e/set-simulated-market-last")
+    async def set_simulated_market_last(body: dict = Body(default_factory=dict)):
+        """E2E: move fake last/mark through existing snapshot paths (not trigger-validation bypass)."""
+        px = str(body.get("last_price") or "0.04935")
+        om._override_last_price = Decimal(px)
+        return {
+            "ok": True,
+            "last_price": px,
+            "note": "feeds exchange_snapshot_for_preview and fetch_live_price_snapshot in harness",
+        }
+
+    @app.get("/api/research/e2e/close-rest-trigger-check")
+    async def close_rest_trigger_check():
+        from research_charts.hlm_hedge_lifecycle_v1 import (
+            CLOSE_REST_TRIGGER_ALREADY_CROSSED,
+            hedge_trigger_crossed_block,
+        )
+        from research_charts.hlm_live_close_rest_trigger_v1 import initial_close_rest_trigger
+        from research_charts.hlm_live_real_store_v1 import load_real_session
+        from research_charts.hlm_hedge_schema_v1 import DIRECTION_UP
+
+        sess = load_real_session(SYMBOL, live_sid, root=exec_root) or {}
+        lc = sess.get("hedge_lifecycle_p1hfg") or {}
+        entry = str(lc.get("confirmed_hedge_entry_price") or "0.04922")
+        trig_s = initial_close_rest_trigger(symbol=SYMBOL, confirmed_hedge_entry_price=Decimal(entry))
+        trig = Decimal(trig_s)
+        last = om._override_last_price or Decimal("0.04935")
+        crossed = hedge_trigger_crossed_block(
+            trigger_price=trig,
+            trigger_direction=DIRECTION_UP,
+            last_price=last,
+            mark_price=last,
+        )
+        return {
+            "ok": True,
+            "hedge_entry": entry,
+            "close_rest_trigger": trig_s,
+            "simulated_last": format(last, "f"),
+            "trigger_crossed": bool(crossed),
+            "crossed_state": CLOSE_REST_TRIGGER_ALREADY_CROSSED if crossed else None,
+            "placement_allowed": not bool(crossed),
+        }
+
+    @app.post("/api/research/e2e/inject-position-hint-zero")
+    async def inject_position_hint_zero(body: dict = Body(default_factory=dict)):
+        """Simulate invalid/hint-only zero position update while OM retains open qty."""
+        sess = _reload_real_session(exec_root, live_sid)
+        long_om = str(om._long_qty or body.get("true_long_qty") or "500")
+        short_om = str(om._short_qty or body.get("true_short_qty") or "125")
+        pa = dict(sess.get("position_authority") or {})
+        pa.update(
+            {
+                "source": "e2e_hint_zero_injection",
+                "data_validity": "hint",
+                "freshness": "hint_only",
+                "current_long_qty": "0",
+                "current_short_qty": "0",
+                "observed_rest_long_qty": None,
+                "observed_rest_short_qty": None,
+                "long_state": "CONFIRMED_FLAT",
+                "short_state": "CONFIRMED_FLAT",
+            }
+        )
+        sess["position_authority"] = pa
+        sess["accounting"] = {"long_qty": long_om, "short_qty": short_om}
+        sess["real_session_active"] = True
+        _save_real_session_doc(sess, exec_root, live_sid)
+        await worker_tick({})
+        sess2 = _reload_real_session(exec_root, live_sid)
+        return {
+            "ok": True,
+            "om_long_qty": long_om,
+            "om_short_qty": short_om,
+            "real_session_active": sess2.get("real_session_active"),
+            "position_authority": sess2.get("position_authority"),
+            "open_orders": len(om.fetch_open_orders(SYMBOL)),
+        }
+
+    @app.post("/api/research/e2e/restore-authoritative-positions")
+    async def restore_authoritative_positions():
+        sess = _reload_real_session(exec_root, live_sid)
+        sess = _enrich_e2e_position_authority(
+            sess,
+            long_qty=str(om._long_qty or "0"),
+            short_qty=str(om._short_qty or "0"),
+            live_sid=live_sid,
+            executor=executor,
+        )
+        _save_real_session_doc(sess, exec_root, live_sid)
+        return {"ok": True, "position_authority": sess.get("position_authority")}
+
+    async def _ws_exit_fill(
+        *,
+        side: str,
+        position_idx: int,
+        exec_qty: str,
+        exec_px: str,
+        hedge_action: str,
+        live_line_ref: str | None = None,
+    ):
+        from research_charts.hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
+        from research_charts.hlm_live_order_link_v1 import hedge_line_order_link_id
+        from research_charts.hlm_live_real_store_v1 import load_real_session
+
+        sess = load_real_session(SYMBOL, live_sid, root=exec_root) or {}
+        link_gen = int(sess.get("entry_order_link_generation") or 1)
+        ref = str(live_line_ref or "")
+        if not ref:
+            if hedge_action == "main_long_close":
+                ref = str(sess.get("entry_live_line_ref") or LIVE_ENTRY_REF)
+            elif hedge_action == "hedge_final_close":
+                _, rh_row = _omap_by_action(sess, "re_hedge_50")
+                ref = str(rh_row.get("live_line_ref") or rh_row.get("chart_line_ref") or "ll-re-hedge-50")
+            else:
+                ref = LIVE_ENTRY_REF
+        link = hedge_line_order_link_id(live_sid, ref, generation=link_gen, hedge_action=hedge_action)
+        fill_row = {
+            "symbol": SYMBOL,
+            "execId": f"p5-exit-{hedge_action}-{int(time.time())}",
+            "orderId": f"p5-exit-{hedge_action}",
+            "orderLinkId": link,
+            "side": side,
+            "execType": "Trade",
+            "execQty": exec_qty,
+            "execPrice": exec_px,
+            "execTime": str(int(time.time() * 1000)),
+            "positionIdx": position_idx,
+        }
+        await _enqueue_fill_ws(fill_row)
+        last_tick: dict[str, Any] = {}
+        for _ in range(6):
+            last_tick = (await worker_tick({})).get("tick") or {}
+        return fill_row, last_tick
+
+    @app.post("/api/research/e2e/ws-long-exit-fill")
+    async def ws_long_exit_fill(body: dict = Body(default_factory=dict)):
+        qty = str(body.get("exec_qty") or om._long_qty or "0")
+        px = str(body.get("exec_price") or "0.04930")
+        om._long_qty = "0"
+        fill_row, tick = await _ws_exit_fill(
+            side="Sell", position_idx=1, exec_qty=qty, exec_px=px, hedge_action="main_long_close"
+        )
+        return {"ok": True, "fill_row": fill_row, "long_qty": om._long_qty, "short_qty": om._short_qty, "worker": tick}
+
+    @app.post("/api/research/e2e/ws-short-exit-fill")
+    async def ws_short_exit_fill(body: dict = Body(default_factory=dict)):
+        import traceback
+
+        try:
+            qty = str(body.get("exec_qty") or om._short_qty or "0")
+            px = str(body.get("exec_price") or "0.04890")
+            if Decimal(qty) <= 0:
+                return {"ok": True, "skipped": True, "long_qty": om._long_qty, "short_qty": om._short_qty}
+            om._short_qty = "0"
+            fill_row, tick = await _ws_exit_fill(
+                side="Buy", position_idx=2, exec_qty=qty, exec_px=px, hedge_action="hedge_final_close"
+            )
+            return {"ok": True, "fill_row": fill_row, "long_qty": om._long_qty, "short_qty": om._short_qty, "worker": tick}
+        except Exception as exc:
+            return {
+                "ok": False,
+                "error": str(exc),
+                "error_type": type(exc).__name__,
+                "trace": traceback.format_exc(),
+            }
+
+    @app.post("/api/research/e2e/prepare-consecutive-real-start")
+    async def prepare_consecutive_real_start(body: dict = Body(default_factory=dict)):
+        """After authoritative flat reconcile — bump generation and refresh preview for next REAL START."""
+        import traceback
+
+        from research_charts.hlm_live_flat_position_reconcile_v1 import FLAT_RECONCILE_STATUS
+        from research_charts.hlm_live_store_v1 import load_preview, resolve_live_preview_dir, save_preview
+
+        try:
+            planned = str(body.get("planned_long_qty") or "400")
+            sess = _reload_real_session(exec_root, live_sid)
+            if sess.get("real_session_active"):
+                return {"ok": False, "blocked": True, "reason": "real_session_still_active"}
+            gen = int(sess.get("trade_generation") or 1) + 1
+            sess["trade_generation"] = gen
+            sess["real_session_active"] = False
+            sess["entry_submit_status"] = "IDLE"
+            sess["flat_reconcile_status"] = FLAT_RECONCILE_STATUS
+            sess.pop("order_map", None)
+            sess.pop("pending_intents", None)
+            _save_real_session_doc(sess, exec_root, live_sid)
+            preview_root = resolve_live_preview_dir()
+            preview = load_preview(SYMBOL, live_sid, root=preview_root) or {}
+            preview.update({"symbol": SYMBOL, "live_setup_id": live_sid, "planned_long_qty": planned})
+            preview["strategy"] = {**(preview.get("strategy") or {}), "planned_long_qty": planned}
+            for row in preview.get("hedge_actions") or []:
+                if isinstance(row, dict) and row.get("hedge_action") == "main_long_open":
+                    row["qty"] = planned
+            save_preview(preview, root=preview_root)
+            prep_out = live_prepare(
+                get_workspace(),
+                {
+                    "symbol": SYMBOL,
+                    "planned_long_qty": planned,
+                    "entry_type": "Market",
+                    "readiness_variant": "B",
+                    "force_refresh": True,
+                },
+            )
+            validation = (prep_out or {}).get("validation") or {}
+            return {
+                "ok": True,
+                "trade_generation": gen,
+                "planned_long_qty": planned,
+                "ready_for_start": validation.get("ready_for_start"),
+                "preview": prep_out,
+            }
+        except Exception as exc:
+            return {
+                "ok": False,
+                "error": str(exc),
+                "error_type": type(exc).__name__,
+                "trace": traceback.format_exc(),
+            }
+
+    @app.post("/api/research/e2e/invoke-flat-reconcile")
+    async def invoke_flat_reconcile():
+        import research_charts.hlm_live_flat_position_reconcile_v1 as flat_rec
+        from research_charts.hlm_live_flat_position_reconcile_v1 import reconcile_flat_position_lifecycle_session
+        from research_charts.hlm_live_store_v1 import load_preview, resolve_live_preview_dir
+
+        preview = load_preview(SYMBOL, live_sid, root=resolve_live_preview_dir()) or {}
+        sess = _reload_real_session(exec_root, live_sid)
+        om._conditional = []
+        om._entry_open = []
+        flat_rec.needs_flat_position_lifecycle_reconcile = lambda _d: True  # type: ignore[assignment]
+        flat_rec.maybe_flat_reconcile_at_worker_tick = lambda **kw: None  # type: ignore[assignment]
+
+        def _flat_snap() -> dict[str, Any]:
+            return {
+                "ok": True,
+                "long_qty": 0.0,
+                "short_qty": 0.0,
+                "open_orders_total": 0,
+                "entry_open_matches": 0,
+                "positions_ok": True,
+                "open_orders_ok": True,
+            }
+
+        out = reconcile_flat_position_lifecycle_session(
+            symbol=SYMBOL,
+            live_setup_id=live_sid,
+            session=sess,
+            executor=executor,
+            preview=preview,
+            preview_root=preview_root,
+            persist_preview=True,
+            exec_root=exec_root,
+            exchange_snapshot=_flat_snap(),
+            strict_entry_fill_proof=True,
+            operator="p6e_e2e_flat_reconcile",
+            workspace=get_workspace(),
+        )
+        sess_after = _reload_real_session(exec_root, live_sid)
+        return {
+            "ok": True,
+            "flat_out": out,
+            "long_qty": om._long_qty,
+            "short_qty": om._short_qty,
+            "real_session_active": sess_after.get("real_session_active"),
+            "entry_submit_status": sess_after.get("entry_submit_status"),
+            "trade_generation": sess_after.get("trade_generation"),
+        }
+
+    @app.get("/api/research/e2e/sim-real-isolation-snapshot")
+    async def sim_real_isolation_snapshot():
+        posts_before = len(om.posts)
+        return {
+            "ok": True,
+            "exchange_posts": posts_before,
+            "hlm_forbid_live_exchange_writes": os.environ.get("HLM_FORBID_LIVE_EXCHANGE_WRITES"),
+            "long_qty": om._long_qty,
+            "short_qty": om._short_qty,
+        }
 
     @app.get("/api/research/e2e/session-snapshot")
     async def session_snapshot():

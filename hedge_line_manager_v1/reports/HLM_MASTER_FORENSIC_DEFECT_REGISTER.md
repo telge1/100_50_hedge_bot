@@ -1520,6 +1520,39 @@ P2 may not be marked complete in this register until that report exists.
 
 ---
 
+## 13.9 P6E lifecycle acceptance (fake exchange harness — not production REAL)
+
+| Item | Status | Evidence |
+|------|--------|----------|
+| `close_rest_fills_first` (CR → RH qty amend) | **FAKE_VERIFIED** | `test_hlm_separation_p6e_complete_trade_lifecycle_v1.py` |
+| `rehedge_fills_first` (RH → CR cancel) | **FAKE_VERIFIED** | Same |
+| Close Rest market validation (last below/above trigger) | **FAKE_VERIFIED** | `test_hlm_separation_p6e_remaining_acceptance_gates_v1.py` |
+| Close Rest pointer native amend | **FAKE_VERIFIED** | Browser `p6e_full_browser_report.json` verified ×2; fix `_parse_exit_overlay_id` + `research_charts.js` |
+| Trade exit + flat reconcile | **FAKE_VERIFIED** | E2E exit endpoints + browser flat steps |
+| False-zero position hint | **FAKE_VERIFIED** | F23 execution-safety distinction preserved (hint does not retire session) |
+| Consecutive trade qty **400** (same process §6) | **FAKE_VERIFIED** | `HLM_SEPARATION_P6E_SAME_PROCESS_CONSECUTIVE/p6e_same_process_consecutive_report.json` |
+| SIM/REAL isolation §7 | **FAKE_VERIFIED** | `HLM_SEPARATION_P6E_SIM_REAL_ISOLATION/p6e_sim_real_isolation_matrix.json` |
+| Race regression gate | **FAKE_VERIFIED** | `test_hlm_separation_p6e_race_regression_gate_v1.py` |
+| Full browser ×2 | **FAKE_VERIFIED** | `hlm_separation_p6e_full_acceptance_browser_e2e.mjs` |
+| Canonical bundle | **424 passed** | `HLM_SEPARATION_P6E_REGRESSION_BUNDLE.txt` |
+| P6D pointer regression | **PRESERVED** | Bundle + browser |
+| F40 fixture | **UNCHANGED** | Not counted as functional defect |
+| Production REAL | **NOT CLAIMED** | No `REAL_VERIFIED` on fake-only paths |
+
+Report: `HLM_SEPARATION_P6E_COMPLETE_TRADE_LIFECYCLE_REPORT.md`. Mandatory §6–§7 **FAKE_VERIFIED** on fake harness; tag may be applied after scoped checkpoint commit.
+
+### F41 — Close Rest overlay parser omitted `hedge_close_rest_real` (P6E)
+
+| Field | Value |
+|-------|--------|
+| **Symptom** | Turquoise Close Rest pointer drags did not reach native amend (overlay id not parsed). |
+| **Root cause** | `_parse_exit_overlay_id` in `hlm_exit_service_v1.py` missing `hedge_close_rest_real`; client amend branch in `research_charts.js` incomplete. |
+| **Fix** | Parser + JS routing (P6E). |
+| **Status** | **FAKE_VERIFIED** — full browser ×2 + pointer matrix. |
+| **Class** | Confirmed defect **closed** on fake exchange; production REAL amend still a verification requirement where not re-tested live. |
+
+---
+
 ## 14. Change log
 
 | Date | Change |
@@ -1528,6 +1561,8 @@ P2 may not be marked complete in this register until that report exists.
 | 2026-12-08 | **P2A** §5.4 + **F40**: isolated worktree baseline compare `407fae45` vs `ab9da05c` for `test_full_lifecycle_hedge_then_tp` under coordinator enforcement; classified **not** P0–P2 regression; canonical enforcement lifecycle **19/19** both baselines. Documentation only. |
 | 2026-12-08 | **P3** §5.5: canonical REAL Partial TP / Re-Hedge exit overlays; exclusivity; re-hedge skip removed; minimal `chart.js` / `research_charts.js` pointer hygiene. Regression **424** + **45** separation; enforcement **19** + F40 fail. No deploy. |
 | 2026-12-08 | **P3A** §5.6: F20 writer classified (`release_hedge_drawing_to_sim_prepared`); lifecycle release guard; F15 A/B split; F16–F18 verification tests. Regression **424** + **44** separation; enforcement **19**. No deploy. |
+| 2026-12-09 | **P6E** §13.9: full browser ×2 **FAKE_VERIFIED**; CR pointer parse fix; exit/false-zero/race/bundle; §6–§7 **open**. Resume P6D `39cc123c`. |
+| 2026-12-09 | **P6E** §6 same-process consecutive + §7 SIM/REAL matrix **FAKE_VERIFIED**; F41 Close Rest parser; bundle **424** + separation **79**; report **READY**. |
 
 ---
 

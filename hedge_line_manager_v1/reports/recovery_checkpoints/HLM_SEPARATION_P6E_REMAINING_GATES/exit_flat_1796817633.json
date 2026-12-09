@@ -1,0 +1,66 @@
+{
+  "tmp": "/tmp/hlm-p6e-pytest-ezo9smz7",
+  "flat": {
+    "ok": true,
+    "flat_out": {
+      "ok": true,
+      "actual_exchange_writes": 0,
+      "symbol": "DOGEUSDT",
+      "live_setup_id": "hlm-dogeusdt-p5-incident-e2e-live",
+      "exchange_snapshot": {
+        "ok": true,
+        "long_qty": 0.0,
+        "short_qty": 0.0,
+        "open_orders_total": 0,
+        "entry_open_matches": 0,
+        "positions_ok": true,
+        "open_orders_ok": true
+      },
+      "entry_fill_proof": {
+        "ok": true,
+        "history": {
+          "orderId": "p5-oid-7001",
+          "orderLinkId": "",
+          "orderStatus": "Filled",
+          "cumExecQty": "500",
+          "price": "0.04927",
+          "avgPrice": "0.04927"
+        }
+      },
+      "drawing_ownership_release": {
+        "ok": true,
+        "released": [
+          {
+            "ok": true,
+            "drawing_id": "d-173990af8de5",
+            "owner": "HLM_SIM",
+            "price": "0.04883"
+          },
+          {
+            "ok": true,
+            "drawing_id": "d-113a7432703b",
+            "owner": "HLM_SIM",
+            "price": "0.04922"
+          },
+          {
+            "ok": true,
+            "drawing_id": "d-1bb3fc3c768d",
+            "owner": "HLM_SIM",
+            "price": "0.04865"
+          }
+        ],
+        "blocked": [],
+        "operator": "hlm_flat_position_reconcile",
+        "actual_exchange_writes": 0
+      },
+      "released": true,
+      "backup_path": "/tmp/hlm-p6e-pytest-ezo9smz7/hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-p5-incident-e2e-live_real_exec.json.20261209T120033Z",
+      "entry_submit_status": "ENTRY_POSITION_FLAT_RECONCILED"
+    },
+    "long_qty": "0",
+    "short_qty": "0",
+    "real_session_active": false,
+    "entry_submit_status": "ENTRY_POSITION_FLAT_RECONCILED",
+    "trade_generation": 2
+  }
+}

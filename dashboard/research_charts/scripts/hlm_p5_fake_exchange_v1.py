@@ -31,6 +31,7 @@ class P5IncidentFakeOM(BybitOrderManager):
         self._amend_reject_once: set[str] = set()
         self._amend_delay_ms: int = 0
         self._amend_delay_once: set[str] = set()
+        self._override_last_price: Decimal | None = None
 
     def configure_amend_control(self, body: dict[str, Any] | None) -> dict[str, Any]:
         """E2E-only: reject or delay the next amend for a given exchange order id."""
@@ -268,6 +269,16 @@ class P5IncidentFakeOM(BybitOrderManager):
             return True
         return False
 
+    def fill_conditional_order(self, order_id: str) -> bool:
+        """Remove a conditional row after a confirmed fill (position qty updated separately)."""
+        oid = str(order_id)
+        for i, row in enumerate(self._conditional):
+            if str(row.get("orderId")) != oid:
+                continue
+            self._conditional.pop(i)
+            return True
+        return False
+
 
 def install_p5_fake_exchange(monkeypatch: Any | None = None) -> P5IncidentFakeOM:
     """Patch canonical OM loaders; optional pytest monkeypatch."""
@@ -285,11 +296,12 @@ def install_p5_fake_exchange(monkeypatch: Any | None = None) -> P5IncidentFakeOM
         ro._load_order_manager = loader  # type: ignore[assignment]
 
     def _fresh_quotes(sym, order_manager=None, max_age_sec=2.0):
+        last = om._override_last_price or Decimal("0.04935")
         return LimitAmendQuoteSnapshot(
             symbol="DOGEUSDT",
-            best_bid=Decimal("0.04900"),
-            best_ask=Decimal("0.04950"),
-            last_price=Decimal("0.04935"),
+            best_bid=last - Decimal("0.00010"),
+            best_ask=last + Decimal("0.00010"),
+            last_price=last,
             source="p5_e2e",
             fetched_at=time.time(),
         )
@@ -305,10 +317,11 @@ def install_p5_fake_exchange(monkeypatch: Any | None = None) -> P5IncidentFakeOM
     import research_charts.hlm_live_hedge_stop_amend_v1 as hedge_amend_mod
 
     def _live_prices(symbol: str, **kwargs):
+        last = om._override_last_price or Decimal("0.04935")
         return LivePriceSnapshot(
             symbol=str(symbol or "DOGEUSDT").upper(),
-            last_price=Decimal("0.04935"),
-            mark_price=Decimal("0.04935"),
+            last_price=last,
+            mark_price=last,
             source="p5_e2e",
             fetched_at=time.time(),
             max_age_sec=30.0,

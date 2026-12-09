@@ -470,7 +470,8 @@ async function overlayExitByKind(base, kind) {
   return ov.find((o) => (o.metadata || {}).hlm_exit_kind === kind) || null;
 }
 
-export async function runThroughRealHedgeOverlay(base, page, runIdx, runEvidence) {
+export async function runThroughRealHedgeOverlay(base, page, runIdx, runEvidence, options = {}) {
+  const plannedLongQty = String(options.plannedLongQty || INC.long_qty);
   const report = {
     run_idx: runIdx,
     init: {},
@@ -569,10 +570,10 @@ export async function runThroughRealHedgeOverlay(base, page, runIdx, runEvidence
   await page.click("#hlmTabBtnReal");
   await sleep(350);
 
-  await page.fill("#hlmTradeQty", INC.long_qty);
+  await page.fill("#hlmTradeQty", plannedLongQty);
   await api(base, "POST", "/api/research/hlm/sim/entry/prepare", {
     symbol: SYM,
-    qty: INC.long_qty,
+    qty: plannedLongQty,
     order_type: "Market",
   });
   await page.click("#hlmTradePrepareLong");
@@ -678,7 +679,7 @@ export async function runThroughRealHedgeOverlay(base, page, runIdx, runEvidence
     );
   }
 
-  await api(base, "POST", "/api/research/e2e/ws-long-fill", { qty: INC.long_qty, price: INC.long_px });
+  await api(base, "POST", "/api/research/e2e/ws-long-fill", { qty: plannedLongQty, price: INC.long_px });
 
   let workerSnap = null;
   let ov = null;
@@ -730,6 +731,128 @@ export async function runThroughRealHedgeOverlay(base, page, runIdx, runEvidence
 
   report.console_errors = consoleErr.filter((e) => !/favicon|404|Failed to load resource|net::ERR/i.test(e)).slice(0, 15);
   return { report, pane, workerSnap };
+}
+
+/** REAL tab: qty → prepare → live hedge assigns → UI START (no navigation). */
+export async function runRealPrepAssignAndUiStart(base, page, pane, plannedLongQty, opts = {}) {
+  const qty = String(plannedLongQty);
+  const hedgeRows = opts.hedges || INC.hedges;
+  await page.click("#hlmTabBtnReal");
+  await sleep(350);
+  await page.fill("#hlmTradeQty", qty);
+  await api(base, "POST", "/api/research/hlm/sim/entry/prepare", {
+    symbol: SYM,
+    qty,
+    order_type: "Market",
+  });
+  await page.click("#hlmTradePrepareLong");
+  await sleep(1200);
+
+  for (let hi = 0; hi < hedgeRows.length; hi++) {
+    const [action, px, dir] = hedgeRows[hi];
+    await placeHlineOriginal(page, pane, base, px);
+    assignBodies.length = 0;
+    const asn = await assignLiveHedge(page, pane, base, px, action, dir);
+    if (asn.drawing_lane !== "live") throw new Error("live_lane_fail:" + action + JSON.stringify(asn));
+    const row = await findUnassignedHlineNear(base, px);
+    if (row?.metadata?.drawing_id) {
+      await api(base, "POST", "/api/research/e2e/tag-hedge-setup", {
+        drawing_id: row.metadata.drawing_id,
+        hedge_setup_id: SETUP,
+        drawing_lane: "live",
+      });
+    }
+    await sleep(300);
+  }
+
+  const prepApi = await api(base, "POST", "/api/research/hlm/live/preview/prepare", {
+    symbol: SYM,
+    planned_long_qty: qty,
+    entry_type: "Market",
+    readiness_variant: "B",
+    force_refresh: true,
+  });
+  await page.evaluate((payload) => {
+    if (payload?.preview) window.__HLM_LIVE_LAST_PREVIEW = payload.preview;
+    if (payload?.validation) window.__HLM_LIVE_LAST_VALIDATION = payload.validation;
+    if (window.HlmHedgeManager?.renderLivePreviewState && payload) {
+      window.HlmHedgeManager.renderLivePreviewState({
+        preview: payload.preview || payload,
+        validation: payload.validation || { valid: true },
+      });
+    }
+  }, prepApi.body);
+  await sleep(600);
+  if (!prepApi.body?.validation?.ready_for_start) {
+    throw new Error(
+      "preview_prepare_not_ready:" +
+        JSON.stringify({
+          validation: prepApi.body?.validation,
+          planned_long_qty: qty,
+        })
+    );
+  }
+
+  const livePreviewReady = () => {
+    const p = window.__HLM_LIVE_LAST_PREVIEW;
+    const v = window.__HLM_LIVE_LAST_VALIDATION;
+    if (!p || !v || v.ready_for_start !== true) return false;
+    const mode = (p.strategy || {}).preparation_mode;
+    return mode === "full_hedge" && (p.action_lines || []).length >= 3;
+  };
+  const previewTimeout = opts.previewTimeoutMs || 120000;
+  await page.waitForFunction(livePreviewReady, null, { timeout: previewTimeout });
+  await page.evaluate(async (sym) => {
+    if (window.HlmHedgeManager?.runCanonicalLiveSync) {
+      await window.HlmHedgeManager.runCanonicalLiveSync(sym, "p6e_consecutive_real_sync");
+    }
+  }, SYM);
+  await page.waitForFunction(livePreviewReady, null, { timeout: 90000 });
+
+  await page.click("#hlmTabBtnReal");
+  await sleep(250);
+  await page.waitForFunction(
+    () => {
+      const panel = document.getElementById("hlmManagerPanel");
+      const b = document.getElementById("hlmLiveStartBtn");
+      return panel && !panel.hidden && b && !b.disabled && b.offsetParent !== null;
+    },
+    null,
+    { timeout: previewTimeout }
+  );
+
+  const startTrace = { click: null, dispatched: false, status: null, body: null };
+  startTrace.click = await page.evaluate(() => {
+    const el = document.getElementById("hlmLiveStartBtn");
+    const r = el.getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return {
+      disabled: el.disabled,
+      visible: el.offsetParent !== null,
+      topId: (top && top.id) || null,
+      realStartAllowed: window.__RESEARCH_HLM_REAL_START_ALLOWED === true,
+      readyForStart: window.__HLM_LIVE_LAST_VALIDATION?.ready_for_start === true,
+    };
+  });
+  const startResponseWait = page.waitForResponse(
+    (r) => r.url().includes("/hlm/live/start") && r.request().method() === "POST",
+    { timeout: 120000 }
+  );
+  await page.locator("#hlmLiveStartBtn").scrollIntoViewIfNeeded();
+  await page.locator("#hlmLiveStartBtn").click();
+  const startResponse = await startResponseWait;
+  startTrace.dispatched = true;
+  startTrace.status = startResponse.status();
+  startTrace.body = await startResponse.json().catch(() => ({}));
+  await sleep(1200);
+  const startSnap = (await api(base, "GET", "/api/research/e2e/session-snapshot")).body;
+  const exchangeOk =
+    startTrace.body?.exchange_success === true ||
+    (startTrace.body?.ok === true && startTrace.body?.real_session_active === true);
+  if (!(startSnap.session || {}).real_session_active || !exchangeOk) {
+    throw new Error("consecutive_ui_start_failed:" + JSON.stringify({ startTrace, session: startSnap.session }));
+  }
+  return { startTrace, session: startSnap.session, plannedLongQty: qty };
 }
 
 async function runOneLifecycle(base, page, runIdx, runEvidence) {
@@ -880,6 +1003,8 @@ export {
   countExitKind,
   chartXYForPrice,
   getMainPane,
+  findUnassignedHlineNear,
+  placeHlineOriginal,
   pointerDragPrice,
   overlayExitByKind,
   amendLogLen,

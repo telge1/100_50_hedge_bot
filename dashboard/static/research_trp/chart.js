@@ -3050,10 +3050,12 @@
     if (hk === "long_limit_prepared" || hk === "long_limit_real") return "long_limit";
     if (hk === "hedge_open_real") return "hedge_open_50";
     if (hk === "hedge_close_25_real") return "hedge_close_25";
+    if (hk === "hedge_close_rest_real") return "hedge_close_rest";
     const action = String((p.metadata && p.metadata.hedge_action) || "");
     if (action === "hedge_open_50") return "hedge_open_50";
     if (action === "re_hedge_50") return "re_hedge_50";
     if (action === "hedge_close_25") return "hedge_close_25";
+    if (action === "hedge_close_rest") return "hedge_close_rest";
     return null;
   }
 
@@ -3125,7 +3127,8 @@
         row.kind === "long_limit_prepared" ||
         row.kind === "hedge_open_real" ||
         row.kind === "hedge_close_25_real" ||
-        row.kind === "re_hedge_real"
+        row.kind === "re_hedge_real" ||
+        row.kind === "hedge_close_rest_real"
       );
     });
     if (movableGrips.length) {
@@ -3146,7 +3149,8 @@
         row.kind === "long_limit_prepared" ||
         row.kind === "hedge_open_real" ||
         row.kind === "hedge_close_25_real" ||
-        row.kind === "re_hedge_real"
+        row.kind === "re_hedge_real" ||
+        row.kind === "hedge_close_rest_real"
       );
     });
     if (movable.length === 1 && isPlotInteractionX(x)) return movable[0].id;
@@ -6222,7 +6226,8 @@
         hk === "long_limit_prepared" ||
         hk === "hedge_open_real" ||
         hk === "hedge_close_25_real" ||
-        hk === "re_hedge_real"
+        hk === "re_hedge_real" ||
+        hk === "hedge_close_rest_real"
       ) {
         const handle = hlmExitHandlePlotXY(p);
         if (handle && Math.hypot(xy.x - handle.x, xy.y - handle.y) <= HANDLE) {
@@ -7524,6 +7529,16 @@
         }
         if (realTpPresent) return;
       }
+      if (uAction === "hedge_close_rest") {
+        var realCrPresent = false;
+        overlayRegistry.forEach(function (rec) {
+          if (realCrPresent) return;
+          if (rec && rec.payload && hlmExitKind(rec.payload) === "hedge_close_rest_real") {
+            realCrPresent = true;
+          }
+        });
+        if (realCrPresent) return;
+      }
     }
     const movable =
       (hlmKind === "long_tp" ||
@@ -7532,7 +7547,8 @@
         hlmKind === "long_limit_prepared" ||
         hlmKind === "hedge_open_real" ||
         hlmKind === "hedge_close_25_real" ||
-        hlmKind === "re_hedge_real") ||
+        hlmKind === "re_hedge_real" ||
+        hlmKind === "hedge_close_rest_real") ||
       (p.type === "line" && (kind === "horizontal" || kind === "vertical" || kind === "arrow") && isUserDrawing(p)) ||
       isEditableUserSegment(p) ||
       (p.type === "zone" && (p.shape === "ellipse" || isEditableUserZone(p))) ||
@@ -7569,7 +7585,8 @@
       hlmKind === "long_limit_real" ||
       hlmKind === "hedge_open_real" ||
       hlmKind === "hedge_close_25_real" ||
-      hlmKind === "re_hedge_real"
+      hlmKind === "re_hedge_real" ||
+      hlmKind === "hedge_close_rest_real"
     ) {
       if (p.metadata && p.metadata.execution_status === "AMENDING") return;
       if (p.metadata && p.metadata.execution_status === "CANCELLING") return;

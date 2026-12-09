@@ -1,0 +1,30 @@
+{
+  "tmp": "/tmp/hlm-p6e-pytest-w8ecrmv3",
+  "crossed_default": {
+    "ok": true,
+    "hedge_entry": "0.04922",
+    "close_rest_trigger": "0.04907",
+    "simulated_last": "0.04935",
+    "trigger_crossed": true,
+    "crossed_state": "CLOSE_REST_TRIGGER_ALREADY_CROSSED",
+    "placement_allowed": false
+  },
+  "legitimate": {
+    "ok": true,
+    "hedge_entry": "0.04922",
+    "close_rest_trigger": "0.04907",
+    "simulated_last": "0.04840",
+    "trigger_crossed": false,
+    "crossed_state": null,
+    "placement_allowed": true
+  },
+  "crossed_high": {
+    "ok": true,
+    "hedge_entry": "0.04922",
+    "close_rest_trigger": "0.04907",
+    "simulated_last": "0.04950",
+    "trigger_crossed": true,
+    "crossed_state": "CLOSE_REST_TRIGGER_ALREADY_CROSSED",
+    "placement_allowed": false
+  }
+}
