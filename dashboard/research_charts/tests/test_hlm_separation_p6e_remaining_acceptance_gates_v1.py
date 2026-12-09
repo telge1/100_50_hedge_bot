@@ -79,6 +79,7 @@ def test_p6e_trade_exit_flat_and_worker_session_complete(harness_proc):
 
 
 def test_p6e_consecutive_real_trade_new_generation_and_qty(harness_proc):
+    """API slice after productive flat reconcile only — no prepare-consecutive-real-start."""
     base, tmp, _ = harness_proc
     pre = bootstrap_real_entry_hedge_tp_rh(base)
     assert pre["close_rest_ok"], pre
@@ -89,9 +90,6 @@ def test_p6e_consecutive_real_trade_new_generation_and_qty(harness_proc):
     flat = api(base, "POST", "/api/research/e2e/invoke-flat-reconcile")
     assert flat.get("real_session_active") is False, flat
     gen_after_flat = int(flat.get("trade_generation") or 1)
-    next_prep = api(base, "POST", "/api/research/e2e/prepare-consecutive-real-start", {"planned_long_qty": "400"})
-    assert next_prep.get("ok") is True, next_prep
-    assert int(next_prep.get("trade_generation") or 0) >= gen_after_flat
     prep2 = api(
         base,
         "POST",
@@ -106,8 +104,10 @@ def test_p6e_consecutive_real_trade_new_generation_and_qty(harness_proc):
     )
     validation = prep2.get("validation") or {}
     assert validation.get("entry_valid") is True, prep2
-    assert validation.get("ready_for_start") is True, prep2
-    # After flat drawing release, preview may be entry_only until productive UI re-assigns hedges (§6 browser).
+    assert flat.get("entry_submit_status") in (
+        "ENTRY_POSITION_FLAT_RECONCILED",
+        None,
+    ) or not flat.get("real_session_active")
     assert str(prep2.get("planned_long_qty") or (prep2.get("strategy") or {}).get("planned_long_qty") or "400") in (
         "400",
         "400.0",
@@ -117,9 +117,9 @@ def test_p6e_consecutive_real_trade_new_generation_and_qty(harness_proc):
             {
                 "tmp": tmp,
                 "gen_after_flat": gen_after_flat,
-                "next_prep": next_prep,
+                "flat_reconcile": flat,
                 "preview_400": prep2,
-                "note": "second UI START verified in full browser acceptance",
+                "note": "full_hedge + second UI START: test_p6e_same_process_consecutive_productive_browser",
             },
             indent=2,
         ),

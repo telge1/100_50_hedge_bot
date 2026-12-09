@@ -138,7 +138,7 @@
                   "request_json": "{\"category\":\"linear\",\"symbol\":\"DOGEUSDT\",\"side\":\"Buy\",\"orderType\":\"Market\",\"qty\":\"500.0\",\"positionIdx\":1,\"timeInForce\":\"IOC\",\"orderLinkId\":\"h:b75e0d57:6b6742d2\"}",
                   "order_id": "p5-oid-7001",
                   "order_link_id": "h:b75e0d57:6b6742d2",
-                  "latency_ms": 262.94,
+                  "latency_ms": 254.63,
                   "error": null,
                   "dry_run": false
                 },
@@ -168,7 +168,7 @@
               "ok": true,
               "symbol": "DOGEUSDT",
               "live_setup_id": "hlm-dogeusdt-p5-incident-e2e-live",
-              "actual_exchange_writes": 1,
+              "actual_exchange_writes": 0,
               "position_authority": {
                 "symbol": "DOGEUSDT",
                 "live_setup_id": "hlm-dogeusdt-p5-incident-e2e-live",
@@ -185,8 +185,8 @@
                 "snapshot_timestamp": null,
                 "last_confirmed_snapshot_timestamp": null,
                 "failed_read_timestamp": null,
-                "received_timestamp": 1796803659.4899132,
-                "long_ws_observation_timestamp": 1796803659.4899132,
+                "received_timestamp": 1796822071.1612208,
+                "long_ws_observation_timestamp": 1796822071.1612208,
                 "short_ws_observation_timestamp": null,
                 "freshness": "hint_only",
                 "transport_status": "not_applicable",
@@ -242,8 +242,8 @@
                 "p1hfg_hedge_tick": {
                   "ok": true,
                   "skipped": false,
-                  "reason": null,
-                  "actual_exchange_writes": 1,
+                  "reason": "coordinator_denied",
+                  "actual_exchange_writes": 0,
                   "gate": {
                     "hedge_execution_enabled": true,
                     "hedge_execution_writes_allowed": true,
@@ -261,7 +261,7 @@
                     "default": "HLM_HEDGE_EXECUTION_ENABLED unset or 0"
                   },
                   "lifecycle": {
-                    "hedge_state": "HEDGE_PENDING_TRIGGER",
+                    "hedge_state": "HEDGE_PREPARED",
                     "tp_state": null,
                     "first_tp_done": false,
                     "hedge_cum_filled_qty": "0",
@@ -270,7 +270,9 @@
                     "rehedge_state": null,
                     "rehedge_submitted_qty": null,
                     "rehedge_qty_amend_state": null,
-                    "blockers": [],
+                    "blockers": [
+                      "coordinator_action_not_allowed"
+                    ],
                     "gate": {
                       "hedge_execution_enabled": true,
                       "hedge_execution_writes_allowed": true,
@@ -313,8 +315,8 @@
                       "snapshot_timestamp": 0,
                       "last_confirmed_snapshot_timestamp": 0,
                       "failed_read_timestamp": null,
-                      "received_timestamp": 1796803659.4963415,
-                      "long_ws_observation_timestamp": 1796803659.4963415,
+                      "received_timestamp": 1796822071.1647084,
+                      "long_ws_observation_timestamp": 1796822071.1647084,
                       "short_ws_observation_timestamp": null,
                       "freshness": "hint_only",
                       "transport_status": "not_applicable",
@@ -333,180 +335,77 @@
                       "short_exit_authoritative": false
                     }
                   },
-                  "hedge_events": [
-                    {
-                      "ok": true,
-                      "placed": {
-                        "retCode": 0,
-                        "retMsg": "OK",
-                        "result": {
-                          "orderId": "p5-oid-7002"
+                  "trade_coordinator_enforcement": {
+                    "authorized": false,
+                    "enforcement": "on",
+                    "action": "HEDGE_OPEN_50",
+                    "reason": "coordinator_action_not_allowed",
+                    "coordinator": {
+                      "version": "p6_acceptance_v1",
+                      "source_path": "p1hfg_hedge_open_submit",
+                      "main_state": "S2_ENTRY_PENDING",
+                      "snapshot": {
+                        "schema": "p3_central_snapshot_v1",
+                        "main_state": "S2_ENTRY_PENDING",
+                        "order_substates": {
+                          "schema": "p3_central_snapshot_v1",
+                          "entry": {
+                            "submit_status": "ORDER_CONFIRMED",
+                            "substate": "ENTRY_CONFIRMED",
+                            "order_id": null,
+                            "order_link_id": null
+                          },
+                          "hedge_open": {
+                            "lifecycle_state": "HEDGE_PREPARED",
+                            "cum_filled_qty": "0"
+                          },
+                          "partial_tp": {
+                            "lifecycle_state": null,
+                            "ack_only": false,
+                            "fill_confirmed": false,
+                            "first_tp_done_flag": false
+                          },
+                          "close_rest": {
+                            "lifecycle_state": null,
+                            "done": false
+                          },
+                          "rehedge": {
+                            "lifecycle_state": null,
+                            "qty_amend_state": null,
+                            "cycle_gen": 0
+                          }
+                        },
+                        "flat_evidence": {
+                          "long_qty": null,
+                          "short_qty": null,
+                          "long_state": null,
+                          "short_state": null,
+                          "position_authority_present": false,
+                          "qty_known": false
+                        },
+                        "derivation_reasons": [
+                          "real_session_fallback_long_path"
+                        ],
+                        "legacy_main_state_hint": "S4_HEDGE_PENDING",
+                        "dual_write_mismatch": true
+                      },
+                      "primary_next_action": "WAIT",
+                      "primary_reason": "entry_phase_s2_wait",
+                      "allowed_actions": [],
+                      "blocked_actions": [
+                        {
+                          "action": "MAIN_LONG_OPEN",
+                          "reason": "entry_pending_no_duplicate_submit"
                         }
-                      },
-                      "confirm": {
-                        "ok": true,
-                        "create_confirmed": true,
-                        "conditional_confirmed": true,
-                        "terminal_confirmed": false,
-                        "status": "Untriggered",
-                        "normalized_status": "untriggered",
-                        "via": "open_orders",
-                        "order_id": "p5-oid-7002",
-                        "order_link_id": "h:b75e0d57:929d07d9",
-                        "trigger_price": "0.04924",
-                        "trigger_by": "LastPrice",
-                        "row": {
-                          "symbol": "DOGEUSDT",
-                          "orderId": "p5-oid-7002",
-                          "orderLinkId": "h:b75e0d57:929d07d9",
-                          "orderStatus": "Untriggered",
-                          "side": "Sell",
-                          "positionIdx": 2,
-                          "triggerPrice": "0.04924",
-                          "qty": "250.0",
-                          "leavesQty": "250.0",
-                          "reduceOnly": false,
-                          "orderType": "Market",
-                          "triggerBy": "LastPrice"
-                        },
-                        "checks": {
-                          "symbol_ok": true,
-                          "side_ok": true,
-                          "position_idx_ok": true,
-                          "trigger_ok": true,
-                          "qty_ok": true,
-                          "id_ok": true,
-                          "link_ok": true,
-                          "trigger_by_ok": true,
-                          "status_norm": "untriggered",
-                          "conditional_live": true,
-                          "row_trigger": 0.04924
-                        }
-                      },
-                      "request_body": {
-                        "category": "linear",
-                        "symbol": "DOGEUSDT",
-                        "side": "Sell",
-                        "orderType": "Market",
-                        "qty": "250.0",
-                        "positionIdx": 2,
-                        "orderLinkId": "h:b75e0d57:929d07d9",
-                        "triggerPrice": "0.04924",
-                        "triggerDirection": 2,
-                        "triggerBy": "LastPrice",
-                        "closeOnTrigger": false,
-                        "timeInForce": "IOC"
-                      },
-                      "request_json": "{\"category\":\"linear\",\"symbol\":\"DOGEUSDT\",\"side\":\"Sell\",\"orderType\":\"Market\",\"qty\":\"250.0\",\"positionIdx\":2,\"orderLinkId\":\"h:b75e0d57:929d07d9\",\"triggerPrice\":\"0.04924\",\"triggerDirection\":2,\"triggerBy\":\"LastPrice\",\"closeOnTrigger\":false,\"timeInForce\":\"IOC\"}",
-                      "actual_exchange_writes": 1,
-                      "central_ops": {
-                        "ok": true,
-                        "exchange_success": true,
-                        "http_status": 200,
-                        "ret_code": 0,
-                        "ret_msg": "OK",
-                        "endpoint": "/v5/order/create",
-                        "canonical_function": "BybitOrderManager._post /v5/order/create (conditional stop market)",
-                        "request_body": {
-                          "category": "linear",
-                          "symbol": "DOGEUSDT",
-                          "side": "Sell",
-                          "orderType": "Market",
-                          "qty": "250.0",
-                          "positionIdx": 2,
-                          "orderLinkId": "h:b75e0d57:929d07d9",
-                          "triggerPrice": "0.04924",
-                          "triggerDirection": 2,
-                          "triggerBy": "LastPrice",
-                          "closeOnTrigger": false,
-                          "timeInForce": "IOC"
-                        },
-                        "request_json": "{\"category\":\"linear\",\"symbol\":\"DOGEUSDT\",\"side\":\"Sell\",\"orderType\":\"Market\",\"qty\":\"250.0\",\"positionIdx\":2,\"orderLinkId\":\"h:b75e0d57:929d07d9\",\"triggerPrice\":\"0.04924\",\"triggerDirection\":2,\"triggerBy\":\"LastPrice\",\"closeOnTrigger\":false,\"timeInForce\":\"IOC\"}",
-                        "order_id": "p5-oid-7002",
-                        "order_link_id": "h:b75e0d57:929d07d9",
-                        "latency_ms": 0.02,
-                        "error": null,
-                        "dry_run": false
-                      },
-                      "engine": "order_engine.CentralOrderOperations",
-                      "canonical_function": "BybitOrderManager._post /v5/order/create (conditional stop market)",
-                      "exchange_success": true,
-                      "ret_code": 0,
-                      "ret_msg": "OK",
-                      "order_id": "p5-oid-7002",
-                      "fallback": null,
-                      "live_line_ref": "ll-d869225cd110",
-                      "line": {
-                        "live_line_ref": "ll-d869225cd110",
-                        "sim_drawing_id": "d-a2e223154480",
-                        "hedge_action": "hedge_open_50",
-                        "trigger_direction": "down",
-                        "trigger_price_raw": "0.049243694700151934",
-                        "trigger_price_exchange": "0.04924",
-                        "hlm_repeat_pair": false,
-                        "ownership": "HLM_LIVE_PREVIEW",
-                        "exchange_status": "ACTIVE",
-                        "exchange_order_id": "p5-oid-7002",
-                        "exchange_trigger_price": "0.04924"
-                      },
-                      "hedge_line_timing": {
-                        "perf_marks": {
-                          "line_submit_begin": 6994635.794785962,
-                          "setup_lock_acquired": 6994635.794797912,
-                          "freshness_check_begin": 6994635.794800302,
-                          "position_read_begin": 6994635.794802452,
-                          "position_read_end": 6994635.794806862,
-                          "freshness_check_end": 6994635.794808792,
-                          "payload_build_begin": 6994635.794810682,
-                          "payload_build_end": 6994636.533362839,
-                          "http_create_begin": 6994636.533756969,
-                          "http_create_end": 6994636.53392884,
-                          "exchange_confirm_end": 6994636.53393318,
-                          "overlay_binding_begin": 6994636.53394089,
-                          "overlay_binding_end": 6994636.53428874,
-                          "persist_begin": 6994636.53429564,
-                          "persist_end": 6994636.534869491,
-                          "line_submit_end": 6994636.534874381
-                        },
-                        "wall_utc": {
-                          "line_submit_begin": "2026-12-09T08:07:39.496Z",
-                          "setup_lock_acquired": "2026-12-09T08:07:39.496Z",
-                          "freshness_check_begin": "2026-12-09T08:07:39.496Z",
-                          "position_read_begin": "2026-12-09T08:07:39.496Z",
-                          "position_read_end": "2026-12-09T08:07:39.496Z",
-                          "freshness_check_end": "2026-12-09T08:07:39.496Z",
-                          "payload_build_begin": "2026-12-09T08:07:39.496Z",
-                          "payload_build_end": "2026-12-09T08:07:40.234Z",
-                          "http_create_begin": "2026-12-09T08:07:40.235Z",
-                          "http_create_end": "2026-12-09T08:07:40.235Z",
-                          "exchange_confirm_end": "2026-12-09T08:07:40.235Z",
-                          "overlay_binding_begin": "2026-12-09T08:07:40.235Z",
-                          "overlay_binding_end": "2026-12-09T08:07:40.235Z",
-                          "persist_begin": "2026-12-09T08:07:40.235Z",
-                          "persist_end": "2026-12-09T08:07:40.236Z",
-                          "line_submit_end": "2026-12-09T08:07:40.236Z"
-                        },
-                        "intervals_ms": {
-                          "span_line_submit_begin_to_setup_lock_acquired_ms": 0.01,
-                          "span_setup_lock_acquired_to_freshness_check_begin_ms": 0,
-                          "span_freshness_check_begin_to_position_read_begin_ms": 0,
-                          "span_position_read_begin_to_position_read_end_ms": 0,
-                          "span_position_read_end_to_freshness_check_end_ms": 0,
-                          "span_freshness_check_end_to_payload_build_begin_ms": 0,
-                          "span_payload_build_begin_to_payload_build_end_ms": 738.55,
-                          "span_payload_build_end_to_http_create_begin_ms": 0.39,
-                          "span_http_create_begin_to_http_create_end_ms": 0.17,
-                          "span_http_create_end_to_exchange_confirm_end_ms": 0,
-                          "span_exchange_confirm_end_to_overlay_binding_begin_ms": 0.01,
-                          "span_overlay_binding_begin_to_overlay_binding_end_ms": 0.35,
-                          "span_overlay_binding_end_to_persist_begin_ms": 0.01,
-                          "span_persist_begin_to_persist_end_ms": 0.57,
-                          "span_persist_end_to_line_submit_end_ms": 0,
-                          "total_ms": 740.09
-                        }
-                      }
+                      ],
+                      "authority_blocked": false,
+                      "open_orders_book_ok": true,
+                      "long_qty": "500",
+                      "short_qty": "0",
+                      "writes_performed_by_coordinator": 0
                     }
-                  ],
+                  },
+                  "hedge_events": [],
                   "tp_events": [],
                   "close_rest": {
                     "ok": true,
@@ -540,98 +439,31 @@
                   },
                   "timing": {
                     "perf_marks": {
-                      "tick_begin": 6994635.794428772,
-                      "position_refresh_begin": 6994635.794690983,
-                      "position_refresh_end": 6994635.794731871,
-                      "open_orders_ready": 6994635.794738642,
-                      "hedge_payload_gate_done": 6994635.794777932,
-                      "hedge_dispatch_begin": 6994635.794780692,
-                      "hedge_ack": 6994636.535549302
+                      "tick_begin": 7013047.46291743,
+                      "position_refresh_begin": 7013047.463060369,
+                      "position_refresh_end": 7013047.46309901,
+                      "open_orders_ready": 7013047.46310445
                     },
                     "wall_utc": {
-                      "tick_begin": "2026-12-09T08:07:39.496Z",
-                      "position_refresh_begin": "2026-12-09T08:07:39.496Z",
-                      "position_refresh_end": "2026-12-09T08:07:39.496Z",
-                      "open_orders_ready": "2026-12-09T08:07:39.496Z",
-                      "hedge_payload_gate_done": "2026-12-09T08:07:39.496Z",
-                      "hedge_dispatch_begin": "2026-12-09T08:07:39.496Z",
-                      "hedge_ack": "2026-12-09T08:07:40.237Z"
+                      "tick_begin": "2026-12-09T13:14:31.164Z",
+                      "position_refresh_begin": "2026-12-09T13:14:31.164Z",
+                      "position_refresh_end": "2026-12-09T13:14:31.164Z",
+                      "open_orders_ready": "2026-12-09T13:14:31.164Z"
                     },
                     "intervals_ms": {
-                      "span_tick_begin_to_position_refresh_begin_ms": 0.26,
+                      "span_tick_begin_to_position_refresh_begin_ms": 0.14,
                       "span_position_refresh_begin_to_position_refresh_end_ms": 0.04,
                       "span_position_refresh_end_to_open_orders_ready_ms": 0.01,
-                      "span_open_orders_ready_to_hedge_payload_gate_done_ms": 0.04,
-                      "span_hedge_payload_gate_done_to_hedge_dispatch_begin_ms": 0,
-                      "span_hedge_dispatch_begin_to_hedge_ack_ms": 740.77,
-                      "total_ms": 741.12
-                    },
-                    "meta": {
-                      "hedge_line_submit": {
-                        "perf_marks": {
-                          "line_submit_begin": 6994635.794785962,
-                          "setup_lock_acquired": 6994635.794797912,
-                          "freshness_check_begin": 6994635.794800302,
-                          "position_read_begin": 6994635.794802452,
-                          "position_read_end": 6994635.794806862,
-                          "freshness_check_end": 6994635.794808792,
-                          "payload_build_begin": 6994635.794810682,
-                          "payload_build_end": 6994636.533362839,
-                          "http_create_begin": 6994636.533756969,
-                          "http_create_end": 6994636.53392884,
-                          "exchange_confirm_end": 6994636.53393318,
-                          "overlay_binding_begin": 6994636.53394089,
-                          "overlay_binding_end": 6994636.53428874,
-                          "persist_begin": 6994636.53429564,
-                          "persist_end": 6994636.534869491,
-                          "line_submit_end": 6994636.534874381
-                        },
-                        "wall_utc": {
-                          "line_submit_begin": "2026-12-09T08:07:39.496Z",
-                          "setup_lock_acquired": "2026-12-09T08:07:39.496Z",
-                          "freshness_check_begin": "2026-12-09T08:07:39.496Z",
-                          "position_read_begin": "2026-12-09T08:07:39.496Z",
-                          "position_read_end": "2026-12-09T08:07:39.496Z",
-                          "freshness_check_end": "2026-12-09T08:07:39.496Z",
-                          "payload_build_begin": "2026-12-09T08:07:39.496Z",
-                          "payload_build_end": "2026-12-09T08:07:40.234Z",
-                          "http_create_begin": "2026-12-09T08:07:40.235Z",
-                          "http_create_end": "2026-12-09T08:07:40.235Z",
-                          "exchange_confirm_end": "2026-12-09T08:07:40.235Z",
-                          "overlay_binding_begin": "2026-12-09T08:07:40.235Z",
-                          "overlay_binding_end": "2026-12-09T08:07:40.235Z",
-                          "persist_begin": "2026-12-09T08:07:40.235Z",
-                          "persist_end": "2026-12-09T08:07:40.236Z",
-                          "line_submit_end": "2026-12-09T08:07:40.236Z"
-                        },
-                        "intervals_ms": {
-                          "span_line_submit_begin_to_setup_lock_acquired_ms": 0.01,
-                          "span_setup_lock_acquired_to_freshness_check_begin_ms": 0,
-                          "span_freshness_check_begin_to_position_read_begin_ms": 0,
-                          "span_position_read_begin_to_position_read_end_ms": 0,
-                          "span_position_read_end_to_freshness_check_end_ms": 0,
-                          "span_freshness_check_end_to_payload_build_begin_ms": 0,
-                          "span_payload_build_begin_to_payload_build_end_ms": 738.55,
-                          "span_payload_build_end_to_http_create_begin_ms": 0.39,
-                          "span_http_create_begin_to_http_create_end_ms": 0.17,
-                          "span_http_create_end_to_exchange_confirm_end_ms": 0,
-                          "span_exchange_confirm_end_to_overlay_binding_begin_ms": 0.01,
-                          "span_overlay_binding_begin_to_overlay_binding_end_ms": 0.35,
-                          "span_overlay_binding_end_to_persist_begin_ms": 0.01,
-                          "span_persist_begin_to_persist_end_ms": 0.57,
-                          "span_persist_end_to_line_submit_end_ms": 0,
-                          "total_ms": 740.09
-                        }
-                      }
+                      "total_ms": 0.19
                     }
                   },
                   "trade_coordinator_shadow": {
                     "version": "p6_acceptance_v1",
                     "source_path": "process_p1hfg_tick",
-                    "main_state": "S4_HEDGE_PENDING",
+                    "main_state": "S2_ENTRY_PENDING",
                     "snapshot": {
                       "schema": "p3_central_snapshot_v1",
-                      "main_state": "S4_HEDGE_PENDING",
+                      "main_state": "S2_ENTRY_PENDING",
                       "order_substates": {
                         "schema": "p3_central_snapshot_v1",
                         "entry": {
@@ -641,7 +473,7 @@
                           "order_link_id": null
                         },
                         "hedge_open": {
-                          "lifecycle_state": "HEDGE_PENDING_TRIGGER",
+                          "lifecycle_state": "HEDGE_PREPARED",
                           "cum_filled_qty": "0"
                         },
                         "partial_tp": {
@@ -669,24 +501,18 @@
                         "qty_known": false
                       },
                       "derivation_reasons": [
-                        "hedge_open_incomplete"
+                        "real_session_fallback_long_path"
                       ],
                       "legacy_main_state_hint": "S4_HEDGE_PENDING",
-                      "dual_write_mismatch": false
+                      "dual_write_mismatch": true
                     },
                     "primary_next_action": "WAIT",
-                    "primary_reason": "await_hedge_fill_not_ack",
-                    "allowed_actions": [
-                      {
-                        "action": "ORDER_TRIGGER_AMEND",
-                        "action_id": "tc-ORDER_TRIGGER_AMEND-4923271d2871",
-                        "reason": "chart_trigger_amend_on_mapped_order"
-                      }
-                    ],
+                    "primary_reason": "entry_phase_s2_wait",
+                    "allowed_actions": [],
                     "blocked_actions": [
                       {
-                        "action": "HEDGE_OPEN_50",
-                        "reason": "hedge_already_pending_no_duplicate"
+                        "action": "MAIN_LONG_OPEN",
+                        "reason": "entry_pending_no_duplicate_submit"
                       }
                     ],
                     "authority_blocked": false,
@@ -695,25 +521,21 @@
                     "short_qty": "0",
                     "writes_performed_by_coordinator": 0,
                     "shadow_comparison": {
-                      "aligned": false,
-                      "mismatch": true,
-                      "legacy_primary_action": "HEDGE_OPEN_50",
+                      "aligned": true,
+                      "mismatch": false,
+                      "legacy_primary_action": "WAIT",
                       "coordinator_primary_action": "WAIT",
-                      "coordinator_allowed": [
-                        "ORDER_TRIGGER_AMEND"
-                      ],
-                      "reasons": [
-                        "legacy=HEDGE_OPEN_50_coordinator_primary=WAIT"
-                      ]
+                      "coordinator_allowed": [],
+                      "reasons": []
                     },
-                    "legacy_out_reason": null
+                    "legacy_out_reason": "coordinator_denied"
                   },
                   "worker_run_reason": "dependent_orders_allowed",
                   "open_orders_passed": 0,
                   "open_orders_snapshot_ok": true
                 },
                 "initial_tp_completion": null,
-                "actual_exchange_writes": 1
+                "actual_exchange_writes": 0
               },
               "hedge_readiness": {
                 "observe_only": true,
@@ -746,7 +568,7 @@
                 },
                 "prepared_stop_market": {
                   "kind": "conditional_sell_stop_market",
-                  "live_line_ref": "ll-d869225cd110",
+                  "live_line_ref": "ll-75197876962e",
                   "observe_only": true,
                   "would_use_existing_prepare_api": true
                 },
@@ -781,19 +603,19 @@
               }
             },
             "http_request_timing": {
-              "correlation_id": "hlm-start:DOGEUSDT:mxfui8js:3r88ms",
+              "correlation_id": "hlm-start:DOGEUSDT:mxg5gv3c:9wri5x",
               "endpoint": "POST /api/research/hlm/live/start",
               "marks_ms": {
                 "http_request_receive": 0,
                 "serialized_setup_lock_wait_ms": 0,
-                "serialized_setup_lock_acquired": 285.58
+                "serialized_setup_lock_acquired": 270.16
               },
               "spans_ms": {
                 "span_serialized_setup_lock_wait_ms_ms": 0,
                 "span_http_request_receive_ms": 0,
-                "span_serialized_setup_lock_acquired_ms": 285.57
+                "span_serialized_setup_lock_acquired_ms": 270.15
               },
-              "wall_ms": 1029
+              "wall_ms": 288.07
             }
           }
         },
@@ -805,13 +627,13 @@
             "order_id": "p5-oid-7001",
             "order_link_id": "h:b75e0d57:6b6742d2"
           },
-          "ll-d869225cd110": {
+          "ll-75197876962e": {
             "order_id": "p5-oid-7002",
             "order_link_id": "h:b75e0d57:929d07d9",
             "confirmed_limit_price": null,
             "confirmed_trigger_price": "0.04924",
             "hedge_action": "hedge_open_50",
-            "drawing_id": "d-a2e223154480",
+            "drawing_id": "d-5d3f29dee2cf",
             "generation": 1,
             "chart_kind": "hedge_open_real"
           }
@@ -836,7 +658,7 @@
             "hlm_exit_kind": "hedge_open_real",
             "hedge_action": "hedge_open_50",
             "hedge_setup_id": "hlm-dogeusdt-p5-incident-e2e",
-            "live_line_ref": "ll-d869225cd110",
+            "live_line_ref": "ll-75197876962e",
             "locked": false,
             "draggable": true,
             "execution_status": "ACTIVE",
@@ -871,7 +693,7 @@
         "ok": true,
         "hlm_forbid_live_exchange_writes": "1",
         "hlm_test_allow_exchange_mock": "1",
-        "isolation_root": "/tmp/hlm-p6b-0-T0EBrl",
+        "isolation_root": "/tmp/hlm-p6b-0-JNdn1R",
         "symbol": "DOGEUSDT",
         "setup": "hlm-dogeusdt-p5-incident-e2e",
         "exchange_post_count": 0,
@@ -884,7 +706,7 @@
         "template_exists": true,
         "not_p6_separation_shell": true
       },
-      "tmpRoot": "/tmp/hlm-p6b-0-T0EBrl",
+      "tmpRoot": "/tmp/hlm-p6b-0-JNdn1R",
       "py_stderr_tail": ""
     },
     {
@@ -1023,7 +845,7 @@
                   "request_json": "{\"category\":\"linear\",\"symbol\":\"DOGEUSDT\",\"side\":\"Buy\",\"orderType\":\"Market\",\"qty\":\"500.0\",\"positionIdx\":1,\"timeInForce\":\"IOC\",\"orderLinkId\":\"h:b75e0d57:6b6742d2\"}",
                   "order_id": "p5-oid-7001",
                   "order_link_id": "h:b75e0d57:6b6742d2",
-                  "latency_ms": 249.06,
+                  "latency_ms": 570.8,
                   "error": null,
                   "dry_run": false
                 },
@@ -1053,7 +875,7 @@
               "ok": true,
               "symbol": "DOGEUSDT",
               "live_setup_id": "hlm-dogeusdt-p5-incident-e2e-live",
-              "actual_exchange_writes": 1,
+              "actual_exchange_writes": 0,
               "position_authority": {
                 "symbol": "DOGEUSDT",
                 "live_setup_id": "hlm-dogeusdt-p5-incident-e2e-live",
@@ -1070,8 +892,8 @@
                 "snapshot_timestamp": null,
                 "last_confirmed_snapshot_timestamp": null,
                 "failed_read_timestamp": null,
-                "received_timestamp": 1796803679.328368,
-                "long_ws_observation_timestamp": 1796803679.328368,
+                "received_timestamp": 1796822166.5140493,
+                "long_ws_observation_timestamp": 1796822166.5140493,
                 "short_ws_observation_timestamp": null,
                 "freshness": "hint_only",
                 "transport_status": "not_applicable",
@@ -1127,8 +949,8 @@
                 "p1hfg_hedge_tick": {
                   "ok": true,
                   "skipped": false,
-                  "reason": null,
-                  "actual_exchange_writes": 1,
+                  "reason": "coordinator_denied",
+                  "actual_exchange_writes": 0,
                   "gate": {
                     "hedge_execution_enabled": true,
                     "hedge_execution_writes_allowed": true,
@@ -1146,7 +968,7 @@
                     "default": "HLM_HEDGE_EXECUTION_ENABLED unset or 0"
                   },
                   "lifecycle": {
-                    "hedge_state": "HEDGE_PENDING_TRIGGER",
+                    "hedge_state": "HEDGE_PREPARED",
                     "tp_state": null,
                     "first_tp_done": false,
                     "hedge_cum_filled_qty": "0",
@@ -1155,7 +977,9 @@
                     "rehedge_state": null,
                     "rehedge_submitted_qty": null,
                     "rehedge_qty_amend_state": null,
-                    "blockers": [],
+                    "blockers": [
+                      "coordinator_action_not_allowed"
+                    ],
                     "gate": {
                       "hedge_execution_enabled": true,
                       "hedge_execution_writes_allowed": true,
@@ -1198,8 +1022,8 @@
                       "snapshot_timestamp": 0,
                       "last_confirmed_snapshot_timestamp": 0,
                       "failed_read_timestamp": null,
-                      "received_timestamp": 1796803679.334404,
-                      "long_ws_observation_timestamp": 1796803679.334404,
+                      "received_timestamp": 1796822166.5187826,
+                      "long_ws_observation_timestamp": 1796822166.5187826,
                       "short_ws_observation_timestamp": null,
                       "freshness": "hint_only",
                       "transport_status": "not_applicable",
@@ -1218,180 +1042,77 @@
                       "short_exit_authoritative": false
                     }
                   },
-                  "hedge_events": [
-                    {
-                      "ok": true,
-                      "placed": {
-                        "retCode": 0,
-                        "retMsg": "OK",
-                        "result": {
-                          "orderId": "p5-oid-7002"
+                  "trade_coordinator_enforcement": {
+                    "authorized": false,
+                    "enforcement": "on",
+                    "action": "HEDGE_OPEN_50",
+                    "reason": "coordinator_action_not_allowed",
+                    "coordinator": {
+                      "version": "p6_acceptance_v1",
+                      "source_path": "p1hfg_hedge_open_submit",
+                      "main_state": "S2_ENTRY_PENDING",
+                      "snapshot": {
+                        "schema": "p3_central_snapshot_v1",
+                        "main_state": "S2_ENTRY_PENDING",
+                        "order_substates": {
+                          "schema": "p3_central_snapshot_v1",
+                          "entry": {
+                            "submit_status": "ORDER_CONFIRMED",
+                            "substate": "ENTRY_CONFIRMED",
+                            "order_id": null,
+                            "order_link_id": null
+                          },
+                          "hedge_open": {
+                            "lifecycle_state": "HEDGE_PREPARED",
+                            "cum_filled_qty": "0"
+                          },
+                          "partial_tp": {
+                            "lifecycle_state": null,
+                            "ack_only": false,
+                            "fill_confirmed": false,
+                            "first_tp_done_flag": false
+                          },
+                          "close_rest": {
+                            "lifecycle_state": null,
+                            "done": false
+                          },
+                          "rehedge": {
+                            "lifecycle_state": null,
+                            "qty_amend_state": null,
+                            "cycle_gen": 0
+                          }
+                        },
+                        "flat_evidence": {
+                          "long_qty": null,
+                          "short_qty": null,
+                          "long_state": null,
+                          "short_state": null,
+                          "position_authority_present": false,
+                          "qty_known": false
+                        },
+                        "derivation_reasons": [
+                          "real_session_fallback_long_path"
+                        ],
+                        "legacy_main_state_hint": "S4_HEDGE_PENDING",
+                        "dual_write_mismatch": true
+                      },
+                      "primary_next_action": "WAIT",
+                      "primary_reason": "entry_phase_s2_wait",
+                      "allowed_actions": [],
+                      "blocked_actions": [
+                        {
+                          "action": "MAIN_LONG_OPEN",
+                          "reason": "entry_pending_no_duplicate_submit"
                         }
-                      },
-                      "confirm": {
-                        "ok": true,
-                        "create_confirmed": true,
-                        "conditional_confirmed": true,
-                        "terminal_confirmed": false,
-                        "status": "Untriggered",
-                        "normalized_status": "untriggered",
-                        "via": "open_orders",
-                        "order_id": "p5-oid-7002",
-                        "order_link_id": "h:b75e0d57:929d07d9",
-                        "trigger_price": "0.04924",
-                        "trigger_by": "LastPrice",
-                        "row": {
-                          "symbol": "DOGEUSDT",
-                          "orderId": "p5-oid-7002",
-                          "orderLinkId": "h:b75e0d57:929d07d9",
-                          "orderStatus": "Untriggered",
-                          "side": "Sell",
-                          "positionIdx": 2,
-                          "triggerPrice": "0.04924",
-                          "qty": "250.0",
-                          "leavesQty": "250.0",
-                          "reduceOnly": false,
-                          "orderType": "Market",
-                          "triggerBy": "LastPrice"
-                        },
-                        "checks": {
-                          "symbol_ok": true,
-                          "side_ok": true,
-                          "position_idx_ok": true,
-                          "trigger_ok": true,
-                          "qty_ok": true,
-                          "id_ok": true,
-                          "link_ok": true,
-                          "trigger_by_ok": true,
-                          "status_norm": "untriggered",
-                          "conditional_live": true,
-                          "row_trigger": 0.04924
-                        }
-                      },
-                      "request_body": {
-                        "category": "linear",
-                        "symbol": "DOGEUSDT",
-                        "side": "Sell",
-                        "orderType": "Market",
-                        "qty": "250.0",
-                        "positionIdx": 2,
-                        "orderLinkId": "h:b75e0d57:929d07d9",
-                        "triggerPrice": "0.04924",
-                        "triggerDirection": 2,
-                        "triggerBy": "LastPrice",
-                        "closeOnTrigger": false,
-                        "timeInForce": "IOC"
-                      },
-                      "request_json": "{\"category\":\"linear\",\"symbol\":\"DOGEUSDT\",\"side\":\"Sell\",\"orderType\":\"Market\",\"qty\":\"250.0\",\"positionIdx\":2,\"orderLinkId\":\"h:b75e0d57:929d07d9\",\"triggerPrice\":\"0.04924\",\"triggerDirection\":2,\"triggerBy\":\"LastPrice\",\"closeOnTrigger\":false,\"timeInForce\":\"IOC\"}",
-                      "actual_exchange_writes": 1,
-                      "central_ops": {
-                        "ok": true,
-                        "exchange_success": true,
-                        "http_status": 200,
-                        "ret_code": 0,
-                        "ret_msg": "OK",
-                        "endpoint": "/v5/order/create",
-                        "canonical_function": "BybitOrderManager._post /v5/order/create (conditional stop market)",
-                        "request_body": {
-                          "category": "linear",
-                          "symbol": "DOGEUSDT",
-                          "side": "Sell",
-                          "orderType": "Market",
-                          "qty": "250.0",
-                          "positionIdx": 2,
-                          "orderLinkId": "h:b75e0d57:929d07d9",
-                          "triggerPrice": "0.04924",
-                          "triggerDirection": 2,
-                          "triggerBy": "LastPrice",
-                          "closeOnTrigger": false,
-                          "timeInForce": "IOC"
-                        },
-                        "request_json": "{\"category\":\"linear\",\"symbol\":\"DOGEUSDT\",\"side\":\"Sell\",\"orderType\":\"Market\",\"qty\":\"250.0\",\"positionIdx\":2,\"orderLinkId\":\"h:b75e0d57:929d07d9\",\"triggerPrice\":\"0.04924\",\"triggerDirection\":2,\"triggerBy\":\"LastPrice\",\"closeOnTrigger\":false,\"timeInForce\":\"IOC\"}",
-                        "order_id": "p5-oid-7002",
-                        "order_link_id": "h:b75e0d57:929d07d9",
-                        "latency_ms": 0.02,
-                        "error": null,
-                        "dry_run": false
-                      },
-                      "engine": "order_engine.CentralOrderOperations",
-                      "canonical_function": "BybitOrderManager._post /v5/order/create (conditional stop market)",
-                      "exchange_success": true,
-                      "ret_code": 0,
-                      "ret_msg": "OK",
-                      "order_id": "p5-oid-7002",
-                      "fallback": null,
-                      "live_line_ref": "ll-1063cab94ff5",
-                      "line": {
-                        "live_line_ref": "ll-1063cab94ff5",
-                        "sim_drawing_id": "d-db1a0332cd9e",
-                        "hedge_action": "hedge_open_50",
-                        "trigger_direction": "down",
-                        "trigger_price_raw": "0.049243694700151934",
-                        "trigger_price_exchange": "0.04924",
-                        "hlm_repeat_pair": false,
-                        "ownership": "HLM_LIVE_PREVIEW",
-                        "exchange_status": "ACTIVE",
-                        "exchange_order_id": "p5-oid-7002",
-                        "exchange_trigger_price": "0.04924"
-                      },
-                      "hedge_line_timing": {
-                        "perf_marks": {
-                          "line_submit_begin": 6994655.632845329,
-                          "setup_lock_acquired": 6994655.632856769,
-                          "freshness_check_begin": 6994655.632858929,
-                          "position_read_begin": 6994655.632860699,
-                          "position_read_end": 6994655.632864929,
-                          "freshness_check_end": 6994655.632866759,
-                          "payload_build_begin": 6994655.632868539,
-                          "payload_build_end": 6994656.260603731,
-                          "http_create_begin": 6994656.261015751,
-                          "http_create_end": 6994656.261195371,
-                          "exchange_confirm_end": 6994656.261199661,
-                          "overlay_binding_begin": 6994656.261207991,
-                          "overlay_binding_end": 6994656.261567832,
-                          "persist_begin": 6994656.261575232,
-                          "persist_end": 6994656.262211952,
-                          "line_submit_end": 6994656.262217532
-                        },
-                        "wall_utc": {
-                          "line_submit_begin": "2026-12-09T08:07:59.334Z",
-                          "setup_lock_acquired": "2026-12-09T08:07:59.334Z",
-                          "freshness_check_begin": "2026-12-09T08:07:59.334Z",
-                          "position_read_begin": "2026-12-09T08:07:59.334Z",
-                          "position_read_end": "2026-12-09T08:07:59.334Z",
-                          "freshness_check_end": "2026-12-09T08:07:59.334Z",
-                          "payload_build_begin": "2026-12-09T08:07:59.334Z",
-                          "payload_build_end": "2026-12-09T08:07:59.962Z",
-                          "http_create_begin": "2026-12-09T08:07:59.962Z",
-                          "http_create_end": "2026-12-09T08:07:59.962Z",
-                          "exchange_confirm_end": "2026-12-09T08:07:59.962Z",
-                          "overlay_binding_begin": "2026-12-09T08:07:59.962Z",
-                          "overlay_binding_end": "2026-12-09T08:07:59.963Z",
-                          "persist_begin": "2026-12-09T08:07:59.963Z",
-                          "persist_end": "2026-12-09T08:07:59.963Z",
-                          "line_submit_end": "2026-12-09T08:07:59.963Z"
-                        },
-                        "intervals_ms": {
-                          "span_line_submit_begin_to_setup_lock_acquired_ms": 0.01,
-                          "span_setup_lock_acquired_to_freshness_check_begin_ms": 0,
-                          "span_freshness_check_begin_to_position_read_begin_ms": 0,
-                          "span_position_read_begin_to_position_read_end_ms": 0,
-                          "span_position_read_end_to_freshness_check_end_ms": 0,
-                          "span_freshness_check_end_to_payload_build_begin_ms": 0,
-                          "span_payload_build_begin_to_payload_build_end_ms": 627.74,
-                          "span_payload_build_end_to_http_create_begin_ms": 0.41,
-                          "span_http_create_begin_to_http_create_end_ms": 0.18,
-                          "span_http_create_end_to_exchange_confirm_end_ms": 0,
-                          "span_exchange_confirm_end_to_overlay_binding_begin_ms": 0.01,
-                          "span_overlay_binding_begin_to_overlay_binding_end_ms": 0.36,
-                          "span_overlay_binding_end_to_persist_begin_ms": 0.01,
-                          "span_persist_begin_to_persist_end_ms": 0.64,
-                          "span_persist_end_to_line_submit_end_ms": 0.01,
-                          "total_ms": 629.37
-                        }
-                      }
+                      ],
+                      "authority_blocked": false,
+                      "open_orders_book_ok": true,
+                      "long_qty": "500",
+                      "short_qty": "0",
+                      "writes_performed_by_coordinator": 0
                     }
-                  ],
+                  },
+                  "hedge_events": [],
                   "tp_events": [],
                   "close_rest": {
                     "ok": true,
@@ -1425,98 +1146,31 @@
                   },
                   "timing": {
                     "perf_marks": {
-                      "tick_begin": 6994655.632537689,
-                      "position_refresh_begin": 6994655.632756539,
-                      "position_refresh_end": 6994655.632794029,
-                      "open_orders_ready": 6994655.63280012,
-                      "hedge_payload_gate_done": 6994655.6328382,
-                      "hedge_dispatch_begin": 6994655.63284041,
-                      "hedge_ack": 6994656.262908484
+                      "tick_begin": 7013142.816887836,
+                      "position_refresh_begin": 7013142.817134375,
+                      "position_refresh_end": 7013142.817171606,
+                      "open_orders_ready": 7013142.817178006
                     },
                     "wall_utc": {
-                      "tick_begin": "2026-12-09T08:07:59.334Z",
-                      "position_refresh_begin": "2026-12-09T08:07:59.334Z",
-                      "position_refresh_end": "2026-12-09T08:07:59.334Z",
-                      "open_orders_ready": "2026-12-09T08:07:59.334Z",
-                      "hedge_payload_gate_done": "2026-12-09T08:07:59.334Z",
-                      "hedge_dispatch_begin": "2026-12-09T08:07:59.334Z",
-                      "hedge_ack": "2026-12-09T08:07:59.964Z"
+                      "tick_begin": "2026-12-09T13:16:06.518Z",
+                      "position_refresh_begin": "2026-12-09T13:16:06.518Z",
+                      "position_refresh_end": "2026-12-09T13:16:06.518Z",
+                      "open_orders_ready": "2026-12-09T13:16:06.518Z"
                     },
                     "intervals_ms": {
-                      "span_tick_begin_to_position_refresh_begin_ms": 0.22,
+                      "span_tick_begin_to_position_refresh_begin_ms": 0.25,
                       "span_position_refresh_begin_to_position_refresh_end_ms": 0.04,
                       "span_position_refresh_end_to_open_orders_ready_ms": 0.01,
-                      "span_open_orders_ready_to_hedge_payload_gate_done_ms": 0.04,
-                      "span_hedge_payload_gate_done_to_hedge_dispatch_begin_ms": 0,
-                      "span_hedge_dispatch_begin_to_hedge_ack_ms": 630.07,
-                      "total_ms": 630.37
-                    },
-                    "meta": {
-                      "hedge_line_submit": {
-                        "perf_marks": {
-                          "line_submit_begin": 6994655.632845329,
-                          "setup_lock_acquired": 6994655.632856769,
-                          "freshness_check_begin": 6994655.632858929,
-                          "position_read_begin": 6994655.632860699,
-                          "position_read_end": 6994655.632864929,
-                          "freshness_check_end": 6994655.632866759,
-                          "payload_build_begin": 6994655.632868539,
-                          "payload_build_end": 6994656.260603731,
-                          "http_create_begin": 6994656.261015751,
-                          "http_create_end": 6994656.261195371,
-                          "exchange_confirm_end": 6994656.261199661,
-                          "overlay_binding_begin": 6994656.261207991,
-                          "overlay_binding_end": 6994656.261567832,
-                          "persist_begin": 6994656.261575232,
-                          "persist_end": 6994656.262211952,
-                          "line_submit_end": 6994656.262217532
-                        },
-                        "wall_utc": {
-                          "line_submit_begin": "2026-12-09T08:07:59.334Z",
-                          "setup_lock_acquired": "2026-12-09T08:07:59.334Z",
-                          "freshness_check_begin": "2026-12-09T08:07:59.334Z",
-                          "position_read_begin": "2026-12-09T08:07:59.334Z",
-                          "position_read_end": "2026-12-09T08:07:59.334Z",
-                          "freshness_check_end": "2026-12-09T08:07:59.334Z",
-                          "payload_build_begin": "2026-12-09T08:07:59.334Z",
-                          "payload_build_end": "2026-12-09T08:07:59.962Z",
-                          "http_create_begin": "2026-12-09T08:07:59.962Z",
-                          "http_create_end": "2026-12-09T08:07:59.962Z",
-                          "exchange_confirm_end": "2026-12-09T08:07:59.962Z",
-                          "overlay_binding_begin": "2026-12-09T08:07:59.962Z",
-                          "overlay_binding_end": "2026-12-09T08:07:59.963Z",
-                          "persist_begin": "2026-12-09T08:07:59.963Z",
-                          "persist_end": "2026-12-09T08:07:59.963Z",
-                          "line_submit_end": "2026-12-09T08:07:59.963Z"
-                        },
-                        "intervals_ms": {
-                          "span_line_submit_begin_to_setup_lock_acquired_ms": 0.01,
-                          "span_setup_lock_acquired_to_freshness_check_begin_ms": 0,
-                          "span_freshness_check_begin_to_position_read_begin_ms": 0,
-                          "span_position_read_begin_to_position_read_end_ms": 0,
-                          "span_position_read_end_to_freshness_check_end_ms": 0,
-                          "span_freshness_check_end_to_payload_build_begin_ms": 0,
-                          "span_payload_build_begin_to_payload_build_end_ms": 627.74,
-                          "span_payload_build_end_to_http_create_begin_ms": 0.41,
-                          "span_http_create_begin_to_http_create_end_ms": 0.18,
-                          "span_http_create_end_to_exchange_confirm_end_ms": 0,
-                          "span_exchange_confirm_end_to_overlay_binding_begin_ms": 0.01,
-                          "span_overlay_binding_begin_to_overlay_binding_end_ms": 0.36,
-                          "span_overlay_binding_end_to_persist_begin_ms": 0.01,
-                          "span_persist_begin_to_persist_end_ms": 0.64,
-                          "span_persist_end_to_line_submit_end_ms": 0.01,
-                          "total_ms": 629.37
-                        }
-                      }
+                      "total_ms": 0.29
                     }
                   },
                   "trade_coordinator_shadow": {
                     "version": "p6_acceptance_v1",
                     "source_path": "process_p1hfg_tick",
-                    "main_state": "S4_HEDGE_PENDING",
+                    "main_state": "S2_ENTRY_PENDING",
                     "snapshot": {
                       "schema": "p3_central_snapshot_v1",
-                      "main_state": "S4_HEDGE_PENDING",
+                      "main_state": "S2_ENTRY_PENDING",
                       "order_substates": {
                         "schema": "p3_central_snapshot_v1",
                         "entry": {
@@ -1526,7 +1180,7 @@
                           "order_link_id": null
                         },
                         "hedge_open": {
-                          "lifecycle_state": "HEDGE_PENDING_TRIGGER",
+                          "lifecycle_state": "HEDGE_PREPARED",
                           "cum_filled_qty": "0"
                         },
                         "partial_tp": {
@@ -1554,24 +1208,18 @@
                         "qty_known": false
                       },
                       "derivation_reasons": [
-                        "hedge_open_incomplete"
+                        "real_session_fallback_long_path"
                       ],
                       "legacy_main_state_hint": "S4_HEDGE_PENDING",
-                      "dual_write_mismatch": false
+                      "dual_write_mismatch": true
                     },
                     "primary_next_action": "WAIT",
-                    "primary_reason": "await_hedge_fill_not_ack",
-                    "allowed_actions": [
-                      {
-                        "action": "ORDER_TRIGGER_AMEND",
-                        "action_id": "tc-ORDER_TRIGGER_AMEND-5c8666085e8a",
-                        "reason": "chart_trigger_amend_on_mapped_order"
-                      }
-                    ],
+                    "primary_reason": "entry_phase_s2_wait",
+                    "allowed_actions": [],
                     "blocked_actions": [
                       {
-                        "action": "HEDGE_OPEN_50",
-                        "reason": "hedge_already_pending_no_duplicate"
+                        "action": "MAIN_LONG_OPEN",
+                        "reason": "entry_pending_no_duplicate_submit"
                       }
                     ],
                     "authority_blocked": false,
@@ -1580,25 +1228,21 @@
                     "short_qty": "0",
                     "writes_performed_by_coordinator": 0,
                     "shadow_comparison": {
-                      "aligned": false,
-                      "mismatch": true,
-                      "legacy_primary_action": "HEDGE_OPEN_50",
+                      "aligned": true,
+                      "mismatch": false,
+                      "legacy_primary_action": "WAIT",
                       "coordinator_primary_action": "WAIT",
-                      "coordinator_allowed": [
-                        "ORDER_TRIGGER_AMEND"
-                      ],
-                      "reasons": [
-                        "legacy=HEDGE_OPEN_50_coordinator_primary=WAIT"
-                      ]
+                      "coordinator_allowed": [],
+                      "reasons": []
                     },
-                    "legacy_out_reason": null
+                    "legacy_out_reason": "coordinator_denied"
                   },
                   "worker_run_reason": "dependent_orders_allowed",
                   "open_orders_passed": 0,
                   "open_orders_snapshot_ok": true
                 },
                 "initial_tp_completion": null,
-                "actual_exchange_writes": 1
+                "actual_exchange_writes": 0
               },
               "hedge_readiness": {
                 "observe_only": true,
@@ -1631,7 +1275,7 @@
                 },
                 "prepared_stop_market": {
                   "kind": "conditional_sell_stop_market",
-                  "live_line_ref": "ll-1063cab94ff5",
+                  "live_line_ref": "ll-4b5de844aa26",
                   "observe_only": true,
                   "would_use_existing_prepare_api": true
                 },
@@ -1666,19 +1310,19 @@
               }
             },
             "http_request_timing": {
-              "correlation_id": "hlm-start:DOGEUSDT:mxfuinv8:ka9r7q",
+              "correlation_id": "hlm-start:DOGEUSDT:mxg5iwf1:h593bd",
               "endpoint": "POST /api/research/hlm/live/start",
               "marks_ms": {
                 "http_request_receive": 0,
                 "serialized_setup_lock_wait_ms": 0,
-                "serialized_setup_lock_acquired": 271.18
+                "serialized_setup_lock_acquired": 593.03
               },
               "spans_ms": {
                 "span_serialized_setup_lock_wait_ms_ms": 0,
                 "span_http_request_receive_ms": 0,
-                "span_serialized_setup_lock_acquired_ms": 271.18
+                "span_serialized_setup_lock_acquired_ms": 593.03
               },
-              "wall_ms": 904.02
+              "wall_ms": 606.88
             }
           }
         },
@@ -1690,13 +1334,13 @@
             "order_id": "p5-oid-7001",
             "order_link_id": "h:b75e0d57:6b6742d2"
           },
-          "ll-1063cab94ff5": {
+          "ll-4b5de844aa26": {
             "order_id": "p5-oid-7002",
             "order_link_id": "h:b75e0d57:929d07d9",
             "confirmed_limit_price": null,
             "confirmed_trigger_price": "0.04924",
             "hedge_action": "hedge_open_50",
-            "drawing_id": "d-db1a0332cd9e",
+            "drawing_id": "d-422eea119309",
             "generation": 1,
             "chart_kind": "hedge_open_real"
           }
@@ -1721,7 +1365,7 @@
             "hlm_exit_kind": "hedge_open_real",
             "hedge_action": "hedge_open_50",
             "hedge_setup_id": "hlm-dogeusdt-p5-incident-e2e",
-            "live_line_ref": "ll-1063cab94ff5",
+            "live_line_ref": "ll-4b5de844aa26",
             "locked": false,
             "draggable": true,
             "execution_status": "ACTIVE",
@@ -1756,7 +1400,7 @@
         "ok": true,
         "hlm_forbid_live_exchange_writes": "1",
         "hlm_test_allow_exchange_mock": "1",
-        "isolation_root": "/tmp/hlm-p6b-1-Sm4Hk5",
+        "isolation_root": "/tmp/hlm-p6b-1-7kHPqN",
         "symbol": "DOGEUSDT",
         "setup": "hlm-dogeusdt-p5-incident-e2e",
         "exchange_post_count": 0,
@@ -1769,7 +1413,7 @@
         "template_exists": true,
         "not_p6_separation_shell": true
       },
-      "tmpRoot": "/tmp/hlm-p6b-1-Sm4Hk5",
+      "tmpRoot": "/tmp/hlm-p6b-1-7kHPqN",
       "py_stderr_tail": ""
     }
   ],

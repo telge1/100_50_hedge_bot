@@ -1,0 +1,24 @@
+HEAD=42ead4d9fed55224e4cd83b1fb245394e2aaad4a
+DATE=2026-12-09T13:12Z
+LABEL=P6E_BROWSER_S6_PRODUCTIVE
+---
+....                                                                     [100%]
+=============================== warnings summary ===============================
+research_charts/tests/test_hlm_separation_p6e_same_process_consecutive_productive_browser_v1.py:17
+  /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/tests/test_hlm_separation_p6e_same_process_consecutive_productive_browser_v1.py:17: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(1200)
+
+research_charts/tests/test_hlm_separation_p6e_same_process_and_sim_isolation_browser_v1.py:35
+  /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/tests/test_hlm_separation_p6e_same_process_and_sim_isolation_browser_v1.py:35: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(900)
+
+research_charts/tests/test_hlm_separation_p6e_same_process_and_sim_isolation_browser_v1.py:51
+  /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/tests/test_hlm_separation_p6e_same_process_and_sim_isolation_browser_v1.py:51: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(900)
+
+research_charts/tests/test_hlm_separation_p6e_full_acceptance_browser_v1.py:20
+  /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/tests/test_hlm_separation_p6e_full_acceptance_browser_v1.py:20: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(900)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+4 passed, 4 warnings in 747.51s (0:12:27)

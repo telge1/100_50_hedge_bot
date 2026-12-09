@@ -3,10 +3,10 @@
     "status": 200,
     "body": {
       "ok": true,
-      "drawing_id": "d-814f5c7603f8",
+      "drawing_id": "d-388b1d51e5ae",
       "status_lines": [
         {
-          "drawing_id": "d-814f5c7603f8",
+          "drawing_id": "d-388b1d51e5ae",
           "symbol": "DOGEUSDT",
           "price": 0.04908,
           "hedge_action": "hedge_close_25",
@@ -14,11 +14,11 @@
           "exchange_order_id": "tp-p6-dual",
           "action_label": "HEDGE CLOSE 25%",
           "execution_status": "ACTIVE",
-          "overlay_id": "d-814f5c7603f8:line"
+          "overlay_id": "d-388b1d51e5ae:line"
         }
       ],
       "canonical_line": {
-        "drawing_id": "d-814f5c7603f8",
+        "drawing_id": "d-388b1d51e5ae",
         "symbol": "DOGEUSDT",
         "price": 0.04908,
         "hedge_action": "hedge_close_25",
@@ -34,37 +34,37 @@
         "mode": "REAL_ACTIVE",
         "lines": [
           {
-            "drawing_id": "d-5498333557ff",
+            "drawing_id": "d-9fd20b3980af",
             "symbol": "DOGEUSDT",
             "price": 0.04922,
             "hedge_action": "hedge_open_50",
             "action_label": "HEDGE OPEN 50%",
             "trigger_direction": "down",
             "trigger_direction_label": "von oben nach unten",
-            "execution_status": "DRAFT",
-            "armed": false,
-            "exchange_order_id": null,
-            "exchange_trigger_price": null,
-            "hedge_setup_id": "hlm-dogeusdt-p5-incident-e2e",
-            "overlay_id": "d-5498333557ff:line"
+            "execution_status": "ACTIVE",
+            "armed": true,
+            "exchange_order_id": "p5-oid-7002",
+            "exchange_trigger_price": "0.04922",
+            "hedge_setup_id": "hlm-dogeusdt-p5-incident-e2e-live",
+            "overlay_id": "d-9fd20b3980af:line"
           },
           {
-            "drawing_id": "d-18157cb008bf",
+            "drawing_id": "d-388b1d51e5ae",
             "symbol": "DOGEUSDT",
-            "price": 0.04865,
-            "hedge_action": "re_hedge_50",
-            "action_label": "RE-HEDGE",
-            "trigger_direction": "down",
-            "trigger_direction_label": "von oben nach unten",
-            "execution_status": "DRAFT",
+            "price": 0.04908,
+            "hedge_action": "hedge_close_25",
+            "action_label": "HEDGE CLOSE 25%",
+            "trigger_direction": "up",
+            "trigger_direction_label": "von unten nach oben",
+            "execution_status": "ACTIVE",
             "armed": false,
-            "exchange_order_id": null,
-            "exchange_trigger_price": null,
+            "exchange_order_id": "tp-p6-dual",
+            "exchange_trigger_price": "0.04883",
             "hedge_setup_id": "hlm-dogeusdt-p5-incident-e2e",
-            "overlay_id": "d-18157cb008bf:line"
+            "overlay_id": "d-388b1d51e5ae:line"
           },
           {
-            "drawing_id": "d-73086edb57ab",
+            "drawing_id": "d-6c9e65ca91c8",
             "symbol": "DOGEUSDT",
             "price": 0.04722,
             "hedge_action": "hedge_close_25",
@@ -76,11 +76,11 @@
             "exchange_order_id": null,
             "exchange_trigger_price": null,
             "hedge_setup_id": "hlm-dogeusdt-p5-incident-e2e",
-            "overlay_id": "d-73086edb57ab:line"
+            "overlay_id": "d-6c9e65ca91c8:line"
           }
         ],
         "position": {
-          "long_size": "0",
+          "long_size": "500",
           "long_entry_avg": "0.04927",
           "max_hedge_pct": 50,
           "current_hedge_pct": null,
@@ -110,12 +110,30 @@
         "manual_sim_lab": {
           "simulation_lab_active": false,
           "real_session_supersedes": true
+        },
+        "hedge_lifecycle_p1hfg": {
+          "schema": "p1hfg_v1",
+          "hedge_state": "HEDGE_PENDING_TRIGGER",
+          "tp_state": null,
+          "hedge_cum_filled_qty": "0",
+          "tp_submitted_qty": null,
+          "first_tp_done": false,
+          "close_rest_state": null,
+          "close_rest_done": false,
+          "rehedge_state": null,
+          "rehedge_qty_amend_state": null,
+          "rehedge_cycle_gen": 0,
+          "blockers": [
+            "positions_snapshot_invalid"
+          ],
+          "timing": {},
+          "hedge_order_id": "p5-oid-7002"
         }
       }
     }
   },
   "line": {
-    "drawing_id": "d-814f5c7603f8",
+    "drawing_id": "d-388b1d51e5ae",
     "symbol": "DOGEUSDT",
     "price": 0.04908,
     "hedge_action": "hedge_close_25",
@@ -130,37 +148,37 @@
     "mode": "REAL_ACTIVE",
     "lines": [
       {
-        "drawing_id": "d-5498333557ff",
+        "drawing_id": "d-9fd20b3980af",
         "symbol": "DOGEUSDT",
         "price": 0.04922,
         "hedge_action": "hedge_open_50",
         "action_label": "HEDGE OPEN 50%",
         "trigger_direction": "down",
         "trigger_direction_label": "von oben nach unten",
-        "execution_status": "DRAFT",
-        "armed": false,
-        "exchange_order_id": null,
-        "exchange_trigger_price": null,
-        "hedge_setup_id": "hlm-dogeusdt-p5-incident-e2e",
-        "overlay_id": "d-5498333557ff:line"
+        "execution_status": "ACTIVE",
+        "armed": true,
+        "exchange_order_id": "p5-oid-7002",
+        "exchange_trigger_price": "0.04922",
+        "hedge_setup_id": "hlm-dogeusdt-p5-incident-e2e-live",
+        "overlay_id": "d-9fd20b3980af:line"
       },
       {
-        "drawing_id": "d-18157cb008bf",
+        "drawing_id": "d-388b1d51e5ae",
         "symbol": "DOGEUSDT",
-        "price": 0.04865,
-        "hedge_action": "re_hedge_50",
-        "action_label": "RE-HEDGE",
-        "trigger_direction": "down",
-        "trigger_direction_label": "von oben nach unten",
-        "execution_status": "DRAFT",
+        "price": 0.04908,
+        "hedge_action": "hedge_close_25",
+        "action_label": "HEDGE CLOSE 25%",
+        "trigger_direction": "up",
+        "trigger_direction_label": "von unten nach oben",
+        "execution_status": "ACTIVE",
         "armed": false,
-        "exchange_order_id": null,
-        "exchange_trigger_price": null,
+        "exchange_order_id": "tp-p6-dual",
+        "exchange_trigger_price": "0.04883",
         "hedge_setup_id": "hlm-dogeusdt-p5-incident-e2e",
-        "overlay_id": "d-18157cb008bf:line"
+        "overlay_id": "d-388b1d51e5ae:line"
       },
       {
-        "drawing_id": "d-73086edb57ab",
+        "drawing_id": "d-6c9e65ca91c8",
         "symbol": "DOGEUSDT",
         "price": 0.04722,
         "hedge_action": "hedge_close_25",
@@ -172,11 +190,11 @@
         "exchange_order_id": null,
         "exchange_trigger_price": null,
         "hedge_setup_id": "hlm-dogeusdt-p5-incident-e2e",
-        "overlay_id": "d-73086edb57ab:line"
+        "overlay_id": "d-6c9e65ca91c8:line"
       }
     ],
     "position": {
-      "long_size": "0",
+      "long_size": "500",
       "long_entry_avg": "0.04927",
       "max_hedge_pct": 50,
       "current_hedge_pct": null,
@@ -206,6 +224,24 @@
     "manual_sim_lab": {
       "simulation_lab_active": false,
       "real_session_supersedes": true
+    },
+    "hedge_lifecycle_p1hfg": {
+      "schema": "p1hfg_v1",
+      "hedge_state": "HEDGE_PENDING_TRIGGER",
+      "tp_state": null,
+      "hedge_cum_filled_qty": "0",
+      "tp_submitted_qty": null,
+      "first_tp_done": false,
+      "close_rest_state": null,
+      "close_rest_done": false,
+      "rehedge_state": null,
+      "rehedge_qty_amend_state": null,
+      "rehedge_cycle_gen": 0,
+      "blockers": [
+        "positions_snapshot_invalid"
+      ],
+      "timing": {},
+      "hedge_order_id": "p5-oid-7002"
     }
   }
 }

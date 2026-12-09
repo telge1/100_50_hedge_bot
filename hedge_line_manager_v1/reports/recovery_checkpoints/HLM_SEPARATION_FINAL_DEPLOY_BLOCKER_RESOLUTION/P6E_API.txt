@@ -1,0 +1,20 @@
+HEAD=42ead4d9fed55224e4cd83b1fb245394e2aaad4a
+DATE=2026-12-09T13:39Z
+LABEL=P6E_API_RERUN
+---
+........                                                                 [100%]
+=============================== warnings summary ===============================
+research_charts/tests/test_hlm_separation_p6e_complete_trade_lifecycle_v1.py:187
+  /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/tests/test_hlm_separation_p6e_complete_trade_lifecycle_v1.py:187: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(180)
+
+research_charts/tests/test_hlm_separation_p6e_complete_trade_lifecycle_v1.py:241
+  /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/tests/test_hlm_separation_p6e_complete_trade_lifecycle_v1.py:241: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(180)
+
+research_charts/tests/test_hlm_separation_p6e_race_regression_gate_v1.py:28
+  /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/tests/test_hlm_separation_p6e_race_regression_gate_v1.py:28: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(600)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+8 passed, 3 warnings in 64.47s (0:01:04)

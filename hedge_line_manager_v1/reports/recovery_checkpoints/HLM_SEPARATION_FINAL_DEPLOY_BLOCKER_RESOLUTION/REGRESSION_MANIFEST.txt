@@ -1,0 +1,5 @@
+=== HLM final deployment regression ===
+HEAD=42ead4d9fed55224e4cd83b1fb245394e2aaad4a
+DATE=2026-12-09T13:12Z
+ROOT=/home/telgenbuescher/projects/spread_recovery_hedge_short_dev
+MANIFEST_FAIL=1

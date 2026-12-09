@@ -1,0 +1,12 @@
+HEAD=42ead4d9fed55224e4cd83b1fb245394e2aaad4a
+DATE=2026-12-09T13:12Z
+LABEL=P6C_BROWSER
+---
+.                                                                        [100%]
+=============================== warnings summary ===============================
+research_charts/tests/test_hlm_separation_p6c_authoritative_real_price_browser_v1.py:19
+  /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/tests/test_hlm_separation_p6c_authoritative_real_price_browser_v1.py:19: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(700)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1 passed, 1 warning in 220.72s (0:03:40)

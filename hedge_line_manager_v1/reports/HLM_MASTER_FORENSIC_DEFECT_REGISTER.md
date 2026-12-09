@@ -1563,6 +1563,38 @@ Report: `HLM_SEPARATION_P6E_COMPLETE_TRADE_LIFECYCLE_REPORT.md`. Mandatory §6�
 | 2026-12-08 | **P3A** §5.6: F20 writer classified (`release_hedge_drawing_to_sim_prepared`); lifecycle release guard; F15 A/B split; F16–F18 verification tests. Regression **424** + **44** separation; enforcement **19**. No deploy. |
 | 2026-12-09 | **P6E** §13.9: full browser ×2 **FAKE_VERIFIED**; CR pointer parse fix; exit/false-zero/race/bundle; §6–§7 **open**. Resume P6D `39cc123c`. |
 | 2026-12-09 | **P6E** §6 same-process consecutive + §7 SIM/REAL matrix **FAKE_VERIFIED**; F41 Close Rest parser; bundle **424** + separation **79**; report **READY**. |
+| 2026-12-09 | **Deployment blocker resolution** §13.10: §6 **productive** consecutive (no `prepare-consecutive` / `after-flat-cleanup`) **FAKE_VERIFIED**; prior §6 with harness-only repair recorded as **acceptance gap closed**; final-SHA regression evidence dir `HLM_SEPARATION_FINAL_DEPLOY_BLOCKER_RESOLUTION`. |
+
+---
+
+## 13.10 Deployment blocker resolution — productive consecutive trade (2026-12-09)
+
+| Item | Status | Evidence |
+|------|--------|----------|
+| §6 with `prepare-consecutive-real-start` | **SUPERSEDED (acceptance gap)** | Did not prove autonomous retirement; documented in deployment audit |
+| §6 without harness-only repair | **FAKE_VERIFIED** | `hlm_separation_p6e_same_process_consecutive_productive_browser_e2e.mjs` → `HLM_SEPARATION_P6E_SAME_PROCESS_CONSECUTIVE_PRODUCTIVE/p6e_same_process_consecutive_productive_report.json` (`git_head=42ead4d9`, `verified=true`) |
+| Flat reconcile generation bump | **PRODUCTIVE** | Trade1 `gen_after_flat=2` via `reconcile_flat_position_lifecycle_session` (no manual gen increment) |
+| Trade2 UI START qty 400 | **FAKE_VERIFIED** | Same report: `trade2_ui_start_400`, hedge 200 / TP&RH 100 |
+| Production position_authority 500/250 vs flat | **CLASSIFIED** | Stale embedded REST snapshot not cleared on flat reconcile — §14.1; **not** treated as live exchange proof; operator REST preflight still required |
+| Final-SHA regression | **RECORDED** | `recovery_checkpoints/HLM_SEPARATION_FINAL_DEPLOY_BLOCKER_RESOLUTION/` (`HEAD=42ead4d9`) |
+
+---
+
+## 14.1 Production session position_authority discrepancy (read-only, 2026-12-09)
+
+**File:** `dashboard/research_charts/user_data/hlm_live_real_exec_v1/DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json` (`updated_at` **2026-12-08T12:24:20Z**).
+
+| Field | Value | Writer / interpretation |
+|-------|--------|-------------------------|
+| Session flags | `real_session_active=false`, `ENTRY_POSITION_FLAT_RECONCILED`, empty `order_map` | `reconcile_flat_position_lifecycle_session` / `_apply_flat_session_release` at last save |
+| `trade_generation` (top) | **6** | Bumped by flat reconcile (**20261208T122420Z** backup chain) |
+| `worker_last_tick.position_authority` | hint_only, observed 500/250, states FLAT | Last worker bridge tick embedding — **historical tick snapshot** |
+| Top-level `position_authority` | REST **fresh** 500/250 ACTIVE, `trade_generation=1`, `accounting_*_mismatch` | **Stale** — last REST integrate before flat; **not cleared** in `_apply_flat_session_release` |
+| `hlm_state_snapshot_meta.flat_evidence` | ACTIVE 500/250 | Central snapshot dual-write from stale authority — **derivation artifact**, conflicts with flat session flags |
+
+**START validation:** `live_start` → `_finalize_preview_from_session` with `fresh_for_real` (non-fast path) re-reads exchange/preview; does **not** START solely from saved `position_authority`. **Risk (F23/F34):** UI/status may show false-active until fresh read; operator must not infer live positions from this file alone.
+
+**Operator action:** Authenticated `GET /api/research/hlm/exchange/positions` + orders before deploy/START. No production ledger mutation in this pass.
 
 ---
 

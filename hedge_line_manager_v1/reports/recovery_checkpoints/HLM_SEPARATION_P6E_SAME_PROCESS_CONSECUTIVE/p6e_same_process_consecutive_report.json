@@ -6,14 +6,14 @@
       "ok": true,
       "detail": {
         "ok": true,
-        "pid": 3943606,
-        "harness_root": "/tmp/hlm-p6e-s6-ppcgQo",
-        "user_data_dir": "/tmp/hlm-p6e-s6-ppcgQo/ud",
-        "exec_root": "/tmp/hlm-p6e-s6-ppcgQo/hlm_live_real_exec_v1",
-        "preview_root": "/tmp/hlm-p6e-s6-ppcgQo/hlm_live_preview_v1",
+        "pid": 3988299,
+        "harness_root": "/tmp/hlm-p6e-s6-CD656o",
+        "user_data_dir": "/tmp/hlm-p6e-s6-CD656o/ud",
+        "exec_root": "/tmp/hlm-p6e-s6-CD656o/hlm_live_real_exec_v1",
+        "preview_root": "/tmp/hlm-p6e-s6-CD656o/hlm_live_preview_v1",
         "live_setup_id": "hlm-dogeusdt-p5-incident-e2e-live",
-        "sim_lab_dir": "/tmp/hlm-p6e-s6-ppcgQo/ud/sim_lab",
-        "drawings_path": "/tmp/hlm-p6e-s6-ppcgQo/ud/drawings.json"
+        "sim_lab_dir": "/tmp/hlm-p6e-s6-CD656o/ud/sim_lab",
+        "drawings_path": "/tmp/hlm-p6e-s6-CD656o/ud/drawings.json"
       }
     },
     {
@@ -128,7 +128,7 @@
                   "request_json": "{\"category\":\"linear\",\"symbol\":\"DOGEUSDT\",\"side\":\"Buy\",\"orderType\":\"Market\",\"qty\":\"500.0\",\"positionIdx\":1,\"timeInForce\":\"IOC\",\"orderLinkId\":\"h:b75e0d57:6b6742d2\"}",
                   "order_id": "p5-oid-7001",
                   "order_link_id": "h:b75e0d57:6b6742d2",
-                  "latency_ms": 250.11,
+                  "latency_ms": 262.68,
                   "error": null,
                   "dry_run": false
                 },
@@ -175,8 +175,8 @@
                 "snapshot_timestamp": null,
                 "last_confirmed_snapshot_timestamp": null,
                 "failed_read_timestamp": null,
-                "received_timestamp": 1796815322.1534467,
-                "long_ws_observation_timestamp": 1796815322.1534467,
+                "received_timestamp": 1796822999.277454,
+                "long_ws_observation_timestamp": 1796822999.277454,
                 "short_ws_observation_timestamp": null,
                 "freshness": "hint_only",
                 "transport_status": "not_applicable",
@@ -305,8 +305,8 @@
                       "snapshot_timestamp": 0,
                       "last_confirmed_snapshot_timestamp": 0,
                       "failed_read_timestamp": null,
-                      "received_timestamp": 1796815322.1580079,
-                      "long_ws_observation_timestamp": 1796815322.1580079,
+                      "received_timestamp": 1796822999.2835436,
+                      "long_ws_observation_timestamp": 1796822999.2835436,
                       "short_ws_observation_timestamp": null,
                       "freshness": "hint_only",
                       "transport_status": "not_applicable",
@@ -429,22 +429,22 @@
                   },
                   "timing": {
                     "perf_marks": {
-                      "tick_begin": 7006298.456083764,
-                      "position_refresh_begin": 7006298.456359393,
-                      "position_refresh_end": 7006298.456535164,
-                      "open_orders_ready": 7006298.456540734
+                      "tick_begin": 7013975.581558627,
+                      "position_refresh_begin": 7013975.581889957,
+                      "position_refresh_end": 7013975.582117037,
+                      "open_orders_ready": 7013975.582123117
                     },
                     "wall_utc": {
-                      "tick_begin": "2026-12-09T11:22:02.157Z",
-                      "position_refresh_begin": "2026-12-09T11:22:02.157Z",
-                      "position_refresh_end": "2026-12-09T11:22:02.158Z",
-                      "open_orders_ready": "2026-12-09T11:22:02.158Z"
+                      "tick_begin": "2026-12-09T13:29:59.283Z",
+                      "position_refresh_begin": "2026-12-09T13:29:59.283Z",
+                      "position_refresh_end": "2026-12-09T13:29:59.283Z",
+                      "open_orders_ready": "2026-12-09T13:29:59.283Z"
                     },
                     "intervals_ms": {
-                      "span_tick_begin_to_position_refresh_begin_ms": 0.28,
-                      "span_position_refresh_begin_to_position_refresh_end_ms": 0.18,
+                      "span_tick_begin_to_position_refresh_begin_ms": 0.33,
+                      "span_position_refresh_begin_to_position_refresh_end_ms": 0.23,
                       "span_position_refresh_end_to_open_orders_ready_ms": 0.01,
-                      "total_ms": 0.46
+                      "total_ms": 0.56
                     }
                   },
                   "trade_coordinator_shadow": {
@@ -558,7 +558,7 @@
                 },
                 "prepared_stop_market": {
                   "kind": "conditional_sell_stop_market",
-                  "live_line_ref": "ll-fcb201257679",
+                  "live_line_ref": "ll-ec5c1e4f1692",
                   "observe_only": true,
                   "would_use_existing_prepare_api": true
                 },
@@ -593,19 +593,19 @@
               }
             },
             "http_request_timing": {
-              "correlation_id": "hlm-start:DOGEUSDT:mxg1g7iq:g57ukm",
+              "correlation_id": "hlm-start:DOGEUSDT:mxg60r7s:88oypr",
               "endpoint": "POST /api/research/hlm/live/start",
               "marks_ms": {
                 "http_request_receive": 0,
                 "serialized_setup_lock_wait_ms": 0,
-                "serialized_setup_lock_acquired": 269.42
+                "serialized_setup_lock_acquired": 290.5
               },
               "spans_ms": {
                 "span_serialized_setup_lock_wait_ms_ms": 0,
                 "span_http_request_receive_ms": 0,
-                "span_serialized_setup_lock_acquired_ms": 269.42
+                "span_serialized_setup_lock_acquired_ms": 290.49
               },
-              "wall_ms": 283.67
+              "wall_ms": 305.96
             }
           }
         },
@@ -617,13 +617,13 @@
             "order_id": "p5-oid-7001",
             "order_link_id": "h:b75e0d57:6b6742d2"
           },
-          "ll-fcb201257679": {
+          "ll-ec5c1e4f1692": {
             "order_id": "p5-oid-7002",
             "order_link_id": "h:b75e0d57:929d07d9",
             "confirmed_limit_price": null,
             "confirmed_trigger_price": "0.04924",
             "hedge_action": "hedge_open_50",
-            "drawing_id": "d-8ed838554241",
+            "drawing_id": "d-8ea8567681cd",
             "generation": 1,
             "chart_kind": "hedge_open_real"
           }
@@ -648,7 +648,7 @@
             "hlm_exit_kind": "hedge_open_real",
             "hedge_action": "hedge_open_50",
             "hedge_setup_id": "hlm-dogeusdt-p5-incident-e2e",
-            "live_line_ref": "ll-fcb201257679",
+            "live_line_ref": "ll-ec5c1e4f1692",
             "locked": false,
             "draggable": true,
             "execution_status": "ACTIVE",
@@ -698,19 +698,19 @@
             "released": [
               {
                 "ok": true,
-                "drawing_id": "d-8ed838554241",
+                "drawing_id": "d-8ea8567681cd",
                 "owner": "HLM_SIM",
                 "price": "0.049236670837429615"
               },
               {
                 "ok": true,
-                "drawing_id": "d-b8112d88d847",
+                "drawing_id": "d-c45cea72527e",
                 "owner": "HLM_SIM",
                 "price": "0.04883"
               },
               {
                 "ok": true,
-                "drawing_id": "d-4bec2ca9988a",
+                "drawing_id": "d-a56adbadf2cc",
                 "owner": "HLM_SIM",
                 "price": "0.04865"
               }
@@ -720,7 +720,7 @@
             "actual_exchange_writes": 0
           },
           "released": true,
-          "backup_path": "/tmp/hlm-p6e-s6-ppcgQo/hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-p5-incident-e2e-live_real_exec.json.20261209T112214Z",
+          "backup_path": "/tmp/hlm-p6e-s6-CD656o/hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-p5-incident-e2e-live_real_exec.json.20261209T133011Z",
           "entry_submit_status": "ENTRY_POSITION_FLAT_RECONCILED"
         },
         "long_qty": "0",
@@ -762,9 +762,9 @@
           "symbol": "DOGEUSDT",
           "removed_sim_hedge_lines": 3,
           "removed_drawing_ids": [
-            "d-4bec2ca9988a",
-            "d-8ed838554241",
-            "d-b8112d88d847"
+            "d-8ea8567681cd",
+            "d-a56adbadf2cc",
+            "d-c45cea72527e"
           ],
           "removed_exit_state_rows": 0,
           "removed_mock_sessions": 0,
@@ -1839,7 +1839,7 @@
                 "calculation_status": "unavailable",
                 "accounting_status": "ok",
                 "calculation_revision": "144315ea91f9c5d869f6",
-                "calculated_at": "2026-12-09T11:22:14Z",
+                "calculated_at": "2026-12-09T13:30:12Z",
                 "fees_paid": "0",
                 "fees_exit_at_be": null,
                 "realized_gross_pnl": "0",
@@ -1874,7 +1874,7 @@
           "idempotent": false,
           "preview": {
             "preview_version": 1,
-            "preview_id": "hlm-prev-2e4107b4ada6793f",
+            "preview_id": "hlm-prev-8be6b3c693cb1d33",
             "live_setup_id": "hlm-dogeusdt-p5-incident-e2e-live",
             "sim_setup_id": "hlm-dogeusdt-p5-incident-e2e-manual-sim",
             "hedge_setup_id": "hlm-dogeusdt-p5-incident-e2e",
@@ -1895,9 +1895,9 @@
               "exit_phase": "dynamic"
             },
             "source_sim_ref": {
-              "sim_ledger_path": "/tmp/hlm-p6e-s6-ppcgQo/ud/sim_lab/DOGEUSDT_hlm-dogeusdt-p5-incident-e2e-manual-sim.json",
+              "sim_ledger_path": "/tmp/hlm-p6e-s6-CD656o/ud/sim_lab/DOGEUSDT_hlm-dogeusdt-p5-incident-e2e-manual-sim.json",
               "sim_ledger_sha256": null,
-              "transfer_at": "2026-12-09T11:22:14Z",
+              "transfer_at": "2026-12-09T13:30:12Z",
               "sim_fill_count": 0,
               "note": "sim fills not copied"
             },
@@ -1962,7 +1962,7 @@
               "min_planned_long_qty_re_hedge": null,
               "planned_qty_exchange_ok": true,
               "planned_qty_lifecycle_ok": true,
-              "reference_price": "0.04871",
+              "reference_price": "0.04956",
               "min_notional_value": "0",
               "start_gated_actions": [
                 "main_long_open"
@@ -2076,14 +2076,14 @@
               "guard": {
                 "ok": true,
                 "require_env": false,
-                "guard_path": "/tmp/hlm-p6e-s6-ppcgQo/hlm_live_real_exec_v1/hlm_active_live_symbols.json",
+                "guard_path": "/tmp/hlm-p6e-s6-CD656o/hlm_live_real_exec_v1/hlm_active_live_symbols.json",
                 "error": null,
                 "env_paths": {
                   "ok": true,
-                  "guard_path": "/tmp/hlm-p6e-s6-ppcgQo/hlm_live_real_exec_v1/hlm_active_live_symbols.json",
-                  "hlm_live_real_exec_data_dir": "/tmp/hlm-p6e-s6-ppcgQo/hlm_live_real_exec_v1",
-                  "hlm_symbol_guard_path": "/tmp/hlm-p6e-s6-ppcgQo/hlm_live_real_exec_v1/hlm_active_live_symbols.json",
-                  "hlm_dev_user_data_dir": "/tmp/hlm-p6e-s6-ppcgQo/ud"
+                  "guard_path": "/tmp/hlm-p6e-s6-CD656o/hlm_live_real_exec_v1/hlm_active_live_symbols.json",
+                  "hlm_live_real_exec_data_dir": "/tmp/hlm-p6e-s6-CD656o/hlm_live_real_exec_v1",
+                  "hlm_symbol_guard_path": "/tmp/hlm-p6e-s6-CD656o/hlm_live_real_exec_v1/hlm_active_live_symbols.json",
+                  "hlm_dev_user_data_dir": "/tmp/hlm-p6e-s6-CD656o/ud"
                 },
                 "note": "Watchdog uses hlm_active_live_symbols.json to avoid cancelling hlm-setup orders during unrelated bot safety sweeps."
               },
@@ -2109,11 +2109,11 @@
             "sync_state": {
               "status": "SYNCED",
               "reasons": [],
-              "checked_at": "2026-12-09T11:22:14Z",
+              "checked_at": "2026-12-09T13:30:12Z",
               "missing_sim_drawing_ids": []
             }
           },
-          "preview_path": "/tmp/hlm-p6e-s6-ppcgQo/hlm_live_preview_v1/DOGEUSDT_hlm-dogeusdt-p5-incident-e2e-live_preview.json",
+          "preview_path": "/tmp/hlm-p6e-s6-CD656o/hlm_live_preview_v1/DOGEUSDT_hlm-dogeusdt-p5-incident-e2e-live_preview.json",
           "validation": {
             "valid": false,
             "structural_valid": false,
@@ -2164,7 +2164,7 @@
               "min_planned_long_qty_re_hedge": null,
               "planned_qty_exchange_ok": true,
               "planned_qty_lifecycle_ok": true,
-              "reference_price": "0.04871",
+              "reference_price": "0.04956",
               "min_notional_value": "0",
               "start_gated_actions": [
                 "main_long_open"
@@ -2393,7 +2393,7 @@
                 "request_json": "{\"category\":\"linear\",\"symbol\":\"DOGEUSDT\",\"side\":\"Buy\",\"orderType\":\"Market\",\"qty\":\"400.0\",\"positionIdx\":1,\"timeInForce\":\"IOC\",\"orderLinkId\":\"h:b75e0d57:41ac8c3e:g2\"}",
                 "order_id": "p5-oid-7006",
                 "order_link_id": "h:b75e0d57:41ac8c3e:g2",
-                "latency_ms": 0.21,
+                "latency_ms": 0.22,
                 "error": null,
                 "dry_run": false
               },
@@ -2445,8 +2445,8 @@
               "snapshot_timestamp": null,
               "last_confirmed_snapshot_timestamp": null,
               "failed_read_timestamp": null,
-              "received_timestamp": 1796815421.8494785,
-              "long_ws_observation_timestamp": 1796815421.8494785,
+              "received_timestamp": 1796823099.245194,
+              "long_ws_observation_timestamp": 1796823099.245194,
               "short_ws_observation_timestamp": null,
               "freshness": "hint_only",
               "transport_status": "not_applicable",
@@ -2575,8 +2575,8 @@
                     "snapshot_timestamp": 0,
                     "last_confirmed_snapshot_timestamp": 0,
                     "failed_read_timestamp": null,
-                    "received_timestamp": 1796815421.850681,
-                    "long_ws_observation_timestamp": 1796815421.850681,
+                    "received_timestamp": 1796823099.246672,
+                    "long_ws_observation_timestamp": 1796823099.246672,
                     "short_ws_observation_timestamp": null,
                     "freshness": "hint_only",
                     "transport_status": "not_applicable",
@@ -2654,12 +2654,12 @@
                     "allowed_actions": [
                       {
                         "action": "HEDGE_CLOSE_REST",
-                        "action_id": "tc-HEDGE_CLOSE_REST-155fe5f0d9e5",
+                        "action_id": "tc-HEDGE_CLOSE_REST-7b6f33398f7b",
                         "reason": "partial_tp_filled_place_close_rest"
                       },
                       {
                         "action": "ORDER_TRIGGER_AMEND",
-                        "action_id": "tc-ORDER_TRIGGER_AMEND-f9d582de57fa",
+                        "action_id": "tc-ORDER_TRIGGER_AMEND-78ef56a2af0c",
                         "reason": "chart_trigger_amend_on_mapped_order"
                       }
                     ],
@@ -2697,7 +2697,7 @@
                       "observed_rest_short_qty": "250",
                       "current_long_qty": "500",
                       "current_short_qty": "250",
-                      "snapshot_timestamp": 1796815334.3716784,
+                      "snapshot_timestamp": 1796823011.645436,
                       "symbol": "DOGEUSDT",
                       "live_setup_id": "hlm-dogeusdt-p5-incident-e2e-live",
                       "trade_generation": 1
@@ -2723,7 +2723,7 @@
                       "observed_rest_short_qty": "250",
                       "current_long_qty": "500",
                       "current_short_qty": "250",
-                      "snapshot_timestamp": 1796815334.3716784,
+                      "snapshot_timestamp": 1796823011.645436,
                       "symbol": "DOGEUSDT",
                       "live_setup_id": "hlm-dogeusdt-p5-incident-e2e-live",
                       "trade_generation": 1
@@ -2733,22 +2733,22 @@
                 },
                 "timing": {
                   "perf_marks": {
-                    "tick_begin": 7006398.149012308,
-                    "position_refresh_begin": 7006398.149038787,
-                    "position_refresh_end": 7006398.149175548,
-                    "open_orders_ready": 7006398.149180038
+                    "tick_begin": 7014075.544984326,
+                    "position_refresh_begin": 7014075.545028126,
+                    "position_refresh_end": 7014075.545172636,
+                    "open_orders_ready": 7014075.545176986
                   },
                   "wall_utc": {
-                    "tick_begin": "2026-12-09T11:23:41.850Z",
-                    "position_refresh_begin": "2026-12-09T11:23:41.850Z",
-                    "position_refresh_end": "2026-12-09T11:23:41.850Z",
-                    "open_orders_ready": "2026-12-09T11:23:41.850Z"
+                    "tick_begin": "2026-12-09T13:31:39.246Z",
+                    "position_refresh_begin": "2026-12-09T13:31:39.246Z",
+                    "position_refresh_end": "2026-12-09T13:31:39.246Z",
+                    "open_orders_ready": "2026-12-09T13:31:39.246Z"
                   },
                   "intervals_ms": {
-                    "span_tick_begin_to_position_refresh_begin_ms": 0.03,
+                    "span_tick_begin_to_position_refresh_begin_ms": 0.04,
                     "span_position_refresh_begin_to_position_refresh_end_ms": 0.14,
                     "span_position_refresh_end_to_open_orders_ready_ms": 0,
-                    "total_ms": 0.17
+                    "total_ms": 0.19
                   }
                 },
                 "trade_coordinator_shadow": {
@@ -2805,12 +2805,12 @@
                   "allowed_actions": [
                     {
                       "action": "HEDGE_CLOSE_REST",
-                      "action_id": "tc-HEDGE_CLOSE_REST-6beaa94910be",
+                      "action_id": "tc-HEDGE_CLOSE_REST-2eb4796ee308",
                       "reason": "partial_tp_filled_place_close_rest"
                     },
                     {
                       "action": "ORDER_TRIGGER_AMEND",
-                      "action_id": "tc-ORDER_TRIGGER_AMEND-d71a120d02e0",
+                      "action_id": "tc-ORDER_TRIGGER_AMEND-b2f4e6120b9d",
                       "reason": "chart_trigger_amend_on_mapped_order"
                     }
                   ],
@@ -2873,7 +2873,7 @@
               },
               "prepared_stop_market": {
                 "kind": "conditional_sell_stop_market",
-                "live_line_ref": "ll-b42a3e25aef3",
+                "live_line_ref": "ll-56c7c960d4fe",
                 "observe_only": true,
                 "would_use_existing_prepare_api": true
               },
@@ -2908,19 +2908,19 @@
             }
           },
           "http_request_timing": {
-            "correlation_id": "hlm-start:DOGEUSDT:mxg1icng:lamoja",
+            "correlation_id": "hlm-start:DOGEUSDT:mxg62wkd:81r84w",
             "endpoint": "POST /api/research/hlm/live/start",
             "marks_ms": {
               "http_request_receive": 0,
               "serialized_setup_lock_wait_ms": 0,
-              "serialized_setup_lock_acquired": 11.37
+              "serialized_setup_lock_acquired": 13.74
             },
             "spans_ms": {
               "span_serialized_setup_lock_wait_ms_ms": 0,
               "span_http_request_receive_ms": 0,
-              "span_serialized_setup_lock_acquired_ms": 11.37
+              "span_serialized_setup_lock_acquired_ms": 13.74
             },
-            "wall_ms": 15.49
+            "wall_ms": 19.01
           }
         }
       }
@@ -2934,7 +2934,7 @@
         "confirmed_limit_price": null,
         "confirmed_trigger_price": "0.04882",
         "hedge_action": "hedge_open_50",
-        "drawing_id": "d-5ff2545724f4",
+        "drawing_id": "d-bcccd81fc1c3",
         "generation": 2,
         "chart_kind": "hedge_open_real"
       }
@@ -2947,7 +2947,7 @@
         "order_link_id": null,
         "confirmed_trigger_price": "0.04883",
         "hedge_action": "hedge_close_25",
-        "drawing_id": "d-be836b646913",
+        "drawing_id": "d-7ac31e4ba4a0",
         "generation": 2,
         "chart_kind": "hedge_close_25_real",
         "partial_tp_qty": "100.0"
@@ -2961,7 +2961,7 @@
         "order_link_id": "h:b75e0d57:830a6c6c",
         "confirmed_trigger_price": "0.0485",
         "hedge_action": "re_hedge_50",
-        "drawing_id": "d-457407b6841c",
+        "drawing_id": "d-dd4cebe75e4f",
         "generation": 2,
         "chart_kind": "re_hedge_real",
         "rehedge_qty": "100.0"
@@ -3032,19 +3032,19 @@
             "released": [
               {
                 "ok": true,
-                "drawing_id": "d-be836b646913",
+                "drawing_id": "d-7ac31e4ba4a0",
                 "owner": "HLM_SIM",
                 "price": "0.04883"
               },
               {
                 "ok": true,
-                "drawing_id": "d-5ff2545724f4",
+                "drawing_id": "d-bcccd81fc1c3",
                 "owner": "HLM_SIM",
                 "price": "0.04882112878720171"
               },
               {
                 "ok": true,
-                "drawing_id": "d-457407b6841c",
+                "drawing_id": "d-dd4cebe75e4f",
                 "owner": "HLM_SIM",
                 "price": "0.0485"
               }
@@ -3054,7 +3054,7 @@
             "actual_exchange_writes": 0
           },
           "released": true,
-          "backup_path": "/tmp/hlm-p6e-s6-ppcgQo/hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-p5-incident-e2e-live_real_exec.json.20261209T112352Z",
+          "backup_path": "/tmp/hlm-p6e-s6-CD656o/hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-p5-incident-e2e-live_real_exec.json.20261209T133150Z",
           "entry_submit_status": "ENTRY_POSITION_FLAT_RECONCILED"
         },
         "long_qty": "0",
@@ -3070,25 +3070,25 @@
       "detail": {
         "start": {
           "ok": true,
-          "pid": 3943606,
-          "harness_root": "/tmp/hlm-p6e-s6-ppcgQo",
-          "user_data_dir": "/tmp/hlm-p6e-s6-ppcgQo/ud",
-          "exec_root": "/tmp/hlm-p6e-s6-ppcgQo/hlm_live_real_exec_v1",
-          "preview_root": "/tmp/hlm-p6e-s6-ppcgQo/hlm_live_preview_v1",
+          "pid": 3988299,
+          "harness_root": "/tmp/hlm-p6e-s6-CD656o",
+          "user_data_dir": "/tmp/hlm-p6e-s6-CD656o/ud",
+          "exec_root": "/tmp/hlm-p6e-s6-CD656o/hlm_live_real_exec_v1",
+          "preview_root": "/tmp/hlm-p6e-s6-CD656o/hlm_live_preview_v1",
           "live_setup_id": "hlm-dogeusdt-p5-incident-e2e-live",
-          "sim_lab_dir": "/tmp/hlm-p6e-s6-ppcgQo/ud/sim_lab",
-          "drawings_path": "/tmp/hlm-p6e-s6-ppcgQo/ud/drawings.json"
+          "sim_lab_dir": "/tmp/hlm-p6e-s6-CD656o/ud/sim_lab",
+          "drawings_path": "/tmp/hlm-p6e-s6-CD656o/ud/drawings.json"
         },
         "end": {
           "ok": true,
-          "pid": 3943606,
-          "harness_root": "/tmp/hlm-p6e-s6-ppcgQo",
-          "user_data_dir": "/tmp/hlm-p6e-s6-ppcgQo/ud",
-          "exec_root": "/tmp/hlm-p6e-s6-ppcgQo/hlm_live_real_exec_v1",
-          "preview_root": "/tmp/hlm-p6e-s6-ppcgQo/hlm_live_preview_v1",
+          "pid": 3988299,
+          "harness_root": "/tmp/hlm-p6e-s6-CD656o",
+          "user_data_dir": "/tmp/hlm-p6e-s6-CD656o/ud",
+          "exec_root": "/tmp/hlm-p6e-s6-CD656o/hlm_live_real_exec_v1",
+          "preview_root": "/tmp/hlm-p6e-s6-CD656o/hlm_live_preview_v1",
           "live_setup_id": "hlm-dogeusdt-p5-incident-e2e-live",
-          "sim_lab_dir": "/tmp/hlm-p6e-s6-ppcgQo/ud/sim_lab",
-          "drawings_path": "/tmp/hlm-p6e-s6-ppcgQo/ud/drawings.json"
+          "sim_lab_dir": "/tmp/hlm-p6e-s6-CD656o/ud/sim_lab",
+          "drawings_path": "/tmp/hlm-p6e-s6-CD656o/ud/drawings.json"
         }
       }
     }
@@ -3102,7 +3102,7 @@
         "order_id": "p5-oid-7001"
       },
       {
-        "ref": "ll-fcb201257679",
+        "ref": "ll-ec5c1e4f1692",
         "hedge_action": "hedge_open_50",
         "order_id": "p5-oid-7002"
       }
@@ -3139,19 +3139,19 @@
           "released": [
             {
               "ok": true,
-              "drawing_id": "d-8ed838554241",
+              "drawing_id": "d-8ea8567681cd",
               "owner": "HLM_SIM",
               "price": "0.049236670837429615"
             },
             {
               "ok": true,
-              "drawing_id": "d-b8112d88d847",
+              "drawing_id": "d-c45cea72527e",
               "owner": "HLM_SIM",
               "price": "0.04883"
             },
             {
               "ok": true,
-              "drawing_id": "d-4bec2ca9988a",
+              "drawing_id": "d-a56adbadf2cc",
               "owner": "HLM_SIM",
               "price": "0.04865"
             }
@@ -3161,7 +3161,7 @@
           "actual_exchange_writes": 0
         },
         "released": true,
-        "backup_path": "/tmp/hlm-p6e-s6-ppcgQo/hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-p5-incident-e2e-live_real_exec.json.20261209T112214Z",
+        "backup_path": "/tmp/hlm-p6e-s6-CD656o/hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-p5-incident-e2e-live_real_exec.json.20261209T133011Z",
         "entry_submit_status": "ENTRY_POSITION_FLAT_RECONCILED"
       },
       "long_qty": "0",
@@ -3279,7 +3279,7 @@
                 "request_json": "{\"category\":\"linear\",\"symbol\":\"DOGEUSDT\",\"side\":\"Buy\",\"orderType\":\"Market\",\"qty\":\"400.0\",\"positionIdx\":1,\"timeInForce\":\"IOC\",\"orderLinkId\":\"h:b75e0d57:41ac8c3e:g2\"}",
                 "order_id": "p5-oid-7006",
                 "order_link_id": "h:b75e0d57:41ac8c3e:g2",
-                "latency_ms": 0.21,
+                "latency_ms": 0.22,
                 "error": null,
                 "dry_run": false
               },
@@ -3331,8 +3331,8 @@
               "snapshot_timestamp": null,
               "last_confirmed_snapshot_timestamp": null,
               "failed_read_timestamp": null,
-              "received_timestamp": 1796815421.8494785,
-              "long_ws_observation_timestamp": 1796815421.8494785,
+              "received_timestamp": 1796823099.245194,
+              "long_ws_observation_timestamp": 1796823099.245194,
               "short_ws_observation_timestamp": null,
               "freshness": "hint_only",
               "transport_status": "not_applicable",
@@ -3461,8 +3461,8 @@
                     "snapshot_timestamp": 0,
                     "last_confirmed_snapshot_timestamp": 0,
                     "failed_read_timestamp": null,
-                    "received_timestamp": 1796815421.850681,
-                    "long_ws_observation_timestamp": 1796815421.850681,
+                    "received_timestamp": 1796823099.246672,
+                    "long_ws_observation_timestamp": 1796823099.246672,
                     "short_ws_observation_timestamp": null,
                     "freshness": "hint_only",
                     "transport_status": "not_applicable",
@@ -3540,12 +3540,12 @@
                     "allowed_actions": [
                       {
                         "action": "HEDGE_CLOSE_REST",
-                        "action_id": "tc-HEDGE_CLOSE_REST-155fe5f0d9e5",
+                        "action_id": "tc-HEDGE_CLOSE_REST-7b6f33398f7b",
                         "reason": "partial_tp_filled_place_close_rest"
                       },
                       {
                         "action": "ORDER_TRIGGER_AMEND",
-                        "action_id": "tc-ORDER_TRIGGER_AMEND-f9d582de57fa",
+                        "action_id": "tc-ORDER_TRIGGER_AMEND-78ef56a2af0c",
                         "reason": "chart_trigger_amend_on_mapped_order"
                       }
                     ],
@@ -3583,7 +3583,7 @@
                       "observed_rest_short_qty": "250",
                       "current_long_qty": "500",
                       "current_short_qty": "250",
-                      "snapshot_timestamp": 1796815334.3716784,
+                      "snapshot_timestamp": 1796823011.645436,
                       "symbol": "DOGEUSDT",
                       "live_setup_id": "hlm-dogeusdt-p5-incident-e2e-live",
                       "trade_generation": 1
@@ -3609,7 +3609,7 @@
                       "observed_rest_short_qty": "250",
                       "current_long_qty": "500",
                       "current_short_qty": "250",
-                      "snapshot_timestamp": 1796815334.3716784,
+                      "snapshot_timestamp": 1796823011.645436,
                       "symbol": "DOGEUSDT",
                       "live_setup_id": "hlm-dogeusdt-p5-incident-e2e-live",
                       "trade_generation": 1
@@ -3619,22 +3619,22 @@
                 },
                 "timing": {
                   "perf_marks": {
-                    "tick_begin": 7006398.149012308,
-                    "position_refresh_begin": 7006398.149038787,
-                    "position_refresh_end": 7006398.149175548,
-                    "open_orders_ready": 7006398.149180038
+                    "tick_begin": 7014075.544984326,
+                    "position_refresh_begin": 7014075.545028126,
+                    "position_refresh_end": 7014075.545172636,
+                    "open_orders_ready": 7014075.545176986
                   },
                   "wall_utc": {
-                    "tick_begin": "2026-12-09T11:23:41.850Z",
-                    "position_refresh_begin": "2026-12-09T11:23:41.850Z",
-                    "position_refresh_end": "2026-12-09T11:23:41.850Z",
-                    "open_orders_ready": "2026-12-09T11:23:41.850Z"
+                    "tick_begin": "2026-12-09T13:31:39.246Z",
+                    "position_refresh_begin": "2026-12-09T13:31:39.246Z",
+                    "position_refresh_end": "2026-12-09T13:31:39.246Z",
+                    "open_orders_ready": "2026-12-09T13:31:39.246Z"
                   },
                   "intervals_ms": {
-                    "span_tick_begin_to_position_refresh_begin_ms": 0.03,
+                    "span_tick_begin_to_position_refresh_begin_ms": 0.04,
                     "span_position_refresh_begin_to_position_refresh_end_ms": 0.14,
                     "span_position_refresh_end_to_open_orders_ready_ms": 0,
-                    "total_ms": 0.17
+                    "total_ms": 0.19
                   }
                 },
                 "trade_coordinator_shadow": {
@@ -3691,12 +3691,12 @@
                   "allowed_actions": [
                     {
                       "action": "HEDGE_CLOSE_REST",
-                      "action_id": "tc-HEDGE_CLOSE_REST-6beaa94910be",
+                      "action_id": "tc-HEDGE_CLOSE_REST-2eb4796ee308",
                       "reason": "partial_tp_filled_place_close_rest"
                     },
                     {
                       "action": "ORDER_TRIGGER_AMEND",
-                      "action_id": "tc-ORDER_TRIGGER_AMEND-d71a120d02e0",
+                      "action_id": "tc-ORDER_TRIGGER_AMEND-b2f4e6120b9d",
                       "reason": "chart_trigger_amend_on_mapped_order"
                     }
                   ],
@@ -3759,7 +3759,7 @@
               },
               "prepared_stop_market": {
                 "kind": "conditional_sell_stop_market",
-                "live_line_ref": "ll-b42a3e25aef3",
+                "live_line_ref": "ll-56c7c960d4fe",
                 "observe_only": true,
                 "would_use_existing_prepare_api": true
               },
@@ -3794,19 +3794,19 @@
             }
           },
           "http_request_timing": {
-            "correlation_id": "hlm-start:DOGEUSDT:mxg1icng:lamoja",
+            "correlation_id": "hlm-start:DOGEUSDT:mxg62wkd:81r84w",
             "endpoint": "POST /api/research/hlm/live/start",
             "marks_ms": {
               "http_request_receive": 0,
               "serialized_setup_lock_wait_ms": 0,
-              "serialized_setup_lock_acquired": 11.37
+              "serialized_setup_lock_acquired": 13.74
             },
             "spans_ms": {
               "span_serialized_setup_lock_wait_ms_ms": 0,
               "span_http_request_receive_ms": 0,
-              "span_serialized_setup_lock_acquired_ms": 11.37
+              "span_serialized_setup_lock_acquired_ms": 13.74
             },
-            "wall_ms": 15.49
+            "wall_ms": 19.01
           }
         }
       },
@@ -3860,7 +3860,7 @@
             "qty_known": true
           }
         },
-        "updated_at": "2026-12-09T11:23:42Z",
+        "updated_at": "2026-12-09T13:31:40Z",
         "data_source": "HLM_LIVE_REAL",
         "entry_cancelled": false,
         "disabled_line_refs": [],
@@ -3874,13 +3874,13 @@
             "order_id": "p5-oid-7006",
             "order_link_id": "h:b75e0d57:41ac8c3e:g2"
           },
-          "ll-b42a3e25aef3": {
+          "ll-56c7c960d4fe": {
             "order_id": "p5-oid-7007",
             "order_link_id": "h:b75e0d57:929d07d9",
             "confirmed_limit_price": null,
             "confirmed_trigger_price": "0.04882",
             "hedge_action": "hedge_open_50",
-            "drawing_id": "d-5ff2545724f4",
+            "drawing_id": "d-bcccd81fc1c3",
             "generation": 2,
             "chart_kind": "hedge_open_real"
           }
@@ -3923,7 +3923,7 @@
           "observed_rest_short_qty": "250",
           "current_long_qty": "500",
           "current_short_qty": "250",
-          "snapshot_timestamp": 1796815334.3716784,
+          "snapshot_timestamp": 1796823011.645436,
           "symbol": "DOGEUSDT",
           "live_setup_id": "hlm-dogeusdt-p5-incident-e2e-live",
           "trade_generation": 1
@@ -3932,7 +3932,7 @@
         "confirmed_entry_fill_price": "0.0493",
         "terminal_entry_records": [
           {
-            "archived_at": "2026-12-09T11:22:14Z",
+            "archived_at": "2026-12-09T13:30:11Z",
             "outcome": "position_flat_externally",
             "entry_order_link_generation": 1,
             "order_id": "p5-oid-7001",
@@ -3945,7 +3945,7 @@
         ],
         "terminal_hedge_records": [
           {
-            "archived_at": "2026-12-09T11:22:14Z",
+            "archived_at": "2026-12-09T13:30:11Z",
             "outcome": "position_flat_externally",
             "hedge_state": "HEDGE_FILLED",
             "hedge_order_id": "p5-oid-7002",
@@ -3959,16 +3959,16 @@
         ],
         "entry_amend_inflight": false,
         "entry_terminal_outcome": "position_flat_externally",
-        "entry_terminal_reconciled_at": "2026-12-09T11:22:14Z",
+        "entry_terminal_reconciled_at": "2026-12-09T13:30:11Z",
         "last_terminal_entry_order_id": "p5-oid-7001",
         "pending_intent": {
           "schema": "p3_pending_intent_v1",
-          "action_id": "tc-HEDGE_OPEN_50-37966df0450d",
+          "action_id": "tc-HEDGE_OPEN_50-173cad73eb06",
           "action": "HEDGE_OPEN_50",
           "status": "acked",
-          "started_at": 1796815421.9704256,
+          "started_at": 1796823099.3505654,
           "outcome": "exchange_ack",
-          "finished_at": 1796815422.6147895
+          "finished_at": 1796823100.1248207
         },
         "flat_reconcile_status": "ENTRY_POSITION_FLAT_RECONCILED"
       },
@@ -3981,18 +3981,18 @@
         "order_id": "p5-oid-7006"
       },
       {
-        "ref": "ll-b42a3e25aef3",
+        "ref": "ll-56c7c960d4fe",
         "hedge_action": "hedge_open_50",
         "order_id": "p5-oid-7007"
       },
       {
-        "ref": "ll-690c0e6590c0",
+        "ref": "ll-54cac6c7a586",
         "hedge_action": "re_hedge_50",
         "order_id": "p5-oid-7009",
         "rehedge_qty": "100.0"
       },
       {
-        "ref": "ll-13e92151fddd",
+        "ref": "ll-73e676c8ae5d",
         "hedge_action": "hedge_close_25",
         "order_id": "p5-tp-7008",
         "partial_tp_qty": "100.0"
@@ -4030,19 +4030,19 @@
           "released": [
             {
               "ok": true,
-              "drawing_id": "d-be836b646913",
+              "drawing_id": "d-7ac31e4ba4a0",
               "owner": "HLM_SIM",
               "price": "0.04883"
             },
             {
               "ok": true,
-              "drawing_id": "d-5ff2545724f4",
+              "drawing_id": "d-bcccd81fc1c3",
               "owner": "HLM_SIM",
               "price": "0.04882112878720171"
             },
             {
               "ok": true,
-              "drawing_id": "d-457407b6841c",
+              "drawing_id": "d-dd4cebe75e4f",
               "owner": "HLM_SIM",
               "price": "0.0485"
             }
@@ -4052,7 +4052,7 @@
           "actual_exchange_writes": 0
         },
         "released": true,
-        "backup_path": "/tmp/hlm-p6e-s6-ppcgQo/hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-p5-incident-e2e-live_real_exec.json.20261209T112352Z",
+        "backup_path": "/tmp/hlm-p6e-s6-CD656o/hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-p5-incident-e2e-live_real_exec.json.20261209T133150Z",
         "entry_submit_status": "ENTRY_POSITION_FLAT_RECONCILED"
       },
       "long_qty": "0",
@@ -4065,25 +4065,25 @@
   "process": {
     "start": {
       "ok": true,
-      "pid": 3943606,
-      "harness_root": "/tmp/hlm-p6e-s6-ppcgQo",
-      "user_data_dir": "/tmp/hlm-p6e-s6-ppcgQo/ud",
-      "exec_root": "/tmp/hlm-p6e-s6-ppcgQo/hlm_live_real_exec_v1",
-      "preview_root": "/tmp/hlm-p6e-s6-ppcgQo/hlm_live_preview_v1",
+      "pid": 3988299,
+      "harness_root": "/tmp/hlm-p6e-s6-CD656o",
+      "user_data_dir": "/tmp/hlm-p6e-s6-CD656o/ud",
+      "exec_root": "/tmp/hlm-p6e-s6-CD656o/hlm_live_real_exec_v1",
+      "preview_root": "/tmp/hlm-p6e-s6-CD656o/hlm_live_preview_v1",
       "live_setup_id": "hlm-dogeusdt-p5-incident-e2e-live",
-      "sim_lab_dir": "/tmp/hlm-p6e-s6-ppcgQo/ud/sim_lab",
-      "drawings_path": "/tmp/hlm-p6e-s6-ppcgQo/ud/drawings.json"
+      "sim_lab_dir": "/tmp/hlm-p6e-s6-CD656o/ud/sim_lab",
+      "drawings_path": "/tmp/hlm-p6e-s6-CD656o/ud/drawings.json"
     },
     "end": {
       "ok": true,
-      "pid": 3943606,
-      "harness_root": "/tmp/hlm-p6e-s6-ppcgQo",
-      "user_data_dir": "/tmp/hlm-p6e-s6-ppcgQo/ud",
-      "exec_root": "/tmp/hlm-p6e-s6-ppcgQo/hlm_live_real_exec_v1",
-      "preview_root": "/tmp/hlm-p6e-s6-ppcgQo/hlm_live_preview_v1",
+      "pid": 3988299,
+      "harness_root": "/tmp/hlm-p6e-s6-CD656o",
+      "user_data_dir": "/tmp/hlm-p6e-s6-CD656o/ud",
+      "exec_root": "/tmp/hlm-p6e-s6-CD656o/hlm_live_real_exec_v1",
+      "preview_root": "/tmp/hlm-p6e-s6-CD656o/hlm_live_preview_v1",
       "live_setup_id": "hlm-dogeusdt-p5-incident-e2e-live",
-      "sim_lab_dir": "/tmp/hlm-p6e-s6-ppcgQo/ud/sim_lab",
-      "drawings_path": "/tmp/hlm-p6e-s6-ppcgQo/ud/drawings.json"
+      "sim_lab_dir": "/tmp/hlm-p6e-s6-CD656o/ud/sim_lab",
+      "drawings_path": "/tmp/hlm-p6e-s6-CD656o/ud/drawings.json"
     }
   }
 }

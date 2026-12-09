@@ -1,0 +1,12 @@
+HEAD=42ead4d9fed55224e4cd83b1fb245394e2aaad4a
+DATE=2026-12-09T13:12Z
+LABEL=P6B_BROWSER
+---
+..                                                                       [100%]
+=============================== warnings summary ===============================
+research_charts/tests/test_hlm_separation_p6b_original_dashboard_browser_v1.py:19
+  /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/tests/test_hlm_separation_p6b_original_dashboard_browser_v1.py:19: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(600)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+2 passed, 1 warning in 190.67s (0:03:10)
