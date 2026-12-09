@@ -2035,6 +2035,81 @@
   var _realPollTick = 0;
   var _realWorkerPollTimer = null;
   var _lastKnownHedgeOrderId = null;
+  var _lastRealOrderMapFingerprint = null;
+  var _lastRealPanelFingerprint = null;
+  var _realOverlayRefreshTimer = null;
+
+  function realSessionLifecycleFingerprint(body) {
+    if (!body) return "";
+    const sess = body.session || {};
+    const omap = sess.order_map || {};
+    const parts = [];
+    Object.keys(omap)
+      .sort()
+      .forEach(function (ref) {
+        const row = omap[ref] || {};
+        parts.push(
+          ref +
+            ":" +
+            (row.order_id || "") +
+            ":" +
+            (row.hedge_action || "") +
+            ":" +
+            (row.chart_kind || "") +
+            ":" +
+            (row.confirmed_trigger_price != null
+              ? row.confirmed_trigger_price
+              : row.trigger_price_exchange || "")
+        );
+      });
+    parts.push("tg:" + String(sess.trade_generation != null ? sess.trade_generation : ""));
+    parts.push(
+      "rsa:" + String(body.real_session_active === true || (body.entry_coordination || {}).real_session_active === true)
+    );
+    parts.push(
+      "pe:" +
+        String(
+          body.pending_entry_session_active === true ||
+            (body.entry_coordination || {}).pending_entry_session_active === true
+        )
+    );
+    const lc = sess.hedge_lifecycle_p1hfg || body.hedge_lifecycle_p1hfg || {};
+    parts.push("hst:" + String(lc.hedge_state || ""));
+    parts.push("tpst:" + String(lc.tp_state || ""));
+    if (body.entry_coordination_revision) parts.push("ecr:" + String(body.entry_coordination_revision));
+    return parts.join("|");
+  }
+
+  function scheduleProductiveOverlayRefresh(sym) {
+    if (typeof window.__researchRefreshOverlays !== "function") return;
+    if (isLiveDragUiLockActive()) return;
+    const key = String(sym || focusSymbol()).toUpperCase();
+    if (_realOverlayRefreshTimer) clearTimeout(_realOverlayRefreshTimer);
+    _realOverlayRefreshTimer = setTimeout(function () {
+      _realOverlayRefreshTimer = null;
+      if (isLiveDragUiLockActive()) return;
+      if (window.__researchBumpHlmOverlayFetch) window.__researchBumpHlmOverlayFetch(key);
+      void window.__researchRefreshOverlays(key);
+    }, 140);
+  }
+
+  function maybeRefreshRealManagerPanel(sym, fingerprint, force) {
+    if (!window.__HLM_REAL_SESSION_ACTIVE && !window.__HLM_PENDING_ENTRY_SESSION) return;
+    if (!force && fingerprint && fingerprint === _lastRealPanelFingerprint) return;
+    if (fingerprint) _lastRealPanelFingerprint = fingerprint;
+    const key = String(sym || focusSymbol()).toUpperCase();
+    void loadStatus(key).then(function (data) {
+      if (data) renderPanel(data);
+    });
+    void refreshLivePreview(key, { finalize: "light" }).then(function (body) {
+      if (body && body.preview) {
+        renderLivePreviewState({
+          preview: body.preview,
+          validation: body.validation || {},
+        });
+      }
+    });
+  }
 
   function applyRealSessionClientFlags(body) {
     if (!body) return;
@@ -2134,36 +2209,7 @@
     }
     const hedgeOid =
       window.__HLM_REAL_HEDGE_ORDER_ID != null ? String(window.__HLM_REAL_HEDGE_ORDER_ID) : null;
-    if (
-      merged.real_session_active === true &&
-      hedgeOid &&
-      hedgeOid !== _lastKnownHedgeOrderId
-    ) {
-      _lastKnownHedgeOrderId = hedgeOid;
-      const bindSym = String(
-        body.symbol || (body.session && body.session.symbol) || focusSymbol()
-      ).toUpperCase();
-      if (window.__researchBumpHlmOverlayFetch) {
-        window.__researchBumpHlmOverlayFetch(bindSym);
-      }
-      void refreshRealState(bindSym, {
-        full: true,
-        worker_tick: false,
-        skip_overlay_refresh: false,
-      }).then(function (st) {
-        if (st && st.ok && typeof window.__researchRefreshOverlays === "function") {
-          void window.__researchRefreshOverlays(bindSym);
-        }
-      });
-    }
-    if (
-      !merged.real_session_active &&
-      !merged.pending_entry_session_active &&
-      typeof window.__researchRefreshOverlays === "function"
-    ) {
-      const osym = body.symbol || (body.session && body.session.symbol) || focusSymbol();
-      void window.__researchRefreshOverlays(osym);
-    }
+    if (hedgeOid) _lastKnownHedgeOrderId = hedgeOid;
     updateRealCancelButtonState(merged);
     const panel = body.hedge_panel_status || {};
     const hlm = sess.hedge_lifecycle_p1hfg || body.hedge_lifecycle_p1hfg;
@@ -2208,7 +2254,17 @@
     );
     const body = await _realStateInFlight;
     if (body && body.ok) {
+      const fpBefore = _lastRealOrderMapFingerprint;
       applyRealSessionClientFlags(body);
+      const fp = realSessionLifecycleFingerprint(body);
+      const sessionLive = body.real_session_active === true || body.pending_entry_session_active === true;
+      const fpChanged = fp !== fpBefore;
+      if (sessionLive) {
+        _lastRealOrderMapFingerprint = fp;
+      } else if (!body.real_session_active && !body.pending_entry_session_active) {
+        _lastRealOrderMapFingerprint = null;
+        _lastRealPanelFingerprint = null;
+      }
       if (body.state_mode === "full" || body.full_state) {
         renderRealConfirmedOrders(body);
       }
@@ -2218,19 +2274,27 @@
         $("hlmLiveStatusText").textContent =
           "REAL · BE " + be.price + (body.hedge_close_25_fill_confirmed ? " · close25✓" : "");
       }
-      if (
-        body.pending_entry_session_active &&
-        !opts.skip_overlay_refresh &&
-        typeof window.__researchRefreshOverlays === "function"
-      ) {
-        await window.__researchRefreshOverlays(key);
+      if (!opts.skip_overlay_refresh && typeof window.__researchRefreshOverlays === "function") {
+        if (body.pending_entry_session_active) {
+          await window.__researchRefreshOverlays(key);
+        } else if (fpChanged) {
+          scheduleProductiveOverlayRefresh(key);
+        } else if (!sessionLive && fpBefore != null) {
+          scheduleProductiveOverlayRefresh(key);
+        }
+      }
+      if (!opts.skip_panel_refresh && (fpChanged || opts.force_panel_refresh)) {
+        maybeRefreshRealManagerPanel(key, fp, !!opts.force_panel_refresh);
       }
     }
     return body;
   }
 
   async function refreshRealStateLight(sym, opts) {
-    return refreshRealState(sym, Object.assign({ full: false }, opts || {}, { skip_overlay_refresh: true }));
+    opts = opts || {};
+    const merged = Object.assign({ full: false }, opts);
+    if (opts.skip_overlay_refresh === true) merged.skip_overlay_refresh = true;
+    return refreshRealState(sym, merged);
   }
 
   function ensureRealPoll(sym) {
@@ -2243,14 +2307,24 @@
       _realPollTick += 1;
       const pendingBind = window.__HLM_PENDING_ENTRY_SESSION === true && _realPollTick % 3 === 0;
       if (_realPollTick % 8 === 0 && window.__HLM_REAL_SESSION_ACTIVE) {
-        void refreshRealState(s, { full: true, worker_tick: false, skip_overlay_refresh: true });
+        void refreshRealState(s, {
+          full: true,
+          worker_tick: false,
+          skip_overlay_refresh: false,
+          force_panel_refresh: true,
+        });
         return;
       }
-      void refreshRealStateLight(s, { pending_bind: pendingBind });
+      void refreshRealStateLight(s, { pending_bind: pendingBind, skip_overlay_refresh: false });
     }, 5000);
     if (window.__HLM_REAL_SESSION_ACTIVE) {
       _realWorkerPollTimer = setInterval(function () {
-        void refreshRealState(s, { full: true, worker_tick: true, skip_overlay_refresh: true });
+        void refreshRealState(s, {
+          full: true,
+          worker_tick: true,
+          skip_overlay_refresh: false,
+          force_panel_refresh: true,
+        });
       }, 20000);
     }
   }
@@ -2884,6 +2958,7 @@
     renderLivePreviewState: renderLivePreviewState,
     refreshRealState: refreshRealState,
     refreshRealStateLight: refreshRealStateLight,
+    ensureRealPoll: ensureRealPoll,
     cancelRealEntry: cancelRealEntry,
     cancelPreparedEntry: cancelPreparedEntry,
     updateRealCancelButtonState: updateRealCancelButtonState,

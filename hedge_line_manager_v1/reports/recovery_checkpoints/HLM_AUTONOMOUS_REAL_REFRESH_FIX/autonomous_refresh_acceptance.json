@@ -1,0 +1,49 @@
+{
+  "tag": "HLM_AUTONOMOUS_REAL_REFRESH_TARGETED_ACCEPTANCE",
+  "git_head": null,
+  "overlay_requests": [
+    {
+      "url": "http://127.0.0.1:3310/api/research/overlays?symbol=DOGEUSDT&timeframe=1m",
+      "t": 1796837058459
+    },
+    {
+      "url": "http://127.0.0.1:3310/api/research/overlays?symbol=DOGEUSDT&timeframe=1m",
+      "t": 1796837063835
+    },
+    {
+      "url": "http://127.0.0.1:3310/api/research/overlays?symbol=DOGEUSDT&timeframe=1m",
+      "t": 1796837064090
+    },
+    {
+      "url": "http://127.0.0.1:3310/api/research/overlays?symbol=DOGEUSDT&timeframe=1m",
+      "t": 1796837091213
+    },
+    {
+      "url": "http://127.0.0.1:3310/api/research/overlays?symbol=DOGEUSDT&timeframe=1m",
+      "t": 1796837092115
+    },
+    {
+      "url": "http://127.0.0.1:3310/api/research/overlays?symbol=DOGEUSDT&timeframe=1m",
+      "t": 1796837118895
+    },
+    {
+      "url": "http://127.0.0.1:3310/api/research/overlays?symbol=DOGEUSDT&timeframe=1m",
+      "t": 1796837119470
+    },
+    {
+      "url": "http://127.0.0.1:3310/api/research/overlays?symbol=DOGEUSDT&timeframe=1m",
+      "t": 1796837146572
+    },
+    {
+      "url": "http://127.0.0.1:3310/api/research/overlays?symbol=DOGEUSDT&timeframe=1m",
+      "t": 1796837147148
+    },
+    {
+      "url": "http://127.0.0.1:3310/api/research/overlays?symbol=DOGEUSDT&timeframe=1m",
+      "t": 1796837147921
+    }
+  ],
+  "steps": [],
+  "pass": false,
+  "error": "page.waitForResponse: Timeout 90000ms exceeded while waiting for event \"response\""
+}

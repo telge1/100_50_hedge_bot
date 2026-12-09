@@ -10,7 +10,12 @@ from research_charts.hlm_hedge_schema_v1 import (
     patch_hlm_overlay_payload,
     strip_hedge_metadata,
 )
-from research_charts.hlm_hedge_service_v1 import assign_hedge_action, clear_hedge_action, list_hedge_lines
+from research_charts.hlm_hedge_service_v1 import (
+    append_real_order_map_status_lines,
+    assign_hedge_action,
+    clear_hedge_action,
+    list_hedge_lines,
+)
 from research_charts.workspace_session import reset_workspace_for_tests
 
 
@@ -178,6 +183,34 @@ def test_delete_hedge_line_clears_panel_list(tmp_path, monkeypatch):
     ws_mod.get_workspace = lambda: ws2  # noqa: SLF001 — test reload
     ws2._load_persisted_drawings()
     assert did not in ws2.drawings
+
+
+def test_append_real_order_map_upgrades_draft_line(tmp_path, monkeypatch):
+    ws = _ws(tmp_path, monkeypatch)
+    did = _hline(ws, price=0.04908)
+    assign_hedge_action(ws, drawing_id=did, hedge_action="hedge_close_25", trigger_direction="up")
+    draft_lines = list_hedge_lines(ws, symbol="DOGEUSDT")
+    assert len(draft_lines) == 1
+    assert draft_lines[0]["execution_status"] == "DRAFT"
+    sess_doc = {
+        "real_session_active": True,
+        "order_map": {
+            "ll-tp1": {
+                "hedge_action": "hedge_close_25",
+                "drawing_id": did,
+                "order_id": "tp-order-uuid",
+                "confirmed_trigger_price": "0.0492",
+            }
+        },
+    }
+    merged = append_real_order_map_status_lines(
+        ws, symbol="DOGEUSDT", session_doc=sess_doc, lines=draft_lines
+    )
+    assert len(merged) == 1
+    row = merged[0]
+    assert row["execution_status"] == "ACTIVE"
+    assert row["exchange_order_id"] == "tp-order-uuid"
+    assert row["exchange_trigger_price"] == "0.0492"
 
 
 def test_validate_metadata_helper():

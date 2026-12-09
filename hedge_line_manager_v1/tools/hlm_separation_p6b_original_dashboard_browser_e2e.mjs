@@ -685,17 +685,19 @@ export async function runThroughRealHedgeOverlay(base, page, runIdx, runEvidence
   let ov = null;
   for (let i = 0; i < 50; i++) {
     await api(base, "POST", "/api/research/e2e/worker-tick", { hedge_dispatch_only: i < 6 });
-    await page.evaluate(
-      (sym) => {
-        if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
-          void window.HlmHedgeManager.refreshRealState(sym);
-        }
-        if (typeof window.__researchApplyHlmHedgeBinding === "function") {
-          window.__researchApplyHlmHedgeBinding();
-        }
-      },
-      SYM
-    );
+    if (!options.skipClientRealStatePump) {
+      await page.evaluate(
+        (sym) => {
+          if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
+            void window.HlmHedgeManager.refreshRealState(sym);
+          }
+          if (typeof window.__researchApplyHlmHedgeBinding === "function") {
+            window.__researchApplyHlmHedgeBinding();
+          }
+        },
+        SYM
+      );
+    }
     const snap = (await api(base, "GET", "/api/research/e2e/session-snapshot")).body;
     const lc = snap.lifecycle || {};
     const omap = snap.order_map || {};

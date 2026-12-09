@@ -298,15 +298,19 @@ def append_real_order_map_status_lines(
     from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
 
     sym = str(symbol or "").strip().upper()
-    existing = {str(r.get("drawing_id") or "") for r in lines}
     out = list(lines)
+    index_by_did: dict[str, int] = {}
+    for i, r in enumerate(out):
+        did0 = str(r.get("drawing_id") or "")
+        if did0:
+            index_by_did[did0] = i
     for ref, row in (session_doc.get("order_map") or {}).items():
         if ref == LIVE_ENTRY_REF or not isinstance(row, dict):
             continue
         action = str(row.get("hedge_action") or "")
         did = str(row.get("drawing_id") or "")
         oid = str(row.get("order_id") or "").strip()
-        if not action or not did or not oid or did in existing:
+        if not action or not did or not oid:
             continue
         drawing = session.drawings.get_drawing(did)
         if drawing is None:
@@ -317,26 +321,42 @@ def append_real_order_map_status_lines(
             meta=meta,
             sess_doc=session_doc,
         )
-        out.append(
-            {
-                "drawing_id": did,
-                "symbol": sym,
-                "price": drawing.price,
-                "hedge_action": action,
-                "action_label": ACTION_DISPLAY[action]["label"],
-                "trigger_direction": meta.get("trigger_direction"),
-                "trigger_direction_label": direction_label(meta.get("trigger_direction")),
-                "execution_status": meta.get("exchange_status")
-                or meta.get("execution_status")
-                or "ACTIVE",
-                "armed": meta.get("armed"),
-                "exchange_order_id": oid,
-                "exchange_trigger_price": exch_trig,
-                "hedge_setup_id": meta.get("hedge_setup_id"),
-                "overlay_id": f"{did}:line",
-            }
-        )
-        existing.add(did)
+        trig_from_map = row.get("confirmed_trigger_price") or row.get("trigger_price_exchange")
+        if trig_from_map is not None and str(trig_from_map).strip():
+            exch_trig = str(trig_from_map).strip()
+        exec_st = str(
+            row.get("execution_status")
+            or meta.get("exchange_status")
+            or meta.get("execution_status")
+            or "ACTIVE"
+        ).upper()
+        if exec_st == "DRAFT":
+            exec_st = "ACTIVE"
+        real_row = {
+            "drawing_id": did,
+            "symbol": sym,
+            "price": drawing.price,
+            "hedge_action": action,
+            "action_label": ACTION_DISPLAY[action]["label"],
+            "trigger_direction": meta.get("trigger_direction"),
+            "trigger_direction_label": direction_label(meta.get("trigger_direction")),
+            "execution_status": exec_st,
+            "armed": meta.get("armed"),
+            "exchange_order_id": oid,
+            "exchange_trigger_price": exch_trig,
+            "hedge_setup_id": meta.get("hedge_setup_id"),
+            "overlay_id": f"{did}:line",
+            "live_line_ref": ref,
+        }
+        if did in index_by_did:
+            prev = out[index_by_did[did]]
+            prev_st = str(prev.get("execution_status") or "DRAFT").upper()
+            prev_oid = str(prev.get("exchange_order_id") or "").strip()
+            if prev_st == "DRAFT" or not prev_oid:
+                out[index_by_did[did]] = {**prev, **real_row}
+            continue
+        out.append(real_row)
+        index_by_did[did] = len(out) - 1
     out.sort(key=lambda r: (r.get("price") or 0), reverse=True)
     return out
 

@@ -26,6 +26,10 @@ import {
   waitHealth,
 } from "./hlm_separation_p6b_original_dashboard_browser_e2e.mjs";
 
+const AUTONOMOUS_EVIDENCE =
+  process.env.HLM_AUTONOMOUS_REFRESH_EVIDENCE_DIR ||
+  path.join(repoRoot, "hedge_line_manager_v1/reports/recovery_checkpoints/HLM_AUTONOMOUS_REAL_REFRESH_FIX");
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const INSTR = path.join(__dirname, "hlm_separation_p6d_original_dashboard_pointer_instrumentation.js");
 const basePort = Number(process.env.HLM_P6D_E2E_PORT || 3290);
@@ -530,6 +534,135 @@ async function main() {
   process.exitCode = summary.verified ? 0 : 2;
 }
 
+async function waitAutonomousChartKinds(page, pane, timeoutMs = 90000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    const state = await page.evaluate(() => {
+      const fr = document.querySelector(".trp-pane iframe");
+      const w = fr && fr.contentWindow;
+      const list = w && w.chartApi && w.chartApi.listOverlays ? w.chartApi.listOverlays() : [];
+      const kinds = {};
+      list.forEach((o) => {
+        const k = (o.metadata || {}).hlm_exit_kind || (o.metadata || {}).hedge_action || o.id;
+        kinds[k] = (kinds[k] || 0) + 1;
+      });
+      return {
+        kinds,
+        globals: {
+          tp: window.__HLM_REAL_PARTIAL_TP_ORDER_ID,
+          rh: window.__HLM_REAL_REHEDGE_ORDER_ID,
+        },
+        sync: document.getElementById("hlmSyncStatus")?.textContent,
+        tpSt: document.getElementById("hlmHedgeTpSt")?.textContent,
+        list: document.getElementById("hlmLinesList")?.innerText?.slice(0, 500),
+      };
+    });
+    const tp = (state.kinds.hedge_close_25_real || 0) >= 1;
+    const rh = (state.kinds.re_hedge_real || 0) >= 1;
+    if (tp && rh) return state;
+    await sleep(800);
+  }
+  throw new Error("autonomous_overlay_wait_timeout");
+}
+
+async function autonomousRealRefreshAcceptanceMain() {
+  fs.mkdirSync(AUTONOMOUS_EVIDENCE, { recursive: true });
+  const port = basePort;
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "hlm-auto-refresh-"));
+  const report = {
+    tag: "HLM_AUTONOMOUS_REAL_REFRESH_TARGETED_ACCEPTANCE",
+    git_head: null,
+    overlay_requests: [],
+    steps: [],
+    pass: false,
+  };
+  const poolsRoot = process.env.POOLS_OB_DELTA_BOT_ROOT || path.join(path.dirname(repoRoot), "pools+ob+delta_bot");
+  const py = spawn("python3", [harness, "--port", String(port), "--root", tmpRoot], {
+    cwd: repoRoot,
+    env: {
+      ...process.env,
+      HLM_E2E_P6B_ORIGINAL_DASHBOARD: "1",
+      HLM_E2E_P6D_POINTER: "1",
+      HLM_FORBID_LIVE_EXCHANGE_WRITES: "1",
+      HLM_TEST_ALLOW_EXCHANGE_MOCK: "1",
+      PYTHONPATH: [repoRoot, path.join(repoRoot, "dashboard"), poolsRoot].join(path.delimiter),
+    },
+    stdio: "ignore",
+  });
+  const base = `http://127.0.0.1:${port}`;
+  let browser;
+  let page;
+  try {
+    await waitHealth(base);
+    browser = await chromium.launch({ headless: true });
+    const context = await browser.newContext({ viewport: { width: 1500, height: 960 } });
+    await context.addInitScript({ path: INSTR });
+    page = await context.newPage();
+    page.on("request", (req) => {
+      if (req.url().includes("/api/research/overlays")) {
+        report.overlay_requests.push({ url: req.url(), t: Date.now() });
+      }
+    });
+    const evDir = path.join(AUTONOMOUS_EVIDENCE, "run_0");
+    fs.mkdirSync(evDir, { recursive: true });
+    const through = await runThroughRealHedgeOverlay(base, page, 0, evDir);
+    const pane = through.pane;
+    await api(base, "POST", "/api/research/e2e/ws-hedge-fill", {
+      exec_qty: HEDGE_QTY,
+      exec_price: String(INC.hedges[0][1]),
+    });
+    for (let i = 0; i < 35; i++) {
+      await api(base, "POST", "/api/research/e2e/worker-tick", {});
+      await sleep(500);
+    }
+    const chartState = await waitAutonomousChartKinds(page, pane);
+    report.steps.push({ id: "overlay_requests", ok: report.overlay_requests.length > 0, count: report.overlay_requests.length });
+    report.steps.push({
+      id: "canonical_tp_rh_in_iframe",
+      ok: (chartState.kinds.hedge_close_25_real || 0) === 1 && (chartState.kinds.re_hedge_real || 0) === 1,
+      kinds: chartState.kinds,
+    });
+    const snap = (await api(base, "GET", "/api/research/e2e/session-snapshot")).body;
+    const tpOid = Object.values(snap.order_map || {}).find((r) => r?.hedge_action === "hedge_close_25")?.order_id;
+  const tpOv = await overlayExitByKind(base, "hedge_close_25_real");
+  const rhOv = await overlayExitByKind(base, "re_hedge_real");
+    const amend0 = await amendLogLen(base);
+    const tpPx = Number(tpOv?.price ?? TP_CONFIRMED);
+    await pointerDragPrice(page, pane, base, tpPx, tpPx - 0.00002, { exitKind: "hedge_close_25_real" });
+    await sleep(900);
+    const amend1 = (await api(base, "GET", "/api/research/e2e/exchange-inspect")).body.amend_log || [];
+    report.steps.push({
+      id: "tp_pointer_native_amend",
+      ok: amend1.length > amend0 && tpOid && amend1.some((a) => String(a.orderId) === String(tpOid)),
+      amend_delta: amend1.length - amend0,
+    });
+    const st = await api(base, "GET", `/api/research/hlm/status?symbol=${SYM}`);
+    const tpLine = (st.body.lines || []).find((r) => r.hedge_action === "hedge_close_25");
+    report.steps.push({
+      id: "panel_tp_active",
+      ok: tpLine && String(tpLine.execution_status || "").toUpperCase() === "ACTIVE" && tpLine.exchange_order_id,
+      line: tpLine,
+      ui: chartState,
+    });
+    report.pass = report.steps.every((s) => s.ok);
+    fs.writeFileSync(path.join(AUTONOMOUS_EVIDENCE, "autonomous_refresh_acceptance.json"), JSON.stringify(report, null, 2));
+    console.log(JSON.stringify(report, null, 2));
+    process.exitCode = report.pass ? 0 : 2;
+  } catch (err) {
+    report.error = String(err?.message || err);
+    fs.writeFileSync(path.join(AUTONOMOUS_EVIDENCE, "autonomous_refresh_acceptance.json"), JSON.stringify(report, null, 2));
+    console.error(JSON.stringify(report, null, 2));
+    process.exitCode = 2;
+  } finally {
+    if (browser) await browser.close();
+    py.kill("SIGTERM");
+  }
+}
+
 const isMain =
   process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
-if (isMain) main();
+if (isMain && process.env.HLM_AUTONOMOUS_REAL_REFRESH_ACCEPTANCE === "1") {
+  autonomousRealRefreshAcceptanceMain();
+} else if (isMain) {
+  main();
+}

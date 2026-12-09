@@ -1190,6 +1190,7 @@ Field contract for every item:
 | **Production verification** | 12:24:20Z happened on production. Correctness vs operator intent **not** fully verified (RCA vs S2 refinement) |
 | **Remaining risks / blockers** | Must not clear `order_map` on hint-only FLAT while hedge lifecycle still `HEDGE_FILLED` / REST legs open. Isolated transport only for acceptance. |
 | **Status** | **CONFIRMED_OPEN** (final E2E verification required). Hint-only vs REST race: **HYPOTHESIS_REQUIRES_PROOF**. |
+| **Incident instance 2026-12-09 (DOGEUSDT post-P6E deploy)** | Operator manual close ~**19:28 Tanzania (UTC+3) = 16:28 UTC**. WS close executions **16:28:03–08 UTC**; `worker_trade_accounting_retired` `flat_position_reconcile` **16:28:08.479 UTC**; REST 0/0 **16:28:13 UTC**. **OPERATOR_MANUAL_CLOSE_CORROBORATED — reconcile behavior EXPECTED for this event.** Not classified as false flat. **False-zero protection regression tests retained.** See §14.2 and `HLM_POST_DEPLOY_REAL_INCIDENT_CAUSAL_GAPS_RESOLVED.md`. |
 
 ---
 
@@ -1564,6 +1565,8 @@ Report: `HLM_SEPARATION_P6E_COMPLETE_TRADE_LIFECYCLE_REPORT.md`. Mandatory §6�
 | 2026-12-09 | **P6E** §13.9: full browser ×2 **FAKE_VERIFIED**; CR pointer parse fix; exit/false-zero/race/bundle; §6–§7 **open**. Resume P6D `39cc123c`. |
 | 2026-12-09 | **P6E** §6 same-process consecutive + §7 SIM/REAL matrix **FAKE_VERIFIED**; F41 Close Rest parser; bundle **424** + separation **79**; report **READY**. |
 | 2026-12-09 | **Deployment blocker resolution** §13.10: §6 **productive** consecutive (no `prepare-consecutive` / `after-flat-cleanup`) **FAKE_VERIFIED**; prior §6 with harness-only repair recorded as **acceptance gap closed**; final-SHA regression evidence dir `HLM_SEPARATION_FINAL_DEPLOY_BLOCKER_RESOLUTION`. |
+| 2026-12-09 | **Post-deploy REAL incident** DOGEUSDT: causal gaps `HLM_POST_DEPLOY_REAL_INCIDENT_CAUSAL_GAPS_RESOLVED`; RCA corrected — **16:28:08 UTC** flat reconcile **operator-aligned (expected)**; §14.2; F29 instance note. |
+| 2026-12-09 | **Autonomous REAL refresh fix** (scoped dev, not deployed): lifecycle overlay + panel refresh; §14.3; targeted acceptance incomplete (harness START timeout). |
 
 ---
 
@@ -1595,6 +1598,52 @@ Report: `HLM_SEPARATION_P6E_COMPLETE_TRADE_LIFECYCLE_REPORT.md`. Mandatory §6�
 **START validation:** `live_start` → `_finalize_preview_from_session` with `fresh_for_real` (non-fast path) re-reads exchange/preview; does **not** START solely from saved `position_authority`. **Risk (F23/F34):** UI/status may show false-active until fresh read; operator must not infer live positions from this file alone.
 
 **Operator action:** Authenticated `GET /api/research/hlm/exchange/positions` + orders before deploy/START. No production ledger mutation in this pass.
+
+---
+
+## 14.3 Autonomous REAL refresh fix — scoped dev (2026-12-09, not deployed)
+
+**Report:** `hedge_line_manager_v1/reports/recovery_checkpoints/HLM_AUTONOMOUS_REAL_REFRESH_FIX/HLM_AUTONOMOUS_REAL_REFRESH_FIX_IMPLEMENTATION_REPORT.md`  
+**Code:** `hlm_hedge_manager_v1.js` lifecycle fingerprint overlay refresh; `append_real_order_map_status_lines` DRAFT→REAL merge; `ensureRealPoll` panel refresh.
+
+| Defect area | Status after fix (dev only) |
+|-------------|------------------------------|
+| F11–F18 chart overlay delivery | **IMPLEMENTED_UNVERIFIED** — overlay fetch on fingerprint change; autonomous E2E START timeout |
+| F30 panel / status merge | **PARTIAL** — unit test PASS; full browser panel gate pending |
+| 0.04938 price / busy (§7 RCA) | **OPEN** — no speculative fix |
+
+**Acceptance:** `HLM_AUTONOMOUS_REAL_REFRESH_TARGETED_ACCEPTANCE_COMPLETE` **withheld** until UI START + post-fill pointer suite passes.
+
+---
+
+## 14.2 Post-deploy REAL incident — DOGEUSDT 2026-12-09 (read-only)
+
+**Reports:** `hedge_line_manager_v1/reports/recovery_checkpoints/HLM_POST_DEPLOY_REAL_INCIDENT_20261209/HLM_POST_DEPLOY_REAL_INCIDENT_20261209_ROOT_CAUSE_ANALYSIS_COMPLETE.md`, `HLM_POST_DEPLOY_REAL_INCIDENT_CAUSAL_GAPS_RESOLVED.md`  
+**Baseline:** recovery `69c43e13`, app `42ead4d9`, cache `hlm-separation-p6e-deploy-20261209`  
+**Symbol / setup:** DOGEUSDT / `hlm-dogeusdt-baee881d-live`
+
+| Time (original → UTC) | Event |
+|------------------------|--------|
+| ~19:25–19:27 Tanzania (UTC+3) | Operator-visible chart/panel defects (PREVIEW/DRAFT, non-draggable TP/RH, orange **~0.04938** vs submit **0.0492**) |
+| **16:26:37–42 UTC** | Hedge fill, partial TP @ **0.0492**, re-hedge @ **0.04833** — exchange lifecycle **succeeded** |
+| **16:28:03–08 UTC** | Bybit WS/manual close fills (empty `orderLinkId` on close orders) |
+| **~19:28 Tanzania = 16:28 UTC** | Operator confirms manual full close on Bybit |
+| **16:28:08.479 UTC** | `flat_position_reconcile` — **expected** after corroborated exit |
+
+**Defect verdict this incident (register):**
+
+| ID | Verdict |
+|----|---------|
+| F06–F10 | **CONFIRMED_OPEN** — light stale polls, PREVIEW panel, sync busy |
+| F11–F18 | **CONFIRMED_OPEN** — promoted drawing vs missing autonomous `hlm-exit:*_real` compose; pointer guards |
+| F15 | **CONFIRMED** — dual-price **0.04938** chart vs **0.0492** exchange at bind |
+| F19 | **CONFIRMED** — hedge/qty dash on promoted lines |
+| F23 | **REOPEN** — coordinator `short_qty: "0"` vs authority 250 pre-fill |
+| F25–F28 | **CONFIRMED_OPEN** — P6 harness UI refresh / overlay assert vs production poll path |
+| F29 | **Instance reconcile CORRECT**; **false-zero without WS/REST fills** remains **CONFIRMED_OPEN** |
+| F30 | **CONFIRMED_OPEN** — `append_real_order_map_status_lines` skips when `drawing_id` already DRAFT in status list |
+
+**No production changes, restart, or exchange writes** in this forensic pass.
 
 ---
 
