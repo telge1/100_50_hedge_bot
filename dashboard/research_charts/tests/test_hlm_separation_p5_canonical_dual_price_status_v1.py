@@ -218,3 +218,58 @@ def test_p5_hlm_status_lines_carry_distinct_prices_when_divergent(p5_ws, monkeyp
     assert len(tp_rows) == 1
     assert Decimal(str(tp_rows[0]["price"])) == Decimal("0.04908")
     assert tp_rows[0]["exchange_trigger_price"] == "0.04883"
+
+
+def test_p6c_automatic_bind_preserves_chart_geometry_when_exchange_rounds(monkeypatch):
+    """F15-B: do not move drawing.price to exchange-rounded trigger on REAL bind."""
+    from research_charts.hlm_live_real_chart_order_adapter_v1 import _sync_drawing_exchange_binding
+
+    class _Store:
+        def __init__(self, drawing):
+            self._d = drawing
+
+        def get_drawing(self, did):
+            return self._d if did == drawing.drawing_id else None
+
+        def update_drawing(self, d):
+            self._d = d
+
+        def persist_drawings(self):
+            pass
+
+        @property
+        def _trp(self):
+            def dc_replace(d, price=None, metadata=None):
+                if price is not None:
+                    d.price = price
+                if metadata is not None:
+                    d.metadata = metadata
+                return d
+
+            return {"dc_replace": dc_replace}
+
+    drawing = SimpleNamespace(
+        drawing_id="d-tp",
+        symbol=_SYM,
+        drawing_type="hline",
+        price=0.04908,
+        locked=False,
+        metadata={},
+    )
+    ws = _Store(drawing)
+    ws.drawings = ws
+    monkeypatch.setattr(
+        "research_charts.hlm_live_preview_sync_v1.sync_chart_hedge_hline_price",
+        lambda *a, **k: pytest.fail("chart price must not move when exchange rounds trigger"),
+    )
+    out = _sync_drawing_exchange_binding(
+        ws,
+        line={"sim_drawing_id": "d-tp", "hedge_action": "hedge_close_25", "live_line_ref": "close-ref"},
+        preview={"symbol": _SYM},
+        order_id="tp-p5",
+        link=None,
+        trigger="0.04883",
+        hlm_exit_kind="hedge_close_25_real",
+    )
+    assert out.get("skipped") == "preserve_chart_geometry_for_dual_price"
+    assert drawing.price == 0.04908

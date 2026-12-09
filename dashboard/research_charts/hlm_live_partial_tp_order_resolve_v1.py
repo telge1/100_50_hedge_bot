@@ -47,6 +47,66 @@ def _truthy(val: Any) -> bool:
     return val in (True, "true", "True", 1, "1")
 
 
+def is_partial_tp_row_shape(
+    row: dict[str, Any],
+    *,
+    symbol: str,
+    expected_qty: Decimal,
+    qty_tolerance: Decimal | None = None,
+) -> bool:
+    """Partial-TP open order shape (qty/side) without requiring preview trigger equality."""
+    sym = symbol.upper()
+    if str(row.get("symbol") or "").upper() not in ("", sym):
+        if str(row.get("symbol") or "").upper() != sym:
+            return False
+    if _position_idx(row) != 2:
+        return False
+    if str(row.get("side") or "").lower() != "buy":
+        return False
+    if not _truthy(row.get("reduceOnly")) and not _truthy(row.get("closeOnTrigger")):
+        return False
+    st = str(row.get("orderStatus") or row.get("status") or "").lower()
+    if st in ("filled", "cancelled", "rejected", "deactivated"):
+        return False
+    got_q = _qty(row)
+    tol = qty_tolerance if qty_tolerance is not None else Decimal("0")
+    if abs(got_q - expected_qty) > tol:
+        return False
+    ot = str(row.get("orderType") or row.get("stopOrderType") or "").lower()
+    if ot and ot not in ("market", "stop", "takeprofit", "partialtakeprofit", ""):
+        if "market" not in ot and "take" not in ot:
+            return False
+    return _trigger_px(sym, row) is not None
+
+
+def resolve_partial_tp_singleton_relaxed(
+    *,
+    symbol: str,
+    open_orders_after: list[dict[str, Any]],
+    expected_qty: Decimal,
+) -> dict[str, Any]:
+    """Bind when exactly one partial-TP row exists but exchange trigger diverged from preview (Bybit rounding)."""
+    sym = symbol.upper()
+    matches = [
+        r
+        for r in open_orders_after
+        if is_partial_tp_row_shape(r, symbol=sym, expected_qty=expected_qty)
+    ]
+    if len(matches) != 1:
+        return {"ok": False, "blocked": True, "reason": "partial_tp_order_not_found"}
+    row = matches[0]
+    trig = _trigger_px(sym, row)
+    return {
+        "ok": True,
+        "order_id": _oid(row),
+        "order_link_id": str(row.get("orderLinkId") or row.get("order_link_id") or "") or None,
+        "trigger_price": format(trig or Decimal("0"), "f"),
+        "qty": format(_qty(row), "f"),
+        "order_row": row,
+        "match_source": "relaxed_singleton",
+    }
+
+
 def is_partial_tp_order_candidate(
     row: dict[str, Any],
     *,

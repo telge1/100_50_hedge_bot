@@ -138,7 +138,7 @@
                   "request_json": "{\"category\":\"linear\",\"symbol\":\"DOGEUSDT\",\"side\":\"Buy\",\"orderType\":\"Market\",\"qty\":\"500.0\",\"positionIdx\":1,\"timeInForce\":\"IOC\",\"orderLinkId\":\"h:b75e0d57:6b6742d2\"}",
                   "order_id": "p5-oid-7001",
                   "order_link_id": "h:b75e0d57:6b6742d2",
-                  "latency_ms": 250.33,
+                  "latency_ms": 262.94,
                   "error": null,
                   "dry_run": false
                 },
@@ -185,8 +185,8 @@
                 "snapshot_timestamp": null,
                 "last_confirmed_snapshot_timestamp": null,
                 "failed_read_timestamp": null,
-                "received_timestamp": 1796800904.966066,
-                "long_ws_observation_timestamp": 1796800904.966066,
+                "received_timestamp": 1796803659.4899132,
+                "long_ws_observation_timestamp": 1796803659.4899132,
                 "short_ws_observation_timestamp": null,
                 "freshness": "hint_only",
                 "transport_status": "not_applicable",
@@ -313,8 +313,8 @@
                       "snapshot_timestamp": 0,
                       "last_confirmed_snapshot_timestamp": 0,
                       "failed_read_timestamp": null,
-                      "received_timestamp": 1796800904.9738286,
-                      "long_ws_observation_timestamp": 1796800904.9738286,
+                      "received_timestamp": 1796803659.4963415,
+                      "long_ws_observation_timestamp": 1796803659.4963415,
                       "short_ws_observation_timestamp": null,
                       "freshness": "hint_only",
                       "transport_status": "not_applicable",
@@ -435,13 +435,13 @@
                       "ret_msg": "OK",
                       "order_id": "p5-oid-7002",
                       "fallback": null,
-                      "live_line_ref": "ll-a9a3bb4db92b",
+                      "live_line_ref": "ll-d869225cd110",
                       "line": {
-                        "live_line_ref": "ll-a9a3bb4db92b",
-                        "sim_drawing_id": "d-259ab249248c",
+                        "live_line_ref": "ll-d869225cd110",
+                        "sim_drawing_id": "d-a2e223154480",
                         "hedge_action": "hedge_open_50",
                         "trigger_direction": "down",
-                        "trigger_price_raw": "0.049236670837429615",
+                        "trigger_price_raw": "0.049243694700151934",
                         "trigger_price_exchange": "0.04924",
                         "hlm_repeat_pair": false,
                         "ownership": "HLM_LIVE_PREVIEW",
@@ -451,58 +451,58 @@
                       },
                       "hedge_line_timing": {
                         "perf_marks": {
-                          "line_submit_begin": 6991881.272286003,
-                          "setup_lock_acquired": 6991881.272302683,
-                          "freshness_check_begin": 6991881.272305503,
-                          "position_read_begin": 6991881.272307603,
-                          "position_read_end": 6991881.272312213,
-                          "freshness_check_end": 6991881.272313903,
-                          "payload_build_begin": 6991881.272315653,
-                          "payload_build_end": 6991881.906313202,
-                          "http_create_begin": 6991881.907200743,
-                          "http_create_end": 6991881.907396953,
-                          "exchange_confirm_end": 6991881.907401953,
-                          "overlay_binding_begin": 6991881.907411103,
-                          "overlay_binding_end": 6991881.907976473,
-                          "persist_begin": 6991881.907984143,
-                          "persist_end": 6991881.908609053,
-                          "line_submit_end": 6991881.908613883
+                          "line_submit_begin": 6994635.794785962,
+                          "setup_lock_acquired": 6994635.794797912,
+                          "freshness_check_begin": 6994635.794800302,
+                          "position_read_begin": 6994635.794802452,
+                          "position_read_end": 6994635.794806862,
+                          "freshness_check_end": 6994635.794808792,
+                          "payload_build_begin": 6994635.794810682,
+                          "payload_build_end": 6994636.533362839,
+                          "http_create_begin": 6994636.533756969,
+                          "http_create_end": 6994636.53392884,
+                          "exchange_confirm_end": 6994636.53393318,
+                          "overlay_binding_begin": 6994636.53394089,
+                          "overlay_binding_end": 6994636.53428874,
+                          "persist_begin": 6994636.53429564,
+                          "persist_end": 6994636.534869491,
+                          "line_submit_end": 6994636.534874381
                         },
                         "wall_utc": {
-                          "line_submit_begin": "2026-12-09T07:21:44.973Z",
-                          "setup_lock_acquired": "2026-12-09T07:21:44.973Z",
-                          "freshness_check_begin": "2026-12-09T07:21:44.973Z",
-                          "position_read_begin": "2026-12-09T07:21:44.973Z",
-                          "position_read_end": "2026-12-09T07:21:44.973Z",
-                          "freshness_check_end": "2026-12-09T07:21:44.973Z",
-                          "payload_build_begin": "2026-12-09T07:21:44.973Z",
-                          "payload_build_end": "2026-12-09T07:21:45.607Z",
-                          "http_create_begin": "2026-12-09T07:21:45.608Z",
-                          "http_create_end": "2026-12-09T07:21:45.609Z",
-                          "exchange_confirm_end": "2026-12-09T07:21:45.609Z",
-                          "overlay_binding_begin": "2026-12-09T07:21:45.609Z",
-                          "overlay_binding_end": "2026-12-09T07:21:45.609Z",
-                          "persist_begin": "2026-12-09T07:21:45.609Z",
-                          "persist_end": "2026-12-09T07:21:45.610Z",
-                          "line_submit_end": "2026-12-09T07:21:45.610Z"
+                          "line_submit_begin": "2026-12-09T08:07:39.496Z",
+                          "setup_lock_acquired": "2026-12-09T08:07:39.496Z",
+                          "freshness_check_begin": "2026-12-09T08:07:39.496Z",
+                          "position_read_begin": "2026-12-09T08:07:39.496Z",
+                          "position_read_end": "2026-12-09T08:07:39.496Z",
+                          "freshness_check_end": "2026-12-09T08:07:39.496Z",
+                          "payload_build_begin": "2026-12-09T08:07:39.496Z",
+                          "payload_build_end": "2026-12-09T08:07:40.234Z",
+                          "http_create_begin": "2026-12-09T08:07:40.235Z",
+                          "http_create_end": "2026-12-09T08:07:40.235Z",
+                          "exchange_confirm_end": "2026-12-09T08:07:40.235Z",
+                          "overlay_binding_begin": "2026-12-09T08:07:40.235Z",
+                          "overlay_binding_end": "2026-12-09T08:07:40.235Z",
+                          "persist_begin": "2026-12-09T08:07:40.235Z",
+                          "persist_end": "2026-12-09T08:07:40.236Z",
+                          "line_submit_end": "2026-12-09T08:07:40.236Z"
                         },
                         "intervals_ms": {
-                          "span_line_submit_begin_to_setup_lock_acquired_ms": 0.02,
+                          "span_line_submit_begin_to_setup_lock_acquired_ms": 0.01,
                           "span_setup_lock_acquired_to_freshness_check_begin_ms": 0,
                           "span_freshness_check_begin_to_position_read_begin_ms": 0,
                           "span_position_read_begin_to_position_read_end_ms": 0,
                           "span_position_read_end_to_freshness_check_end_ms": 0,
                           "span_freshness_check_end_to_payload_build_begin_ms": 0,
-                          "span_payload_build_begin_to_payload_build_end_ms": 634,
-                          "span_payload_build_end_to_http_create_begin_ms": 0.89,
-                          "span_http_create_begin_to_http_create_end_ms": 0.2,
-                          "span_http_create_end_to_exchange_confirm_end_ms": 0.01,
+                          "span_payload_build_begin_to_payload_build_end_ms": 738.55,
+                          "span_payload_build_end_to_http_create_begin_ms": 0.39,
+                          "span_http_create_begin_to_http_create_end_ms": 0.17,
+                          "span_http_create_end_to_exchange_confirm_end_ms": 0,
                           "span_exchange_confirm_end_to_overlay_binding_begin_ms": 0.01,
-                          "span_overlay_binding_begin_to_overlay_binding_end_ms": 0.57,
+                          "span_overlay_binding_begin_to_overlay_binding_end_ms": 0.35,
                           "span_overlay_binding_end_to_persist_begin_ms": 0.01,
-                          "span_persist_begin_to_persist_end_ms": 0.62,
+                          "span_persist_begin_to_persist_end_ms": 0.57,
                           "span_persist_end_to_line_submit_end_ms": 0,
-                          "total_ms": 636.33
+                          "total_ms": 740.09
                         }
                       }
                     }
@@ -540,87 +540,87 @@
                   },
                   "timing": {
                     "perf_marks": {
-                      "tick_begin": 6991881.270105123,
-                      "position_refresh_begin": 6991881.272173023,
-                      "position_refresh_end": 6991881.272224184,
-                      "open_orders_ready": 6991881.272231094,
-                      "hedge_payload_gate_done": 6991881.272277133,
-                      "hedge_dispatch_begin": 6991881.272279883,
-                      "hedge_ack": 6991881.909330634
+                      "tick_begin": 6994635.794428772,
+                      "position_refresh_begin": 6994635.794690983,
+                      "position_refresh_end": 6994635.794731871,
+                      "open_orders_ready": 6994635.794738642,
+                      "hedge_payload_gate_done": 6994635.794777932,
+                      "hedge_dispatch_begin": 6994635.794780692,
+                      "hedge_ack": 6994636.535549302
                     },
                     "wall_utc": {
-                      "tick_begin": "2026-12-09T07:21:44.971Z",
-                      "position_refresh_begin": "2026-12-09T07:21:44.973Z",
-                      "position_refresh_end": "2026-12-09T07:21:44.973Z",
-                      "open_orders_ready": "2026-12-09T07:21:44.973Z",
-                      "hedge_payload_gate_done": "2026-12-09T07:21:44.973Z",
-                      "hedge_dispatch_begin": "2026-12-09T07:21:44.973Z",
-                      "hedge_ack": "2026-12-09T07:21:45.610Z"
+                      "tick_begin": "2026-12-09T08:07:39.496Z",
+                      "position_refresh_begin": "2026-12-09T08:07:39.496Z",
+                      "position_refresh_end": "2026-12-09T08:07:39.496Z",
+                      "open_orders_ready": "2026-12-09T08:07:39.496Z",
+                      "hedge_payload_gate_done": "2026-12-09T08:07:39.496Z",
+                      "hedge_dispatch_begin": "2026-12-09T08:07:39.496Z",
+                      "hedge_ack": "2026-12-09T08:07:40.237Z"
                     },
                     "intervals_ms": {
-                      "span_tick_begin_to_position_refresh_begin_ms": 2.07,
-                      "span_position_refresh_begin_to_position_refresh_end_ms": 0.05,
+                      "span_tick_begin_to_position_refresh_begin_ms": 0.26,
+                      "span_position_refresh_begin_to_position_refresh_end_ms": 0.04,
                       "span_position_refresh_end_to_open_orders_ready_ms": 0.01,
-                      "span_open_orders_ready_to_hedge_payload_gate_done_ms": 0.05,
+                      "span_open_orders_ready_to_hedge_payload_gate_done_ms": 0.04,
                       "span_hedge_payload_gate_done_to_hedge_dispatch_begin_ms": 0,
-                      "span_hedge_dispatch_begin_to_hedge_ack_ms": 637.05,
-                      "total_ms": 639.23
+                      "span_hedge_dispatch_begin_to_hedge_ack_ms": 740.77,
+                      "total_ms": 741.12
                     },
                     "meta": {
                       "hedge_line_submit": {
                         "perf_marks": {
-                          "line_submit_begin": 6991881.272286003,
-                          "setup_lock_acquired": 6991881.272302683,
-                          "freshness_check_begin": 6991881.272305503,
-                          "position_read_begin": 6991881.272307603,
-                          "position_read_end": 6991881.272312213,
-                          "freshness_check_end": 6991881.272313903,
-                          "payload_build_begin": 6991881.272315653,
-                          "payload_build_end": 6991881.906313202,
-                          "http_create_begin": 6991881.907200743,
-                          "http_create_end": 6991881.907396953,
-                          "exchange_confirm_end": 6991881.907401953,
-                          "overlay_binding_begin": 6991881.907411103,
-                          "overlay_binding_end": 6991881.907976473,
-                          "persist_begin": 6991881.907984143,
-                          "persist_end": 6991881.908609053,
-                          "line_submit_end": 6991881.908613883
+                          "line_submit_begin": 6994635.794785962,
+                          "setup_lock_acquired": 6994635.794797912,
+                          "freshness_check_begin": 6994635.794800302,
+                          "position_read_begin": 6994635.794802452,
+                          "position_read_end": 6994635.794806862,
+                          "freshness_check_end": 6994635.794808792,
+                          "payload_build_begin": 6994635.794810682,
+                          "payload_build_end": 6994636.533362839,
+                          "http_create_begin": 6994636.533756969,
+                          "http_create_end": 6994636.53392884,
+                          "exchange_confirm_end": 6994636.53393318,
+                          "overlay_binding_begin": 6994636.53394089,
+                          "overlay_binding_end": 6994636.53428874,
+                          "persist_begin": 6994636.53429564,
+                          "persist_end": 6994636.534869491,
+                          "line_submit_end": 6994636.534874381
                         },
                         "wall_utc": {
-                          "line_submit_begin": "2026-12-09T07:21:44.973Z",
-                          "setup_lock_acquired": "2026-12-09T07:21:44.973Z",
-                          "freshness_check_begin": "2026-12-09T07:21:44.973Z",
-                          "position_read_begin": "2026-12-09T07:21:44.973Z",
-                          "position_read_end": "2026-12-09T07:21:44.973Z",
-                          "freshness_check_end": "2026-12-09T07:21:44.973Z",
-                          "payload_build_begin": "2026-12-09T07:21:44.973Z",
-                          "payload_build_end": "2026-12-09T07:21:45.607Z",
-                          "http_create_begin": "2026-12-09T07:21:45.608Z",
-                          "http_create_end": "2026-12-09T07:21:45.609Z",
-                          "exchange_confirm_end": "2026-12-09T07:21:45.609Z",
-                          "overlay_binding_begin": "2026-12-09T07:21:45.609Z",
-                          "overlay_binding_end": "2026-12-09T07:21:45.609Z",
-                          "persist_begin": "2026-12-09T07:21:45.609Z",
-                          "persist_end": "2026-12-09T07:21:45.610Z",
-                          "line_submit_end": "2026-12-09T07:21:45.610Z"
+                          "line_submit_begin": "2026-12-09T08:07:39.496Z",
+                          "setup_lock_acquired": "2026-12-09T08:07:39.496Z",
+                          "freshness_check_begin": "2026-12-09T08:07:39.496Z",
+                          "position_read_begin": "2026-12-09T08:07:39.496Z",
+                          "position_read_end": "2026-12-09T08:07:39.496Z",
+                          "freshness_check_end": "2026-12-09T08:07:39.496Z",
+                          "payload_build_begin": "2026-12-09T08:07:39.496Z",
+                          "payload_build_end": "2026-12-09T08:07:40.234Z",
+                          "http_create_begin": "2026-12-09T08:07:40.235Z",
+                          "http_create_end": "2026-12-09T08:07:40.235Z",
+                          "exchange_confirm_end": "2026-12-09T08:07:40.235Z",
+                          "overlay_binding_begin": "2026-12-09T08:07:40.235Z",
+                          "overlay_binding_end": "2026-12-09T08:07:40.235Z",
+                          "persist_begin": "2026-12-09T08:07:40.235Z",
+                          "persist_end": "2026-12-09T08:07:40.236Z",
+                          "line_submit_end": "2026-12-09T08:07:40.236Z"
                         },
                         "intervals_ms": {
-                          "span_line_submit_begin_to_setup_lock_acquired_ms": 0.02,
+                          "span_line_submit_begin_to_setup_lock_acquired_ms": 0.01,
                           "span_setup_lock_acquired_to_freshness_check_begin_ms": 0,
                           "span_freshness_check_begin_to_position_read_begin_ms": 0,
                           "span_position_read_begin_to_position_read_end_ms": 0,
                           "span_position_read_end_to_freshness_check_end_ms": 0,
                           "span_freshness_check_end_to_payload_build_begin_ms": 0,
-                          "span_payload_build_begin_to_payload_build_end_ms": 634,
-                          "span_payload_build_end_to_http_create_begin_ms": 0.89,
-                          "span_http_create_begin_to_http_create_end_ms": 0.2,
-                          "span_http_create_end_to_exchange_confirm_end_ms": 0.01,
+                          "span_payload_build_begin_to_payload_build_end_ms": 738.55,
+                          "span_payload_build_end_to_http_create_begin_ms": 0.39,
+                          "span_http_create_begin_to_http_create_end_ms": 0.17,
+                          "span_http_create_end_to_exchange_confirm_end_ms": 0,
                           "span_exchange_confirm_end_to_overlay_binding_begin_ms": 0.01,
-                          "span_overlay_binding_begin_to_overlay_binding_end_ms": 0.57,
+                          "span_overlay_binding_begin_to_overlay_binding_end_ms": 0.35,
                           "span_overlay_binding_end_to_persist_begin_ms": 0.01,
-                          "span_persist_begin_to_persist_end_ms": 0.62,
+                          "span_persist_begin_to_persist_end_ms": 0.57,
                           "span_persist_end_to_line_submit_end_ms": 0,
-                          "total_ms": 636.33
+                          "total_ms": 740.09
                         }
                       }
                     }
@@ -679,7 +679,7 @@
                     "allowed_actions": [
                       {
                         "action": "ORDER_TRIGGER_AMEND",
-                        "action_id": "tc-ORDER_TRIGGER_AMEND-6bcde7b9d4ab",
+                        "action_id": "tc-ORDER_TRIGGER_AMEND-4923271d2871",
                         "reason": "chart_trigger_amend_on_mapped_order"
                       }
                     ],
@@ -746,7 +746,7 @@
                 },
                 "prepared_stop_market": {
                   "kind": "conditional_sell_stop_market",
-                  "live_line_ref": "ll-a9a3bb4db92b",
+                  "live_line_ref": "ll-d869225cd110",
                   "observe_only": true,
                   "would_use_existing_prepare_api": true
                 },
@@ -781,19 +781,19 @@
               }
             },
             "http_request_timing": {
-              "correlation_id": "hlm-start:DOGEUSDT:mxfsv759:vqw3np",
+              "correlation_id": "hlm-start:DOGEUSDT:mxfui8js:3r88ms",
               "endpoint": "POST /api/research/hlm/live/start",
               "marks_ms": {
                 "http_request_receive": 0,
                 "serialized_setup_lock_wait_ms": 0,
-                "serialized_setup_lock_acquired": 284.51
+                "serialized_setup_lock_acquired": 285.58
               },
               "spans_ms": {
                 "span_serialized_setup_lock_wait_ms_ms": 0,
                 "span_http_request_receive_ms": 0,
-                "span_serialized_setup_lock_acquired_ms": 284.5
+                "span_serialized_setup_lock_acquired_ms": 285.57
               },
-              "wall_ms": 926.34
+              "wall_ms": 1029
             }
           }
         },
@@ -805,13 +805,13 @@
             "order_id": "p5-oid-7001",
             "order_link_id": "h:b75e0d57:6b6742d2"
           },
-          "ll-a9a3bb4db92b": {
+          "ll-d869225cd110": {
             "order_id": "p5-oid-7002",
             "order_link_id": "h:b75e0d57:929d07d9",
             "confirmed_limit_price": null,
             "confirmed_trigger_price": "0.04924",
             "hedge_action": "hedge_open_50",
-            "drawing_id": "d-259ab249248c",
+            "drawing_id": "d-a2e223154480",
             "generation": 1,
             "chart_kind": "hedge_open_real"
           }
@@ -836,7 +836,7 @@
             "hlm_exit_kind": "hedge_open_real",
             "hedge_action": "hedge_open_50",
             "hedge_setup_id": "hlm-dogeusdt-p5-incident-e2e",
-            "live_line_ref": "ll-a9a3bb4db92b",
+            "live_line_ref": "ll-d869225cd110",
             "locked": false,
             "draggable": true,
             "execution_status": "ACTIVE",
@@ -859,8 +859,9 @@
         "postsAfterTab": 2
       },
       "f15b": {
-        "seeded": true,
-        "status_lines": 1,
+        "seeded": false,
+        "observation": "p6b_smoke_status_poll_only",
+        "status_lines": 2,
         "listText": "",
         "tradeBox": ""
       },
@@ -870,7 +871,7 @@
         "ok": true,
         "hlm_forbid_live_exchange_writes": "1",
         "hlm_test_allow_exchange_mock": "1",
-        "isolation_root": "/tmp/hlm-p6b-0-s84X8b",
+        "isolation_root": "/tmp/hlm-p6b-0-T0EBrl",
         "symbol": "DOGEUSDT",
         "setup": "hlm-dogeusdt-p5-incident-e2e",
         "exchange_post_count": 0,
@@ -883,7 +884,7 @@
         "template_exists": true,
         "not_p6_separation_shell": true
       },
-      "tmpRoot": "/tmp/hlm-p6b-0-s84X8b",
+      "tmpRoot": "/tmp/hlm-p6b-0-T0EBrl",
       "py_stderr_tail": ""
     },
     {
@@ -1022,7 +1023,7 @@
                   "request_json": "{\"category\":\"linear\",\"symbol\":\"DOGEUSDT\",\"side\":\"Buy\",\"orderType\":\"Market\",\"qty\":\"500.0\",\"positionIdx\":1,\"timeInForce\":\"IOC\",\"orderLinkId\":\"h:b75e0d57:6b6742d2\"}",
                   "order_id": "p5-oid-7001",
                   "order_link_id": "h:b75e0d57:6b6742d2",
-                  "latency_ms": 235.46,
+                  "latency_ms": 249.06,
                   "error": null,
                   "dry_run": false
                 },
@@ -1069,8 +1070,8 @@
                 "snapshot_timestamp": null,
                 "last_confirmed_snapshot_timestamp": null,
                 "failed_read_timestamp": null,
-                "received_timestamp": 1796800923.6760366,
-                "long_ws_observation_timestamp": 1796800923.6760366,
+                "received_timestamp": 1796803679.328368,
+                "long_ws_observation_timestamp": 1796803679.328368,
                 "short_ws_observation_timestamp": null,
                 "freshness": "hint_only",
                 "transport_status": "not_applicable",
@@ -1197,8 +1198,8 @@
                       "snapshot_timestamp": 0,
                       "last_confirmed_snapshot_timestamp": 0,
                       "failed_read_timestamp": null,
-                      "received_timestamp": 1796800923.683567,
-                      "long_ws_observation_timestamp": 1796800923.683567,
+                      "received_timestamp": 1796803679.334404,
+                      "long_ws_observation_timestamp": 1796803679.334404,
                       "short_ws_observation_timestamp": null,
                       "freshness": "hint_only",
                       "transport_status": "not_applicable",
@@ -1319,10 +1320,10 @@
                       "ret_msg": "OK",
                       "order_id": "p5-oid-7002",
                       "fallback": null,
-                      "live_line_ref": "ll-9d5206ec3b6d",
+                      "live_line_ref": "ll-1063cab94ff5",
                       "line": {
-                        "live_line_ref": "ll-9d5206ec3b6d",
-                        "sim_drawing_id": "d-1386412fcfca",
+                        "live_line_ref": "ll-1063cab94ff5",
+                        "sim_drawing_id": "d-db1a0332cd9e",
                         "hedge_action": "hedge_open_50",
                         "trigger_direction": "down",
                         "trigger_price_raw": "0.049243694700151934",
@@ -1335,58 +1336,58 @@
                       },
                       "hedge_line_timing": {
                         "perf_marks": {
-                          "line_submit_begin": 6991899.982083192,
-                          "setup_lock_acquired": 6991899.982102122,
-                          "freshness_check_begin": 6991899.982105213,
-                          "position_read_begin": 6991899.982107293,
-                          "position_read_end": 6991899.982113353,
-                          "freshness_check_end": 6991899.982115593,
-                          "payload_build_begin": 6991899.982117702,
-                          "payload_build_end": 6991900.619128618,
-                          "http_create_begin": 6991900.619530798,
-                          "http_create_end": 6991900.619700428,
-                          "exchange_confirm_end": 6991900.619705628,
-                          "overlay_binding_begin": 6991900.619715498,
-                          "overlay_binding_end": 6991900.620484638,
-                          "persist_begin": 6991900.620498198,
-                          "persist_end": 6991900.621183018,
-                          "line_submit_end": 6991900.621190189
+                          "line_submit_begin": 6994655.632845329,
+                          "setup_lock_acquired": 6994655.632856769,
+                          "freshness_check_begin": 6994655.632858929,
+                          "position_read_begin": 6994655.632860699,
+                          "position_read_end": 6994655.632864929,
+                          "freshness_check_end": 6994655.632866759,
+                          "payload_build_begin": 6994655.632868539,
+                          "payload_build_end": 6994656.260603731,
+                          "http_create_begin": 6994656.261015751,
+                          "http_create_end": 6994656.261195371,
+                          "exchange_confirm_end": 6994656.261199661,
+                          "overlay_binding_begin": 6994656.261207991,
+                          "overlay_binding_end": 6994656.261567832,
+                          "persist_begin": 6994656.261575232,
+                          "persist_end": 6994656.262211952,
+                          "line_submit_end": 6994656.262217532
                         },
                         "wall_utc": {
-                          "line_submit_begin": "2026-12-09T07:22:03.683Z",
-                          "setup_lock_acquired": "2026-12-09T07:22:03.683Z",
-                          "freshness_check_begin": "2026-12-09T07:22:03.683Z",
-                          "position_read_begin": "2026-12-09T07:22:03.683Z",
-                          "position_read_end": "2026-12-09T07:22:03.683Z",
-                          "freshness_check_end": "2026-12-09T07:22:03.683Z",
-                          "payload_build_begin": "2026-12-09T07:22:03.683Z",
-                          "payload_build_end": "2026-12-09T07:22:04.320Z",
-                          "http_create_begin": "2026-12-09T07:22:04.321Z",
-                          "http_create_end": "2026-12-09T07:22:04.321Z",
-                          "exchange_confirm_end": "2026-12-09T07:22:04.321Z",
-                          "overlay_binding_begin": "2026-12-09T07:22:04.321Z",
-                          "overlay_binding_end": "2026-12-09T07:22:04.322Z",
-                          "persist_begin": "2026-12-09T07:22:04.322Z",
-                          "persist_end": "2026-12-09T07:22:04.322Z",
-                          "line_submit_end": "2026-12-09T07:22:04.322Z"
+                          "line_submit_begin": "2026-12-09T08:07:59.334Z",
+                          "setup_lock_acquired": "2026-12-09T08:07:59.334Z",
+                          "freshness_check_begin": "2026-12-09T08:07:59.334Z",
+                          "position_read_begin": "2026-12-09T08:07:59.334Z",
+                          "position_read_end": "2026-12-09T08:07:59.334Z",
+                          "freshness_check_end": "2026-12-09T08:07:59.334Z",
+                          "payload_build_begin": "2026-12-09T08:07:59.334Z",
+                          "payload_build_end": "2026-12-09T08:07:59.962Z",
+                          "http_create_begin": "2026-12-09T08:07:59.962Z",
+                          "http_create_end": "2026-12-09T08:07:59.962Z",
+                          "exchange_confirm_end": "2026-12-09T08:07:59.962Z",
+                          "overlay_binding_begin": "2026-12-09T08:07:59.962Z",
+                          "overlay_binding_end": "2026-12-09T08:07:59.963Z",
+                          "persist_begin": "2026-12-09T08:07:59.963Z",
+                          "persist_end": "2026-12-09T08:07:59.963Z",
+                          "line_submit_end": "2026-12-09T08:07:59.963Z"
                         },
                         "intervals_ms": {
-                          "span_line_submit_begin_to_setup_lock_acquired_ms": 0.02,
+                          "span_line_submit_begin_to_setup_lock_acquired_ms": 0.01,
                           "span_setup_lock_acquired_to_freshness_check_begin_ms": 0,
                           "span_freshness_check_begin_to_position_read_begin_ms": 0,
-                          "span_position_read_begin_to_position_read_end_ms": 0.01,
+                          "span_position_read_begin_to_position_read_end_ms": 0,
                           "span_position_read_end_to_freshness_check_end_ms": 0,
                           "span_freshness_check_end_to_payload_build_begin_ms": 0,
-                          "span_payload_build_begin_to_payload_build_end_ms": 637.01,
-                          "span_payload_build_end_to_http_create_begin_ms": 0.4,
-                          "span_http_create_begin_to_http_create_end_ms": 0.17,
-                          "span_http_create_end_to_exchange_confirm_end_ms": 0.01,
+                          "span_payload_build_begin_to_payload_build_end_ms": 627.74,
+                          "span_payload_build_end_to_http_create_begin_ms": 0.41,
+                          "span_http_create_begin_to_http_create_end_ms": 0.18,
+                          "span_http_create_end_to_exchange_confirm_end_ms": 0,
                           "span_exchange_confirm_end_to_overlay_binding_begin_ms": 0.01,
-                          "span_overlay_binding_begin_to_overlay_binding_end_ms": 0.77,
+                          "span_overlay_binding_begin_to_overlay_binding_end_ms": 0.36,
                           "span_overlay_binding_end_to_persist_begin_ms": 0.01,
-                          "span_persist_begin_to_persist_end_ms": 0.68,
+                          "span_persist_begin_to_persist_end_ms": 0.64,
                           "span_persist_end_to_line_submit_end_ms": 0.01,
-                          "total_ms": 639.11
+                          "total_ms": 629.37
                         }
                       }
                     }
@@ -1424,87 +1425,87 @@
                   },
                   "timing": {
                     "perf_marks": {
-                      "tick_begin": 6991899.981628223,
-                      "position_refresh_begin": 6991899.981914773,
-                      "position_refresh_end": 6991899.981961433,
-                      "open_orders_ready": 6991899.981967803,
-                      "hedge_payload_gate_done": 6991899.982064052,
-                      "hedge_dispatch_begin": 6991899.982074802,
-                      "hedge_ack": 6991900.621940429
+                      "tick_begin": 6994655.632537689,
+                      "position_refresh_begin": 6994655.632756539,
+                      "position_refresh_end": 6994655.632794029,
+                      "open_orders_ready": 6994655.63280012,
+                      "hedge_payload_gate_done": 6994655.6328382,
+                      "hedge_dispatch_begin": 6994655.63284041,
+                      "hedge_ack": 6994656.262908484
                     },
                     "wall_utc": {
-                      "tick_begin": "2026-12-09T07:22:03.683Z",
-                      "position_refresh_begin": "2026-12-09T07:22:03.683Z",
-                      "position_refresh_end": "2026-12-09T07:22:03.683Z",
-                      "open_orders_ready": "2026-12-09T07:22:03.683Z",
-                      "hedge_payload_gate_done": "2026-12-09T07:22:03.683Z",
-                      "hedge_dispatch_begin": "2026-12-09T07:22:03.683Z",
-                      "hedge_ack": "2026-12-09T07:22:04.323Z"
+                      "tick_begin": "2026-12-09T08:07:59.334Z",
+                      "position_refresh_begin": "2026-12-09T08:07:59.334Z",
+                      "position_refresh_end": "2026-12-09T08:07:59.334Z",
+                      "open_orders_ready": "2026-12-09T08:07:59.334Z",
+                      "hedge_payload_gate_done": "2026-12-09T08:07:59.334Z",
+                      "hedge_dispatch_begin": "2026-12-09T08:07:59.334Z",
+                      "hedge_ack": "2026-12-09T08:07:59.964Z"
                     },
                     "intervals_ms": {
-                      "span_tick_begin_to_position_refresh_begin_ms": 0.29,
-                      "span_position_refresh_begin_to_position_refresh_end_ms": 0.05,
+                      "span_tick_begin_to_position_refresh_begin_ms": 0.22,
+                      "span_position_refresh_begin_to_position_refresh_end_ms": 0.04,
                       "span_position_refresh_end_to_open_orders_ready_ms": 0.01,
-                      "span_open_orders_ready_to_hedge_payload_gate_done_ms": 0.1,
-                      "span_hedge_payload_gate_done_to_hedge_dispatch_begin_ms": 0.01,
-                      "span_hedge_dispatch_begin_to_hedge_ack_ms": 639.87,
-                      "total_ms": 640.31
+                      "span_open_orders_ready_to_hedge_payload_gate_done_ms": 0.04,
+                      "span_hedge_payload_gate_done_to_hedge_dispatch_begin_ms": 0,
+                      "span_hedge_dispatch_begin_to_hedge_ack_ms": 630.07,
+                      "total_ms": 630.37
                     },
                     "meta": {
                       "hedge_line_submit": {
                         "perf_marks": {
-                          "line_submit_begin": 6991899.982083192,
-                          "setup_lock_acquired": 6991899.982102122,
-                          "freshness_check_begin": 6991899.982105213,
-                          "position_read_begin": 6991899.982107293,
-                          "position_read_end": 6991899.982113353,
-                          "freshness_check_end": 6991899.982115593,
-                          "payload_build_begin": 6991899.982117702,
-                          "payload_build_end": 6991900.619128618,
-                          "http_create_begin": 6991900.619530798,
-                          "http_create_end": 6991900.619700428,
-                          "exchange_confirm_end": 6991900.619705628,
-                          "overlay_binding_begin": 6991900.619715498,
-                          "overlay_binding_end": 6991900.620484638,
-                          "persist_begin": 6991900.620498198,
-                          "persist_end": 6991900.621183018,
-                          "line_submit_end": 6991900.621190189
+                          "line_submit_begin": 6994655.632845329,
+                          "setup_lock_acquired": 6994655.632856769,
+                          "freshness_check_begin": 6994655.632858929,
+                          "position_read_begin": 6994655.632860699,
+                          "position_read_end": 6994655.632864929,
+                          "freshness_check_end": 6994655.632866759,
+                          "payload_build_begin": 6994655.632868539,
+                          "payload_build_end": 6994656.260603731,
+                          "http_create_begin": 6994656.261015751,
+                          "http_create_end": 6994656.261195371,
+                          "exchange_confirm_end": 6994656.261199661,
+                          "overlay_binding_begin": 6994656.261207991,
+                          "overlay_binding_end": 6994656.261567832,
+                          "persist_begin": 6994656.261575232,
+                          "persist_end": 6994656.262211952,
+                          "line_submit_end": 6994656.262217532
                         },
                         "wall_utc": {
-                          "line_submit_begin": "2026-12-09T07:22:03.683Z",
-                          "setup_lock_acquired": "2026-12-09T07:22:03.683Z",
-                          "freshness_check_begin": "2026-12-09T07:22:03.683Z",
-                          "position_read_begin": "2026-12-09T07:22:03.683Z",
-                          "position_read_end": "2026-12-09T07:22:03.683Z",
-                          "freshness_check_end": "2026-12-09T07:22:03.683Z",
-                          "payload_build_begin": "2026-12-09T07:22:03.683Z",
-                          "payload_build_end": "2026-12-09T07:22:04.320Z",
-                          "http_create_begin": "2026-12-09T07:22:04.321Z",
-                          "http_create_end": "2026-12-09T07:22:04.321Z",
-                          "exchange_confirm_end": "2026-12-09T07:22:04.321Z",
-                          "overlay_binding_begin": "2026-12-09T07:22:04.321Z",
-                          "overlay_binding_end": "2026-12-09T07:22:04.322Z",
-                          "persist_begin": "2026-12-09T07:22:04.322Z",
-                          "persist_end": "2026-12-09T07:22:04.322Z",
-                          "line_submit_end": "2026-12-09T07:22:04.322Z"
+                          "line_submit_begin": "2026-12-09T08:07:59.334Z",
+                          "setup_lock_acquired": "2026-12-09T08:07:59.334Z",
+                          "freshness_check_begin": "2026-12-09T08:07:59.334Z",
+                          "position_read_begin": "2026-12-09T08:07:59.334Z",
+                          "position_read_end": "2026-12-09T08:07:59.334Z",
+                          "freshness_check_end": "2026-12-09T08:07:59.334Z",
+                          "payload_build_begin": "2026-12-09T08:07:59.334Z",
+                          "payload_build_end": "2026-12-09T08:07:59.962Z",
+                          "http_create_begin": "2026-12-09T08:07:59.962Z",
+                          "http_create_end": "2026-12-09T08:07:59.962Z",
+                          "exchange_confirm_end": "2026-12-09T08:07:59.962Z",
+                          "overlay_binding_begin": "2026-12-09T08:07:59.962Z",
+                          "overlay_binding_end": "2026-12-09T08:07:59.963Z",
+                          "persist_begin": "2026-12-09T08:07:59.963Z",
+                          "persist_end": "2026-12-09T08:07:59.963Z",
+                          "line_submit_end": "2026-12-09T08:07:59.963Z"
                         },
                         "intervals_ms": {
-                          "span_line_submit_begin_to_setup_lock_acquired_ms": 0.02,
+                          "span_line_submit_begin_to_setup_lock_acquired_ms": 0.01,
                           "span_setup_lock_acquired_to_freshness_check_begin_ms": 0,
                           "span_freshness_check_begin_to_position_read_begin_ms": 0,
-                          "span_position_read_begin_to_position_read_end_ms": 0.01,
+                          "span_position_read_begin_to_position_read_end_ms": 0,
                           "span_position_read_end_to_freshness_check_end_ms": 0,
                           "span_freshness_check_end_to_payload_build_begin_ms": 0,
-                          "span_payload_build_begin_to_payload_build_end_ms": 637.01,
-                          "span_payload_build_end_to_http_create_begin_ms": 0.4,
-                          "span_http_create_begin_to_http_create_end_ms": 0.17,
-                          "span_http_create_end_to_exchange_confirm_end_ms": 0.01,
+                          "span_payload_build_begin_to_payload_build_end_ms": 627.74,
+                          "span_payload_build_end_to_http_create_begin_ms": 0.41,
+                          "span_http_create_begin_to_http_create_end_ms": 0.18,
+                          "span_http_create_end_to_exchange_confirm_end_ms": 0,
                           "span_exchange_confirm_end_to_overlay_binding_begin_ms": 0.01,
-                          "span_overlay_binding_begin_to_overlay_binding_end_ms": 0.77,
+                          "span_overlay_binding_begin_to_overlay_binding_end_ms": 0.36,
                           "span_overlay_binding_end_to_persist_begin_ms": 0.01,
-                          "span_persist_begin_to_persist_end_ms": 0.68,
+                          "span_persist_begin_to_persist_end_ms": 0.64,
                           "span_persist_end_to_line_submit_end_ms": 0.01,
-                          "total_ms": 639.11
+                          "total_ms": 629.37
                         }
                       }
                     }
@@ -1563,7 +1564,7 @@
                     "allowed_actions": [
                       {
                         "action": "ORDER_TRIGGER_AMEND",
-                        "action_id": "tc-ORDER_TRIGGER_AMEND-47089e37e0d4",
+                        "action_id": "tc-ORDER_TRIGGER_AMEND-5c8666085e8a",
                         "reason": "chart_trigger_amend_on_mapped_order"
                       }
                     ],
@@ -1630,7 +1631,7 @@
                 },
                 "prepared_stop_market": {
                   "kind": "conditional_sell_stop_market",
-                  "live_line_ref": "ll-9d5206ec3b6d",
+                  "live_line_ref": "ll-1063cab94ff5",
                   "observe_only": true,
                   "would_use_existing_prepare_api": true
                 },
@@ -1665,19 +1666,19 @@
               }
             },
             "http_request_timing": {
-              "correlation_id": "hlm-start:DOGEUSDT:mxfsvlll:1qv8w0",
+              "correlation_id": "hlm-start:DOGEUSDT:mxfuinv8:ka9r7q",
               "endpoint": "POST /api/research/hlm/live/start",
               "marks_ms": {
                 "http_request_receive": 0,
                 "serialized_setup_lock_wait_ms": 0,
-                "serialized_setup_lock_acquired": 262.63
+                "serialized_setup_lock_acquired": 271.18
               },
               "spans_ms": {
                 "span_serialized_setup_lock_wait_ms_ms": 0,
                 "span_http_request_receive_ms": 0,
-                "span_serialized_setup_lock_acquired_ms": 262.63
+                "span_serialized_setup_lock_acquired_ms": 271.18
               },
-              "wall_ms": 905.42
+              "wall_ms": 904.02
             }
           }
         },
@@ -1689,13 +1690,13 @@
             "order_id": "p5-oid-7001",
             "order_link_id": "h:b75e0d57:6b6742d2"
           },
-          "ll-9d5206ec3b6d": {
+          "ll-1063cab94ff5": {
             "order_id": "p5-oid-7002",
             "order_link_id": "h:b75e0d57:929d07d9",
             "confirmed_limit_price": null,
             "confirmed_trigger_price": "0.04924",
             "hedge_action": "hedge_open_50",
-            "drawing_id": "d-1386412fcfca",
+            "drawing_id": "d-db1a0332cd9e",
             "generation": 1,
             "chart_kind": "hedge_open_real"
           }
@@ -1720,7 +1721,7 @@
             "hlm_exit_kind": "hedge_open_real",
             "hedge_action": "hedge_open_50",
             "hedge_setup_id": "hlm-dogeusdt-p5-incident-e2e",
-            "live_line_ref": "ll-9d5206ec3b6d",
+            "live_line_ref": "ll-1063cab94ff5",
             "locked": false,
             "draggable": true,
             "execution_status": "ACTIVE",
@@ -1743,8 +1744,9 @@
         "postsAfterTab": 2
       },
       "f15b": {
-        "seeded": true,
-        "status_lines": 1,
+        "seeded": false,
+        "observation": "p6b_smoke_status_poll_only",
+        "status_lines": 2,
         "listText": "",
         "tradeBox": ""
       },
@@ -1754,7 +1756,7 @@
         "ok": true,
         "hlm_forbid_live_exchange_writes": "1",
         "hlm_test_allow_exchange_mock": "1",
-        "isolation_root": "/tmp/hlm-p6b-1-jezKyR",
+        "isolation_root": "/tmp/hlm-p6b-1-Sm4Hk5",
         "symbol": "DOGEUSDT",
         "setup": "hlm-dogeusdt-p5-incident-e2e",
         "exchange_post_count": 0,
@@ -1767,7 +1769,7 @@
         "template_exists": true,
         "not_p6_separation_shell": true
       },
-      "tmpRoot": "/tmp/hlm-p6b-1-jezKyR",
+      "tmpRoot": "/tmp/hlm-p6b-1-Sm4Hk5",
       "py_stderr_tail": ""
     }
   ],

@@ -245,7 +245,7 @@ Do **not** mark `FULL_BROWSER_VERIFIED` or `REAL_VERIFIED` without original-dash
 | F12 | **IMPLEMENTED_UNVERIFIED** — coercion on drag_start + SIM suppression | amend unit tests green; bundle green | **CONFIRMED_OPEN** (no productive drag proof) | **CONFIRMED_OPEN** |
 | F13 | overlay unified (architecture F14) | `REGRESSION_VERIFIED` violet overlay unit | operator drag failure **HYPOTHESIS_REQUIRES_PROOF** | architecture **CONFIRMED_OPEN** |
 | F14 | **IMPLEMENTED_UNVERIFIED** — TP/RH follow hedge-stop overlay model | P3 + binding tests | harness not re-run as acceptance | production trace not re-run |
-| F15 | **IMPLEMENTED_UNVERIFIED** — overlay price from `confirmed_trigger_price` | P3 `test_build_partial_tp_overlay_*` | status API dual-price **P5** | prior mismatch not re-tested |
+| F15 | **ACCEPTANCE_RETURNED (P6C)** — F15-A overlay + F15-B status dual-price **BROWSER_VERIFIED** | P3/P5 unit + P6C browser | — | P6D pointer drag still open |
 | F16 | dragState clear on `removeOverlay` | no automated chart.js test | **CONFIRMED_OPEN** causality | **CONFIRMED_OPEN** |
 | F17 | hit target via suppression (not global rewrite) | overlay count/filter tests | **CONFIRMED_OPEN** | **CONFIRMED_OPEN** |
 | F18 | hedge open overlay already hidden after fill; F16 hygiene | existing `test_hedge_open_overlay_hidden_after_fill` + P3 | hittable identity **CONFIRMED_OPEN** | registry NOT_REPRODUCED; hittable gate open |
@@ -475,6 +475,22 @@ P6 browser M–P / F12–F18 remain **open** until P6B+; fake-exchange OM extens
 | F26 | **Partial** — canonical parent dashboard + TRP iframe exercised; full pointer/drag acceptance still open (P6D) |
 | F15-B | **Still open** in UI list (API seed only in P6B observation) |
 | Tag | `HLM_SEPARATION_P6B_ORIGINAL_DASHBOARD_BROWSER_INTEGRATION_VERIFIED` |
+
+#### P6C — authoritative REAL chart + status price display — VERIFIED
+
+| Item | Detail |
+|------|--------|
+| Status | **P6C VERIFIED** — 2× original-dashboard browser runs; worker-driven TP/RH bind; DOM + overlay + status API price acceptance |
+| F15-A root cause | Automatic bind moved `drawing.price` to exchange-rounded trigger → chart/status collapsed to single price; overlays already used `order_map.confirmed_trigger_price` |
+| F15-B root cause | Suppressed canonical hlines omitted TP/RH from `list_hedge_lines`; P6B harness read empty `hlmLinesList` without `refresh()` |
+| Fix | Preserve chart geometry when trigger ≠ drawing price (`hlm_live_real_chart_order_adapter_v1`); `append_real_order_map_status_lines` + REAL position enrich; partial TP relaxed bind; START gate when REAL active |
+| Harness | `hlm_separation_p6c_authoritative_real_price_browser_e2e.mjs` + `test_hlm_separation_p6c_authoritative_real_price_browser_v1.py` |
+| Evidence | `HLM_SEPARATION_P6C_AUTHORITATIVE_REAL_PRICE_DISPLAY_REPORT.md`, `recovery_checkpoints/HLM_SEPARATION_P6C_BROWSER_E2E/p6c_browser_report.json` |
+| Regression | Bundle **424** (`/tmp/hlm_reg_p6c.txt`); separation **10** + P6C pytest **1** (`/tmp/hlm_reg_p6c_sep.txt`, `/tmp/hlm_reg_p6c_pytest.txt`); coordinator **19+1 F40** (`/tmp/hlm_reg_p6c_coord.txt`) |
+| F15-A | **BROWSER PASS** — overlay **0.04883**, not prepared **~0.04908**; one orange / one violet |
+| F15-B | **BROWSER PASS** — dual price in panel + status (`price` vs `exchange_trigger_price`); non-empty `hlmLinesList` |
+| F06–F10, F11, F14, F23, F25–F28 | P6C panel/position/list evidence — see P6C report §5; pointer/drag items remain **P6D** |
+| Tag | `HLM_SEPARATION_P6C_AUTHORITATIVE_REAL_PRICE_DISPLAY_VERIFIED` |
 
 ---
 
@@ -853,7 +869,25 @@ Field contract for every item:
 | **Original-dashboard browser** | Prior status mismatch **confirmed**; chart overlay not browser-verified |
 | **Production verification** | Prior **confirmed** @ 12:22:47Z |
 | **Remaining risks / blockers** | Suppressed canonical-bound hlines omitted from list (P3A) — by design. Ambiguous legacy hlines unchanged. |
-| **Status** | **SPLIT** — chart overlay (A) unit **REGRESSION_VERIFIED**; status (B) **REGRESSION_VERIFIED** (P5 tag `HLM_SEPARATION_P5_CANONICAL_DUAL_PRICE_STATUS_REGRESSION_VERIFIED`); **not** BROWSER_VERIFIED |
+| **Status** | **SPLIT → P6C CLOSED** — **F15-A** chart overlay **BROWSER_VERIFIED** (P6C); **F15-B** status dual-price **BROWSER_VERIFIED** (P6C); unit/P5 regressions unchanged |
+
+#### F15-A — Chart overlay (confirmed trigger)
+
+| Field | Value |
+|-------|--------|
+| **Defect ID** | F15-A |
+| **P6C evidence** | Fake exchange TP trigger **0.04883**; prepared line **~0.04908**; `overlays` orange `hedge_close_25_real` @ **0.04883**; `chart_overlay_confirmed_not_drawing: true`; single orange line |
+| **Root cause (P6C)** | Overlay builders already SSOT `confirmed_trigger_price`; incident was drawing/obsolete geometry vs overlay — automatic bind had collapsed drawing price to exchange (fixed P6C) |
+| **Status** | **ACCEPTANCE_RETURNED** — tag `HLM_SEPARATION_P6C_AUTHORITATIVE_REAL_PRICE_DISPLAY_VERIFIED` |
+
+#### F15-B — Status panel dual price
+
+| Field | Value |
+|-------|--------|
+| **Defect ID** | F15-B |
+| **P6C evidence** | Status `lines[]`: `price` (chart geometry) ≠ `exchange_trigger_price` **0.04883**; DOM `hlm-line-price` e.g. `0.04909 · Exch 0.04883`; `append_real_order_map_status_lines` when hlines suppressed |
+| **P6B note** | Empty list was harness observation without UI refresh — not proof of API failure |
+| **Status** | **ACCEPTANCE_RETURNED** — P5 API regression + **P6C original-dashboard browser** |
 
 ---
 

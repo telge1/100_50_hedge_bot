@@ -287,6 +287,60 @@ def list_hedge_lines(session: Any, *, symbol: str) -> list[dict[str, Any]]:
     return rows
 
 
+def append_real_order_map_status_lines(
+    session: Any,
+    *,
+    symbol: str,
+    session_doc: dict[str, Any],
+    lines: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """F15-B: show authoritative REAL rows when chart hlines are suppressed for canonical overlays."""
+    from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
+
+    sym = str(symbol or "").strip().upper()
+    existing = {str(r.get("drawing_id") or "") for r in lines}
+    out = list(lines)
+    for ref, row in (session_doc.get("order_map") or {}).items():
+        if ref == LIVE_ENTRY_REF or not isinstance(row, dict):
+            continue
+        action = str(row.get("hedge_action") or "")
+        did = str(row.get("drawing_id") or "")
+        oid = str(row.get("order_id") or "").strip()
+        if not action or not did or not oid or did in existing:
+            continue
+        drawing = session.drawings.get_drawing(did)
+        if drawing is None:
+            continue
+        meta = dict(drawing.metadata or {})
+        exch_trig = _canonical_exchange_trigger_for_status_line(
+            drawing_id=did,
+            meta=meta,
+            sess_doc=session_doc,
+        )
+        out.append(
+            {
+                "drawing_id": did,
+                "symbol": sym,
+                "price": drawing.price,
+                "hedge_action": action,
+                "action_label": ACTION_DISPLAY[action]["label"],
+                "trigger_direction": meta.get("trigger_direction"),
+                "trigger_direction_label": direction_label(meta.get("trigger_direction")),
+                "execution_status": meta.get("exchange_status")
+                or meta.get("execution_status")
+                or "ACTIVE",
+                "armed": meta.get("armed"),
+                "exchange_order_id": oid,
+                "exchange_trigger_price": exch_trig,
+                "hedge_setup_id": meta.get("hedge_setup_id"),
+                "overlay_id": f"{did}:line",
+            }
+        )
+        existing.add(did)
+    out.sort(key=lambda r: (r.get("price") or 0), reverse=True)
+    return out
+
+
 def hlm_status(session: Any, *, symbol: str) -> dict[str, Any]:
     from . import hlm_dev_runtime_v1 as hlm_dev
     sym = str(symbol or "").strip().upper()
@@ -341,6 +395,9 @@ def hlm_status(session: Any, *, symbol: str) -> dict[str, Any]:
             from .hlm_live_real_status_v1 import enrich_hlm_status_from_real_session
             from .hlm_live_pending_entry_v1 import apply_real_pending_entry_to_status
 
+            lines = append_real_order_map_status_lines(
+                session, symbol=sym, session_doc=real_sess, lines=lines
+            )
             out = enrich_hlm_status_from_real_session(base, sym, real_sess, lines=lines)
             return apply_real_pending_entry_to_status(out, sym)
     if hlm_dev.sim_mode_enabled():

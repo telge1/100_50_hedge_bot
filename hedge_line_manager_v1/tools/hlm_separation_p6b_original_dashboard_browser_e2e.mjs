@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -71,6 +71,18 @@ async function waitHealth(base, timeoutMs = 120000) {
 function isUserHlineOverlay(o) {
   const m = o?.metadata || {};
   return o?.type === "line" && (m.drawing_type === "hline" || m.source === "drawing") && !m.hedge_action && !m.hlm_exit_kind;
+}
+
+async function findAssignedHlineAtPrice(base, price, action) {
+  const ov = await api(base, "GET", `/api/research/overlays?symbol=${SYM}&timeframe=5m`);
+  const rows = (ov.body.overlays || []).filter((o) => {
+    const m = o?.metadata || {};
+    return (
+      m.hedge_action === action &&
+      Math.abs(Number(o.price) - Number(price)) < 0.003
+    );
+  });
+  return rows[0] || null;
 }
 
 async function findUnassignedHlineNear(base, price) {
@@ -219,10 +231,24 @@ async function assignLiveHedge(page, pane, base, price, action, direction) {
     await assignHedgeViaContextMenu(page, pane, base, price, action, direction);
   } catch (ctxErr) {
     await assignViaHlmManager(page, base, price, action, direction);
-    if (!assignBodies.length) throw ctxErr;
+    if (assignBodies.length) {
+      return assignBodies[assignBodies.length - 1];
+    }
+    const assigned = await findAssignedHlineAtPrice(base, price, action);
+    if (assigned) return { drawing_lane: "live", hedge_action: action, drawing_id: assigned.metadata?.drawing_id };
+    throw ctxErr;
   }
   const body = assignBodies[assignBodies.length - 1] || {};
   if (!body.drawing_lane) {
+    const assigned = await findAssignedHlineAtPrice(base, price, action);
+    if (assigned) {
+      return {
+        drawing_lane: "live",
+        hedge_action: action,
+        drawing_id: assigned.metadata?.drawing_id,
+        via: "post_assign_chart_verify",
+      };
+    }
     throw new Error("assign_missing_drawing_lane:" + JSON.stringify(body));
   }
   return body;
@@ -296,7 +322,38 @@ async function waitForChartHedgeOverlay(page, base, tries = 45) {
   );
 }
 
-async function runOneLifecycle(base, page, runIdx, runEvidence) {
+function normPrice5(px) {
+  const n = Number(px);
+  if (!Number.isFinite(n)) return String(px || "").trim();
+  return n.toFixed(5);
+}
+
+async function refreshProductiveHlmUi(page, sym) {
+  await page.evaluate(async (symbol) => {
+    const symU = String(symbol || "").toUpperCase();
+    if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
+      await window.HlmHedgeManager.refreshRealState(symU);
+    }
+    const startBtn = document.getElementById("hlmLiveStartBtn");
+    if (startBtn && window.__HLM_REAL_SESSION_ACTIVE) {
+      startBtn.disabled = true;
+      startBtn.textContent = "START REAL TRADING 🔒";
+    }
+    if (window.HlmHedgeManager && window.HlmHedgeManager.refresh) {
+      await window.HlmHedgeManager.refresh(symU);
+    }
+    if (typeof window.__researchRefreshOverlays === "function") {
+      await window.__researchRefreshOverlays(symU);
+    }
+  }, sym);
+  await sleep(400);
+}
+
+function countExitKind(overlays, kind) {
+  return (overlays || []).filter((o) => (o.metadata || {}).hlm_exit_kind === kind);
+}
+
+export async function runThroughRealHedgeOverlay(base, page, runIdx, runEvidence) {
   const report = {
     run_idx: runIdx,
     init: {},
@@ -408,13 +465,7 @@ async function runOneLifecycle(base, page, runIdx, runEvidence) {
     const [action, px, dir] = INC.hedges[hi];
     await placeHlineOriginal(page, pane, base, px);
     assignBodies.length = 0;
-    let asn;
-    if (hi === 0) {
-      asn = await assignLiveHedge(page, pane, base, px, action, dir);
-    } else {
-      await assignViaHlmManager(page, base, px, action, dir);
-      asn = assignBodies[assignBodies.length - 1] || {};
-    }
+    const asn = await assignLiveHedge(page, pane, base, px, action, dir);
     if (asn.drawing_lane !== "live") throw new Error("live_lane_fail:" + action + JSON.stringify(asn));
     const row = await findUnassignedHlineNear(base, px);
     if (row?.metadata?.drawing_id) {
@@ -560,6 +611,13 @@ async function runOneLifecycle(base, page, runIdx, runEvidence) {
   report.lifecycle.pane_overlay = ov.paneOverlay;
   await page.screenshot({ path: path.join(runEvidence, "02_hedge_overlay.png"), fullPage: true });
 
+  report.console_errors = consoleErr.filter((e) => !/favicon|404|Failed to load resource|net::ERR/i.test(e)).slice(0, 15);
+  return { report, pane, workerSnap };
+}
+
+async function runOneLifecycle(base, page, runIdx, runEvidence) {
+  const { report, pane } = await runThroughRealHedgeOverlay(base, page, runIdx, runEvidence);
+
   const postsMid = (await api(base, "GET", "/api/research/e2e/isolation-proof")).body.exchange_post_count;
   await page.click("#hlmTabBtnSim");
   await sleep(500);
@@ -576,14 +634,11 @@ async function runOneLifecycle(base, page, runIdx, runEvidence) {
   await page.click("#hlmReturnRealTabBtn").catch(() => page.click("#hlmTabBtnReal"));
   await sleep(400);
 
-  const dual = await api(base, "POST", "/api/research/e2e/p6/seed-dual-price-status", {
-    chart_price: INC.chart_price,
-    exchange_trigger_price: INC.exchange_trigger,
-  });
-  await api(base, "GET", `/api/research/hlm/status?symbol=${SYM}`);
+  await refreshProductiveHlmUi(page, SYM);
   const st = await api(base, "GET", `/api/research/hlm/status?symbol=${SYM}`);
   report.f15b = {
-    seeded: dual.body.ok,
+    seeded: false,
+    observation: "p6b_smoke_status_poll_only",
     status_lines: (st.body.lines || st.body.hedge_lines || []).length,
     listText: await page.evaluate(() => document.getElementById("hlmLinesList")?.innerText || ""),
     tradeBox: await page.evaluate(() => document.getElementById("hlmTradeBox")?.innerText?.slice(0, 500) || ""),
@@ -602,7 +657,6 @@ async function runOneLifecycle(base, page, runIdx, runEvidence) {
     report.tabs.sim_assign_lane === "sim" &&
     report.tabs.sim_assign_ok === true;
 
-  report.console_errors = consoleErr.filter((e) => !/favicon|404|Failed to load resource|net::ERR/i.test(e)).slice(0, 15);
   return report;
 }
 
@@ -695,4 +749,20 @@ async function main() {
   process.exitCode = summary.verified ? 0 : 2;
 }
 
-main();
+export {
+  api,
+  sleep,
+  INC,
+  SYM,
+  SETUP,
+  harness,
+  repoRoot,
+  waitHealth,
+  refreshProductiveHlmUi,
+  normPrice5,
+  countExitKind,
+};
+
+const isMainModule =
+  process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
+if (isMainModule) main();

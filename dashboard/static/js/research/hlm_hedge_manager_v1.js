@@ -1983,6 +1983,7 @@
     const val = validation || {};
     if (_hlmDragLive.pending) return false;
     if (_realCancelInFlight || window.__HLM_ENTRY_CANCEL_INFLIGHT === true) return false;
+    if (window.__HLM_REAL_SESSION_ACTIVE || window.__HLM_PENDING_ENTRY_SESSION) return false;
     return realStartAllowed() && val.ready_for_start === true;
   }
   window.__HLM_LIVE_START_BUTTON_ENABLED_FN = hlmLiveStartButtonEnabled;

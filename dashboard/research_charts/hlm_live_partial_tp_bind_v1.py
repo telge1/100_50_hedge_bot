@@ -174,12 +174,23 @@ def bind_partial_tp_after_create(
         poll_for_delayed_row=True,
     )
     if not resolved.get("ok"):
-        lc = dict(session_doc.get("hedge_lifecycle_p1hfg") or {})
-        reason = str(resolved.get("reason") or "partial_tp_order_unresolved")
-        if reason not in (lc.get("blockers") or []):
-            lc.setdefault("blockers", []).append(reason)
-        session_doc["hedge_lifecycle_p1hfg"] = lc
-        return {**resolved, "bound": False}
+        from .hlm_live_partial_tp_order_resolve_v1 import resolve_partial_tp_singleton_relaxed
+
+        after = fetch_open_order_rows(executor, symbol=symbol.upper()) if executor is not None else []
+        relaxed = resolve_partial_tp_singleton_relaxed(
+            symbol=symbol,
+            open_orders_after=after,
+            expected_qty=expected_qty,
+        )
+        if relaxed.get("ok"):
+            resolved = relaxed
+        else:
+            lc = dict(session_doc.get("hedge_lifecycle_p1hfg") or {})
+            reason = str(resolved.get("reason") or "partial_tp_order_unresolved")
+            if reason not in (lc.get("blockers") or []):
+                lc.setdefault("blockers", []).append(reason)
+            session_doc["hedge_lifecycle_p1hfg"] = lc
+            return {**resolved, "bound": False}
 
     ws = workspace
     if ws is None:

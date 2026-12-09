@@ -389,16 +389,27 @@ def _sync_drawing_exchange_binding(
         from .hlm_live_preview_sync_v1 import sync_chart_hedge_hline_price
         from .hlm_hedge_schema_v1 import patch_hlm_overlay_payload
 
+        d = workspace.drawings.get_drawing(sim_id)
         if trigger:
-            drawing_sync = sync_chart_hedge_hline_price(
-                workspace,
-                drawing_id=sim_id,
-                symbol=sym,
-                price_exchange=Decimal(str(trigger)),
-            )
+            chart_px = Decimal(str(d.price or "0"))
+            exch_px = Decimal(str(trigger))
+            if chart_px == exch_px:
+                drawing_sync = sync_chart_hedge_hline_price(
+                    workspace,
+                    drawing_id=sim_id,
+                    symbol=sym,
+                    price_exchange=exch_px,
+                )
+            else:
+                # F15-B: keep prepared chart geometry; authoritative trigger lives in order_map + metadata.
+                drawing_sync = {
+                    "ok": True,
+                    "skipped": "preserve_chart_geometry_for_dual_price",
+                    "chart_price": format(chart_px, "f"),
+                    "exchange_trigger_price": format(exch_px, "f"),
+                }
         else:
             drawing_sync = {"ok": True, "skipped": "no_trigger"}
-        d = workspace.drawings.get_drawing(sim_id)
         meta = dict(d.metadata or {})
         payload: dict[str, Any] = {
             "execution_status": EXECUTION_STATUS_ACTIVE,

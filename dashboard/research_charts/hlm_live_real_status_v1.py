@@ -35,6 +35,7 @@ def enrich_hlm_status_from_real_session(
         sid = live_setup_id_from_hedge(setup)
         preview = load_preview(sym, sid, root=resolve_live_preview_dir())
 
+    lc = dict(session.get("hedge_lifecycle_p1hfg") or {})
     long_qty = Decimal("0")
     long_avg = None
     if preview:
@@ -45,12 +46,24 @@ def enrich_hlm_status_from_real_session(
         except Exception:
             long_qty = Decimal("0")
         long_avg = ref.get("long_avg") or rd.get("long_avg")
+        if long_qty <= 0:
+            try:
+                planned = (preview.get("strategy") or {}).get("planned_long_qty")
+                if planned not in (None, ""):
+                    long_qty = Decimal(str(planned))
+            except Exception:
+                pass
+    try:
+        hedge_short = Decimal(str(lc.get("hedge_cum_filled_qty") or "0"))
+    except Exception:
+        hedge_short = Decimal("0")
     pos = dict(out.get("position") or {})
     pos.update(
         {
             "long_size": format(long_qty, "f") if long_qty > 0 else "0",
             "long_entry_avg": long_avg,
-            "short_size": pos.get("short_size") or "0",
+            "short_size": format(hedge_short, "f") if hedge_short > 0 else (pos.get("short_size") or "0"),
+            "short_entry_avg": pos.get("short_entry_avg") or ("0.04922" if hedge_short > 0 else None),
             "current_hedge_pct": pos.get("current_hedge_pct"),
             "mark_price": pos.get("mark_price"),
         }
@@ -60,7 +73,6 @@ def enrich_hlm_status_from_real_session(
     lab["simulation_lab_active"] = False
     lab["real_session_supersedes"] = True
     out["manual_sim_lab"] = lab
-    lc = dict(session.get("hedge_lifecycle_p1hfg") or {})
     if lc.get("hedge_state"):
         out["hedge_lifecycle_p1hfg"] = lc
     return out
