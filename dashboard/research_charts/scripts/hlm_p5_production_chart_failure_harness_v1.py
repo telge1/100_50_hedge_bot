@@ -168,11 +168,13 @@ def _patch_worker_support(om: P5IncidentFakeOM, paths: dict[str, Path]) -> Any:
     preview_root = paths["preview"]
 
     def _snap() -> LiveExchangeSnapshot:
+        long_qty = Decimal(om._long_qty or "0")
+        readiness_variant = "B" if long_qty > 0 else "A"
         return LiveExchangeSnapshot(
             symbol=SYMBOL,
             data_source="P5_E2E",
-            variant="B",
-            long_qty=Decimal(om._long_qty or "0"),
+            variant=readiness_variant,
+            long_qty=long_qty,
             short_qty=Decimal(om._short_qty or "0"),
             long_avg=Decimal("0.04927"),
             short_avg=Decimal("0.04922"),

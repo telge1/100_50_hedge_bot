@@ -1,8 +1,9 @@
 # HLM Separation P6B — Original Dashboard Browser Integration
 
-**Status:** **SUBSTANTIALLY COMPLETE** — browser harness `verified: true` for integrated lifecycle; **P6B VERIFIED tag not applied** (P6B-L UI-only REAL start gap).
+**Status:** **VERIFIED** — P6B-L UI-only REAL start closed; tag `HLM_SEPARATION_P6B_ORIGINAL_DASHBOARD_BROWSER_INTEGRATION_VERIFIED`.
 
-**Starting checkpoint:** `06c956d8` / `HLM_SEPARATION_P6A_CANONICAL_WORKER_FAKE_EXCHANGE_LIFECYCLE_VERIFIED`
+**Starting checkpoint:** `06c956d8` / `HLM_SEPARATION_P6A_CANONICAL_WORKER_FAKE_EXCHANGE_LIFECYCLE_VERIFIED`  
+**P6B-L checkpoint:** resolves `a741808e` partial P6B; P6B-L harness fixes on current branch.
 
 ---
 
@@ -19,7 +20,28 @@
 
 ---
 
-## 2. Template identity (P6B-E)
+## 2. P6B-L — UI START trace (root cause)
+
+| Step | Expected | Observed (instrumented run) |
+|------|----------|-----------------------------|
+| A–B | REAL tab; START visible when ready | `hlmTabBtnReal`; `start_trace.click.visible: true` |
+| C–D | `bindLivePreview` + click handler | `__HLM_TRADE_ENTRY_BOUND`; POST dispatched |
+| E–F | Preview variant + `ready_for_start` | After canonical sync: variant **A**, `readyForStart: true` |
+| G | `window.confirm` for REAL start | Playwright `dialog.accept()` |
+| H–I | POST `/api/research/hlm/live/start` from UI | `start_trace.dispatched: true`, status 200 |
+| J–L | Session + worker lifecycle | `real_session_active`; hedge overlay after fill |
+
+**Prior failure (`api_fallback_after_ui_click`):**
+
+1. **Harness defect** — test runner called API `live/preview/prepare` and injected `__HLM_LIVE_LAST_PREVIEW` instead of waiting for productive `runCanonicalLiveSync` after hedge assign + PREPARE LONG.
+2. **Harness defect** — fake `LiveExchangeSnapshot` forced readiness **variant B** with `long_qty=0`. Productive UI START sent adopt-confirmed variant B payload → backend **`adopt_no_long_on_exchange`** (correct). Runner API fallback used explicit variant **A** and masked the gap.
+3. **Not a production START defect** — click handler invoked; safety gates respected.
+
+**Classification:** test fixture / harness configuration (**B**), not productive application defect.
+
+---
+
+## 3. Template identity (P6B-E)
 
 Evidence: `recovery_checkpoints/HLM_SEPARATION_P6B_BROWSER_E2E/p6b_browser_report.json`
 
@@ -32,7 +54,7 @@ Evidence: `recovery_checkpoints/HLM_SEPARATION_P6B_BROWSER_E2E/p6b_browser_repor
 
 ---
 
-## 3. Isolation (P6B-D, P6B-T)
+## 4. Isolation (P6B-D, P6B-T)
 
 - `HLM_FORBID_LIVE_EXCHANGE_WRITES=1`
 - `HLM_TEST_ALLOW_EXCHANGE_MOCK=1`
@@ -42,27 +64,28 @@ Evidence: `recovery_checkpoints/HLM_SEPARATION_P6B_BROWSER_E2E/p6b_browser_repor
 
 ---
 
-## 4. Lifecycle (original dashboard UI + P6A worker)
+## 5. Lifecycle (original dashboard UI + P6A worker)
 
-Per successful run:
+Per successful run (2× clean):
 
 - REAL/SIM tabs via **browser click**
-- Toolbar hline + chart click (with `e2e/place-hline` fallback only when persist lag)
+- Toolbar hline + chart click; context menu dismissed before next hline (flake fix)
 - LIVE hedge setup: 3 lines, `full_hedge`, `prep_lines: 3`
-- **REAL start:** UI `hlmLiveStartBtn` click does **not** arm session in headless run → **`api_fallback_after_ui_click`** with `live/start` succeeds (`ok: true`)
+- **REAL start:** `hlmLiveStartBtn` → **`start_via: ui_click`**; `start_trace` shows HTTP 200 + `exchange_success: true` (variant A)
+- No `api_fallback_after_ui_click`, no runner `live/start`, no seeded session
 - Synthetic long fill → worker → `hedge_order_id` (e.g. `p5-oid-7002`)
 - `canonical_hedge_open_real_overlay` + panel list hit
 - Tab-switch smoke with away banner
 
 ---
 
-## 5. F15-B observation (P6B-R)
+## 6. F15-B observation (P6B-R)
 
 After `p6/seed-dual-price-status` (0.04908 / 0.04883): API seed OK; **`hlmLinesList` / trade box empty in headless** — reproduces weak UI parity (P6C scope). Not closed.
 
 ---
 
-## 6. F26 reassessment
+## 7. F26 reassessment
 
 | Item | Assessment |
 |------|------------|
@@ -74,7 +97,7 @@ After `p6/seed-dual-price-status` (0.04908 / 0.04883): API seed OK; **`hlmLinesL
 
 ---
 
-## 7. Acceptance matrix
+## 8. Acceptance matrix
 
 | ID | Result | Notes |
 |----|--------|-------|
@@ -89,7 +112,7 @@ After `p6/seed-dual-price-status` (0.04908 / 0.04883): API seed OK; **`hlmLinesL
 | P6B-I | PASS | LIVE lane (assign intercept / manager) |
 | P6B-J | PASS | SIM lane via assign after SIM tab (explicit `drawing_lane: sim`) |
 | P6B-K | PASS | full_hedge setup |
-| P6B-L | **FAIL** | UI start does not arm session; API fallback required |
+| P6B-L | **PASS** | UI START only; network + session evidence |
 | P6B-M–O | PASS | Worker, hedge, overlay evidence |
 | P6B-P | PASS | Tab switch smoke |
 | P6B-Q | PASS | No spurious posts on tab switch |
@@ -97,40 +120,32 @@ After `p6/seed-dual-price-status` (0.04908 / 0.04883): API seed OK; **`hlmLinesL
 | P6B-S | PASS | 424 / 13 deselected |
 | P6B-T | PASS | Fake OM only |
 
-**No `HLM_SEPARATION_P6B_ORIGINAL_DASHBOARD_BROWSER_INTEGRATION_VERIFIED` tag** (mandatory P6B-L failed).
+**Tag:** `HLM_SEPARATION_P6B_ORIGINAL_DASHBOARD_BROWSER_INTEGRATION_VERIFIED`
 
 ---
 
-## 8. Regressions
+## 9. Regressions
 
 | Gate | Result |
 |------|--------|
-| Canonical bundle | **424 passed**, 13 deselected (`/tmp/hlm_reg_p6b.txt`) |
+| Canonical bundle | **424 passed**, 13 deselected (`/tmp/hlm_reg_p6b_p6bL.txt`) |
 | P6A module | **4 passed** |
 | P6B contract pytest | **1 passed** |
-| P6B browser pytest | **1 passed** (2-run mjs, ~90s) |
+| P6B browser pytest | **1 passed** (2-run mjs; asserts `start_via: ui_click`) |
 
 ---
 
-## 9. Changed files
+## 10. Changed files (P6B-L)
 
-- `hlm_p5_production_chart_failure_harness_v1.py` — P6B mode, fixtures, `build_router`
-- `hlm_p6b_original_dashboard_harness_v1.py` — entrypoint
-- `hlm_separation_p6b_original_dashboard_browser_e2e.mjs` — E2E
-- `test_hlm_separation_p6b_original_dashboard_browser_v1.py`
-- This report + register update
+- `hlm_separation_p6b_original_dashboard_browser_e2e.mjs` — canonical sync wait, UI START network evidence, no API fallback, ctx-menu dismiss
+- `test_hlm_separation_p6b_original_dashboard_browser_v1.py` — assert P6B-L
+- `hlm_p5_production_chart_failure_harness_v1.py` — snapshot variant A when flat (`long_qty=0`)
+- This report + master register
 
 ---
 
-## 10. P6C–P6E blockers
+## 11. P6C–P6E (still open)
 
-- P6B-L: headless **START REAL TRADING** button → session arm
 - P6C: F15-B UI dual-price list; F15-A chart parity
 - P6D: REAL drag / pointer suite
 - P6E: Full A–R productive acceptance
-
----
-
-## 11. Safety
-
-Zero production exchange writes, deploys, or restarts. No strategy semantics changes. P6A `drawing_lane` forwarding preserved.

@@ -111,7 +111,19 @@ async function getMainPane(page) {
   return pane;
 }
 
+async function dismissChartContextMenu(page, pane) {
+  await page.keyboard.press("Escape").catch(() => null);
+  await pane
+    .evaluate(() => {
+      const menu = document.getElementById("chart-ctx-menu");
+      if (menu) menu.hidden = true;
+    })
+    .catch(() => null);
+  await sleep(180);
+}
+
 async function placeHlineOriginal(page, pane, base, price) {
+  await dismissChartContextMenu(page, pane);
   await page.locator('#trpTools button[data-tool="hline"]').click();
   await sleep(200);
   const xy = await chartXYForPrice(pane, price);
@@ -178,6 +190,7 @@ async function assignHedgeViaContextMenu(page, pane, base, price, action, direct
     throw new Error("ctx_btn_missing:" + action + ":" + html.slice(0, 350));
   }
   await btn.click();
+  await dismissChartContextMenu(page, pane);
   await sleep(900);
 }
 
@@ -414,65 +427,87 @@ async function runOneLifecycle(base, page, runIdx, runEvidence) {
     await sleep(300);
   }
 
-  const prep = await api(base, "POST", "/api/research/hlm/live/preview/prepare", {
-    symbol: SYM,
-    planned_long_qty: INC.long_qty,
-    entry_type: "Market",
-    readiness_variant: "A",
-    force_refresh: true,
-  });
-  const prepBody = prep.body.preview || prep.body;
-  report.lifecycle.prep_mode = (prepBody.strategy || {}).preparation_mode;
-  report.lifecycle.prep_lines = (prepBody.action_lines || []).length;
+  const livePreviewReady = () => {
+    const p = window.__HLM_LIVE_LAST_PREVIEW;
+    const v = window.__HLM_LIVE_LAST_VALIDATION;
+    if (!p || !v || v.ready_for_start !== true) return false;
+    const mode = (p.strategy || {}).preparation_mode;
+    return mode === "full_hedge" && (p.action_lines || []).length >= 3;
+  };
+
+  await page.waitForFunction(livePreviewReady, null, { timeout: 120000 });
+  await page.evaluate(async (sym) => {
+    if (window.HlmHedgeManager && window.HlmHedgeManager.runCanonicalLiveSync) {
+      await window.HlmHedgeManager.runCanonicalLiveSync(sym, "p6b_e2e_canonical_sync");
+    }
+  }, SYM);
+  await page.waitForFunction(livePreviewReady, null, { timeout: 90000 });
+
+  report.lifecycle.prep_mode = await page.evaluate(
+    () => window.__HLM_LIVE_LAST_PREVIEW?.strategy?.preparation_mode || null
+  );
+  report.lifecycle.prep_lines = await page.evaluate(
+    () => (window.__HLM_LIVE_LAST_PREVIEW?.action_lines || []).length
+  );
   if (report.lifecycle.prep_mode === "entry_only" || report.lifecycle.prep_lines < 3) {
     throw new Error("entry_only_or_missing_lines:" + JSON.stringify(report.lifecycle));
   }
 
-  await page.evaluate((payload) => {
-    const prev = payload.preview || payload;
-    window.__HLM_LIVE_LAST_PREVIEW = prev;
-    window.__HLM_LIVE_LAST_VALIDATION = payload.validation || { hedge_valid: true };
-    if (window.HlmHedgeManager && window.HlmHedgeManager.renderLivePreviewState) {
-      window.HlmHedgeManager.renderLivePreviewState({
-        preview: prev,
-        validation: payload.validation || { hedge_valid: true },
-      });
-    }
-  }, prep.body);
-
+  await page.click("#hlmTabBtnReal");
+  await sleep(250);
   await page.waitForFunction(
     () => {
+      const panel = document.getElementById("hlmManagerPanel");
       const b = document.getElementById("hlmLiveStartBtn");
-      return b && !b.disabled;
+      return panel && !panel.hidden && b && !b.disabled && b.offsetParent !== null;
     },
     null,
-    { timeout: 45000 }
+    { timeout: 60000 }
   );
-  await page.click("#hlmLiveStartBtn");
-  await sleep(3500);
-  let startSnap = await api(base, "GET", "/api/research/e2e/session-snapshot");
-  report.lifecycle.real_session_active = !!(startSnap.body.session || {}).real_session_active;
-  if (!report.lifecycle.real_session_active) {
-    report.lifecycle.start_via = "api_fallback_after_ui_click";
-    const apiStart = await api(base, "POST", "/api/research/hlm/live/start", {
-      symbol: SYM,
-      user_confirmed_real_start: true,
-    });
-    report.lifecycle.api_start = {
-      ok: apiStart.body.ok,
-      blocked: apiStart.body.blocked,
-      reason: apiStart.body.reason,
+
+  const startTrace = { click: null, dispatched: false, status: null, body: null };
+  startTrace.click = await page.evaluate(() => {
+    const el = document.getElementById("hlmLiveStartBtn");
+    const r = el.getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return {
+      disabled: el.disabled,
+      visible: el.offsetParent !== null,
+      topId: (top && top.id) || null,
+      realStartAllowed: window.__RESEARCH_HLM_REAL_START_ALLOWED === true,
+      readyForStart: window.__HLM_LIVE_LAST_VALIDATION?.ready_for_start === true,
+      variant: window.__HLM_LIVE_LAST_PREVIEW?.readiness?.variant || null,
     };
-    startSnap = await api(base, "GET", "/api/research/e2e/session-snapshot");
-    report.lifecycle.real_session_active = !!(startSnap.body.session || {}).real_session_active;
-  } else {
-    report.lifecycle.start_via = "ui_click";
-  }
-  if (!report.lifecycle.real_session_active) {
-    throw new Error("real_start_failed:" + JSON.stringify({
-      session: startSnap.body.session || {},
-      api_start: report.lifecycle.api_start,
-    }));
+  });
+
+  const startResponseWait = page.waitForResponse(
+    (r) => r.url().includes("/hlm/live/start") && r.request().method() === "POST",
+    { timeout: 90000 }
+  );
+  await page.locator("#hlmLiveStartBtn").scrollIntoViewIfNeeded();
+  await page.locator("#hlmLiveStartBtn").click();
+  const startResponse = await startResponseWait;
+  startTrace.dispatched = true;
+  startTrace.status = startResponse.status();
+  startTrace.body = await startResponse.json().catch(() => ({}));
+  report.lifecycle.start_trace = startTrace;
+  report.lifecycle.start_via = "ui_click";
+
+  await sleep(1500);
+  const startSnap = await api(base, "GET", "/api/research/e2e/session-snapshot");
+  report.lifecycle.real_session_active = !!(startSnap.body.session || {}).real_session_active;
+  const exchangeOk =
+    startTrace.body?.exchange_success === true ||
+    (startTrace.body?.ok === true &&
+      (startTrace.body?.real_session_active === true || startTrace.body?.pending_entry_session_active === true));
+  if (!report.lifecycle.real_session_active || !exchangeOk) {
+    throw new Error(
+      "real_start_failed:" +
+        JSON.stringify({
+          session: startSnap.body.session || {},
+          start_trace: startTrace,
+        })
+    );
   }
 
   await api(base, "POST", "/api/research/e2e/ws-long-fill", { qty: INC.long_qty, price: INC.long_px });
@@ -558,6 +593,8 @@ async function runOneLifecycle(base, page, runIdx, runEvidence) {
     report.init.chartReady &&
     !report.init.hasShellMarker &&
     report.lifecycle.prep_lines === 3 &&
+    report.lifecycle.start_via === "ui_click" &&
+    report.lifecycle.start_trace?.dispatched === true &&
     report.lifecycle.real_session_active &&
     !!report.lifecycle.hedge_order_id &&
     report.lifecycle.pane_overlay === true &&

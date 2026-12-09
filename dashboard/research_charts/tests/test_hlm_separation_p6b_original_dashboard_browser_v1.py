@@ -49,6 +49,8 @@ def test_p6b_original_dashboard_browser_fake_exchange_e2e():
         assert run.get("init", {}).get("hasShellMarker") is False
         assert run.get("tabs", {}).get("sim_assign_lane") == "sim"
         assert run.get("lifecycle", {}).get("prep_mode") == "full_hedge"
+        assert run.get("lifecycle", {}).get("start_via") == "ui_click", run.get("lifecycle")
+        assert (run.get("lifecycle", {}).get("start_trace") or {}).get("dispatched") is True
     assert proc.returncode == 0
 
 

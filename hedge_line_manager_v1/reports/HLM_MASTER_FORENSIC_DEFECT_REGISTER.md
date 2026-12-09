@@ -462,16 +462,19 @@ Report: `hedge_line_manager_v1/reports/HLM_SEPARATION_P6_PRODUCTIVE_BROWSER_FAKE
 
 P6 browser M–P / F12–F18 remain **open** until P6B+; fake-exchange OM extension **not required** for canonical hedge create in isolation.
 
-#### P6B — original `research_charts.html` integration — SUBSTANTIALLY COMPLETE (no VERIFIED tag)
+#### P6B — original `research_charts.html` integration — VERIFIED (P6B-L closed)
 
 | Item | Detail |
 |------|--------|
-| Status | Browser integration **verified** in harness (`p6b_browser_report.json`); **P6B-L FAIL** — UI `hlmLiveStartBtn` does not arm REAL session in headless (API `live/start` fallback required) |
+| Status | **P6B VERIFIED** — 2× isolated browser runs; `start_via: ui_click`; POST `/api/research/hlm/live/start` from productive `hlmLiveStartBtn` (no runner API fallback) |
+| P6B-L root cause | **Harness / test setup (B)** — (1) API `live/preview/prepare` + `renderLivePreviewState` inject bypassed canonical UI sync; (2) fake exchange snapshot pinned readiness **variant B** while `long_qty=0`, so UI START correctly blocked `adopt_no_long_on_exchange` while API fallback used variant **A**. Production START handler and confirms behaved as designed. |
+| Fix | Browser E2E waits for `runCanonicalLiveSync` + `waitForResponse(live/start)`; removes API fallback; snapshot variant **A** when flat (`long_qty=0`); ctx-menu dismiss for chart hline placement |
 | Harness | `HLM_E2E_P6B_ORIGINAL_DASHBOARD=1` + `build_router` + Jinja `templates/research_charts.html` @ `/live-charts/research` |
-| Evidence | `HLM_SEPARATION_P6B_ORIGINAL_DASHBOARD_BROWSER_INTEGRATION_REPORT.md`, `recovery_checkpoints/HLM_SEPARATION_P6B_BROWSER_E2E/` |
+| Evidence | `HLM_SEPARATION_P6B_ORIGINAL_DASHBOARD_BROWSER_INTEGRATION_REPORT.md`, `recovery_checkpoints/HLM_SEPARATION_P6B_BROWSER_E2E/p6b_browser_report.json` (`verified: true`, `start_trace.dispatched: true`) |
+| Regression | Bundle **424 passed**, 13 deselected (`/tmp/hlm_reg_p6b_p6bL.txt`); P6A **4 passed**; P6B pytest **2 passed** (contract + browser) |
 | F26 | **Partial** — canonical parent dashboard + TRP iframe exercised; full pointer/drag acceptance still open (P6D) |
 | F15-B | **Still open** in UI list (API seed only in P6B observation) |
-| Tag | **Not applied** — mandatory P6B-L blocked |
+| Tag | `HLM_SEPARATION_P6B_ORIGINAL_DASHBOARD_BROWSER_INTEGRATION_VERIFIED` |
 
 ---
 
