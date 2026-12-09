@@ -1047,6 +1047,7 @@ export {
   getMainPane,
   findUnassignedHlineNear,
   placeHlineOriginal,
+  assignLiveHedge,
   pointerDragPrice,
   overlayExitByKind,
   amendLogLen,

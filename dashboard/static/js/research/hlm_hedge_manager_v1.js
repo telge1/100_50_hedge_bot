@@ -1061,7 +1061,9 @@
 
   function buildLivePreparePayload(sym, opts) {
     opts = opts || {};
-    const tradeFieldsOnly = opts.trade_fields_only === true;
+    const tradeFieldsOnly =
+      opts.trade_fields_only === true ||
+      (opts.trade_fields_only !== false && getOperatorUiMode(sym) !== "sim");
     const ot = tradeFieldsOnly
       ? ($("hlmTradeEntryType") && $("hlmTradeEntryType").value) || "Market"
       : ($("hlmTradeEntryType") && $("hlmTradeEntryType").value) ||
@@ -1348,11 +1350,24 @@
         await refreshRealStateLight(symU, { skip_overlay_refresh: false });
         return light;
       }
-      const prep = await sendJson(
-        "/api/research/hlm/live/preview/prepare",
-        "POST",
-        buildLivePreparePayload(symU)
-      );
+      const prepPayload = buildLivePreparePayload(symU, { trade_fields_only: true });
+      const qtyTrim = String(prepPayload.planned_long_qty || "").trim();
+      if (!qtyTrim) {
+        const blockedVal = {
+          valid: false,
+          structural_valid: false,
+          entry_valid: false,
+          hedge_valid: false,
+          ready_for_start: false,
+          entry_reasons: ["invalid_planned_long_qty"],
+          display_reasons: ["invalid_planned_long_qty"],
+        };
+        window.__HLM_LIVE_LAST_VALIDATION = blockedVal;
+        renderLivePreviewState({ validation: blockedVal });
+        setLiveSyncStatus("error", "REAL Menge fehlt");
+        return { ok: false, error: "real_trade_qty_missing", validation: blockedVal };
+      }
+      const prep = await sendJson("/api/research/hlm/live/preview/prepare", "POST", prepPayload);
       if (!prep || prep.ok === false) {
         const msg =
           (prep && (prep.message || prep.error || prep.reason)) || "LIVE prepare fehlgeschlagen";
@@ -2117,6 +2132,8 @@
     if (_hlmDragLive.pending) return false;
     if (_realCancelInFlight || window.__HLM_ENTRY_CANCEL_INFLIGHT === true) return false;
     if (window.__HLM_REAL_SESSION_ACTIVE || window.__HLM_PENDING_ENTRY_SESSION) return false;
+    const prev = window.__HLM_LIVE_LAST_PREVIEW;
+    if (prev && entryFieldsDriftFromStrategy(prev.strategy || {})) return false;
     return realStartAllowed() && val.ready_for_start === true;
   }
   window.__HLM_LIVE_START_BUTTON_ENABLED_FN = hlmLiveStartButtonEnabled;
@@ -2737,13 +2754,7 @@
     confirmLiveDragPriceDisplay(prev, val);
     renderTradingBoxFromPreview(prev, val);
     applyCloseRestOffsetUi(payload);
-    const tqAfter = $("hlmTradeQty");
-    if (
-      tqAfter &&
-      prev &&
-      prev.strategy &&
-      String(tqAfter.value || "").trim() === String(prev.strategy.planned_long_qty || "").trim()
-    ) {
+    if (prev && prev.strategy && !entryFieldsDriftFromStrategy(prev.strategy)) {
       clearEntrySyncPending();
     }
     clearLiveDragDatasetFlags();
@@ -3198,6 +3209,7 @@
     if (tq) {
       tq.addEventListener("input", function () {
         markEntrySyncPending();
+        refreshLiveDragStartButton(window.__HLM_LIVE_LAST_VALIDATION);
         scheduleCanonicalLiveSync(focusSymbol(), "entry_qty");
       });
       tq.addEventListener("change", function () {

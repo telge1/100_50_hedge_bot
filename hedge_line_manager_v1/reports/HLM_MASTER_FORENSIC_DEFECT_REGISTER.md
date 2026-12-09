@@ -1666,7 +1666,7 @@ Report: `HLM_SEPARATION_P6E_COMPLETE_TRADE_LIFECYCLE_REPORT.md`. Mandatory §6�
 
 **Report:** `hedge_line_manager_v1/reports/HLM_PRODUCTION_NATIVE_AMEND_INDEPENDENCE_REPORT.md`  
 **Artifact:** `hedge_line_manager_v1/reports/recovery_checkpoints/HLM_AUTONOMOUS_REAL_REFRESH_FIX/autonomous_refresh_acceptance.json` (`verified: true`, `production_bridge_independence: true`)  
-**Tag:** `HLM_PRODUCTION_NATIVE_AMEND_INDEPENDENCE_VERIFIED` (claims fake-exchange browser acceptance only)
+**Tag:** `HLM_PRODUCTION_NATIVE_AMEND_INDEPENDENCE_VERIFIED` at `a341ebb7` (fake-exchange browser acceptance only)
 
 | Item | Outcome |
 |------|---------|
@@ -1675,6 +1675,24 @@ Report: `HLM_SEPARATION_P6E_COMPLETE_TRADE_LIFECYCLE_REPORT.md`. Mandatory §6�
 | Independence acceptance (2 runs) | **PASS** — all mandatory gates including TP/RH physical amend, no duplicate POSTs/amends, overlay convergence |
 | Canonical bundle | **424 passed**, 13 deselected |
 | Prior checkpoint | **`HLM_AUTONOMOUS_REAL_REFRESH_ROOT_CAUSE_FIX_VERIFIED` preserved** (harness-with-reattach era) |
+
+---
+
+## 14.6 REAL START independence (2026-12-09, scoped dev)
+
+**Report:** `hedge_line_manager_v1/reports/HLM_REAL_START_INDEPENDENCE_REPORT.md`  
+**Artifact:** `hedge_line_manager_v1/reports/recovery_checkpoints/HLM_REAL_START_INDEPENDENCE/real_start_independence_acceptance.json` (`verified: true`)  
+**Tag:** `HLM_REAL_START_INDEPENDENCE_VERIFIED` (fake-exchange browser acceptance only)
+
+| Item | Outcome |
+|------|---------|
+| REAL START without SIM prepare / SIM session / manual PREPARE LONG | **PASS** — Scenarios A (×2), passive net audit: zero `/sim/entry/prepare` |
+| SIM form fallback into LIVE prepare | **FIXED** — `trade_fields_only` default + canonical sync worker; Scenario B payload evidence |
+| Automatic LIVE preview → sync → READY | **PASS** — canonical `runCanonicalLiveSync` chain |
+| START blocked on trade-field drift vs validated preview | **FIXED** — `hlmLiveStartButtonEnabled` + Scenario D |
+| Production native amend (TP/RH) after REAL START | **PASS** — Scenarios A: `PHYSICAL_*_NATIVE_AMEND_PASS`, `ORDER_OVERLAY_CONVERGENCE_PASS` |
+| Canonical bundle | **424 passed**, 13 deselected (`canonical_regression_bundle.txt` in artifact dir) |
+| Prior checkpoints | **`HLM_PRODUCTION_NATIVE_AMEND_INDEPENDENCE_VERIFIED` preserved** |
 
 ---
 
