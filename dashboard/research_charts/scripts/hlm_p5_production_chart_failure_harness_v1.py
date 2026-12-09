@@ -156,6 +156,54 @@ def _apply_p5_env() -> None:
     os.environ.pop("HLM_DIAGNOSTIC_READ_ONLY", None)
 
 
+def _enrich_session_for_coordinator_after_long_fill(
+    sess: dict[str, Any],
+    *,
+    qty: str,
+    live_sid: str,
+) -> dict[str, Any]:
+    """P6D: seed position authority + accounting so coordinator allows HEDGE_OPEN_50 dispatch."""
+    from research_charts.hlm_position_authority_v1 import CONFIRMED_ACTIVE, CONFIRMED_FLAT
+
+    out = dict(sess or {})
+    tg = int(out.get("trade_generation") or out.get("entry_order_link_generation") or 1)
+    out["trade_generation"] = tg
+    out.setdefault("entry_order_link_generation", tg)
+    out["real_session_active"] = True
+    out["pending_entry_session_active"] = False
+    out["entry_submit_status"] = "ORDER_CONFIRMED"
+    out["open_orders_snapshot_ok"] = True
+    out["accounting"] = {"long_qty": str(qty), "short_qty": str((out.get("accounting") or {}).get("short_qty") or "0")}
+    out["position_authority"] = {
+        "source": "e2e_ws_long_fill",
+        "data_validity": "valid",
+        "freshness": "fresh",
+        "long_state": CONFIRMED_ACTIVE,
+        "short_state": CONFIRMED_FLAT,
+        "observed_rest_long_qty": str(qty),
+        "observed_rest_short_qty": "0",
+        "snapshot_timestamp": time.time(),
+        "symbol": SYMBOL,
+        "live_setup_id": live_sid,
+        "trade_generation": tg,
+    }
+    lc = dict(out.get("hedge_lifecycle_p1hfg") or {})
+    lc.setdefault("schema", "p1hfg_v1")
+    lc.setdefault("hedge_state", "HEDGE_PREPARED")
+    lc.setdefault("hedge_target_qty", "250")
+    lc["blockers"] = [
+        b
+        for b in (lc.get("blockers") or [])
+        if str(b)
+        not in (
+            "coordinator_action_not_allowed",
+            "positions_snapshot_invalid",
+        )
+    ]
+    out["hedge_lifecycle_p1hfg"] = lc
+    return out
+
+
 def _patch_worker_support(om: P5IncidentFakeOM, paths: dict[str, Path]) -> Any:
     from research_charts.hlm_hedge_worker_snapshot_v1 import WorkerOpenOrdersSnapshot
     from research_charts.hlm_live_exchange_snapshot_v1 import LiveExchangeSnapshot
@@ -299,30 +347,45 @@ def main() -> None:
     drawing_event_log: list[dict[str, Any]] = []
     state_poll_log: list[dict[str, Any]] = []
 
+    p6d_pointer = os.environ.get("HLM_E2E_P6D_POINTER", "").strip() == "1"
     p6b_original = os.environ.get("HLM_E2E_P6B_ORIGINAL_DASHBOARD", "").strip() == "1"
-    if p6b_original:
+    if p6b_original or p6d_pointer:
         os.environ.setdefault("HLM_E2E_P6_SEPARATION", "1")
         os.environ.setdefault("HLM_DEV_MODE", "1")
         os.environ.setdefault("HLM_SIM_ENABLED", "1")
         _patch_p6b_market_fixtures()
+    if p6d_pointer:
+        os.environ["HLM_TRADE_COORDINATOR_ENFORCEMENT"] = "1"
+        os.environ.setdefault("HLM_EXECUTION_TRACE_MODE", "FULL")
+        os.environ.setdefault("HLM_HEDGE_EXECUTION_ENABLED", "1")
+        os.environ.setdefault("HLM_LIVE_USER_REAL_ARMED", "1")
+        os.environ.setdefault("HLM_LIVE_REAL_WRITES", "1")
+        os.environ.setdefault("HLM_LIVE_MOCK_EXECUTION", "1")
 
     app = FastAPI()
 
     @app.get("/api/health")
     async def health():
         p6b = os.environ.get("HLM_E2E_P6B_ORIGINAL_DASHBOARD", "").strip() == "1"
+        p6d = os.environ.get("HLM_E2E_P6D_POINTER", "").strip() == "1"
         p6 = os.environ.get("HLM_E2E_P6_SEPARATION", "").strip() == "1"
         e2e = (
-            "hlm_p6b_original_dashboard"
-            if p6b
-            else ("hlm_p6_separation" if p6 else "hlm_p5_production_chart_failure")
+            "hlm_p6d_pointer"
+            if p6d
+            else (
+                "hlm_p6b_original_dashboard"
+                if p6b
+                else ("hlm_p6_separation" if p6 else "hlm_p5_production_chart_failure")
+            )
         )
         return {
             "ok": True,
             "e2e": e2e,
             "p5a": os.environ.get("HLM_P5A") == "1",
             "p6_separation": p6,
+            "p6d_pointer": p6d,
             "p6b_original_dashboard": p6b,
+            "coordinator_enforcement": os.environ.get("HLM_TRADE_COORDINATOR_ENFORCEMENT"),
             "setup": P5_SETUP,
             "code_root": str(_CODE_ROOT),
             "dashboard_template": str(_DASHBOARD_STATIC / "templates" / "research_charts.html"),
@@ -340,6 +403,10 @@ def main() -> None:
             "short_qty": om._short_qty,
             "posts": len(om.posts),
         }
+
+    @app.post("/api/research/e2e/fake-exchange/amend-control")
+    async def fake_exchange_amend_control(body: dict = Body(default={})):
+        return om.configure_amend_control(body)
 
     @app.get("/api/research/e2e/drag-events")
     async def get_drag_events():
@@ -549,7 +616,13 @@ def main() -> None:
             "confirmed_long_qty": qty,
         }
         rec = reconcile_owned_session(SYMBOL, live_sid, wake_hint=hint, exec_root=exec_root)
-        return {"ok": True, "reconcile": rec}
+        if os.environ.get("HLM_TRADE_COORDINATOR_ENFORCEMENT", "").strip().lower() in ("1", "true", "yes", "on"):
+            from research_charts.hlm_live_real_store_v1 import save_real_session
+
+            sess2 = load_real_session(SYMBOL, live_sid, root=exec_root) or {}
+            sess2 = _enrich_session_for_coordinator_after_long_fill(sess2, qty=qty, live_sid=live_sid)
+            save_real_session(sess2, root=exec_root)
+        return {"ok": True, "reconcile": rec, "coordinator_enriched": True}
 
     @app.post("/api/research/e2e/worker-tick")
     async def worker_tick(body: dict = Body(default_factory=dict)):

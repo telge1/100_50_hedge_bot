@@ -6220,7 +6220,9 @@
         hk === "short_sl" ||
         hk === "long_limit_real" ||
         hk === "long_limit_prepared" ||
-        hk === "hedge_open_real"
+        hk === "hedge_open_real" ||
+        hk === "hedge_close_25_real" ||
+        hk === "re_hedge_real"
       ) {
         const handle = hlmExitHandlePlotXY(p);
         if (handle && Math.hypot(xy.x - handle.x, xy.y - handle.y) <= HANDLE) {
@@ -7492,7 +7494,7 @@
     const p = rec.payload;
     const kind = p.kind;
     const hlmKind = hlmExitKind(p);
-    if (isUserDrawing(p)) {
+    if (isUserDrawing(p) && !isHlmExitOverlay(p)) {
       const uAction = String((p.metadata || {}).hedge_action || "");
       if (uAction === "hedge_open_50" || uAction === "re_hedge_50") {
         var realHedgePresent = !!(
@@ -9001,6 +9003,23 @@
         if (rec && rec.payload && hlmExitKind(rec.payload) === want) n += 1;
       });
       return n;
+    },
+    /** Read-only plot handle for browser E2E pointer targeting (not a drag simulator). */
+    hlmExitHandleForKind: function (kind) {
+      const want = String(kind || "");
+      let found = null;
+      overlayRegistry.forEach(function (rec, id) {
+        if (found || !rec || !rec.payload || hlmExitKind(rec.payload) !== want) return;
+        const handle = hlmExitHandlePlotXY(rec.payload);
+        if (!handle || handle.x == null || handle.y == null) return;
+        found = {
+          overlay_id: id,
+          handle: handle,
+          price: rec.payload.price,
+          kind: hlmExitKind(rec.payload),
+        };
+      });
+      return found;
     },
     purgeHlmExitKind: function (kind, generation) {
       const want = String(kind || "");

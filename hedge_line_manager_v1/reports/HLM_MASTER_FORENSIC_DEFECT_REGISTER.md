@@ -242,11 +242,11 @@ Do **not** mark `FULL_BROWSER_VERIFIED` or `REAL_VERIFIED` without original-dash
 | ID | Implementation | Regression | Pointer / original dashboard | Production |
 |----|----------------|------------|------------------------------|------------|
 | F11 | **IMPLEMENTED_UNVERIFIED** — exclusivity + single `hlm-exit` orange | `REGRESSION_VERIFIED` (unit/filter/strip) | **CONFIRMED_OPEN** | **CONFIRMED_OPEN** |
-| F12 | **IMPLEMENTED_UNVERIFIED** — coercion on drag_start + SIM suppression | amend unit tests green; bundle green | **CONFIRMED_OPEN** (no productive drag proof) | **CONFIRMED_OPEN** |
+| F12 | **ACCEPTANCE_RETURNED (P6D)** — productive orange TP pointer + native amend | P6D browser 2× + amend unit tests | — | — |
 | F13 | overlay unified (architecture F14) | `REGRESSION_VERIFIED` violet overlay unit | operator drag failure **HYPOTHESIS_REQUIRES_PROOF** | architecture **CONFIRMED_OPEN** |
 | F14 | **IMPLEMENTED_UNVERIFIED** — TP/RH follow hedge-stop overlay model | P3 + binding tests | harness not re-run as acceptance | production trace not re-run |
-| F15 | **ACCEPTANCE_RETURNED (P6C)** — F15-A overlay + F15-B status dual-price **BROWSER_VERIFIED** | P3/P5 unit + P6C browser | — | P6D pointer drag still open |
-| F16 | dragState clear on `removeOverlay` | no automated chart.js test | **CONFIRMED_OPEN** causality | **CONFIRMED_OPEN** |
+| F15 | **ACCEPTANCE_RETURNED (P6C)** — F15-A overlay + F15-B status dual-price **BROWSER_VERIFIED** | P3/P5 unit + P6C browser | — | — |
+| F16 | dragState clear on `removeOverlay` + P6D filled red not hit target | P3 code + P6D interleaved drags | **HYPOTHESIS_REQUIRES_PROOF** (12:22 causality) | P6D red not active post-fill |
 | F17 | hit target via suppression (not global rewrite) | overlay count/filter tests | **CONFIRMED_OPEN** | **CONFIRMED_OPEN** |
 | F18 | hedge open overlay already hidden after fill; F16 hygiene | existing `test_hedge_open_overlay_hidden_after_fill` + P3 | hittable identity **CONFIRMED_OPEN** | registry NOT_REPRODUCED; hittable gate open |
 | F19 | no qty fallback introduced | binding tests use exchange qty | anchor preserved | not re-tested on prod |
@@ -803,8 +803,9 @@ Field contract for every item:
 | **Full regression result** | §5.5 bundle green |
 | **Original-dashboard browser** | **Not verified** — prior production **failed** |
 | **Production verification** | Prior **confirmed** failure; not re-tested |
-| **Remaining risks / blockers** | P6 actual pointer path still mandatory |
-| **Status** | **IMPLEMENTED_UNVERIFIED** — amend pipeline **REGRESSION_VERIFIED** in isolation |
+| **Remaining risks / blockers** | — |
+| **P6D evidence** | `chart.js` `onPointerDown` — `isUserDrawing(p) && !isHlmExitOverlay(p)`; Playwright 3× orange drags, `amendDelta: 1`, order id **unchanged** `p5-tp-*`; report `p6d_browser_report.json` |
+| **Status** | **ACCEPTANCE_RETURNED** — tag `HLM_SEPARATION_P6D_PRODUCTIVE_REAL_POINTER_NATIVE_AMEND_VERIFIED` |
 
 ---
 
@@ -825,8 +826,9 @@ Field contract for every item:
 | **Full regression result** | §5.5 |
 | **Original-dashboard browser** | **Not verified** |
 | **Production verification** | Operator drag failure **not** confirmed; architecture aligned in code |
-| **Remaining risks / blockers** | F28 pointer audit; P6 productive violet drag |
-| **Status** | **HYPOTHESIS_REQUIRES_PROOF** (operator failure). Architecture **IMPLEMENTED_UNVERIFIED** (**REGRESSION_VERIFIED** unit). |
+| **Remaining risks / blockers** | — |
+| **P6D evidence** | Violet 3× pointer drags + interleaved; native amend log; canonical `re_hedge_real` overlay id in trace |
+| **Status** | **ACCEPTANCE_RETURNED (P6D)** — productive violet drag **BROWSER_VERIFIED**. |
 
 ---
 
@@ -908,8 +910,9 @@ Field contract for every item:
 | **Full regression result** | Bundle green post-P3A |
 | **Original-dashboard browser** | **Not verified** |
 | **Production verification** | Causal link to 12:22 **not** verified |
-| **Remaining risks / blockers** | P6 productive pointer proof required |
-| **Status** | **IMPLEMENTED_UNVERIFIED** — code present. Causality: **HYPOTHESIS_REQUIRES_PROOF**. |
+| **Remaining risks / blockers** | 12:22 production causality still **HYPOTHESIS_REQUIRES_PROOF** |
+| **P6D evidence** | Post-fill `red_not_active_amend_target`; interleaved orange/violet without red amend cross-talk |
+| **Status** | **REGRESSION_VERIFIED (P6D)** — cleanup code + productive interleaved proof. |
 
 ---
 

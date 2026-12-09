@@ -58,6 +58,7 @@ async function waitHealth(base, timeoutMs = 120000) {
       const r = await fetch(`${base}/api/health`);
       if (r.status === 200) {
         const j = await r.json();
+        if (j.p6d_pointer) return j;
         if (j.e2e === "hlm_p6b_original_dashboard" && j.p6b_original_dashboard) return j;
       }
     } catch (e) {
@@ -96,6 +97,12 @@ async function findUnassignedHlineNear(base, price) {
 
 async function chartXYForPrice(pane, price) {
   return pane.evaluate((targetPrice) => {
+    if (typeof window.evalPriceToChartXY === "function") {
+      const mapped = window.evalPriceToChartXY(targetPrice);
+      if (mapped && mapped.x != null && mapped.y != null) {
+        return { x: mapped.x, y: mapped.y, mapped_price: mapped.mapped_price };
+      }
+    }
     const ch = document.getElementById("chart");
     const series = window.chartApi && window.chartApi.getCandleSeries();
     if (!ch || !series) return null;
@@ -351,6 +358,116 @@ async function refreshProductiveHlmUi(page, sym) {
 
 function countExitKind(overlays, kind) {
   return (overlays || []).filter((o) => (o.metadata || {}).hlm_exit_kind === kind);
+}
+
+async function amendLogLen(base) {
+  return ((await api(base, "GET", "/api/research/e2e/exchange-inspect")).body.amend_log || []).length;
+}
+
+async function chartXYForHlmExitKind(pane, exitKind, fallbackPrice) {
+  return pane.evaluate(
+    ({ kind, price }) => {
+      const api = window.chartApi;
+      if (api && typeof api.hlmExitHandleForKind === "function") {
+        const hit = api.hlmExitHandleForKind(kind);
+        if (hit && hit.handle) {
+          return {
+            x: hit.handle.x,
+            y: hit.handle.y,
+            mapped_price: hit.price,
+            overlay_id: hit.overlay_id,
+          };
+        }
+      }
+      if (typeof window.evalPriceToChartXY === "function") {
+        return window.evalPriceToChartXY(price);
+      }
+      return null;
+    },
+    { kind: exitKind, price: fallbackPrice }
+  );
+}
+
+async function pointerDragPrice(page, pane, base, priceFrom, priceTo, opts = {}) {
+  const steps = opts.steps ?? 12;
+  const checkNoMidAmend = opts.checkNoMidAmend !== false;
+  const exitKind = opts.exitKind || null;
+  const iframeHandle = await page.locator(".trp-pane iframe").first().elementHandle();
+  const box = await iframeHandle.boundingBox();
+  if (!box) throw new Error("iframe_box_missing");
+  const from = exitKind
+    ? (await chartXYForHlmExitKind(pane, exitKind, priceFrom)) ||
+      (await chartXYForPrice(pane, priceFrom))
+    : await chartXYForPrice(pane, priceFrom);
+  const to = await pane.evaluate(
+    ({ targetPrice, anchorX }) => {
+      const ch = document.getElementById("chart");
+      const series = window.chartApi && window.chartApi.getCandleSeries();
+      if (!ch || !series) return null;
+      let bestY = Math.floor(ch.clientHeight / 2);
+      let bestD = 1e9;
+      for (let y = 8; y < ch.clientHeight - 8; y += 1) {
+        const pr = series.coordinateToPrice(y);
+        if (pr == null) continue;
+        const d = Math.abs(Number(pr) - Number(targetPrice));
+        if (d < bestD) {
+          bestD = d;
+          bestY = y;
+        }
+      }
+      const maxPlotX =
+        typeof window.plotInteractionMaxX === "function"
+          ? window.plotInteractionMaxX()
+          : Math.floor(ch.clientWidth * 0.72);
+      const x =
+        anchorX != null && Number(anchorX) <= maxPlotX
+          ? Number(anchorX)
+          : Math.min(maxPlotX, Math.floor(ch.clientWidth * 0.4));
+      const mapped = series.coordinateToPrice(bestY);
+      return { x, y: bestY, mapped_price: mapped, target: targetPrice };
+    },
+    { targetPrice: priceTo, anchorX: from.x }
+  );
+  if (!from || !to) throw new Error(`coord_missing:${priceFrom}->${priceTo}`);
+  const sx = box.x + from.x;
+  const sy = box.y + from.y;
+  const ex = box.x + to.x;
+  const ey = box.y + to.y;
+  const amendBefore = checkNoMidAmend ? await amendLogLen(base) : null;
+  const chartLoc = pane.locator("#chart");
+  await chartLoc.hover({ position: { x: from.x, y: from.y } });
+  await page.mouse.down();
+  if (checkNoMidAmend && (await amendLogLen(base)) > amendBefore) {
+    throw new Error("amend_submitted_during_pointer_down");
+  }
+  for (let step = 1; step <= steps; step++) {
+    const t = step / steps;
+    const ix = from.x + (to.x - from.x) * t;
+    const iy = from.y + (to.y - from.y) * t;
+    await chartLoc.hover({ position: { x: ix, y: iy } });
+    await sleep(16);
+  }
+  if (checkNoMidAmend && (await amendLogLen(base)) > amendBefore) {
+    await page.mouse.up().catch(() => null);
+    throw new Error("amend_submitted_during_pointer_move");
+  }
+  await page.mouse.up();
+  await sleep(opts.settleMs ?? 1200);
+  const amendAfter = await amendLogLen(base);
+  return {
+    from: { price: priceFrom, ...from },
+    to: { price: priceTo, ...to },
+    screen: { sx, sy, ex, ey },
+    overlay_id: from.overlay_id || null,
+    amendBefore,
+    amendAfter,
+    amendDelta: amendBefore != null ? amendAfter - amendBefore : null,
+  };
+}
+
+async function overlayExitByKind(base, kind) {
+  const ov = (await api(base, "GET", `/api/research/overlays?symbol=${SYM}&timeframe=5m`)).body.overlays || [];
+  return ov.find((o) => (o.metadata || {}).hlm_exit_kind === kind) || null;
 }
 
 export async function runThroughRealHedgeOverlay(base, page, runIdx, runEvidence) {
@@ -761,6 +878,11 @@ export {
   refreshProductiveHlmUi,
   normPrice5,
   countExitKind,
+  chartXYForPrice,
+  getMainPane,
+  pointerDragPrice,
+  overlayExitByKind,
+  amendLogLen,
 };
 
 const isMainModule =

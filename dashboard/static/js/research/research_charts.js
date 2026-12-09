@@ -3581,6 +3581,7 @@
     if (!lane) return true;
     const mode = getOperatorUiModeForChart();
     if (lane === "ambiguous") return mode === "sim";
+    if (lane === "live") return mode === "real";
     return lane === mode;
   }
 
@@ -3607,6 +3608,7 @@
     if (!lane) return true;
     const mode = getOperatorUiModeForChart();
     if (lane === "ambiguous") return mode === "sim";
+    if (lane === "live") return mode === "real";
     return lane === mode;
   }
 

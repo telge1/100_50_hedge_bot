@@ -28,18 +28,58 @@ class P5IncidentFakeOM(BybitOrderManager):
         self._short_qty = "0"
         self._nid = 7000
         self.amend_log: list[dict[str, Any]] = []
+        self._amend_reject_once: set[str] = set()
+        self._amend_delay_ms: int = 0
+        self._amend_delay_once: set[str] = set()
+
+    def configure_amend_control(self, body: dict[str, Any] | None) -> dict[str, Any]:
+        """E2E-only: reject or delay the next amend for a given exchange order id."""
+        payload = dict(body or {})
+        if payload.get("clear"):
+            self._amend_reject_once.clear()
+            self._amend_delay_once.clear()
+            self._amend_delay_ms = 0
+            return {"ok": True, "cleared": True}
+        oid = str(payload.get("reject_next_order_id") or payload.get("order_id") or "").strip()
+        if oid:
+            self._amend_reject_once.add(oid)
+        delay_oid = str(payload.get("delay_next_order_id") or "").strip()
+        delay_ms = int(payload.get("delay_ms") or 0)
+        if delay_ms > 0:
+            self._amend_delay_ms = delay_ms
+            if delay_oid:
+                self._amend_delay_once.add(delay_oid)
+        return {
+            "ok": True,
+            "reject_once": sorted(self._amend_reject_once),
+            "delay_ms": self._amend_delay_ms,
+            "delay_once": sorted(self._amend_delay_once),
+        }
 
     def _post(self, path: str, body: str, timeout: int = 10):
         data = json.loads(body) if isinstance(body, str) else dict(body)
         self.posts.append((path, data))
         if path.endswith("/order/amend"):
             oid = str(data.get("orderId") or data.get("order_id") or "")
+            if oid and oid in self._amend_reject_once:
+                self._amend_reject_once.discard(oid)
+                self.amend_log.append(
+                    {"orderId": oid, **data, "e2e_rejected": True, "retCode": 10001}
+                )
+                return {"retCode": 10001, "retMsg": "e2e_amend_rejected", "result": {}}
+            if self._amend_delay_ms > 0 and (not self._amend_delay_once or oid in self._amend_delay_once):
+                if oid in self._amend_delay_once:
+                    self._amend_delay_once.discard(oid)
+                time.sleep(self._amend_delay_ms / 1000.0)
             self.amend_log.append({"orderId": oid, **data})
             for row in self._conditional:
                 if str(row.get("orderId")) != oid:
                     continue
                 if data.get("triggerPrice") is not None:
-                    row["triggerPrice"] = str(data["triggerPrice"])
+                    tp = str(data["triggerPrice"])
+                    row["triggerPrice"] = tp
+                    row["exchange_confirmed_trigger"] = tp
+                    row.pop("tp_created_mono", None)
                 if data.get("qty") is not None:
                     row["qty"] = str(data["qty"])
                     row["leavesQty"] = str(data["qty"])
@@ -179,9 +219,12 @@ class P5IncidentFakeOM(BybitOrderManager):
         oid = str(payload.get("orderId") or payload.get("order_id") or "")
         self.amend_log.append(dict(payload))
         if payload.get("triggerPrice") is not None:
+            tp = str(payload["triggerPrice"])
             for row in self._conditional:
                 if str(row.get("orderId")) == oid:
-                    row["triggerPrice"] = str(payload["triggerPrice"])
+                    row["triggerPrice"] = tp
+                    row["exchange_confirmed_trigger"] = tp
+                    row.pop("tp_created_mono", None)
         return {"retCode": 0, "result": {}}
 
     def cancel_order(self, order_id: str, *, symbol: str | None = None, category: str = "linear") -> bool:
