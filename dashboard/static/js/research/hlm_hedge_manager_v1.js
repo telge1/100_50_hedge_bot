@@ -56,6 +56,92 @@
     hlmAssignLog(step, detail);
   }
 
+  function hlmTraceDedup(key, eventType, payload, fingerprint) {
+    try {
+      const tr = window.HlmExecutionTrace;
+      if (!tr || !tr.isActive || !tr.isActive()) return;
+      if (tr.emitDedup) tr.emitDedup(key, "hlm_ui", eventType, payload || {}, fingerprint);
+      else if (tr.emit) tr.emit("hlm_ui", eventType, payload || {});
+    } catch (_e) {
+      /* passive */
+    }
+  }
+
+  function hlmTrace(eventType, payload) {
+    try {
+      const tr = window.HlmExecutionTrace;
+      if (!tr || !tr.isActive || !tr.isActive()) return;
+      tr.emit("hlm_ui", eventType, payload || {});
+    } catch (_e) {
+      /* passive */
+    }
+  }
+
+  function pushStartDiag(phase, extra) {
+  const row = Object.assign({ phase: phase, client_ms: Date.now() }, extra || {});
+  try {
+    const buf = window.__HLM_START_DIAG;
+    if (Array.isArray(buf)) buf.push(row);
+    else window.__HLM_START_DIAG = [row];
+  } catch (_e) {}
+    hlmTrace("hlm_live_start_trace", row);
+  }
+
+  function emitStartButtonState(validation, source) {
+    const val = validation || {};
+    const btn = $("hlmLiveStartBtn");
+    const allowed = hlmLiveStartButtonEnabled(val);
+    const row = {
+      source: source || "render",
+      rendered: !!btn,
+      disabled: btn ? !!btn.disabled : null,
+      enabled_effective: allowed,
+      ready_for_start: val.ready_for_start === true,
+      real_start_allowed: realStartAllowed(),
+      preview_revision: window.__HLM_LIVE_PREVIEW_REVISION,
+      live_setup_id: (window.__HLM_LIVE_LAST_PREVIEW || {}).live_setup_id || null,
+      blockers: {
+        drag_pending: !!(_hlmDragLive && _hlmDragLive.pending),
+        real_session: !!window.__HLM_REAL_SESSION_ACTIVE,
+        pending_entry: !!window.__HLM_PENDING_ENTRY_SESSION,
+        cancel_inflight: !!(window.__HLM_ENTRY_CANCEL_INFLIGHT || _realCancelInFlight),
+      },
+    };
+    if (btn) row.disabled = !!btn.disabled;
+    hlmTraceDedup("hlm_start_btn", "hlm_live_start_button_state", row, String(allowed) + "|" + String(val.ready_for_start));
+  }
+
+  function recordDashboardAssetIdentity() {
+    const scripts = [];
+    try {
+      document.querySelectorAll("script[src]").forEach(function (s) {
+        if (s.src && (s.src.indexOf("research_charts.js") !== -1 || s.src.indexOf("hlm_hedge_manager") !== -1)) {
+          scripts.push(s.src.split("?")[0]);
+        }
+      });
+    } catch (_e) {}
+    let chartAsset = null;
+    try {
+      const fr = document.querySelector(".trp-pane iframe");
+      const loc = fr && fr.src ? fr.src.split("?")[0] : null;
+      chartAsset = loc;
+    } catch (_e) {}
+    hlmTrace("hlm_dashboard_asset_identity", {
+      research_charts_js: scripts.find(function (u) {
+        return u.indexOf("research_charts.js") !== -1;
+      }),
+      hlm_hedge_manager_v1_js: scripts.find(function (u) {
+        return u.indexOf("hlm_hedge_manager") !== -1;
+      }),
+      chart_iframe: chartAsset,
+      symbol: focusSymbol(),
+      browser_session_id: window.HlmExecutionTrace && window.HlmExecutionTrace.ensureTraceId
+        ? window.HlmExecutionTrace.ensureTraceId()
+        : null,
+      operator_ui_mode: window.__HLM_OPERATOR_UI_MODE || null,
+    });
+  }
+
   function reportHlmFailure(prefix, body, httpStatus) {
     const msg =
       (body && (body.message || body.error || body.reason)) ||
@@ -544,6 +630,43 @@
       });
       list.appendChild(li);
     });
+    const lineRows = (data.lines || []).map(function (row) {
+      return {
+        hedge_action: row.hedge_action,
+        price: row.price,
+        execution_status: row.execution_status,
+        source: row.drawing_lane === "live" ? "REAL_order_map_or_status" : row.drawing_lane || "status",
+        exchange_order_id: row.exchange_order_id || null,
+      };
+    });
+    const panelFp =
+      String(modeLabel) +
+      "|" +
+      String(pos.long_size) +
+      "|" +
+      String(pos.short_size) +
+      "|" +
+      lineRows.map(function (r) {
+        return r.hedge_action + ":" + r.execution_status + ":" + r.price;
+      }).join(";");
+    hlmTraceDedup(
+      "hlm_panel:" + sym,
+      "hlm_panel_render",
+      {
+        symbol: sym,
+        mode: modeLabel,
+        real_session_active: data.real_session_active === true,
+        pending_entry: !!(data.real_pending_entry && data.real_pending_entry.active),
+        long_qty_displayed: $("hlmLongSize") ? $("hlmLongSize").textContent : null,
+        short_qty_displayed: $("hlmShortSize") ? $("hlmShortSize").textContent : null,
+        position_source: posSrc ? posSrc.textContent : null,
+        action_rows: lineRows,
+        start_enabled: window.__HLM_LIVE_START_BUTTON_ENABLED_FN
+          ? window.__HLM_LIVE_START_BUTTON_ENABLED_FN(window.__HLM_LIVE_LAST_VALIDATION)
+          : null,
+      },
+      panelFp
+    );
     if (data.manual_sim_lab) renderSimHistory(data.manual_sim_lab);
   }
 
@@ -687,16 +810,26 @@
     const el = $("hlmSyncStatus");
     const det = $("hlmSyncDetail");
     if (!el) return;
+    const prevBusy = el.classList.contains("hlm-sync-busy");
     el.classList.remove("hlm-sync-ok", "hlm-sync-busy", "hlm-sync-err");
     if (state === "busy") {
       el.textContent = "Aktualisierung läuft";
       el.classList.add("hlm-sync-busy");
+      if (!prevBusy && window.HlmExecutionTrace && window.HlmExecutionTrace.busyTransition) {
+        window.HlmExecutionTrace.busyTransition("set", "live_preview_sync", { detail: detail || "" });
+      }
     } else if (state === "error") {
       el.textContent = "Nicht synchron";
       el.classList.add("hlm-sync-err");
     } else {
       el.textContent = "Synchronisiert";
       el.classList.add("hlm-sync-ok");
+    }
+    if (prevBusy && state !== "busy" && window.HlmExecutionTrace && window.HlmExecutionTrace.busyTransition) {
+      window.HlmExecutionTrace.busyTransition("clear", "live_preview_sync", {
+        outcome: state,
+        detail: detail || "",
+      });
     }
     if (det) {
       if (detail) {
@@ -2080,14 +2213,50 @@
     return parts.join("|");
   }
 
-  function scheduleProductiveOverlayRefresh(sym) {
-    if (typeof window.__researchRefreshOverlays !== "function") return;
-    if (isLiveDragUiLockActive()) return;
+  function scheduleProductiveOverlayRefresh(sym, meta) {
+    meta = meta || {};
     const key = String(sym || focusSymbol()).toUpperCase();
+    if (typeof window.__researchRefreshOverlays !== "function") {
+      hlmTrace("hlm_overlay_refresh_decision", {
+        caller: meta.caller || "scheduleProductiveOverlayRefresh",
+        symbol: key,
+        refresh_required: true,
+        refresh_scheduled: false,
+        skip_reason: "no_refresh_fn",
+      });
+      return;
+    }
+    if (isLiveDragUiLockActive()) {
+      hlmTrace("hlm_overlay_refresh_decision", {
+        caller: meta.caller || "scheduleProductiveOverlayRefresh",
+        symbol: key,
+        refresh_required: true,
+        refresh_scheduled: false,
+        skip_reason: "live_drag_ui_lock",
+      });
+      return;
+    }
+    if (_realOverlayRefreshTimer) {
+      hlmTrace("hlm_overlay_refresh_decision", {
+        caller: meta.caller || "scheduleProductiveOverlayRefresh",
+        symbol: key,
+        refresh_required: true,
+        refresh_scheduled: false,
+        skip_reason: "coalesced_pending",
+      });
+    }
     if (_realOverlayRefreshTimer) clearTimeout(_realOverlayRefreshTimer);
     _realOverlayRefreshTimer = setTimeout(function () {
       _realOverlayRefreshTimer = null;
-      if (isLiveDragUiLockActive()) return;
+      if (isLiveDragUiLockActive()) {
+        hlmTrace("hlm_overlay_refresh_failed", { symbol: key, reason: "live_drag_ui_lock_at_dispatch" });
+        return;
+      }
+      hlmTrace("hlm_overlay_refresh_dispatched", {
+        symbol: key,
+        caller: meta.caller || "scheduleProductiveOverlayRefresh",
+        debounce_ms: 140,
+      });
       if (window.__researchBumpHlmOverlayFetch) window.__researchBumpHlmOverlayFetch(key);
       void window.__researchRefreshOverlays(key);
     }, 140);
@@ -2259,6 +2428,22 @@
       const fp = realSessionLifecycleFingerprint(body);
       const sessionLive = body.real_session_active === true || body.pending_entry_session_active === true;
       const fpChanged = fp !== fpBefore;
+      hlmTraceDedup(
+        "hlm_real_fp:" + key,
+        "hlm_real_state_received",
+        {
+          symbol: key,
+          poll_type: body.state_mode === "full" || body.full_state ? "full" : "light",
+          order_map_fingerprint_before: fpBefore,
+          order_map_fingerprint_after: fp,
+          fingerprint_changed: fpChanged,
+          requested_skip_overlay_refresh: opts.skip_overlay_refresh === true,
+          worker_tick: opts.worker_tick === true,
+          response_applied: true,
+          trade_generation: (body.session || {}).trade_generation,
+        },
+        fp
+      );
       if (sessionLive) {
         _lastRealOrderMapFingerprint = fp;
       } else if (!body.real_session_active && !body.pending_entry_session_active) {
@@ -2276,12 +2461,60 @@
       }
       if (!opts.skip_overlay_refresh && typeof window.__researchRefreshOverlays === "function") {
         if (body.pending_entry_session_active) {
+          hlmTrace("hlm_overlay_refresh_decision", {
+            caller: "refreshRealState",
+            symbol: key,
+            effective_skip_overlay_refresh: false,
+            refresh_required: true,
+            refresh_scheduled: true,
+            path: "immediate_pending_entry",
+          });
           await window.__researchRefreshOverlays(key);
         } else if (fpChanged) {
-          scheduleProductiveOverlayRefresh(key);
+          hlmTrace("hlm_overlay_refresh_decision", {
+            caller: "refreshRealState",
+            symbol: key,
+            effective_skip_overlay_refresh: false,
+            refresh_required: true,
+            refresh_scheduled: true,
+            path: "debounced_fingerprint_changed",
+          });
+          scheduleProductiveOverlayRefresh(key, { caller: "refreshRealState" });
         } else if (!sessionLive && fpBefore != null) {
-          scheduleProductiveOverlayRefresh(key);
+          hlmTrace("hlm_overlay_refresh_decision", {
+            caller: "refreshRealState",
+            symbol: key,
+            effective_skip_overlay_refresh: false,
+            refresh_required: true,
+            refresh_scheduled: true,
+            path: "debounced_session_end",
+          });
+          scheduleProductiveOverlayRefresh(key, { caller: "refreshRealState_session_end" });
+        } else {
+          hlmTraceDedup(
+            "hlm_overlay_skip:" + key,
+            "hlm_overlay_refresh_decision",
+            {
+              caller: "refreshRealState",
+              symbol: key,
+              effective_skip_overlay_refresh: false,
+              refresh_required: false,
+              refresh_scheduled: false,
+              skip_reason: "unchanged_fingerprint",
+            },
+            fp
+          );
         }
+      } else if (opts.skip_overlay_refresh) {
+        hlmTrace("hlm_overlay_refresh_decision", {
+          caller: "refreshRealState",
+          symbol: key,
+          requested_skip_overlay_refresh: true,
+          effective_skip_overlay_refresh: true,
+          refresh_required: fpChanged,
+          refresh_scheduled: false,
+          skip_reason: "caller_skip_overlay_refresh",
+        });
       }
       if (!opts.skip_panel_refresh && (fpChanged || opts.force_panel_refresh)) {
         maybeRefreshRealManagerPanel(key, fp, !!opts.force_panel_refresh);
@@ -2497,6 +2730,7 @@
           : "REAL gesperrt — HLM_LIVE_USER_REAL_ARMED + HLM_LIVE_REAL_WRITES";
       startBtn.textContent = allowed ? "START REAL TRADING" : "START REAL TRADING 🔒";
     }
+    emitStartButtonState(val, "renderLivePreviewState");
     const mockPanel = $("hlmLiveMockPanel");
     if (mockPanel) mockPanel.hidden = !mockExecutionEnabled();
     if (mockExecutionEnabled()) refreshMockState(focusSymbol());
@@ -2576,6 +2810,12 @@
     const start = $("hlmLiveStartBtn");
   if (start) {
     start.addEventListener("click", async function () {
+      window.__HLM_START_DIAG = [];
+      pushStartDiag("operator_click_received", {
+        setup_id: (window.__HLM_LIVE_LAST_PREVIEW || {}).live_setup_id || null,
+        preview_revision: window.__HLM_LIVE_PREVIEW_REVISION,
+      });
+      emitStartButtonState(window.__HLM_LIVE_LAST_VALIDATION, "start_click");
       const sym = focusSymbol();
       const payload = { symbol: sym, user_confirmed_real_start: false };
       const prev = window.__HLM_LIVE_LAST_PREVIEW;
@@ -2605,25 +2845,34 @@
           "Es werden nur Entry-Orders vorbereitet — keine Hedge-Linien.";
       }
       confirmMsg += "\n\nFortfahren?";
+      pushStartDiag("confirm_dialog_open", { entry_only: entryOnly, variant: variant || "A" });
       if (entryOnly) {
         if (
           !window.confirm(
             "Entry-only REAL START — keine Hedge-Absicherung.\n\nFortfahren?"
           )
         ) {
+          pushStartDiag("start_rejected", { reason: "entry_only_confirm_declined" });
           return;
         }
         payload.user_confirmed_entry_only_no_hedge = true;
       }
       if (variant === "B") {
         if (!window.confirm("Bestehende Long-Position auf Bybit explizit übernehmen (Variant B)?")) {
+          pushStartDiag("start_rejected", { reason: "variant_b_adopt_declined" });
           return;
         }
         payload.adopt_existing_long_confirmed = true;
         payload.user_confirm_adopt = true;
       } else if (!window.confirm(confirmMsg)) {
+        pushStartDiag("start_rejected", { reason: "primary_confirm_declined" });
         return;
       }
+      pushStartDiag("confirm_accepted", {
+        readiness: prev && prev.readiness,
+        ready_for_start: window.__HLM_LIVE_LAST_VALIDATION && window.__HLM_LIVE_LAST_VALIDATION.ready_for_start,
+        live_setup_id: (prev || {}).live_setup_id || null,
+      });
       payload.user_confirmed_real_start = true;
       const startCorr =
         "hlm-start:" +
@@ -2661,7 +2910,29 @@
         window.__researchBumpHlmOverlayFetch(sym);
       }
       if (window.__researchSetStatus) window.__researchSetStatus("REAL START…", "info");
-      const body = await sendJson("/api/research/hlm/live/start", "POST", payload);
+      if (window.HlmExecutionTrace && window.HlmExecutionTrace.busyTransition) {
+        window.HlmExecutionTrace.busyTransition("set", "live_start", {
+          correlation_id: startCorr,
+          symbol: sym,
+        });
+      }
+      pushStartDiag("start_request_dispatched", { correlation_id: startCorr, payload_keys: Object.keys(payload) });
+      let body;
+      try {
+        body = await sendJson("/api/research/hlm/live/start", "POST", payload);
+      } catch (startErr) {
+        pushStartDiag("start_request_failed", {
+          correlation_id: startCorr,
+          error: String(startErr && startErr.message ? startErr.message : startErr),
+        });
+        if (window.HlmExecutionTrace && window.HlmExecutionTrace.busyTransition) {
+          window.HlmExecutionTrace.busyTransition("clear", "live_start", {
+            outcome: "exception",
+            correlation_id: startCorr,
+          });
+        }
+        throw startErr;
+      }
       const httpResponseMs =
         typeof performance !== "undefined" && performance.now && startClickMs != null
           ? performance.now() - startClickMs
@@ -2671,6 +2942,21 @@
         entry_submit_status: body.entry_submit_status,
         pending_entry_session_active: body.pending_entry_session_active,
       });
+      pushStartDiag("http_response", {
+        correlation_id: startCorr,
+        http_response_ms: httpResponseMs,
+        ok: body.ok,
+        exchange_success: body.exchange_success,
+        real_session_active: body.real_session_active,
+        pending_entry_session_active: body.pending_entry_session_active,
+        reason: body.reason || body.message || null,
+      });
+      if (window.HlmExecutionTrace && window.HlmExecutionTrace.busyTransition) {
+        window.HlmExecutionTrace.busyTransition("clear", "live_start", {
+          outcome: body.exchange_success || body.ok ? "ok" : "rejected",
+          correlation_id: startCorr,
+        });
+      }
       const writes = body.actual_exchange_writes || 0;
       const pendingEntry = body.pending_entry_session_active === true;
       const exchangeOk =
@@ -2732,6 +3018,12 @@
         errRoot.manager_class ? "om=" + errRoot.manager_class : "",
         "writes=" + writes,
       ].filter(Boolean);
+      pushStartDiag("start_rejected", {
+        correlation_id: startCorr,
+        reason: parts.join(" · "),
+        stage: stage,
+        writes: writes,
+      });
       if (window.__researchSetStatus) window.__researchSetStatus(parts.join(" · "), "error");
       await refreshLivePreview(sym, { finalize: "full" });
     });
@@ -2933,6 +3225,7 @@
     window.__HLM_TRADE_ENTRY_BOUND = true;
     bindLivePreview();
     bindLiveMock();
+    recordDashboardAssetIdentity();
     const sym = focusSymbol();
     loadStatus(sym).then(function (data) {
       if (!data) return;

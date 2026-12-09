@@ -1616,6 +1616,20 @@ Report: `HLM_SEPARATION_P6E_COMPLETE_TRADE_LIFECYCLE_REPORT.md`. Mandatory §6�
 
 ---
 
+## 14.4 Prompt 2 diagnostics + START RCA (2026-12-09, scoped dev)
+
+**Report:** `hedge_line_manager_v1/reports/recovery_checkpoints/HLM_AUTONOMOUS_REAL_REFRESH_FIX/HLM_PROMPT2_DIAGNOSTICS_ACCEPTANCE_REPORT.md`  
+**Checkpoint:** `528f516b` (Prompt 1) + Prompt 2 trace/START/pointer instrumentation.
+
+| Item | Outcome |
+|------|---------|
+| START 90s timeout | **A** — harness missing `dialog.accept`; production START path healthy with diagnostics |
+| Autonomous overlay refresh | **PARTIAL PASS** — UI START, overlay GETs, TP/RH in iframe without `skipClientRealStatePump` |
+| TP native amend (autonomous) | **FAIL** — `amend_delta: 0` with `prepareAutonomousPointer` only |
+| `HLM_AUTONOMOUS_REAL_REFRESH_ROOT_CAUSE_FIX_VERIFIED` | **NOT READY** |
+
+---
+
 ## 14.2 Post-deploy REAL incident — DOGEUSDT 2026-12-09 (read-only)
 
 **Reports:** `hedge_line_manager_v1/reports/recovery_checkpoints/HLM_POST_DEPLOY_REAL_INCIDENT_20261209/HLM_POST_DEPLOY_REAL_INCIDENT_20261209_ROOT_CAUSE_ANALYSIS_COMPLETE.md`, `HLM_POST_DEPLOY_REAL_INCIDENT_CAUSAL_GAPS_RESOLVED.md`  

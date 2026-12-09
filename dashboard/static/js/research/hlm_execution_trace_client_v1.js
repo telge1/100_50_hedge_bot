@@ -12,6 +12,8 @@
   const dragBuffers = {};
   const MAX_PENDING = 400;
   let dropped = 0;
+  const _dedupFp = {};
+  const _busyOps = {};
 
   function dashUrl(path) {
     const p = typeof global.DASH_URL_PREFIX === "string" ? global.DASH_URL_PREFIX : "";
@@ -118,6 +120,47 @@
     });
   }
 
+  function emitDedup(dedupKey, stage, eventType, payload, fingerprint) {
+    if (!isActive()) return;
+    const key = String(dedupKey || eventType);
+    const fp =
+      fingerprint != null
+        ? String(fingerprint)
+        : JSON.stringify(payload || {}).slice(0, 512);
+    if (_dedupFp[key] === fp) return;
+    _dedupFp[key] = fp;
+    emit(stage, eventType, payload || {});
+  }
+
+  function busyTransition(phase, op, detail) {
+    if (!isActive()) return;
+    const name = String(op || "sync");
+    const t = monoMs();
+    if (phase === "set") {
+      _busyOps[name] = Object.assign({ started_ms: t }, detail || {});
+      emit("sync", "hlm_busy_set", Object.assign({ operation: name, started_ms: t }, detail || {}));
+      return;
+    }
+    const started = _busyOps[name];
+    const elapsed = started && started.started_ms ? t - started.started_ms : null;
+    emit(
+      "sync",
+      phase === "timeout" ? "hlm_busy_timeout" : "hlm_busy_cleared",
+      Object.assign(
+        {
+          operation: name,
+          cleared_ms: t,
+          elapsed_ms: elapsed,
+          pending_operations: Object.keys(_busyOps).filter(function (k) {
+            return k !== name;
+          }),
+        },
+        detail || {}
+      )
+    );
+    delete _busyOps[name];
+  }
+
   function operatorAction(action, detail) {
     emit("chart", "operator_action", { action: action, detail: detail || {} });
   }
@@ -210,6 +253,8 @@
     ensureTraceId: ensureTraceId,
     operatorAction: operatorAction,
     emit: emit,
+    emitDedup: emitDedup,
+    busyTransition: busyTransition,
     dragStart: dragStart,
     dragMove: dragMove,
     dragRelease: dragRelease,

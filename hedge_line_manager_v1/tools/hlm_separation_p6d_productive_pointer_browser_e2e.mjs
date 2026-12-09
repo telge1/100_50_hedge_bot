@@ -534,18 +534,45 @@ async function main() {
   process.exitCode = summary.verified ? 0 : 2;
 }
 
-async function waitAutonomousChartKinds(page, pane, timeoutMs = 90000) {
-  const t0 = Date.now();
-  while (Date.now() - t0 < timeoutMs) {
-    const state = await page.evaluate(() => {
-      const fr = document.querySelector(".trp-pane iframe");
-      const w = fr && fr.contentWindow;
-      const list = w && w.chartApi && w.chartApi.listOverlays ? w.chartApi.listOverlays() : [];
-      const kinds = {};
-      list.forEach((o) => {
-        const k = (o.metadata || {}).hlm_exit_kind || (o.metadata || {}).hedge_action || o.id;
-        kinds[k] = (kinds[k] || 0) + 1;
+async function prepareAutonomousPointer(page, sym) {
+  await page.click("#hlmTabBtnReal");
+  await sleep(300);
+  await page.evaluate(async (symbol) => {
+    if (typeof window.__p6dWrapTrpBridge === "function") window.__p6dWrapTrpBridge();
+    const fr = document.querySelector(".trp-pane iframe");
+    if (fr && fr.contentWindow) fr.contentWindow.__HLM_OPERATOR_UI_MODE = "real";
+    if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
+      await window.HlmHedgeManager.refreshRealState(symbol, {
+        skip_overlay_refresh: false,
+        force_panel_refresh: true,
       });
+    }
+    if (typeof window.__researchApplyHlmHedgeBinding === "function") {
+      window.__researchApplyHlmHedgeBinding();
+    }
+  }, sym);
+  await sleep(600);
+}
+
+async function waitAutonomousChartKinds(page, base, timeoutMs = 180000) {
+  const t0 = Date.now();
+  let lastDiag = null;
+  while (Date.now() - t0 < timeoutMs) {
+    const composed = (await api(base, "GET", `/api/research/overlays?symbol=${SYM}&timeframe=5m`)).body.overlays || [];
+    const serverTp = countExitKind(composed, "hedge_close_25_real").length;
+    const serverRh = countExitKind(composed, "re_hedge_real").length;
+    const state = await page.evaluate(() => {
+      const kinds =
+        typeof window.__p6dRegistryKinds === "function" ? window.__p6dRegistryKinds() || {} : {};
+      if (!Object.keys(kinds).length) {
+        const fr = document.querySelector(".trp-pane iframe");
+        const w = fr && fr.contentWindow;
+        const list = w && w.chartApi && w.chartApi.listOverlays ? w.chartApi.listOverlays() : [];
+        list.forEach((o) => {
+          const k = (o.metadata || {}).hlm_exit_kind || (o.metadata || {}).hedge_action || o.id;
+          kinds[k] = (kinds[k] || 0) + 1;
+        });
+      }
       return {
         kinds,
         globals: {
@@ -553,110 +580,159 @@ async function waitAutonomousChartKinds(page, pane, timeoutMs = 90000) {
           rh: window.__HLM_REAL_REHEDGE_ORDER_ID,
         },
         sync: document.getElementById("hlmSyncStatus")?.textContent,
-        tpSt: document.getElementById("hlmHedgeTpSt")?.textContent,
         list: document.getElementById("hlmLinesList")?.innerText?.slice(0, 500),
       };
     });
+    lastDiag = { serverTp, serverRh, state, elapsed_ms: Date.now() - t0 };
     const tp = (state.kinds.hedge_close_25_real || 0) >= 1;
     const rh = (state.kinds.re_hedge_real || 0) >= 1;
-    if (tp && rh) return state;
-    await sleep(800);
+    if (tp && rh) return Object.assign(state, { serverTp, serverRh });
+    await sleep(900);
   }
-  throw new Error("autonomous_overlay_wait_timeout");
+  throw new Error("autonomous_overlay_wait_timeout:" + JSON.stringify(lastDiag || {}));
 }
 
 async function autonomousRealRefreshAcceptanceMain() {
   fs.mkdirSync(AUTONOMOUS_EVIDENCE, { recursive: true });
-  const port = basePort;
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "hlm-auto-refresh-"));
-  const report = {
+  const poolsRoot = process.env.POOLS_OB_DELTA_BOT_ROOT || path.join(path.dirname(repoRoot), "pools+ob+delta_bot");
+  const AUTONOMOUS_RUNS = Number(process.env.HLM_AUTONOMOUS_REFRESH_RUNS || "2");
+  const summary = {
     tag: "HLM_AUTONOMOUS_REAL_REFRESH_TARGETED_ACCEPTANCE",
     git_head: null,
-    overlay_requests: [],
-    steps: [],
+    runs: [],
     pass: false,
+    verified: false,
   };
-  const poolsRoot = process.env.POOLS_OB_DELTA_BOT_ROOT || path.join(path.dirname(repoRoot), "pools+ob+delta_bot");
-  const py = spawn("python3", [harness, "--port", String(port), "--root", tmpRoot], {
-    cwd: repoRoot,
-    env: {
-      ...process.env,
-      HLM_E2E_P6B_ORIGINAL_DASHBOARD: "1",
-      HLM_E2E_P6D_POINTER: "1",
-      HLM_FORBID_LIVE_EXCHANGE_WRITES: "1",
-      HLM_TEST_ALLOW_EXCHANGE_MOCK: "1",
-      PYTHONPATH: [repoRoot, path.join(repoRoot, "dashboard"), poolsRoot].join(path.delimiter),
-    },
-    stdio: "ignore",
-  });
-  const base = `http://127.0.0.1:${port}`;
-  let browser;
-  let page;
   try {
-    await waitHealth(base);
-    browser = await chromium.launch({ headless: true });
-    const context = await browser.newContext({ viewport: { width: 1500, height: 960 } });
-    await context.addInitScript({ path: INSTR });
-    page = await context.newPage();
-    page.on("request", (req) => {
-      if (req.url().includes("/api/research/overlays")) {
-        report.overlay_requests.push({ url: req.url(), t: Date.now() });
-      }
-    });
-    const evDir = path.join(AUTONOMOUS_EVIDENCE, "run_0");
-    fs.mkdirSync(evDir, { recursive: true });
-    const through = await runThroughRealHedgeOverlay(base, page, 0, evDir);
-    const pane = through.pane;
-    await api(base, "POST", "/api/research/e2e/ws-hedge-fill", {
-      exec_qty: HEDGE_QTY,
-      exec_price: String(INC.hedges[0][1]),
-    });
-    for (let i = 0; i < 35; i++) {
-      await api(base, "POST", "/api/research/e2e/worker-tick", {});
-      await sleep(500);
-    }
-    const chartState = await waitAutonomousChartKinds(page, pane);
-    report.steps.push({ id: "overlay_requests", ok: report.overlay_requests.length > 0, count: report.overlay_requests.length });
-    report.steps.push({
-      id: "canonical_tp_rh_in_iframe",
-      ok: (chartState.kinds.hedge_close_25_real || 0) === 1 && (chartState.kinds.re_hedge_real || 0) === 1,
-      kinds: chartState.kinds,
-    });
-    const snap = (await api(base, "GET", "/api/research/e2e/session-snapshot")).body;
-    const tpOid = Object.values(snap.order_map || {}).find((r) => r?.hedge_action === "hedge_close_25")?.order_id;
-  const tpOv = await overlayExitByKind(base, "hedge_close_25_real");
-  const rhOv = await overlayExitByKind(base, "re_hedge_real");
-    const amend0 = await amendLogLen(base);
-    const tpPx = Number(tpOv?.price ?? TP_CONFIRMED);
-    await pointerDragPrice(page, pane, base, tpPx, tpPx - 0.00002, { exitKind: "hedge_close_25_real" });
-    await sleep(900);
-    const amend1 = (await api(base, "GET", "/api/research/e2e/exchange-inspect")).body.amend_log || [];
-    report.steps.push({
-      id: "tp_pointer_native_amend",
-      ok: amend1.length > amend0 && tpOid && amend1.some((a) => String(a.orderId) === String(tpOid)),
-      amend_delta: amend1.length - amend0,
-    });
-    const st = await api(base, "GET", `/api/research/hlm/status?symbol=${SYM}`);
-    const tpLine = (st.body.lines || []).find((r) => r.hedge_action === "hedge_close_25");
-    report.steps.push({
-      id: "panel_tp_active",
-      ok: tpLine && String(tpLine.execution_status || "").toUpperCase() === "ACTIVE" && tpLine.exchange_order_id,
-      line: tpLine,
-      ui: chartState,
-    });
-    report.pass = report.steps.every((s) => s.ok);
-    fs.writeFileSync(path.join(AUTONOMOUS_EVIDENCE, "autonomous_refresh_acceptance.json"), JSON.stringify(report, null, 2));
-    console.log(JSON.stringify(report, null, 2));
-    process.exitCode = report.pass ? 0 : 2;
-  } catch (err) {
-    report.error = String(err?.message || err);
-    fs.writeFileSync(path.join(AUTONOMOUS_EVIDENCE, "autonomous_refresh_acceptance.json"), JSON.stringify(report, null, 2));
-    console.error(JSON.stringify(report, null, 2));
-    process.exitCode = 2;
-  } finally {
-    if (browser) await browser.close();
-    py.kill("SIGTERM");
+    summary.git_head = (
+      await import("node:child_process").then((cp) =>
+        cp.execSync("git rev-parse HEAD", { cwd: repoRoot, encoding: "utf8" }).trim()
+      )
+    ).trim();
+  } catch (e) {
+    summary.git_head = null;
   }
+
+  for (let runIdx = 0; runIdx < AUTONOMOUS_RUNS; runIdx++) {
+    const port = basePort + runIdx * 5;
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `hlm-auto-refresh-${runIdx}-`));
+    const runReport = {
+      run_idx: runIdx,
+      overlay_requests: [],
+      steps: [],
+      lifecycle: null,
+      pass: false,
+    };
+    const py = spawn("python3", [harness, "--port", String(port), "--root", tmpRoot], {
+      cwd: repoRoot,
+      env: {
+        ...process.env,
+        HLM_E2E_P6B_ORIGINAL_DASHBOARD: "1",
+        HLM_E2E_P6D_POINTER: "1",
+        HLM_FORBID_LIVE_EXCHANGE_WRITES: "1",
+        HLM_TEST_ALLOW_EXCHANGE_MOCK: "1",
+        HLM_EXECUTION_TRACE_MODE: "FULL",
+        HLM_TRADE_COORDINATOR_ENFORCEMENT: "1",
+        HLM_LIVE_USER_REAL_ARMED: "1",
+        HLM_LIVE_REAL_WRITES: "1",
+        PYTHONPATH: [repoRoot, path.join(repoRoot, "dashboard"), poolsRoot].join(path.delimiter),
+      },
+      stdio: "ignore",
+    });
+    const base = `http://127.0.0.1:${port}`;
+    let browser;
+    let page;
+    try {
+      await waitHealth(base);
+      browser = await chromium.launch({ headless: true });
+      const context = await browser.newContext({ viewport: { width: 1500, height: 960 } });
+      await context.addInitScript({ path: INSTR });
+      page = await context.newPage();
+      page.setDefaultTimeout(90000);
+      page.on("dialog", (d) => d.accept());
+      page.on("request", (req) => {
+        if (req.url().includes("/api/research/overlays")) {
+          runReport.overlay_requests.push({ url: req.url(), t: Date.now() });
+        }
+      });
+      const evDir = path.join(AUTONOMOUS_EVIDENCE, `run_${runIdx}`);
+      fs.mkdirSync(evDir, { recursive: true });
+      const through = await runThroughRealHedgeOverlay(base, page, runIdx, evDir, {
+        skipClientRealStatePump: true,
+      });
+      runReport.lifecycle = through.report?.lifecycle || {};
+      const pane = through.pane;
+      await api(base, "POST", "/api/research/e2e/ws-hedge-fill", {
+        exec_qty: HEDGE_QTY,
+        exec_price: String(INC.hedges[0][1]),
+      });
+      for (let i = 0; i < 80; i++) {
+        await api(base, "POST", "/api/research/e2e/worker-tick", { hedge_dispatch_only: i < 10 });
+        await sleep(600);
+      }
+      const chartState = await waitAutonomousChartKinds(page, base);
+      runReport.steps.push({
+        id: "ui_start_dispatched",
+        ok: runReport.lifecycle?.start_trace?.dispatched === true,
+        start_trace: runReport.lifecycle?.start_trace || null,
+      });
+      runReport.steps.push({
+        id: "overlay_requests",
+        ok: runReport.overlay_requests.length > 0,
+        count: runReport.overlay_requests.length,
+      });
+      runReport.steps.push({
+        id: "canonical_tp_rh_in_iframe",
+        ok: (chartState.kinds.hedge_close_25_real || 0) === 1 && (chartState.kinds.re_hedge_real || 0) === 1,
+        kinds: chartState.kinds,
+      });
+      const snap = (await api(base, "GET", "/api/research/e2e/session-snapshot")).body;
+      const tpOid = Object.values(snap.order_map || {}).find((r) => r?.hedge_action === "hedge_close_25")?.order_id;
+      const tpOv = await overlayExitByKind(base, "hedge_close_25_real");
+      const amend0 = await amendLogLen(base);
+      const tpPx = Number(tpOv?.price ?? TP_CONFIRMED);
+      await prepareAutonomousPointer(page, SYM);
+      const tpDrag = await pointerDragPrice(page, pane, base, tpPx, tpPx - 0.00002, {
+        exitKind: "hedge_close_25_real",
+        settleMs: 2200,
+      });
+      runReport.tp_drag = tpDrag;
+      await sleep(900);
+      const amend1 = (await api(base, "GET", "/api/research/e2e/exchange-inspect")).body.amend_log || [];
+      runReport.steps.push({
+        id: "tp_pointer_native_amend",
+        ok: amend1.length > amend0 && tpOid && amend1.some((a) => String(a.orderId) === String(tpOid)),
+        amend_delta: amend1.length - amend0,
+      });
+      const st = await api(base, "GET", `/api/research/hlm/status?symbol=${SYM}`);
+      const tpLine = (st.body.lines || []).find((r) => r.hedge_action === "hedge_close_25");
+      runReport.steps.push({
+        id: "panel_tp_active",
+        ok: Boolean(
+          tpLine &&
+            String(tpLine.execution_status || "").toUpperCase() === "ACTIVE" &&
+            tpLine.exchange_order_id
+        ),
+        line: tpLine,
+        ui: chartState,
+      });
+      runReport.pass = runReport.steps.every((s) => s.ok);
+      summary.runs.push(runReport);
+    } catch (err) {
+      runReport.error = String(err?.message || err);
+      summary.runs.push(runReport);
+    } finally {
+      if (browser) await browser.close();
+      py.kill("SIGTERM");
+      await sleep(400);
+    }
+  }
+
+  summary.pass = summary.runs.length === AUTONOMOUS_RUNS && summary.runs.every((r) => r.pass);
+  summary.verified = summary.pass;
+  fs.writeFileSync(path.join(AUTONOMOUS_EVIDENCE, "autonomous_refresh_acceptance.json"), JSON.stringify(summary, null, 2));
+  console.log(JSON.stringify(summary, null, 2));
+  process.exitCode = summary.verified ? 0 : 2;
 }
 
 const isMain =

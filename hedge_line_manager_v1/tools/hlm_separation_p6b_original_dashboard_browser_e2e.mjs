@@ -634,7 +634,15 @@ export async function runThroughRealHedgeOverlay(base, page, runIdx, runEvidence
     { timeout: 60000 }
   );
 
-  const startTrace = { click: null, dispatched: false, status: null, body: null };
+  const startTrace = {
+    click: null,
+    dispatched: false,
+    request_observed: false,
+    status: null,
+    body: null,
+    client_diag: null,
+    failure_class: null,
+  };
   startTrace.click = await page.evaluate(() => {
     const el = document.getElementById("hlmLiveStartBtn");
     const r = el.getBoundingClientRect();
@@ -649,16 +657,48 @@ export async function runThroughRealHedgeOverlay(base, page, runIdx, runEvidence
     };
   });
 
+  const onStartRequest = (req) => {
+    if (req.url().includes("/hlm/live/start") && req.method() === "POST") {
+      startTrace.request_observed = true;
+      startTrace.request_url = req.url();
+    }
+  };
+  page.on("request", onStartRequest);
   const startResponseWait = page.waitForResponse(
     (r) => r.url().includes("/hlm/live/start") && r.request().method() === "POST",
     { timeout: 90000 }
   );
   await page.locator("#hlmLiveStartBtn").scrollIntoViewIfNeeded();
   await page.locator("#hlmLiveStartBtn").click();
-  const startResponse = await startResponseWait;
+  let startResponse;
+  try {
+    startResponse = await startResponseWait;
+  } catch (startWaitErr) {
+    startTrace.client_diag = await page.evaluate(() => window.__HLM_START_DIAG || []);
+    startTrace.dispatched = startTrace.request_observed;
+    if (!startTrace.request_observed) {
+      const declined = (startTrace.client_diag || []).some((r) => String(r.phase || "").includes("rejected"));
+      startTrace.failure_class = declined ? "A_confirm_declined_no_request" : "A_never_dispatched";
+    } else {
+      startTrace.failure_class = "C_request_unresolved_or_D_runner_miss";
+    }
+    page.off("request", onStartRequest);
+    throw new Error(
+      "live_start_wait_failed:" +
+        JSON.stringify({ failure_class: startTrace.failure_class, start_trace: startTrace, err: String(startWaitErr) })
+    );
+  } finally {
+    page.off("request", onStartRequest);
+  }
   startTrace.dispatched = true;
   startTrace.status = startResponse.status();
   startTrace.body = await startResponse.json().catch(() => ({}));
+  startTrace.client_diag = await page.evaluate(() => window.__HLM_START_DIAG || []);
+  const exchangeOkBody =
+    startTrace.body?.exchange_success === true ||
+    (startTrace.body?.ok === true &&
+      (startTrace.body?.real_session_active === true || startTrace.body?.pending_entry_session_active === true));
+  startTrace.failure_class = exchangeOkBody ? null : "B_start_rejected";
   report.lifecycle.start_trace = startTrace;
   report.lifecycle.start_via = "ui_click";
 

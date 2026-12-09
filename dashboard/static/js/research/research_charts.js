@@ -12828,12 +12828,29 @@
     }
   }
 
+  function hlmOverlayDeliveryTrace(eventType, payload) {
+    try {
+      if (!window.HlmExecutionTrace || !window.HlmExecutionTrace.isActive || !window.HlmExecutionTrace.isActive()) {
+        return;
+      }
+      window.HlmExecutionTrace.emit("hlm_overlay", eventType, payload || {});
+    } catch (e) {
+      /* passive */
+    }
+  }
+
   async function loadOverlays(paneId, meta) {
     meta = meta || {};
     const pane = state.panes[paneId];
     const sym = paneSymbol(pane);
     if (!sym) return;
     const fetchGen = hlmOverlayFetchGeneration(sym);
+    hlmOverlayDeliveryTrace("hlm_overlay_refresh_dispatched", {
+      symbol: sym,
+      pane_id: paneId,
+      fetch_generation: fetchGen,
+      source_action: meta.sourceAction || "overlays",
+    });
     const body = await getJson(
       "/api/research/overlays?symbol=" + encodeURIComponent(sym) +
       "&timeframe=" + encodeURIComponent(pane.tf),
@@ -12844,6 +12861,11 @@
       }, meta)
     );
     if (meta.symbolClearGen != null && meta.symbolClearGen !== symbolClearGeneration(sym)) {
+      hlmOverlayDeliveryTrace("hlm_overlay_refresh_failed", {
+        symbol: sym,
+        reason: "stale_symbol_clear_generation",
+        response_applied: false,
+      });
       return;
     }
     let nextOverlays = body.overlays || [];
@@ -12860,6 +12882,13 @@
       );
     }
     if (fetchGen !== hlmOverlayFetchGeneration(sym)) {
+      hlmOverlayDeliveryTrace("hlm_overlay_refresh_failed", {
+        symbol: sym,
+        reason: "stale_fetch_generation",
+        expected_generation: fetchGen,
+        current_generation: hlmOverlayFetchGeneration(sym),
+        response_applied: false,
+      });
       return;
     }
     nextOverlays = mergeHlmEntryOverlayExclusivity(
@@ -12869,6 +12898,19 @@
     );
     nextOverlays = mergeHlmHedgeOverlayExclusivity(nextOverlays, sym);
     syncOverlays(pane, nextOverlays);
+    const hlmKinds = {};
+    (nextOverlays || []).forEach(function (ov) {
+      const m = (ov && ov.metadata) || {};
+      const k = m.hlm_exit_kind || m.hedge_action || ov.id || "other";
+      hlmKinds[k] = (hlmKinds[k] || 0) + 1;
+    });
+    hlmOverlayDeliveryTrace("hlm_overlay_refresh_completed", {
+      symbol: sym,
+      pane_id: paneId,
+      overlay_count: (nextOverlays || []).length,
+      hlm_exit_kinds: hlmKinds,
+      sent_to_iframe: true,
+    });
     if (
       exactOriginEnabledForPane(pane) &&
       window.PD1ExactOriginResearch &&
