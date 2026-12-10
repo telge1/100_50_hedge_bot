@@ -258,9 +258,38 @@ class HlmLiveRealSession:
                         execution_stage="session_dedup",
                         actual_exchange_writes=0,
                     )
+            adopt = _user_confirmed_adopt(body)
+            from .hlm_live_real_clean_start_v1 import prepare_automatic_clean_start_for_real_trade
+
+            clean = prepare_automatic_clean_start_for_real_trade(
+                prior,
+                self.preview,
+                symbol=self.symbol,
+                live_setup_id=self.live_setup_id,
+                long_qty=snap.long_qty,
+                short_qty=snap.short_qty,
+                open_orders=open_rows,
+                adopt_existing_long=adopt,
+                chart_session=(body or {}).get("chart_session"),
+            )
+            if clean.get("blocked") or not clean.get("ok", True):
+                payload = start_block_audit_payload(clean)
+                self._audit("start_blocked", **payload, clean_start=True)
+                return {**clean, "exchange_snapshot": snap.to_dict(), "actual_exchange_writes": 0}
+            if clean.get("applied") and clean.get("session"):
+                prior = dict(clean["session"])
+                self._order_map = dict(prior.get("order_map") or {})
+                save_real_session(prior, root=self.exec_root)
+                save_preview(self.preview, root=self.preview_root)
+                self._audit(
+                    "real_clean_start_applied",
+                    archive_path=clean.get("archive_path"),
+                    trade_generation=clean.get("trade_generation"),
+                    cleared_fields=clean.get("cleared_fields"),
+                    actual_exchange_writes=0,
+                )
             guard = write_guard_symbol(symbol=self.symbol, setup_id=self.base_setup_id, live_armed=True)
             self._audit("real_start_begin", guard=guard, drawing_id=body.get("drawing_id"))
-            adopt = _user_confirmed_adopt(body)
             if adopt:
                 if snap.long_qty <= 0:
                     return {"ok": False, "blocked": True, "reason": "adopt_no_long_on_exchange", "actual_exchange_writes": 0}

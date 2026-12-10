@@ -46,9 +46,21 @@
 
 - Unchanged — `dynamic_exits_armed` / `initial_phase_active` gates preserved.
 
-## 9. Tests
+## 9. Automatic clean execution state (new REAL trade)
 
-`research_charts/tests/test_hlm_real_order_identity_and_initial_tp_fix_v1.py` — **9 passed**
+- Module: `hlm_live_real_clean_start_v1.py` — runs inside `HlmLiveRealSession.execute_start` after entry dedup, before `real_start_begin`.
+- **Gate (read-only REST snapshot):** flat positions, no setup open orders, no `real_session_active` / pending entry / `pending_intent` pending / unknown terminal reconcile. Does **not** block flat-reconciled sessions with stale hedge metadata (clean start clears it).
+- **Archive:** `user_data/hlm_real_trade_archive_v1/{symbol}_{live_setup_id}_tg{N}_{stamp}.json` (session + preview excerpt; audit `real_trade_execution_archived`).
+- **Fresh active state:** clears `order_map`, `logical_order_identities`, snapshot, exit legs, coordinator hints, hedge lifecycle, manual overrides, etc.; **preserves** `trade_generation` / `entry_order_link_generation` / `terminal_*` archives.
+- **Chart preserved:** strips line exchange bindings + `confirmed_entry_fill_price`; `complete_pre_start_trade_lifecycle` + optional `chart_session` rebind — **not** SAFE RESET SETUP.
+- **Dedup:** `FLAT_RECONCILE_STATUS` allows START despite stale entry mapping (clean start wipes bindings).
+
+## 10. Tests
+
+| Suite | Result |
+|-------|--------|
+| `test_hlm_real_order_identity_and_initial_tp_fix_v1.py` | **9 passed** |
+| `test_hlm_real_clean_start_three_trades_v1.py` | **7 passed** (three-trade unique hedge links, archive, blockers, drawings preserved) |
 
 ## Remaining limitations
 

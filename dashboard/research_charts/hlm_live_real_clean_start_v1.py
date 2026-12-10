@@ -1,0 +1,377 @@
+"""Automatic clean execution state before each new REAL trade (not RESET SETUP)."""
+
+from __future__ import annotations
+
+import json
+import os
+from datetime import datetime, timezone
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
+from .hlm_live_flat_position_reconcile_v1 import FLAT_RECONCILE_STATUS, assess_flat_release_eligibility
+from .hlm_live_pending_entry_v1 import pending_entry_session_active
+
+
+def _utc_file_stamp() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def _archive_root() -> Path:
+    root = Path(__file__).resolve().parent / "user_data" / "hlm_real_trade_archive_v1"
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def _exchange_snapshot_dict(
+    *,
+    symbol: str,
+    long_qty: Decimal,
+    short_qty: Decimal,
+    open_orders: list[dict[str, Any]] | None,
+    setup_id: str,
+    session: dict[str, Any],
+) -> dict[str, Any]:
+    from .hlm_live_entry_dedup_v1 import matching_setup_open_orders
+
+    orders = list(open_orders or [])
+    entry_row = dict((session.get("order_map") or {}).get(LIVE_ENTRY_REF) or {})
+    matched = matching_setup_open_orders(orders, setup_id=setup_id, entry_row=entry_row)
+    return {
+        "ok": True,
+        "symbol": symbol.upper(),
+        "long_qty": float(long_qty),
+        "short_qty": float(short_qty),
+        "open_orders_total": len(orders),
+        "entry_open_matches": len(matched),
+        "setup_open_orders": len([o for o in orders if str(o.get("orderLinkId") or "").startswith("h:")]),
+        "positions_ok": True,
+        "open_orders_ok": True,
+        "order_writes_disabled": True,
+        "source": "real_start_preflight",
+    }
+
+
+def _pending_intent_unresolved(session: dict[str, Any]) -> bool:
+    pi = session.get("pending_intent")
+    if not isinstance(pi, dict):
+        return False
+    return str(pi.get("status") or "").lower() == "pending"
+
+
+def _prior_trade_lifecycle_unresolved(session: dict[str, Any]) -> str | None:
+    if session.get("real_session_active"):
+        return "real_session_active"
+    if pending_entry_session_active(session):
+        return "pending_entry_session_active"
+    if session.get("entry_submit_inflight") or session.get("entry_amend_inflight"):
+        return "entry_coordination_inflight"
+    if _pending_intent_unresolved(session):
+        return "pending_coordinator_intent_unresolved"
+    status = str(session.get("entry_submit_status") or "")
+    flat_reconciled = status == FLAT_RECONCILE_STATUS
+    if status == "UNKNOWN_RECONCILIATION_REQUIRED":
+        return "entry_unknown_reconciliation_required"
+    if session.get("entry_terminal_reconcile_required"):
+        return "entry_terminal_reconcile_required"
+    omap = session.get("order_map") or {}
+    if status == "ORDER_CONFIRMED" and (omap.get(LIVE_ENTRY_REF) or session.get("confirmed_position_snapshot")):
+        return "prior_trade_session_not_flat_reconciled"
+    if flat_reconciled:
+        return None
+    lc = dict(session.get("hedge_lifecycle_p1hfg") or {})
+    hs = str(lc.get("hedge_state") or "")
+    if hs in ("HEDGE_SUBMITTING", "HEDGE_PENDING_TRIGGER", "HEDGE_PARTIALLY_FILLED"):
+        return "hedge_lifecycle_inflight"
+    if hs == "HEDGE_REJECTED" and (omap or lc.get("hedge_order_id")):
+        return "hedge_rejected_await_operator_or_reconcile"
+    return None
+
+
+def assess_automatic_clean_start_before_real_trade(
+    session: dict[str, Any] | None,
+    *,
+    symbol: str,
+    live_setup_id: str,
+    long_qty: Decimal,
+    short_qty: Decimal,
+    open_orders: list[dict[str, Any]] | None,
+    adopt_existing_long: bool = False,
+) -> dict[str, Any]:
+    """Read-only gate: exchange + session must be safe for a new trade."""
+    sess = dict(session or {})
+    if adopt_existing_long:
+        if long_qty <= 0:
+            return {"ok": False, "blocked": True, "reason": "adopt_no_long_on_exchange"}
+        unresolved = _prior_trade_lifecycle_unresolved(sess)
+        if unresolved and unresolved != "prior_trade_session_not_flat_reconciled":
+            return {"ok": False, "blocked": True, "reason": unresolved, "stage": "clean_start_gate"}
+        return {"ok": True, "blocked": False, "skipped": "adopt_path"}
+
+    snap = _exchange_snapshot_dict(
+        symbol=symbol,
+        long_qty=long_qty,
+        short_qty=short_qty,
+        open_orders=open_orders,
+        setup_id=live_setup_id,
+        session=sess,
+    )
+    flat = assess_flat_release_eligibility(session=sess, exchange_snapshot=snap)
+    if not flat.get("ok"):
+        return {
+            "ok": False,
+            "blocked": True,
+            "reason": flat.get("reason") or "exchange_not_ready_for_new_trade",
+            "stage": "clean_start_gate",
+            "exchange_snapshot": snap,
+        }
+    unresolved = _prior_trade_lifecycle_unresolved(sess)
+    if unresolved:
+        return {
+            "ok": False,
+            "blocked": True,
+            "reason": unresolved,
+            "stage": "clean_start_gate",
+            "exchange_snapshot": snap,
+        }
+    return {"ok": True, "blocked": False, "exchange_snapshot": snap}
+
+
+def archive_trade_execution_state(
+    session: dict[str, Any],
+    *,
+    symbol: str,
+    live_setup_id: str,
+    preview: dict[str, Any] | None = None,
+) -> Path:
+    """Persist historical execution slice (analysis only — not active state)."""
+    sym = symbol.upper()
+    tg = int(session.get("trade_generation") or 0)
+    stamp = _utc_file_stamp()
+    fname = f"{sym}_{live_setup_id.replace('/', '_')}_tg{tg}_{stamp}.json"
+    path = _archive_root() / fname
+    payload = {
+        "archived_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "symbol": sym,
+        "live_setup_id": live_setup_id,
+        "trade_generation": tg,
+        "session": session,
+        "preview_excerpt": {
+            "revision": (preview or {}).get("revision"),
+            "trade_generation": (preview or {}).get("trade_generation"),
+            "strategy": dict((preview or {}).get("strategy") or {}),
+            "action_line_count": len((preview or {}).get("action_lines") or []),
+        },
+    }
+    path.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
+    try:
+        from .hlm_live_real_audit_v1 import append_audit_event
+
+        append_audit_event(
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            event_type="real_trade_execution_archived",
+            payload={"archive_path": str(path), "trade_generation": tg},
+        )
+    except Exception:
+        pass
+    return path
+
+
+def _empty_hedge_lifecycle() -> dict[str, Any]:
+    return {
+        "schema": "p1hfg_v1",
+        "hedge_state": None,
+        "tp_state": None,
+        "hedge_cum_filled_qty": "0",
+        "tp_submitted_qty": None,
+        "first_tp_done": False,
+        "close_rest_state": None,
+        "close_rest_done": False,
+        "rehedge_state": None,
+        "rehedge_qty_amend_state": None,
+        "rehedge_cycle_gen": 0,
+        "blockers": [],
+        "timing": {},
+    }
+
+
+def clear_active_trade_execution_state(session: dict[str, Any]) -> list[str]:
+    """Strip trade-specific active bindings; preserve archives and monotonic generations."""
+    cleared: list[str] = []
+    for key in (
+        "order_map",
+        "logical_order_identities",
+        "confirmed_position_snapshot",
+        "position_authority",
+        "exit_legs",
+        "hedge_submit_pending_identity",
+        "hlm_state_snapshot_meta",
+        "hlm_legacy_main_state_hint",
+        "accounting",
+        "worker_position_hint",
+        "worker_last_tick",
+        "combined_be",
+        "applied_exit_revision",
+        "manual_exit_overrides",
+        "manual_exit_override_meta",
+        "initial_long_tp_sync_meta",
+        "exchange_error",
+        "entry_coordination",
+    ):
+        if key in session:
+            session.pop(key, None)
+            cleared.append(key)
+    if session.get("pending_intent"):
+        pi = dict(session["pending_intent"])
+        if str(pi.get("status") or "") != "pending":
+            session.pop("pending_intent", None)
+            cleared.append("pending_intent")
+    session["order_map"] = {}
+    session["exit_legs"] = {}
+    session["dynamic_exits_armed"] = False
+    session["setup_completed"] = False
+    session["hedge_lifecycle_p1hfg"] = _empty_hedge_lifecycle()
+    session.pop("real_session_active", None)
+    session["real_session_active"] = False
+    session["pending_entry_session_active"] = False
+    if str(session.get("entry_submit_status") or "") != FLAT_RECONCILE_STATUS:
+        session["entry_submit_status"] = FLAT_RECONCILE_STATUS
+        session["entry_terminal_outcome"] = session.get("entry_terminal_outcome") or "position_flat_externally"
+    return cleared
+
+
+def refresh_preview_planned_state_from_chart(
+    chart_session: Any | None,
+    preview: dict[str, Any],
+    *,
+    symbol: str,
+    session_doc: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Preserve drawings; rebuild planned lines and operator fields from authoritative chart."""
+    from .hlm_hedge_schema_v1 import EXECUTION_STATUS_DRAFT
+    from .hlm_live_preview_sync_v1 import rebind_preview_action_lines_from_chart
+    from .hlm_live_real_start_state_v1 import (
+        complete_pre_start_trade_lifecycle,
+        normalize_pre_start_preview_before_rebind,
+    )
+
+    sym = symbol.upper()
+    if chart_session is not None:
+        normalize_pre_start_preview_before_rebind(chart_session, preview, symbol=sym)
+        rebind_preview_action_lines_from_chart(chart_session, preview, symbol=sym)
+    strat = dict(preview.get("strategy") or {})
+    for stale_key in (
+        "confirmed_entry_fill_price",
+        "limit_price_source",
+    ):
+        strat.pop(stale_key, None)
+    if strat.get("exit_phase") != "initial":
+        strat["exit_phase"] = "initial"
+    preview["strategy"] = strat
+    for line in preview.get("action_lines") or []:
+        if not isinstance(line, dict):
+            continue
+        line.pop("exchange_order_id", None)
+        line.pop("exchange_trigger_price", None)
+        line.pop("exchange_limit_price", None)
+        line.pop("hedge_fill_demoted", None)
+        line["exchange_status"] = EXECUTION_STATUS_DRAFT
+    preview["real_session_active"] = False
+    preview["pending_entry_session_active"] = False
+    preview.pop("pre_start_validation_hints", None)
+    complete_pre_start_trade_lifecycle(
+        preview,
+        session_doc,
+        symbol=sym,
+        session=chart_session,
+    )
+    return {"ok": True, "revision": preview.get("revision"), "trade_generation": preview.get("trade_generation")}
+
+
+def _align_trade_generation(session: dict[str, Any], preview: dict[str, Any]) -> None:
+    sess_tg = int(session.get("trade_generation") or 0)
+    prev_tg = int(preview.get("trade_generation") or 0)
+    aligned = max(sess_tg, prev_tg)
+    session["trade_generation"] = aligned
+    preview["trade_generation"] = aligned
+
+
+def session_has_stale_active_execution_bindings(session: dict[str, Any]) -> bool:
+    if session.get("order_map") or session.get("logical_order_identities") or session.get("confirmed_position_snapshot"):
+        return True
+    if session.get("exit_legs") or session.get("position_authority") or session.get("manual_exit_overrides"):
+        return True
+    lc = dict(session.get("hedge_lifecycle_p1hfg") or {})
+    if lc.get("hedge_state") or lc.get("hedge_order_id"):
+        return True
+    if session.get("dynamic_exits_armed") or session.get("setup_completed"):
+        return True
+    return False
+
+
+def prepare_automatic_clean_start_for_real_trade(
+    session: dict[str, Any],
+    preview: dict[str, Any],
+    *,
+    symbol: str,
+    live_setup_id: str,
+    long_qty: Decimal,
+    short_qty: Decimal,
+    open_orders: list[dict[str, Any]] | None,
+    adopt_existing_long: bool = False,
+    chart_session: Any | None = None,
+) -> dict[str, Any]:
+    """Archive prior trade slice, wipe active bindings, preserve chart-planned setup."""
+    gate = assess_automatic_clean_start_before_real_trade(
+        session,
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+        long_qty=long_qty,
+        short_qty=short_qty,
+        open_orders=open_orders,
+        adopt_existing_long=adopt_existing_long,
+    )
+    if gate.get("blocked") or not gate.get("ok"):
+        return {**gate, "stage": gate.get("stage") or "clean_start_gate"}
+    if gate.get("skipped"):
+        return {**gate, "applied": False}
+
+    sess = dict(session)
+    archive_path: str | None = None
+    tg = int(sess.get("trade_generation") or 0)
+    should_archive = tg >= 1 or session_has_stale_active_execution_bindings(sess)
+    if should_archive:
+        try:
+            archive_path = str(
+                archive_trade_execution_state(sess, symbol=symbol, live_setup_id=live_setup_id, preview=preview)
+            )
+        except Exception as exc:
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": "trade_archive_failed",
+                "detail": str(exc),
+                "stage": "clean_start_archive",
+            }
+
+    cleared = clear_active_trade_execution_state(sess)
+    preview_meta = refresh_preview_planned_state_from_chart(
+        chart_session,
+        preview,
+        symbol=symbol,
+        session_doc=sess,
+    )
+    _align_trade_generation(sess, preview)
+    return {
+        "ok": True,
+        "blocked": False,
+        "applied": True,
+        "archive_path": archive_path,
+        "cleared_fields": cleared,
+        "preview_refresh": preview_meta,
+        "session": sess,
+        "trade_generation": sess.get("trade_generation"),
+        "exchange_snapshot": gate.get("exchange_snapshot"),
+    }

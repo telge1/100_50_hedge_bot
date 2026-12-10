@@ -8,6 +8,8 @@ from typing import Any
 from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
 from .hlm_live_entry_submit_v1 import EntrySubmitStatus
 from .hlm_live_pending_entry_v1 import pending_entry_session_active
+
+_FLAT_RECONCILE_STATUS = "ENTRY_POSITION_FLAT_RECONCILED"
 from .hlm_order_ownership_v1 import filter_setup_orders, order_belongs_to_setup
 
 LOCAL_FAILED_STATUSES: frozenset[EntrySubmitStatus] = frozenset({"DEFINITIVELY_REJECTED"})
@@ -131,6 +133,14 @@ def assess_entry_start_dedup(
             **sym_block,
             "reason": "entry_submit_inflight",
             "execution_stage": "session_dedup",
+        }
+
+    if str(session.get("entry_submit_status") or "") == _FLAT_RECONCILE_STATUS:
+        row_flat = _entry_row(session)
+        return {
+            "blocked": False,
+            "prune_orphan_mapping": bool(row_flat),
+            "flat_reconciled_new_trade": True,
         }
 
     row = _entry_row(session)
