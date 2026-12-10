@@ -30,11 +30,11 @@ import {
   attachAutonomousNetworkListeners,
   dragPostsForKind,
   fetchInstrumentMeta,
+  capturePreStartPriceEvidence,
+  captureSubmitPricesDuringWorker,
   gateTri,
-  measurePriceIntegrity,
   mergeGateTri,
   physicalAmendGate,
-  readPreviewActionLines,
   readProductionBridgeState,
   readResourceSnapshot,
   resolveConsolidatedRuns,
@@ -53,7 +53,6 @@ const EVIDENCE =
 const RUNS_CFG = resolveConsolidatedRuns(process.env.HLM_PERSISTENT_SYNC_BUSY_RUNS);
 const RUNS = RUNS_CFG.runs;
 const basePort = Number(process.env.HLM_PERSISTENT_SYNC_BUSY_PORT || 3440);
-const HEDGE_FILL_QTY = "250";
 const PROD_BRIDGE = process.env.HLM_PRODUCTION_BRIDGE_INDEPENDENCE !== "0";
 const HARNESS_ISOLATED = process.env.HLM_FORBID_LIVE_EXCHANGE_WRITES !== "0";
 
@@ -166,53 +165,6 @@ async function waitReadyForStart(page) {
   );
 }
 
-async function waitForTpRhWorker(base) {
-  for (let i = 0; i < 48; i++) {
-    await api(base, "POST", "/api/research/e2e/worker-tick", {});
-    const snap = (await api(base, "GET", "/api/research/e2e/session-snapshot")).body;
-    const omap = snap.order_map || {};
-    const tp = Object.values(omap).find((r) => r?.hedge_action === "hedge_close_25" && r.order_id);
-    const rh = Object.values(omap).find((r) => r?.hedge_action === "re_hedge_50" && r.order_id);
-    if (tp && rh) return snap;
-    await sleep(450);
-  }
-  throw new Error("tp_rh_worker_timeout");
-}
-
-async function postStartHedgeReady(base, page, plannedQty) {
-  await api(base, "POST", "/api/research/e2e/ws-long-fill", { qty: plannedQty, price: INC.long_px });
-  for (let i = 0; i < 50; i++) {
-    await api(base, "POST", "/api/research/e2e/worker-tick", { hedge_dispatch_only: i < 6 });
-    await page.evaluate(
-      (sym) => {
-        if (window.HlmHedgeManager?.refreshRealState) void window.HlmHedgeManager.refreshRealState(sym);
-        if (typeof window.__researchApplyHlmHedgeBinding === "function") window.__researchApplyHlmHedgeBinding();
-      },
-      SYM
-    );
-    const snap = (await api(base, "GET", "/api/research/e2e/session-snapshot")).body;
-    const omap = snap.order_map || {};
-    const hedgeBound = Object.values(omap).some((v) => v && v.hedge_action === "hedge_open_50" && v.order_id);
-    const canon = snap.canonical_hedge_open_real_overlay;
-    if ((snap.lifecycle?.hedge_order_id || hedgeBound) && canon?.metadata?.hlm_exit_kind === "hedge_open_real") {
-      break;
-    }
-    await sleep(450);
-  }
-  await api(base, "POST", "/api/research/e2e/ws-hedge-fill", {
-    exec_qty: HEDGE_FILL_QTY,
-    exec_price: String(INC.hedges[0][1]),
-  });
-  await sleep(900);
-  const snap = await waitForTpRhWorker(base);
-  for (let i = 0; i < 4; i++) await api(base, "POST", "/api/research/e2e/worker-tick", {});
-  await refreshProductiveHlmUi(page, SYM);
-  const omap = snap.order_map || {};
-  const tp = Object.values(omap).find((r) => r?.hedge_action === "hedge_close_25" && r.order_id);
-  const rh = Object.values(omap).find((r) => r?.hedge_action === "re_hedge_50" && r.order_id);
-  return { snap, tpOid: tp.order_id, rhOid: rh.order_id };
-}
-
 async function integratedLifecycleRun(base, page, runIdx, netAudit) {
   const out = { run_idx: runIdx, setup: SETUP };
   const drawingPosts = [];
@@ -244,7 +196,13 @@ async function integratedLifecycleRun(base, page, runIdx, netAudit) {
   const prepSync = await waitSyncTerminal(page);
   await waitReadyForStart(page);
   out.prep_sync = prepSync;
-  out.preview_before_start = await readPreviewActionLines(page);
+  const placed = {
+    tp_px: INCIDENT_TP_DRAWING,
+    ho_px: INC.hedges[0][1],
+    rh_px: INC.hedges[2][1],
+  };
+  out.pre_start_price_evidence = await capturePreStartPriceEvidence(page, placed);
+  out.preview_before_start = out.pre_start_price_evidence.preview;
 
   const respWait = page.waitForResponse(
     (r) => r.url().includes("/hlm/live/start") && r.request().method() === "POST",
@@ -254,7 +212,14 @@ async function integratedLifecycleRun(base, page, runIdx, netAudit) {
   const startResp = await (await respWait).json().catch(() => ({}));
   out.start = startResp;
 
-  const post = await postStartHedgeReady(base, page, INC.long_qty);
+  const post = await captureSubmitPricesDuringWorker(
+    base,
+    page,
+    INC.long_qty,
+    instrument,
+    out.pre_start_price_evidence
+  );
+  await refreshProductiveHlmUi(page, SYM);
   await page.evaluate((sym) => window.HlmHedgeManager?.ensureRealPoll(sym), SYM);
 
   const pollSamples = [];
@@ -345,7 +310,10 @@ async function integratedLifecycleRun(base, page, runIdx, netAudit) {
     tpEv2.post_payload?.price ?? tpEv2.amend_rows?.slice(-1)[0]?.triggerPrice ?? tpEv2.drag?.to?.target
   );
 
-  const priceIntegrity = await measurePriceIntegrity(base, page, instrument);
+  const priceIntegrity = {
+    records: post.records,
+    gates: post.gates,
+  };
 
   const audit = await page.evaluate(() => window.__HLM_E2E_NET_AUDIT || []);
   out.sync_post_count = syncPosts(audit).length;
@@ -354,6 +322,7 @@ async function integratedLifecycleRun(base, page, runIdx, netAudit) {
   out.overlay_request_count = overlayRequests.length;
   out.drawing_posts_exit = allDragPosts.length;
   out.price_integrity = priceIntegrity.records;
+  out.price_captures = post.price_captures;
 
   const gatesA = {
     PRODUCTION_BRIDGE_LIFECYCLE_PASS: gateTri(
@@ -440,10 +409,12 @@ async function integratedLifecycleRun(base, page, runIdx, netAudit) {
     LATEST_REQUEST_GENERATION_PASS: gateTri(out.sync_post_count < 12, {
       sync_post_count: out.sync_post_count,
     }),
-    NO_STALE_VALIDATION_OVERWRITE_PASS: gateTri(
-      missingQtySync.startBlocked === true && prepSync.ok === true,
-      { missing_qty: out.missing_qty, prep_sync: prepSync }
-    ),
+    NO_STALE_VALIDATION_OVERWRITE_PASS: gateTri(null, {
+      reason: "stale_generation_overwrite_requires_dedicated_trace_not_start_block_alone",
+      missing_qty_start_blocked: out.missing_qty.startBlocked === true,
+      prep_sync_ok: prepSync.ok === true,
+      instrumentation: "none_in_consolidated_harness",
+    }),
     PERSISTENT_SYNC_BUSY_ROOT_CAUSE_PASS: gateTri(
       afterDrag.busy !== true && pollSamples.every((s) => !s.busy),
       { after_drag: afterDrag, poll_samples: pollSamples }
@@ -453,6 +424,9 @@ async function integratedLifecycleRun(base, page, runIdx, netAudit) {
   out.gates_A = gatesA;
   out.gates_D = priceIntegrity.gates;
   out.gates_BCE = gatesBCE;
+  const staleValOk =
+    gatesBCE.NO_STALE_VALIDATION_OVERWRITE_PASS.status === "PASS" ||
+    gatesBCE.NO_STALE_VALIDATION_OVERWRITE_PASS.status === "NOT_TESTED";
   out.pass =
     gatesA.AUTONOMOUS_REAL_REFRESH_AREA_PASS.pass === true &&
     gatesBCE.SYNC_FAILURE_RECOVERY_PASS.pass === true &&
@@ -466,6 +440,7 @@ async function integratedLifecycleRun(base, page, runIdx, netAudit) {
     gatesBCE.ZERO_REAL_EXCHANGE_WRITES_PASS.pass === true &&
     gatesBCE.REAL_START_INDEPENDENCE_PASS.pass === true &&
     gatesBCE.PERSISTENT_SYNC_BUSY_ROOT_CAUSE_PASS.pass === true &&
+    staleValOk &&
     priceIntegrity.gates.DRAWING_SUBMIT_PRICE_INTEGRITY_PASS.pass === true;
 
   out.gates = flattenGatePassMap({ ...gatesBCE, ...gatesA, ...priceIntegrity.gates });

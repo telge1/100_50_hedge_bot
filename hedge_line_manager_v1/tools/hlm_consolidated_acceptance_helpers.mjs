@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import { execSync } from "node:child_process";
 import {
+  INC,
   SYM,
   amendLogLen,
   api,
@@ -182,7 +183,7 @@ export async function readPreviewActionLines(page) {
   });
 }
 
-function tpFromExchangeInspect(ex) {
+export function tpFromExchangeInspect(ex) {
   const posts = ex.trading_stop_posts || [];
   const last = posts[posts.length - 1];
   if (last?.takeProfit != null) return String(last.takeProfit);
@@ -194,117 +195,170 @@ function tpFromExchangeInspect(ex) {
   return String(tp.submitted_take_profit ?? tp.triggerPrice ?? tp.takeProfit ?? "");
 }
 
-function conditionalByOrderId(ex, orderId) {
+export function conditionalByOrderId(ex, orderId) {
   const rows = ex.conditional_tail || ex.conditional || [];
   return rows.find((r) => String(r.orderId) === String(orderId)) || null;
 }
 
-function outboundCreateForOrder(ex, orderId) {
+export function outboundCreateForOrder(ex, orderRow) {
+  if (!orderRow) return null;
   const posts = ex.order_create_posts || [];
-  const hit = posts.find(
-    (p) =>
-      String(p.orderId) === String(orderId) ||
-      String(p.result?.orderId) === String(orderId) ||
-      String(p.triggerPrice || "") !== ""
+  const oid = orderRow.order_id;
+  const link = orderRow.order_link_id;
+  return (
+    posts.find((p) => link && String(p.orderLinkId) === String(link)) ||
+    posts.find((p) => oid && String(p.orderId) === String(oid)) ||
+    posts.find((p) => oid && String(p.result?.orderId) === String(oid)) ||
+    null
   );
-  if (hit) return hit;
-  return null;
 }
 
-export async function measurePriceIntegrity(base, page, tickMeta) {
-  const tick = tickMeta.tick_size;
-  const snap = (await api(base, "GET", "/api/research/e2e/session-snapshot")).body;
-  const omap = snap.order_map || {};
-  const ex = (await api(base, "GET", "/api/research/e2e/exchange-inspect")).body;
+export function proveStalePreviewBeforeSubmit(preStart, tick) {
+  const previewTp = preStart?.preview_tp || {};
+  const auth =
+    preStart?.authoritative_chart_tp ??
+    preStart?.placed_tp_px ??
+    null;
+  const previewEx = previewTp.trigger_price_exchange ?? null;
+  const previewRaw = previewTp.trigger_price_raw ?? null;
+  const authNum = auth != null ? Number(auth) : null;
+  const previewDiffersFromChart =
+    authNum != null &&
+    previewEx != null &&
+    !pricesEqualTick(previewEx, authNum, tick);
+  const rawDiffersFromExchange =
+    previewRaw != null &&
+    previewEx != null &&
+    !pricesEqualTick(previewRaw, previewEx, tick);
+  const historicalStaleMarker =
+    authNum != null &&
+    previewEx != null &&
+    normPrice5(previewEx) === normPrice5(STALE_PREVIEW_TP) &&
+    !pricesEqualTick(previewEx, authNum, tick);
+  const proven = previewDiffersFromChart || rawDiffersFromExchange || historicalStaleMarker;
+  return {
+    proven,
+    preview_differs_from_chart: previewDiffersFromChart,
+    raw_differs_from_exchange: rawDiffersFromExchange,
+    historical_stale_marker_match: historicalStaleMarker,
+    authoritative_chart_tp: authNum,
+    preview_price_exchange: previewEx,
+    preview_price_raw: previewRaw,
+    incident_marker: STALE_PREVIEW_TP,
+    mechanism:
+      "same_as_hlm_drawing_submit_price_integrity_browser_e2e: INCIDENT_TP drawing vs preview trigger_price_exchange divergence before START",
+  };
+}
+
+export async function capturePreStartPriceEvidence(page, placed) {
   const preview = await readPreviewActionLines(page);
-
-  const tpRow = Object.values(omap).find((r) => r?.hedge_action === "hedge_close_25" && r.order_id);
-  const hoRow = Object.values(omap).find((r) => r?.hedge_action === "hedge_open_50" && r.order_id);
-  const rhRow = Object.values(omap).find((r) => r?.hedge_action === "re_hedge_50" && r.order_id);
-
   const chartTp = await readChartExitDrawingPrice(page, "hedge_close_25_real");
   const chartHo = await readChartExitDrawingPrice(page, "hedge_open_real");
   const chartRh = await readChartExitDrawingPrice(page, "re_hedge_real");
+  return {
+    captured_at_ms: Date.now(),
+    authoritative_chart_tp: chartTp ?? placed.tp_px,
+    authoritative_chart_ho: chartHo ?? placed.ho_px,
+    authoritative_chart_rh: chartRh ?? placed.rh_px,
+    placed_tp_px: placed.tp_px,
+    placed_ho_px: placed.ho_px,
+    placed_rh_px: placed.rh_px,
+    preview,
+    preview_tp: preview.hedge_close_25 ?? null,
+    preview_ho: preview.hedge_open_50 ?? null,
+    preview_rh: preview.re_hedge_50 ?? null,
+  };
+}
 
-  const submittedTp = tpFromExchangeInspect(ex);
-  const condHo = hoRow ? conditionalByOrderId(ex, hoRow.order_id) : null;
-  const condRh = rhRow ? conditionalByOrderId(ex, rhRow.order_id) : null;
-  const submittedHo = condHo?.triggerPrice != null ? String(condHo.triggerPrice) : null;
-  const submittedRh = condRh?.triggerPrice != null ? String(condRh.triggerPrice) : null;
+function submittedHedgeOpenPrice(ex, hoRow) {
+  const cond = hoRow ? conditionalByOrderId(ex, hoRow.order_id) : null;
+  if (cond?.triggerPrice != null) return String(cond.triggerPrice);
+  const create = hoRow ? outboundCreateForOrder(ex, hoRow) : null;
+  if (create?.triggerPrice != null) return String(create.triggerPrice);
+  if (hoRow?.confirmed_trigger_price != null) return String(hoRow.confirmed_trigger_price);
+  return null;
+}
 
-  const expectedTp = roundPriceToTick(chartTp, tick);
-  const expectedHo = roundPriceToTick(chartHo, tick);
-  const expectedRh = roundPriceToTick(chartRh, tick);
+function submittedRehedgePrice(ex, rhRow) {
+  const cond = rhRow ? conditionalByOrderId(ex, rhRow.order_id) : null;
+  if (cond?.triggerPrice != null) return String(cond.triggerPrice);
+  const create = rhRow ? outboundCreateForOrder(ex, rhRow) : null;
+  if (create?.triggerPrice != null) return String(create.triggerPrice);
+  if (rhRow?.confirmed_trigger_price != null) return String(rhRow.confirmed_trigger_price);
+  return null;
+}
 
-  const tradingStopLast = (ex.trading_stop_posts || []).slice(-1)[0] || null;
+export function buildPriceIntegrityGatesFromCaptures(captures, instrument, preStart, staleProbe) {
+  const tick = instrument.tick_size;
+  const ho = captures.hedge_open_initial || {};
+  const tp = captures.partial_tp_initial || {};
+  const rh = captures.re_hedge_initial || {};
 
   const records = {
-    instrument: tickMeta,
-    partial_tp: {
-      chart_drawing_price: chartTp,
-      preview_price_exchange: preview.hedge_close_25?.trigger_price_exchange ?? null,
-      expected_tick_normalized: expectedTp,
-      submitted_exchange_price: submittedTp,
-      trading_stop_post: tradingStopLast,
-      order_map: tpRow || null,
-      stale_preview_marker: STALE_PREVIEW_TP,
-    },
-    hedge_open: {
-      chart_drawing_price: chartHo,
-      preview_price_exchange: preview.hedge_open_50?.trigger_price_exchange ?? null,
-      expected_tick_normalized: expectedHo,
-      submitted_exchange_price: submittedHo,
-      outbound_create: hoRow ? outboundCreateForOrder(ex, hoRow.order_id) : null,
-      conditional_row: condHo,
-      order_map: hoRow || null,
-    },
-    re_hedge: {
-      chart_drawing_price: chartRh,
-      preview_price_exchange: preview.re_hedge_50?.trigger_price_exchange ?? null,
-      expected_tick_normalized: expectedRh,
-      submitted_exchange_price: submittedRh,
-      outbound_create: rhRow ? outboundCreateForOrder(ex, rhRow.order_id) : null,
-      conditional_row: condRh,
-      order_map: rhRow || null,
-    },
+    instrument,
+    pre_start: { ...preStart, stale_preview_probe: staleProbe },
+    hedge_open: ho,
+    partial_tp: tp,
+    re_hedge: rh,
+    post_amend_note: captures.post_amend_note || "post-drag prices recorded only in drag_evidence; not used for initial submit gates",
   };
 
   const gates = {
     HEDGE_OPEN_SUBMIT_PRICE_PASS: gateTri(
-      chartHo != null && submittedHo != null && pricesEqualTick(submittedHo, chartHo, tick),
-      records.hedge_open
+      ho.chart_drawing_price != null &&
+        ho.submitted_exchange_price != null &&
+        pricesEqualTick(ho.submitted_exchange_price, ho.chart_drawing_price, tick),
+      ho
     ),
     PARTIAL_TP_SUBMIT_PRICE_PASS: gateTri(
-      chartTp != null && submittedTp != null && pricesEqualTick(submittedTp, chartTp, tick),
-      records.partial_tp
+      tp.chart_drawing_price != null &&
+        tp.submitted_exchange_price != null &&
+        pricesEqualTick(tp.submitted_exchange_price, tp.chart_drawing_price, tick),
+      tp
     ),
     REHEDGE_SUBMIT_PRICE_PASS: gateTri(
-      chartRh != null && submittedRh != null && pricesEqualTick(submittedRh, chartRh, tick),
-      records.re_hedge
+      rh.chart_drawing_price != null &&
+        rh.submitted_exchange_price != null &&
+        pricesEqualTick(rh.submitted_exchange_price, rh.chart_drawing_price, tick),
+      rh
     ),
     EXCHANGE_TICK_NORMALIZATION_PASS: gateTri(
-      [records.partial_tp, records.hedge_open, records.re_hedge].every(
+      [ho, tp, rh].every(
         (r) =>
           r.chart_drawing_price != null &&
           r.submitted_exchange_price != null &&
+          r.expected_tick_normalized != null &&
           pricesEqualTick(r.submitted_exchange_price, r.expected_tick_normalized, tick)
       ),
       { tick_size: tick }
     ),
-    STALE_PREVIEW_PROTECTION_PASS: gateTri(
-      submittedTp != null &&
-        normPrice5(submittedTp) !== normPrice5(STALE_PREVIEW_TP) &&
-        chartTp != null &&
-        pricesEqualTick(submittedTp, chartTp, tick),
-      {
-        submitted_tp: submittedTp,
-        stale_marker: STALE_PREVIEW_TP,
-        chart_tp: chartTp,
+    STALE_PREVIEW_PROTECTION_PASS: (() => {
+      if (!staleProbe?.proven) {
+        return gateTri(null, {
+          reason: "stale_preview_not_proven_before_submit",
+          stale_probe: staleProbe,
+          note: "BLOCKED until preview and authoritative chart genuinely differ pre-submit (price-integrity scenario)",
+        });
       }
-    ),
+      const auth = tp.chart_drawing_price;
+      const prev = tp.preview_price_exchange;
+      const sub = tp.submitted_exchange_price;
+      const pass =
+        sub != null &&
+        auth != null &&
+        prev != null &&
+        pricesEqualTick(sub, auth, tick) &&
+        !pricesEqualTick(sub, prev, tick);
+      return gateTri(pass, {
+        stale_probe: staleProbe,
+        submitted: sub,
+        authoritative_chart: auth,
+        stale_preview_exchange: prev,
+      });
+    })(),
     REHEDGE_ACTUAL_ORDER_SUBMITTED_PASS: gateTri(
-      !!(rhRow && rhRow.order_id && submittedRh != null),
-      records.re_hedge
+      !!(rh.order_id && rh.submitted_exchange_price != null),
+      rh
     ),
   };
 
@@ -318,6 +372,146 @@ export async function measurePriceIntegrity(base, page, tickMeta) {
   ]);
 
   return { records, gates };
+}
+
+export async function captureSubmitPricesDuringWorker(base, page, plannedQty, instrument, preStart) {
+  const tick = instrument.tick_size;
+  const staleProbe = proveStalePreviewBeforeSubmit(preStart, tick);
+  const captures = { post_amend_note: "initial submit snapshots only" };
+  let tradingStopBaseline = 0;
+
+  await api(base, "POST", "/api/research/e2e/ws-long-fill", { qty: plannedQty, price: INC.long_px });
+  for (let i = 0; i < 50; i++) {
+    await api(base, "POST", "/api/research/e2e/worker-tick", { hedge_dispatch_only: i < 6 });
+    await page.evaluate(
+      (sym) => {
+        if (window.HlmHedgeManager?.refreshRealState) void window.HlmHedgeManager.refreshRealState(sym);
+        if (typeof window.__researchApplyHlmHedgeBinding === "function") window.__researchApplyHlmHedgeBinding();
+      },
+      SYM
+    );
+    const ex = (await api(base, "GET", "/api/research/e2e/exchange-inspect")).body;
+    const snap = (await api(base, "GET", "/api/research/e2e/session-snapshot")).body;
+    const omap = snap.order_map || {};
+    const hoRow = Object.values(omap).find((r) => r?.hedge_action === "hedge_open_50" && r.order_id);
+    if (!captures.hedge_open_initial && hoRow) {
+      const chartHo = preStart.authoritative_chart_ho;
+      const submitted = submittedHedgeOpenPrice(ex, hoRow);
+      captures.hedge_open_initial = {
+        captured_at_ms: Date.now(),
+        stage: "hedge_open_initial_submit",
+        chart_drawing_price: chartHo,
+        preview_price_exchange: preStart.preview_ho?.trigger_price_exchange ?? null,
+        expected_tick_normalized: roundPriceToTick(chartHo, tick),
+        submitted_exchange_price: submitted,
+        outbound_create: outboundCreateForOrder(ex, hoRow),
+        conditional_row: conditionalByOrderId(ex, hoRow.order_id),
+        order_id: hoRow.order_id,
+        order_map: hoRow,
+      };
+    }
+    const hedgeBound = Object.values(omap).some((v) => v && v.hedge_action === "hedge_open_50" && v.order_id);
+    const canon = snap.canonical_hedge_open_real_overlay;
+    if ((snap.lifecycle?.hedge_order_id || hedgeBound) && canon?.metadata?.hlm_exit_kind === "hedge_open_real") {
+      break;
+    }
+    await sleep(450);
+  }
+
+  const ex0 = (await api(base, "GET", "/api/research/e2e/exchange-inspect")).body;
+  tradingStopBaseline = (ex0.trading_stop_posts || []).length;
+
+  await api(base, "POST", "/api/research/e2e/ws-hedge-fill", {
+    exec_qty: "250",
+    exec_price: String(preStart.placed_ho_px),
+  });
+  await sleep(900);
+
+  let snap = null;
+  let tpOid = null;
+  let rhOid = null;
+  for (let i = 0; i < 48; i++) {
+    await api(base, "POST", "/api/research/e2e/worker-tick", {});
+    const ex = (await api(base, "GET", "/api/research/e2e/exchange-inspect")).body;
+    snap = (await api(base, "GET", "/api/research/e2e/session-snapshot")).body;
+    const omap = snap.order_map || {};
+    const hoRow = Object.values(omap).find((r) => r?.hedge_action === "hedge_open_50" && r.order_id);
+    const tpRow = Object.values(omap).find((r) => r?.hedge_action === "hedge_close_25" && r.order_id);
+    const rhRow = Object.values(omap).find((r) => r?.hedge_action === "re_hedge_50" && r.order_id);
+
+    if (!captures.hedge_open_initial && hoRow) {
+      const chartHo = preStart.authoritative_chart_ho;
+      const submitted = submittedHedgeOpenPrice(ex, hoRow);
+      captures.hedge_open_initial = {
+        captured_at_ms: Date.now(),
+        stage: "hedge_open_initial_submit",
+        chart_drawing_price: chartHo,
+        preview_price_exchange: preStart.preview_ho?.trigger_price_exchange ?? null,
+        expected_tick_normalized: roundPriceToTick(chartHo, tick),
+        submitted_exchange_price: submitted,
+        outbound_create: outboundCreateForOrder(ex, hoRow),
+        conditional_row: conditionalByOrderId(ex, hoRow.order_id),
+        order_id: hoRow.order_id,
+        order_map: hoRow,
+      };
+    }
+
+    const tps = ex.trading_stop_posts || [];
+    if (!captures.partial_tp_initial && tps.length > tradingStopBaseline) {
+      const post = tps[tps.length - 1];
+      const chartTp = preStart.authoritative_chart_tp;
+      captures.partial_tp_initial = {
+        captured_at_ms: Date.now(),
+        stage: "partial_tp_initial_submit",
+        chart_drawing_price: chartTp,
+        preview_price_exchange: preStart.preview_tp?.trigger_price_exchange ?? null,
+        preview_price_raw: preStart.preview_tp?.trigger_price_raw ?? null,
+        expected_tick_normalized: roundPriceToTick(chartTp, tick),
+        submitted_exchange_price: post?.takeProfit != null ? String(post.takeProfit) : null,
+        trading_stop_post: post,
+        order_id: tpRow?.order_id ?? null,
+        order_map: tpRow || null,
+      };
+    }
+
+    if (!captures.re_hedge_initial && rhRow) {
+      const chartRh = preStart.authoritative_chart_rh;
+      const submitted = submittedRehedgePrice(ex, rhRow);
+      captures.re_hedge_initial = {
+        captured_at_ms: Date.now(),
+        stage: "re_hedge_initial_submit",
+        chart_drawing_price: chartRh,
+        preview_price_exchange: preStart.preview_rh?.trigger_price_exchange ?? null,
+        expected_tick_normalized: roundPriceToTick(chartRh, tick),
+        submitted_exchange_price: submitted,
+        outbound_create: outboundCreateForOrder(ex, rhRow),
+        conditional_row: conditionalByOrderId(ex, rhRow.order_id),
+        order_id: rhRow.order_id,
+        order_map: rhRow,
+      };
+    }
+
+    if (tpRow && rhRow && captures.partial_tp_initial && captures.re_hedge_initial) {
+      tpOid = tpRow.order_id;
+      rhOid = rhRow.order_id;
+      break;
+    }
+    await sleep(450);
+  }
+  if (!snap || !tpOid || !rhOid) throw new Error("tp_rh_worker_timeout");
+
+  for (let i = 0; i < 4; i++) await api(base, "POST", "/api/research/e2e/worker-tick", {});
+
+  const built = buildPriceIntegrityGatesFromCaptures(captures, instrument, preStart, staleProbe);
+  return { snap, tpOid, rhOid, price_captures: captures, ...built };
+}
+
+// Legacy end-of-run measurement (do not use for consolidated acceptance gates).
+export async function measurePriceIntegrity() {
+  return {
+    records: { deprecated: true },
+    gates: { DRAWING_SUBMIT_PRICE_INTEGRITY_PASS: gateTri(null, { reason: "use_staged_captures" }) },
+  };
 }
 
 export async function waitTpOrderOverlayConvergence(base, tpOid, amend0, expectedPrice, timeoutMs = 20000) {
@@ -411,6 +605,15 @@ export function attachAutonomousNetworkListeners(page, audit) {
   });
 }
 
+export function parseCgroupMemoryEvents(text) {
+  const out = {};
+  for (const line of String(text || "").split("\n")) {
+    const parts = line.trim().split(/\s+/);
+    if (parts.length >= 2) out[parts[0]] = Number(parts[1]);
+  }
+  return out;
+}
+
 export function readResourceSnapshot(startMs, browserSessions) {
   const snap = {
     wall_duration_sec: Math.round((Date.now() - startMs) / 1000),
@@ -432,11 +635,28 @@ export function readResourceSnapshot(startMs, browserSessions) {
       const peak = fs.readFileSync(`${dir}/memory.peak`, "utf8").trim();
       const max = fs.readFileSync(`${dir}/memory.max`, "utf8").trim();
       const cur = fs.readFileSync(`${dir}/memory.current`, "utf8").trim();
+      let memoryHigh = null;
+      let memoryEvents = null;
+      let memoryEventsParsed = null;
+      try {
+        memoryHigh = fs.readFileSync(`${dir}/memory.high`, "utf8").trim();
+      } catch (e) {
+        memoryHigh = null;
+      }
+      try {
+        memoryEvents = fs.readFileSync(`${dir}/memory.events`, "utf8").trim();
+        memoryEventsParsed = parseCgroupMemoryEvents(memoryEvents);
+      } catch (e) {
+        memoryEvents = null;
+      }
       snap.cgroup = {
         path: dir,
         memory_peak_bytes: peak,
         memory_max_bytes: max,
+        memory_high_bytes: memoryHigh,
         memory_current_bytes: cur,
+        memory_events: memoryEvents,
+        memory_events_parsed: memoryEventsParsed,
       };
     }
   } catch (e) {
