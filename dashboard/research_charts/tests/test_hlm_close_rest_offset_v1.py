@@ -39,13 +39,29 @@ def _hedge_fill_lc(**extra):
         "first_tp_done": True,
         "tp_ack": True,
         "tp_state": TP_ACTIVE,
+        "hedge_state": "HEDGE_FILLED",
         "hedge_order_id": "hedge-oid-1",
         "confirmed_hedge_entry_price": "0.04370",
         "confirmed_hedge_entry_order_id": "hedge-oid-1",
         "confirmed_hedge_entry_price_source": "rest_execution_vwap",
+        "confirmed_hedge_entry_final": True,
+        "confirmed_hedge_entry_trade_generation": 1,
+        "confirmed_hedge_entry_live_setup_id": "hlm-doge-live",
     }
     base.update(extra)
     return base
+
+
+def _close_rest_session_doc(**lc_extra) -> dict:
+    return {
+        "symbol": "DOGEUSDT",
+        "live_setup_id": "hlm-doge-live",
+        "trade_generation": 1,
+        "hedge_close_25_fill_confirmed": True,
+        "real_session_active": True,
+        "open_orders_snapshot_ok": True,
+        "hedge_lifecycle_p1hfg": _hedge_fill_lc(**lc_extra),
+    }
 
 
 @pytest.mark.parametrize(
@@ -173,12 +189,7 @@ def test_create_uses_preview_offset_above(monkeypatch):
 
     entry = Decimal("0.04370")
     preview = {"strategy": {"close_rest_offset_pct": "0.2", "close_rest_offset_pct_semantics": CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2}}
-    doc = {
-        "hedge_close_25_fill_confirmed": True,
-        "real_session_active": True,
-        "open_orders_snapshot_ok": True,
-        "hedge_lifecycle_p1hfg": _hedge_fill_lc(),
-    }
+    doc = _close_rest_session_doc()
     acc = SimpleNamespace(long_qty=Decimal("400"), short_qty=Decimal("100"), short_avg=entry)
     captured: list[str] = []
 
@@ -210,16 +221,10 @@ def test_manual_amend_not_overwritten_by_offset(monkeypatch):
     from research_charts.hlm_live_close_rest_execution_v1 import process_automatic_close_rest_v1
 
     manual_trig = "0.04450"
-    doc = {
-        "hedge_close_25_fill_confirmed": True,
-        "real_session_active": True,
-        "open_orders_snapshot_ok": True,
-        "hedge_lifecycle_p1hfg": {
-            **_hedge_fill_lc(),
-            "close_rest_manual_trigger": True,
-            "close_rest_submitted_trigger": manual_trig,
-        },
-    }
+    doc = _close_rest_session_doc(
+        close_rest_manual_trigger=True,
+        close_rest_submitted_trigger=manual_trig,
+    )
     preview = {
         "strategy": {"close_rest_offset_pct": "0.3", "close_rest_offset_pct_semantics": CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2},
         "action_lines": [{"hedge_action": "hedge_open_50", "trigger_price_exchange": "0.04370"}],

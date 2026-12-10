@@ -93,6 +93,9 @@ def _session() -> dict:
             "confirmed_hedge_entry_price": "0.05567",
             "confirmed_hedge_entry_order_id": "hedge-oid-1",
             "confirmed_hedge_entry_price_source": "rest_execution_vwap",
+            "confirmed_hedge_entry_final": True,
+            "confirmed_hedge_entry_trade_generation": 1,
+            "confirmed_hedge_entry_live_setup_id": "hlm-tp-fill-live",
         },
         "pending_intent": {"action_id": "pi-rh", "action": "RE_HEDGE_50", "status": "acked"},
     }

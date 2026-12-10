@@ -86,7 +86,11 @@ def test_partial_tp_fill_creates_one_close_rest(monkeypatch):
             "close_rest_offset_pct_semantics": "signed_v2",
         }
     }
+    live_sid = "hlm-dogeusdt-x-live"
     doc = {
+        "symbol": "DOGEUSDT",
+        "live_setup_id": live_sid,
+        "trade_generation": 1,
         "hedge_close_25_fill_confirmed": True,
         "real_session_active": True,
         "open_orders_snapshot_ok": True,
@@ -100,6 +104,9 @@ def test_partial_tp_fill_creates_one_close_rest(monkeypatch):
             "confirmed_hedge_entry_price": format(entry, "f"),
             "confirmed_hedge_entry_order_id": "hedge-oid-1",
             "confirmed_hedge_entry_price_source": "rest_execution_vwap",
+            "confirmed_hedge_entry_final": True,
+            "confirmed_hedge_entry_trade_generation": 1,
+            "confirmed_hedge_entry_live_setup_id": live_sid,
         },
     }
     acc = SimpleNamespace(long_qty=Decimal("400"), short_qty=Decimal("100"), short_avg=entry)
@@ -159,17 +166,25 @@ def test_trigger_already_crossed_blocks(monkeypatch):
     from research_charts.hlm_live_close_rest_execution_v1 import process_automatic_close_rest_v1
 
     entry = Decimal("0.04308")
+    live_sid = "hlm-dogeusdt-x-live"
     doc = {
+        "symbol": "DOGEUSDT",
+        "live_setup_id": live_sid,
+        "trade_generation": 1,
         "hedge_close_25_fill_confirmed": True,
         "hedge_lifecycle_p1hfg": {
             **merge_lifecycle({}),
             "first_tp_done": True,
             "tp_ack": True,
             "tp_state": TP_ACTIVE,
+            "hedge_state": "HEDGE_FILLED",
             "hedge_order_id": "hedge-oid-1",
             "confirmed_hedge_entry_price": format(entry, "f"),
             "confirmed_hedge_entry_order_id": "hedge-oid-1",
             "confirmed_hedge_entry_price_source": "rest_execution_vwap",
+            "confirmed_hedge_entry_final": True,
+            "confirmed_hedge_entry_trade_generation": 1,
+            "confirmed_hedge_entry_live_setup_id": live_sid,
         },
     }
     acc = SimpleNamespace(long_qty=Decimal("400"), short_qty=Decimal("100"), short_avg=entry)
