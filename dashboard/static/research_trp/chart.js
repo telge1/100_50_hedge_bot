@@ -7671,7 +7671,19 @@
       if (p.metadata && p.metadata.execution_status === "AMENDING") return;
       if (p.metadata && p.metadata.execution_status === "CANCELLING") return;
       if (p.metadata && p.metadata.execution_status === "REPLACING") return;
-      if (p.metadata && p.metadata.draggable === false) return;
+      if (p.metadata && p.metadata.draggable === false) {
+        if (hlmKind === "hedge_close_25_real" && hlmPointerRelevantPayload(p)) {
+          hlmIframePointerTrace(
+            "hlm_pointer_drag_blocked",
+            hlmPointerMeta(p, hit, xy, {
+              reason: "partial_tp_overlay_not_draggable",
+              locked: p.metadata.locked,
+              order_id: p.metadata.order_id || p.metadata.exchange_order_id || null,
+            })
+          );
+        }
+        return;
+      }
     }
     if (ev.preventDefault) ev.preventDefault();
     if (ev.stopPropagation) ev.stopPropagation();

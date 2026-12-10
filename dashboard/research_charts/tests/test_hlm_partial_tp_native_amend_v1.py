@@ -282,3 +282,109 @@ def test_build_real_partial_tp_overlay_locked_without_gate(monkeypatch):
     assert meta.get("hlm_exit_kind") == "hedge_close_25_real"
     assert meta.get("draggable") is False
     assert meta.get("locked") is True
+
+
+def test_build_real_partial_tp_overlay_draggable_when_bound(monkeypatch):
+    monkeypatch.setenv("HLM_PARTIAL_TP_NATIVE_AMEND", "1")
+    from research_charts.hlm_live_partial_tp_overlay_v1 import build_real_partial_tp_overlay
+
+    row = build_real_partial_tp_overlay(
+        symbol="DOGEUSDT",
+        setup_id="hlm-dogeusdt-baee881d-live",
+        session={
+            "hedge_lifecycle_p1hfg": {"tp_ack": True, "tp_state": "TP_ACTIVE", "tp_submitted_qty": "125"},
+            "order_map": {
+                "ll-tp": {
+                    "order_id": "772e008f-ccef-4c28-93c4-9679c8226ee2",
+                    "drawing_id": "d-fff89be50f08",
+                    "confirmed_trigger_price": "0.04767",
+                    "hedge_action": "hedge_close_25",
+                    "chart_kind": "hedge_close_25_real",
+                }
+            },
+        },
+        preview={
+            "action_lines": [
+                {"hedge_action": "hedge_close_25", "live_line_ref": "stale-ref", "trigger_price_exchange": "0.04760"}
+            ]
+        },
+    )
+    assert row is not None
+    meta = row.get("metadata") or {}
+    assert meta.get("order_id") == "772e008f-ccef-4c28-93c4-9679c8226ee2"
+    assert meta.get("exchange_order_id") == "772e008f-ccef-4c28-93c4-9679c8226ee2"
+    assert meta.get("drawing_id") == "d-fff89be50f08"
+    assert meta.get("live_line_ref") == "ll-tp"
+    assert meta.get("draggable") is True
+    assert meta.get("locked") is False
+
+
+def test_build_real_partial_tp_overlay_unresolved_without_order_id(monkeypatch):
+    monkeypatch.setenv("HLM_PARTIAL_TP_NATIVE_AMEND", "1")
+    from research_charts.hlm_live_partial_tp_overlay_v1 import build_real_partial_tp_overlay
+
+    row = build_real_partial_tp_overlay(
+        symbol="DOGEUSDT",
+        setup_id="hlm-x-live",
+        session={
+            "hedge_lifecycle_p1hfg": {"tp_ack": True, "tp_state": "TP_ACTIVE"},
+            "order_map": {"ll-tp": {"hedge_action": "hedge_close_25", "chart_kind": "hedge_close_25_real"}},
+        },
+        preview={
+            "action_lines": [
+                {"hedge_action": "hedge_close_25", "live_line_ref": "ll-tp", "trigger_price_exchange": "0.04767"}
+            ]
+        },
+    )
+    assert row is not None
+    meta = row.get("metadata") or {}
+    assert meta.get("draggable") is False
+    assert meta.get("locked") is True
+    assert meta.get("execution_status") == "UNRESOLVED"
+    assert not meta.get("order_id")
+
+
+def test_append_real_partial_tp_overlay_single_canonical_id(monkeypatch):
+    monkeypatch.setenv("HLM_PARTIAL_TP_NATIVE_AMEND", "1")
+    monkeypatch.setenv("HLM_LIVE_PREVIEW_ENABLED", "1")
+    from research_charts.hlm_live_partial_tp_overlay_v1 import append_real_partial_tp_overlay
+
+    sym = "DOGEUSDT"
+    sess = {
+        "real_session_active": True,
+        "hedge_lifecycle_p1hfg": {"tp_ack": True, "tp_state": "TP_ACTIVE", "tp_submitted_qty": "125"},
+        "order_map": {
+            "ll-tp": {
+                "order_id": "tp-order-1",
+                "drawing_id": "d-tp-bind",
+                "confirmed_trigger_price": "0.04767",
+                "hedge_action": "hedge_close_25",
+                "chart_kind": "hedge_close_25_real",
+            }
+        },
+    }
+    preview = {
+        "action_lines": [
+            {
+                "hedge_action": "hedge_close_25",
+                "live_line_ref": "ll-tp",
+                "trigger_price_exchange": "0.04767",
+                "sim_drawing_id": "d-tp-bind",
+            }
+        ]
+    }
+    monkeypatch.setattr("research_charts.hlm_live_gate_v1.live_preview_enabled", lambda: True)
+    monkeypatch.setattr("research_charts.hlm_setup_registry_v1.setup_id_for_symbol", lambda _s: "hlm-drag-test")
+    monkeypatch.setattr("research_charts.hlm_live_real_store_v1.load_real_session", lambda _sym, _sid: sess)
+    monkeypatch.setattr(
+        "research_charts.hlm_live_store_v1.load_preview",
+        lambda _sym, _sid, root=None: preview,
+    )
+    monkeypatch.setattr("research_charts.hlm_live_store_v1.resolve_live_preview_dir", lambda: None)
+    base: list = []
+    out1 = append_real_partial_tp_overlay(base, symbol=sym)
+    out2 = append_real_partial_tp_overlay(out1, symbol=sym)
+    canonical = [o for o in out2 if (o.get("metadata") or {}).get("hlm_exit_kind") == "hedge_close_25_real"]
+    assert len(canonical) == 1
+    assert canonical[0].get("metadata", {}).get("order_id") == "tp-order-1"
+    assert canonical[0].get("metadata", {}).get("draggable") is True

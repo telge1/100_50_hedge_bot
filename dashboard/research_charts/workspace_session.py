@@ -4508,12 +4508,7 @@ class ResearchWorkspace:
             safe = append_real_hedge_open_overlay(safe, symbol=str(symbol).upper())
         except Exception:
             pass
-        try:
-            from .hlm_live_partial_tp_overlay_v1 import append_real_partial_tp_overlay
-
-            safe = append_real_partial_tp_overlay(safe, symbol=str(symbol).upper())
-        except Exception:
-            pass
+        # Partial TP: append_hlm_exit_overlays already calls append_real_partial_tp_overlay — do not duplicate.
         try:
             from .hlm_live_close_rest_overlay_v1 import append_real_close_rest_overlay
 

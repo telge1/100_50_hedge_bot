@@ -3700,6 +3700,52 @@
     });
   }
 
+  function mergeHlmPartialTpOverlayExclusivity(serverMerged, sym) {
+    const base = (serverMerged || []).slice();
+    const setup =
+      (window.__HLM_HEDGE_SETUP_ID && String(window.__HLM_HEDGE_SETUP_ID)) ||
+      (window.__researchHlmFocusSetupId && String(window.__researchHlmFocusSetupId())) ||
+      "";
+    const realSuffix = realPartialTpExitOverlayId(setup);
+    const hasRealTp = base.some(function (o) {
+      return hlmOverlayExitKind(o) === "hedge_close_25_real";
+    });
+    const boundDid = window.__HLM_REAL_PARTIAL_TP_SIM_DRAWING_ID
+      ? String(window.__HLM_REAL_PARTIAL_TP_SIM_DRAWING_ID)
+      : null;
+    if (!hasRealTp && !boundDid && !hasRealPartialTpOrderBound()) {
+      return base;
+    }
+    var keptCanonical = false;
+    return base.filter(function (o) {
+      if (!o) return false;
+      const kind = hlmOverlayExitKind(o);
+      if (kind === "hedge_close_25_real") {
+        if (realSuffix && String(o.id || "") !== realSuffix && setup) {
+          return false;
+        }
+        if (keptCanonical) {
+          return false;
+        }
+        keptCanonical = true;
+        return true;
+      }
+      const meta = o.metadata || {};
+      if (meta.hlm_exit_kind) return true;
+      const action = String(meta.hedge_action || "");
+      if (action !== "hedge_close_25") return true;
+      const did = String(meta.drawing_id || "");
+      const oid = String(o.id || "");
+      if (boundDid && (did === boundDid || oid === boundDid + ":line" || oid === boundDid)) {
+        return false;
+      }
+      if (hasRealTp && !boundDid) {
+        return false;
+      }
+      return true;
+    });
+  }
+
   function buildHlmHedgeBindingFromWindow() {
     return {
       order_id: window.__HLM_REAL_HEDGE_ORDER_ID || null,
@@ -12975,6 +13021,7 @@
       sym
     );
     nextOverlays = mergeHlmHedgeOverlayExclusivity(nextOverlays, sym);
+    nextOverlays = mergeHlmPartialTpOverlayExclusivity(nextOverlays, sym);
     syncOverlays(pane, nextOverlays);
     const hlmKinds = {};
     (nextOverlays || []).forEach(function (ov) {
