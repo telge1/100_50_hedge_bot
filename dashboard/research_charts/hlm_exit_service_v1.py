@@ -243,6 +243,14 @@ def append_hlm_exit_overlays(overlays: list[dict[str, Any]], symbol: str, worksp
         from .hlm_live_rehedge_overlay_v1 import append_real_rehedge_overlay
 
         merged = append_real_rehedge_overlay(merged, symbol=sym)
+        from .hlm_live_real_be_exit_overlay_v1 import append_real_be_exit_overlays
+
+        merged = append_real_be_exit_overlays(
+            merged,
+            symbol=sym,
+            setup_id=sid,
+            session=sess_real,
+        )
         return merged
     if manual_lab_ssot(bundle) or mode in ("MANUAL_LAB_PREPARED", "MANUAL_LAB"):
         lab_overlays = build_manual_lab_chart_overlays(st)

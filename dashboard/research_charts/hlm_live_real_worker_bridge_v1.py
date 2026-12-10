@@ -585,27 +585,19 @@ def process_real_worker_tick(
             else:
                 exit_sync = {"ok": False, "reason": (prep.get("sync_plan") or {}).get("reason")}
             writes += int((exit_sync or {}).get("actual_exchange_writes") or 0)
-            for leg, row in ((exit_sync or {}).get("legs") or {}).items():
-                if not isinstance(row, dict):
-                    continue
-                sub = row.get("submit") or {}
-                confirmed = row.get("confirmed_price")
-                if sub.get("ok") and confirmed:
-                    legs[leg] = {
-                        "confirmed_price": confirmed,
-                        "ws_confirmed": True,
-                        "sync_status": "Active",
-                    }
-                elif row.get("unchanged") and confirmed:
-                    legs[leg] = {
-                        **(legs.get(leg) or {}),
-                        "confirmed_price": confirmed,
-                        "ws_confirmed": True,
-                        "sync_status": "Active",
-                    }
-                elif row.get("cancel_obsolete"):
-                    legs.pop("short_sl", None)
             if exit_sync and not exit_sync.get("skipped"):
+                from .hlm_live_real_exit_leg_v1 import merge_worker_exit_legs
+
+                legs = merge_worker_exit_legs(
+                    legs,
+                    exit_sync,
+                    symbol=sym,
+                    session_doc=sess_doc,
+                    accounting=accounting,
+                    exit_levels=prep.get("exit_levels") if isinstance(prep, dict) else None,
+                    composite_exit_revision=prep.get("composite_exit_revision") if isinstance(prep, dict) else None,
+                    executor=executor,
+                )
                 _persist_exit_legs(sym, live_setup_id, legs)
             if sess_doc.get("applied_exit_revision"):
                 try:

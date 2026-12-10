@@ -10,7 +10,11 @@ from .hlm_exit_sync_v1 import plan_dynamic_be_exit_sync
 from .hlm_live_p6_real_gate_v1 import real_execution_armed
 from .hlm_live_real_audit_v1 import append_audit_event
 from .hlm_live_real_execution_v1 import HlmLiveRealExecutor
-from .hlm_live_real_exit_lifecycle_v1 import record_applied_exit_revision
+from .hlm_live_real_exit_leg_v1 import (
+    apply_sync_leg_result,
+    maybe_record_applied_exit_revision,
+    merge_exit_leg_into_store,
+)
 from .hlm_position_model_v1 import HlmPositionSnapshot
 from .hlm_setup_ledger_v1 import HlmAccountingState
 
@@ -36,10 +40,9 @@ def _prep_ok(prep: dict[str, Any]) -> bool:
 
 
 def _leg_target_price(sync: dict[str, Any], leg: str, exit_levels: dict[str, Any] | None) -> str | None:
-    key = "long_tp_price" if leg == "long_tp" else "short_sl_price"
-    if exit_levels and exit_levels.get(key) is not None:
-        return str(exit_levels[key])
-    return str(sync.get(key)) if sync.get(key) is not None else None
+    from .hlm_live_real_exit_leg_v1 import leg_target_from_plan
+
+    return leg_target_from_plan(sync, leg, exit_levels)
 
 
 def sync_dynamic_exits_to_real_exchange(
@@ -153,8 +156,23 @@ def sync_dynamic_exits_to_real_exchange(
                 continue
             want = _leg_target_price(sync, leg, levels)
             prev = (existing_legs or {}).get(leg) or {}
-            if want and str(prev.get("confirmed_price") or "") == str(want) and not manual_drag_leg:
-                out["legs"][leg] = {"unchanged": True, "confirmed_price": want}
+            if want and str(prev.get("confirmed_price") or prev.get("exchange_confirmed_price") or "") == str(
+                want
+            ) and not manual_drag_leg:
+                row = apply_sync_leg_result(
+                    out["legs"],
+                    leg=leg,
+                    symbol=symbol,
+                    session_doc=session_doc or {},
+                    prep=prep,
+                    submit=None,
+                    existing_legs=existing_legs,
+                    want_price=want,
+                    exit_revision=composite_exit_revision,
+                    executor=ex,
+                    unchanged=True,
+                )
+                out["legs"][leg] = {**row, "unchanged": True}
                 continue
             out["legs"][leg] = {"prepare": prep}
             if real_execution_armed():
@@ -184,8 +202,19 @@ def sync_dynamic_exits_to_real_exchange(
                 out["legs"][leg]["submit"] = sub
                 last_submit = sub
                 out["actual_exchange_writes"] += int(sub.get("actual_exchange_writes") or 0)
-                if sub.get("ok") and want:
-                    out["legs"][leg]["confirmed_price"] = want
+                leg_row = apply_sync_leg_result(
+                    out["legs"],
+                    leg=leg,
+                    symbol=symbol,
+                    session_doc=session_doc or {},
+                    prep=prep,
+                    submit=sub,
+                    existing_legs=existing_legs,
+                    want_price=want,
+                    exit_revision=composite_exit_revision,
+                    executor=ex,
+                )
+                merge_exit_leg_into_store(out["legs"], leg, leg_row)
                 append_audit_event(
                     symbol=symbol,
                     live_setup_id=live_setup_id,
@@ -230,12 +259,19 @@ def sync_dynamic_exits_to_real_exchange(
                     submit_out=last_submit,
                     action_id=str(action_id) if action_id else None,
                 )
-    if session_doc is not None and composite_exit_revision and int(out.get("actual_exchange_writes") or 0) >= 0:
-        if not skip_automatic_sync and any(
-            (row or {}).get("submit", {}).get("ok") or (row or {}).get("unchanged")
-            for row in out["legs"].values()
-        ):
-            record_applied_exit_revision(session_doc, composite_exit_revision)
+    if (
+        session_doc is not None
+        and composite_exit_revision
+        and not skip_automatic_sync
+        and accounting is not None
+    ):
+        maybe_record_applied_exit_revision(
+            session_doc,
+            revision=composite_exit_revision,
+            accounting=accounting,
+            exit_levels=levels,
+            legs=out.get("legs") or {},
+        )
     _trace(
         "real_be_exit_sync_applied",
         {

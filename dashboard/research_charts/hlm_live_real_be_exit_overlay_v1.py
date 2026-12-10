@@ -1,0 +1,210 @@
+"""REAL combined BE + confirmed trading-stop overlays (canonical hlm_exit kinds)."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Any
+
+from .hlm_combined_be_v1 import compute_combined_be
+from .hlm_exit_overlays_v1 import build_exit_overlay_payloads, overlay_id
+from .hlm_instrument_precision_v1 import format_be_display_price
+from .hlm_live_drawing_ownership_release_v1 import HLM_REAL_OWNER
+from .hlm_live_entry_fill_authority_v1 import authoritative_short_entry_fill_price
+from .hlm_live_real_exit_leg_v1 import leg_is_exchange_confirmed
+
+
+def _hedge_setup_id(setup_id: str) -> str:
+    return setup_id.replace("-live", "")
+
+
+def _short_qty(session: dict[str, Any]) -> Decimal:
+    snap = session.get("confirmed_position_snapshot") or {}
+    try:
+        q = Decimal(str(snap.get("short_qty") or "0"))
+        if q > 0:
+            return q
+    except Exception:
+        pass
+    try:
+        return Decimal(str((session.get("hedge_lifecycle_p1hfg") or {}).get("hedge_cum_filled_qty") or "0"))
+    except Exception:
+        return Decimal("0")
+
+
+def _long_qty(session: dict[str, Any]) -> Decimal:
+    snap = session.get("confirmed_position_snapshot") or {}
+    try:
+        return Decimal(str(snap.get("long_qty") or "0"))
+    except Exception:
+        return Decimal("0")
+
+
+def _accounting_from_session(session: dict[str, Any], *, hedge_setup_id: str, symbol: str) -> Any:
+    from .hlm_setup_ledger_v1 import HlmAccountingState
+
+    sym = symbol.upper()
+    snap = session.get("confirmed_position_snapshot") or {}
+    lc = session.get("hedge_lifecycle_p1hfg") or {}
+    try:
+        long_q = Decimal(str(snap.get("long_qty") or "0"))
+        short_q = Decimal(str(snap.get("short_qty") or lc.get("hedge_cum_filled_qty") or "0"))
+    except Exception:
+        long_q = Decimal("0")
+        short_q = Decimal("0")
+    long_avg = snap.get("long_avg")
+    short_avg = snap.get("short_avg")
+    fees = snap.get("fees_paid") or session.get("fees_paid") or "0"
+    realized = snap.get("realized_gross_pnl") or "0"
+    funding = snap.get("funding_net") or "0"
+    return HlmAccountingState(
+        hedge_setup_id=hedge_setup_id,
+        symbol=sym,
+        original_main_position_qty=long_q if long_q > 0 else None,
+        long_qty=long_q,
+        long_avg=Decimal(str(long_avg)) if long_avg not in (None, "") else None,
+        short_qty=short_q,
+        short_avg=Decimal(str(short_avg)) if short_avg not in (None, "") else None,
+        realized_gross_pnl=Decimal(str(realized)),
+        fees_paid=Decimal(str(fees)),
+        funding_net=Decimal(str(funding)),
+        fill_count=int(snap.get("fill_count") or session.get("fill_count") or 0),
+        ledger_revision=str(snap.get("ledger_revision") or ""),
+        data_source="REAL_SESSION",
+        accounting_status="ok",
+    )
+
+
+def combined_be_for_real_session(
+    session: dict[str, Any],
+    *,
+    hedge_setup_id: str,
+    symbol: str,
+) -> dict[str, Any] | None:
+    accounting = _accounting_from_session(session, hedge_setup_id=hedge_setup_id, symbol=symbol)
+    if accounting.long_qty <= 0 and accounting.short_qty <= 0:
+        return None
+    be = compute_combined_be(accounting, None, calculated_at="real")
+    if be.calculation_status != "ok" or be.price is None:
+        return be.to_dict()
+    return be.to_dict()
+
+
+def confirmed_exit_price(session: dict[str, Any], leg: str) -> str | None:
+    row = (session.get("exit_legs") or {}).get(leg) or {}
+    if not leg_is_exchange_confirmed(row):
+        return None
+    px = row.get("exchange_confirmed_price") or row.get("confirmed_price")
+    return str(px) if px not in (None, "") else None
+
+
+def build_real_short_entry_overlay(
+    *,
+    symbol: str,
+    setup_id: str,
+    session: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    if not session or not session.get("real_session_active"):
+        return None
+    qty = _short_qty(session)
+    if qty <= 0:
+        return None
+    px = authoritative_short_entry_fill_price(session)
+    if not px:
+        snap = session.get("confirmed_position_snapshot") or {}
+        px = snap.get("short_avg")
+    if not px:
+        return None
+    try:
+        lpx = float(px)
+    except (TypeError, ValueError):
+        return None
+    if lpx <= 0:
+        return None
+    sid = _hedge_setup_id(setup_id)
+    sym = symbol.upper()
+    coin = sym[:-4] if sym.endswith("USDT") else sym
+    tg = session.get("trade_generation")
+    label = f"SHORT ENTRY | {format(qty, 'f')} {coin}"
+    if tg is not None:
+        label = f"{label} · gen {tg}"
+    return {
+        "id": overlay_id(sid, "short_entry_real"),
+        "type": "line",
+        "kind": "horizontal",
+        "symbol": sym,
+        "price": lpx,
+        "label_text": label,
+        "axis_price_label": str(px),
+        "style": {"color": "#c62828", "width": 2, "line_style": "solid", "opacity": 1.0},
+        "metadata": {
+            "hlm_system": True,
+            "hlm_exit_kind": "short_entry_real",
+            "hedge_setup_id": sid,
+            "owner": HLM_REAL_OWNER,
+            "locked": True,
+            "draggable": False,
+            "hit_test": False,
+            "drag_handler": None,
+            "position_qty": format(qty, "f"),
+            "entry_avg": str(px),
+            "trade_generation": tg,
+            "representation": "position_reference",
+        },
+        "visible": True,
+    }
+
+
+def _enrich_real_exit_overlay(row: dict[str, Any], *, session: dict[str, Any], leg: str | None) -> dict[str, Any]:
+    meta = dict(row.get("metadata") or {})
+    meta["owner"] = HLM_REAL_OWNER
+    meta["representation"] = "hlm_exit_overlay"
+    meta["data_source"] = "HLM_LIVE_REAL"
+    meta["trade_generation"] = session.get("trade_generation")
+    if leg in ("long_tp", "short_sl"):
+        meta["position_idx"] = 1 if leg == "long_tp" else 2
+        bind = (session.get("exit_legs") or {}).get(leg) or {}
+        meta["confirmation_status"] = bind.get("confirmation_status") or bind.get("sync_status")
+        meta["manual_override"] = (session.get("manual_exit_overrides") or {}).get(leg)
+        if leg == "long_tp":
+            meta["position_qty"] = format(_long_qty(session), "f")
+        else:
+            meta["position_qty"] = format(_short_qty(session), "f")
+    out = dict(row)
+    out["metadata"] = meta
+    return out
+
+
+def append_real_be_exit_overlays(
+    overlays: list[dict[str, Any]],
+    *,
+    symbol: str,
+    setup_id: str,
+    session: dict[str, Any],
+) -> list[dict[str, Any]]:
+    sid = _hedge_setup_id(setup_id)
+    sym = symbol.upper()
+    replace_kinds = frozenset({"combined_be", "long_tp", "short_sl", "short_entry_real"})
+    out = [o for o in overlays if str((o.get("metadata") or {}).get("hlm_exit_kind") or "") not in replace_kinds]
+    short_open = _short_qty(session) > 0
+    be_doc = combined_be_for_real_session(session, hedge_setup_id=sid, symbol=sym)
+    be_price = (be_doc or {}).get("price") if be_doc else None
+    long_tp = confirmed_exit_price(session, "long_tp")
+    short_sl = confirmed_exit_price(session, "short_sl") if short_open else None
+    rows: list[dict[str, Any]] = []
+    if be_price:
+        be_disp = format_be_display_price(sym, be_price) or be_price
+        rows = build_exit_overlay_payloads(
+            hedge_setup_id=sid,
+            symbol=sym,
+            combined_be_price=str(be_disp),
+            long_tp_price=long_tp,
+            short_sl_price=short_sl,
+            short_open=short_open,
+            selected=None,
+        )
+        rows = [_enrich_real_exit_overlay(r, session=session, leg=(r.get("metadata") or {}).get("hlm_exit_kind")) for r in rows]
+    short_entry = build_real_short_entry_overlay(symbol=sym, setup_id=setup_id, session=session)
+    if short_entry:
+        out.append(short_entry)
+    out.extend(rows)
+    return out

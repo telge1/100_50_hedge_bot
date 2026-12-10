@@ -1467,9 +1467,21 @@ class HlmLiveRealSession:
         doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
         if out.get("ok"):
             from .hlm_live_real_exit_lifecycle_v1 import bind_manual_override_meta
+            from .hlm_live_real_exit_leg_v1 import build_exit_leg_record, merge_exit_leg_into_store
 
             legs = dict(doc.get("exit_legs") or {})
-            legs[leg] = {"confirmed_price": str(new_price), "ws_confirmed": True, "sync_status": "Active"}
+            row = build_exit_leg_record(
+                leg=leg,
+                symbol=self.symbol,
+                session_doc=doc,
+                prep=out.get("cancel_replace_plan") if isinstance(out.get("cancel_replace_plan"), dict) else {},
+                submit=out,
+                existing=legs.get(leg),
+                want_price=str(new_price),
+                exit_revision=doc.get("applied_exit_revision"),
+                executor=self.executor,
+            )
+            merge_exit_leg_into_store(legs, leg, row)
             doc["exit_legs"] = legs
             bind_manual_override_meta(doc, leg=leg, price=str(new_price))
             save_real_session(doc, root=self.exec_root)
