@@ -215,54 +215,275 @@ export function outboundCreateForOrder(ex, orderRow) {
 
 export function proveStalePreviewBeforeSubmit(preStart, tick) {
   const previewTp = preStart?.preview_tp || {};
-  const auth =
-    preStart?.authoritative_chart_tp ??
-    preStart?.placed_tp_px ??
-    null;
+  const auth = preStart?.authoritative_chart_tp ?? null;
   const previewEx = previewTp.trigger_price_exchange ?? null;
   const previewRaw = previewTp.trigger_price_raw ?? null;
   const authNum = auth != null ? Number(auth) : null;
+  const chartIndependent = preStart?.chart_drawing_independent?.tp === true;
   const previewDiffersFromChart =
+    chartIndependent &&
     authNum != null &&
     previewEx != null &&
     !pricesEqualTick(previewEx, authNum, tick);
-  const rawDiffersFromExchange =
-    previewRaw != null &&
-    previewEx != null &&
-    !pricesEqualTick(previewRaw, previewEx, tick);
-  const historicalStaleMarker =
-    authNum != null &&
-    previewEx != null &&
-    normPrice5(previewEx) === normPrice5(STALE_PREVIEW_TP) &&
-    !pricesEqualTick(previewEx, authNum, tick);
-  const proven = previewDiffersFromChart || rawDiffersFromExchange || historicalStaleMarker;
+  const proven = previewDiffersFromChart;
   return {
     proven,
     preview_differs_from_chart: previewDiffersFromChart,
-    raw_differs_from_exchange: rawDiffersFromExchange,
-    historical_stale_marker_match: historicalStaleMarker,
+    chart_independent: chartIndependent,
     authoritative_chart_tp: authNum,
     preview_price_exchange: previewEx,
     preview_price_raw: previewRaw,
     incident_marker: STALE_PREVIEW_TP,
+    stale_repro: preStart?.stale_preview_repro || null,
     mechanism:
-      "same_as_hlm_drawing_submit_price_integrity_browser_e2e: INCIDENT_TP drawing vs preview trigger_price_exchange divergence before START",
+      "authoritative live chart drawing vs preview trigger_price_exchange tick-divergence (raw/normalized delta alone does not qualify)",
   };
 }
 
-export async function capturePreStartPriceEvidence(page, placed) {
+export async function readIndependentChartDrawingPrice(page, hedgeAction) {
+  return page.evaluate((action) => {
+    const fr = document.querySelector(".trp-pane iframe");
+    const w = fr && fr.contentWindow;
+    if (!w || !w.chartApi) return null;
+    const list = w.chartApi.listOverlays ? w.chartApi.listOverlays() : [];
+    const want = String(action || "");
+    const exitKindMap = {
+      hedge_open_50: "hedge_open_real",
+      hedge_close_25: "hedge_close_25_real",
+      re_hedge_50: "re_hedge_real",
+    };
+    const exitKind = exitKindMap[want] || (want.endsWith("_real") ? want : `${want}_real`);
+    if (typeof w.chartApi.hlmExitHandleForKind === "function") {
+      for (const kind of [exitKind, `${want}_real`, want]) {
+        const hit = w.chartApi.hlmExitHandleForKind(kind);
+        if (hit && hit.price != null && Number.isFinite(Number(hit.price))) {
+          return {
+            price: Number(hit.price),
+            source: "hlmExitHandleForKind",
+            overlay_id: hit.overlay_id || null,
+            hedge_action: action,
+            hlm_exit_kind: kind,
+          };
+        }
+      }
+    }
+    for (const o of list) {
+      const meta = o.metadata || {};
+      const ha = meta.hedge_action || meta.hedgeAction;
+      const ek = meta.hlm_exit_kind;
+      if (ha !== want && ek !== exitKind && ek !== want) continue;
+      const px = o.price != null ? Number(o.price) : Number(o.options?.price);
+      if (!Number.isFinite(px)) continue;
+      return {
+        price: px,
+        source: "chart_overlay_list",
+        overlay_id: o.id,
+        hedge_action: ha || want,
+        hlm_exit_kind: ek || null,
+      };
+    }
+    return null;
+  }, hedgeAction);
+}
+
+export async function installCanonicalSyncTraceHook(page) {
+  await page.evaluate(() => {
+    const buf = (window.__HLM_CONSOLIDATED_ACCEPTANCE_TRACE = []);
+    const tr = window.HlmExecutionTrace;
+    if (!tr || !tr.emit || tr.__consolidatedAcceptanceWrapped) return;
+    const orig = tr.emit.bind(tr);
+    tr.emit = function (stage, eventType, payload) {
+      if (
+        eventType === "hlm_canonical_sync_terminal" ||
+        eventType === "hlm_canonical_sync_superseded" ||
+        eventType === "hlm_canonical_sync_scheduled"
+      ) {
+        buf.push({ t: Date.now(), stage, eventType, payload: payload || {} });
+      }
+      return orig(stage, eventType, payload);
+    };
+    tr.__consolidatedAcceptanceWrapped = true;
+  });
+}
+
+export async function readCanonicalSyncTrace(page) {
+  return page.evaluate(() => window.__HLM_CONSOLIDATED_ACCEPTANCE_TRACE || []);
+}
+
+export async function readUiValidationSnapshot(page) {
+  return page.evaluate(() => {
+    const v = window.__HLM_LIVE_LAST_VALIDATION || null;
+    return {
+      ready_for_start: !!(v && v.ready_for_start === true),
+      valid: !!(v && v.valid === true),
+      revision: v && v.revision != null ? v.revision : null,
+      raw: v,
+    };
+  });
+}
+
+export function evaluateStaleValidationOverwriteGate(evidence) {
+  const events = evidence.canonical_sync_trace || [];
+  const staleRevisionIgnored = events.filter(
+    (e) =>
+      e.eventType === "hlm_canonical_sync_terminal" &&
+      e.payload &&
+      e.payload.phase === "stale_revision_ignored"
+  );
+  const superseded = events.filter((e) => e.eventType === "hlm_canonical_sync_superseded");
+  const protectionObserved = staleRevisionIgnored.length > 0 || superseded.length > 0;
+  const finalReady = evidence.final_validation?.ready_for_start === true;
+  const hadBlockedStart = evidence.missing_qty_start_blocked === true;
+  const pass = protectionObserved && finalReady && hadBlockedStart;
+  if (!protectionObserved) {
+    return gateTri(null, {
+      reason: "no_canonical_sync_stale_protection_trace_observed",
+      instrumentation: "hlm_hedge_manager_v1 hlm_canonical_sync_* via HlmExecutionTrace (HLM_EXECUTION_TRACE_MODE=FULL)",
+      events_seen: events.length,
+      evidence,
+    });
+  }
+  return gateTri(pass, {
+    stale_revision_ignored: staleRevisionIgnored,
+    canonical_sync_superseded: superseded,
+    missing_qty_start_blocked: hadBlockedStart,
+    final_validation: evidence.final_validation,
+    interpretation:
+      "verified client preview revision guard + canonical sync epoch ownership; final ready_for_start preserved after blocked missing-qty phase",
+    evidence,
+  });
+}
+
+export async function tryDualPriceStaleSeed(base) {
+  try {
+    const res = await api(base, "POST", "/api/research/e2e/p6/seed-dual-price-status", {
+      chart_price: String(INCIDENT_TP_DRAWING),
+      exchange_trigger_price: STALE_PREVIEW_TP,
+    });
+    const body = res.body || {};
+    return body.ok === true ? body : null;
+  } catch (e) {
+    return { ok: false, error: String(e) };
+  }
+}
+
+export async function establishDeterministicStalePreviewScenario(page, pane, base, instrument, deps) {
+  const { placeHlineOriginal, assignLiveHedge, pointerDragPrice, waitSyncTerminal } = deps;
+  const tick = instrument.tick_size;
+  const stalePx = Number(STALE_PREVIEW_TP);
+  const incidentPx = INCIDENT_TP_DRAWING;
+  const out = {
+    mechanisms_attempted: [],
+    proven: false,
+    chart_independent_before_submit: false,
+  };
+
+  await placeHlineOriginal(page, pane, base, stalePx);
+  await assignLiveHedge(page, pane, base, stalePx, "hedge_close_25", "up");
+  await waitSyncTerminal(page);
+  const previewBeforeDrag = await readPreviewActionLines(page);
+  await pointerDragPrice(page, pane, base, stalePx, incidentPx, {
+    checkNoMidAmend: false,
+    settleMs: 1800,
+  });
+  await sleep(1200);
+  await waitSyncTerminal(page, 120000).catch(() => null);
+  const chartHit = await readIndependentChartDrawingPrice(page, "hedge_close_25");
+  const previewAfter = await readPreviewActionLines(page);
+  const previewEx = previewAfter.hedge_close_25?.trigger_price_exchange ?? null;
+  const chartPx = chartHit?.price ?? null;
+  const dragProven =
+    chartPx != null &&
+    previewEx != null &&
+    !pricesEqualTick(previewEx, chartPx, tick) &&
+    pricesEqualTick(chartPx, incidentPx, tick);
+  out.mechanisms_attempted.push({
+    name: "stale_tp_place_then_chart_drag",
+    chart_px: chartPx,
+    preview_exchange: previewEx,
+    preview_before_drag: previewBeforeDrag.hedge_close_25 ?? null,
+    proven: dragProven,
+  });
+
+  if (!dragProven) {
+    const seed = await tryDualPriceStaleSeed(base);
+    out.mechanisms_attempted.push({
+      name: "p6_seed_dual_price_status",
+      seed_ok: !!(seed && seed.ok),
+      seed_blocker:
+        seed && seed.ok === false
+          ? "HLM_E2E_P6_SEPARATION=1 required for /api/research/e2e/p6/seed-dual-price-status"
+          : null,
+      canonical_line: seed?.canonical_line ?? null,
+    });
+    if (seed && seed.ok) {
+      const chart2 = await readIndependentChartDrawingPrice(page, "hedge_close_25");
+      const preview2 = await readPreviewActionLines(page);
+      const ex2 = preview2.hedge_close_25?.trigger_price_exchange ?? null;
+      const c2 = chart2?.price ?? (seed.canonical_line?.price != null ? Number(seed.canonical_line.price) : null);
+      const seedProven = c2 != null && ex2 != null && !pricesEqualTick(ex2, c2, tick);
+      out.mechanisms_attempted[out.mechanisms_attempted.length - 1].proven = seedProven;
+      out.mechanisms_attempted[out.mechanisms_attempted.length - 1].chart_px = c2;
+      out.mechanisms_attempted[out.mechanisms_attempted.length - 1].preview_exchange = ex2;
+      if (seedProven) {
+        out.proven = true;
+        out.chart_hit = chart2 || { price: c2, source: "seed_canonical_line" };
+        out.preview_tp = preview2.hedge_close_25;
+        out.mechanism = "p6_seed_dual_price_status";
+      }
+    }
+  } else {
+    out.proven = true;
+    out.chart_hit = chartHit;
+    out.preview_tp = previewAfter.hedge_close_25;
+    out.mechanism = "stale_tp_place_then_chart_drag";
+  }
+
+  out.chart_independent_before_submit = !!(out.chart_hit && out.chart_hit.price != null);
+  if (!out.proven) {
+    out.blocker =
+      "Could not establish genuine preview-vs-chart divergence before START using place+drag or p6 seed-dual-price-status";
+  }
+  return out;
+}
+
+export async function capturePreStartPriceEvidence(page, placed, staleRepro) {
   const preview = await readPreviewActionLines(page);
-  const chartTp = await readChartExitDrawingPrice(page, "hedge_close_25_real");
-  const chartHo = await readChartExitDrawingPrice(page, "hedge_open_real");
-  const chartRh = await readChartExitDrawingPrice(page, "re_hedge_real");
+  const chartTpHit =
+    (await readIndependentChartDrawingPrice(page, "hedge_close_25")) ||
+    (await readChartExitDrawingPrice(page, "hedge_close_25_real").then((px) =>
+      px != null ? { price: px, source: "hedge_close_25_real" } : null
+    ));
+  const chartHoHit =
+    (await readIndependentChartDrawingPrice(page, "hedge_open_50")) ||
+    (await readChartExitDrawingPrice(page, "hedge_open_real").then((px) =>
+      px != null ? { price: px, source: "hedge_open_real" } : null
+    ));
+  const chartRhHit =
+    (await readIndependentChartDrawingPrice(page, "re_hedge_50")) ||
+    (await readChartExitDrawingPrice(page, "re_hedge_real").then((px) =>
+      px != null ? { price: px, source: "re_hedge_real" } : null
+    ));
   return {
     captured_at_ms: Date.now(),
-    authoritative_chart_tp: chartTp ?? placed.tp_px,
-    authoritative_chart_ho: chartHo ?? placed.ho_px,
-    authoritative_chart_rh: chartRh ?? placed.rh_px,
+    authoritative_chart_tp: chartTpHit?.price ?? null,
+    authoritative_chart_ho: chartHoHit?.price ?? null,
+    authoritative_chart_rh: chartRhHit?.price ?? null,
+    chart_drawing_evidence: {
+      tp: chartTpHit,
+      ho: chartHoHit,
+      rh: chartRhHit,
+    },
+    chart_drawing_independent: {
+      tp: chartTpHit?.price != null,
+      ho: chartHoHit?.price != null,
+      rh: chartRhHit?.price != null,
+    },
     placed_tp_px: placed.tp_px,
     placed_ho_px: placed.ho_px,
     placed_rh_px: placed.rh_px,
+    placed_fixture_note: "INCIDENT fixture prices are diagnostic only; gates require independent chart reads",
+    stale_preview_repro: staleRepro || null,
     preview,
     preview_tp: preview.hedge_close_25 ?? null,
     preview_ho: preview.hedge_open_50 ?? null,
@@ -305,32 +526,38 @@ export function buildPriceIntegrityGatesFromCaptures(captures, instrument, preSt
 
   const gates = {
     HEDGE_OPEN_SUBMIT_PRICE_PASS: gateTri(
-      ho.chart_drawing_price != null &&
+      preStart?.chart_drawing_independent?.ho === true &&
+        ho.chart_drawing_price != null &&
         ho.submitted_exchange_price != null &&
         pricesEqualTick(ho.submitted_exchange_price, ho.chart_drawing_price, tick),
-      ho
+      { ...ho, chart_drawing_independent: preStart?.chart_drawing_independent?.ho }
     ),
     PARTIAL_TP_SUBMIT_PRICE_PASS: gateTri(
-      tp.chart_drawing_price != null &&
+      preStart?.chart_drawing_independent?.tp === true &&
+        tp.chart_drawing_price != null &&
         tp.submitted_exchange_price != null &&
         pricesEqualTick(tp.submitted_exchange_price, tp.chart_drawing_price, tick),
-      tp
+      { ...tp, chart_drawing_independent: preStart?.chart_drawing_independent?.tp }
     ),
     REHEDGE_SUBMIT_PRICE_PASS: gateTri(
-      rh.chart_drawing_price != null &&
+      preStart?.chart_drawing_independent?.rh === true &&
+        rh.chart_drawing_price != null &&
         rh.submitted_exchange_price != null &&
         pricesEqualTick(rh.submitted_exchange_price, rh.chart_drawing_price, tick),
-      rh
+      { ...rh, chart_drawing_independent: preStart?.chart_drawing_independent?.rh }
     ),
     EXCHANGE_TICK_NORMALIZATION_PASS: gateTri(
-      [ho, tp, rh].every(
-        (r) =>
-          r.chart_drawing_price != null &&
-          r.submitted_exchange_price != null &&
-          r.expected_tick_normalized != null &&
-          pricesEqualTick(r.submitted_exchange_price, r.expected_tick_normalized, tick)
-      ),
-      { tick_size: tick }
+      preStart?.chart_drawing_independent?.tp === true &&
+        preStart?.chart_drawing_independent?.ho === true &&
+        preStart?.chart_drawing_independent?.rh === true &&
+        [ho, tp, rh].every(
+          (r) =>
+            r.chart_drawing_price != null &&
+            r.submitted_exchange_price != null &&
+            r.expected_tick_normalized != null &&
+            pricesEqualTick(r.submitted_exchange_price, r.expected_tick_normalized, tick)
+        ),
+      { tick_size: tick, chart_drawing_independent: preStart?.chart_drawing_independent }
     ),
     STALE_PREVIEW_PROTECTION_PASS: (() => {
       if (!staleProbe?.proven) {

@@ -20,6 +20,7 @@ import {
   normPrice5,
   overlayExitByKind,
   placeHlineOriginal,
+  pointerDragPrice,
   refreshProductiveHlmUi,
   repoRoot,
   sleep,
@@ -28,15 +29,20 @@ import {
 import {
   INCIDENT_TP_DRAWING,
   attachAutonomousNetworkListeners,
-  dragPostsForKind,
-  fetchInstrumentMeta,
   capturePreStartPriceEvidence,
   captureSubmitPricesDuringWorker,
+  establishDeterministicStalePreviewScenario,
+  evaluateStaleValidationOverwriteGate,
+  dragPostsForKind,
+  fetchInstrumentMeta,
   gateTri,
+  installCanonicalSyncTraceHook,
   mergeGateTri,
   physicalAmendGate,
+  readCanonicalSyncTrace,
   readProductionBridgeState,
   readResourceSnapshot,
+  readUiValidationSnapshot,
   resolveConsolidatedRuns,
   runExitDragAudit,
   amendRowsForOrder,
@@ -56,12 +62,8 @@ const basePort = Number(process.env.HLM_PERSISTENT_SYNC_BUSY_PORT || 3440);
 const PROD_BRIDGE = process.env.HLM_PRODUCTION_BRIDGE_INDEPENDENCE !== "0";
 const HARNESS_ISOLATED = process.env.HLM_FORBID_LIVE_EXCHANGE_WRITES !== "0";
 
-function hedgesForConsolidatedRun() {
-  return [
-    INC.hedges[0],
-    ["hedge_close_25", INCIDENT_TP_DRAWING, "up"],
-    INC.hedges[2],
-  ];
+function hedgesForConsolidatedRunWithoutTp() {
+  return [INC.hedges[0], INC.hedges[2]];
 }
 
 function syncPosts(audit) {
@@ -97,6 +99,7 @@ function spawnHarness(port, tmpRoot, pyBin, poolsRoot) {
       ...process.env,
       HLM_E2E_P6B_ORIGINAL_DASHBOARD: "1",
       HLM_E2E_P6D_POINTER: "1",
+      HLM_E2E_P6_SEPARATION: "1",
       HLM_FORBID_LIVE_EXCHANGE_WRITES: "1",
       HLM_TEST_ALLOW_EXCHANGE_MOCK: "1",
       HLM_EXECUTION_TRACE_MODE: "FULL",
@@ -175,6 +178,7 @@ async function integratedLifecycleRun(base, page, runIdx, netAudit) {
   const instrument = await fetchInstrumentMeta(base);
 
   await gotoCanonicalDashboard(page, base);
+  await installCanonicalSyncTraceHook(page);
   const pane = await getMainPane(page);
   await clickRealTab(page);
   await page.fill("#hlmTradeQty", "");
@@ -192,7 +196,14 @@ async function integratedLifecycleRun(base, page, runIdx, netAudit) {
     await page.locator("#hlmTradeQty").blur();
     await sleep(180);
   }
-  await assignLiveHedgeLines(page, pane, base, hedgesForConsolidatedRun());
+  await assignLiveHedgeLines(page, pane, base, hedgesForConsolidatedRunWithoutTp());
+  const stalePreviewRepro = await establishDeterministicStalePreviewScenario(
+    page,
+    pane,
+    base,
+    instrument,
+    { placeHlineOriginal, assignLiveHedge, pointerDragPrice, waitSyncTerminal }
+  );
   const prepSync = await waitSyncTerminal(page);
   await waitReadyForStart(page);
   out.prep_sync = prepSync;
@@ -201,7 +212,13 @@ async function integratedLifecycleRun(base, page, runIdx, netAudit) {
     ho_px: INC.hedges[0][1],
     rh_px: INC.hedges[2][1],
   };
-  out.pre_start_price_evidence = await capturePreStartPriceEvidence(page, placed);
+  out.stale_preview_repro = stalePreviewRepro;
+  out.pre_start_price_evidence = await capturePreStartPriceEvidence(page, placed, stalePreviewRepro);
+  out.stale_validation_overwrite_evidence = {
+    canonical_sync_trace: await readCanonicalSyncTrace(page),
+    missing_qty_start_blocked: out.missing_qty?.startBlocked === true,
+    final_validation: await readUiValidationSnapshot(page),
+  };
   out.preview_before_start = out.pre_start_price_evidence.preview;
 
   const respWait = page.waitForResponse(
@@ -409,12 +426,9 @@ async function integratedLifecycleRun(base, page, runIdx, netAudit) {
     LATEST_REQUEST_GENERATION_PASS: gateTri(out.sync_post_count < 12, {
       sync_post_count: out.sync_post_count,
     }),
-    NO_STALE_VALIDATION_OVERWRITE_PASS: gateTri(null, {
-      reason: "stale_generation_overwrite_requires_dedicated_trace_not_start_block_alone",
-      missing_qty_start_blocked: out.missing_qty.startBlocked === true,
-      prep_sync_ok: prepSync.ok === true,
-      instrumentation: "none_in_consolidated_harness",
-    }),
+    NO_STALE_VALIDATION_OVERWRITE_PASS: evaluateStaleValidationOverwriteGate(
+      out.stale_validation_overwrite_evidence || {}
+    ),
     PERSISTENT_SYNC_BUSY_ROOT_CAUSE_PASS: gateTri(
       afterDrag.busy !== true && pollSamples.every((s) => !s.busy),
       { after_drag: afterDrag, poll_samples: pollSamples }
@@ -424,9 +438,6 @@ async function integratedLifecycleRun(base, page, runIdx, netAudit) {
   out.gates_A = gatesA;
   out.gates_D = priceIntegrity.gates;
   out.gates_BCE = gatesBCE;
-  const staleValOk =
-    gatesBCE.NO_STALE_VALIDATION_OVERWRITE_PASS.status === "PASS" ||
-    gatesBCE.NO_STALE_VALIDATION_OVERWRITE_PASS.status === "NOT_TESTED";
   out.pass =
     gatesA.AUTONOMOUS_REAL_REFRESH_AREA_PASS.pass === true &&
     gatesBCE.SYNC_FAILURE_RECOVERY_PASS.pass === true &&
@@ -440,7 +451,7 @@ async function integratedLifecycleRun(base, page, runIdx, netAudit) {
     gatesBCE.ZERO_REAL_EXCHANGE_WRITES_PASS.pass === true &&
     gatesBCE.REAL_START_INDEPENDENCE_PASS.pass === true &&
     gatesBCE.PERSISTENT_SYNC_BUSY_ROOT_CAUSE_PASS.pass === true &&
-    staleValOk &&
+    gatesBCE.NO_STALE_VALIDATION_OVERWRITE_PASS.pass === true &&
     priceIntegrity.gates.DRAWING_SUBMIT_PRICE_INTEGRITY_PASS.pass === true;
 
   out.gates = flattenGatePassMap({ ...gatesBCE, ...gatesA, ...priceIntegrity.gates });
