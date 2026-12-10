@@ -703,6 +703,7 @@ def main() -> None:
             "short_qty": om._short_qty,
             "posts": len(om.posts),
             "trading_stop_posts": [p for path, p in om.posts if "trading-stop" in str(path)][-8:],
+            "order_create_posts": [p for path, p in om.posts if str(path).endswith("/order/create")][-12:],
         }
 
     @app.post("/api/research/e2e/fake-exchange/amend-control")
