@@ -192,10 +192,6 @@ def append_real_be_exit_overlays(
     long_tp = confirmed_exit_price(session, "long_tp")
     short_sl = confirmed_exit_price(session, "short_sl") if short_open else None
     rows: list[dict[str, Any]] = []
-    leg_row = (session.get("exit_legs") or {}).get("long_tp") or {}
-    initial_owner = str(leg_row.get("exit_phase_owner") or "") == "initial" or (
-        not dynamic and long_tp and not short_open
-    )
     if dynamic and be_price:
         be_disp = format_be_display_price(sym, be_price) or be_price
         rows = build_exit_overlay_payloads(
@@ -208,23 +204,6 @@ def append_real_be_exit_overlays(
             selected=None,
         )
         rows = [_enrich_real_exit_overlay(r, session=session, leg=(r.get("metadata") or {}).get("hlm_exit_kind")) for r in rows]
-    elif initial_owner and long_tp and _long_qty(session) > 0:
-        rows = build_exit_overlay_payloads(
-            hedge_setup_id=sid,
-            symbol=sym,
-            combined_be_price="",
-            long_tp_price=long_tp,
-            short_sl_price=None,
-            short_open=False,
-            selected=None,
-            include_combined_be=False,
-        )
-        rows = [
-            r
-            for r in rows
-            if str((r.get("metadata") or {}).get("hlm_exit_kind") or "") == "long_tp"
-        ]
-        rows = [_enrich_real_exit_overlay(r, session=session, leg="long_tp") for r in rows]
     short_entry = build_real_short_entry_overlay(symbol=sym, setup_id=setup_id, session=session)
     if short_entry:
         out.append(short_entry)

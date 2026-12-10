@@ -6,7 +6,7 @@ import json
 import time
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -28,6 +28,8 @@ from research_charts.hlm_live_real_initial_tp_authorization_v1 import (
     initial_long_tp_worker_writes_authorized,
 )
 from research_charts.hlm_live_real_be_exit_overlay_v1 import append_real_be_exit_overlays
+from research_charts.hlm_live_real_exit_leg_v1 import reconcile_trading_stop_price
+from research_charts.hlm_live_real_exit_lifecycle_v1 import should_skip_initial_long_tp_sync
 from research_charts.hlm_live_preview_drag_v1 import preview_drag_update_price
 from research_charts.hlm_setup_ledger_v1 import HlmAccountingState
 from research_charts.hlm_setup_actions_v1 import HEDGE_OPEN_50
@@ -300,7 +302,7 @@ def test_scenario_a_initial_tp_placement(init_env):
     assert leg.get("exit_phase_owner") == "initial"
     overlays = append_real_be_exit_overlays([], symbol=_SYM, setup_id=_LIVE, session={**session, "exit_legs": out["legs"]})
     kinds = [str((o.get("metadata") or {}).get("hlm_exit_kind") or "") for o in overlays]
-    assert kinds.count("long_tp") == 1
+    assert kinds.count("long_tp") == 0, "initial phase uses blue hedge line only"
     assert "combined_be" not in kinds
 
 
@@ -445,6 +447,211 @@ def test_scenario_d_hedge_fill_transitions_to_dynamic_be(init_env):
     )
     assert prep.get("ok")
     assert str((prep.get("exit_levels") or {}).get("exit_phase")) == "dynamic"
+    leg_row = dict(session["exit_legs"]["long_tp"])
+    leg_row["exit_phase_owner"] = "dynamic"
+    session["exit_legs"]["long_tp"] = leg_row
+    session["confirmed_position_snapshot"] = {
+        "long_qty": "500",
+        "short_qty": "250",
+        "long_avg": "0.06",
+        "short_avg": "0.058",
+    }
+    overlays = append_real_be_exit_overlays([], symbol=_SYM, setup_id=_LIVE, session=session)
+    kinds = [str((o.get("metadata") or {}).get("hlm_exit_kind") or "") for o in overlays]
+    assert "long_tp" in kinds
+    from research_charts.hlm_live_real_exit_status_v1 import build_initial_long_tp_chart_binding
+
+    binding = build_initial_long_tp_chart_binding(session)
+    assert binding.get("phase") == "dynamic"
+    assert binding.get("suppress_canonical_long_tp_overlay") is False
+
+
+def test_scenario_e_short_remainder_blocks_premature_setup_complete(init_env):
+    ledger = _ledger(long="0", short="100")
+    session = _session(ledger, entry_submit_status="ENTRY_POSITION_FLAT_RECONCILED")
+    comp = reconcile_initial_long_tp_setup_completion(
+        symbol=_SYM,
+        setup_id=_SETUP,
+        accounting=ledger,
+        executor=MagicMock(),
+        session_doc=session,
+    )
+    assert not comp.get("setup_completed")
+    assert comp.get("short_remainder_open")
+    assert (comp.get("dl007") or {}).get("status") == "ARMED"
+
+
+def test_scenario_e_no_opening_submit_after_long_flat(init_env):
+    ledger = _ledger(long="0")
+    session = _session(ledger)
+    preview = _preview()
+    prep = plan_real_initial_long_tp_sync(
+        symbol=_SYM,
+        setup_id=_SETUP,
+        session_doc=session,
+        preview=preview,
+        ledger=ledger,
+        position_snapshot=None,
+        existing_legs={},
+    )
+    assert prep.get("skipped")
+    assert prep.get("reason") == "no_long_position"
+
+
+def test_scenario_e_cleanup_skipped_without_full_exit_evidence(init_env):
+    from research_charts.hlm_hedge_open_cancel_v1 import process_long_exit_order_cleanup_tick
+
+    session = {"live_setup_id": _LIVE, "trade_generation": 1, "order_map": {}}
+    out = process_long_exit_order_cleanup_tick(
+        symbol=_SYM,
+        live_setup_id=_LIVE,
+        setup_id=_SETUP,
+        session_doc=session,
+        preview=_preview(),
+        executor=MagicMock(),
+        open_orders=[],
+        open_orders_snapshot_ok=True,
+        long_qty=Decimal("0"),
+        short_qty=Decimal("50"),
+        position_authority=None,
+        allow_exchange_writes=True,
+    )
+    assert out.get("skipped")
+    assert out.get("reason") == "full_long_exit_not_confirmed"
+
+
+def test_scenario_f_delayed_rest_reconcile_no_duplicate_submit(init_env):
+    om = InitialTpTransportOM()
+    ex = _executor(om)
+    reconcile_pass = {"n": 0}
+
+    def reconcile_positions(symbol, **kwargs):
+        reconcile_pass["n"] += 1
+        if reconcile_pass["n"] < 2:
+            return {
+                "ok": True,
+                "positions": {
+                    "ok": True,
+                    "long": [{"symbol": _SYM, "positionIdx": 1, "size": "500", "takeProfit": ""}],
+                    "short": [],
+                },
+            }
+        return {
+            "ok": True,
+            "positions": {
+                "ok": True,
+                "long": [
+                    {
+                        "symbol": _SYM,
+                        "positionIdx": 1,
+                        "size": "500",
+                        "takeProfit": _TP0,
+                    }
+                ],
+                "short": [],
+            },
+        }
+
+    ex.reconcile_positions = reconcile_positions
+    _, status_pending, _ = reconcile_trading_stop_price(ex, symbol=_SYM, leg="long_tp", requested=_TP0)
+    assert status_pending == "api_ack_pending_rest"
+    _, status_confirmed, _ = reconcile_trading_stop_price(ex, symbol=_SYM, leg="long_tp", requested=_TP0)
+    assert status_confirmed == "exchange_confirmed"
+    ledger = _ledger()
+    session = _session(ledger)
+    exit_levels = {"exit_phase": "initial", "long_tp_price": _TP0}
+    existing = {
+        "long_tp": {
+            "requested_normalized_price": _TP0,
+            "confirmation_status": "api_ack_pending_rest",
+            "exit_phase_owner": "initial",
+        }
+    }
+    skip_pending, _ = should_skip_initial_long_tp_sync(
+        session_doc=session,
+        accounting=ledger,
+        exit_levels=exit_levels,
+        existing_legs=existing,
+    )
+    assert skip_pending
+    existing_confirmed = {
+        "long_tp": {
+            "exchange_confirmed_price": _TP0,
+            "confirmed_price": _TP0,
+            "confirmation_status": "exchange_confirmed",
+            "exit_phase_owner": "initial",
+        }
+    }
+    session["applied_exit_revision"] = composite_initial_long_tp_revision(
+        session_doc=session, exit_levels=exit_levels
+    )
+    skip_confirmed, reason = should_skip_initial_long_tp_sync(
+        session_doc=session,
+        accounting=ledger,
+        exit_levels=exit_levels,
+        existing_legs=existing_confirmed,
+    )
+    assert skip_confirmed
+    assert reason == "initial_tp_revision_current"
+    prep = plan_real_initial_long_tp_sync(
+        symbol=_SYM,
+        setup_id=_SETUP,
+        session_doc=session,
+        preview=_preview(),
+        ledger=ledger,
+        position_snapshot=None,
+        existing_legs=existing_confirmed,
+    )
+    assert prep.get("skip_automatic_sync")
+    om2 = InitialTpTransportOM()
+    ex2 = _executor(om2)
+    sync_dynamic_exits_to_real_exchange(
+        symbol=_SYM,
+        setup_id=_SETUP,
+        accounting=ledger,
+        position_snapshot=None,
+        existing_legs=existing_confirmed,
+        live_setup_id=_LIVE,
+        executor=ex2,
+        exit_levels=prep["exit_levels"],
+        sync_plan=prep["sync_plan"],
+        skip_automatic_sync=prep.get("skip_automatic_sync"),
+        skip_reason=prep.get("skip_reason"),
+        composite_exit_revision=prep.get("composite_exit_revision"),
+        session_doc=session,
+    )
+    assert len(om2.trading_stop_posts) == 0
+
+
+def test_scenario_f_dynamic_arm_suppresses_initial_overlay_only(init_env):
+    ledger = _ledger(short="250")
+    session = _session(ledger)
+    session["dynamic_exits_armed"] = True
+    session["exit_legs"] = {
+        "long_tp": {
+            "exchange_confirmed_price": _TP0,
+            "confirmed_price": _TP0,
+            "confirmation_status": "exchange_confirmed",
+            "exit_phase_owner": "dynamic",
+        },
+        "short_sl": {
+            "exchange_confirmed_price": "0.05500",
+            "confirmed_price": "0.05500",
+            "confirmation_status": "exchange_confirmed",
+        },
+    }
+    session["confirmed_position_snapshot"] = {
+        "long_qty": "500",
+        "short_qty": "250",
+        "long_avg": "0.06",
+        "short_avg": "0.058",
+    }
+    overlays = append_real_be_exit_overlays([], symbol=_SYM, setup_id=_LIVE, session=session)
+    kinds = [str((o.get("metadata") or {}).get("hlm_exit_kind") or "") for o in overlays]
+    assert kinds.count("long_tp") == 1
+    from research_charts.hlm_live_real_exit_status_v1 import build_initial_long_tp_chart_binding
+
+    assert build_initial_long_tp_chart_binding(session).get("suppress_canonical_long_tp_overlay") is False
 
 
 def test_scenario_g_limit_entry_no_tp_before_fill(init_env):

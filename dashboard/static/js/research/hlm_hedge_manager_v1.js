@@ -2542,6 +2542,13 @@
       window.__researchApplyHlmEntryCoordination(merged);
     }
     window.__HLM_ENTRY_CANCEL_INFLIGHT = merged.entry_cancel_inflight === true;
+    const exitLevels = body.exit_levels || {};
+    const chartBind = body.initial_long_tp_chart || {};
+    window.__HLM_DYNAMIC_EXITS_ARMED =
+      sess.dynamic_exits_armed === true || exitLevels.exit_phase === "dynamic";
+    window.__HLM_SUPPRESS_CANONICAL_INITIAL_LONG_TP =
+      chartBind.suppress_canonical_long_tp_overlay === true;
+    window.__HLM_INITIAL_LONG_TP_CHART = chartBind;
     window.__HLM_REAL_HEDGE_SIM_DRAWING_ID = null;
     window.__HLM_REAL_HEDGE_ORDER_ID = null;
     window.__HLM_REAL_HEDGE_LIVE_LINE_REF = null;

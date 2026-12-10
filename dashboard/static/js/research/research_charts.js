@@ -3606,7 +3606,15 @@
   }
 
   function filterOverlaysForOperatorUiMode(list) {
-    return (list || []).filter(overlayVisibleForOperatorUiMode);
+    return (list || []).filter(function (o) {
+      if (!overlayVisibleForOperatorUiMode(o)) return false;
+      if (window.__HLM_SUPPRESS_CANONICAL_INITIAL_LONG_TP === true) {
+        const meta = (o && o.metadata) || {};
+        const kind = String(meta.hlm_exit_kind || "");
+        if (kind === "long_tp") return false;
+      }
+      return true;
+    });
   }
 
   function hlmChartInteractionAllowedForOperatorMode(data) {
