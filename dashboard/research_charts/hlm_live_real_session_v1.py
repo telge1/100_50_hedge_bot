@@ -271,6 +271,7 @@ class HlmLiveRealSession:
                 open_orders=open_rows,
                 adopt_existing_long=adopt,
                 chart_session=(body or {}).get("chart_session"),
+                executor=self.executor,
             )
             if clean.get("blocked") or not clean.get("ok", True):
                 payload = start_block_audit_payload(clean)

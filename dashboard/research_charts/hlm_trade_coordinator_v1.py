@@ -156,6 +156,18 @@ def _initial_long_tp_setup_completion_eligible(
 ) -> bool:
     if long_q > 0:
         return False
+    snap = session_doc.get("confirmed_position_snapshot")
+    if isinstance(snap, dict):
+        snap_tg = snap.get("trade_generation")
+        sess_tg = session_doc.get("trade_generation")
+        if snap_tg is not None and sess_tg is not None and int(snap_tg) == int(sess_tg):
+            if _dec(snap.get("long_qty")) > 0:
+                return False
+    pa = dict(session_doc.get("position_authority") or {})
+    if str(pa.get("long_state") or "") == "CONFIRMED_ACTIVE":
+        for key in ("observed_rest_long_qty", "current_long_qty", "last_confirmed_long_qty"):
+            if _dec(pa.get(key)) > 0:
+                return False
     if session_doc.get("dynamic_exits_armed") or session_doc.get("setup_completed"):
         return False
     from .hlm_exit_state_v1 import load_exit_state

@@ -696,6 +696,88 @@ def _merge_pre_entry_session_identity(
     return doc
 
 
+def synchronize_worker_trade_generation_for_new_entry(
+    session_doc: dict[str, Any],
+    *,
+    symbol: str,
+    live_setup_id: str,
+    executor: Any | None = None,
+) -> dict[str, Any]:
+    """Align worker recorded_trade_generation with session; empty ledger still requires sync."""
+    merged = _merge_pre_entry_session_identity(
+        session_doc,
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+    )
+    if merged is None:
+        disk_sym = str((session_doc or {}).get("symbol") or "").upper()
+        disk_sid = str((session_doc or {}).get("live_setup_id") or "")
+        canon_sym = str(symbol or "").upper()
+        canon_sid = str(live_setup_id or "")
+        if not canon_sym or not canon_sid:
+            return {"ok": False, "blocked": True, "reason": "session_incomplete"}
+        if (disk_sym and disk_sym != canon_sym) or (disk_sid and disk_sid != canon_sid):
+            return {"ok": False, "blocked": True, "reason": "session_identity_mismatch"}
+        return {"ok": False, "blocked": True, "reason": "session_incomplete"}
+    session_doc = merged
+    sym = str(session_doc.get("symbol") or "").upper()
+    live_sid = str(session_doc.get("live_setup_id") or "")
+    base = live_sid.replace("-live", "")
+    engine = HlmWorkerEngine()
+    engine._require_full = True
+    st = engine.ensure_setup(sym, base)
+    engine._load_fills(st)
+    if not _worker_ledger_matches_disk(engine, st):
+        engine._load_fills(st)
+    if not _worker_ledger_matches_disk(engine, st):
+        return {"ok": False, "blocked": True, "reason": "worker_ledger_state_divergent"}
+
+    expected = int(session_doc.get("trade_generation") or 1)
+    ledger_gen = st.recorded_trade_generation
+    has_stale = _worker_ledger_has_stale_positions(st)
+
+    if has_stale:
+        if not worker_accounting_safe_to_retire(session_doc, executor=executor, symbol=sym):
+            return {"ok": False, "blocked": True, "reason": "retire_not_safe"}
+        if ledger_gen is not None and ledger_gen != expected:
+            return {"ok": False, "blocked": True, "reason": "trade_generation_mismatch_unresolved"}
+        retired = engine.retire_setup_trade_state(
+            st,
+            trade_generation=expected,
+            reason="pre_entry_stale_ledger_retire",
+        )
+        return {"ok": True, "retired": True, **retired}
+
+    if ledger_gen != expected:
+        if not worker_accounting_safe_to_retire(session_doc, executor=executor, symbol=sym):
+            return {"ok": False, "blocked": True, "reason": "trade_generation_mismatch_unresolved"}
+        if st.fills:
+            return {"ok": False, "blocked": True, "reason": "worker_fills_without_positions"}
+        retired = engine.retire_setup_trade_state(
+            st,
+            trade_generation=expected,
+            reason="pre_entry_generation_sync",
+        )
+        return {"ok": True, "retired": True, **retired}
+
+    if ledger_gen is None and not st.fills:
+        st.recorded_trade_generation = expected
+        engine._persist_fills(st)
+
+    ensure_worker_accounting_matches_session(engine, st, session_doc, executor=executor)
+    st = engine.ensure_setup(sym, base)
+    if st.recorded_trade_generation != expected:
+        return {"ok": False, "blocked": True, "reason": "worker_generation_sync_failed"}
+
+    return {
+        "ok": True,
+        "skipped": True,
+        "reason": "ledger_clean",
+        "trade_generation": expected,
+        "recorded_trade_generation": st.recorded_trade_generation,
+    }
+
+
 def reconcile_stale_worker_accounting_before_new_entry(
     session_doc: dict[str, Any],
     *,
@@ -762,22 +844,12 @@ def reconcile_stale_worker_accounting_before_new_entry(
     if not _worker_ledger_matches_disk(engine, st):
         return {"ok": False, "blocked": True, "reason": "worker_ledger_state_divergent"}
 
-    if not _worker_ledger_has_stale_positions(st):
-        return {"ok": True, "skipped": True, "reason": "ledger_clean"}
-
-    if not worker_accounting_safe_to_retire(session_doc, executor=executor, symbol=sym):
-        return {"ok": False, "blocked": True, "reason": "retire_not_safe"}
-
-    trade_gen = int(session_doc.get("trade_generation") or 1)
-    if st.recorded_trade_generation is not None and st.recorded_trade_generation != trade_gen:
-        return {"ok": False, "blocked": True, "reason": "trade_generation_mismatch_unresolved"}
-
-    retired = engine.retire_setup_trade_state(
-        st,
-        trade_generation=trade_gen,
-        reason="new_entry_start_accounting_reconcile",
+    return synchronize_worker_trade_generation_for_new_entry(
+        session_doc,
+        symbol=sym,
+        live_setup_id=live_sid,
+        executor=executor,
     )
-    return {"ok": True, "retired": True, **retired}
 
 
 def ensure_worker_accounting_matches_session(

@@ -322,6 +322,7 @@ def prepare_automatic_clean_start_for_real_trade(
     open_orders: list[dict[str, Any]] | None,
     adopt_existing_long: bool = False,
     chart_session: Any | None = None,
+    executor: Any | None = None,
 ) -> dict[str, Any]:
     """Archive prior trade slice, wipe active bindings, preserve chart-planned setup."""
     gate = assess_automatic_clean_start_before_real_trade(
@@ -364,6 +365,21 @@ def prepare_automatic_clean_start_for_real_trade(
         session_doc=sess,
     )
     _align_trade_generation(sess, preview)
+    if not adopt_existing_long and executor is not None:
+        from .hlm_worker_engine_v1 import synchronize_worker_trade_generation_for_new_entry
+
+        worker_sync = synchronize_worker_trade_generation_for_new_entry(
+            sess,
+            symbol=symbol,
+            live_setup_id=live_setup_id,
+            executor=executor,
+        )
+        if worker_sync.get("blocked") or not worker_sync.get("ok", True):
+            return {
+                **worker_sync,
+                "stage": "clean_start_worker_sync",
+                "applied": False,
+            }
     return {
         "ok": True,
         "blocked": False,
