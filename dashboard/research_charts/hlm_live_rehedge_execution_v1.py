@@ -57,6 +57,7 @@ def process_automatic_rehedge_v1(
     submit_rehedge_fn: Callable[[dict[str, Any]], dict[str, Any]] | None,
     last_price: Decimal | None = None,
     mark_price: Decimal | None = None,
+    chart_session: Any | None = None,
 ) -> dict[str, Any]:
     out: dict[str, Any] = {"ok": True, "skipped": True, "actual_exchange_writes": 0}
     if not rehedge_execution_enabled() or not hedge_execution_writes_allowed():
@@ -125,9 +126,20 @@ def process_automatic_rehedge_v1(
         out["reason"] = qty_plan.get("error")
         return out
 
-    trigger_s = str(rh_line.get("trigger_price_exchange") or "")
-    if lifecycle.get("rehedge_manual_trigger"):
-        trigger_s = str(lifecycle.get("rehedge_submitted_trigger") or trigger_s)
+    if not lifecycle.get("rehedge_manual_trigger"):
+        from .hlm_hedge_execution_v1 import _authoritative_trigger_for_line
+
+        trig_auth = _authoritative_trigger_for_line(
+            symbol=symbol.upper(),
+            line=rh_line,
+            chart_session=chart_session,
+        )
+        if trig_auth is not None:
+            trigger_s = format(trig_auth, "f")
+        else:
+            trigger_s = str(rh_line.get("trigger_price_exchange") or "")
+    else:
+        trigger_s = str(lifecycle.get("rehedge_submitted_trigger") or rh_line.get("trigger_price_exchange") or "")
     trigger = Decimal(str(trigger_s))
     direction = str(rh_line.get("trigger_direction") or DIRECTION_DOWN)
     prices = fetch_live_price_snapshot(symbol.upper())

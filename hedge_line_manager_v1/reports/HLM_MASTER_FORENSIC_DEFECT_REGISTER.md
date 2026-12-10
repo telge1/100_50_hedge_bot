@@ -1696,5 +1696,20 @@ Report: `HLM_SEPARATION_P6E_COMPLETE_TRADE_LIFECYCLE_REPORT.md`. Mandatory §6�
 
 ---
 
+## 14.7 Drawing vs submit price integrity (2026-12-10, scoped dev)
+
+**Report:** `hedge_line_manager_v1/reports/HLM_DRAWING_SUBMIT_PRICE_INTEGRITY_REPORT.md`  
+**Artifact:** `hedge_line_manager_v1/reports/recovery_checkpoints/HLM_DRAWING_SUBMIT_PRICE_INTEGRITY/price_integrity_acceptance.json` (`verified: true`)
+
+| Item | Outcome |
+|------|---------|
+| F15 incident **0.04938 vs 0.04920** submit drift | **ROOT_CAUSE_PROVEN** — stale preview `trigger_price_exchange` at partial-TP submit; dual-price bind preserved chart without submit refresh |
+| Correction | **FIXED** — authoritative live drawing price at submit (hedge open, partial TP, re-hedge); worker passes chart workspace |
+| Browser acceptance (×2) | **PASS** — outgoing `takeProfit` matches validated preview/drawing; amend + overlay convergence |
+| Canonical bundle | **427 passed**, 13 deselected |
+| Register F15 production instance | **MITIGATED for submit authority** — display dual-price bind unchanged; no silent stale submit |
+
+---
+
 *End of master register — `HLM_MASTER_FORENSIC_DEFECT_REGISTER_CREATED_AND_TRACKED`*
 *Update this file when implementation status or verification evidence changes. Do not delete historical findings.*

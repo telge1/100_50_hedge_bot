@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from decimal import Decimal
 from typing import Any
@@ -92,7 +93,10 @@ class P5IncidentFakeOM(BybitOrderManager):
             self._nid += 1
             tp_oid = f"p5-tp-{self._nid}"
             submitted = str(data.get("takeProfit") or "")
-            confirmed = P5_EXCHANGE_CONFIRMED_TP
+            if os.environ.get("HLM_E2E_PRICE_INTEGRITY_SUBMIT_ECHO", "").strip() == "1":
+                confirmed = submitted or P5_EXCHANGE_CONFIRMED_TP
+            else:
+                confirmed = P5_EXCHANGE_CONFIRMED_TP
             # Bybit may ACK prepared takeProfit but list open conditional at exchange-rounded trigger.
             # bind_partial_tp_after_create matches open_orders using preview expected_trigger (submitted);
             # subsequent fetches apply exchange-confirmed trigger for sync_bound_partial_tp_trigger_from_exchange.

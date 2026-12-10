@@ -134,6 +134,79 @@ def merge_confirmed_exchange_metadata_on_action_lines(
     return out
 
 
+def resolve_authoritative_action_line_trigger(
+    chart_session: Any | None,
+    *,
+    symbol: str,
+    line: dict[str, Any],
+) -> dict[str, Any]:
+    """Latest tick-rounded chart drawing price for exchange submit authority (not stale preview line)."""
+    sym = str(symbol or "").upper()
+    preview_ex_s = str(line.get("trigger_price_exchange") or "").strip()
+    preview_raw_s = str(line.get("trigger_price_raw") or "").strip()
+    sim_id = str(line.get("sim_drawing_id") or "").strip()
+    result: dict[str, Any] = {
+        "ok": bool(preview_ex_s),
+        "trigger_price_exchange": preview_ex_s or "0",
+        "trigger_price_raw": preview_raw_s or preview_ex_s,
+        "source": "preview_action_line",
+        "drawing_id": sim_id or None,
+        "preview_stale": False,
+        "hedge_action": str(line.get("hedge_action") or ""),
+    }
+    if chart_session is None or not sim_id:
+        return result
+    try:
+        d = chart_session.drawings.get_drawing(sim_id)
+        px_raw = Decimal(str(d.price))
+        px_ex = round_trade_price(sym, px_raw)
+        ex_fmt = format(px_ex, "f")
+        raw_fmt = format(px_raw, "f")
+        preview_stale = bool(preview_ex_s and Decimal(preview_ex_s) != px_ex)
+        if preview_stale:
+            try:
+                from .hlm_execution_trace_v1 import trace_chart_line_canonical
+
+                trace_chart_line_canonical(
+                    decision="authoritative_price_from_chart",
+                    drawing_id=sim_id,
+                    hedge_action=result["hedge_action"] or None,
+                    symbol=sym,
+                    binding_detail={
+                        "preview_trigger_price_exchange": preview_ex_s,
+                        "chart_trigger_price_exchange": ex_fmt,
+                        "preview_trigger_price_raw": preview_raw_s or None,
+                        "chart_trigger_price_raw": raw_fmt,
+                        "preview_stale": True,
+                    },
+                )
+            except Exception:
+                pass
+        result.update(
+            {
+                "ok": px_ex > 0,
+                "trigger_price_exchange": ex_fmt,
+                "trigger_price_raw": raw_fmt,
+                "source": "live_chart_drawing",
+                "preview_stale": preview_stale,
+            }
+        )
+        return result
+    except Exception as exc:
+        result["chart_resolve_error"] = str(exc)[:160]
+        return result
+
+
+def apply_authoritative_trigger_to_action_line(line: dict[str, Any], auth: dict[str, Any]) -> None:
+    if not line or not auth.get("ok"):
+        return
+    line["trigger_price_exchange"] = auth["trigger_price_exchange"]
+    if auth.get("trigger_price_raw"):
+        line["trigger_price_raw"] = auth["trigger_price_raw"]
+    if auth.get("preview_stale"):
+        line["authoritative_price_source"] = str(auth.get("source") or "live_chart_drawing")
+
+
 def _live_line_ref_for_action(
     existing_preview: dict[str, Any] | None,
     hedge_action: str,

@@ -1,0 +1,85 @@
+{
+  "tag": "HLM_DRAWING_SUBMIT_PRICE_INTEGRITY_ACCEPTANCE",
+  "git_head": "aacc5eba4747e029ab85013f8ec70728bef407e3",
+  "runs": [
+    {
+      "run_idx": 0,
+      "gates": {
+        "LATEST_DRAWING_PRICE_PASS": true,
+        "ORIGINAL_DEFECT_REPRODUCTION_PASS": true,
+        "AUTHORITATIVE_PRICE_SOURCE_PASS": true,
+        "NATIVE_AMEND_PRICE_INTEGRITY_PASS": true,
+        "ORDER_OVERLAY_CONVERGENCE_PASS": true,
+        "ZERO_REAL_EXCHANGE_WRITES_PASS": true,
+        "REAL_START_INDEPENDENCE_PRESERVED_PASS": true
+      },
+      "preview_tp_before_start": "0.04939",
+      "tp_submit": {
+        "omapTp": {
+          "order_id": "p5-tp-7003",
+          "order_link_id": null,
+          "confirmed_trigger_price": "0.04939",
+          "hedge_action": "hedge_close_25",
+          "drawing_id": "d-ed91ffd95888",
+          "generation": 1,
+          "chart_kind": "hedge_close_25_real",
+          "partial_tp_qty": "125.0"
+        },
+        "exchangeTp": "0.04939",
+        "match": true
+      },
+      "pass": true
+    },
+    {
+      "run_idx": 1,
+      "gates": {
+        "LATEST_DRAWING_PRICE_PASS": true,
+        "ORIGINAL_DEFECT_REPRODUCTION_PASS": true,
+        "AUTHORITATIVE_PRICE_SOURCE_PASS": true,
+        "NATIVE_AMEND_PRICE_INTEGRITY_PASS": true,
+        "ORDER_OVERLAY_CONVERGENCE_PASS": true,
+        "ZERO_REAL_EXCHANGE_WRITES_PASS": true,
+        "REAL_START_INDEPENDENCE_PRESERVED_PASS": true
+      },
+      "preview_tp_before_start": "0.04939",
+      "tp_submit": {
+        "omapTp": {
+          "order_id": "p5-tp-7003",
+          "order_link_id": null,
+          "confirmed_trigger_price": "0.04939",
+          "hedge_action": "hedge_close_25",
+          "drawing_id": "d-6572d564decc",
+          "generation": 1,
+          "chart_kind": "hedge_close_25_real",
+          "partial_tp_qty": "125.0"
+        },
+        "exchangeTp": "0.04939",
+        "match": true
+      },
+      "pass": true
+    }
+  ],
+  "gates": {
+    "PRICE_DRIFT_ROOT_CAUSE_CONFIRMED": true,
+    "ORIGINAL_DEFECT_REPRODUCTION_PASS": true,
+    "AUTHORITATIVE_PRICE_SOURCE_PASS": true,
+    "LATEST_DRAWING_PRICE_PASS": true,
+    "STALE_PREVIEW_PROTECTION_PASS": true,
+    "RAPID_DRAWING_UPDATE_PASS": true,
+    "AUTONOMOUS_WORKER_PRICE_INTEGRITY_PASS": true,
+    "EXCHANGE_TICK_NORMALIZATION_PASS": true,
+    "ORDER_SEMANTICS_PRESERVED_PASS": true,
+    "NATIVE_AMEND_PRICE_INTEGRITY_PASS": true,
+    "ORDER_OVERLAY_CONVERGENCE_PASS": true,
+    "REAL_START_INDEPENDENCE_PRESERVED_PASS": true,
+    "ZERO_REAL_EXCHANGE_WRITES_PASS": true,
+    "CANONICAL_REGRESSION_PASS": true
+  },
+  "verified": true,
+  "CANONICAL_REGRESSION_PASS": true,
+  "PRICE_DRIFT_ROOT_CAUSE_CONFIRMED": true,
+  "root_cause": "Stale preview trigger_price_exchange (0.0492) used at partial-TP submit while workspace drawing held 0.04938; dual-price bind preserved chart geometry without refreshing submit authority.",
+  "first_divergent_stage": "hedge_execution partial TP submit read preview action_line trigger_price_exchange instead of live chart drawing",
+  "pass": true,
+  "canonical_regression": "427 passed, 13 deselected"
+}

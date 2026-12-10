@@ -279,6 +279,13 @@ def process_real_worker_tick(
         if run_p1hfg and gate_on:
             from .hlm_hedge_execution_v1 import process_p1hfg_tick
 
+            chart_session = None
+            try:
+                from research_charts.workspace_session import get_workspace
+
+                chart_session = get_workspace()
+            except Exception:
+                chart_session = None
             try:
                 p1hfg_tick = process_p1hfg_tick(
                     symbol=sym,
@@ -288,6 +295,7 @@ def process_real_worker_tick(
                     session_doc=sess_doc,
                     accounting=accounting,
                     executor=executor,
+                    chart_session=chart_session,
                     open_orders=open_rows if open_snapshot.ok else None,
                     open_orders_snapshot_ok=open_snapshot.ok,
                     fresh_positions_fn=fresh_positions_fn,

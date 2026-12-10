@@ -47,6 +47,41 @@ HEDGE_OPEN_ACTION = "hedge_open_50"
 HEDGE_CLOSE_LINE_ACTION = "hedge_close_25"
 
 
+def _chart_session_for_authoritative(chart_session: Any | None) -> Any | None:
+    if chart_session is not None:
+        return chart_session
+    try:
+        from research_charts.workspace_session import get_workspace
+
+        return get_workspace()
+    except Exception:
+        return None
+
+
+def _authoritative_trigger_for_line(
+    *,
+    symbol: str,
+    line: dict[str, Any] | None,
+    chart_session: Any | None = None,
+) -> Decimal | None:
+    if not line:
+        return None
+    from .hlm_live_preview_sync_v1 import (
+        apply_authoritative_trigger_to_action_line,
+        resolve_authoritative_action_line_trigger,
+    )
+
+    ws = _chart_session_for_authoritative(chart_session)
+    auth = resolve_authoritative_action_line_trigger(ws, symbol=symbol, line=line)
+    apply_authoritative_trigger_to_action_line(line, auth)
+    if not auth.get("ok"):
+        return None
+    try:
+        return Decimal(str(auth["trigger_price_exchange"]))
+    except Exception:
+        return None
+
+
 def _coordinator_exchange_gate(
     *,
     action: str,
@@ -178,6 +213,7 @@ def process_p1hfg_tick(
     submit_rehedge_fn: Any | None = None,
     submit_rehedge_qty_amend_fn: Any | None = None,
     cancel_close_rest_fn: Any | None = None,
+    chart_session: Any | None = None,
 ) -> dict[str, Any]:
     """One worker tick: optional hedge open submit + first partial TP (gated)."""
     timing = HedgeExecutionTiming()
@@ -561,7 +597,10 @@ def process_p1hfg_tick(
                 lifecycle["blockers"] = [str(qty_plan.get("error") or "hedge_qty_blocked")]
                 out["reason"] = qty_plan.get("error")
             else:
-                trigger = Decimal(str(open_line.get("trigger_price_exchange") or "0"))
+                trig_auth = _authoritative_trigger_for_line(
+                    symbol=sym, line=open_line, chart_session=chart_session
+                )
+                trigger = trig_auth if trig_auth is not None else Decimal(str(open_line.get("trigger_price_exchange") or "0"))
                 crossed = hedge_trigger_crossed_block(
                     trigger_price=trigger,
                     trigger_direction=str(open_line.get("trigger_direction") or "down"),
@@ -735,7 +774,14 @@ def process_p1hfg_tick(
         elif submit_tp_fn is None:
             out["reason"] = "missing_tp_submit_fn"
         else:
-            trigger_tp = Decimal(str(close_line.get("trigger_price_exchange") or "0"))
+            trig_auth = _authoritative_trigger_for_line(
+                symbol=sym, line=close_line, chart_session=chart_session
+            )
+            trigger_tp = (
+                trig_auth
+                if trig_auth is not None
+                else Decimal(str(close_line.get("trigger_price_exchange") or "0"))
+            )
             close_ref = str(close_line.get("live_line_ref") or "")
             prep = _first_partial_tp_prep(
                 symbol=sym,
@@ -831,6 +877,7 @@ def process_p1hfg_tick(
                                     preview=preview,
                                     accounting=rh_accounting,
                                     executor=executor,
+                                    chart_session=chart_session,
                                     submit_rehedge_fn=submit_rehedge_fn,
                                     last_price=snap.last_price if snap else None,
                                     mark_price=snap.mark_price if snap else None,

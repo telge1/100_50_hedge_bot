@@ -697,10 +697,12 @@ def main() -> None:
             "ok": True,
             "amend_log": om.amend_log[-30:],
             "conditional": om._conditional,
+            "conditional_tail": list(om._conditional[-20:]),
             "entry_open": om._entry_open,
             "long_qty": om._long_qty,
             "short_qty": om._short_qty,
             "posts": len(om.posts),
+            "trading_stop_posts": [p for path, p in om.posts if "trading-stop" in str(path)][-8:],
         }
 
     @app.post("/api/research/e2e/fake-exchange/amend-control")
