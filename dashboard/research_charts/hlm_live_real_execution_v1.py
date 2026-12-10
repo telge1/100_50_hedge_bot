@@ -330,6 +330,54 @@ class HlmLiveRealExecutor:
             pass
         return out
 
+    def cancel_obsolete_partial_tp(
+        self,
+        *,
+        symbol: str,
+        setup_id: str,
+        order_id: str | None = None,
+        order_link_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Cancel hedge_close_25 sibling: conditional order id and/or clear short partial TP."""
+        if not real_execution_armed():
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": "real_execution_locked",
+                "actual_exchange_writes": 0,
+            }
+        sym = symbol.upper()
+        writes = 0
+        cancel_out: dict[str, Any] = {"ok": False, "terminal_confirmed": False}
+        if order_id:
+            cancel_out = self.cancel_setup_order(
+                symbol=sym,
+                setup_id=setup_id,
+                order_id=str(order_id),
+                order_link_id=order_link_id,
+            )
+            if cancel_out.get("terminal_confirmed"):
+                return {**cancel_out, "method": "conditional_order_cancel"}
+            writes += int(cancel_out.get("actual_exchange_writes") or 0)
+        om = self._om_or_load()
+        cleared = False
+        if hasattr(om, "clear_short_take_profit"):
+            try:
+                raw = om.clear_short_take_profit(symbol=sym, position_idx=2)
+                cleared = bool(raw and (raw.get("retCode") == 0 if isinstance(raw, dict) else raw))
+                if cleared:
+                    writes = max(writes, 1)
+            except Exception:
+                cleared = False
+        terminal = bool(cancel_out.get("terminal_confirmed") or cleared)
+        return {
+            "ok": terminal,
+            "terminal_confirmed": terminal,
+            "actual_exchange_writes": writes,
+            "method": "trading_stop_clear" if cleared else "conditional_order_cancel",
+            "clear_short_tp": cleared,
+        }
+
     def submit_entry_limit_amend(
         self,
         *,

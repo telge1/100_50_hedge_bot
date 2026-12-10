@@ -69,15 +69,12 @@ def process_automatic_close_rest_v1(
         CLOSE_REST_REJECTED,
         CLOSE_REST_TRIGGER_ALREADY_CROSSED,
     ):
-        cr_state = str(lifecycle.get("close_rest_state") or "")
-        if cr_state == CLOSE_REST_ACTIVE and accounting is not None:
+        out["reason"] = "close_rest_already_handled"
+        if str(lifecycle.get("close_rest_state") or "") == CLOSE_REST_ACTIVE and accounting is not None:
             short_qty = _dec(accounting.short_qty)
             if short_qty <= 0:
-                lifecycle["close_rest_state"] = CLOSE_REST_FILLED
-                lifecycle["close_rest_done"] = True
-                persist_lifecycle(session_doc, lifecycle)
-                out.update({"skipped": False, "close_rest_filled": True})
-        out["reason"] = "close_rest_already_handled"
+                out["close_rest_sibling_reconcile_required"] = True
+                out["hint"] = "short_flat_with_active_close_rest_requires_exit_coordination"
         return out
 
     if not _confirmed_partial_tp_fill(

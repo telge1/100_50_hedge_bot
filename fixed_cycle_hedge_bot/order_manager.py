@@ -812,6 +812,21 @@ class BybitOrderManager:
             field_name="stopLoss",
         )
 
+    def clear_short_take_profit(
+        self,
+        *,
+        symbol: str,
+        position_idx: int = 2,
+        category: str = "linear",
+    ) -> Mapping[str, Any] | None:
+        """Clear partial short take-profit (hedge_close_25 trading-stop) without touching SL."""
+        return self._clear_partial_position_exit(
+            symbol=symbol,
+            position_idx=position_idx,
+            category=category,
+            field_name="takeProfit",
+        )
+
     def set_position_trading_stop(
         self,
         *,

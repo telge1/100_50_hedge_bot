@@ -29,6 +29,7 @@ TP_UNKNOWN = "TP_UNKNOWN"
 CLOSE_REST_SUBMITTING = "CLOSE_REST_SUBMITTING"
 CLOSE_REST_ACTIVE = "CLOSE_REST_ACTIVE"
 CLOSE_REST_FILLED = "CLOSE_REST_FILLED"
+CLOSE_REST_CANCELLED = "CLOSE_REST_CANCELLED"
 CLOSE_REST_REJECTED = "CLOSE_REST_REJECTED"
 CLOSE_REST_UNKNOWN = "CLOSE_REST_UNKNOWN"
 CLOSE_REST_TRIGGER_ALREADY_CROSSED = "CLOSE_REST_TRIGGER_ALREADY_CROSSED"
@@ -45,7 +46,9 @@ REHEDGE_QTY_AMEND_UNKNOWN = "REHEDGE_QTY_AMEND_UNKNOWN"
 
 TERMINAL_HEDGE = frozenset({HEDGE_FILLED, HEDGE_REJECTED, HEDGE_TRIGGER_ALREADY_CROSSED})
 TERMINAL_TP = frozenset({TP_FILLED, TP_REJECTED})
-TERMINAL_CLOSE_REST = frozenset({CLOSE_REST_FILLED, CLOSE_REST_REJECTED, CLOSE_REST_TRIGGER_ALREADY_CROSSED})
+TERMINAL_CLOSE_REST = frozenset(
+    {CLOSE_REST_FILLED, CLOSE_REST_CANCELLED, CLOSE_REST_REJECTED, CLOSE_REST_TRIGGER_ALREADY_CROSSED}
+)
 
 
 def first_hedge_partial_tp_qty(filled_hedge_qty: Decimal, *, step: Decimal | None) -> Decimal:
@@ -200,6 +203,12 @@ def merge_lifecycle(session_doc: dict[str, Any] | None) -> dict[str, Any]:
                     "rehedge_qty_amend_state",
                     "rehedge_cycle_gen",
                     "last_filled_tp_order_id",
+                    "close_rest_superseded_by_partial_tp",
+                    "close_rest_superseded_by_rehedge",
+                    "close_rest_cancel_pending",
+                    "partial_tp_clear_pending",
+                    "exit_coord_blockers",
+                    "opening_writes_blocked",
                 )
             }
         )

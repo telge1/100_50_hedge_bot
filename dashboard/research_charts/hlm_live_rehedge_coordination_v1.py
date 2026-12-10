@@ -8,6 +8,7 @@ from typing import Any, Callable
 from .hlm_hedge_execution_gate_v1 import hedge_execution_writes_allowed
 from .hlm_hedge_lifecycle_v1 import (
     CLOSE_REST_ACTIVE,
+    CLOSE_REST_CANCELLED,
     CLOSE_REST_FILLED,
     REHEDGE_ACTIVE,
     REHEDGE_FILLED,
@@ -100,10 +101,12 @@ def execute_close_rest_cancel_for_rehedge(
         writes += int(out.get("actual_exchange_writes") or 0)
         results.append(out)
     lifecycle = merge_lifecycle(session_doc)
-    if all(r.get("ok") or r.get("terminal_confirmed") for r in results):
-        lifecycle["close_rest_state"] = CLOSE_REST_FILLED
+    if all(r.get("ok") and r.get("terminal_confirmed") for r in results):
+        lifecycle["close_rest_state"] = CLOSE_REST_CANCELLED
         lifecycle["close_rest_done"] = True
         lifecycle["close_rest_superseded_by_rehedge"] = True
+    elif results:
+        lifecycle["close_rest_cancel_pending"] = True
     persist_lifecycle(session_doc, lifecycle)
     return {"ok": True, "actual_exchange_writes": writes, "cancel_results": results}
 
@@ -267,8 +270,10 @@ def process_rehedge_coordination_tick_v1(
         )
         lifecycle = merge_lifecycle(session_doc)
 
+    from .hlm_live_exit_order_coordination_v1 import close_rest_terminal_allows_rehedge_amend
+
     close_rest_filled = str(lifecycle.get("close_rest_state") or "") == CLOSE_REST_FILLED or (
-        lifecycle.get("close_rest_done") and short_qty <= 0
+        close_rest_terminal_allows_rehedge_amend(lifecycle) and short_qty <= 0 and not lifecycle.get("close_rest_cancel_pending")
     )
     if close_rest_filled and str(lifecycle.get("rehedge_state") or "") == REHEDGE_ACTIVE:
         qty_out = process_rehedge_qty_amend_v1(

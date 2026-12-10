@@ -188,8 +188,12 @@ def process_real_worker_tick(
     accounting = st.accounting
     be = compute_combined_be(accounting, None, calculated_at="real") if accounting else None
     close_25 = False
+    close_rest_fill = False
     if st.fills:
+        from .hlm_setup_actions_v1 import HEDGE_CLOSE_REST
+
         close_25 = any(f.action == HEDGE_CLOSE_25 for f in st.fills)
+        close_rest_fill = any(f.action == HEDGE_CLOSE_REST for f in st.fills)
     exit_sync = None
     writes = 0
     deferred = None
@@ -308,6 +312,7 @@ def process_real_worker_tick(
                     partial_tp_fill_confirmed=bool(
                         close_25 or tick_body.get("mock_close_25_confirmed")
                     ),
+                    close_rest_fill_confirmed=bool(close_rest_fill),
                     submit_close_rest_fn=lambda prep: (
                         sess.executor.submit_prepared_order(prep, symbol=sym, setup_id=base)
                         if sess.executor is not None
@@ -338,6 +343,16 @@ def process_real_worker_tick(
                         )
                         if sess.executor is not None and row.get("order_id")
                         else {"ok": False, "error": "no_cancel_target", "actual_exchange_writes": 0}
+                    ),
+                    cancel_partial_tp_fn=lambda row: (
+                        sess.executor.cancel_obsolete_partial_tp(
+                            symbol=sym,
+                            setup_id=base,
+                            order_id=str(row.get("order_id") or "") or None,
+                            order_link_id=row.get("order_link_id"),
+                        )
+                        if sess.executor is not None
+                        else {"ok": False, "error": "no_executor", "actual_exchange_writes": 0}
                     ),
                 )
             except Exception as exc:

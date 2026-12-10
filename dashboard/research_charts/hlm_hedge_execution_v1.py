@@ -209,10 +209,13 @@ def process_p1hfg_tick(
     open_orders_snapshot_ok: bool = True,
     allow_cancel_writes: bool | None = None,
     partial_tp_fill_confirmed: bool = False,
+    close_rest_fill_confirmed: bool = False,
+    filled_partial_tp_order_id: str | None = None,
     submit_close_rest_fn: Any | None = None,
     submit_rehedge_fn: Any | None = None,
     submit_rehedge_qty_amend_fn: Any | None = None,
     cancel_close_rest_fn: Any | None = None,
+    cancel_partial_tp_fn: Any | None = None,
     chart_session: Any | None = None,
 ) -> dict[str, Any]:
     """One worker tick: optional hedge open submit + first partial TP (gated)."""
@@ -905,24 +908,13 @@ def process_p1hfg_tick(
                     else:
                         lifecycle["tp_state"] = TP_REJECTED
 
+    exit_coord_out = None
     if partial_tp_fill_confirmed:
         session_doc["hedge_close_25_fill_confirmed"] = True
         lifecycle = merge_lifecycle(session_doc)
         if lifecycle.get("first_tp_done") or lifecycle.get("tp_ack"):
             lifecycle["tp_state"] = TP_FILLED
-        try:
-            from .hlm_live_partial_tp_reuse_v1 import archive_filled_partial_tp_for_reuse
-
-            archive_filled_partial_tp_for_reuse(session_doc=session_doc, lifecycle=lifecycle)
-        except Exception:
-            pass
         persist_lifecycle(session_doc, lifecycle)
-        try:
-            from .hlm_central_state_snapshot_v1 import apply_central_state_snapshot_dual_write
-
-            apply_central_state_snapshot_dual_write(session_doc)
-        except Exception:
-            pass
 
     close_rest_out = None
     try:
@@ -955,6 +947,47 @@ def process_p1hfg_tick(
     except Exception:
         close_rest_out = {"ok": False, "error": "close_rest_tick_failed"}
 
+    coord_partial_tp_fill = bool(partial_tp_fill_confirmed)
+    if (
+        not coord_partial_tp_fill
+        and close_rest_out
+        and close_rest_out.get("close_rest_sibling_reconcile_required")
+        and session_doc.get("hedge_close_25_fill_confirmed")
+    ):
+        coord_partial_tp_fill = True
+
+    if coord_partial_tp_fill or close_rest_fill_confirmed:
+        try:
+            from .hlm_live_exit_order_coordination_v1 import process_exit_order_coordination_v1
+
+            exit_coord_out = process_exit_order_coordination_v1(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                session_doc=session_doc,
+                preview=preview,
+                accounting=accounting,
+                executor=executor,
+                open_orders=book_rows if book_confirmed else open_orders,
+                partial_tp_fill_confirmed=coord_partial_tp_fill,
+                close_rest_fill_confirmed=close_rest_fill_confirmed,
+                filled_partial_tp_order_id=filled_partial_tp_order_id,
+                cancel_close_rest_fn=cancel_close_rest_fn,
+                cancel_partial_tp_fn=cancel_partial_tp_fn,
+                submit_rehedge_qty_amend_fn=submit_rehedge_qty_amend_fn,
+                submit_qty_amend_fn=submit_rehedge_qty_amend_fn,
+            )
+            writes += int(exit_coord_out.get("actual_exchange_writes") or 0)
+            lifecycle = merge_lifecycle(session_doc)
+        except Exception:
+            exit_coord_out = {"ok": False, "error": "exit_order_coordination_failed"}
+        if partial_tp_fill_confirmed or coord_partial_tp_fill:
+            try:
+                from .hlm_central_state_snapshot_v1 import apply_central_state_snapshot_dual_write
+
+                apply_central_state_snapshot_dual_write(session_doc)
+            except Exception:
+                pass
+
     rehedge_coord_out = None
     try:
         from .hlm_live_rehedge_coordination_v1 import process_rehedge_coordination_tick_v1
@@ -976,6 +1009,33 @@ def process_p1hfg_tick(
     except Exception:
         rehedge_coord_out = {"ok": False, "error": "rehedge_coordination_failed"}
 
+    if not (coord_partial_tp_fill or close_rest_fill_confirmed):
+        try:
+            from .hlm_live_exit_order_coordination_v1 import process_exit_order_coordination_v1
+
+            exit_reconcile_out = process_exit_order_coordination_v1(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                session_doc=session_doc,
+                preview=preview,
+                accounting=accounting,
+                executor=executor,
+                open_orders=book_rows if book_confirmed else open_orders,
+                cancel_close_rest_fn=cancel_close_rest_fn,
+                cancel_partial_tp_fn=cancel_partial_tp_fn,
+                submit_rehedge_qty_amend_fn=submit_rehedge_qty_amend_fn,
+                submit_qty_amend_fn=submit_rehedge_qty_amend_fn,
+            )
+            if exit_reconcile_out and int(exit_reconcile_out.get("actual_exchange_writes") or 0):
+                writes += int(exit_reconcile_out.get("actual_exchange_writes") or 0)
+                lifecycle = merge_lifecycle(session_doc)
+            if exit_coord_out is None:
+                exit_coord_out = exit_reconcile_out
+            elif isinstance(exit_coord_out, dict) and isinstance(exit_reconcile_out, dict):
+                exit_coord_out = {**exit_coord_out, **{k: v for k, v in exit_reconcile_out.items() if v}}
+        except Exception:
+            pass
+
     persist_lifecycle(session_doc, lifecycle)
     out.update(
         {
@@ -984,6 +1044,7 @@ def process_p1hfg_tick(
             "hedge_events": hedge_events,
             "tp_events": tp_events,
             "close_rest": close_rest_out,
+            "exit_order_coordination": exit_coord_out,
             "rehedge_coordination": rehedge_coord_out,
             "lifecycle": lifecycle_panel_snapshot(lifecycle, gate=gate),
             "timing": timing.to_dict(),
