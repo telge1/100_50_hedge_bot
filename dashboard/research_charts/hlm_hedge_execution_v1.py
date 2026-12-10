@@ -716,6 +716,18 @@ def process_p1hfg_tick(
     except Exception:
         pass
     if str(lifecycle.get("hedge_state") or "") == HEDGE_FILLED:
+        try:
+            from .hlm_live_close_rest_hedge_fill_ref_v1 import try_persist_confirmed_hedge_open_fill_vwap
+
+            try_persist_confirmed_hedge_open_fill_vwap(
+                session_doc=session_doc,
+                lifecycle=lifecycle,
+                executor=executor,
+                symbol=sym,
+                persist=True,
+            )
+        except Exception:
+            pass
         persist_lifecycle(session_doc, lifecycle)
         try:
             from .hlm_central_state_snapshot_v1 import apply_central_state_snapshot_dual_write

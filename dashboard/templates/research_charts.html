@@ -303,7 +303,7 @@
                             <span id="hlmTradeLimitLabel">Limit-Preis</span>
                             <input type="text" id="hlmTradeLimitPrice" class="hlm-sim-input" inputmode="decimal" placeholder="0.04600" aria-label="Limit Preis" />
                             <span>Close Rest %</span>
-                            <input type="text" id="hlmCloseRestOffsetPct" class="hlm-sim-input" inputmode="decimal" placeholder="0.3" aria-label="Close Rest Prozent Offset" title="Bezug: Hedge-Open-Preis. Ohne Plus = darunter; +0.2 = darüber." />
+                            <input type="text" id="hlmCloseRestOffsetPct" class="hlm-sim-input" inputmode="decimal" placeholder="-0.3" aria-label="Close Rest percent offset" title="Negative = below hedge price. Positive = above hedge price. 0 = hedge price." />
                         </div>
                         <aside class="hlm-trade-entry-actions">
                             <button type="button" id="hlmTradePrepareLong" class="hlm-trade-prepare-btn">PREPARE LONG</button>
@@ -365,6 +365,8 @@
                     <div class="hlm-pnl-grid hlm-close-rest-diag-grid">
                             <span>Close Rest Trigger</span>
                             <span id="hlmCloseRestTriggerPreview" class="hlm-pnl-val hlm-muted" aria-live="polite">—</span>
+                            <span>Signed Close Rest %</span>
+                            <span id="hlmCloseRestSignedPctPreview" class="hlm-pnl-val hlm-muted" aria-live="polite">—</span>
                             <span id="hlmCloseRestOffsetError" class="hlm-muted hlm-span-2 hlm-close-rest-offset-err" hidden></span>
                         </div>
                     <div class="hlm-snapshot-meta" id="hlmSnapshotMeta">
@@ -1032,9 +1034,9 @@
     <script src="{{ dp }}/static/js/research/mc_load_diag_v1.js?v=mc-load-p4i-v1"></script>
     <script src="{{ dp }}/static/js/research/research_orderbook_guard_v1.js?v=ob-guard-v1"></script>
     <script src="{{ dp }}/static/js/research/price_alert_chart.js?v=mc-alert-p2-v1"></script>
-    <script src="{{ dp }}/static/js/research/research_charts.js?v=hlm-separation-p6e-deploy-20261209"></script>
+    <script src="{{ dp }}/static/js/research/research_charts.js?v=hlm-close-rest-signed-pct-20261210"></script>
     <script src="{{ dp }}/static/js/research/hlm_execution_trace_client_v1.js?v=hlm-e2e-exec-trace-20261207"></script>
-    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-real-start-independence-20261209"></script>
+    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-close-rest-signed-pct-20261210"></script>
     <script src="{{ dp }}/static/js/dashboard.js"></script>
 </body>
 </html>

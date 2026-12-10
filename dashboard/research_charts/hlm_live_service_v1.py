@@ -397,12 +397,23 @@ def live_update(session: Any, body: dict[str, Any]) -> dict[str, Any]:
         if raw_off is None or str(raw_off).strip() == "":
             strat.pop("close_rest_offset_pct", None)
         else:
-            from .hlm_live_close_rest_offset_v1 import parse_close_rest_offset_percent
-
-            parsed = parse_close_rest_offset_percent(str(raw_off))
-            strat["close_rest_offset_pct"] = (
-                str(parsed.get("display")) if parsed.get("ok") else str(raw_off).strip()
+            from .hlm_live_close_rest_offset_v1 import (
+                CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2,
+                canonical_close_rest_offset_display,
+                migrate_close_rest_offset_legacy,
+                parse_close_rest_offset_percent,
             )
+
+            effective_raw, _sem, _did = migrate_close_rest_offset_legacy(
+                str(raw_off).strip(),
+                strat.get("close_rest_offset_pct_semantics"),
+            )
+            parsed = parse_close_rest_offset_percent(effective_raw)
+            if parsed.get("ok"):
+                strat["close_rest_offset_pct"] = canonical_close_rest_offset_display(parsed["signed_percent"])
+                strat["close_rest_offset_pct_semantics"] = CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2
+            else:
+                strat["close_rest_offset_pct"] = str(raw_off).strip()
     preview["strategy"] = strat
     preview["revision"] = int(preview.get("revision") or 0) + 1
     from .hlm_live_gate_v1 import mock_execution_enabled

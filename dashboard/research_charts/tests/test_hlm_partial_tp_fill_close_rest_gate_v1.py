@@ -32,7 +32,12 @@ def _gates(monkeypatch):
 def _preview() -> dict:
     return {
         "symbol": "DOGEUSDT",
-        "strategy": {"preparation_mode": "full_hedge", "planned_long_qty": "400"},
+        "strategy": {
+            "preparation_mode": "full_hedge",
+            "planned_long_qty": "400",
+            "close_rest_offset_pct": "-0.3",
+            "close_rest_offset_pct_semantics": "signed_v2",
+        },
         "action_lines": [
             {
                 "live_line_ref": "tp-ref",
@@ -84,6 +89,10 @@ def _session() -> dict:
             "tp_state": TP_ACTIVE,
             "tp_submitted_qty": "100",
             "rehedge_state": "REHEDGE_ACTIVE",
+            "hedge_order_id": "hedge-oid-1",
+            "confirmed_hedge_entry_price": "0.05567",
+            "confirmed_hedge_entry_order_id": "hedge-oid-1",
+            "confirmed_hedge_entry_price_source": "rest_execution_vwap",
         },
         "pending_intent": {"action_id": "pi-rh", "action": "RE_HEDGE_50", "status": "acked"},
     }

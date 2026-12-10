@@ -1156,7 +1156,7 @@
     if (String(ot).toLowerCase() === "limit" && px) payload.limit_price = px;
     const offIn = $("hlmCloseRestOffsetPct");
     if (offIn) {
-      payload.close_rest_offset_pct = String(offIn.value || "0.3").trim();
+      payload.close_rest_offset_pct = String(offIn.value || "-0.3").trim();
     }
     return payload;
   }
@@ -1203,6 +1203,16 @@
       }
     }
     if (!prevEl) return;
+    const signedEl = $("hlmCloseRestSignedPctPreview");
+    if (signedEl) {
+      if (off && off.signed_percent_display != null && off.signed_percent_display !== "") {
+        signedEl.textContent = String(off.signed_percent_display) + "%";
+      } else if (off && off.signed_percent != null) {
+        signedEl.textContent = String(off.signed_percent) + "%";
+      } else {
+        signedEl.textContent = "—";
+      }
+    }
     if (off && off.trigger_preview) {
       if (closeRestTriggerDriftsFromHedgeBox(off, sym)) {
         scheduleCloseRestTriggerPreviewRefresh(sym || focusSymbol(), "hedge_open_drift");
@@ -1237,7 +1247,7 @@
     const openPx = readHedgeOpenPxFromTradingBox();
     if (!openPx) return null;
     const offIn = $("hlmCloseRestOffsetPct");
-    const offset = offIn ? String(offIn.value || "0.3").trim() : "0.3";
+    const offset = offIn ? String(offIn.value || "-0.3").trim() : "-0.3";
     if (_hlmCloseRestTriggerInflight) return _hlmCloseRestTriggerInflight;
     const req = sendJson("/api/research/hlm/live/close_rest/trigger_preview", "POST", {
       symbol: symU,
@@ -1266,7 +1276,7 @@
       if (strat.close_rest_offset_pct != null && String(strat.close_rest_offset_pct).trim() !== "") {
         offIn.value = String(strat.close_rest_offset_pct);
       } else if (!offIn.value) {
-        offIn.value = "0.3";
+        offIn.value = "-0.3";
       }
     }
     paintCloseRestTriggerPreview(off, sym);

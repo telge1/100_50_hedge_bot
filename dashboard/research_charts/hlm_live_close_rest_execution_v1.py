@@ -118,9 +118,19 @@ def process_automatic_close_rest_v1(
         out["reason"] = "close_rest_create_inflight"
         return out
 
-    short_avg = _dec(getattr(accounting, "short_avg", None) if accounting else None)
-    if short_avg > 0:
-        lifecycle["confirmed_hedge_entry_price"] = format(short_avg, "f")
+    from .hlm_live_close_rest_hedge_fill_ref_v1 import resolve_confirmed_hedge_fill_for_close_rest
+
+    fill_ref = resolve_confirmed_hedge_fill_for_close_rest(
+        session_doc=session_doc,
+        lifecycle=lifecycle,
+        executor=executor,
+        symbol=sym,
+    )
+    if not fill_ref.get("ok"):
+        out["reason"] = fill_ref.get("reason") or fill_ref.get("error") or "missing_confirmed_hedge_fill"
+        out["hedge_fill_ref"] = fill_ref
+        persist_lifecycle(session_doc, lifecycle)
+        return out
     entry_raw = lifecycle.get("confirmed_hedge_entry_price")
     if not entry_raw:
         out["reason"] = "missing_confirmed_hedge_entry"
@@ -140,13 +150,12 @@ def process_automatic_close_rest_v1(
             persist_lifecycle(session_doc, lifecycle)
             return out
     else:
-        offset_raw = None
-        if preview and isinstance(preview.get("strategy"), dict):
-            offset_raw = (preview.get("strategy") or {}).get("close_rest_offset_pct")
+        strat = (preview.get("strategy") or {}) if preview and isinstance(preview.get("strategy"), dict) else {}
         trigger_s = initial_close_rest_trigger(
             symbol=sym,
             confirmed_hedge_entry_price=Decimal(str(entry_raw)),
-            offset_pct_raw=offset_raw,
+            offset_pct_raw=None,
+            strategy=strat if strat else None,
         )
         lifecycle["close_rest_submitted_trigger"] = trigger_s
 

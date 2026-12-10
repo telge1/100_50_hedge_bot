@@ -185,6 +185,8 @@ def merge_lifecycle(session_doc: dict[str, Any] | None) -> dict[str, Any]:
                     "critical",
                     "close_rest_order_id",
                     "confirmed_hedge_entry_price",
+                    "confirmed_hedge_entry_order_id",
+                    "confirmed_hedge_entry_price_source",
                     "close_rest_manual_trigger",
                     "close_rest_submitted_trigger",
                     "rehedge_order_id",

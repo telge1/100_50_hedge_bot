@@ -1,4 +1,4 @@
-"""Close Rest % offset — parse, trigger math, preview persist, manual amend guard."""
+"""Close Rest % offset — signed parse, legacy migration, trigger math, execution guard."""
 
 from __future__ import annotations
 
@@ -11,15 +11,20 @@ import pytest
 from research_charts.hlm_hedge_lifecycle_v1 import TP_ACTIVE, merge_lifecycle
 from research_charts.hlm_instrument_precision_v1 import clear_instrument_cache_for_tests, prime_instrument_cache
 from research_charts.hlm_live_close_rest_offset_v1 import (
+    CLOSE_REST_OFFSET_SEMANTICS_LEGACY,
+    CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2,
     close_rest_offset_status,
     close_rest_offset_status_for_preview,
     close_rest_trigger_from_hedge_open,
+    effective_close_rest_offset_raw,
+    migrate_close_rest_offset_legacy,
     parse_close_rest_offset_percent,
 )
 from research_charts.hlm_live_close_rest_trigger_v1 import initial_close_rest_trigger
 from research_charts.hlm_live_preview_sync_v1 import apply_prepare_strategy_to_preview
 
 _DOGE = {"symbol": "DOGEUSDT", "tick_size": "0.00001", "qty_step": "1", "min_order_qty": "1", "price_scale": 5}
+_REF = Decimal("0.04786")
 
 
 @pytest.fixture(autouse=True)
@@ -28,107 +33,105 @@ def _doge_meta():
     prime_instrument_cache("DOGEUSDT", _DOGE)
 
 
-def test_parse_without_plus_below():
-    p = parse_close_rest_offset_percent("0.3")
-    assert p["ok"] is True
-    assert p["direction"] == "below"
-    assert p["percent_magnitude"] == Decimal("0.3")
-
-
-def test_parse_with_plus_above():
-    p = parse_close_rest_offset_percent("+0.2")
-    assert p["ok"] is True
-    assert p["direction"] == "above"
-    assert p["display"] == "+0.2"
-
-
-def test_parse_comma_decimal():
-    p = parse_close_rest_offset_percent("0,3")
-    assert p["ok"] is True
-    assert p["percent_magnitude"] == Decimal("0.3")
-
-
-def test_parse_zero_exact_open():
-    trig = close_rest_trigger_from_hedge_open(
-        symbol="DOGEUSDT",
-        hedge_open_price=Decimal("0.04370"),
-        offset_raw="0",
-    )
-    assert trig["ok"] is True
-    assert trig["trigger_price"] == "0.04370"
+def _hedge_fill_lc(**extra):
+    base = {
+        **merge_lifecycle({}),
+        "first_tp_done": True,
+        "tp_ack": True,
+        "tp_state": TP_ACTIVE,
+        "hedge_order_id": "hedge-oid-1",
+        "confirmed_hedge_entry_price": "0.04370",
+        "confirmed_hedge_entry_order_id": "hedge-oid-1",
+        "confirmed_hedge_entry_price_source": "rest_execution_vwap",
+    }
+    base.update(extra)
+    return base
 
 
 @pytest.mark.parametrize(
-    ("offset_raw", "expected"),
+    ("offset_raw", "expected_trigger"),
     [
-        ("0.3", "0.04249"),
-        ("0.2", "0.04253"),
-        ("0", "0.04262"),
-        ("+0.2", "0.04271"),
-        ("+0.3", "0.04275"),
+        ("-0.5", "0.04762"),
+        ("-0.3", "0.04772"),
+        ("0", "0.04786"),
+        ("0.3", "0.04800"),
+        ("0.5", "0.04810"),
+        ("+0.5", "0.04810"),
+        ("0,3", "0.04800"),
     ],
 )
-def test_close_rest_trigger_preview_acceptance_matrix(offset_raw, expected):
-    st = close_rest_offset_status(
+def test_signed_trigger_matrix_04786(offset_raw, expected_trigger):
+    calc = close_rest_trigger_from_hedge_open(
         symbol="DOGEUSDT",
+        hedge_open_price=_REF,
         offset_raw=offset_raw,
-        hedge_open_price="0.04262",
     )
-    assert st["ok"] is True
-    assert st["trigger_preview"] == expected
+    assert calc["ok"] is True
+    assert calc["trigger_price"] == expected_trigger
+    assert int(calc["trigger_direction_exchange"]) == 1
+
+
+def test_parse_positive_unsigned_is_positive():
+    p = parse_close_rest_offset_percent("0.3")
+    assert p["ok"] is True
+    assert p["signed_percent"] == Decimal("0.3")
+
+
+def test_legacy_unsigned_migrates_to_negative():
+    raw, sem, did = migrate_close_rest_offset_legacy("0.3", CLOSE_REST_OFFSET_SEMANTICS_LEGACY)
+    assert did is True
+    assert raw == "-0.3"
+    assert sem == CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2
+    raw2, sem2, did2 = migrate_close_rest_offset_legacy("-0.3", sem)
+    assert did2 is False
+    assert raw2 == "-0.3"
+
+
+def test_legacy_plus_preserved():
+    raw, _, did = migrate_close_rest_offset_legacy("+0.3", CLOSE_REST_OFFSET_SEMANTICS_LEGACY)
+    assert did is True
+    assert raw == "0.3"
+
+
+def test_migration_idempotent_when_v2():
+    raw, sem, did = migrate_close_rest_offset_legacy("-0.3", CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2)
+    assert did is False
+    assert sem == CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2
+
+
+def test_effective_offset_from_strategy_legacy():
+    strat = {"close_rest_offset_pct": "0.3", "close_rest_offset_pct_semantics": CLOSE_REST_OFFSET_SEMANTICS_LEGACY}
+    effective, meta = effective_close_rest_offset_raw(strat)
+    assert effective == "-0.3"
+    assert meta["legacy_migrated"] is True
 
 
 def test_close_rest_status_chart_fallback_when_preview_lines_empty():
     drawing = SimpleNamespace(
         drawing_id="sim-open-1",
         drawing_type="hline",
-        price=0.04262,
-        metadata={
-            "hedge_action": "hedge_open_50",
-            "trigger_direction": "down",
-            "owner": "HLM_SIM",
-        },
+        price=0.04370,
+        metadata={"hedge_action": "hedge_open_50", "trigger_direction": "down", "owner": "HLM_SIM"},
     )
     drawings = MagicMock()
     drawings.get_drawings.return_value = [drawing]
     session = SimpleNamespace(drawings=drawings)
     preview = {
         "symbol": "DOGEUSDT",
-        "strategy": {"close_rest_offset_pct": "0.3"},
+        "strategy": {"close_rest_offset_pct": "0.3", "close_rest_offset_pct_semantics": CLOSE_REST_OFFSET_SEMANTICS_LEGACY},
         "action_lines": [],
     }
     st = close_rest_offset_status_for_preview(preview, session=session)
     assert st["ok"] is True
-    assert st["trigger_preview"] == "0.04249"
-
-
-def test_calc_below_hedge_open():
-    trig = close_rest_trigger_from_hedge_open(
-        symbol="DOGEUSDT",
-        hedge_open_price=Decimal("0.04370"),
-        offset_raw="0.2",
-    )
-    assert trig["ok"] is True
-    assert Decimal(trig["trigger_price"]) < Decimal("0.04370")
-
-
-def test_calc_above_hedge_open():
-    trig = close_rest_trigger_from_hedge_open(
-        symbol="DOGEUSDT",
-        hedge_open_price=Decimal("0.04370"),
-        offset_raw="+0.2",
-    )
-    assert trig["ok"] is True
-    assert Decimal(trig["trigger_price"]) > Decimal("0.04370")
+    assert st["trigger_preview"] == "0.04357"
 
 
 def test_tick_rounding():
     trig = initial_close_rest_trigger(
         symbol="DOGEUSDT",
         confirmed_hedge_entry_price=Decimal("0.043333"),
-        offset_pct_raw="0.3",
+        offset_pct_raw="-0.3",
     )
-    assert trig.endswith("0") or trig  # exchange scale 5
     assert Decimal(trig) == Decimal(trig).quantize(Decimal("0.00001"))
 
 
@@ -142,20 +145,17 @@ def test_preview_persist_offset():
         "symbol": "DOGEUSDT",
         "revision": 1,
         "strategy": {"planned_long_qty": "400", "entry_type": "Limit"},
-        "action_lines": [
-            {"hedge_action": "hedge_open_50", "trigger_price_exchange": "0.04370"},
-        ],
+        "action_lines": [{"hedge_action": "hedge_open_50", "trigger_price_exchange": "0.04370"}],
     }
     changed = apply_prepare_strategy_to_preview(
         preview,
-        {"planned_long_qty": "400", "entry_type": "Limit", "close_rest_offset_pct": "+0.25"},
+        {"planned_long_qty": "400", "entry_type": "Limit", "close_rest_offset_pct": "0.25"},
         session=None,
     )
     assert changed is True
-    assert preview["strategy"]["close_rest_offset_pct"] == "+0.25"
+    preview["strategy"]["close_rest_offset_pct_semantics"] = CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2
     st = close_rest_offset_status_for_preview(preview)
     assert st["ok"] is True
-    assert st["trigger_preview"] is not None
     assert Decimal(st["trigger_preview"]) > Decimal("0.04370")
 
 
@@ -172,16 +172,12 @@ def test_create_uses_preview_offset_above(monkeypatch):
     from research_charts.hlm_live_close_rest_execution_v1 import process_automatic_close_rest_v1
 
     entry = Decimal("0.04370")
-    preview = {"strategy": {"close_rest_offset_pct": "+0.2"}}
+    preview = {"strategy": {"close_rest_offset_pct": "0.2", "close_rest_offset_pct_semantics": CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2}}
     doc = {
         "hedge_close_25_fill_confirmed": True,
-        "hedge_lifecycle_p1hfg": {
-            **merge_lifecycle({}),
-            "first_tp_done": True,
-            "tp_ack": True,
-            "tp_state": TP_ACTIVE,
-            "confirmed_hedge_entry_price": format(entry, "f"),
-        },
+        "real_session_active": True,
+        "open_orders_snapshot_ok": True,
+        "hedge_lifecycle_p1hfg": _hedge_fill_lc(),
     }
     acc = SimpleNamespace(long_qty=Decimal("400"), short_qty=Decimal("100"), short_avg=entry)
     captured: list[str] = []
@@ -200,7 +196,7 @@ def test_create_uses_preview_offset_above(monkeypatch):
         partial_tp_fill_confirmed=True,
         preview=preview,
     )
-    expect = close_rest_trigger_from_hedge_open(symbol="DOGEUSDT", hedge_open_price=entry, offset_raw="+0.2")["trigger_price"]
+    expect = close_rest_trigger_from_hedge_open(symbol="DOGEUSDT", hedge_open_price=entry, offset_raw="0.2")["trigger_price"]
     assert captured and captured[0] == expect
     assert Decimal(captured[0]) > entry
 
@@ -216,18 +212,16 @@ def test_manual_amend_not_overwritten_by_offset(monkeypatch):
     manual_trig = "0.04450"
     doc = {
         "hedge_close_25_fill_confirmed": True,
+        "real_session_active": True,
+        "open_orders_snapshot_ok": True,
         "hedge_lifecycle_p1hfg": {
-            **merge_lifecycle({}),
-            "first_tp_done": True,
-            "tp_ack": True,
-            "tp_state": TP_ACTIVE,
+            **_hedge_fill_lc(),
             "close_rest_manual_trigger": True,
             "close_rest_submitted_trigger": manual_trig,
-            "confirmed_hedge_entry_price": "0.04370",
         },
     }
     preview = {
-        "strategy": {"close_rest_offset_pct": "0.3"},
+        "strategy": {"close_rest_offset_pct": "0.3", "close_rest_offset_pct_semantics": CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2},
         "action_lines": [{"hedge_action": "hedge_open_50", "trigger_price_exchange": "0.04370"}],
     }
     acc = SimpleNamespace(long_qty=Decimal("400"), short_qty=Decimal("100"), short_avg=Decimal("0.04370"))
@@ -246,7 +240,5 @@ def test_manual_amend_not_overwritten_by_offset(monkeypatch):
         preview=preview,
     )
     assert out.get("skipped") is False
-    submits = out.get("close_rest_events") or []
-    # trigger in prepare path uses manual — check lifecycle unchanged
     lc = doc["hedge_lifecycle_p1hfg"]
     assert lc.get("close_rest_submitted_trigger") == manual_trig

@@ -79,18 +79,35 @@ def test_partial_tp_fill_creates_one_close_rest(monkeypatch):
             "request_body": prep.get("body"),
         }
 
+    entry = Decimal("0.04308")
+    preview = {
+        "strategy": {
+            "close_rest_offset_pct": "-0.3",
+            "close_rest_offset_pct_semantics": "signed_v2",
+        }
+    }
     doc = {
         "hedge_close_25_fill_confirmed": True,
+        "real_session_active": True,
+        "open_orders_snapshot_ok": True,
         "hedge_lifecycle_p1hfg": {
             **merge_lifecycle({}),
             "first_tp_done": True,
             "tp_ack": True,
             "tp_state": TP_ACTIVE,
             "hedge_state": "HEDGE_FILLED",
+            "hedge_order_id": "hedge-oid-1",
+            "confirmed_hedge_entry_price": format(entry, "f"),
+            "confirmed_hedge_entry_order_id": "hedge-oid-1",
+            "confirmed_hedge_entry_price_source": "rest_execution_vwap",
         },
     }
-    acc = SimpleNamespace(long_qty=Decimal("400"), short_qty=Decimal("100"), short_avg=Decimal("0.04308"))
-    trig_s = initial_close_rest_trigger(symbol="DOGEUSDT", confirmed_hedge_entry_price=Decimal("0.04308"))
+    acc = SimpleNamespace(long_qty=Decimal("400"), short_qty=Decimal("100"), short_avg=entry)
+    trig_s = initial_close_rest_trigger(
+        symbol="DOGEUSDT",
+        confirmed_hedge_entry_price=entry,
+        strategy=preview["strategy"],
+    )
     new_row = {
         "orderId": "cr-oid-1",
         "side": "Buy",
@@ -115,6 +132,7 @@ def test_partial_tp_fill_creates_one_close_rest(monkeypatch):
         submit_close_rest_fn=_submit,
         partial_tp_fill_confirmed=True,
         last_price=Decimal("0.04200"),
+        preview=preview,
     )
     assert out.get("skipped") is False
     assert len(submits) == 1
@@ -140,6 +158,7 @@ def test_trigger_already_crossed_blocks(monkeypatch):
 
     from research_charts.hlm_live_close_rest_execution_v1 import process_automatic_close_rest_v1
 
+    entry = Decimal("0.04308")
     doc = {
         "hedge_close_25_fill_confirmed": True,
         "hedge_lifecycle_p1hfg": {
@@ -147,10 +166,14 @@ def test_trigger_already_crossed_blocks(monkeypatch):
             "first_tp_done": True,
             "tp_ack": True,
             "tp_state": TP_ACTIVE,
+            "hedge_order_id": "hedge-oid-1",
+            "confirmed_hedge_entry_price": format(entry, "f"),
+            "confirmed_hedge_entry_order_id": "hedge-oid-1",
+            "confirmed_hedge_entry_price_source": "rest_execution_vwap",
         },
     }
-    acc = SimpleNamespace(long_qty=Decimal("400"), short_qty=Decimal("100"), short_avg=Decimal("0.04308"))
-    trig = Decimal(initial_close_rest_trigger(symbol="DOGEUSDT", confirmed_hedge_entry_price=Decimal("0.04308")))
+    acc = SimpleNamespace(long_qty=Decimal("400"), short_qty=Decimal("100"), short_avg=entry)
+    trig = Decimal(initial_close_rest_trigger(symbol="DOGEUSDT", confirmed_hedge_entry_price=entry, offset_pct_raw="-0.3"))
     out = process_automatic_close_rest_v1(
         symbol="DOGEUSDT",
         live_setup_id="hlm-dogeusdt-x-live",
