@@ -361,6 +361,8 @@
   };
   let previewAnchor = null;
   let dragState = null;
+  /** pointerId → true while a gesture started on the right-hand price scale. */
+  const priceScaleGestures = new Map();
   let suppressNextClick = false;
   let overlayLayoutCount = 0;
   // Coalesce layoutOverlays into one rAF per frame (forming/scale-watch bursts).
@@ -5917,6 +5919,35 @@
     return Number(x) <= plotInteractionMaxX();
   }
 
+  function isPriceScaleInteractionX(x) {
+    if (x == null || !Number.isFinite(Number(x))) return false;
+    return Number(x) > plotInteractionMaxX();
+  }
+
+  function notePriceScaleGesture(pointerId) {
+    const id = pointerId == null ? 0 : Number(pointerId);
+    if (!Number.isFinite(id)) return;
+    priceScaleGestures.set(id, true);
+  }
+
+  function isPriceScaleGestureActive(pointerId) {
+    if (!priceScaleGestures.size) return false;
+    if (pointerId == null) return true;
+    const id = Number(pointerId);
+    if (!Number.isFinite(id)) return priceScaleGestures.size > 0;
+    return priceScaleGestures.has(id);
+  }
+
+  function clearPriceScaleGesture(pointerId) {
+    if (pointerId == null) {
+      priceScaleGestures.clear();
+      return;
+    }
+    const id = Number(pointerId);
+    if (Number.isFinite(id)) priceScaleGestures.delete(id);
+    else priceScaleGestures.clear();
+  }
+
   function clampPlotXY(xy) {
     if (!xy) return null;
     const maxX = plotInteractionMaxX();
@@ -6195,11 +6226,27 @@
     if (payload) addOverlay(payload);
   }
 
-  function xyFromEvent(ev) {
+  function rawChartXYFromEvent(ev) {
     const el = $("chart");
-    if (!el) return null;
+    if (!el || !ev) return null;
     const rect = el.getBoundingClientRect();
-    return clampPlotXY({ x: ev.clientX - rect.left, y: ev.clientY - rect.top });
+    const x = Number(ev.clientX) - rect.left;
+    const y = Number(ev.clientY) - rect.top;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    return { x: x, y: y };
+  }
+
+  function claimPriceScalePointerDown(ev) {
+    const raw = rawChartXYFromEvent(ev);
+    if (!raw || !isPriceScaleInteractionX(raw.x)) return false;
+    notePriceScaleGesture(ev && ev.pointerId);
+    return true;
+  }
+
+  function xyFromEvent(ev) {
+    const raw = rawChartXYFromEvent(ev);
+    if (!raw) return null;
+    return clampPlotXY(raw);
   }
 
   function marketPointFromXY(xy) {
@@ -7357,11 +7404,13 @@
   }
 
   function onLostPointerCapture(ev) {
+    clearPriceScaleGesture(ev && ev.pointerId);
     if (!shiftMeasure || !shiftMeasure.dragging) return;
     if (ev && (ev.buttons || ev.pressure > 0)) return;
   }
 
   function onWindowBlur() {
+    clearPriceScaleGesture();
     if (shiftMeasure && shiftMeasure.dragging) {
       finishShiftMeasure();
     }
@@ -7369,6 +7418,7 @@
 
   function onDocumentMouseOut(ev) {
     if (ev.relatedTarget != null) return;
+    clearPriceScaleGesture();
     if (shiftMeasure && shiftMeasure.dragging) {
       finishShiftMeasure();
     }
@@ -7518,6 +7568,7 @@
     if (ev.button != null && ev.button !== 0) return;
     if (shiftHeld(ev) || (shiftMeasure && shiftMeasure.dragging)) return;
     if (!chart) return;
+    if (claimPriceScalePointerDown(ev)) return;
     const xy = xyFromEvent(ev);
     if (!xy) return;
     if ((interactionMode === "select" || interactionMode === "wall_bp") && wallBpHitTest(xy.y)) {
@@ -7727,6 +7778,7 @@
   }
 
   function onPointerMove(ev) {
+    if (isPriceScaleGestureActive(ev && ev.pointerId)) return;
     if (shiftMeasure && shiftMeasure.dragging) {
       scheduleShiftMeasureMove(ev);
       return;
@@ -7855,6 +7907,7 @@
   }
 
   function onPointerUp(ev) {
+    clearPriceScaleGesture(ev && ev.pointerId);
     if (shiftMeasure && shiftMeasure.dragging) {
       finishShiftMeasure(ev);
       return;
@@ -9080,6 +9133,42 @@
     tradeBubbleAtPoint: tradeBubbleAtPoint,
     getVisibleTimeRange: getVisibleTimeRange,
     getVisiblePriceRange: getVisiblePriceRange,
+    plotInteractionMaxX: plotInteractionMaxX,
+    isPlotInteractionX: isPlotInteractionX,
+    isPriceScaleInteractionX: isPriceScaleInteractionX,
+    rawChartXYFromEvent: rawChartXYFromEvent,
+    claimPriceScalePointerDown: claimPriceScalePointerDown,
+    isPriceScaleGestureActive: isPriceScaleGestureActive,
+    clearPriceScaleGesture: clearPriceScaleGesture,
+    /** Automation: pointer-down on the right-hand price scale (must not start a drawing drag). */
+    simulatePriceScalePointerDown: function (opts) {
+      opts = opts || {};
+      const ch = document.getElementById("chart");
+      if (!ch) return { ok: false, reason: "no_chart" };
+      const rect = ch.getBoundingClientRect();
+      const maxX = plotInteractionMaxX();
+      const x = opts.x != null ? Number(opts.x) : maxX + 8;
+      const y = opts.y != null ? Number(opts.y) : 40;
+      const pointerId = opts.pointerId != null ? opts.pointerId : 904;
+      const before = dragState ? dragState.overlayId : null;
+      onPointerDown(
+        makeFakePointer({
+          clientX: rect.left + x,
+          clientY: rect.top + y,
+          pointerId: pointerId,
+          button: 0,
+        })
+      );
+      return {
+        ok: true,
+        drag_started: !!dragState,
+        prior_drag: before,
+        price_scale_gesture: isPriceScaleGestureActive(pointerId),
+        plot_max_x: maxX,
+        x: x,
+        y: y,
+      };
+    },
     /** Drag/automation: handle plot xy for long_tp | short_sl | combined_be. */
     /** Automation: pointer-down on HLM exit overlay (returns block reason if any). */
     simulateHlmExitPointerDown: function (overlayId) {
