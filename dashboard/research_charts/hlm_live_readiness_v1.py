@@ -295,14 +295,22 @@ def compute_preview_blockers(preview: dict[str, Any]) -> dict[str, Any]:
         if readiness.get("margin_ok") is False:
             exchange_blockers.append("INSUFFICIENT_MARGIN_ESTIMATE")
 
-    lines = list(preview.get("action_lines") or [])
+    from .hlm_live_preview_sync_v1 import _load_real_session_doc_for_preview
+    from .hlm_live_real_start_state_v1 import active_pre_start_action_lines, f0f_repeat_pair_required
+
+    sym = str(preview.get("symbol") or "").upper()
+    sess_doc = _load_real_session_doc_for_preview(preview, symbol=sym)
+    lines = active_pre_start_action_lines(preview, session_doc=sess_doc)
     from .hlm_hedge_trigger_ladder_v1 import long_hedge_trigger_ladder_blockers
 
     for blk in long_hedge_trigger_ladder_blockers(preview):
         if blk not in exchange_blockers:
             exchange_blockers.append(blk)
-    close25 = [ln for ln in lines if str(ln.get("hedge_action") or "") == "hedge_close_25"]
-    if len(close25) > 1 and not any(bool(ln.get("hlm_repeat_pair")) for ln in close25[1:]):
+    for hint in list(preview.get("pre_start_validation_hints") or []):
+        code = str(hint).split(":", 1)[0]
+        if code.startswith("REAL_") and code not in exchange_blockers:
+            exchange_blockers.append(code)
+    if f0f_repeat_pair_required(preview, None, symbol=sym, session_doc=sess_doc):
         exchange_blockers.append("F0F_REPEAT_PAIR_REQUIRED")
 
     has_close_rest = any(str(ln.get("hedge_action") or "") == "hedge_close_rest" for ln in lines)

@@ -624,6 +624,13 @@ def process_real_worker_tick(
                 persist_real_session_patch(sym, live_setup_id, sess_doc)
             except HlmSessionRevisionStaleError:
                 pass
+            if closure.get("preview_trade_lifecycle_reset") and preview_doc is not None:
+                try:
+                    from .hlm_live_store_v1 import resolve_live_preview_dir, save_preview
+
+                    save_preview(preview_doc, root=resolve_live_preview_dir())
+                except Exception:
+                    pass
     if results:
         append_audit_event(
             symbol=sym,

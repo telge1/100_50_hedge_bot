@@ -748,6 +748,42 @@
   var _hlmCanonicalSyncEpoch = 0;
   var _hlmCanonicalSyncTimeoutMs = 120000;
   var _hlmEntrySyncPending = false;
+  var _hlmCanonicalSyncQtyBlocked = false;
+
+  function isRealTradeQtyUninitialized(tq) {
+    if (!tq) return true;
+    if (tq.dataset.hlmQtyClearedByUser === "1") return false;
+    if (tq.dataset.hlmRealFormHydrated === "1") return false;
+    return String(tq.value || "").trim() === "";
+  }
+
+  function hydrateRealOperatorFieldsFromStrategy(strat) {
+    if (!strat) return;
+    const te = $("hlmTradeEntryType");
+    const tq = $("hlmTradeQty");
+    const tl = $("hlmTradeLimitPrice");
+    const offIn = $("hlmCloseRestOffsetPct");
+    if (te && !te.dataset.userEditing && strat.entry_type != null) {
+      const want = String(strat.entry_type || "Market").toLowerCase() === "limit" ? "Limit" : "Market";
+      if (!String(te.value || "").trim()) te.value = want;
+    }
+    if (tq && !tq.dataset.userEditing && strat.planned_long_qty != null && isRealTradeQtyUninitialized(tq)) {
+      tq.value = String(strat.planned_long_qty);
+      tq.dataset.hlmRealFormHydrated = "1";
+      _hlmCanonicalSyncQtyBlocked = false;
+    }
+    if (tl && !tl.dataset.userEditing && strat.limit_price != null && !String(tl.value || "").trim()) {
+      tl.value = String(strat.limit_price);
+    }
+    if (
+      offIn &&
+      !offIn.dataset.userEditing &&
+      strat.close_rest_offset_pct != null &&
+      !String(offIn.value || "").trim()
+    ) {
+      offIn.value = String(strat.close_rest_offset_pct);
+    }
+  }
 
   function markEntrySyncPending() {
     _hlmEntrySyncPending = true;
@@ -769,6 +805,7 @@
     const offIn = $("hlmCloseRestOffsetPct");
     const wantOt = String(strat.entry_type || "Market").toLowerCase() === "limit" ? "Limit" : "Market";
     if (te && String(te.value || "").trim() && String(te.value).trim() !== wantOt) return true;
+    if (tq && isRealTradeQtyUninitialized(tq)) return false;
     if (
       tq &&
       strat.planned_long_qty != null &&
@@ -1286,6 +1323,7 @@
     if (!prev) return;
     const sym = String(prev.symbol || focusSymbol() || "").toUpperCase();
     const strat = prev.strategy || {};
+    hydrateRealOperatorFieldsFromStrategy(strat);
     const skipOpen = isLiveDragUiLockActive() && _hlmDragLive.role === "hedge_open_50";
     const skipTp = isLiveDragUiLockActive() && _hlmDragLive.role === "hedge_close_25";
     const skipReHedge = isLiveDragUiLockActive() && _hlmDragLive.role === "re_hedge_50";
@@ -1301,7 +1339,15 @@
       scheduleCanonicalLiveSync(sym, "entry_field_drift");
     }
     if (te && !te.dataset.userEditing && !skipEntryFields) te.value = ot === "Limit" ? "Limit" : "Market";
-    if (tq && !tq.dataset.userEditing && !skipEntryFields) tq.value = strat.planned_long_qty || "";
+    if (
+      tq &&
+      !tq.dataset.userEditing &&
+      !skipEntryFields &&
+      !tq.dataset.hlmQtyClearedByUser &&
+      isRealTradeQtyUninitialized(tq)
+    ) {
+      tq.value = strat.planned_long_qty || "";
+    }
     if (tl && !tl.dataset.userEditing && !skipLimit && !skipEntryFields) {
       const lp =
         strat.limit_price != null
@@ -1412,6 +1458,12 @@
 
   function scheduleCanonicalLiveSync(sym, reason) {
     if (!livePreviewEnabled()) return;
+    if (
+      _hlmCanonicalSyncQtyBlocked &&
+      (reason === "entry_field_drift" || reason === "entry_field" || String(reason || "").indexOf("entry_blur_") === 0)
+    ) {
+      return;
+    }
     clearTimeout(_hlmCanonicalSyncTimer);
     _hlmCanonicalSyncTimer = setTimeout(function () {
       runCanonicalLiveSync(sym || focusSymbol(), reason);
@@ -1451,14 +1503,22 @@
       const prepPayload = buildLivePreparePayload(symU, { trade_fields_only: true });
       const qtyTrim = String(prepPayload.planned_long_qty || "").trim();
       if (!qtyTrim) {
+        const tq = $("hlmTradeQty");
+        const qtyReason =
+          tq && tq.dataset.hlmQtyClearedByUser === "1"
+            ? "invalid_planned_long_qty"
+            : isRealTradeQtyUninitialized(tq)
+              ? "real_trade_qty_missing"
+              : "invalid_planned_long_qty";
+        _hlmCanonicalSyncQtyBlocked = true;
         const blockedVal = {
           valid: false,
           structural_valid: false,
           entry_valid: false,
           hedge_valid: false,
           ready_for_start: false,
-          entry_reasons: ["invalid_planned_long_qty"],
-          display_reasons: ["invalid_planned_long_qty"],
+          entry_reasons: [qtyReason],
+          display_reasons: [qtyReason],
         };
         window.__HLM_LIVE_LAST_VALIDATION = blockedVal;
         renderLivePreviewState({ validation: blockedVal });
@@ -3347,9 +3407,17 @@
     const tq = $("hlmTradeQty");
     if (tq) {
       tq.addEventListener("input", function () {
+        if (tq.dataset.hlmRealFormHydrated === "1" && String(tq.value || "").trim() === "") {
+          tq.dataset.hlmQtyClearedByUser = "1";
+        } else if (String(tq.value || "").trim() !== "") {
+          delete tq.dataset.hlmQtyClearedByUser;
+          _hlmCanonicalSyncQtyBlocked = false;
+        }
         markEntrySyncPending();
         refreshLiveDragStartButton(window.__HLM_LIVE_LAST_VALIDATION);
-        scheduleCanonicalLiveSync(focusSymbol(), "entry_qty");
+        if (String(tq.value || "").trim() !== "") {
+          scheduleCanonicalLiveSync(focusSymbol(), "entry_qty");
+        }
       });
       tq.addEventListener("change", function () {
         markEntrySyncPending();

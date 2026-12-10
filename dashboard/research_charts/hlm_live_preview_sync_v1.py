@@ -95,8 +95,14 @@ def merge_confirmed_exchange_metadata_on_action_lines(
                 row["trigger_price_exchange"] = str(trig)
                 row["trigger_price_raw"] = str(trig)
             merged_count += 1
-        elif action == "hedge_open_50" and (
-            str(lc.get("hedge_state") or "") in ("HEDGE_FILLED", "HEDGE_PARTIALLY_FILLED") or row.get("hedge_fill_demoted")
+        elif (
+            sess
+            and sess.get("real_session_active")
+            and action == "hedge_open_50"
+            and (
+                str(lc.get("hedge_state") or "") in ("HEDGE_FILLED", "HEDGE_PARTIALLY_FILLED")
+                or row.get("hedge_fill_demoted")
+            )
         ):
             row["exchange_status"] = EXECUTION_STATUS_FILLED
             row["armed"] = False
@@ -263,7 +269,14 @@ def build_action_lines_from_chart(
             }
         )
     sess_doc = _load_real_session_doc_for_preview(existing_preview, symbol=sym)
-    if sess_doc and sess_doc.get("real_session_active"):
+    active_real = bool(
+        sess_doc
+        and (
+            sess_doc.get("real_session_active")
+            or sess_doc.get("pending_entry_session_active")
+        )
+    )
+    if active_real:
         from .hlm_hedge_lifecycle_v1 import HEDGE_FILLED, HEDGE_PARTIALLY_FILLED
         from .hlm_hedge_schema_v1 import EXECUTION_STATUS_FILLED
         from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
@@ -307,33 +320,34 @@ def build_action_lines_from_chart(
                 )
             except Exception:
                 pass
-    present_sim = {str(r.get("sim_drawing_id") or "") for r in out if str(r.get("sim_drawing_id") or "")}
-    for prior in (existing_preview or {}).get("action_lines") or []:
-        if not isinstance(prior, dict):
-            continue
-        sid = str(prior.get("sim_drawing_id") or "")
-        action = str(prior.get("hedge_action") or "")
-        if not sid or sid in present_sim or not chart_hline_in_preview_action_lines(action):
-            continue
-        try:
-            d = session.drawings.get_drawing(sid)
-        except Exception:
-            d = None
-        if d is None or str(d.symbol or "").upper() != sym:
-            continue
-        meta = dict(d.metadata or {})
-        from .hlm_hedge_schema_v1 import is_hedge_hline_metadata
+    if active_real:
+        present_sim = {str(r.get("sim_drawing_id") or "") for r in out if str(r.get("sim_drawing_id") or "")}
+        for prior in (existing_preview or {}).get("action_lines") or []:
+            if not isinstance(prior, dict):
+                continue
+            sid = str(prior.get("sim_drawing_id") or "")
+            action = str(prior.get("hedge_action") or "")
+            if not sid or sid in present_sim or not chart_hline_in_preview_action_lines(action):
+                continue
+            try:
+                d = session.drawings.get_drawing(sid)
+            except Exception:
+                d = None
+            if d is None or str(d.symbol or "").upper() != sym:
+                continue
+            meta = dict(d.metadata or {})
+            from .hlm_hedge_schema_v1 import is_hedge_hline_metadata
 
-        if not is_hedge_hline_metadata(meta) or str(meta.get("hedge_action") or "") != action:
-            continue
-        out.append(dict(prior))
-        present_sim.add(sid)
+            if not is_hedge_hline_metadata(meta) or str(meta.get("hedge_action") or "") != action:
+                continue
+            out.append(dict(prior))
+            present_sim.add(sid)
     out.sort(key=lambda r: (str(r.get("hedge_action") or ""), str(r.get("sim_drawing_id") or "")))
     return merge_confirmed_exchange_metadata_on_action_lines(
         out,
         preview=existing_preview,
         symbol=sym,
-        session_doc=sess_doc,
+        session_doc=sess_doc if active_real else None,
     )
 
 
@@ -424,10 +438,12 @@ def rebind_preview_action_lines_from_chart(session: Any, preview: dict[str, Any]
     """Sync preview action_lines from chart; bump revision when they change."""
     from .hlm_live_entry_preparation_v1 import is_entry_only_preview
     from .hlm_live_real_sync_isolation_v1 import preparation_chart_rebind_forbidden
+    from .hlm_live_real_start_state_v1 import normalize_pre_start_preview_before_rebind
 
     sym = symbol.upper()
     if preparation_chart_rebind_forbidden(preview, symbol=sym):
         return False
+    normalize_pre_start_preview_before_rebind(session, preview, symbol=sym)
     _promote_entry_only_when_chart_has_hedge_lines(session, preview, symbol=sym)
     if is_entry_only_preview(preview):
         if chart_hedge_action_line_count(session, sym, preview=preview) > 0:
@@ -757,8 +773,11 @@ def preview_action_line_fingerprint(preview: dict[str, Any]) -> list[dict[str, A
 def assess_preview_sync(session: Any, preview: dict[str, Any], *, symbol: str) -> dict[str, Any]:
     """Compare preview action_lines to current SIM hedge hlines."""
     from .hlm_live_entry_preparation_v1 import is_entry_only_preview
+    from .hlm_live_real_start_state_v1 import assess_pre_start_configuration_sync, pre_start_configuration_active
 
     sym = symbol.upper()
+    if pre_start_configuration_active(preview, symbol=sym):
+        return assess_pre_start_configuration_sync(session, preview, symbol=sym)
     sim_lines = sim_action_line_fingerprint(session, sym, preview=preview)
     prev_lines = preview_action_line_fingerprint(preview)
     if is_entry_only_preview(preview):
@@ -826,12 +845,15 @@ def assess_preview_sync(session: Any, preview: dict[str, Any], *, symbol: str) -
 
 
 def apply_sync_state(preview: dict[str, Any], assessment: dict[str, Any]) -> None:
-    preview["sync_state"] = {
+    state: dict[str, Any] = {
         "status": assessment.get("status"),
         "reasons": list(assessment.get("reasons") or []),
         "checked_at": assessment.get("checked_at"),
         "missing_sim_drawing_ids": list(assessment.get("missing_sim_drawing_ids") or []),
     }
+    if assessment.get("pre_start_real_sync"):
+        state["pre_start_real_sync"] = True
+    preview["sync_state"] = state
 
 
 def sync_blockers_from_preview(preview: dict[str, Any]) -> list[str]:

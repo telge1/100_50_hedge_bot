@@ -205,6 +205,11 @@ def process_full_trade_be_closure_tick(
         session_doc.pop("applied_exit_revision", None)
         session_doc["opening_writes_blocked"] = True
         out["exit_bindings_cleared"] = True
+        if preview is not None:
+            from .hlm_live_real_start_state_v1 import complete_pre_start_trade_lifecycle
+
+            if complete_pre_start_trade_lifecycle(preview, session_doc, symbol=sym):
+                out["preview_trade_lifecycle_reset"] = True
         return out
 
     return out
