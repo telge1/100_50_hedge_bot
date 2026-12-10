@@ -68,4 +68,5 @@ Stop feature work; identify regression commit; compare to successful execution e
 | Deployed production dashboard | `d8bd80c5` (MainPID audit: 261612) |
 | Pool runtime freeze | `stable-pool-runtime-browser-verified-20261202` → `research/pool_recovery_p5e/POOL_RECOVERY_P5E_CHECKPOINT.md` |
 | Clean-start multi-regression RCA | `research/hlm_real/HLM_REAL_POST_CLEAN_START_MULTIPLE_REGRESSION_ROOT_CAUSE_20261210.md` |
-| Pre–worker-gen-fix recovery tag | `recovery-pre-hlm-clean-start-worker-gen-sync-20261210T1905Z` (on deployed HEAD before fix commit) |
+| Pre–worker-gen-fix recovery tag | `recovery-pre-hlm-clean-start-worker-gen-sync-20261210T1905Z` → `d8bd80c5` |
+| Worker-gen fix (tests only, not deployed) | `recovery-hlm-clean-start-worker-gen-fix-20261210T1910Z` → fix commit on branch |
