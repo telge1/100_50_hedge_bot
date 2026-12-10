@@ -190,6 +190,73 @@ def should_purge_sim_hedge_hline(meta: dict[str, Any], *, hedge_setup_id: str, s
     return is_hlm_sim_metadata(meta)
 
 
+_SAFE_RESET_SETUP_ACTIONS = frozenset(
+    {
+        "hedge_open_50",
+        "hedge_close_25",
+        "re_hedge_50",
+        "hedge_close_rest",
+        "initial_long_tp",
+        "combined_tp",
+        "emergency_exit",
+    }
+)
+_UNRESOLVED_EXCHANGE_HLINE_STATUSES = frozenset(
+    {"ACTIVE", "SUBMITTING", "PENDING", "REPLACING", "PARTIALLY_FILLED", "NEW", "UNTRIGGERED"}
+)
+
+
+def has_unresolved_exchange_hedge_binding(meta: dict[str, Any]) -> bool:
+    """True when drawing still represents an in-flight or live exchange hedge binding."""
+    st = str(meta.get("execution_status") or "").upper()
+    if st in _UNRESOLVED_EXCHANGE_HLINE_STATUSES:
+        return True
+    for key in ("hlm_exchange_order_id", "exchange_order_id", "hlm_live_real_order_id", "hlm_live_prepared_order_id"):
+        oid = str(meta.get(key) or "").strip()
+        if oid and st not in ("", "DRAFT", "CANCELLED", "FILLED", "ARCHIVED"):
+            return True
+    return False
+
+
+def should_purge_safe_reset_setup_hline(
+    meta: dict[str, Any], *, hedge_setup_id: str, symbol: str, live_setup_id: str
+) -> bool:
+    """Explicit RESET SETUP: archive symbol-scoped HLM hedge hlines (SIM + LIVE preview), not exchange-bound."""
+    del hedge_setup_id, symbol, live_setup_id
+    if not is_hedge_hline_metadata(meta):
+        return False
+    if has_unresolved_exchange_hedge_binding(meta):
+        return False
+    action = str(meta.get("hedge_action") or "").strip()
+    if action and action not in _SAFE_RESET_SETUP_ACTIONS:
+        return False
+    return True
+
+
+def purge_safe_reset_setup_hlines_for_reset(
+    session: Any, *, symbol: str, hedge_setup_id: str, live_setup_id: str
+) -> dict[str, Any]:
+    """Remove persisted setup-owned HLM hedge hlines for explicit flat-gated RESET SETUP."""
+    sym = str(symbol or "").upper()
+    removed_ids: list[str] = []
+    for drawing in list(session.drawings.get_drawings(sym, include_hidden=True)):
+        if drawing.drawing_type != "hline":
+            continue
+        meta = dict(drawing.metadata or {})
+        if not should_purge_safe_reset_setup_hline(
+            meta, hedge_setup_id=hedge_setup_id, symbol=sym, live_setup_id=live_setup_id
+        ):
+            continue
+        did = drawing.drawing_id
+        if session._selected_drawing_id == did:
+            session._selected_drawing_id = None
+        session.drawings.remove_drawing(did)
+        removed_ids.append(did)
+    if removed_ids:
+        session.persist_drawings()
+    return {"removed_count": len(removed_ids), "removed_drawing_ids": removed_ids}
+
+
 def purge_sim_hedge_hlines_for_reset(session: Any, *, symbol: str, hedge_setup_id: str) -> dict[str, Any]:
     """Remove persisted SIM hedge action hlines for this setup (metadata-based, no new IDs)."""
     sym = str(symbol or "").upper()

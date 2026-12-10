@@ -257,9 +257,14 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
 
     backup_dir = _backup_symbol_state(symbol=sym, stamp=stamp)
 
-    from .hlm_hedge_service_v1 import purge_sim_hedge_hlines_for_reset
+    from .hlm_hedge_service_v1 import (
+        purge_safe_reset_setup_hlines_for_reset,
+        should_purge_safe_reset_setup_hline,
+    )
 
-    # Collect purge candidates first (only unambiguous SIM-owned hedge hlines).
+    discarded_preview_id = str((preview or {}).get("preview_id") or "").strip() or None
+
+    # Collect setup-owned HLM hedge hlines (SIM + LIVE preview, incl. initial_long_tp).
     to_purge: list[str] = []
     for drawing in list(session.drawings.get_drawings(sym, include_hidden=True)):
         if drawing.drawing_type != "hline":
@@ -267,13 +272,15 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
         meta = dict(drawing.metadata or {})
         if not is_hedge_hline_metadata(meta):
             continue
-        from .hlm_hedge_service_v1 import should_purge_sim_hedge_hline
-
-        if should_purge_sim_hedge_hline(meta, hedge_setup_id=setup, symbol=sym):
+        if should_purge_safe_reset_setup_hline(
+            meta, hedge_setup_id=setup, symbol=sym, live_setup_id=sid
+        ):
             to_purge.append(drawing.drawing_id)
 
     archive_path = _archive_drawing_records(session, symbol=sym, drawing_ids=to_purge, stamp=stamp)
-    purged = purge_sim_hedge_hlines_for_reset(session, symbol=sym, hedge_setup_id=setup)
+    purged = purge_safe_reset_setup_hlines_for_reset(
+        session, symbol=sym, hedge_setup_id=setup, live_setup_id=sid
+    )
 
     preview_deleted = delete_preview(sym, sid, root=resolve_live_preview_dir())
 
@@ -312,6 +319,7 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
         "backup_dir": str(backup_dir),
         "hedge_hline_archive": str(archive_path),
         "preview_discarded": preview_deleted,
+        "discarded_preview_id": discarded_preview_id,
         "removed_sim_hedge_lines": purged.get("removed_count"),
         "removed_drawing_ids": purged.get("removed_drawing_ids"),
         "removed_sim_lab_artifacts": removed_lab,
