@@ -772,6 +772,26 @@ class HlmLiveRealExecutor:
         long_qty: Decimal,
         short_qty: Decimal,
     ) -> dict[str, Any]:
+        from .hlm_exit_trading_stop_v1 import build_e1_full_long_tp_trading_stop, build_e2_full_short_sl_trading_stop
+
+        if leg == "long_tp":
+            place = build_e1_full_long_tp_trading_stop(
+                symbol=symbol.upper(), setup_id=setup_id, take_profit=new_price
+            )
+        elif leg == "short_sl":
+            place = build_e2_full_short_sl_trading_stop(
+                symbol=symbol.upper(),
+                setup_id=setup_id,
+                short_qty=short_qty,
+                stop_loss=new_price,
+            )
+        else:
+            place = {"ok": False, "error": "unsupported_leg"}
+        if place.get("ok"):
+            return self.submit_trading_stop_prep(place, symbol=symbol, setup_id=setup_id) | {
+                "cancel_replace_plan": {"ok": True, "direct_trading_stop_amend": True, "replace_plan": place}
+            }
+
         from .hlm_exit_cancel_replace_v1 import CancelReplaceContext, run_cancel_replace_prepare
 
         ctx = CancelReplaceContext(

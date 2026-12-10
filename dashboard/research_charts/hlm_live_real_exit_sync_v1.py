@@ -68,17 +68,33 @@ def sync_dynamic_exits_to_real_exchange(
 ) -> dict[str, Any]:
     """Mirror mock exit sync — submits Full TP/SL when REAL consent armed."""
     levels = exit_levels or {}
-    sync = sync_plan or plan_dynamic_be_exit_sync(
-        symbol=symbol,
-        setup_id=setup_id,
-        accounting=accounting,
-        position_snapshot=position_snapshot,
-        calculated_at="real",
-        exit_levels=levels,
-        existing_legs=existing_legs or {},
-        manual_drag_leg=manual_drag_leg,
-        manual_drag_price=manual_drag_price,
-    )
+    phase_initial = str(levels.get("exit_phase") or "") == "initial"
+    if sync_plan is None and phase_initial:
+        from .hlm_exit_sync_v1 import plan_initial_long_tp_exit_sync
+
+        sync = plan_initial_long_tp_exit_sync(
+            symbol=symbol,
+            setup_id=setup_id,
+            accounting=accounting,
+            exit_levels=levels,
+            existing_legs=existing_legs or {},
+            manual_drag_leg=manual_drag_leg,
+            manual_drag_price=manual_drag_price,
+        )
+    elif sync_plan is None:
+        sync = plan_dynamic_be_exit_sync(
+            symbol=symbol,
+            setup_id=setup_id,
+            accounting=accounting,
+            position_snapshot=position_snapshot,
+            calculated_at="real",
+            exit_levels=levels,
+            existing_legs=existing_legs or {},
+            manual_drag_leg=manual_drag_leg,
+            manual_drag_price=manual_drag_price,
+        )
+    else:
+        sync = sync_plan
     out: dict[str, Any] = {
         "ok": sync.get("status") in ("PREPARED", "PREPARED_DL006_FULL_CLOSE"),
         "sync_plan": sync,
@@ -89,21 +105,33 @@ def sync_dynamic_exits_to_real_exchange(
     }
     auth_meta: dict[str, Any] | None = None
     if not skip_automatic_sync and session_doc is not None:
-        from .hlm_live_real_dynamic_be_authorization_v1 import (
-            dynamic_be_exit_worker_writes_authorized,
-            finalize_dynamic_be_exit_coordinator_intent,
-        )
+        if phase_initial:
+            from .hlm_live_real_initial_tp_authorization_v1 import initial_long_tp_worker_writes_authorized
 
-        auth_meta = dynamic_be_exit_worker_writes_authorized(
-            session_doc=session_doc,
-            symbol=symbol,
-            live_setup_id=live_setup_id,
-            accounting=accounting,
-            open_orders=open_orders,
-            open_orders_snapshot_ok=open_orders_snapshot_ok,
-            preview=preview,
-            stage_coordinator_intent=False,
-        )
+            auth_meta = initial_long_tp_worker_writes_authorized(
+                session_doc=session_doc,
+                symbol=symbol,
+                live_setup_id=live_setup_id,
+                accounting=accounting,
+                open_orders=open_orders,
+                open_orders_snapshot_ok=open_orders_snapshot_ok,
+                preview=preview,
+                setup_id=setup_id,
+                stage_coordinator_intent=False,
+            )
+        else:
+            from .hlm_live_real_dynamic_be_authorization_v1 import dynamic_be_exit_worker_writes_authorized
+
+            auth_meta = dynamic_be_exit_worker_writes_authorized(
+                session_doc=session_doc,
+                symbol=symbol,
+                live_setup_id=live_setup_id,
+                accounting=accounting,
+                open_orders=open_orders,
+                open_orders_snapshot_ok=open_orders_snapshot_ok,
+                preview=preview,
+                stage_coordinator_intent=False,
+            )
         if not auth_meta.get("authorized"):
             return {
                 "ok": False,
@@ -128,10 +156,9 @@ def sync_dynamic_exits_to_real_exchange(
     if not out["ok"]:
         out["reason"] = sync.get("reason") or sync.get("status")
         return out
-    be = compute_combined_be(accounting, position_snapshot, calculated_at="real")
+    be = None if phase_initial else compute_combined_be(accounting, position_snapshot, calculated_at="real")
     ex = executor or HlmLiveRealExecutor()
     legs_plan = sync.get("legs") or {}
-    phase_initial = str(levels.get("exit_phase") or "") == "initial"
 
     if accounting.short_qty <= 0 and (existing_legs or {}).get("short_sl"):
         out["legs"]["short_sl"] = {"cancel_obsolete": True}
@@ -156,9 +183,13 @@ def sync_dynamic_exits_to_real_exchange(
                 continue
             want = _leg_target_price(sync, leg, levels)
             prev = (existing_legs or {}).get(leg) or {}
-            if want and str(prev.get("confirmed_price") or prev.get("exchange_confirmed_price") or "") == str(
+            pend = str(prev.get("confirmation_status") or "")
+            if (
                 want
-            ) and not manual_drag_leg:
+                and str(prev.get("confirmed_price") or prev.get("exchange_confirmed_price") or "") == str(want)
+                and pend in ("exchange_confirmed", "api_ack_pending_rest", "api_ack_only")
+                and not manual_drag_leg
+            ):
                 row = apply_sync_leg_result(
                     out["legs"],
                     leg=leg,
@@ -182,18 +213,37 @@ def sync_dynamic_exits_to_real_exchange(
                     and auth_meta.get("enforcement") == "on"
                     and not coordinator_intent_staged
                 ):
-                    from .hlm_live_real_dynamic_be_authorization_v1 import dynamic_be_exit_worker_writes_authorized
+                    if phase_initial:
+                        from .hlm_live_real_initial_tp_authorization_v1 import (
+                            initial_long_tp_worker_writes_authorized,
+                        )
 
-                    auth_meta = dynamic_be_exit_worker_writes_authorized(
-                        session_doc=session_doc,
-                        symbol=symbol,
-                        live_setup_id=live_setup_id,
-                        accounting=accounting,
-                        open_orders=open_orders,
-                        open_orders_snapshot_ok=open_orders_snapshot_ok,
-                        preview=preview,
-                        stage_coordinator_intent=True,
-                    )
+                        auth_meta = initial_long_tp_worker_writes_authorized(
+                            session_doc=session_doc,
+                            symbol=symbol,
+                            live_setup_id=live_setup_id,
+                            accounting=accounting,
+                            open_orders=open_orders,
+                            open_orders_snapshot_ok=open_orders_snapshot_ok,
+                            preview=preview,
+                            setup_id=setup_id,
+                            stage_coordinator_intent=True,
+                        )
+                    else:
+                        from .hlm_live_real_dynamic_be_authorization_v1 import (
+                            dynamic_be_exit_worker_writes_authorized,
+                        )
+
+                        auth_meta = dynamic_be_exit_worker_writes_authorized(
+                            session_doc=session_doc,
+                            symbol=symbol,
+                            live_setup_id=live_setup_id,
+                            accounting=accounting,
+                            open_orders=open_orders,
+                            open_orders_snapshot_ok=open_orders_snapshot_ok,
+                            preview=preview,
+                            stage_coordinator_intent=True,
+                        )
                     coordinator_intent_staged = True
                     staged_action_id = str(
                         ((auth_meta.get("gate") or {}).get("action_id") or "")
@@ -234,31 +284,55 @@ def sync_dynamic_exits_to_real_exchange(
         raise
     finally:
         if session_doc is not None and coordinator_intent_staged:
-            from .hlm_live_real_dynamic_be_authorization_v1 import (
-                finalize_dynamic_be_exit_coordinator_intent,
-                recover_dynamic_be_exit_coordinator_intent_on_fault,
-            )
-
             action_id = staged_action_id or (
                 (auth_meta.get("gate") or {}).get("action_id") if auth_meta else None
             )
-            if submit_fault is not None:
-                recover_dynamic_be_exit_coordinator_intent_on_fault(
-                    session_doc=session_doc,
-                    symbol=symbol,
-                    live_setup_id=live_setup_id,
-                    action_id=str(action_id) if action_id else None,
-                    error_type=type(submit_fault).__name__,
-                    message=str(submit_fault),
+            if phase_initial:
+                from .hlm_live_real_initial_tp_authorization_v1 import (
+                    finalize_initial_long_tp_coordinator_intent,
+                    recover_initial_long_tp_coordinator_intent_on_fault,
                 )
-            elif last_submit is not None:
-                finalize_dynamic_be_exit_coordinator_intent(
-                    session_doc=session_doc,
-                    symbol=symbol,
-                    live_setup_id=live_setup_id,
-                    submit_out=last_submit,
-                    action_id=str(action_id) if action_id else None,
+
+                if submit_fault is not None:
+                    recover_initial_long_tp_coordinator_intent_on_fault(
+                        session_doc=session_doc,
+                        symbol=symbol,
+                        live_setup_id=live_setup_id,
+                        action_id=str(action_id) if action_id else None,
+                        error_type=type(submit_fault).__name__,
+                        message=str(submit_fault),
+                    )
+                elif last_submit is not None:
+                    finalize_initial_long_tp_coordinator_intent(
+                        session_doc=session_doc,
+                        symbol=symbol,
+                        live_setup_id=live_setup_id,
+                        submit_out=last_submit,
+                        action_id=str(action_id) if action_id else None,
+                    )
+            else:
+                from .hlm_live_real_dynamic_be_authorization_v1 import (
+                    finalize_dynamic_be_exit_coordinator_intent,
+                    recover_dynamic_be_exit_coordinator_intent_on_fault,
                 )
+
+                if submit_fault is not None:
+                    recover_dynamic_be_exit_coordinator_intent_on_fault(
+                        session_doc=session_doc,
+                        symbol=symbol,
+                        live_setup_id=live_setup_id,
+                        action_id=str(action_id) if action_id else None,
+                        error_type=type(submit_fault).__name__,
+                        message=str(submit_fault),
+                    )
+                elif last_submit is not None:
+                    finalize_dynamic_be_exit_coordinator_intent(
+                        session_doc=session_doc,
+                        symbol=symbol,
+                        live_setup_id=live_setup_id,
+                        submit_out=last_submit,
+                        action_id=str(action_id) if action_id else None,
+                    )
     if (
         session_doc is not None
         and composite_exit_revision

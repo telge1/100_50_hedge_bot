@@ -133,11 +133,21 @@ def build_exit_leg_record(
     elif prev.get("exchange_confirmed_price") or prev.get("confirmed_price"):
         rest_px = str(prev.get("exchange_confirmed_price") or prev.get("confirmed_price"))
         status = str(prev.get("confirmation_status") or prev.get("sync_status") or "exchange_confirmed")
+    phase_owner = "dynamic"
+    if leg == "long_tp" and not session_doc.get("dynamic_exits_armed"):
+        from .hlm_exit_phase_v1 import initial_phase_active
+        from .hlm_exit_state_v1 import load_exit_state
+
+        base = str(session_doc.get("live_setup_id") or "").replace("-live", "")
+        st = load_exit_state(base, symbol=sym)
+        if initial_phase_active(st, dynamic_armed=False):
+            phase_owner = "initial"
     row: dict[str, Any] = {
         "leg": leg,
         "exit_kind": leg,
         "symbol": sym,
         "position_idx": position_idx_for_leg(leg),
+        "exit_phase_owner": phase_owner,
         "trade_generation": session_doc.get("trade_generation"),
         "live_setup_id": session_doc.get("live_setup_id"),
         "requested_normalized_price": requested,

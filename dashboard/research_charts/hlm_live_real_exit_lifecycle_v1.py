@@ -15,7 +15,7 @@ from .hlm_central_post_fill_reconcile_v1 import (
 )
 from .hlm_exit_phase_v1 import exit_levels_payload_for_sync, worker_fills_arm_dynamic
 from .hlm_exit_state_v1 import HlmExitLevelState, load_exit_state, save_exit_state
-from .hlm_exit_sync_v1 import plan_dynamic_be_exit_sync
+from .hlm_exit_sync_v1 import plan_dynamic_be_exit_sync, plan_initial_long_tp_exit_sync
 from .hlm_position_model_v1 import HlmPositionSnapshot
 from .hlm_setup_ledger_v1 import HlmAccountingState
 
@@ -185,6 +185,111 @@ def should_skip_automatic_exit_sync(
         if str(prev.get("confirmed_price") or "") != str(want):
             return False, None
     return True, "exit_revision_current"
+
+
+def composite_initial_long_tp_revision(
+    *,
+    session_doc: dict[str, Any],
+    exit_levels: dict[str, Any],
+) -> str:
+    snap = confirmed_snapshot(session_doc) or {}
+    tp = str((exit_levels or {}).get("long_tp_price") or "")
+    return f"initial_long_tp:{tp}:{snap.get('ledger_revision') or ''}:{snap.get('position_revision') or ''}"
+
+
+def should_skip_initial_long_tp_sync(
+    *,
+    session_doc: dict[str, Any],
+    accounting: HlmAccountingState,
+    exit_levels: dict[str, Any],
+    existing_legs: dict[str, Any],
+) -> tuple[bool, str | None]:
+    if accounting.long_qty <= 0:
+        return True, "no_long_position"
+    want = str((exit_levels or {}).get("long_tp_price") or "")
+    if not want:
+        return True, "no_target_price"
+    rev = composite_initial_long_tp_revision(session_doc=session_doc, exit_levels=exit_levels)
+    prev = existing_legs.get("long_tp") or {}
+    confirmed = str(prev.get("exchange_confirmed_price") or prev.get("confirmed_price") or "")
+    status = str(prev.get("confirmation_status") or "")
+    if confirmed == want and status == "exchange_confirmed":
+        if str(session_doc.get("applied_exit_revision") or "") == rev:
+            return True, "initial_tp_revision_current"
+    requested = str(prev.get("requested_normalized_price") or "")
+    if requested == want and status in ("api_ack_pending_rest", "api_ack_only", "exchange_confirmed"):
+        if confirmed == want or status == "api_ack_pending_rest":
+            return True, "initial_tp_submit_in_flight_or_pending_rest"
+    return False, None
+
+
+def plan_real_initial_long_tp_sync(
+    *,
+    symbol: str,
+    setup_id: str,
+    session_doc: dict[str, Any],
+    preview: dict[str, Any] | None,
+    ledger: HlmAccountingState,
+    position_snapshot: HlmPositionSnapshot | None,
+    existing_legs: dict[str, Any] | None,
+) -> dict[str, Any]:
+    accounting = accounting_for_order_functions(session_doc, ledger)
+    if accounting is None:
+        return {"ok": False, "reason": "no_accounting"}
+    if dependent_position_writes_blocked(session_doc):
+        return {"ok": False, "blocked": True, "reason": "position_reconciliation_pending"}
+    if confirmed_snapshot(session_doc) is None and accounting.long_qty > 0:
+        return {"ok": False, "blocked": True, "reason": "missing_confirmed_position_snapshot"}
+    if session_doc.get("dynamic_exits_armed"):
+        return {"ok": False, "skipped": True, "reason": "dynamic_exits_armed"}
+    if accounting.long_qty <= 0:
+        return {"ok": True, "skipped": True, "reason": "no_long_position"}
+    if accounting.short_qty > 0:
+        return {"ok": False, "skipped": True, "reason": "hedge_short_open"}
+
+    exit_levels = build_real_exit_levels(
+        session_doc=session_doc,
+        preview=preview,
+        setup_id=setup_id,
+        symbol=symbol,
+    )
+    if str(exit_levels.get("exit_phase") or "") != "initial":
+        return {"ok": False, "reason": "not_initial_phase"}
+    sync = plan_initial_long_tp_exit_sync(
+        symbol=symbol,
+        setup_id=setup_id.replace("-live", ""),
+        accounting=accounting,
+        exit_levels=exit_levels,
+        existing_legs=existing_legs or {},
+    )
+    skip, skip_reason = should_skip_initial_long_tp_sync(
+        session_doc=session_doc,
+        accounting=accounting,
+        exit_levels=exit_levels,
+        existing_legs=existing_legs or {},
+    )
+    _trace(
+        "real_initial_long_tp_plan",
+        {
+            "skip": skip,
+            "skip_reason": skip_reason,
+            "long_tp_target": exit_levels.get("long_tp_price"),
+            "sync_status": sync.get("status"),
+        },
+        symbol=symbol.upper(),
+    )
+    return {
+        "ok": sync.get("status") == "PREPARED",
+        "skip_automatic_sync": skip,
+        "skip_reason": skip_reason,
+        "sync_plan": sync,
+        "exit_levels": exit_levels,
+        "accounting": accounting,
+        "composite_exit_revision": composite_initial_long_tp_revision(
+            session_doc=session_doc, exit_levels=exit_levels
+        ),
+        "initial_long_tp": True,
+    }
 
 
 def plan_real_dynamic_exit_sync(

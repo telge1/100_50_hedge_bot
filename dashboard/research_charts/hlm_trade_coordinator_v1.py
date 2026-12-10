@@ -65,6 +65,8 @@ ACTION_CLOSE_REST_CANCEL = "CLOSE_REST_CANCEL"
 ACTION_ENTRY_LIMIT_AMEND = "ENTRY_LIMIT_AMEND"
 ACTION_ORDER_TRIGGER_AMEND = "ORDER_TRIGGER_AMEND"
 ACTION_DYNAMIC_BE_EXIT_SYNC = "DYNAMIC_BE_EXIT_SYNC"
+ACTION_INITIAL_LONG_TP_SYNC = "INITIAL_LONG_TP_SYNC"
+ACTION_INITIAL_LONG_TP_SETUP_COMPLETION = "INITIAL_LONG_TP_SETUP_COMPLETION"
 ACTION_TRADE_EXIT_ORDER_CLEANUP = "TRADE_EXIT_ORDER_CLEANUP"
 ACTION_DL007_SHORT_REMAINDER = "DL007_SHORT_REMAINDER"
 ACTION_CLOSE_REST_QTY_AMEND = "CLOSE_REST_QTY_AMEND"
@@ -82,6 +84,8 @@ _WRITE_ACTIONS = frozenset(
         ACTION_ENTRY_LIMIT_AMEND,
         ACTION_ORDER_TRIGGER_AMEND,
         ACTION_DYNAMIC_BE_EXIT_SYNC,
+        ACTION_INITIAL_LONG_TP_SYNC,
+        ACTION_INITIAL_LONG_TP_SETUP_COMPLETION,
         ACTION_TRADE_EXIT_ORDER_CLEANUP,
         ACTION_DL007_SHORT_REMAINDER,
         ACTION_CLOSE_REST_QTY_AMEND,
@@ -96,6 +100,52 @@ _AMEND_WRITE_ACTIONS = frozenset(
         ACTION_CLOSE_REST_QTY_AMEND,
     }
 )
+
+
+def _initial_long_tp_sync_eligible(
+    session_doc: dict[str, Any],
+    *,
+    long_q: Decimal,
+    short_q: Decimal,
+    preview: dict[str, Any] | None,
+) -> bool:
+    if long_q <= 0 or short_q > 0:
+        return False
+    if session_doc.get("dynamic_exits_armed") or session_doc.get("setup_completed"):
+        return False
+    from .hlm_exit_phase_v1 import initial_phase_active
+    from .hlm_exit_state_v1 import load_exit_state
+
+    sym = str(session_doc.get("symbol") or (preview or {}).get("symbol") or "").upper()
+    base = str(session_doc.get("live_setup_id") or (preview or {}).get("live_setup_id") or "").replace("-live", "")
+    state = load_exit_state(base, symbol=sym) if base and sym else None
+    strat = dict((preview or {}).get("strategy") or {})
+    return initial_phase_active(
+        state,
+        strategy=strat,
+        dynamic_armed=bool(session_doc.get("dynamic_exits_armed")),
+    )
+
+
+def _initial_long_tp_setup_completion_eligible(
+    session_doc: dict[str, Any],
+    *,
+    long_q: Decimal,
+    preview: dict[str, Any] | None,
+) -> bool:
+    if long_q > 0:
+        return False
+    if session_doc.get("dynamic_exits_armed") or session_doc.get("setup_completed"):
+        return False
+    from .hlm_exit_state_v1 import load_exit_state
+
+    sym = str(session_doc.get("symbol") or (preview or {}).get("symbol") or "").upper()
+    base = str(session_doc.get("live_setup_id") or (preview or {}).get("live_setup_id") or "").replace("-live", "")
+    state = load_exit_state(base, symbol=sym) if base and sym else None
+    if state and state.initial_long_tp_price:
+        return not state.setup_completed
+    strat = dict((preview or {}).get("strategy") or {})
+    return bool(strat.get("initial_long_tp_price"))
 
 
 def _dynamic_be_exit_eligible(
@@ -263,6 +313,8 @@ def evaluate_trade_coordinator(
         deny(ACTION_RE_HEDGE_50, "completed_no_new_orders")
         deny(ACTION_HEDGE_CLOSE_REST, "completed_no_new_orders")
         deny(ACTION_DYNAMIC_BE_EXIT_SYNC, "completed_no_new_orders")
+        deny(ACTION_INITIAL_LONG_TP_SYNC, "completed_no_new_orders")
+        deny(ACTION_INITIAL_LONG_TP_SETUP_COMPLETION, "completed_no_new_orders")
         primary_reason = "trade_completed"
     elif main_state == S9_EXIT_RECONCILIATION:
         usable, pa_reason = position_authority_usable_for_cancel(
@@ -276,6 +328,8 @@ def evaluate_trade_coordinator(
             allow(ACTION_TRADE_EXIT_ORDER_CLEANUP, "exit_reconciliation_order_cleanup")
             if short_q > 0 and long_q <= 0:
                 allow(ACTION_DL007_SHORT_REMAINDER, "long_flat_short_remainder_recovery")
+            if _initial_long_tp_setup_completion_eligible(session_doc, long_q=long_q, preview=preview):
+                allow(ACTION_INITIAL_LONG_TP_SETUP_COMPLETION, "initial_tp_long_flat_setup_completion")
             primary = ACTION_OPENING_HEDGE_CANCEL
             primary_reason = "exit_reconciliation_cancel_open_hedges"
         else:
@@ -308,6 +362,13 @@ def evaluate_trade_coordinator(
         else:
             deny(ACTION_HEDGE_OPEN_50, "hedge_open_not_ready_or_already_started")
             primary_reason = "await_long_confirmation_or_open_orders"
+        if (
+            session_doc.get("real_session_active")
+            and book_ok
+            and not auth_block
+            and _initial_long_tp_sync_eligible(session_doc, long_q=long_q, short_q=short_q, preview=preview)
+        ):
+            allow(ACTION_INITIAL_LONG_TP_SYNC, "long_confirmed_initial_full_long_tp")
     elif main_state == S4_HEDGE_PENDING:
         primary = ACTION_WAIT
         primary_reason = "await_hedge_fill_not_ack"
@@ -434,6 +495,26 @@ def evaluate_trade_coordinator(
         and _dynamic_be_exit_eligible(session_doc, long_q=long_q, short_q=short_q)
     ):
         allow(ACTION_DYNAMIC_BE_EXIT_SYNC, "dynamic_be_exits_after_hedge_confirmed")
+
+    if (
+        session_doc.get("real_session_active")
+        and book_ok
+        and not auth_block
+        and long_q <= 0
+        and _initial_long_tp_setup_completion_eligible(session_doc, long_q=long_q, preview=preview)
+        and main_state
+        in (
+            S2_ENTRY_PENDING,
+            S3_LONG_CONFIRMED,
+            S4_HEDGE_PENDING,
+            S5_HEDGE_CONFIRMED,
+            S6_PARTIAL_TP_PENDING,
+            S7_PARTIAL_TP_COMPLETE,
+            S8_HEDGE_CYCLE_ACTIVE,
+            S9_EXIT_RECONCILIATION,
+        )
+    ):
+        allow(ACTION_INITIAL_LONG_TP_SETUP_COMPLETION, "initial_tp_setup_completion_long_flat")
 
     if (
         session_doc.get("real_session_active")

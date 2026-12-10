@@ -90,6 +90,52 @@ def preview_drag_update_price(
         updated_line = apply_initial_long_tp_drag_to_preview(preview, price_exchange=px_ex, price_raw=px_raw)
         cr_plan = {"ok": True, "skipped": True, "reason": "initial_long_tp_strategy_field"}
         chart_sync = sync_chart_hedge_hline_price(session, drawing_id=sim_id, symbol=sym, price_exchange=px_ex)
+        if real_session_active(sym, sid) and not preview.get("dynamic_exits_armed"):
+            from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
+
+            sess_doc = load_real_session(sym, sid, root=resolve_real_exec_dir()) or {}
+            if sess_doc.get("dynamic_exits_armed") or sess_doc.get("setup_completed"):
+                cr_plan = {
+                    "ok": False,
+                    "blocked": True,
+                    "reason": "initial_tp_ownership_retired",
+                    "chart_rollback": True,
+                    "revert_price": old_px,
+                }
+            elif sess_doc.get("real_session_active"):
+                from .hlm_live_service_v1 import live_real_exit_drag
+
+                exit_out = live_real_exit_drag(
+                    {
+                        "symbol": sym,
+                        "live_setup_id": sid,
+                        "leg": "long_tp",
+                        "price": format(px_ex, "f"),
+                        "trigger_price": format(px_ex, "f"),
+                    }
+                )
+                cr_plan = {
+                    "ok": bool(exit_out.get("ok")),
+                    "reason": exit_out.get("reason"),
+                    "real_exit_drag": exit_out,
+                    "actual_exchange_writes": int(exit_out.get("actual_exchange_writes") or 0),
+                }
+                if not exit_out.get("ok"):
+                    cr_plan["chart_rollback"] = True
+                    cr_plan["revert_price"] = old_px
+                else:
+                    apply_initial_long_tp_drag_to_preview(preview, price_exchange=px_ex, price_raw=px_raw)
+        if cr_plan.get("chart_rollback"):
+            return {
+                "ok": False,
+                "symbol": sym,
+                "sim_drawing_id": sim_id,
+                "revert_price": cr_plan.get("revert_price") or old_px,
+                "chart_rollback": True,
+                "reason": cr_plan.get("reason"),
+                "cancel_replace_plan": cr_plan,
+                "real_exit_drag": cr_plan.get("real_exit_drag"),
+            }
     else:
         assert line is not None
         old_dec = Decimal(str(line.get("trigger_price_exchange") or line.get("trigger_price_raw") or "0"))

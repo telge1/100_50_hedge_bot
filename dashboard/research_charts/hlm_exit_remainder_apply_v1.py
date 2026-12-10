@@ -90,6 +90,28 @@ def reconcile_initial_long_tp_setup_completion(
 
         out["cancelled_hedges"] = cancel_open_hedge_orders(book)
 
+    if book is None and executor is not None and accounting.long_qty <= 0 and session_doc is not None:
+        from decimal import Decimal as _Dec
+
+        from .hlm_hedge_open_cancel_v1 import process_long_exit_order_cleanup_tick
+
+        cleanup = process_long_exit_order_cleanup_tick(
+            symbol=sym,
+            live_setup_id=str(session_doc.get("live_setup_id") or ""),
+            setup_id=base,
+            session_doc=session_doc,
+            preview=None,
+            executor=executor,
+            open_orders=None,
+            open_orders_snapshot_ok=True,
+            long_qty=_Dec("0"),
+            short_qty=accounting.short_qty,
+            position_authority=session_doc.get("position_authority"),
+            allow_exchange_writes=True,
+        )
+        out["opening_hedge_cleanup"] = cleanup
+        out["actual_exchange_writes"] += int(cleanup.get("actual_exchange_writes") or 0)
+
     if accounting.short_qty > 0:
         plan = plan_dl007_remainder_close(
             symbol=sym,

@@ -494,6 +494,94 @@ def process_real_worker_tick(
             deferred = sess.activate_deferred_orders(body=tick_body)
             writes += int(deferred.get("actual_exchange_writes") or 0)
     open_rows_for_be = open_snapshot.as_list() if open_snapshot is not None and open_snapshot.ok else None
+    if (
+        accounting
+        and not observe_only
+        and not hedge_dispatch_only
+        and not sess_doc.get("dynamic_exits_armed")
+        and accounting.long_qty > 0
+        and accounting.short_qty <= 0
+    ):
+        from .hlm_live_real_initial_tp_authorization_v1 import initial_long_tp_worker_writes_authorized
+        from .hlm_live_real_exit_lifecycle_v1 import plan_real_initial_long_tp_sync
+
+        init_auth = initial_long_tp_worker_writes_authorized(
+            session_doc=sess_doc,
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            accounting=accounting,
+            open_orders=open_rows_for_be,
+            open_orders_snapshot_ok=bool(open_snapshot.ok) if open_snapshot is not None else True,
+            preview=preview_doc,
+            setup_id=base,
+        )
+        if init_auth.get("authorized") and not dependent_position_writes_blocked(sess_doc):
+            legs_init = _exit_legs_from_session(sym, live_setup_id)
+            prep_init = plan_real_initial_long_tp_sync(
+                symbol=sym,
+                setup_id=base,
+                session_doc=sess_doc,
+                preview=preview_doc,
+                ledger=st.accounting,
+                position_snapshot=engine._position_snapshot(st),  # type: ignore[attr-defined]
+                existing_legs=legs_init,
+            )
+            if prep_init.get("ok") and not prep_init.get("skip_automatic_sync"):
+                init_sync = sync_dynamic_exits_to_real_exchange(
+                    symbol=sym,
+                    setup_id=base,
+                    accounting=prep_init["accounting"],
+                    position_snapshot=engine._position_snapshot(st),  # type: ignore[attr-defined]
+                    existing_legs=legs_init,
+                    live_setup_id=live_setup_id,
+                    executor=executor,
+                    exit_levels=prep_init.get("exit_levels"),
+                    sync_plan=prep_init.get("sync_plan"),
+                    composite_exit_revision=prep_init.get("composite_exit_revision"),
+                    session_doc=sess_doc,
+                    open_orders=open_rows_for_be,
+                    open_orders_snapshot_ok=bool(open_snapshot.ok) if open_snapshot is not None else True,
+                    preview=preview_doc,
+                )
+                writes += int((init_sync or {}).get("actual_exchange_writes") or 0)
+                if init_sync and not init_sync.get("skipped"):
+                    from .hlm_live_real_exit_leg_v1 import merge_worker_exit_legs
+
+                    legs_init = merge_worker_exit_legs(
+                        legs_init,
+                        init_sync,
+                        symbol=sym,
+                        session_doc=sess_doc,
+                        accounting=accounting,
+                        exit_levels=prep_init.get("exit_levels"),
+                        composite_exit_revision=prep_init.get("composite_exit_revision"),
+                        executor=executor,
+                    )
+                    _persist_exit_legs(sym, live_setup_id, legs_init)
+                    if sess_doc.get("applied_exit_revision"):
+                        try:
+                            persist_real_session_patch(sym, live_setup_id, sess_doc)
+                        except HlmSessionRevisionStaleError:
+                            pass
+            elif prep_init.get("skip_automatic_sync"):
+                sync_dynamic_exits_to_real_exchange(
+                    symbol=sym,
+                    setup_id=base,
+                    accounting=prep_init["accounting"],
+                    position_snapshot=engine._position_snapshot(st),  # type: ignore[attr-defined]
+                    existing_legs=legs_init,
+                    live_setup_id=live_setup_id,
+                    executor=executor,
+                    exit_levels=prep_init.get("exit_levels"),
+                    sync_plan=prep_init.get("sync_plan"),
+                    skip_automatic_sync=True,
+                    skip_reason=prep_init.get("skip_reason"),
+                    composite_exit_revision=prep_init.get("composite_exit_revision"),
+                    session_doc=sess_doc,
+                    open_orders=open_rows_for_be,
+                    open_orders_snapshot_ok=bool(open_snapshot.ok) if open_snapshot is not None else True,
+                    preview=preview_doc,
+                )
     if accounting and not observe_only and not hedge_dispatch_only:
         from .hlm_live_real_dynamic_be_authorization_v1 import dynamic_be_exit_worker_writes_authorized
 
@@ -653,10 +741,20 @@ def process_real_worker_tick(
         )
     initial_tp_completion = None
     if accounting and allow_dependent and not observe_only and not hedge_dispatch_only:
-        from .hlm_hedge_execution_scope_v1 import hedge_worker_legacy_dependent_writes_allowed as _legacy_ok2
         from .hlm_exit_remainder_apply_v1 import reconcile_initial_long_tp_setup_completion
+        from .hlm_live_real_initial_tp_authorization_v1 import initial_long_tp_setup_completion_authorized
 
-        if _legacy_ok2():
+        comp_auth = initial_long_tp_setup_completion_authorized(
+            session_doc=sess_doc,
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            accounting=accounting,
+            open_orders=open_rows_for_be,
+            open_orders_snapshot_ok=bool(open_snapshot.ok) if open_snapshot is not None else True,
+            preview=preview_doc,
+            setup_id=base,
+        )
+        if comp_auth.get("authorized"):
             initial_tp_completion = reconcile_initial_long_tp_setup_completion(
                 symbol=sym,
                 setup_id=base,
@@ -666,6 +764,10 @@ def process_real_worker_tick(
                 session_doc=sess_doc,
             )
             writes += int(initial_tp_completion.get("actual_exchange_writes") or 0)
+            if initial_tp_completion.get("setup_completed"):
+                sess_doc["setup_completed"] = True
+                sess_doc["deferred_disabled"] = True
+                sess_doc["opening_writes_blocked"] = True
     tail_patch: dict[str, Any] = {
         "hedge_close_25_fill_confirmed": close_25,
         "worker_last_tick": results[-1] if results else None,

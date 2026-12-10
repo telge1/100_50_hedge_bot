@@ -444,6 +444,7 @@ def rebind_preview_action_lines_from_chart(session: Any, preview: dict[str, Any]
     if preparation_chart_rebind_forbidden(preview, symbol=sym):
         return False
     normalize_pre_start_preview_before_rebind(session, preview, symbol=sym)
+    sync_initial_long_tp_strategy_from_chart(session, preview, symbol=sym)
     _promote_entry_only_when_chart_has_hedge_lines(session, preview, symbol=sym)
     if is_entry_only_preview(preview):
         if chart_hedge_action_line_count(session, sym, preview=preview) > 0:
@@ -770,6 +771,14 @@ def preview_action_line_fingerprint(preview: dict[str, Any]) -> list[dict[str, A
     return out
 
 
+def sync_initial_long_tp_strategy_from_chart(
+    session: Any, preview: dict[str, Any], *, symbol: str
+) -> dict[str, Any]:
+    from .hlm_live_initial_long_tp_authority_v1 import apply_authoritative_initial_long_tp_to_preview
+
+    return apply_authoritative_initial_long_tp_to_preview(session, preview, symbol=symbol)
+
+
 def assess_preview_sync(session: Any, preview: dict[str, Any], *, symbol: str) -> dict[str, Any]:
     """Compare preview action_lines to current SIM hedge hlines."""
     from .hlm_live_entry_preparation_v1 import is_entry_only_preview
@@ -778,6 +787,14 @@ def assess_preview_sync(session: Any, preview: dict[str, Any], *, symbol: str) -
     sym = symbol.upper()
     if pre_start_configuration_active(preview, symbol=sym):
         return assess_pre_start_configuration_sync(session, preview, symbol=sym)
+    itp = sync_initial_long_tp_strategy_from_chart(session, preview, symbol=sym)
+    if itp.get("ok") is False:
+        return {
+            "status": SYNC_STALE,
+            "reasons": [str(itp.get("error") or "initial_long_tp_authority_failed")],
+            "checked_at": _utc(),
+            "initial_long_tp_authority": itp,
+        }
     sim_lines = sim_action_line_fingerprint(session, sym, preview=preview)
     prev_lines = preview_action_line_fingerprint(preview)
     if is_entry_only_preview(preview):

@@ -100,6 +100,19 @@ def assign_hedge_action(
             symbol=sym_u,
             price=Decimal(str(drawing.price or "0")),
         )
+        try:
+            from .hlm_live_initial_long_tp_authority_v1 import apply_authoritative_initial_long_tp_to_preview
+            from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir, live_setup_id_from_hedge
+
+            sid = live_setup_id_from_hedge(setup_id)
+            prev = load_preview(sym_u, sid, root=resolve_live_preview_dir())
+            if prev:
+                apply_authoritative_initial_long_tp_to_preview(session, prev, symbol=sym_u)
+                from .hlm_live_store_v1 import save_preview
+
+                save_preview(prev, root=resolve_live_preview_dir())
+        except Exception:
+            pass
     snap = session.snapshot()
     snap["hlm"] = hlm_status(session, symbol=drawing.symbol)
     snap["hlm_assign_perf"] = {

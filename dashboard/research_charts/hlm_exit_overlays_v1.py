@@ -21,6 +21,7 @@ def build_exit_overlay_payloads(
     short_sl_price: str | None,
     short_open: bool,
     selected: str | None = None,
+    include_combined_be: bool = True,
 ) -> list[dict[str, Any]]:
     sid = hedge_setup_id
     sym = symbol.upper()
@@ -64,18 +65,19 @@ def build_exit_overlay_payloads(
             "visible": True,
         }
 
-    out.append(
-        _hline(
-            "combined_be",
-            combined_be_price,
-            color="#60a5fa",
-            line_style="dashed",
-            label="COMBINED BREAK-EVEN",
-            label_x_frac=0.18,
-            locked=True,
-            draggable=False,
+    if include_combined_be and combined_be_price:
+        out.append(
+            _hline(
+                "combined_be",
+                combined_be_price,
+                color="#60a5fa",
+                line_style="dashed",
+                label="COMBINED BREAK-EVEN",
+                label_x_frac=0.18,
+                locked=True,
+                draggable=False,
+            )
         )
-    )
     if long_tp_price:
         out.append(
             _hline(

@@ -168,6 +168,70 @@ def plan_dynamic_be_exit_sync(
     return out
 
 
+def plan_initial_long_tp_exit_sync(
+    *,
+    symbol: str,
+    setup_id: str,
+    accounting: HlmAccountingState | None,
+    exit_levels: dict[str, Any] | None,
+    existing_legs: dict[str, Any] | None,
+    manual_drag_leg: str | None = None,
+    manual_drag_price: Decimal | None = None,
+) -> dict[str, Any]:
+    """Pre-hedge initial Full Long TP — no Combined BE gate."""
+    sym = symbol.upper()
+    out: dict[str, Any] = {
+        "symbol": sym,
+        "setup_id": setup_id,
+        "order_execution_disabled": True,
+        "exchange_verification": "EXCHANGE_VERIFICATION_PENDING",
+    }
+    if accounting is None or accounting.long_qty <= 0:
+        out["status"] = "BLOCKED"
+        out["reason"] = "no_long_position"
+        return out
+    if accounting.short_qty > 0:
+        out["status"] = "BLOCKED"
+        out["reason"] = "hedge_already_filled"
+        return out
+    raw_tp = (exit_levels or {}).get("long_tp_price")
+    if raw_tp in (None, ""):
+        out["status"] = "BLOCKED"
+        out["reason"] = "missing_initial_long_tp_price"
+        return out
+    if manual_drag_leg == "long_tp" and manual_drag_price is not None:
+        tp_price = manual_drag_price
+    else:
+        tp_price = Decimal(str(raw_tp))
+    legs: dict[str, Any] = {}
+    prev = (existing_legs or {}).get("long_tp") or {}
+    oid = prev.get("order_id")
+    if oid and prev.get("confirmed_price") == format(tp_price, "f"):
+        legs["long_tp"] = build_e1_full_long_tp_trading_stop(symbol=sym, setup_id=setup_id, take_profit=tp_price)
+    elif oid:
+        ctx = CancelReplaceContext(
+            leg="long_tp",
+            symbol=sym,
+            setup_id=setup_id,
+            target_price=tp_price,
+            long_qty=accounting.long_qty,
+            short_qty=accounting.short_qty,
+            existing_order_id=str(oid),
+            order_link_id=prev.get("order_link_id"),
+            order_status=prev.get("sync_status"),
+            ws_confirmed=bool(prev.get("ws_confirmed")),
+        )
+        legs["long_tp"] = run_cancel_replace_prepare(ctx)
+    else:
+        legs["long_tp"] = build_e1_full_long_tp_trading_stop(symbol=sym, setup_id=setup_id, take_profit=tp_price)
+    out["status"] = "PREPARED"
+    out["long_tp_price"] = format(tp_price, "f")
+    out["short_sl_price"] = None
+    out["legs"] = legs
+    out["exit_phase"] = "initial"
+    return out
+
+
 def plan_worker_exit_sync_from_state(
     *,
     symbol: str,

@@ -69,6 +69,8 @@ def clear_initial_long_tp_exit_state(*, hedge_setup_id: str, symbol: str) -> boo
 def persist_initial_long_tp(*, hedge_setup_id: str, symbol: str, price: Decimal) -> HlmExitLevelState:
     sym = symbol.upper()
     state = load_exit_state(hedge_setup_id, symbol=sym)
+    if state is not None and (state.dynamic_exits_armed or state.setup_completed):
+        return state
     if state is None:
         state = HlmExitLevelState(
             hedge_setup_id=hedge_setup_id,
