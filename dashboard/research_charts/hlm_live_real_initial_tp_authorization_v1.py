@@ -105,6 +105,10 @@ def initial_long_tp_worker_writes_authorized(
         return {"authorized": False, "reason": "hedge_execution_gate_off"}
     if dependent_position_writes_blocked(session_doc):
         return {"authorized": False, "reason": "position_reconciliation_pending"}
+    if accounting is None:
+        from .hlm_central_post_fill_reconcile_v1 import accounting_for_order_functions
+
+        accounting = accounting_for_order_functions(session_doc, None)
     if accounting is None or accounting.long_qty <= 0:
         return {"authorized": False, "reason": "no_confirmed_long_position"}
     if accounting.short_qty > 0:

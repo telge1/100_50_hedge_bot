@@ -73,10 +73,13 @@ def rebuild_order_preparation(
     else:
         readiness = build_readiness(symbol=sym, planned_long_qty=q0, variant=snap.variant)
 
+    session_doc = (body or {}).get("_session_doc_for_order_links")
+    if session_doc is not None and not isinstance(session_doc, dict):
+        session_doc = None
     prepared: list[dict[str, Any]] = []
     matrix: list[dict[str, Any]] = []
     for line in preview.get("action_lines") or []:
-        prep = prepare_line_order(line=line, preview=preview, snap=snap)
+        prep = prepare_line_order(line=line, preview=preview, snap=snap, session_doc=session_doc)
         prep["live_line_ref"] = line.get("live_line_ref")
         prep["sim_drawing_id"] = line.get("sim_drawing_id")
         prepared.append(prep)

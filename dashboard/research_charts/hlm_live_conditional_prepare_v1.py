@@ -102,6 +102,8 @@ def prepare_sell_stop_market_conditional(
     trigger_price: Decimal,
     trigger_direction: str,
     qty: Decimal,
+    order_link_generation: int | None = None,
+    session_doc: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     assert_live_execution_locked()
     sym = symbol.upper()
@@ -116,9 +118,20 @@ def prepare_sell_stop_market_conditional(
         }
     if qty <= 0:
         return {"ok": False, "prepare_only": True, "error": "qty_zero", "action": hedge_action}
-    link = hedge_line_order_link_id(
-        live_setup_id, live_line_ref, hedge_action=hedge_action
-    )
+    if session_doc is not None and hedge_action in ("hedge_open_50", "re_hedge_50"):
+        from .hlm_logical_order_link_v1 import build_hedge_action_order_link_id
+
+        link = build_hedge_action_order_link_id(
+            live_setup_id=live_setup_id,
+            live_line_ref=live_line_ref,
+            hedge_action=hedge_action,
+            session_doc=session_doc,
+        )
+    else:
+        gen = max(1, int(order_link_generation or 1))
+        link = hedge_line_order_link_id(
+            live_setup_id, live_line_ref, generation=gen, hedge_action=hedge_action
+        )
     trig_dir = _bybit_trigger_direction(trigger_direction)
     body = build_short_stop_market_conditional(
         symbol=sym,
@@ -220,6 +233,7 @@ def prepare_line_order(
     line: dict[str, Any],
     preview: dict[str, Any],
     snap: LiveExchangeSnapshot,
+    session_doc: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     assert_live_execution_locked()
     action = str(line.get("hedge_action") or "")
@@ -300,6 +314,7 @@ def prepare_line_order(
             trigger_price=trigger,
             trigger_direction=direction,
             qty=qty_res.qty,
+            session_doc=session_doc,
         )
     if action == "hedge_close_25":
         out = prepare_partial_short_close(

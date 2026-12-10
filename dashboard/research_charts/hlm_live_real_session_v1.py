@@ -1049,7 +1049,12 @@ class HlmLiveRealSession:
             _tmark("position_read_end")
             _tmark("freshness_check_end")
             _tmark("payload_build_begin")
-            rebuild_order_preparation(self.preview, body=self._rebuild_body(body_in))
+            doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
+            rebuild_body = {
+                **self._rebuild_body(body_in),
+                "_session_doc_for_order_links": doc,
+            }
+            rebuild_order_preparation(self.preview, body=rebuild_body)
             _tmark("payload_build_end")
             prep = next(
                 (p for p in self.preview.get("prepared_orders") or [] if p.get("live_line_ref") == live_line_ref and p.get("ok")),
@@ -1058,7 +1063,6 @@ class HlmLiveRealSession:
             if not prep:
                 return {"ok": False, "error": "no_prepared_order", "live_line_ref": live_line_ref, "actual_exchange_writes": 0}
             line = resolve_preview_line(self.preview, live_line_ref=live_line_ref, sim_drawing_id=None)
-            doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
             if doc.get("emergency_lock"):
                 return {"ok": False, "blocked": True, "reason": "emergency_lock", "actual_exchange_writes": 0}
             action = str(line.get("hedge_action") or "")
@@ -1102,6 +1106,18 @@ class HlmLiveRealSession:
                         "actual_exchange_writes": 0,
                     }
             from .hlm_live_real_fallback_v1 import real_submit_prepared_with_fallback
+            from .hlm_logical_order_link_v1 import apply_order_link_to_prepared_order
+
+            action_link = str(line.get("hedge_action") or "")
+            if action_link in ("hedge_open_50", "re_hedge_50"):
+                apply_order_link_to_prepared_order(
+                    prep,
+                    live_setup_id=self.live_setup_id,
+                    live_line_ref=live_line_ref,
+                    hedge_action=action_link,
+                    session_doc=doc,
+                )
+                save_real_session(doc, root=self.exec_root)
 
             snap = exchange_snapshot_for_preview(self.preview, self._rebuild_body(body_in))
             if priority_dispatch and snap.long_qty <= 0:
@@ -1123,6 +1139,8 @@ class HlmLiveRealSession:
                 leg=leg,
                 long_qty=snap.long_qty,
                 short_qty=snap.short_qty,
+                session_doc=doc,
+                live_line_ref=live_line_ref,
             )
             _tmark("http_create_end")
             _tmark("exchange_confirm_end")

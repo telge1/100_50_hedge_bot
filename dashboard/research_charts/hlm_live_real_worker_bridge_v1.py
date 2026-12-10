@@ -188,6 +188,7 @@ def process_real_worker_tick(
     from .hlm_central_post_fill_reconcile_v1 import (
         accounting_for_order_functions,
         collect_newly_applied_execution_ids,
+        confirmed_snapshot,
         dependent_position_writes_blocked,
         fresh_positions_from_confirmed_snapshot,
         reconcile_after_worker_fills,
@@ -234,6 +235,8 @@ def process_real_worker_tick(
         except HlmSessionRevisionStaleError:
             pass
     accounting = accounting_for_order_functions(sess_doc, st.accounting)
+    if accounting is None and confirmed_snapshot(sess_doc) is not None:
+        accounting = accounting_for_order_functions(sess_doc, None)
     position_snapshot = engine._position_snapshot(st)  # type: ignore[attr-defined]
     be = compute_combined_be(accounting, position_snapshot, calculated_at="real") if accounting else None
     close_25 = False

@@ -134,9 +134,34 @@ def accounting_for_order_functions(
     ledger: HlmAccountingState | None,
 ) -> HlmAccountingState | None:
     """Merge confirmed REST sizes/avgs with ledger PnL/fees (never overwrite realized/fees from REST)."""
-    if ledger is None:
-        return None
     snap = confirmed_snapshot(session_doc)
+    if ledger is None:
+        if snap is None:
+            return None
+        sym = str(snap.get("symbol") or (session_doc or {}).get("symbol") or "").upper()
+        live_sid = str(snap.get("live_setup_id") or (session_doc or {}).get("live_setup_id") or "")
+        base = live_sid.replace("-live", "")
+        long_q = _dec(snap.get("long_qty"))
+        short_q = _dec(snap.get("short_qty"))
+        long_avg = snap.get("long_avg")
+        short_avg = snap.get("short_avg")
+        fees = _dec(snap.get("fees_paid"))
+        return HlmAccountingState(
+            hedge_setup_id=base,
+            symbol=sym,
+            original_main_position_qty=None,
+            long_qty=long_q,
+            long_avg=Decimal(str(long_avg)) if long_avg is not None else None,
+            short_qty=short_q,
+            short_avg=Decimal(str(short_avg)) if short_avg is not None else None,
+            realized_gross_pnl=Decimal("0"),
+            fees_paid=fees,
+            funding_net=Decimal("0"),
+            fill_count=0,
+            ledger_revision=str(snap.get("ledger_revision") or ""),
+            data_source="CONFIRMED_POSITION_SNAPSHOT",
+            accounting_status="ok",
+        )
     if snap is None:
         return ledger
     long_q = _dec(snap.get("long_qty"))

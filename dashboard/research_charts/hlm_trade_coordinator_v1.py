@@ -37,6 +37,7 @@ from .hlm_hedge_lifecycle_v1 import (
     CLOSE_REST_FILLED,
     CLOSE_REST_SUBMITTING,
     HEDGE_PREPARED,
+    HEDGE_REJECTED,
     HEDGE_SUBMITTING,
     HEDGE_PENDING_TRIGGER,
     HEDGE_PARTIALLY_FILLED,
@@ -100,6 +101,26 @@ _AMEND_WRITE_ACTIONS = frozenset(
         ACTION_CLOSE_REST_QTY_AMEND,
     }
 )
+
+
+def _maybe_allow_initial_long_tp_sync(
+    *,
+    session_doc: dict[str, Any],
+    long_q: Decimal,
+    short_q: Decimal,
+    preview: dict[str, Any] | None,
+    book_ok: bool,
+    auth_block: bool,
+    allow: Any,
+) -> None:
+    if (
+        session_doc.get("real_session_active")
+        and book_ok
+        and not auth_block
+        and long_q > 0
+        and _initial_long_tp_sync_eligible(session_doc, long_q=long_q, short_q=short_q, preview=preview)
+    ):
+        allow(ACTION_INITIAL_LONG_TP_SYNC, "long_confirmed_initial_full_long_tp")
 
 
 def _initial_long_tp_sync_eligible(
@@ -355,24 +376,43 @@ def evaluate_trade_coordinator(
             allow(ACTION_ENTRY_LIMIT_AMEND, "pending_entry_chart_amend")
     elif main_state == S3_LONG_CONFIRMED:
         hs = str(lifecycle.get("hedge_state") or HEDGE_PREPARED)
-        if long_q > 0 and book_ok and hs in (HEDGE_PREPARED, "", None) and not _hedge_open_in_flight(lifecycle):
+        if long_q > 0 and book_ok and hs in (HEDGE_PREPARED, HEDGE_REJECTED, "", None) and not _hedge_open_in_flight(lifecycle):
             allow(ACTION_HEDGE_OPEN_50, "long_confirmed_initial_hedge")
             primary = ACTION_HEDGE_OPEN_50
             primary_reason = "place_initial_hedge_50pct"
         else:
             deny(ACTION_HEDGE_OPEN_50, "hedge_open_not_ready_or_already_started")
             primary_reason = "await_long_confirmation_or_open_orders"
-        if (
-            session_doc.get("real_session_active")
-            and book_ok
-            and not auth_block
-            and _initial_long_tp_sync_eligible(session_doc, long_q=long_q, short_q=short_q, preview=preview)
-        ):
-            allow(ACTION_INITIAL_LONG_TP_SYNC, "long_confirmed_initial_full_long_tp")
+        _maybe_allow_initial_long_tp_sync(
+            session_doc=session_doc,
+            long_q=long_q,
+            short_q=short_q,
+            preview=preview,
+            book_ok=book_ok,
+            auth_block=auth_block,
+            allow=allow,
+        )
     elif main_state == S4_HEDGE_PENDING:
-        primary = ACTION_WAIT
-        primary_reason = "await_hedge_fill_not_ack"
-        deny(ACTION_HEDGE_OPEN_50, "hedge_already_pending_no_duplicate")
+        hs = str(lifecycle.get("hedge_state") or "")
+        _maybe_allow_initial_long_tp_sync(
+            session_doc=session_doc,
+            long_q=long_q,
+            short_q=short_q,
+            preview=preview,
+            book_ok=book_ok,
+            auth_block=auth_block,
+            allow=allow,
+        )
+        if hs == HEDGE_REJECTED and long_q > 0 and book_ok and not _hedge_open_in_flight(lifecycle):
+            allow(ACTION_HEDGE_OPEN_50, "hedge_rejected_retry_allowed")
+            primary = ACTION_HEDGE_OPEN_50
+            primary_reason = "retry_hedge_after_exchange_reject"
+        elif hs in (HEDGE_REJECTED,):
+            primary_reason = "hedge_rejected_await_recovery"
+        else:
+            primary = ACTION_WAIT
+            primary_reason = "await_hedge_fill_not_ack"
+            deny(ACTION_HEDGE_OPEN_50, "hedge_already_pending_no_duplicate")
     elif main_state == S5_HEDGE_CONFIRMED:
         tp_state = str(lifecycle.get("tp_state") or "")
         if tp_state not in (TP_ACTIVE, TP_SUBMITTING) and not lifecycle.get("first_tp_done"):

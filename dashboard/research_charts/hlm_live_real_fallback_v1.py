@@ -43,11 +43,65 @@ def real_submit_prepared_with_fallback(
     prior_protection: dict[str, Any] | None = None,
     long_qty: Decimal | None = None,
     short_qty: Decimal | None = None,
+    session_doc: dict[str, Any] | None = None,
+    live_line_ref: str | None = None,
 ) -> dict[str, Any]:
     """Order error → reconcile → DL-008 → emergency hedge/close when armed."""
     out = executor.submit_prepared_order(prep, symbol=symbol, setup_id=setup_id)
     if out.get("ok"):
         return {**out, "fallback": None, "actual_exchange_writes": out.get("actual_exchange_writes", 0)}
+    ret_code = int(out.get("ret_code") or 0)
+    if ret_code == 110072 and session_doc is not None:
+        from .hlm_logical_order_link_v1 import apply_order_link_to_prepared_order, bump_logical_order_link_generation
+        from .hlm_live_real_store_v1 import save_real_session
+        from .hlm_order_link_duplicate_recovery_v1 import recover_duplicate_order_link_create
+
+        req_body = dict(out.get("request_body") or prep.get("body") or {})
+        link = str(prep.get("order_link_id") or req_body.get("orderLinkId") or "")
+        recovered = recover_duplicate_order_link_create(
+            executor,
+            prep=prep,
+            symbol=symbol,
+            request_body=req_body,
+            order_link_id=link,
+        )
+        if recovered.get("ok"):
+            append_audit_event(
+                symbol=symbol,
+                live_setup_id=live_setup_id,
+                event_type="order_link_duplicate_recovered",
+                payload={"recovery": recovered, "order_link_id": link},
+            )
+            return {**out, **recovered, "fallback": None}
+        if recovered.get("recoverable_bump_generation") and live_line_ref:
+            hedge_action = str(prep.get("action") or "")
+            bump_logical_order_link_generation(
+                session_doc,
+                live_line_ref=str(live_line_ref),
+                hedge_action=hedge_action,
+                reason=str(recovered.get("reason") or "historical_link_collision"),
+            )
+            apply_order_link_to_prepared_order(
+                prep,
+                live_setup_id=live_setup_id,
+                live_line_ref=str(live_line_ref),
+                hedge_action=hedge_action,
+                session_doc=session_doc,
+            )
+            from .hlm_live_real_store_v1 import resolve_real_exec_dir
+
+            save_real_session(session_doc, root=resolve_real_exec_dir())
+            append_audit_event(
+                symbol=symbol,
+                live_setup_id=live_setup_id,
+                event_type="order_link_generation_bumped",
+                payload={"reason": recovered.get("reason"), "new_link": prep.get("order_link_id")},
+            )
+            out2 = executor.submit_prepared_order(prep, symbol=symbol, setup_id=setup_id)
+            if out2.get("ok"):
+                return {**out2, "fallback": None, "order_link_bump_retry": True}
+            out = out2
+            ret_code = int(out.get("ret_code") or 0)
     if _hedge_conditional_ambiguous_exchange_ack(out):
         append_audit_event(
             symbol=symbol,
