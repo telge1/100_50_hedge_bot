@@ -60,6 +60,7 @@ MODULES=(
   research_charts/tests/test_hlm_hedge_close_25_preview_drag_stale_revision_v1.py
   research_charts/tests/test_hlm_trading_drag_role_price_isolation_v1.py
   research_charts/tests/test_hlm_drawing_submit_price_integrity_v1.py
+  research_charts/tests/test_hlm_persistent_sync_busy_lifecycle_v1.py
   research_charts/tests/test_hlm_hedge_cancel_position_confirmation_v1.py
   research_charts/tests/test_hlm_execution_trace_v1.py
   research_charts/tests/test_hlm_execution_trace_e2e_v1.py

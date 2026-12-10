@@ -10931,6 +10931,15 @@
     return null;
   }
 
+  function hlmFinishExitDragSyncUi(wsBody, errMsg) {
+    if (!window.HlmHedgeManager || !window.HlmHedgeManager.finishHlmExitDragSyncUi) return;
+    window.HlmHedgeManager.finishHlmExitDragSyncUi({
+      preview: wsBody && wsBody.preview,
+      validation: wsBody && wsBody.validation,
+      error: errMsg || null,
+    });
+  }
+
   function maybeBeginHlmLiveDragPending(data) {
     const role = hlmTradingDragRoleFromData(data);
     if (!role || !window.HlmHedgeManager || !window.HlmHedgeManager.setLiveDragPending) return null;
@@ -11342,6 +11351,9 @@
         if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
           await window.HlmHedgeManager.refreshRealState(sym);
         }
+        if (cr && cr.ok) {
+          hlmFinishExitDragSyncUi(dragBody);
+        }
         if (
           window.HlmHedgeManager &&
           window.HlmHedgeManager.scheduleCanonicalLiveSync &&
@@ -11599,12 +11611,15 @@
                 retry
               );
             }
+            hlmFinishExitDragSyncUi(retry);
+            return;
           }
         }
         await refreshOverlaysVisible();
         if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
           await window.HlmHedgeManager.refreshRealState(paneSymbol(pane));
         }
+        hlmFinishExitDragSyncUi(wsBody, "abgebrochen");
         setStatus("REAL Entry Amend abgebrochen — Preis unverändert", "info");
         if (hlmExitDragTraceKey) {
           hlmChartDragTraceRelease(hlmExitDragTraceKey, {
@@ -11649,6 +11664,9 @@
       } else if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
         await window.HlmHedgeManager.refreshRealState(paneSymbol(pane));
       }
+      if (!rea.ok) {
+        hlmFinishExitDragSyncUi(wsBody, rea.reason || rea.error || "fehlgeschlagen");
+      }
       if (hlmExitDragTraceKey) {
         hlmChartDragTraceExitOutcome(
           hlmExitDragTraceKey,
@@ -11680,6 +11698,10 @@
       } else if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
         await window.HlmHedgeManager.refreshRealState(paneSymbol(pane));
       }
+      hlmFinishExitDragSyncUi(
+        wsBody,
+        rh.ok ? null : rh.reason || rh.error || "fehlgeschlagen"
+      );
       if (hlmExitDragTraceKey) {
         hlmChartDragTraceExitOutcome(
           hlmExitDragTraceKey,
@@ -11711,6 +11733,10 @@
       } else if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
         await window.HlmHedgeManager.refreshRealState(paneSymbol(pane));
       }
+      hlmFinishExitDragSyncUi(
+        wsBody,
+        rpt.ok ? null : rpt.reason || rpt.error || "fehlgeschlagen"
+      );
       if (hlmExitDragTraceKey) {
         hlmChartDragTraceExitOutcome(
           hlmExitDragTraceKey,
@@ -11742,6 +11768,10 @@
       } else if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
         await window.HlmHedgeManager.refreshRealState(paneSymbol(pane));
       }
+      hlmFinishExitDragSyncUi(
+        wsBody,
+        rcr.ok ? null : rcr.reason || rcr.error || "fehlgeschlagen"
+      );
       if (hlmExitDragTraceKey) {
         hlmChartDragTraceExitOutcome(
           hlmExitDragTraceKey,

@@ -731,15 +731,15 @@ Field contract for every item:
 | **Original incident timestamp** | 2026-12-08 **12:21:32Z onward** (S1 §J) |
 | **Relevant report / trace** | S1 §J, §I polling; S8 §6 |
 | **Exact source file and function** | `hlm_hedge_manager_v1.js` `runCanonicalLiveSync` / `runCanonicalLiveSyncWorker` (~1065–1109 at S2); busy flag around prepare+sync |
-| **Confirmed root cause** | Worker always ran full prepare+sync; `PREVIEW_SIM_SYNC_STALE` prevented OK settle. Confirmed mechanics. Historical error/reject paths leaving busy are related but not separately traced in this incident. |
+| **Confirmed root cause** | **Primary:** `hlm-exit` native amend success paths called `setLiveDragPending` → `setLiveSyncStatus("busy")` but never `finishHlmExitDragSyncUi` / preview reconcile on success (orphaned busy). **Secondary:** canonical sync lacked request-generation ownership on terminal UI updates. `PREVIEW_SIM_SYNC_STALE` maps to error, not perpetual busy, when reconcile runs. |
 | **Assigned phase** | **P2** |
-| **Implementation commit** | P2 checkpoint — `runCanonicalLiveSyncWorker` light branch + `refreshRealStateLight`; error `catch` clears busy |
-| **Targeted regression test** | **None** (UI). Acceptance **K** **UNVERIFIED** |
-| **Full regression result** | §5.1 green (backend only) |
-| **Original-dashboard browser** | **Required** — productive “Aktualisierung läuft” loop |
-| **Production verification** | RCA narrative only |
-| **Remaining risks / blockers** | Tab switching / overlay polling must not starve REAL state (P6). |
-| **Status** | **IMPLEMENTED_UNVERIFIED** — code path present; busy UX **CONFIRMED_OPEN** until browser proof. |
+| **Implementation commit** | `HLM_PERSISTENT_SYNC_BUSY_ROOT_CAUSE_FIX_VERIFIED` — `finishHlmExitDragSyncUi`, `reconcileLiveSyncUiFromPreview`, `_hlmCanonicalSyncEpoch` + `applyCanonicalSyncStatus`, `withCanonicalSyncTimeout` |
+| **Targeted regression test** | `test_hlm_persistent_sync_busy_lifecycle_v1.py`; `hlm_persistent_sync_busy_browser_e2e.mjs` |
+| **Full regression result** | **431 passed, 13 deselected** — `HLM_PERSISTENT_SYNC_BUSY/regression_bundle.txt` |
+| **Original-dashboard browser** | **VERIFIED** — 2× `browser_acceptance_summary.json` `verified: true` |
+| **Production verification** | Fake-exchange acceptance only — no live Bybit claim |
+| **Remaining risks / blockers** | STALE preview during active REAL may still show **Nicht synchron** until chart realigns (intentional). |
+| **Status** | **VERIFIED** — tag `HLM_PERSISTENT_SYNC_BUSY_ROOT_CAUSE_FIX_VERIFIED`. |
 
 ---
 
