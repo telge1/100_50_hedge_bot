@@ -871,12 +871,20 @@ class BybitOrderManager:
             "positionIdx": position_idx,
             "tpslMode": "Full",
         }
-        if take_profit is not None and take_profit > 0:
-            payload["takeProfit"] = f"{take_profit}"
+        try:
+            tp_val = Decimal(str(take_profit)) if take_profit is not None and take_profit != "" else None
+        except Exception:
+            tp_val = None
+        try:
+            sl_val = Decimal(str(stop_loss)) if stop_loss is not None and stop_loss != "" else None
+        except Exception:
+            sl_val = None
+        if tp_val is not None and tp_val > 0:
+            payload["takeProfit"] = format(tp_val, "f")
             payload["tpTriggerBy"] = trigger_by
             payload["tpOrderType"] = "Market"
-        if stop_loss is not None and stop_loss > 0:
-            payload["stopLoss"] = f"{stop_loss}"
+        if sl_val is not None and sl_val > 0:
+            payload["stopLoss"] = format(sl_val, "f")
             payload["slTriggerBy"] = trigger_by
             payload["slOrderType"] = "Market"
         return self._post("/v5/position/trading-stop", json.dumps(payload))

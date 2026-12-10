@@ -1,0 +1,95 @@
+{
+  "symbol": "DOGEUSDT",
+  "live_setup_id": "hlm-dogeusdt-baee881d-live",
+  "trade_generation": 8,
+  "state_revision": 934,
+  "real_session_active": true,
+  "dynamic_exits_armed": true,
+  "entry_submit_status": "ORDER_CONFIRMED",
+  "entry_terminal_outcome": "position_flat_externally",
+  "entry_fill_price_exchange": "0.048",
+  "confirmed_entry_fill_price": "0.048",
+  "hedge_close_25_fill_confirmed": true,
+  "hedge_lifecycle_p1hfg": {
+    "schema": "p1hfg_v1",
+    "hedge_state": "HEDGE_FILLED",
+    "tp_state": "TP_ACTIVE",
+    "hedge_cum_filled_qty": "250",
+    "tp_submitted_qty": "125",
+    "first_tp_done": true,
+    "close_rest_state": null,
+    "close_rest_done": false,
+    "rehedge_state": "REHEDGE_ACTIVE",
+    "rehedge_qty_amend_state": null,
+    "rehedge_cycle_gen": 0,
+    "blockers": [],
+    "timing": {},
+    "hedge_order_id": "4b880aaf-0e1e-429b-901c-a43cbf8662f4",
+    "confirmed_hedge_entry_price": "0.04848",
+    "confirmed_hedge_entry_order_id": "4b880aaf-0e1e-429b-901c-a43cbf8662f4",
+    "confirmed_hedge_entry_price_source": "rest_execution_vwap",
+    "confirmed_hedge_entry_final": true,
+    "confirmed_hedge_entry_trade_generation": 8,
+    "tp_ack": true,
+    "rehedge_submitted_qty": "125",
+    "rehedge_order_id": "0033b7ad-354a-4ebc-a301-06f637aa3ec0",
+    "tp_order_id": "9dbe8191-0000-0000-0000-000000000001"
+  },
+  "order_map": {
+    "live-entry": {
+      "order_id": "7ee303a7-4009-4db1-94b3-18511b821354",
+      "order_link_id": "h:bb600d70:a29bc45c:g43",
+      "confirmed_limit_price": "0.0485",
+      "trade_generation": 8
+    },
+    "hedge-25": {
+      "order_id": "9dbe8191-0000-0000-0000-000000000001",
+      "hedge_action": "hedge_close_25"
+    },
+    "ll-72358813b3d1": {
+      "order_id": "4b880aaf-0e1e-429b-901c-a43cbf8662f4",
+      "hedge_action": "hedge_open_50"
+    },
+    "ll-b220d274f397": {
+      "order_id": "0033b7ad-354a-4ebc-a301-06f637aa3ec0",
+      "hedge_action": "re_hedge_50"
+    }
+  },
+  "exit_legs": {
+    "short_sl": { "confirmed_price": "0.04801" },
+    "long_tp": {}
+  },
+  "position_authority": {
+    "symbol": "DOGEUSDT",
+    "live_setup_id": "hlm-dogeusdt-baee881d-live",
+    "trade_generation": 8,
+    "current_long_qty": "500",
+    "current_short_qty": "250",
+    "observed_rest_long_qty": "500",
+    "observed_rest_short_qty": "250",
+    "long_avg_price": "0.0485",
+    "short_avg_price": "0.04848",
+    "source": "rest_position_snapshot",
+    "data_validity": "valid",
+    "freshness": "fresh",
+    "long_state": "CONFIRMED_ACTIVE",
+    "short_state": "CONFIRMED_ACTIVE",
+    "snapshot_timestamp": 1796906377.08404
+  },
+  "confirmed_position_snapshot": {
+    "schema": "hlm_confirmed_position_snapshot_v1",
+    "status": "confirmed",
+    "symbol": "DOGEUSDT",
+    "live_setup_id": "hlm-dogeusdt-baee881d-live",
+    "trade_generation": 8,
+    "long_qty": "500",
+    "short_qty": "250",
+    "long_avg": "0.0485",
+    "short_avg": "0.04848",
+    "realized_gross_pnl": "0",
+    "fees_paid": "0.02000351",
+    "funding_net": "0",
+    "ledger_revision": "b4caefce6fddddea",
+    "position_revision": "4f6834bec2f4bb40b461"
+  }
+}
