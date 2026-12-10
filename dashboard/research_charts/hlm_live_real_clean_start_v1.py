@@ -364,6 +364,17 @@ def prepare_automatic_clean_start_for_real_trade(
         symbol=symbol,
         session_doc=sess,
     )
+    try:
+        from .hlm_exit_phase_v1 import realign_exit_state_for_automatic_clean_start
+
+        base_setup = live_setup_id.replace("-live", "")
+        realign_exit_state_for_automatic_clean_start(
+            hedge_setup_id=base_setup,
+            symbol=symbol,
+            strategy=dict(preview.get("strategy") or {}),
+        )
+    except Exception:
+        pass
     _align_trade_generation(sess, preview)
     if not adopt_existing_long and executor is not None:
         from .hlm_worker_engine_v1 import synchronize_worker_trade_generation_for_new_entry

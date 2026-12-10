@@ -66,6 +66,38 @@ def clear_initial_long_tp_exit_state(*, hedge_setup_id: str, symbol: str) -> boo
     return delete_exit_state(hedge_setup_id, symbol=sym)
 
 
+def realign_exit_state_for_automatic_clean_start(
+    *,
+    hedge_setup_id: str,
+    symbol: str,
+    strategy: dict[str, Any] | None,
+) -> bool:
+    """Align persisted exit levels with chart initial TP when starting a new REAL trade."""
+    strat = dict(strategy or {})
+    if str(strat.get("exit_phase") or "") != "initial":
+        return False
+    init = _decimal_or_none(strat.get("initial_long_tp_price"))
+    if init is None or init <= 0:
+        return False
+    sym = symbol.upper()
+    base_id = str(hedge_setup_id or "").replace("-live", "").strip()
+    if not base_id:
+        return False
+    state = HlmExitLevelState(
+        hedge_setup_id=base_id,
+        symbol=sym,
+        long_tp_price=init,
+        short_sl_price=None,
+        applied_revision=None,
+        initial_long_tp_price=init,
+        dynamic_exits_armed=False,
+        setup_completed=False,
+        deferred_disabled=False,
+    )
+    save_exit_state(state)
+    return True
+
+
 def persist_initial_long_tp(*, hedge_setup_id: str, symbol: str, price: Decimal) -> HlmExitLevelState:
     sym = symbol.upper()
     state = load_exit_state(hedge_setup_id, symbol=sym)

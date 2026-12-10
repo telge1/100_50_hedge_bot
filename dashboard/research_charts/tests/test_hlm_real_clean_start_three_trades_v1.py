@@ -122,6 +122,39 @@ def test_clean_start_blocks_exchange_open_orders():
     assert gate.get("reason") == "open_orders_remain"
 
 
+def test_clean_start_realigns_persisted_exit_state_after_dynamic_trade(env):
+    from research_charts.hlm_exit_phase_v1 import arm_dynamic_exits
+    from research_charts.hlm_exit_state_v1 import load_exit_state, save_exit_state
+
+    preview = _preview(trade_generation=2)
+    sess = _flat_stale_session(trade_generation=3)
+    setup = _BASE
+    ex = load_exit_state(setup, symbol=_SYM)
+    if ex is None:
+        from research_charts.hlm_exit_phase_v1 import persist_initial_long_tp
+
+        persist_initial_long_tp(hedge_setup_id=setup, symbol=_SYM, price=Decimal(_INITIAL_TP))
+        ex = load_exit_state(setup, symbol=_SYM)
+    assert ex is not None
+    save_exit_state(arm_dynamic_exits(ex))
+    assert load_exit_state(setup, symbol=_SYM).dynamic_exits_armed is True
+    out = prepare_automatic_clean_start_for_real_trade(
+        sess,
+        preview,
+        symbol=_SYM,
+        live_setup_id=_SID,
+        long_qty=Decimal("0"),
+        short_qty=Decimal("0"),
+        open_orders=[],
+    )
+    assert out.get("applied") is True
+    st = load_exit_state(setup, symbol=_SYM)
+    assert st is not None
+    assert st.dynamic_exits_armed is False
+    assert st.setup_completed is False
+    assert str(st.initial_long_tp_price) == _INITIAL_TP
+
+
 def test_clean_start_clears_stale_state_preserves_chart_config(env):
     preview = _preview(trade_generation=2)
     sess = _flat_stale_session(trade_generation=3)
