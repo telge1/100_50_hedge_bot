@@ -75,4 +75,4 @@ No timer-only busy reset, no unconditional `sync_pending` clear, no second sync 
 
 ## 6. Commit
 
-**`d568efe4f8f7d15b16992062ecc3d42ff8e5ff96`** — tag **`HLM_PERSISTENT_SYNC_BUSY_ROOT_CAUSE_FIX_VERIFIED`**
+**`c54aed2ae69bdca36fee22588f6a5d3a404a12e0`** — tag **`HLM_PERSISTENT_SYNC_BUSY_ROOT_CAUSE_FIX_VERIFIED`**
