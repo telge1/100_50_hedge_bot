@@ -10,8 +10,25 @@ from .hlm_exit_sync_v1 import plan_dynamic_be_exit_sync
 from .hlm_live_p6_real_gate_v1 import real_execution_armed
 from .hlm_live_real_audit_v1 import append_audit_event
 from .hlm_live_real_execution_v1 import HlmLiveRealExecutor
+from .hlm_live_real_exit_lifecycle_v1 import record_applied_exit_revision
 from .hlm_position_model_v1 import HlmPositionSnapshot
 from .hlm_setup_ledger_v1 import HlmAccountingState
+
+
+def _trace(event_type: str, payload: dict[str, Any], *, symbol: str | None = None) -> None:
+    try:
+        from .hlm_execution_trace_v1 import trace_emit
+
+        trace_emit(stage="worker", event_type=event_type, payload=payload, symbol=symbol)
+    except Exception:
+        pass
+
+
+def _leg_target_price(sync: dict[str, Any], leg: str, exit_levels: dict[str, Any] | None) -> str | None:
+    key = "long_tp_price" if leg == "long_tp" else "short_sl_price"
+    if exit_levels and exit_levels.get(key) is not None:
+        return str(exit_levels[key])
+    return str(sync.get(key)) if sync.get(key) is not None else None
 
 
 def sync_dynamic_exits_to_real_exchange(
@@ -25,15 +42,22 @@ def sync_dynamic_exits_to_real_exchange(
     executor: HlmLiveRealExecutor | None = None,
     manual_drag_leg: str | None = None,
     manual_drag_price: Decimal | None = None,
+    exit_levels: dict[str, Any] | None = None,
+    sync_plan: dict[str, Any] | None = None,
+    skip_automatic_sync: bool = False,
+    skip_reason: str | None = None,
+    composite_exit_revision: str | None = None,
+    session_doc: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Mirror mock exit sync — submits Full TP/SL when REAL consent armed."""
-    sync = plan_dynamic_be_exit_sync(
+    levels = exit_levels or {}
+    sync = sync_plan or plan_dynamic_be_exit_sync(
         symbol=symbol,
         setup_id=setup_id,
         accounting=accounting,
         position_snapshot=position_snapshot,
         calculated_at="real",
-        exit_levels=None,
+        exit_levels=levels,
         existing_legs=existing_legs or {},
         manual_drag_leg=manual_drag_leg,
         manual_drag_price=manual_drag_price,
@@ -44,23 +68,55 @@ def sync_dynamic_exits_to_real_exchange(
         "legs": {},
         "actual_exchange_writes": 0,
         "prepare_only": not real_execution_armed(),
+        "exit_levels": levels,
     }
+    if skip_automatic_sync:
+        out.update({"ok": True, "skipped": True, "skip_reason": skip_reason or "exit_revision_current"})
+        _trace(
+            "real_be_exit_sync_skipped",
+            {"skip_reason": skip_reason, "composite_exit_revision": composite_exit_revision},
+            symbol=symbol.upper(),
+        )
+        return out
+    if accounting.long_qty <= 0 and accounting.short_qty <= 0:
+        out.update({"ok": True, "skipped": True, "reason": "both_positions_flat"})
+        return out
     if not out["ok"]:
         out["reason"] = sync.get("reason") or sync.get("status")
         return out
     be = compute_combined_be(accounting, position_snapshot, calculated_at="real")
     ex = executor or HlmLiveRealExecutor()
     legs_plan = sync.get("legs") or {}
-    if accounting.short_qty <= 0 and legs_plan.get("short_sl", {}).get("ok"):
-        pass
+    phase_initial = str(levels.get("exit_phase") or "") == "initial"
+
+    if accounting.short_qty <= 0 and (existing_legs or {}).get("short_sl"):
+        out["legs"]["short_sl"] = {"cancel_obsolete": True}
+        if real_execution_armed():
+            cancel = ex.clear_obsolete_short_sl(symbol=symbol)
+            out["legs"]["short_sl"]["cancel"] = cancel
+            out["actual_exchange_writes"] += int(cancel.get("actual_exchange_writes") or 0)
+        else:
+            out["legs"]["short_sl"]["cancel"] = {"ok": True, "prepare_only": True}
+
     for leg, prep in legs_plan.items():
         if not isinstance(prep, dict) or not prep.get("ok"):
+            continue
+        if leg == "short_sl" and (accounting.short_qty <= 0 or phase_initial):
+            continue
+        if leg == "long_tp" and accounting.long_qty <= 0:
+            continue
+        want = _leg_target_price(sync, leg, levels)
+        prev = (existing_legs or {}).get(leg) or {}
+        if want and str(prev.get("confirmed_price") or "") == str(want) and not manual_drag_leg:
+            out["legs"][leg] = {"unchanged": True, "confirmed_price": want}
             continue
         out["legs"][leg] = {"prepare": prep}
         if real_execution_armed():
             sub = ex.submit_trading_stop_prep(prep, symbol=symbol, setup_id=setup_id)
             out["legs"][leg]["submit"] = sub
             out["actual_exchange_writes"] += int(sub.get("actual_exchange_writes") or 0)
+            if sub.get("ok") and want:
+                out["legs"][leg]["confirmed_price"] = want
             append_audit_event(
                 symbol=symbol,
                 live_setup_id=live_setup_id,
@@ -69,9 +125,25 @@ def sync_dynamic_exits_to_real_exchange(
                     "setup_id": setup_id,
                     "leg": leg,
                     "combined_be": be.to_dict() if be else None,
-                    "order_params": prep.get("body"),
+                    "order_params": prep.get("body") or (prep.get("replace_plan") or {}).get("body"),
                     "exchange_confirm": sub.get("confirm"),
                     "actual_exchange_writes": sub.get("actual_exchange_writes"),
+                    "exit_levels": levels,
                 },
             )
+    if session_doc is not None and composite_exit_revision and out.get("actual_exchange_writes", 0) >= 0:
+        if not skip_automatic_sync and any(
+            (row or {}).get("submit", {}).get("ok") or (row or {}).get("unchanged")
+            for row in out["legs"].values()
+        ):
+            record_applied_exit_revision(session_doc, composite_exit_revision)
+    _trace(
+        "real_be_exit_sync_applied",
+        {
+            "composite_exit_revision": composite_exit_revision,
+            "legs": list(out["legs"].keys()),
+            "writes": out["actual_exchange_writes"],
+        },
+        symbol=symbol.upper(),
+    )
     return out

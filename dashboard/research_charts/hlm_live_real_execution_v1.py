@@ -705,6 +705,29 @@ class HlmLiveRealExecutor:
             session_doc=session_doc,
         )
 
+    def clear_obsolete_short_sl(self, *, symbol: str) -> dict[str, Any]:
+        """Clear short SL trading-stop when short exposure is flat (BE lifecycle)."""
+        if not real_execution_armed():
+            return {"ok": True, "prepare_only": True, "actual_exchange_writes": 0}
+        guard = _blocked_by_exchange_write_guard("clear_obsolete_short_sl")
+        if guard:
+            return guard
+        sym = symbol.upper()
+        om = self._om_or_load()
+        cleared = False
+        if hasattr(om, "clear_short_stop_loss"):
+            try:
+                raw = om.clear_short_stop_loss(symbol=sym, position_idx=2)
+                cleared = bool(raw and (raw.get("retCode") == 0 if isinstance(raw, dict) else raw))
+            except Exception:
+                cleared = False
+        return {
+            "ok": cleared,
+            "terminal_confirmed": cleared,
+            "actual_exchange_writes": 1 if cleared else 0,
+            "method": "clear_short_stop_loss",
+        }
+
     def submit_trading_stop_prep(self, prep: dict[str, Any], *, symbol: str, setup_id: str) -> dict[str, Any]:
         """POST /v5/position/trading-stop via canonical OM (Full TP/SL)."""
         guard = _blocked_by_exchange_write_guard("submit_trading_stop_prep")

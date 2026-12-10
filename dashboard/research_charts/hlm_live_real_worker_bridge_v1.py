@@ -216,7 +216,19 @@ def process_real_worker_tick(
         executor=executor,
         ws_position_hint=ws_position_hint,
     )
-    if applied_exec_ids:
+    if post_fill_reconcile.get("confirmed") and applied_exec_ids:
+        from .hlm_live_real_exit_lifecycle_v1 import (
+            arm_dynamic_exits_on_session,
+            clear_manual_overrides_on_confirmed_fill,
+        )
+
+        clear_manual_overrides_on_confirmed_fill(sess_doc, applied_execution_ids=applied_exec_ids)
+        arm_dynamic_exits_on_session(sess_doc, fills=list(st.fills or []))
+    else:
+        from .hlm_live_real_exit_lifecycle_v1 import arm_dynamic_exits_on_session
+
+        arm_dynamic_exits_on_session(sess_doc, fills=list(st.fills or []))
+    if applied_exec_ids or post_fill_reconcile.get("confirmed"):
         try:
             persist_real_session_patch(sym, live_setup_id, sess_doc)
         except HlmSessionRevisionStaleError:
@@ -246,6 +258,7 @@ def process_real_worker_tick(
         )
     p1hfg_tick = None
     open_snapshot = None
+    preview_doc = None
     if open_orders is not None:
         from .hlm_hedge_worker_snapshot_v1 import WorkerOpenOrdersSnapshot
 
@@ -484,28 +497,89 @@ def process_real_worker_tick(
         from .hlm_hedge_execution_scope_v1 import hedge_worker_legacy_dependent_writes_allowed as _legacy_ok
 
         if _legacy_ok() and not dependent_position_writes_blocked(sess_doc):
+            from .hlm_live_real_exit_lifecycle_v1 import plan_real_dynamic_exit_sync
+
             legs = _exit_legs_from_session(sym, live_setup_id)
-            exit_sync = sync_dynamic_exits_to_real_exchange(
+            prep = plan_real_dynamic_exit_sync(
                 symbol=sym,
                 setup_id=base,
-                accounting=accounting,
+                session_doc=sess_doc,
+                preview=preview_doc,
+                ledger=st.accounting,
                 position_snapshot=engine._position_snapshot(st),  # type: ignore[attr-defined]
                 existing_legs=legs,
-                live_setup_id=live_setup_id,
-                executor=executor,
             )
-            writes += int(exit_sync.get("actual_exchange_writes") or 0)
-            for leg, row in (exit_sync.get("legs") or {}).items():
-                sub = (row or {}).get("submit") or {}
-                if sub.get("ok"):
+            if prep.get("blocked"):
+                exit_sync = {
+                    "ok": False,
+                    "blocked": True,
+                    "reason": prep.get("reason"),
+                    "authorization_blockers": ["position_reconciliation_pending"]
+                    if prep.get("reason") == "position_reconciliation_pending"
+                    else None,
+                }
+            elif prep.get("skipped"):
+                exit_sync = prep
+            elif prep.get("skip_automatic_sync"):
+                exit_sync = sync_dynamic_exits_to_real_exchange(
+                    symbol=sym,
+                    setup_id=base,
+                    accounting=prep["accounting"],
+                    position_snapshot=engine._position_snapshot(st),  # type: ignore[attr-defined]
+                    existing_legs=legs,
+                    live_setup_id=live_setup_id,
+                    executor=executor,
+                    exit_levels=prep.get("exit_levels"),
+                    sync_plan=prep.get("sync_plan"),
+                    skip_automatic_sync=True,
+                    skip_reason=prep.get("skip_reason"),
+                    composite_exit_revision=prep.get("composite_exit_revision"),
+                    session_doc=sess_doc,
+                )
+            elif prep.get("ok"):
+                exit_sync = sync_dynamic_exits_to_real_exchange(
+                    symbol=sym,
+                    setup_id=base,
+                    accounting=prep["accounting"],
+                    position_snapshot=engine._position_snapshot(st),  # type: ignore[attr-defined]
+                    existing_legs=legs,
+                    live_setup_id=live_setup_id,
+                    executor=executor,
+                    exit_levels=prep.get("exit_levels"),
+                    sync_plan=prep.get("sync_plan"),
+                    composite_exit_revision=prep.get("composite_exit_revision"),
+                    session_doc=sess_doc,
+                )
+            else:
+                exit_sync = {"ok": False, "reason": (prep.get("sync_plan") or {}).get("reason")}
+            writes += int((exit_sync or {}).get("actual_exchange_writes") or 0)
+            for leg, row in ((exit_sync or {}).get("legs") or {}).items():
+                if not isinstance(row, dict):
+                    continue
+                sub = row.get("submit") or {}
+                confirmed = row.get("confirmed_price")
+                if sub.get("ok") and confirmed:
                     legs[leg] = {
-                        "confirmed_price": (exit_sync.get("sync_plan") or {}).get(
-                            "long_tp_price" if leg == "long_tp" else "short_sl_price"
-                        ),
+                        "confirmed_price": confirmed,
                         "ws_confirmed": True,
                         "sync_status": "Active",
                     }
-            _persist_exit_legs(sym, live_setup_id, legs)
+                elif row.get("unchanged") and confirmed:
+                    legs[leg] = {
+                        **(legs.get(leg) or {}),
+                        "confirmed_price": confirmed,
+                        "ws_confirmed": True,
+                        "sync_status": "Active",
+                    }
+                elif row.get("cancel_obsolete"):
+                    legs.pop("short_sl", None)
+            if exit_sync and not exit_sync.get("skipped"):
+                _persist_exit_legs(sym, live_setup_id, legs)
+            if sess_doc.get("applied_exit_revision"):
+                try:
+                    persist_real_session_patch(sym, live_setup_id, sess_doc)
+                except HlmSessionRevisionStaleError:
+                    pass
     if results:
         append_audit_event(
             symbol=sym,

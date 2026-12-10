@@ -263,9 +263,36 @@ def reconcile_after_worker_fills(
         out["reason"] = "no_ledger"
         return out
     sym = symbol.upper()
-    if not applied_execution_ids:
+    retry_pending = False
+    batch: list[str] = []
+    if applied_execution_ids:
+        batch = list(applied_execution_ids)
+        _invalidate_snapshot(
+            session_doc,
+            applied_execution_ids=applied_execution_ids,
+            ledger_revision=ledger.ledger_revision,
+        )
+    else:
         snap = session_doc.get("confirmed_position_snapshot")
-        if (
+        if isinstance(snap, dict) and snap.get("status") in (
+            STATUS_PENDING,
+            STATUS_STALE,
+            STATUS_MISMATCH,
+        ):
+            batch = list(snap.get("pending_execution_ids") or [])
+            retry_pending = True
+            out = {
+                "ok": False,
+                "skipped": False,
+                "retry_pending_reconcile": True,
+                "actual_exchange_writes": 0,
+            }
+            _trace(
+                "post_fill_rest_reconcile_retry_tick",
+                {"status": snap.get("status"), "pending_execution_ids": batch},
+                symbol=sym,
+            )
+        elif (
             isinstance(snap, dict)
             and snap.get("status") == STATUS_CONFIRMED
             and snap.get("ledger_revision") == ledger.ledger_revision
@@ -273,13 +300,9 @@ def reconcile_after_worker_fills(
             out["skipped"] = True
             out["reason"] = "snapshot_current"
             out["confirmed_position_snapshot"] = snap
-        return out
-
-    _invalidate_snapshot(
-        session_doc,
-        applied_execution_ids=applied_execution_ids,
-        ledger_revision=ledger.ledger_revision,
-    )
+            return out
+        else:
+            return out
     if executor is None or not hasattr(executor, "reconcile_positions"):
         blockers = ["position_reconcile_no_executor"]
         session_doc["confirmed_position_snapshot"]["status"] = STATUS_STALE
@@ -290,7 +313,6 @@ def reconcile_after_worker_fills(
 
     trade_generation = session_doc.get("trade_generation")
     accounting_hint = accounting_hint_from_values(long_qty=ledger.long_qty, short_qty=ledger.short_qty)
-    batch = list(applied_execution_ids)
     attempts = 0
     last_reason = None
 

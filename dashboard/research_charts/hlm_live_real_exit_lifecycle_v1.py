@@ -1,0 +1,267 @@
+"""REAL dynamic BE exit lifecycle — confirmed snapshot, manual overrides, revision gating."""
+
+from __future__ import annotations
+
+import time
+from decimal import Decimal
+from typing import Any
+
+from .hlm_combined_be_v1 import HlmCombinedBeResult, compute_combined_be
+from .hlm_central_post_fill_reconcile_v1 import (
+    STATUS_CONFIRMED,
+    accounting_for_order_functions,
+    confirmed_snapshot,
+    dependent_position_writes_blocked,
+)
+from .hlm_exit_phase_v1 import exit_levels_payload_for_sync, worker_fills_arm_dynamic
+from .hlm_exit_state_v1 import HlmExitLevelState, load_exit_state, save_exit_state
+from .hlm_exit_sync_v1 import plan_dynamic_be_exit_sync
+from .hlm_position_model_v1 import HlmPositionSnapshot
+from .hlm_setup_ledger_v1 import HlmAccountingState
+
+
+def _trace(event_type: str, payload: dict[str, Any], *, symbol: str | None = None) -> None:
+    try:
+        from .hlm_execution_trace_v1 import trace_emit
+
+        trace_emit(stage="worker", event_type=event_type, payload=payload, symbol=symbol)
+    except Exception:
+        pass
+
+
+def _dec(val: Any) -> Decimal:
+    if val is None:
+        return Decimal("0")
+    try:
+        return Decimal(str(val))
+    except Exception:
+        return Decimal("0")
+
+
+def arm_dynamic_exits_on_session(session_doc: dict[str, Any], *, fills: list[Any]) -> bool:
+    if session_doc.get("dynamic_exits_armed"):
+        return False
+    if worker_fills_arm_dynamic(fills):
+        session_doc["dynamic_exits_armed"] = True
+        base = str(session_doc.get("live_setup_id") or "").replace("-live", "")
+        sym = str(session_doc.get("symbol") or "").upper()
+        state = load_exit_state(base, symbol=sym)
+        if state:
+            from .hlm_exit_phase_v1 import arm_dynamic_exits
+
+            save_exit_state(arm_dynamic_exits(state))
+        _trace("real_dynamic_exits_armed", {"fills": len(fills)}, symbol=sym)
+        return True
+    return False
+
+
+def clear_manual_overrides_on_confirmed_fill(
+    session_doc: dict[str, Any],
+    *,
+    applied_execution_ids: list[str],
+) -> bool:
+    """New confirmed fills reset BE price overrides (not duplicate-only ticks)."""
+    if not applied_execution_ids:
+        return False
+    had = bool(session_doc.get("manual_exit_overrides"))
+    session_doc.pop("manual_exit_overrides", None)
+    session_doc.pop("manual_exit_override_meta", None)
+    if had:
+        _trace(
+            "real_manual_override_reset_on_fill",
+            {"execution_ids": applied_execution_ids},
+            symbol=str(session_doc.get("symbol") or ""),
+        )
+    return had
+
+
+def bind_manual_override_meta(
+    session_doc: dict[str, Any],
+    *,
+    leg: str,
+    price: str,
+) -> None:
+    snap = confirmed_snapshot(session_doc) or {}
+    meta = dict(session_doc.get("manual_exit_override_meta") or {})
+    meta[leg] = {
+        "price": price,
+        "trade_generation": session_doc.get("trade_generation"),
+        "live_setup_id": session_doc.get("live_setup_id"),
+        "ledger_revision": snap.get("ledger_revision"),
+        "position_revision": snap.get("position_revision"),
+        "confirmed_at": time.time(),
+    }
+    session_doc["manual_exit_override_meta"] = meta
+    overrides = dict(session_doc.get("manual_exit_overrides") or {})
+    overrides[leg] = price
+    session_doc["manual_exit_overrides"] = overrides
+    _trace(
+        "real_manual_override_persisted",
+        {"leg": leg, "price": price, "position_revision": snap.get("position_revision")},
+        symbol=str(session_doc.get("symbol") or ""),
+    )
+
+
+def manual_override_map(session_doc: dict[str, Any]) -> dict[str, str]:
+    raw = session_doc.get("manual_exit_overrides") or {}
+    out: dict[str, str] = {}
+    for leg in ("long_tp", "short_sl"):
+        v = raw.get(leg)
+        if v is not None and str(v).strip():
+            out[leg] = str(v)
+    return out
+
+
+def build_real_exit_levels(
+    *,
+    session_doc: dict[str, Any],
+    preview: dict[str, Any] | None,
+    setup_id: str,
+    symbol: str,
+) -> dict[str, Any]:
+    sym = symbol.upper()
+    base = setup_id.replace("-live", "")
+    state = load_exit_state(base, symbol=sym)
+    strategy = dict((preview or {}).get("strategy") or {})
+    dynamic = bool(session_doc.get("dynamic_exits_armed"))
+    overrides = manual_override_map(session_doc)
+    mapped: dict[str, str] = {}
+    if overrides.get("long_tp"):
+        mapped["long_tp"] = overrides["long_tp"]
+    if overrides.get("short_sl"):
+        mapped["short_sl"] = overrides["short_sl"]
+    return exit_levels_payload_for_sync(
+        state=state,
+        strategy=strategy,
+        manual_overrides=mapped,
+        dynamic_armed=dynamic,
+    )
+
+
+def composite_exit_revision(
+    *,
+    be: HlmCombinedBeResult,
+    session_doc: dict[str, Any],
+) -> str:
+    snap = confirmed_snapshot(session_doc) or {}
+    pos_rev = str(snap.get("position_revision") or "")
+    calc_rev = str(be.calculation_revision or "")
+    return f"{calc_rev}:{snap.get('ledger_revision') or ''}:{pos_rev}"
+
+
+def exit_targets_from_plan(sync_plan: dict[str, Any], exit_levels: dict[str, Any]) -> dict[str, str | None]:
+    return {
+        "long_tp": exit_levels.get("long_tp_price") or sync_plan.get("long_tp_price"),
+        "short_sl": exit_levels.get("short_sl_price") or sync_plan.get("short_sl_price"),
+    }
+
+
+def should_skip_automatic_exit_sync(
+    *,
+    session_doc: dict[str, Any],
+    accounting: HlmAccountingState,
+    be: HlmCombinedBeResult,
+    exit_levels: dict[str, Any],
+    sync_plan: dict[str, Any],
+    existing_legs: dict[str, Any],
+) -> tuple[bool, str | None]:
+    """Skip exchange amend when revision unchanged and legs already at target (preserves manual overrides)."""
+    if accounting.long_qty <= 0 and accounting.short_qty <= 0:
+        return True, "both_positions_flat"
+    if be.calculation_status != "ok" or be.price is None:
+        return False, None
+    rev = composite_exit_revision(be=be, session_doc=session_doc)
+    if str(session_doc.get("applied_exit_revision") or "") != rev:
+        return False, None
+    targets = exit_targets_from_plan(sync_plan, exit_levels)
+    for leg, want in targets.items():
+        if want is None:
+            if leg == "short_sl" and accounting.short_qty <= 0:
+                continue
+            return False, None
+        prev = existing_legs.get(leg) or {}
+        if str(prev.get("confirmed_price") or "") != str(want):
+            return False, None
+    return True, "exit_revision_current"
+
+
+def plan_real_dynamic_exit_sync(
+    *,
+    symbol: str,
+    setup_id: str,
+    session_doc: dict[str, Any],
+    preview: dict[str, Any] | None,
+    ledger: HlmAccountingState,
+    position_snapshot: HlmPositionSnapshot | None,
+    existing_legs: dict[str, Any] | None,
+) -> dict[str, Any]:
+    accounting = accounting_for_order_functions(session_doc, ledger)
+    if accounting is None:
+        return {"ok": False, "reason": "no_accounting"}
+    if dependent_position_writes_blocked(session_doc):
+        return {"ok": False, "blocked": True, "reason": "position_reconciliation_pending"}
+    snap = confirmed_snapshot(session_doc)
+    if snap is None and (accounting.long_qty > 0 or accounting.short_qty > 0):
+        return {"ok": False, "blocked": True, "reason": "missing_confirmed_position_snapshot"}
+    if accounting.long_qty <= 0 and accounting.short_qty <= 0:
+        return {"ok": True, "skipped": True, "reason": "both_positions_flat"}
+
+    be = compute_combined_be(accounting, position_snapshot, calculated_at="real")
+    exit_levels = build_real_exit_levels(
+        session_doc=session_doc,
+        preview=preview,
+        setup_id=setup_id,
+        symbol=symbol,
+    )
+    if str(exit_levels.get("exit_phase") or "") == "initial":
+        pass
+    elif accounting.short_qty <= 0:
+        exit_levels = {**exit_levels, "short_sl_price": None}
+
+    sync = plan_dynamic_be_exit_sync(
+        symbol=symbol,
+        setup_id=setup_id.replace("-live", ""),
+        accounting=accounting,
+        position_snapshot=position_snapshot,
+        calculated_at="real",
+        exit_levels=exit_levels,
+        existing_legs=existing_legs or {},
+    )
+    skip, skip_reason = should_skip_automatic_exit_sync(
+        session_doc=session_doc,
+        accounting=accounting,
+        be=be,
+        exit_levels=exit_levels,
+        sync_plan=sync,
+        existing_legs=existing_legs or {},
+    )
+    dl007 = (sync.get("approved_decisions") or {}).get("DL-007") if isinstance(sync.get("approved_decisions"), dict) else None
+    _trace(
+        "real_be_exit_plan",
+        {
+            "skip": skip,
+            "skip_reason": skip_reason,
+            "be_center": be.price and format(be.price, "f"),
+            "calculation_revision": be.calculation_revision,
+            "position_revision": (snap or {}).get("position_revision"),
+            "long_tp_target": exit_levels.get("long_tp_price"),
+            "short_sl_target": exit_levels.get("short_sl_price"),
+            "manual_overrides": manual_override_map(session_doc),
+            "sync_status": sync.get("status"),
+        },
+        symbol=symbol.upper(),
+    )
+    return {
+        "ok": sync.get("status") in ("PREPARED", "PREPARED_DL006_FULL_CLOSE"),
+        "skip_automatic_sync": skip,
+        "skip_reason": skip_reason,
+        "sync_plan": sync,
+        "combined_be": be.to_dict(),
+        "exit_levels": exit_levels,
+        "accounting": accounting,
+        "composite_exit_revision": composite_exit_revision(be=be, session_doc=session_doc),
+    }
+
+
+def record_applied_exit_revision(session_doc: dict[str, Any], revision: str) -> None:
+    session_doc["applied_exit_revision"] = revision

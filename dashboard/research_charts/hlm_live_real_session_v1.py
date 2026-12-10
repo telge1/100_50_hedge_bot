@@ -1465,11 +1465,14 @@ class HlmLiveRealSession:
             short_qty=short_q,
         )
         doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
-        legs = dict(doc.get("exit_legs") or {})
-        legs[leg] = {"confirmed_price": str(new_price), "ws_confirmed": bool(out.get("ok")), "sync_status": "Active"}
-        doc["exit_legs"] = legs
-        doc["manual_exit_overrides"] = {**(doc.get("manual_exit_overrides") or {}), leg: str(new_price)}
-        save_real_session(doc, root=self.exec_root)
+        if out.get("ok"):
+            from .hlm_live_real_exit_lifecycle_v1 import bind_manual_override_meta
+
+            legs = dict(doc.get("exit_legs") or {})
+            legs[leg] = {"confirmed_price": str(new_price), "ws_confirmed": True, "sync_status": "Active"}
+            doc["exit_legs"] = legs
+            bind_manual_override_meta(doc, leg=leg, price=str(new_price))
+            save_real_session(doc, root=self.exec_root)
         self._audit("exit_drag", setup_id=self.base_setup_id, leg=leg, price=new_price, result=out)
         return out
 
