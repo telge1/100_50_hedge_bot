@@ -1,0 +1,46 @@
+---
+description: HLM stability, git backup, regression protection, and recovery checkpoints (mandatory)
+globs:
+alwaysApply: true
+---
+
+# HLM stability, backup, and regression protection
+
+Stability and recoverability take priority over new HLM features. Preserve existing contracts: REAL START, automatic clean start, worker trade-generation sync, order identities, execution accounting, REST reconciliation, overlays, Initial TP, Hedge Open/Partial TP/Re-Hedge, Close Rest, combined BE, dynamic exits, RESET SETUP, price-scale drag protection, and frozen pool runtime (`stable-pool-runtime-browser-verified-20261202`).
+
+## Before every implementation
+
+1. `git status`; record HEAD, branch, remote, deployed revision, and last personally verified baseline.
+2. Ensure relevant commits exist on the **authorized** remote (`origin` only unless the operator names another verified private remote).
+3. Create a **unique** pre-change recovery tag; push tag; verify with `git ls-remote origin refs/tags/<tag>`.
+4. Do **not** proceed with production deployment if remote push fails.
+5. Never push credentials, API keys, tokens, env secrets, or sensitive runtime archives.
+
+## After every correction
+
+1. Run focused tests for the change and dependent paths.
+2. One functional commit per correction scope (no unrelated bundling).
+3. Push commit; verify remote SHA; document changes and rollback baseline.
+4. No force-push; no rewriting verified history; do not overwrite existing recovery tags.
+
+## Before every deployment (operator authorization required)
+
+1. Unique deployment recovery tag; push and verify.
+2. Record deployed vs candidate SHAs, functional diff, validation, verified functions, limitations, recovery steps, relevant frontend cache versions.
+3. Confirm exchange flat and prior execution intents resolved.
+4. No deploy if a required regression check fails.
+5. Production :3000 restart only via `systemctl --user restart dashboard.service` (see `dashboard-production-restart.mdc`).
+
+## Personally verified checkpoints
+
+When the operator confirms browser or REAL behavior: record deployed commit, verified functions, unique verification tag/checkpoint doc, commit doc, push commit and tag. Do not mark untested paths as personally verified.
+
+## Regression handling
+
+Stop feature work on regression; bisect to commit; fix demonstrated root cause only; revalidate full affected execution chain. No automatic destructive production rollback—reconcile live positions and orders first.
+
+## HLM REAL / production flags
+
+Do not arm REAL writes on production :3000 unless the operator explicitly requests it.
+
+Full policy text: [AGENTS.md](../../AGENTS.md) (HLM stability section).

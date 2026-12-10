@@ -23,3 +23,49 @@ Full detail: [DASHBOARD_RESTART.md](DASHBOARD_RESTART.md).
 ## HLM REAL / exchange writes
 
 Do not set `HLM_LIVE_REAL_WRITES`, `HLM_LIVE_USER_REAL_ARMED`, or mock execution on production :3000 unless the user explicitly arms REAL trading.
+
+## HLM stability, git backup, and regression protection (mandatory)
+
+Stability and recoverability take priority over new HLM features. Cursor rule: [.cursor/rules/hlm-stability-and-recovery.mdc](.cursor/rules/hlm-stability-and-recovery.mdc).
+
+### Before every implementation
+
+- Inspect `git status`; record HEAD, branch, remote, **deployed revision**, and **last personally verified functional baseline**.
+- Ensure existing relevant commits are on the **authorized remote** (`origin` — private `telge1/100_50_hedge_bot`; never push trading code to an unverified or public remote).
+- Create a **uniquely named pre-change recovery tag**; **push** the tag; verify with `git ls-remote origin refs/tags/<tag>` (local-only is not backup).
+- If remote push fails, report and **do not** proceed with another production deployment.
+- Never commit or push credentials, API keys, tokens, environment secrets, or sensitive runtime archives.
+
+### After every correction
+
+- Run **focused** tests for the change and dependent functionality.
+- **One functional commit** per correction (no unrelated bundling); push; verify remote commit SHA.
+- Document exact changes and **rollback baseline** (checkpoint under `hedge_line_manager_v1/reports/recovery_checkpoints/` or `research/hlm_real/` as appropriate).
+- No force-push; no rewriting verified history; do not silently overwrite existing recovery tags.
+
+### Before every deployment (explicit operator authorization only)
+
+- Create and push a unique **deployment recovery tag**.
+- Record: deployed commit, candidate commit, functional diff, validation results, personally verified functions, limitations, recovery procedure, relevant frontend cache versions.
+- Verify exchange flat and prior execution intents resolved; **no deploy** if required regression checks fail.
+
+### Personally verified checkpoints
+
+When the operator confirms browser or REAL execution: record deployed commit, specific verified functions, unique verification tag/checkpoint, commit documentation, push commit and tag. Do **not** label untested functionality as personally verified or globally stable from unit tests alone.
+
+### Protected HLM functionality (preserve on every change)
+
+REAL START independence; automatic clean start; **worker trade-generation synchronization**; unique logical order identities; current-generation execution accounting; central REST position reconciliation; Long/Short Entry overlays; Initial Long TP; Hedge Open; Partial TP; Re-Hedge; Signed Close Rest; combined BE; dynamic Long TP and Short SL; confirmed exit overlays; independent native amendments; manual override persistence; full-trade closure; RESET SETUP lifecycle; price-scale drag protection; **frozen pool runtime** (tag `stable-pool-runtime-browser-verified-20261202`).
+
+### Regression handling
+
+Stop feature work; identify regression commit; compare to successful execution evidence; fix **demonstrated root cause** only; revalidate the full affected execution chain. No automatic destructive production rollback—reconcile live positions, orders, and pending outcomes first.
+
+### Current production baselines (2026-12-10 audit)
+
+| Role | Ref |
+|------|-----|
+| Deployed production dashboard | `d8bd80c5` (MainPID audit: 261612) |
+| Pool runtime freeze | `stable-pool-runtime-browser-verified-20261202` → `research/pool_recovery_p5e/POOL_RECOVERY_P5E_CHECKPOINT.md` |
+| Clean-start multi-regression RCA | `research/hlm_real/HLM_REAL_POST_CLEAN_START_MULTIPLE_REGRESSION_ROOT_CAUSE_20261210.md` |
+| Pre–worker-gen-fix recovery tag | `recovery-pre-hlm-clean-start-worker-gen-sync-20261210T1905Z` (on deployed HEAD before fix commit) |
