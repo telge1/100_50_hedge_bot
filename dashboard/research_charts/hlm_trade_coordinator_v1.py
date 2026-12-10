@@ -64,6 +64,10 @@ ACTION_REHEDGE_QTY_AMEND = "REHEDGE_QTY_AMEND"
 ACTION_CLOSE_REST_CANCEL = "CLOSE_REST_CANCEL"
 ACTION_ENTRY_LIMIT_AMEND = "ENTRY_LIMIT_AMEND"
 ACTION_ORDER_TRIGGER_AMEND = "ORDER_TRIGGER_AMEND"
+ACTION_DYNAMIC_BE_EXIT_SYNC = "DYNAMIC_BE_EXIT_SYNC"
+ACTION_TRADE_EXIT_ORDER_CLEANUP = "TRADE_EXIT_ORDER_CLEANUP"
+ACTION_DL007_SHORT_REMAINDER = "DL007_SHORT_REMAINDER"
+ACTION_CLOSE_REST_QTY_AMEND = "CLOSE_REST_QTY_AMEND"
 
 _WRITE_ACTIONS = frozenset(
     {
@@ -77,6 +81,10 @@ _WRITE_ACTIONS = frozenset(
         ACTION_CLOSE_REST_CANCEL,
         ACTION_ENTRY_LIMIT_AMEND,
         ACTION_ORDER_TRIGGER_AMEND,
+        ACTION_DYNAMIC_BE_EXIT_SYNC,
+        ACTION_TRADE_EXIT_ORDER_CLEANUP,
+        ACTION_DL007_SHORT_REMAINDER,
+        ACTION_CLOSE_REST_QTY_AMEND,
     }
 )
 
@@ -85,8 +93,24 @@ _AMEND_WRITE_ACTIONS = frozenset(
         ACTION_ENTRY_LIMIT_AMEND,
         ACTION_ORDER_TRIGGER_AMEND,
         ACTION_REHEDGE_QTY_AMEND,
+        ACTION_CLOSE_REST_QTY_AMEND,
     }
 )
+
+
+def _dynamic_be_exit_eligible(
+    session_doc: dict[str, Any],
+    *,
+    long_q: Decimal,
+    short_q: Decimal,
+) -> bool:
+    if long_q <= 0 and short_q <= 0:
+        return False
+    if session_doc.get("setup_completed") and short_q <= 0:
+        return False
+    if session_doc.get("dynamic_exits_armed"):
+        return True
+    return long_q > 0 and short_q > 0
 
 
 class HlmPendingIntentPersistError(RuntimeError):
@@ -238,6 +262,7 @@ def evaluate_trade_coordinator(
         deny(ACTION_HEDGE_CLOSE_25, "completed_no_new_orders")
         deny(ACTION_RE_HEDGE_50, "completed_no_new_orders")
         deny(ACTION_HEDGE_CLOSE_REST, "completed_no_new_orders")
+        deny(ACTION_DYNAMIC_BE_EXIT_SYNC, "completed_no_new_orders")
         primary_reason = "trade_completed"
     elif main_state == S9_EXIT_RECONCILIATION:
         usable, pa_reason = position_authority_usable_for_cancel(
@@ -248,9 +273,14 @@ def evaluate_trade_coordinator(
         )
         if usable and book_ok:
             allow(ACTION_OPENING_HEDGE_CANCEL, "long_flat_hedge_cancel_policy")
+            allow(ACTION_TRADE_EXIT_ORDER_CLEANUP, "exit_reconciliation_order_cleanup")
+            if short_q > 0 and long_q <= 0:
+                allow(ACTION_DL007_SHORT_REMAINDER, "long_flat_short_remainder_recovery")
             primary = ACTION_OPENING_HEDGE_CANCEL
             primary_reason = "exit_reconciliation_cancel_open_hedges"
         else:
+            deny(ACTION_TRADE_EXIT_ORDER_CLEANUP, pa_reason or "exit_cleanup_not_ready")
+            deny(ACTION_DL007_SHORT_REMAINDER, pa_reason or "remainder_not_ready")
             deny(ACTION_OPENING_HEDGE_CANCEL, pa_reason or "cancel_evidence_not_ready")
             primary_reason = pa_reason or "exit_reconcile_wait"
     elif main_state in (S0_IDLE, S1_PREPARED, S2_ENTRY_PENDING):
@@ -389,6 +419,49 @@ def evaluate_trade_coordinator(
         )
     ):
         allow(ACTION_ORDER_TRIGGER_AMEND, "chart_trigger_amend_on_mapped_order")
+
+    if (
+        session_doc.get("real_session_active")
+        and book_ok
+        and not auth_block
+        and main_state
+        in (
+            S5_HEDGE_CONFIRMED,
+            S6_PARTIAL_TP_PENDING,
+            S7_PARTIAL_TP_COMPLETE,
+            S8_HEDGE_CYCLE_ACTIVE,
+        )
+        and _dynamic_be_exit_eligible(session_doc, long_q=long_q, short_q=short_q)
+    ):
+        allow(ACTION_DYNAMIC_BE_EXIT_SYNC, "dynamic_be_exits_after_hedge_confirmed")
+
+    if (
+        session_doc.get("real_session_active")
+        and book_ok
+        and not auth_block
+        and long_q <= 0
+        and short_q <= 0
+        and main_state != S10_COMPLETED
+    ):
+        allow(ACTION_TRADE_EXIT_ORDER_CLEANUP, "both_flat_terminal_cleanup")
+
+    if (
+        session_doc.get("real_session_active")
+        and book_ok
+        and not auth_block
+        and long_q <= 0
+        and short_q > 0
+        and main_state in (S8_HEDGE_CYCLE_ACTIVE, S9_EXIT_RECONCILIATION, S7_PARTIAL_TP_COMPLETE, S6_PARTIAL_TP_PENDING)
+    ):
+        allow(ACTION_DL007_SHORT_REMAINDER, "short_remainder_after_long_exit")
+
+    if (
+        main_state == S8_HEDGE_CYCLE_ACTIVE
+        and book_ok
+        and not auth_block
+        and str(lifecycle.get("close_rest_state") or "") == CLOSE_REST_ACTIVE
+    ):
+        allow(ACTION_CLOSE_REST_QTY_AMEND, "resize_close_rest_to_short_exposure")
 
     s10_ok, s10_blocked = evaluate_s10_completed_eligibility(
         session_doc, lifecycle, open_orders=open_orders
@@ -581,6 +654,8 @@ def _submit_out_amend_exchange_confirmed(action: str, out: dict[str, Any]) -> bo
         return bool(confirm.get("confirmed"))
     if action == ACTION_REHEDGE_QTY_AMEND:
         return bool(confirm.get("confirmed"))
+    if action == ACTION_CLOSE_REST_QTY_AMEND:
+        return bool(out.get("ok") and confirm.get("confirmed"))
     return False
 
 

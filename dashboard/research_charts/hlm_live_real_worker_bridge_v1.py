@@ -493,10 +493,20 @@ def process_real_worker_tick(
         if not observe_only and allow_dependent and legacy_writes:
             deferred = sess.activate_deferred_orders(body=tick_body)
             writes += int(deferred.get("actual_exchange_writes") or 0)
+    open_rows_for_be = open_snapshot.as_list() if open_snapshot is not None and open_snapshot.ok else None
     if accounting and not observe_only and not hedge_dispatch_only:
-        from .hlm_hedge_execution_scope_v1 import hedge_worker_legacy_dependent_writes_allowed as _legacy_ok
+        from .hlm_live_real_dynamic_be_authorization_v1 import dynamic_be_exit_worker_writes_authorized
 
-        if _legacy_ok() and not dependent_position_writes_blocked(sess_doc):
+        be_auth = dynamic_be_exit_worker_writes_authorized(
+            session_doc=sess_doc,
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            accounting=accounting,
+            open_orders=open_rows_for_be,
+            open_orders_snapshot_ok=bool(open_snapshot.ok) if open_snapshot is not None else True,
+            preview=preview_doc,
+        )
+        if be_auth.get("authorized") and not dependent_position_writes_blocked(sess_doc):
             from .hlm_live_real_exit_lifecycle_v1 import plan_real_dynamic_exit_sync
 
             legs = _exit_legs_from_session(sym, live_setup_id)
@@ -535,6 +545,9 @@ def process_real_worker_tick(
                     skip_reason=prep.get("skip_reason"),
                     composite_exit_revision=prep.get("composite_exit_revision"),
                     session_doc=sess_doc,
+                    open_orders=open_rows_for_be,
+                    open_orders_snapshot_ok=bool(open_snapshot.ok) if open_snapshot is not None else True,
+                    preview=preview_doc,
                 )
             elif prep.get("ok"):
                 exit_sync = sync_dynamic_exits_to_real_exchange(
@@ -549,6 +562,9 @@ def process_real_worker_tick(
                     sync_plan=prep.get("sync_plan"),
                     composite_exit_revision=prep.get("composite_exit_revision"),
                     session_doc=sess_doc,
+                    open_orders=open_rows_for_be,
+                    open_orders_snapshot_ok=bool(open_snapshot.ok) if open_snapshot is not None else True,
+                    preview=preview_doc,
                 )
             else:
                 exit_sync = {"ok": False, "reason": (prep.get("sync_plan") or {}).get("reason")}
@@ -580,6 +596,34 @@ def process_real_worker_tick(
                     persist_real_session_patch(sym, live_setup_id, sess_doc)
                 except HlmSessionRevisionStaleError:
                     pass
+        elif not be_auth.get("authorized") and accounting.long_qty > 0:
+            exit_sync = {
+                "ok": False,
+                "blocked": True,
+                "reason": be_auth.get("reason"),
+                "authorization_blockers": [be_auth.get("reason")],
+            }
+    if accounting and not observe_only and not hedge_dispatch_only and st.accounting:
+        from .hlm_live_full_trade_closure_v1 import process_full_trade_be_closure_tick
+
+        closure = process_full_trade_be_closure_tick(
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            setup_id=base,
+            session_doc=sess_doc,
+            ledger=st.accounting,
+            executor=executor,
+            preview=preview_doc,
+            open_orders=open_rows_for_be,
+            open_orders_snapshot_ok=bool(open_snapshot.ok) if open_snapshot is not None else True,
+            applied_execution_ids=applied_exec_ids,
+        )
+        if closure and not closure.get("skipped"):
+            writes += int(closure.get("actual_exchange_writes") or 0)
+            try:
+                persist_real_session_patch(sym, live_setup_id, sess_doc)
+            except HlmSessionRevisionStaleError:
+                pass
     if results:
         append_audit_event(
             symbol=sym,

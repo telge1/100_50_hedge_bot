@@ -342,6 +342,48 @@ def reconcile_active_close_rest_qty(
         lifecycle.setdefault("exit_coord_blockers", []).append("close_rest_qty_resize_unavailable")
         persist_lifecycle(session_doc, lifecycle)
         return {"ok": False, "blocked": True, "reason": "missing_qty_amend_fn"}
+    from .hlm_trade_coordinator_v1 import ACTION_CLOSE_REST_QTY_AMEND, require_coordinator_write_authorization
+
+    from .hlm_trade_coordinator_v1 import evaluate_trade_coordinator, trade_coordinator_enforcement_enabled
+
+    coord = evaluate_trade_coordinator(
+        session_doc=session_doc,
+        symbol=symbol.upper(),
+        live_setup_id=str(session_doc.get("live_setup_id") or ""),
+        accounting_long=long_qty,
+        accounting_short=short_qty,
+        open_orders=open_orders,
+        open_orders_snapshot_ok=open_orders is not None,
+        source_path="close_rest_qty_resize",
+    )
+    allowed = {row.get("action") for row in coord.get("allowed_actions") or []}
+    if ACTION_CLOSE_REST_QTY_AMEND not in allowed:
+        return {
+            "ok": False,
+            "blocked": True,
+            "reason": "coordinator_close_rest_qty_amend_not_allowed",
+            "coordinator": coord,
+        }
+    if trade_coordinator_enforcement_enabled():
+        gate = require_coordinator_write_authorization(
+            session_doc=session_doc,
+            symbol=symbol.upper(),
+            live_setup_id=str(session_doc.get("live_setup_id") or ""),
+            action=ACTION_CLOSE_REST_QTY_AMEND,
+            accounting_long=long_qty,
+            accounting_short=short_qty,
+            open_orders=open_orders,
+            open_orders_snapshot_ok=open_orders is not None,
+            source_path="close_rest_qty_resize",
+            stage_pending=False,
+        )
+        if not gate.get("authorized"):
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": gate.get("reason") or "coordinator_denied_close_rest_qty_amend",
+                "trade_coordinator_enforcement": gate,
+            }
     _trace(
         "exit_coord_close_rest_qty_resize",
         {"order_id": oid, "from_qty": format(cur, "f"), "to_qty": format(want, "f")},

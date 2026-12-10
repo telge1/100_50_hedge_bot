@@ -44,6 +44,7 @@ def coord_env(tmp_path, monkeypatch):
     monkeypatch.setenv("HLM_LIVE_MOCK_EXECUTION", "1")
     monkeypatch.setenv("HLM_AUDIT_READ_ONLY", "1")
     monkeypatch.setenv("HLM_FORBID_LIVE_EXCHANGE_WRITES", "1")
+    monkeypatch.setenv("HLM_TRADE_COORDINATOR_ENFORCEMENT", "0")
     clear_instrument_cache_for_tests()
     prime_instrument_cache("DOGEUSDT", _DOGE)
     yield
@@ -61,6 +62,9 @@ def _preview():
 def _session_cr_pt(*, cr_oid: str = "cr-1", pt_oid: str = "pt-1") -> dict:
     return {
         "symbol": "DOGEUSDT",
+        "live_setup_id": "hlm-test-live",
+        "real_session_active": True,
+        "accounting": {"long_qty": "400", "short_qty": "100"},
         "hedge_close_25_fill_confirmed": True,
         "order_map": {
             CLOSE_REST_AUTO_LINE_REF: {

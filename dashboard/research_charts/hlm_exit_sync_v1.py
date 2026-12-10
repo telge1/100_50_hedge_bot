@@ -110,7 +110,7 @@ def plan_dynamic_be_exit_sync(
             legs["long_tp"] = build_e1_full_long_tp_trading_stop(
                 symbol=sym, setup_id=setup_id, take_profit=tp_price
             )
-        else:
+        elif oid:
             ctx = CancelReplaceContext(
                 leg="long_tp",
                 symbol=sym,
@@ -118,12 +118,16 @@ def plan_dynamic_be_exit_sync(
                 target_price=tp_price,
                 long_qty=long_q,
                 short_qty=short_q,
-                existing_order_id=str(oid) if oid else None,
+                existing_order_id=str(oid),
                 order_link_id=prev.get("order_link_id"),
                 order_status=prev.get("sync_status"),
                 ws_confirmed=bool(prev.get("ws_confirmed")),
             )
             legs["long_tp"] = run_cancel_replace_prepare(ctx)
+        else:
+            legs["long_tp"] = build_e1_full_long_tp_trading_stop(
+                symbol=sym, setup_id=setup_id, take_profit=tp_price
+            )
 
     if short_q > 0:
         sl_price = _target("short_sl", default_short_sl)
@@ -133,7 +137,7 @@ def plan_dynamic_be_exit_sync(
             legs["short_sl"] = build_e2_full_short_sl_trading_stop(
                 symbol=sym, setup_id=setup_id, short_qty=short_q, stop_loss=sl_price
             )
-        else:
+        elif oid:
             ctx = CancelReplaceContext(
                 leg="short_sl",
                 symbol=sym,
@@ -141,12 +145,16 @@ def plan_dynamic_be_exit_sync(
                 target_price=sl_price,
                 long_qty=long_q,
                 short_qty=short_q,
-                existing_order_id=str(oid) if oid else None,
+                existing_order_id=str(oid),
                 order_link_id=prev.get("order_link_id"),
                 order_status=prev.get("sync_status"),
                 ws_confirmed=False,
             )
             legs["short_sl"] = run_cancel_replace_prepare(ctx)
+        else:
+            legs["short_sl"] = build_e2_full_short_sl_trading_stop(
+                symbol=sym, setup_id=setup_id, short_qty=short_q, stop_loss=sl_price
+            )
     else:
         legs["short_sl"] = build_e2_full_short_sl_trading_stop(
             symbol=sym, setup_id=setup_id, short_qty=Decimal("0"), stop_loss=tradeable

@@ -42,9 +42,20 @@ def rh_env(tmp_path, monkeypatch):
     monkeypatch.setenv("HLM_LIVE_USER_REAL_ARMED", "1")
     monkeypatch.setenv("HLM_LIVE_REAL_WRITES", "1")
     monkeypatch.setenv("HLM_LIVE_MOCK_EXECUTION", "1")
+    monkeypatch.setenv("HLM_TRADE_COORDINATOR_ENFORCEMENT", "0")
     clear_instrument_cache_for_tests()
     prime_instrument_cache("DOGEUSDT", _DOGE)
     yield tmp_path
+
+
+def _rh_session_base() -> dict:
+    return {
+        "symbol": "DOGEUSDT",
+        "live_setup_id": "hlm-doge-live",
+        "real_session_active": True,
+        "hedge_close_25_fill_confirmed": True,
+        "accounting": {"long_qty": "400", "short_qty": "200"},
+    }
 
 
 def _preview():
@@ -118,14 +129,17 @@ def test_hedge_fill_partial_tp_creates_rehedge(rh_env, monkeypatch):
         lambda *a, **k: [{"orderId": "rh-new", "side": "Sell", "qty": "100", "triggerPrice": "0.04300", "reduceOnly": False}],
     )
     doc = {
+        **_rh_session_base(),
+        "order_map": {"tp1": {"hedge_action": "hedge_close_25", "order_id": "pt-1", "partial_tp_qty": "100"}},
         "hedge_lifecycle_p1hfg": {
             "hedge_cum_filled_qty": "200",
             "hedge_state": "HEDGE_FILLED",
-            "first_tp_done": True,
+            "first_tp_done": False,
             "tp_state": TP_ACTIVE,
             "tp_ack": True,
             "tp_submitted_qty": "100",
-        }
+            "tp_order_id": "pt-1",
+        },
     }
     acc = SimpleNamespace(long_qty=Decimal("400"), short_qty=Decimal("200"))
     out = process_automatic_rehedge_v1(
@@ -150,6 +164,8 @@ def test_close_rest_fill_triggers_qty_amend(rh_env, monkeypatch):
         return {"ok": True, "actual_exchange_writes": 1, "confirm": {"confirmed": True, "qty_exchange": "200"}}
 
     doc = {
+        **_rh_session_base(),
+        "accounting": {"long_qty": "400", "short_qty": "0"},
         "order_map": {
             "rh1": {"hedge_action": "re_hedge_50", "order_id": "rh-1", "rehedge_qty": "100"},
         },
@@ -209,7 +225,8 @@ def test_unknown_rehedge_no_auto_recreate(rh_env):
 
 def test_coordination_close_rest_fill_qty_amend(rh_env):
     doc = {
-        "symbol": "DOGEUSDT",
+        **_rh_session_base(),
+        "accounting": {"long_qty": "400", "short_qty": "0"},
         "order_map": {"rh1": {"hedge_action": "re_hedge_50", "order_id": "rh-1", "rehedge_qty": "100"}},
         "hedge_lifecycle_p1hfg": {
             "rehedge_state": REHEDGE_ACTIVE,

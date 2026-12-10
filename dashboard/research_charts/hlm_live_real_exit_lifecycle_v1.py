@@ -150,9 +150,11 @@ def composite_exit_revision(
 
 
 def exit_targets_from_plan(sync_plan: dict[str, Any], exit_levels: dict[str, Any]) -> dict[str, str | None]:
+    long_override = (exit_levels or {}).get("long_tp_price")
+    short_override = (exit_levels or {}).get("short_sl_price")
     return {
-        "long_tp": exit_levels.get("long_tp_price") or sync_plan.get("long_tp_price"),
-        "short_sl": exit_levels.get("short_sl_price") or sync_plan.get("short_sl_price"),
+        "long_tp": long_override if long_override not in (None, "") else sync_plan.get("long_tp_price"),
+        "short_sl": short_override if short_override not in (None, "") else sync_plan.get("short_sl_price"),
     }
 
 

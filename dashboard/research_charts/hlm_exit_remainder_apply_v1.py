@@ -113,7 +113,11 @@ def reconcile_initial_long_tp_setup_completion(
             else:
                 out["remainder"] = {"ok": True, "prepare_only": True, "plan": plan}
 
-    mark_setup_completed(hedge_setup_id=base, symbol=sym)
-    out["setup_completed"] = True
-    out["deferred_disabled"] = True
+    if accounting.short_qty <= 0:
+        mark_setup_completed(hedge_setup_id=base, symbol=sym)
+        out["setup_completed"] = True
+        out["deferred_disabled"] = True
+    else:
+        out["setup_completed"] = False
+        out["short_remainder_open"] = True
     return out
