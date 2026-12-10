@@ -15,7 +15,11 @@ import pytest
 DASHBOARD_ROOT = Path(__file__).resolve().parents[2]
 CHART_JS = DASHBOARD_ROOT / "static" / "research_trp" / "chart.js"
 PANE_HTML = DASHBOARD_ROOT / "static" / "research_trp" / "pane.html"
+HOST_JS = DASHBOARD_ROOT / "static" / "js" / "research" / "research_charts.js"
+TEMPLATE = DASHBOARD_ROOT / "templates" / "research_charts.html"
 CACHE_TOKEN = "chart-price-scale-order-drag-protection-20261210"
+HOST_CACHE = "hlm-price-scale-protection-delivery-20261210"
+IFRAME_ASSET_V = "research-chart-price-scale-protection-20261210"
 _NODE = which("node")
 
 
@@ -54,6 +58,21 @@ def test_cache_buster_points_at_protected_chart_js():
     pane = PANE_HTML.read_text(encoding="utf-8")
     assert f"chart.js?v={CACHE_TOKEN}" in pane
     assert "chart.js?v=hlm-close-rest-signed-pct-20261210" not in pane
+
+
+def test_complete_frontend_cache_delivery_chain():
+    host = HOST_JS.read_text(encoding="utf-8")
+    html = TEMPLATE.read_text(encoding="utf-8")
+    pane = PANE_HTML.read_text(encoding="utf-8")
+    chart = _src()
+    assert f'research_charts.js?v={HOST_CACHE}' in html
+    assert f'ASSET_V = "{IFRAME_ASSET_V}"' in host
+    assert 'pane.html?v=" + ASSET_V' in host
+    assert f"chart.js?v={CACHE_TOKEN}" in pane
+    assert "function claimPriceScalePointerDown" in chart
+    assert "function rawChartXYFromEvent" in chart
+    assert "research-hlm-p5b-ctx-v1" not in host
+    assert "research_charts.js?v=hlm-initial-tp-overlay-dedupe-20261210" not in html
 
 
 def test_raw_xy_helper_does_not_clamp():

@@ -25,7 +25,7 @@ def test_host_passes_hlm_sim_flag_to_iframe():
     host = HOST_JS.read_text(encoding="utf-8")
     assert "__RESEARCH_HLM_SIM_ENABLED" in host
     assert "win.__HLM_SIM_ENABLED" in host
-    assert "research-hlm-p5b-ctx-v1" in host
+    assert "research-chart-price-scale-protection-20261210" in host
 
 
 def test_template_exposes_hlm_sim_enabled():
