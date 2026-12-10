@@ -185,8 +185,45 @@ def process_real_worker_tick(
     while q:
         msg = q.popleft()
         results.extend(engine.ingest_ws_message(msg))
-    accounting = st.accounting
-    be = compute_combined_be(accounting, None, calculated_at="real") if accounting else None
+    from .hlm_central_post_fill_reconcile_v1 import (
+        accounting_for_order_functions,
+        collect_newly_applied_execution_ids,
+        dependent_position_writes_blocked,
+        fresh_positions_from_confirmed_snapshot,
+        reconcile_after_worker_fills,
+    )
+
+    applied_exec_ids = collect_newly_applied_execution_ids(results)
+    ws_position_hint = None
+    for row in reversed(results):
+        if row.get("positionIdx") is not None and row.get("symbol"):
+            leg = "long" if int(row.get("positionIdx") or 0) == 1 else "short"
+            from .hlm_position_authority_integration_v1 import ws_position_leg_hint
+
+            ws_position_hint = ws_position_leg_hint(
+                leg=leg,
+                qty=None,
+                explicit_zero=False,
+                source="worker_ws_position_event",
+            )
+            break
+    post_fill_reconcile = reconcile_after_worker_fills(
+        symbol=sym,
+        live_setup_id=live_setup_id,
+        session_doc=sess_doc,
+        ledger=st.accounting,
+        applied_execution_ids=applied_exec_ids,
+        executor=executor,
+        ws_position_hint=ws_position_hint,
+    )
+    if applied_exec_ids:
+        try:
+            persist_real_session_patch(sym, live_setup_id, sess_doc)
+        except HlmSessionRevisionStaleError:
+            pass
+    accounting = accounting_for_order_functions(sess_doc, st.accounting)
+    position_snapshot = engine._position_snapshot(st)  # type: ignore[attr-defined]
+    be = compute_combined_be(accounting, position_snapshot, calculated_at="real") if accounting else None
     close_25 = False
     close_rest_fill = False
     if st.fills:
@@ -265,7 +302,15 @@ def process_real_worker_tick(
             )
         )
         _short_hint = worker_position_short_qty
-        if _long_hint is not None and _long_hint > 0:
+        confirmed_fresh = fresh_positions_from_confirmed_snapshot(sess_doc)
+        if confirmed_fresh:
+            _cf = confirmed_fresh
+
+            def _fresh_from_confirmed(**kwargs: Any) -> dict[str, Any]:
+                return dict(_cf)
+
+            fresh_positions_fn = _fresh_from_confirmed
+        elif _long_hint is not None and _long_hint > 0:
             _src = "promoted_long_qty_probe" if confirmed_long_qty and confirmed_long_qty > 0 else "worker_position_probe"
 
             def _fresh_positions_from_hint(**kwargs: Any) -> dict[str, str]:
@@ -438,7 +483,7 @@ def process_real_worker_tick(
     if accounting and not observe_only and not hedge_dispatch_only:
         from .hlm_hedge_execution_scope_v1 import hedge_worker_legacy_dependent_writes_allowed as _legacy_ok
 
-        if _legacy_ok():
+        if _legacy_ok() and not dependent_position_writes_blocked(sess_doc):
             legs = _exit_legs_from_session(sym, live_setup_id)
             exit_sync = sync_dynamic_exits_to_real_exchange(
                 symbol=sym,
@@ -519,6 +564,9 @@ def process_real_worker_tick(
         "position_authority": ws_position_authority,
         "accounting": accounting.to_dict() if accounting else None,
         "combined_be": be.to_dict() if be else None,
+        "post_fill_reconcile": post_fill_reconcile,
+        "confirmed_position_snapshot": sess_doc.get("confirmed_position_snapshot"),
+        "position_reconciliation_blocked": dependent_position_writes_blocked(sess_doc),
         "hedge_close_25_fill_confirmed": close_25,
         "dynamic_exit_sync": exit_sync,
         "deferred_submit": deferred,

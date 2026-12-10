@@ -1,0 +1,425 @@
+"""Central REST position reconciliation after applied WS executions (Phase 1 BE prep)."""
+
+from __future__ import annotations
+
+import hashlib
+import time
+from decimal import Decimal
+from typing import Any
+
+from .hlm_position_authority_integration_v1 import (
+    accounting_hint_from_values,
+    update_position_authority_from_reconcile,
+)
+from .hlm_reconcile_positions_normalize_v1 import normalize_reconcile_positions_bundle
+from .hlm_setup_ledger_v1 import HlmAccountingState
+
+SCHEMA_VERSION = "hlm_confirmed_position_snapshot_v1"
+STATUS_CONFIRMED = "confirmed"
+STATUS_PENDING = "pending_rest"
+STATUS_STALE = "stale"
+STATUS_MISMATCH = "mismatch_blocked"
+
+_DEFAULT_MAX_ATTEMPTS = 3
+
+
+def _trace(event_type: str, payload: dict[str, Any], *, symbol: str | None = None) -> None:
+    try:
+        from .hlm_execution_trace_v1 import trace_emit
+
+        trace_emit(stage="worker", event_type=event_type, payload=payload, symbol=symbol)
+    except Exception:
+        pass
+
+
+def _dec(val: Any) -> Decimal:
+    if val is None:
+        return Decimal("0")
+    try:
+        return Decimal(str(val))
+    except Exception:
+        return Decimal("0")
+
+
+def collect_newly_applied_execution_ids(worker_results: list[dict[str, Any]] | None) -> list[str]:
+    out: list[str] = []
+    for row in worker_results or []:
+        if str(row.get("applied") or "") != "applied":
+            continue
+        eid = str(row.get("exec_id") or "").strip()
+        if eid and eid not in out:
+            out.append(eid)
+    return out
+
+
+def _position_revision(
+    *,
+    long_qty: Decimal,
+    long_avg: Decimal | None,
+    short_qty: Decimal,
+    short_avg: Decimal | None,
+    ledger_revision: str,
+) -> str:
+    h = hashlib.sha256()
+    h.update(ledger_revision.encode())
+    h.update(format(long_qty, "f").encode())
+    h.update(format(short_qty, "f").encode())
+    h.update((format(long_avg, "f") if long_avg is not None else "").encode())
+    h.update((format(short_avg, "f") if short_avg is not None else "").encode())
+    return h.hexdigest()[:20]
+
+
+def _avg_from_norm(norm: dict[str, Any], leg: str) -> Decimal | None:
+    key = "long_avg" if leg == "long" else "short_avg"
+    raw = norm.get(key) or norm.get(f"{leg}_avg_price")
+    if raw is None:
+        return None
+    try:
+        d = Decimal(str(raw))
+        return d if d > 0 else None
+    except Exception:
+        return None
+
+
+def _invalidate_snapshot(
+    session_doc: dict[str, Any],
+    *,
+    applied_execution_ids: list[str],
+    ledger_revision: str,
+) -> None:
+    prev = dict(session_doc.get("confirmed_position_snapshot") or {})
+    pending = list(prev.get("pending_execution_ids") or [])
+    for eid in applied_execution_ids:
+        if eid not in pending:
+            pending.append(eid)
+    session_doc["confirmed_position_snapshot"] = {
+        **prev,
+        "schema": SCHEMA_VERSION,
+        "status": STATUS_PENDING,
+        "pending_execution_ids": pending[-50:],
+        "ledger_revision_at_pending": ledger_revision,
+        "invalidated_at": time.time(),
+        "reconciliation_blockers": list(prev.get("reconciliation_blockers") or []),
+    }
+    _trace(
+        "post_fill_snapshot_invalidated",
+        {"execution_ids": applied_execution_ids, "ledger_revision": ledger_revision},
+        symbol=str(session_doc.get("symbol") or ""),
+    )
+
+
+def dependent_position_writes_blocked(session_doc: dict[str, Any] | None) -> bool:
+    snap = (session_doc or {}).get("confirmed_position_snapshot")
+    if not isinstance(snap, dict):
+        return False
+    st = str(snap.get("status") or "")
+    if st == STATUS_CONFIRMED:
+        return bool(snap.get("reconciliation_blockers"))
+    if st in (STATUS_PENDING, STATUS_STALE, STATUS_MISMATCH):
+        return True
+    return False
+
+
+def confirmed_snapshot(session_doc: dict[str, Any] | None) -> dict[str, Any] | None:
+    snap = (session_doc or {}).get("confirmed_position_snapshot")
+    if not isinstance(snap, dict):
+        return None
+    if str(snap.get("status") or "") != STATUS_CONFIRMED:
+        return None
+    return snap
+
+
+def accounting_for_order_functions(
+    session_doc: dict[str, Any] | None,
+    ledger: HlmAccountingState | None,
+) -> HlmAccountingState | None:
+    """Merge confirmed REST sizes/avgs with ledger PnL/fees (never overwrite realized/fees from REST)."""
+    if ledger is None:
+        return None
+    snap = confirmed_snapshot(session_doc)
+    if snap is None:
+        return ledger
+    long_q = _dec(snap.get("long_qty"))
+    short_q = _dec(snap.get("short_qty"))
+    long_avg = snap.get("long_avg")
+    short_avg = snap.get("short_avg")
+    return HlmAccountingState(
+        hedge_setup_id=ledger.hedge_setup_id,
+        symbol=ledger.symbol,
+        original_main_position_qty=ledger.original_main_position_qty,
+        long_qty=long_q,
+        long_avg=Decimal(str(long_avg)) if long_avg is not None else ledger.long_avg,
+        short_qty=short_q,
+        short_avg=Decimal(str(short_avg)) if short_avg is not None else ledger.short_avg,
+        realized_gross_pnl=ledger.realized_gross_pnl,
+        fees_paid=ledger.fees_paid,
+        funding_net=ledger.funding_net,
+        fill_count=ledger.fill_count,
+        ledger_revision=ledger.ledger_revision,
+        data_source="CONFIRMED_POSITION_SNAPSHOT",
+        accounting_status="ok" if ledger.accounting_status == "ok" else ledger.accounting_status,
+    )
+
+
+def fresh_positions_from_confirmed_snapshot(session_doc: dict[str, Any]) -> dict[str, Any] | None:
+    snap = confirmed_snapshot(session_doc)
+    if not snap:
+        return None
+    out: dict[str, Any] = {
+        "long_qty": snap.get("long_qty"),
+        "short_qty": snap.get("short_qty"),
+        "source": "confirmed_position_snapshot",
+    }
+    if snap.get("long_avg") is not None:
+        out["long_avg"] = snap.get("long_avg")
+    if snap.get("short_avg") is not None:
+        out["short_avg"] = snap.get("short_avg")
+    return out
+
+
+def _publish_confirmed(
+    *,
+    session_doc: dict[str, Any],
+    ledger: HlmAccountingState,
+    norm: dict[str, Any],
+    authority_bundle: dict[str, Any],
+    applied_batch: list[str],
+    rest_meta: dict[str, Any],
+    trade_generation: Any,
+    live_setup_id: str,
+) -> dict[str, Any]:
+    long_q = _dec(norm.get("long_qty"))
+    short_q = _dec(norm.get("short_qty"))
+    long_avg = None
+    short_avg = None
+    if authority_bundle.get("long_avg_price") is not None:
+        long_avg = _dec(authority_bundle.get("long_avg_price"))
+    if authority_bundle.get("short_avg_price") is not None:
+        short_avg = _dec(authority_bundle.get("short_avg_price"))
+    if long_avg is None or long_avg <= 0:
+        long_avg = ledger.long_avg
+    if short_avg is None or short_avg <= 0:
+        short_avg = ledger.short_avg
+    pos_rev = _position_revision(
+        long_qty=long_q,
+        long_avg=long_avg,
+        short_qty=short_q,
+        short_avg=short_avg,
+        ledger_revision=ledger.ledger_revision,
+    )
+    snap = {
+        "schema": SCHEMA_VERSION,
+        "status": STATUS_CONFIRMED,
+        "symbol": ledger.symbol,
+        "live_setup_id": live_setup_id,
+        "trade_generation": trade_generation,
+        "long_qty": format(long_q, "f"),
+        "short_qty": format(short_q, "f"),
+        "long_avg": format(long_avg, "f") if long_avg is not None else None,
+        "short_avg": format(short_avg, "f") if short_avg is not None else None,
+        "realized_gross_pnl": format(ledger.realized_gross_pnl, "f"),
+        "fees_paid": format(ledger.fees_paid, "f"),
+        "funding_net": format(ledger.funding_net, "f"),
+        "ledger_revision": ledger.ledger_revision,
+        "position_revision": pos_rev,
+        "last_applied_execution_ids": applied_batch[-50:],
+        "pending_execution_ids": [],
+        "reconciliation_blockers": [],
+        "rest_freshness": rest_meta,
+        "position_authority": authority_bundle,
+        "confirmed_at": time.time(),
+    }
+    session_doc["confirmed_position_snapshot"] = snap
+    session_doc["position_authority"] = authority_bundle
+    _trace(
+        "post_fill_snapshot_confirmed",
+        {
+            "position_revision": pos_rev,
+            "long_qty": snap["long_qty"],
+            "short_qty": snap["short_qty"],
+            "execution_ids": applied_batch,
+        },
+        symbol=ledger.symbol,
+    )
+    return snap
+
+
+def reconcile_after_worker_fills(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    session_doc: dict[str, Any],
+    ledger: HlmAccountingState | None,
+    applied_execution_ids: list[str],
+    executor: Any | None,
+    ws_position_hint: dict[str, Any] | None = None,
+    max_attempts: int = _DEFAULT_MAX_ATTEMPTS,
+) -> dict[str, Any]:
+    """
+    Mandatory REST reconcile after newly applied fills. Persists confirmed_position_snapshot on session_doc.
+    """
+    out: dict[str, Any] = {"ok": True, "skipped": True, "actual_exchange_writes": 0}
+    if ledger is None:
+        out["reason"] = "no_ledger"
+        return out
+    sym = symbol.upper()
+    if not applied_execution_ids:
+        snap = session_doc.get("confirmed_position_snapshot")
+        if (
+            isinstance(snap, dict)
+            and snap.get("status") == STATUS_CONFIRMED
+            and snap.get("ledger_revision") == ledger.ledger_revision
+        ):
+            out["skipped"] = True
+            out["reason"] = "snapshot_current"
+            out["confirmed_position_snapshot"] = snap
+        return out
+
+    _invalidate_snapshot(
+        session_doc,
+        applied_execution_ids=applied_execution_ids,
+        ledger_revision=ledger.ledger_revision,
+    )
+    if executor is None or not hasattr(executor, "reconcile_positions"):
+        blockers = ["position_reconcile_no_executor"]
+        session_doc["confirmed_position_snapshot"]["status"] = STATUS_STALE
+        session_doc["confirmed_position_snapshot"]["reconciliation_blockers"] = blockers
+        session_doc["opening_writes_blocked"] = True
+        out.update({"ok": False, "blocked": True, "blockers": blockers})
+        return out
+
+    trade_generation = session_doc.get("trade_generation")
+    accounting_hint = accounting_hint_from_values(long_qty=ledger.long_qty, short_qty=ledger.short_qty)
+    batch = list(applied_execution_ids)
+    attempts = 0
+    last_reason = None
+
+    while attempts < max_attempts:
+        attempts += 1
+        _trace(
+            "post_fill_rest_reconcile_started",
+            {"attempt": attempts, "execution_ids": batch, "ledger_revision": ledger.ledger_revision},
+            symbol=sym,
+        )
+        try:
+            raw = executor.reconcile_positions(symbol=sym)
+        except Exception as exc:
+            last_reason = f"reconcile_exception:{exc.__class__.__name__}"
+            _trace("post_fill_rest_reconcile_failed", {"attempt": attempts, "reason": last_reason}, symbol=sym)
+            continue
+
+        norm, authority_bundle = update_position_authority_from_reconcile(
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            trade_generation=trade_generation,
+            reconcile=raw if isinstance(raw, dict) else {"ok": True, "positions": raw},
+            accounting=accounting_hint,
+            ws_position_hint=ws_position_hint,
+        )
+        read_meta = (raw or {}).get("positions_read") if isinstance(raw, dict) else {}
+        rest_meta = {
+            "attempt": attempts,
+            "transport_ok": bool((raw or {}).get("ok")),
+            "observation_timestamp": (read_meta or {}).get("observation_timestamp"),
+            "received_timestamp": (read_meta or {}).get("received_timestamp"),
+            "freshness": authority_bundle.get("freshness"),
+        }
+
+        if not norm.get("ok"):
+            last_reason = str(norm.get("reason") or "normalize_failed")
+            _trace(
+                "post_fill_rest_reconcile_failed",
+                {"attempt": attempts, "reason": last_reason, "norm": norm},
+                symbol=sym,
+            )
+            continue
+
+        conflicts = list(authority_bundle.get("conflicts") or [])
+        rest_long = _dec(norm.get("long_qty"))
+        rest_short = _dec(norm.get("short_qty"))
+        ledger_long = ledger.long_qty
+        ledger_short = ledger.short_qty
+
+        mismatch = rest_long != ledger_long or rest_short != ledger_short
+        acct_conflict = any(
+            c in conflicts for c in ("accounting_long_mismatch", "accounting_short_mismatch")
+        )
+
+        _trace(
+            "post_fill_rest_reconcile_result",
+            {
+                "attempt": attempts,
+                "rest_long": format(rest_long, "f"),
+                "rest_short": format(rest_short, "f"),
+                "ledger_long": format(ledger_long, "f"),
+                "ledger_short": format(ledger_short, "f"),
+                "conflicts": conflicts,
+                "qty_mismatch": mismatch,
+            },
+            symbol=sym,
+        )
+
+        if mismatch or acct_conflict:
+            last_reason = "rest_ledger_qty_mismatch" if mismatch else "authority_accounting_conflict"
+            if attempts < max_attempts:
+                _trace(
+                    "post_fill_rest_reconcile_retry",
+                    {"attempt": attempts, "reason": last_reason},
+                    symbol=sym,
+                )
+                continue
+            blockers = [last_reason]
+            session_doc["confirmed_position_snapshot"] = {
+                **(session_doc.get("confirmed_position_snapshot") or {}),
+                "schema": SCHEMA_VERSION,
+                "status": STATUS_MISMATCH if mismatch else STATUS_STALE,
+                "reconciliation_blockers": blockers,
+                "rest_freshness": rest_meta,
+                "position_authority": authority_bundle,
+                "pending_execution_ids": batch,
+            }
+            session_doc["opening_writes_blocked"] = True
+            out.update(
+                {
+                    "ok": False,
+                    "blocked": True,
+                    "attempts": attempts,
+                    "reason": last_reason,
+                    "blockers": blockers,
+                }
+            )
+            return out
+
+        snap = _publish_confirmed(
+            session_doc=session_doc,
+            ledger=ledger,
+            norm=norm,
+            authority_bundle=authority_bundle,
+            applied_batch=batch,
+            rest_meta=rest_meta,
+            trade_generation=trade_generation,
+            live_setup_id=live_setup_id,
+        )
+        session_doc.pop("opening_writes_blocked", None)
+        out.update(
+            {
+                "skipped": False,
+                "ok": True,
+                "confirmed": True,
+                "attempts": attempts,
+                "confirmed_position_snapshot": snap,
+            }
+        )
+        return out
+
+    blockers = [last_reason or "reconcile_exhausted"]
+    session_doc["confirmed_position_snapshot"] = {
+        **(session_doc.get("confirmed_position_snapshot") or {}),
+        "schema": SCHEMA_VERSION,
+        "status": STATUS_STALE,
+        "reconciliation_blockers": blockers,
+        "pending_execution_ids": batch,
+    }
+    session_doc["opening_writes_blocked"] = True
+    out.update({"ok": False, "blocked": True, "attempts": attempts, "blockers": blockers})
+    return out

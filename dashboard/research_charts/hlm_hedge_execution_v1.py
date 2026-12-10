@@ -225,6 +225,19 @@ def process_p1hfg_tick(
     writes = 0
     gate = hedge_execution_status()
     lifecycle = merge_lifecycle(session_doc)
+    from .hlm_central_post_fill_reconcile_v1 import (
+        accounting_for_order_functions,
+        dependent_position_writes_blocked,
+    )
+    from .hlm_setup_ledger_v1 import HlmAccountingState
+
+    if isinstance(accounting, HlmAccountingState):
+        accounting = accounting_for_order_functions(session_doc, accounting)
+    position_reconcile_blocked = dependent_position_writes_blocked(session_doc)
+    if position_reconcile_blocked:
+        lifecycle["opening_writes_blocked"] = True
+        lifecycle.setdefault("blockers", []).append("POSITION_RECONCILE_PENDING")
+        persist_lifecycle(session_doc, lifecycle)
     out: dict[str, Any] = {
         "ok": True,
         "skipped": True,
@@ -588,6 +601,8 @@ def process_p1hfg_tick(
             out["reason"] = OPEN_ORDERS_SNAPSHOT_UNAVAILABLE
         elif session_doc.get("entry_cancelled"):
             out["reason"] = "entry_cancelled"
+        elif position_reconcile_blocked:
+            out["reason"] = "position_reconciliation_pending"
         else:
             qty_plan = net_initial_hedge_open_qty(
                 long_qty=long_qty,
@@ -776,7 +791,8 @@ def process_p1hfg_tick(
             pass
 
     if (
-        not lifecycle.get("first_tp_done")
+        not position_reconcile_blocked
+        and not lifecycle.get("first_tp_done")
         and cum_hedge > 0
         and close_line
         and str(lifecycle.get("tp_state") or "") not in (TP_ACTIVE, TP_SUBMITTING, TP_FILLED)
@@ -917,33 +933,36 @@ def process_p1hfg_tick(
         persist_lifecycle(session_doc, lifecycle)
 
     close_rest_out = None
+    if position_reconcile_blocked:
+        close_rest_out = {"ok": True, "skipped": True, "reason": "position_reconciliation_pending"}
     try:
         from types import SimpleNamespace
 
         from .hlm_live_close_rest_execution_v1 import process_automatic_close_rest_v1
 
-        cr_accounting = accounting
-        if long_qty > 0:
-            cr_accounting = SimpleNamespace(
-                long_qty=long_qty,
-                short_qty=short_qty if short_qty > 0 else accounting_short,
-                short_avg=getattr(accounting, "short_avg", None) if accounting else None,
+        if not position_reconcile_blocked:
+            cr_accounting = accounting
+            if long_qty > 0:
+                cr_accounting = SimpleNamespace(
+                    long_qty=long_qty,
+                    short_qty=short_qty if short_qty > 0 else accounting_short,
+                    short_avg=getattr(accounting, "short_avg", None) if accounting else None,
+                )
+            close_rest_out = process_automatic_close_rest_v1(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                session_doc=session_doc,
+                accounting=cr_accounting,
+                executor=executor,
+                submit_close_rest_fn=submit_close_rest_fn,
+                partial_tp_fill_confirmed=partial_tp_fill_confirmed,
+                last_price=snap.last_price if snap else None,
+                mark_price=snap.mark_price if snap else None,
+                preview=preview,
             )
-        close_rest_out = process_automatic_close_rest_v1(
-            symbol=sym,
-            live_setup_id=live_setup_id,
-            session_doc=session_doc,
-            accounting=cr_accounting,
-            executor=executor,
-            submit_close_rest_fn=submit_close_rest_fn,
-            partial_tp_fill_confirmed=partial_tp_fill_confirmed,
-            last_price=snap.last_price if snap else None,
-            mark_price=snap.mark_price if snap else None,
-            preview=preview,
-        )
-        if close_rest_out and not close_rest_out.get("skipped"):
-            writes += int(close_rest_out.get("actual_exchange_writes") or 0)
-            lifecycle = merge_lifecycle(session_doc)
+            if close_rest_out and not close_rest_out.get("skipped"):
+                writes += int(close_rest_out.get("actual_exchange_writes") or 0)
+                lifecycle = merge_lifecycle(session_doc)
     except Exception:
         close_rest_out = {"ok": False, "error": "close_rest_tick_failed"}
 
@@ -1046,6 +1065,7 @@ def process_p1hfg_tick(
             "close_rest": close_rest_out,
             "exit_order_coordination": exit_coord_out,
             "rehedge_coordination": rehedge_coord_out,
+            "position_reconciliation_blocked": position_reconcile_blocked,
             "lifecycle": lifecycle_panel_snapshot(lifecycle, gate=gate),
             "timing": timing.to_dict(),
         }
