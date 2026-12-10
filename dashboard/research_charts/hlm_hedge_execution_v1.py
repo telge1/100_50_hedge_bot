@@ -910,6 +910,12 @@ def process_p1hfg_tick(
         lifecycle = merge_lifecycle(session_doc)
         if lifecycle.get("first_tp_done") or lifecycle.get("tp_ack"):
             lifecycle["tp_state"] = TP_FILLED
+        try:
+            from .hlm_live_partial_tp_reuse_v1 import archive_filled_partial_tp_for_reuse
+
+            archive_filled_partial_tp_for_reuse(session_doc=session_doc, lifecycle=lifecycle)
+        except Exception:
+            pass
         persist_lifecycle(session_doc, lifecycle)
         try:
             from .hlm_central_state_snapshot_v1 import apply_central_state_snapshot_dual_write

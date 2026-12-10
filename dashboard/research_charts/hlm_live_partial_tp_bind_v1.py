@@ -55,6 +55,12 @@ def _apply_partial_tp_bind(
     lc["tp_order_id"] = oid
     if resolved.get("order_link_id"):
         lc["tp_order_link_id"] = resolved["order_link_id"]
+    from .hlm_hedge_lifecycle_v1 import TP_ACTIVE
+
+    lc["tp_state"] = TP_ACTIVE
+    lc["tp_ack"] = True
+    if not lc.get("first_tp_done"):
+        lc["first_tp_done"] = True
     lc.pop("partial_tp_order_unresolved", None)
     blockers = [str(x) for x in (lc.get("blockers") or []) if str(x) != "partial_tp_order_not_found"]
     lc["blockers"] = blockers

@@ -164,6 +164,8 @@ def partial_tp_order_bound(
     preview: dict[str, Any] | None = None,
 ) -> bool:
     lifecycle = merge_lifecycle(session_doc)
+    if str(lifecycle.get("tp_state") or "") == TP_FILLED:
+        return False
     if lifecycle.get("tp_order_id") or lifecycle.get("tp_order_link_id"):
         return True
     omap = session_doc.get("order_map") if isinstance(session_doc.get("order_map"), dict) else {}

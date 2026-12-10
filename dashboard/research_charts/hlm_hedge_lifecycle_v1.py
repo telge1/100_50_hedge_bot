@@ -199,6 +199,7 @@ def merge_lifecycle(session_doc: dict[str, Any] | None) -> dict[str, Any]:
                     "rehedge_manual_trigger",
                     "rehedge_qty_amend_state",
                     "rehedge_cycle_gen",
+                    "last_filled_tp_order_id",
                 )
             }
         )

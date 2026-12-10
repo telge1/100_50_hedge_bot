@@ -188,6 +188,8 @@ def test_s7_close_rest_only_after_partial_tp_fill(env):
     )
     assert out["main_state"] == S7_PARTIAL_TP_COMPLETE
     assert out["primary_next_action"] == ACTION_HEDGE_CLOSE_REST
+    allowed = {a["action"] for a in out.get("allowed_actions") or []}
+    assert ACTION_HEDGE_CLOSE_25 in allowed
 
 
 def test_s9_cancel_policy(env):

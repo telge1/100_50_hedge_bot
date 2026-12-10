@@ -31,6 +31,7 @@ from .hlm_central_state_snapshot_v1 import (
     _unresolved_pending_intent,
 )
 from .hlm_hedge_cancel_authorization_v1 import position_authority_usable_for_cancel
+from .hlm_live_partial_tp_reuse_v1 import partial_tp_in_flight, partial_tp_manual_reuse_eligible
 from .hlm_hedge_lifecycle_v1 import (
     CLOSE_REST_ACTIVE,
     CLOSE_REST_FILLED,
@@ -319,6 +320,12 @@ def evaluate_trade_coordinator(
             primary_reason = "close_rest_after_confirmed_partial_tp"
         else:
             deny(ACTION_HEDGE_CLOSE_REST, "partial_tp_fill_not_confirmed")
+        if partial_tp_in_flight(lifecycle):
+            deny(ACTION_HEDGE_CLOSE_25, "partial_tp_already_in_flight")
+        elif partial_tp_manual_reuse_eligible(
+            session_doc=session_doc, lifecycle=lifecycle, short_qty=short_q
+        ) and book_ok:
+            allow(ACTION_HEDGE_CLOSE_25, "manual_partial_tp_reuse_after_fill")
     elif main_state == S8_HEDGE_CYCLE_ACTIVE:
         cr = str(lifecycle.get("close_rest_state") or "")
         rh = str(lifecycle.get("rehedge_state") or "")
@@ -358,6 +365,12 @@ def evaluate_trade_coordinator(
                 if primary == ACTION_WAIT:
                     primary = ACTION_RE_HEDGE_50
                     primary_reason = "rehedge_placement"
+        if partial_tp_in_flight(lifecycle):
+            deny(ACTION_HEDGE_CLOSE_25, "partial_tp_already_in_flight")
+        elif partial_tp_manual_reuse_eligible(
+            session_doc=session_doc, lifecycle=lifecycle, short_qty=short_q
+        ) and book_ok:
+            allow(ACTION_HEDGE_CLOSE_25, "manual_partial_tp_reuse_after_fill")
         if primary == ACTION_WAIT:
             primary_reason = primary_reason if primary_reason != "no_action_required" else "hedge_cycle_wait"
 

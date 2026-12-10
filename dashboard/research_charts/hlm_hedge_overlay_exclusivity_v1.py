@@ -153,6 +153,8 @@ def real_partial_tp_binding(
     if not session or not session.get("real_session_active"):
         return None
     ref, mapped = _order_map_row_for_action(session, preview, "hedge_close_25")
+    if mapped and not str(mapped.get("order_id") or "").strip():
+        mapped = None
     if not mapped:
         lc = dict(session.get("hedge_lifecycle_p1hfg") or {})
         oid = str(lc.get("tp_order_id") or "").strip()

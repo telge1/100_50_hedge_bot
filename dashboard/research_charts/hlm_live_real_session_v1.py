@@ -1080,6 +1080,27 @@ class HlmLiveRealSession:
                         "safety": "hedge_open_forbidden_without_long",
                         "actual_exchange_writes": 0,
                     }
+            if action == "hedge_close_25":
+                from .hlm_trade_coordinator_v1 import ACTION_HEDGE_CLOSE_25, require_coordinator_write_authorization
+
+                tp_gate = require_coordinator_write_authorization(
+                    action=ACTION_HEDGE_CLOSE_25,
+                    session_doc=doc,
+                    symbol=self.symbol,
+                    live_setup_id=self.live_setup_id,
+                    accounting_long=snap.long_qty,
+                    accounting_short=snap.short_qty,
+                    open_orders=[],
+                    open_orders_snapshot_ok=True,
+                    preview=self.preview,
+                    source_path="manual_partial_tp_line_submit",
+                )
+                if tp_gate.get("blocked"):
+                    return {
+                        **tp_gate,
+                        "ok": False,
+                        "actual_exchange_writes": 0,
+                    }
             from .hlm_live_real_fallback_v1 import real_submit_prepared_with_fallback
 
             snap = exchange_snapshot_for_preview(self.preview, self._rebuild_body(body_in))

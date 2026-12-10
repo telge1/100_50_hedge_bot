@@ -109,6 +109,29 @@ def resolve_action_qty(
     if hedge_action == "hedge_close_25":
         need = partial_close_25_qty(q0, step=step)
         half = initial_hedge_qty(q0, step=step)
+        reuse_after_fill = bool(snap.hedge_close_25_fill_confirmed)
+        if reuse_after_fill:
+            if short <= 0:
+                return QtyResolution(False, Decimal("0"), "close_25", error="no_remaining_short")
+            if trigger_direction != DIRECTION_DOWN:
+                return QtyResolution(
+                    False,
+                    Decimal("0"),
+                    "close_25",
+                    error="partial_tp_reuse_requires_down_trigger",
+                )
+            capped = need if need > 0 else short
+            qty = round_qty(min(capped, short), step=step)
+            if qty <= 0:
+                return QtyResolution(False, Decimal("0"), "close_25", error="below_qty_step")
+            if qty > short:
+                return QtyResolution(False, qty, "close_25", error="insufficient_short")
+            return QtyResolution(
+                True,
+                qty,
+                "min(0.25*q0,remaining_short)",
+                blockers=["F0F"],
+            )
         if short < half:
             return QtyResolution(False, need, "close_25", error="close_25_requires_full_50_hedge")
         if short < need:
