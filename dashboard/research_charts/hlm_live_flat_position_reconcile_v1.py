@@ -249,6 +249,9 @@ def _apply_flat_session_release(
     omap = dict(session.get("order_map") or {})
     omap.pop(LIVE_ENTRY_REF, None)
     session["order_map"] = omap
+    from .hlm_live_entry_fill_authority_v1 import clear_obsolete_real_entry_fill_fields
+
+    clear_obsolete_real_entry_fill_fields(session)
     session["real_session_active"] = False
     session["pending_entry_session_active"] = False
     session["entry_cancelled"] = False

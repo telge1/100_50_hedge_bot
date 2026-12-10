@@ -478,14 +478,18 @@ def reconcile_owned_session(
                         worker_position_long_qty=worker_long_hint,
                     )
                 except Exception as exc:
+                    import traceback
+
                     from .hlm_worker_execution_fault_v1 import record_worker_execution_fault
 
+                    tb = traceback.format_exc()
                     record_worker_execution_fault(
                         symbol=sym,
                         live_setup_id=live_setup_id,
                         stage="autonomous_worker_tick",
                         error_type=type(exc).__name__,
                         message=str(exc),
+                        extra={"traceback": tb[:2000]},
                     )
                     append_audit_event(
                         symbol=sym,
@@ -495,6 +499,7 @@ def reconcile_owned_session(
                             "stage": "autonomous_worker_tick",
                             "error_type": type(exc).__name__,
                             "message": str(exc)[:500],
+                            "traceback": tb[:2000],
                         },
                     )
                     tick = {

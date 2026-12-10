@@ -550,22 +550,38 @@ def process_real_worker_tick(
                     preview=preview_doc,
                 )
             elif prep.get("ok"):
-                exit_sync = sync_dynamic_exits_to_real_exchange(
-                    symbol=sym,
-                    setup_id=base,
-                    accounting=prep["accounting"],
-                    position_snapshot=engine._position_snapshot(st),  # type: ignore[attr-defined]
-                    existing_legs=legs,
-                    live_setup_id=live_setup_id,
-                    executor=executor,
-                    exit_levels=prep.get("exit_levels"),
-                    sync_plan=prep.get("sync_plan"),
-                    composite_exit_revision=prep.get("composite_exit_revision"),
-                    session_doc=sess_doc,
-                    open_orders=open_rows_for_be,
-                    open_orders_snapshot_ok=bool(open_snapshot.ok) if open_snapshot is not None else True,
-                    preview=preview_doc,
-                )
+                try:
+                    exit_sync = sync_dynamic_exits_to_real_exchange(
+                        symbol=sym,
+                        setup_id=base,
+                        accounting=prep["accounting"],
+                        position_snapshot=engine._position_snapshot(st),  # type: ignore[attr-defined]
+                        existing_legs=legs,
+                        live_setup_id=live_setup_id,
+                        executor=executor,
+                        exit_levels=prep.get("exit_levels"),
+                        sync_plan=prep.get("sync_plan"),
+                        composite_exit_revision=prep.get("composite_exit_revision"),
+                        session_doc=sess_doc,
+                        open_orders=open_rows_for_be,
+                        open_orders_snapshot_ok=bool(open_snapshot.ok) if open_snapshot is not None else True,
+                        preview=preview_doc,
+                    )
+                except Exception as exc:
+                    gate = (be_auth.get("gate") or {}) if isinstance(be_auth, dict) else {}
+                    from .hlm_live_real_dynamic_be_authorization_v1 import (
+                        recover_dynamic_be_exit_coordinator_intent_on_fault,
+                    )
+
+                    recover_dynamic_be_exit_coordinator_intent_on_fault(
+                        session_doc=sess_doc,
+                        symbol=sym,
+                        live_setup_id=live_setup_id,
+                        action_id=str(gate.get("action_id") or "") or None,
+                        error_type=type(exc).__name__,
+                        message=str(exc),
+                    )
+                    raise
             else:
                 exit_sync = {"ok": False, "reason": (prep.get("sync_plan") or {}).get("reason")}
             writes += int((exit_sync or {}).get("actual_exchange_writes") or 0)
@@ -596,7 +612,7 @@ def process_real_worker_tick(
                     persist_real_session_patch(sym, live_setup_id, sess_doc)
                 except HlmSessionRevisionStaleError:
                     pass
-        elif not be_auth.get("authorized") and accounting.long_qty > 0:
+        elif not be_auth.get("authorized") and accounting is not None and Decimal(str(accounting.long_qty or 0)) > 0:
             exit_sync = {
                 "ok": False,
                 "blocked": True,

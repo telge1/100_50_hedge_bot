@@ -140,71 +140,97 @@ def sync_dynamic_exits_to_real_exchange(
             out["legs"]["short_sl"]["cancel"] = {"ok": True, "prepare_only": True}
 
     coordinator_intent_staged = False
+    staged_action_id: str | None = None
     last_submit: dict[str, Any] | None = None
-    for leg, prep in legs_plan.items():
-        if not isinstance(prep, dict) or not _prep_ok(prep):
-            continue
-        if leg == "short_sl" and (accounting.short_qty <= 0 or phase_initial):
-            continue
-        if leg == "long_tp" and accounting.long_qty <= 0:
-            continue
-        want = _leg_target_price(sync, leg, levels)
-        prev = (existing_legs or {}).get(leg) or {}
-        if want and str(prev.get("confirmed_price") or "") == str(want) and not manual_drag_leg:
-            out["legs"][leg] = {"unchanged": True, "confirmed_price": want}
-            continue
-        out["legs"][leg] = {"prepare": prep}
-        if real_execution_armed():
-            if (
-                session_doc is not None
-                and auth_meta
-                and auth_meta.get("enforcement") == "on"
-                and not coordinator_intent_staged
-            ):
-                from .hlm_live_real_dynamic_be_authorization_v1 import dynamic_be_exit_worker_writes_authorized
+    submit_fault: BaseException | None = None
+    try:
+        for leg, prep in legs_plan.items():
+            if not isinstance(prep, dict) or not _prep_ok(prep):
+                continue
+            if leg == "short_sl" and (accounting.short_qty <= 0 or phase_initial):
+                continue
+            if leg == "long_tp" and accounting.long_qty <= 0:
+                continue
+            want = _leg_target_price(sync, leg, levels)
+            prev = (existing_legs or {}).get(leg) or {}
+            if want and str(prev.get("confirmed_price") or "") == str(want) and not manual_drag_leg:
+                out["legs"][leg] = {"unchanged": True, "confirmed_price": want}
+                continue
+            out["legs"][leg] = {"prepare": prep}
+            if real_execution_armed():
+                if (
+                    session_doc is not None
+                    and auth_meta
+                    and auth_meta.get("enforcement") == "on"
+                    and not coordinator_intent_staged
+                ):
+                    from .hlm_live_real_dynamic_be_authorization_v1 import dynamic_be_exit_worker_writes_authorized
 
-                auth_meta = dynamic_be_exit_worker_writes_authorized(
+                    auth_meta = dynamic_be_exit_worker_writes_authorized(
+                        session_doc=session_doc,
+                        symbol=symbol,
+                        live_setup_id=live_setup_id,
+                        accounting=accounting,
+                        open_orders=open_orders,
+                        open_orders_snapshot_ok=open_orders_snapshot_ok,
+                        preview=preview,
+                        stage_coordinator_intent=True,
+                    )
+                    coordinator_intent_staged = True
+                    staged_action_id = str(
+                        ((auth_meta.get("gate") or {}).get("action_id") or "")
+                    ) or None
+                sub = ex.submit_trading_stop_prep(prep, symbol=symbol, setup_id=setup_id)
+                out["legs"][leg]["submit"] = sub
+                last_submit = sub
+                out["actual_exchange_writes"] += int(sub.get("actual_exchange_writes") or 0)
+                if sub.get("ok") and want:
+                    out["legs"][leg]["confirmed_price"] = want
+                append_audit_event(
+                    symbol=symbol,
+                    live_setup_id=live_setup_id,
+                    event_type="trading_stop_sync",
+                    payload={
+                        "setup_id": setup_id,
+                        "leg": leg,
+                        "combined_be": be.to_dict() if be else None,
+                        "order_params": prep.get("body") or (prep.get("replace_plan") or {}).get("body"),
+                        "exchange_confirm": sub.get("confirm"),
+                        "actual_exchange_writes": int(sub.get("actual_exchange_writes") or 0),
+                        "exit_levels": levels,
+                    },
+                )
+    except BaseException as exc:
+        submit_fault = exc
+        raise
+    finally:
+        if session_doc is not None and coordinator_intent_staged:
+            from .hlm_live_real_dynamic_be_authorization_v1 import (
+                finalize_dynamic_be_exit_coordinator_intent,
+                recover_dynamic_be_exit_coordinator_intent_on_fault,
+            )
+
+            action_id = staged_action_id or (
+                (auth_meta.get("gate") or {}).get("action_id") if auth_meta else None
+            )
+            if submit_fault is not None:
+                recover_dynamic_be_exit_coordinator_intent_on_fault(
                     session_doc=session_doc,
                     symbol=symbol,
                     live_setup_id=live_setup_id,
-                    accounting=accounting,
-                    open_orders=open_orders,
-                    open_orders_snapshot_ok=open_orders_snapshot_ok,
-                    preview=preview,
-                    stage_coordinator_intent=True,
+                    action_id=str(action_id) if action_id else None,
+                    error_type=type(submit_fault).__name__,
+                    message=str(submit_fault),
                 )
-                coordinator_intent_staged = True
-            sub = ex.submit_trading_stop_prep(prep, symbol=symbol, setup_id=setup_id)
-            out["legs"][leg]["submit"] = sub
-            last_submit = sub
-            out["actual_exchange_writes"] += int(sub.get("actual_exchange_writes") or 0)
-            if sub.get("ok") and want:
-                out["legs"][leg]["confirmed_price"] = want
-            append_audit_event(
-                symbol=symbol,
-                live_setup_id=live_setup_id,
-                event_type="trading_stop_sync",
-                payload={
-                    "setup_id": setup_id,
-                    "leg": leg,
-                    "combined_be": be.to_dict() if be else None,
-                    "order_params": prep.get("body") or (prep.get("replace_plan") or {}).get("body"),
-                    "exchange_confirm": sub.get("confirm"),
-                    "actual_exchange_writes": sub.get("actual_exchange_writes"),
-                    "exit_levels": levels,
-                },
-            )
-    if session_doc is not None and coordinator_intent_staged and last_submit is not None:
-        from .hlm_live_real_dynamic_be_authorization_v1 import finalize_dynamic_be_exit_coordinator_intent
-
-        finalize_dynamic_be_exit_coordinator_intent(
-            session_doc=session_doc,
-            symbol=symbol,
-            live_setup_id=live_setup_id,
-            submit_out=last_submit,
-            action_id=(auth_meta.get("gate") or {}).get("action_id") if auth_meta else None,
-        )
-    if session_doc is not None and composite_exit_revision and out.get("actual_exchange_writes", 0) >= 0:
+            elif last_submit is not None:
+                finalize_dynamic_be_exit_coordinator_intent(
+                    session_doc=session_doc,
+                    symbol=symbol,
+                    live_setup_id=live_setup_id,
+                    submit_out=last_submit,
+                    action_id=str(action_id) if action_id else None,
+                )
+    if session_doc is not None and composite_exit_revision and int(out.get("actual_exchange_writes") or 0) >= 0:
         if not skip_automatic_sync and any(
             (row or {}).get("submit", {}).get("ok") or (row or {}).get("unchanged")
             for row in out["legs"].values()

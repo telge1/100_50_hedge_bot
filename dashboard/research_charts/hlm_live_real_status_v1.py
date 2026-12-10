@@ -57,13 +57,23 @@ def enrich_hlm_status_from_real_session(
         hedge_short = Decimal(str(lc.get("hedge_cum_filled_qty") or "0"))
     except Exception:
         hedge_short = Decimal("0")
+    from .hlm_live_entry_fill_authority_v1 import (
+        authoritative_long_entry_fill_price,
+        authoritative_short_entry_fill_price,
+    )
+
+    long_fill_px = authoritative_long_entry_fill_price(session)
+    short_fill_px = authoritative_short_entry_fill_price(session)
+    if long_fill_px and long_qty > 0:
+        long_avg = long_fill_px
+    snap_short = short_fill_px
     pos = dict(out.get("position") or {})
     pos.update(
         {
             "long_size": format(long_qty, "f") if long_qty > 0 else "0",
             "long_entry_avg": long_avg,
             "short_size": format(hedge_short, "f") if hedge_short > 0 else (pos.get("short_size") or "0"),
-            "short_entry_avg": pos.get("short_entry_avg") or ("0.04922" if hedge_short > 0 else None),
+            "short_entry_avg": snap_short or pos.get("short_entry_avg"),
             "current_hedge_pct": pos.get("current_hedge_pct"),
             "mark_price": pos.get("mark_price"),
         }

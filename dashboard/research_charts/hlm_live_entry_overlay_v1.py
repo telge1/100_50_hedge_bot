@@ -20,14 +20,9 @@ def _coin_label(symbol: str) -> str:
 
 
 def _entry_fill_price_from_session(session: dict[str, Any]) -> str | None:
-    for src in (
-        session.get("confirmed_entry_fill_price"),
-        session.get("entry_fill_price_exchange"),
-        (session.get("order_map") or {}).get(LIVE_ENTRY_REF, {}).get("confirmed_limit_price"),
-    ):
-        if src not in (None, ""):
-            return str(src)
-    return None
+    from .hlm_live_entry_fill_authority_v1 import authoritative_long_entry_fill_price
+
+    return authoritative_long_entry_fill_price(session)
 
 
 def build_real_market_entry_fill_overlay(

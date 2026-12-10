@@ -976,6 +976,9 @@ def persist_confirmed_ws_entry_fill(
         "symbol": sym,
         "live_setup_id": live_setup_id,
     }
+    from .hlm_live_entry_fill_authority_v1 import clear_obsolete_real_entry_fill_fields
+
+    clear_obsolete_real_entry_fill_fields(doc)
     doc["entry_fill_price_exchange"] = px_s
     doc["confirmed_entry_fill_price"] = px_s
     disabled = [str(x) for x in (doc.get("disabled_line_refs") or []) if str(x) != LIVE_ENTRY_REF]
@@ -983,6 +986,8 @@ def persist_confirmed_ws_entry_fill(
     omap = dict(doc.get("order_map") or {})
     entry_row = dict(omap.get(LIVE_ENTRY_REF) or {})
     entry_row["confirmed_limit_price"] = px_s
+    if doc.get("trade_generation") is not None:
+        entry_row["trade_generation"] = int(doc.get("trade_generation"))
     if order_id:
         entry_row["order_id"] = str(order_id)
     if order_link_id:

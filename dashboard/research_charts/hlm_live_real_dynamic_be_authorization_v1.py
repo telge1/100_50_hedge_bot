@@ -142,6 +142,43 @@ def dynamic_be_exit_worker_writes_authorized(
     }
 
 
+def recover_dynamic_be_exit_coordinator_intent_on_fault(
+    *,
+    session_doc: dict[str, Any],
+    symbol: str,
+    live_setup_id: str,
+    action_id: str | None = None,
+    error_type: str | None = None,
+    message: str | None = None,
+) -> None:
+    """Finalize or discard staged BE intent after a local fault before/after exchange submit."""
+    if not trade_coordinator_enforcement_enabled():
+        return
+    from .hlm_trade_coordinator_v1 import ACTION_DYNAMIC_BE_EXIT_SYNC, normalize_pending_intent
+
+    pi = normalize_pending_intent(session_doc.get("pending_intent"))
+    if not pi or str(pi.get("action") or "") != ACTION_DYNAMIC_BE_EXIT_SYNC:
+        return
+    if action_id and str(pi.get("action_id") or "") != str(action_id):
+        return
+    if str(pi.get("status") or "pending").lower() not in ("pending", "acked"):
+        return
+    fault_out: dict[str, Any] = {
+        "ok": False,
+        "error": "local_execution_fault",
+        "error_type": error_type,
+        "message": (message or "")[:300],
+        "actual_exchange_writes": 0,
+    }
+    finalize_dynamic_be_exit_coordinator_intent(
+        session_doc=session_doc,
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+        submit_out=fault_out,
+        action_id=action_id or str(pi.get("action_id") or ""),
+    )
+
+
 def finalize_dynamic_be_exit_coordinator_intent(
     *,
     session_doc: dict[str, Any],
