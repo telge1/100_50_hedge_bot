@@ -1,0 +1,12 @@
+Pre-freeze mock backend validation (candidate 0bc51292):
+40 passed — see hedge_line_manager_v1/reports/recovery_checkpoints/HLM_CLEAN_START_WORKER_GENERATION_FIX_20261210/pytest_full_backend_validation.txt
+
+Bundle:
+- test_hlm_clean_start_worker_generation_full_backend_lifecycle_v1.py
+- test_hlm_real_clean_start_three_trades_v1.py
+- test_hlm_worker_trade_generation_reset_v1.py
+- test_hlm_tg8_real_be_execution_path_v1.py
+- test_hlm_live_real_dynamic_be_exit_lifecycle_v1.py
+- test_hlm_real_order_identity_and_initial_tp_fix_v1.py
+
+Note: passing tests alone do not substitute for operator personal REAL verification (tg15).

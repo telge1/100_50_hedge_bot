@@ -1,0 +1,5 @@
+tag_object_on_remote: 27497c8efa193dea59ac7649e29aba915c29d548  refs/tags/HLM_V1_REAL_FUNCTIONAL_BASELINE_PERSONALLY_VERIFIED_20261210
+peeled_commit: 0bc512921e5fec1934159dabde467fc3e5766864
+verify_local: git rev-parse HLM_V1_REAL_FUNCTIONAL_BASELINE_PERSONALLY_VERIFIED_20261210^{commit}
+remote: origin (telge1/100_50_hedge_bot)
+pushed: 2026-12-10 freeze task

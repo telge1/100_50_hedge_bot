@@ -8,6 +8,8 @@ alwaysApply: true
 
 Stability and recoverability take priority over new HLM features. Preserve existing contracts: REAL START, automatic clean start, worker trade-generation sync, order identities, execution accounting, REST reconciliation, overlays, Initial TP, Hedge Open/Partial TP/Re-Hedge, Close Rest, combined BE, dynamic exits, RESET SETUP, price-scale drag protection, and frozen pool runtime (`stable-pool-runtime-browser-verified-20261202`).
 
+**Personally verified REAL functional baseline (frozen):** annotated tag `HLM_V1_REAL_FUNCTIONAL_BASELINE_PERSONALLY_VERIFIED_20261210` → commit **`0bc51292`** only — never overwrite. Checkpoint: [HLM_V1_REAL_FUNCTIONAL_BASELINE_20261210/CHECKPOINT.md](../../hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V1_REAL_FUNCTIONAL_BASELINE_20261210/CHECKPOINT.md). No unrelated edits to verified execution functions; no architectural redesign; one isolated commit per correction; regression-validate against this baseline before deploy; experiments stay off the protected path until separately verified.
+
 ## Before every implementation
 
 1. `git status`; record HEAD, branch, remote, deployed revision, and last personally verified baseline.
@@ -34,6 +36,8 @@ Stability and recoverability take priority over new HLM features. Preserve exist
 ## Personally verified checkpoints
 
 When the operator confirms browser or REAL behavior: record deployed commit, verified functions, unique verification tag/checkpoint doc, commit doc, push commit and tag. Do not mark untested paths as personally verified.
+
+The current binding personal REAL baseline is tag **`HLM_V1_REAL_FUNCTIONAL_BASELINE_PERSONALLY_VERIFIED_20261210`** on **`0bc51292`** (DOGEUSDT tg15, 2026-12-10). New personal verifications add new tags; do not retag or replace this freeze.
 
 ## Regression handling
 

@@ -1,0 +1,25 @@
+deploy_at_utc: 2026-12-10T17:20:13Z (approx, journal autonomous worker start)
+candidate_sha: 0bc512921e5fec1934159dabde467fc3e5766864
+rollback_baseline_sha: d8bd80c5
+pre_mainpid: 261612
+post_mainpid: 275824
+health_3000: 200
+listener_3000_pid: 275824 (matches MainPID)
+ports_3001_3002: unchanged (1554351, 1629228)
+hlm_dev_mode: unset
+hlm_live_mock_execution: unset
+hlm_real_writes: 1 (preserved)
+hlm_user_real_armed: 1 (preserved)
+hlm_trade_coordinator_enforcement: 1
+hlm_execution_trace_mode: FULL
+autonomous_worker: started observe_only=False (journal)
+post_deploy_doge_long: 0
+post_deploy_doge_short: 0
+post_deploy_open_orders: 0
+modules_loaded_from: dashboard/research_charts hlm_exit_phase_v1.py + hlm_worker_engine_v1.py @ repo 0bc51292
+worker_status_file: dashboard/research_charts/user_data/hlm_worker/status.json
+worker_ws_connected: true
+worker_ws_authenticated: true
+worker_heartbeat_at: 2026-12-10T19:20:46Z
+worker_online: true
+execution_fault: null (baee881d-live setup OK)

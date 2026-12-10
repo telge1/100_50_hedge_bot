@@ -65,8 +65,19 @@ Stop feature work; identify regression commit; compare to successful execution e
 
 | Role | Ref |
 |------|-----|
-| Deployed production dashboard | `d8bd80c5` (MainPID audit: 261612) |
+| **Personally verified REAL functional baseline (frozen)** | Tag `HLM_V1_REAL_FUNCTIONAL_BASELINE_PERSONALLY_VERIFIED_20261210` → **`0bc51292`** — [HLM_V1_REAL_FUNCTIONAL_BASELINE_20261210/CHECKPOINT.md](hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V1_REAL_FUNCTIONAL_BASELINE_20261210/CHECKPOINT.md) |
+| Deployed production dashboard | `0bc51292` (MainPID `275824` at personal verify) |
 | Pool runtime freeze | `stable-pool-runtime-browser-verified-20261202` → `research/pool_recovery_p5e/POOL_RECOVERY_P5E_CHECKPOINT.md` |
 | Clean-start multi-regression RCA | `research/hlm_real/HLM_REAL_POST_CLEAN_START_MULTIPLE_REGRESSION_ROOT_CAUSE_20261210.md` |
 | Pre–worker-gen-fix recovery tag | `recovery-pre-hlm-clean-start-worker-gen-sync-20261210T1905Z` → `d8bd80c5` |
-| Worker-gen fix (tests only, not deployed) | `recovery-hlm-clean-start-worker-gen-fix-20261210T1910Z` → fix commit on branch |
+| Full backend lifecycle verified (mock) | `recovery-hlm-clean-start-worker-gen-full-backend-lifecycle-verified-20261210T2015Z` → `0bc51292` |
+
+### Protected personally verified baseline (mandatory)
+
+The operator personally verified REAL execution on **2026-12-10** (~19:27 UTC), trade_generation **15**, at commit **`0bc51292`**. Tag **`HLM_V1_REAL_FUNCTIONAL_BASELINE_PERSONALLY_VERIFIED_20261210`** must **never** be moved or overwritten.
+
+- **Stop unrelated changes** to personally verified execution functions (see matrix in baseline checkpoint).
+- **No architectural redesign** or speculative optimization against this baseline.
+- **One isolated functional commit** per future correction; regression-validate against baseline tests + affected REAL chain.
+- **Experimental work** stays separate until independently verified.
+- Documentation may advance on `HEAD`; the frozen tag stays on **`0bc51292`**.
