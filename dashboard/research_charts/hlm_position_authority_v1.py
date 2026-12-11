@@ -395,13 +395,21 @@ def ingest_position_hints(
         hint = dict(ws_position_hint)
         recv_ts = float(hint.get("received_timestamp") or hint.get("timestamp") or hint.get("ts") or now)
         obs_ts = float(hint.get("observation_timestamp") or hint.get("timestamp") or hint.get("ts") or recv_ts)
-        if obs_ts and (now - obs_ts) > max_ws_age_sec:
+        age_ref = recv_ts if hint.get("received_timestamp") is not None else obs_ts
+        if age_ref and (now - age_ref) > max_ws_age_sec:
             evidence.append("ws_position_hint_stale_ignored")
         else:
             update_leg = str(hint.get("update_leg") or "").lower()
             if update_leg in ("long", "short"):
                 if update_leg == "long":
-                    if obs_ts and long_ws_obs_ts and obs_ts < long_ws_obs_ts:
+                    leg_seq = hint.get("long_seq")
+                    prev_seq = prev_bundle.get("long_ws_seq") if prev_bundle else None
+                    stale = False
+                    if leg_seq is not None and prev_seq is not None and int(leg_seq) < int(prev_seq):
+                        stale = True
+                    elif obs_ts and long_ws_obs_ts and obs_ts < long_ws_obs_ts:
+                        stale = True
+                    if stale:
                         conflicts.append("ws_long_observation_regression")
                     else:
                         qty, explicit = _leg_qty_from_hint(hint, "long")
@@ -410,7 +418,14 @@ def ingest_position_hints(
                             current_long = qty
                             long_ws_obs_ts = obs_ts
                 elif update_leg == "short":
-                    if obs_ts and short_ws_obs_ts and obs_ts < short_ws_obs_ts:
+                    leg_seq = hint.get("short_seq")
+                    prev_seq = prev_bundle.get("short_ws_seq") if prev_bundle else None
+                    stale = False
+                    if leg_seq is not None and prev_seq is not None and int(leg_seq) < int(prev_seq):
+                        stale = True
+                    elif obs_ts and short_ws_obs_ts and obs_ts < short_ws_obs_ts:
+                        stale = True
+                    if stale:
                         conflicts.append("ws_short_observation_regression")
                     else:
                         qty, explicit = _leg_qty_from_hint(hint, "short")
@@ -453,6 +468,12 @@ def ingest_position_hints(
             return CONFIRMED_ACTIVE
         return CONFIRMED_FLAT
 
+    def _merge_leg_field(leg: str, field: str, bundle_field: str) -> Any:
+        key = f"{leg}_{field}"
+        if key not in (ws_position_hint or {}):
+            return prev_bundle.get(bundle_field) if prev_bundle else None
+        return (ws_position_hint or {}).get(key)
+
     bundle = {
         "symbol": sym,
         "live_setup_id": sid,
@@ -463,11 +484,19 @@ def ingest_position_hints(
         "observed_rest_short_qty": prev_bundle.get("observed_rest_short_qty") if prev_bundle else None,
         "last_confirmed_long_qty": last_conf_long,
         "last_confirmed_short_qty": last_conf_short,
-        "long_avg_price": prev_bundle.get("long_avg_price") if prev_bundle else None,
-        "short_avg_price": prev_bundle.get("short_avg_price") if prev_bundle else None,
-        "long_unrealised_pnl": prev_bundle.get("long_unrealised_pnl") if prev_bundle else None,
-        "short_unrealised_pnl": prev_bundle.get("short_unrealised_pnl") if prev_bundle else None,
-        "mark_price": prev_bundle.get("mark_price") if prev_bundle else None,
+        "long_avg_price": _merge_leg_field("long", "avg_entry_price", "long_avg_price"),
+        "short_avg_price": _merge_leg_field("short", "avg_entry_price", "short_avg_price"),
+        "long_unrealised_pnl": _merge_leg_field("long", "unrealised_pnl", "long_unrealised_pnl"),
+        "short_unrealised_pnl": _merge_leg_field("short", "unrealised_pnl", "short_unrealised_pnl"),
+        "mark_price": (ws_position_hint or {}).get("mark_price")
+        if (ws_position_hint or {}).get("mark_price") is not None
+        else (prev_bundle.get("mark_price") if prev_bundle else None),
+        "long_ws_seq": _merge_leg_field("long", "seq", "long_ws_seq"),
+        "short_ws_seq": _merge_leg_field("short", "seq", "short_ws_seq"),
+        "long_take_profit": _merge_leg_field("long", "take_profit", "long_take_profit"),
+        "short_take_profit": _merge_leg_field("short", "take_profit", "short_take_profit"),
+        "long_stop_loss": _merge_leg_field("long", "stop_loss", "long_stop_loss"),
+        "short_stop_loss": _merge_leg_field("short", "stop_loss", "short_stop_loss"),
         "source": SOURCE_HINTS,
         "snapshot_timestamp": last_conf_ts,
         "last_confirmed_snapshot_timestamp": last_conf_ts,

@@ -43,6 +43,15 @@ def ws_position_leg_hint(
     source: str | None = None,
     observation_timestamp: float | None = None,
     received_timestamp: float | None = None,
+    avg_entry_price: str | None = None,
+    mark_price: str | None = None,
+    unrealised_pnl: str | None = None,
+    take_profit: str | None = None,
+    stop_loss: str | None = None,
+    position_status: str | None = None,
+    seq: int | None = None,
+    updated_time_ms: int | None = None,
+    connection_epoch: int | None = None,
 ) -> dict[str, Any]:
     leg_key = leg.strip().lower()
     hint: dict[str, Any] = {"update_leg": leg_key, "source": source or "ws_position"}
@@ -55,7 +64,80 @@ def ws_position_leg_hint(
         hint[f"{leg_key}_qty"] = "0"
     elif qty is not None:
         hint[f"{leg_key}_qty"] = format(qty, "f")
+    if avg_entry_price is not None:
+        hint[f"{leg_key}_avg_entry_price"] = avg_entry_price
+    if mark_price is not None:
+        hint["mark_price"] = mark_price
+    if unrealised_pnl is not None:
+        hint[f"{leg_key}_unrealised_pnl"] = unrealised_pnl
+    if take_profit is not None:
+        hint[f"{leg_key}_take_profit"] = take_profit
+    if stop_loss is not None:
+        hint[f"{leg_key}_stop_loss"] = stop_loss
+    if position_status is not None:
+        hint[f"{leg_key}_position_status"] = position_status
+    if seq is not None:
+        hint[f"{leg_key}_seq"] = seq
+    if updated_time_ms is not None:
+        hint[f"{leg_key}_updated_time_ms"] = updated_time_ms
+    if connection_epoch is not None:
+        hint["connection_epoch"] = connection_epoch
     return hint
+
+
+def ws_position_hint_from_normalized_row(
+    normalized: dict[str, Any],
+    *,
+    source: str = "ws_position",
+    observation_timestamp: float | None = None,
+    received_timestamp: float | None = None,
+    connection_epoch: int | None = None,
+) -> dict[str, Any]:
+    from .hlm_ws_position_normalize_v1 import normalize_ws_position_row
+
+    if normalized.get("ok") and normalized.get("row"):
+        row = normalized["row"]
+        leg = normalized["leg"]
+    else:
+        parsed = normalize_ws_position_row(normalized)
+        if not parsed.get("ok"):
+            return {}
+        row = parsed["row"]
+        leg = parsed["leg"]
+    from decimal import Decimal
+
+    qty = Decimal(str(row["size"])) if row.get("size_explicit") and row.get("size") is not None else None
+    explicit_zero = bool(row.get("size_explicit") and row.get("size") == "0")
+    import time as _time
+
+    if received_timestamp is None:
+        received_timestamp = _time.time()
+    obs_ts = observation_timestamp
+    if obs_ts is None:
+        ms = int(row.get("updated_time_ms") or 0)
+        if ms > 1_000_000_000_000:
+            obs_ts = ms / 1000.0
+        elif ms > 1_000_000_000:
+            obs_ts = float(ms)
+        else:
+            obs_ts = float(received_timestamp or _time.time())
+    return ws_position_leg_hint(
+        leg=leg,
+        qty=qty if qty is not None and qty > 0 else None,
+        explicit_zero=explicit_zero,
+        source=source,
+        observation_timestamp=obs_ts,
+        received_timestamp=received_timestamp,
+        avg_entry_price=row.get("avg_entry_price"),
+        mark_price=row.get("mark_price"),
+        unrealised_pnl=row.get("unrealised_pnl"),
+        take_profit=row.get("take_profit"),
+        stop_loss=row.get("stop_loss"),
+        position_status=row.get("position_status"),
+        seq=row.get("seq"),
+        updated_time_ms=int(row.get("updated_time_ms") or 0),
+        connection_epoch=connection_epoch,
+    )
 
 
 def ws_position_hint_from_probe(

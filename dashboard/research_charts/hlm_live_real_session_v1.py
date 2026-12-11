@@ -424,6 +424,16 @@ class HlmLiveRealSession:
                         }
                     if st:
                         st.mark("create_dispatch")
+                    ws_gate_submit = private_ws_entry_gate()
+                    if not ws_gate_submit.get("ok"):
+                        return {
+                            "ok": False,
+                            "blocked": True,
+                            "reason": ws_gate_submit.get("reason") or "private_ws_not_ready",
+                            "actual_exchange_writes": 0,
+                            "private_ws_readiness": ws_gate_submit.get("private_ws_readiness"),
+                            "execution_stage": "pre_submit_private_ws_gate",
+                        }
                     out = self.executor.submit_prepared_order(prep, symbol=self.symbol, setup_id=self.base_setup_id)
                     finalize_pending_intent_from_submit_out(
                         session_doc=exec_doc,

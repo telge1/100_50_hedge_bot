@@ -265,7 +265,7 @@ class HlmWorkerEngine:
         elif "position" in topic.lower():
             results.extend(self._ingest_position(message))
         elif "order" in topic.lower():
-            results.append({"topic": topic, "type": "order_lifecycle", "count": len(message.get("data") or [])})
+            results.extend(self._ingest_order(message))
         return results
 
     def _try_apply(self, st: WorkerSetupState, merged, action: str, merge_status: str) -> str:
@@ -434,52 +434,57 @@ class HlmWorkerEngine:
         from .hlm_position_authority_integration_v1 import (
             resolve_trade_generation_for_live_setup,
             update_position_authority_from_hints,
-            ws_position_leg_hint,
+            ws_position_hint_from_normalized_row,
         )
+        from .hlm_ws_position_normalize_v1 import normalize_ws_position_row
 
         setups = self.active_setups()
         rows = message.get("data") or []
         out: list[dict[str, Any]] = []
         if isinstance(rows, dict):
             rows = [rows]
+        connection_epoch = None
+        try:
+            from .hlm_private_ws_readiness_v1 import readiness_from_status
+
+            connection_epoch = readiness_from_status().get("connection_epoch")
+        except Exception:
+            pass
         for item in rows:
-            sym = str(item.get("symbol") or "").upper()
+            parsed = normalize_ws_position_row(item)
+            if not parsed.get("ok"):
+                continue
+            sym = str(parsed["row"]["symbol"])
             setup = setups.get(sym)
             if not setup:
                 continue
             st = self.ensure_setup(sym, setup)
-            idx = int(item.get("positionIdx") or 0)
-            bucket = {"size": item.get("size"), "avgPrice": item.get("avgPrice"), "side": item.get("side"), "seq": item.get("seq")}
+            idx = int(parsed["position_idx"])
+            nrow = parsed["row"]
+            bucket = {
+                "size": nrow.get("size"),
+                "avgPrice": nrow.get("avg_entry_price"),
+                "entryPrice": nrow.get("avg_entry_price"),
+                "side": nrow.get("side"),
+                "seq": nrow.get("seq"),
+            }
             if idx == 1:
                 st.position_long = bucket
             elif idx == 2:
                 st.position_short = bucket
             live_sid = st.setup_id if str(st.setup_id).endswith("-live") else f"{st.setup_id}-live"
             recv_ts = time.time()
-            try:
-                obs_ms = int(item.get("updatedTime") or item.get("updated_time") or 0)
-                obs_ts = obs_ms / 1000.0 if obs_ms > 10_000_000_000 else float(obs_ms or recv_ts)
-            except (TypeError, ValueError):
-                obs_ts = recv_ts
-            leg = "long" if idx == 1 else "short"
-            try:
-                raw_size = item.get("size")
-                qty = Decimal(str(raw_size)) if raw_size is not None else None
-            except Exception:
-                qty = None
-            explicit_zero = qty is not None and qty == 0
+            hint = ws_position_hint_from_normalized_row(
+                parsed,
+                source="ws_position",
+                received_timestamp=recv_ts,
+                connection_epoch=int(connection_epoch) if connection_epoch else None,
+            )
             authority_bundle = update_position_authority_from_hints(
                 symbol=sym,
                 live_setup_id=live_sid,
                 trade_generation=resolve_trade_generation_for_live_setup(symbol=sym, live_setup_id=live_sid),
-                ws_position_hint=ws_position_leg_hint(
-                    leg=leg,
-                    qty=qty if qty is not None and qty > 0 else None,
-                    explicit_zero=explicit_zero,
-                    source="ws_position",
-                    observation_timestamp=obs_ts,
-                    received_timestamp=recv_ts,
-                ),
+                ws_position_hint=hint,
             )
             out.append(
                 {
@@ -490,6 +495,21 @@ class HlmWorkerEngine:
                 }
             )
         return out
+
+    def _ingest_order(self, message: dict[str, Any]) -> list[dict[str, Any]]:
+        from .hlm_order_authority_integration_v1 import ingest_ws_order_message_for_sessions
+
+        connection_epoch = None
+        try:
+            from .hlm_private_ws_readiness_v1 import readiness_from_status
+
+            connection_epoch = readiness_from_status().get("connection_epoch")
+        except Exception:
+            pass
+        return ingest_ws_order_message_for_sessions(
+            message,
+            connection_epoch=int(connection_epoch) if connection_epoch else None,
+        )
 
     def _position_snapshot(self, st: WorkerSetupState) -> HlmPositionSnapshot | None:
         long_leg = parse_bybit_position_row(st.symbol, st.position_long) if st.position_long else None

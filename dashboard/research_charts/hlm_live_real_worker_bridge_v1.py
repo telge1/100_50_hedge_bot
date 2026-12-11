@@ -182,9 +182,18 @@ def process_real_worker_tick(
     maybe_correct_phantom_worker_short(engine, st, sess_doc, executor=executor)
     results: list[dict[str, Any]] = []
     q = _message_queue()
+    session_persist_required = False
     while q:
         msg = q.popleft()
-        results.extend(engine.ingest_ws_message(msg))
+        batch = engine.ingest_ws_message(msg)
+        results.extend(batch)
+        if any(r.get("ownership") == "owned" and (r.get("session_patch") or {}).get("ok") for r in batch):
+            session_persist_required = True
+    if session_persist_required:
+        try:
+            persist_real_session_patch(sym, live_setup_id, sess_doc)
+        except HlmSessionRevisionStaleError:
+            pass
     from .hlm_central_post_fill_reconcile_v1 import (
         accounting_for_order_functions,
         collect_newly_applied_execution_ids,
