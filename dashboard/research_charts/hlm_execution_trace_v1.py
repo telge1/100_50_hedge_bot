@@ -637,10 +637,29 @@ def trace_ingest_frontend_batch(body: dict[str, Any]) -> dict[str, Any]:
     for ev in events[:500]:
         if not isinstance(ev, dict):
             continue
+        raw_payload = ev.get("payload") if isinstance(ev.get("payload"), dict) else dict(ev)
+        clock = {
+            k: ev.get(k)
+            for k in (
+                "client_wall_ms",
+                "client_monotonic_ms",
+                "client_mono_ms",
+                "client_perf_ms",
+                "client_clock_domains",
+            )
+            if ev.get(k) is not None
+        }
+        payload = dict(raw_payload)
+        if clock:
+            payload.setdefault("client_clock", clock)
+            payload.setdefault(
+                "client_clock_note",
+                "client_mono_ms is wall-clock Date.now for compatibility; client_monotonic_ms is performance.now",
+            )
         trace_emit(
             stage=str(ev.get("stage") or "chart"),
             event_type=str(ev.get("event_type") or "frontend_event"),
-            payload=ev.get("payload") if isinstance(ev.get("payload"), dict) else ev,
+            payload=payload,
             parent_event_id=str(ev.get("parent_event_id") or "") or None,
             symbol=str(ev.get("symbol") or sym or "") or None,
             live_setup_id=str(ev.get("live_setup_id") or sid or "") or None,

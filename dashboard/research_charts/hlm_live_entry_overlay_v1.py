@@ -270,6 +270,33 @@ def append_real_limit_entry_overlay(
         or not pending_entry_session_active(sess)
     ]
     out.append(row)
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_chart_projection
+
+        emit_chart_projection(
+            kind="overlay",
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            payload={
+                "overlay_kind": "entry_limit",
+                "rendered_price": row.get("price"),
+                "order_id": (row.get("metadata") or {}).get("order_id"),
+                "trade_generation": sess.get("trade_generation"),
+            },
+        )
+        if market_fill:
+            emit_chart_projection(
+                kind="overlay",
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                payload={
+                    "overlay_kind": "entry_fill",
+                    "rendered_price": market_fill.get("price"),
+                    "trade_generation": sess.get("trade_generation"),
+                },
+            )
+    except Exception:
+        pass
     return out
 
 

@@ -185,4 +185,20 @@ def append_real_hedge_open_overlay(
     meta.setdefault("locked", False)
     row["metadata"] = meta
     out.append(row)
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_chart_projection
+
+        emit_chart_projection(
+            kind="overlay",
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            payload={
+                "overlay_kind": "hedge_open",
+                "rendered_price": row.get("price"),
+                "order_id": (row.get("metadata") or {}).get("order_id"),
+                "trade_generation": sess.get("trade_generation"),
+            },
+        )
+    except Exception:
+        pass
     return out

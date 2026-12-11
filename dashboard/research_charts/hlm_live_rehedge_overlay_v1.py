@@ -136,6 +136,19 @@ def append_real_rehedge_overlay(
             symbol=sym,
             live_setup_id=live_setup_id,
         )
+        from .hlm_execution_trace_obs_v1 import emit_chart_projection
+
+        emit_chart_projection(
+            kind="overlay",
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            payload={
+                "overlay_kind": "rehedge",
+                "rendered_price": row.get("price"),
+                "order_id": str((rh_bind or {}).get("order_id") or "") or None,
+                "trade_generation": sess.get("trade_generation"),
+            },
+        )
     except Exception:
         pass
     return base + [row]

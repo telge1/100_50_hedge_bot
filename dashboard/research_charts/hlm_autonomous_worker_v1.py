@@ -724,6 +724,26 @@ def reconcile_owned_session(
                         timing.marks_ms["setup_lock_released"] - timing.marks_ms["setup_lock_acquired"],
                         2,
                     )
+                    try:
+                        from .hlm_execution_trace_obs_v1 import emit_stage_duration
+
+                        wait_ms = None
+                        if "setup_lock_wait" in timing.marks_ms and "setup_lock_acquired" in timing.marks_ms:
+                            wait_ms = round(
+                                timing.marks_ms["setup_lock_acquired"] - timing.marks_ms.get("setup_lock_wait", timing.marks_ms["setup_lock_acquired"]),
+                                2,
+                            )
+                        emit_stage_duration(
+                            stage_name="setup_lock",
+                            duration_ms=timing.meta["setup_lock_hold_ms"],
+                            extra={
+                                "hold_ms": timing.meta["setup_lock_hold_ms"],
+                                "wait_ms": wait_ms,
+                                "emitted_after_lock_release": True,
+                            },
+                        )
+                    except Exception:
+                        pass
 
                 timing.mark_wall("audit_persisted")
                 append_audit_event(

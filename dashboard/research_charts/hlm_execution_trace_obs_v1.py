@@ -71,6 +71,8 @@ NORMAL_EVENT_TYPES = frozenset(
         "exchange_write_audit",
         "worker_exception",
         "ws_parser_rejected",
+        "chart_price_mismatch",
+        "overlay_stale_generation",
     }
 )
 
@@ -91,6 +93,10 @@ DEBUG_EVENT_TYPES = frozenset(
         "coordinator_evaluation",
         "ledger_persist_result",
         "ws_message_dequeued",
+        "chart_projection",
+        "overlay_delivery",
+        "panel_projection",
+        "stage_lock_timing",
     }
 )
 
@@ -839,6 +845,66 @@ def emit_position_authority_legs(
                 symbol=str(bundle.get("symbol") or "") or None,
                 live_setup_id=str(bundle.get("live_setup_id") or "") or None,
             )
+    except Exception:
+        pass
+
+
+def emit_chart_projection(
+    *,
+    kind: str,
+    symbol: str | None = None,
+    live_setup_id: str | None = None,
+    payload: dict[str, Any] | None = None,
+) -> None:
+    try:
+        from .hlm_execution_trace_v1 import current_trace_context, trace_emit
+
+        ctx = current_trace_context()
+        body = dict(payload or {})
+        body.setdefault("kind", kind)
+        body.setdefault("message_correlation_id", ctx.message_correlation_id)
+        body.setdefault("action_id", ctx.action_id)
+        event = "chart_projection"
+        if kind == "overlay":
+            event = "overlay_delivery"
+        elif kind == "panel":
+            event = "panel_projection"
+        elif kind == "price_mismatch":
+            event = "chart_price_mismatch"
+        elif kind == "stale_generation":
+            event = "overlay_stale_generation"
+        trace_emit(
+            stage="chart",
+            event_type=event,
+            payload=body,
+            symbol=symbol or ctx.symbol or None,
+            live_setup_id=live_setup_id or ctx.live_setup_id or None,
+            trade_generation=body.get("trade_generation"),
+        )
+    except Exception:
+        pass
+
+
+def emit_stage_duration(
+    *,
+    stage_name: str,
+    duration_ms: float | None,
+    clock_domain: str = "time.monotonic",
+    extra: dict[str, Any] | None = None,
+) -> None:
+    try:
+        from .hlm_execution_trace_v1 import trace_emit
+
+        trace_emit(
+            stage="worker",
+            event_type="stage_duration" if stage_name != "setup_lock" else "stage_lock_timing",
+            payload={
+                "stage_name": stage_name,
+                "duration_ms": duration_ms,
+                "clock_domain": clock_domain,
+                **(extra or {}),
+            },
+        )
     except Exception:
         pass
 
