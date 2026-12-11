@@ -716,35 +716,7 @@ def reconcile_owned_session(
                     timing.mark("state_persistence")
                 except _ReconcileHalt:
                     readiness = out.get("hedge_readiness") or {}
-                timing.mark("setup_lock_released")
-                timing.mark_wall("lock_released")
                 timing.meta["rest_calls_inside_setup_lock"] = rest_calls_inside_setup_lock
-                if "setup_lock_acquired" in timing.marks_ms:
-                    timing.meta["setup_lock_hold_ms"] = round(
-                        timing.marks_ms["setup_lock_released"] - timing.marks_ms["setup_lock_acquired"],
-                        2,
-                    )
-                    try:
-                        from .hlm_execution_trace_obs_v1 import emit_stage_duration
-
-                        wait_ms = None
-                        if "setup_lock_wait" in timing.marks_ms and "setup_lock_acquired" in timing.marks_ms:
-                            wait_ms = round(
-                                timing.marks_ms["setup_lock_acquired"] - timing.marks_ms.get("setup_lock_wait", timing.marks_ms["setup_lock_acquired"]),
-                                2,
-                            )
-                        emit_stage_duration(
-                            stage_name="setup_lock",
-                            duration_ms=timing.meta["setup_lock_hold_ms"],
-                            extra={
-                                "hold_ms": timing.meta["setup_lock_hold_ms"],
-                                "wait_ms": wait_ms,
-                                "emitted_after_lock_release": True,
-                            },
-                        )
-                    except Exception:
-                        pass
-
                 timing.mark_wall("audit_persisted")
                 append_audit_event(
                     symbol=sym,
@@ -759,6 +731,34 @@ def reconcile_owned_session(
                         "audit_ts_marks_end_of_reconcile": True,
                     },
                 )
+            timing.mark("setup_lock_released")
+            timing.mark_wall("lock_released")
+            if "setup_lock_acquired" in timing.marks_ms:
+                timing.meta["setup_lock_hold_ms"] = round(
+                    timing.marks_ms["setup_lock_released"] - timing.marks_ms["setup_lock_acquired"],
+                    2,
+                )
+                try:
+                    from .hlm_execution_trace_obs_v1 import emit_stage_duration
+
+                    wait_ms = None
+                    if "setup_lock_wait" in timing.marks_ms and "setup_lock_acquired" in timing.marks_ms:
+                        wait_ms = round(
+                            timing.marks_ms["setup_lock_acquired"]
+                            - timing.marks_ms.get("setup_lock_wait", timing.marks_ms["setup_lock_acquired"]),
+                            2,
+                        )
+                    emit_stage_duration(
+                        stage_name="setup_lock",
+                        duration_ms=timing.meta["setup_lock_hold_ms"],
+                        extra={
+                            "hold_ms": timing.meta["setup_lock_hold_ms"],
+                            "wait_ms": wait_ms,
+                            "emitted_after_lock_release": True,
+                        },
+                    )
+                except Exception:
+                    pass
         finally:
             if _yield_token is not None:
                 from .hlm_setup_cooperative_yield_v1 import unbind_periodic_yield

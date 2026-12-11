@@ -74,6 +74,10 @@ NORMAL_EVENT_TYPES = frozenset(
         "chart_price_mismatch",
         "overlay_stale_generation",
         "flat_accounting_lifecycle",
+        "drawing_setup_mismatch",
+        "initial_long_tp_decision",
+        "native_amend_price",
+        "overlay_restore",
     }
 )
 
@@ -730,6 +734,13 @@ def emit_coordinator_evaluation(
             "pending_intent": (sess.get("pending_intent") or {}).get("action") if isinstance(sess.get("pending_intent"), dict) else None,
             "source_path": result.get("source_path"),
             "trade_generation": sess.get("trade_generation"),
+            "s9_state": str(result.get("main_state") or "") == "S9_EXIT_RECONCILIATION",
+            "s9_blockers": [
+                {"action": b.get("action"), "reason": b.get("reason")}
+                for b in blocked
+            ]
+            if str(result.get("main_state") or "") == "S9_EXIT_RECONCILIATION"
+            else None,
         }
         trace_emit(
             stage="worker",
@@ -925,13 +936,15 @@ def emit_chart_projection(
         body.setdefault("action_id", ctx.action_id)
         event = "chart_projection"
         if kind == "overlay":
-            event = "overlay_delivery"
+            event = "overlay_restore" if str(body.get("restore_source") or "") else "overlay_delivery"
         elif kind == "panel":
             event = "panel_projection"
         elif kind == "price_mismatch":
             event = "chart_price_mismatch"
         elif kind == "stale_generation":
             event = "overlay_stale_generation"
+            if str((payload or {}).get("event") or "") == "drawing_setup_mismatch":
+                event = "drawing_setup_mismatch"
         trace_emit(
             stage="chart",
             event_type=event,

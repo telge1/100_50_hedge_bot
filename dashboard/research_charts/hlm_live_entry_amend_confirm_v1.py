@@ -182,6 +182,8 @@ def confirm_entry_limit_amend(
                 "order_id": row.get("orderId"),
                 "order_link_id": row.get("orderLinkId"),
                 "price": format(row_px, "f"),
+                "requested_price": format(want_px, "f"),
+                "confirmed_price": format(row_px, "f"),
                 "row": row,
             }
             if cls["partial"]:

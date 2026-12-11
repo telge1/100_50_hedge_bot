@@ -20,6 +20,37 @@ def _assert_drawing_setup_matches_preview(
     from .hlm_setup_lane_v1 import drawing_setup_matches_preview_lane
 
     if not drawing_setup_matches_preview_lane(meta, preview, sim_drawing_id=sim_drawing_id):
+        drawing_setup = str(meta.get("hedge_setup_id") or "")
+        expected = ""
+        try:
+            from .hlm_setup_lane_v1 import active_setup_id_for_live_lane
+
+            expected = active_setup_id_for_live_lane(preview, symbol=str(preview.get("symbol") or ""))
+        except Exception:
+            expected = str(preview.get("live_setup_id") or preview.get("hedge_setup_id") or "")
+        live_sid = str(preview.get("live_setup_id") or expected or "")
+        try:
+            from .hlm_execution_trace_obs_v1 import emit_chart_projection
+
+            emit_chart_projection(
+                kind="stale_generation",
+                symbol=str(preview.get("symbol") or "") or None,
+                live_setup_id=live_sid or None,
+                payload={
+                    "event": "drawing_setup_mismatch",
+                    "rejection_reason": "hedge setup mismatch on drawing",
+                    "drawing_id": sim_drawing_id,
+                    "drawing_setup_id": drawing_setup,
+                    "expected_setup_id": expected,
+                    "live_setup_id": live_sid,
+                    "trade_generation": preview.get("trade_generation"),
+                    "prepared_preview": not bool(preview.get("real_session_active")),
+                    "real_routing": bool(preview.get("real_session_active")),
+                    "preview_vs_real": "REAL" if preview.get("real_session_active") else "prepared_preview",
+                },
+            )
+        except Exception:
+            pass
         raise HlmHedgeValidationError("hedge setup mismatch on drawing")
 
 

@@ -203,6 +203,7 @@ def append_real_hedge_open_overlay(
                 "rendered_price": row.get("price"),
                 "order_id": (row.get("metadata") or {}).get("order_id"),
                 "trade_generation": sess.get("trade_generation"),
+                "restore_source": "browser_session_refresh",
             },
         )
     except Exception:

@@ -609,6 +609,11 @@ def flush_execution_trace_for_tests(*, block_ms: int = 800) -> None:
         _flush_batch(batch)
 
 
+def reset_trace_metrics_for_tests() -> None:
+    for key in list(_METRICS):
+        _METRICS[key] = 0 if key != "last_flush_mono" else 0.0
+
+
 def trace_metrics_snapshot() -> dict[str, Any]:
     return {
         **dict(_METRICS),
@@ -1415,9 +1420,15 @@ def trace_order_confirmation_result(
                 "reason",
                 "status",
                 "via",
+                "requested_price",
+                "confirmed_price",
+                "trigger_price_exchange",
+                "expected_trigger",
             )
             if k in r
         },
+        "requested_price": r.get("requested_price") or r.get("expected_trigger"),
+        "confirmed_price": r.get("confirmed_price") or r.get("price") or r.get("trigger_price_exchange"),
     }
     trace_emit(
         stage="order_engine",
@@ -1427,6 +1438,22 @@ def trace_order_confirmation_result(
         live_setup_id=live_setup_id or ctx.live_setup_id or None,
         action_id=aid,
     )
+    if operation == "amend" and (payload.get("requested_price") or payload.get("confirmed_price")):
+        trace_emit(
+            stage="order_engine",
+            event_type="native_amend_price",
+            payload={
+                "requested_price": payload.get("requested_price"),
+                "confirmed_price": payload.get("confirmed_price"),
+                "price_confirmed": r.get("price_confirmed") or r.get("confirmed"),
+                "order_id": oid,
+                "order_link_id": link,
+                "source": source,
+            },
+            symbol=sym,
+            live_setup_id=live_setup_id or ctx.live_setup_id or None,
+            action_id=aid,
+        )
     try:
         from .hlm_execution_trace_obs_v1 import emit_exchange_write_audit
 

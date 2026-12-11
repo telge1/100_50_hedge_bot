@@ -731,6 +731,24 @@ def process_real_worker_tick(
             preview=preview_doc,
             setup_id=base,
         )
+        try:
+            from .hlm_execution_trace_v1 import trace_emit
+
+            trace_emit(
+                stage="worker",
+                event_type="initial_long_tp_decision",
+                payload={
+                    "eligible": bool(init_auth.get("authorized")),
+                    "reason": init_auth.get("reason"),
+                    "submitted": False,
+                    "trade_generation": sess_doc.get("trade_generation"),
+                    "initial_long_tp_price": init_auth.get("initial_long_tp_price"),
+                },
+                symbol=sym,
+                live_setup_id=live_setup_id,
+            )
+        except Exception:
+            pass
         if init_auth.get("authorized") and not dependent_position_writes_blocked(sess_doc):
             legs_init = _exit_legs_from_session(sym, live_setup_id)
             prep_init = plan_real_initial_long_tp_sync(
@@ -760,6 +778,24 @@ def process_real_worker_tick(
                     preview=preview_doc,
                 )
                 writes += int((init_sync or {}).get("actual_exchange_writes") or 0)
+                try:
+                    from .hlm_execution_trace_v1 import trace_emit
+
+                    trace_emit(
+                        stage="worker",
+                        event_type="initial_long_tp_decision",
+                        payload={
+                            "eligible": True,
+                            "submitted": int((init_sync or {}).get("actual_exchange_writes") or 0) > 0,
+                            "skipped": bool((init_sync or {}).get("skipped")),
+                            "actual_exchange_writes": int((init_sync or {}).get("actual_exchange_writes") or 0),
+                            "trade_generation": sess_doc.get("trade_generation"),
+                        },
+                        symbol=sym,
+                        live_setup_id=live_setup_id,
+                    )
+                except Exception:
+                    pass
                 if init_sync and not init_sync.get("skipped"):
                     from .hlm_live_real_exit_leg_v1 import merge_worker_exit_legs
 
