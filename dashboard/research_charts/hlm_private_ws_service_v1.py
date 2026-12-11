@@ -239,11 +239,11 @@ def _run_rest_exchange_sync_for_overflow(
 
 def _recover_owned_sessions_after_overflow(*, fetched: dict[str, dict[str, Any]]) -> dict[str, Any]:
     from .hlm_autonomous_session_scan_v1 import iter_owned_real_sessions
-    from .hlm_order_authority_integration_v1 import resolve_order_ownership
+    from .hlm_flat_accounting_recovery_v1 import accounting_deficits_for_session, try_recover_session_accounting_deficits
+    from .hlm_live_worker_queue_v1 import serialized_setup
     from .hlm_order_authority_v1 import ingest_ws_order_row
     from .hlm_position_authority_integration_v1 import update_position_authority_from_reconcile
     from .hlm_worker_engine_v1 import HlmWorkerEngine
-    from .hlm_worker_execution_accounting_recovery_v1 import recover_owned_order_executions
 
     engine = HlmWorkerEngine()
     recovered: list[dict[str, Any]] = []
@@ -253,48 +253,53 @@ def _recover_owned_sessions_after_overflow(*, fetched: dict[str, dict[str, Any]]
         pos = dict(bundle.get("positions") or {})
         orders = dict(bundle.get("orders") or {})
         try:
-            reconcile = {
-                "ok": bool(pos.get("ok", True)),
-                "positions": {"long": pos.get("long") or [], "short": pos.get("short") or []},
-                "positions_read": {"ok": bool(pos.get("ok", True))},
-            }
-            update_position_authority_from_reconcile(
-                symbol=sym,
-                live_setup_id=live_sid,
-                trade_generation=doc.get("trade_generation"),
-                reconcile=reconcile,
-            )
-            executor = None
-            try:
-                from .hlm_live_real_session_v1 import HlmLiveRealSession
-                from .hlm_live_store_v1 import resolve_live_preview_dir
-
-                live_sess = HlmLiveRealSession.open(sym, live_sid, preview_root=resolve_live_preview_dir())
-                executor = live_sess.executor
-            except Exception:
+            with serialized_setup(sym, live_sid, blocking=True) as acquired:
+                if not acquired:
+                    conflict = True
+                    recovered.append({"symbol": sym, "live_setup_id": live_sid, "ok": False, "error": "setup_lock_busy"})
+                    continue
+                reconcile = {
+                    "ok": bool(pos.get("ok", True)),
+                    "positions": {"long": pos.get("long") or [], "short": pos.get("short") or []},
+                    "positions_read": {"ok": bool(pos.get("ok", True))},
+                }
+                update_position_authority_from_reconcile(
+                    symbol=sym,
+                    live_setup_id=live_sid,
+                    trade_generation=doc.get("trade_generation"),
+                    reconcile=reconcile,
+                )
                 executor = None
-            for row in orders.get("orders") or []:
-                if not isinstance(row, dict):
-                    continue
-                ing = ingest_ws_order_row(row)
-                if not ing.get("ok"):
-                    continue
-                obs = ing.get("observation") or {}
-                own = resolve_order_ownership(obs, session_doc=doc)
-                if own.get("ownership") != "owned":
-                    continue
+                try:
+                    from .hlm_live_real_session_v1 import HlmLiveRealSession
+                    from .hlm_live_store_v1 import resolve_live_preview_dir
+
+                    live_sess = HlmLiveRealSession.open(sym, live_sid, preview_root=resolve_live_preview_dir())
+                    executor = live_sess.executor
+                except Exception:
+                    executor = None
+                for row in orders.get("orders") or []:
+                    if isinstance(row, dict):
+                        ingest_ws_order_row(row)
                 base = str(live_sid).replace("-live", "")
                 st = engine.ensure_setup(sym, base)
-                rec = recover_owned_order_executions(
-                    engine,
-                    st,
-                    symbol=sym,
-                    session_doc=doc,
-                    observation=obs,
-                    executor=executor,
-                    ownership=own,
+                if doc.get("trade_generation") is not None:
+                    st.recorded_trade_generation = int(doc["trade_generation"])
+                rec = try_recover_session_accounting_deficits(
+                    engine, st, doc, symbol=sym, executor=executor
                 )
-                recovered.append({"symbol": sym, "live_setup_id": live_sid, "order_id": obs.get("order_id"), **rec})
+                remaining = rec.get("remaining_deficits") or accounting_deficits_for_session(doc, st, symbol=sym)
+                if remaining:
+                    conflict = True
+                recovered.append(
+                    {
+                        "symbol": sym,
+                        "live_setup_id": live_sid,
+                        "ok": not remaining,
+                        "remaining_deficits": remaining,
+                        **rec,
+                    }
+                )
         except Exception as exc:
             conflict = True
             logger.warning("overflow session recovery %s %s: %s", sym, live_sid, exc)

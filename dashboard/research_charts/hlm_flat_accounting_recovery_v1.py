@@ -240,6 +240,29 @@ def maybe_finalize_flat_accounting_recovery_at_worker_tick(
     if not session_accounting_recovery_pending(session):
         return None
     try:
+        from .hlm_private_ws_readiness_v1 import readiness_from_status
+
+        if readiness_from_status().get("message_queue_overflow_unresolved"):
+            try:
+                from .hlm_execution_trace_obs_v1 import emit_flat_accounting_lifecycle
+
+                emit_flat_accounting_lifecycle(
+                    phase="overflow_blocks_retirement",
+                    symbol=sym,
+                    live_setup_id=live_setup_id,
+                    payload={"trade_generation": session.get("trade_generation")},
+                )
+            except Exception:
+                pass
+            return {
+                "ok": False,
+                "skipped": "message_queue_overflow_unresolved",
+                "finalized": False,
+                "accounting_recovery_pending": True,
+            }
+    except Exception:
+        pass
+    try:
         from .hlm_execution_trace_obs_v1 import emit_flat_accounting_lifecycle
 
         emit_flat_accounting_lifecycle(
