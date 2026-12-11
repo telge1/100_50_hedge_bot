@@ -156,7 +156,16 @@ def _install_phases(
             seen["refetch_price"] = (load_real_session("DOGEUSDT", sid, root=root) or {}).get("trigger_price")
         if n > 0 and seen.get("flat_refetch"):
             return {"ok": True, "symbol": symbol, "actual_exchange_writes": 0, "mocked": True, "positions": [], "flat": True}
-        return {"ok": True, "symbol": symbol, "actual_exchange_writes": 0, "mocked": True, "positions": [{"size": "100"}]}
+        return {
+            "ok": True,
+            "symbol": symbol,
+            "actual_exchange_writes": 0,
+            "mocked": True,
+            "positions": [
+                {"symbol": symbol, "positionIdx": 1, "side": "Buy", "size": "100"},
+                {"symbol": symbol, "positionIdx": 2, "side": "Sell", "size": "50"},
+            ],
+        }
 
     def _orders(symbol: str, executor: Any = None, **kwargs: Any) -> Any:
         seen["order_reads"] = int(seen.get("order_reads") or 0) + 1
@@ -579,15 +588,12 @@ def test_production_checkpoint_order_is_the_source_order():
     tick_start = bridge_text.index("def _yield_tick")
     tick_end = bridge_text.index("from .hlm_live_gate_v1 import mock_execution_enabled", tick_start)
     tick_body = bridge_text[tick_start:tick_end]
-    assert "update_position_authority_from_reconcile" not in tick_body
-    assert "position_refresh" not in tick_body
+    assert "adopt_post_yield_position_read" in tick_body
+    assert "position_refresh" in tick_body
 
 
 def test_stale_position_probe_survives_the_yield(env):
-    """A fill-sized snapshot written during the gap refreshes accounting.
-
-    The hedge decision probe is captured before before_p1hfg and is not rebuilt.
-    """
+    """A flat read during the gap must replace the hedge probe captured before the yield."""
     from research_charts.hlm_hedge_cancel_position_confirm_v1 import resolve_long_position_for_hedge_tick
     from research_charts.hlm_live_real_store_v1 import load_real_session, save_real_session
     from research_charts.hlm_setup_ledger_v1 import HlmAccountingState
@@ -679,18 +685,11 @@ def test_stale_position_probe_survives_the_yield(env):
     assert row["tick_fault"] in (None, ""), row
     assert row["yielded_boundaries"] == ["before_p1hfg"], row
     assert row["protective_source"] == "CONFIRMED_POSITION_SNAPSHOT"
-    assert Decimal(row["protective_long_qty"]) == Decimal("0"), {
-        "qty": row["protective_long_qty"],
-        "source": row["protective_source"],
-        "snap": (row["protective_session"] or {}).get("confirmed_position_snapshot"),
-        "final_price": row["final_price"],
-        "yielded": row["yielded_boundaries"],
-    }
+    assert Decimal(row["protective_long_qty"]) == Decimal("0")
     fresh = row["fresh_fn"]
     assert callable(fresh)
     probed = fresh(symbol="DOGEUSDT")
-    assert probed["long_qty"] == "100"
-    reads_before = int(row["position_reads"])
+    assert Decimal(str(probed["long_qty"])) == Decimal("0")
     decision = resolve_long_position_for_hedge_tick(
         symbol="DOGEUSDT",
         session_doc=row["protective_session"],
@@ -700,9 +699,8 @@ def test_stale_position_probe_survives_the_yield(env):
         fresh_positions_fn=fresh,
         executor=None,
     )
-    assert decision["state"] == "CONFIRMED_LONG_ACTIVE"
-    assert decision["long_qty"] == Decimal("100")
-    assert int(row["position_reads"]) == reads_before
+    assert decision["state"] != "CONFIRMED_LONG_ACTIVE"
+    assert decision["long_qty"] == Decimal("0")
 
 
 def test_protective_write_delay_is_one_handoff(env):
