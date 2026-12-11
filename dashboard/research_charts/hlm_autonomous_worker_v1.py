@@ -74,10 +74,21 @@ def _priority_p1hfg_dispatch_required(
 
 def enqueue_ws_message(msg: dict[str, Any]) -> None:
     try:
-        from .hlm_execution_trace_v1 import execution_trace_mode, trace_ws_message_raw
+        from .hlm_execution_trace_obs_v1 import (
+            attach_receiver_envelope,
+            emit_raw_private_message_once,
+            record_bounded_deque_append,
+        )
 
-        if execution_trace_mode() == "FULL":
-            trace_ws_message_raw(msg)
+        wrapped = attach_receiver_envelope(msg if isinstance(msg, dict) else {})
+        emit_raw_private_message_once(wrapped)
+        record_bounded_deque_append(
+            MESSAGE_QUEUE,
+            wrapped,
+            queue_name="MESSAGE_QUEUE",
+            capacity=4000,
+        )
+        return
     except Exception:
         pass
     MESSAGE_QUEUE.append(msg)
@@ -141,10 +152,24 @@ def _schedule_wake(symbol: str, live_setup_id: str, hint: dict[str, Any]) -> Non
         "queue_enqueued_mono": time.monotonic(),
         "queue_enqueued_utc": utc_now(),
     }
+    item = (sym, live_setup_id, enriched)
+    try:
+        from .hlm_execution_trace_obs_v1 import record_bounded_deque_append
+
+        record_bounded_deque_append(
+            _WAKE_QUEUE,
+            item,
+            queue_name="WAKE_QUEUE",
+            capacity=500,
+            left=bool(hint.get("exec_id")),
+        )
+        return
+    except Exception:
+        pass
     if hint.get("exec_id"):
-        _WAKE_QUEUE.appendleft((sym, live_setup_id, enriched))
+        _WAKE_QUEUE.appendleft(item)
     else:
-        _WAKE_QUEUE.append((sym, live_setup_id, enriched))
+        _WAKE_QUEUE.append(item)
 
 
 def _wake_pending_for(symbol: str, live_setup_id: str) -> bool:

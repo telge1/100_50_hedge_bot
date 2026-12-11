@@ -88,13 +88,50 @@ def _compute_overall(r: dict[str, Any]) -> OverallStatus:
     return "READY" if required else "NOT_READY"
 
 
+def readiness_blockers(r: dict[str, Any] | None = None) -> list[str]:
+    """Observational — does not change READY/NOT_READY semantics."""
+    snap = r if r is not None else readiness_from_status()
+    blockers: list[str] = []
+    if snap.get("sync_conflict"):
+        blockers.append("sync_conflict")
+    if not snap.get("connected"):
+        blockers.append("not_connected")
+    if not snap.get("authenticated"):
+        blockers.append("not_authenticated")
+    if not snap.get("position_subscribed"):
+        blockers.append("position_not_subscribed")
+    if not snap.get("order_subscribed"):
+        blockers.append("order_not_subscribed")
+    if not snap.get("heartbeat_ok"):
+        blockers.append("heartbeat_not_ok")
+    if not snap.get("exchange_synced"):
+        blockers.append("exchange_not_synced")
+    return blockers
+
+
 def patch_readiness(patch: dict[str, Any], *, recompute: bool = True) -> dict[str, Any]:
     cur = readiness_from_status()
+    prev_overall = cur.get("overall")
     merged = {**cur, **patch}
     if recompute:
         merged["overall"] = _compute_overall(merged)
     merged["account_environment"] = _ws_url_label()
     save_worker_status({"private_ws_readiness": merged})
+    if prev_overall != merged.get("overall"):
+        try:
+            from .hlm_execution_trace_obs_v1 import emit_ws_connection_event
+
+            emit_ws_connection_event(
+                "ws_readiness_transition",
+                payload={
+                    "from_overall": prev_overall,
+                    "to_overall": merged.get("overall"),
+                    "blockers": readiness_blockers(merged),
+                    "connection_epoch": merged.get("connection_epoch"),
+                },
+            )
+        except Exception:
+            pass
     return merged
 
 
@@ -172,12 +209,28 @@ def assert_ready_for_primary_entry() -> dict[str, Any]:
     if not heartbeat_is_valid(snap):
         snap = patch_readiness({"heartbeat_ok": False})
     if snap.get("overall") != "READY":
-        return {
+        out = {
             "ok": False,
             "blocked": True,
             "reason": "private_ws_not_ready",
             "private_ws_readiness": snap,
         }
+        try:
+            from .hlm_execution_trace_obs_v1 import emit_ws_connection_event
+
+            emit_ws_connection_event(
+                "ws_primary_entry_readiness",
+                payload={"ok": False, "reason": "private_ws_not_ready", "blockers": readiness_blockers(snap)},
+            )
+        except Exception:
+            pass
+        return out
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_ws_connection_event
+
+        emit_ws_connection_event("ws_primary_entry_readiness", payload={"ok": True})
+    except Exception:
+        pass
     return {"ok": True, "private_ws_readiness": snap}
 
 

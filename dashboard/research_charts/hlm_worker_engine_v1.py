@@ -188,10 +188,30 @@ class HlmWorkerEngine:
 
     def ingest_ws_message(self, message: dict[str, Any]) -> list[dict[str, Any]]:
         try:
-            from .hlm_execution_trace_v1 import execution_trace_mode, trace_ws_message_raw
+            import time as _time_obs
 
-            if execution_trace_mode() == "FULL":
-                trace_ws_message_raw(message)
+            from .hlm_execution_trace_obs_v1 import (
+                attach_receiver_envelope,
+                bind_context_from_message,
+                emit_debug_event,
+                emit_raw_private_message_once,
+                get_obs,
+            )
+
+            if not get_obs(message).get("message_correlation_id"):
+                message = attach_receiver_envelope(message if isinstance(message, dict) else {})
+            bind_context_from_message(message)
+            emit_raw_private_message_once(message)
+            obs = get_obs(message)
+            wait_ms = None
+            recv = obs.get("received_mono")
+            if isinstance(recv, (int, float)):
+                wait_ms = round((_time_obs.monotonic() - float(recv)) * 1000.0, 2)
+            emit_debug_event(
+                "ws_message_dequeued",
+                payload={"queue_wait_ms": wait_ms, "topic": message.get("topic")},
+                message=message,
+            )
         except Exception:
             pass
         topic = str(message.get("topic") or "")
