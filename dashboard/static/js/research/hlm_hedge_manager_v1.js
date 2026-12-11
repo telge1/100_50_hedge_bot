@@ -852,6 +852,35 @@
       lineRows.map(function (r) {
         return r.hedge_action + ":" + r.execution_status + ":" + r.price;
       }).join(";");
+    window.__HLM_LAST_STATUS_SNAPSHOT = {
+      symbol: sym,
+      mode: modeLabel,
+      hedge_setup_id: data.hedge_setup_id,
+      live_setup_id: liveSetupIdFromStatusData(data),
+      trade_generation: (data.exit_levels && data.exit_levels.trade_generation) || data.trade_generation,
+      real_session_active: data.real_session_active === true,
+      lines: data.lines || [],
+      hedge_lifecycle_p1hfg: data.hedge_lifecycle_p1hfg || null,
+      exit_levels: data.exit_levels || null,
+    };
+    if (data.initial_long_tp_chart && (data.real_session_active || modeLabel === "REAL_ACTIVE")) {
+      applyInitialLongTpChartBindingFromRealState(
+        {
+          symbol: sym,
+          live_setup_id: liveSetupIdFromStatusData(data),
+          initial_long_tp_chart: data.initial_long_tp_chart,
+          real_session_active: data.real_session_active,
+          pending_entry_session_active: data.pending_entry_session_active,
+        },
+        {
+          symbol: sym,
+          live_setup_id: liveSetupIdFromStatusData(data),
+          trade_generation:
+            (data.exit_levels && data.exit_levels.trade_generation) || data.trade_generation,
+          real_session_active: data.real_session_active,
+        }
+      );
+    }
     hlmTraceDedup(
       "hlm_panel:" + sym,
       "hlm_panel_render",
@@ -1553,6 +1582,141 @@
     return _hlmCloseRestTriggerInflight;
   }
 
+  function liveSetupIdFromStatusData(data) {
+    if (!data) return "";
+    if (data.live_setup_id) return String(data.live_setup_id);
+    const hs = data.hedge_setup_id ? String(data.hedge_setup_id) : "";
+    if (!hs) return "";
+    return hs.endsWith("-live") ? hs : hs + "-live";
+  }
+
+  function pickAuthoritativeStatusLine(statusData, hedgeAction) {
+    const lines = (statusData && statusData.lines) || [];
+    const sym = String((statusData && statusData.symbol) || focusSymbol() || "").toUpperCase();
+    const gen =
+      (statusData && statusData.exit_levels && statusData.exit_levels.trade_generation) ||
+      (statusData && statusData.trade_generation);
+    const setupBase = String((statusData && statusData.hedge_setup_id) || "").replace(/-live$/, "");
+    const bound = lines.filter(function (row) {
+      if (!row || row.hedge_action !== hedgeAction) return false;
+      if (!row.exchange_order_id) return false;
+      if (row.symbol && String(row.symbol).toUpperCase() !== sym) return false;
+      if (row.hedge_setup_id && setupBase) {
+        const rowSetup = String(row.hedge_setup_id).replace(/-live$/, "");
+        if (rowSetup !== setupBase) return false;
+      }
+      return true;
+    });
+    if (!bound.length) return null;
+    if (bound.length === 1) return bound[0];
+    bound.sort(function (a, b) {
+      const ga = a.generation != null ? Number(a.generation) : 0;
+      const gb = b.generation != null ? Number(b.generation) : 0;
+      if (gb !== ga) return gb - ga;
+      const la = String(a.live_line_ref || "");
+      const lb = String(b.live_line_ref || "");
+      return lb.localeCompare(la);
+    });
+    const picked = bound[0];
+    if (gen != null && bound.length > 1) {
+      const withGen = bound.filter(function (r) {
+        return r.generation != null && Number(r.generation) === Number(gen);
+      });
+      if (withGen.length === 1) return withGen[0];
+    }
+    return picked;
+  }
+
+  function mapExecutionStatusLabel(st) {
+    const u = String(st || "").toUpperCase();
+    if (!u || u === "DRAFT") return "vorbereitet";
+    if (u === "REPLACING") return "wird aktualisiert";
+    if (u === "FILLED") return "ausgeführt";
+    if (u === "ACTIVE") return "aktiv";
+    if (u === "UNKNOWN") return "unbekannt";
+    if (u === "REJECTED") return "abgelehnt";
+    return u;
+  }
+
+  function mergeTradingBoxCardsWithAuthoritativeStatus(prev, sym) {
+    const statusData = window.__HLM_LAST_STATUS_SNAPSHOT;
+    if (!statusData || statusData.mode !== "REAL_ACTIVE") return;
+    const lc = statusData.hedge_lifecycle_p1hfg || {};
+    const roles = [
+      {
+        action: "hedge_open_50",
+        pxId: "hlmHedgeOpenPx",
+        stId: "hlmHedgeOpenSt",
+        qtyId: "hlmHedgeOpenQty",
+        lcQty: lc.hedge_cum_filled_qty,
+        fillPx: lc.hedge_avg_fill_price,
+      },
+      {
+        action: "hedge_close_25",
+        pxId: "hlmHedgeTpPx",
+        stId: "hlmHedgeTpSt",
+        qtyId: "hlmHedgeTpQty",
+        lcQty: lc.tp_submitted_qty || lc.tp_filled_qty,
+        fillPx: lc.tp_avg_fill_price,
+      },
+      {
+        action: "re_hedge_50",
+        pxId: "hlmReHedgePx",
+        stId: "hlmReHedgeSt",
+        qtyId: "hlmReHedgeQty",
+        lcQty: lc.rehedge_submitted_qty || lc.rehedge_filled_qty,
+        fillPx: lc.rehedge_avg_fill_price,
+      },
+    ];
+    roles.forEach(function (role) {
+      const auth = pickAuthoritativeStatusLine(statusData, role.action);
+      const prevLine = (prev && prev.action_lines || []).find(function (l) {
+        return l && l.hedge_action === role.action;
+      });
+      const useAuth = !!(auth && auth.exchange_order_id);
+      const pxEl = $(role.pxId);
+      const stEl = $(role.stId);
+      const qtyEl = $(role.qtyId);
+      if (useAuth && pxEl) {
+        const trig = auth.exchange_trigger_price;
+        if (trig != null && trig !== "") {
+          pxEl.textContent = fmtPrice(trig, sym);
+          if (
+            prevLine &&
+            prevLine.trigger_price_exchange &&
+            !priceNumericEqual(prevLine.trigger_price_exchange, trig)
+          ) {
+            pxEl.title =
+              "Exchange " + fmtPrice(trig, sym) + " · Preview " + fmtPrice(prevLine.trigger_price_exchange, sym);
+          } else {
+            pxEl.removeAttribute("title");
+          }
+        }
+      } else if (!useAuth && prevLine && pxEl) {
+        const canon = canonicalPreviewLineExchangePrice(prevLine);
+        if (canon != null) pxEl.textContent = fmtPrice(canon, sym);
+      }
+      if (useAuth && stEl) {
+        stEl.textContent = mapExecutionStatusLabel(auth.execution_status);
+      } else if (!useAuth && prevLine && stEl) {
+        stEl.textContent = mapExecutionStatusLabel(prevLine.exchange_status);
+      } else if (!useAuth && !prevLine && stEl) {
+        stEl.textContent = "nicht zugewiesen";
+      }
+      if (qtyEl && role.lcQty != null && String(role.lcQty).trim() !== "" && useAuth) {
+        qtyEl.textContent = String(role.lcQty);
+      }
+      if (useAuth && role.fillPx != null && String(role.fillPx).trim() !== "" && stEl) {
+        const cur = stEl.textContent || "";
+        if (String(auth.execution_status || "").toUpperCase() === "FILLED") {
+          stEl.title = "Fill " + fmtPrice(role.fillPx, sym);
+        } else {
+          stEl.title = cur;
+        }
+      }
+    });
+  }
+
   function applyCloseRestOffsetUi(payload) {
     const prev = payload && payload.preview;
     const strat = (prev && prev.strategy) || {};
@@ -1674,6 +1838,8 @@
     };
     st("hlmHedgeOpenSt", openL);
     st("hlmHedgeTpSt", tpL);
+    st("hlmReHedgeSt", reL);
+    mergeTradingBoxCardsWithAuthoritativeStatus(prev, sym);
     if (
       isLiveDragUiLockActive() &&
       _hlmDragLive.displayPrice != null &&
@@ -2758,6 +2924,86 @@
     });
   }
 
+  function applyInitialLongTpChartBindingFromRealState(body, sess) {
+    const sym = String(body.symbol || sess.symbol || focusSymbol() || "").toUpperCase();
+    const sid = String(body.live_setup_id || sess.live_setup_id || "");
+    const tg = sess.trade_generation;
+    const sessionLive = body.real_session_active === true || sess.real_session_active === true;
+    const pending =
+      body.pending_entry_session_active === true || sess.pending_entry_session_active === true;
+
+    function clearBinding() {
+      window.__HLM_INITIAL_LONG_TP_CHART = {};
+      window.__HLM_SUPPRESS_CANONICAL_INITIAL_LONG_TP = false;
+    }
+
+    if (!sessionLive && !pending) {
+      clearBinding();
+      return;
+    }
+
+    const incoming = body.initial_long_tp_chart;
+    if (!incoming || typeof incoming !== "object") {
+      clearBinding();
+      return;
+    }
+
+    if (incoming.blue_line_exchange_draggable !== true) {
+      clearBinding();
+      if (incoming.suppress_canonical_long_tp_overlay === true) {
+        window.__HLM_SUPPRESS_CANONICAL_INITIAL_LONG_TP = true;
+      }
+      return;
+    }
+
+    const inSym = String(incoming.symbol || "").toUpperCase();
+    const inSid = String(incoming.live_setup_id || "");
+    const inTg = incoming.trade_generation;
+    if (!sym || !inSym || inSym !== sym) {
+      clearBinding();
+      return;
+    }
+    if (!sid || !inSid || inSid !== sid) {
+      clearBinding();
+      return;
+    }
+    if (inTg == null || tg == null || Number(inTg) !== Number(tg)) {
+      clearBinding();
+      return;
+    }
+    if (incoming.initial_tp_ownership_retired === true || incoming.phase === "dynamic") {
+      clearBinding();
+      return;
+    }
+    if (incoming.drawing_identity_ambiguous === true) {
+      clearBinding();
+      return;
+    }
+
+    window.__HLM_INITIAL_LONG_TP_CHART = incoming;
+    window.__HLM_SUPPRESS_CANONICAL_INITIAL_LONG_TP =
+      incoming.suppress_canonical_long_tp_overlay === true;
+  }
+
+  function applyPreviewStrategyEditableFromRealState(body, sess) {
+    const editable = body.preview_strategy_editable || {};
+    const sym = String(body.symbol || sess.symbol || focusSymbol() || "").toUpperCase();
+    const sid = String(body.live_setup_id || sess.live_setup_id || "");
+    window.__HLM_PREVIEW_STRATEGY_EDITABLE = editable;
+    window.__HLM_REHEDGE_PREVIEW_STRATEGY_EDITABLE = editable.re_hedge_50 === true;
+    window.__HLM_PARTIAL_TP_PREVIEW_STRATEGY_EDITABLE = editable.hedge_close_25 === true;
+    window.__HLM_REAL_SESSION_IDENTITY = {
+      symbol: sym,
+      live_setup_id: sid,
+      trade_generation: sess.trade_generation,
+    };
+    window.__HLM_LAST_REAL_STATE_SESSION = {
+      live_setup_id: sid,
+      trade_generation: sess.trade_generation,
+      symbol: sym,
+    };
+  }
+
   function applyRealSessionClientFlags(body) {
     if (!body) return;
     const coord = body.entry_coordination || {};
@@ -2805,12 +3051,10 @@
     }
     window.__HLM_ENTRY_CANCEL_INFLIGHT = merged.entry_cancel_inflight === true;
     const exitLevels = body.exit_levels || {};
-    const chartBind = body.initial_long_tp_chart || {};
     window.__HLM_DYNAMIC_EXITS_ARMED =
       sess.dynamic_exits_armed === true || exitLevels.exit_phase === "dynamic";
-    window.__HLM_SUPPRESS_CANONICAL_INITIAL_LONG_TP =
-      chartBind.suppress_canonical_long_tp_overlay === true;
-    window.__HLM_INITIAL_LONG_TP_CHART = chartBind;
+    applyInitialLongTpChartBindingFromRealState(body, sess);
+    applyPreviewStrategyEditableFromRealState(body, sess);
     window.__HLM_REAL_HEDGE_SIM_DRAWING_ID = null;
     window.__HLM_REAL_HEDGE_ORDER_ID = null;
     window.__HLM_REAL_HEDGE_LIVE_LINE_REF = null;
