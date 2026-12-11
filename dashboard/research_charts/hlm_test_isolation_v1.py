@@ -120,6 +120,9 @@ def apply_hlm_test_isolation(monkeypatch: Any, root: Path) -> dict[str, Path]:
     monkeypatch.setenv("HLM_SYMBOL_GUARD_PATH", str(guard))
     monkeypatch.delenv("HLM_LIVE_REAL_WRITES", raising=False)
     monkeypatch.delenv("HLM_LIVE_USER_REAL_ARMED", raising=False)
+    # Reference mock suites assume coordinator enforcement off (gate default). Production
+    # dashboard / systemd shells may export HLM_TRADE_COORDINATOR_ENFORCEMENT=1.
+    monkeypatch.setenv("HLM_TRADE_COORDINATOR_ENFORCEMENT", "0")
 
     patch_workspace_user_data_paths(monkeypatch, ud)
     patch_hlm_registry_and_sim_lab(monkeypatch, sim)

@@ -76,6 +76,7 @@ def test_dynamic_be_retires_initial_tp_draggable():
 def test_live_real_state_light_projects_initial_long_tp_chart(monkeypatch):
     from research_charts.hlm_live_service_v1 import live_real_state
 
+    monkeypatch.setenv("HLM_LIVE_PREVIEW_ENABLED", "1")
     calls: list[tuple] = []
 
     def _fake_project(session, **kw):

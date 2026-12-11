@@ -458,9 +458,12 @@ def test_scenario_d_automatic_partial_tp_dispatch(s4b_env, monkeypatch):
         "primary_side": "short",
         "symbol": "DOGEUSDT",
         "live_setup_id": preview["live_setup_id"],
+        "real_session_active": True,
+        "entry_submit_status": "ORDER_CONFIRMED",
         "hedge_lifecycle_p1hfg": {
             "hedge_state": HEDGE_FILLED,
             "hedge_cum_filled_qty": "200",
+            "hedge_target_qty": "200",
         },
     }
     monkeypatch.setattr(
