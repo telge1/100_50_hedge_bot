@@ -1154,88 +1154,146 @@ body.research-multi-manual .trp-exact-origin-focus-pane {
     background: rgba(255, 152, 0, 0.1);
     color: #ffcc80;
 }
+.hlm-pnl-direction-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0 0 8px;
+}
 .hlm-cumulative-pnl-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    min-height: 32px;
-    max-height: 36px;
-    margin: 2px 0 6px;
-    padding: 4px 10px;
-    border-radius: 6px;
-    border: 1px solid #2a3348;
-    background: rgba(18, 24, 38, 0.9);
+    gap: 12px;
+    min-height: 34px;
+    max-height: 38px;
+    padding: 7px 12px;
+    border-radius: 8px;
+    border: 1px solid rgba(51, 65, 85, 0.9);
+    background: linear-gradient(145deg, rgba(17, 26, 38, 0.98) 0%, rgba(11, 17, 28, 0.99) 100%);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.04),
+        0 2px 10px rgba(0, 0, 0, 0.22);
+}
+.hlm-cumulative-pnl-row:has(.hlm-pnl-pos) {
+    border-color: rgba(45, 212, 191, 0.42);
+    background: linear-gradient(145deg, rgba(14, 42, 38, 0.72) 0%, rgba(11, 17, 28, 0.98) 100%);
+}
+.hlm-cumulative-pnl-row:has(.hlm-pnl-neg) {
+    border-color: rgba(248, 113, 113, 0.42);
+    background: linear-gradient(145deg, rgba(52, 18, 24, 0.65) 0%, rgba(11, 17, 28, 0.98) 100%);
+}
+.hlm-cumulative-pnl-row:has(.hlm-cumulative-neutral) {
+    border-color: rgba(148, 163, 184, 0.35);
 }
 .hlm-cumulative-pnl-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
     font-size: 12px;
     font-weight: 600;
-    color: #94a3b8;
-    letter-spacing: 0.02em;
+    color: #b8c5d6;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+}
+.hlm-cumulative-pnl-label::before {
+    content: "";
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background:
+        radial-gradient(circle at 35% 35%, #fde68a 0%, #f59e0b 45%, #b45309 100%);
+    box-shadow:
+        0 0 0 1px rgba(251, 191, 36, 0.35),
+        0 1px 3px rgba(0, 0, 0, 0.35);
 }
 .hlm-cumulative-pnl-value {
-    font-size: 15px;
-    font-weight: 700;
+    font-size: 17px;
+    font-weight: 800;
+    line-height: 1.1;
     font-variant-numeric: tabular-nums;
-    color: #e2e8f0;
+    color: #e8eef6;
+    text-align: right;
 }
 .hlm-cumulative-pnl-value.hlm-pnl-pos {
-    color: #4ade80 !important;
+    color: #34d399 !important;
+    text-shadow: 0 0 18px rgba(52, 211, 153, 0.22);
 }
 .hlm-cumulative-pnl-value.hlm-pnl-neg {
     color: #f87171 !important;
+    text-shadow: 0 0 18px rgba(248, 113, 113, 0.2);
 }
 .hlm-cumulative-pnl-value.hlm-cumulative-neutral {
     color: #f1f5f9 !important;
 }
 .hlm-cumulative-pnl-value.hlm-cumulative-na {
     color: #94a3b8 !important;
+    font-size: 13px;
     font-weight: 600;
 }
-.hlm-trade-direction-row {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    align-items: center;
-    gap: 8px 10px;
-    margin: 0 0 8px;
+.hlm-trade-direction-block {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
 }
 .hlm-trade-direction-label {
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 600;
-    color: #94a3b8;
+    color: #8b97a8;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
 }
 .hlm-trade-direction-toggle {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 6px;
+    gap: 8px;
 }
 .hlm-trade-dir-btn {
-    min-height: 28px;
-    padding: 4px 8px;
-    border-radius: 6px;
+    min-height: 30px;
+    max-height: 32px;
+    padding: 5px 10px;
+    border-radius: 8px;
     border: 1px solid #334155;
-    background: #121826;
-    color: #cbd5e1;
+    background: rgba(15, 20, 31, 0.92);
+    color: #94a3b8;
     font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.03em;
+    font-weight: 800;
+    letter-spacing: 0.04em;
     cursor: pointer;
+    transition:
+        border-color 0.15s ease,
+        background 0.15s ease,
+        color 0.15s ease,
+        box-shadow 0.15s ease;
 }
 .hlm-trade-dir-btn:disabled {
     opacity: 0.55;
     cursor: not-allowed;
 }
+.hlm-trade-dir-long:not(.hlm-trade-dir-active) {
+    border-color: rgba(52, 211, 153, 0.22);
+    color: #6ee7b7;
+}
+.hlm-trade-dir-short:not(.hlm-trade-dir-active) {
+    border-color: rgba(248, 113, 113, 0.28);
+    color: #fca5a5;
+}
 .hlm-trade-dir-long.hlm-trade-dir-active {
-    border-color: rgba(74, 222, 128, 0.65);
-    background: rgba(22, 78, 52, 0.45);
-    color: #bbf7d0;
-    box-shadow: inset 0 0 0 1px rgba(74, 222, 128, 0.2);
+    border-color: rgba(52, 211, 153, 0.75);
+    background: linear-gradient(160deg, rgba(18, 72, 52, 0.72) 0%, rgba(14, 36, 30, 0.92) 100%);
+    color: #d1fae5;
+    box-shadow:
+        inset 0 0 0 1px rgba(110, 231, 183, 0.18),
+        0 0 0 1px rgba(52, 211, 153, 0.12);
 }
 .hlm-trade-dir-short.hlm-trade-dir-active {
-    border-color: rgba(248, 113, 113, 0.65);
-    background: rgba(127, 29, 29, 0.4);
+    border-color: rgba(239, 68, 68, 0.72);
+    background: linear-gradient(160deg, rgba(88, 22, 32, 0.72) 0%, rgba(42, 14, 20, 0.92) 100%);
     color: #fecaca;
-    box-shadow: inset 0 0 0 1px rgba(248, 113, 113, 0.2);
+    box-shadow:
+        inset 0 0 0 1px rgba(248, 113, 113, 0.18),
+        0 0 0 1px rgba(239, 68, 68, 0.12);
 }
 .hlm-real-away-text {
     flex: 1;

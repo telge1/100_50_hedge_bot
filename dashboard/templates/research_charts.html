@@ -6,7 +6,7 @@
     <title>Research Charts - Multi-Symbol Hedge Bot</title>
     {% set dp = dash_prefix or '' %}
     <link rel="stylesheet" href="{{ dp }}/static/css/style.css">
-    <link rel="stylesheet" href="{{ dp }}/static/css/research.css?v=hlm-direction-cumulative-pnl-ui-20261211">
+    <link rel="stylesheet" href="{{ dp }}/static/css/research.css?v=hlm-pnl-direction-visual-polish-20261211">
 </head>
 <body>
     <script>window.DASH_URL_PREFIX = {{ (dash_prefix or '')|tojson }};</script>
@@ -296,15 +296,17 @@
                             </div>
                         </div>
                     </div>
-                    <div class="hlm-cumulative-pnl-row" aria-live="polite">
-                        <span class="hlm-cumulative-pnl-label">Kumulativer P&amp;L</span>
-                        <span id="hlmCumulativePnl" class="hlm-cumulative-pnl-value hlm-cumulative-na">n/v</span>
-                    </div>
-                    <div class="hlm-trade-direction-row">
-                        <span class="hlm-trade-direction-label">Trade Direction</span>
-                        <div class="hlm-trade-direction-toggle" role="group" aria-label="Trade Direction">
-                            <button type="button" id="hlmTradeDirLong" class="hlm-trade-dir-btn hlm-trade-dir-long hlm-trade-dir-active" aria-pressed="true">↗ LONG</button>
-                            <button type="button" id="hlmTradeDirShort" class="hlm-trade-dir-btn hlm-trade-dir-short" aria-pressed="false">↘ SHORT</button>
+                    <div class="hlm-pnl-direction-stack">
+                        <div class="hlm-cumulative-pnl-row" aria-live="polite">
+                            <span class="hlm-cumulative-pnl-label">Kumulativer P&amp;L</span>
+                            <span id="hlmCumulativePnl" class="hlm-cumulative-pnl-value hlm-cumulative-na">n/v</span>
+                        </div>
+                        <div class="hlm-trade-direction-block">
+                            <div class="hlm-trade-direction-label">Trade Direction</div>
+                            <div class="hlm-trade-direction-toggle" role="group" aria-label="Trade Direction">
+                                <button type="button" id="hlmTradeDirLong" class="hlm-trade-dir-btn hlm-trade-dir-long hlm-trade-dir-active" aria-pressed="true">↗ LONG</button>
+                                <button type="button" id="hlmTradeDirShort" class="hlm-trade-dir-btn hlm-trade-dir-short" aria-pressed="false">↘ SHORT</button>
+                            </div>
                         </div>
                     </div>
                     <section class="hlm-section hlm-trade-entry-section">

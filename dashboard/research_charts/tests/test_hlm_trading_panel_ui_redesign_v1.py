@@ -42,7 +42,7 @@ def test_long_short_card_semantic_classes():
 
 def test_cache_delivery_bumped_for_panel_redesign():
     html = HTML.read_text(encoding="utf-8")
-    assert "hlm-direction-cumulative-pnl-ui-20261211" in html
+    assert "hlm-pnl-direction-visual-polish-20261211" in html
     assert "hlm-reset-setup-lifecycle-delivery-20261210" in html
 
 
@@ -54,6 +54,8 @@ def test_cumulative_pnl_row_and_trade_direction_controls():
     assert "hlmTradeDirLong" in html
     assert "hlmTradeDirShort" in html
     assert "Trade Direction" in html
+    assert "hlm-pnl-direction-stack" in html
+    assert "hlm-trade-direction-block" in html
 
 
 def test_away_banner_hidden_visually_monitoring_logic_preserved():
