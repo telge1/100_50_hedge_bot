@@ -25,6 +25,8 @@ def test_panel_html_has_compact_layout():
     assert "hlm-positions-row" in src
     assert "hlm-primary-actions-row" in src
     assert "hlmPanelResize" in src
+    css = (ROOT / "static" / "css" / "research.css").read_text(encoding="utf-8")
+    assert "max-height: calc(100vh - 8px)" in css
     assert "hlmLongEntry" in src
     assert "hlmDataSourceChip" in src
     assert "hlmLongTpPrice" in src

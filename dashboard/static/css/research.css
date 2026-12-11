@@ -1078,9 +1078,9 @@ body.research-multi-manual .trp-exact-origin-focus-pane {
     z-index: 10040;
     width: 360px;
     min-width: 300px;
-    max-width: 520px;
+    max-width: min(92vw, 640px);
     height: auto;
-    max-height: min(72vh, 540px);
+    max-height: calc(100vh - 8px);
     border-radius: 10px;
     border: 1px solid #2a3348;
     background: #0f141f;
@@ -1732,17 +1732,24 @@ body.research-multi-manual .trp-exact-origin-focus-pane {
     font-size: 10px;
     padding: 5px 6px;
 }
+.hlm-manager-panel.hlm-panel-resizing {
+    user-select: none;
+}
+.hlm-manager-panel.hlm-panel-resizing .hlm-resize-handle::after {
+    border-color: #93c5fd;
+}
 .hlm-resize-handle {
     position: absolute;
     right: 0;
     bottom: 0;
-    width: 14px;
-    height: 14px;
+    width: 20px;
+    height: 20px;
     padding: 0;
     border: none;
     background: transparent;
     cursor: nwse-resize;
-    z-index: 2;
+    touch-action: none;
+    z-index: 6;
 }
 .hlm-resize-handle::after {
     content: "";

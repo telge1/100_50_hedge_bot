@@ -42,8 +42,18 @@ def test_long_short_card_semantic_classes():
 
 def test_cache_delivery_bumped_for_panel_redesign():
     html = HTML.read_text(encoding="utf-8")
-    assert "hlm-trading-panel-ui-redesign-20261211" in html
+    assert "hlm-panel-resize-viewport-20261211" in html
     assert "hlm-reset-setup-lifecycle-delivery-20261210" in html
+
+
+def test_panel_resize_uses_viewport_not_fixed_540_cap():
+    css = CSS.read_text(encoding="utf-8")
+    js = HLM_JS.read_text(encoding="utf-8")
+    assert "max-height: min(72vh, 540px)" not in css
+    assert "Math.min(540," not in js
+    assert "viewportPanelLimits" in js
+    assert "clampBodyScrollHeight" in js
+    assert "hlmPanelResize" in HTML.read_text(encoding="utf-8")
 
 
 def test_handlers_unchanged_in_hlm_manager_js():
