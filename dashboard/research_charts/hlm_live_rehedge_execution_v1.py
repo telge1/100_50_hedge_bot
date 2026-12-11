@@ -34,10 +34,10 @@ def _dec(val: Any) -> Decimal:
     return Decimal(str(val))
 
 
-def _hedge_fill_confirmed(lifecycle: dict[str, Any], short_qty: Decimal) -> bool:
+def _hedge_fill_confirmed(lifecycle: dict[str, Any], hedge_leg_qty: Decimal) -> bool:
     if _dec(lifecycle.get("hedge_cum_filled_qty")) > 0:
         return True
-    if short_qty > 0 and str(lifecycle.get("hedge_state") or "") in (
+    if hedge_leg_qty > 0 and str(lifecycle.get("hedge_state") or "") in (
         "HEDGE_FILLED",
         "HEDGE_PARTIALLY_FILLED",
         "HEDGE_PENDING_TRIGGER",
@@ -85,12 +85,17 @@ def process_automatic_rehedge_v1(
         out["reason"] = "partial_tp_not_submitted_yet"
         return out
 
+    from .hlm_direction_config_v1 import is_short_primary_doc
+
     long_qty = _dec(getattr(accounting, "long_qty", None) if accounting else None)
     short_qty = _dec(getattr(accounting, "short_qty", None) if accounting else None)
-    if long_qty <= 0:
-        out["reason"] = "no_confirmed_long"
+    short_primary = is_short_primary_doc({**(session_doc or {}), **(preview or {})})
+    hedge_leg_qty = long_qty if short_primary else short_qty
+    primary_qty = short_qty if short_primary else long_qty
+    if primary_qty <= 0:
+        out["reason"] = "no_confirmed_short_primary" if short_primary else "no_confirmed_long"
         return out
-    if not _hedge_fill_confirmed(lifecycle, short_qty):
+    if not _hedge_fill_confirmed(lifecycle, hedge_leg_qty):
         out["reason"] = "initial_hedge_fill_not_confirmed"
         return out
 
@@ -121,6 +126,7 @@ def process_automatic_rehedge_v1(
         short_qty=short_qty,
         lifecycle=lifecycle,
         session_doc=session_doc,
+        primary_side="short" if short_primary else "long",
     )
     if not qty_plan.get("ok"):
         out["reason"] = qty_plan.get("error")
@@ -161,15 +167,30 @@ def process_automatic_rehedge_v1(
         return out
 
     revision = int(session_doc.get("preview_revision") or session_doc.get("revision") or 1)
-    prep = prepare_automatic_rehedge(
-        symbol=symbol.upper(),
-        live_setup_id=live_setup_id,
-        live_line_ref=ref,
-        revision=revision,
-        trigger_price=format(trigger, "f"),
-        trigger_direction=direction,
-        qty=qty_plan["qty"],
-    )
+    if short_primary:
+        from .hlm_live_conditional_prepare_v1 import prepare_buy_stop_market_conditional
+
+        prep = prepare_buy_stop_market_conditional(
+            symbol=symbol.upper(),
+            live_setup_id=live_setup_id,
+            live_line_ref=ref,
+            revision=revision,
+            hedge_action="re_hedge_50",
+            trigger_price=trigger,
+            trigger_direction=direction,
+            qty=qty_plan["qty"],
+            session_doc=session_doc,
+        )
+    else:
+        prep = prepare_automatic_rehedge(
+            symbol=symbol.upper(),
+            live_setup_id=live_setup_id,
+            live_line_ref=ref,
+            revision=revision,
+            trigger_price=format(trigger, "f"),
+            trigger_direction=direction,
+            qty=qty_plan["qty"],
+        )
     if not prep.get("ok"):
         out["reason"] = prep.get("error") or "rehedge_prepare_failed"
         return out

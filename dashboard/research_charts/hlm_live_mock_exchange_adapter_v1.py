@@ -54,12 +54,17 @@ class MockExchangeBook:
             return {"ok": False, "error": prepare.get("error") or "prepare_failed"}
         body = dict(prepare.get("body") or {})
         oid = new_order_id()
-        link = ws_order_link(self.base_setup_id, hedge_action)
+        link = str(prepare.get("order_link_id") or "") or ws_order_link(self.base_setup_id, hedge_action)
         side = body.get("side")
         idx = body.get("positionIdx") or body.get("position_idx")
         if hedge_action in ("hedge_close_25", "hedge_close_rest", "hedge_final_close"):
-            side = "Buy"
-            idx = 2
+            idx_raw = body.get("positionIdx") or body.get("position_idx")
+            if str(idx_raw) == "1" or idx_raw == 1:
+                side = "Sell"
+                idx = 1
+            else:
+                side = "Buy"
+                idx = 2
         elif hedge_action == "main_long_open":
             side = "Buy"
             idx = 1
@@ -209,6 +214,8 @@ class MockExchangeBook:
             self._apply_long(q, px)
         elif side == "Sell" and idx == 2:
             self._apply_short(q, px)
+        elif side == "Sell" and idx == 1:
+            self._reduce_long(q, px)
         elif side == "Buy" and idx == 2:
             self._reduce_short(q, px)
         filled += q

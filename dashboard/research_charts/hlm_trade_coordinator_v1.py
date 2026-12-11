@@ -319,6 +319,10 @@ def evaluate_trade_coordinator(
     short_q = accounting_short if accounting_short is not None else _dec(
         (session_doc.get("accounting") or {}).get("short_qty")
     )
+    from .hlm_direction_config_v1 import is_short_primary_doc
+
+    _short_primary_coord = is_short_primary_doc({**session_doc, **(preview or {})})
+    _hedge_leg_coord_qty = long_q if _short_primary_coord else short_q
 
     blocked: list[dict[str, Any]] = []
     allowed: list[dict[str, Any]] = []
@@ -450,19 +454,14 @@ def evaluate_trade_coordinator(
         from .hlm_direction_config_v1 import is_short_primary_doc
 
         if is_short_primary_doc({**session_doc, **(preview or {})}):
-            deny(ACTION_HEDGE_CLOSE_25, "SHORT_PRIMARY_UNSUPPORTED_PHASE")
-            deny(ACTION_RE_HEDGE_50, "SHORT_PRIMARY_UNSUPPORTED_PHASE")
-            deny(ACTION_HEDGE_CLOSE_REST, "SHORT_PRIMARY_UNSUPPORTED_PHASE")
             deny(ACTION_DYNAMIC_BE_EXIT_SYNC, "SHORT_PRIMARY_UNSUPPORTED_PHASE")
-            primary_reason = "short_primary_initial_hedge_only_cap"
+        tp_state = str(lifecycle.get("tp_state") or "")
+        if tp_state not in (TP_ACTIVE, TP_SUBMITTING) and not lifecycle.get("first_tp_done"):
+            allow(ACTION_HEDGE_CLOSE_25, "hedge_filled_place_partial_tp")
+            primary = ACTION_HEDGE_CLOSE_25
+            primary_reason = "partial_tp_after_hedge_fill"
         else:
-            tp_state = str(lifecycle.get("tp_state") or "")
-            if tp_state not in (TP_ACTIVE, TP_SUBMITTING) and not lifecycle.get("first_tp_done"):
-                allow(ACTION_HEDGE_CLOSE_25, "hedge_filled_place_partial_tp")
-                primary = ACTION_HEDGE_CLOSE_25
-                primary_reason = "partial_tp_after_hedge_fill"
-            else:
-                primary_reason = "partial_tp_already_in_flight"
+            primary_reason = "partial_tp_already_in_flight"
     elif main_state == S6_PARTIAL_TP_PENDING:
         deny(ACTION_HEDGE_CLOSE_REST, "close_rest_requires_full_partial_tp_fill")
         tp_bound = partial_tp_order_bound(session_doc, preview=preview)
@@ -496,17 +495,25 @@ def evaluate_trade_coordinator(
         if partial_tp_in_flight(lifecycle):
             deny(ACTION_HEDGE_CLOSE_25, "partial_tp_already_in_flight")
         elif partial_tp_manual_reuse_eligible(
-            session_doc=session_doc, lifecycle=lifecycle, short_qty=short_q
+            session_doc=session_doc, lifecycle=lifecycle, short_qty=_hedge_leg_coord_qty
         ) and book_ok:
             allow(ACTION_HEDGE_CLOSE_25, "manual_partial_tp_reuse_after_fill")
     elif main_state == S8_HEDGE_CYCLE_ACTIVE:
         cr = str(lifecycle.get("close_rest_state") or "")
         rh = str(lifecycle.get("rehedge_state") or "")
-        target_short = initial_hedge_qty(long_q, step=None) if long_q > 0 else Decimal("0")
-        rehedge_full = target_short > 0 and short_q >= target_short
-        close_rest_filled = cr == CLOSE_REST_FILLED or (
-            lifecycle.get("close_rest_done") and short_q <= 0
-        )
+        if _short_primary_coord:
+            target_hedge = initial_hedge_qty(short_q, step=None) if short_q > 0 else Decimal("0")
+            rehedge_full = target_hedge > 0 and long_q >= target_hedge
+            close_rest_filled = cr == CLOSE_REST_FILLED or (
+                lifecycle.get("close_rest_done") and long_q <= 0
+            )
+        else:
+            target_short = initial_hedge_qty(long_q, step=None) if long_q > 0 else Decimal("0")
+            rehedge_full = target_short > 0 and short_q >= target_short
+            close_rest_filled = cr == CLOSE_REST_FILLED or (
+                lifecycle.get("close_rest_done") and short_q <= 0
+            )
+        hedge_leg_for_reuse = _hedge_leg_coord_qty
         if cr == CLOSE_REST_ACTIVE and rehedge_full and rh in (REHEDGE_ACTIVE, REHEDGE_FILLED) and book_ok:
             allow(ACTION_CLOSE_REST_CANCEL, "rehedge_fill_obsoletes_close_rest")
             primary = ACTION_CLOSE_REST_CANCEL
@@ -541,7 +548,7 @@ def evaluate_trade_coordinator(
         if partial_tp_in_flight(lifecycle):
             deny(ACTION_HEDGE_CLOSE_25, "partial_tp_already_in_flight")
         elif partial_tp_manual_reuse_eligible(
-            session_doc=session_doc, lifecycle=lifecycle, short_qty=short_q
+            session_doc=session_doc, lifecycle=lifecycle, short_qty=hedge_leg_for_reuse
         ) and book_ok:
             allow(ACTION_HEDGE_CLOSE_25, "manual_partial_tp_reuse_after_fill")
         if primary == ACTION_WAIT:

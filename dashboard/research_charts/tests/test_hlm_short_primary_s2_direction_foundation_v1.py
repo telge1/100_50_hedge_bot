@@ -22,6 +22,7 @@ from research_charts.hlm_direction_config_v1 import (
     parse_requested_primary_side,
     planned_close_rest_trigger_direction,
     planned_initial_hedge_open_trigger_direction,
+    planned_partial_hedge_tp_trigger_direction,
     planned_rehedge_trigger_direction,
     planned_primary_qty_from_strategy,
     primary_side_from_preview,
@@ -101,8 +102,12 @@ def test_direction_conflicting_request_rejected():
 def test_direction_trigger_helpers():
     assert planned_initial_hedge_open_trigger_direction(LONG_PRIMARY_DIRECTION) == DIRECTION_DOWN
     assert planned_initial_hedge_open_trigger_direction(SHORT_PRIMARY_DIRECTION) == DIRECTION_UP
-    assert planned_rehedge_trigger_direction(LONG_PRIMARY_DIRECTION) == DIRECTION_UP
-    assert planned_close_rest_trigger_direction(SHORT_PRIMARY_DIRECTION) == DIRECTION_UP
+    assert planned_partial_hedge_tp_trigger_direction(LONG_PRIMARY_DIRECTION) == DIRECTION_DOWN
+    assert planned_partial_hedge_tp_trigger_direction(SHORT_PRIMARY_DIRECTION) == DIRECTION_UP
+    assert planned_rehedge_trigger_direction(LONG_PRIMARY_DIRECTION) == DIRECTION_DOWN
+    assert planned_rehedge_trigger_direction(SHORT_PRIMARY_DIRECTION) == DIRECTION_UP
+    assert planned_close_rest_trigger_direction(LONG_PRIMARY_DIRECTION) == DIRECTION_UP
+    assert planned_close_rest_trigger_direction(SHORT_PRIMARY_DIRECTION) == DIRECTION_DOWN
 
 
 # --- B. Persistence ---

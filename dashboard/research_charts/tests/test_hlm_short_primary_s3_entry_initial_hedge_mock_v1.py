@@ -296,14 +296,17 @@ def test_coordinator_short_s3_and_unsupported_phase_block(s3_env):
     )
     assert view.get("main_state") == "S3_SHORT_CONFIRMED"
     assert view.get("primary_next_action") == ACTION_HEDGE_OPEN_50
-    deny = require_coordinator_write_authorization(
+    view = evaluate_trade_coordinator(
         session_doc=session,
         symbol="DOGEUSDT",
         live_setup_id=session["live_setup_id"],
-        action=ACTION_HEDGE_CLOSE_25,
+        accounting_long=Decimal("0"),
+        accounting_short=Decimal("100"),
+        open_orders=[],
         preview=prep["preview"],
     )
-    assert deny and deny.get("reason") == "SHORT_PRIMARY_UNSUPPORTED_PHASE"
+    assert view.get("main_state") == "S3_SHORT_CONFIRMED"
+    assert view.get("primary_next_action") == ACTION_HEDGE_OPEN_50
 
 
 def test_short_real_start_still_blocked_with_real_flags(s3_env, monkeypatch):

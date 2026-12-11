@@ -17,6 +17,7 @@ from research_charts.hlm_live_conditional_prepare_v1 import prepare_main_short_o
 from research_charts.hlm_live_mock_session_v1 import open_mock_session
 from research_charts.hlm_live_real_store_v1 import load_real_session, save_real_session
 from research_charts.hlm_live_service_v1 import live_start
+from research_charts.hlm_hedge_lifecycle_v1 import HEDGE_FILLED
 from research_charts.hlm_setup_actions_v1 import MAIN_SHORT_OPEN
 from research_charts.hlm_trade_coordinator_v1 import (
     ACTION_HEDGE_CLOSE_25,
@@ -191,5 +192,20 @@ def test_scenario_h_safety(s3_env, monkeypatch):
         action=ACTION_HEDGE_CLOSE_25,
         preview={"primary_side": "short"},
     )
-    assert deny.get("reason") == "SHORT_PRIMARY_UNSUPPORTED_PHASE"
+    assert deny.get("authorized") is True or deny.get("reason") != "SHORT_PRIMARY_UNSUPPORTED_PHASE"
+    deny_be = require_coordinator_write_authorization(
+        session_doc={
+            "symbol": "DOGEUSDT",
+            "live_setup_id": prep["preview"]["live_setup_id"],
+            "primary_side": "short",
+            "real_session_active": True,
+            "hedge_lifecycle_p1hfg": {"hedge_state": HEDGE_FILLED, "hedge_cum_filled_qty": "200"},
+            "accounting": {"long_qty": "200", "short_qty": "400"},
+        },
+        symbol="DOGEUSDT",
+        live_setup_id=prep["preview"]["live_setup_id"],
+        action="DYNAMIC_BE_EXIT_SYNC",
+        preview={"primary_side": "short"},
+    )
+    assert deny_be.get("reason") == "SHORT_PRIMARY_UNSUPPORTED_PHASE"
     assert int(blocked.get("actual_exchange_writes") or 0) == 0

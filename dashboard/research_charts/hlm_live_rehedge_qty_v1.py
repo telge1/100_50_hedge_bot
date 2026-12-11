@@ -44,9 +44,11 @@ def pending_opening_rehedge_qty(
     order_map: dict[str, Any],
     open_orders: list[dict[str, Any]] | None,
     exclude_order_id: str | None = None,
+    primary_side: str = "long",
 ) -> Decimal:
     pending = Decimal("0")
     ex_oid = str(exclude_order_id or "").strip()
+    open_side = "Buy" if str(primary_side or "long").strip().lower() == "short" else "Sell"
     mapped_links: set[str] = set()
     mapped_ids: set[str] = set()
     for ref, row in (order_map or {}).items():
@@ -67,7 +69,7 @@ def pending_opening_rehedge_qty(
             continue
         if oid and oid not in mapped_ids and link not in mapped_links:
             continue
-        if str(row.get("side") or "") != "Sell":
+        if str(row.get("side") or "") != open_side:
             continue
         if row.get("reduceOnly") in (True, "true", "True", 1):
             continue
@@ -86,38 +88,54 @@ def initial_rehedge_qty(
     lifecycle: dict[str, Any],
     session_doc: dict[str, Any],
     order_map: dict[str, Any] | None = None,
+    primary_side: str = "long",
 ) -> dict[str, Any]:
     step = qty_step(symbol.upper())
-    if long_qty <= 0:
-        return {"ok": False, "qty": Decimal("0"), "error": "no_confirmed_long", "rule": "initial_rehedge"}
-    target = initial_hedge_qty(long_qty, step=step)
+    side = str(primary_side or "long").strip().lower()
     pending_tp = confirmed_pending_partial_tp_qty(
         lifecycle=lifecycle, session_doc=session_doc, order_map=order_map
     )
-    projected_short = short_qty - pending_tp
-    if projected_short < 0:
-        projected_short = Decimal("0")
-    need = target - projected_short
+    if side == "short":
+        if short_qty <= 0:
+            return {"ok": False, "qty": Decimal("0"), "error": "no_confirmed_short_primary", "rule": "initial_rehedge"}
+        target = initial_hedge_qty(short_qty, step=step)
+        projected_hedge = long_qty - pending_tp
+        if projected_hedge < 0:
+            projected_hedge = Decimal("0")
+        need = target - projected_hedge
+        rule = "max(0,0.5*short-(long-pending_partial_tp))"
+        projected_label = "projected_long"
+    else:
+        if long_qty <= 0:
+            return {"ok": False, "qty": Decimal("0"), "error": "no_confirmed_long", "rule": "initial_rehedge"}
+        target = initial_hedge_qty(long_qty, step=step)
+        projected_hedge = short_qty - pending_tp
+        if projected_hedge < 0:
+            projected_hedge = Decimal("0")
+        need = target - projected_hedge
+        rule = "max(0,0.5*long-(short-pending_partial_tp))"
+        projected_label = "projected_short"
     if need <= 0:
         return {
             "ok": False,
             "qty": Decimal("0"),
             "error": "rehedge_target_satisfied",
             "target": target,
-            "projected_short": projected_short,
-            "rule": "max(0,0.5*long-(short-pending_partial_tp))",
+            projected_label: projected_hedge,
+            "rule": rule,
         }
     qty = round_qty(need, step=step)
     if qty <= 0:
         return {"ok": False, "qty": Decimal("0"), "error": "below_qty_step", "target": target}
-    return {
+    out = {
         "ok": True,
         "qty": qty,
         "target": target,
-        "projected_short": projected_short,
         "pending_partial_tp": pending_tp,
-        "rule": "max(0,0.5*long-(short-pending_partial_tp))",
+        "rule": rule,
     }
+    out[projected_label] = projected_hedge
+    return out
 
 
 def required_rehedge_qty(
@@ -128,17 +146,28 @@ def required_rehedge_qty(
     order_map: dict[str, Any],
     open_orders: list[dict[str, Any]] | None,
     exclude_rehedge_order_id: str | None = None,
+    primary_side: str = "long",
 ) -> dict[str, Any]:
     step = qty_step(symbol.upper())
-    if long_qty <= 0:
-        return {"ok": False, "qty": Decimal("0"), "error": "no_confirmed_long"}
-    target = initial_hedge_qty(long_qty, step=step)
+    side = str(primary_side or "long").strip().lower()
     pending_other = pending_opening_rehedge_qty(
         order_map=order_map,
         open_orders=open_orders,
         exclude_order_id=exclude_rehedge_order_id,
+        primary_side=side,
     )
-    covered = short_qty + pending_other
+    if side == "short":
+        if short_qty <= 0:
+            return {"ok": False, "qty": Decimal("0"), "error": "no_confirmed_short_primary"}
+        target = initial_hedge_qty(short_qty, step=step)
+        covered = long_qty + pending_other
+        rule = "max(0,0.5*short-long-pending_open_excl_self)"
+    else:
+        if long_qty <= 0:
+            return {"ok": False, "qty": Decimal("0"), "error": "no_confirmed_long"}
+        target = initial_hedge_qty(long_qty, step=step)
+        covered = short_qty + pending_other
+        rule = "max(0,0.5*long-short-pending_open_excl_self)"
     need = target - covered
     if need <= 0:
         return {
@@ -157,7 +186,7 @@ def required_rehedge_qty(
         "target": target,
         "covered": covered,
         "pending_other_open": pending_other,
-        "rule": "max(0,0.5*long-short-pending_open_excl_self)",
+        "rule": rule,
     }
 
 

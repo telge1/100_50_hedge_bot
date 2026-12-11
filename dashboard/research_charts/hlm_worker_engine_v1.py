@@ -344,6 +344,9 @@ class HlmWorkerEngine:
         if merged.exec_id and dedupe.seen(merged.exec_id):
             return "duplicate"
         seen = dedupe.merge_book_seen()
+        from .hlm_direction_config_v1 import established_session_primary_side
+
+        apply_primary = established_session_primary_side(session_doc)
         status = apply_merged_to_ledger(
             st.merge_book,
             merged,
@@ -351,13 +354,20 @@ class HlmWorkerEngine:
             action=action,
             seen=seen,
             prefer_full=self._require_full,
+            primary_side=apply_primary,
         )
         if status == "applied":
             from .hlm_execution_merge_v1 import raw_to_setup_fill
             from .hlm_order_ownership_v1 import order_belongs_to_setup
             from .hlm_position_authority_integration_v1 import resolve_trade_generation_for_live_setup
 
-            fill = raw_to_setup_fill(merged, hedge_setup_id=st.setup_id, action=action, data_source="WORKER_WS")
+            fill = raw_to_setup_fill(
+                merged,
+                hedge_setup_id=st.setup_id,
+                action=action,
+                data_source="WORKER_WS",
+                primary_side=apply_primary,
+            )
             if fill:
                 st.fills.append(fill)
                 dedupe.mark(merged.exec_id)

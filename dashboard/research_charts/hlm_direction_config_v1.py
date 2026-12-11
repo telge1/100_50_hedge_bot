@@ -258,9 +258,6 @@ def is_short_primary_doc(doc: dict[str, Any] | None) -> bool:
 
 _SHORT_PRIMARY_BLOCKED_COORDINATOR_ACTIONS = frozenset(
     {
-        "HEDGE_CLOSE_25",
-        "RE_HEDGE_50",
-        "HEDGE_CLOSE_REST",
         "DYNAMIC_BE_EXIT_SYNC",
         "INITIAL_LONG_TP_SYNC",
         "INITIAL_LONG_TP_SETUP_COMPLETION",
@@ -280,8 +277,21 @@ def short_primary_unsupported_coordinator_action(action: str) -> bool:
 
 
 def short_primary_allowed_coordinator_action(action: str) -> bool:
-    """S3 mock scope: primary entry + initial hedge only."""
-    return str(action or "") in frozenset({"MAIN_SHORT_OPEN", "HEDGE_OPEN_50", "WAIT"})
+    """SHORT mock scope through S4 hedge lifecycle (S5/S6 still blocked separately)."""
+    return str(action or "") in frozenset(
+        {
+            "MAIN_SHORT_OPEN",
+            "HEDGE_OPEN_50",
+            "HEDGE_CLOSE_25",
+            "RE_HEDGE_50",
+            "HEDGE_CLOSE_REST",
+            "CLOSE_REST_CANCEL",
+            "REHEDGE_QTY_AMEND",
+            "CLOSE_REST_QTY_AMEND",
+            "ORDER_TRIGGER_AMEND",
+            "WAIT",
+        }
+    )
 
 
 def explicit_session_primary_side(session_doc: dict[str, Any] | None) -> str | None:
@@ -389,13 +399,19 @@ def planned_initial_hedge_open_trigger_direction(profile: DirectionProfile) -> s
 
 def planned_rehedge_trigger_direction(profile: DirectionProfile) -> str:
     if profile.primary_position_side == "long":
-        return DIRECTION_UP
-    return DIRECTION_DOWN
+        return DIRECTION_DOWN
+    return DIRECTION_UP
+
+
+def planned_partial_hedge_tp_trigger_direction(profile: DirectionProfile) -> str:
+    if profile.primary_position_side == "long":
+        return DIRECTION_DOWN
+    return DIRECTION_UP
 
 
 def planned_close_rest_trigger_direction(profile: DirectionProfile, *, explicit: str | None = None) -> str:
     if explicit in (DIRECTION_UP, DIRECTION_DOWN):
         return explicit
     if profile.primary_position_side == "long":
-        return DIRECTION_DOWN
-    return DIRECTION_UP
+        return DIRECTION_UP
+    return DIRECTION_DOWN

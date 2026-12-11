@@ -609,6 +609,82 @@ class LiveMockSession:
         }
         save_session(doc, root=self.root)
 
+    def fill_long_hedge_partial_tp_trading_stop(
+        self,
+        *,
+        price: str,
+        qty: str | Decimal | None = None,
+        leg: str = "long_partial_tp",
+    ) -> dict[str, Any]:
+        """Simulate native partial LONG hedge TP fill (SHORT-primary hedge_close_25)."""
+        from .hlm_live_execution_store_v1 import new_exec_id, new_order_id
+
+        with serialized_setup(self.symbol, self.live_setup_id):
+            row = self.book.active_trading_stop(leg)
+            if not row:
+                return {"ok": False, "error": "no_active_trading_stop", "leg": leg, "actual_exchange_writes": 0}
+            body = dict(row.get("body") or {})
+            px = Decimal(str(price))
+            q = Decimal(str(qty)) if qty is not None else Decimal(str(body.get("tpSize") or "0"))
+            if q <= 0:
+                return {"ok": False, "error": "qty_zero", "actual_exchange_writes": 0}
+            if q > self.book.long_qty:
+                return {"ok": False, "error": "over_close_long", "actual_exchange_writes": 0}
+            self.book._reduce_long(q, px)
+            self.book.hedge_close_25_fill_confirmed = True
+            row["status"] = "Filled"
+            link = str(row.get("order_link_id") or "")
+            oid = str(row.get("leg_id") or new_order_id())
+            eid = new_exec_id()
+            q_s = format(q, "f")
+            px_s = format(px, "f")
+            fast = {
+                "topic": "execution.fast.linear",
+                "data": [
+                    {
+                        "symbol": self.symbol,
+                        "execId": eid,
+                        "orderId": oid,
+                        "orderLinkId": link,
+                        "side": "Sell",
+                        "execQty": q_s,
+                        "execPrice": px_s,
+                        "execType": "Trade",
+                        "execTime": "1700000002000",
+                    }
+                ],
+            }
+            full = {
+                "topic": "execution.linear",
+                "data": [
+                    {
+                        "symbol": self.symbol,
+                        "execId": eid,
+                        "orderId": oid,
+                        "orderLinkId": link,
+                        "side": "Sell",
+                        "execQty": q_s,
+                        "execPrice": px_s,
+                        "execType": "Trade",
+                        "execTime": "1700000002000",
+                        "positionIdx": 1,
+                    }
+                ],
+            }
+            self.engine.ingest_ws_message(fast)
+            results = self.engine.ingest_ws_message(full)
+            self._sync_positions_to_engine()
+            st = self.engine.ensure_setup(self.symbol, self.base_setup_id)
+            acct = st.accounting
+            self._persist()
+            return {
+                "ok": True,
+                "worker_results": results,
+                "accounting": acct.to_dict() if acct else None,
+                "book": self.book.snapshot(),
+                "actual_exchange_writes": 0,
+            }
+
     def fill_long_tp_trading_stop(self, *, price: str) -> dict[str, Any]:
         from .hlm_live_mock_initial_tp_v1 import reduce_long_to_zero, ws_long_tp_fill_payload
 
