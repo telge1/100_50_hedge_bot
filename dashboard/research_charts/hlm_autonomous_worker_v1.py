@@ -43,6 +43,8 @@ _INPROC_LOCK = threading.Lock()
 _LAST_RECONCILE_AT: str | None = None
 _QUARANTINE: list[dict[str, Any]] = []
 _WS_CONNECTED = False
+_WS_START_REQUEST = threading.Event()
+_PRIVATE_WS_START_REASON: str | None = None
 
 
 def queue_depth() -> int:
@@ -186,6 +188,37 @@ def _on_ws_message(msg: dict[str, Any]) -> None:
     )
 
 
+def _immediate_private_ws_recovery_required() -> bool:
+    """Active/pending REAL sessions need WS without waiting for HLM panel open."""
+    from .hlm_live_p6_real_gate_v1 import real_execution_armed
+
+    if not real_execution_armed():
+        return False
+    counts = count_owned_sessions()
+    return counts["active_sessions"] > 0 or counts["pending_sessions"] > 0
+
+
+def request_autonomous_private_ws_start(*, reason: str = "ensure") -> bool:
+    global _PRIVATE_WS_START_REASON
+    if os.environ.get("HLM_AUTONOMOUS_WS_ENABLED", "1").strip() == "0":
+        return False
+    _PRIVATE_WS_START_REASON = (reason or "ensure")[:120]
+    _WS_START_REQUEST.set()
+    save_worker_status(
+        {
+            "autonomous_worker": {
+                "private_ws_start_requested": True,
+                "private_ws_start_reason": _PRIVATE_WS_START_REASON,
+            }
+        }
+    )
+    return True
+
+
+def private_ws_start_requested() -> bool:
+    return _WS_START_REQUEST.is_set()
+
+
 def _run_ws_loop() -> None:
     global _WS_CONNECTED
     if os.environ.get("HLM_AUTONOMOUS_WS_ENABLED", "1").strip() == "0":
@@ -193,15 +226,17 @@ def _run_ws_loop() -> None:
     from .hlm_live_p6_real_gate_v1 import real_execution_armed
     from .hlm_worker_ws_v1 import HlmWorkerWsClient
 
-    if not real_execution_armed():
-        logger.info("HLM autonomous WS skipped — real execution not armed")
-        return
-
     client = HlmWorkerWsClient(_on_ws_message)
 
     async def _main() -> None:
         global _WS_CONNECTED
         while not _STOP.is_set():
+            if not real_execution_armed():
+                await asyncio.sleep(2)
+                continue
+            if not (_WS_START_REQUEST.is_set() or _immediate_private_ws_recovery_required()):
+                await asyncio.sleep(1)
+                continue
             try:
                 await client.run(probe_seconds=None)
             except Exception as exc:
@@ -741,6 +776,8 @@ def start_autonomous_worker_background() -> bool:
             logger.warning("HLM autonomous worker in-process lock busy")
             return False
         _STOP.clear()
+        if _immediate_private_ws_recovery_required():
+            request_autonomous_private_ws_start(reason="active_session_recovery")
         _WS_THREAD = threading.Thread(target=_run_ws_loop, name="hlm-autonomous-ws", daemon=True)
         _RECONCILE_THREAD = threading.Thread(target=_reconcile_loop, name="hlm-autonomous-reconcile", daemon=True)
         _WS_THREAD.start()
@@ -770,6 +807,8 @@ def autonomous_worker_status_snapshot() -> dict[str, Any]:
         "running": worker_running(),
         "observe_only": autonomous_observe_only(),
         "ws_connected": _WS_CONNECTED,
+        "private_ws_start_requested": _WS_START_REQUEST.is_set(),
+        "private_ws_immediate_recovery": _immediate_private_ws_recovery_required(),
         "queue_depth": queue_depth(),
         "wake_queue_depth": len(_WAKE_QUEUE),
         "last_reconcile_at": _LAST_RECONCILE_AT,

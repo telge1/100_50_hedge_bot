@@ -336,6 +336,23 @@ class HlmLiveRealSession:
 
             link_gen = resolve_entry_order_link_generation(exec_doc)
             if not adopt and snap.long_qty <= 0 and q0 > 0:
+                from .hlm_private_ws_service_v1 import private_ws_entry_gate
+
+                ws_gate = private_ws_entry_gate()
+                if not ws_gate.get("ok"):
+                    self._audit(
+                        "start_blocked",
+                        reason=ws_gate.get("reason") or "private_ws_not_ready",
+                        private_ws_readiness=(ws_gate.get("private_ws_readiness") or {}),
+                        actual_exchange_writes=0,
+                    )
+                    return {
+                        "ok": False,
+                        "blocked": True,
+                        "reason": ws_gate.get("reason") or "private_ws_not_ready",
+                        "actual_exchange_writes": 0,
+                        "private_ws_readiness": ws_gate.get("private_ws_readiness"),
+                    }
                 from .hlm_worker_engine_v1 import reconcile_stale_worker_accounting_before_new_entry
 
                 acct_recon = reconcile_stale_worker_accounting_before_new_entry(

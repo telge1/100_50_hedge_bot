@@ -3124,7 +3124,25 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
             out["autonomous_worker_live"] = autonomous_worker_status_snapshot()
         except Exception:
             pass
+        try:
+            from .hlm_private_ws_service_v1 import readiness_public_snapshot
+
+            out.update(readiness_public_snapshot())
+        except Exception:
+            pass
         return out
+
+    @router.post("/api/research/hlm/private-ws/ensure")
+    async def api_hlm_private_ws_ensure(
+        user: dict = Depends(require_auth),
+        body: dict[str, Any] | None = None,
+    ):
+        from .hlm_private_ws_service_v1 import ensure_private_ws
+
+        payload = body or {}
+        sym = str(payload.get("symbol") or "").strip().upper() or None
+        reason = str(payload.get("reason") or "panel_open")[:120]
+        return {"success": True, **ensure_private_ws(symbol=sym, reason=reason)}
 
     @router.get("/api/research/hlm/exchange/readiness")
     async def api_hlm_exchange_readiness(user: dict = Depends(require_auth)):

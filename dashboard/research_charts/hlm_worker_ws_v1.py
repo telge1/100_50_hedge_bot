@@ -3,16 +3,24 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import hmac
 import json
 import logging
 import os
-import sys
 import time
 from typing import Any, Callable
 
 from . import hlm_dev_runtime_v1 as hlm_dev
+from .hlm_private_ws_readiness_v1 import (
+    EXEC_FAST_TOPIC,
+    EXEC_FULL_TOPIC,
+    REQUIRED_ORDER_TOPIC,
+    REQUIRED_POSITION_TOPIC,
+    invalidate_readiness_for_epoch,
+    patch_readiness,
+)
 from .hlm_worker_guard_v1 import assert_worker_orders_disabled
 from .hlm_worker_status_v1 import save_worker_status, utc_now
 
@@ -27,6 +35,21 @@ HLM_WS_TOPICS = (
     "position.linear",
     "order.linear",
 )
+
+def _ping_interval_sec() -> float:
+    return float(os.environ.get("HLM_PRIVATE_WS_PING_INTERVAL_SEC", "20"))
+
+
+def _recv_timeout_sec() -> float:
+    return float(os.environ.get("HLM_PRIVATE_WS_RECV_TIMEOUT_SEC", "8"))
+
+
+def _pong_deadline_sec() -> float:
+    return float(os.environ.get("HLM_PRIVATE_WS_PONG_TIMEOUT_SEC", "35"))
+
+
+def _control_timeout_sec() -> float:
+    return float(os.environ.get("HLM_PRIVATE_WS_CONTROL_TIMEOUT_SEC", "15"))
 
 
 def _ws_url() -> str:
@@ -56,12 +79,49 @@ def auth_message(api_key: str, api_secret: str) -> dict[str, Any]:
     return {"op": "auth", "args": [api_key, expires, signature]}
 
 
-def subscribe_message() -> dict[str, Any]:
-    return {"op": "subscribe", "args": list(HLM_WS_TOPICS)}
+def subscribe_message(*, req_id: str | None = None) -> dict[str, Any]:
+    msg: dict[str, Any] = {"op": "subscribe", "args": list(HLM_WS_TOPICS)}
+    if req_id:
+        msg["req_id"] = req_id
+    return msg
+
+
+def ping_message(*, req_id: str | None = None) -> dict[str, Any]:
+    msg: dict[str, Any] = {"op": "ping"}
+    if req_id:
+        msg["req_id"] = req_id
+    return msg
+
+
+def _is_auth_success(msg: dict[str, Any]) -> bool:
+    return msg.get("op") == "auth" and msg.get("success") is True
+
+
+def _is_subscribe_success(msg: dict[str, Any]) -> bool:
+    return msg.get("op") == "subscribe" and msg.get("success") is True
+
+
+def _is_pong_message(msg: dict[str, Any]) -> bool:
+    op = str(msg.get("op") or "")
+    if op == "pong":
+        return True
+    if op == "ping" and str(msg.get("ret_msg") or "").lower() == "pong":
+        return True
+    return False
+
+
+def _subscription_flags_for_topics(topics: tuple[str, ...] | list[str]) -> dict[str, bool]:
+    args = set(topics)
+    return {
+        REQUIRED_POSITION_TOPIC: REQUIRED_POSITION_TOPIC in args,
+        REQUIRED_ORDER_TOPIC: REQUIRED_ORDER_TOPIC in args,
+        EXEC_FAST_TOPIC: EXEC_FAST_TOPIC in args,
+        EXEC_FULL_TOPIC: EXEC_FULL_TOPIC in args,
+    }
 
 
 class HlmWorkerWsClient:
-    """Read-only private WS — pattern from core.websocket_client + mc_order probe topics."""
+    """Read-only private WS — single receive dispatcher, app-level ping/pong."""
 
     def __init__(self, on_message: Callable[[dict[str, Any]], None]) -> None:
         assert_worker_orders_disabled()
@@ -69,6 +129,123 @@ class HlmWorkerWsClient:
         self.running = True
         self.reconnect_count = 0
         self.subscribed: dict[str, bool] = {t: False for t in HLM_WS_TOPICS}
+        self.connection_epoch = 0
+        self._last_disconnect_reason: str | None = None
+        self._heartbeat_task: asyncio.Task[None] | None = None
+
+    def _bump_epoch(self) -> int:
+        self.connection_epoch += 1
+        return self.connection_epoch
+
+    async def _recv_dispatch(
+        self,
+        ws: Any,
+        *,
+        epoch: int,
+        deadline: float | None = None,
+    ) -> dict[str, Any] | None:
+        if deadline is not None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise asyncio.TimeoutError("recv deadline exceeded")
+            raw = await asyncio.wait_for(ws.recv(), timeout=remaining)
+        else:
+            raw = await asyncio.wait_for(ws.recv(), timeout=_recv_timeout_sec())
+        data = json.loads(raw)
+        if _is_pong_message(data):
+            patch_readiness(
+                {
+                    "connection_epoch": epoch,
+                    "last_pong_at": utc_now(),
+                    "heartbeat_ok": True,
+                }
+            )
+            save_worker_status({"ws": {"last_pong_at": utc_now()}})
+            return None
+        if "topic" in data:
+            self._handle_topic_message(data)
+            return None
+        return data
+
+    async def _await_control_response(
+        self,
+        ws: Any,
+        *,
+        epoch: int,
+        predicate: Callable[[dict[str, Any]], bool],
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
+        wait = _control_timeout_sec() if timeout is None else timeout
+        end = time.monotonic() + wait
+        while True:
+            msg = await self._recv_dispatch(ws, epoch=epoch, deadline=end)
+            if msg is None:
+                continue
+            if predicate(msg):
+                return msg
+            op = str(msg.get("op") or "")
+            if op in ("auth", "subscribe") and msg.get("success") is False:
+                raise RuntimeError(f"WS control failure op={op} ret={msg.get('ret_msg')}")
+
+    async def _heartbeat_loop(self, ws: Any, *, epoch: int) -> None:
+        try:
+            while self.running and self.connection_epoch == epoch:
+                await asyncio.sleep(_ping_interval_sec())
+                if self.connection_epoch != epoch:
+                    break
+                ping_at = utc_now()
+                patch_readiness({"connection_epoch": epoch, "last_ping_at": ping_at, "heartbeat_ok": False})
+                save_worker_status({"ws": {"last_ping_at": ping_at}})
+                await ws.send(json.dumps(ping_message()))
+                snap = patch_readiness({"connection_epoch": epoch})
+                last_pong = snap.get("last_pong_at")
+                last_ping = snap.get("last_ping_at")
+                if last_ping and not last_pong:
+                    continue
+                if last_ping and last_pong:
+                    try:
+                        from datetime import datetime, timezone
+
+                        fmt = "%Y-%m-%dT%H:%M:%SZ"
+                        pong_t = datetime.strptime(str(last_pong), fmt).replace(tzinfo=timezone.utc).timestamp()
+                        if time.time() - pong_t > _pong_deadline_sec():
+                            raise RuntimeError("heartbeat pong timeout")
+                    except RuntimeError:
+                        raise
+                    except Exception:
+                        pass
+        except asyncio.CancelledError:
+            return
+        except Exception as exc:
+            self._last_disconnect_reason = f"heartbeat:{exc}"[:200]
+            raise
+
+    async def _session_loop(self, ws: Any, *, epoch: int, probe_seconds: float | None, started: float) -> None:
+        while self.running:
+            if probe_seconds and (time.time() - started) >= probe_seconds:
+                return
+            if self.connection_epoch != epoch:
+                return
+            try:
+                await self._recv_dispatch(ws, epoch=epoch, deadline=None)
+            except asyncio.TimeoutError:
+                snap = patch_readiness({"connection_epoch": epoch})
+                last_ping = snap.get("last_ping_at")
+                last_pong = snap.get("last_pong_at")
+                if last_ping and (not last_pong or str(last_pong) < str(last_ping)):
+                    raise RuntimeError("heartbeat pong missing after ping") from None
+                if last_pong:
+                    try:
+                        from datetime import datetime, timezone
+
+                        fmt = "%Y-%m-%dT%H:%M:%SZ"
+                        pong_t = datetime.strptime(str(last_pong), fmt).replace(tzinfo=timezone.utc).timestamp()
+                        if time.time() - pong_t > _pong_deadline_sec():
+                            raise RuntimeError("heartbeat stale") from None
+                    except RuntimeError:
+                        raise
+                    except Exception:
+                        pass
 
     async def run(self, *, probe_seconds: float | None = None) -> None:
         import websockets
@@ -76,37 +253,70 @@ class HlmWorkerWsClient:
         api_key, api_secret = _load_credentials()
         started = time.time()
         while self.running:
+            epoch = self._bump_epoch()
+            invalidate_readiness_for_epoch(connection_epoch=epoch, reason="connecting")
+            self.subscribed = {t: False for t in HLM_WS_TOPICS}
+            hb_task: asyncio.Task[None] | None = None
             try:
                 async with websockets.connect(_ws_url()) as ws:
+                    patch_readiness(
+                        {
+                            "connection_epoch": epoch,
+                            "connected": True,
+                            "authenticated": False,
+                            "position_subscribed": False,
+                            "order_subscribed": False,
+                            "execution_fast_subscribed": False,
+                            "execution_full_subscribed": False,
+                            "heartbeat_ok": False,
+                            "exchange_synced": False,
+                        }
+                    )
                     save_worker_status(
                         {
                             "worker_online": True,
-                            "ws": {"connected": True, "authenticated": False},
+                            "ws": {
+                                "connected": True,
+                                "authenticated": False,
+                                "reconnect_count": self.reconnect_count,
+                                "connection_epoch": epoch,
+                            },
                             "verification": {"ws_connection": "WS_CONNECTION_VERIFIED"},
                         }
                     )
                     await ws.send(json.dumps(auth_message(api_key, api_secret)))
-                    auth_raw = await asyncio.wait_for(ws.recv(), timeout=15)
-                    auth = json.loads(auth_raw)
-                    if not (auth.get("op") == "auth" and auth.get("success") is True):
-                        save_worker_status({"verification": {"ws_connection": "WS_BLOCKED", "auth_ret_msg": str(auth.get("ret_msg") or "")[:80]}})
-                        raise RuntimeError("WS auth failed")
+                    auth = await self._await_control_response(ws, epoch=epoch, predicate=_is_auth_success)
+                    _ = auth
+                    patch_readiness({"connection_epoch": epoch, "connected": True, "authenticated": True})
                     save_worker_status(
                         {
-                            "ws": {"connected": True, "authenticated": True},
+                            "ws": {"connected": True, "authenticated": True, "connection_epoch": epoch},
                             "verification": {"ws_connection": "WS_CONNECTION_VERIFIED"},
                         }
                     )
-                    await ws.send(json.dumps(subscribe_message()))
-                    sub_raw = await asyncio.wait_for(ws.recv(), timeout=15)
-                    sub = json.loads(sub_raw)
+                    sub_req_id = f"hlm-sub-{epoch}"
+                    await ws.send(json.dumps(subscribe_message(req_id=sub_req_id)))
+                    sub = await self._await_control_response(ws, epoch=epoch, predicate=_is_subscribe_success)
                     if sub.get("success") is True:
                         for t in HLM_WS_TOPICS:
                             self.subscribed[t] = True
+                        flags = _subscription_flags_for_topics(HLM_WS_TOPICS)
+                        patch_readiness(
+                            {
+                                "connection_epoch": epoch,
+                                **{
+                                    "position_subscribed": flags[REQUIRED_POSITION_TOPIC],
+                                    "order_subscribed": flags[REQUIRED_ORDER_TOPIC],
+                                    "execution_fast_subscribed": flags[EXEC_FAST_TOPIC],
+                                    "execution_full_subscribed": flags[EXEC_FULL_TOPIC],
+                                },
+                            }
+                        )
                         save_worker_status(
                             {
                                 "ws": {
                                     "subscriptions": {t: True for t in HLM_WS_TOPICS},
+                                    "connection_epoch": epoch,
                                 },
                                 "streams": {
                                     "fast_execution": "online",
@@ -120,23 +330,41 @@ class HlmWorkerWsClient:
                                 },
                             }
                         )
-                    while self.running:
-                        if probe_seconds and (time.time() - started) >= probe_seconds:
-                            return
-                        raw = await asyncio.wait_for(ws.recv(), timeout=30)
-                        data = json.loads(raw)
-                        if data.get("op") == "pong":
-                            save_worker_status({"ws": {"last_pong_at": utc_now()}})
-                            continue
-                        if "topic" in data:
-                            self._handle_topic_message(data)
-            except asyncio.TimeoutError:
-                save_worker_status({"heartbeat_at": utc_now()})
+                        try:
+                            from .hlm_private_ws_service_v1 import on_private_ws_subscribed_sync
+
+                            on_private_ws_subscribed_sync(connection_epoch=epoch)
+                        except Exception as sync_exc:
+                            logger.warning("post-subscribe REST sync failed: %s", sync_exc)
+                    hb_task = asyncio.create_task(self._heartbeat_loop(ws, epoch=epoch))
+                    self._heartbeat_task = hb_task
+                    await self._session_loop(ws, epoch=epoch, probe_seconds=probe_seconds, started=started)
+                    if probe_seconds is not None:
+                        return
+            except asyncio.TimeoutError as exc:
+                self._last_disconnect_reason = "control_or_recv_timeout"
+                raise RuntimeError(self._last_disconnect_reason) from exc
             except Exception as exc:
                 self.reconnect_count += 1
-                logger.warning("WS reconnect %s: %s", self.reconnect_count, exc)
-                save_worker_status({"ws": {"connected": False, "reconnect_count": self.reconnect_count}})
+                reason = self._last_disconnect_reason or str(exc)[:200]
+                logger.warning("WS reconnect %s epoch=%s: %s", self.reconnect_count, epoch, exc)
+                invalidate_readiness_for_epoch(connection_epoch=epoch, reason=reason)
+                save_worker_status(
+                    {
+                        "ws": {
+                            "connected": False,
+                            "reconnect_count": self.reconnect_count,
+                            "connection_epoch": epoch,
+                        }
+                    }
+                )
                 await asyncio.sleep(min(5 * self.reconnect_count, 60))
+            finally:
+                if hb_task:
+                    hb_task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await hb_task
+                self._heartbeat_task = None
 
     def _handle_topic_message(self, data: dict[str, Any]) -> None:
         topic = str(data.get("topic") or "")

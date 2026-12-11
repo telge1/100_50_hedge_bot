@@ -260,6 +260,16 @@
                         <span id="hlmPanelMode" class="hlm-badge">DRAFT</span>
                         <span id="hlmTradingStatus" class="hlm-trading-status-chip">Vorbereitung</span>
                     </div>
+                    <div id="hlmPrivateWsReadiness" class="hlm-private-ws-readiness" aria-live="polite" title="Backend private WebSocket readiness">
+                        <span class="hlm-ws-chip" data-ws-key="connection">Conn —</span>
+                        <span class="hlm-ws-chip" data-ws-key="auth">Auth —</span>
+                        <span class="hlm-ws-chip" data-ws-key="position">Pos —</span>
+                        <span class="hlm-ws-chip" data-ws-key="order">Ord —</span>
+                        <span class="hlm-ws-chip" data-ws-key="heartbeat">HB —</span>
+                        <span class="hlm-ws-chip" data-ws-key="sync">Sync —</span>
+                        <span class="hlm-ws-chip hlm-ws-chip-overall" data-ws-key="overall">WS —</span>
+                        <span class="hlm-ws-chip hlm-ws-chip-exec" data-ws-key="exec" hidden>Exec —</span>
+                    </div>
                     <div class="hlm-operator-tabs" role="tablist" aria-label="HLM Betriebsmodus">
                         <button type="button" class="hlm-operator-tab hlm-operator-tab-active" id="hlmTabBtnReal" data-hlm-ui-mode="real" role="tab" aria-selected="true">REAL TRADING</button>
                         <button type="button" class="hlm-operator-tab" id="hlmTabBtnSim" data-hlm-ui-mode="sim" role="tab" aria-selected="false">SIMULATOR</button>

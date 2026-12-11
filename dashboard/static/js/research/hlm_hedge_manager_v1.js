@@ -629,6 +629,72 @@
     return sendJson("/api/research/hlm/status?symbol=" + encodeURIComponent(symbol), "GET");
   }
 
+  var _privateWsPollTimer = null;
+  var _privateWsEnsureInflight = null;
+
+  async function fetchWorkerStatus() {
+    return sendJson("/api/research/hlm/worker/status", "GET");
+  }
+
+  function renderPrivateWsReadiness(body) {
+    const host = $("hlmPrivateWsReadiness");
+    if (!host) return;
+    const r = (body && body.private_ws_readiness) || {};
+    const exec = (body && body.execution_subscription) || {};
+    const chips = host.querySelectorAll(".hlm-ws-chip");
+    const labels = {
+      connection: r.connected ? "Conn OK" : "Conn —",
+      auth: r.authenticated ? "Auth OK" : "Auth —",
+      position: r.position_subscribed ? "Pos OK" : "Pos —",
+      order: r.order_subscribed ? "Ord OK" : "Ord —",
+      heartbeat: r.heartbeat_ok ? "HB OK" : "HB —",
+      sync: r.exchange_synced ? "Sync OK" : r.sync_conflict ? "Sync !" : "Sync —",
+      overall: r.overall === "READY" ? "WS READY" : "WS N/R",
+      exec:
+        exec.execution_linear || exec.execution_fast_linear
+          ? "Exec " +
+            (exec.execution_linear ? "full" : "") +
+            (exec.execution_fast_linear ? "+fast" : "")
+          : "Exec —",
+    };
+    chips.forEach(function (chip) {
+      const key = chip.getAttribute("data-ws-key");
+      if (!key || labels[key] == null) return;
+      chip.textContent = labels[key];
+      if (key === "exec") chip.hidden = false;
+    });
+  }
+
+  async function ensurePrivateWsBackend(sym) {
+    if (!livePreviewEnabled()) return null;
+    const symU = String(sym || focusSymbol() || "").toUpperCase();
+    if (_privateWsEnsureInflight) return _privateWsEnsureInflight;
+    _privateWsEnsureInflight = sendJson("/api/research/hlm/private-ws/ensure", "POST", {
+      symbol: symU,
+      reason: "panel_open",
+    })
+      .then(function () {
+        return fetchWorkerStatus();
+      })
+      .then(function (st) {
+        renderPrivateWsReadiness(st);
+        return st;
+      })
+      .finally(function () {
+        _privateWsEnsureInflight = null;
+      });
+    return _privateWsEnsureInflight;
+  }
+
+  function startPrivateWsReadinessPoll() {
+    if (_privateWsPollTimer) return;
+    _privateWsPollTimer = setInterval(function () {
+      const panel = $("hlmManagerPanel");
+      if (!panel || panel.hasAttribute("hidden")) return;
+      void fetchWorkerStatus().then(renderPrivateWsReadiness);
+    }, 12000);
+  }
+
   function renderPanel(data) {
     const panel = $("hlmManagerPanel");
     if (!panel || !data) return;
@@ -3986,6 +4052,8 @@
     bindLiveMock();
     recordDashboardAssetIdentity();
     const sym = focusSymbol();
+    void ensurePrivateWsBackend(sym);
+    startPrivateWsReadinessPoll();
     loadStatus(sym).then(function (data) {
       if (!data) return;
       if (data.panel) applyPanelGeometry(data.panel);
