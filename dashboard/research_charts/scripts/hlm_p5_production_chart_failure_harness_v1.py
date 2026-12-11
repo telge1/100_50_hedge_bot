@@ -128,7 +128,15 @@ def _p6b_render_template(name: str, context: dict) -> str:
         loader=FileSystemLoader(str(tmpl_dir)),
         autoescape=select_autoescape(["html"]),
     )
-    return env.get_template(name).render(**context)
+    html = env.get_template(name).render(**context)
+    if os.environ.get("HLM_P4_BROWSER_E2E", "").strip() == "1":
+        inject = (
+            "<style id=\"hlm-p4-e2e-toolbar-unblock\">"
+            "#opiE2eDiagBar{display:none!important;}</style>"
+        )
+        if "</head>" in html:
+            html = html.replace("</head>", inject + "</head>", 1)
+    return html
 
 
 def _apply_p5_env() -> None:

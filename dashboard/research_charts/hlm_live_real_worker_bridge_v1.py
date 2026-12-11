@@ -252,7 +252,7 @@ def process_real_worker_tick(
     open_rows = None
     open_rows_for_be = None
     fresh_positions_fn = None
-    yield_state = {"rebuilt": False}
+    yield_state = {"rebuilt": False, "cooperative_yield": None}
 
     def _yield_tick(boundary: str) -> dict[str, Any] | None:
         """One safe-boundary check. Discards pre-yield snapshots when it yields."""
@@ -357,6 +357,7 @@ def process_real_worker_tick(
             fresh_positions_fn = _post_yield_positions
         accounting = accounting_for_order_functions(sess_doc, st.accounting)
         yield_state["rebuilt"] = True
+        yield_state["cooperative_yield"] = meta
         return None
     from .hlm_live_gate_v1 import mock_execution_enabled
 
@@ -454,6 +455,9 @@ def process_real_worker_tick(
         if _stop:
             return _stop
         if yield_state["rebuilt"]:
+            sess._order_map = dict(sess_doc.get("order_map") or {})
+            if preview_doc is not None:
+                sess.preview = preview_doc
             run_p1hfg, run_reason = should_run_p1hfg_worker_tick(
                 allow_dependent=allow_dependent,
                 observe_only=bool(observe_only),
@@ -949,7 +953,7 @@ def process_real_worker_tick(
         if pa:
             ws_position_authority = pa
             break
-    return {
+    tick_out: dict[str, Any] = {
         "ok": True,
         "observe_only": bool(observe_only),
         "worker_results": results,
@@ -966,6 +970,9 @@ def process_real_worker_tick(
         "initial_tp_completion": initial_tp_completion,
         "actual_exchange_writes": writes,
     }
+    if yield_state.get("cooperative_yield"):
+        tick_out["cooperative_yield"] = dict(yield_state["cooperative_yield"])
+    return tick_out
 
 
 def ingest_real_worker_messages(

@@ -93,8 +93,15 @@ _CTX: contextvars.ContextVar[PeriodicYieldContext | None] = contextvars.ContextV
 
 
 def cooperative_yield_enabled() -> bool:
-    """Default on. Tests replace this function. Production config is not read."""
-    return True
+    """Default on. Mock harness may set HLM_COOPERATIVE_YIELD_ENABLED=0; production has no yield module."""
+    import os
+
+    return os.environ.get("HLM_COOPERATIVE_YIELD_ENABLED", "1").strip().lower() not in (
+        "0",
+        "false",
+        "no",
+        "off",
+    )
 
 
 def yield_wait_timeout_s() -> float:

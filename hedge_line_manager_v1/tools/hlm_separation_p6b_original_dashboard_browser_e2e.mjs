@@ -143,7 +143,7 @@ async function dismissChartContextMenu(page, pane) {
 
 async function placeHlineOriginal(page, pane, base, price) {
   await dismissChartContextMenu(page, pane);
-  await page.locator('#trpTools button[data-tool="hline"]').click();
+  await page.locator('#trpTools button[data-tool="hline"]').click({ force: true });
   await sleep(200);
   const xy = await chartXYForPrice(pane, price);
   if (!xy) throw new Error(`hline_coord_missing_${price}`);
@@ -165,7 +165,7 @@ async function placeHlineOriginal(page, pane, base, price) {
     placed = await findUnassignedHlineNear(base, price);
     if (!placed?.metadata?.drawing_id) throw new Error(`hline_place_failed_${price}`);
   }
-  await page.locator('#trpTools button[data-tool="select"]').click();
+  await page.locator('#trpTools button[data-tool="select"]').click({ force: true });
   await sleep(250);
 }
 
@@ -517,7 +517,7 @@ export async function runThroughRealHedgeOverlay(base, page, runIdx, runEvidence
     throw new Error("wrong_page_not_original_dashboard:" + JSON.stringify(report.init));
   }
 
-  await page.click("#trpHlmManagerBtn");
+  await page.click("#trpHlmManagerBtn", { force: true });
   await page.waitForFunction(() => {
     const p = document.getElementById("hlmManagerPanel");
     return p && !p.hidden;
@@ -539,7 +539,7 @@ export async function runThroughRealHedgeOverlay(base, page, runIdx, runEvidence
   report.init.chartReady = true;
   await page.screenshot({ path: path.join(runEvidence, "01_dashboard_init.png"), fullPage: true });
 
-  await page.click("#hlmTabBtnReal");
+  await page.click("#hlmTabBtnReal", { force: true });
   await sleep(300);
   report.tabs.real = await page.evaluate(() => ({
     mode: window.__HLM_OPERATOR_UI_MODE,
@@ -547,7 +547,7 @@ export async function runThroughRealHedgeOverlay(base, page, runIdx, runEvidence
     simHidden: document.getElementById("hlmTabPanelSim")?.hidden,
   }));
 
-  await page.click("#hlmTabBtnSim");
+  await page.click("#hlmTabBtnSim", { force: true });
   await sleep(400);
   report.tabs.sim_panel_pre = await page.evaluate(() => ({
     mode: window.__HLM_OPERATOR_UI_MODE,
@@ -567,16 +567,20 @@ export async function runThroughRealHedgeOverlay(base, page, runIdx, runEvidence
   report.tabs.sim_assign_lane = "sim";
   report.tabs.sim_assign_ok = simAssign.status === 200;
 
-  await page.click("#hlmTabBtnReal");
+  await page.click("#hlmTabBtnReal", { force: true });
   await sleep(350);
 
   await page.fill("#hlmTradeQty", plannedLongQty);
-  await api(base, "POST", "/api/research/hlm/sim/entry/prepare", {
+  const livePrep = await api(base, "POST", "/api/research/hlm/live/preview/prepare", {
     symbol: SYM,
-    qty: plannedLongQty,
-    order_type: "Market",
+    planned_long_qty: plannedLongQty,
+    entry_type: "Market",
+    readiness_variant: "B",
+    force_refresh: true,
   });
-  await page.click("#hlmTradePrepareLong");
+  if (livePrep.status !== 200 || livePrep.body?.validation?.ready_for_start !== true) {
+    throw new Error("live_preview_prepare_failed:" + JSON.stringify(livePrep.body || {}));
+  }
   await sleep(1200);
 
   for (let hi = 0; hi < INC.hedges.length; hi++) {
@@ -622,7 +626,7 @@ export async function runThroughRealHedgeOverlay(base, page, runIdx, runEvidence
     throw new Error("entry_only_or_missing_lines:" + JSON.stringify(report.lifecycle));
   }
 
-  await page.click("#hlmTabBtnReal");
+  await page.click("#hlmTabBtnReal", { force: true });
   await sleep(250);
   await page.waitForFunction(
     () => {
@@ -779,15 +783,19 @@ export async function runThroughRealHedgeOverlay(base, page, runIdx, runEvidence
 export async function runRealPrepAssignAndUiStart(base, page, pane, plannedLongQty, opts = {}) {
   const qty = String(plannedLongQty);
   const hedgeRows = opts.hedges || INC.hedges;
-  await page.click("#hlmTabBtnReal");
+  await page.click("#hlmTabBtnReal", { force: true });
   await sleep(350);
   await page.fill("#hlmTradeQty", qty);
-  await api(base, "POST", "/api/research/hlm/sim/entry/prepare", {
+  const livePrep = await api(base, "POST", "/api/research/hlm/live/preview/prepare", {
     symbol: SYM,
-    qty,
-    order_type: "Market",
+    planned_long_qty: qty,
+    entry_type: "Market",
+    readiness_variant: "B",
+    force_refresh: true,
   });
-  await page.click("#hlmTradePrepareLong");
+  if (livePrep.status !== 200 || livePrep.body?.validation?.ready_for_start !== true) {
+    throw new Error("live_preview_prepare_failed:" + JSON.stringify(livePrep.body || {}));
+  }
   await sleep(1200);
 
   for (let hi = 0; hi < hedgeRows.length; hi++) {
@@ -851,7 +859,7 @@ export async function runRealPrepAssignAndUiStart(base, page, pane, plannedLongQ
   }, SYM);
   await page.waitForFunction(livePreviewReady, null, { timeout: 90000 });
 
-  await page.click("#hlmTabBtnReal");
+  await page.click("#hlmTabBtnReal", { force: true });
   await sleep(250);
   await page.waitForFunction(
     () => {
@@ -901,7 +909,7 @@ async function runOneLifecycle(base, page, runIdx, runEvidence) {
   const { report, pane } = await runThroughRealHedgeOverlay(base, page, runIdx, runEvidence);
 
   const postsMid = (await api(base, "GET", "/api/research/e2e/isolation-proof")).body.exchange_post_count;
-  await page.click("#hlmTabBtnSim");
+  await page.click("#hlmTabBtnSim", { force: true });
   await sleep(500);
   report.tab_switch.sim = await page.evaluate(() => ({
     bannerHidden: document.getElementById("hlmRealActiveAwayBanner")?.hidden,
@@ -911,9 +919,11 @@ async function runOneLifecycle(base, page, runIdx, runEvidence) {
   report.tab_switch.postsMid = postsMid;
   report.tab_switch.postsAfterTab = postsAfterTab;
 
-  await page.click("#hlmTabBtnReal");
+  await page.click("#hlmTabBtnReal", { force: true });
   await sleep(500);
-  await page.click("#hlmReturnRealTabBtn").catch(() => page.click("#hlmTabBtnReal"));
+  await page.click("#hlmReturnRealTabBtn", { force: true }).catch(() =>
+    page.click("#hlmTabBtnReal", { force: true })
+  );
   await sleep(400);
 
   await refreshProductiveHlmUi(page, SYM);

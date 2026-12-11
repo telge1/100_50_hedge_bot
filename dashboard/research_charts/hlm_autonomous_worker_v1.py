@@ -631,8 +631,9 @@ def reconcile_owned_session(
                             out["actual_exchange_writes"] += int(tick.get("actual_exchange_writes") or 0)
                             if tick.get("yield_recovery"):
                                 out["yield_recovery"] = tick.get("yield_recovery")
-                                out["cooperative_yield"] = tick.get("cooperative_yield")
                                 out["continuation"] = tick.get("continuation")
+                            if tick.get("cooperative_yield"):
+                                out["cooperative_yield"] = tick.get("cooperative_yield")
                             if tick.get("execution_fault"):
                                 out["worker_tick_error"] = tick
                         timing.mark("worker_tick_done")
