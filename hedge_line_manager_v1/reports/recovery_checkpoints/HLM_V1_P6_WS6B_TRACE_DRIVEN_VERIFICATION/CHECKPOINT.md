@@ -13,7 +13,8 @@ Architecture implementation remains frozen. One demonstrated overflow-recovery c
 | Integrated starting HEAD | `b56c2520` (`feature/hlm-p6-ws6-integration-v1`) |
 | Pre-verification tag | `recovery-pre-hlm-p6-ws6b-trace-verify-20261211T1535Z` → `b56c2520` |
 | Overflow concurrency correction | `2e8ead9e` |
-| Verification tests + this checkpoint | this documentation commit (parent `2e8ead9e`) |
+| Verification tests + checkpoint | `2be26b2e` |
+| Final tested HEAD | this docs commit (parent `2be26b2e`) |
 | Final recovery tag | `recovery-hlm-p6-ws6b-trace-verify-20261211T1548Z` → final tested HEAD |
 | Worktree | `/home/telgenbuescher/git_worktrees/hlm-p6-ws6-integration-dev` |
 | Protected production | `05cb76dc` |
