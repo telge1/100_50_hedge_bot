@@ -53,7 +53,7 @@ def tg8_path_env(tmp_path, monkeypatch):
     monkeypatch.setenv("HLM_LIVE_REAL_WRITES", "1")
     monkeypatch.setenv("HLM_LIVE_USER_REAL_ARMED", "1")
     monkeypatch.setenv("HLM_TRADE_COORDINATOR_ENFORCEMENT", "1")
-    monkeypatch.setenv("HLM_HEDGE_EXECUTION_WRITES", "1")
+    monkeypatch.setenv("HLM_HEDGE_EXECUTION_ENABLED", "1")
     monkeypatch.delenv("HLM_MOCK_EXECUTION", raising=False)
     monkeypatch.setattr(
         "research_charts.hlm_live_order_terminal_v1.resolve_order_terminal",

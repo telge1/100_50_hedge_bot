@@ -333,7 +333,8 @@ def test_duplicate_link_recovers_active_open_order():
     assert len(om.posts) == 0
 
 
-def test_panel_no_waiting_long_fill_when_confirmed_long_rejected_hedge():
+def test_panel_no_waiting_long_fill_when_confirmed_long_rejected_hedge(monkeypatch):
+    monkeypatch.setenv("HLM_HEDGE_EXECUTION_ENABLED", "1")
     sess = _session(hedge_state=HEDGE_REJECTED)
     st = build_hedge_panel_status(session_doc=sess, long_qty=Decimal("500"), hedge_configured=True)
     assert st["primary_key"] == "hedge_rejected"
