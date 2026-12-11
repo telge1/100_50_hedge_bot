@@ -103,7 +103,11 @@ def process_automatic_rehedge_v1(
     if not rh_line:
         out["reason"] = "missing_rehedge_line"
         return out
-    placement = validate_rehedge_line_placement(preview=preview, rehedge_line=rh_line)
+    placement = validate_rehedge_line_placement(
+        preview=preview,
+        rehedge_line=rh_line,
+        session_doc=session_doc,
+    )
     if not placement.get("ok"):
         lifecycle.setdefault("blockers", []).append(str(placement.get("error") or "rehedge_placement_invalid"))
         persist_lifecycle(session_doc, lifecycle)

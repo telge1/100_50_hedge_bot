@@ -18,6 +18,7 @@ from .hlm_hedge_lifecycle_v1 import (
 from .hlm_hedge_targets_v1 import initial_hedge_qty
 from .hlm_live_close_rest_gate_v1 import CLOSE_REST_AUTO_LINE_REF
 from .hlm_live_exchange_snapshot_v1 import qty_step
+from .hlm_direction_config_v1 import is_short_primary_doc, primary_side_from_preview
 from .hlm_live_rehedge_gate_v1 import rehedge_execution_enabled
 from .hlm_live_rehedge_qty_amend_v1 import process_rehedge_qty_amend_v1
 
@@ -34,20 +35,65 @@ def detect_over_hedge(
     long_qty: Decimal,
     short_qty: Decimal,
     lifecycle: dict[str, Any],
+    primary_side: str | None = None,
+    session_doc: dict[str, Any] | None = None,
+    preview: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
+    _ = lifecycle
+    if primary_side is None:
+        merged: dict[str, Any] = dict(session_doc or {})
+        if isinstance(preview, dict):
+            merged.update(preview)
+        side = primary_side_from_preview(merged)
+    else:
+        side = str(primary_side).strip().lower()
+    step = qty_step(symbol.upper())
+    eps = step or Decimal("1")
+    if side == "short":
+        if short_qty <= 0:
+            return None
+        target = initial_hedge_qty(short_qty, step=step)
+        if long_qty > target + eps:
+            return {
+                "code": "OVER_HEDGE",
+                "message": "long exceeds 50% short target — block further opens",
+                "primary_side": "short",
+                "long_qty": format(long_qty, "f"),
+                "target_long": format(target, "f"),
+            }
+        return None
     if long_qty <= 0:
         return None
-    step = qty_step(symbol.upper())
     target = initial_hedge_qty(long_qty, step=step)
-    eps = step or Decimal("1")
     if short_qty > target + eps:
         return {
             "code": "OVER_HEDGE",
             "message": "short exceeds 50% long target — block further opens",
+            "primary_side": "long",
             "short_qty": format(short_qty, "f"),
             "target_short": format(target, "f"),
         }
     return None
+
+
+def hedge_leg_at_or_above_target(
+    *,
+    symbol: str,
+    long_qty: Decimal,
+    short_qty: Decimal,
+    primary_side: str,
+) -> bool:
+    step = qty_step(symbol.upper())
+    side = str(primary_side or "long").strip().lower()
+    if side == "short":
+        if short_qty <= 0:
+            return False
+        target = initial_hedge_qty(short_qty, step=step)
+        return long_qty >= target
+    if long_qty <= 0:
+        return False
+    target = initial_hedge_qty(long_qty, step=step)
+    return short_qty >= target
 
 
 def plan_close_rest_cancel_for_rehedge_fill(
@@ -56,13 +102,21 @@ def plan_close_rest_cancel_for_rehedge_fill(
     lifecycle: dict[str, Any],
     long_qty: Decimal,
     short_qty: Decimal,
+    preview: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Scenario A — re-hedge restored 50% hedge while close-rest may still be live."""
     if str(lifecycle.get("close_rest_state") or "") != CLOSE_REST_ACTIVE:
         return {"ok": True, "pending_cancels": [], "pending_count": 0}
     step = qty_step(str(session_doc.get("symbol") or "DOGEUSDT"))
-    target = initial_hedge_qty(long_qty, step=step) if long_qty > 0 else Decimal("0")
-    if target <= 0 or short_qty < target:
+    merged = {**(session_doc or {}), **(preview or {})}
+    short_primary = is_short_primary_doc(merged)
+    if short_primary:
+        target = initial_hedge_qty(short_qty, step=step) if short_qty > 0 else Decimal("0")
+        hedge_ok = long_qty >= target if target > 0 else False
+    else:
+        target = initial_hedge_qty(long_qty, step=step) if long_qty > 0 else Decimal("0")
+        hedge_ok = short_qty >= target if target > 0 else False
+    if target <= 0 or not hedge_ok:
         return {"ok": True, "pending_cancels": [], "pending_count": 0}
     ref = CLOSE_REST_AUTO_LINE_REF
     mapped = dict((session_doc.get("order_map") or {}).get(ref) or {})
@@ -132,7 +186,14 @@ def process_rehedge_coordination_tick_v1(
     long_qty = _dec(getattr(accounting, "long_qty", None) if accounting else None)
     short_qty = _dec(getattr(accounting, "short_qty", None) if accounting else None)
 
-    over = detect_over_hedge(symbol=symbol, long_qty=long_qty, short_qty=short_qty, lifecycle=lifecycle)
+    over = detect_over_hedge(
+        symbol=symbol,
+        long_qty=long_qty,
+        short_qty=short_qty,
+        lifecycle=lifecycle,
+        session_doc=session_doc,
+        preview=preview,
+    )
     if over:
         lifecycle["critical"] = over
         lifecycle["opening_writes_blocked"] = True
@@ -221,6 +282,7 @@ def process_rehedge_coordination_tick_v1(
         lifecycle=lifecycle,
         long_qty=long_qty,
         short_qty=short_qty,
+        preview=preview,
     )
     if cr_plan.get("pending_count"):
         from .hlm_trade_coordinator_v1 import (
@@ -272,8 +334,12 @@ def process_rehedge_coordination_tick_v1(
 
     from .hlm_live_exit_order_coordination_v1 import close_rest_terminal_allows_rehedge_amend
 
+    short_primary = is_short_primary_doc({**(session_doc or {}), **(preview or {})})
+    hedge_flat = long_qty <= 0 if short_primary else short_qty <= 0
     close_rest_filled = str(lifecycle.get("close_rest_state") or "") == CLOSE_REST_FILLED or (
-        close_rest_terminal_allows_rehedge_amend(lifecycle) and short_qty <= 0 and not lifecycle.get("close_rest_cancel_pending")
+        close_rest_terminal_allows_rehedge_amend(lifecycle)
+        and hedge_flat
+        and not lifecycle.get("close_rest_cancel_pending")
     )
     if close_rest_filled and str(lifecycle.get("rehedge_state") or "") == REHEDGE_ACTIVE:
         qty_out = process_rehedge_qty_amend_v1(
@@ -289,7 +355,13 @@ def process_rehedge_coordination_tick_v1(
         out["rehedge_qty_amend"] = qty_out
         out["actual_exchange_writes"] += int(qty_out.get("actual_exchange_writes") or 0)
 
-    if short_qty >= initial_hedge_qty(long_qty, step=qty_step(symbol.upper())) and lifecycle.get("first_tp_done"):
+    primary = "short" if short_primary else "long"
+    if hedge_leg_at_or_above_target(
+        symbol=symbol.upper(),
+        long_qty=long_qty,
+        short_qty=short_qty,
+        primary_side=primary,
+    ) and lifecycle.get("first_tp_done"):
         if str(lifecycle.get("rehedge_state") or "") == REHEDGE_ACTIVE:
             lifecycle["rehedge_state"] = REHEDGE_FILLED
             lifecycle["rehedge_cycle_gen"] = int(lifecycle.get("rehedge_cycle_gen") or 0) + 1

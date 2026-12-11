@@ -418,9 +418,18 @@ def maybe_rehedge_qty_amend_after_short_flat(
     open_orders: list[dict[str, Any]] | None,
     submit_qty_amend_fn: Callable[[dict[str, Any]], dict[str, Any]] | None,
 ) -> dict[str, Any]:
+    from .hlm_direction_config_v1 import is_short_primary_doc
+
+    long_qty = _dec(getattr(accounting, "long_qty", None) if accounting else None)
     short_qty = _dec(getattr(accounting, "short_qty", None) if accounting else None)
-    if short_qty > 0:
-        return {"ok": True, "skipped": True, "reason": "short_not_flat"}
+    short_primary = is_short_primary_doc({**(session_doc or {}), **(preview or {})})
+    hedge_qty = long_qty if short_primary else short_qty
+    if hedge_qty > 0:
+        return {
+            "ok": True,
+            "skipped": True,
+            "reason": "long_hedge_not_flat" if short_primary else "short_not_flat",
+        }
     if lifecycle.get("close_rest_cancel_pending") or lifecycle.get("partial_tp_clear_pending"):
         return {"ok": True, "skipped": True, "reason": "sibling_cancel_pending", "blocked": True}
     if str(lifecycle.get("close_rest_state") or "") == CLOSE_REST_ACTIVE:
@@ -429,7 +438,7 @@ def maybe_rehedge_qty_amend_after_short_flat(
         return {"ok": True, "skipped": True, "reason": "rehedge_not_active"}
     if not close_rest_terminal_allows_rehedge_amend(lifecycle) and active_close_rest_row(session_doc, lifecycle):
         return {"ok": True, "skipped": True, "reason": "close_rest_not_terminal", "blocked": True}
-    force = short_qty <= 0 and (
+    force = hedge_qty <= 0 and (
         close_rest_terminal_allows_rehedge_amend(lifecycle)
         or lifecycle.get("close_rest_superseded_by_partial_tp")
         or lifecycle.get("close_rest_superseded_by_rehedge")
@@ -574,10 +583,20 @@ def process_exit_order_coordination_v1(
         out["rehedge_qty_amend_after_cr"] = rh_amend
         out["actual_exchange_writes"] += int(rh_amend.get("actual_exchange_writes") or 0)
 
+    from .hlm_live_rehedge_coordination_v1 import hedge_leg_at_or_above_target
+    from .hlm_direction_config_v1 import is_short_primary_doc
+
     lifecycle = merge_lifecycle(session_doc)
+    short_primary = is_short_primary_doc({**(session_doc or {}), **(preview or {})})
+    primary = "short" if short_primary else "long"
     if (
         str(lifecycle.get("rehedge_state") or "") == REHEDGE_ACTIVE
-        and short_qty >= initial_hedge_qty(long_qty, step=qty_step(symbol.upper()))
+        and hedge_leg_at_or_above_target(
+            symbol=symbol.upper(),
+            long_qty=long_qty,
+            short_qty=short_qty,
+            primary_side=primary,
+        )
         and str(lifecycle.get("close_rest_state") or "") == CLOSE_REST_ACTIVE
     ):
         plan = plan_close_rest_cancel_for_rehedge_fill(
@@ -585,6 +604,7 @@ def process_exit_order_coordination_v1(
             lifecycle=lifecycle,
             long_qty=long_qty,
             short_qty=short_qty,
+            preview=preview,
         )
         if plan.get("pending_count"):
             pt_cancel = cancel_obsolete_partial_tp_sibling(
