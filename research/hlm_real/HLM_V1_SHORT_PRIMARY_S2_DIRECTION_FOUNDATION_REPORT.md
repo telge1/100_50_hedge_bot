@@ -133,7 +133,7 @@ Environment: isolated `HLM_TEST_ISOLATION_ROOT`, `HLM_FORBID_LIVE_EXCHANGE_WRITE
 | Item | Value |
 | --- | --- |
 | Recovery tag | `recovery-pre-hlm-short-s2-direction-foundation-20261211T1018Z` |
-| Implementation commit | _(see `git rev-parse HEAD` on branch after push)_ |
+| Implementation commit | `5bd78d3b16b5dee4e0b9db8c25bd11259d4f0d32` (on `origin/feature/hlm-short-s2-v1`) |
 
 ---
 
