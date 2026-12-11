@@ -11301,10 +11301,23 @@
       await refreshOverlaysVisible(data.symbol || (pane && paneSymbol(pane)));
       return;
     }
-    if (livePreviewDrag && !hasRealHedgeOrderBound()) {
+    const chartBind = window.__HLM_INITIAL_LONG_TP_CHART || {};
+    const hedgeActionPreview = livePreviewDrag
+      ? String((data.metadata || {}).hedge_action || "")
+      : "";
+    const initialTpPreviewExchangeDrag =
+      livePreviewDrag &&
+      hedgeActionPreview === "initial_long_tp" &&
+      window.__HLM_REAL_SESSION_ACTIVE === true &&
+      window.__HLM_DYNAMIC_EXITS_ARMED !== true &&
+      chartBind.blue_line_exchange_draggable === true;
+    if (
+      initialTpPreviewExchangeDrag ||
+      (livePreviewDrag && !hasRealHedgeOrderBound())
+    ) {
       const sym = data.symbol || (pane && paneSymbol(pane));
       const dragMeta = data.metadata || {};
-      const hedgeAction = String(dragMeta.hedge_action || "");
+      const hedgeAction = hedgeActionPreview || String(dragMeta.hedge_action || "");
       if (paneHasRealHedgeOpenOverlay(pane) && hedgeAction === "hedge_open_50") {
         setStatus(
           "REAL Hedge aktiv — REAL HEDGE STOP Linie verwenden (Order gebunden).",
