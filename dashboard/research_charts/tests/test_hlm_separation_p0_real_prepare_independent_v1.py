@@ -7,6 +7,7 @@ import os
 import time
 from copy import deepcopy
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -31,6 +32,7 @@ _DOGE = {
 }
 _SYM = "DOGEUSDT"
 _SETUP = "hlm-p0-real-prepare"
+_REPO = Path(__file__).resolve().parents[4]
 
 
 class _P0FakeOM(BybitOrderManager):
@@ -167,6 +169,31 @@ def _patch_exchange_p0(monkeypatch, om: _P0FakeOM) -> None:
     monkeypatch.setattr(amend_mod, "fetch_limit_amend_quote_snapshot", _quotes)
 
 
+def _stub_private_ws_ready_for_real_start() -> None:
+    """REAL primary-entry submit requires private WS readiness; prepare paths do not."""
+    from research_charts.hlm_private_ws_readiness_v1 import patch_readiness
+    from research_charts.hlm_worker_status_v1 import utc_now
+
+    now = utc_now()
+    patch_readiness(
+        {
+            "connected": True,
+            "authenticated": True,
+            "position_subscribed": True,
+            "order_subscribed": True,
+            "execution_full_subscribed": True,
+            "heartbeat_ok": True,
+            "exchange_synced": True,
+            "sync_conflict": False,
+            "message_queue_overflow_unresolved": False,
+            "last_ping_at": now,
+            "last_pong_at": now,
+            "connection_epoch": 1,
+            "overall": "READY",
+        }
+    )
+
+
 @pytest.fixture(autouse=True)
 def _p0_clear_readonly_exchange_flags(monkeypatch):
     for key in (
@@ -189,6 +216,8 @@ def p0_env(monkeypatch, tmp_path):
     monkeypatch.setenv("HLM_LIVE_USER_REAL_ARMED", "1")
     monkeypatch.setenv("HLM_LIVE_REAL_WRITES", "1")
     monkeypatch.setenv("HLM_LIVE_V1_POLICY", "1")
+    pools = os.environ.get("POOLS_OB_DELTA_BOT_ROOT", str(_REPO.parent / "pools+ob+delta_bot"))
+    monkeypatch.setenv("POOLS_OB_DELTA_BOT_ROOT", pools)
     clear_instrument_cache_for_tests()
     prime_instrument_cache(_SYM, _DOGE)
     paths["sim"].joinpath("hlm_symbol_setups.json").write_text(
@@ -321,6 +350,10 @@ def test_real_prepare_hedge_lines_and_order_plan(p0_env):
 
 def test_real_start_after_real_only_prepare(p0_env):
     from research_charts.hlm_live_service_v1 import live_validate, validate_preview_doc
+    from research_charts.hlm_private_ws_readiness_v1 import assert_ready_for_primary_entry
+
+    _stub_private_ws_ready_for_real_start()
+    assert assert_ready_for_primary_entry().get("ok") is True
 
     ws = p0_env["ws"]
     prep = live_prepare(
@@ -422,6 +455,7 @@ def test_sim_prepare_does_not_modify_real_session(p0_env):
         },
     )
     live_validate({"symbol": _SYM}, session=ws)
+    _stub_private_ws_ready_for_real_start()
     start = live_start(
         {
             "symbol": _SYM,

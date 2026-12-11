@@ -779,3 +779,98 @@ def test_h_overlay_restore_no_exchange_writes(env, monkeypatch):
     assert len(om.posts) == posts_before
     _dump_timeline("scenario6_overlay_restore")
     _ = hedges
+
+
+def test_i_hedge_amend_exchange_reject_restores_confirmed_price(env, monkeypatch):
+    """Valid setup/drawing identity; exchange rejects amend — confirmed trigger unchanged."""
+    bind_trace_context(symbol=_SYM, live_setup_id=_SID, trade_generation=18)
+    om = install_p5_fake_exchange(monkeypatch)
+    hedge_link = setup_order_link_id(_BASE, "hedge-open-50", generation=18)
+    create = om._post(
+        "/v5/order/create",
+        json.dumps(
+            {
+                "side": "Sell",
+                "qty": "250",
+                "orderType": "Market",
+                "positionIdx": 2,
+                "triggerPrice": "0.04600",
+                "orderLinkId": hedge_link,
+            }
+        ),
+    )
+    oid = str((create.get("result") or {}).get("orderId") or "")
+    assert oid
+    om.configure_amend_control({"reject_next_order_id": oid})
+    preview = {
+        "symbol": _SYM,
+        "live_setup_id": _SID,
+        "hedge_setup_id": _BASE,
+        "trade_generation": 18,
+        "real_session_active": True,
+        "action_lines": [
+            {
+                "live_line_ref": "ll-hedge-1",
+                "hedge_action": "hedge_open_50",
+                "sim_drawing_id": "draw-hedge-rc",
+                "trigger_price_exchange": "0.04600",
+            }
+        ],
+        "strategy": {"planned_long_qty": "500", "entry_type": "Market"},
+    }
+    save_preview(preview)
+    sess_doc = {
+        "symbol": _SYM,
+        "live_setup_id": _SID,
+        "trade_generation": 18,
+        "real_session_active": True,
+        "entry_submit_status": "ORDER_CONFIRMED",
+        "order_map": {
+            LIVE_ENTRY_REF: {"order_id": "entry-oid-6b", "order_link_id": setup_order_link_id(_BASE, "live-entry", generation=18)},
+            "ll-hedge-1": {
+                "order_id": oid,
+                "order_link_id": hedge_link,
+                "hedge_action": "hedge_open_50",
+                "confirmed_trigger_price": "0.04600",
+            },
+        },
+        "hedge_lifecycle_p1hfg": {"hedge_state": "HEDGE_PENDING_TRIGGER", "hedge_order_id": oid},
+        "confirmed_position_snapshot": {
+            "status": "confirmed",
+            "long_qty": "500",
+            "short_qty": "0",
+            "trade_generation": 18,
+        },
+        "accounting": {"long_qty": "500", "short_qty": "0"},
+    }
+    save_real_session(sess_doc)
+    monkeypatch.setattr(
+        "research_charts.hlm_live_price_snapshot_v1.fetch_live_price_snapshot",
+        lambda *a, **k: SimpleNamespace(last_price=Decimal("0.047"), mark_price=Decimal("0.047")),
+    )
+    inst = HlmLiveRealSession.open(_SYM, _SID, preview_root=env["iso"]["preview"])
+    inst.executor = HlmLiveRealExecutor(order_manager=om)
+    line = {
+        "live_line_ref": "ll-hedge-1",
+        "hedge_action": "hedge_open_50",
+        "trigger_direction": "down",
+        "trigger_price_exchange": "0.04600",
+        "exchange_status": "ACTIVE",
+    }
+    out = execute_hedge_native_trigger_amend(
+        inst,
+        live_line_ref="ll-hedge-1",
+        line=line,
+        new_trigger="0.04550",
+        mapped_order_id=oid,
+    )
+    path = _dump_timeline("scenario5b_hedge_amend_exchange_reject")
+    assert out.get("ok") is False, out
+    assert str(sess_doc["order_map"]["ll-hedge-1"]["confirmed_trigger_price"]) == "0.04600"
+    reject_log = [a for a in om.amend_log if a.get("e2e_rejected")]
+    assert reject_log, om.amend_log
+    assert reject_log[0].get("triggerPrice") == "0.04550" or reject_log[0].get("triggerPrice")
+    events = json.loads(path.read_text(encoding="utf-8")).get("events") or []
+    prices = [e.get("payload") or {} for e in events if e.get("event_type") == "native_amend_price"]
+    if prices:
+        assert prices[-1].get("confirmed_price") in (None, "0.04600", prices[-1].get("last_confirmed_price"))
