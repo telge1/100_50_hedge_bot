@@ -520,6 +520,23 @@ def ingest_position_hints(
     return _bundle_to_public(bundle)
 
 
+def read_position_authority_bundle(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    trade_generation: int | str | None,
+) -> dict[str, Any] | None:
+    """Latest in-process authority bundle for flat reconciliation (no new store)."""
+    key = _store_key(symbol=symbol, live_setup_id=live_setup_id, trade_generation=trade_generation)
+    entry = _CONFIRMED_STORE.get(key)
+    if not entry:
+        return None
+    bundle = entry.get("bundle")
+    if not isinstance(bundle, dict):
+        return None
+    return _bundle_to_public(dict(bundle))
+
+
 def clear_position_authority_store() -> None:
     _CONFIRMED_STORE.clear()
 

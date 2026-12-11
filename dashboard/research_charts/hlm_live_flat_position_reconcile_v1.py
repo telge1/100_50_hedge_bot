@@ -18,6 +18,17 @@ from .hlm_live_real_audit_v1 import append_audit_event
 FLAT_RECONCILE_STATUS = "ENTRY_POSITION_FLAT_RECONCILED"
 FLAT_OUTCOME = "position_flat_externally"
 
+_ACTIVE_ORDER_STATUSES = frozenset(
+    {
+        "New",
+        "Created",
+        "Untriggered",
+        "Triggered",
+        "PartiallyFilled",
+        "Active",
+    }
+)
+
 
 def _entry_row(session: dict[str, Any]) -> dict[str, Any]:
     return dict((session.get("order_map") or {}).get(LIVE_ENTRY_REF) or {})
@@ -33,6 +44,127 @@ def _file_stamp() -> str:
     from datetime import datetime, timezone
 
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def _qty_decimal(val: Any) -> Decimal | None:
+    if val is None or val == "":
+        return None
+    try:
+        d = Decimal(str(val))
+    except Exception:
+        return None
+    if not d.is_finite():
+        return None
+    return d
+
+
+def sanitize_obsolete_terminal_metadata_on_active_entry(session: dict[str, Any]) -> bool:
+    """Drop prior-generation flat terminal markers when a new trade is actively confirmed."""
+    if not session.get("real_session_active"):
+        return False
+    if str(session.get("entry_submit_status") or "") != "ORDER_CONFIRMED":
+        return False
+    if str(session.get("entry_terminal_outcome") or "") != FLAT_OUTCOME:
+        return False
+    session.pop("entry_terminal_outcome", None)
+    session.pop("entry_terminal_reconciled_at", None)
+    session.pop("entry_terminal_reconcile_required", None)
+    return True
+
+
+def _resolve_position_authority(session: dict[str, Any], *, symbol: str, live_setup_id: str) -> dict[str, Any] | None:
+    pa = session.get("position_authority")
+    if isinstance(pa, dict) and pa:
+        return pa
+    from .hlm_position_authority_v1 import read_position_authority_bundle
+
+    return read_position_authority_bundle(
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+        trade_generation=session.get("trade_generation"),
+    )
+
+
+def _authority_evidence_present(pa: dict[str, Any] | None) -> bool:
+    if not pa:
+        return False
+    if pa.get("evidence"):
+        return True
+    for key in ("long_state", "short_state", "last_confirmed_long_qty", "last_confirmed_short_qty"):
+        if pa.get(key) not in (None, ""):
+            return True
+    return False
+
+
+def assess_owned_orders_flat_block(session: dict[str, Any]) -> dict[str, Any]:
+    """Owned non-terminal exchange orders block flat retirement."""
+    from .hlm_order_authority_v1 import get_order_observation, observation_lifecycle_evidence
+
+    sym = str(session.get("symbol") or "").upper()
+    blocking: list[dict[str, Any]] = []
+    omap = dict(session.get("order_map") or {})
+    oa_by_id = dict((session.get("order_authority") or {}).get("by_order_id") or {})
+    checked: set[str] = set()
+    for ref, mapped in omap.items():
+        if not isinstance(mapped, dict):
+            continue
+        oid = str(mapped.get("order_id") or "").strip()
+        if not oid or oid in checked:
+            continue
+        checked.add(oid)
+        obs = get_order_observation(symbol=sym, order_id=oid)
+        lc = observation_lifecycle_evidence(obs) if obs else dict(oa_by_id.get(oid) or {})
+        status = str(lc.get("order_status") or mapped.get("exchange_status") or "")
+        if status and status in _ACTIVE_ORDER_STATUSES:
+            blocking.append({"order_id": oid, "live_line_ref": ref, "order_status": status})
+        elif status and not lc.get("is_terminal") and status not in ("", "Filled"):
+            blocking.append({"order_id": oid, "live_line_ref": ref, "order_status": status, "reason": "non_terminal"})
+    lc = dict(session.get("hedge_lifecycle_p1hfg") or {})
+    hoid = str(lc.get("hedge_order_id") or "").strip()
+    if hoid and hoid not in checked:
+        obs = get_order_observation(symbol=sym, order_id=hoid)
+        if obs:
+            hlc = observation_lifecycle_evidence(obs)
+            if not hlc.get("is_terminal") and hlc.get("is_untriggered"):
+                blocking.append({"order_id": hoid, "live_line_ref": "hedge_lifecycle", "order_status": hlc.get("order_status")})
+    return {"ok": not blocking, "blocking_orders": blocking}
+
+
+def _leg_authority_blocks_flat(
+    *,
+    leg: str,
+    pa: dict[str, Any],
+    snap_qty: float | int | None,
+) -> dict[str, Any] | None:
+    from .hlm_position_authority_v1 import CONFIRMED_ACTIVE, CONFIRMED_FLAT, CONFLICTING, READ_FAILED, STALE, UNKNOWN
+
+    state = str(pa.get(f"{leg}_state") or "")
+    current = _qty_decimal(pa.get(f"current_{leg}_qty"))
+    last = _qty_decimal(pa.get(f"last_confirmed_{leg}_qty"))
+    snap = _qty_decimal(snap_qty)
+    if state == CONFIRMED_ACTIVE or (current is not None and current > 0):
+        return {
+            "ok": False,
+            "blocked": True,
+            "reason": f"position_authority_{leg}_active",
+            f"{leg}_qty": format(current or last or Decimal("0"), "f"),
+            "authority_state": state,
+        }
+    if state == CONFLICTING:
+        return {"ok": False, "blocked": True, "reason": f"position_authority_{leg}_conflicting"}
+    if snap is not None and snap <= 0 and last is not None and last > 0:
+        if state not in (CONFIRMED_FLAT, "") and state not in (UNKNOWN, STALE, READ_FAILED):
+            return {"ok": False, "blocked": True, "reason": "stale_flat_snapshot_conflicts_with_authority", "leg": leg}
+        if state in (STALE, UNKNOWN, READ_FAILED):
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": f"position_authority_{leg}_unresolved_after_active",
+                "last_confirmed_qty": format(last, "f"),
+            }
+    if state in (UNKNOWN, READ_FAILED) and (current is None or current < 0) and (snap is None or snap < 0):
+        return {"ok": False, "blocked": True, "reason": f"position_authority_{leg}_unknown"}
+    return None
 
 
 def _qty_sizes(positions_bundle: dict[str, Any] | None) -> tuple[Decimal, Decimal]:
@@ -85,8 +217,10 @@ def assess_flat_release_eligibility(
     *,
     session: dict[str, Any],
     exchange_snapshot: dict[str, Any],
+    position_authority: dict[str, Any] | None = None,
+    worker_accounting: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Fail-closed flat release rules (entry-only + full hedge)."""
+    """Fail-closed flat release — REST snapshot plus Position/Order authority (direction-neutral)."""
     if session.get("entry_submit_inflight"):
         return {"ok": False, "blocked": True, "reason": "entry_submit_inflight"}
     if session.get("entry_amend_inflight"):
@@ -98,6 +232,8 @@ def assess_flat_release_eligibility(
             "reason": "incomplete_exchange_snapshot",
             "snapshot": exchange_snapshot,
         }
+    if exchange_snapshot.get("positions_ok") is False or exchange_snapshot.get("open_orders_ok") is False:
+        return {"ok": False, "blocked": True, "reason": "incomplete_exchange_bundle"}
     if exchange_snapshot.get("long_qty") is None or exchange_snapshot.get("short_qty") is None:
         return {"ok": False, "blocked": True, "reason": "position_snapshot_missing"}
 
@@ -111,6 +247,66 @@ def assess_flat_release_eligibility(
             "long_qty": format(long_q, "f"),
             "short_qty": format(short_q, "f"),
         }
+
+    sym = str(session.get("symbol") or exchange_snapshot.get("symbol") or "").upper()
+    live_sid = str(session.get("live_setup_id") or "")
+    pa = position_authority or _resolve_position_authority(session, symbol=sym, live_setup_id=live_sid)
+    if _authority_evidence_present(pa):
+        assert pa is not None
+        for leg, snap_q in (("long", exchange_snapshot.get("long_qty")), ("short", exchange_snapshot.get("short_qty"))):
+            block = _leg_authority_blocks_flat(leg=leg, pa=pa, snap_qty=snap_q)
+            if block:
+                block["position_authority"] = {
+                    "long_state": pa.get("long_state"),
+                    "short_state": pa.get("short_state"),
+                    "current_long_qty": pa.get("current_long_qty"),
+                    "current_short_qty": pa.get("current_short_qty"),
+                    "conflicts": pa.get("conflicts"),
+                }
+                return block
+        conflicts = list(pa.get("conflicts") or [])
+        if conflicts and long_q <= 0 and short_q <= 0:
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": "position_authority_conflict",
+                "conflicts": conflicts,
+            }
+
+    acct_long = _qty_decimal((worker_accounting or {}).get("long_qty"))
+    acct_short = _qty_decimal((worker_accounting or {}).get("short_qty"))
+    if acct_long is not None or acct_short is not None:
+        al = acct_long if acct_long is not None else Decimal("0")
+        ash = acct_short if acct_short is not None else Decimal("0")
+        if (al > 0 or ash > 0) and long_q <= 0 and short_q <= 0:
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": "worker_ledger_not_flat",
+                "ledger_long_qty": format(al, "f"),
+                "ledger_short_qty": format(ash, "f"),
+            }
+        if (long_q > 0 or short_q > 0) and al <= 0 and ash <= 0:
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": "accounting_exposure_conflict",
+                "exchange_long_qty": format(long_q, "f"),
+                "exchange_short_qty": format(short_q, "f"),
+            }
+
+    owned_orders = assess_owned_orders_flat_block(session)
+    if not owned_orders.get("ok"):
+        open_total = int(exchange_snapshot.get("open_orders_total") or 0)
+        entry_open = int(exchange_snapshot.get("entry_open_matches") or 0)
+        if open_total <= 0 and entry_open <= 0:
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": "owned_non_terminal_orders",
+                **owned_orders,
+            }
+
     open_total = int(exchange_snapshot.get("open_orders_total") or 0)
     entry_open = int(exchange_snapshot.get("entry_open_matches") or 0)
     if open_total > 0 or entry_open > 0:
@@ -121,7 +317,10 @@ def assess_flat_release_eligibility(
             "open_orders_total": open_total,
             "entry_open_matches": entry_open,
         }
-    return {"ok": True, "blocked": False, "reason": "flat_confirmed"}
+    out: dict[str, Any] = {"ok": True, "blocked": False, "reason": "flat_confirmed"}
+    if (acct_long or Decimal("0")) <= 0 and (acct_short or Decimal("0")) <= 0 and session.get("real_session_active"):
+        out["accounting_incomplete_at_release"] = True
+    return out
 
 
 def needs_flat_position_lifecycle_reconcile(session: dict[str, Any] | None) -> bool:
@@ -397,6 +596,49 @@ def _verify_entry_generation_filled(
     return {"ok": True, "history": hist}
 
 
+def _worker_accounting_dict(worker_state: Any | None) -> dict[str, Any] | None:
+    if worker_state is None:
+        return None
+    acct = getattr(worker_state, "accounting", None)
+    if acct is None:
+        return {"long_qty": "0", "short_qty": "0"}
+    return {
+        "long_qty": format(getattr(acct, "long_qty", Decimal("0")), "f"),
+        "short_qty": format(getattr(acct, "short_qty", Decimal("0")), "f"),
+    }
+
+
+def _ingest_position_authority_from_bundles(
+    session: dict[str, Any],
+    *,
+    symbol: str,
+    live_setup_id: str,
+    positions_bundle: dict[str, Any] | None,
+    worker_accounting: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    if not positions_bundle or not positions_bundle.get("ok"):
+        return _resolve_position_authority(session, symbol=symbol, live_setup_id=live_setup_id)
+    from .hlm_position_authority_integration_v1 import update_position_authority_from_reconcile
+
+    reconcile = {
+        "ok": bool(positions_bundle.get("ok")),
+        "positions": {
+            "long": list(positions_bundle.get("long") or []),
+            "short": list(positions_bundle.get("short") or []),
+        },
+        "positions_read": {"ok": True, "transport_status": "ok", "data_validity": "valid"},
+    }
+    _norm, bundle = update_position_authority_from_reconcile(
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+        trade_generation=session.get("trade_generation"),
+        reconcile=reconcile,
+        accounting=worker_accounting,
+    )
+    session["position_authority"] = bundle
+    return bundle
+
+
 def reconcile_flat_position_lifecycle_session(
     *,
     symbol: str,
@@ -413,12 +655,16 @@ def reconcile_flat_position_lifecycle_session(
     open_orders_bundle: dict[str, Any] | None = None,
     strict_entry_fill_proof: bool = False,
     workspace: Any | None = None,
+    worker_state: Any | None = None,
+    worker_accounting: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     from .hlm_live_real_store_v1 import resolve_real_exec_dir, save_real_session
     from .hlm_live_store_v1 import save_preview
 
     sym = symbol.upper()
     out: dict[str, Any] = {"ok": True, "actual_exchange_writes": 0, "symbol": sym, "live_setup_id": live_setup_id}
+    decision_trade_generation = int(session.get("trade_generation") or 1)
+    acct = worker_accounting or _worker_accounting_dict(worker_state)
 
     if not needs_flat_position_lifecycle_reconcile(session):
         if str(session.get("entry_submit_status") or "") == FLAT_RECONCILE_STATUS:
@@ -435,7 +681,19 @@ def reconcile_flat_position_lifecycle_session(
         open_orders_bundle=open_orders_bundle,
     )
     out["exchange_snapshot"] = snap
-    elig = assess_flat_release_eligibility(session=session, exchange_snapshot=snap)
+    pa = _ingest_position_authority_from_bundles(
+        session,
+        symbol=sym,
+        live_setup_id=live_setup_id,
+        positions_bundle=positions_bundle,
+        worker_accounting=acct,
+    )
+    elig = assess_flat_release_eligibility(
+        session=session,
+        exchange_snapshot=snap,
+        position_authority=pa,
+        worker_accounting=acct,
+    )
     if not elig.get("ok"):
         out["ok"] = False
         out["blocked"] = bool(elig.get("blocked"))
@@ -475,6 +733,37 @@ def reconcile_flat_position_lifecycle_session(
     open_rows = []
     if open_orders_bundle and open_orders_bundle.get("ok"):
         open_rows = list(open_orders_bundle.get("orders") or [])
+    if int(session.get("trade_generation") or 1) != decision_trade_generation:
+        return {
+            "ok": False,
+            "blocked": True,
+            "reason": "trade_generation_changed_before_release",
+            "expected": decision_trade_generation,
+            "actual": session.get("trade_generation"),
+        }
+    elig_final = assess_flat_release_eligibility(
+        session=session,
+        exchange_snapshot=snap,
+        position_authority=pa or _resolve_position_authority(session, symbol=sym, live_setup_id=live_setup_id),
+        worker_accounting=acct,
+    )
+    if not elig_final.get("ok"):
+        out["ok"] = False
+        out["blocked"] = True
+        out["reason"] = elig_final.get("reason")
+        out["atomic_revalidation"] = elig_final
+        return out
+    if elig_final.get("accounting_incomplete_at_release"):
+        pending = list(session.get("flat_release_accounting_recovery_pending") or [])
+        pending.append(
+            {
+                "archived_at": _utc_stamp(),
+                "trade_generation": decision_trade_generation,
+                "reason": "accounting_incomplete_at_authoritative_flat_release",
+                "worker_accounting": acct,
+            }
+        )
+        session["flat_release_accounting_recovery_pending"] = pending[-10:]
     _apply_flat_session_release(
         session,
         preview=preview,
@@ -567,25 +856,30 @@ def maybe_flat_reconcile_at_worker_tick(
     symbol: str,
     live_setup_id: str,
     executor: Any,
-    accounting_long: Decimal | int | float = 0,
-    accounting_short: Decimal | int | float = 0,
+    accounting_long: Decimal | int | float | None = None,
+    accounting_short: Decimal | int | float | None = None,
+    session_doc: dict[str, Any] | None = None,
+    worker_state: Any | None = None,
+    positions_bundle: dict[str, Any] | None = None,
+    open_orders_bundle: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    """Early worker hook — skip dependent submits if session released."""
+    """Worker hook after authority/accounting refresh — never infer flat from default zero ledger."""
     from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
     from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir
 
     sym = symbol.upper()
     root = resolve_real_exec_dir()
-    session = load_real_session(sym, live_setup_id, root=root) or {}
+    session = dict(session_doc or load_real_session(sym, live_setup_id, root=root) or {})
     if not needs_flat_position_lifecycle_reconcile(session):
         return None
-    try:
-        al = Decimal(str(accounting_long or "0"))
-        ash = Decimal(str(accounting_short or "0"))
-    except Exception:
-        al = ash = Decimal("-1")
-    if al > 0 or ash > 0:
-        return None
+    acct = _worker_accounting_dict(worker_state)
+    if acct is None:
+        try:
+            al = Decimal(str(accounting_long if accounting_long is not None else "0"))
+            ash = Decimal(str(accounting_short if accounting_short is not None else "0"))
+            acct = {"long_qty": format(al, "f"), "short_qty": format(ash, "f")}
+        except Exception:
+            acct = None
     preview = load_preview(sym, live_setup_id, root=resolve_live_preview_dir())
     from research_charts.workspace_session import get_workspace
 
@@ -601,4 +895,8 @@ def maybe_flat_reconcile_at_worker_tick(
         operator="hlm_worker_flat_reconcile",
         strict_entry_fill_proof=False,
         workspace=get_workspace(),
+        worker_state=worker_state,
+        worker_accounting=acct,
+        positions_bundle=positions_bundle,
+        open_orders_bundle=open_orders_bundle,
     )

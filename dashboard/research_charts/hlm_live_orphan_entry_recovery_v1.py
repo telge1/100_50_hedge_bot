@@ -36,15 +36,19 @@ def prefetch_exchange_snapshot(symbol: str, setup_id: str, session: dict[str, An
     matched = matching_setup_open_orders(orders, setup_id=setup_id, entry_row=entry_row)
     long_sz = sum(float(r.get("size") or 0) for r in pos.get("long") or [])
     short_sz = sum(float(r.get("size") or 0) for r in pos.get("short") or [])
+    pos_ok = bool(pos.get("ok", True))
+    oo_ok = bool(oo.get("ok", True))
     return {
-        "ok": True,
-        "long_qty": long_sz,
-        "short_qty": short_sz,
-        "open_orders_total": len(orders),
-        "setup_open_orders": len(setup_orders),
-        "entry_open_matches": len(matched),
+        "ok": pos_ok and oo_ok,
+        "long_qty": long_sz if pos_ok else None,
+        "short_qty": short_sz if pos_ok else None,
+        "open_orders_total": len(orders) if oo_ok else None,
+        "setup_open_orders": len(setup_orders) if oo_ok else None,
+        "entry_open_matches": len(matched) if oo_ok else None,
         "setup_order_links": [str(o.get("orderLinkId") or "") for o in setup_orders],
         "order_writes_disabled": True,
+        "positions_ok": pos_ok,
+        "open_orders_ok": oo_ok,
     }
 
 

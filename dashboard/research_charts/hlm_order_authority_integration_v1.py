@@ -161,6 +161,12 @@ def apply_owned_order_to_session(
     oa["by_order_id"] = by_id
     oa["last_ws_updated_ms"] = max(int(oa.get("last_ws_updated_ms") or 0), int(observation.get("updated_time_ms") or 0))
     session_doc["order_authority"] = oa
+    try:
+        from .hlm_live_flat_position_reconcile_v1 import sanitize_obsolete_terminal_metadata_on_active_entry
+
+        sanitize_obsolete_terminal_metadata_on_active_entry(session_doc)
+    except Exception:
+        pass
     return {"ok": True, "live_line_ref": ref, "amend_applied": amended if ref else False}
 
 

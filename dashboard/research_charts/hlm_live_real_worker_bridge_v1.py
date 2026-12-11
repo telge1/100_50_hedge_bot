@@ -153,20 +153,6 @@ def process_real_worker_tick(
         pass
     if not real_session_active(sym, live_setup_id):
         return {"ok": False, "reason": "no_real_session", "actual_exchange_writes": 0}
-    from .hlm_live_flat_position_reconcile_v1 import maybe_flat_reconcile_at_worker_tick
-
-    flat_early = maybe_flat_reconcile_at_worker_tick(
-        symbol=sym,
-        live_setup_id=live_setup_id,
-        executor=executor,
-    )
-    if flat_early and flat_early.get("released"):
-        return {
-            "ok": True,
-            "flat_position_reconcile": flat_early,
-            "actual_exchange_writes": 0,
-            "worker_skipped_dependent": True,
-        }
     _start_ws_listener_if_needed()
     engine = get_engine(symbol=sym, setup_id=live_setup_id)
     st = engine.ensure_setup(sym, base)
@@ -194,6 +180,22 @@ def process_real_worker_tick(
             persist_real_session_patch(sym, live_setup_id, sess_doc)
         except HlmSessionRevisionStaleError:
             pass
+    from .hlm_live_flat_position_reconcile_v1 import maybe_flat_reconcile_at_worker_tick
+
+    flat_late = maybe_flat_reconcile_at_worker_tick(
+        symbol=sym,
+        live_setup_id=live_setup_id,
+        executor=executor,
+        session_doc=sess_doc,
+        worker_state=st,
+    )
+    if flat_late and flat_late.get("released"):
+        return {
+            "ok": True,
+            "flat_position_reconcile": flat_late,
+            "actual_exchange_writes": 0,
+            "worker_skipped_dependent": True,
+        }
     for row in results:
         if row.get("ownership") != "owned" or not row.get("observation"):
             continue

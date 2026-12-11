@@ -624,7 +624,36 @@ def _session_exchange_flat_confirmed(session_doc: dict[str, Any], executor: Any 
                 session=session_doc,
             )
             if snap.get("ok"):
-                return bool(assess_flat_release_eligibility(session=session_doc, exchange_snapshot=snap).get("ok"))
+                from .hlm_live_flat_position_reconcile_v1 import _resolve_position_authority
+                from .hlm_position_authority_v1 import read_position_authority_bundle
+
+                live_sid = str(session_doc.get("live_setup_id") or "")
+                pa = _resolve_position_authority(session_doc, symbol=symbol, live_setup_id=live_sid) or read_position_authority_bundle(
+                    symbol=symbol,
+                    live_setup_id=live_sid,
+                    trade_generation=session_doc.get("trade_generation"),
+                )
+                acct = None
+                try:
+                    base = live_sid.replace("-live", "")
+                    eng = HlmWorkerEngine()
+                    st = eng.ensure_setup(symbol, base)
+                    eng._load_fills(st)
+                    if st.accounting:
+                        acct = {
+                            "long_qty": format(st.accounting.long_qty, "f"),
+                            "short_qty": format(st.accounting.short_qty, "f"),
+                        }
+                except Exception:
+                    acct = None
+                return bool(
+                    assess_flat_release_eligibility(
+                        session=session_doc,
+                        exchange_snapshot=snap,
+                        position_authority=pa,
+                        worker_accounting=acct,
+                    ).get("ok")
+                )
         except Exception:
             pass
     status = str(session_doc.get("entry_submit_status") or "")
