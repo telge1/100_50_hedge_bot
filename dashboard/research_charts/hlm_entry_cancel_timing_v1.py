@@ -1,4 +1,11 @@
-"""Monotonic timing for REAL entry limit cancel (UI → terminal confirmation)."""
+"""Monotonic timing for REAL entry limit cancel (UI → terminal confirmation).
+
+Clock domains:
+- ``marks`` / ``mark()``: server ``time.monotonic()`` seconds since scope start.
+  ``to_dict`` scales those to milliseconds.
+- ``setup_lock_wait_ms``: server monotonic duration in milliseconds. Not stored
+  in ``marks`` and not scaled again.
+"""
 
 from __future__ import annotations
 
@@ -16,9 +23,15 @@ class EntryCancelTiming:
         self._t0 = time.monotonic()
         self.marks: dict[str, float] = {}
         self.rest_writes = 0
+        self.setup_lock_wait_ms: float | None = None
 
     def mark(self, name: str) -> None:
+        """Record a server monotonic offset in seconds."""
         self.marks[name] = time.monotonic() - self._t0
+
+    def note_setup_lock_wait_ms(self, wait_ms: float) -> None:
+        """Server lock-wait duration already in milliseconds."""
+        self.setup_lock_wait_ms = round(float(wait_ms), 2)
 
     def note_rest_write(self, n: int = 1) -> None:
         self.rest_writes += max(0, int(n))
@@ -37,6 +50,7 @@ class EntryCancelTiming:
             "correlation_id": self.correlation_id,
             "marks_ms": {k: round(v * 1000.0, 2) for k, v in self.marks.items()},
             "spans_ms": spans,
+            "setup_lock_wait_ms": self.setup_lock_wait_ms,
             "rest_writes": self.rest_writes,
             "wall_ms": round(self.wall_ms(), 2),
         }

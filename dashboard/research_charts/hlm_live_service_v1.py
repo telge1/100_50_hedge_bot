@@ -1046,7 +1046,7 @@ def live_real_entry_amend(body: dict[str, Any]) -> dict[str, Any]:
     drag_id = str(body.get("drag_id") or body.get("overlay_id") or "") or None
     with entry_amend_timing_scope(drag_id=drag_id) as timing:
         if body.get("client_dispatch_mono_ms") is not None:
-            timing.marks["frontend_dispatch_client_ms"] = float(body["client_dispatch_mono_ms"])
+            timing.note_client_dispatch_mono_ms(float(body["client_dispatch_mono_ms"]))
         out = sess.execute_main_entry_limit_amend(
             new_limit_price=str(body.get("limit_price") or body.get("price") or ""),
             user_confirmed_immediate=bool(body.get("user_confirmed_immediate")),
@@ -1079,7 +1079,7 @@ def live_real_hedge_stop_amend(body: dict[str, Any]) -> dict[str, Any]:
     drag_id = str(body.get("drag_id") or body.get("overlay_id") or "") or None
     with entry_amend_timing_scope(drag_id=drag_id) as timing:
         if body.get("client_dispatch_mono_ms") is not None:
-            timing.marks["frontend_dispatch_client_ms"] = float(body["client_dispatch_mono_ms"])
+            timing.note_client_dispatch_mono_ms(float(body["client_dispatch_mono_ms"]))
         new_tr = str(body.get("trigger_price") or body.get("price") or "")
         line = resolve_preview_line(sess.preview, live_line_ref=live_ref, sim_drawing_id=sim_id or None)
         mapped_oid = str(body.get("order_id") or "") or None
@@ -1134,7 +1134,7 @@ def live_real_partial_tp_amend(body: dict[str, Any]) -> dict[str, Any]:
     drag_id = str(body.get("drag_id") or body.get("overlay_id") or "") or None
     with entry_amend_timing_scope(drag_id=drag_id) as timing:
         if body.get("client_dispatch_mono_ms") is not None:
-            timing.marks["frontend_dispatch_client_ms"] = float(body["client_dispatch_mono_ms"])
+            timing.note_client_dispatch_mono_ms(float(body["client_dispatch_mono_ms"]))
         new_tr = str(body.get("trigger_price") or body.get("price") or "")
         line = resolve_preview_line(sess.preview, live_line_ref=live_ref, sim_drawing_id=sim_id or None)
         mapped_oid = str(body.get("order_id") or "") or None
@@ -1178,7 +1178,7 @@ def live_real_rehedge_amend(body: dict[str, Any]) -> dict[str, Any]:
     drag_id = str(body.get("drag_id") or body.get("overlay_id") or "") or None
     with entry_amend_timing_scope(drag_id=drag_id) as timing:
         if body.get("client_dispatch_mono_ms") is not None:
-            timing.marks["frontend_dispatch_client_ms"] = float(body["client_dispatch_mono_ms"])
+            timing.note_client_dispatch_mono_ms(float(body["client_dispatch_mono_ms"]))
         new_tr = str(body.get("trigger_price") or body.get("price") or "")
         doc = load_real_session(sym, sid) or {}
         mapped_oid = str(body.get("order_id") or "") or None
@@ -1218,7 +1218,7 @@ def live_real_close_rest_amend(body: dict[str, Any]) -> dict[str, Any]:
     drag_id = str(body.get("drag_id") or body.get("overlay_id") or "") or None
     with entry_amend_timing_scope(drag_id=drag_id) as timing:
         if body.get("client_dispatch_mono_ms") is not None:
-            timing.marks["frontend_dispatch_client_ms"] = float(body["client_dispatch_mono_ms"])
+            timing.note_client_dispatch_mono_ms(float(body["client_dispatch_mono_ms"]))
         new_tr = str(body.get("trigger_price") or body.get("price") or "")
         doc = load_real_session(sym, sid) or {}
         line = synthetic_close_rest_line(doc, live_ref)

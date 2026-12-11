@@ -1,4 +1,11 @@
-"""HTTP wall-clock spans correlated with entry-amend drag ids."""
+"""HTTP wall-clock spans correlated with entry-amend drag ids.
+
+Clock domains:
+- ``marks`` / ``mark()``: server ``time.monotonic()`` seconds since scope start.
+  ``to_dict`` scales those to milliseconds.
+- ``serialized_setup_lock_wait_ms``: server monotonic duration in milliseconds.
+  Not stored in ``marks`` and not scaled again.
+"""
 
 from __future__ import annotations
 
@@ -17,9 +24,15 @@ class HttpRequestTiming:
         self.correlation_id = correlation_id or uuid.uuid4().hex[:16]
         self._t0 = time.monotonic()
         self.marks: dict[str, float] = {}
+        self.serialized_setup_lock_wait_ms: float | None = None
 
     def mark(self, name: str) -> None:
+        """Record a server monotonic offset in seconds."""
         self.marks[name] = time.monotonic() - self._t0
+
+    def note_serialized_setup_lock_wait_ms(self, wait_ms: float) -> None:
+        """Server lock-wait duration already in milliseconds."""
+        self.serialized_setup_lock_wait_ms = round(float(wait_ms), 2)
 
     def to_dict(self) -> dict[str, Any]:
         ordered = sorted(self.marks.items(), key=lambda kv: kv[1])
@@ -34,6 +47,7 @@ class HttpRequestTiming:
             "endpoint": self.endpoint,
             "marks_ms": {k: round(v * 1000.0, 2) for k, v in self.marks.items()},
             "spans_ms": spans,
+            "serialized_setup_lock_wait_ms": self.serialized_setup_lock_wait_ms,
             "wall_ms": wall_ms,
         }
 

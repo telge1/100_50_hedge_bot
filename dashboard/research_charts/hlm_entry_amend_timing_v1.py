@@ -1,4 +1,13 @@
-"""Monotonic timing spans for REAL entry limit amend (drag → confirm)."""
+"""Monotonic timing spans for REAL entry limit amend (drag → confirm).
+
+Clock domains:
+- ``marks`` / ``mark()``: server ``time.monotonic()`` seconds since scope start.
+  ``to_dict`` scales those to milliseconds in ``marks_ms`` and ``spans_ms``.
+- ``setup_lock_wait_ms``: server monotonic duration in milliseconds. Not stored
+  in ``marks`` and not scaled again.
+- ``frontend_dispatch_client_ms``: client ``performance.now()`` milliseconds
+  since page navigation. Not a server duration and not stored in ``marks``.
+"""
 
 from __future__ import annotations
 
@@ -19,9 +28,20 @@ class EntryAmendTiming:
         self.rest_writes = 0
         self._ack_mono: float | None = None
         self._price_confirmed_mono: float | None = None
+        self.setup_lock_wait_ms: float | None = None
+        self.frontend_dispatch_client_ms: float | None = None
 
     def mark(self, name: str) -> None:
+        """Record a server monotonic offset in seconds."""
         self.marks[name] = time.monotonic() - self._t0
+
+    def note_setup_lock_wait_ms(self, wait_ms: float) -> None:
+        """Server lock-wait duration already in milliseconds."""
+        self.setup_lock_wait_ms = round(float(wait_ms), 2)
+
+    def note_client_dispatch_mono_ms(self, value: float) -> None:
+        """Preserve the client clock value. Do not treat it as a server duration."""
+        self.frontend_dispatch_client_ms = float(value)
 
     def note_ack(self) -> None:
         self._ack_mono = time.monotonic()
@@ -58,6 +78,8 @@ class EntryAmendTiming:
             "drag_id": self.drag_id,
             "marks_ms": {k: round(v * 1000.0, 2) for k, v in self.marks.items()},
             "spans_ms": spans,
+            "setup_lock_wait_ms": self.setup_lock_wait_ms,
+            "frontend_dispatch_client_ms": self.frontend_dispatch_client_ms,
             "rest_reads": self.rest_reads,
             "rest_writes": self.rest_writes,
             "ack_latency_ms": round(self.ack_latency_ms(), 2) if self.ack_latency_ms() is not None else None,
