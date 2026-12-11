@@ -117,6 +117,6 @@ The two P1 failures are fixed as test configuration only, in `21d4e578`. `HLM_HE
 | Production MainPID | `275824`, active, not restarted |
 | Real exchange writes | 0 |
 
-The implementation commit SHA is written in the following commit on this branch.
+Implementation commit: `c4f9468a9ee3f08445ffd45ec8d75c41a75eba4e`.
 
 Stop. Cooperative yield is not deployed. No further phase starts from this report.
