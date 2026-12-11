@@ -144,7 +144,10 @@ async function main() {
       longSz: document.getElementById("hlmLongSize")?.textContent?.trim(),
       chipHidden: document.getElementById("hlmDataSourceChip")?.hidden !== false,
       diagOpen: document.getElementById("hlmDiagnostics")?.open === true,
-      prepareVisible: !!document.getElementById("hlmTradePrepareLong"),
+      prepareHidden: document.getElementById("hlmTradePrepareLong")?.hidden === true,
+      startInEntry:
+        !!document.getElementById("hlmLiveStartBtn") &&
+        document.querySelector(".hlm-trade-entry-section")?.contains(document.getElementById("hlmLiveStartBtn")),
     }));
     if (idleBox.longSz !== "0" && idleBox.longSz !== "—") throw new Error(`ui_long:${idleBox.longSz}`);
     if (!idleBox.chipHidden) throw new Error("sim_chip");
@@ -154,14 +157,9 @@ async function main() {
     await page.fill("#hlmTradeQty", "350");
     await page.selectOption("#hlmTradeEntryType", "Limit");
     await page.fill("#hlmTradeLimitPrice", "0.04780");
-    const coreBox = await page.$("#hlmTradingCore");
-    const prepBtn = await page.$("#hlmTradePrepareLong");
-    const prepRect = prepBtn ? await prepBtn.boundingBox() : null;
-    const coreRect = coreBox ? await coreBox.boundingBox() : null;
-    if (!prepRect || !coreRect || prepRect.y > coreRect.y + coreRect.height) {
-      throw new Error("prepare_not_in_core");
-    }
-    await prepBtn.click();
+    if (!idleBox.prepareHidden) throw new Error("prepare_visible");
+    if (!idleBox.startInEntry) throw new Error("start_not_below_entry");
+    await page.click("#hlmTradePrepareLong", { force: true });
     await page.waitForTimeout(1400);
 
     await api(base, "POST", "/api/research/hlm/live/preview/prepare", {
@@ -174,7 +172,7 @@ async function main() {
     const prep = (await api(base, "GET", `/api/research/hlm/live/preview?symbol=${sym}`, null)).body.preview;
     if (String(prep?.strategy?.planned_long_qty) !== "400") {
       await page.fill("#hlmTradeQty", "400");
-      await page.click("#hlmTradePrepareLong");
+      await page.click("#hlmTradePrepareLong", { force: true });
       await page.waitForTimeout(900);
       await api(base, "POST", "/api/research/hlm/live/preview/prepare", {
         symbol: sym,
@@ -190,7 +188,7 @@ async function main() {
     if (String(reloaded?.strategy?.planned_long_qty) !== "400") throw new Error("reload_qty");
 
     await page.fill("#hlmTradeQty", "400");
-    await page.click("#hlmTradePrepareLong");
+    await page.click("#hlmTradePrepareLong", { force: true });
     await page.waitForTimeout(600);
     const uiQty = await page.inputValue("#hlmTradeQty");
     if (uiQty !== "400") throw new Error(`ui_qty:${uiQty}`);

@@ -17,42 +17,52 @@
       <div class="hlm-manager-body hlm-scroll" id="hlmPanelBody">
         <div class="hlm-trading-core" id="hlmTradingCore">
           <div class="hlm-positions-row">
-            <div class="hlm-pos-card">
-              <span class="hlm-pos-label">LONG</span>
+            <div class="hlm-pos-card hlm-pos-card-long">
+              <div class="hlm-pos-heading">
+                <span class="hlm-pos-icon hlm-pos-icon-up" aria-hidden="true">↗</span>
+                <span class="hlm-pos-label">LONG</span>
+              </div>
               <div class="hlm-pos-grid">
-                <span>Menge</span><span id="hlmLongSize">—</span>
-                <span>Entry</span><span id="hlmLongEntry">—</span>
-                <span>P&amp;L</span><span id="hlmLongPnl" class="hlm-pnl-val">—</span>
+                <span class="hlm-pos-field-label">Menge</span><span id="hlmLongSize" class="hlm-pos-field-value">—</span>
+                <span class="hlm-pos-field-label">Entry</span><span id="hlmLongEntry" class="hlm-pos-field-value">—</span>
+                <span class="hlm-pos-field-label">P&amp;L</span><span id="hlmLongPnl" class="hlm-pnl-val hlm-pos-field-value hlm-pos-pnl">—</span>
               </div>
             </div>
-            <div class="hlm-pos-card">
-              <span class="hlm-pos-label">SHORT</span>
+            <div class="hlm-pos-card hlm-pos-card-short">
+              <div class="hlm-pos-heading">
+                <span class="hlm-pos-icon hlm-pos-icon-down" aria-hidden="true">↘</span>
+                <span class="hlm-pos-label">SHORT</span>
+              </div>
               <div class="hlm-pos-grid">
-                <span>Menge</span><span id="hlmShortSize">—</span>
-                <span>Entry</span><span id="hlmShortEntry">—</span>
-                <span>P&amp;L</span><span id="hlmShortPnl" class="hlm-pnl-val">—</span>
+                <span class="hlm-pos-field-label">Menge</span><span id="hlmShortSize" class="hlm-pos-field-value">—</span>
+                <span class="hlm-pos-field-label">Entry</span><span id="hlmShortEntry" class="hlm-pos-field-value">—</span>
+                <span class="hlm-pos-field-label">P&amp;L</span><span id="hlmShortPnl" class="hlm-pnl-val hlm-pos-field-value hlm-pos-pnl">—</span>
               </div>
             </div>
           </div>
           <section class="hlm-section hlm-trade-entry-section">
-            <h3>Entry</h3>
-            <div class="hlm-pnl-grid hlm-trade-entry-grid">
-              <span>Typ</span>
-              <select id="hlmTradeEntryType" class="hlm-sim-select">
-                <option value="Market">Market</option>
-                <option value="Limit">Limit</option>
-              </select>
-              <span>Menge (Coin)</span>
-              <input type="text" id="hlmTradeQty" class="hlm-sim-input" />
-              <span id="hlmTradeLimitLabel">Limit-Preis</span>
-              <input type="text" id="hlmTradeLimitPrice" class="hlm-sim-input" />
-              <span>Close Rest %</span>
-              <input type="text" id="hlmCloseRestOffsetPct" class="hlm-sim-input" value="0.3" />
-            </div>
-            <aside class="hlm-trade-entry-actions">
-              <button type="button" id="hlmTradePrepareLong" class="hlm-trade-prepare-btn">PREPARE LONG</button>
+            <h3 class="hlm-entry-heading"><span class="hlm-entry-accent" aria-hidden="true"></span>Entry</h3>
+            <div class="hlm-entry-panel">
+              <div class="hlm-pnl-grid hlm-trade-entry-grid">
+                <span class="hlm-entry-label">Typ</span>
+                <select id="hlmTradeEntryType" class="hlm-sim-select">
+                  <option value="Market">Market</option>
+                  <option value="Limit">Limit</option>
+                </select>
+                <span class="hlm-entry-label">Menge (Coin)</span>
+                <input type="text" id="hlmTradeQty" class="hlm-sim-input" />
+                <span id="hlmTradeLimitLabel" class="hlm-entry-label">Limit-Preis</span>
+                <input type="text" id="hlmTradeLimitPrice" class="hlm-sim-input" />
+                <span class="hlm-entry-label">Close Rest %</span>
+                <input type="text" id="hlmCloseRestOffsetPct" class="hlm-sim-input" value="0.3" />
+              </div>
+              <div class="hlm-primary-actions-row hlm-trade-actions">
+                <button type="button" id="hlmLiveStartBtn" class="hlm-btn-start-real" disabled>START REAL TRADING 🔒</button>
+                <button type="button" id="hlmSafeResetSetupBtn" class="hlm-btn-reset-setup hlm-sim-danger">RESET SETUP</button>
+              </div>
+              <button type="button" id="hlmTradePrepareLong" class="hlm-trade-prepare-btn" hidden tabindex="-1" aria-hidden="true">PREPARE LONG</button>
               <p id="hlmTradePrepareLongErr" class="hlm-muted hlm-trade-prepare-err" hidden aria-live="polite"></p>
-            </aside>
+            </div>
           </section>
           <section class="hlm-section hlm-hedge-order-cards">
             <div class="hlm-hedge-order-card hlm-hedge-open-card">
@@ -72,9 +82,6 @@
             </div>
           </section>
           <section class="hlm-section hlm-trade-ops-section">
-            <div class="hlm-quick-grid hlm-trade-actions">
-              <button type="button" id="hlmSafeResetSetupBtn">RESET SETUP</button>
-            </div>
             <span id="hlmSyncStatus" class="hlm-sync-status hlm-sync-ok">Synchronisiert</span>
             <span id="hlmTradingStatus" class="hlm-trading-status-chip">Vorbereitung</span>
             <p id="hlmOpsBlockers" class="hlm-muted">—</p>

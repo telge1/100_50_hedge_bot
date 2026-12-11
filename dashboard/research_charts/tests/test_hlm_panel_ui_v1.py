@@ -23,7 +23,7 @@ def test_panel_html_has_compact_layout():
     assert "hlmLongTpSync" in src
     assert "hlmPosSource" in src
     assert "hlm-positions-row" in src
-    assert "hlm-quick-grid" in src
+    assert "hlm-primary-actions-row" in src
     assert "hlmPanelResize" in src
     assert "hlmLongEntry" in src
     assert "hlmDataSourceChip" in src
