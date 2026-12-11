@@ -8,7 +8,7 @@
 **Production:** `dashboard.service` MainPID `275824`, active. Not restarted.  
 **Real exchange writes during this phase:** none. Tests use in-process counters, a stubbed `reconcile_positions`, and `time.sleep`. No Bybit client call.
 
-The P1 commit SHA is the commit that introduces this report. It is recorded again in the commit that follows if the hash is written back into this file.
+Telemetry, tests, and this report were committed as `a2650c1e0394e06266533bc7ba1d7cfb04ee7e26`. The line that records that hash is the following commit on the same branch.
 
 ---
 
@@ -134,6 +134,7 @@ Telemetry now reports the wait. It does not shorten it.
 | Check | Result |
 |-------|--------|
 | Recovery tag | `recovery-pre-hlm-native-amend-latency-p1-telemetry-20261211T0749Z` → `2b2b76ee5756f693a5e099b8057602a9cfdde29f` |
+| P1 commit | `a2650c1e0394e06266533bc7ba1d7cfb04ee7e26` |
 | Frozen functional tag | unchanged, peel `0bc512921e5fec1934159dabde467fc3e5766864` |
 | Production MainPID | `275824`, still active, not restarted |
 | Real exchange writes | 0 |
