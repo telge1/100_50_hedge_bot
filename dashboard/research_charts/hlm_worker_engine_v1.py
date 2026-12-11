@@ -274,12 +274,12 @@ class HlmWorkerEngine:
         if st.accounting is None:
             st.accounting = replay_ledger([], hedge_setup_id=st.setup_id, symbol=st.symbol, data_source="WORKER")
         link = str(merged.order_link_id or "")
-        if link:
-            from .hlm_live_real_store_v1 import load_real_session
-            from .hlm_live_ws_entry_fill_v1 import parse_link_generation
+        from .hlm_live_real_store_v1 import load_real_session
+        from .hlm_live_ws_entry_fill_v1 import parse_link_generation
 
-            live_sid = st.setup_id if str(st.setup_id).endswith("-live") else f"{st.setup_id}-live"
-            session_doc = load_real_session(st.symbol, live_sid) or {}
+        live_sid = st.setup_id if str(st.setup_id).endswith("-live") else f"{st.setup_id}-live"
+        session_doc = load_real_session(st.symbol, live_sid) or {}
+        if link:
             sess_link_gen = int(session_doc.get("entry_order_link_generation") or 1)
             if action in (MAIN_LONG_OPEN, MAIN_SHORT_OPEN):
                 link_gen = parse_link_generation(link)
@@ -302,6 +302,43 @@ class HlmWorkerEngine:
             sess_trade_gen = int(session_doc.get("trade_generation") or 1)
             if st.recorded_trade_generation is not None and st.recorded_trade_generation != sess_trade_gen:
                 return "stale_trade_generation"
+        from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir
+
+        preview_doc_gate = load_preview(st.symbol, live_sid, root=resolve_live_preview_dir())
+        from .hlm_direction_config_v1 import worker_primary_direction_fill_gate
+
+        direction_gate = worker_primary_direction_fill_gate(
+            action=action,
+            session_doc=session_doc,
+            preview_doc=preview_doc_gate,
+        )
+        if not direction_gate.get("allowed"):
+            try:
+                from .hlm_execution_trace_v1 import trace_accounting_flow
+
+                trace_accounting_flow(
+                    event_type="worker_direction_fill_gate",
+                    symbol=st.symbol,
+                    payload={
+                        "path": "worker_engine",
+                        "action": action,
+                        "exec_id": merged.exec_id,
+                        "gate": direction_gate,
+                    },
+                )
+            except Exception:
+                pass
+            st.quarantine.append(
+                {
+                    "ownership": "direction_conflict",
+                    "action": action,
+                    "exec_id": merged.exec_id,
+                    "reason": direction_gate.get("reason"),
+                    "detail": direction_gate.get("detail"),
+                    "ts": utc_now(),
+                }
+            )
+            return str(direction_gate.get("status") or "direction_conflict")
         long_before_apply = st.accounting.long_qty if st.accounting else Decimal("0")
         dedupe = st.dedupe_store()
         if merged.exec_id and dedupe.seen(merged.exec_id):
@@ -343,19 +380,9 @@ class HlmWorkerEngine:
                     live_sid = st.setup_id if str(st.setup_id).endswith("-live") else f"{st.setup_id}-live"
                     preview_doc = load_preview(st.symbol, live_sid, root=resolve_live_preview_dir())
                     sess = load_real_session(st.symbol, live_sid, root=resolve_real_exec_dir()) or {}
-                    from .hlm_direction_config_v1 import (
-                        bias_label_for_primary_side,
-                        primary_side_from_preview,
-                    )
+                    from .hlm_direction_config_v1 import session_allows_short_primary_accounting_sync
 
-                    preview_primary = (
-                        primary_side_from_preview(preview_doc) if preview_doc else ""
-                    )
-                    sess_primary = str(sess.get("primary_side") or "").strip().lower()
-                    short_primary = action == MAIN_SHORT_OPEN or sess_primary == "short" or preview_primary == "short"
-                    if short_primary and st.accounting:
-                        sess["primary_side"] = "short"
-                        sess["bias"] = bias_label_for_primary_side("short")
+                    if session_allows_short_primary_accounting_sync(sess) and st.accounting:
                         sess["accounting"] = {
                             "long_qty": format(st.accounting.long_qty, "f"),
                             "short_qty": format(st.accounting.short_qty, "f"),
@@ -388,20 +415,18 @@ class HlmWorkerEngine:
                         )
                         if action == MAIN_SHORT_OPEN:
                             from .hlm_live_real_store_v1 import load_real_session
+                            from .hlm_direction_config_v1 import session_allows_short_primary_accounting_sync
 
                             sess = load_real_session(st.symbol, live_sid, root=resolve_real_exec_dir()) or {}
-                            from .hlm_direction_config_v1 import bias_label_for_primary_side
-
-                            sess["primary_side"] = "short"
-                            sess["bias"] = bias_label_for_primary_side("short")
-                            if not sess.get("entry_submit_status"):
-                                sess["entry_submit_status"] = "ORDER_CONFIRMED"
-                            if st.accounting:
-                                sess["accounting"] = {
-                                    "long_qty": format(st.accounting.long_qty, "f"),
-                                    "short_qty": format(st.accounting.short_qty, "f"),
-                                }
-                            save_real_session(sess, root=resolve_real_exec_dir())
+                            if session_allows_short_primary_accounting_sync(sess):
+                                if not sess.get("entry_submit_status"):
+                                    sess["entry_submit_status"] = "ORDER_CONFIRMED"
+                                if st.accounting:
+                                    sess["accounting"] = {
+                                        "long_qty": format(st.accounting.long_qty, "f"),
+                                        "short_qty": format(st.accounting.short_qty, "f"),
+                                    }
+                                save_real_session(sess, root=resolve_real_exec_dir())
                     except Exception:
                         pass
                 if merged.qty and idx == 1 and exec_id:

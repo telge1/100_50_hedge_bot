@@ -284,6 +284,99 @@ def short_primary_allowed_coordinator_action(action: str) -> bool:
     return str(action or "") in frozenset({"MAIN_SHORT_OPEN", "HEDGE_OPEN_50", "WAIT"})
 
 
+def explicit_session_primary_side(session_doc: dict[str, Any] | None) -> str | None:
+    """Session primary_side only when persisted on the REAL session doc (not legacy inference)."""
+    if not session_doc:
+        return None
+    raw = session_doc.get("primary_side")
+    if raw is None or str(raw).strip() == "":
+        return None
+    return normalize_primary_side(raw)
+
+
+def established_session_primary_side(session_doc: dict[str, Any] | None) -> str:
+    """Lifecycle authority: explicit session field, else S2 legacy LONG default."""
+    explicit = explicit_session_primary_side(session_doc)
+    if explicit is not None:
+        return explicit
+    return DEFAULT_PRIMARY_SIDE
+
+
+def explicit_preview_primary_side(preview_doc: dict[str, Any] | None) -> str | None:
+    """Preview direction only when primary_side is explicit on preview/strategy (not bias-only)."""
+    if not preview_doc:
+        return None
+    raw = preview_doc.get("primary_side")
+    if raw is not None and str(raw).strip() != "":
+        return normalize_primary_side(raw)
+    strat = preview_doc.get("strategy")
+    if isinstance(strat, dict) and strat.get("primary_side"):
+        return normalize_primary_side(strat.get("primary_side"))
+    return None
+
+
+def worker_primary_direction_fill_gate(
+    *,
+    action: str,
+    session_doc: dict[str, Any] | None,
+    preview_doc: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """
+    Fail-closed gate before ledger apply / session direction writes.
+    MAIN_SHORT_OPEN requires explicit session primary_side=short (authoritative init).
+    """
+    from .hlm_setup_actions_v1 import MAIN_LONG_OPEN, MAIN_SHORT_OPEN
+
+    act = str(action or "")
+    sess_explicit = explicit_session_primary_side(session_doc)
+    established = established_session_primary_side(session_doc)
+    preview_explicit = explicit_preview_primary_side(preview_doc)
+
+    if (
+        sess_explicit is not None
+        and preview_explicit is not None
+        and sess_explicit != preview_explicit
+    ):
+        return {
+            "allowed": False,
+            "status": "direction_conflict",
+            "reason": PRIMARY_DIRECTION_CONFLICT,
+            "detail": "session_preview_primary_mismatch",
+            "session_primary": sess_explicit,
+            "preview_primary": preview_explicit,
+        }
+
+    if act == MAIN_SHORT_OPEN:
+        if sess_explicit != "short":
+            return {
+                "allowed": False,
+                "status": "direction_conflict",
+                "reason": PRIMARY_DIRECTION_CONFLICT,
+                "detail": "main_short_open_requires_authoritative_short_session",
+                "session_primary": sess_explicit,
+                "established_primary": established,
+            }
+        return {"allowed": True, "status": "ok", "session_primary": "short"}
+
+    if act == MAIN_LONG_OPEN:
+        if established != "long":
+            return {
+                "allowed": False,
+                "status": "direction_conflict",
+                "reason": PRIMARY_DIRECTION_CONFLICT,
+                "detail": "main_long_open_incompatible_session_primary",
+                "established_primary": established,
+            }
+        return {"allowed": True, "status": "ok", "session_primary": "long"}
+
+    return {"allowed": True, "status": "ok", "session_primary": established}
+
+
+def session_allows_short_primary_accounting_sync(session_doc: dict[str, Any] | None) -> bool:
+    """Numeric session accounting sync for SHORT-primary paths (no preview inference)."""
+    return explicit_session_primary_side(session_doc) == "short"
+
+
 # --- Trigger semantics (preparation contracts only; not wired to execution in S2) ---
 
 

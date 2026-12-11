@@ -178,6 +178,7 @@ def test_scenario_c_duplicate_short_fill_deduped(s3_env):
     setup = sid.replace("-live", "")
     sess = open_mock_session("DOGEUSDT", sid)
     sess.preview.update(prep["preview"])
+    sess.start_mock(body={"readiness_variant": "B", "primary_side": "short"})
     prep_row = prepare_main_short_open(
         symbol="DOGEUSDT",
         live_setup_id=sid,

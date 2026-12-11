@@ -103,6 +103,22 @@ class LiveMockSession:
             strat = self.preview.get("strategy") or {}
             q0 = Decimal(str(strat.get("planned_long_qty") or "0"))
             short_primary = primary_side_from_preview(self.preview) == "short"
+            if short_primary:
+                from .hlm_direction_config_v1 import (
+                    bias_label_for_primary_side,
+                    explicit_preview_primary_side,
+                )
+                from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir, save_real_session
+
+                if explicit_preview_primary_side(self.preview) == "short":
+                    sess = load_real_session(self.symbol, self.live_setup_id, root=resolve_real_exec_dir()) or {
+                        "symbol": self.symbol,
+                        "live_setup_id": self.live_setup_id,
+                    }
+                    if str(sess.get("primary_side") or "").strip().lower() != "long":
+                        sess["primary_side"] = "short"
+                        sess["bias"] = bias_label_for_primary_side("short")
+                        save_real_session(sess, root=resolve_real_exec_dir())
             primary_open = self.book.short_qty <= 0 if short_primary else self.book.long_qty <= 0
             if primary_open and q0 > 0:
                 lim = strat.get("limit_price")
