@@ -17,7 +17,7 @@ Isolated development only. **Not** SHORT REAL readiness. **No production deploy,
 | Isolated branch | `feature/hlm-unified-direction-integration-v1` |
 | Merge commit | `69c504e4` (parents `5243c162` + `a097d0db`) |
 | Adapter / amend-policy commit | `43b2b17a` |
-| Final tested HEAD | this documentation commit |
+| Final tested HEAD | `8bae65ef` (this docs parent; tag on following docs pin) |
 | Protected production | `05cb76dc` |
 | Frozen LONG REAL baseline | `0bc51292` |
 
