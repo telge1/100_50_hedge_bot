@@ -34,6 +34,7 @@ from signal_generator.bybit.live.control_api import (  # noqa: E402
 )
 from signal_generator.bybit.live.candle_universe import (  # noqa: E402
     CollectorSymbolSets,
+    load_universe_document,
     load_universe_symbols,
     resolve_collector_symbol_sets,
 )
@@ -104,9 +105,35 @@ def build_parser() -> argparse.ArgumentParser:
         "--enable-public-trades",
         action="store_true",
         help=(
-            "Subscribe publicTrade.{symbol} for the 51 coins in "
-            "config/universe_tradeable_51.json (not the candle/demand union). "
-            "insert into orderbook_analysis.public_trades_canonical. Default off."
+            "Enable publicTrade WS + canonical CH persistence. Legacy: copies "
+            "universe_tradeable_51.json. Pool-centric: use with "
+            "--public-trade-subscribe-universe and --public-trade-persist-universe."
+        ),
+    )
+    p.add_argument(
+        "--public-trade-subscribe-universe",
+        type=Path,
+        default=None,
+        help=(
+            "JSON file for publicTrade WebSocket subscriptions (e.g. "
+            "config/universe_btc_public_trade_research.json). Independent of candle union."
+        ),
+    )
+    p.add_argument(
+        "--public-trade-persist-universe",
+        type=Path,
+        default=None,
+        help=(
+            "JSON allowlist for public_trades_canonical inserts. Defaults to "
+            "subscribe universe when unset."
+        ),
+    )
+    p.add_argument(
+        "--enforce-operational-collection-allowlist",
+        action="store_true",
+        help=(
+            "Reject frozen universe tampering, demand expansion, and accidental "
+            "legacy full-universe public-trade subscriptions."
         ),
     )
     p.add_argument("--public-trade-queue-maxsize", type=int, default=100_000)
@@ -135,15 +162,30 @@ def collector_symbol_sets_from_cli(
     Public trades copy ``universe_tradeable_51.json``. They are never derived
     from the candle/demand union.
     """
-    universe = (
-        load_universe_symbols(args.candle_universe)
+    candle_doc = (
+        load_universe_document(args.candle_universe)
         if args.candle_universe is not None
         else None
     )
+    pt_sub = (
+        load_universe_symbols(args.public_trade_subscribe_universe)
+        if args.public_trade_subscribe_universe is not None
+        else None
+    )
+    pt_persist = (
+        load_universe_symbols(args.public_trade_persist_universe)
+        if args.public_trade_persist_universe is not None
+        else None
+    )
     return resolve_collector_symbol_sets(
-        universe_symbols=universe,
+        universe_symbols=candle_doc.symbols if candle_doc is not None else None,
         demand_symbols=demand_symbols,
         enable_public_trades=args.enable_public_trades,
+        public_trade_subscribe_symbols=pt_sub,
+        public_trade_persist_symbols=pt_persist,
+        candle_universe_metadata=candle_doc.metadata if candle_doc is not None else None,
+        candle_universe_path=args.candle_universe,
+        enforce_operational_allowlist=args.enforce_operational_collection_allowlist,
     )
 
 
@@ -159,6 +201,9 @@ def live_collector_symbol_kwargs(
         "enable_public_trades": enable_public_trades,
         "public_trade_symbols": (
             tuple(sets.public_trade_symbols) if enable_public_trades else None
+        ),
+        "public_trade_persist_symbols": (
+            tuple(sets.public_trade_persist_symbols) if enable_public_trades else None
         ),
     }
 

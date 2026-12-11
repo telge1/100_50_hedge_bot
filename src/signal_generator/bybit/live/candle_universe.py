@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Sequence
 
 SIGNAL_BLOCKED_SYMBOLS = frozenset({"BTCUSDT"})
 PUBLIC_TRADE_BLOCKED_SYMBOLS = frozenset({"XAUUSDT"})
@@ -35,14 +35,29 @@ def normalize_symbols(symbols: Sequence[str]) -> list[str]:
     return ordered
 
 
-def load_candle_universe(path: Path | None = None) -> list[str]:
-    """Load Gold-51 (or any) candle symbol list. BTCUSDT is allowed here."""
+@dataclass(frozen=True, slots=True)
+class UniverseDocument:
+    """JSON universe file: symbol list plus optional operational metadata."""
+
+    symbols: tuple[str, ...]
+    metadata: dict[str, Any]
+    path: Path | None = None
+
+
+def load_universe_document(path: Path | None = None) -> UniverseDocument:
+    """Load a universe JSON file (candles, public trades, or legacy research list)."""
     path = path or default_candle_universe_path()
     raw = json.loads(path.read_text(encoding="utf-8"))
-    symbols = normalize_symbols(raw.get("symbols") or [])
+    symbols = tuple(normalize_symbols(raw.get("symbols") or []))
     if not symbols:
         raise ValueError(f"candle universe has empty symbols: {path}")
-    return symbols
+    meta = {k: v for k, v in raw.items() if k != "symbols"}
+    return UniverseDocument(symbols=symbols, metadata=meta, path=path)
+
+
+def load_candle_universe(path: Path | None = None) -> list[str]:
+    """Load Gold-51 (or any) candle symbol list. BTCUSDT is allowed here."""
+    return list(load_universe_document(path).symbols)
 
 
 def filter_signal_demand(symbols: Sequence[str]) -> list[str]:
@@ -79,12 +94,18 @@ def resolve_universes(
 
 @dataclass(frozen=True, slots=True)
 class CollectorSymbolSets:
-    """Separated collector universes. Public trades never reuse the candle list."""
+    """Separated collector universes.
+
+    ``public_trade_symbols`` = WebSocket publicTrade subscribe set.
+    ``public_trade_persist_symbols`` = ClickHouse canonical persistence allowlist.
+    Legacy ``universe_symbols`` retains the candle-universe file tuple (research SoT).
+    """
 
     universe_symbols: tuple[str, ...]
     candle_symbols: tuple[str, ...]
     signal_symbols: tuple[str, ...]
     public_trade_symbols: tuple[str, ...]
+    public_trade_persist_symbols: tuple[str, ...] = ()
 
 
 def load_universe_symbols(path: Path | None = None) -> tuple[str, ...]:
@@ -105,18 +126,56 @@ def public_trade_symbols_from_universe(
     return symbols
 
 
+def _validate_public_trade_sets(
+    *,
+    subscribe: tuple[str, ...],
+    persist: tuple[str, ...],
+    candle_symbols: Sequence[str],
+) -> None:
+    if not subscribe and not persist:
+        return
+    candle_set = set(normalize_symbols(candle_symbols))
+    extra_sub = [s for s in subscribe if s not in candle_set]
+    if extra_sub:
+        raise ValueError(
+            "public_trade subscribe symbols must be a subset of candle universe: "
+            + ",".join(extra_sub)
+        )
+    extra_persist = [s for s in persist if s not in set(subscribe)]
+    if extra_persist:
+        raise ValueError(
+            "public_trade persist symbols must be a subset of subscribe symbols: "
+            + ",".join(extra_persist)
+        )
+    blocked = [s for s in subscribe if s in PUBLIC_TRADE_BLOCKED_SYMBOLS]
+    if blocked:
+        raise ValueError(
+            "XAUUSDT must not be subscribed for public trades: " + ",".join(blocked)
+        )
+
+
 def resolve_collector_symbol_sets(
     *,
     universe_symbols: Sequence[str] | None,
     demand_symbols: Sequence[str],
     enable_public_trades: bool,
+    public_trade_subscribe_symbols: Sequence[str] | None = None,
+    public_trade_persist_symbols: Sequence[str] | None = None,
+    candle_universe_metadata: dict[str, Any] | None = None,
+    candle_universe_path: Path | None = None,
+    enforce_operational_allowlist: bool = False,
 ) -> CollectorSymbolSets:
-    """CLI/runtime symbol split: candle union vs public-trade universe.
+    """CLI/runtime symbol split: candle union vs independent public-trade universes.
 
-    ``universe_symbols`` is the SoT from ``universe_tradeable_51.json``.
-    Demand (e.g. XAUUSDT) may join candles/signals only. Public trades copy
-    the universe tuple; they are never derived from ``candle_symbols``.
+    Legacy: ``universe_symbols`` from ``universe_tradeable_51.json`` with
+    ``enable_public_trades`` copies the full research tuple for subscribe+persist.
+
+    Pool-centric: pass frozen ``universe_pool_operational_8.json`` as
+    ``--candle-universe`` plus explicit BTC-only subscribe/persist JSON paths.
     """
+    from signal_generator.bybit.live import operational_collection as op
+
+    meta = dict(candle_universe_metadata or {})
     if universe_symbols is None:
         if enable_public_trades:
             raise ValueError(
@@ -130,21 +189,60 @@ def resolve_collector_symbol_sets(
             candle_symbols=signals,
             signal_symbols=signals,
             public_trade_symbols=(),
+            public_trade_persist_symbols=(),
         )
 
     universe = tuple(normalize_symbols(universe_symbols))
+    op.assert_frozen_scope_matches(
+        symbols=universe,
+        metadata=meta,
+        path=candle_universe_path,
+        enforce=enforce_operational_allowlist,
+    )
     candles, signals = resolve_universes(
         candle_symbols=universe,
         signal_symbols=demand_symbols,
     )
-    public_trades: tuple[str, ...]
+    op.assert_demand_cannot_expand_frozen_candles(
+        candle_symbols=universe,
+        demand_symbols=demand_symbols,
+        metadata=meta,
+        enforce=enforce_operational_allowlist,
+    )
+    subscribe: tuple[str, ...] = ()
+    persist: tuple[str, ...] = ()
     if enable_public_trades:
-        public_trades = public_trade_symbols_from_universe(universe)
-    else:
-        public_trades = ()
+        scope = str(meta.get("operational_scope") or "").strip()
+        if scope == op.SCOPE_POOL_MAIN_8 and public_trade_subscribe_symbols is None:
+            raise ValueError(
+                "pool_main_8 candle universe requires explicit "
+                "--public-trade-subscribe-universe (BTC-only research file); "
+                "public trades must not default to the full candle list"
+            )
+        if public_trade_subscribe_symbols is not None:
+            subscribe = public_trade_symbols_from_universe(public_trade_subscribe_symbols)
+            persist_src = (
+                public_trade_persist_symbols
+                if public_trade_persist_symbols is not None
+                else public_trade_subscribe_symbols
+            )
+            persist = public_trade_symbols_from_universe(persist_src)
+        else:
+            subscribe = public_trade_symbols_from_universe(universe)
+            persist = subscribe
+        op.assert_public_trade_not_legacy_full_universe(
+            subscribe_symbols=subscribe,
+            legacy_universe_count=op.load_legacy_research_symbol_count(),
+            enforce=enforce_operational_allowlist
+            and str(meta.get("operational_scope") or "") != "",
+        )
+        _validate_public_trade_sets(
+            subscribe=subscribe, persist=persist, candle_symbols=candles
+        )
     return CollectorSymbolSets(
         universe_symbols=universe,
         candle_symbols=tuple(candles),
         signal_symbols=tuple(signals),
-        public_trade_symbols=public_trades,
+        public_trade_symbols=subscribe,
+        public_trade_persist_symbols=persist,
     )

@@ -94,6 +94,7 @@ class Live1mCollector:
         signal_symbols: Sequence[str] | None = None,
         enable_public_trades: bool = False,
         public_trade_symbols: Sequence[str] | None = None,
+        public_trade_persist_symbols: Sequence[str] | None = None,
         public_trade_queue_maxsize: int = 100_000,
         public_trade_batch_size: int = 2_000,
         public_trade_spool_dir: str | Path | None = None,
@@ -166,6 +167,7 @@ class Live1mCollector:
         self.enable_public_trades = bool(enable_public_trades)
         if not self.enable_public_trades:
             self.public_trade_symbols: tuple[str, ...] = ()
+            self.public_trade_persist_symbols: tuple[str, ...] = ()
         else:
             if public_trade_symbols is None:
                 raise ValueError(
@@ -183,6 +185,17 @@ class Live1mCollector:
             if "XAUUSDT" in pt_syms:
                 raise ValueError("XAUUSDT must not be subscribed for public trades")
             self.public_trade_symbols = pt_syms
+            if public_trade_persist_symbols is None:
+                self.public_trade_persist_symbols = pt_syms
+            else:
+                persist = tuple(normalize_symbols(public_trade_persist_symbols))
+                extra_persist = [s for s in persist if s not in set(pt_syms)]
+                if extra_persist:
+                    raise ValueError(
+                        "public_trade_persist_symbols must be a subset of "
+                        "public_trade_symbols: " + ",".join(extra_persist)
+                    )
+                self.public_trade_persist_symbols = persist
         self._public_trade_queue_maxsize = public_trade_queue_maxsize
         self._public_trade_batch_size = public_trade_batch_size
         self._public_trade_spool_dir = (
@@ -197,6 +210,9 @@ class Live1mCollector:
         self._ch_public: ClickHouseClient | None = None
         self.health.public_trades_enabled = self.enable_public_trades
         self.health.public_trade_symbols = list(self.public_trade_symbols)
+        self.health.public_trade_persist_symbols = list(
+            self.public_trade_persist_symbols
+        )
 
     def set_desired_state(self, value: str) -> None:
         self.health.desired_state = value
@@ -361,11 +377,17 @@ class Live1mCollector:
             if self._ch_public is None:
                 self._ch_public = ClickHouseClient.from_settings(self._ch_settings)
             repo = CanonicalPublicTradeRepository(self._ch_public)
+            persist_set = (
+                frozenset(self.public_trade_persist_symbols)
+                if self.public_trade_persist_symbols
+                else None
+            )
             self._trade_buffer = PublicTradeInsertBuffer(
                 repo,
                 queue_maxsize=self._public_trade_queue_maxsize,
                 batch_size=self._public_trade_batch_size,
                 spool_dir=self._public_trade_spool_dir,
+                persist_symbols=persist_set,
             )
             # Ensure fanout exists whenever the live trade path is armed.
             self._ensure_trade_fanout()

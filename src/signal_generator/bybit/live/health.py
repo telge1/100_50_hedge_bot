@@ -129,12 +129,14 @@ class HealthState:
     signal_overflow_count: int = 0
     public_trades_enabled: bool = False
     public_trade_symbols: list[str] = field(default_factory=list)
+    public_trade_persist_symbols: list[str] = field(default_factory=list)
     last_trade_event_ts: datetime | None = None
     last_trade_ingest_ts: datetime | None = None
     public_trade_lag_seconds: float | None = None
     public_trade_rows_received: int = 0
     public_trade_rows_inserted: int = 0
     public_trade_duplicate_rows_skipped: int = 0
+    public_trade_rows_persist_skipped_intentional: int = 0
     public_trade_reconnect_count: int = 0
     public_trade_queue_depth: int = 0
     public_trade_queue_maxsize: int = 0
@@ -363,6 +365,7 @@ class HealthState:
             "signal_overflow_count": self.signal_overflow_count,
             "public_trades_enabled": self.public_trades_enabled,
             "public_trade_symbols": list(self.public_trade_symbols),
+            "public_trade_persist_symbols": list(self.public_trade_persist_symbols),
             "public_trade_metrics": {
                 "last_trade_event_ts": _iso(self.last_trade_event_ts),
                 "last_trade_ingest_ts": _iso(self.last_trade_ingest_ts),
@@ -370,6 +373,9 @@ class HealthState:
                 "rows_received": self.public_trade_rows_received,
                 "rows_inserted": self.public_trade_rows_inserted,
                 "duplicate_rows_skipped": self.public_trade_duplicate_rows_skipped,
+                "rows_persist_skipped_intentional": (
+                    self.public_trade_rows_persist_skipped_intentional
+                ),
                 "reconnect_count": self.public_trade_reconnect_count,
                 "queue_depth": self.public_trade_queue_depth,
                 "queue_maxsize": self.public_trade_queue_maxsize,
@@ -424,6 +430,9 @@ class HealthState:
         self.public_trade_rows_inserted = int(metrics.get("rows_inserted") or 0)
         self.public_trade_duplicate_rows_skipped = int(
             metrics.get("duplicate_rows_skipped") or 0
+        )
+        self.public_trade_rows_persist_skipped_intentional = int(
+            metrics.get("rows_persist_skipped_intentional") or 0
         )
         self.public_trade_reconnect_count = int(metrics.get("reconnect_count") or 0)
         self.public_trade_queue_depth = int(metrics.get("queue_depth") or 0)

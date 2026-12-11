@@ -1,0 +1,8 @@
+{
+  "description": "Operational public-trade WebSocket + ClickHouse persistence (research). Non-BTC historical trades optional/discontinued under pool-centric collection.",
+  "operational_scope": "btc_public_trade_research",
+  "frozen": true,
+  "symbols": [
+    "BTCUSDT"
+  ]
+}

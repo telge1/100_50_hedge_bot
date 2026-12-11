@@ -1,0 +1,15 @@
+{
+  "description": "Pool-centric main bybit-live-1m-collector candle universe (QNT/XAU on dedicated units).",
+  "operational_scope": "pool_main_8",
+  "frozen": true,
+  "symbols": [
+    "BNBUSDT",
+    "BTCUSDT",
+    "DOGEUSDT",
+    "HYPEUSDT",
+    "LINKUSDT",
+    "LITUSDT",
+    "SOLUSDT",
+    "ZECUSDT"
+  ]
+}
