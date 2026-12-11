@@ -526,6 +526,12 @@ def live_drag(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     if not preview:
         raise HlmHedgeValidationError("no live preview")
     out = preview_drag_update_price(session, preview, body, preview_root=preview_root())
+    if out.get("authoritative_presubmit_preview_only") is True:
+        out.setdefault("actual_exchange_writes", 0)
+        return out
+    if not out.get("ok"):
+        out.setdefault("actual_exchange_writes", 0)
+        return out
     if real_execution_armed() and real_session_active(sym, sid):
         line = out.get("updated_line") or {}
         sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())

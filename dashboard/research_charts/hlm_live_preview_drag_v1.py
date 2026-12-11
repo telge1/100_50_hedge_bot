@@ -168,6 +168,7 @@ def _preview_drag_update_price_unlocked(
             "sim_drawing_id": sim_id,
             "revert_price": old_px,
             "chart_rollback": True,
+            "actual_exchange_writes": 0,
         }
 
     cr_plan: dict[str, Any]
@@ -295,10 +296,13 @@ def _preview_drag_update_price_unlocked(
         "updated_line": updated_line,
         "cancel_replace_plan": cr_plan,
         "exchange_writes": 0,
+        "actual_exchange_writes": 0,
         "chart_line_unified": preview["chart_line_unified"],
         "close_rest_offset": close_rest_offset_status_for_preview(preview, session=session),
         "sim_drawing_id": sim_id,
     }
+    if presubmit_serialized:
+        out["authoritative_presubmit_preview_only"] = True
     try:
         ws_snap = session.snapshot()
         ws_snap["hlm"] = hlm_status(session, symbol=sym)
