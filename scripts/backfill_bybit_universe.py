@@ -23,6 +23,12 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from signal_generator.bybit.history import BybitHistoryClient, ensure_utc  # noqa: E402
 from signal_generator.bybit.universe import load_universe  # noqa: E402
+from signal_generator.bybit.live.operational_collection import (  # noqa: E402
+    OperationalPolicyError,
+    PublicTradeOperationalPolicy,
+    assert_candle_history_backfill_symbols_allowed,
+    parse_public_trade_operational_policy,
+)
 from signal_generator.bybit.universe_backfill import (  # noqa: E402
     run_universe_backfill,
     write_universe_artifacts,
@@ -81,6 +87,17 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Defaults to <out-dir>/checkpoint.json",
     )
+    p.add_argument(
+        "--operational-candle-policy",
+        choices=tuple(p.value for p in PublicTradeOperationalPolicy),
+        default=PublicTradeOperationalPolicy.LEGACY_RESEARCH.value,
+        help="pool_centric restricts candle backfill to pool_main_8 unless override",
+    )
+    p.add_argument(
+        "--research-override-candles",
+        action="store_true",
+        help="Explicit authorization for non-pool candle history backfill",
+    )
     return p
 
 
@@ -111,6 +128,16 @@ def main(argv: list[str] | None = None) -> int:
     out_dir = args.out_dir
     checkpoint_path = args.checkpoint or (out_dir / "checkpoint.json")
     symbols = [s.upper() for s in args.symbols] if args.symbols else None
+    candle_policy = parse_public_trade_operational_policy(args.operational_candle_policy)
+    try:
+        assert_candle_history_backfill_symbols_allowed(
+            symbols if symbols is not None else universe.symbols,
+            policy=candle_policy,
+            research_override=bool(args.research_override_candles),
+        )
+    except OperationalPolicyError as exc:
+        print(f"BACKFILL_BLOCKED: {exc}", file=sys.stderr)
+        return 2
 
     print(f"Universe: {args.universe} ({len(universe.symbols)} symbols)")
     print(f"Window: [{start.isoformat()}, {end.isoformat()})")

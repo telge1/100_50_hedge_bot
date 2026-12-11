@@ -26,6 +26,9 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from signal_generator.bybit.live.operational_collection import (  # noqa: E402
+    PublicTradeOperationalPolicy,
+)
 from signal_generator.bybit.public_trades.manifest import write_json  # noqa: E402
 from signal_generator.bybit.public_trades.urls import utc_day_bounds  # noqa: E402
 from signal_generator.bybit.public_trades.window import (  # noqa: E402
@@ -209,7 +212,8 @@ def fail(run_dir: Path, reason: str) -> None:
     raise SystemExit(f"PUBLIC_TRADES_30D_HARD_FAIL: {reason}")
 
 
-def gate_a(run_dir: Path, universe: Path) -> None:
+def gate_a(run_dir: Path, universe: Path, policy_cli: list[str] | None = None) -> None:
+    policy_cli = policy_cli or []
     health0 = oi_health()
     if health0["live_collector_running"]:
         fail(run_dir, "live collector is running; will not start backfill")
@@ -234,6 +238,7 @@ def gate_a(run_dir: Path, universe: Path) -> None:
             "--run-dir",
             str(run_dir),
             "--resume",
+            *policy_cli,
         ]
     )
     if rc != 0:
@@ -258,6 +263,7 @@ def gate_a(run_dir: Path, universe: Path) -> None:
             "--run-dir",
             str(run_dir),
             "--resume",
+            *policy_cli,
         ]
     )
     if rc2 != 0:
@@ -297,7 +303,9 @@ def gate_symbol(
     symbol: str,
     *,
     name: str,
+    policy_cli: list[str] | None = None,
 ) -> None:
+    policy_cli = policy_cli or []
     health0 = oi_health()
     rc = invoke_cli(
         [
@@ -316,6 +324,7 @@ def gate_symbol(
             "--run-dir",
             str(run_dir),
             "--resume",
+            *policy_cli,
         ]
     )
     if rc != 0:
@@ -375,7 +384,23 @@ def build_parser() -> argparse.ArgumentParser:
         default=GOLD_UNIVERSE if GOLD_UNIVERSE.is_file() else REPO_UNIVERSE,
     )
     p.add_argument("--continue-after-smoke", action="store_true")
+    p.add_argument(
+        "--operational-public-trade-policy",
+        choices=tuple(x.value for x in PublicTradeOperationalPolicy),
+        default=PublicTradeOperationalPolicy.LEGACY_RESEARCH.value,
+    )
+    p.add_argument("--research-override-public-trades", action="store_true")
     return p
+
+
+def _policy_cli_args(args: argparse.Namespace) -> list[str]:
+    out = [
+        "--operational-public-trade-policy",
+        str(args.operational_public_trade_policy),
+    ]
+    if args.research_override_public_trades:
+        out.append("--research-override-public-trades")
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -395,6 +420,7 @@ def main(argv: list[str] | None = None) -> int:
     fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
     logging.getLogger().addHandler(fh)
 
+    policy_cli = _policy_cli_args(args)
     universe_path: Path = args.universe_file
     symbols = load_universe_symbols(universe_path)
     if len(symbols) != 51 or "BTCUSDT" not in symbols or "ETHUSDT" not in symbols:
@@ -488,7 +514,7 @@ def main(argv: list[str] | None = None) -> int:
     gate = args.gate.upper()
     try:
         if gate in {"A", "ALL"}:
-            gate_a(run_dir, universe_path)
+            gate_a(run_dir, universe_path, policy_cli)
             write_manifest_exports(run_dir)
             append_resource(
                 run_dir / "resource_metrics.csv",
@@ -505,10 +531,14 @@ def main(argv: list[str] | None = None) -> int:
                 logger.info("Gate A passed. Stopped (no --continue-after-smoke).")
                 return 0
         if gate in {"B", "BCD", "ALL"} or (gate == "A" and args.continue_after_smoke):
-            gate_symbol(run_dir, universe_path, "BTCUSDT", name="gate_b")
+            gate_symbol(
+                run_dir, universe_path, "BTCUSDT", name="gate_b", policy_cli=policy_cli
+            )
             write_manifest_exports(run_dir)
         if gate in {"C", "BCD", "ALL"} or (gate == "A" and args.continue_after_smoke):
-            gate_symbol(run_dir, universe_path, "ETHUSDT", name="gate_c")
+            gate_symbol(
+                run_dir, universe_path, "ETHUSDT", name="gate_c", policy_cli=policy_cli
+            )
             write_manifest_exports(run_dir)
         if gate in {"D", "BCD", "ALL"} or (gate == "A" and args.continue_after_smoke):
             rest = ",".join(remaining_symbols(symbols))
@@ -529,6 +559,7 @@ def main(argv: list[str] | None = None) -> int:
                     "--run-dir",
                     str(run_dir),
                     "--resume",
+                    *policy_cli,
                 ]
             )
             if rc != 0:

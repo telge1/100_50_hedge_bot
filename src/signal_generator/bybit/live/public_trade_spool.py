@@ -112,6 +112,8 @@ class PublicTradeSpool:
         self._lock = threading.RLock()
         self._next_seq = 1
         self._last_acked_seq = 0
+        self._quarantine_next_seq = 0
+        self._quarantine_rows_total = 0
         self._active_path: Path | None = None
         self._active_fp = None
         self.segments_dir.mkdir(parents=True, exist_ok=True)
@@ -139,6 +141,8 @@ class PublicTradeSpool:
             raw = json.loads(self.meta_path.read_text(encoding="utf-8"))
             self._next_seq = int(raw.get("next_seq") or 1)
             self._last_acked_seq = int(raw.get("last_acked_seq") or 0)
+            self._quarantine_next_seq = int(raw.get("quarantine_next_seq") or 0)
+            self._quarantine_rows_total = int(raw.get("quarantine_rows_total") or 0)
             if self._last_acked_seq < 0 or self._next_seq <= self._last_acked_seq:
                 raise PublicTradeSpoolCorruptError("meta_seq_invariant_broken")
         except PublicTradeSpoolCorruptError:
@@ -150,6 +154,8 @@ class PublicTradeSpool:
         payload = {
             "next_seq": self._next_seq,
             "last_acked_seq": self._last_acked_seq,
+            "quarantine_next_seq": self._quarantine_next_seq,
+            "quarantine_rows_total": self._quarantine_rows_total,
             "updated_at_unix": time.time(),
         }
         tmp = self.meta_path.with_suffix(f".tmp.{os.getpid()}")
@@ -289,6 +295,37 @@ class PublicTradeSpool:
     def pending_batches(self) -> int:
         return sum(1 for _ in self.iter_unacked())
 
+    def quarantine_trades(
+        self,
+        trades: list[WsPublicTrade],
+        *,
+        source_spool_seq: int,
+    ) -> int:
+        """Preserve legacy-policy trades removed from active replay (not acked silently)."""
+        if not trades:
+            return 0
+        with self._lock:
+            qdir = self.root / "legacy_policy_quarantine"
+            qdir.mkdir(parents=True, exist_ok=True)
+            seq = self._quarantine_next_seq + 1
+            body = {
+                "quarantine_seq": seq,
+                "source_spool_seq": int(source_spool_seq),
+                "n": len(trades),
+                "trades": [_trade_to_compact(t) for t in trades],
+                "quarantined_at_unix": time.time(),
+            }
+            path = qdir / f"legacy_batch_{seq:09d}.json"
+            data = _canonical_dumps(body) + "\n"
+            with open(path, "w", encoding="utf-8") as fp:
+                fp.write(data)
+                fp.flush()
+                os.fsync(fp.fileno())
+            self._quarantine_next_seq = seq
+            self._quarantine_rows_total += len(trades)
+            self._persist_meta()
+            return seq
+
     def stats(self) -> dict[str, Any]:
         with self._lock:
             return {
@@ -297,6 +334,7 @@ class PublicTradeSpool:
                 "last_acked_seq": self._last_acked_seq,
                 "bytes_used": self._bytes_used(),
                 "disk_free_bytes": self._disk_free(),
+                "quarantine_rows_total": self._quarantine_rows_total,
             }
 
     def close(self) -> None:

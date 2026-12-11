@@ -36,6 +36,9 @@ class PublicTradeHealthMetrics:
     rows_inserted: int = 0
     duplicate_rows_skipped: int = 0
     rows_persist_skipped_intentional: int = 0
+    rows_persist_skipped_live_policy: int = 0
+    rows_persist_skipped_legacy_spool: int = 0
+    spool_legacy_quarantined_rows: int = 0
     reconnect_count: int = 0
     queue_depth: int = 0
     queue_maxsize: int = 0
@@ -63,7 +66,14 @@ class PublicTradeHealthMetrics:
             "rows_received": self.rows_received,
             "rows_inserted": self.rows_inserted,
             "duplicate_rows_skipped": self.duplicate_rows_skipped,
-            "rows_persist_skipped_intentional": self.rows_persist_skipped_intentional,
+            "rows_persist_skipped_intentional": (
+                self.rows_persist_skipped_intentional
+                + self.rows_persist_skipped_live_policy
+                + self.rows_persist_skipped_legacy_spool
+            ),
+            "rows_persist_skipped_live_policy": self.rows_persist_skipped_live_policy,
+            "rows_persist_skipped_legacy_spool": self.rows_persist_skipped_legacy_spool,
+            "spool_legacy_quarantined_rows": self.spool_legacy_quarantined_rows,
             "reconnect_count": self.reconnect_count,
             "queue_depth": self.queue_depth,
             "queue_maxsize": self.queue_maxsize,
@@ -190,6 +200,15 @@ class PublicTradeInsertBuffer:
             return True
         return trade.symbol.upper() in self._persist_symbols
 
+    def _partition_for_persist(
+        self, trades: list[WsPublicTrade]
+    ) -> tuple[list[WsPublicTrade], list[WsPublicTrade]]:
+        if self._persist_symbols is None:
+            return trades, []
+        persist = [t for t in trades if self._should_persist(t)]
+        skipped = [t for t in trades if not self._should_persist(t)]
+        return persist, skipped
+
     def enqueue(self, trade: WsPublicTrade) -> bool:
         """Try enqueue without blocking. Spill overflow to spool; never silent-drop."""
         if self.metrics.writer_fatal:
@@ -197,8 +216,7 @@ class PublicTradeInsertBuffer:
             return False
         self.metrics.rows_received += 1
         if not self._should_persist(trade):
-            self.metrics.rows_persist_skipped_intentional += 1
-            self.metrics.last_error = "persist_skipped_intentional"
+            self.metrics.rows_persist_skipped_live_policy += 1
             return True
         self.metrics.last_trade_event_ts = trade.trade_ts
         now = datetime.now(timezone.utc)
@@ -319,12 +337,33 @@ class PublicTradeInsertBuffer:
         spool_seq: int | None = None,
     ) -> None:
         if not trades:
+            if spool_seq is not None and self._spool is not None:
+                await asyncio.to_thread(self._spool.ack, spool_seq)
+            return
+        persist, skipped = self._partition_for_persist(trades)
+        if skipped:
+            if spool_seq is not None:
+                self.metrics.rows_persist_skipped_legacy_spool += len(skipped)
+                if self._spool is not None:
+                    await asyncio.to_thread(
+                        self._spool.quarantine_trades,
+                        skipped,
+                        source_spool_seq=spool_seq,
+                    )
+                    self.metrics.spool_legacy_quarantined_rows += len(skipped)
+                    st = self._spool.stats()
+                    self.metrics.spool_bytes_used = int(st.get("bytes_used") or 0)
+            else:
+                self.metrics.rows_persist_skipped_live_policy += len(skipped)
+        if not persist:
+            if spool_seq is not None and self._spool is not None:
+                await asyncio.to_thread(self._spool.ack, spool_seq)
             return
         delay = 0.05
         last_exc: Exception | None = None
         for attempt in range(1, INSERT_MAX_ATTEMPTS + 1):
             try:
-                await self._flush(trades)
+                await self._flush(persist)
                 if spool_seq is not None and self._spool is not None:
                     await asyncio.to_thread(self._spool.ack, spool_seq)
                 return
@@ -358,13 +397,6 @@ class PublicTradeInsertBuffer:
     async def _flush(self, trades: list[WsPublicTrade]) -> None:
         if not trades:
             return
-        if self._persist_symbols is not None:
-            rejected = [t for t in trades if not self._should_persist(t)]
-            if rejected:
-                self.metrics.rows_persist_skipped_intentional += len(rejected)
-                trades = [t for t in trades if self._should_persist(t)]
-            if not trades:
-                return
         ingest_ts = datetime.now(timezone.utc)
         parsed = [ws_trade_to_parsed(t) for t in trades]
 

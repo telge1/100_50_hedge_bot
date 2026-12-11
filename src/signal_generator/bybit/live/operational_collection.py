@@ -7,11 +7,12 @@ universe files are in use. Does not disable legitimate pool onboarding elsewhere
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 from typing import Any, Sequence
 
 import json
-from pathlib import Path
+import os
 
 from signal_generator.bybit.live.candle_universe import (
     DEFAULT_CANDLE_UNIVERSE_PATH,
@@ -56,6 +57,20 @@ DEFAULT_BTC_PUBLIC_TRADE_PATH = _CONFIG_DIR / "universe_btc_public_trade_researc
 
 # Legacy research file (do not overwrite). Production OA copy may list 55 symbols.
 LEGACY_RESEARCH_CANDLE_UNIVERSE_PATH = DEFAULT_CANDLE_UNIVERSE_PATH
+
+ENV_PUBLIC_TRADE_OPERATIONAL_POLICY = "SG_OPERATIONAL_PUBLIC_TRADE_POLICY"
+ENV_RESEARCH_OVERRIDE_PUBLIC_TRADES = "SG_RESEARCH_OVERRIDE_PUBLIC_TRADES"
+
+
+class PublicTradeOperationalPolicy(str, Enum):
+    """Canonical public-trade ingest policy for live collector and archive backfill."""
+
+    LEGACY_RESEARCH = "legacy_research"
+    POOL_CENTRIC = "pool_centric"
+
+
+class OperationalPolicyError(ValueError):
+    """Fail-closed operational collection / backfill rejection."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,3 +160,104 @@ def load_legacy_research_symbol_count(path: Path | None = None) -> int:
         return 51
     raw = json.loads(path.read_text(encoding="utf-8"))
     return len(normalize_symbols(raw.get("symbols") or []))
+
+
+def parse_public_trade_operational_policy(
+    value: str | None,
+) -> PublicTradeOperationalPolicy:
+    if value is None or not str(value).strip():
+        return PublicTradeOperationalPolicy.LEGACY_RESEARCH
+    token = str(value).strip().lower()
+    if token in {"legacy", "legacy_research", "research"}:
+        return PublicTradeOperationalPolicy.LEGACY_RESEARCH
+    if token in {"pool", "pool_centric", "pool-centric"}:
+        return PublicTradeOperationalPolicy.POOL_CENTRIC
+    raise OperationalPolicyError(
+        f"unknown public-trade operational policy: {value!r}; "
+        "use legacy_research or pool_centric"
+    )
+
+
+def research_override_public_trades_enabled(env_value: str | None = None) -> bool:
+    raw = env_value if env_value is not None else os.environ.get(
+        ENV_RESEARCH_OVERRIDE_PUBLIC_TRADES, ""
+    )
+    return str(raw).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def public_trade_policy_from_env() -> PublicTradeOperationalPolicy:
+    return parse_public_trade_operational_policy(
+        os.environ.get(ENV_PUBLIC_TRADE_OPERATIONAL_POLICY)
+    )
+
+
+def assert_public_trade_backfill_symbol_allowed(
+    symbol: str,
+    *,
+    policy: PublicTradeOperationalPolicy,
+    research_override: bool = False,
+) -> None:
+    """Fail closed on non-BTC canonical backfill under pool-centric policy."""
+    if policy == PublicTradeOperationalPolicy.LEGACY_RESEARCH or research_override:
+        return
+    sym = str(symbol).strip().upper()
+    if sym != "BTCUSDT":
+        raise OperationalPolicyError(
+            f"pool-centric policy blocks canonical public-trade backfill for {sym}; "
+            "only BTCUSDT is permitted unless --research-override-public-trades"
+        )
+
+
+def filter_public_trade_backfill_symbols(
+    symbols: Sequence[str],
+    *,
+    policy: PublicTradeOperationalPolicy,
+    research_override: bool = False,
+) -> tuple[str, ...]:
+    normalized = tuple(normalize_symbols(symbols))
+    if policy == PublicTradeOperationalPolicy.LEGACY_RESEARCH or research_override:
+        return normalized
+    blocked = [s for s in normalized if s != "BTCUSDT"]
+    if blocked:
+        raise OperationalPolicyError(
+            "pool-centric policy blocks non-BTC public-trade backfill for: "
+            + ",".join(blocked)
+        )
+    return tuple(s for s in normalized if s == "BTCUSDT")
+
+
+def assert_candle_history_backfill_symbols_allowed(
+    symbols: Sequence[str],
+    *,
+    policy: PublicTradeOperationalPolicy,
+    research_override: bool = False,
+) -> None:
+    """Prevent silent reactivation of non-pool candle backfill under pool policy."""
+    if policy == PublicTradeOperationalPolicy.LEGACY_RESEARCH or research_override:
+        return
+    extras = [
+        s
+        for s in normalize_symbols(symbols)
+        if s not in POOL_MAIN_CANDLE_EIGHT
+    ]
+    if extras:
+        raise OperationalPolicyError(
+            "pool-centric policy blocks candle history backfill outside "
+            "pool_main_8: " + ",".join(extras)
+        )
+
+
+def assert_on_demand_collector_symbol_allowed(
+    symbol: str,
+    *,
+    allowed_candle_symbols: frozenset[str],
+    enforce: bool,
+) -> None:
+    if not enforce:
+        return
+    sym = str(symbol).strip().upper()
+    if sym not in allowed_candle_symbols:
+        raise OperationalPolicyError(
+            "operational policy blocks on-demand collector symbol "
+            f"{sym}; allowed={sorted(allowed_candle_symbols)}"
+        )

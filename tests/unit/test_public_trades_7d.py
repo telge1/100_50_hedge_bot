@@ -49,6 +49,15 @@ HEADER = (
 )
 
 
+@pytest.fixture(autouse=True)
+def _isolate_backfill_disk_hard_stop(monkeypatch):
+    """Unit tests must not consult host free disk (80 GiB production hard-stop)."""
+    monkeypatch.setattr(
+        "signal_generator.bybit.public_trades.downloader.disk_free_bytes",
+        lambda _path: 500 * 1024**3,
+    )
+
+
 def _ts(day: date, hour: int = 12) -> str:
     dt = datetime(day.year, day.month, day.day, hour, 0, 0, tzinfo=timezone.utc)
     return str(int(dt.timestamp()))

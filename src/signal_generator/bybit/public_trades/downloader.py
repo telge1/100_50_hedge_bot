@@ -8,7 +8,7 @@ import time
 from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 import httpx
 
@@ -17,6 +17,15 @@ from signal_generator.bybit.public_trades.urls import daily_filename, daily_url
 GZIP_MAGIC = b"\x1f\x8b"
 DEFAULT_CHUNK = 1024 * 256
 DISK_FREE_MIN_BYTES = 80 * 1024 * 1024 * 1024
+
+# Test isolation hook (production uses real shutil.disk_usage).
+_disk_free_bytes_provider: Any | None = None
+
+
+def set_disk_free_bytes_provider(provider: Any | None) -> None:
+    """Override disk free-space probe (unit tests only)."""
+    global _disk_free_bytes_provider
+    _disk_free_bytes_provider = provider
 
 
 class PublicTradeDownloadError(RuntimeError):
@@ -116,6 +125,8 @@ class HttpxTransport:
 
 
 def disk_free_bytes(path: Path) -> int:
+    if _disk_free_bytes_provider is not None:
+        return int(_disk_free_bytes_provider(path))
     import shutil
 
     return int(shutil.disk_usage(path).free)

@@ -46,6 +46,9 @@ from signal_generator.bybit.live.desired_state import (  # noqa: E402
     DesiredStateStore,
     default_desired_state_path,
 )
+from signal_generator.bybit.live.operational_collection import (  # noqa: E402
+    assert_on_demand_collector_symbol_allowed,
+)
 from signal_generator.bybit.live.health import CollectorState, HealthState  # noqa: E402
 from signal_generator.bybit.live.live_universe import (  # noqa: E402
     default_live_universe_path,
@@ -281,6 +284,16 @@ async def run_supervised(args: argparse.Namespace) -> int:
     def _active_symbol_sets():
         return collector_symbol_sets_from_cli(args, demand.read())
 
+    def _demand_symbol_guard(symbol: str) -> None:
+        if not args.enforce_operational_collection_allowlist:
+            return
+        active = _active_symbol_sets()
+        assert_on_demand_collector_symbol_allowed(
+            symbol,
+            allowed_candle_symbols=frozenset(active.candle_symbols),
+            enforce=True,
+        )
+
     service = CollectorControlService(
         health=idle_health,
         desired=desired,
@@ -290,6 +303,7 @@ async def run_supervised(args: argparse.Namespace) -> int:
         on_desired_change=on_desired_change,
         demand=demand,
         get_collector=lambda: collector,
+        demand_symbol_guard=_demand_symbol_guard,
     )
     httpd, _thread = start_control_api(service, host=args.api_host, port=args.api_port)
 

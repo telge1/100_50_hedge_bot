@@ -132,16 +132,15 @@ async def test_trade_buffer_skips_non_btc_persist_intentionally():
     buf.enqueue(_trade("DOGEUSDT"))
     buf.enqueue(_trade("BTCUSDT"))
     assert buf.metrics.rows_received == 2
-    assert buf.metrics.rows_persist_skipped_intentional == 1
+    assert buf.metrics.rows_persist_skipped_live_policy == 1
     assert buf._queue.qsize() == 1
 
 
 @pytest.mark.asyncio
-async def test_trade_buffer_flush_filters_spool_legacy_symbols():
+async def test_trade_buffer_flush_inserts_btc_only():
     repo = _FakeRepo()
     buf = PublicTradeInsertBuffer(repo, persist_symbols=frozenset({"BTCUSDT"}))
-    batch = [_trade("ETHUSDT"), _trade("BTCUSDT", 2)]
+    batch = [_trade("BTCUSDT", 2)]
     await buf._flush(batch)
     assert len(repo.last) == 1
     assert repo.last[0].symbol == "BTCUSDT"
-    assert buf.metrics.rows_persist_skipped_intentional == 1

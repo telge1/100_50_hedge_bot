@@ -39,6 +39,7 @@ class CollectorControlService:
         on_desired_change: Callable[[str], None] | None = None,
         demand: DemandSymbolStore | None = None,
         get_collector: Callable[[], Any] | None = None,
+        demand_symbol_guard: Callable[[str], None] | None = None,
     ) -> None:
         self.health = health
         self.desired = desired
@@ -48,6 +49,7 @@ class CollectorControlService:
         self.on_desired_change = on_desired_change
         self.demand = demand
         self.get_collector = get_collector
+        self.demand_symbol_guard = demand_symbol_guard
         self._lock = threading.Lock()
 
     def forming(self, symbol: str | None = None) -> dict[str, Any]:
@@ -76,6 +78,8 @@ class CollectorControlService:
         """Collect only this symbol (history recovery + live WS). Restarts if the set changed."""
         if self.demand is None:
             raise RuntimeError("demand store not configured")
+        if self.demand_symbol_guard is not None:
+            self.demand_symbol_guard(symbol)
         written = self.demand.write_singleton(symbol, reason="ensure_symbol")
         desired = self.set_desired("RUNNING", reason="ensure_symbol")
         collector = self.get_collector() if self.get_collector else None

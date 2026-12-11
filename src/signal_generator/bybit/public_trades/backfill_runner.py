@@ -30,6 +30,10 @@ from signal_generator.bybit.public_trades.importer import (
     stream_parse_file,
 )
 from signal_generator.bybit.public_trades.urls import utc_day_bounds
+from signal_generator.bybit.live.operational_collection import (
+    PublicTradeOperationalPolicy,
+    assert_public_trade_backfill_symbol_allowed,
+)
 from signal_generator.db.public_trades import CanonicalPublicTradeRepository
 
 logger = logging.getLogger(__name__)
@@ -180,6 +184,10 @@ class BackfillRunner:
         transport: HttpxTransport | None = None,
         batch_size: int = 3000,
         pause_ms: int = 200,
+        public_trade_policy: PublicTradeOperationalPolicy = (
+            PublicTradeOperationalPolicy.LEGACY_RESEARCH
+        ),
+        research_override_public_trades: bool = False,
     ) -> None:
         self.cache_dir = cache_dir
         self.manifest = manifest
@@ -187,8 +195,15 @@ class BackfillRunner:
         self.transport = transport or HttpxTransport()
         self.batch_size = batch_size
         self.pause_ms = pause_ms
+        self.public_trade_policy = public_trade_policy
+        self.research_override_public_trades = research_override_public_trades
 
     def process_file(self, row: BackfillManifestRow) -> BackfillManifestRow:
+        assert_public_trade_backfill_symbol_allowed(
+            row.symbol,
+            policy=self.public_trade_policy,
+            research_override=self.research_override_public_trades,
+        )
         if row.status == "AUDITED":
             logger.info("skip AUDITED %s %s", row.symbol, row.utc_date)
             return row

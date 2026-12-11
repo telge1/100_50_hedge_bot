@@ -52,6 +52,13 @@ from signal_generator.bybit.public_trades.downloader import (  # noqa: E402
 )
 from signal_generator.bybit.public_trades.manifest import write_json  # noqa: E402
 from signal_generator.bybit.public_trades.urls import daily_url, utc_day_bounds  # noqa: E402
+from signal_generator.bybit.live.operational_collection import (  # noqa: E402
+    OperationalPolicyError,
+    PublicTradeOperationalPolicy,
+    filter_public_trade_backfill_symbols,
+    parse_public_trade_operational_policy,
+    research_override_public_trades_enabled,
+)
 from signal_generator.bybit.public_trades.window import (  # noqa: E402
     BackfillCliError,
     BackfillPlan,
@@ -365,6 +372,10 @@ def run_backfill(
     coverage_rows: list[dict[str, Any]] | None = None,
     max_consecutive_errors: int = 5,
     job_keys: set[tuple[str, str]] | None = None,
+    public_trade_policy: PublicTradeOperationalPolicy = (
+        PublicTradeOperationalPolicy.LEGACY_RESEARCH
+    ),
+    research_override_public_trades: bool = False,
 ) -> dict[str, Any]:
     runner = BackfillRunner(
         cache_dir=results / "cache",
@@ -373,6 +384,8 @@ def run_backfill(
         transport=HttpxTransport(),
         batch_size=3000,
         pause_ms=50,
+        public_trade_policy=public_trade_policy,
+        research_override_public_trades=research_override_public_trades,
     )
     if seed_pilot:
         seed_pilot_audited(manifest, repo, pilot_pairs=PILOT_PAIRS)
@@ -652,6 +665,17 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="BTCUSDT 2026-07-19 only",
     )
+    p.add_argument(
+        "--operational-public-trade-policy",
+        choices=tuple(p.value for p in PublicTradeOperationalPolicy),
+        default=PublicTradeOperationalPolicy.LEGACY_RESEARCH.value,
+        help="pool_centric allows only BTCUSDT canonical backfill unless override",
+    )
+    p.add_argument(
+        "--research-override-public-trades",
+        action="store_true",
+        help="Explicit operator authorization for non-BTC research backfill",
+    )
     return p
 
 
@@ -674,11 +698,26 @@ def main(argv: list[str] | None = None) -> int:
     if int(args.workers) != 1:
         raise SystemExit("PUBLIC_TRADES_BACKFILL_BLOCKED: --workers must be 1")
     plan = _plan_from_args(args)
+    public_trade_policy = parse_public_trade_operational_policy(
+        args.operational_public_trade_policy
+    )
+    research_override = bool(args.research_override_public_trades) or (
+        research_override_public_trades_enabled()
+    )
+    try:
+        symbols = list(
+            filter_public_trade_backfill_symbols(
+                plan.symbols,
+                policy=public_trade_policy,
+                research_override=research_override,
+            )
+        )
+    except OperationalPolicyError as exc:
+        raise SystemExit(f"PUBLIC_TRADES_BACKFILL_BLOCKED: {exc}") from exc
     results: Path = args.run_dir or args.results_dir or DEFAULT_RESULTS
     results = results.resolve()
     results.mkdir(parents=True, exist_ok=True)
     lock_fd = acquire_run_lock(results / "backfill.lock")
-    symbols = list(plan.symbols)
     days = list(plan.days)
     settings = get_clickhouse_settings()
     client = ClickHouseClient.from_settings(settings)
@@ -707,6 +746,8 @@ def main(argv: list[str] | None = None) -> int:
         "workers": 1,
         "universe_file": str(plan.universe_file),
         "run_dir": str(results),
+        "operational_public_trade_policy": public_trade_policy.value,
+        "research_override_public_trades": research_override,
     }
     try:
         if args.mode in {"preflight", "all"}:
@@ -731,6 +772,8 @@ def main(argv: list[str] | None = None) -> int:
                 seed_pilot=plan.legacy_7d,
                 coverage_rows=coverage_rows if not plan.legacy_7d else None,
                 job_keys={(s, d.isoformat()) for s in symbols for d in days},
+                public_trade_policy=public_trade_policy,
+                research_override_public_trades=research_override,
             )
         if args.mode in {"audit", "all"}:
             summary["audit"] = run_global_audit(
