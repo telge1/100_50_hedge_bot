@@ -36,6 +36,9 @@ def default_readiness_patch() -> dict[str, Any]:
             "heartbeat_ok": False,
             "exchange_synced": False,
             "sync_conflict": False,
+            "message_queue_overflow_unresolved": False,
+            "message_queue_overflow_generation": 0,
+            "last_message_queue_overflow": None,
             "overall": "NOT_READY",
             "last_ping_at": None,
             "last_pong_at": None,
@@ -75,6 +78,8 @@ def readiness_from_status(status: dict[str, Any] | None = None) -> dict[str, Any
 
 
 def _compute_overall(r: dict[str, Any]) -> OverallStatus:
+    if r.get("message_queue_overflow_unresolved"):
+        return "NOT_READY"
     if r.get("sync_conflict"):
         return "NOT_READY"
     required = (
@@ -92,6 +97,8 @@ def readiness_blockers(r: dict[str, Any] | None = None) -> list[str]:
     """Observational — does not change READY/NOT_READY semantics."""
     snap = r if r is not None else readiness_from_status()
     blockers: list[str] = []
+    if snap.get("message_queue_overflow_unresolved"):
+        blockers.append("message_queue_overflow")
     if snap.get("sync_conflict"):
         blockers.append("sync_conflict")
     if not snap.get("connected"):
@@ -160,16 +167,78 @@ def mark_exchange_sync_complete(
     connection_epoch: int,
     symbols: list[str],
     conflict: bool = False,
+    overflow_generation: int | None = None,
 ) -> dict[str, Any]:
-    return patch_readiness(
+    cur = readiness_from_status()
+    current_ov = int(cur.get("message_queue_overflow_generation") or 0)
+    overflow_open = bool(cur.get("message_queue_overflow_unresolved"))
+    if overflow_open and (overflow_generation is None or int(overflow_generation) != current_ov):
+        return patch_readiness(
+            {
+                "connection_epoch": connection_epoch,
+                "last_stale_sync_ignored_at": utc_now(),
+                "last_stale_sync_overflow_generation": overflow_generation,
+            }
+        )
+    patch: dict[str, Any] = {
+        "connection_epoch": connection_epoch,
+        "exchange_synced": not conflict,
+        "sync_conflict": bool(conflict),
+        "last_sync_at": utc_now(),
+        "last_sync_symbols": [s.upper() for s in symbols if s],
+    }
+    if overflow_open and overflow_generation is not None and int(overflow_generation) == current_ov and not conflict:
+        patch["message_queue_overflow_unresolved"] = False
+    return patch_readiness(patch)
+
+
+def note_inbound_trading_message_overflow(
+    *,
+    evicted_identity: dict[str, Any] | None,
+    incoming_identity: dict[str, Any] | None = None,
+    symbols: list[str] | None = None,
+) -> dict[str, Any]:
+    """Invalidate exchange sync after inbound MESSAGE_QUEUE eviction. Does not drop the socket."""
+    cur = readiness_from_status()
+    gen = int(cur.get("message_queue_overflow_generation") or 0) + 1
+    evicted = dict(evicted_identity or {})
+    merged = patch_readiness(
         {
-            "connection_epoch": connection_epoch,
-            "exchange_synced": not conflict,
-            "sync_conflict": bool(conflict),
-            "last_sync_at": utc_now(),
-            "last_sync_symbols": [s.upper() for s in symbols if s],
+            "exchange_synced": False,
+            "message_queue_overflow_unresolved": True,
+            "message_queue_overflow_generation": gen,
+            "last_message_queue_overflow": {
+                "at": utc_now(),
+                "generation": gen,
+                "evicted": evicted,
+                "incoming": dict(incoming_identity or {}),
+                "symbols": [s.upper() for s in (symbols or []) if s],
+                "connection_epoch": cur.get("connection_epoch"),
+            },
         }
     )
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_ws_connection_event
+
+        emit_ws_connection_event(
+            "ws_rest_resync_started",
+            payload={
+                "reason": "message_queue_overflow",
+                "overflow_generation": gen,
+                "evicted": evicted,
+                "connection_epoch": merged.get("connection_epoch"),
+                "blockers": readiness_blockers(merged),
+            },
+        )
+    except Exception:
+        pass
+    try:
+        from .hlm_private_ws_service_v1 import schedule_message_queue_overflow_recovery
+
+        schedule_message_queue_overflow_recovery(overflow_generation=gen, symbols=symbols)
+    except Exception:
+        pass
+    return merged
 
 
 def heartbeat_is_valid(r: dict[str, Any] | None = None) -> bool:

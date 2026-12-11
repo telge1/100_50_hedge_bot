@@ -527,7 +527,38 @@ def record_bounded_deque_append(
             publish_queue_metrics_to_status()
         except Exception:
             pass
+        if queue_name == "MESSAGE_QUEUE":
+            try:
+                from .hlm_private_ws_readiness_v1 import note_inbound_trading_message_overflow
+
+                note_inbound_trading_message_overflow(
+                    evicted_identity=evicted_identity,
+                    incoming_identity=incoming_identity,
+                    symbols=_symbols_from_ws_item(evicted) + _symbols_from_ws_item(item),
+                )
+            except Exception:
+                pass
     return evicted
+
+
+def _symbols_from_ws_item(item: Any) -> list[str]:
+    if not isinstance(item, dict):
+        return []
+    found: list[str] = []
+    data = item.get("data")
+    rows = data if isinstance(data, list) else ([data] if isinstance(data, dict) else [])
+    for row in rows:
+        if isinstance(row, dict) and row.get("symbol"):
+            found.append(str(row.get("symbol")).upper())
+    if item.get("symbol"):
+        found.append(str(item.get("symbol")).upper())
+    out: list[str] = []
+    seen: set[str] = set()
+    for s in found:
+        if s and s not in seen:
+            seen.add(s)
+            out.append(s)
+    return out
 
 
 def queue_metrics_snapshot() -> dict[str, Any]:
