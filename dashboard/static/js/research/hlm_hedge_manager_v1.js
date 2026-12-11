@@ -217,6 +217,7 @@
         real_session: !!window.__HLM_REAL_SESSION_ACTIVE,
         pending_entry: !!window.__HLM_PENDING_ENTRY_SESSION,
         cancel_inflight: !!(window.__HLM_ENTRY_CANCEL_INFLIGHT || _realCancelInFlight),
+        trade_direction_short: getTradeDirection(focusSymbol()) === "SHORT",
       },
     };
     if (btn) row.disabled = !!btn.disabled;
@@ -310,7 +311,95 @@
   }
 
   var HLM_UI_MODE_STORAGE_PREFIX = "hlm_operator_ui_mode:";
+  var HLM_TRADE_DIRECTION_STORAGE_PREFIX = "hlm_trade_direction:";
   window.__HLM_OPERATOR_UI_MODE = "real";
+  window.__HLM_TRADE_DIRECTION = "LONG";
+
+  function tradeDirectionStorageKey(sym) {
+    return HLM_TRADE_DIRECTION_STORAGE_PREFIX + String(sym || focusSymbol() || "").toUpperCase();
+  }
+
+  function getTradeDirection(sym) {
+    try {
+      const stored = sessionStorage.getItem(tradeDirectionStorageKey(sym));
+      if (stored === "LONG" || stored === "SHORT") return stored;
+    } catch (dirErr) {
+      /* ignore */
+    }
+    return "LONG";
+  }
+  window.__HLM_GET_TRADE_DIRECTION = getTradeDirection;
+
+  function setTradeDirection(direction, sym) {
+    const d = direction === "SHORT" ? "SHORT" : "LONG";
+    try {
+      sessionStorage.setItem(tradeDirectionStorageKey(sym), d);
+    } catch (dirStoreErr) {
+      /* ignore */
+    }
+    window.__HLM_TRADE_DIRECTION = d;
+    applyTradeDirectionUi();
+  }
+
+  function tradeDirectionSelectionLocked() {
+    if (window.__HLM_REAL_SESSION_ACTIVE || window.__HLM_PENDING_ENTRY_SESSION) return true;
+    if (_hlmDragLive.pending) return true;
+    if (_realCancelInFlight || window.__HLM_ENTRY_CANCEL_INFLIGHT === true) return true;
+    if (window.__HLM_ENTRY_COORDINATION_ACTIVE === true) return true;
+    return false;
+  }
+
+  function parseAuthoritativePnlNumber(val) {
+    if (val == null || val === "") return null;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function fmtCumulativeOpenPnlUsdt(combined) {
+    if (!Number.isFinite(combined)) return "n/v";
+    if (Math.abs(combined) < 0.005) return "+0.00 USDT";
+    const sign = combined > 0 ? "+" : "";
+    return sign + combined.toFixed(2) + " USDT";
+  }
+
+  function setCumulativeOpenPnl(longVal, shortVal) {
+    const el = $("hlmCumulativePnl");
+    if (!el) return;
+    const l = parseAuthoritativePnlNumber(longVal);
+    const s = parseAuthoritativePnlNumber(shortVal);
+    el.classList.remove("hlm-pnl-pos", "hlm-pnl-neg", "hlm-cumulative-neutral", "hlm-cumulative-na");
+    if (l == null || s == null) {
+      el.textContent = "n/v";
+      el.classList.add("hlm-cumulative-na");
+      return;
+    }
+    const combined = l + s;
+    el.textContent = fmtCumulativeOpenPnlUsdt(combined);
+    if (Math.abs(combined) < 0.005) el.classList.add("hlm-cumulative-neutral");
+    else if (combined > 0) el.classList.add("hlm-pnl-pos");
+    else el.classList.add("hlm-pnl-neg");
+  }
+  window.__HLM_SET_CUMULATIVE_OPEN_PNL = setCumulativeOpenPnl;
+
+  function applyTradeDirectionUi() {
+    const sym = focusSymbol();
+    const dir = getTradeDirection(sym);
+    const locked = tradeDirectionSelectionLocked();
+    const btnL = $("hlmTradeDirLong");
+    const btnS = $("hlmTradeDirShort");
+    if (btnL) {
+      btnL.classList.toggle("hlm-trade-dir-active", dir === "LONG");
+      btnL.setAttribute("aria-pressed", dir === "LONG" ? "true" : "false");
+      btnL.disabled = locked;
+    }
+    if (btnS) {
+      btnS.classList.toggle("hlm-trade-dir-active", dir === "SHORT");
+      btnS.setAttribute("aria-pressed", dir === "SHORT" ? "true" : "false");
+      btnS.disabled = locked;
+    }
+    window.__HLM_TRADE_DIRECTION = dir;
+    refreshLiveDragStartButton(window.__HLM_LIVE_LAST_VALIDATION);
+  }
 
   function operatorUiModeStorageKey(sym) {
     return HLM_UI_MODE_STORAGE_PREFIX + String(sym || focusSymbol() || "").toUpperCase();
@@ -607,6 +696,8 @@
     const pnl = data.pnl || {};
     setPnlElFmt($("hlmLongPnl"), pnl.long_pnl, fmtPnl2);
     setPnlElFmt($("hlmShortPnl"), pnl.short_pnl, fmtPnl2);
+    setCumulativeOpenPnl(pnl.long_pnl, pnl.short_pnl);
+    applyTradeDirectionUi();
     setPnlElFmt($("hlmHedgePnl"), pnl.realized_hedge_pnl, fmtPnl2);
     setFeeEl($("hlmFeesPaid"), pnl.fees_paid);
     setFeeEl($("hlmFeesExit"), pnl.fees_exit_expected);
@@ -894,6 +985,7 @@
     const panel = $("hlmManagerPanel");
     if (!panel || panel.hidden) return;
     setOperatorUiMode(getOperatorUiMode(sym), sym, { skip_overlay_refresh: true });
+    applyTradeDirectionUi();
     void refresh(sym);
     void refreshLivePreview(sym, { finalize: "light" });
   }
@@ -2497,6 +2589,7 @@
   /** Mirror of START REAL TRADING button enablement (acceptance / tests). */
   function hlmLiveStartButtonEnabled(validation) {
     const val = validation || {};
+    if (getTradeDirection(focusSymbol()) === "SHORT") return false;
     if (_hlmDragLive.pending) return false;
     if (_realCancelInFlight || window.__HLM_ENTRY_CANCEL_INFLIGHT === true) return false;
     if (window.__HLM_REAL_SESSION_ACTIVE || window.__HLM_PENDING_ENTRY_SESSION) return false;
@@ -3195,6 +3288,15 @@
     const start = $("hlmLiveStartBtn");
   if (start) {
     start.addEventListener("click", async function () {
+      const symGuard = focusSymbol();
+      if (getTradeDirection(symGuard) === "SHORT") {
+        pushStartDiag("start_rejected", { reason: "trade_direction_short_ui_only" });
+        return;
+      }
+      if (!hlmLiveStartButtonEnabled(window.__HLM_LIVE_LAST_VALIDATION)) {
+        pushStartDiag("start_rejected", { reason: "start_button_disabled_guard" });
+        return;
+      }
       window.__HLM_START_DIAG = [];
       pushStartDiag("operator_click_received", {
         setup_id: (window.__HLM_LIVE_LAST_PREVIEW || {}).live_setup_id || null,
@@ -3611,6 +3713,21 @@
         scheduleCanonicalLiveSync(focusSymbol(), "close_rest_offset_input");
       });
     }
+    const btnDirLong = $("hlmTradeDirLong");
+    const btnDirShort = $("hlmTradeDirShort");
+    if (btnDirLong) {
+      btnDirLong.addEventListener("click", function () {
+        if (tradeDirectionSelectionLocked()) return;
+        setTradeDirection("LONG", focusSymbol());
+      });
+    }
+    if (btnDirShort) {
+      btnDirShort.addEventListener("click", function () {
+        if (tradeDirectionSelectionLocked()) return;
+        setTradeDirection("SHORT", focusSymbol());
+      });
+    }
+    applyTradeDirectionUi();
   }
 
   function init() {

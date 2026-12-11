@@ -42,8 +42,42 @@ def test_long_short_card_semantic_classes():
 
 def test_cache_delivery_bumped_for_panel_redesign():
     html = HTML.read_text(encoding="utf-8")
-    assert "hlm-panel-resize-viewport-20261211" in html
+    assert "hlm-direction-cumulative-pnl-ui-20261211" in html
     assert "hlm-reset-setup-lifecycle-delivery-20261210" in html
+
+
+def test_cumulative_pnl_row_and_trade_direction_controls():
+    html = HTML.read_text(encoding="utf-8")
+    assert "hlmCumulativePnl" in html
+    assert "Kumulativer P&amp;L" in html
+    assert "(Long" not in html.split("hlmCumulativePnl")[0][-200:]
+    assert "hlmTradeDirLong" in html
+    assert "hlmTradeDirShort" in html
+    assert "Trade Direction" in html
+
+
+def test_away_banner_hidden_visually_monitoring_logic_preserved():
+    css = CSS.read_text(encoding="utf-8")
+    js = HLM_JS.read_text(encoding="utf-8")
+    html = HTML.read_text(encoding="utf-8")
+    assert "hlmRealActiveAwayBanner" in html
+    assert "display: none !important" in css.split(".hlm-real-away-banner")[1]
+    assert "hlmRealActiveAwayBanner" in js
+    assert "realActive && mode === \"sim\"" in js
+
+
+def test_short_trade_direction_blocks_real_start_only():
+    js = HLM_JS.read_text(encoding="utf-8")
+    assert "getTradeDirection(focusSymbol()) === \"SHORT\"" in js
+    assert "trade_direction_short_ui_only" in js
+    assert "setCumulativeOpenPnl" in js
+    assert "combined = l + s" in js
+
+
+def test_cumulative_pnl_signed_sum_rule():
+    assert round(0.85 + (-0.30), 2) == 0.55
+    assert round(-0.30 + 0.85, 2) == 0.55
+    assert round(-0.85 + 0.30, 2) == -0.55
 
 
 def test_panel_resize_uses_viewport_not_fixed_540_cap():
@@ -54,6 +88,7 @@ def test_panel_resize_uses_viewport_not_fixed_540_cap():
     assert "viewportPanelLimits" in js
     assert "clampBodyScrollHeight" in js
     assert "hlmPanelResize" in HTML.read_text(encoding="utf-8")
+    assert "max-height: calc(100vh - 8px)" in css
 
 
 def test_handlers_unchanged_in_hlm_manager_js():

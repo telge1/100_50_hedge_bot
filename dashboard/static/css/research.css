@@ -1142,7 +1142,7 @@ body.research-multi-manual .trp-exact-origin-focus-pane {
     display: none !important;
 }
 .hlm-real-away-banner {
-    display: flex;
+    display: none !important;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
@@ -1153,6 +1153,89 @@ body.research-multi-manual .trp-exact-origin-focus-pane {
     border: 1px solid rgba(255, 152, 0, 0.45);
     background: rgba(255, 152, 0, 0.1);
     color: #ffcc80;
+}
+.hlm-cumulative-pnl-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 32px;
+    max-height: 36px;
+    margin: 2px 0 6px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid #2a3348;
+    background: rgba(18, 24, 38, 0.9);
+}
+.hlm-cumulative-pnl-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #94a3b8;
+    letter-spacing: 0.02em;
+}
+.hlm-cumulative-pnl-value {
+    font-size: 15px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: #e2e8f0;
+}
+.hlm-cumulative-pnl-value.hlm-pnl-pos {
+    color: #4ade80 !important;
+}
+.hlm-cumulative-pnl-value.hlm-pnl-neg {
+    color: #f87171 !important;
+}
+.hlm-cumulative-pnl-value.hlm-cumulative-neutral {
+    color: #f1f5f9 !important;
+}
+.hlm-cumulative-pnl-value.hlm-cumulative-na {
+    color: #94a3b8 !important;
+    font-weight: 600;
+}
+.hlm-trade-direction-row {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 8px 10px;
+    margin: 0 0 8px;
+}
+.hlm-trade-direction-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #94a3b8;
+}
+.hlm-trade-direction-toggle {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+}
+.hlm-trade-dir-btn {
+    min-height: 28px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    border: 1px solid #334155;
+    background: #121826;
+    color: #cbd5e1;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    cursor: pointer;
+}
+.hlm-trade-dir-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+.hlm-trade-dir-long.hlm-trade-dir-active {
+    border-color: rgba(74, 222, 128, 0.65);
+    background: rgba(22, 78, 52, 0.45);
+    color: #bbf7d0;
+    box-shadow: inset 0 0 0 1px rgba(74, 222, 128, 0.2);
+}
+.hlm-trade-dir-short.hlm-trade-dir-active {
+    border-color: rgba(248, 113, 113, 0.65);
+    background: rgba(127, 29, 29, 0.4);
+    color: #fecaca;
+    box-shadow: inset 0 0 0 1px rgba(248, 113, 113, 0.2);
 }
 .hlm-real-away-text {
     flex: 1;

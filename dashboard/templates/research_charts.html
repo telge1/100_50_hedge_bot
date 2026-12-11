@@ -6,7 +6,7 @@
     <title>Research Charts - Multi-Symbol Hedge Bot</title>
     {% set dp = dash_prefix or '' %}
     <link rel="stylesheet" href="{{ dp }}/static/css/style.css">
-    <link rel="stylesheet" href="{{ dp }}/static/css/research.css?v=hlm-panel-resize-viewport-20261211">
+    <link rel="stylesheet" href="{{ dp }}/static/css/research.css?v=hlm-direction-cumulative-pnl-ui-20261211">
 </head>
 <body>
     <script>window.DASH_URL_PREFIX = {{ (dash_prefix or '')|tojson }};</script>
@@ -294,6 +294,17 @@
                                 <span class="hlm-pos-field-label">Entry</span><span id="hlmShortEntry" class="hlm-pos-field-value">—</span>
                                 <span class="hlm-pos-field-label">P&amp;L</span><span id="hlmShortPnl" class="hlm-pnl-val hlm-pos-field-value hlm-pos-pnl">—</span>
                             </div>
+                        </div>
+                    </div>
+                    <div class="hlm-cumulative-pnl-row" aria-live="polite">
+                        <span class="hlm-cumulative-pnl-label">Kumulativer P&amp;L</span>
+                        <span id="hlmCumulativePnl" class="hlm-cumulative-pnl-value hlm-cumulative-na">n/v</span>
+                    </div>
+                    <div class="hlm-trade-direction-row">
+                        <span class="hlm-trade-direction-label">Trade Direction</span>
+                        <div class="hlm-trade-direction-toggle" role="group" aria-label="Trade Direction">
+                            <button type="button" id="hlmTradeDirLong" class="hlm-trade-dir-btn hlm-trade-dir-long hlm-trade-dir-active" aria-pressed="true">↗ LONG</button>
+                            <button type="button" id="hlmTradeDirShort" class="hlm-trade-dir-btn hlm-trade-dir-short" aria-pressed="false">↘ SHORT</button>
                         </div>
                     </div>
                     <section class="hlm-section hlm-trade-entry-section">
@@ -1042,7 +1053,7 @@
     <script src="{{ dp }}/static/js/research/price_alert_chart.js?v=mc-alert-p2-v1"></script>
     <script src="{{ dp }}/static/js/research/research_charts.js?v=hlm-reset-setup-lifecycle-delivery-20261210"></script>
     <script src="{{ dp }}/static/js/research/hlm_execution_trace_client_v1.js?v=hlm-e2e-exec-trace-20261207"></script>
-    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-panel-resize-viewport-20261211"></script>
+    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-direction-cumulative-pnl-ui-20261211"></script>
     <script src="{{ dp }}/static/js/dashboard.js"></script>
 </body>
 </html>
