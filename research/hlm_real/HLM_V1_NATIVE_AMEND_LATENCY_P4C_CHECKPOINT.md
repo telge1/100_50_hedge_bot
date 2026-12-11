@@ -5,7 +5,8 @@
 **Branch:** `hlm-p6/latency-development-10c46061`  
 **P4B commit:** `91ff5a628815b09bb306a7d5bb27fbf797f4031f`  
 **Pre–P4C recovery tag:** `recovery-pre-hlm-native-amend-latency-p4c-20261211T1148Z` → `c455a532`  
-**P4C functional commit:** *(filled at `recovery-post-hlm-native-amend-latency-p4c-*` tag)*
+**P4C functional commit:** `e1442222ac2ee7a547196d0f6000d9cbd96e70ab`  
+**Post–P4C recovery tag:** `recovery-post-hlm-native-amend-latency-p4c-20261211T1205Z`
 
 ---
 
