@@ -117,12 +117,31 @@ def try_recover_session_accounting_deficits(
         )
         applied.append({"order_id": item.get("order_id"), **rec})
     remaining_after = accounting_deficits_for_session(session, worker_state, symbol=sym)
-    return {
+    out = {
         "ok": True,
         "recovered_attempts": applied,
         "remaining_deficits": remaining_after,
         "accounting_complete": len(remaining_after) == 0,
     }
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_flat_accounting_lifecycle
+
+        emit_flat_accounting_lifecycle(
+            phase="recovery_attempt",
+            symbol=sym,
+            live_setup_id=str(session.get("live_setup_id") or "") or None,
+            payload={
+                "trade_generation": session.get("trade_generation"),
+                "deficits_before": remaining_before,
+                "recovered_attempts": applied,
+                "remaining_deficits": remaining_after,
+                "accounting_complete": out["accounting_complete"],
+                "order_map_retained": bool(session.get("order_map")),
+            },
+        )
+    except Exception:
+        pass
+    return out
 
 
 def session_accounting_recovery_pending(session: dict[str, Any] | None) -> bool:
@@ -176,6 +195,26 @@ def apply_exchange_flat_accounting_pending(
         rd["long_size"] = "0"
         rd["short_size"] = "0"
         preview["readiness"] = rd
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_flat_accounting_lifecycle
+
+        emit_flat_accounting_lifecycle(
+            phase="accounting_recovery_pending",
+            symbol=str(session.get("symbol") or "") or None,
+            live_setup_id=str(session.get("live_setup_id") or "") or None,
+            payload={
+                "trade_generation_retained": tg,
+                "order_map_retained": bool(session.get("order_map")),
+                "entry_submit_status": session.get("entry_submit_status"),
+                "real_session_active": session.get("real_session_active"),
+                "remaining_deficits": remaining_deficits,
+                "physical_long_qty": (exchange_snapshot or {}).get("long_qty"),
+                "physical_short_qty": (exchange_snapshot or {}).get("short_qty"),
+                "generation_advanced": False,
+            },
+        )
+    except Exception:
+        pass
 
 
 def accounting_recovery_complete(worker_state: Any, session: dict[str, Any], *, symbol: str) -> bool:
@@ -200,6 +239,21 @@ def maybe_finalize_flat_accounting_recovery_at_worker_tick(
     session = dict(load_real_session(sym, live_setup_id, root=root) or session_doc or {})
     if not session_accounting_recovery_pending(session):
         return None
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_flat_accounting_lifecycle
+
+        emit_flat_accounting_lifecycle(
+            phase="finalize_tick_start",
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            payload={
+                "trade_generation": session.get("trade_generation"),
+                "entry_submit_status": session.get("entry_submit_status"),
+                "order_map_retained": bool(session.get("order_map")),
+            },
+        )
+    except Exception:
+        pass
 
     base = live_setup_id.replace("-live", "")
     engine = HlmWorkerEngine()
@@ -225,6 +279,22 @@ def maybe_finalize_flat_accounting_recovery_at_worker_tick(
         out["remaining_deficits"] = accounting_deficits_for_session(session, st, symbol=sym)
         _sync_state_revision_from_disk(session, symbol=sym, live_setup_id=live_setup_id, root=root)
         save_real_session(session, root=root)
+        try:
+            from .hlm_execution_trace_obs_v1 import emit_flat_accounting_lifecycle
+
+            emit_flat_accounting_lifecycle(
+                phase="recovery_failed_or_incomplete",
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                payload={
+                    "trade_generation": session.get("trade_generation"),
+                    "remaining_deficits": out["remaining_deficits"],
+                    "generation_advanced": False,
+                    "finalized": False,
+                },
+            )
+        except Exception:
+            pass
         return out
 
     pending = dict(session.get("accounting_recovery_pending") or {})
@@ -252,4 +322,21 @@ def maybe_finalize_flat_accounting_recovery_at_worker_tick(
     out["finalized"] = True
     out["trade_generation"] = session.get("trade_generation")
     out["entry_submit_status"] = session.get("entry_submit_status")
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_flat_accounting_lifecycle
+
+        emit_flat_accounting_lifecycle(
+            phase="final_retirement",
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            payload={
+                "trade_generation": session.get("trade_generation"),
+                "entry_submit_status": session.get("entry_submit_status"),
+                "finalized": True,
+                "generation_advanced": True,
+                "durable_archival": True,
+            },
+        )
+    except Exception:
+        pass
     return out

@@ -555,5 +555,8 @@ def _emit_trace(
             previous_confirmed=previous,
             incoming=incoming,
         )
+        from .hlm_execution_trace_obs_v1 import emit_position_authority_legs
+
+        emit_position_authority_legs(bundle=bundle, previous=previous, incoming=incoming)
     except Exception:
         pass

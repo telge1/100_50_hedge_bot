@@ -146,13 +146,29 @@ def assess_entry_start_dedup(
     from .hlm_flat_accounting_recovery_v1 import FLAT_ACCOUNTING_RECOVERY_PENDING_STATUS
 
     if str(session.get("entry_submit_status") or "") == FLAT_ACCOUNTING_RECOVERY_PENDING_STATUS:
-        return {
+        blocked = {
             **sym_block,
             "reason": "accounting_recovery_pending",
             "execution_stage": "session_dedup",
             "entry_submit_status": FLAT_ACCOUNTING_RECOVERY_PENDING_STATUS,
             "accounting_recovery_pending": session.get("accounting_recovery_pending"),
         }
+        try:
+            from .hlm_execution_trace_obs_v1 import emit_flat_accounting_lifecycle
+
+            emit_flat_accounting_lifecycle(
+                phase="start_blocked",
+                symbol=str(session.get("symbol") or "") or None,
+                live_setup_id=str(session.get("live_setup_id") or "") or None,
+                payload={
+                    "reason": "accounting_recovery_pending",
+                    "trade_generation": session.get("trade_generation"),
+                    "order_map_retained": bool(session.get("order_map")),
+                },
+            )
+        except Exception:
+            pass
+        return blocked
 
     row = _entry_row(session)
     if not row or session.get("entry_cancelled"):

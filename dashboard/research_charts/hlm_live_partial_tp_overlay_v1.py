@@ -309,6 +309,19 @@ def append_real_partial_tp_overlay(
             symbol=sym,
             live_setup_id=live_setup_id,
         )
+        from .hlm_execution_trace_obs_v1 import emit_chart_projection
+
+        emit_chart_projection(
+            kind="overlay",
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            payload={
+                "overlay_kind": "partial_tp",
+                "rendered_price": row.get("price"),
+                "order_id": str(meta.get("order_id") or "") or None,
+                "trade_generation": sess.get("trade_generation"),
+            },
+        )
     except Exception:
         pass
     return base + [row]

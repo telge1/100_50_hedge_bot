@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import uuid
 from collections import deque
 from decimal import Decimal
 from typing import Any
@@ -127,6 +128,30 @@ def process_real_worker_tick(
     sym = symbol.upper()
     base = setup_id.replace("-live", "")
     sess_doc = load_real_session(sym, live_setup_id) or {}
+    tick_id = f"tick-{uuid.uuid4().hex[:16]}"
+    try:
+        from .hlm_execution_trace_v1 import bind_trace_context, execution_trace_mode, trace_emit
+
+        bind_trace_context(symbol=sym, live_setup_id=live_setup_id, worker_tick_id=tick_id)
+        tick_payload: dict[str, Any] = {
+            "setup_id": setup_id,
+            "hedge_dispatch_only": hedge_dispatch_only,
+            "observe_only": observe_only,
+            "worker_tick_id": tick_id,
+        }
+        if execution_trace_mode() == "FULL":
+            tick_payload["worker_position_long_qty"] = (
+                format(worker_position_long_qty, "f") if worker_position_long_qty is not None else None
+            )
+            tick_payload["worker_position_short_qty"] = (
+                format(worker_position_short_qty, "f") if worker_position_short_qty is not None else None
+            )
+            tick_payload["confirmed_long_qty"] = (
+                format(confirmed_long_qty, "f") if confirmed_long_qty is not None else None
+            )
+        trace_emit(stage="worker", event_type="worker_tick", payload=tick_payload)
+    except Exception:
+        pass
     from .hlm_flat_accounting_recovery_v1 import maybe_finalize_flat_accounting_recovery_at_worker_tick
 
     accounting_fin = maybe_finalize_flat_accounting_recovery_at_worker_tick(
@@ -144,30 +169,6 @@ def process_real_worker_tick(
                 "actual_exchange_writes": 0,
                 "worker_skipped_dependent": not accounting_fin.get("finalized"),
             }
-    try:
-        from .hlm_execution_trace_v1 import bind_trace_context, trace_emit
-
-        bind_trace_context(symbol=sym, live_setup_id=live_setup_id)
-        tick_payload: dict[str, Any] = {
-            "setup_id": setup_id,
-            "hedge_dispatch_only": hedge_dispatch_only,
-            "observe_only": observe_only,
-        }
-        from .hlm_execution_trace_v1 import execution_trace_mode
-
-        if execution_trace_mode() == "FULL":
-            tick_payload["worker_position_long_qty"] = (
-                format(worker_position_long_qty, "f") if worker_position_long_qty is not None else None
-            )
-            tick_payload["worker_position_short_qty"] = (
-                format(worker_position_short_qty, "f") if worker_position_short_qty is not None else None
-            )
-            tick_payload["confirmed_long_qty"] = (
-                format(confirmed_long_qty, "f") if confirmed_long_qty is not None else None
-            )
-        trace_emit(stage="worker", event_type="worker_tick", payload=tick_payload)
-    except Exception:
-        pass
     if not real_session_active(sym, live_setup_id):
         return {"ok": False, "reason": "no_real_session", "actual_exchange_writes": 0}
     _start_ws_listener_if_needed()

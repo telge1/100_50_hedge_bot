@@ -626,6 +626,46 @@ def evaluate_trade_coordinator(
     }
 
 
+_evaluate_trade_coordinator_canonical = evaluate_trade_coordinator
+
+
+def evaluate_trade_coordinator(  # type: ignore[no-redef]
+    *,
+    session_doc: dict[str, Any],
+    symbol: str,
+    live_setup_id: str,
+    accounting_long: Decimal | None = None,
+    accounting_short: Decimal | None = None,
+    open_orders: list[dict[str, Any]] | None = None,
+    open_orders_snapshot_ok: bool = True,
+    preview: dict[str, Any] | None = None,
+    source_path: str = "coordinator",
+) -> dict[str, Any]:
+    result = _evaluate_trade_coordinator_canonical(
+        session_doc=session_doc,
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+        accounting_long=accounting_long,
+        accounting_short=accounting_short,
+        open_orders=open_orders,
+        open_orders_snapshot_ok=open_orders_snapshot_ok,
+        preview=preview,
+        source_path=source_path,
+    )
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_coordinator_evaluation
+
+        emit_coordinator_evaluation(
+            symbol=symbol,
+            live_setup_id=live_setup_id,
+            result=result,
+            session_doc=session_doc,
+        )
+    except Exception:
+        pass
+    return result
+
+
 def infer_legacy_primary_action_from_p1hfg_out(out: dict[str, Any]) -> str:
     if not out:
         return ACTION_WAIT

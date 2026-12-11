@@ -18,7 +18,10 @@ from typing import Any, Callable
 
 MODE_OFF = "OFF"
 MODE_STANDARD = "STANDARD"
+MODE_NORMAL = "NORMAL"
+MODE_DEBUG = "DEBUG"
 MODE_FULL = "FULL"
+_MODE_ALIASES = {MODE_NORMAL: MODE_NORMAL}  # NORMAL is STANDARD-compatible; kept distinct for JSONL.
 
 _STAGE_ORDER = (
     "chart",
@@ -97,6 +100,24 @@ class TraceContext:
     trade_generation: int | None = None
     correlation_id: str | None = None
     action_id: str | None = None
+    message_correlation_id: str | None = None
+    exchange_message_id: str | None = None
+    data_row_index: int | None = None
+    connection_epoch: int | None = None
+    connection_instance_id: str | None = None
+    worker_tick_id: str | None = None
+    request_id: str | None = None
+    lifecycle_transition_id: str | None = None
+    account_environment: str | None = None
+    category: str | None = None
+    topic: str | None = None
+    setup_id: str | None = None
+    order_link_generation: int | None = None
+    physical_position_idx: int | None = None
+    strategy_role: str | None = None
+    order_id: str | None = None
+    order_link_id: str | None = None
+    exec_id: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -107,6 +128,24 @@ class TraceContext:
             "trade_generation": self.trade_generation,
             "correlation_id": self.correlation_id,
             "action_id": self.action_id,
+            "message_correlation_id": self.message_correlation_id,
+            "exchange_message_id": self.exchange_message_id,
+            "data_row_index": self.data_row_index,
+            "connection_epoch": self.connection_epoch,
+            "connection_instance_id": self.connection_instance_id,
+            "worker_tick_id": self.worker_tick_id,
+            "request_id": self.request_id,
+            "lifecycle_transition_id": self.lifecycle_transition_id,
+            "account_environment": self.account_environment,
+            "category": self.category,
+            "topic": self.topic,
+            "setup_id": self.setup_id,
+            "order_link_generation": self.order_link_generation,
+            "physical_position_idx": self.physical_position_idx,
+            "strategy_role": self.strategy_role,
+            "order_id": self.order_id,
+            "order_link_id": self.order_link_id,
+            "exec_id": self.exec_id,
         }
 
 
@@ -119,8 +158,11 @@ _METRICS = {
     "enqueued": 0,
     "written": 0,
     "dropped_queue_full": 0,
+    "dropped_critical": 0,
     "dropped_mode_off": 0,
     "writer_errors": 0,
+    "rotation_errors": 0,
+    "queue_high_water": 0,
     "last_flush_mono": 0.0,
 }
 _MAX_QUEUE = int(os.environ.get("HLM_EXECUTION_TRACE_QUEUE_MAX", "8000") or "8000")
@@ -129,9 +171,17 @@ _MAX_JSON_CHARS = int(os.environ.get("HLM_EXECUTION_TRACE_MAX_EVENT_CHARS", "120
 
 def execution_trace_mode() -> str:
     raw = str(os.environ.get("HLM_EXECUTION_TRACE_MODE", MODE_OFF) or MODE_OFF).strip().upper()
-    if raw in (MODE_OFF, MODE_STANDARD, MODE_FULL):
+    if raw in (MODE_OFF, MODE_STANDARD, MODE_NORMAL, MODE_DEBUG, MODE_FULL):
         return raw
     return MODE_OFF
+
+
+def execution_trace_mode_family() -> str:
+    """STANDARD and NORMAL share the same emit family."""
+    mode = execution_trace_mode()
+    if mode == MODE_NORMAL:
+        return MODE_STANDARD
+    return mode
 
 
 def trace_is_active() -> bool:
@@ -177,6 +227,24 @@ def bind_trace_context(
     trade_generation: int | None = None,
     correlation_id: str | None = None,
     action_id: str | None = None,
+    message_correlation_id: str | None = None,
+    exchange_message_id: str | None = None,
+    data_row_index: int | None = None,
+    connection_epoch: int | str | None = None,
+    connection_instance_id: str | None = None,
+    worker_tick_id: str | None = None,
+    request_id: str | None = None,
+    lifecycle_transition_id: str | None = None,
+    account_environment: str | None = None,
+    category: str | None = None,
+    topic: str | None = None,
+    setup_id: str | None = None,
+    order_link_generation: int | str | None = None,
+    physical_position_idx: int | None = None,
+    strategy_role: str | None = None,
+    order_id: str | None = None,
+    order_link_id: str | None = None,
+    exec_id: str | None = None,
 ) -> TraceContext:
     cur = _ctx.get() or TraceContext()
     if trace_id:
@@ -195,6 +263,50 @@ def bind_trace_context(
         cur.correlation_id = correlation_id
     if action_id:
         cur.action_id = action_id
+    if message_correlation_id:
+        cur.message_correlation_id = message_correlation_id
+        if not cur.correlation_id:
+            cur.correlation_id = message_correlation_id
+    if exchange_message_id:
+        cur.exchange_message_id = exchange_message_id
+    if data_row_index is not None:
+        cur.data_row_index = int(data_row_index)
+    if connection_epoch is not None:
+        try:
+            cur.connection_epoch = int(connection_epoch)
+        except (TypeError, ValueError):
+            pass
+    if connection_instance_id:
+        cur.connection_instance_id = connection_instance_id
+    if worker_tick_id:
+        cur.worker_tick_id = worker_tick_id
+    if request_id:
+        cur.request_id = request_id
+    if lifecycle_transition_id:
+        cur.lifecycle_transition_id = lifecycle_transition_id
+    if account_environment:
+        cur.account_environment = account_environment
+    if category:
+        cur.category = category
+    if topic:
+        cur.topic = topic
+    if setup_id:
+        cur.setup_id = setup_id
+    if order_link_generation is not None:
+        try:
+            cur.order_link_generation = int(order_link_generation)
+        except (TypeError, ValueError):
+            pass
+    if physical_position_idx is not None:
+        cur.physical_position_idx = int(physical_position_idx)
+    if strategy_role:
+        cur.strategy_role = strategy_role
+    if order_id:
+        cur.order_id = order_id
+    if order_link_id:
+        cur.order_link_id = order_link_id
+    if exec_id:
+        cur.exec_id = exec_id
     _ctx.set(cur)
     return cur
 
@@ -236,9 +348,12 @@ def sanitize_for_trace(value: Any, *, depth: int = 0) -> Any:
         return "<max_depth>"
     if isinstance(value, dict):
         out: dict[str, Any] = {}
+        op = str(value.get("op") or "").strip().lower()
         for k, v in value.items():
             key = str(k).lower().replace("-", "_")
             if key in _REDACT_KEYS or "secret" in key or key.endswith("_sign"):
+                out[str(k)] = "<redacted>"
+            elif op == "auth" and key in ("args", "api_key", "expires"):
                 out[str(k)] = "<redacted>"
             else:
                 out[str(k)] = sanitize_for_trace(v, depth=depth + 1)
@@ -270,9 +385,24 @@ def _should_emit(event_type: str, stage: str) -> bool:
         return False
     if mode == MODE_FULL:
         return True
+    try:
+        from .hlm_execution_trace_obs_v1 import DEBUG_EVENT_TYPES, NORMAL_EVENT_TYPES
+    except Exception:
+        DEBUG_EVENT_TYPES = frozenset()
+        NORMAL_EVENT_TYPES = frozenset()
+    if event_type in DEBUG_EVENT_TYPES:
+        return mode == MODE_DEBUG
+    if event_type in NORMAL_EVENT_TYPES:
+        return True
     if event_type in _STANDARD_EVENT_TYPES:
         return True
-    if stage in ("bybit_rest", "bybit_ws_raw", "worker", "order_engine", "session_persist"):
+    if mode in (MODE_STANDARD, MODE_NORMAL, MODE_DEBUG) and stage in (
+        "bybit_rest",
+        "bybit_ws_raw",
+        "worker",
+        "order_engine",
+        "session_persist",
+    ):
         return True
     return False
 
@@ -345,11 +475,20 @@ def _flush_batch(batch: list[dict[str, Any]]) -> None:
 
         for path, rows in by_path.items():
             assert_hlm_state_write_allowed(path)
-            _rotate_if_needed(path)
+            try:
+                _rotate_if_needed(path)
+            except Exception:
+                _METRICS["rotation_errors"] += 1
+            created = not path.is_file()
             with path.open("a", encoding="utf-8") as fh:
                 for row in rows:
                     fh.write(json.dumps(row, default=_json_default, sort_keys=False) + "\n")
                     _METRICS["written"] += 1
+            try:
+                if created or path.stat().st_mode & 0o077:
+                    path.chmod(0o600)
+            except OSError:
+                pass
         _METRICS["last_flush_mono"] = time.monotonic()
     except Exception:
         _METRICS["writer_errors"] += 1
@@ -366,6 +505,7 @@ def trace_emit(
     live_setup_id: str | None = None,
     trade_generation: int | None = None,
     action_id: str | None = None,
+    data_row_index: int | None = None,
 ) -> dict[str, Any] | None:
     if not _should_emit(event_type, stage):
         _METRICS["dropped_mode_off"] += 1
@@ -379,6 +519,8 @@ def trace_emit(
         ctx.trade_generation = trade_generation
     if action_id:
         ctx.action_id = action_id
+    if data_row_index is not None:
+        ctx.data_row_index = int(data_row_index)
     _ctx.set(ctx)
     eid = event_id or new_event_id()
     row: dict[str, Any] = {
@@ -397,14 +539,48 @@ def trace_emit(
         "action_id": action_id or ctx.action_id,
         "payload": sanitize_for_trace(payload or {}),
     }
+    extras = ctx.as_dict()
+    for key in (
+        "message_correlation_id",
+        "exchange_message_id",
+        "data_row_index",
+        "connection_epoch",
+        "connection_instance_id",
+        "worker_tick_id",
+        "request_id",
+        "lifecycle_transition_id",
+        "account_environment",
+        "category",
+        "topic",
+        "setup_id",
+        "order_link_generation",
+        "physical_position_idx",
+        "strategy_role",
+        "order_id",
+        "order_link_id",
+        "exec_id",
+    ):
+        val = extras.get(key)
+        if val is not None and key not in row:
+            row[key] = val
     try:
         blob = json.dumps(row, default=_json_default)
         if len(blob) > _MAX_JSON_CHARS:
             row["payload"] = {"truncated": True, "event_type": event_type, "stage": stage}
     except Exception:
         row["payload"] = {"serialization_error": True}
-    if _QUEUE.qsize() >= _MAX_QUEUE:
+    depth = _QUEUE.qsize()
+    if depth > int(_METRICS.get("queue_high_water") or 0):
+        _METRICS["queue_high_water"] = depth
+    if depth >= _MAX_QUEUE:
         _METRICS["dropped_queue_full"] += 1
+        try:
+            from .hlm_execution_trace_obs_v1 import CRITICAL_EVENT_TYPES
+
+            if event_type in CRITICAL_EVENT_TYPES:
+                _METRICS["dropped_critical"] += 1
+        except Exception:
+            pass
         return row
     _ensure_writer()
     _QUEUE.put(row)
@@ -439,6 +615,12 @@ def trace_metrics_snapshot() -> dict[str, Any]:
         "queue_depth": _QUEUE.qsize(),
         "mode": execution_trace_mode(),
         "max_queue": _MAX_QUEUE,
+        "coverage_degraded": bool(
+            _METRICS.get("dropped_queue_full")
+            or _METRICS.get("writer_errors")
+            or _METRICS.get("rotation_errors")
+            or _METRICS.get("dropped_critical")
+        ),
     }
 
 
@@ -455,10 +637,29 @@ def trace_ingest_frontend_batch(body: dict[str, Any]) -> dict[str, Any]:
     for ev in events[:500]:
         if not isinstance(ev, dict):
             continue
+        raw_payload = ev.get("payload") if isinstance(ev.get("payload"), dict) else dict(ev)
+        clock = {
+            k: ev.get(k)
+            for k in (
+                "client_wall_ms",
+                "client_monotonic_ms",
+                "client_mono_ms",
+                "client_perf_ms",
+                "client_clock_domains",
+            )
+            if ev.get(k) is not None
+        }
+        payload = dict(raw_payload)
+        if clock:
+            payload.setdefault("client_clock", clock)
+            payload.setdefault(
+                "client_clock_note",
+                "client_mono_ms is wall-clock Date.now for compatibility; client_monotonic_ms is performance.now",
+            )
         trace_emit(
             stage=str(ev.get("stage") or "chart"),
             event_type=str(ev.get("event_type") or "frontend_event"),
-            payload=ev.get("payload") if isinstance(ev.get("payload"), dict) else ev,
+            payload=payload,
             parent_event_id=str(ev.get("parent_event_id") or "") or None,
             symbol=str(ev.get("symbol") or sym or "") or None,
             live_setup_id=str(ev.get("live_setup_id") or sid or "") or None,
@@ -532,7 +733,7 @@ def trace_api_roundtrip(
 
 def _ws_topic_is_private_trade_channel(topic: str) -> bool:
     t = topic.lower()
-    if not t:
+    if not t or "wallet" in t:
         return False
     return any(
         marker in t
@@ -540,7 +741,6 @@ def _ws_topic_is_private_trade_channel(topic: str) -> bool:
             "execution",
             "position",
             "order",
-            "wallet",
         )
     )
 
@@ -1194,38 +1394,63 @@ def trace_order_confirmation_result(
     aid = action_id or ctx.action_id
     oid = order_id or r.get("order_id")
     link = order_link_id or r.get("order_link_id")
+    payload = {
+        "operation": operation,
+        "source": source,
+        "confirmed": event_type.endswith("_confirmed"),
+        "failure_reason": r.get("reason") or r.get("status"),
+        "order_id": oid,
+        "order_link_id": link,
+        "normalized_status": r.get("normalized_status") or r.get("order_status"),
+        "terminal_confirmed": r.get("terminal_confirmed"),
+        "summary": {
+            k: r.get(k)
+            for k in (
+                "ok",
+                "create_confirmed",
+                "conditional_confirmed",
+                "price_confirmed",
+                "confirmed",
+                "terminal_confirmed",
+                "reason",
+                "status",
+                "via",
+            )
+            if k in r
+        },
+    }
     trace_emit(
         stage="order_engine",
         event_type=event_type,
-        payload={
-            "operation": operation,
-            "source": source,
-            "confirmed": event_type.endswith("_confirmed"),
-            "failure_reason": r.get("reason") or r.get("status"),
-            "order_id": oid,
-            "order_link_id": link,
-            "normalized_status": r.get("normalized_status") or r.get("order_status"),
-            "terminal_confirmed": r.get("terminal_confirmed"),
-            "summary": {
-                k: r.get(k)
-                for k in (
-                    "ok",
-                    "create_confirmed",
-                    "conditional_confirmed",
-                    "price_confirmed",
-                    "confirmed",
-                    "terminal_confirmed",
-                    "reason",
-                    "status",
-                    "via",
-                )
-                if k in r
-            },
-        },
+        payload=payload,
         symbol=sym,
         live_setup_id=live_setup_id or ctx.live_setup_id or None,
         action_id=aid,
     )
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_exchange_write_audit
+
+        if event_type.endswith("_confirmed"):
+            write_state = "exchange-confirmed"
+        elif event_type.endswith("_failed"):
+            write_state = "rejected"
+        else:
+            write_state = "acknowledged"
+        emit_exchange_write_audit(
+            state=write_state,
+            symbol=sym,
+            payload={
+                "operation": operation,
+                "confirmation_event": event_type,
+                "ack_is_not_fill": True,
+                "order_id": oid,
+                "order_link_id": link,
+                "action_id": aid,
+                "source": source,
+            },
+        )
+    except Exception:
+        pass
 
 
 def trace_position_authority_decision(

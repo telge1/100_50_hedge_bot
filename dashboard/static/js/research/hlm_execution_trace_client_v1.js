@@ -4,7 +4,7 @@
 (function (global) {
   "use strict";
 
-  const MODE = { OFF: "OFF", STANDARD: "STANDARD", FULL: "FULL" };
+  const MODE = { OFF: "OFF", STANDARD: "STANDARD", NORMAL: "NORMAL", DEBUG: "DEBUG", FULL: "FULL" };
   let traceMode = MODE.OFF;
   let traceId = "";
   let flushTimer = null;
@@ -20,12 +20,21 @@
     return path.charAt(0) === "/" && p ? p + path : path;
   }
 
-  function nowMs() {
+  function wallClockMs() {
+    return Date.now();
+  }
+
+  function monotonicMs() {
     return typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
   }
 
+  /** @deprecated historical alias: was Date.now() mislabeled as mono. Prefer wallClockMs. */
   function monoMs() {
-    return Date.now();
+    return wallClockMs();
+  }
+
+  function nowMs() {
+    return monotonicMs();
   }
 
   function ensureTraceId() {
@@ -114,8 +123,16 @@
       trace_id: ensureTraceId(),
       symbol: focusSymbol(),
       live_setup_id: focusSetupId(),
-      client_mono_ms: monoMs(),
-      client_perf_ms: nowMs(),
+      client_wall_ms: wallClockMs(),
+      client_monotonic_ms: monotonicMs(),
+      client_mono_ms: wallClockMs(),
+      client_perf_ms: monotonicMs(),
+      client_clock_domains: {
+        client_wall_ms: "Date.now wall-clock UTC ms",
+        client_monotonic_ms: "performance.now local monotonic ms",
+        client_mono_ms: "compat: Date.now wall-clock, not monotonic",
+        client_perf_ms: "compat: performance.now monotonic",
+      },
       payload: payload || {},
     });
   }
@@ -135,14 +152,14 @@
   function busyTransition(phase, op, detail) {
     if (!isActive()) return;
     const name = String(op || "sync");
-    const t = monoMs();
+    const t = monotonicMs();
     if (phase === "set") {
-      _busyOps[name] = Object.assign({ started_ms: t }, detail || {});
-      emit("sync", "hlm_busy_set", Object.assign({ operation: name, started_ms: t }, detail || {}));
+      _busyOps[name] = Object.assign({ started_ms: t, started_clock: "performance.now" }, detail || {});
+      emit("sync", "hlm_busy_set", Object.assign({ operation: name, started_ms: t, clock_domain: "performance.now" }, detail || {}));
       return;
     }
     const started = _busyOps[name];
-    const elapsed = started && started.started_ms ? t - started.started_ms : null;
+    const elapsed = started && started.started_ms != null ? t - started.started_ms : null;
     emit(
       "sync",
       phase === "timeout" ? "hlm_busy_timeout" : "hlm_busy_cleared",
@@ -179,7 +196,10 @@
       url: url,
       http_status: status,
       body: body,
+      client_duration_ms: wallMs,
       wall_ms: wallMs,
+      clock_domain: "performance.now",
+      note: "client_duration_ms is local processing plus network; not exchange matching latency",
       optimistic_vs_confirmed: body && body.confirmed_price != null ? {
         requested: body.requested_price,
         confirmed: body.confirmed_price,
@@ -189,21 +209,21 @@
 
   function dragStart(key, meta) {
     dragBuffers[key] = {
-      started_ms: nowMs(),
+      started_ms: monotonicMs(),
       moves: [],
       meta: meta || {},
     };
-    if (isFull()) {
-      emit("chart", "drag_start", meta || {});
+    if (isActive()) {
+      emit("chart", "drag_start", Object.assign({ requested_local_price: (meta || {}).price }, meta || {}));
     }
   }
 
   function dragMove(key, price) {
     const buf = dragBuffers[key];
     if (!buf) return;
-    const t = nowMs();
+    const t = monotonicMs();
     if (buf.moves.length && t - buf.moves[buf.moves.length - 1].t < 50) return;
-    buf.moves.push({ t: t, price: price });
+    buf.moves.push({ t: t, price: price, clock_domain: "performance.now" });
     if (buf.moves.length > 80) buf.moves.shift();
   }
 
@@ -211,7 +231,9 @@
     const buf = dragBuffers[key] || { moves: [], meta: {} };
   const payload = Object.assign({}, buf.meta, detail || {}, {
       move_samples: buf.moves,
-      duration_ms: buf.started_ms ? nowMs() - buf.started_ms : null,
+      requested_local_price: (detail || {}).price != null ? (detail || {}).price : (buf.meta || {}).price,
+      duration_ms: buf.started_ms ? monotonicMs() - buf.started_ms : null,
+      duration_clock_domain: "performance.now",
     });
     emit("chart", "drag_release", payload);
     emit("chart", "drag_payload_sent", payload);
@@ -236,11 +258,11 @@
   function wrapSendJson(original) {
     return async function tracedSendJson(url, method, payload) {
       if (!isActive()) return original(url, method, payload);
-      const t0 = nowMs();
+      const t0 = monotonicMs();
       apiRequest(url, method, payload);
       const out = await original(url, method, payload);
       const status = out && out.http_status != null ? out.http_status : 200;
-      apiResponse(null, url, status, out, nowMs() - t0);
+      apiResponse(null, url, status, out, monotonicMs() - t0);
       if (isFull() && url.indexOf("/hlm/") !== -1) flush();
       return out;
     };

@@ -135,9 +135,27 @@ class HlmWorkerWsClient:
         self.connection_epoch = 0
         self._last_disconnect_reason: str | None = None
         self._heartbeat_task: asyncio.Task[None] | None = None
+        from .hlm_execution_trace_obs_v1 import new_connection_instance_id, set_ws_runtime
+
+        self.connection_instance_id = new_connection_instance_id()
+        set_ws_runtime(connection_instance_id=self.connection_instance_id, connection_epoch=0)
 
     def _bump_epoch(self) -> int:
         self.connection_epoch += 1
+        try:
+            from .hlm_execution_trace_obs_v1 import emit_ws_connection_event, set_ws_runtime
+
+            prev = self.connection_epoch - 1
+            set_ws_runtime(
+                connection_instance_id=self.connection_instance_id,
+                connection_epoch=self.connection_epoch,
+            )
+            emit_ws_connection_event(
+                "ws_epoch_changed",
+                payload={"from_epoch": prev, "to_epoch": self.connection_epoch},
+            )
+        except Exception:
+            pass
         return self.connection_epoch
 
     async def _recv_dispatch(
@@ -156,6 +174,19 @@ class HlmWorkerWsClient:
             raw = await asyncio.wait_for(ws.recv(), timeout=_recv_timeout_sec())
         data = json.loads(raw)
         if _is_pong_message(data):
+            rtt_ms = None
+            try:
+                from .hlm_execution_trace_obs_v1 import emit_debug_event, ws_runtime_snapshot
+
+                ping_mono = ws_runtime_snapshot().get("last_ping_mono")
+                if isinstance(ping_mono, (int, float)):
+                    rtt_ms = round((time.monotonic() - float(ping_mono)) * 1000.0, 2)
+                emit_debug_event(
+                    "ws_heartbeat",
+                    payload={"kind": "pong_valid", "rtt_ms": rtt_ms, "connection_epoch": epoch},
+                )
+            except Exception:
+                pass
             patch_readiness(
                 {
                     "connection_epoch": epoch,
@@ -188,6 +219,19 @@ class HlmWorkerWsClient:
                 return msg
             op = str(msg.get("op") or "")
             if op in ("auth", "subscribe") and msg.get("success") is False:
+                try:
+                    from .hlm_execution_trace_obs_v1 import emit_ws_connection_event
+
+                    emit_ws_connection_event(
+                        "ws_auth_result" if op == "auth" else "ws_subscribe_ack",
+                        payload={
+                            "success": False,
+                            "op": op,
+                            "ret_msg": str(msg.get("ret_msg") or "")[:200],
+                        },
+                    )
+                except Exception:
+                    pass
                 raise RuntimeError(f"WS control failure op={op} ret={msg.get('ret_msg')}")
 
     async def _heartbeat_loop(self, ws: Any, *, epoch: int) -> None:
@@ -197,6 +241,17 @@ class HlmWorkerWsClient:
                 if self.connection_epoch != epoch:
                     break
                 ping_at = utc_now()
+                ping_mono = time.monotonic()
+                try:
+                    from .hlm_execution_trace_obs_v1 import emit_debug_event, set_ws_runtime
+
+                    set_ws_runtime(last_ping_mono=ping_mono, last_ping_utc=ping_at, connection_epoch=epoch)
+                    emit_debug_event(
+                        "ws_heartbeat",
+                        payload={"kind": "ping_sent", "connection_epoch": epoch},
+                    )
+                except Exception:
+                    pass
                 patch_readiness({"connection_epoch": epoch, "last_ping_at": ping_at, "heartbeat_ok": False})
                 save_worker_status({"ws": {"last_ping_at": ping_at}})
                 await ws.send(json.dumps(ping_message()))
@@ -212,6 +267,15 @@ class HlmWorkerWsClient:
                         fmt = "%Y-%m-%dT%H:%M:%SZ"
                         pong_t = datetime.strptime(str(last_pong), fmt).replace(tzinfo=timezone.utc).timestamp()
                         if time.time() - pong_t > _pong_deadline_sec():
+                            try:
+                                from .hlm_execution_trace_obs_v1 import emit_ws_connection_event
+
+                                emit_ws_connection_event(
+                                    "ws_heartbeat_timeout",
+                                    payload={"kind": "pong_deadline", "connection_epoch": epoch},
+                                )
+                            except Exception:
+                                pass
                             raise RuntimeError("heartbeat pong timeout")
                     except RuntimeError:
                         raise
@@ -236,6 +300,15 @@ class HlmWorkerWsClient:
                 last_ping = snap.get("last_ping_at")
                 last_pong = snap.get("last_pong_at")
                 if last_ping and (not last_pong or str(last_pong) < str(last_ping)):
+                    try:
+                        from .hlm_execution_trace_obs_v1 import emit_ws_connection_event
+
+                        emit_ws_connection_event(
+                            "ws_heartbeat_timeout",
+                            payload={"kind": "pong_missing_after_ping", "connection_epoch": epoch},
+                        )
+                    except Exception:
+                        pass
                     raise RuntimeError("heartbeat pong missing after ping") from None
                 if last_pong:
                     try:
@@ -244,11 +317,34 @@ class HlmWorkerWsClient:
                         fmt = "%Y-%m-%dT%H:%M:%SZ"
                         pong_t = datetime.strptime(str(last_pong), fmt).replace(tzinfo=timezone.utc).timestamp()
                         if time.time() - pong_t > _pong_deadline_sec():
+                            try:
+                                from .hlm_execution_trace_obs_v1 import emit_ws_connection_event
+
+                                emit_ws_connection_event(
+                                    "ws_heartbeat_timeout",
+                                    payload={"kind": "heartbeat_stale", "connection_epoch": epoch},
+                                )
+                            except Exception:
+                                pass
                             raise RuntimeError("heartbeat stale") from None
                     except RuntimeError:
                         raise
                     except Exception:
                         pass
+                try:
+                    from .hlm_execution_trace_obs_v1 import emit_debug_event
+
+                    emit_debug_event(
+                        "ws_idle_recv_timeout",
+                        payload={
+                            "connection_epoch": epoch,
+                            "recv_timeout_sec": _recv_timeout_sec(),
+                            "heartbeat_ok": True,
+                            "note": "idle receive timeout is not a heartbeat failure",
+                        },
+                    )
+                except Exception:
+                    pass
 
     async def run(self, *, probe_seconds: float | None = None) -> None:
         import websockets
@@ -261,6 +357,15 @@ class HlmWorkerWsClient:
             self.subscribed = {t: False for t in HLM_WS_TOPICS}
             hb_task: asyncio.Task[None] | None = None
             try:
+                try:
+                    from .hlm_execution_trace_obs_v1 import emit_ws_connection_event
+
+                    emit_ws_connection_event(
+                        "ws_connection_init",
+                        payload={"connection_epoch": epoch, "reconnect_count": self.reconnect_count},
+                    )
+                except Exception:
+                    pass
                 async with websockets.connect(_ws_url()) as ws:
                     patch_readiness(
                         {
@@ -287,9 +392,27 @@ class HlmWorkerWsClient:
                             "verification": {"ws_connection": "WS_CONNECTION_VERIFIED"},
                         }
                     )
+                    try:
+                        from .hlm_execution_trace_obs_v1 import emit_ws_connection_event
+
+                        emit_ws_connection_event(
+                            "ws_auth_requested",
+                            payload={"connection_epoch": epoch, "args_redacted": True},
+                        )
+                    except Exception:
+                        pass
                     await ws.send(json.dumps(auth_message(api_key, api_secret)))
                     auth = await self._await_control_response(ws, epoch=epoch, predicate=_is_auth_success)
                     _ = auth
+                    try:
+                        from .hlm_execution_trace_obs_v1 import emit_ws_connection_event
+
+                        emit_ws_connection_event(
+                            "ws_auth_result",
+                            payload={"success": True, "connection_epoch": epoch, "args_redacted": True},
+                        )
+                    except Exception:
+                        pass
                     patch_readiness({"connection_epoch": epoch, "connected": True, "authenticated": True})
                     save_worker_status(
                         {
@@ -298,6 +421,19 @@ class HlmWorkerWsClient:
                         }
                     )
                     sub_req_id = f"hlm-sub-{epoch}"
+                    try:
+                        from .hlm_execution_trace_obs_v1 import emit_ws_connection_event
+
+                        emit_ws_connection_event(
+                            "ws_subscribe_requested",
+                            payload={
+                                "connection_epoch": epoch,
+                                "req_id": sub_req_id,
+                                "topics": list(hlm_ws_topics()),
+                            },
+                        )
+                    except Exception:
+                        pass
                     await ws.send(json.dumps(subscribe_message(req_id=sub_req_id)))
                     sub = await self._await_control_response(ws, epoch=epoch, predicate=_is_subscribe_success)
                     if sub.get("success") is True:
@@ -334,6 +470,36 @@ class HlmWorkerWsClient:
                             }
                         )
                         try:
+                            from .hlm_execution_trace_obs_v1 import emit_ws_connection_event
+
+                            emit_ws_connection_event(
+                                "ws_subscribe_ack",
+                                payload={
+                                    "success": True,
+                                    "req_id": sub_req_id,
+                                    "topics": list(HLM_WS_TOPICS),
+                                    "connection_epoch": epoch,
+                                },
+                            )
+                            emit_ws_connection_event(
+                                "ws_topics_ready",
+                                payload={
+                                    "required": [REQUIRED_POSITION_TOPIC, REQUIRED_ORDER_TOPIC, EXEC_FULL_TOPIC],
+                                    "subscribed": list(HLM_WS_TOPICS),
+                                    "connection_epoch": epoch,
+                                },
+                            )
+                            if self.reconnect_count:
+                                emit_ws_connection_event(
+                                    "ws_reconnect_completed",
+                                    payload={
+                                        "reconnect_count": self.reconnect_count,
+                                        "connection_epoch": epoch,
+                                    },
+                                )
+                        except Exception:
+                            pass
+                        try:
                             from .hlm_private_ws_service_v1 import on_private_ws_subscribed_sync
 
                             on_private_ws_subscribed_sync(connection_epoch=epoch)
@@ -351,6 +517,28 @@ class HlmWorkerWsClient:
                 self.reconnect_count += 1
                 reason = self._last_disconnect_reason or str(exc)[:200]
                 logger.warning("WS reconnect %s epoch=%s: %s", self.reconnect_count, epoch, exc)
+                try:
+                    from .hlm_execution_trace_obs_v1 import emit_ws_connection_event
+
+                    emit_ws_connection_event(
+                        "ws_disconnected",
+                        payload={
+                            "reason": reason[:240],
+                            "connection_epoch": epoch,
+                            "reconnect_count": self.reconnect_count,
+                        },
+                    )
+                    delay = min(5 * self.reconnect_count, 60)
+                    emit_ws_connection_event(
+                        "ws_reconnect_scheduled",
+                        payload={
+                            "delay_sec": delay,
+                            "connection_epoch": epoch,
+                            "reconnect_count": self.reconnect_count,
+                        },
+                    )
+                except Exception:
+                    pass
                 invalidate_readiness_for_epoch(connection_epoch=epoch, reason=reason)
                 save_worker_status(
                     {
@@ -378,6 +566,17 @@ class HlmWorkerWsClient:
         payload = data.get("data")
         if isinstance(payload, dict):
             data = {**data, "data": [payload]}
+        try:
+            from .hlm_execution_trace_obs_v1 import attach_receiver_envelope, emit_raw_private_message_once
+
+            data = attach_receiver_envelope(
+                data,
+                connection_epoch=self.connection_epoch,
+                connection_instance_id=self.connection_instance_id,
+            )
+            emit_raw_private_message_once(data)
+        except Exception:
+            pass
         save_worker_status(
             {
                 "ws": {"last_event_at": utc_now()},

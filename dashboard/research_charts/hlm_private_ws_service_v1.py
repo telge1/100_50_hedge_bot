@@ -43,8 +43,26 @@ def _run_rest_exchange_sync(*, connection_epoch: int, symbols: list[str]) -> dic
     """Canonical REST positions + open orders per symbol (no WS overwrite of newer hints)."""
     from .hlm_bybit_readonly_v1 import HlmPrivateReadBlocked, fetch_open_orders, fetch_positions
 
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_ws_connection_event
+
+        emit_ws_connection_event(
+            "ws_rest_resync_started",
+            payload={"connection_epoch": connection_epoch, "symbols": list(symbols)},
+        )
+    except Exception:
+        pass
     if not symbols:
         mark_exchange_sync_complete(connection_epoch=connection_epoch, symbols=[])
+        try:
+            from .hlm_execution_trace_obs_v1 import emit_ws_connection_event
+
+            emit_ws_connection_event(
+                "ws_rest_resync_completed",
+                payload={"connection_epoch": connection_epoch, "symbols": [], "ok": True, "skipped": "no_symbols"},
+            )
+        except Exception:
+            pass
         return {"ok": True, "symbols": [], "skipped": "no_symbols"}
 
     errors: list[str] = []
@@ -68,6 +86,20 @@ def _run_rest_exchange_sync(*, connection_epoch: int, symbols: list[str]) -> dic
             errors.append(f"{sym}:{exc}"[:80])
     conflict = bool(errors)
     mark_exchange_sync_complete(connection_epoch=connection_epoch, symbols=symbols, conflict=conflict)
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_ws_connection_event
+
+        emit_ws_connection_event(
+            "ws_rest_resync_completed",
+            payload={
+                "connection_epoch": connection_epoch,
+                "symbols": list(symbols),
+                "ok": not conflict,
+                "errors": errors,
+            },
+        )
+    except Exception:
+        pass
     return {"ok": not conflict, "symbols": symbols, "errors": errors}
 
 
@@ -98,11 +130,29 @@ def ensure_private_ws(
 
     start_autonomous_worker_background()
     timeout = wait_timeout_sec if wait_timeout_sec is not None else WS_ENSURE_WAIT_SEC
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_ws_connection_event
+
+        emit_ws_connection_event(
+            "ws_ensure_requested",
+            payload={"reason": reason[:120], "symbol": (symbol or "").upper() or None},
+        )
+    except Exception:
+        pass
 
     with _ENSURE_LOCK:
         global _ENSURE_INFLIGHT
         if _ENSURE_INFLIGHT and _ENSURE_INFLIGHT.get("done") is not True:
             inflight = _ENSURE_INFLIGHT
+            try:
+                from .hlm_execution_trace_obs_v1 import emit_ws_connection_event
+
+                emit_ws_connection_event(
+                    "ws_connection_reused",
+                    payload={"kind": "ensure_inflight", "reason": reason[:120]},
+                )
+            except Exception:
+                pass
         else:
             inflight = {"started_at": time.monotonic(), "done": False, "result": None}
             _ENSURE_INFLIGHT = inflight

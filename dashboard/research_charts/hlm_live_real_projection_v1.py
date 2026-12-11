@@ -165,7 +165,7 @@ def build_canonical_real_projection(
         if entry_oid
         else None
     )
-    return {
+    out = {
         "schema": "hlm_real_canonical_projection_v1",
         "symbol": sym,
         "live_setup_id": session.get("live_setup_id"),
@@ -192,6 +192,28 @@ def build_canonical_real_projection(
         "hedge_order": project_hedge_order_for_session(session, symbol=sym),
         "mark_price": authority.get("mark_price") if authority else None,
     }
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_chart_projection
+
+        emit_chart_projection(
+            kind="backend",
+            symbol=sym,
+            live_setup_id=str(session.get("live_setup_id") or "") or None,
+            payload={
+                "trade_generation": session.get("trade_generation"),
+                "primary_entry_avg": out["primary_entry"].get("avg_entry_price"),
+                "primary_entry_qty": out["primary_entry"].get("quantity"),
+                "primary_resolution": out["primary_entry"].get("resolution"),
+                "hedge_qty": out["hedge_position"].get("quantity"),
+                "hedge_order_trigger": (out.get("hedge_order") or {}).get("confirmed_trigger_price"),
+                "physical_long_qty": (out.get("physical_long") or {}).get("quantity"),
+                "physical_short_qty": (out.get("physical_short") or {}).get("quantity"),
+                "direction": direction.name,
+            },
+        )
+    except Exception:
+        pass
+    return out
 
 
 def apply_projection_to_status_position(
@@ -232,4 +254,37 @@ def apply_projection_to_status_position(
     hedge = projection.get("hedge_order")
     if hedge:
         out["hedge_order_projection"] = hedge
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_chart_projection
+
+        emit_chart_projection(
+            kind="panel",
+            symbol=str(projection.get("symbol") or "") or None,
+            live_setup_id=str(projection.get("live_setup_id") or "") or None,
+            payload={
+                "trade_generation": projection.get("trade_generation"),
+                "panel_long_entry_avg": pos.get("long_entry_avg"),
+                "panel_short_entry_avg": pos.get("short_entry_avg"),
+                "panel_primary_entry_avg": pos.get("primary_entry_avg"),
+                "panel_long_size": pos.get("long_size"),
+                "panel_short_size": pos.get("short_size"),
+                "backend_primary_avg": (projection.get("primary_entry") or {}).get("avg_entry_price"),
+            },
+        )
+        backend_avg = (projection.get("primary_entry") or {}).get("avg_entry_price")
+        panel_avg = pos.get("primary_entry_avg") or pos.get("long_entry_avg")
+        if backend_avg and panel_avg and str(backend_avg) != str(panel_avg):
+            emit_chart_projection(
+                kind="price_mismatch",
+                symbol=str(projection.get("symbol") or "") or None,
+                live_setup_id=str(projection.get("live_setup_id") or "") or None,
+                payload={
+                    "lost_at": "panel_projection",
+                    "backend_confirmed_avg": backend_avg,
+                    "panel_value": panel_avg,
+                    "trade_generation": projection.get("trade_generation"),
+                },
+            )
+    except Exception:
+        pass
     return out
