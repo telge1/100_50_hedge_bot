@@ -33,6 +33,50 @@ class P5IncidentFakeOM(BybitOrderManager):
         self._amend_delay_ms: int = 0
         self._amend_delay_once: set[str] = set()
         self._override_last_price: Decimal | None = None
+        self._execution_rows: list[dict[str, Any]] = []
+        self._execution_list_calls: list[dict[str, Any]] = []
+
+    def add_simulated_execution(self, row: dict[str, Any]) -> None:
+        """Append one execution/list row for REST fill recovery tests."""
+        self._execution_rows.append(dict(row))
+
+    def fetch_execution_list_result(
+        self,
+        symbol: str | None = None,
+        category: str = "linear",
+        *,
+        order_id: str | None = None,
+        order_link_id: str | None = None,
+        limit: int = 100,
+        start_time_ms: int | None = None,
+        cursor: str | None = None,
+    ) -> dict[str, Any] | None:
+        call = {
+            "symbol": symbol,
+            "category": category,
+            "order_id": order_id,
+            "order_link_id": order_link_id,
+            "limit": limit,
+            "start_time_ms": start_time_ms,
+            "cursor": cursor,
+        }
+        self._execution_list_calls.append(call)
+        sym = str(symbol or "DOGEUSDT").upper()
+        oid = str(order_id or "").strip()
+        link = str(order_link_id or "").strip()
+        rows: list[dict[str, Any]] = []
+        for row in self._execution_rows:
+            if str(row.get("symbol") or sym).upper() != sym:
+                continue
+            if oid and str(row.get("orderId") or row.get("order_id") or "") != oid:
+                continue
+            if link and str(row.get("orderLinkId") or row.get("order_link_id") or "") != link:
+                continue
+            rows.append(dict(row))
+        if cursor:
+            return {"ok": True, "list": [], "nextPageCursor": None}
+        page = rows[: max(1, min(int(limit), 100))]
+        return {"ok": True, "list": page, "nextPageCursor": None}
 
     def configure_amend_control(self, body: dict[str, Any] | None) -> dict[str, Any]:
         """E2E-only: reject or delay the next amend for a given exchange order id."""
