@@ -20,6 +20,7 @@ for p in (_REPO_ROOT, _DASHBOARD_ROOT):
 from hlm_p1hegb_browser_e2e_harness_v1 import _DOGE, _configure_env  # noqa: E402
 
 DRAG_TRACE: list[dict[str, Any]] = []
+_SEED_OPEN_DRAWING_ID: str | None = None
 
 
 def _patch_market_last() -> None:
@@ -80,6 +81,7 @@ def main() -> None:
 
     @app.post("/api/research/e2e/seed-prepared-hedge")
     async def seed_prepared(body: dict = Body(default_factory=dict)):
+        global _SEED_OPEN_DRAWING_ID
         ws = get_workspace()
         open_px = float(body.get("hedge_open") or 0.04485)
         tp_px = float(body.get("hedge_tp") or 0.04408)
@@ -124,8 +126,10 @@ def main() -> None:
                 if line.get("hedge_action") == "hedge_close_25":
                     line["sim_drawing_id"] = d_tp.drawing_id
             save_preview(preview, root=resolve_live_preview_dir())
+        _SEED_OPEN_DRAWING_ID = d_open.drawing_id
         return {
             "ok": True,
+            "hedge_setup_id": setup,
             "open_drawing_id": d_open.drawing_id,
             "tp_drawing_id": d_tp.drawing_id,
             "preview_revision": preview.get("revision") if preview else None,
@@ -149,17 +153,42 @@ def main() -> None:
         if ev_type == "drag" and not is_exit and live_flags.get("active"):
             sym = str(body.get("symbol") or "DOGEUSDT").upper()
             try:
-                out = live_drag(
-                    ws,
-                    {
-                        "symbol": sym,
-                        "trigger_price": body.get("price"),
-                        "overlay_id": oid,
-                        "revision": live_flags.get("revision"),
-                        "live_line_ref": meta.get("live_line_ref"),
-                        "sim_drawing_id": meta.get("drawing_id"),
-                    },
+                sim_did = (
+                    str(meta.get("drawing_id") or body.get("sim_drawing_id") or _SEED_OPEN_DRAWING_ID or "").strip()
                 )
+                drag_body = {
+                    "symbol": sym,
+                    "trigger_price": body.get("price"),
+                    "overlay_id": oid,
+                    "revision": live_flags.get("revision"),
+                    "live_line_ref": meta.get("live_line_ref"),
+                    "sim_drawing_id": sim_did or None,
+                    "hedge_action": meta.get("hedge_action") or "hedge_open_50",
+                }
+                preview = load_preview(sym, f"{setup}-live", root=resolve_live_preview_dir())
+                from research_charts.hlm_live_preview_drag_v1 import preview_drag_update_price
+
+                if preview:
+                    if _SEED_OPEN_DRAWING_ID:
+                        for line in preview.get("action_lines") or []:
+                            if str(line.get("hedge_action") or "") == "hedge_open_50":
+                                line["sim_drawing_id"] = _SEED_OPEN_DRAWING_ID
+                        save_preview(preview, root=resolve_live_preview_dir())
+                    out = preview_drag_update_price(
+                        ws,
+                        preview,
+                        drag_body,
+                        preview_root=resolve_live_preview_dir(),
+                    )
+                    if out.get("ok") and _SEED_OPEN_DRAWING_ID and out.get("preview"):
+                        patched = dict(out["preview"])
+                        for line in patched.get("action_lines") or []:
+                            if str(line.get("hedge_action") or "") == "hedge_open_50":
+                                line["sim_drawing_id"] = _SEED_OPEN_DRAWING_ID
+                        save_preview(patched, root=resolve_live_preview_dir())
+                        out["preview"] = patched
+                else:
+                    out = live_drag(ws, drag_body)
                 if out.get("chart_rollback") and out.get("ok") is False:
                     return JSONResponse(out, status_code=400)
                 return out

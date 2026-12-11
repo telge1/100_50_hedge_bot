@@ -122,6 +122,11 @@ class HlmWorkerEngine:
                 )
             st.fills = fills
             st.accounting = replay_ledger(fills, hedge_setup_id=st.setup_id, symbol=st.symbol, data_source="WORKER")
+            dedupe = st.dedupe_store()
+            for fill in fills:
+                eid = str(fill.execution_id or "").strip()
+                if eid:
+                    dedupe.mark(eid)
         except (OSError, json.JSONDecodeError, KeyError, ValueError):
             st.accounting = replay_ledger([], hedge_setup_id=st.setup_id, symbol=st.symbol, data_source="WORKER")
             st.recorded_trade_generation = None
@@ -307,6 +312,10 @@ class HlmWorkerEngine:
         if merged.exec_id and dedupe.seen(merged.exec_id):
             return "duplicate"
         seen = dedupe.merge_book_seen()
+        for fill in st.fills:
+            eid = str(fill.execution_id or "").strip()
+            if eid:
+                seen.add(eid)
         status = apply_merged_to_ledger(
             st.merge_book,
             merged,

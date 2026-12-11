@@ -103,6 +103,7 @@ async function main() {
     });
     if (!seed.body?.open_drawing_id) throw new Error(`seed_fail:${JSON.stringify(seed.body)}`);
     const drawingId = seed.body.open_drawing_id;
+    const hedgeSetupId = seed.body.hedge_setup_id || "hlm-dogeusdt-realtime-drag-e2e";
     const rev = seed.body.preview_revision;
     log.steps.push({ seed: drawingId, rev });
 
@@ -124,7 +125,7 @@ async function main() {
     const overlayId = `${drawingId}:line`;
     const movePx = 0.0451;
     await pane.evaluate(
-      ({ candles, drawingId, overlayId, openPx }) => {
+      ({ candles, drawingId, overlayId, openPx, hedgeSetupId }) => {
         window.chartApi.setData({ candles, timeframe: "5m", symbol: "DOGEUSDT" });
         window.chartApi.addOverlay({
           id: overlayId,
@@ -134,6 +135,8 @@ async function main() {
           price: openPx,
           metadata: {
             drawing_id: drawingId,
+            hedge_setup_id: hedgeSetupId,
+            hedge_schema_version: 1,
             hedge_action: "hedge_open_50",
             trigger_direction: "down",
             owner: "HLM_SIM",
@@ -141,7 +144,13 @@ async function main() {
           style: { color: "#e53935", width: 2, line_style: "solid" },
         });
       },
-      { candles: makeCandles(), drawingId, overlayId, openPx: 0.04485 }
+      {
+        candles: makeCandles(),
+        drawingId,
+        overlayId,
+        openPx: 0.04485,
+        hedgeSetupId,
+      }
     );
     await sleep(400);
     const moveOut = await pane.evaluate(

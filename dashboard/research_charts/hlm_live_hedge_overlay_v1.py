@@ -105,6 +105,12 @@ def build_real_hedge_open_overlay(
         if str(line.get("live_line_ref") or "") == str(live_line_ref):
             exec_st = str(line.get("exchange_status") or "ACTIVE")
             break
+    if hedge_proj and hedge_proj.get("order_status") not in (None, ""):
+        exec_st = str(hedge_proj["order_status"])
+    elif hedge_proj and hedge_proj.get("resolution") == "confirmed":
+        exec_st = "ACTIVE"
+    elif hedge_proj and hedge_proj.get("is_terminal"):
+        exec_st = "FILLED"
 
     draggable = exec_st not in ("REPLACING", "CANCELLING", "ERROR", "FILLED")
     oid = str(mapped.get("order_id") or lc.get("hedge_order_id") or "")
