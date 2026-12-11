@@ -1,0 +1,1337 @@
+{
+  "summary": {
+    "files_read": [
+      "/tmp/pytest-of-telgenbuescher/pytest-2430/test_f_native_hedge_amend_acce0/trace/DOGEUSDT_hlm-dogeusdt-ws6b-live_e2e_execution_trace.jsonl"
+    ],
+    "event_count": 16,
+    "trace_modes_seen": {
+      "FULL": 16
+    },
+    "event_type_counts": {
+      "coordinator_evaluation": 2,
+      "session_saved": 5,
+      "pending_intent_transition": 2,
+      "coordinator_write_gate": 1,
+      "bybit_request": 1,
+      "bybit_response": 1,
+      "bybit_method_return": 1,
+      "order_amend_confirmed": 1,
+      "native_amend_price": 1,
+      "exchange_write_audit": 1
+    },
+    "connection_coverage": {
+      "readiness_transitions": 0,
+      "heartbeat_events": 0,
+      "heartbeat_timeouts": 0,
+      "idle_recv_timeouts": 0,
+      "subscribe_acks": 0,
+      "disconnects": 0
+    },
+    "messages": {
+      "received_raw": 0,
+      "dequeued": 0,
+      "processing_outcomes": {},
+      "queue_overflows": 0,
+      "queue_dropped_outcomes": 0
+    },
+    "authority_transitions": 0,
+    "execution_accounting": {
+      "apply_events": 0,
+      "dedupe_events": 0,
+      "case_c_unresolved": [],
+      "case_c_resolved": []
+    },
+    "flat_accounting_lifecycle": [],
+    "rest_recovery_phases": [],
+    "coordinator_blockers": [],
+    "exchange_action_outcomes": [
+      {
+        "state": "exchange-confirmed",
+        "operation": "amend"
+      }
+    ],
+    "flat_reconciliation": [],
+    "timing_bottlenecks": [],
+    "trace_gaps_and_limitations": [
+      "No connection/heartbeat coverage in the filtered window.",
+      "A local timeline can show a message was never observed locally within known coverage. It cannot prove Bybit never emitted that message."
+    ]
+  },
+  "events": [
+    {
+      "ts_utc": "2026-12-11T15:44:03.065Z",
+      "mono_ms": 7194819363.575,
+      "event_id": "hlm-ev-0568a5ec00ef4c3a8b3a",
+      "parent_event_id": null,
+      "trace_id": "hlm-tr-05a5644db3e34280b08710c3352e09ae",
+      "stage": "worker",
+      "event_type": "coordinator_evaluation",
+      "trace_mode": "FULL",
+      "symbol": "DOGEUSDT",
+      "live_setup_id": "hlm-dogeusdt-ws6b-live",
+      "trade_generation": 18,
+      "correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "action_id": "tc-INITIAL_LONG_TP_SYNC-c3e49612e502",
+      "payload": {
+        "main_state": "S2_ENTRY_PENDING",
+        "primary_next_action": "WAIT",
+        "primary_reason": "entry_phase_s2_wait",
+        "allowed_actions": [
+          {
+            "action": "INITIAL_LONG_TP_SETUP_COMPLETION",
+            "action_id": "tc-INITIAL_LONG_TP_SETUP_COMPLETION-6a592fe0e1ea",
+            "reason": "initial_tp_setup_completion_long_flat"
+          },
+          {
+            "action": "TRADE_EXIT_ORDER_CLEANUP",
+            "action_id": "tc-TRADE_EXIT_ORDER_CLEANUP-44fb24389e5c",
+            "reason": "both_flat_terminal_cleanup"
+          }
+        ],
+        "blocked_actions": [
+          {
+            "action": "MAIN_LONG_OPEN",
+            "reason": "entry_pending_no_duplicate_submit"
+          }
+        ],
+        "authority_blocked": false,
+        "opening_writes_blocked": false,
+        "physical_primary_position_idx": 1,
+        "physical_hedge_position_idx": 2,
+        "direction_contract": "long_primary",
+        "long_qty": "0",
+        "short_qty": "0",
+        "pending_intent": null,
+        "source_path": "coordinator",
+        "trade_generation": 18,
+        "s9_state": false,
+        "s9_blockers": null
+      },
+      "message_correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "exchange_message_id": "delayed-ex",
+      "connection_epoch": 0,
+      "worker_tick_id": "tick-2a1869ffd74c45da",
+      "account_environment": "mainnet",
+      "category": "linear",
+      "topic": "position.linear",
+      "physical_position_idx": 2,
+      "strategy_role": "hedge",
+      "order_id": "p5-oid-7001",
+      "order_link_id": "h:d327e44f:87dae684:g18",
+      "exec_id": "p5-oid-7001-exec",
+      "_source_file": "/tmp/pytest-of-telgenbuescher/pytest-2430/test_f_native_hedge_amend_acce0/trace/DOGEUSDT_hlm-dogeusdt-ws6b-live_e2e_execution_trace.jsonl"
+    },
+    {
+      "ts_utc": "2026-12-11T15:44:03.067Z",
+      "mono_ms": 7194819365.803,
+      "event_id": "hlm-ev-97fb70a5a20643f5b8f4",
+      "parent_event_id": null,
+      "trace_id": "hlm-tr-05a5644db3e34280b08710c3352e09ae",
+      "stage": "session_persist",
+      "event_type": "session_saved",
+      "trace_mode": "FULL",
+      "symbol": "DOGEUSDT",
+      "live_setup_id": "hlm-dogeusdt-ws6b-live",
+      "trade_generation": 18,
+      "correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "action_id": "tc-INITIAL_LONG_TP_SYNC-c3e49612e502",
+      "payload": {
+        "path": "/tmp/pytest-of-telgenbuescher/pytest-2430/test_f_native_hedge_amend_acce0/iso/hlm_live_real_exec_v1/DOGEUSDT_hlm-dogeusdt-ws6b-live_real_exec.json",
+        "before": {},
+        "after": {
+          "entry_submit_status": "ORDER_CONFIRMED",
+          "entry_terminal_outcome": null,
+          "real_session_active": true,
+          "order_map_keys": [
+            "live-entry",
+            "ll-hedge-1"
+          ],
+          "order_map": {
+            "live-entry": {
+              "order_id": "entry-oid-6b",
+              "order_link_id": "h:d327e44f:87dae684:g18"
+            },
+            "ll-hedge-1": {
+              "order_id": "p5-oid-7001",
+              "order_link_id": "h:d327e44f:6f29e209:g18",
+              "hedge_action": "hedge_open_50",
+              "confirmed_trigger_price": "0.04600"
+            }
+          },
+          "hedge_lifecycle": {
+            "hedge_state": "HEDGE_PENDING_TRIGGER",
+            "hedge_order_id": "p5-oid-7001"
+          },
+          "accounting_long_qty": "500",
+          "accounting_short_qty": "0",
+          "combined_be": {},
+          "worker_position_hint": null,
+          "trade_generation": 18,
+          "state_revision": 1,
+          "pending_intent": null
+        },
+        "long_to_flat_transition": false,
+        "stale_overwrite_risk": false,
+        "session_revision_stale_catch_up": false,
+        "previous_updated_at": null,
+        "pre_write_revision": null,
+        "new_updated_at": "2026-12-11T15:44:03Z",
+        "new_revision": 1,
+        "hlm_main_state": "S4_HEDGE_PENDING",
+        "hlm_legacy_main_state_hint": "S4_HEDGE_PENDING",
+        "central_state_dual_write": {
+          "hlm_main_state": "S4_HEDGE_PENDING",
+          "legacy_main_state_hint": "S4_HEDGE_PENDING",
+          "dual_write_mismatch": false,
+          "derivation_reasons": [
+            "hedge_open_incomplete"
+          ],
+          "order_substates": {
+            "schema": "p3_central_snapshot_v1",
+            "entry": {
+              "submit_status": "ORDER_CONFIRMED",
+              "substate": "ENTRY_CONFIRMED",
+              "order_id": null,
+              "order_link_id": null
+            },
+            "hedge_open": {
+              "lifecycle_state": "HEDGE_PENDING_TRIGGER",
+              "cum_filled_qty": "0"
+            },
+            "partial_tp": {
+              "lifecycle_state": null,
+              "ack_only": false,
+              "fill_confirmed": false,
+              "first_tp_done_flag": false
+            },
+            "close_rest": {
+              "lifecycle_state": null,
+              "done": false
+            },
+            "rehedge": {
+              "lifecycle_state": null,
+              "qty_amend_state": null,
+              "cycle_gen": 0
+            }
+          },
+          "flat_evidence": {
+            "long_qty": "500",
+            "short_qty": "0",
+            "long_state": null,
+            "short_state": null,
+            "position_authority_present": false,
+            "qty_known": true
+          }
+        }
+      },
+      "message_correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "exchange_message_id": "delayed-ex",
+      "connection_epoch": 0,
+      "worker_tick_id": "tick-2a1869ffd74c45da",
+      "account_environment": "mainnet",
+      "category": "linear",
+      "topic": "position.linear",
+      "physical_position_idx": 2,
+      "strategy_role": "hedge",
+      "order_id": "p5-oid-7001",
+      "order_link_id": "h:d327e44f:87dae684:g18",
+      "exec_id": "p5-oid-7001-exec",
+      "_source_file": "/tmp/pytest-of-telgenbuescher/pytest-2430/test_f_native_hedge_amend_acce0/trace/DOGEUSDT_hlm-dogeusdt-ws6b-live_e2e_execution_trace.jsonl"
+    },
+    {
+      "ts_utc": "2026-12-11T15:44:03.067Z",
+      "mono_ms": 7194819366.24,
+      "event_id": "hlm-ev-8df2ee2c1d4d4cf6aee4",
+      "parent_event_id": null,
+      "trace_id": "hlm-tr-05a5644db3e34280b08710c3352e09ae",
+      "stage": "worker",
+      "event_type": "coordinator_evaluation",
+      "trace_mode": "FULL",
+      "symbol": "DOGEUSDT",
+      "live_setup_id": "hlm-dogeusdt-ws6b-live",
+      "trade_generation": 18,
+      "correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "action_id": "tc-INITIAL_LONG_TP_SYNC-c3e49612e502",
+      "payload": {
+        "main_state": "S4_HEDGE_PENDING",
+        "primary_next_action": "WAIT",
+        "primary_reason": "await_hedge_fill_not_ack",
+        "allowed_actions": [
+          {
+            "action": "ORDER_TRIGGER_AMEND",
+            "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+            "reason": "chart_trigger_amend_on_mapped_order"
+          }
+        ],
+        "blocked_actions": [
+          {
+            "action": "HEDGE_OPEN_50",
+            "reason": "hedge_already_pending_no_duplicate"
+          }
+        ],
+        "authority_blocked": false,
+        "opening_writes_blocked": false,
+        "physical_primary_position_idx": 1,
+        "physical_hedge_position_idx": 2,
+        "direction_contract": "long_primary",
+        "long_qty": "500",
+        "short_qty": "0",
+        "pending_intent": null,
+        "source_path": "native_hedge_trigger_amend",
+        "trade_generation": 18,
+        "s9_state": false,
+        "s9_blockers": null
+      },
+      "message_correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "exchange_message_id": "delayed-ex",
+      "connection_epoch": 0,
+      "worker_tick_id": "tick-2a1869ffd74c45da",
+      "account_environment": "mainnet",
+      "category": "linear",
+      "topic": "position.linear",
+      "physical_position_idx": 2,
+      "strategy_role": "hedge",
+      "order_id": "p5-oid-7001",
+      "order_link_id": "h:d327e44f:87dae684:g18",
+      "exec_id": "p5-oid-7001-exec",
+      "_source_file": "/tmp/pytest-of-telgenbuescher/pytest-2430/test_f_native_hedge_amend_acce0/trace/DOGEUSDT_hlm-dogeusdt-ws6b-live_e2e_execution_trace.jsonl"
+    },
+    {
+      "ts_utc": "2026-12-11T15:44:03.068Z",
+      "mono_ms": 7194819366.597,
+      "event_id": "hlm-ev-5a483d714aaf48c4a25d",
+      "parent_event_id": null,
+      "trace_id": "hlm-tr-05a5644db3e34280b08710c3352e09ae",
+      "stage": "session_persist",
+      "event_type": "session_saved",
+      "trace_mode": "FULL",
+      "symbol": "DOGEUSDT",
+      "live_setup_id": "hlm-dogeusdt-ws6b-live",
+      "trade_generation": 18,
+      "correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "action_id": "tc-INITIAL_LONG_TP_SYNC-c3e49612e502",
+      "payload": {
+        "path": "/tmp/pytest-of-telgenbuescher/pytest-2430/test_f_native_hedge_amend_acce0/iso/hlm_live_real_exec_v1/DOGEUSDT_hlm-dogeusdt-ws6b-live_real_exec.json",
+        "before": {
+          "entry_submit_status": "ORDER_CONFIRMED",
+          "entry_terminal_outcome": null,
+          "real_session_active": true,
+          "order_map_keys": [
+            "live-entry",
+            "ll-hedge-1"
+          ],
+          "order_map": {
+            "live-entry": {
+              "order_id": "entry-oid-6b",
+              "order_link_id": "h:d327e44f:87dae684:g18"
+            },
+            "ll-hedge-1": {
+              "order_id": "p5-oid-7001",
+              "order_link_id": "h:d327e44f:6f29e209:g18",
+              "hedge_action": "hedge_open_50",
+              "confirmed_trigger_price": "0.04600"
+            }
+          },
+          "hedge_lifecycle": {
+            "hedge_state": "HEDGE_PENDING_TRIGGER",
+            "hedge_order_id": "p5-oid-7001"
+          },
+          "accounting_long_qty": "500",
+          "accounting_short_qty": "0",
+          "combined_be": {},
+          "worker_position_hint": null,
+          "trade_generation": 18,
+          "state_revision": 1,
+          "pending_intent": null
+        },
+        "after": {
+          "entry_submit_status": "ORDER_CONFIRMED",
+          "entry_terminal_outcome": null,
+          "real_session_active": true,
+          "order_map_keys": [
+            "live-entry",
+            "ll-hedge-1"
+          ],
+          "order_map": {
+            "live-entry": {
+              "order_id": "entry-oid-6b",
+              "order_link_id": "h:d327e44f:87dae684:g18"
+            },
+            "ll-hedge-1": {
+              "order_id": "p5-oid-7001",
+              "order_link_id": "h:d327e44f:6f29e209:g18",
+              "hedge_action": "hedge_open_50",
+              "confirmed_trigger_price": "0.04600"
+            }
+          },
+          "hedge_lifecycle": {
+            "hedge_state": "HEDGE_PENDING_TRIGGER",
+            "hedge_order_id": "p5-oid-7001"
+          },
+          "accounting_long_qty": "500",
+          "accounting_short_qty": "0",
+          "combined_be": {},
+          "worker_position_hint": null,
+          "trade_generation": 18,
+          "state_revision": 2,
+          "pending_intent": {
+            "schema": "p3_pending_intent_v1",
+            "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+            "action": "ORDER_TRIGGER_AMEND",
+            "status": "pending",
+            "outcome": null,
+            "order_id": null,
+            "order_link_id": null,
+            "started_at": 1797003843.067919,
+            "finished_at": null,
+            "trade_generation": null
+          }
+        },
+        "long_to_flat_transition": false,
+        "stale_overwrite_risk": false,
+        "session_revision_stale_catch_up": false,
+        "previous_updated_at": "2026-12-11T15:44:03Z",
+        "pre_write_revision": 1,
+        "new_updated_at": "2026-12-11T15:44:03Z",
+        "new_revision": 2,
+        "hlm_main_state": "S4_HEDGE_PENDING",
+        "hlm_legacy_main_state_hint": "S4_HEDGE_PENDING",
+        "central_state_dual_write": {
+          "hlm_main_state": "S4_HEDGE_PENDING",
+          "legacy_main_state_hint": "S4_HEDGE_PENDING",
+          "dual_write_mismatch": false,
+          "derivation_reasons": [
+            "hedge_open_incomplete"
+          ],
+          "order_substates": {
+            "schema": "p3_central_snapshot_v1",
+            "entry": {
+              "submit_status": "ORDER_CONFIRMED",
+              "substate": "ENTRY_CONFIRMED",
+              "order_id": null,
+              "order_link_id": null
+            },
+            "hedge_open": {
+              "lifecycle_state": "HEDGE_PENDING_TRIGGER",
+              "cum_filled_qty": "0"
+            },
+            "partial_tp": {
+              "lifecycle_state": null,
+              "ack_only": false,
+              "fill_confirmed": false,
+              "first_tp_done_flag": false
+            },
+            "close_rest": {
+              "lifecycle_state": null,
+              "done": false
+            },
+            "rehedge": {
+              "lifecycle_state": null,
+              "qty_amend_state": null,
+              "cycle_gen": 0
+            }
+          },
+          "flat_evidence": {
+            "long_qty": "500",
+            "short_qty": "0",
+            "long_state": null,
+            "short_state": null,
+            "position_authority_present": false,
+            "qty_known": true
+          }
+        }
+      },
+      "message_correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "exchange_message_id": "delayed-ex",
+      "connection_epoch": 0,
+      "worker_tick_id": "tick-2a1869ffd74c45da",
+      "account_environment": "mainnet",
+      "category": "linear",
+      "topic": "position.linear",
+      "physical_position_idx": 2,
+      "strategy_role": "hedge",
+      "order_id": "p5-oid-7001",
+      "order_link_id": "h:d327e44f:87dae684:g18",
+      "exec_id": "p5-oid-7001-exec",
+      "_source_file": "/tmp/pytest-of-telgenbuescher/pytest-2430/test_f_native_hedge_amend_acce0/trace/DOGEUSDT_hlm-dogeusdt-ws6b-live_e2e_execution_trace.jsonl"
+    },
+    {
+      "ts_utc": "2026-12-11T15:44:03.068Z",
+      "mono_ms": 7194819366.725,
+      "event_id": "hlm-ev-5c00eb3174be45b9a134",
+      "parent_event_id": null,
+      "trace_id": "hlm-tr-05a5644db3e34280b08710c3352e09ae",
+      "stage": "session_persist",
+      "event_type": "pending_intent_transition",
+      "trace_mode": "FULL",
+      "symbol": "DOGEUSDT",
+      "live_setup_id": "hlm-dogeusdt-ws6b-live",
+      "trade_generation": 18,
+      "correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+      "payload": {
+        "transition": "reserved",
+        "action": "ORDER_TRIGGER_AMEND",
+        "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+        "from_status": null,
+        "to_status": "pending",
+        "outcome": null,
+        "persist_ok": true,
+        "reason": null,
+        "order_id": null,
+        "order_link_id": null
+      },
+      "message_correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "exchange_message_id": "delayed-ex",
+      "connection_epoch": 0,
+      "worker_tick_id": "tick-2a1869ffd74c45da",
+      "account_environment": "mainnet",
+      "category": "linear",
+      "topic": "position.linear",
+      "physical_position_idx": 2,
+      "strategy_role": "hedge",
+      "order_id": "p5-oid-7001",
+      "order_link_id": "h:d327e44f:87dae684:g18",
+      "exec_id": "p5-oid-7001-exec",
+      "_source_file": "/tmp/pytest-of-telgenbuescher/pytest-2430/test_f_native_hedge_amend_acce0/trace/DOGEUSDT_hlm-dogeusdt-ws6b-live_e2e_execution_trace.jsonl"
+    },
+    {
+      "ts_utc": "2026-12-11T15:44:03.068Z",
+      "mono_ms": 7194819366.76,
+      "event_id": "hlm-ev-9c7af5b952784f3baa7b",
+      "parent_event_id": null,
+      "trace_id": "hlm-tr-05a5644db3e34280b08710c3352e09ae",
+      "stage": "validation",
+      "event_type": "coordinator_write_gate",
+      "trace_mode": "FULL",
+      "symbol": "DOGEUSDT",
+      "live_setup_id": "hlm-dogeusdt-ws6b-live",
+      "trade_generation": 18,
+      "correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+      "payload": {
+        "authorized": true,
+        "enforcement": "on",
+        "requested_action": "ORDER_TRIGGER_AMEND",
+        "reason": null,
+        "source_path": "native_hedge_trigger_amend",
+        "main_state": "S4_HEDGE_PENDING",
+        "state_revision": 2,
+        "trade_generation": 18,
+        "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+        "order_identity": {},
+        "pending_intent": {
+          "schema": "p3_pending_intent_v1",
+          "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+          "action": "ORDER_TRIGGER_AMEND",
+          "status": "pending",
+          "outcome": null,
+          "order_id": null,
+          "order_link_id": null,
+          "started_at": 1797003843.067919,
+          "finished_at": null,
+          "trade_generation": null
+        }
+      },
+      "message_correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "exchange_message_id": "delayed-ex",
+      "connection_epoch": 0,
+      "worker_tick_id": "tick-2a1869ffd74c45da",
+      "account_environment": "mainnet",
+      "category": "linear",
+      "topic": "position.linear",
+      "physical_position_idx": 2,
+      "strategy_role": "hedge",
+      "order_id": "p5-oid-7001",
+      "order_link_id": "h:d327e44f:87dae684:g18",
+      "exec_id": "p5-oid-7001-exec",
+      "_source_file": "/tmp/pytest-of-telgenbuescher/pytest-2430/test_f_native_hedge_amend_acce0/trace/DOGEUSDT_hlm-dogeusdt-ws6b-live_e2e_execution_trace.jsonl"
+    },
+    {
+      "ts_utc": "2026-12-11T15:44:03.068Z",
+      "mono_ms": 7194819366.834,
+      "event_id": "hlm-ev-abc8738327904c1a948b",
+      "parent_event_id": null,
+      "trace_id": "hlm-tr-05a5644db3e34280b08710c3352e09ae",
+      "stage": "bybit_rest",
+      "event_type": "bybit_request",
+      "trace_mode": "FULL",
+      "symbol": "DOGEUSDT",
+      "live_setup_id": "hlm-dogeusdt-ws6b-live",
+      "trade_generation": 18,
+      "correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+      "payload": {
+        "method": "POST",
+        "path": "/v5/order/amend",
+        "body_raw": "{\"category\": \"linear\", \"symbol\": \"DOGEUSDT\", \"orderId\": \"p5-oid-7001\", \"triggerPrice\": \"0.04550\"}"
+      },
+      "message_correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "exchange_message_id": "delayed-ex",
+      "connection_epoch": 0,
+      "worker_tick_id": "tick-2a1869ffd74c45da",
+      "account_environment": "mainnet",
+      "category": "linear",
+      "topic": "position.linear",
+      "physical_position_idx": 2,
+      "strategy_role": "hedge",
+      "order_id": "p5-oid-7001",
+      "order_link_id": "h:d327e44f:87dae684:g18",
+      "exec_id": "p5-oid-7001-exec",
+      "_source_file": "/tmp/pytest-of-telgenbuescher/pytest-2430/test_f_native_hedge_amend_acce0/trace/DOGEUSDT_hlm-dogeusdt-ws6b-live_e2e_execution_trace.jsonl"
+    },
+    {
+      "ts_utc": "2026-12-11T15:44:03.068Z",
+      "mono_ms": 7194819366.869,
+      "event_id": "hlm-ev-d2dfe4d7422e4fc895f9",
+      "parent_event_id": "hlm-ev-abc8738327904c1a948b",
+      "trace_id": "hlm-tr-05a5644db3e34280b08710c3352e09ae",
+      "stage": "bybit_rest",
+      "event_type": "bybit_response",
+      "trace_mode": "FULL",
+      "symbol": "DOGEUSDT",
+      "live_setup_id": "hlm-dogeusdt-ws6b-live",
+      "trade_generation": 18,
+      "correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+      "payload": {
+        "method": "POST",
+        "path": "/v5/order/amend",
+        "wall_ms": 0.01,
+        "response": {
+          "retCode": 0,
+          "retMsg": "OK",
+          "result": {
+            "orderId": "p5-oid-7001"
+          }
+        },
+        "last_transport": {},
+        "last_post_error": null
+      },
+      "message_correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "exchange_message_id": "delayed-ex",
+      "connection_epoch": 0,
+      "worker_tick_id": "tick-2a1869ffd74c45da",
+      "account_environment": "mainnet",
+      "category": "linear",
+      "topic": "position.linear",
+      "physical_position_idx": 2,
+      "strategy_role": "hedge",
+      "order_id": "p5-oid-7001",
+      "order_link_id": "h:d327e44f:87dae684:g18",
+      "exec_id": "p5-oid-7001-exec",
+      "_source_file": "/tmp/pytest-of-telgenbuescher/pytest-2430/test_f_native_hedge_amend_acce0/trace/DOGEUSDT_hlm-dogeusdt-ws6b-live_e2e_execution_trace.jsonl"
+    },
+    {
+      "ts_utc": "2026-12-11T15:44:03.068Z",
+      "mono_ms": 7194819366.889,
+      "event_id": "hlm-ev-3ba29a62c20d40d1b3b2",
+      "parent_event_id": "hlm-ev-abc8738327904c1a948b",
+      "trace_id": "hlm-tr-05a5644db3e34280b08710c3352e09ae",
+      "stage": "bybit_rest",
+      "event_type": "bybit_method_return",
+      "trace_mode": "FULL",
+      "symbol": "DOGEUSDT",
+      "live_setup_id": "hlm-dogeusdt-ws6b-live",
+      "trade_generation": 18,
+      "correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+      "payload": {
+        "method": "POST",
+        "path": "/v5/order/amend",
+        "_post_return_is_none": false,
+        "last_transport": {}
+      },
+      "message_correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "exchange_message_id": "delayed-ex",
+      "connection_epoch": 0,
+      "worker_tick_id": "tick-2a1869ffd74c45da",
+      "account_environment": "mainnet",
+      "category": "linear",
+      "topic": "position.linear",
+      "physical_position_idx": 2,
+      "strategy_role": "hedge",
+      "order_id": "p5-oid-7001",
+      "order_link_id": "h:d327e44f:87dae684:g18",
+      "exec_id": "p5-oid-7001-exec",
+      "_source_file": "/tmp/pytest-of-telgenbuescher/pytest-2430/test_f_native_hedge_amend_acce0/trace/DOGEUSDT_hlm-dogeusdt-ws6b-live_e2e_execution_trace.jsonl"
+    },
+    {
+      "ts_utc": "2026-12-11T15:44:03.068Z",
+      "mono_ms": 7194819366.942,
+      "event_id": "hlm-ev-71ef962b5c974f759c28",
+      "parent_event_id": null,
+      "trace_id": "hlm-tr-05a5644db3e34280b08710c3352e09ae",
+      "stage": "order_engine",
+      "event_type": "order_amend_confirmed",
+      "trace_mode": "FULL",
+      "symbol": "DOGEUSDT",
+      "live_setup_id": "hlm-dogeusdt-ws6b-live",
+      "trade_generation": 18,
+      "correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+      "payload": {
+        "operation": "amend",
+        "source": "confirm_hedge_conditional_trigger_amend",
+        "confirmed": true,
+        "failure_reason": null,
+        "order_id": "p5-oid-7001",
+        "order_link_id": null,
+        "normalized_status": "Untriggered",
+        "terminal_confirmed": null,
+        "summary": {
+          "ok": true,
+          "confirmed": true,
+          "requested_price": "0.0455",
+          "confirmed_price": "0.0455",
+          "trigger_price_exchange": "0.0455",
+          "expected_trigger": "0.0455"
+        },
+        "requested_price": "0.0455",
+        "confirmed_price": "0.0455"
+      },
+      "message_correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "exchange_message_id": "delayed-ex",
+      "connection_epoch": 0,
+      "worker_tick_id": "tick-2a1869ffd74c45da",
+      "account_environment": "mainnet",
+      "category": "linear",
+      "topic": "position.linear",
+      "physical_position_idx": 2,
+      "strategy_role": "hedge",
+      "order_id": "p5-oid-7001",
+      "order_link_id": "h:d327e44f:87dae684:g18",
+      "exec_id": "p5-oid-7001-exec",
+      "_source_file": "/tmp/pytest-of-telgenbuescher/pytest-2430/test_f_native_hedge_amend_acce0/trace/DOGEUSDT_hlm-dogeusdt-ws6b-live_e2e_execution_trace.jsonl"
+    },
+    {
+      "ts_utc": "2026-12-11T15:44:03.068Z",
+      "mono_ms": 7194819366.971,
+      "event_id": "hlm-ev-64c827a645264fcebf46",
+      "parent_event_id": null,
+      "trace_id": "hlm-tr-05a5644db3e34280b08710c3352e09ae",
+      "stage": "order_engine",
+      "event_type": "native_amend_price",
+      "trace_mode": "FULL",
+      "symbol": "DOGEUSDT",
+      "live_setup_id": "hlm-dogeusdt-ws6b-live",
+      "trade_generation": 18,
+      "correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+      "payload": {
+        "requested_price": "0.0455",
+        "confirmed_price": "0.0455",
+        "price_confirmed": true,
+        "order_id": "p5-oid-7001",
+        "order_link_id": null,
+        "source": "confirm_hedge_conditional_trigger_amend"
+      },
+      "message_correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "exchange_message_id": "delayed-ex",
+      "connection_epoch": 0,
+      "worker_tick_id": "tick-2a1869ffd74c45da",
+      "account_environment": "mainnet",
+      "category": "linear",
+      "topic": "position.linear",
+      "physical_position_idx": 2,
+      "strategy_role": "hedge",
+      "order_id": "p5-oid-7001",
+      "order_link_id": "h:d327e44f:87dae684:g18",
+      "exec_id": "p5-oid-7001-exec",
+      "_source_file": "/tmp/pytest-of-telgenbuescher/pytest-2430/test_f_native_hedge_amend_acce0/trace/DOGEUSDT_hlm-dogeusdt-ws6b-live_e2e_execution_trace.jsonl"
+    },
+    {
+      "ts_utc": "2026-12-11T15:44:03.068Z",
+      "mono_ms": 7194819366.997,
+      "event_id": "hlm-ev-f7ab6cc4a74040569850",
+      "parent_event_id": null,
+      "trace_id": "hlm-tr-05a5644db3e34280b08710c3352e09ae",
+      "stage": "order_engine",
+      "event_type": "exchange_write_audit",
+      "trace_mode": "FULL",
+      "symbol": "DOGEUSDT",
+      "live_setup_id": "hlm-dogeusdt-ws6b-live",
+      "trade_generation": 18,
+      "correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+      "payload": {
+        "state": "exchange-confirmed",
+        "operation": "amend",
+        "confirmation_event": "order_amend_confirmed",
+        "ack_is_not_fill": true,
+        "order_id": "p5-oid-7001",
+        "order_link_id": null,
+        "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+        "source": "confirm_hedge_conditional_trigger_amend"
+      },
+      "message_correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "exchange_message_id": "delayed-ex",
+      "connection_epoch": 0,
+      "worker_tick_id": "tick-2a1869ffd74c45da",
+      "account_environment": "mainnet",
+      "category": "linear",
+      "topic": "position.linear",
+      "physical_position_idx": 2,
+      "strategy_role": "hedge",
+      "order_id": "p5-oid-7001",
+      "order_link_id": "h:d327e44f:87dae684:g18",
+      "exec_id": "p5-oid-7001-exec",
+      "_source_file": "/tmp/pytest-of-telgenbuescher/pytest-2430/test_f_native_hedge_amend_acce0/trace/DOGEUSDT_hlm-dogeusdt-ws6b-live_e2e_execution_trace.jsonl"
+    },
+    {
+      "ts_utc": "2026-12-11T15:44:03.069Z",
+      "mono_ms": 7194819367.452,
+      "event_id": "hlm-ev-dde521850ea44b62a3b3",
+      "parent_event_id": null,
+      "trace_id": "hlm-tr-05a5644db3e34280b08710c3352e09ae",
+      "stage": "session_persist",
+      "event_type": "session_saved",
+      "trace_mode": "FULL",
+      "symbol": "DOGEUSDT",
+      "live_setup_id": "hlm-dogeusdt-ws6b-live",
+      "trade_generation": 18,
+      "correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+      "payload": {
+        "path": "/tmp/pytest-of-telgenbuescher/pytest-2430/test_f_native_hedge_amend_acce0/iso/hlm_live_real_exec_v1/DOGEUSDT_hlm-dogeusdt-ws6b-live_real_exec.json",
+        "before": {
+          "entry_submit_status": "ORDER_CONFIRMED",
+          "entry_terminal_outcome": null,
+          "real_session_active": true,
+          "order_map_keys": [
+            "live-entry",
+            "ll-hedge-1"
+          ],
+          "order_map": {
+            "live-entry": {
+              "order_id": "entry-oid-6b",
+              "order_link_id": "h:d327e44f:87dae684:g18"
+            },
+            "ll-hedge-1": {
+              "order_id": "p5-oid-7001",
+              "order_link_id": "h:d327e44f:6f29e209:g18",
+              "hedge_action": "hedge_open_50",
+              "confirmed_trigger_price": "0.04600"
+            }
+          },
+          "hedge_lifecycle": {
+            "hedge_state": "HEDGE_PENDING_TRIGGER",
+            "hedge_order_id": "p5-oid-7001"
+          },
+          "accounting_long_qty": "500",
+          "accounting_short_qty": "0",
+          "combined_be": {},
+          "worker_position_hint": null,
+          "trade_generation": 18,
+          "state_revision": 2,
+          "pending_intent": {
+            "schema": "p3_pending_intent_v1",
+            "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+            "action": "ORDER_TRIGGER_AMEND",
+            "status": "pending",
+            "outcome": null,
+            "order_id": null,
+            "order_link_id": null,
+            "started_at": 1797003843.067919,
+            "finished_at": null,
+            "trade_generation": null
+          }
+        },
+        "after": {
+          "entry_submit_status": "ORDER_CONFIRMED",
+          "entry_terminal_outcome": null,
+          "real_session_active": true,
+          "order_map_keys": [
+            "live-entry",
+            "ll-hedge-1"
+          ],
+          "order_map": {
+            "live-entry": {
+              "order_id": "entry-oid-6b",
+              "order_link_id": "h:d327e44f:87dae684:g18"
+            },
+            "ll-hedge-1": {
+              "order_id": "p5-oid-7001",
+              "order_link_id": "h:d327e44f:6f29e209:g18",
+              "hedge_action": "hedge_open_50",
+              "confirmed_trigger_price": "0.0455"
+            }
+          },
+          "hedge_lifecycle": {
+            "hedge_state": "HEDGE_PENDING_TRIGGER",
+            "hedge_order_id": "p5-oid-7001",
+            "hedge_trigger_price": "0.0455"
+          },
+          "accounting_long_qty": "500",
+          "accounting_short_qty": "0",
+          "combined_be": {},
+          "worker_position_hint": null,
+          "trade_generation": 18,
+          "state_revision": 3,
+          "pending_intent": {
+            "schema": "p3_pending_intent_v1",
+            "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+            "action": "ORDER_TRIGGER_AMEND",
+            "status": "pending",
+            "outcome": null,
+            "order_id": null,
+            "order_link_id": null,
+            "started_at": 1797003843.067919,
+            "finished_at": null,
+            "trade_generation": null
+          }
+        },
+        "long_to_flat_transition": false,
+        "stale_overwrite_risk": false,
+        "session_revision_stale_catch_up": false,
+        "previous_updated_at": "2026-12-11T15:44:03Z",
+        "pre_write_revision": 2,
+        "new_updated_at": "2026-12-11T15:44:03Z",
+        "new_revision": 3,
+        "hlm_main_state": "S4_HEDGE_PENDING",
+        "hlm_legacy_main_state_hint": "S4_HEDGE_PENDING",
+        "central_state_dual_write": {
+          "hlm_main_state": "S4_HEDGE_PENDING",
+          "legacy_main_state_hint": "S4_HEDGE_PENDING",
+          "dual_write_mismatch": false,
+          "derivation_reasons": [
+            "hedge_open_incomplete"
+          ],
+          "order_substates": {
+            "schema": "p3_central_snapshot_v1",
+            "entry": {
+              "submit_status": "ORDER_CONFIRMED",
+              "substate": "ENTRY_CONFIRMED",
+              "order_id": null,
+              "order_link_id": null
+            },
+            "hedge_open": {
+              "lifecycle_state": "HEDGE_PENDING_TRIGGER",
+              "cum_filled_qty": "0"
+            },
+            "partial_tp": {
+              "lifecycle_state": null,
+              "ack_only": false,
+              "fill_confirmed": false,
+              "first_tp_done_flag": false
+            },
+            "close_rest": {
+              "lifecycle_state": null,
+              "done": false
+            },
+            "rehedge": {
+              "lifecycle_state": null,
+              "qty_amend_state": null,
+              "cycle_gen": 0
+            }
+          },
+          "flat_evidence": {
+            "long_qty": "500",
+            "short_qty": "0",
+            "long_state": null,
+            "short_state": null,
+            "position_authority_present": false,
+            "qty_known": true
+          }
+        }
+      },
+      "message_correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "exchange_message_id": "delayed-ex",
+      "connection_epoch": 0,
+      "worker_tick_id": "tick-2a1869ffd74c45da",
+      "account_environment": "mainnet",
+      "category": "linear",
+      "topic": "position.linear",
+      "physical_position_idx": 2,
+      "strategy_role": "hedge",
+      "order_id": "p5-oid-7001",
+      "order_link_id": "h:d327e44f:87dae684:g18",
+      "exec_id": "p5-oid-7001-exec",
+      "_source_file": "/tmp/pytest-of-telgenbuescher/pytest-2430/test_f_native_hedge_amend_acce0/trace/DOGEUSDT_hlm-dogeusdt-ws6b-live_e2e_execution_trace.jsonl"
+    },
+    {
+      "ts_utc": "2026-12-11T15:44:03.069Z",
+      "mono_ms": 7194819367.87,
+      "event_id": "hlm-ev-b694807e9aba453d96fd",
+      "parent_event_id": null,
+      "trace_id": "hlm-tr-05a5644db3e34280b08710c3352e09ae",
+      "stage": "session_persist",
+      "event_type": "session_saved",
+      "trace_mode": "FULL",
+      "symbol": "DOGEUSDT",
+      "live_setup_id": "hlm-dogeusdt-ws6b-live",
+      "trade_generation": 18,
+      "correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+      "payload": {
+        "path": "/tmp/pytest-of-telgenbuescher/pytest-2430/test_f_native_hedge_amend_acce0/iso/hlm_live_real_exec_v1/DOGEUSDT_hlm-dogeusdt-ws6b-live_real_exec.json",
+        "before": {
+          "entry_submit_status": "ORDER_CONFIRMED",
+          "entry_terminal_outcome": null,
+          "real_session_active": true,
+          "order_map_keys": [
+            "live-entry",
+            "ll-hedge-1"
+          ],
+          "order_map": {
+            "live-entry": {
+              "order_id": "entry-oid-6b",
+              "order_link_id": "h:d327e44f:87dae684:g18"
+            },
+            "ll-hedge-1": {
+              "order_id": "p5-oid-7001",
+              "order_link_id": "h:d327e44f:6f29e209:g18",
+              "hedge_action": "hedge_open_50",
+              "confirmed_trigger_price": "0.0455"
+            }
+          },
+          "hedge_lifecycle": {
+            "hedge_state": "HEDGE_PENDING_TRIGGER",
+            "hedge_order_id": "p5-oid-7001",
+            "hedge_trigger_price": "0.0455"
+          },
+          "accounting_long_qty": "500",
+          "accounting_short_qty": "0",
+          "combined_be": {},
+          "worker_position_hint": null,
+          "trade_generation": 18,
+          "state_revision": 3,
+          "pending_intent": {
+            "schema": "p3_pending_intent_v1",
+            "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+            "action": "ORDER_TRIGGER_AMEND",
+            "status": "pending",
+            "outcome": null,
+            "order_id": null,
+            "order_link_id": null,
+            "started_at": 1797003843.067919,
+            "finished_at": null,
+            "trade_generation": null
+          }
+        },
+        "after": {
+          "entry_submit_status": "ORDER_CONFIRMED",
+          "entry_terminal_outcome": null,
+          "real_session_active": true,
+          "order_map_keys": [
+            "live-entry",
+            "ll-hedge-1"
+          ],
+          "order_map": {
+            "live-entry": {
+              "order_id": "entry-oid-6b",
+              "order_link_id": "h:d327e44f:87dae684:g18"
+            },
+            "ll-hedge-1": {
+              "order_id": "p5-oid-7001",
+              "order_link_id": "h:d327e44f:6f29e209:g18",
+              "hedge_action": "hedge_open_50",
+              "confirmed_trigger_price": "0.0455"
+            }
+          },
+          "hedge_lifecycle": {
+            "hedge_state": "HEDGE_PENDING_TRIGGER",
+            "hedge_order_id": "p5-oid-7001",
+            "hedge_trigger_price": "0.0455"
+          },
+          "accounting_long_qty": "500",
+          "accounting_short_qty": "0",
+          "combined_be": {},
+          "worker_position_hint": null,
+          "trade_generation": 18,
+          "state_revision": 4,
+          "pending_intent": {
+            "schema": "p3_pending_intent_v1",
+            "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+            "action": "ORDER_TRIGGER_AMEND",
+            "status": "completed",
+            "outcome": "amend_confirmed",
+            "order_id": null,
+            "order_link_id": null,
+            "started_at": 1797003843.067919,
+            "finished_at": 1797003843.0692055,
+            "trade_generation": null
+          }
+        },
+        "long_to_flat_transition": false,
+        "stale_overwrite_risk": false,
+        "session_revision_stale_catch_up": false,
+        "previous_updated_at": "2026-12-11T15:44:03Z",
+        "pre_write_revision": 3,
+        "new_updated_at": "2026-12-11T15:44:03Z",
+        "new_revision": 4,
+        "hlm_main_state": "S4_HEDGE_PENDING",
+        "hlm_legacy_main_state_hint": "S4_HEDGE_PENDING",
+        "central_state_dual_write": {
+          "hlm_main_state": "S4_HEDGE_PENDING",
+          "legacy_main_state_hint": "S4_HEDGE_PENDING",
+          "dual_write_mismatch": false,
+          "derivation_reasons": [
+            "hedge_open_incomplete"
+          ],
+          "order_substates": {
+            "schema": "p3_central_snapshot_v1",
+            "entry": {
+              "submit_status": "ORDER_CONFIRMED",
+              "substate": "ENTRY_CONFIRMED",
+              "order_id": null,
+              "order_link_id": null
+            },
+            "hedge_open": {
+              "lifecycle_state": "HEDGE_PENDING_TRIGGER",
+              "cum_filled_qty": "0"
+            },
+            "partial_tp": {
+              "lifecycle_state": null,
+              "ack_only": false,
+              "fill_confirmed": false,
+              "first_tp_done_flag": false
+            },
+            "close_rest": {
+              "lifecycle_state": null,
+              "done": false
+            },
+            "rehedge": {
+              "lifecycle_state": null,
+              "qty_amend_state": null,
+              "cycle_gen": 0
+            }
+          },
+          "flat_evidence": {
+            "long_qty": "500",
+            "short_qty": "0",
+            "long_state": null,
+            "short_state": null,
+            "position_authority_present": false,
+            "qty_known": true
+          }
+        }
+      },
+      "message_correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "exchange_message_id": "delayed-ex",
+      "connection_epoch": 0,
+      "worker_tick_id": "tick-2a1869ffd74c45da",
+      "account_environment": "mainnet",
+      "category": "linear",
+      "topic": "position.linear",
+      "physical_position_idx": 2,
+      "strategy_role": "hedge",
+      "order_id": "p5-oid-7001",
+      "order_link_id": "h:d327e44f:87dae684:g18",
+      "exec_id": "p5-oid-7001-exec",
+      "_source_file": "/tmp/pytest-of-telgenbuescher/pytest-2430/test_f_native_hedge_amend_acce0/trace/DOGEUSDT_hlm-dogeusdt-ws6b-live_e2e_execution_trace.jsonl"
+    },
+    {
+      "ts_utc": "2026-12-11T15:44:03.069Z",
+      "mono_ms": 7194819368.007,
+      "event_id": "hlm-ev-3371936a334e4de0a9f5",
+      "parent_event_id": null,
+      "trace_id": "hlm-tr-05a5644db3e34280b08710c3352e09ae",
+      "stage": "session_persist",
+      "event_type": "pending_intent_transition",
+      "trace_mode": "FULL",
+      "symbol": "DOGEUSDT",
+      "live_setup_id": "hlm-dogeusdt-ws6b-live",
+      "trade_generation": 18,
+      "correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+      "payload": {
+        "transition": "finalized",
+        "action": "ORDER_TRIGGER_AMEND",
+        "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+        "from_status": "pending",
+        "to_status": "completed",
+        "outcome": "amend_confirmed",
+        "persist_ok": true,
+        "reason": null,
+        "order_id": null,
+        "order_link_id": null
+      },
+      "message_correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "exchange_message_id": "delayed-ex",
+      "connection_epoch": 0,
+      "worker_tick_id": "tick-2a1869ffd74c45da",
+      "account_environment": "mainnet",
+      "category": "linear",
+      "topic": "position.linear",
+      "physical_position_idx": 2,
+      "strategy_role": "hedge",
+      "order_id": "p5-oid-7001",
+      "order_link_id": "h:d327e44f:87dae684:g18",
+      "exec_id": "p5-oid-7001-exec",
+      "_source_file": "/tmp/pytest-of-telgenbuescher/pytest-2430/test_f_native_hedge_amend_acce0/trace/DOGEUSDT_hlm-dogeusdt-ws6b-live_e2e_execution_trace.jsonl"
+    },
+    {
+      "ts_utc": "2026-12-11T15:44:03.070Z",
+      "mono_ms": 7194819368.43,
+      "event_id": "hlm-ev-ac1c8728175a48629e4b",
+      "parent_event_id": null,
+      "trace_id": "hlm-tr-05a5644db3e34280b08710c3352e09ae",
+      "stage": "session_persist",
+      "event_type": "session_saved",
+      "trace_mode": "FULL",
+      "symbol": "DOGEUSDT",
+      "live_setup_id": "hlm-dogeusdt-ws6b-live",
+      "trade_generation": 18,
+      "correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+      "payload": {
+        "path": "/tmp/pytest-of-telgenbuescher/pytest-2430/test_f_native_hedge_amend_acce0/iso/hlm_live_real_exec_v1/DOGEUSDT_hlm-dogeusdt-ws6b-live_real_exec.json",
+        "before": {
+          "entry_submit_status": "ORDER_CONFIRMED",
+          "entry_terminal_outcome": null,
+          "real_session_active": true,
+          "order_map_keys": [
+            "live-entry",
+            "ll-hedge-1"
+          ],
+          "order_map": {
+            "live-entry": {
+              "order_id": "entry-oid-6b",
+              "order_link_id": "h:d327e44f:87dae684:g18"
+            },
+            "ll-hedge-1": {
+              "order_id": "p5-oid-7001",
+              "order_link_id": "h:d327e44f:6f29e209:g18",
+              "hedge_action": "hedge_open_50",
+              "confirmed_trigger_price": "0.0455"
+            }
+          },
+          "hedge_lifecycle": {
+            "hedge_state": "HEDGE_PENDING_TRIGGER",
+            "hedge_order_id": "p5-oid-7001",
+            "hedge_trigger_price": "0.0455"
+          },
+          "accounting_long_qty": "500",
+          "accounting_short_qty": "0",
+          "combined_be": {},
+          "worker_position_hint": null,
+          "trade_generation": 18,
+          "state_revision": 4,
+          "pending_intent": {
+            "schema": "p3_pending_intent_v1",
+            "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+            "action": "ORDER_TRIGGER_AMEND",
+            "status": "completed",
+            "outcome": "amend_confirmed",
+            "order_id": null,
+            "order_link_id": null,
+            "started_at": 1797003843.067919,
+            "finished_at": 1797003843.0692055,
+            "trade_generation": null
+          }
+        },
+        "after": {
+          "entry_submit_status": "ORDER_CONFIRMED",
+          "entry_terminal_outcome": null,
+          "real_session_active": true,
+          "order_map_keys": [
+            "live-entry",
+            "ll-hedge-1"
+          ],
+          "order_map": {
+            "live-entry": {
+              "order_id": "entry-oid-6b",
+              "order_link_id": "h:d327e44f:87dae684:g18"
+            },
+            "ll-hedge-1": {
+              "order_id": "p5-oid-7001",
+              "order_link_id": "h:d327e44f:6f29e209:g18",
+              "hedge_action": "hedge_open_50",
+              "confirmed_trigger_price": "0.0455"
+            }
+          },
+          "hedge_lifecycle": {
+            "hedge_state": "HEDGE_PENDING_TRIGGER",
+            "hedge_order_id": "p5-oid-7001",
+            "hedge_trigger_price": "0.0455"
+          },
+          "accounting_long_qty": "500",
+          "accounting_short_qty": "0",
+          "combined_be": {},
+          "worker_position_hint": null,
+          "trade_generation": 18,
+          "state_revision": 5,
+          "pending_intent": {
+            "schema": "p3_pending_intent_v1",
+            "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+            "action": "ORDER_TRIGGER_AMEND",
+            "status": "completed",
+            "outcome": "amend_confirmed",
+            "order_id": null,
+            "order_link_id": null,
+            "started_at": 1797003843.067919,
+            "finished_at": 1797003843.0692055,
+            "trade_generation": null
+          }
+        },
+        "long_to_flat_transition": false,
+        "stale_overwrite_risk": false,
+        "session_revision_stale_catch_up": false,
+        "previous_updated_at": "2026-12-11T15:44:03Z",
+        "pre_write_revision": 4,
+        "new_updated_at": "2026-12-11T15:44:03Z",
+        "new_revision": 5,
+        "hlm_main_state": "S4_HEDGE_PENDING",
+        "hlm_legacy_main_state_hint": "S4_HEDGE_PENDING",
+        "central_state_dual_write": {
+          "hlm_main_state": "S4_HEDGE_PENDING",
+          "legacy_main_state_hint": "S4_HEDGE_PENDING",
+          "dual_write_mismatch": false,
+          "derivation_reasons": [
+            "hedge_open_incomplete"
+          ],
+          "order_substates": {
+            "schema": "p3_central_snapshot_v1",
+            "entry": {
+              "submit_status": "ORDER_CONFIRMED",
+              "substate": "ENTRY_CONFIRMED",
+              "order_id": null,
+              "order_link_id": null
+            },
+            "hedge_open": {
+              "lifecycle_state": "HEDGE_PENDING_TRIGGER",
+              "cum_filled_qty": "0"
+            },
+            "partial_tp": {
+              "lifecycle_state": null,
+              "ack_only": false,
+              "fill_confirmed": false,
+              "first_tp_done_flag": false
+            },
+            "close_rest": {
+              "lifecycle_state": null,
+              "done": false
+            },
+            "rehedge": {
+              "lifecycle_state": null,
+              "qty_amend_state": null,
+              "cycle_gen": 0
+            }
+          },
+          "flat_evidence": {
+            "long_qty": "500",
+            "short_qty": "0",
+            "long_state": null,
+            "short_state": null,
+            "position_authority_present": false,
+            "qty_known": true
+          }
+        }
+      },
+      "message_correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "exchange_message_id": "delayed-ex",
+      "connection_epoch": 0,
+      "worker_tick_id": "tick-2a1869ffd74c45da",
+      "account_environment": "mainnet",
+      "category": "linear",
+      "topic": "position.linear",
+      "physical_position_idx": 2,
+      "strategy_role": "hedge",
+      "order_id": "p5-oid-7001",
+      "order_link_id": "h:d327e44f:87dae684:g18",
+      "exec_id": "p5-oid-7001-exec",
+      "_source_file": "/tmp/pytest-of-telgenbuescher/pytest-2430/test_f_native_hedge_amend_acce0/trace/DOGEUSDT_hlm-dogeusdt-ws6b-live_e2e_execution_trace.jsonl"
+    }
+  ]
+}

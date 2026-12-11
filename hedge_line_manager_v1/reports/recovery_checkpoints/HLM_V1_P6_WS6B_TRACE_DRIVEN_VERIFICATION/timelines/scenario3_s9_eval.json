@@ -1,0 +1,32 @@
+{
+  "entry_main_state": "S3_LONG_CONFIRMED",
+  "entry_opening_writes_blocked": false,
+  "tick_actual_exchange_writes": 1,
+  "s9_eval_main_state": "S2_ENTRY_PENDING",
+  "s9_state": null,
+  "s9_blockers": [
+    {
+      "action": "MAIN_LONG_OPEN",
+      "reason": "entry_pending_no_duplicate_submit"
+    }
+  ],
+  "s9_opening_writes_blocked": false,
+  "s9_primary_reason": "entry_phase_s2_wait",
+  "allowed_after_entry": [
+    "HEDGE_OPEN_50",
+    "INITIAL_LONG_TP_SYNC",
+    "ORDER_TRIGGER_AMEND"
+  ],
+  "submitted_tp": [
+    {
+      "eligible": true,
+      "submitted": true,
+      "skipped": false,
+      "actual_exchange_writes": 1,
+      "trade_generation": 18
+    }
+  ],
+  "tp_posts": 1,
+  "conditional_orders": 1,
+  "derive_after_entry": "S3_LONG_CONFIRMED"
+}

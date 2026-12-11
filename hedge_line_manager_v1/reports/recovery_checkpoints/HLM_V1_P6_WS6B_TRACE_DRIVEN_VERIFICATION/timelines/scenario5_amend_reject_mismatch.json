@@ -1,0 +1,134 @@
+{
+  "summary": {
+    "files_read": [
+      "/tmp/pytest-of-telgenbuescher/pytest-2430/test_g_native_amend_reject_mis0/trace/DOGEUSDT_hlm-dogeusdt-ws6b-live_e2e_execution_trace.jsonl"
+    ],
+    "event_count": 2,
+    "trace_modes_seen": {
+      "FULL": 2
+    },
+    "event_type_counts": {
+      "drawing_setup_mismatch": 2
+    },
+    "connection_coverage": {
+      "readiness_transitions": 0,
+      "heartbeat_events": 0,
+      "heartbeat_timeouts": 0,
+      "idle_recv_timeouts": 0,
+      "subscribe_acks": 0,
+      "disconnects": 0
+    },
+    "messages": {
+      "received_raw": 0,
+      "dequeued": 0,
+      "processing_outcomes": {},
+      "queue_overflows": 0,
+      "queue_dropped_outcomes": 0
+    },
+    "authority_transitions": 0,
+    "execution_accounting": {
+      "apply_events": 0,
+      "dedupe_events": 0,
+      "case_c_unresolved": [],
+      "case_c_resolved": []
+    },
+    "flat_accounting_lifecycle": [],
+    "rest_recovery_phases": [],
+    "coordinator_blockers": [],
+    "exchange_action_outcomes": [],
+    "flat_reconciliation": [],
+    "timing_bottlenecks": [],
+    "trace_gaps_and_limitations": [
+      "No connection/heartbeat coverage in the filtered window.",
+      "A local timeline can show a message was never observed locally within known coverage. It cannot prove Bybit never emitted that message."
+    ]
+  },
+  "events": [
+    {
+      "ts_utc": "2026-12-11T15:44:03.163Z",
+      "mono_ms": 7194819462.124,
+      "event_id": "hlm-ev-d87c70f4308f4a598d53",
+      "parent_event_id": null,
+      "trace_id": "hlm-tr-05a5644db3e34280b08710c3352e09ae",
+      "stage": "chart",
+      "event_type": "drawing_setup_mismatch",
+      "trace_mode": "FULL",
+      "symbol": "DOGEUSDT",
+      "live_setup_id": "hlm-dogeusdt-ws6b-live",
+      "trade_generation": 18,
+      "correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+      "payload": {
+        "event": "drawing_setup_mismatch",
+        "rejection_reason": "hedge setup mismatch on drawing",
+        "drawing_id": "draw-wrong",
+        "drawing_setup_id": "hlm-other-setup-live",
+        "expected_setup_id": "hlm-dogeusdt-ws6b-live",
+        "live_setup_id": "hlm-dogeusdt-ws6b-live",
+        "trade_generation": 18,
+        "prepared_preview": false,
+        "real_routing": true,
+        "preview_vs_real": "REAL",
+        "kind": "stale_generation",
+        "message_correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+        "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046"
+      },
+      "message_correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "exchange_message_id": "delayed-ex",
+      "connection_epoch": 0,
+      "worker_tick_id": "tick-2a1869ffd74c45da",
+      "account_environment": "mainnet",
+      "category": "linear",
+      "topic": "position.linear",
+      "physical_position_idx": 2,
+      "strategy_role": "hedge",
+      "order_id": "p5-oid-7001",
+      "order_link_id": "h:d327e44f:87dae684:g18",
+      "exec_id": "p5-oid-7001-exec",
+      "_source_file": "/tmp/pytest-of-telgenbuescher/pytest-2430/test_g_native_amend_reject_mis0/trace/DOGEUSDT_hlm-dogeusdt-ws6b-live_e2e_execution_trace.jsonl"
+    },
+    {
+      "ts_utc": "2026-12-11T15:44:03.163Z",
+      "mono_ms": 7194819462.197,
+      "event_id": "hlm-ev-914847b7415741e6bd73",
+      "parent_event_id": null,
+      "trace_id": "hlm-tr-05a5644db3e34280b08710c3352e09ae",
+      "stage": "chart",
+      "event_type": "drawing_setup_mismatch",
+      "trace_mode": "FULL",
+      "symbol": "DOGEUSDT",
+      "live_setup_id": "hlm-dogeusdt-ws6b-live",
+      "trade_generation": 18,
+      "correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046",
+      "payload": {
+        "event": "drawing_setup_mismatch",
+        "rejection_reason": "hedge setup mismatch on drawing",
+        "drawing_id": "draw-wrong",
+        "drawing_setup_id": "hlm-other-setup-live",
+        "expected_setup_id": "hlm-dogeusdt-ws6b-live",
+        "live_setup_id": "hlm-dogeusdt-ws6b-live",
+        "trade_generation": 18,
+        "prepared_preview": false,
+        "real_routing": true,
+        "preview_vs_real": "REAL",
+        "kind": "stale_generation",
+        "message_correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+        "action_id": "tc-ORDER_TRIGGER_AMEND-bd7f58e66046"
+      },
+      "message_correlation_id": "hlm-mc-0-7194811091061464-e710c90bdb",
+      "exchange_message_id": "delayed-ex",
+      "connection_epoch": 0,
+      "worker_tick_id": "tick-2a1869ffd74c45da",
+      "account_environment": "mainnet",
+      "category": "linear",
+      "topic": "position.linear",
+      "physical_position_idx": 2,
+      "strategy_role": "hedge",
+      "order_id": "p5-oid-7001",
+      "order_link_id": "h:d327e44f:87dae684:g18",
+      "exec_id": "p5-oid-7001-exec",
+      "_source_file": "/tmp/pytest-of-telgenbuescher/pytest-2430/test_g_native_amend_reject_mis0/trace/DOGEUSDT_hlm-dogeusdt-ws6b-live_e2e_execution_trace.jsonl"
+    }
+  ]
+}
