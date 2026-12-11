@@ -1,4 +1,10 @@
-"""Primary position-authority interface (S2 preparation; LONG delegates to verified resolver)."""
+"""Strategy adapter onto canonical Position Authority (not a second store).
+
+Hedge-tick classification still goes through ``resolve_long_position_for_hedge_tick`` /
+``resolve_short_position_for_hedge_tick``, which update the shared
+``hlm_position_authority_v1`` generation-scoped physical-leg store.
+This module must not persist a parallel authority.
+"""
 
 from __future__ import annotations
 

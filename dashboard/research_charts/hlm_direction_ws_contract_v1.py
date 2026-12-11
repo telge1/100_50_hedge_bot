@@ -1,7 +1,7 @@
-"""Direction-neutral WebSocket contract (mirrors S2 DirectionProfile idx mapping).
+"""Direction-neutral WebSocket contract (physical idx 1/2).
 
-Reference: SHORT worktree ``hlm_direction_config_v1.DirectionProfile`` — not imported here
-to avoid cross-worktree coupling; indices must stay aligned on merge.
+Strategy identity is ``DirectionProfile`` in ``hlm_direction_config_v1``.
+This module only maps an already-validated strategy direction onto physical legs.
 """
 
 from __future__ import annotations
@@ -44,10 +44,37 @@ def physical_leg_label(position_idx: int) -> str:
 
 
 def resolve_direction_ws_contract(session: dict[str, Any]) -> DirectionWsContract:
-    """Strategy adapter for shared physical idx 1/2 reconciliation."""
-    td = str(session.get("trade_direction") or session.get("direction") or "LONG").strip().upper()
-    if td == "SHORT":
-        return SHORT_PRIMARY_WS
+    """Map validated strategy direction onto physical idx 1/2.
+
+    Explicit ``primary_side`` wins. Conflicting aliases fail closed.
+    Sessions with no direction metadata remain legacy LONG-primary.
+    """
+    from .hlm_direction_config_v1 import (
+        PRIMARY_DIRECTION_CONFLICT,
+        explicit_session_primary_side,
+    )
+    from .hlm_hedge_schema_v1 import HlmHedgeValidationError
+
+    explicit = explicit_session_primary_side(session)
+    aliases: list[str] = []
+    for key in ("trade_direction", "direction"):
+        raw = session.get(key)
+        if raw is None or str(raw).strip() == "":
+            continue
+        token = str(raw).strip().lower()
+        if token in ("long", "short"):
+            aliases.append(token)
+        else:
+            raise HlmHedgeValidationError(f"{PRIMARY_DIRECTION_CONFLICT}:{key}={raw!r}")
+    unique = list(dict.fromkeys(aliases))
+    if explicit is not None:
+        if unique and any(item != explicit for item in unique):
+            raise HlmHedgeValidationError(PRIMARY_DIRECTION_CONFLICT)
+        return SHORT_PRIMARY_WS if explicit == "short" else LONG_PRIMARY_WS
+    if unique:
+        if len(unique) > 1:
+            raise HlmHedgeValidationError(PRIMARY_DIRECTION_CONFLICT)
+        return SHORT_PRIMARY_WS if unique[0] == "short" else LONG_PRIMARY_WS
     return LONG_PRIMARY_WS
 
 

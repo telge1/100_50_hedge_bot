@@ -256,6 +256,9 @@ def is_short_primary_doc(doc: dict[str, Any] | None) -> bool:
     return primary_side_from_preview(doc) == "short"
 
 
+# REAL/deferred SHORT phases only. S4 mock hedge trigger/qty amends are not in this
+# set; they still require evaluate_trade_coordinator when enforcement is on.
+# REAL START remains blocked by SHORT_PRIMARY_NOT_IMPLEMENTED independently.
 _SHORT_PRIMARY_BLOCKED_COORDINATOR_ACTIONS = frozenset(
     {
         "DYNAMIC_BE_EXIT_SYNC",
@@ -264,9 +267,6 @@ _SHORT_PRIMARY_BLOCKED_COORDINATOR_ACTIONS = frozenset(
         "DL007_SHORT_REMAINDER",
         "TRADE_EXIT_ORDER_CLEANUP",
         "ENTRY_LIMIT_AMEND",
-        "ORDER_TRIGGER_AMEND",
-        "REHEDGE_QTY_AMEND",
-        "CLOSE_REST_QTY_AMEND",
         "OPENING_HEDGE_CANCEL",
     }
 )
