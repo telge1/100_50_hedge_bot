@@ -101,6 +101,7 @@ def _prep_short(ws, **extra):
             for row in rows
             if row.get("hedge_action") in ("hedge_open_50", "hedge_close_25")
         ]
+    q0 = Decimal(str(body.get("planned_long_qty") or "100"))
     rebuild_order_preparation(
         preview,
         body={
@@ -110,14 +111,17 @@ def _prep_short(ws, **extra):
                 "data_source": "MOCK",
                 "variant": "B",
                 "long_qty": "0",
-                "short_qty": "100",
-                "planned_q0": "100",
+                "short_qty": format(q0, "f"),
+                "planned_q0": format(q0, "f"),
                 "open_orders": [],
                 "last_price": "0.08",
                 "mark_price": "0.08",
             },
         },
     )
+    from research_charts.hlm_live_store_v1 import resolve_live_preview_dir, save_preview
+
+    save_preview(preview, root=resolve_live_preview_dir())
     return out
 
 
@@ -247,6 +251,7 @@ def test_mock_short_entry_and_initial_long_hedge(s3_env):
     assert book_row.get("side") == "Sell" and int((book_row.get("body") or {}).get("positionIdx") or 0) == 2
     fr = sess.fill_order(oid, price="0.10")
     assert sess.book.short_qty == Decimal("100")
+    assert Decimal(fr["accounting"]["short_qty"]) == Decimal("100")
     from research_charts.hlm_hedge_targets_v1 import initial_hedge_qty
     from research_charts.hlm_live_conditional_prepare_v1 import prepare_buy_stop_market_conditional
 

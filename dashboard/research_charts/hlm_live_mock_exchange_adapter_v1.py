@@ -12,6 +12,7 @@ from .hlm_order_ownership_v1 import setup_order_link_id
 
 ACTION_WS_TAG: dict[str, str] = {
     "main_long_open": "main-long-open",
+    "main_short_open": "main-short-open",
     "hedge_open_50": "hedge-open-50",
     "hedge_close_25": "hedge-close-25",
     "hedge_close_rest": "hedge-close-rest",

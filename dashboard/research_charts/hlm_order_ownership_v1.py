@@ -23,6 +23,7 @@ def tag_digest(tag: str, *, generation: int = 1) -> str:
 
 _KNOWN_EXCHANGE_TAGS: tuple[str, ...] = (
     "main-long-open",
+    "main-short-open",
     "hedge-open-50",
     "hedge-close-25",
     "hedge-close-rest",

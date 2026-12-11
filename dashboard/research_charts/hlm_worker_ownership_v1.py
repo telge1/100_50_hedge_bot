@@ -20,11 +20,13 @@ from .hlm_setup_actions_v1 import (
     HEDGE_OPEN_50,
     MAIN_LONG_CLOSE,
     MAIN_LONG_OPEN,
+    MAIN_SHORT_OPEN,
     RE_HEDGE_50,
 )
 
 _TAG_ACTION: dict[str, str] = {
     "main-long-open": MAIN_LONG_OPEN,
+    "main-short-open": MAIN_SHORT_OPEN,
     "live-entry": MAIN_LONG_OPEN,
     "hedge-open-50": HEDGE_OPEN_50,
     "hedge-close-25": HEDGE_CLOSE_25,
