@@ -9,7 +9,8 @@
 | Functional P6-WS-5B HEAD | `dd8ecc97` (`hlm-p6/latency-development-10c46061`) |
 | Observability HEAD | `bbebbd4d` (`feature/hlm-p6-ws-observability-v1`) |
 | Common ancestor | `aaf5786a` |
-| Integration branch | `feature/hlm-p6-ws6-integration-v1` |
+| Integration HEAD | `f1902cc5` (`feature/hlm-p6-ws6-integration-v1`, merge of `dd8ecc97` + `bbebbd4d`) |
+| Integration tag | `recovery-hlm-p6-ws6-obs-integration-20261211T1510Z` → `f1902cc5` |
 | Integration worktree | `/home/telgenbuescher/git_worktrees/hlm-p6-ws6-integration-dev` |
 | Pre-integration tag | `recovery-pre-hlm-p6-ws6-obs-integration-20261211T1504Z` → `dd8ecc97` |
 | Protected production | `05cb76dc` |
@@ -39,4 +40,6 @@ Restart hydrate (`_load_fills` → `PersistedExecDedupe.mark`) and in-memory led
 
 ## Rollback
 
-Checkout `recovery-pre-hlm-p6-ws6-obs-integration-20261211T1504Z` (`dd8ecc97`). Do not move production `05cb76dc` or personally verified `0bc51292`.
+- Integration result: `recovery-hlm-p6-ws6-obs-integration-20261211T1510Z` (`f1902cc5`).
+- Pre-integration 5B: `recovery-pre-hlm-p6-ws6-obs-integration-20261211T1504Z` (`dd8ecc97`).
+- Do not move production `05cb76dc` or personally verified `0bc51292`.
