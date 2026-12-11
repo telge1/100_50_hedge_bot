@@ -32,7 +32,7 @@ WS_TESTNET = "wss://stream-testnet.bybit.com/v5/private"
 def hlm_ws_topics() -> tuple[str, ...]:
     """Target three-topic architecture; fast execution opt-in for legacy verification."""
     core = ("position.linear", "order.linear", "execution.linear")
-    if os.environ.get("HLM_WS_FAST_EXECUTION_ENABLED", "1").strip() == "1":
+    if os.environ.get("HLM_WS_FAST_EXECUTION_ENABLED", "0").strip() == "1":
         return ("execution.fast.linear",) + core
     return core
 
