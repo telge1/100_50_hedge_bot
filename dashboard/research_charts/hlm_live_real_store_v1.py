@@ -58,7 +58,12 @@ def _read_session_file(path: Path) -> dict[str, Any] | None:
 
 def load_real_session(symbol: str, live_setup_id: str, *, root: Path | None = None) -> dict[str, Any] | None:
     path = session_path(symbol, live_setup_id, root=root)
-    return _read_session_file(path)
+    doc = _read_session_file(path)
+    if doc:
+        from .hlm_direction_config_v1 import enrich_session_direction_metadata
+
+        enrich_session_direction_metadata(doc)
+    return doc
 
 
 def _prepare_revision(doc: dict[str, Any], previous: dict[str, Any] | None) -> None:

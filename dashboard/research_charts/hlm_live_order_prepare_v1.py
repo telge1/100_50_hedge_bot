@@ -52,6 +52,13 @@ def exchange_snapshot_for_preview(preview: dict[str, Any], body: dict[str, Any] 
         hedge_close_25_fill_confirmed=c25 is True or str(c25).lower() == "true" or c25 == 1,
     )
     snap.adopt_existing_long = adopt_ok
+    from .hlm_direction_config_v1 import primary_side_from_preview
+
+    if primary_side_from_preview(preview) == "short":
+        if long_q is None:
+            snap.long_qty = Decimal("0")
+        if variant.upper() == "B" and short_q is None:
+            snap.short_qty = q0
     return snap
 
 

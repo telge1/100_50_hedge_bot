@@ -54,6 +54,10 @@ def validate_preview_doc(preview: dict[str, Any] | None, *, symbol: str | None =
 
     if not preview:
         return {"valid": False, "reasons": ["no_preview"], "ready_for_start": False}
+    from .hlm_direction_config_v1 import apply_direction_metadata_to_preview, primary_side_from_preview
+
+    if not preview.get("primary_side"):
+        apply_direction_metadata_to_preview(preview, primary_side_from_preview(preview))
     entry_valid, entry_reasons = validate_entry_config(preview)
     hedge_valid, hedge_reasons = validate_hedge_config(preview)
     reasons = list(entry_reasons)
@@ -100,6 +104,10 @@ def validate_preview_doc(preview: dict[str, Any] | None, *, symbol: str | None =
         and real_execution_armed()
     )
     ready_for_start = entry_ready and (hedge_valid or is_entry_only_preview(preview))
+    from .hlm_direction_config_v1 import SHORT_PRIMARY_NOT_IMPLEMENTED, primary_side_from_preview
+
+    if SHORT_PRIMARY_NOT_IMPLEMENTED in exchange_blockers or primary_side_from_preview(preview) == "short":
+        ready_for_start = False
     labels = validation_labels()
     display_reasons = [labels.get(r, r) for r in entry_reasons + ([] if is_entry_only_preview(preview) else hedge_reasons)]
     from .hlm_live_blocker_display_v1 import exchange_blocker_detail_lines
@@ -185,6 +193,23 @@ def live_prepare(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     force_full = live_prepare_requires_full_transfer(session, existing, body, symbol=sym)
     from .hlm_live_real_sync_isolation_v1 import active_real_sync_locked, preparation_chart_rebind_forbidden
 
+    def _apply_direction_prepare(preview: dict[str, Any]) -> None:
+        from .hlm_direction_config_v1 import (
+            apply_direction_metadata_to_preview,
+            direction_change_forbidden,
+            parse_requested_primary_side,
+        )
+        from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
+
+        exec_doc = load_real_session(sym, sid, root=resolve_real_exec_dir()) or {}
+        imm = direction_change_forbidden(preview, body, session_doc=exec_doc)
+        if imm:
+            raise HlmHedgeValidationError(imm)
+        side, errs = parse_requested_primary_side(body, existing=preview)
+        if errs:
+            raise HlmHedgeValidationError(errs[0])
+        apply_direction_metadata_to_preview(preview, side)
+
     if existing and preparation_chart_rebind_forbidden(existing, symbol=sym):
         if force_full or body.get("force_refresh"):
             out = _live_prepare_out(session, existing, idempotent=True)
@@ -194,6 +219,7 @@ def live_prepare(session: Any, body: dict[str, Any]) -> dict[str, Any]:
         preview = existing
         from .hlm_live_preview_sync_v1 import apply_prepare_strategy_to_preview
 
+        _apply_direction_prepare(preview)
         strategy_changed = apply_prepare_strategy_to_preview(preview, body, session=session)
         if strategy_changed:
             _finalize_preview_from_session(session, preview, body, mode="light")
@@ -208,6 +234,7 @@ def live_prepare(session: Any, body: dict[str, Any]) -> dict[str, Any]:
         )
 
         preview = existing
+        _apply_direction_prepare(preview)
         strategy_changed = apply_prepare_strategy_to_preview(preview, body, session=session)
         lines_changed = rebind_preview_action_lines_from_chart(session, preview, symbol=sym)
         if strategy_changed or lines_changed:
@@ -608,6 +635,18 @@ def _live_start_impl(body: dict[str, Any]) -> dict[str, Any]:
     validation = validate_preview_doc(preview)
     if st:
         st.mark("preview_validation")
+    from .hlm_direction_config_v1 import SHORT_PRIMARY_NOT_IMPLEMENTED, primary_side_from_preview
+
+    if preview and (
+        primary_side_from_preview(preview) == "short" or SHORT_PRIMARY_NOT_IMPLEMENTED in list(validation.get("exchange_blockers") or [])
+    ):
+        return start_real_blocked_payload(
+            symbol=sym, setup_id=sid, preview_valid=bool(validation.get("structural_valid")), plan=None
+        ) | {
+            "reason": SHORT_PRIMARY_NOT_IMPLEMENTED,
+            "validation": validation,
+            "actual_exchange_writes": 0,
+        }
     if preview and (preview.get("sync_state") or {}).get("status") != "SYNCED":
         validation = {**validation, "ready_for_start": False}
     plan = None

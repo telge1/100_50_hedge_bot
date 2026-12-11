@@ -47,6 +47,7 @@ def resolve_action_qty(
     hedge_action: str,
     trigger_direction: str,
     snap: LiveExchangeSnapshot,
+    primary_side: str | None = None,
 ) -> QtyResolution:
     step = qty_step(snap.symbol)
     q0 = snap.planned_q0
@@ -54,6 +55,7 @@ def resolve_action_qty(
     short = snap.effective_short_qty
     long = snap.long_qty
 
+    side = str(primary_side or "long").strip().lower()
     if hedge_action == "main_long_open":
         if snap.variant == "B" and long > 0:
             if snap.adopt_existing_long:
@@ -62,12 +64,17 @@ def resolve_action_qty(
             return QtyResolution(False, Decimal("0"), "entry_blocked_existing_long", error="existing_long_position")
         return QtyResolution(True, round_qty(q0, step=step), "planned_q0")
 
+    if hedge_action == "main_short_open":
+        if side != "short":
+            return QtyResolution(False, Decimal("0"), "main_short_open", error="not_short_primary")
+        if snap.variant == "B" and short > 0:
+            return QtyResolution(False, Decimal("0"), "entry_blocked_existing_short", error="adopt_short_not_verified")
+        return QtyResolution(True, round_qty(q0, step=step), "planned_q0")
+
     if q0 <= 0:
         return QtyResolution(False, Decimal("0"), "missing_q0", error="planned_q0_required")
 
     if hedge_action == "hedge_open_50":
-        if long <= 0:
-            return QtyResolution(False, Decimal("0"), "hedge_open", error="no_confirmed_long")
         from .hlm_hedge_lifecycle_v1 import net_initial_hedge_open_qty
 
         plan = net_initial_hedge_open_qty(
@@ -76,6 +83,7 @@ def resolve_action_qty(
             snap=snap,
             order_map={},
             step=step,
+            primary_side=side,
         )
         if not plan.get("ok"):
             return QtyResolution(
@@ -86,62 +94,67 @@ def resolve_action_qty(
                 blockers=list(plan.get("blockers") or []),
             )
         need = plan["qty"]
-        cap = initial_hedge_qty(long, step=step)
+        primary_qty = short if side == "short" else long
+        cap = initial_hedge_qty(primary_qty, step=step)
         if need > cap:
             return QtyResolution(False, need, "hedge_open", error="exceeds_max_hedge", blockers=["MAX_HEDGE_50"])
-        rule = str(plan.get("rule") or "0.5*confirmed_long-net")
+        rule = str(plan.get("rule") or "0.5*confirmed_primary-net")
         return QtyResolution(True, need, rule)
 
+    hedge_leg = long if side == "short" else short
+    primary_confirmed = short if side == "short" else long
+
     if hedge_action == "re_hedge_50":
-        if long <= 0:
-            return QtyResolution(False, Decimal("0"), "re_hedge", error="no_long")
-        need = re_hedge_target_qty(q0, short, step=step)
+        if side == "short":
+            if short <= 0:
+                return QtyResolution(False, Decimal("0"), "re_hedge", error="no_confirmed_short_primary")
+        else:
+            if long <= 0:
+                return QtyResolution(False, Decimal("0"), "re_hedge", error="no_long")
+        need = re_hedge_target_qty(q0, hedge_leg, step=step)
         if need <= 0:
             return QtyResolution(
                 False,
                 Decimal("0"),
                 "re_hedge",
-                error="short_at_or_above_target_50",
+                error="hedge_at_or_above_target_50",
                 blockers=["NO_ADDITIONAL_NORMAL_HEDGE"],
             )
-        return QtyResolution(True, need, "max(0,0.5*q0-short)")
+        rule = "max(0,0.5*q0-long)" if side == "short" else "max(0,0.5*q0-short)"
+        return QtyResolution(True, need, rule)
 
     if hedge_action == "hedge_close_25":
         need = partial_close_25_qty(q0, step=step)
         half = initial_hedge_qty(q0, step=step)
         reuse_after_fill = bool(snap.hedge_close_25_fill_confirmed)
+        reuse_dir = DIRECTION_UP if side == "short" else DIRECTION_DOWN
         if reuse_after_fill:
-            if short <= 0:
-                return QtyResolution(False, Decimal("0"), "close_25", error="no_remaining_short")
-            if trigger_direction != DIRECTION_DOWN:
+            if hedge_leg <= 0:
+                return QtyResolution(False, Decimal("0"), "close_25", error="no_remaining_hedge_leg")
+            if trigger_direction != reuse_dir:
                 return QtyResolution(
                     False,
                     Decimal("0"),
                     "close_25",
-                    error="partial_tp_reuse_requires_down_trigger",
+                    error="partial_tp_reuse_requires_mirrored_trigger",
                 )
-            capped = need if need > 0 else short
-            qty = round_qty(min(capped, short), step=step)
+            capped = need if need > 0 else hedge_leg
+            qty = round_qty(min(capped, hedge_leg), step=step)
             if qty <= 0:
                 return QtyResolution(False, Decimal("0"), "close_25", error="below_qty_step")
-            if qty > short:
-                return QtyResolution(False, qty, "close_25", error="insufficient_short")
-            return QtyResolution(
-                True,
-                qty,
-                "min(0.25*q0,remaining_short)",
-                blockers=["F0F"],
-            )
-        if short < half:
+            if qty > hedge_leg:
+                return QtyResolution(False, qty, "close_25", error="insufficient_hedge_leg")
+            return QtyResolution(True, qty, "min(0.25*q0,remaining_hedge)", blockers=["F0F"])
+        if primary_confirmed <= 0:
+            return QtyResolution(False, need, "close_25", error="no_confirmed_primary")
+        if hedge_leg < half:
             return QtyResolution(False, need, "close_25", error="close_25_requires_full_50_hedge")
-        if short < need:
-            return QtyResolution(False, need, "close_25", error="insufficient_short")
-        return QtyResolution(
-            True,
-            need,
-            "0.25*q0",
-            blockers=["F0F"] if trigger_direction in (DIRECTION_DOWN, DIRECTION_UP) else None,
-        )
+        if hedge_leg < need:
+            return QtyResolution(False, need, "close_25", error="insufficient_hedge_leg")
+        first_dir = DIRECTION_UP if side == "short" else DIRECTION_DOWN
+        if trigger_direction != first_dir:
+            return QtyResolution(False, need, "close_25", error="partial_tp_requires_strategy_trigger")
+        return QtyResolution(True, need, "0.25*q0", blockers=["F0F"])
 
     if hedge_action == "hedge_close_rest":
         if not v1_user_policy_enabled():
@@ -153,15 +166,16 @@ def resolve_action_qty(
                 blockers=["KI-003"],
             )
         half = initial_hedge_qty(q0, step=step)
-        if short <= 0:
-            return QtyResolution(False, Decimal("0"), "close_rest", error="no_short")
-        if short >= half:
+        if hedge_leg <= 0:
+            return QtyResolution(False, Decimal("0"), "close_rest", error="no_hedge_leg")
+        if hedge_leg >= half:
             return QtyResolution(False, Decimal("0"), "close_rest", error="first_close_25_required")
         if not snap.hedge_close_25_fill_confirmed:
             return QtyResolution(False, Decimal("0"), "close_rest", error="first_close_25_required")
-        if trigger_direction != DIRECTION_UP:
-            return QtyResolution(False, Decimal("0"), "close_rest", error="close_rest_requires_up_trigger")
-        return QtyResolution(True, round_qty(short, step=step), "remaining_short", blockers=["F0F"])
+        rest_dir = DIRECTION_DOWN if side == "short" else DIRECTION_UP
+        if trigger_direction != rest_dir:
+            return QtyResolution(False, Decimal("0"), "close_rest", error="close_rest_requires_mirrored_trigger")
+        return QtyResolution(True, round_qty(hedge_leg, step=step), "remaining_hedge_leg", blockers=["F0F"])
 
     if hedge_action == "combined_tp":
         if long <= 0:

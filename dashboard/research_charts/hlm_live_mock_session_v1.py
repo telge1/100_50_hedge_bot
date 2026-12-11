@@ -93,7 +93,8 @@ class LiveMockSession:
         return body
 
     def start_mock(self, *, body: dict[str, Any] | None = None) -> dict[str, Any]:
-        from .hlm_live_conditional_prepare_v1 import prepare_main_long_open
+        from .hlm_direction_config_v1 import primary_side_from_preview
+        from .hlm_live_conditional_prepare_v1 import prepare_main_long_open, prepare_main_short_open
 
         with serialized_setup(self.symbol, self.live_setup_id):
             body = self._mock_rebuild_body(**(body or {}))
@@ -101,19 +102,50 @@ class LiveMockSession:
             placed: list[dict[str, Any]] = []
             strat = self.preview.get("strategy") or {}
             q0 = Decimal(str(strat.get("planned_long_qty") or "0"))
-            if self.book.long_qty <= 0 and q0 > 0:
-                lim = strat.get("limit_price")
-                prep = prepare_main_long_open(
-                    symbol=self.symbol,
-                    live_setup_id=self.live_setup_id,
-                    live_line_ref="mock-entry",
-                    revision=int(self.preview.get("revision") or 0),
-                    entry_type=str(strat.get("entry_type") or "Market"),
-                    qty=q0,
-                    limit_price=Decimal(str(lim)) if lim is not None else None,
+            short_primary = primary_side_from_preview(self.preview) == "short"
+            if short_primary:
+                from .hlm_direction_config_v1 import (
+                    bias_label_for_primary_side,
+                    explicit_preview_primary_side,
                 )
+                from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir, save_real_session
+
+                if explicit_preview_primary_side(self.preview) == "short":
+                    sess = load_real_session(self.symbol, self.live_setup_id, root=resolve_real_exec_dir()) or {
+                        "symbol": self.symbol,
+                        "live_setup_id": self.live_setup_id,
+                    }
+                    if str(sess.get("primary_side") or "").strip().lower() != "long":
+                        sess["primary_side"] = "short"
+                        sess["bias"] = bias_label_for_primary_side("short")
+                        save_real_session(sess, root=resolve_real_exec_dir())
+            primary_open = self.book.short_qty <= 0 if short_primary else self.book.long_qty <= 0
+            if primary_open and q0 > 0:
+                lim = strat.get("limit_price")
+                if short_primary:
+                    prep = prepare_main_short_open(
+                        symbol=self.symbol,
+                        live_setup_id=self.live_setup_id,
+                        live_line_ref="mock-entry",
+                        revision=int(self.preview.get("revision") or 0),
+                        entry_type=str(strat.get("entry_type") or "Market"),
+                        qty=q0,
+                        limit_price=Decimal(str(lim)) if lim is not None else None,
+                    )
+                    hedge_action = "main_short_open"
+                else:
+                    prep = prepare_main_long_open(
+                        symbol=self.symbol,
+                        live_setup_id=self.live_setup_id,
+                        live_line_ref="mock-entry",
+                        revision=int(self.preview.get("revision") or 0),
+                        entry_type=str(strat.get("entry_type") or "Market"),
+                        qty=q0,
+                        limit_price=Decimal(str(lim)) if lim is not None else None,
+                    )
+                    hedge_action = "main_long_open"
                 if prep.get("ok"):
-                    row = self.book.place_prepared(prep, hedge_action="main_long_open")
+                    row = self.book.place_prepared(prep, hedge_action=hedge_action)
                     if row.get("ok"):
                         placed.append(row)
                         if row.get("order_id"):
@@ -576,6 +608,82 @@ class LiveMockSession:
             "fills_seen": self._fills_seen,
         }
         save_session(doc, root=self.root)
+
+    def fill_long_hedge_partial_tp_trading_stop(
+        self,
+        *,
+        price: str,
+        qty: str | Decimal | None = None,
+        leg: str = "long_partial_tp",
+    ) -> dict[str, Any]:
+        """Simulate native partial LONG hedge TP fill (SHORT-primary hedge_close_25)."""
+        from .hlm_live_execution_store_v1 import new_exec_id, new_order_id
+
+        with serialized_setup(self.symbol, self.live_setup_id):
+            row = self.book.active_trading_stop(leg)
+            if not row:
+                return {"ok": False, "error": "no_active_trading_stop", "leg": leg, "actual_exchange_writes": 0}
+            body = dict(row.get("body") or {})
+            px = Decimal(str(price))
+            q = Decimal(str(qty)) if qty is not None else Decimal(str(body.get("tpSize") or "0"))
+            if q <= 0:
+                return {"ok": False, "error": "qty_zero", "actual_exchange_writes": 0}
+            if q > self.book.long_qty:
+                return {"ok": False, "error": "over_close_long", "actual_exchange_writes": 0}
+            self.book._reduce_long(q, px)
+            self.book.hedge_close_25_fill_confirmed = True
+            row["status"] = "Filled"
+            link = str(row.get("order_link_id") or "")
+            oid = str(row.get("leg_id") or new_order_id())
+            eid = new_exec_id()
+            q_s = format(q, "f")
+            px_s = format(px, "f")
+            fast = {
+                "topic": "execution.fast.linear",
+                "data": [
+                    {
+                        "symbol": self.symbol,
+                        "execId": eid,
+                        "orderId": oid,
+                        "orderLinkId": link,
+                        "side": "Sell",
+                        "execQty": q_s,
+                        "execPrice": px_s,
+                        "execType": "Trade",
+                        "execTime": "1700000002000",
+                    }
+                ],
+            }
+            full = {
+                "topic": "execution.linear",
+                "data": [
+                    {
+                        "symbol": self.symbol,
+                        "execId": eid,
+                        "orderId": oid,
+                        "orderLinkId": link,
+                        "side": "Sell",
+                        "execQty": q_s,
+                        "execPrice": px_s,
+                        "execType": "Trade",
+                        "execTime": "1700000002000",
+                        "positionIdx": 1,
+                    }
+                ],
+            }
+            self.engine.ingest_ws_message(fast)
+            results = self.engine.ingest_ws_message(full)
+            self._sync_positions_to_engine()
+            st = self.engine.ensure_setup(self.symbol, self.base_setup_id)
+            acct = st.accounting
+            self._persist()
+            return {
+                "ok": True,
+                "worker_results": results,
+                "accounting": acct.to_dict() if acct else None,
+                "book": self.book.snapshot(),
+                "actual_exchange_writes": 0,
+            }
 
     def fill_long_tp_trading_stop(self, *, price: str) -> dict[str, Any]:
         from .hlm_live_mock_initial_tp_v1 import reduce_long_to_zero, ws_long_tp_fill_payload

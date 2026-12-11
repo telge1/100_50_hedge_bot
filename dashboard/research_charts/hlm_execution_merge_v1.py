@@ -171,7 +171,7 @@ class ExecutionMergeBook:
         return self._ingest_one(ev)
 
 
-def position_idx_for_fill_action(action: str) -> int | None:
+def position_idx_for_fill_action(action: str, *, primary_side: str = "long") -> int | None:
     """Bybit WS often omits positionIdx on execution payloads; infer from HLM fill action."""
     from .hlm_setup_actions_v1 import (
         HEDGE_CLOSE_25,
@@ -180,20 +180,29 @@ def position_idx_for_fill_action(action: str) -> int | None:
         HEDGE_OPEN_50,
         MAIN_LONG_CLOSE,
         MAIN_LONG_OPEN,
+        MAIN_SHORT_OPEN,
         RE_HEDGE_50,
     )
 
+    side = str(primary_side or "long").strip().lower()
     if action in (MAIN_LONG_OPEN, MAIN_LONG_CLOSE):
         return 1
-    if action in (HEDGE_OPEN_50, RE_HEDGE_50, HEDGE_CLOSE_25, HEDGE_CLOSE_REST, HEDGE_FINAL_CLOSE):
+    if action in (MAIN_SHORT_OPEN,):
         return 2
+    if action in (HEDGE_OPEN_50, RE_HEDGE_50, HEDGE_CLOSE_25, HEDGE_CLOSE_REST, HEDGE_FINAL_CLOSE):
+        return 1 if side == "short" else 2
     return None
 
 
-def resolve_merged_position_idx(merged: MergedExecution, action: str) -> int | None:
+def resolve_merged_position_idx(
+    merged: MergedExecution,
+    action: str,
+    *,
+    primary_side: str = "long",
+) -> int | None:
     if merged.position_idx is not None:
         return int(merged.position_idx)
-    return position_idx_for_fill_action(action)
+    return position_idx_for_fill_action(action, primary_side=primary_side)
 
 
 def raw_to_setup_fill(
@@ -202,10 +211,11 @@ def raw_to_setup_fill(
     hedge_setup_id: str,
     action: str,
     data_source: str,
+    primary_side: str = "long",
 ) -> HlmSetupFill | None:
     if merged.qty is None or merged.price is None:
         return None
-    idx = resolve_merged_position_idx(merged, action)
+    idx = resolve_merged_position_idx(merged, action, primary_side=primary_side)
     if idx is None:
         return None
     return HlmSetupFill(
@@ -234,12 +244,19 @@ def apply_merged_to_ledger(
     action: str,
     seen: set[str],
     prefer_full: bool = True,
+    primary_side: str = "long",
 ) -> MergeStatus:
     if merged.accounting_applied:
         return "duplicate"
     if prefer_full and merged.fast_seen and not merged.full_seen:
         return "pending_full"
-    fill = raw_to_setup_fill(merged, hedge_setup_id=state.hedge_setup_id, action=action, data_source="EXECUTION_WS")
+    fill = raw_to_setup_fill(
+        merged,
+        hedge_setup_id=state.hedge_setup_id,
+        action=action,
+        data_source="EXECUTION_WS",
+        primary_side=primary_side,
+    )
     if fill is None:
         return "ignored"
     if not apply_fill(state, fill, seen=seen):

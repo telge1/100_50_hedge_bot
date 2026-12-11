@@ -12,7 +12,12 @@ from .hlm_instrument_precision_v1 import get_instrument_meta, round_trade_price
 from .hlm_live_gate_v1 import assert_live_execution_locked
 from .hlm_live_order_link_v1 import hedge_line_order_link_id, preparation_idempotency_key
 from .hlm_live_qty_state_v1 import QtyResolution, resolve_action_qty
-from .hlm_central_order_engine_v1 import build_short_stop_market_conditional, central_engine_metadata
+from .hlm_central_order_engine_v1 import (
+    build_long_stop_market_conditional,
+    build_short_stop_market_conditional,
+    central_engine_metadata,
+)
+from .hlm_direction_config_v1 import primary_side_from_preview
 from .hlm_live_exchange_snapshot_v1 import LiveExchangeSnapshot
 from .hlm_live_p6_real_gate_v1 import real_execution_armed
 from .hlm_live_price_snapshot_v1 import (
@@ -89,6 +94,128 @@ def prepare_main_long_open(
         "body": body,
         "exchange_verification": "EXCHANGE_VERIFICATION_PENDING",
         "canonical_om_ref": "order_controller / exchange_adapter (orders_hlm_dev)",
+    }
+
+
+def prepare_main_short_open(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    live_line_ref: str,
+    revision: int,
+    entry_type: str,
+    qty: Decimal,
+    limit_price: Decimal | None,
+    order_link_generation: int = 1,
+) -> dict[str, Any]:
+    assert_live_execution_locked()
+    sym = symbol.upper()
+    meta = get_instrument_meta(sym, allow_fetch=False)
+    if not meta:
+        return {"ok": False, "prepare_only": True, "error": "missing_instrument_meta", "action": "main_short_open"}
+    et = str(entry_type or "Market").strip()
+    body: dict[str, Any] = {
+        "category": "linear",
+        "symbol": sym,
+        "side": "Sell",
+        "positionIdx": 2,
+        "orderType": et,
+        "qty": format(qty, "f"),
+        "reduceOnly": False,
+        "closeOnTrigger": False,
+    }
+    if et == "Limit":
+        if limit_price is None:
+            return {"ok": False, "prepare_only": True, "error": "limit_price_required", "action": "main_short_open"}
+        px, err = _validate_trigger(sym, limit_price)
+        if err:
+            return {"ok": False, "prepare_only": True, "error": err, "action": "main_short_open"}
+        body["price"] = px
+        body["timeInForce"] = "GTC"
+    gen = max(1, int(order_link_generation or 1))
+    link = hedge_line_order_link_id(
+        live_setup_id, live_line_ref, generation=gen, hedge_action="main_short_open"
+    )
+    return {
+        "ok": True,
+        "prepare_only": True,
+        "action": "main_short_open",
+        "endpoint": "POST /v5/order/create",
+        "order_link_id": link,
+        "idempotency_key": preparation_idempotency_key(
+            live_setup_id=live_setup_id, live_line_ref=live_line_ref, revision=revision
+        ),
+        "body": body,
+        "exchange_verification": "EXCHANGE_VERIFICATION_PENDING",
+        "canonical_om_ref": "order_controller / exchange_adapter (orders_hlm_dev)",
+    }
+
+
+def prepare_buy_stop_market_conditional(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    live_line_ref: str,
+    revision: int,
+    hedge_action: str,
+    trigger_price: Decimal,
+    trigger_direction: str,
+    qty: Decimal,
+    order_link_generation: int | None = None,
+    session_doc: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    assert_live_execution_locked()
+    sym = symbol.upper()
+    px, err = _validate_trigger(sym, trigger_price)
+    if err:
+        return {
+            "ok": False,
+            "prepare_only": True,
+            "error": err,
+            "action": hedge_action,
+            "kind": "conditional_buy_stop_market",
+        }
+    if qty <= 0:
+        return {"ok": False, "prepare_only": True, "error": "qty_zero", "action": hedge_action}
+    if session_doc is not None and hedge_action in ("hedge_open_50", "re_hedge_50"):
+        from .hlm_logical_order_link_v1 import build_hedge_action_order_link_id
+
+        link = build_hedge_action_order_link_id(
+            live_setup_id=live_setup_id,
+            live_line_ref=live_line_ref,
+            hedge_action=hedge_action,
+            session_doc=session_doc,
+        )
+    else:
+        gen = max(1, int(order_link_generation or 1))
+        link = hedge_line_order_link_id(
+            live_setup_id, live_line_ref, generation=gen, hedge_action=hedge_action
+        )
+    trig_dir = _bybit_trigger_direction(trigger_direction)
+    body = build_long_stop_market_conditional(
+        symbol=sym,
+        qty=qty,
+        trigger_price=Decimal(px),
+        trigger_direction=trig_dir,
+        trigger_by="LastPrice",
+        order_link_id=link,
+        position_idx=1,
+    )
+    meta = central_engine_metadata()
+    return {
+        "ok": True,
+        "prepare_only": True,
+        "action": hedge_action,
+        "kind": "conditional_buy_stop_market",
+        "endpoint": "POST /v5/order/create",
+        "order_link_id": link,
+        "idempotency_key": preparation_idempotency_key(
+            live_setup_id=live_setup_id, live_line_ref=live_line_ref, revision=revision
+        ),
+        "body": body,
+        "exchange_verification": "EXCHANGE_VERIFICATION_PENDING",
+        "canonical_om_ref": meta["canonical_op"],
+        "central_order_engine": meta,
     }
 
 
@@ -228,6 +355,124 @@ def prepare_partial_short_close(
     }
 
 
+def prepare_partial_long_close(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    live_line_ref: str,
+    revision: int,
+    hedge_action: str,
+    trigger_direction: str,
+    trigger_price: Decimal,
+    qty: Decimal,
+) -> dict[str, Any]:
+    """Partial LONG hedge TP (up) or SL (down) via trading-stop — SHORT-primary mirror."""
+    assert_exit_exchange_writes_forbidden()
+    assert_live_execution_locked()
+    sym = symbol.upper()
+    px, err = _validate_trigger(sym, trigger_price)
+    if err:
+        return {"ok": False, "prepare_only": True, "error": err, "action": hedge_action}
+    if qty <= 0:
+        return {"ok": False, "prepare_only": True, "error": "qty_zero", "action": hedge_action}
+    if trigger_direction == DIRECTION_UP:
+        leg = "long_partial_tp"
+        body = {
+            "category": "linear",
+            "symbol": sym,
+            "positionIdx": 1,
+            "tpslMode": "Partial",
+            "takeProfit": px,
+            "tpSize": format(qty, "f"),
+            "tpOrderType": "Market",
+            "tpTriggerBy": "LastPrice",
+        }
+        endpoint = "POST /v5/position/trading-stop"
+    elif trigger_direction == DIRECTION_DOWN:
+        leg = "long_partial_sl"
+        body = {
+            "category": "linear",
+            "symbol": sym,
+            "positionIdx": 1,
+            "tpslMode": "Partial",
+            "stopLoss": px,
+            "slSize": format(qty, "f"),
+            "slOrderType": "Market",
+            "slTriggerBy": "LastPrice",
+        }
+        endpoint = "POST /v5/position/trading-stop"
+    else:
+        return {"ok": False, "prepare_only": True, "error": "invalid_trigger_direction", "action": hedge_action}
+    link = hedge_line_order_link_id(live_setup_id, live_line_ref, hedge_action=hedge_action)
+    return {
+        "ok": True,
+        "prepare_only": True,
+        "action": hedge_action,
+        "leg": leg,
+        "endpoint": endpoint,
+        "order_link_id": link,
+        "idempotency_key": preparation_idempotency_key(
+            live_setup_id=live_setup_id, live_line_ref=live_line_ref, revision=revision
+        ),
+        "body": body,
+        "exchange_verification": "EXCHANGE_VERIFICATION_PENDING",
+        "canonical_om_ref": "BybitOrderManager.set_tp_long / set_sl_long (Partial)",
+        "safety_blockers": ["F0F", "MASTER_PLAN_PARTIAL_TP_SL"],
+    }
+
+
+def prepare_long_hedge_sell_stop_close(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    live_line_ref: str,
+    revision: int,
+    hedge_action: str,
+    trigger_direction: str,
+    trigger_price: Decimal,
+    qty: Decimal,
+) -> dict[str, Any]:
+    """Close remaining LONG hedge (SHORT-primary close rest) — sell stop idx 1."""
+    assert_live_execution_locked()
+    sym = symbol.upper()
+    px, err = _validate_trigger(sym, trigger_price)
+    if err:
+        return {"ok": False, "prepare_only": True, "error": err, "action": hedge_action}
+    if qty <= 0:
+        return {"ok": False, "prepare_only": True, "error": "qty_zero", "action": hedge_action}
+    trig_dir = _bybit_trigger_direction(trigger_direction)
+    link = hedge_line_order_link_id(live_setup_id, live_line_ref, hedge_action=hedge_action)
+    body = build_short_stop_market_conditional(
+        symbol=sym,
+        qty=qty,
+        trigger_price=Decimal(px),
+        trigger_direction=trig_dir,
+        trigger_by="LastPrice",
+        order_link_id=link,
+        position_idx=1,
+    )
+    body["side"] = "Sell"
+    body["reduceOnly"] = True
+    body["qty"] = format(qty, "f")
+    body["triggerPrice"] = px
+    meta = central_engine_metadata()
+    return {
+        "ok": True,
+        "prepare_only": True,
+        "action": hedge_action,
+        "kind": "conditional_sell_stop_market_close_long_hedge",
+        "endpoint": "POST /v5/order/create",
+        "order_link_id": link,
+        "idempotency_key": preparation_idempotency_key(
+            live_setup_id=live_setup_id, live_line_ref=live_line_ref, revision=revision
+        ),
+        "body": body,
+        "exchange_verification": "EXCHANGE_VERIFICATION_PENDING",
+        "canonical_om_ref": meta["canonical_op"],
+        "central_order_engine": meta,
+    }
+
+
 def prepare_line_order(
     *,
     line: dict[str, Any],
@@ -248,7 +493,12 @@ def prepare_line_order(
     except Exception:
         return {"ok": False, "prepare_only": True, "error": "missing_trigger", "action": action}
 
-    qty_res = resolve_action_qty(hedge_action=action, trigger_direction=direction, snap=snap)
+    qty_res = resolve_action_qty(
+        hedge_action=action,
+        trigger_direction=direction,
+        snap=snap,
+        primary_side=primary_side_from_preview(preview),
+    )
     if not qty_res.ok:
         return {
             "ok": False,
@@ -269,6 +519,17 @@ def prepare_line_order(
             qty=qty_res.qty,
             limit_price=Decimal(str(strat.get("limit_price"))) if strat.get("limit_price") else None,
         )
+    if action == "main_short_open":
+        return prepare_main_short_open(
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            live_line_ref=live_line_ref,
+            revision=revision,
+            entry_type=str(strat.get("entry_type") or "Market"),
+            qty=qty_res.qty,
+            limit_price=Decimal(str(strat.get("limit_price"))) if strat.get("limit_price") else None,
+        )
+    short_primary = primary_side_from_preview(preview) == "short"
     if action in ("hedge_open_50", "re_hedge_50"):
         from .hlm_live_notional_phase_v1 import opening_notional_blockers
 
@@ -304,7 +565,20 @@ def prepare_line_order(
             prices=prices,
         )
         if block:
-            return {**block, "action": action, "kind": "conditional_sell_stop_market"}
+            kind = "conditional_buy_stop_market" if short_primary else "conditional_sell_stop_market"
+            return {**block, "action": action, "kind": kind}
+        if short_primary:
+            return prepare_buy_stop_market_conditional(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                live_line_ref=live_line_ref,
+                revision=revision,
+                hedge_action=action,
+                trigger_price=trigger,
+                trigger_direction=direction,
+                qty=qty_res.qty,
+                session_doc=session_doc,
+            )
         return prepare_sell_stop_market_conditional(
             symbol=sym,
             live_setup_id=live_setup_id,
@@ -317,7 +591,8 @@ def prepare_line_order(
             session_doc=session_doc,
         )
     if action == "hedge_close_25":
-        out = prepare_partial_short_close(
+        prep_fn = prepare_partial_long_close if short_primary else prepare_partial_short_close
+        out = prep_fn(
             symbol=sym,
             live_setup_id=live_setup_id,
             live_line_ref=live_line_ref,
@@ -353,16 +628,28 @@ def prepare_line_order(
                 "qty_resolution": qty_res.to_dict(),
                 "safety_blockers": qty_res.blockers or [],
             }
-        out = prepare_partial_short_close(
-            symbol=sym,
-            live_setup_id=live_setup_id,
-            live_line_ref=live_line_ref,
-            revision=revision,
-            hedge_action=action,
-            trigger_direction=direction,
-            trigger_price=trigger,
-            qty=qty_res.qty,
-        )
+        if short_primary:
+            out = prepare_long_hedge_sell_stop_close(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                live_line_ref=live_line_ref,
+                revision=revision,
+                hedge_action=action,
+                trigger_direction=direction,
+                trigger_price=trigger,
+                qty=qty_res.qty,
+            )
+        else:
+            out = prepare_partial_short_close(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                live_line_ref=live_line_ref,
+                revision=revision,
+                hedge_action=action,
+                trigger_direction=direction,
+                trigger_price=trigger,
+                qty=qty_res.qty,
+            )
         out["qty_resolution"] = qty_res.to_dict()
         return out
     if action == "emergency_exit":

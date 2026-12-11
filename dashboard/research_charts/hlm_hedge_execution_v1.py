@@ -281,14 +281,16 @@ def process_p1hfg_tick(
         )
 
     from .hlm_hedge_cancel_position_confirm_v1 import (
+        CONFIRMED_SHORT_ACTIVE,
         POSITION_STALE,
-        resolve_long_position_for_hedge_tick,
+        CONFIRMED_LONG_ACTIVE,
     )
+    from .hlm_position_authority_contract_v1 import resolve_primary_position_for_hedge_tick
 
     accounting_long = _dec(getattr(accounting, "long_qty", None) if accounting else None)
     accounting_short = _dec(getattr(accounting, "short_qty", None) if accounting else None)
     timing.mark("position_refresh_begin")
-    pos_assess = resolve_long_position_for_hedge_tick(
+    pos_assess = resolve_primary_position_for_hedge_tick(
         symbol=sym,
         session_doc=session_doc,
         preview=preview,
@@ -301,12 +303,17 @@ def process_p1hfg_tick(
     long_qty = _dec(pos_assess.get("long_qty"))
     short_qty = _dec(pos_assess.get("short_qty"))
     out["long_position_state"] = pos_assess.get("state")
+    out["primary_position_state"] = pos_assess.get("state")
     out["long_position_assessment"] = {
         k: v
         for k, v in pos_assess.items()
         if k not in ("long_qty", "short_qty") and not callable(v)
     }
-    if pos_assess.get("state") in ("POSITION_READ_FAILED", "POSITION_UNKNOWN") and long_qty <= 0:
+    from .hlm_direction_config_v1 import primary_side_from_preview
+
+    short_primary = primary_side_from_preview(preview) == "short"
+    primary_flat = short_qty <= 0 if short_primary else long_qty <= 0
+    if pos_assess.get("state") in ("POSITION_READ_FAILED", "POSITION_UNKNOWN") and primary_flat:
         out["reason"] = str(
             pos_assess.get("rest_norm_reason")
             or pos_assess.get("cancel_block_reason")
@@ -343,9 +350,13 @@ def process_p1hfg_tick(
     if book_confirmed and book_rows is not None:
         timing.mark("open_orders_ready")
 
-    crit = reconcile_orphan_short_without_long(long_qty=long_qty, short_qty=short_qty, lifecycle=lifecycle)
+    crit = (
+        None
+        if short_primary
+        else reconcile_orphan_short_without_long(long_qty=long_qty, short_qty=short_qty, lifecycle=lifecycle)
+    )
     long_exit_cleanup = None
-    if long_qty <= 0:
+    if not short_primary and long_qty <= 0:
         long_exit_cleanup = process_long_exit_order_cleanup_tick(
             symbol=sym,
             live_setup_id=live_setup_id,
@@ -581,7 +592,10 @@ def process_p1hfg_tick(
 
     from .hlm_live_order_prepare_v1 import exchange_snapshot_for_preview
 
-    snap = exchange_snapshot_for_preview(preview, {"readiness_variant": "B" if long_qty > 0 else "A"})
+    snap = exchange_snapshot_for_preview(
+        preview,
+        {"readiness_variant": "B" if (short_qty > 0 if short_primary else long_qty > 0) else "A"},
+    )
     snap.long_qty = long_qty
     snap.short_qty = short_qty
     if book_confirmed and book_rows is not None:
@@ -593,6 +607,8 @@ def process_p1hfg_tick(
     hedge_state = str(lifecycle.get("hedge_state") or HEDGE_PREPARED)
     hedge_ref = str((open_line or {}).get("live_line_ref") or "")
     hedge_mapped = hedge_ref and hedge_ref in order_map
+    hedge_leg_qty = long_qty if short_primary else short_qty
+    primary_qty_for_target = short_qty if short_primary else long_qty
 
     if hedge_state in (HEDGE_PREPARED, HEDGE_SUBMITTING) and open_line and not hedge_mapped:
         if snapshot_failed:
@@ -604,13 +620,24 @@ def process_p1hfg_tick(
         elif position_reconcile_blocked:
             out["reason"] = "position_reconciliation_pending"
         else:
-            qty_plan = net_initial_hedge_open_qty(
-                long_qty=long_qty,
-                short_qty=short_qty,
-                snap=snap,
-                order_map=order_map,
-                step=step,
-            )
+            qty_plan: dict[str, Any]
+            if short_primary and pos_assess.get("state") != CONFIRMED_SHORT_ACTIVE:
+                out["reason"] = "short_primary_not_confirmed_for_hedge"
+                lifecycle.setdefault("blockers", []).append("short_primary_position_not_confirmed")
+                qty_plan = {"ok": False, "error": "short_primary_not_confirmed_for_hedge"}
+            elif short_primary and str(open_line.get("trigger_direction") or "down").lower() == "down":
+                out["reason"] = "short_primary_hedge_requires_rising_trigger"
+                lifecycle.setdefault("blockers", []).append("invalid_hedge_trigger_direction")
+                qty_plan = {"ok": False, "error": "short_primary_hedge_requires_rising_trigger"}
+            else:
+                qty_plan = net_initial_hedge_open_qty(
+                    long_qty=long_qty,
+                    short_qty=short_qty,
+                    snap=snap,
+                    order_map=order_map,
+                    step=step,
+                    primary_side="short" if short_primary else "long",
+                )
             if not qty_plan.get("ok"):
                 lifecycle["blockers"] = [str(qty_plan.get("error") or "hedge_qty_blocked")]
                 out["reason"] = qty_plan.get("error")
@@ -704,20 +731,28 @@ def process_p1hfg_tick(
                                 if link:
                                     lifecycle["hedge_order_link_id"] = str(link)
 
-    elif hedge_state == HEDGE_PENDING_TRIGGER and short_qty > 0:
-        lifecycle["hedge_state"] = HEDGE_FILLED if short_qty >= _dec(lifecycle.get("hedge_target_qty") or "0") else HEDGE_PARTIALLY_FILLED
-        lifecycle["hedge_cum_filled_qty"] = format(short_qty, "f")
+    elif hedge_state == HEDGE_PENDING_TRIGGER and hedge_leg_qty > 0:
+        lifecycle["hedge_state"] = (
+            HEDGE_FILLED
+            if hedge_leg_qty >= _dec(lifecycle.get("hedge_target_qty") or "0")
+            else HEDGE_PARTIALLY_FILLED
+        )
+        lifecycle["hedge_cum_filled_qty"] = format(hedge_leg_qty, "f")
 
     cum_hedge = _dec(lifecycle.get("hedge_cum_filled_qty") or "0")
-    if short_qty > cum_hedge:
-        lifecycle["hedge_cum_filled_qty"] = format(short_qty, "f")
-        cum_hedge = short_qty
+    if hedge_leg_qty > cum_hedge:
+        lifecycle["hedge_cum_filled_qty"] = format(hedge_leg_qty, "f")
+        cum_hedge = hedge_leg_qty
         if hedge_state not in (HEDGE_FILLED, HEDGE_REJECTED, HEDGE_UNKNOWN, HEDGE_TRIGGER_ALREADY_CROSSED):
-            lifecycle["hedge_state"] = HEDGE_PARTIALLY_FILLED if short_qty < initial_target(long_qty, step) else HEDGE_FILLED
+            lifecycle["hedge_state"] = (
+                HEDGE_PARTIALLY_FILLED
+                if hedge_leg_qty < initial_target(primary_qty_for_target, step)
+                else HEDGE_FILLED
+            )
 
     hedge_target = _dec(lifecycle.get("hedge_target_qty") or "0")
     if hedge_target <= 0:
-        hedge_target = initial_target(long_qty, step)
+        hedge_target = initial_target(primary_qty_for_target, step)
     try:
         from .hlm_trade_coordinator_v1 import finalize_hedge_open_pending_intent_on_hedge_filled
 
@@ -728,7 +763,7 @@ def process_p1hfg_tick(
             lifecycle=lifecycle,
             hedge_line_ref=hedge_ref,
             order_map=order_map,
-            short_qty=short_qty,
+            short_qty=hedge_leg_qty if short_primary else short_qty,
             hedge_target_qty=hedge_target,
         )
     except Exception:
@@ -790,6 +825,7 @@ def process_p1hfg_tick(
         except Exception:
             pass
 
+    hedge_tp_leg_qty = long_qty if short_primary else short_qty
     if (
         not position_reconcile_blocked
         and not lifecycle.get("first_tp_done")
@@ -800,8 +836,10 @@ def process_p1hfg_tick(
         tp_qty = first_hedge_partial_tp_qty(cum_hedge, step=step)
         if tp_qty <= 0:
             lifecycle.setdefault("blockers", []).append("tp_below_min_qty")
-        elif short_qty < tp_qty:
-            lifecycle.setdefault("blockers", []).append("insufficient_short_for_tp")
+        elif hedge_tp_leg_qty < tp_qty:
+            lifecycle.setdefault("blockers", []).append(
+                "insufficient_long_for_tp" if short_primary else "insufficient_short_for_tp"
+            )
         elif submit_tp_fn is None:
             out["reason"] = "missing_tp_submit_fn"
         else:
@@ -814,13 +852,22 @@ def process_p1hfg_tick(
                 else Decimal(str(close_line.get("trigger_price_exchange") or "0"))
             )
             close_ref = str(close_line.get("live_line_ref") or "")
-            prep = _first_partial_tp_prep(
-                symbol=sym,
-                live_setup_id=live_setup_id,
-                live_line_ref=close_ref,
-                trigger_price=trigger_tp,
-                qty=tp_qty,
-            )
+            if short_primary:
+                prep = _first_partial_long_tp_prep(
+                    symbol=sym,
+                    live_setup_id=live_setup_id,
+                    live_line_ref=close_ref,
+                    trigger_price=trigger_tp,
+                    qty=tp_qty,
+                )
+            else:
+                prep = _first_partial_tp_prep(
+                    symbol=sym,
+                    live_setup_id=live_setup_id,
+                    live_line_ref=close_ref,
+                    trigger_price=trigger_tp,
+                    qty=tp_qty,
+                )
             if not prep.get("ok"):
                 lifecycle.setdefault("blockers", []).append(str(prep.get("error") or "tp_prepare_failed"))
             else:
@@ -896,7 +943,13 @@ def process_p1hfg_tick(
                                 from .hlm_live_rehedge_execution_v1 import process_automatic_rehedge_v1
 
                                 rh_accounting = accounting
-                                if long_qty > 0:
+                                if short_primary:
+                                    if short_qty > 0:
+                                        rh_accounting = SimpleNamespace(
+                                            long_qty=long_qty if long_qty > 0 else accounting_long,
+                                            short_qty=short_qty,
+                                        )
+                                elif long_qty > 0:
                                     rh_accounting = SimpleNamespace(
                                         long_qty=long_qty,
                                         short_qty=short_qty if short_qty > 0 else accounting_short,
@@ -1110,6 +1163,37 @@ def _first_partial_tp_prep(
             "tpTriggerBy": "LastPrice",
         },
         "canonical_om_ref": "CentralOrderOperations.set_short_take_profit_partial",
+    }
+
+
+def _first_partial_long_tp_prep(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    live_line_ref: str,
+    trigger_price: Decimal,
+    qty: Decimal,
+) -> dict[str, Any]:
+    """SHORT-primary partial LONG hedge TP (trading-stop idx 1)."""
+    sym = symbol.upper()
+    px = format(trigger_price, "f")
+    return {
+        "ok": True,
+        "action": HEDGE_CLOSE_LINE_ACTION,
+        "leg": "long_partial_tp",
+        "endpoint": "POST /v5/position/trading-stop",
+        "order_link_id": hedge_line_order_link_id(live_setup_id, live_line_ref, hedge_action=HEDGE_CLOSE_LINE_ACTION),
+        "body": {
+            "category": "linear",
+            "symbol": sym,
+            "positionIdx": 1,
+            "tpslMode": "Partial",
+            "takeProfit": px,
+            "tpSize": format(qty, "f"),
+            "tpOrderType": "Market",
+            "tpTriggerBy": "LastPrice",
+        },
+        "canonical_om_ref": "CentralOrderOperations.set_long_take_profit_partial",
     }
 
 

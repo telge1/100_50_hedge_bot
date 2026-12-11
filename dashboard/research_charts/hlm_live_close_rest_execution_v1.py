@@ -26,7 +26,7 @@ from .hlm_live_close_rest_trigger_v1 import initial_close_rest_trigger
 from .hlm_live_exchange_snapshot_v1 import qty_step
 from .hlm_live_partial_tp_bind_v1 import fetch_open_order_rows
 from .hlm_live_price_snapshot_v1 import fetch_live_price_snapshot
-from .hlm_hedge_schema_v1 import DIRECTION_UP
+from .hlm_hedge_schema_v1 import DIRECTION_DOWN, DIRECTION_UP
 
 
 def _dec(val: Any) -> Decimal:
@@ -71,10 +71,13 @@ def process_automatic_close_rest_v1(
     ):
         out["reason"] = "close_rest_already_handled"
         if str(lifecycle.get("close_rest_state") or "") == CLOSE_REST_ACTIVE and accounting is not None:
-            short_qty = _dec(accounting.short_qty)
-            if short_qty <= 0:
+            from .hlm_direction_config_v1 import is_short_primary_doc as _is_sp
+
+            _sp = _is_sp({**(session_doc or {}), **(preview or {})})
+            hedge_flat = _dec(accounting.long_qty) <= 0 if _sp else _dec(accounting.short_qty) <= 0
+            if hedge_flat:
                 out["close_rest_sibling_reconcile_required"] = True
-                out["hint"] = "short_flat_with_active_close_rest_requires_exit_coordination"
+                out["hint"] = "hedge_flat_with_active_close_rest_requires_exit_coordination"
         return out
 
     if not _confirmed_partial_tp_fill(
@@ -88,20 +91,38 @@ def process_automatic_close_rest_v1(
     if partial_tp_fill_confirmed or session_doc.get("hedge_close_25_fill_confirmed"):
         lifecycle["tp_state"] = TP_FILLED
 
+    from .hlm_direction_config_v1 import is_short_primary_doc
+
     long_qty = _dec(getattr(accounting, "long_qty", None) if accounting else None)
     short_qty = _dec(getattr(accounting, "short_qty", None) if accounting else None)
-    if long_qty <= 0 or short_qty <= 0:
-        out["reason"] = "no_remaining_short_leg"
-        persist_lifecycle(session_doc, lifecycle)
-        return out
+    short_primary = is_short_primary_doc({**(session_doc or {}), **(preview or {})})
 
     sym = symbol.upper()
     step = qty_step(sym)
-    half = initial_hedge_qty(long_qty, step=step)
-    if short_qty >= half:
-        out["reason"] = "close_rest_requires_partial_tp_first"
-        persist_lifecycle(session_doc, lifecycle)
-        return out
+    if short_primary:
+        if short_qty <= 0:
+            out["reason"] = "no_confirmed_short_primary"
+            persist_lifecycle(session_doc, lifecycle)
+            return out
+        if long_qty <= 0:
+            out["reason"] = "no_remaining_long_hedge"
+            persist_lifecycle(session_doc, lifecycle)
+            return out
+        half = initial_hedge_qty(short_qty, step=step)
+        if long_qty >= half:
+            out["reason"] = "close_rest_requires_partial_tp_first"
+            persist_lifecycle(session_doc, lifecycle)
+            return out
+    else:
+        if long_qty <= 0 or short_qty <= 0:
+            out["reason"] = "no_remaining_short_leg"
+            persist_lifecycle(session_doc, lifecycle)
+            return out
+        half = initial_hedge_qty(long_qty, step=step)
+        if short_qty >= half:
+            out["reason"] = "close_rest_requires_partial_tp_first"
+            persist_lifecycle(session_doc, lifecycle)
+            return out
 
     omap = dict(session_doc.get("order_map") or {})
     if omap.get(CLOSE_REST_AUTO_LINE_REF, {}).get("order_id"):
@@ -134,7 +155,8 @@ def process_automatic_close_rest_v1(
         persist_lifecycle(session_doc, lifecycle)
         return out
 
-    qty = round_qty(short_qty, step=step)
+    close_leg_qty = long_qty if short_primary else short_qty
+    qty = round_qty(close_leg_qty, step=step)
     if qty <= 0:
         out["reason"] = "close_rest_qty_below_step"
         persist_lifecycle(session_doc, lifecycle)
@@ -160,9 +182,10 @@ def process_automatic_close_rest_v1(
     prices = fetch_live_price_snapshot(sym)
     lp = last_price if last_price is not None else prices.last_price
     mp = mark_price if mark_price is not None else prices.mark_price
+    rest_trig_dir = DIRECTION_DOWN if short_primary else DIRECTION_UP
     crossed = hedge_trigger_crossed_block(
         trigger_price=trigger,
-        trigger_direction=DIRECTION_UP,
+        trigger_direction=rest_trig_dir,
         last_price=lp,
         mark_price=mp,
     )
@@ -178,14 +201,28 @@ def process_automatic_close_rest_v1(
         return out
 
     revision = int(session_doc.get("preview_revision") or session_doc.get("revision") or 1)
-    prep = prepare_automatic_close_rest(
-        symbol=sym,
-        live_setup_id=live_setup_id,
-        live_line_ref=CLOSE_REST_AUTO_LINE_REF,
-        revision=revision,
-        trigger_price=trigger_s,
-        qty=qty,
-    )
+    if short_primary:
+        from .hlm_live_conditional_prepare_v1 import prepare_long_hedge_sell_stop_close
+
+        prep = prepare_long_hedge_sell_stop_close(
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            live_line_ref=CLOSE_REST_AUTO_LINE_REF,
+            revision=revision,
+            hedge_action="hedge_close_rest",
+            trigger_direction=rest_trig_dir,
+            trigger_price=trigger,
+            qty=qty,
+        )
+    else:
+        prep = prepare_automatic_close_rest(
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            live_line_ref=CLOSE_REST_AUTO_LINE_REF,
+            revision=revision,
+            trigger_price=trigger_s,
+            qty=qty,
+        )
     if not prep.get("ok"):
         out["reason"] = prep.get("error") or "close_rest_prepare_failed"
         persist_lifecycle(session_doc, lifecycle)
