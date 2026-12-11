@@ -7622,11 +7622,18 @@
           });
         }
         if (realHedgePresent) {
-          hlmIframePointerTrace(
-            "hlm_pointer_drag_blocked",
-            hlmPointerMeta(p, hit, xy, { reason: "obsolete_sim_drawing_real_hedge_present", hedge_action: uAction })
-          );
-          return;
+          if (uAction === "re_hedge_50" && window.__HLM_REHEDGE_PREVIEW_STRATEGY_EDITABLE === true) {
+            /* planned re-hedge target — pre-submit preview drag allowed */
+          } else {
+            hlmIframePointerTrace(
+              "hlm_pointer_drag_blocked",
+              hlmPointerMeta(p, hit, xy, {
+                reason: "obsolete_sim_drawing_real_hedge_present",
+                hedge_action: uAction,
+              })
+            );
+            return;
+          }
         }
       }
       if (uAction === "hedge_close_25") {

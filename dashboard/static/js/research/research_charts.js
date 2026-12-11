@@ -3786,6 +3786,54 @@
     );
   }
 
+  function resolveHedgeActionForPreviewDrag(data) {
+    const m = (data && data.metadata) || {};
+    if (m.hedge_action) return String(m.hedge_action);
+    const bind = window.__HLM_INITIAL_LONG_TP_CHART || {};
+    const did = String(m.drawing_id || m.sim_drawing_id || "");
+    if (
+      did &&
+      bind.authoritative_sim_drawing_id &&
+      did === String(bind.authoritative_sim_drawing_id)
+    ) {
+      return "initial_long_tp";
+    }
+    return "";
+  }
+
+  function realSessionIdentityMatchesDrag(sym) {
+    const idn = window.__HLM_REAL_SESSION_IDENTITY || {};
+    const symU = String(sym || "").toUpperCase();
+    if (!symU || !idn.symbol || String(idn.symbol).toUpperCase() !== symU) return false;
+    if (idn.live_setup_id == null || String(idn.live_setup_id).trim() === "") return false;
+    if (idn.trade_generation == null) return false;
+    const sess = window.__HLM_LAST_REAL_STATE_SESSION || {};
+    if (sess.live_setup_id && String(sess.live_setup_id) !== String(idn.live_setup_id)) return false;
+    if (sess.trade_generation != null && Number(sess.trade_generation) !== Number(idn.trade_generation)) {
+      return false;
+    }
+    const editable = window.__HLM_PREVIEW_STRATEGY_EDITABLE || {};
+    if (editable.trade_generation != null && Number(editable.trade_generation) !== Number(idn.trade_generation)) {
+      return false;
+    }
+    if (editable.live_setup_id && String(editable.live_setup_id) !== String(idn.live_setup_id)) return false;
+    return true;
+  }
+
+  function previewStrategyPreSubmitEditable(hedgeAction, sym, dragMeta) {
+    if (window.__HLM_REAL_SESSION_ACTIVE !== true) return false;
+    if (!realSessionIdentityMatchesDrag(sym)) return false;
+    const did = String((dragMeta && (dragMeta.drawing_id || dragMeta.sim_drawing_id)) || "");
+    const prev = window.__HLM_LIVE_LAST_PREVIEW;
+    const line = (prev && prev.action_lines || []).find(function (l) {
+      return l && String(l.hedge_action || "") === hedgeAction;
+    });
+    if (!line || !did || String(line.sim_drawing_id || "") !== did) return false;
+    if (hedgeAction === "re_hedge_50") return window.__HLM_REHEDGE_PREVIEW_STRATEGY_EDITABLE === true;
+    if (hedgeAction === "hedge_close_25") return window.__HLM_PARTIAL_TP_PREVIEW_STRATEGY_EDITABLE === true;
+    return false;
+  }
+
   function realPartialTpExitOverlayId(setupId) {
     const sid = String(setupId || "").replace(/-live$/, "");
     return sid ? "hlm-exit:" + sid + ":hedge_close_25_real" : "";
@@ -3814,6 +3862,13 @@
       win.__HLM_REAL_REHEDGE_LIVE_LINE_REF = window.__HLM_REAL_REHEDGE_LIVE_LINE_REF || null;
       win.__HLM_REAL_REHEDGE_SIM_DRAWING_ID = window.__HLM_REAL_REHEDGE_SIM_DRAWING_ID || null;
       win.__HLM_REAL_REHEDGE_CONFIRMED_TRIGGER = window.__HLM_REAL_REHEDGE_CONFIRMED_TRIGGER || null;
+      win.__HLM_INITIAL_LONG_TP_CHART = window.__HLM_INITIAL_LONG_TP_CHART || {};
+      win.__HLM_REHEDGE_PREVIEW_STRATEGY_EDITABLE =
+        window.__HLM_REHEDGE_PREVIEW_STRATEGY_EDITABLE === true;
+      win.__HLM_PARTIAL_TP_PREVIEW_STRATEGY_EDITABLE =
+        window.__HLM_PARTIAL_TP_PREVIEW_STRATEGY_EDITABLE === true;
+      win.__HLM_REAL_SESSION_IDENTITY = window.__HLM_REAL_SESSION_IDENTITY || null;
+      win.__HLM_REAL_SESSION_ACTIVE = window.__HLM_REAL_SESSION_ACTIVE === true;
     });
   }
 
@@ -11302,22 +11357,62 @@
       return;
     }
     const chartBind = window.__HLM_INITIAL_LONG_TP_CHART || {};
-    const hedgeActionPreview = livePreviewDrag
-      ? String((data.metadata || {}).hedge_action || "")
-      : "";
+    const symEarly = data.symbol || (pane && paneSymbol(pane));
+    const hedgeActionPreview = livePreviewDrag ? resolveHedgeActionForPreviewDrag(data) : "";
+    const dragMetaEarly = data.metadata || {};
+    const initialTpDrawingOk =
+      hedgeActionPreview !== "initial_long_tp" ||
+      (!!chartBind.authoritative_sim_drawing_id &&
+        String(dragMetaEarly.drawing_id || dragMetaEarly.sim_drawing_id || "") ===
+          String(chartBind.authoritative_sim_drawing_id));
     const initialTpPreviewExchangeDrag =
       livePreviewDrag &&
       hedgeActionPreview === "initial_long_tp" &&
       window.__HLM_REAL_SESSION_ACTIVE === true &&
       window.__HLM_DYNAMIC_EXITS_ARMED !== true &&
-      chartBind.blue_line_exchange_draggable === true;
-    if (
+      chartBind.blue_line_exchange_draggable === true &&
+      realSessionIdentityMatchesDrag(symEarly) &&
+      initialTpDrawingOk;
+    const rehedgePreSubmitDrag =
+      livePreviewDrag &&
+      previewStrategyPreSubmitEditable("re_hedge_50", symEarly, dragMetaEarly);
+    const partialTpPreSubmitDrag =
+      livePreviewDrag &&
+      previewStrategyPreSubmitEditable("hedge_close_25", symEarly, dragMetaEarly);
+  if (
       initialTpPreviewExchangeDrag ||
+      rehedgePreSubmitDrag ||
+      partialTpPreSubmitDrag ||
       (livePreviewDrag && !hasRealHedgeOrderBound())
     ) {
-      const sym = data.symbol || (pane && paneSymbol(pane));
-      const dragMeta = data.metadata || {};
+      const sym = symEarly;
+      const dragMeta = dragMetaEarly;
       const hedgeAction = hedgeActionPreview || String(dragMeta.hedge_action || "");
+      if (
+        typeof window.HlmExecutionTrace !== "undefined" &&
+        window.HlmExecutionTrace &&
+        typeof window.HlmExecutionTrace.note === "function"
+      ) {
+        window.HlmExecutionTrace.note("hlm_live_preview_drag_route", {
+          hedge_action: hedgeAction,
+          initial_tp_route: initialTpPreviewExchangeDrag,
+          rehedge_pre_submit: rehedgePreSubmitDrag,
+          partial_tp_pre_submit: partialTpPreSubmitDrag,
+          generic_preview: livePreviewDrag && !hasRealHedgeOrderBound(),
+          chart_binding: {
+            blue_line_exchange_draggable: chartBind.blue_line_exchange_draggable === true,
+            authoritative_sim_drawing_id: chartBind.authoritative_sim_drawing_id || null,
+            trade_generation: chartBind.trade_generation,
+            live_setup_id: chartBind.live_setup_id,
+          },
+          resolved_drawing_id: dragMeta.drawing_id || dragMeta.sim_drawing_id || null,
+          block_reason:
+            livePreviewDrag && hasRealHedgeOrderBound() && !initialTpPreviewExchangeDrag &&
+            !rehedgePreSubmitDrag && !partialTpPreSubmitDrag
+              ? "hedge_bound_no_exception"
+              : null,
+        });
+      }
       if (paneHasRealHedgeOpenOverlay(pane) && hedgeAction === "hedge_open_50") {
         setStatus(
           "REAL Hedge aktiv — REAL HEDGE STOP Linie verwenden (Order gebunden).",
