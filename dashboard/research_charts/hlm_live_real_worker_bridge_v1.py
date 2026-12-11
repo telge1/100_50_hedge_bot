@@ -249,115 +249,6 @@ def process_real_worker_tick(
     exit_sync = None
     writes = 0
     deferred = None
-    open_rows = None
-    open_rows_for_be = None
-    fresh_positions_fn = None
-    yield_state = {"rebuilt": False}
-
-    def _yield_tick(boundary: str) -> dict[str, Any] | None:
-        """One safe-boundary check. Discards pre-yield snapshots when it yields."""
-        nonlocal sess_doc, preview_doc, accounting, open_snapshot, open_rows, open_rows_for_be, fresh_positions_fn
-        from .hlm_central_post_fill_reconcile_v1 import (
-            accounting_for_order_functions,
-            adopt_post_yield_position_read,
-            fresh_positions_from_confirmed_snapshot,
-        )
-        from .hlm_hedge_worker_snapshot_v1 import fetch_worker_open_orders
-        from .hlm_setup_cooperative_yield_v1 import CooperativeYieldAbort, note_periodic_yield_boundary
-
-        def _persist_unknown_position() -> None:
-            try:
-                persist_real_session_patch(
-                    sym,
-                    live_setup_id,
-                    {
-                        "confirmed_position_snapshot": sess_doc.get("confirmed_position_snapshot"),
-                        "opening_writes_blocked": True,
-                    },
-                )
-            except HlmSessionRevisionStaleError:
-                return
-
-        try:
-            refreshed = note_periodic_yield_boundary(
-                boundary,
-                refetch_positions=True,
-                executor=executor,
-            )
-        except CooperativeYieldAbort as exc:
-            adopt_post_yield_position_read(
-                session_doc=sess_doc,
-                reconcile=None,
-                ledger=st.accounting,
-                symbol=sym,
-                live_setup_id=live_setup_id,
-            )
-            fresh_positions_fn = None
-            _persist_unknown_position()
-            return {
-                "ok": False,
-                "yield_recovery": exc.reason,
-                "cooperative_yield": dict(exc.meta),
-                "continuation": "safe_reconcile_recovery",
-                "position_authority": "unknown",
-                "actual_exchange_writes": writes,
-            }
-        if not refreshed:
-            return None
-        meta = dict(refreshed["meta"])
-        if not refreshed.get("continue_reconcile"):
-            return {
-                "ok": True,
-                "session_closed_during_yield": True,
-                "continuation": refreshed.get("stop_reason"),
-                "cooperative_yield": meta,
-                "actual_exchange_writes": writes,
-            }
-        sess_doc = refreshed["session"]
-        preview_doc = refreshed.get("preview")
-        accounting = accounting_for_order_functions(sess_doc, st.accounting)
-        open_snapshot = fetch_worker_open_orders(sym, executor)
-        fetched = open_snapshot.as_list() if open_snapshot is not None and getattr(open_snapshot, "ok", False) else None
-        open_rows = fetched
-        open_rows_for_be = fetched
-        meta["post_yield_rest_reads"] = int(meta.get("post_yield_rest_reads") or 0) + (1 if open_snapshot is not None else 0)
-        meta["discarded_pre_yield_orders"] = True
-        adopted = adopt_post_yield_position_read(
-            session_doc=sess_doc,
-            reconcile=meta.get("position_refresh") if isinstance(meta.get("position_refresh"), dict) else None,
-            ledger=st.accounting,
-            symbol=sym,
-            live_setup_id=live_setup_id,
-        )
-        meta["post_yield_position"] = {
-            "confirmed": bool(adopted.get("confirmed")),
-            "unknown": bool(adopted.get("unknown")),
-            "reason": adopted.get("reason"),
-            "long_qty": adopted.get("long_qty"),
-            "short_qty": adopted.get("short_qty"),
-        }
-        fresh_positions_fn = None
-        if not adopted.get("confirmed"):
-            _persist_unknown_position()
-            return {
-                "ok": False,
-                "yield_recovery": "post_yield_position_unconfirmed",
-                "cooperative_yield": meta,
-                "continuation": "safe_reconcile_recovery",
-                "position_authority": "unknown",
-                "actual_exchange_writes": writes,
-            }
-        fresh = fresh_positions_from_confirmed_snapshot(sess_doc)
-        if fresh:
-            captured = dict(fresh)
-
-            def _post_yield_positions(**kwargs: Any) -> dict[str, Any]:
-                return dict(captured)
-
-            fresh_positions_fn = _post_yield_positions
-        accounting = accounting_for_order_functions(sess_doc, st.accounting)
-        yield_state["rebuilt"] = True
-        return None
     from .hlm_live_gate_v1 import mock_execution_enabled
 
     if mock_execution_enabled():
@@ -450,21 +341,6 @@ def process_real_worker_tick(
             fresh_positions_fn = _fresh_positions_from_hint
         if close_25:
             sess_doc["hedge_close_25_fill_confirmed"] = True
-        _stop = _yield_tick("before_p1hfg")
-        if _stop:
-            return _stop
-        if yield_state["rebuilt"]:
-            run_p1hfg, run_reason = should_run_p1hfg_worker_tick(
-                allow_dependent=allow_dependent,
-                observe_only=bool(observe_only),
-                hedge_gate_on=gate_on,
-                session_doc=sess_doc,
-                preview=preview_doc,
-                open_orders=open_rows if open_snapshot.ok else None,
-                open_orders_snapshot_ok=open_snapshot.ok,
-                setup_id=base,
-                long_qty_hint=accounting.long_qty if accounting else 0,
-            )
         if run_p1hfg and gate_on:
             from .hlm_hedge_execution_v1 import process_p1hfg_tick
 
@@ -475,10 +351,6 @@ def process_real_worker_tick(
                 chart_session = get_workspace()
             except Exception:
                 chart_session = None
-            from .hlm_setup_cooperative_yield_v1 import protected_exchange_section
-
-            _p1_guard = protected_exchange_section("p1hfg_tick")
-            _p1_guard.__enter__()
             try:
                 p1hfg_tick = process_p1hfg_tick(
                     symbol=sym,
@@ -571,8 +443,6 @@ def process_real_worker_tick(
                     "message": str(exc)[:200],
                     "actual_exchange_writes": 0,
                 }
-            finally:
-                _p1_guard.__exit__(None, None, None)
             p1hfg_tick["worker_run_reason"] = run_reason
             p1hfg_tick["open_orders_passed"] = len(open_rows)
             p1hfg_tick["open_orders_snapshot_ok"] = open_snapshot.ok
@@ -623,19 +493,10 @@ def process_real_worker_tick(
         from .hlm_hedge_execution_scope_v1 import hedge_worker_legacy_dependent_writes_allowed
 
         legacy_writes = hedge_worker_legacy_dependent_writes_allowed() and not hedge_dispatch_only
-        _stop = _yield_tick("before_deferred_activation")
-        if _stop:
-            return _stop
         if not observe_only and allow_dependent and legacy_writes:
-            from .hlm_setup_cooperative_yield_v1 import protected_exchange_section
-
-            with protected_exchange_section("deferred_activation"):
-                deferred = sess.activate_deferred_orders(body=tick_body)
+            deferred = sess.activate_deferred_orders(body=tick_body)
             writes += int(deferred.get("actual_exchange_writes") or 0)
     open_rows_for_be = open_snapshot.as_list() if open_snapshot is not None and open_snapshot.ok else None
-    _stop = _yield_tick("before_initial_tp")
-    if _stop:
-        return _stop
     if (
         accounting
         and not observe_only
@@ -724,9 +585,6 @@ def process_real_worker_tick(
                     open_orders_snapshot_ok=bool(open_snapshot.ok) if open_snapshot is not None else True,
                     preview=preview_doc,
                 )
-    _stop = _yield_tick("before_dynamic_be")
-    if _stop:
-        return _stop
     if accounting and not observe_only and not hedge_dispatch_only:
         from .hlm_live_real_dynamic_be_authorization_v1 import dynamic_be_exit_worker_writes_authorized
 
@@ -783,10 +641,6 @@ def process_real_worker_tick(
                     preview=preview_doc,
                 )
             elif prep.get("ok"):
-                from .hlm_setup_cooperative_yield_v1 import protected_exchange_section
-
-                _be_guard = protected_exchange_section("dynamic_be_legs")
-                _be_guard.__enter__()
                 try:
                     exit_sync = sync_dynamic_exits_to_real_exchange(
                         symbol=sym,
@@ -819,8 +673,6 @@ def process_real_worker_tick(
                         message=str(exc),
                     )
                     raise
-                finally:
-                    _be_guard.__exit__(None, None, None)
             else:
                 exit_sync = {"ok": False, "reason": (prep.get("sync_plan") or {}).get("reason")}
             writes += int((exit_sync or {}).get("actual_exchange_writes") or 0)
@@ -850,9 +702,6 @@ def process_real_worker_tick(
                 "reason": be_auth.get("reason"),
                 "authorization_blockers": [be_auth.get("reason")],
             }
-    _stop = _yield_tick("before_full_trade_closure")
-    if _stop:
-        return _stop
     if accounting and not observe_only and not hedge_dispatch_only and st.accounting:
         from .hlm_live_full_trade_closure_v1 import process_full_trade_be_closure_tick
 
@@ -894,9 +743,6 @@ def process_real_worker_tick(
             },
         )
     initial_tp_completion = None
-    _stop = _yield_tick("before_initial_tp_completion")
-    if _stop:
-        return _stop
     if accounting and allow_dependent and not observe_only and not hedge_dispatch_only:
         from .hlm_exit_remainder_apply_v1 import reconcile_initial_long_tp_setup_completion
         from .hlm_live_real_initial_tp_authorization_v1 import initial_long_tp_setup_completion_authorized

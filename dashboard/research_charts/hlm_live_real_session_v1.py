@@ -703,18 +703,7 @@ class HlmLiveRealSession:
         with ctx as timing_span:
             timing = timing_outer or timing_span
             timing.mark("backend_receive")
-            from .hlm_setup_cooperative_yield_v1 import personal_amend_lock
-
-            with personal_amend_lock(self.symbol, self.live_setup_id, kind="entry_limit") as _amend_req:
-                if not _amend_req.acquired:
-                    out = {
-                        "ok": False,
-                        "blocked": True,
-                        "reason": _amend_req.blocked_reason,
-                        "actual_exchange_writes": 0,
-                    }
-                    out["timing"] = timing.to_dict()
-                    return out
+            with serialized_setup(self.symbol, self.live_setup_id):
                 timing.mark("lock_acquired")
                 doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
                 if doc.get("entry_cancelled"):

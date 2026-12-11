@@ -20,7 +20,7 @@ def execute_rehedge_native_trigger_amend(
     mapped_order_id: str | None,
 ) -> dict[str, Any]:
     from .hlm_live_real_session_v1 import real_execution_armed
-    from .hlm_setup_cooperative_yield_v1 import personal_amend_lock
+    from .hlm_live_worker_queue_v1 import serialized_setup
 
     if not real_execution_armed():
         return {"ok": False, "blocked": True, "reason": "real_execution_locked", "actual_exchange_writes": 0}
@@ -40,15 +40,7 @@ def execute_rehedge_native_trigger_amend(
     oid = str(mapped_order_id or pre.get("mapped_order_id") or "").strip()
     rounded = format_trade_price(sym, round_trade_price(sym, Decimal(str(new_trigger))))
 
-    with personal_amend_lock(sym, sess.live_setup_id, kind="rehedge_native_trigger") as _amend_req:
-        if not _amend_req.acquired:
-            return {
-                "ok": False,
-                "blocked": True,
-                "reason": _amend_req.blocked_reason,
-                "actual_exchange_writes": 0,
-                "adapter": "native_rehedge_trigger_amend",
-            }
+    with serialized_setup(sym, sess.live_setup_id):
         doc = load_real_session(sym, sess.live_setup_id, root=sess.exec_root) or {}
         doc["rehedge_price_amend_inflight"] = True
         mapped = (doc.get("order_map") or {}).get(ref) or {}

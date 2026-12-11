@@ -218,44 +218,6 @@ def _run_ws_loop() -> None:
         logger.error("HLM autonomous WS thread exit: %s", exc)
 
 
-class _ReconcileHalt(Exception):
-    """Stop this periodic tick without using pre-yield snapshots."""
-
-
-def _reconcile_yield_boundary(
-    boundary: str,
-    *,
-    out: dict[str, Any],
-    timing: Any,
-    executor: Any = None,
-    refetch_positions: bool = False,
-) -> dict[str, Any] | None:
-    from .hlm_setup_cooperative_yield_v1 import CooperativeYieldAbort, note_periodic_yield_boundary
-
-    try:
-        refreshed = note_periodic_yield_boundary(
-            boundary,
-            refetch_positions=refetch_positions,
-            executor=executor,
-        )
-    except CooperativeYieldAbort as exc:
-        out["ok"] = True
-        out["yield_recovery"] = exc.reason
-        out["cooperative_yield"] = dict(exc.meta)
-        out["continuation"] = "safe_reconcile_recovery"
-        timing.meta["cooperative_yield"] = dict(exc.meta)
-        raise _ReconcileHalt() from exc
-    if not refreshed:
-        return None
-    timing.meta["cooperative_yield"] = dict(refreshed["meta"])
-    out["cooperative_yield"] = dict(refreshed["meta"])
-    if not refreshed.get("continue_reconcile"):
-        out["session_closed_during_yield"] = True
-        out["continuation"] = refreshed.get("stop_reason")
-        raise _ReconcileHalt()
-    return refreshed
-
-
 def reconcile_owned_session(
     symbol: str,
     live_setup_id: str,
@@ -272,7 +234,6 @@ def reconcile_owned_session(
     from .hlm_live_pending_entry_v1 import reconcile_pending_entry_session
     from .hlm_live_real_session_v1 import HlmLiveRealSession
     from .hlm_live_real_worker_bridge_v1 import process_real_worker_tick
-    from .hlm_setup_cooperative_yield_v1 import CooperativeYieldAbort
     from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir
 
     sym = symbol.upper()
@@ -306,375 +267,286 @@ def reconcile_owned_session(
             "priority_ws_fill" if priority_ws else ("background_periodic" if background_periodic else "wake")
         )
         lock_blocking = priority_ws
-        _yield_hold = None
-        _yield_token = None
-        if background_periodic:
-            from .hlm_live_worker_queue_v1 import lock_for
-            from .hlm_setup_cooperative_yield_v1 import (
-                LockHold,
-                PeriodicYieldContext,
-                bind_periodic_yield,
-                cooperative_yield_enabled,
-            )
+        with serialized_setup(sym, live_setup_id, blocking=lock_blocking) as lock_acquired:
+            if not lock_acquired:
+                from .hlm_ws_execution_telemetry_v1 import record_reconcile_deferred
 
-            if cooperative_yield_enabled():
-                _yield_hold = LockHold()
-                _yield_token = bind_periodic_yield(
-                    PeriodicYieldContext(
+                record_reconcile_deferred("setup_lock_busy")
+                out["reconcile_deferred"] = "setup_lock_busy"
+                out["ok"] = True
+                timing.mark("setup_lock_busy")
+                return out
+            timing.mark("setup_lock_acquired")
+            timing.mark_wall("lock_acquired")
+            rest_calls_inside_setup_lock = 0
+            doc = load_real_session(sym, live_setup_id, root=exec_root) or {}
+            preview_root = resolve_live_preview_dir()
+            preview = load_preview(sym, live_setup_id, root=preview_root)
+            sess = HlmLiveRealSession.open(sym, live_setup_id, preview_root=preview_root)
+            executor = sess.executor
+            timing.mark("session_loaded")
+
+            promoted_long_qty = Decimal("0")
+            if priority_ws and wake_hint:
+                probe = wake_hint.get("confirmed_long_qty") or wake_hint.get("long_qty_probe")
+                if probe is not None:
+                    try:
+                        promoted_long_qty = Decimal(str(probe))
+                    except Exception:
+                        promoted_long_qty = Decimal("0")
+            if pending_entry_session_active(doc):
+                rest_calls_inside_setup_lock += 1
+                timing.mark_wall("rest_confirmation_start")
+                rec = reconcile_pending_entry_session(
+                    symbol=sym,
+                    live_setup_id=live_setup_id,
+                    doc=dict(doc),
+                    executor=executor,
+                    preview=preview,
+                    preview_root=preview_root,
+                    persist_preview=True,
+                    priority_ws_fill=priority_ws,
+                    background_periodic=background_periodic and not priority_ws,
+                )
+                timing.mark_wall("rest_confirmation_end")
+                out["pending_entry_reconcile"] = rec
+                out["actual_exchange_writes"] += int(rec.get("actual_exchange_writes") or 0)
+                timing.mark("pending_reconcile_done")
+                if rec.get("promoted_to_real_session"):
+                    timing.mark_wall("session_promotion")
+                    from .hlm_ws_execution_telemetry_v1 import record_promotion
+
+                    via = "ws_hint" if wake_hint and wake_hint.get("exec_id") else "rest_fallback"
+                    record_promotion(via=via)
+                try:
+                    promoted_long_qty = Decimal(str(rec.get("long_qty_probe") or "0"))
+                except Exception:
+                    promoted_long_qty = Decimal("0")
+                doc = load_real_session(sym, live_setup_id, root=exec_root) or doc
+
+            skip_heavy_lifecycle = priority_ws and pending_entry_session_active(doc) is False and promoted_long_qty > 0
+            from .hlm_live_flat_position_reconcile_v1 import can_skip_flat_reconcile_on_priority_confirmed_long
+
+            skip_flat_on_priority_long = can_skip_flat_reconcile_on_priority_confirmed_long(
+                priority_ws_fill=priority_ws,
+                promoted_long_qty=promoted_long_qty,
+                session=doc,
+            )
+            if needs_flat_position_lifecycle_reconcile(doc) and not (priority_ws and pending_entry_session_active(doc)):
+                if skip_flat_on_priority_long:
+                    out["flat_position_reconcile"] = {
+                        "ok": True,
+                        "skipped": "priority_ws_confirmed_long_flat_ineligible",
+                        "deferred": True,
+                    }
+                    timing.meta["flat_reconcile_skipped"] = "priority_ws_confirmed_long"
+                    timing.mark("flat_reconcile_done")
+                else:
+                    rest_calls_inside_setup_lock += 1
+                    from research_charts.workspace_session import get_workspace
+
+                    flat = reconcile_flat_position_lifecycle_session(
                         symbol=sym,
                         live_setup_id=live_setup_id,
-                        hold=_yield_hold,
-                        lock=lock_for(sym, live_setup_id),
-                        exec_root=exec_root,
-                    )
-                )
-        try:
-            with serialized_setup(sym, live_setup_id, blocking=lock_blocking, lock_hold=_yield_hold) as lock_acquired:
-                if not lock_acquired:
-                    from .hlm_ws_execution_telemetry_v1 import record_reconcile_deferred
-
-                    record_reconcile_deferred("setup_lock_busy")
-                    out["reconcile_deferred"] = "setup_lock_busy"
-                    out["ok"] = True
-                    timing.mark("setup_lock_busy")
-                    return out
-                timing.mark("setup_lock_acquired")
-                timing.mark_wall("lock_acquired")
-                rest_calls_inside_setup_lock = 0
-                try:
-                    doc = load_real_session(sym, live_setup_id, root=exec_root) or {}
-                    preview_root = resolve_live_preview_dir()
-                    preview = load_preview(sym, live_setup_id, root=preview_root)
-                    sess = HlmLiveRealSession.open(sym, live_setup_id, preview_root=preview_root)
-                    executor = sess.executor
-                    timing.mark("session_loaded")
-                    _refreshed = _reconcile_yield_boundary(
-                        "before_pending_entry",
-                        out=out,
-                        timing=timing,
+                        session=dict(doc),
                         executor=executor,
+                        preview=preview,
+                        preview_root=preview_root,
+                        persist_preview=True,
+                        operator="hlm_autonomous_worker",
+                        strict_entry_fill_proof=False,
+                        workspace=get_workspace(),
                     )
-                    if _refreshed:
-                        doc = _refreshed["session"]
-                        preview = _refreshed["preview"]
-
-                    promoted_long_qty = Decimal("0")
-                    if priority_ws and wake_hint:
-                        probe = wake_hint.get("confirmed_long_qty") or wake_hint.get("long_qty_probe")
-                        if probe is not None:
-                            try:
-                                promoted_long_qty = Decimal(str(probe))
-                            except Exception:
-                                promoted_long_qty = Decimal("0")
-                    if pending_entry_session_active(doc):
-                        rest_calls_inside_setup_lock += 1
-                        timing.mark_wall("rest_confirmation_start")
-                        rec = reconcile_pending_entry_session(
-                            symbol=sym,
-                            live_setup_id=live_setup_id,
-                            doc=dict(doc),
-                            executor=executor,
-                            preview=preview,
-                            preview_root=preview_root,
-                            persist_preview=True,
-                            priority_ws_fill=priority_ws,
-                            background_periodic=background_periodic and not priority_ws,
-                        )
-                        timing.mark_wall("rest_confirmation_end")
-                        out["pending_entry_reconcile"] = rec
-                        out["actual_exchange_writes"] += int(rec.get("actual_exchange_writes") or 0)
-                        timing.mark("pending_reconcile_done")
-                        if rec.get("promoted_to_real_session"):
-                            timing.mark_wall("session_promotion")
-                            from .hlm_ws_execution_telemetry_v1 import record_promotion
-
-                            via = "ws_hint" if wake_hint and wake_hint.get("exec_id") else "rest_fallback"
-                            record_promotion(via=via)
+                    out["flat_position_reconcile"] = flat
+                    timing.mark("flat_reconcile_done")
+                    doc = load_real_session(sym, live_setup_id, root=exec_root) or doc
+                    if flat.get("released") and preview is not None:
                         try:
-                            promoted_long_qty = Decimal(str(rec.get("long_qty_probe") or "0"))
-                        except Exception:
-                            promoted_long_qty = Decimal("0")
-                        doc = load_real_session(sym, live_setup_id, root=exec_root) or doc
+                            from .hlm_live_drawing_ownership_release_v1 import (
+                                maybe_repair_stale_real_hedge_drawings_light,
+                            )
 
-                    _refreshed = _reconcile_yield_boundary(
-                        "after_pending_entry",
-                        out=out,
-                        timing=timing,
-                        executor=executor,
-                    )
-                    if _refreshed:
-                        doc = _refreshed["session"]
-                        preview = _refreshed["preview"]
-
-                    skip_heavy_lifecycle = priority_ws and pending_entry_session_active(doc) is False and promoted_long_qty > 0
-                    from .hlm_live_flat_position_reconcile_v1 import can_skip_flat_reconcile_on_priority_confirmed_long
-
-                    skip_flat_on_priority_long = can_skip_flat_reconcile_on_priority_confirmed_long(
-                        priority_ws_fill=priority_ws,
-                        promoted_long_qty=promoted_long_qty,
-                        session=doc,
-                    )
-                    if needs_flat_position_lifecycle_reconcile(doc) and not (priority_ws and pending_entry_session_active(doc)):
-                        if skip_flat_on_priority_long:
-                            out["flat_position_reconcile"] = {
-                                "ok": True,
-                                "skipped": "priority_ws_confirmed_long_flat_ineligible",
-                                "deferred": True,
-                            }
-                            timing.meta["flat_reconcile_skipped"] = "priority_ws_confirmed_long"
-                            timing.mark("flat_reconcile_done")
-                        else:
-                            rest_calls_inside_setup_lock += 1
-                            from research_charts.workspace_session import get_workspace
-
-                            flat = reconcile_flat_position_lifecycle_session(
+                            post_flat_repair = maybe_repair_stale_real_hedge_drawings_light(
+                                get_workspace(),
                                 symbol=sym,
                                 live_setup_id=live_setup_id,
                                 session=dict(doc),
-                                executor=executor,
                                 preview=preview,
-                                preview_root=preview_root,
-                                persist_preview=True,
-                                operator="hlm_autonomous_worker",
-                                strict_entry_fill_proof=False,
-                                workspace=get_workspace(),
+                                executor=executor,
+                                operator="hlm_autonomous_worker_post_flat_repair",
                             )
-                            out["flat_position_reconcile"] = flat
-                            timing.mark("flat_reconcile_done")
-                            doc = load_real_session(sym, live_setup_id, root=exec_root) or doc
-                            if flat.get("released") and preview is not None:
-                                try:
-                                    from .hlm_live_drawing_ownership_release_v1 import (
-                                        maybe_repair_stale_real_hedge_drawings_light,
-                                    )
-
-                                    post_flat_repair = maybe_repair_stale_real_hedge_drawings_light(
-                                        get_workspace(),
-                                        symbol=sym,
-                                        live_setup_id=live_setup_id,
-                                        session=dict(doc),
-                                        preview=preview,
-                                        executor=executor,
-                                        operator="hlm_autonomous_worker_post_flat_repair",
-                                    )
-                                    if post_flat_repair:
-                                        out["post_flat_drawing_repair"] = post_flat_repair
-                                except Exception:
-                                    pass
-
-                    _refreshed = _reconcile_yield_boundary(
-                        "after_flat_reconcile",
-                        out=out,
-                        timing=timing,
-                        executor=executor,
-                    )
-                    if _refreshed:
-                        doc = _refreshed["session"]
-                        preview = _refreshed["preview"]
-
-                    long_qty = promoted_long_qty
-                    periodic_positions_reconcile: dict[str, Any] | None = None
-                    if long_qty <= 0 and not (priority_ws and promoted_long_qty > 0):
-                        try:
-                            rest_calls_inside_setup_lock += 1
-                            rec = executor.reconcile_positions(symbol=sym)
-                            periodic_positions_reconcile = rec
-                            from .hlm_reconcile_positions_probe_v1 import probe_long_qty_from_reconcile
-
-                            if rec.get("ok"):
-                                probed = probe_long_qty_from_reconcile(rec, symbol=sym)
-                                if probed > 0:
-                                    long_qty = probed
-                            else:
-                                out["position_probe_error"] = str(rec.get("reason") or "reconcile_failed")[:120]
-                        except Exception as exc:
-                            out["position_probe_error"] = str(exc)[:120]
-                    if periodic_positions_reconcile is not None or (priority_ws and promoted_long_qty > 0):
-                        from .hlm_position_authority_integration_v1 import (
-                            attach_position_authority,
-                            update_position_authority_from_hints,
-                            update_position_authority_from_reconcile,
-                            ws_position_hint_from_probe,
-                        )
-
-                        if periodic_positions_reconcile is not None:
-                            _, auth_bundle = update_position_authority_from_reconcile(
-                                symbol=sym,
-                                live_setup_id=live_setup_id,
-                                trade_generation=doc.get("trade_generation"),
-                                reconcile=periodic_positions_reconcile,
-                                ws_position_hint=ws_position_hint_from_probe(
-                                    long_qty=promoted_long_qty if promoted_long_qty > 0 else None,
-                                    source="worker_promoted_long",
-                                ),
-                            )
-                        else:
-                            auth_bundle = update_position_authority_from_hints(
-                                symbol=sym,
-                                live_setup_id=live_setup_id,
-                                trade_generation=doc.get("trade_generation"),
-                                ws_position_hint=ws_position_hint_from_probe(
-                                    long_qty=promoted_long_qty,
-                                    source="worker_priority_ws",
-                                ),
-                            )
-                            if priority_ws and promoted_long_qty > 0:
-                                timing.meta["position_probe_reused"] = True
-                        attach_position_authority(out, auth_bundle)
-                    timing.mark("position_confirmation")
-                    _refreshed = _reconcile_yield_boundary(
-                        "after_position_confirmation",
-                        out=out,
-                        timing=timing,
-                        executor=executor,
-                        refetch_positions=True,
-                    )
-                    if _refreshed:
-                        doc = _refreshed["session"]
-                        preview = _refreshed["preview"]
-                        _pos = (_refreshed.get("meta") or {}).get("position_refresh") or {}
-                        if _pos.get("ok"):
-                            from .hlm_reconcile_positions_probe_v1 import probe_long_qty_from_reconcile
-
-                            _probed = probe_long_qty_from_reconcile(_pos, symbol=sym)
-                            long_qty = _probed if _probed > 0 else Decimal("0")
-                        else:
-                            long_qty = Decimal("0")
-
-                    run_priority_hedge_only = (
-                        skip_heavy_lifecycle
-                        and real_session_active(sym, live_setup_id)
-                        and _priority_p1hfg_dispatch_required(preview=preview, long_qty=long_qty)
-                    )
-                    run_full_worker_tick = real_session_active(sym, live_setup_id) and not skip_heavy_lifecycle
-                    if run_full_worker_tick or run_priority_hedge_only:
-                        from .hlm_hedge_worker_snapshot_v1 import fetch_worker_open_orders
-
-                        worker_open_snap = fetch_worker_open_orders(sym, executor)
-                        confirmed_long = long_qty if priority_ws and promoted_long_qty > 0 else None
-                        worker_long_hint = long_qty if long_qty > 0 and confirmed_long is None else None
-                        try:
-                            from .hlm_execution_trace_v1 import trace_accounting_flow
-
-                            trace_accounting_flow(
-                                event_type="worker_position_probe",
-                                symbol=sym,
-                                live_setup_id=live_setup_id,
-                                payload={
-                                    "promoted_long_qty": format(promoted_long_qty, "f"),
-                                    "long_qty_after_probe": format(long_qty, "f"),
-                                    "priority_ws": priority_ws,
-                                    "position_probe_reused": timing.meta.get("position_probe_reused"),
-                                    "position_probe_error": out.get("position_probe_error"),
-                                    "confirmed_long_qty": format(confirmed_long, "f") if confirmed_long is not None else None,
-                                    "worker_position_long_hint": format(worker_long_hint, "f")
-                                    if worker_long_hint is not None
-                                    else None,
-                                    "audit_finding_3": "promoted_long_qty defaults to 0; bridge takes positive hints only",
-                                },
-                            )
+                            if post_flat_repair:
+                                out["post_flat_drawing_repair"] = post_flat_repair
                         except Exception:
                             pass
-                        try:
-                            tick = process_real_worker_tick(
-                                symbol=sym,
-                                live_setup_id=live_setup_id,
-                                setup_id=live_setup_id,
-                                executor=executor,
-                                observe_only=observe_only(),
-                                open_orders=worker_open_snap.as_list() if worker_open_snap.ok else None,
-                                hedge_dispatch_only=run_priority_hedge_only,
-                                confirmed_long_qty=confirmed_long,
-                                worker_position_long_qty=worker_long_hint,
-                            )
-                        except CooperativeYieldAbort as exc:
-                            out["ok"] = True
-                            out["yield_recovery"] = exc.reason
-                            out["cooperative_yield"] = dict(exc.meta)
-                            out["continuation"] = "safe_reconcile_recovery"
-                            timing.meta["cooperative_yield"] = dict(exc.meta)
-                            raise _ReconcileHalt() from exc
-                        except Exception as exc:
-                            import traceback
 
-                            from .hlm_worker_execution_fault_v1 import record_worker_execution_fault
+            long_qty = promoted_long_qty
+            periodic_positions_reconcile: dict[str, Any] | None = None
+            if long_qty <= 0 and not (priority_ws and promoted_long_qty > 0):
+                try:
+                    rest_calls_inside_setup_lock += 1
+                    rec = executor.reconcile_positions(symbol=sym)
+                    periodic_positions_reconcile = rec
+                    from .hlm_reconcile_positions_probe_v1 import probe_long_qty_from_reconcile
 
-                            tb = traceback.format_exc()
-                            record_worker_execution_fault(
-                                symbol=sym,
-                                live_setup_id=live_setup_id,
-                                stage="autonomous_worker_tick",
-                                error_type=type(exc).__name__,
-                                message=str(exc),
-                                extra={"traceback": tb[:2000]},
-                            )
-                            append_audit_event(
-                                symbol=sym,
-                                live_setup_id=live_setup_id,
-                                event_type="execution_fault",
-                                payload={
-                                    "stage": "autonomous_worker_tick",
-                                    "error_type": type(exc).__name__,
-                                    "message": str(exc)[:500],
-                                    "traceback": tb[:2000],
-                                },
-                            )
-                            tick = {
-                                "ok": False,
-                                "execution_fault": type(exc).__name__,
-                                "message": str(exc)[:200],
-                                "actual_exchange_writes": 0,
-                            }
-                            out["worker_tick_error"] = tick
-                        else:
-                            out["worker_tick"] = tick
-                            out["actual_exchange_writes"] += int(tick.get("actual_exchange_writes") or 0)
-                            if tick.get("yield_recovery"):
-                                out["yield_recovery"] = tick.get("yield_recovery")
-                                out["cooperative_yield"] = tick.get("cooperative_yield")
-                                out["continuation"] = tick.get("continuation")
-                            if tick.get("execution_fault"):
-                                out["worker_tick_error"] = tick
-                        timing.mark("worker_tick_done")
-                        if run_priority_hedge_only:
-                            timing.meta["priority_hedge_dispatch_only"] = True
-
-                    readiness = compute_hedge_readiness_observe(preview=preview, long_qty=long_qty, symbol=sym)
-                    out["hedge_readiness"] = readiness
-                    timing.mark("hedge_readiness")
-                    timing.mark_wall("hedge_readiness")
-                    timing.mark_wall("state_persistence")
-                    timing.mark("state_persistence")
-                except _ReconcileHalt:
-                    readiness = out.get("hedge_readiness") or {}
-                timing.mark("setup_lock_released")
-                timing.mark_wall("lock_released")
-                timing.meta["rest_calls_inside_setup_lock"] = rest_calls_inside_setup_lock
-                if "setup_lock_acquired" in timing.marks_ms:
-                    timing.meta["setup_lock_hold_ms"] = round(
-                        timing.marks_ms["setup_lock_released"] - timing.marks_ms["setup_lock_acquired"],
-                        2,
-                    )
-
-                timing.mark_wall("audit_persisted")
-                append_audit_event(
-                    symbol=sym,
-                    live_setup_id=live_setup_id,
-                    event_type="autonomous_fill_timing",
-                    payload={
-                        **timing.to_audit_payload(),
-                        "promoted": bool(out.get("pending_entry_reconcile", {}).get("promoted_to_real_session")),
-                        "hedge_would_run": readiness.get("hedge_execution_would_run"),
-                        "actual_exchange_writes": out["actual_exchange_writes"],
-                        "observe_only": observe_only(),
-                        "audit_ts_marks_end_of_reconcile": True,
-                    },
+                    if rec.get("ok"):
+                        probed = probe_long_qty_from_reconcile(rec, symbol=sym)
+                        if probed > 0:
+                            long_qty = probed
+                    else:
+                        out["position_probe_error"] = str(rec.get("reason") or "reconcile_failed")[:120]
+                except Exception as exc:
+                    out["position_probe_error"] = str(exc)[:120]
+            if periodic_positions_reconcile is not None or (priority_ws and promoted_long_qty > 0):
+                from .hlm_position_authority_integration_v1 import (
+                    attach_position_authority,
+                    update_position_authority_from_hints,
+                    update_position_authority_from_reconcile,
+                    ws_position_hint_from_probe,
                 )
-        finally:
-            if _yield_token is not None:
-                from .hlm_setup_cooperative_yield_v1 import unbind_periodic_yield
 
-                unbind_periodic_yield(_yield_token)
+                if periodic_positions_reconcile is not None:
+                    _, auth_bundle = update_position_authority_from_reconcile(
+                        symbol=sym,
+                        live_setup_id=live_setup_id,
+                        trade_generation=doc.get("trade_generation"),
+                        reconcile=periodic_positions_reconcile,
+                        ws_position_hint=ws_position_hint_from_probe(
+                            long_qty=promoted_long_qty if promoted_long_qty > 0 else None,
+                            source="worker_promoted_long",
+                        ),
+                    )
+                else:
+                    auth_bundle = update_position_authority_from_hints(
+                        symbol=sym,
+                        live_setup_id=live_setup_id,
+                        trade_generation=doc.get("trade_generation"),
+                        ws_position_hint=ws_position_hint_from_probe(
+                            long_qty=promoted_long_qty,
+                            source="worker_priority_ws",
+                        ),
+                    )
+                    if priority_ws and promoted_long_qty > 0:
+                        timing.meta["position_probe_reused"] = True
+                attach_position_authority(out, auth_bundle)
+            timing.mark("position_confirmation")
+
+            run_priority_hedge_only = (
+                skip_heavy_lifecycle
+                and real_session_active(sym, live_setup_id)
+                and _priority_p1hfg_dispatch_required(preview=preview, long_qty=long_qty)
+            )
+            run_full_worker_tick = real_session_active(sym, live_setup_id) and not skip_heavy_lifecycle
+            if run_full_worker_tick or run_priority_hedge_only:
+                from .hlm_hedge_worker_snapshot_v1 import fetch_worker_open_orders
+
+                worker_open_snap = fetch_worker_open_orders(sym, executor)
+                confirmed_long = long_qty if priority_ws and promoted_long_qty > 0 else None
+                worker_long_hint = long_qty if long_qty > 0 and confirmed_long is None else None
+                try:
+                    from .hlm_execution_trace_v1 import trace_accounting_flow
+
+                    trace_accounting_flow(
+                        event_type="worker_position_probe",
+                        symbol=sym,
+                        live_setup_id=live_setup_id,
+                        payload={
+                            "promoted_long_qty": format(promoted_long_qty, "f"),
+                            "long_qty_after_probe": format(long_qty, "f"),
+                            "priority_ws": priority_ws,
+                            "position_probe_reused": timing.meta.get("position_probe_reused"),
+                            "position_probe_error": out.get("position_probe_error"),
+                            "confirmed_long_qty": format(confirmed_long, "f") if confirmed_long is not None else None,
+                            "worker_position_long_hint": format(worker_long_hint, "f")
+                            if worker_long_hint is not None
+                            else None,
+                            "audit_finding_3": "promoted_long_qty defaults to 0; bridge takes positive hints only",
+                        },
+                    )
+                except Exception:
+                    pass
+                try:
+                    tick = process_real_worker_tick(
+                        symbol=sym,
+                        live_setup_id=live_setup_id,
+                        setup_id=live_setup_id,
+                        executor=executor,
+                        observe_only=observe_only(),
+                        open_orders=worker_open_snap.as_list() if worker_open_snap.ok else None,
+                        hedge_dispatch_only=run_priority_hedge_only,
+                        confirmed_long_qty=confirmed_long,
+                        worker_position_long_qty=worker_long_hint,
+                    )
+                except Exception as exc:
+                    import traceback
+
+                    from .hlm_worker_execution_fault_v1 import record_worker_execution_fault
+
+                    tb = traceback.format_exc()
+                    record_worker_execution_fault(
+                        symbol=sym,
+                        live_setup_id=live_setup_id,
+                        stage="autonomous_worker_tick",
+                        error_type=type(exc).__name__,
+                        message=str(exc),
+                        extra={"traceback": tb[:2000]},
+                    )
+                    append_audit_event(
+                        symbol=sym,
+                        live_setup_id=live_setup_id,
+                        event_type="execution_fault",
+                        payload={
+                            "stage": "autonomous_worker_tick",
+                            "error_type": type(exc).__name__,
+                            "message": str(exc)[:500],
+                            "traceback": tb[:2000],
+                        },
+                    )
+                    tick = {
+                        "ok": False,
+                        "execution_fault": type(exc).__name__,
+                        "message": str(exc)[:200],
+                        "actual_exchange_writes": 0,
+                    }
+                    out["worker_tick_error"] = tick
+                else:
+                    out["worker_tick"] = tick
+                    out["actual_exchange_writes"] += int(tick.get("actual_exchange_writes") or 0)
+                    if tick.get("execution_fault"):
+                        out["worker_tick_error"] = tick
+                timing.mark("worker_tick_done")
+                if run_priority_hedge_only:
+                    timing.meta["priority_hedge_dispatch_only"] = True
+
+            readiness = compute_hedge_readiness_observe(preview=preview, long_qty=long_qty, symbol=sym)
+            out["hedge_readiness"] = readiness
+            timing.mark("hedge_readiness")
+            timing.mark_wall("hedge_readiness")
+            timing.mark_wall("state_persistence")
+            timing.mark("state_persistence")
+            timing.mark("setup_lock_released")
+            timing.mark_wall("lock_released")
+            timing.meta["rest_calls_inside_setup_lock"] = rest_calls_inside_setup_lock
+            if "setup_lock_acquired" in timing.marks_ms:
+                timing.meta["setup_lock_hold_ms"] = round(
+                    timing.marks_ms["setup_lock_released"] - timing.marks_ms["setup_lock_acquired"],
+                    2,
+                )
+
+            timing.mark_wall("audit_persisted")
+            append_audit_event(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                event_type="autonomous_fill_timing",
+                payload={
+                    **timing.to_audit_payload(),
+                    "promoted": bool(out.get("pending_entry_reconcile", {}).get("promoted_to_real_session")),
+                    "hedge_would_run": readiness.get("hedge_execution_would_run"),
+                    "actual_exchange_writes": out["actual_exchange_writes"],
+                    "observe_only": observe_only(),
+                    "audit_ts_marks_end_of_reconcile": True,
+                },
+            )
     return out
 
 
