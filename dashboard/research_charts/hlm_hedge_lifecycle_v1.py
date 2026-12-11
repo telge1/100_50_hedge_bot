@@ -58,17 +58,23 @@ def first_hedge_partial_tp_qty(filled_hedge_qty: Decimal, *, step: Decimal | Non
     return round_qty(filled_hedge_qty * Decimal("0.5"), step=step)
 
 
-def _pending_hedge_open_qty(snap: LiveExchangeSnapshot, *, order_map: dict[str, Any]) -> Decimal:
+def _pending_hedge_open_qty_for_side(
+    snap: LiveExchangeSnapshot,
+    *,
+    order_map: dict[str, Any],
+    hedge_open_side: str,
+) -> Decimal:
     pending = Decimal("0")
     mapped_ids = {str(v.get("order_id") or "") for v in (order_map or {}).values() if isinstance(v, dict)}
     mapped_links = {str(v.get("order_link_id") or "") for v in (order_map or {}).values() if isinstance(v, dict)}
+    want_side = str(hedge_open_side or "Sell")
     for row in snap.open_orders or []:
         oid = str(row.get("orderId") or row.get("order_id") or "")
         link = str(row.get("orderLinkId") or row.get("order_link_id") or "")
         if oid and oid not in mapped_ids and link not in mapped_links:
             continue
         side = str(row.get("side") or "")
-        if side != "Sell":
+        if side != want_side:
             continue
         if row.get("reduceOnly") in (True, "true", "True", 1):
             continue
@@ -79,6 +85,10 @@ def _pending_hedge_open_qty(snap: LiveExchangeSnapshot, *, order_map: dict[str, 
     return pending
 
 
+def _pending_hedge_open_qty(snap: LiveExchangeSnapshot, *, order_map: dict[str, Any]) -> Decimal:
+    return _pending_hedge_open_qty_for_side(snap, order_map=order_map, hedge_open_side="Sell")
+
+
 def net_initial_hedge_open_qty(
     *,
     long_qty: Decimal,
@@ -86,21 +96,43 @@ def net_initial_hedge_open_qty(
     snap: LiveExchangeSnapshot | None = None,
     order_map: dict[str, Any] | None = None,
     step: Decimal | None = None,
+    primary_side: str = "long",
 ) -> dict[str, Any]:
-    """Target 50% of confirmed long minus filled short and pending hedge opening orders."""
-    if long_qty <= 0:
-        return {
-            "ok": False,
-            "qty": Decimal("0"),
-            "error": "no_confirmed_long",
-            "target": Decimal("0"),
-            "covered": Decimal("0"),
-        }
+    """Target 50% of confirmed primary minus filled hedge leg and pending hedge opening orders."""
+    side = str(primary_side or "long").strip().lower()
     st = step or (qty_step(snap.symbol) if snap else None)
-    target = initial_hedge_qty(long_qty, step=st)
-    pending = _pending_hedge_open_qty(snap, order_map=order_map or {}) if snap else Decimal("0")
-    covered = short_qty + pending
-    need = target - covered
+    if side == "short":
+        if short_qty <= 0:
+            return {
+                "ok": False,
+                "qty": Decimal("0"),
+                "error": "no_confirmed_short",
+                "target": Decimal("0"),
+                "covered": Decimal("0"),
+            }
+        target = initial_hedge_qty(short_qty, step=st)
+        pending = (
+            _pending_hedge_open_qty_for_side(snap, order_map=order_map or {}, hedge_open_side="Buy")
+            if snap
+            else Decimal("0")
+        )
+        covered = long_qty + pending
+        need = target - covered
+        rule = "0.5*confirmed_short-long-pending_open"
+    else:
+        if long_qty <= 0:
+            return {
+                "ok": False,
+                "qty": Decimal("0"),
+                "error": "no_confirmed_long",
+                "target": Decimal("0"),
+                "covered": Decimal("0"),
+            }
+        target = initial_hedge_qty(long_qty, step=st)
+        pending = _pending_hedge_open_qty(snap, order_map=order_map or {}) if snap else Decimal("0")
+        covered = short_qty + pending
+        need = target - covered
+        rule = "0.5*confirmed_long-short-pending_open"
     if need <= 0:
         return {
             "ok": False,
@@ -123,7 +155,7 @@ def net_initial_hedge_open_qty(
     return {
         "ok": True,
         "qty": need,
-        "rule": "0.5*confirmed_long-short-pending_open",
+        "rule": rule,
         "target": target,
         "covered": covered,
         "pending_open": pending,

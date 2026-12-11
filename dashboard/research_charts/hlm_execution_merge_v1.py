@@ -167,7 +167,7 @@ class ExecutionMergeBook:
         )
 
 
-def position_idx_for_fill_action(action: str) -> int | None:
+def position_idx_for_fill_action(action: str, *, primary_side: str = "long") -> int | None:
     """Bybit WS often omits positionIdx on execution payloads; infer from HLM fill action."""
     from .hlm_setup_actions_v1 import (
         HEDGE_CLOSE_25,
@@ -176,20 +176,29 @@ def position_idx_for_fill_action(action: str) -> int | None:
         HEDGE_OPEN_50,
         MAIN_LONG_CLOSE,
         MAIN_LONG_OPEN,
+        MAIN_SHORT_OPEN,
         RE_HEDGE_50,
     )
 
+    side = str(primary_side or "long").strip().lower()
     if action in (MAIN_LONG_OPEN, MAIN_LONG_CLOSE):
         return 1
-    if action in (HEDGE_OPEN_50, RE_HEDGE_50, HEDGE_CLOSE_25, HEDGE_CLOSE_REST, HEDGE_FINAL_CLOSE):
+    if action in (MAIN_SHORT_OPEN,):
         return 2
+    if action in (HEDGE_OPEN_50, RE_HEDGE_50, HEDGE_CLOSE_25, HEDGE_CLOSE_REST, HEDGE_FINAL_CLOSE):
+        return 1 if side == "short" else 2
     return None
 
 
-def resolve_merged_position_idx(merged: MergedExecution, action: str) -> int | None:
+def resolve_merged_position_idx(
+    merged: MergedExecution,
+    action: str,
+    *,
+    primary_side: str = "long",
+) -> int | None:
     if merged.position_idx is not None:
         return int(merged.position_idx)
-    return position_idx_for_fill_action(action)
+    return position_idx_for_fill_action(action, primary_side=primary_side)
 
 
 def raw_to_setup_fill(

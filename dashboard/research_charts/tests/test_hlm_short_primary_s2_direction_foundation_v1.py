@@ -237,4 +237,4 @@ def test_short_position_authority_fails_closed():
         primary_side="short",
     )
     assert out.get("authorized_for_hedge_execution") is False
-    assert out.get("blocked") is True
+    assert out.get("state") != "CONFIRMED_SHORT_ACTIVE"

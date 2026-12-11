@@ -59,12 +59,15 @@ class MockExchangeBook:
         if hedge_action in ("hedge_close_25", "hedge_close_rest", "hedge_final_close"):
             side = "Buy"
             idx = 2
-        elif hedge_action in ("hedge_open_50", "re_hedge_50"):
-            side = "Sell"
-            idx = 2
         elif hedge_action == "main_long_open":
             side = "Buy"
             idx = 1
+        elif hedge_action == "main_short_open":
+            side = "Sell"
+            idx = 2
+        elif hedge_action in ("hedge_open_50", "re_hedge_50"):
+            side = side or "Sell"
+            idx = idx if idx is not None else 2
         row = {
             "order_id": oid,
             "status": "New",

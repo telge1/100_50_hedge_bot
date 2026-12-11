@@ -93,7 +93,8 @@ class LiveMockSession:
         return body
 
     def start_mock(self, *, body: dict[str, Any] | None = None) -> dict[str, Any]:
-        from .hlm_live_conditional_prepare_v1 import prepare_main_long_open
+        from .hlm_direction_config_v1 import primary_side_from_preview
+        from .hlm_live_conditional_prepare_v1 import prepare_main_long_open, prepare_main_short_open
 
         with serialized_setup(self.symbol, self.live_setup_id):
             body = self._mock_rebuild_body(**(body or {}))
@@ -101,19 +102,34 @@ class LiveMockSession:
             placed: list[dict[str, Any]] = []
             strat = self.preview.get("strategy") or {}
             q0 = Decimal(str(strat.get("planned_long_qty") or "0"))
-            if self.book.long_qty <= 0 and q0 > 0:
+            short_primary = primary_side_from_preview(self.preview) == "short"
+            primary_open = self.book.short_qty <= 0 if short_primary else self.book.long_qty <= 0
+            if primary_open and q0 > 0:
                 lim = strat.get("limit_price")
-                prep = prepare_main_long_open(
-                    symbol=self.symbol,
-                    live_setup_id=self.live_setup_id,
-                    live_line_ref="mock-entry",
-                    revision=int(self.preview.get("revision") or 0),
-                    entry_type=str(strat.get("entry_type") or "Market"),
-                    qty=q0,
-                    limit_price=Decimal(str(lim)) if lim is not None else None,
-                )
+                if short_primary:
+                    prep = prepare_main_short_open(
+                        symbol=self.symbol,
+                        live_setup_id=self.live_setup_id,
+                        live_line_ref="mock-entry",
+                        revision=int(self.preview.get("revision") or 0),
+                        entry_type=str(strat.get("entry_type") or "Market"),
+                        qty=q0,
+                        limit_price=Decimal(str(lim)) if lim is not None else None,
+                    )
+                    hedge_action = "main_short_open"
+                else:
+                    prep = prepare_main_long_open(
+                        symbol=self.symbol,
+                        live_setup_id=self.live_setup_id,
+                        live_line_ref="mock-entry",
+                        revision=int(self.preview.get("revision") or 0),
+                        entry_type=str(strat.get("entry_type") or "Market"),
+                        qty=q0,
+                        limit_price=Decimal(str(lim)) if lim is not None else None,
+                    )
+                    hedge_action = "main_long_open"
                 if prep.get("ok"):
-                    row = self.book.place_prepared(prep, hedge_action="main_long_open")
+                    row = self.book.place_prepared(prep, hedge_action=hedge_action)
                     if row.get("ok"):
                         placed.append(row)
                         if row.get("order_id"):

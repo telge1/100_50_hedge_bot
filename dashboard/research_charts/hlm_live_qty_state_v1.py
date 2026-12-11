@@ -47,6 +47,7 @@ def resolve_action_qty(
     hedge_action: str,
     trigger_direction: str,
     snap: LiveExchangeSnapshot,
+    primary_side: str | None = None,
 ) -> QtyResolution:
     step = qty_step(snap.symbol)
     q0 = snap.planned_q0
@@ -54,6 +55,7 @@ def resolve_action_qty(
     short = snap.effective_short_qty
     long = snap.long_qty
 
+    side = str(primary_side or "long").strip().lower()
     if hedge_action == "main_long_open":
         if snap.variant == "B" and long > 0:
             if snap.adopt_existing_long:
@@ -62,12 +64,17 @@ def resolve_action_qty(
             return QtyResolution(False, Decimal("0"), "entry_blocked_existing_long", error="existing_long_position")
         return QtyResolution(True, round_qty(q0, step=step), "planned_q0")
 
+    if hedge_action == "main_short_open":
+        if side != "short":
+            return QtyResolution(False, Decimal("0"), "main_short_open", error="not_short_primary")
+        if snap.variant == "B" and short > 0:
+            return QtyResolution(False, Decimal("0"), "entry_blocked_existing_short", error="adopt_short_not_verified")
+        return QtyResolution(True, round_qty(q0, step=step), "planned_q0")
+
     if q0 <= 0:
         return QtyResolution(False, Decimal("0"), "missing_q0", error="planned_q0_required")
 
     if hedge_action == "hedge_open_50":
-        if long <= 0:
-            return QtyResolution(False, Decimal("0"), "hedge_open", error="no_confirmed_long")
         from .hlm_hedge_lifecycle_v1 import net_initial_hedge_open_qty
 
         plan = net_initial_hedge_open_qty(
@@ -76,6 +83,7 @@ def resolve_action_qty(
             snap=snap,
             order_map={},
             step=step,
+            primary_side=side,
         )
         if not plan.get("ok"):
             return QtyResolution(
@@ -86,10 +94,11 @@ def resolve_action_qty(
                 blockers=list(plan.get("blockers") or []),
             )
         need = plan["qty"]
-        cap = initial_hedge_qty(long, step=step)
+        primary_qty = short if side == "short" else long
+        cap = initial_hedge_qty(primary_qty, step=step)
         if need > cap:
             return QtyResolution(False, need, "hedge_open", error="exceeds_max_hedge", blockers=["MAX_HEDGE_50"])
-        rule = str(plan.get("rule") or "0.5*confirmed_long-net")
+        rule = str(plan.get("rule") or "0.5*confirmed_primary-net")
         return QtyResolution(True, need, rule)
 
     if hedge_action == "re_hedge_50":

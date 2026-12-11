@@ -15,6 +15,8 @@ from .hlm_position_authority_integration_v1 import (
 
 CONFIRMED_LONG_ACTIVE = "CONFIRMED_LONG_ACTIVE"
 CONFIRMED_LONG_FLAT = "CONFIRMED_LONG_FLAT"
+CONFIRMED_SHORT_ACTIVE = "CONFIRMED_SHORT_ACTIVE"
+CONFIRMED_SHORT_FLAT = "CONFIRMED_SHORT_FLAT"
 POSITION_UNKNOWN = "POSITION_UNKNOWN"
 POSITION_STALE = "POSITION_STALE"
 POSITION_READ_FAILED = "POSITION_READ_FAILED"
@@ -29,6 +31,27 @@ def _dec(val: Any) -> Decimal:
         return Decimal(str(val))
     except Exception:
         return Decimal("0")
+
+
+def session_implies_confirmed_short_fill(session_doc: dict[str, Any]) -> bool:
+    status = str(session_doc.get("entry_submit_status") or "")
+    if status == "ENTRY_POSITION_FLAT_RECONCILED":
+        return False
+    if str(session_doc.get("entry_terminal_outcome") or "") == "position_flat_externally":
+        return False
+    if status == "ORDER_CONFIRMED" and str(session_doc.get("primary_side") or "") == "short":
+        return True
+    if (
+        session_doc.get("real_session_active")
+        and str(session_doc.get("primary_side") or "") == "short"
+        and status
+        in (
+            "EXCHANGE_ACCEPTED",
+            "UNKNOWN_RECONCILIATION_REQUIRED",
+        )
+    ):
+        return bool((session_doc.get("order_map") or {}).get(LIVE_ENTRY_REF))
+    return False
 
 
 def session_implies_confirmed_long_fill(session_doc: dict[str, Any]) -> bool:
@@ -230,6 +253,165 @@ def resolve_long_position_for_hedge_tick(
     return _finish(
         {
             "state": CONFIRMED_LONG_FLAT,
+            "long_qty": long_qty,
+            "short_qty": short_qty,
+            "sources": sources,
+            "allow_hedge_open_cancel": False,
+            "cancel_block_reason": "hedge_cancel_requires_p2c_authorization",
+        }
+    )
+
+
+def resolve_short_position_for_hedge_tick(
+    *,
+    symbol: str,
+    session_doc: dict[str, Any],
+    preview: dict[str, Any] | None,
+    accounting_long: Decimal,
+    accounting_short: Decimal,
+    fresh_positions_fn: SessionLongProbe | None,
+    executor: Any | None,
+) -> dict[str, Any]:
+    """Classify short primary position for hedge worker (mirror of long resolver)."""
+    long_qty = _dec(accounting_long)
+    short_qty = _dec(accounting_short)
+    sources: list[str] = ["accounting"]
+    rest_reconcile_raw: dict[str, Any] | None = None
+    worker_position_hint: dict[str, Any] | None = None
+    position_authority_bundle: dict[str, Any] | None = None
+    live_setup_id = str(session_doc.get("live_setup_id") or "")
+    trade_generation = session_doc.get("trade_generation")
+    sym = symbol.upper()
+    accounting_hint = accounting_hint_from_values(
+        long_qty=accounting_long, short_qty=accounting_short
+    )
+
+    def _hints_authority() -> dict[str, Any]:
+        return update_position_authority_from_hints(
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            trade_generation=trade_generation,
+            accounting=accounting_hint,
+            ws_position_hint=worker_position_hint,
+        )
+
+    def _finish(assessment: dict[str, Any]) -> dict[str, Any]:
+        nonlocal position_authority_bundle
+        if position_authority_bundle is None:
+            position_authority_bundle = _hints_authority()
+        assessment["position_authority"] = position_authority_bundle
+        assessment["primary_side"] = "short"
+        assessment["authorized_for_hedge_execution"] = assessment.get("state") == CONFIRMED_SHORT_ACTIVE
+        return assessment
+
+    if fresh_positions_fn:
+        pos = fresh_positions_fn(symbol=sym)
+        if pos:
+            worker_position_hint = dict(pos)
+            if "long_qty" in pos:
+                long_qty = _dec(pos.get("long_qty"))
+            if "short_qty" in pos:
+                short_qty = _dec(pos.get("short_qty"))
+            sources.append(str(pos.get("source") or "fresh_positions_fn"))
+
+    if short_qty > 0:
+        position_authority_bundle = _hints_authority()
+        return _finish(
+            {
+                "state": CONFIRMED_SHORT_ACTIVE,
+                "long_qty": long_qty,
+                "short_qty": short_qty,
+                "sources": sources,
+                "allow_hedge_open_cancel": False,
+            }
+        )
+
+    if executor is not None:
+        try:
+            rest_reconcile_raw = executor.reconcile_positions(symbol=sym)
+        except Exception as exc:
+            position_authority_bundle = _hints_authority()
+            return _finish(
+                {
+                    "state": POSITION_READ_FAILED,
+                    "long_qty": long_qty,
+                    "short_qty": short_qty,
+                    "sources": sources,
+                    "allow_hedge_open_cancel": False,
+                    "cancel_block_reason": "position_reconcile_exception",
+                    "error": str(exc)[:200],
+                }
+            )
+        sources.append("rest_reconcile")
+        try:
+            rest_norm, position_authority_bundle = update_position_authority_from_reconcile(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                trade_generation=trade_generation,
+                reconcile=rest_reconcile_raw,
+                accounting=accounting_hint,
+                ws_position_hint=worker_position_hint,
+            )
+        except Exception:
+            position_authority_bundle = _hints_authority()
+            rest_norm = {"ok": False, "reason": "authority_ingest_failed"}
+        if not rest_norm.get("ok"):
+            state = POSITION_UNKNOWN if mapped_opening_hedge_pending(session_doc, preview) else POSITION_READ_FAILED
+            return _finish(
+                {
+                    "state": state,
+                    "long_qty": long_qty,
+                    "short_qty": short_qty,
+                    "sources": sources,
+                    "rest_norm_reason": rest_norm.get("reason"),
+                    "allow_hedge_open_cancel": False,
+                    "cancel_block_reason": "positions_snapshot_invalid",
+                }
+            )
+        long_qty = _dec(rest_norm.get("long_qty"))
+        short_qty = _dec(rest_norm.get("short_qty"))
+        if short_qty > 0:
+            return _finish(
+                {
+                    "state": CONFIRMED_SHORT_ACTIVE,
+                    "long_qty": long_qty,
+                    "short_qty": short_qty,
+                    "sources": sources,
+                    "allow_hedge_open_cancel": False,
+                }
+            )
+
+    pending_hedge = mapped_opening_hedge_pending(session_doc, preview)
+    session_short = session_implies_confirmed_short_fill(session_doc)
+    if session_short and pending_hedge:
+        return _finish(
+            {
+                "state": POSITION_STALE,
+                "long_qty": long_qty,
+                "short_qty": short_qty,
+                "sources": sources,
+                "allow_hedge_open_cancel": False,
+                "cancel_block_reason": "hedge_cancel_blocked_stale_zero_short_with_active_session",
+                "session_fill_proof": True,
+                "mapped_opening_hedge": True,
+            }
+        )
+    if session_short and not pending_hedge:
+        return _finish(
+            {
+                "state": POSITION_STALE,
+                "long_qty": long_qty,
+                "short_qty": short_qty,
+                "sources": sources,
+                "allow_hedge_open_cancel": False,
+                "cancel_block_reason": "hedge_cancel_blocked_zero_short_with_confirmed_entry",
+                "session_fill_proof": True,
+            }
+        )
+
+    return _finish(
+        {
+            "state": CONFIRMED_SHORT_FLAT,
             "long_qty": long_qty,
             "short_qty": short_qty,
             "sources": sources,

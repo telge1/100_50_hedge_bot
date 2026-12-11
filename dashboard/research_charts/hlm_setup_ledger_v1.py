@@ -14,6 +14,7 @@ from .hlm_setup_actions_v1 import (
     HEDGE_OPEN_50,
     MAIN_LONG_CLOSE,
     MAIN_LONG_OPEN,
+    MAIN_SHORT_OPEN,
     RE_HEDGE_50,
 )
 
@@ -191,8 +192,15 @@ def apply_fill(state: HlmAccountingState, fill: HlmSetupFill, *, seen: set[str])
             raise ValueError("long open requires positionIdx 1")
         _open_long(state, fill)
     elif action in (HEDGE_OPEN_50, RE_HEDGE_50):
+        if fill.position_idx == _IDX_LONG:
+            _open_long(state, fill)
+        elif fill.position_idx == _IDX_SHORT:
+            _open_short(state, fill)
+        else:
+            raise ValueError("hedge open requires positionIdx 1 or 2")
+    elif action == MAIN_SHORT_OPEN:
         if fill.position_idx != _IDX_SHORT:
-            raise ValueError("hedge open requires positionIdx 2")
+            raise ValueError("short open requires positionIdx 2")
         _open_short(state, fill)
     elif action in (HEDGE_CLOSE_25, HEDGE_CLOSE_REST, HEDGE_FINAL_CLOSE):
         if fill.position_idx != _IDX_SHORT:

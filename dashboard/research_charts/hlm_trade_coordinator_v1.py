@@ -12,6 +12,7 @@ from .hlm_central_state_snapshot_v1 import (
     PENDING_INTENT_SCHEMA,
     S10_COMPLETED,
     S3_LONG_CONFIRMED,
+    S3_SHORT_CONFIRMED,
     S4_HEDGE_PENDING,
     S5_HEDGE_CONFIRMED,
     S6_PARTIAL_TP_PENDING,
@@ -56,6 +57,7 @@ COORDINATOR_VERSION = "p6_acceptance_v1"
 
 ACTION_WAIT = "WAIT"
 ACTION_MAIN_LONG_OPEN = "MAIN_LONG_OPEN"
+ACTION_MAIN_SHORT_OPEN = "MAIN_SHORT_OPEN"
 ACTION_HEDGE_OPEN_50 = "HEDGE_OPEN_50"
 ACTION_HEDGE_CLOSE_25 = "HEDGE_CLOSE_25"
 ACTION_RE_HEDGE_50 = "RE_HEDGE_50"
@@ -75,6 +77,7 @@ ACTION_CLOSE_REST_QTY_AMEND = "CLOSE_REST_QTY_AMEND"
 _WRITE_ACTIONS = frozenset(
     {
         ACTION_MAIN_LONG_OPEN,
+        ACTION_MAIN_SHORT_OPEN,
         ACTION_HEDGE_OPEN_50,
         ACTION_HEDGE_CLOSE_25,
         ACTION_RE_HEDGE_50,
@@ -371,13 +374,22 @@ def evaluate_trade_coordinator(
             deny(ACTION_OPENING_HEDGE_CANCEL, pa_reason or "cancel_evidence_not_ready")
             primary_reason = pa_reason or "exit_reconcile_wait"
     elif main_state in (S0_IDLE, S1_PREPARED, S2_ENTRY_PENDING):
+        from .hlm_direction_config_v1 import is_short_primary_doc
+
+        short_primary = is_short_primary_doc({**session_doc, **(preview or {})})
         if main_state in (S0_IDLE, S1_PREPARED) and not _entry_submit_in_flight(session_doc) and book_ok:
             if not pending_entry_session_active(session_doc):
-                allow(ACTION_MAIN_LONG_OPEN, "prepared_first_entry_submit")
-                primary = ACTION_MAIN_LONG_OPEN
-                primary_reason = "prepared_entry_submit"
+                if short_primary:
+                    allow(ACTION_MAIN_SHORT_OPEN, "prepared_first_short_entry_submit")
+                    primary = ACTION_MAIN_SHORT_OPEN
+                    primary_reason = "prepared_short_entry_submit"
+                else:
+                    allow(ACTION_MAIN_LONG_OPEN, "prepared_first_entry_submit")
+                    primary = ACTION_MAIN_LONG_OPEN
+                    primary_reason = "prepared_entry_submit"
         elif main_state == S2_ENTRY_PENDING:
             deny(ACTION_MAIN_LONG_OPEN, "entry_pending_no_duplicate_submit")
+            deny(ACTION_MAIN_SHORT_OPEN, "entry_pending_no_duplicate_submit")
             if _entry_submit_in_flight(session_doc):
                 primary_reason = "entry_ack_in_flight_wait"
             else:
@@ -386,6 +398,15 @@ def evaluate_trade_coordinator(
             primary_reason = f"entry_phase_{main_state}"
         if pending_entry_session_active(session_doc) and book_ok:
             allow(ACTION_ENTRY_LIMIT_AMEND, "pending_entry_chart_amend")
+    elif main_state == S3_SHORT_CONFIRMED:
+        hs = str(lifecycle.get("hedge_state") or HEDGE_PREPARED)
+        if short_q > 0 and book_ok and hs in (HEDGE_PREPARED, HEDGE_REJECTED, "", None) and not _hedge_open_in_flight(lifecycle):
+            allow(ACTION_HEDGE_OPEN_50, "short_confirmed_initial_long_hedge")
+            primary = ACTION_HEDGE_OPEN_50
+            primary_reason = "place_initial_long_hedge_50pct"
+        else:
+            deny(ACTION_HEDGE_OPEN_50, "hedge_open_not_ready_or_already_started")
+            primary_reason = "await_short_confirmation_or_open_orders"
     elif main_state == S3_LONG_CONFIRMED:
         hs = str(lifecycle.get("hedge_state") or HEDGE_PREPARED)
         if long_q > 0 and book_ok and hs in (HEDGE_PREPARED, HEDGE_REJECTED, "", None) and not _hedge_open_in_flight(lifecycle):
@@ -426,13 +447,22 @@ def evaluate_trade_coordinator(
             primary_reason = "await_hedge_fill_not_ack"
             deny(ACTION_HEDGE_OPEN_50, "hedge_already_pending_no_duplicate")
     elif main_state == S5_HEDGE_CONFIRMED:
-        tp_state = str(lifecycle.get("tp_state") or "")
-        if tp_state not in (TP_ACTIVE, TP_SUBMITTING) and not lifecycle.get("first_tp_done"):
-            allow(ACTION_HEDGE_CLOSE_25, "hedge_filled_place_partial_tp")
-            primary = ACTION_HEDGE_CLOSE_25
-            primary_reason = "partial_tp_after_hedge_fill"
+        from .hlm_direction_config_v1 import is_short_primary_doc
+
+        if is_short_primary_doc({**session_doc, **(preview or {})}):
+            deny(ACTION_HEDGE_CLOSE_25, "SHORT_PRIMARY_UNSUPPORTED_PHASE")
+            deny(ACTION_RE_HEDGE_50, "SHORT_PRIMARY_UNSUPPORTED_PHASE")
+            deny(ACTION_HEDGE_CLOSE_REST, "SHORT_PRIMARY_UNSUPPORTED_PHASE")
+            deny(ACTION_DYNAMIC_BE_EXIT_SYNC, "SHORT_PRIMARY_UNSUPPORTED_PHASE")
+            primary_reason = "short_primary_initial_hedge_only_cap"
         else:
-            primary_reason = "partial_tp_already_in_flight"
+            tp_state = str(lifecycle.get("tp_state") or "")
+            if tp_state not in (TP_ACTIVE, TP_SUBMITTING) and not lifecycle.get("first_tp_done"):
+                allow(ACTION_HEDGE_CLOSE_25, "hedge_filled_place_partial_tp")
+                primary = ACTION_HEDGE_CLOSE_25
+                primary_reason = "partial_tp_after_hedge_fill"
+            else:
+                primary_reason = "partial_tp_already_in_flight"
     elif main_state == S6_PARTIAL_TP_PENDING:
         deny(ACTION_HEDGE_CLOSE_REST, "close_rest_requires_full_partial_tp_fill")
         tp_bound = partial_tp_order_bound(session_doc, preview=preview)
@@ -953,6 +983,37 @@ def finalize_main_long_open_pending_intent_on_entry_confirmed(
     )
 
 
+def finalize_main_short_open_pending_intent_on_entry_confirmed(
+    *,
+    session_doc: dict[str, Any],
+    symbol: str,
+    live_setup_id: str,
+    entry_order_id: str | None = None,
+    entry_order_link_id: str | None = None,
+) -> dict[str, Any] | None:
+    """Complete MAIN_SHORT_OPEN pending_intent after productive SHORT entry fill confirmation."""
+    pi = normalize_pending_intent(session_doc.get("pending_intent"))
+    if not pi or str(pi.get("action") or "") != ACTION_MAIN_SHORT_OPEN:
+        return None
+    if entry_order_link_id:
+        from .hlm_live_entry_terminal_reconcile_v1 import resolve_entry_order_link_generation
+        from .hlm_order_ownership_v1 import setup_order_link_id
+
+        setup = str(live_setup_id or "").replace("-live", "")
+        gen = resolve_entry_order_link_generation(session_doc)
+        expected = setup_order_link_id(setup, "live-entry", generation=gen)
+        if str(entry_order_link_id) != str(expected):
+            return pi
+    return finalize_pending_intent_on_fill_confirmed(
+        session_doc=session_doc,
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+        action=ACTION_MAIN_SHORT_OPEN,
+        order_id=entry_order_id,
+        order_link_id=entry_order_link_id,
+    )
+
+
 def finalize_hedge_open_pending_intent_on_hedge_filled(
     *,
     session_doc: dict[str, Any],
@@ -1001,6 +1062,15 @@ def require_coordinator_write_authorization(
     """Fail-closed gate before legacy exchange writes (no writes when enforcement disabled)."""
     sym_u = symbol.upper()
     sid_s = str(live_setup_id or "")
+    from .hlm_direction_config_v1 import is_short_primary_doc, short_primary_unsupported_coordinator_action
+
+    if preview and is_short_primary_doc({**(session_doc or {}), **(preview or {})}) and short_primary_unsupported_coordinator_action(action):
+        return {
+            "authorized": False,
+            "enforcement": "on",
+            "action": action,
+            "reason": "SHORT_PRIMARY_UNSUPPORTED_PHASE",
+        }
     if not trade_coordinator_enforcement_enabled():
         _trace_coordinator_gate(
             authorized=True,

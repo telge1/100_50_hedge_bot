@@ -42,6 +42,7 @@ S0_IDLE = "S0_IDLE"
 S1_PREPARED = "S1_PREPARED"
 S2_ENTRY_PENDING = "S2_ENTRY_PENDING"
 S3_LONG_CONFIRMED = "S3_LONG_CONFIRMED"
+S3_SHORT_CONFIRMED = "S3_SHORT_CONFIRMED"
 S4_HEDGE_PENDING = "S4_HEDGE_PENDING"
 S5_HEDGE_CONFIRMED = "S5_HEDGE_CONFIRMED"
 S6_PARTIAL_TP_PENDING = "S6_PARTIAL_TP_PENDING"
@@ -55,6 +56,7 @@ ALL_MAIN_STATES = (
     S1_PREPARED,
     S2_ENTRY_PENDING,
     S3_LONG_CONFIRMED,
+    S3_SHORT_CONFIRMED,
     S4_HEDGE_PENDING,
     S5_HEDGE_CONFIRMED,
     S6_PARTIAL_TP_PENDING,
@@ -144,6 +146,27 @@ def _long_confirmed_active(session_doc: dict[str, Any]) -> bool:
     if str(session_doc.get("entry_submit_status") or "") == "ORDER_CONFIRMED" and long_q > 0:
         return True
     return False
+
+
+def _short_confirmed_active(session_doc: dict[str, Any]) -> bool:
+    _, short_q, _, short_state, ss = _position_qtys(session_doc)
+    if short_state == CONFIRMED_ACTIVE:
+        return True
+    if ss in (None, "") and short_q > 0:
+        return True
+    if (
+        str(session_doc.get("entry_submit_status") or "") == "ORDER_CONFIRMED"
+        and short_q > 0
+        and str(session_doc.get("primary_side") or "") == "short"
+    ):
+        return True
+    return False
+
+
+def _session_primary_side(session_doc: dict[str, Any]) -> str:
+    from .hlm_direction_config_v1 import primary_side_from_preview
+
+    return primary_side_from_preview(session_doc)
 
 
 def partial_tp_fill_confirmed(*, session_doc: dict[str, Any], lifecycle: dict[str, Any]) -> bool:
@@ -327,14 +350,24 @@ def _exit_reconciliation_active(session_doc: dict[str, Any], flat: dict[str, Any
         pass
     long_q = _dec(flat.get("long_qty"))
     short_q = _dec(flat.get("short_qty"))
+    primary_side = _session_primary_side(session_doc)
     if session_doc.get("real_session_active") and long_q == 0 and short_q > 0:
+        if primary_side == "short":
+            return False
         return True
     if flat.get("long_confirmed_flat") and short_q > 0:
+        if primary_side == "short":
+            return False
         return True
     return False
 
 
-def _hedge_target_qty(session_doc: dict[str, Any], long_q: Decimal) -> Decimal:
+def _hedge_target_qty(session_doc: dict[str, Any], long_q: Decimal, *, short_q: Decimal | None = None) -> Decimal:
+    if _session_primary_side(session_doc) == "short":
+        sq = short_q if short_q is not None else _dec(_position_qtys(session_doc)[1])
+        if sq <= 0:
+            return Decimal("0")
+        return initial_hedge_qty(sq, step=None)
     if long_q <= 0:
         return Decimal("0")
     return initial_hedge_qty(long_q, step=None)
@@ -467,8 +500,12 @@ def derive_hlm_main_state(
         reasons.extend(f"s10_blocked:{r}" for r in s10_blocked)
         return {"main_state": S9_EXIT_RECONCILIATION, "flat": flat, "reasons": reasons}
 
-    if long_q == 0 and short_q > 0:
+    primary_side = _session_primary_side(doc)
+    if primary_side != "short" and long_q == 0 and short_q > 0:
         reasons.append("long_zero_short_positive_never_s10")
+        return {"main_state": S9_EXIT_RECONCILIATION, "flat": flat, "reasons": reasons}
+    if primary_side == "short" and short_q == 0 and long_q > 0:
+        reasons.append("short_zero_long_positive_exit_reconcile")
         return {"main_state": S9_EXIT_RECONCILIATION, "flat": flat, "reasons": reasons}
 
     partial_tp_done = partial_tp_fill_confirmed(session_doc=doc, lifecycle=lifecycle)
@@ -488,7 +525,7 @@ def derive_hlm_main_state(
             reasons.append("rehedge_preplace_allowed_in_s6")
         return {"main_state": S6_PARTIAL_TP_PENDING, "flat": flat, "reasons": reasons}
 
-    hedge_target = _hedge_target_qty(doc, long_q)
+    hedge_target = _hedge_target_qty(doc, long_q, short_q=short_q)
     hedge_cum = _hedge_cum_filled(lifecycle)
     hedge_state = str(lifecycle.get("hedge_state") or "")
 
@@ -513,7 +550,11 @@ def derive_hlm_main_state(
         reasons.append("hedge_open_incomplete")
         return {"main_state": S4_HEDGE_PENDING, "flat": flat, "reasons": reasons}
 
-    if _long_confirmed_active(doc):
+    if primary_side == "short" and _short_confirmed_active(doc):
+        reasons.append("short_confirmed_active")
+        return {"main_state": S3_SHORT_CONFIRMED, "flat": flat, "reasons": reasons}
+
+    if primary_side != "short" and _long_confirmed_active(doc):
         reasons.append("long_confirmed_active")
         return {"main_state": S3_LONG_CONFIRMED, "flat": flat, "reasons": reasons}
 
@@ -525,6 +566,9 @@ def derive_hlm_main_state(
         return {"main_state": S2_ENTRY_PENDING, "flat": flat, "reasons": reasons}
 
     if real_active:
+        if primary_side == "short":
+            reasons.append("real_session_fallback_short_path")
+            return {"main_state": S3_SHORT_CONFIRMED if short_q > 0 else S2_ENTRY_PENDING, "flat": flat, "reasons": reasons}
         reasons.append("real_session_fallback_long_path")
         return {"main_state": S3_LONG_CONFIRMED if long_q > 0 else S2_ENTRY_PENDING, "flat": flat, "reasons": reasons}
 

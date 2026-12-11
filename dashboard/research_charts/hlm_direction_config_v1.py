@@ -8,6 +8,7 @@ from typing import Any
 from .hlm_hedge_schema_v1 import DIRECTION_DOWN, DIRECTION_UP, HlmHedgeValidationError
 
 SHORT_PRIMARY_NOT_IMPLEMENTED = "SHORT_PRIMARY_NOT_IMPLEMENTED"
+SHORT_PRIMARY_UNSUPPORTED_PHASE = "SHORT_PRIMARY_UNSUPPORTED_PHASE"
 PRIMARY_DIRECTION_CONFLICT = "PRIMARY_DIRECTION_CONFLICT"
 PRIMARY_DIRECTION_INVALID = "PRIMARY_DIRECTION_INVALID"
 PRIMARY_DIRECTION_IMMUTABLE = "PRIMARY_DIRECTION_IMMUTABLE"
@@ -247,6 +248,40 @@ def short_primary_start_blockers(preview: dict[str, Any] | None) -> list[str]:
     if preview and primary_side_from_preview(preview) == "short":
         return [SHORT_PRIMARY_NOT_IMPLEMENTED]
     return []
+
+
+def is_short_primary_doc(doc: dict[str, Any] | None) -> bool:
+    if not doc:
+        return False
+    return primary_side_from_preview(doc) == "short"
+
+
+_SHORT_PRIMARY_BLOCKED_COORDINATOR_ACTIONS = frozenset(
+    {
+        "HEDGE_CLOSE_25",
+        "RE_HEDGE_50",
+        "HEDGE_CLOSE_REST",
+        "DYNAMIC_BE_EXIT_SYNC",
+        "INITIAL_LONG_TP_SYNC",
+        "INITIAL_LONG_TP_SETUP_COMPLETION",
+        "DL007_SHORT_REMAINDER",
+        "TRADE_EXIT_ORDER_CLEANUP",
+        "ENTRY_LIMIT_AMEND",
+        "ORDER_TRIGGER_AMEND",
+        "REHEDGE_QTY_AMEND",
+        "CLOSE_REST_QTY_AMEND",
+        "OPENING_HEDGE_CANCEL",
+    }
+)
+
+
+def short_primary_unsupported_coordinator_action(action: str) -> bool:
+    return str(action or "") in _SHORT_PRIMARY_BLOCKED_COORDINATOR_ACTIONS
+
+
+def short_primary_allowed_coordinator_action(action: str) -> bool:
+    """S3 mock scope: primary entry + initial hedge only."""
+    return str(action or "") in frozenset({"MAIN_SHORT_OPEN", "HEDGE_OPEN_50", "WAIT"})
 
 
 # --- Trigger semantics (preparation contracts only; not wired to execution in S2) ---

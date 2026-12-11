@@ -6,7 +6,12 @@ from decimal import Decimal
 from typing import Any, Callable
 
 from .hlm_direction_config_v1 import DEFAULT_PRIMARY_SIDE, direction_profile_for_side, normalize_primary_side
-from .hlm_hedge_cancel_position_confirm_v1 import SessionLongProbe, resolve_long_position_for_hedge_tick
+from .hlm_hedge_cancel_position_confirm_v1 import (
+    CONFIRMED_SHORT_ACTIVE,
+    SessionLongProbe,
+    resolve_long_position_for_hedge_tick,
+    resolve_short_position_for_hedge_tick,
+)
 
 SHORT_PRIMARY_POSITION_AUTHORITY_UNSUPPORTED = "SHORT_PRIMARY_POSITION_AUTHORITY_UNSUPPORTED"
 
@@ -33,7 +38,7 @@ def resolve_primary_position_for_hedge_tick(
         side = primary_side_from_preview(preview)
     profile = direction_profile_for_side(side)
     if profile.primary_position_side == "long":
-        return resolve_long_position_for_hedge_tick(
+        out = resolve_long_position_for_hedge_tick(
             symbol=symbol,
             session_doc=session_doc,
             preview=preview,
@@ -42,11 +47,17 @@ def resolve_primary_position_for_hedge_tick(
             fresh_positions_fn=fresh_positions_fn,
             executor=executor,
         )
-    return {
-        "ok": False,
-        "blocked": True,
-        "reason": SHORT_PRIMARY_POSITION_AUTHORITY_UNSUPPORTED,
-        "primary_side": side,
-        "long_classification": None,
-        "authorized_for_hedge_execution": False,
-    }
+        out["authorized_for_hedge_execution"] = out.get("state") == "CONFIRMED_LONG_ACTIVE"
+        out["primary_side"] = "long"
+        return out
+    out = resolve_short_position_for_hedge_tick(
+        symbol=symbol,
+        session_doc=session_doc,
+        preview=preview,
+        accounting_long=accounting_long,
+        accounting_short=accounting_short,
+        fresh_positions_fn=fresh_positions_fn,
+        executor=executor,
+    )
+    out["authorized_for_hedge_execution"] = out.get("state") == CONFIRMED_SHORT_ACTIVE
+    return out
