@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Any, Literal
 
 from .hlm_combined_be_v1 import compute_combined_be
-from .hlm_fast_execution_v1 import HlmRawExecution, ingest_ws_message
+from .hlm_fast_execution_v1 import HlmRawExecution, ingest_ws_message  # noqa: F401 — used in ingest_raw_execution
 from .hlm_position_model_v1 import HlmPositionSnapshot, utc_now_iso
 from .hlm_setup_ledger_v1 import HlmSetupFill, apply_fill, replay_ledger
 
@@ -165,6 +165,10 @@ class ExecutionMergeBook:
             for m in self.merges.values()
             if m.ready_for_accounting() and not m.accounting_applied and m.fast_seen and not m.full_seen
         )
+
+    def ingest_raw_execution(self, ev: HlmRawExecution) -> tuple[MergeStatus, MergedExecution]:
+        """REST or synthetic full execution — same canonical merge path as WS."""
+        return self._ingest_one(ev)
 
 
 def position_idx_for_fill_action(action: str) -> int | None:

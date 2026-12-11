@@ -199,6 +199,8 @@ def ingest_ws_order_message_for_sessions(
                     "order_id": obs.get("order_id"),
                     "ownership": own.get("ownership"),
                     "ownership_reason": own.get("reason"),
+                    "action": own.get("action"),
+                    "observation": dict(obs),
                     "lifecycle": observation_lifecycle_evidence(obs),
                     "session_patch": applied,
                     "duplicate_filled_message": ing.get("duplicate_filled_message"),

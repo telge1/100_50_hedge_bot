@@ -123,6 +123,11 @@ def apply_hlm_test_isolation(monkeypatch: Any, root: Path) -> dict[str, Path]:
 
     patch_workspace_user_data_paths(monkeypatch, ud)
     patch_hlm_registry_and_sim_lab(monkeypatch, sim)
+    recovery = sim / "hlm_recovery"
+    recovery.mkdir(parents=True, exist_ok=True)
+    import research_charts.hlm_recovery_v1 as recovery_mod
+
+    monkeypatch.setattr(recovery_mod, "_recovery_dir", lambda: recovery)
 
     return {
         "root": root,

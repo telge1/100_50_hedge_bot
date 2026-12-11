@@ -73,6 +73,7 @@ def p6ws1_env(tmp_path, monkeypatch):
     monkeypatch.setenv("HLM_AUTONOMOUS_WORKER_ENABLED", "1")
     monkeypatch.setenv("HLM_AUTONOMOUS_OBSERVE_ONLY", "1")
     monkeypatch.setenv("HLM_AUTONOMOUS_WS_ENABLED", "1")
+    monkeypatch.setenv("HLM_WS_FAST_EXECUTION_ENABLED", "1")
     monkeypatch.setenv("HLM_ALLOW_STATE_WRITES", "1")
     monkeypatch.setenv("HLM_PRIVATE_WS_PING_INTERVAL_SEC", "0.15")
     monkeypatch.setenv("HLM_PRIVATE_WS_RECV_TIMEOUT_SEC", "0.2")

@@ -194,6 +194,47 @@ def process_real_worker_tick(
             persist_real_session_patch(sym, live_setup_id, sess_doc)
         except HlmSessionRevisionStaleError:
             pass
+    for row in results:
+        if row.get("ownership") != "owned" or not row.get("observation"):
+            continue
+        from .hlm_order_priority_wake_v1 import priority_wake_hint_from_order_result
+        from .hlm_worker_execution_accounting_recovery_v1 import recover_owned_order_executions
+
+        own = {
+            "ownership": row.get("ownership"),
+            "action": row.get("action"),
+            "live_setup_id": live_setup_id,
+            "symbol": sym,
+        }
+        rec = recover_owned_order_executions(
+            engine,
+            st,
+            symbol=sym,
+            session_doc=sess_doc,
+            observation=row["observation"],
+            executor=executor,
+            ownership=own,
+        )
+        if rec.get("recovered"):
+            for item in rec.get("applied") or []:
+                if item.get("apply_status") == "applied":
+                    results.append(
+                        {
+                            "topic": "execution.linear",
+                            "status": "applied",
+                            "exec_id": item.get("exec_id"),
+                            "applied": "applied",
+                            "source": "rest_execution_recovery",
+                        }
+                    )
+        hint = priority_wake_hint_from_order_result(row, session_doc=sess_doc)
+        if hint:
+            try:
+                from .hlm_autonomous_worker_v1 import schedule_order_lifecycle_wake
+
+                schedule_order_lifecycle_wake(hint)
+            except Exception:
+                pass
     from .hlm_central_post_fill_reconcile_v1 import (
         accounting_for_order_functions,
         collect_newly_applied_execution_ids,

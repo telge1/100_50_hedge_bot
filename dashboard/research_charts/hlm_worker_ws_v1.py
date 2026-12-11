@@ -29,12 +29,15 @@ logger = logging.getLogger(__name__)
 WS_MAINNET = "wss://stream.bybit.com/v5/private"
 WS_TESTNET = "wss://stream-testnet.bybit.com/v5/private"
 
-HLM_WS_TOPICS = (
-    "execution.fast.linear",
-    "execution.linear",
-    "position.linear",
-    "order.linear",
-)
+def hlm_ws_topics() -> tuple[str, ...]:
+    """Target three-topic architecture; fast execution opt-in for legacy verification."""
+    core = ("position.linear", "order.linear", "execution.linear")
+    if os.environ.get("HLM_WS_FAST_EXECUTION_ENABLED", "1").strip() == "1":
+        return ("execution.fast.linear",) + core
+    return core
+
+
+HLM_WS_TOPICS = hlm_ws_topics()
 
 def _ping_interval_sec() -> float:
     return float(os.environ.get("HLM_PRIVATE_WS_PING_INTERVAL_SEC", "20"))
@@ -80,7 +83,7 @@ def auth_message(api_key: str, api_secret: str) -> dict[str, Any]:
 
 
 def subscribe_message(*, req_id: str | None = None) -> dict[str, Any]:
-    msg: dict[str, Any] = {"op": "subscribe", "args": list(HLM_WS_TOPICS)}
+    msg: dict[str, Any] = {"op": "subscribe", "args": list(hlm_ws_topics())}
     if req_id:
         msg["req_id"] = req_id
     return msg

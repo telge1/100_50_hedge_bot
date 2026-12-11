@@ -126,6 +126,14 @@ def stop_autonomous_worker() -> None:
     )
 
 
+def schedule_order_lifecycle_wake(hint: dict[str, Any]) -> None:
+    """Priority reconcile wake from order.linear lifecycle (direction-neutral)."""
+    sym = str(hint.get("symbol") or "").upper()
+    sid = str(hint.get("live_setup_id") or "")
+    if sym and sid:
+        _schedule_wake(sym, sid, hint)
+
+
 def _schedule_wake(symbol: str, live_setup_id: str, hint: dict[str, Any]) -> None:
     sym = symbol.upper()
     enriched = {
