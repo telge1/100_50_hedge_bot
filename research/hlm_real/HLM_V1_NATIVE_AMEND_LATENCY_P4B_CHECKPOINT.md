@@ -4,7 +4,8 @@
 **Worktree:** `/home/telgenbuescher/git_worktrees/hlm-p6-latency-development-10c46061`  
 **Branch:** `hlm-p6/latency-development-10c46061`  
 **Parent:** `35cff1ea4312e7cf315fd64eea087905e6be8098` (P4)  
-**Final P4B commit:** *(recorded at tag `recovery-post-hlm-native-amend-latency-p4b-20261211T1145Z`)*  
+**Final P4B commit:** `91ff5a628815b09bb306a7d5bb27fbf797f4031f`  
+**Recovery tag:** `recovery-post-hlm-native-amend-latency-p4b-20261211T1145Z` → `91ff5a62`  
 
 ---
 
