@@ -14,7 +14,52 @@ from .hlm_hedge_schema_v1 import EXECUTION_STATUS_REPLACING
 from .hlm_live_order_prepare_v1 import exchange_snapshot_for_preview, rebuild_order_preparation
 from .hlm_live_price_snapshot_v1 import fetch_live_price_snapshot
 from .hlm_live_trigger_guard_v1 import trigger_block_for_last_price
-from .hlm_live_store_v1 import _utc, save_preview
+from .hlm_live_store_v1 import _utc, load_preview, save_preview
+
+_REAL_PRESUBMIT_ACTIONS = frozenset({"re_hedge_50", "hedge_close_25"})
+
+
+def _requires_presubmit_serialized_setup(preview: dict[str, Any], body: dict[str, Any]) -> bool:
+    sym = str(preview.get("symbol") or "").upper()
+    sid = str(preview.get("live_setup_id") or "")
+    if not sym or not sid:
+        return False
+    from .hlm_live_real_session_v1 import real_session_active
+
+    if not real_session_active(sym, sid):
+        return False
+    ha = str(body.get("hedge_action") or "")
+    return ha in _REAL_PRESUBMIT_ACTIONS
+
+
+def _assert_presubmit_session_identity(
+    sess_doc: dict[str, Any],
+    preview: dict[str, Any],
+    *,
+    sym: str,
+    sid: str,
+) -> None:
+    if str(sess_doc.get("symbol") or sym).upper() != sym.upper():
+        raise HlmHedgeValidationError("symbol mismatch")
+    if str(sess_doc.get("live_setup_id") or "") != sid:
+        raise HlmHedgeValidationError("setup mismatch")
+    gen = sess_doc.get("trade_generation")
+    if gen is None:
+        raise HlmHedgeValidationError("missing trade_generation")
+    prev_gen = preview.get("trade_generation")
+    if prev_gen is not None and int(prev_gen) != int(gen):
+        raise HlmHedgeValidationError("stale trade_generation")
+
+
+def _reassert_presubmit_eligibility(
+    sess_doc: dict[str, Any],
+    preview: dict[str, Any],
+    *,
+    hedge_action: str,
+) -> None:
+    from .hlm_live_preview_strategy_editable_v1 import assert_preview_strategy_editable_for_drag
+
+    assert_preview_strategy_editable_for_drag(sess_doc, preview, hedge_action=hedge_action)
 
 
 def preview_drag_update_price(
@@ -25,6 +70,39 @@ def preview_drag_update_price(
     preview_root,
 ) -> dict[str, Any]:
     assert_live_execution_locked()
+    sym = str(preview.get("symbol") or "").upper()
+    sid = str(preview.get("live_setup_id") or "")
+    if _requires_presubmit_serialized_setup(preview, body):
+        from .hlm_live_worker_queue_v1 import serialized_setup
+
+        with serialized_setup(sym, sid, blocking=True):
+            preview_locked = load_preview(sym, sid, root=preview_root)
+            if not preview_locked:
+                raise HlmHedgeValidationError("no live preview")
+            return _preview_drag_update_price_unlocked(
+                session,
+                preview_locked,
+                body,
+                preview_root=preview_root,
+                presubmit_serialized=True,
+            )
+    return _preview_drag_update_price_unlocked(
+        session,
+        preview,
+        body,
+        preview_root=preview_root,
+        presubmit_serialized=False,
+    )
+
+
+def _preview_drag_update_price_unlocked(
+    session: Any,
+    preview: dict[str, Any],
+    body: dict[str, Any],
+    *,
+    preview_root,
+    presubmit_serialized: bool,
+) -> dict[str, Any]:
     sym = str(preview.get("symbol") or "").upper()
     req_sym = str(body.get("symbol") or sym).upper()
     if req_sym != sym:
@@ -38,24 +116,18 @@ def preview_drag_update_price(
     kind = str(target.get("kind") or "action_line")
     hedge_action = str(target.get("hedge_action") or "")
     sid = str(preview.get("live_setup_id") or "")
-    real_active = False
-    sess_doc: dict[str, Any] | None = None
-    try:
-        from .hlm_live_real_session_v1 import real_session_active
 
-        real_active = bool(real_session_active(sym, sid))
-        if real_active and hedge_action in ("re_hedge_50", "hedge_close_25"):
-            from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
+    from .hlm_live_real_session_v1 import real_session_active
 
-            sess_doc = load_real_session(sym, sid, root=resolve_real_exec_dir()) or {}
-            from .hlm_live_preview_strategy_editable_v1 import assert_preview_strategy_editable_for_drag
+    real_active = bool(real_session_active(sym, sid))
+    if presubmit_serialized:
+        if hedge_action not in _REAL_PRESUBMIT_ACTIONS:
+            raise HlmHedgeValidationError("preview_strategy_serialization_scope")
+        from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
 
-            assert_preview_strategy_editable_for_drag(sess_doc, preview, hedge_action=hedge_action)
-    except HlmHedgeValidationError:
-        raise
-    except Exception:
-        if real_active and hedge_action in ("re_hedge_50", "hedge_close_25"):
-            raise HlmHedgeValidationError("preview_strategy_eligibility_unknown") from None
+        sess_doc = load_real_session(sym, sid, root=resolve_real_exec_dir()) or {}
+        _assert_presubmit_session_identity(sess_doc, preview, sym=sym, sid=sid)
+        _reassert_presubmit_eligibility(sess_doc, preview, hedge_action=hedge_action)
 
     raw = body.get("trigger_price") or body.get("price")
     if raw is None:
@@ -203,12 +275,12 @@ def preview_drag_update_price(
         "sync_state": (preview.get("sync_state") or {}).get("status"),
         "hedge_action": str(target.get("hedge_action") or ""),
     }
-    if real_active and hedge_action in ("re_hedge_50", "hedge_close_25"):
+    if presubmit_serialized:
         from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
-        from .hlm_live_preview_strategy_editable_v1 import assert_preview_strategy_editable_for_drag
 
         sess_doc = load_real_session(sym, sid, root=resolve_real_exec_dir()) or {}
-        assert_preview_strategy_editable_for_drag(sess_doc, preview, hedge_action=hedge_action)
+        _assert_presubmit_session_identity(sess_doc, preview, sym=sym, sid=sid)
+        _reassert_presubmit_eligibility(sess_doc, preview, hedge_action=hedge_action)
     save_preview(preview, root=preview_root)
     from .hlm_hedge_service_v1 import hlm_status
     from .hlm_live_service_v1 import validate_preview_doc

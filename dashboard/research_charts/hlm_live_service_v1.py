@@ -1071,17 +1071,28 @@ def _live_real_state_full(
         if doc:
             out["session"] = doc
     if out["real_session_active"] and body.get("worker_tick") is not False:
-        tick = process_real_worker_tick(
-            symbol=sym,
-            live_setup_id=sid,
-            setup_id=sid,
-            executor=HlmLiveRealSession.open(sym, sid, preview_root=preview_root()).executor,
-            open_orders=open_rows,
-        )
-        out["worker_tick"] = tick
-        out["combined_be"] = tick.get("combined_be")
-        out["accounting"] = tick.get("accounting")
-        out["actual_exchange_writes"] = int(tick.get("actual_exchange_writes") or 0)
+        from .hlm_live_worker_queue_v1 import serialized_setup
+
+        with serialized_setup(sym, sid, blocking=True) as lock_acquired:
+            if not lock_acquired:
+                out["worker_tick"] = {
+                    "ok": True,
+                    "reconcile_deferred": "setup_lock_busy",
+                    "actual_exchange_writes": 0,
+                }
+                out["worker_tick_deferred"] = True
+            else:
+                tick = process_real_worker_tick(
+                    symbol=sym,
+                    live_setup_id=sid,
+                    setup_id=sid,
+                    executor=HlmLiveRealSession.open(sym, sid, preview_root=preview_root()).executor,
+                    open_orders=open_rows,
+                )
+                out["worker_tick"] = tick
+                out["combined_be"] = tick.get("combined_be")
+                out["accounting"] = tick.get("accounting")
+                out["actual_exchange_writes"] = int(tick.get("actual_exchange_writes") or 0)
     doc_final = load_real_session(sym, sid)
     out["entry_coordination"] = build_entry_coordination_state(doc_final)
     if doc_final and "session" not in out:
