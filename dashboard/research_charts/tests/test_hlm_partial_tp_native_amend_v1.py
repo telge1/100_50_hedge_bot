@@ -110,6 +110,10 @@ def test_bind_partial_tp_polls_delayed_open_order(monkeypatch):
 
 
 def test_bind_partial_tp_after_create(monkeypatch, tmp_path):
+    exec_root = tmp_path / "real_exec"
+    exec_root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("HLM_LIVE_REAL_EXEC_DATA_DIR", str(exec_root))
+
     class _OM(BybitOrderManager):
         def __init__(self) -> None:
             super().__init__("", "")
@@ -123,10 +127,20 @@ def test_bind_partial_tp_after_create(monkeypatch, tmp_path):
     ex._om_or_load = lambda: om
     ex.reconcile_positions = MagicMock(return_value={})
 
-    session: dict = {"entry_order_link_generation": 3, "order_map": {}, "hedge_lifecycle_p1hfg": {}}
+    session: dict = {
+        "symbol": "DOGEUSDT",
+        "live_setup_id": "hlm-test-live",
+        "trade_generation": 1,
+        "entry_order_link_generation": 3,
+        "order_map": {"live-entry": {"order_id": "entry-1", "hedge_action": "main_long_open"}},
+        "hedge_lifecycle_p1hfg": {},
+    }
     line = {"hedge_action": "hedge_close_25", "sim_drawing_id": "d-tp"}
     preview = {"action_lines": [line]}
+    from research_charts.hlm_live_real_store_v1 import save_real_session
     from research_charts.hlm_live_partial_tp_bind_v1 import bind_partial_tp_after_create
+
+    save_real_session(dict(session), root=exec_root)
 
     out = bind_partial_tp_after_create(
         session_doc=session,
@@ -140,10 +154,18 @@ def test_bind_partial_tp_after_create(monkeypatch, tmp_path):
         open_orders_before=[],
     )
     assert out.get("bound") is True
+    assert out.get("authoritative_binding_persist", {}).get("persisted") is True
     assert session["order_map"]["close-ref"]["order_id"] == "ptp-1"
     assert session["order_map"]["close-ref"]["chart_kind"] == "hedge_close_25_real"
     assert session["hedge_lifecycle_p1hfg"]["tp_order_id"] == "ptp-1"
     assert line.get("exchange_status") == "ACTIVE"
+    from research_charts.hlm_live_real_store_v1 import load_real_session
+
+    on_disk = load_real_session("DOGEUSDT", "hlm-test-live", root=exec_root)
+    assert on_disk is not None
+    assert on_disk["order_map"]["close-ref"]["order_id"] == "ptp-1"
+    assert on_disk["order_map"]["live-entry"]["order_id"] == "entry-1"
+    assert on_disk["hedge_lifecycle_p1hfg"]["tp_ack"] is True
 
 
 def test_partial_tp_amend_gate_off_blocks_preflight(monkeypatch):

@@ -27,6 +27,73 @@ def fetch_open_order_rows(executor: Any | None, *, symbol: str) -> list[dict[str
 _PARTIAL_TP_BIND_POLL_TIMEOUT_S = 1.5
 _PARTIAL_TP_BIND_POLL_INTERVAL_S = 0.12
 
+_PARTIAL_TP_LC_PERSIST_KEYS = (
+    "tp_order_id",
+    "tp_order_link_id",
+    "tp_state",
+    "tp_ack",
+    "first_tp_done",
+    "tp_submitted_qty",
+    "blockers",
+)
+
+
+def _persist_authoritative_partial_tp_binding(
+    session_doc: dict[str, Any],
+    *,
+    live_line_ref: str,
+) -> dict[str, Any]:
+    """Durable order_map + partial-TP lifecycle fields after confirmed bind (read-modify-write)."""
+    sym = str(session_doc.get("symbol") or "").upper()
+    sid = str(session_doc.get("live_setup_id") or "")
+    ref = str(live_line_ref or "").strip()
+    if not sym or not sid or not ref:
+        return {"ok": False, "persisted": False, "reason": "missing_session_identity"}
+    omap = session_doc.get("order_map") if isinstance(session_doc.get("order_map"), dict) else {}
+    row = omap.get(ref)
+    if not isinstance(row, dict):
+        return {"ok": False, "persisted": False, "reason": "missing_order_map_row"}
+    oid = str(row.get("order_id") or "").strip()
+    if not oid:
+        return {"ok": False, "persisted": False, "reason": "missing_confirmed_order_id"}
+    lc_src = session_doc.get("hedge_lifecycle_p1hfg")
+    lc_src = lc_src if isinstance(lc_src, dict) else {}
+    lc_patch = {k: lc_src[k] for k in _PARTIAL_TP_LC_PERSIST_KEYS if k in lc_src}
+    row_snapshot = dict(row)
+
+    def mutator(doc: dict[str, Any]) -> None:
+        from .hlm_live_real_store_v1 import merge_session_doc_patch
+
+        merge_session_doc_patch(doc, {"order_map": {ref: row_snapshot}})
+        if lc_patch:
+            existing_lc = dict(doc.get("hedge_lifecycle_p1hfg") or {})
+            existing_lc.update(lc_patch)
+            doc["hedge_lifecycle_p1hfg"] = existing_lc
+
+    try:
+        from .hlm_live_real_store_v1 import HlmSessionRevisionStaleError, mutate_real_session
+
+        mutate_real_session(sym, sid, mutator)
+    except HlmSessionRevisionStaleError as exc:
+        return {
+            "ok": False,
+            "persisted": False,
+            "reason": "session_revision_stale",
+            "error": str(exc),
+            "live_line_ref": ref,
+            "order_id": oid,
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "persisted": False,
+            "reason": "persist_failed",
+            "error": type(exc).__name__,
+            "live_line_ref": ref,
+            "order_id": oid,
+        }
+    return {"ok": True, "persisted": True, "live_line_ref": ref, "order_id": oid}
+
 
 def _apply_partial_tp_bind(
     *,
@@ -109,6 +176,7 @@ def _apply_partial_tp_bind(
                 save_preview(preview, root=resolve_live_preview_dir())
         except Exception:
             pass
+    persist_out = _persist_authoritative_partial_tp_binding(session_doc, live_line_ref=live_line_ref)
     return {
         **resolved,
         "bound": True,
@@ -116,6 +184,7 @@ def _apply_partial_tp_bind(
         "drawing_sync": drawing_sync,
         "duplicate_draft_purge": dup_purge,
         "hedge_open_demote": demote,
+        "authoritative_binding_persist": persist_out,
     }
 
 
