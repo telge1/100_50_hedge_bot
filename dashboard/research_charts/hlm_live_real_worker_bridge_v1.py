@@ -127,6 +127,23 @@ def process_real_worker_tick(
     sym = symbol.upper()
     base = setup_id.replace("-live", "")
     sess_doc = load_real_session(sym, live_setup_id) or {}
+    from .hlm_flat_accounting_recovery_v1 import maybe_finalize_flat_accounting_recovery_at_worker_tick
+
+    accounting_fin = maybe_finalize_flat_accounting_recovery_at_worker_tick(
+        symbol=sym,
+        live_setup_id=live_setup_id,
+        executor=executor,
+        session_doc=sess_doc,
+    )
+    if accounting_fin:
+        sess_doc = load_real_session(sym, live_setup_id) or sess_doc
+        if accounting_fin.get("finalized") or accounting_fin.get("accounting_recovery_pending"):
+            return {
+                "ok": True,
+                "flat_accounting_recovery": accounting_fin,
+                "actual_exchange_writes": 0,
+                "worker_skipped_dependent": not accounting_fin.get("finalized"),
+            }
     try:
         from .hlm_execution_trace_v1 import bind_trace_context, trace_emit
 

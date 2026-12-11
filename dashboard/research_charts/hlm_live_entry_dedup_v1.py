@@ -143,6 +143,17 @@ def assess_entry_start_dedup(
             "flat_reconciled_new_trade": True,
         }
 
+    from .hlm_flat_accounting_recovery_v1 import FLAT_ACCOUNTING_RECOVERY_PENDING_STATUS
+
+    if str(session.get("entry_submit_status") or "") == FLAT_ACCOUNTING_RECOVERY_PENDING_STATUS:
+        return {
+            **sym_block,
+            "reason": "accounting_recovery_pending",
+            "execution_stage": "session_dedup",
+            "entry_submit_status": FLAT_ACCOUNTING_RECOVERY_PENDING_STATUS,
+            "accounting_recovery_pending": session.get("accounting_recovery_pending"),
+        }
+
     row = _entry_row(session)
     if not row or session.get("entry_cancelled"):
         return {"blocked": False, "prune_orphan_mapping": False}

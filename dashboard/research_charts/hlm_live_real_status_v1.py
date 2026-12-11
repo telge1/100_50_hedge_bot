@@ -28,6 +28,12 @@ def enrich_hlm_status_from_real_session(
     out["not_live_filled"] = False
     out["real_session_active"] = bool(session.get("real_session_active"))
     out["pending_entry_session_active"] = pending_entry_session_active(session)
+    from .hlm_flat_accounting_recovery_v1 import FLAT_ACCOUNTING_RECOVERY_PENDING_STATUS, session_accounting_recovery_pending
+
+    out["accounting_recovery_pending"] = session_accounting_recovery_pending(session)
+    if out["accounting_recovery_pending"]:
+        out["entry_submit_status"] = FLAT_ACCOUNTING_RECOVERY_PENDING_STATUS
+        out["snapshot_status"] = "accounting_recovery_pending"
     out["lines"] = list(lines or base.get("lines") or [])
 
     preview = None

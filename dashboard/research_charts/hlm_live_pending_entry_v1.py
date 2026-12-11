@@ -30,6 +30,10 @@ def hlm_symbol_session_owned(doc: dict[str, Any] | None) -> bool:
         return False
     if doc.get("real_session_active"):
         return True
+    from .hlm_flat_accounting_recovery_v1 import session_accounting_recovery_pending
+
+    if session_accounting_recovery_pending(doc):
+        return True
     return pending_entry_session_active(doc)
 
 

@@ -115,7 +115,7 @@ def _finalize_partial_tp_overlay_metadata(
             "chart_kind": bind.get("chart_kind") or KIND_HEDGE_CLOSE_PARTIAL_TP,
             "draggable": draggable,
             "locked": not draggable,
-            "execution_status": "ACTIVE" if oid else "UNRESOLVED",
+            "execution_status": meta.get("execution_status") or ("ACTIVE" if oid else "UNRESOLVED"),
             "drag_handler": KIND_HEDGE_CLOSE_PARTIAL_TP if draggable else None,
         }
     )
@@ -137,8 +137,15 @@ def build_real_partial_tp_overlay(
     close_line, mapped, close_ref = _close_line_and_bind(session, preview)
     if not close_line or not close_ref:
         return None
+    oid = str((mapped or {}).get("order_id") or lc.get("tp_order_id") or "")
+    from .hlm_live_real_projection_v1 import project_owned_order_display
+
     trig = None
-    if mapped:
+    disp: dict[str, Any] | None = None
+    if oid:
+        disp = project_owned_order_display(session=session, symbol=symbol.upper(), order_id=oid, mapped=mapped or {})
+        trig = disp.get("confirmed_trigger_price")
+    if trig is None and mapped:
         trig = mapped.get("confirmed_trigger_price")
     if trig is None:
         trig = close_line.get("trigger_price_exchange")
@@ -150,10 +157,22 @@ def build_real_partial_tp_overlay(
         return None
     if px <= 0:
         return None
-    oid = str((mapped or {}).get("order_id") or "")
     did = str((mapped or {}).get("drawing_id") or "")
     draggable = _partial_tp_draggable_for_bind(mapped if oid else None)
-    qty = str((mapped or {}).get("partial_tp_qty") or lc.get("tp_submitted_qty") or "—")
+    if disp and disp.get("order_qty") not in (None, ""):
+        qty = str(disp["order_qty"])
+    elif disp and disp.get("pending_order_qty") not in (None, ""):
+        qty = str(disp["pending_order_qty"])
+    else:
+        qty = str((mapped or {}).get("partial_tp_qty") or lc.get("tp_submitted_qty") or "—")
+    exec_st = "ACTIVE"
+    if disp:
+        if disp.get("is_terminal"):
+            exec_st = "FILLED"
+        elif disp.get("resolution") == "confirmed":
+            exec_st = "ACTIVE"
+        elif oid:
+            exec_st = "UNRESOLVED"
     coin = symbol.upper().replace("USDT", "")
     sid = setup_id.replace("-live", "") if setup_id.endswith("-live") else setup_id
     label = f"REAL PARTIAL TP | {qty} {coin} @ {trig}"
@@ -177,7 +196,7 @@ def build_real_partial_tp_overlay(
             "drawing_id": did or None,
             "locked": not draggable,
             "draggable": draggable,
-            "execution_status": "ACTIVE" if oid else "UNRESOLVED",
+            "execution_status": exec_st if oid else "UNRESOLVED",
             "exchange_order_id": oid or None,
             "order_id": oid or None,
             "order_link_id": (mapped or {}).get("order_link_id"),

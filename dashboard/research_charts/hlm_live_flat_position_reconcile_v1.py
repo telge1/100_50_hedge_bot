@@ -219,6 +219,7 @@ def assess_flat_release_eligibility(
     exchange_snapshot: dict[str, Any],
     position_authority: dict[str, Any] | None = None,
     worker_accounting: dict[str, Any] | None = None,
+    worker_state: Any | None = None,
 ) -> dict[str, Any]:
     """Fail-closed flat release — REST snapshot plus Position/Order authority (direction-neutral)."""
     if session.get("entry_submit_inflight"):
@@ -318,8 +319,13 @@ def assess_flat_release_eligibility(
             "entry_open_matches": entry_open,
         }
     out: dict[str, Any] = {"ok": True, "blocked": False, "reason": "flat_confirmed"}
-    if (acct_long or Decimal("0")) <= 0 and (acct_short or Decimal("0")) <= 0 and session.get("real_session_active"):
-        out["accounting_incomplete_at_release"] = True
+    if worker_state is not None:
+        from .hlm_flat_accounting_recovery_v1 import accounting_deficits_for_session
+
+        deficits = accounting_deficits_for_session(session, worker_state, symbol=sym)
+        if deficits:
+            out["accounting_incomplete_at_release"] = True
+            out["accounting_deficits"] = deficits
     return out
 
 
@@ -746,6 +752,7 @@ def reconcile_flat_position_lifecycle_session(
         exchange_snapshot=snap,
         position_authority=pa or _resolve_position_authority(session, symbol=sym, live_setup_id=live_setup_id),
         worker_accounting=acct,
+        worker_state=worker_state,
     )
     if not elig_final.get("ok"):
         out["ok"] = False
@@ -753,17 +760,67 @@ def reconcile_flat_position_lifecycle_session(
         out["reason"] = elig_final.get("reason")
         out["atomic_revalidation"] = elig_final
         return out
-    if elig_final.get("accounting_incomplete_at_release"):
-        pending = list(session.get("flat_release_accounting_recovery_pending") or [])
-        pending.append(
-            {
-                "archived_at": _utc_stamp(),
-                "trade_generation": decision_trade_generation,
-                "reason": "accounting_incomplete_at_authoritative_flat_release",
-                "worker_accounting": acct,
-            }
+
+    remaining_deficits: list[dict[str, Any]] = []
+    if worker_state is not None:
+        from .hlm_flat_accounting_recovery_v1 import (
+            FLAT_ACCOUNTING_RECOVERY_PENDING_STATUS,
+            accounting_deficits_for_session,
+            apply_exchange_flat_accounting_pending,
+            try_recover_session_accounting_deficits,
         )
-        session["flat_release_accounting_recovery_pending"] = pending[-10:]
+        from .hlm_worker_engine_v1 import HlmWorkerEngine
+
+        engine = HlmWorkerEngine()
+        engine._require_full = True
+        engine.ensure_setup(sym, live_setup_id.replace("-live", ""))
+        if worker_state.recorded_trade_generation is None:
+            worker_state.recorded_trade_generation = decision_trade_generation
+        if executor is not None:
+            try_recover_session_accounting_deficits(
+                engine,
+                worker_state,
+                session,
+                symbol=sym,
+                executor=executor,
+            )
+        remaining_deficits = accounting_deficits_for_session(session, worker_state, symbol=sym)
+        if remaining_deficits:
+            apply_exchange_flat_accounting_pending(
+                session,
+                preview=preview,
+                mapping=mapping,
+                meta=meta,
+                exchange_snapshot=snap,
+                worker_accounting=acct,
+                remaining_deficits=remaining_deficits,
+            )
+            _maybe_release_symbol_guard(session, symbol=sym, live_setup_id=live_setup_id)
+            tmp = path.with_suffix(path.suffix + ".tmp")
+            tmp.write_text(json.dumps(session, indent=2), encoding="utf-8")
+            os.replace(tmp, path)
+            if preview is not None and preview_root is not None and persist_preview:
+                save_preview(preview, root=preview_root)
+            save_real_session(session, root=root)
+            append_audit_event(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                event_type="entry_position_flat_accounting_recovery_pending",
+                payload={
+                    "operator": operator,
+                    "outcome": FLAT_OUTCOME,
+                    "trade_generation": decision_trade_generation,
+                    "remaining_deficits": remaining_deficits,
+                    "exchange_snapshot": snap,
+                    "actual_exchange_writes": 0,
+                },
+            )
+            out["released"] = True
+            out["accounting_recovery_pending"] = True
+            out["entry_submit_status"] = FLAT_ACCOUNTING_RECOVERY_PENDING_STATUS
+            out["remaining_deficits"] = remaining_deficits
+            return out
+
     _apply_flat_session_release(
         session,
         preview=preview,
