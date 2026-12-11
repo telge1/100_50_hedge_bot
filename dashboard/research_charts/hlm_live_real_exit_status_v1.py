@@ -43,6 +43,40 @@ def build_initial_long_tp_chart_binding(session: dict[str, Any]) -> dict[str, An
     return base
 
 
+def project_initial_long_tp_chart_for_real_state(
+    session: dict[str, Any],
+    *,
+    symbol: str,
+    live_setup_id: str,
+    workspace_session: Any | None = None,
+    preview: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Light/full REAL state projection: chart binding + session identity + drawing id."""
+    _ = preview
+    bind = build_initial_long_tp_chart_binding(session)
+    sym = str(symbol or "").strip().upper()
+    sid = str(live_setup_id or "").strip()
+    bind["symbol"] = sym
+    bind["live_setup_id"] = sid
+    tg = session.get("trade_generation")
+    if tg is not None:
+        bind["trade_generation"] = tg
+    if workspace_session is not None and sym:
+        from .hlm_live_initial_long_tp_authority_v1 import resolve_initial_long_tp_from_chart
+
+        base_setup = sid.replace("-live", "")
+        resolved = resolve_initial_long_tp_from_chart(
+            workspace_session,
+            symbol=sym,
+            hedge_setup_id=base_setup or None,
+        )
+        if resolved.get("ok") and resolved.get("drawing_id"):
+            bind["authoritative_sim_drawing_id"] = str(resolved["drawing_id"])
+        if resolved.get("error") == "ambiguous_initial_long_tp_drawings":
+            bind["drawing_identity_ambiguous"] = True
+    return bind
+
+
 def enrich_real_exit_status_fields(
     base: dict[str, Any],
     *,
@@ -110,5 +144,14 @@ def enrich_real_exit_status_fields(
     if meta:
         out["manual_exit_override_meta"] = meta
     if session.get("real_session_active") or session.get("pending_entry_session_active"):
-        out["initial_long_tp_chart"] = build_initial_long_tp_chart_binding(session)
+        from .hlm_live_store_v1 import live_setup_id_from_hedge
+
+        live_sid = live_setup_id_from_hedge(sid) if sid else ""
+        out["initial_long_tp_chart"] = project_initial_long_tp_chart_for_real_state(
+            session,
+            symbol=sym,
+            live_setup_id=live_sid,
+            workspace_session=None,
+            preview=None,
+        )
     return out

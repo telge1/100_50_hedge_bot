@@ -36,6 +36,26 @@ def preview_drag_update_price(
     target = resolve_preview_drag_target(session, preview, body)
     sim_id = str(target.get("sim_drawing_id") or "")
     kind = str(target.get("kind") or "action_line")
+    hedge_action = str(target.get("hedge_action") or "")
+    sid = str(preview.get("live_setup_id") or "")
+    real_active = False
+    sess_doc: dict[str, Any] | None = None
+    try:
+        from .hlm_live_real_session_v1 import real_session_active
+
+        real_active = bool(real_session_active(sym, sid))
+        if real_active and hedge_action in ("re_hedge_50", "hedge_close_25"):
+            from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
+
+            sess_doc = load_real_session(sym, sid, root=resolve_real_exec_dir()) or {}
+            from .hlm_live_preview_strategy_editable_v1 import assert_preview_strategy_editable_for_drag
+
+            assert_preview_strategy_editable_for_drag(sess_doc, preview, hedge_action=hedge_action)
+    except HlmHedgeValidationError:
+        raise
+    except Exception:
+        if real_active and hedge_action in ("re_hedge_50", "hedge_close_25"):
+            raise HlmHedgeValidationError("preview_strategy_eligibility_unknown") from None
 
     raw = body.get("trigger_price") or body.get("price")
     if raw is None:
@@ -78,9 +98,6 @@ def preview_drag_update_price(
             "chart_rollback": True,
         }
 
-    from .hlm_live_real_session_v1 import real_session_active
-
-    sid = str(preview.get("live_setup_id") or "")
     cr_plan: dict[str, Any]
 
     if kind == "initial_long_tp":
@@ -186,6 +203,12 @@ def preview_drag_update_price(
         "sync_state": (preview.get("sync_state") or {}).get("status"),
         "hedge_action": str(target.get("hedge_action") or ""),
     }
+    if real_active and hedge_action in ("re_hedge_50", "hedge_close_25"):
+        from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
+        from .hlm_live_preview_strategy_editable_v1 import assert_preview_strategy_editable_for_drag
+
+        sess_doc = load_real_session(sym, sid, root=resolve_real_exec_dir()) or {}
+        assert_preview_strategy_editable_for_drag(sess_doc, preview, hedge_action=hedge_action)
     save_preview(preview, root=preview_root)
     from .hlm_hedge_service_v1 import hlm_status
     from .hlm_live_service_v1 import validate_preview_doc

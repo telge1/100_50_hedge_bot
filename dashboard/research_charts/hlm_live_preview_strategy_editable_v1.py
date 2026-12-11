@@ -1,0 +1,158 @@
+"""REAL pre-submit preview drag eligibility (Partial TP + Re-Hedge planned targets only)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .hlm_hedge_lifecycle_v1 import (
+    REHEDGE_ACTIVE,
+    REHEDGE_FILLED,
+    REHEDGE_QTY_AMEND_SUBMITTING,
+    REHEDGE_QTY_AMEND_UNKNOWN,
+    REHEDGE_SUBMITTING,
+    REHEDGE_UNKNOWN,
+    TP_ACTIVE,
+    TP_FILLED,
+    TP_PARTIALLY_FILLED,
+    TP_SUBMITTING,
+    TP_UNKNOWN,
+)
+
+
+_REHEDGE_BLOCK_STATES = frozenset(
+    {
+        REHEDGE_SUBMITTING,
+        REHEDGE_ACTIVE,
+        REHEDGE_FILLED,
+        REHEDGE_UNKNOWN,
+        REHEDGE_QTY_AMEND_SUBMITTING,
+        REHEDGE_QTY_AMEND_UNKNOWN,
+    }
+)
+
+_TP_BLOCK_STATES = frozenset(
+    {
+        TP_SUBMITTING,
+        TP_ACTIVE,
+        TP_PARTIALLY_FILLED,
+        TP_FILLED,
+        TP_UNKNOWN,
+    }
+)
+
+
+def _lifecycle(session_doc: dict[str, Any] | None) -> dict[str, Any]:
+    doc = session_doc or {}
+    lc = doc.get("hedge_lifecycle_p1hfg")
+    return dict(lc) if isinstance(lc, dict) else {}
+
+
+def _order_map_rows(session_doc: dict[str, Any] | None, hedge_action: str) -> list[dict[str, Any]]:
+    doc = session_doc or {}
+    om = doc.get("order_map") if isinstance(doc.get("order_map"), dict) else {}
+    out: list[dict[str, Any]] = []
+    for row in om.values():
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("hedge_action") or "") != hedge_action:
+            continue
+        out.append(row)
+    return out
+
+
+def _bound_order_id(session_doc: dict[str, Any] | None, hedge_action: str) -> str | None:
+    for row in _order_map_rows(session_doc, hedge_action):
+        oid = str(row.get("order_id") or "").strip()
+        if oid:
+            return oid
+    return None
+
+
+def rehedge_preview_strategy_editable(
+    session_doc: dict[str, Any] | None,
+    preview: dict[str, Any] | None = None,
+) -> bool:
+    """Planned re-hedge target may change via preview/drag (zero exchange writes)."""
+    _ = preview
+    if not (session_doc or {}).get("real_session_active"):
+        return False
+    lc = _lifecycle(session_doc)
+    rh_state = str(lc.get("rehedge_state") or "")
+    if rh_state in _REHEDGE_BLOCK_STATES:
+        return False
+    if _bound_order_id(session_doc, "re_hedge_50"):
+        return False
+    if str(lc.get("rehedge_order_id") or "").strip():
+        return False
+    if lc.get("rehedge_ack") or lc.get("rehedge_submitted_qty"):
+        return False
+    if session_doc.get("rehedge_submit_inflight"):
+        return False
+    intent = session_doc.get("coordinator_intent") if isinstance(session_doc.get("coordinator_intent"), dict) else {}
+    if str(intent.get("rehedge") or "").lower() in ("submitting", "submitted", "active"):
+        return False
+    return True
+
+
+def partial_tp_preview_strategy_editable(
+    session_doc: dict[str, Any] | None,
+    preview: dict[str, Any] | None = None,
+) -> bool:
+    """Planned partial TP target may change via preview/drag before exchange TP order."""
+    _ = preview
+    if not (session_doc or {}).get("real_session_active"):
+        return False
+    lc = _lifecycle(session_doc)
+    tp_state = str(lc.get("tp_state") or "")
+    if tp_state in _TP_BLOCK_STATES:
+        return False
+    if _bound_order_id(session_doc, "hedge_close_25"):
+        return False
+    if lc.get("tp_ack") or lc.get("tp_submitted_qty"):
+        return False
+    if lc.get("first_tp_done"):
+        return False
+    intent = session_doc.get("coordinator_intent") if isinstance(session_doc.get("coordinator_intent"), dict) else {}
+    if str(intent.get("partial_tp") or intent.get("tp") or "").lower() in (
+        "submitting",
+        "submitted",
+        "active",
+    ):
+        return False
+    return True
+
+
+def build_preview_strategy_editable_payload(
+    session_doc: dict[str, Any] | None,
+    preview: dict[str, Any] | None,
+    *,
+    symbol: str,
+    live_setup_id: str,
+) -> dict[str, Any]:
+    doc = session_doc or {}
+    return {
+        "symbol": str(symbol or "").strip().upper(),
+        "live_setup_id": str(live_setup_id or "").strip(),
+        "trade_generation": doc.get("trade_generation"),
+        "re_hedge_50": rehedge_preview_strategy_editable(doc, preview),
+        "hedge_close_25": partial_tp_preview_strategy_editable(doc, preview),
+    }
+
+
+def assert_preview_strategy_editable_for_drag(
+    session_doc: dict[str, Any] | None,
+    preview: dict[str, Any] | None,
+    *,
+    hedge_action: str,
+) -> None:
+    from .hlm_hedge_schema_v1 import HlmHedgeValidationError
+
+    action = str(hedge_action or "")
+    if action == "re_hedge_50":
+        if not rehedge_preview_strategy_editable(session_doc, preview):
+            raise HlmHedgeValidationError("rehedge_preview_locked")
+        return
+    if action == "hedge_close_25":
+        if not partial_tp_preview_strategy_editable(session_doc, preview):
+            raise HlmHedgeValidationError("partial_tp_preview_locked")
+        return

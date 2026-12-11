@@ -234,6 +234,56 @@ def live_prepare(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _attach_initial_long_tp_chart_projection(
+    out: dict[str, Any],
+    *,
+    sym: str,
+    sid: str,
+    doc: dict[str, Any] | None,
+    preview_for_bind: dict[str, Any] | None,
+    real_session_active_fn: Any,
+) -> None:
+    from .hlm_live_pending_entry_v1 import pending_entry_session_active
+    from .hlm_live_real_exit_status_v1 import project_initial_long_tp_chart_for_real_state
+
+    if not doc:
+        return
+    if not real_session_active_fn(sym, sid) and not pending_entry_session_active(doc):
+        return
+    ws = _workspace_session_or_none()
+    out["initial_long_tp_chart"] = project_initial_long_tp_chart_for_real_state(
+        doc,
+        symbol=sym,
+        live_setup_id=sid,
+        workspace_session=ws,
+        preview=preview_for_bind,
+    )
+
+
+def _attach_preview_strategy_editable_projection(
+    out: dict[str, Any],
+    *,
+    sym: str,
+    sid: str,
+    doc: dict[str, Any] | None,
+    preview_for_bind: dict[str, Any] | None,
+    real_session_active_fn: Any,
+) -> None:
+    from .hlm_live_pending_entry_v1 import pending_entry_session_active
+    from .hlm_live_preview_strategy_editable_v1 import build_preview_strategy_editable_payload
+
+    if not doc:
+        return
+    if not real_session_active_fn(sym, sid) and not pending_entry_session_active(doc):
+        return
+    out["preview_strategy_editable"] = build_preview_strategy_editable_payload(
+        doc,
+        preview_for_bind,
+        symbol=sym,
+        live_setup_id=sid,
+    )
+
+
 def _workspace_session_or_none() -> Any | None:
     try:
         from .workspace_session import get_workspace
@@ -759,6 +809,22 @@ def _live_real_state_light(sym: str, sid: str, *, pending_bind: bool = False) ->
             )
         except Exception:
             pass
+        _attach_initial_long_tp_chart_projection(
+            out,
+            sym=sym,
+            sid=sid,
+            doc=doc,
+            preview_for_bind=preview_for_bind,
+            real_session_active_fn=real_session_active,
+        )
+        _attach_preview_strategy_editable_projection(
+            out,
+            sym=sym,
+            sid=sid,
+            doc=doc,
+            preview_for_bind=preview_for_bind,
+            real_session_active_fn=real_session_active,
+        )
     ws_light = _workspace_session_or_none()
     if ws_light is not None and doc and not real_session_active(sym, sid):
         from .hlm_live_drawing_ownership_release_v1 import maybe_repair_stale_real_hedge_drawings_light
@@ -1020,6 +1086,30 @@ def _live_real_state_full(
     out["entry_coordination"] = build_entry_coordination_state(doc_final)
     if doc_final and "session" not in out:
         out["session"] = doc_final
+    preview_final = preview_for_bind
+    if preview_final is None:
+        try:
+            from .hlm_live_store_v1 import load_preview as _load_preview_final
+
+            preview_final = _load_preview_final(sym, sid, root=preview_root())
+        except Exception:
+            preview_final = None
+    _attach_initial_long_tp_chart_projection(
+        out,
+        sym=sym,
+        sid=sid,
+        doc=doc_final,
+        preview_for_bind=preview_final,
+        real_session_active_fn=real_session_active,
+    )
+    _attach_preview_strategy_editable_projection(
+        out,
+        sym=sym,
+        sid=sid,
+        doc=doc_final,
+        preview_for_bind=preview_final,
+        real_session_active_fn=real_session_active,
+    )
     return out
 
 
