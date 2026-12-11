@@ -25,9 +25,9 @@ from signal_generator.bybit.history import BybitHistoryClient, ensure_utc  # noq
 from signal_generator.bybit.universe import load_universe  # noqa: E402
 from signal_generator.bybit.live.operational_collection import (  # noqa: E402
     OperationalPolicyError,
-    PublicTradeOperationalPolicy,
     assert_candle_history_backfill_symbols_allowed,
-    parse_public_trade_operational_policy,
+    assert_legacy_research_backfill_explicitly_authorized,
+    resolve_effective_candle_backfill_policy,
 )
 from signal_generator.bybit.universe_backfill import (  # noqa: E402
     run_universe_backfill,
@@ -89,9 +89,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--operational-candle-policy",
-        choices=tuple(p.value for p in PublicTradeOperationalPolicy),
-        default=PublicTradeOperationalPolicy.LEGACY_RESEARCH.value,
-        help="pool_centric restricts candle backfill to pool_main_8 unless override",
+        choices=("legacy_research", "pool_centric"),
+        default=None,
+        help="Unset resolves from production policy (production=pool_centric)",
+    )
+    p.add_argument(
+        "--legacy-research-backfill-authorized",
+        action="store_true",
+        help="Required on production for legacy_research candle backfill scope",
     )
     p.add_argument(
         "--research-override-candles",
@@ -128,8 +133,12 @@ def main(argv: list[str] | None = None) -> int:
     out_dir = args.out_dir
     checkpoint_path = args.checkpoint or (out_dir / "checkpoint.json")
     symbols = [s.upper() for s in args.symbols] if args.symbols else None
-    candle_policy = parse_public_trade_operational_policy(args.operational_candle_policy)
+    candle_policy = resolve_effective_candle_backfill_policy(args.operational_candle_policy)
     try:
+        assert_legacy_research_backfill_explicitly_authorized(
+            candle_policy,
+            cli_legacy_ack=bool(args.legacy_research_backfill_authorized),
+        )
         assert_candle_history_backfill_symbols_allowed(
             symbols if symbols is not None else universe.symbols,
             policy=candle_policy,

@@ -28,6 +28,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from signal_generator.bybit.live.operational_collection import (  # noqa: E402
     PublicTradeOperationalPolicy,
+    assert_legacy_research_backfill_explicitly_authorized,
+    resolve_effective_public_trade_policy,
 )
 from signal_generator.bybit.public_trades.manifest import write_json  # noqa: E402
 from signal_generator.bybit.public_trades.urls import utc_day_bounds  # noqa: E402
@@ -387,17 +389,26 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--operational-public-trade-policy",
         choices=tuple(x.value for x in PublicTradeOperationalPolicy),
-        default=PublicTradeOperationalPolicy.LEGACY_RESEARCH.value,
+        default=None,
     )
+    p.add_argument("--legacy-research-backfill-authorized", action="store_true")
     p.add_argument("--research-override-public-trades", action="store_true")
     return p
 
 
 def _policy_cli_args(args: argparse.Namespace) -> list[str]:
-    out = [
-        "--operational-public-trade-policy",
-        str(args.operational_public_trade_policy),
-    ]
+    policy = resolve_effective_public_trade_policy(args.operational_public_trade_policy)
+    assert_legacy_research_backfill_explicitly_authorized(
+        policy,
+        cli_legacy_ack=bool(args.legacy_research_backfill_authorized),
+    )
+    out: list[str] = []
+    if args.operational_public_trade_policy is not None:
+        out.extend(
+            ["--operational-public-trade-policy", str(args.operational_public_trade_policy)]
+        )
+    if args.legacy_research_backfill_authorized:
+        out.append("--legacy-research-backfill-authorized")
     if args.research_override_public_trades:
         out.append("--research-override-public-trades")
     return out

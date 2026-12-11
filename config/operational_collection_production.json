@@ -1,0 +1,7 @@
+{
+  "description": "Authoritative production operational collection policy (pool-centric). Legacy research requires explicit CLI/env authorization.",
+  "operational_scope": "production_pool_centric",
+  "frozen": true,
+  "public_trade_policy": "pool_centric",
+  "candle_backfill_policy": "pool_centric"
+}

@@ -55,9 +55,10 @@ from signal_generator.bybit.public_trades.urls import daily_url, utc_day_bounds 
 from signal_generator.bybit.live.operational_collection import (  # noqa: E402
     OperationalPolicyError,
     PublicTradeOperationalPolicy,
+    assert_legacy_research_backfill_explicitly_authorized,
     filter_public_trade_backfill_symbols,
-    parse_public_trade_operational_policy,
     research_override_public_trades_enabled,
+    resolve_effective_public_trade_policy,
 )
 from signal_generator.bybit.public_trades.window import (  # noqa: E402
     BackfillCliError,
@@ -667,14 +668,23 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--operational-public-trade-policy",
-        choices=tuple(p.value for p in PublicTradeOperationalPolicy),
-        default=PublicTradeOperationalPolicy.LEGACY_RESEARCH.value,
-        help="pool_centric allows only BTCUSDT canonical backfill unless override",
+        choices=tuple(x.value for x in PublicTradeOperationalPolicy),
+        default=None,
+        help=(
+            "Unset resolves from env/production policy file (production=pool_centric)"
+        ),
     )
     p.add_argument(
         "--research-override-public-trades",
         action="store_true",
         help="Explicit operator authorization for non-BTC research backfill",
+    )
+    p.add_argument(
+        "--legacy-research-backfill-authorized",
+        action="store_true",
+        help=(
+            "Required on production when using legacy_research policy for full-universe backfill"
+        ),
     )
     return p
 
@@ -698,9 +708,16 @@ def main(argv: list[str] | None = None) -> int:
     if int(args.workers) != 1:
         raise SystemExit("PUBLIC_TRADES_BACKFILL_BLOCKED: --workers must be 1")
     plan = _plan_from_args(args)
-    public_trade_policy = parse_public_trade_operational_policy(
+    public_trade_policy = resolve_effective_public_trade_policy(
         args.operational_public_trade_policy
     )
+    try:
+        assert_legacy_research_backfill_explicitly_authorized(
+            public_trade_policy,
+            cli_legacy_ack=bool(args.legacy_research_backfill_authorized),
+        )
+    except OperationalPolicyError as exc:
+        raise SystemExit(f"PUBLIC_TRADES_BACKFILL_BLOCKED: {exc}") from exc
     research_override = bool(args.research_override_public_trades) or (
         research_override_public_trades_enabled()
     )

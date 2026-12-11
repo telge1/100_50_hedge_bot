@@ -60,6 +60,9 @@ LEGACY_RESEARCH_CANDLE_UNIVERSE_PATH = DEFAULT_CANDLE_UNIVERSE_PATH
 
 ENV_PUBLIC_TRADE_OPERATIONAL_POLICY = "SG_OPERATIONAL_PUBLIC_TRADE_POLICY"
 ENV_RESEARCH_OVERRIDE_PUBLIC_TRADES = "SG_RESEARCH_OVERRIDE_PUBLIC_TRADES"
+ENV_PRODUCTION_OPERATIONAL_COLLECTION = "SG_PRODUCTION_OPERATIONAL_COLLECTION"
+ENV_LEGACY_RESEARCH_BACKFILL_AUTHORIZED = "SG_LEGACY_RESEARCH_BACKFILL_AUTHORIZED"
+PRODUCTION_OPERATIONAL_POLICY_PATH = _CONFIG_DIR / "operational_collection_production.json"
 
 
 class PublicTradeOperationalPolicy(str, Enum):
@@ -162,6 +165,72 @@ def load_legacy_research_symbol_count(path: Path | None = None) -> int:
     return len(normalize_symbols(raw.get("symbols") or []))
 
 
+def _truthy_env(value: str | None) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def production_operational_host_active() -> bool:
+    """True when SG_PRODUCTION_OPERATIONAL_COLLECTION arms pool-centric production defaults."""
+    return _truthy_env(os.environ.get(ENV_PRODUCTION_OPERATIONAL_COLLECTION))
+
+
+def load_frozen_production_policy_metadata() -> dict[str, Any]:
+    path = PRODUCTION_OPERATIONAL_POLICY_PATH
+    if not path.is_file():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not raw.get("frozen"):
+        return {}
+    return {k: v for k, v in raw.items() if k != "symbols"}
+
+
+def resolve_effective_public_trade_policy(
+    cli_value: str | None = None,
+) -> PublicTradeOperationalPolicy:
+    """Production defaults to pool_centric; dev/CI defaults to legacy when unset."""
+    if cli_value is not None and str(cli_value).strip():
+        return parse_public_trade_operational_policy(cli_value)
+    env_explicit = os.environ.get(ENV_PUBLIC_TRADE_OPERATIONAL_POLICY)
+    if env_explicit and str(env_explicit).strip():
+        return parse_public_trade_operational_policy(env_explicit)
+    if production_operational_host_active():
+        return PublicTradeOperationalPolicy.POOL_CENTRIC
+    return PublicTradeOperationalPolicy.LEGACY_RESEARCH
+
+
+def resolve_effective_candle_backfill_policy(
+    cli_value: str | None = None,
+) -> PublicTradeOperationalPolicy:
+    if cli_value is not None and str(cli_value).strip():
+        return parse_public_trade_operational_policy(cli_value)
+    if production_operational_host_active():
+        meta = load_frozen_production_policy_metadata()
+        pol = str(meta.get("candle_backfill_policy") or "pool_centric").strip()
+        return parse_public_trade_operational_policy(pol)
+    return PublicTradeOperationalPolicy.LEGACY_RESEARCH
+
+
+def assert_legacy_research_backfill_explicitly_authorized(
+    policy: PublicTradeOperationalPolicy,
+    *,
+    cli_legacy_ack: bool = False,
+) -> None:
+    if policy != PublicTradeOperationalPolicy.LEGACY_RESEARCH:
+        return
+    if not production_operational_host_active():
+        return
+    if cli_legacy_ack or _truthy_env(os.environ.get(ENV_LEGACY_RESEARCH_BACKFILL_AUTHORIZED)):
+        return
+    raise OperationalPolicyError(
+        "legacy_research backfill is blocked on the production operational host "
+        "without explicit authorization; pass --legacy-research-backfill-authorized "
+        f"or set {ENV_LEGACY_RESEARCH_BACKFILL_AUTHORIZED}=1"
+    )
+
+
 def parse_public_trade_operational_policy(
     value: str | None,
 ) -> PublicTradeOperationalPolicy:
@@ -186,9 +255,7 @@ def research_override_public_trades_enabled(env_value: str | None = None) -> boo
 
 
 def public_trade_policy_from_env() -> PublicTradeOperationalPolicy:
-    return parse_public_trade_operational_policy(
-        os.environ.get(ENV_PUBLIC_TRADE_OPERATIONAL_POLICY)
-    )
+    return resolve_effective_public_trade_policy()
 
 
 def assert_public_trade_backfill_symbol_allowed(
