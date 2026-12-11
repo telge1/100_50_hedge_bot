@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import uuid
 from collections import deque
 from decimal import Decimal
 from typing import Any
@@ -130,11 +131,13 @@ def process_real_worker_tick(
     try:
         from .hlm_execution_trace_v1 import bind_trace_context, trace_emit
 
-        bind_trace_context(symbol=sym, live_setup_id=live_setup_id)
+        tick_id = f"tick-{uuid.uuid4().hex[:16]}"
+        bind_trace_context(symbol=sym, live_setup_id=live_setup_id, worker_tick_id=tick_id)
         tick_payload: dict[str, Any] = {
             "setup_id": setup_id,
             "hedge_dispatch_only": hedge_dispatch_only,
             "observe_only": observe_only,
+            "worker_tick_id": tick_id,
         }
         from .hlm_execution_trace_v1 import execution_trace_mode
 

@@ -199,6 +199,47 @@ def ingest_ws_order_message_for_sessions(
         for sess in sessions_by_sym.get(sym, []):
             own = resolve_order_ownership(obs, session_doc=sess)
             applied = apply_owned_order_to_session(sess, observation=obs, ownership=own)
+            try:
+                from .hlm_execution_trace_obs_v1 import (
+                    REASON_OWNERSHIP_UNRESOLVED,
+                    REASON_UNOWNED,
+                    emit_debug_event,
+                    emit_processing_outcome,
+                )
+
+                emit_debug_event(
+                    "order_authority_decision",
+                    payload={
+                        "phase": "ownership",
+                        "ownership": own.get("ownership"),
+                        "ownership_reason": own.get("reason"),
+                        "action": own.get("action"),
+                        "live_line_ref": own.get("live_line_ref"),
+                        "order_id": obs.get("order_id"),
+                        "order_link_id": obs.get("order_link_id"),
+                        "session_patch_ok": applied.get("ok"),
+                        "amend_applied": applied.get("amend_applied"),
+                        "trade_generation": own.get("trade_generation"),
+                        "entry_order_link_generation": sess.get("entry_order_link_generation"),
+                    },
+                    symbol=sym,
+                    live_setup_id=str(sess.get("live_setup_id") or "") or None,
+                )
+                if own.get("ownership") == "unresolved":
+                    emit_processing_outcome(
+                        reason=REASON_OWNERSHIP_UNRESOLVED,
+                        payload={"reason": own.get("reason")},
+                        symbol=sym,
+                        live_setup_id=str(sess.get("live_setup_id") or "") or None,
+                    )
+                elif own.get("ownership") == "foreign_generation":
+                    emit_processing_outcome(
+                        reason=REASON_UNOWNED,
+                        payload={"reason": own.get("reason")},
+                        symbol=sym,
+                    )
+            except Exception:
+                pass
             results.append(
                 {
                     "symbol": sym,

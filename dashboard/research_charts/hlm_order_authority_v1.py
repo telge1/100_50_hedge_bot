@@ -58,27 +58,41 @@ def ingest_ws_order_row(
 ) -> dict[str, Any]:
     norm = normalize_ws_order_row(raw)
     if not norm.get("ok"):
+        try:
+            from .hlm_execution_trace_obs_v1 import REASON_PARSER_REJECTED, emit_processing_outcome
+
+            emit_processing_outcome(
+                reason=REASON_PARSER_REJECTED,
+                payload={"detail": norm},
+                symbol=str((raw or {}).get("symbol") or "") or None,
+            )
+        except Exception:
+            pass
         return {"ok": False, **norm}
     row = dict(norm["row"])
     key = _store_key(row["symbol"], row["order_id"])
     prev = _ORDER_OBSERVATIONS.get(key)
     recv = float(received_timestamp if received_timestamp is not None else time.time())
     if prev and not _obs_freshness(prev, row):
-        return {
+        out = {
             "ok": True,
             "skipped": "stale_updated_time",
             "order_id": row["order_id"],
             "symbol": row["symbol"],
             "observation": dict(prev),
         }
+        _obs_order_authority(out, prev=prev, incoming=row)
+        return out
     if _terminal_regression_blocked(prev, row.get("order_status") or ""):
-        return {
+        out = {
             "ok": True,
             "skipped": "terminal_state_regression",
             "order_id": row["order_id"],
             "symbol": row["symbol"],
             "observation": dict(prev),
         }
+        _obs_order_authority(out, prev=prev, incoming=row)
+        return out
     prev_cum = _dec((prev or {}).get("cum_exec_qty"))
     new_cum = _dec(row.get("cum_exec_qty"))
     duplicate_filled = False
@@ -103,7 +117,60 @@ def ingest_ws_order_row(
         obs["cum_exec_regression"] = True
         obs["cum_exec_qty"] = format(prev_cum, "f")
     _ORDER_OBSERVATIONS[key] = obs
-    return {"ok": True, "observation": dict(obs), "duplicate_filled_message": duplicate_filled}
+    out = {"ok": True, "observation": dict(obs), "duplicate_filled_message": duplicate_filled}
+    _obs_order_authority(out, prev=prev, incoming=row)
+    return out
+
+
+def _obs_order_authority(result: dict[str, Any], *, prev: dict[str, Any] | None, incoming: dict[str, Any]) -> None:
+    try:
+        from .hlm_execution_trace_obs_v1 import (
+            REASON_AUTHORITY_REJECTED,
+            REASON_DUPLICATE,
+            REASON_STALE,
+            emit_debug_event,
+            emit_processing_outcome,
+        )
+        from .hlm_execution_trace_v1 import bind_trace_context
+
+        skip = str(result.get("skipped") or "")
+        bind_trace_context(
+            symbol=str(result.get("symbol") or incoming.get("symbol") or "") or None,
+            order_id=str(result.get("order_id") or incoming.get("order_id") or "") or None,
+            order_link_id=str((incoming.get("order_link_id") or (prev or {}).get("order_link_id") or "") or None),
+            physical_position_idx=incoming.get("position_idx"),
+        )
+        emit_debug_event(
+            "order_authority_decision",
+            payload={
+                "skipped": skip or None,
+                "duplicate_filled_message": result.get("duplicate_filled_message"),
+                "order_id": incoming.get("order_id") or result.get("order_id"),
+                "order_link_id": incoming.get("order_link_id"),
+                "physical_position_idx": incoming.get("position_idx"),
+                "previous_status": (prev or {}).get("order_status"),
+                "incoming_status": incoming.get("order_status"),
+                "qty": incoming.get("qty"),
+                "cum_exec_qty": incoming.get("cum_exec_qty"),
+                "leaves_qty": incoming.get("leaves_qty"),
+                "previous_trigger_price": (prev or {}).get("trigger_price"),
+                "incoming_trigger_price": incoming.get("trigger_price"),
+                "lifecycle": observation_lifecycle_evidence(result.get("observation") or incoming),
+            },
+            symbol=str(result.get("symbol") or "") or None,
+        )
+        if skip == "stale_updated_time":
+            emit_processing_outcome(reason=REASON_STALE, payload={"skipped": skip}, symbol=str(result.get("symbol") or "") or None)
+        elif skip == "terminal_state_regression":
+            emit_processing_outcome(
+                reason=REASON_AUTHORITY_REJECTED,
+                payload={"skipped": skip},
+                symbol=str(result.get("symbol") or "") or None,
+            )
+        elif result.get("duplicate_filled_message"):
+            emit_processing_outcome(reason=REASON_DUPLICATE, payload={"duplicate_filled_message": True}, symbol=str(result.get("symbol") or "") or None)
+    except Exception:
+        pass
 
 
 def get_order_observation(*, symbol: str, order_id: str) -> dict[str, Any] | None:

@@ -119,19 +119,49 @@ def reconcile_recovery_exec_state(worker_state: Any, exec_id: str) -> None:
 def _fetch_execution_pages(om: Any, *, symbol: str, order_id: str) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     cursor: str | None = None
+    pages = 0
+    t0 = time.monotonic()
     for _ in range(8):
         if hasattr(om, "fetch_execution_list_result"):
             page = om.fetch_execution_list_result(symbol=symbol, order_id=order_id, cursor=cursor, limit=100)
         else:
             break
+        pages += 1
         if not page or not page.get("ok"):
             break
         part = page.get("list") or []
         if isinstance(part, list):
             rows.extend([r for r in part if isinstance(r, dict)])
+        try:
+            from .hlm_execution_trace_obs_v1 import emit_accounting_recovery
+
+            emit_accounting_recovery(
+                phase="pagination",
+                symbol=symbol,
+                order_id=order_id,
+                page=pages,
+                page_ok=bool(page and page.get("ok")),
+                page_row_count=len(part) if isinstance(part, list) else 0,
+                has_more=bool(page.get("nextPageCursor") or page.get("next_page_cursor")) if page else False,
+            )
+        except Exception:
+            pass
         cursor = page.get("nextPageCursor") or page.get("next_page_cursor")
         if not cursor:
             break
+    try:
+        from .hlm_execution_trace_obs_v1 import duration_ms, emit_accounting_recovery
+
+        emit_accounting_recovery(
+            phase="rest_request_completed",
+            symbol=symbol,
+            order_id=order_id,
+            rest_row_count=len(rows),
+            pages=pages,
+            rest_rtt_ms=duration_ms(t0),
+        )
+    except Exception:
+        pass
     return rows
 
 
@@ -149,15 +179,67 @@ def recover_owned_order_executions(
     GET /v5/execution/list for one owned order; ingest via ExecutionMergeBook + ledger apply.
     tg18 gap fix: entry market fills never used exit-only REST ingest paths.
     """
+    t0 = time.monotonic()
+    live_sid = str(session_doc.get("live_setup_id") or "")
+
+    def _obs(phase: str, out: dict[str, Any], extra: dict[str, Any] | None = None) -> dict[str, Any]:
+        try:
+            from .hlm_execution_trace_obs_v1 import duration_ms, emit_accounting_recovery
+
+            emit_accounting_recovery(
+                phase=phase,
+                symbol=symbol,
+                live_setup_id=live_sid,
+                order_id=observation.get("order_id"),
+                order_link_id=observation.get("order_link_id"),
+                trade_generation=session_doc.get("trade_generation"),
+                duration_ms=duration_ms(t0),
+                result={k: out.get(k) for k in ("ok", "skipped", "reason", "recovered") if k in out},
+                **(extra or {}),
+            )
+        except Exception:
+            pass
+        return out
+
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_accounting_recovery
+
+        emit_accounting_recovery(
+            phase="recovery_trigger",
+            symbol=symbol,
+            live_setup_id=live_sid,
+            order_id=observation.get("order_id"),
+            order_link_id=observation.get("order_link_id"),
+            ownership=ownership.get("ownership"),
+            trade_generation=session_doc.get("trade_generation"),
+        )
+    except Exception:
+        pass
     if ownership.get("ownership") != "owned":
-        return {"ok": False, "skipped": "not_owned"}
+        return _obs("skipped", {"ok": False, "skipped": "not_owned"})
     deficit = accounting_deficit_for_owned_order(
         observation=observation,
         worker_state=worker_state,
         session_doc=session_doc,
     )
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_accounting_recovery
+
+        emit_accounting_recovery(
+            phase="deficit_assessed",
+            symbol=symbol,
+            live_setup_id=live_sid,
+            deficit=deficit,
+            expected_cum_exec_qty=deficit.get("cum_exec_qty"),
+            ledger_exec_qty=deficit.get("ledger_qty"),
+            detected_deficit=deficit.get("deficit_qty"),
+            needs_recovery=deficit.get("needs_recovery"),
+            stale_generation=deficit.get("reason") == "stale_trade_generation",
+        )
+    except Exception:
+        pass
     if not deficit.get("needs_recovery"):
-        return {"ok": True, "skipped": deficit.get("reason"), "deficit": deficit}
+        return _obs("skipped", {"ok": True, "skipped": deficit.get("reason"), "deficit": deficit}, {"deficit": deficit})
     sym = symbol.upper()
     oid = str(deficit["order_id"])
     tg = session_doc.get("trade_generation")
@@ -165,9 +247,9 @@ def recover_owned_order_executions(
     now = time.monotonic()
     with _RECOVERY_LOCK:
         if key in _INFLIGHT:
-            return {"ok": True, "skipped": "recovery_inflight"}
+            return _obs("inflight_suppressed", {"ok": True, "skipped": "recovery_inflight"})
         if _COOLDOWN_UNTIL.get(key, 0) > now:
-            return {"ok": True, "skipped": "recovery_cooldown"}
+            return _obs("cooldown", {"ok": True, "skipped": "recovery_cooldown"})
         _INFLIGHT.add(key)
     try:
         om = None
@@ -177,10 +259,16 @@ def recover_owned_order_executions(
             except Exception:
                 om = None
         if om is None:
-            return {"ok": False, "reason": "execution_list_unavailable"}
+            return _obs("recovery_failed", {"ok": False, "reason": "execution_list_unavailable"})
+        try:
+            from .hlm_execution_trace_obs_v1 import emit_accounting_recovery
+
+            emit_accounting_recovery(phase="rest_request_start", symbol=sym, order_id=oid, live_setup_id=live_sid)
+        except Exception:
+            pass
         rest_rows = _fetch_execution_pages(om, symbol=sym, order_id=oid)
         if not rest_rows:
-            return {"ok": False, "reason": "execution_list_empty", "order_id": oid}
+            return _obs("recovery_failed", {"ok": False, "reason": "execution_list_empty", "order_id": oid})
         setups = engine.active_setups()
         applied: list[dict[str, Any]] = []
         seen = worker_state.merge_book.seen_exec_ids
@@ -191,6 +279,18 @@ def recover_owned_order_executions(
                 row = {**row, "positionIdx": observation.get("position_idx")}
             ev = classify_raw_execution(row, source="full", seen_exec_ids=seen)
             if ev is None or ev.ignored_reason:
+                try:
+                    from .hlm_execution_trace_obs_v1 import emit_accounting_recovery
+
+                    emit_accounting_recovery(
+                        phase="per_execution",
+                        symbol=sym,
+                        exec_id=(row or {}).get("execId") or (row or {}).get("exec_id"),
+                        ownership="ignored",
+                        ignored_reason=getattr(ev, "ignored_reason", None) if ev is not None else "unclassified",
+                    )
+                except Exception:
+                    pass
                 continue
             status, merged = worker_state.merge_book.ingest_raw_execution(ev)
             owner = classify_event_ownership(
@@ -199,9 +299,36 @@ def recover_owned_order_executions(
                 active_setups=setups,
             )
             if owner.get("ownership") != "accepted":
+                try:
+                    from .hlm_execution_trace_obs_v1 import emit_accounting_recovery
+
+                    emit_accounting_recovery(
+                        phase="per_execution",
+                        symbol=sym,
+                        exec_id=merged.exec_id,
+                        ownership=owner.get("ownership"),
+                        ownership_reason=owner.get("reason"),
+                        apply_result="skipped_unowned",
+                    )
+                except Exception:
+                    pass
                 continue
             reconcile_recovery_exec_state(worker_state, merged.exec_id)
             apply_status = engine._try_apply(worker_state, merged, owner["action"], status)
+            try:
+                from .hlm_execution_trace_obs_v1 import emit_accounting_recovery
+
+                emit_accounting_recovery(
+                    phase="per_execution",
+                    symbol=sym,
+                    exec_id=merged.exec_id,
+                    ownership="accepted",
+                    merge_status=status,
+                    apply_result=apply_status,
+                    action=owner.get("action"),
+                )
+            except Exception:
+                pass
             applied.append(
                 {
                     "exec_id": merged.exec_id,
@@ -215,7 +342,7 @@ def recover_owned_order_executions(
         still = accounting_deficit_for_owned_order(
             observation=observation, worker_state=worker_state, session_doc=session_doc
         )
-        return {
+        out = {
             "ok": True,
             "recovered": True,
             "order_id": oid,
@@ -223,9 +350,15 @@ def recover_owned_order_executions(
             "applied": applied,
             "deficit_after": still,
         }
+        retry = bool(still.get("needs_recovery"))
+        return _obs(
+            "recovery_completed" if not retry else "recovery_completed_deficit_remains",
+            out,
+            {"deficit_after": still, "retry_decision": retry, "applied_count": len(applied)},
+        )
     except Exception as exc:
         logger.warning("execution recovery %s %s: %s", sym, oid, exc, exc_info=True)
-        return {"ok": False, "reason": str(exc)[:200]}
+        return _obs("recovery_failed", {"ok": False, "reason": str(exc)[:200]})
     finally:
         with _RECOVERY_LOCK:
             _INFLIGHT.discard(key)

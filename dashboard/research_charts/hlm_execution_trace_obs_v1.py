@@ -597,6 +597,252 @@ def _utc() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
+def emit_flat_reconcile_decision(
+    *,
+    session: dict[str, Any] | None,
+    exchange_snapshot: dict[str, Any] | None,
+    position_authority: dict[str, Any] | None,
+    worker_accounting: dict[str, Any] | None,
+    result: dict[str, Any] | None,
+) -> None:
+    sess = session or {}
+    pa = position_authority or {}
+    snap = exchange_snapshot or {}
+    acct = worker_accounting or {}
+    out = result or {}
+    try:
+        from .hlm_execution_trace_v1 import current_trace_context, trace_emit
+        from .hlm_private_ws_readiness_v1 import readiness_from_status
+
+        epoch = None
+        try:
+            epoch = readiness_from_status().get("connection_epoch")
+        except Exception:
+            epoch = None
+        ctx = current_trace_context()
+        payload = {
+            "decision": "allowed" if out.get("ok") and not out.get("blocked") else ("deferred" if out.get("deferred") else "blocked"),
+            "reason": out.get("reason"),
+            "physical_long": {
+                "qty_snapshot": snap.get("long_qty"),
+                "authority_state": pa.get("long_state"),
+                "current_qty": pa.get("current_long_qty") or pa.get("last_confirmed_long_qty"),
+            },
+            "physical_short": {
+                "qty_snapshot": snap.get("short_qty"),
+                "authority_state": pa.get("short_state"),
+                "current_qty": pa.get("current_short_qty") or pa.get("last_confirmed_short_qty"),
+            },
+            "snapshot_ok": snap.get("ok"),
+            "snapshot_source": snap.get("source"),
+            "positions_ok": snap.get("positions_ok"),
+            "open_orders_ok": snap.get("open_orders_ok"),
+            "connection_epoch": epoch,
+            "owned_blocking_orders": out.get("blocking_orders"),
+            "pending_intent": (sess.get("pending_intent") or {}).get("action") if isinstance(sess.get("pending_intent"), dict) else None,
+            "accounting_long_qty": acct.get("long_qty"),
+            "accounting_short_qty": acct.get("short_qty"),
+            "accounting_incomplete_at_release": out.get("accounting_incomplete_at_release"),
+            "conflicts": pa.get("conflicts"),
+            "trade_generation": sess.get("trade_generation"),
+            "entry_order_link_generation": sess.get("entry_order_link_generation"),
+            "result": {k: out.get(k) for k in ("ok", "blocked", "reason") if k in out},
+        }
+        trace_emit(
+            stage="worker",
+            event_type="flat_reconcile_decision",
+            payload=payload,
+            symbol=str(sess.get("symbol") or ctx.symbol or "") or None,
+            live_setup_id=str(sess.get("live_setup_id") or ctx.live_setup_id or "") or None,
+            trade_generation=sess.get("trade_generation"),
+        )
+    except Exception:
+        pass
+
+
+def emit_coordinator_evaluation(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    result: dict[str, Any],
+    session_doc: dict[str, Any] | None = None,
+) -> None:
+    try:
+        from .hlm_direction_ws_contract_v1 import resolve_direction_ws_contract
+        from .hlm_execution_trace_v1 import trace_emit
+
+        sess = session_doc or {}
+        contract = resolve_direction_ws_contract(sess)
+        blocked = list(result.get("blocked_actions") or [])
+        payload = {
+            "main_state": result.get("main_state"),
+            "primary_next_action": result.get("primary_next_action"),
+            "primary_reason": result.get("primary_reason"),
+            "allowed_actions": result.get("allowed_actions"),
+            "blocked_actions": blocked,
+            "authority_blocked": result.get("authority_blocked"),
+            "opening_writes_blocked": result.get("authority_blocked"),
+            "physical_primary_position_idx": contract.primary_position_idx,
+            "physical_hedge_position_idx": contract.hedge_position_idx,
+            "direction_contract": contract.name,
+            "long_qty": result.get("long_qty"),
+            "short_qty": result.get("short_qty"),
+            "pending_intent": (sess.get("pending_intent") or {}).get("action") if isinstance(sess.get("pending_intent"), dict) else None,
+            "source_path": result.get("source_path"),
+            "trade_generation": sess.get("trade_generation"),
+        }
+        trace_emit(
+            stage="worker",
+            event_type="coordinator_evaluation",
+            payload=payload,
+            symbol=symbol,
+            live_setup_id=live_setup_id,
+            trade_generation=sess.get("trade_generation"),
+        )
+    except Exception:
+        pass
+
+
+def emit_accounting_recovery(**payload: Any) -> None:
+    try:
+        from .hlm_execution_trace_v1 import current_trace_context, trace_emit
+
+        ctx = current_trace_context()
+        body = dict(payload)
+        body.setdefault("message_correlation_id", ctx.message_correlation_id)
+        body.setdefault("worker_tick_id", ctx.worker_tick_id)
+        trace_emit(
+            stage="worker",
+            event_type="accounting_recovery_decision",
+            payload=body,
+            symbol=payload.get("symbol") or ctx.symbol,
+            live_setup_id=payload.get("live_setup_id") or ctx.live_setup_id,
+        )
+    except Exception:
+        pass
+
+
+def emit_dedupe_membership(
+    *,
+    exec_id: str,
+    marker_present: bool,
+    ledger_present: bool,
+    resolver: str,
+    result: str,
+    resolved: bool,
+    extra: dict[str, Any] | None = None,
+) -> None:
+    case = classify_exec_dedupe_membership(marker_present=marker_present, ledger_present=ledger_present)
+    try:
+        from .hlm_execution_trace_v1 import current_trace_context, trace_emit
+
+        ctx = current_trace_context()
+        trace_emit(
+            stage="worker",
+            event_type="exec_dedupe_membership",
+            payload={
+                "exec_id": exec_id,
+                "case": case,
+                "marker_present": marker_present,
+                "ledger_present": ledger_present,
+                "resolver": resolver,
+                "result": result,
+                "resolved": bool(resolved),
+                **(extra or {}),
+            },
+            symbol=ctx.symbol or None,
+            live_setup_id=ctx.live_setup_id or None,
+        )
+        bind_trace_context = None
+        try:
+            from .hlm_execution_trace_v1 import bind_trace_context as _bind
+
+            _bind(exec_id=exec_id)
+        except Exception:
+            bind_trace_context = None
+            _ = bind_trace_context
+    except Exception:
+        pass
+
+
+def emit_exchange_write_audit(
+    *,
+    state: str,
+    symbol: str | None = None,
+    payload: dict[str, Any] | None = None,
+) -> None:
+    try:
+        from .hlm_execution_trace_v1 import current_trace_context, trace_emit
+
+        ctx = current_trace_context()
+        trace_emit(
+            stage="order_engine",
+            event_type="exchange_write_audit",
+            payload={"state": state, **(payload or {})},
+            symbol=symbol or ctx.symbol or None,
+            live_setup_id=ctx.live_setup_id or None,
+        )
+    except Exception:
+        pass
+
+
+def emit_position_authority_legs(
+    *,
+    bundle: dict[str, Any],
+    previous: dict[str, Any] | None,
+    incoming: Any,
+) -> None:
+    try:
+        from .hlm_execution_trace_v1 import bind_trace_context, trace_emit
+        from .hlm_direction_ws_contract_v1 import PHYSICAL_LONG_POSITION_IDX, PHYSICAL_SHORT_POSITION_IDX
+
+        sess = {"trade_direction": None}
+        for idx, leg in ((PHYSICAL_LONG_POSITION_IDX, "long"), (PHYSICAL_SHORT_POSITION_IDX, "short")):
+            bind_trace_context(
+                symbol=str(bundle.get("symbol") or "") or None,
+                live_setup_id=str(bundle.get("live_setup_id") or "") or None,
+                physical_position_idx=idx,
+                strategy_role=strategy_role_for_idx(bundle, idx),
+                trade_generation=bundle.get("trade_generation"),
+            )
+            prev_qty = (previous or {}).get(f"current_{leg}_qty")
+            new_qty = bundle.get(f"current_{leg}_qty")
+            explicit_zero = new_qty == 0 or new_qty == "0"
+            missing = new_qty is None
+            trace_emit(
+                stage="bybit_rest_normalized",
+                event_type="position_authority_leg",
+                payload={
+                    "physical_position_idx": idx,
+                    "leg": leg,
+                    "source": bundle.get("source"),
+                    "previous_qty": None if prev_qty is None else str(prev_qty),
+                    "incoming_qty": None if new_qty is None else str(new_qty),
+                    "explicit_zero": bool(explicit_zero) and not missing,
+                    "missing_value": missing,
+                    "previous_avg": (previous or {}).get(f"{leg}_avg_price"),
+                    "incoming_avg": bundle.get(f"{leg}_avg_price"),
+                    "previous_tp": (previous or {}).get(f"{leg}_take_profit"),
+                    "incoming_tp": bundle.get(f"{leg}_take_profit"),
+                    "previous_sl": (previous or {}).get(f"{leg}_stop_loss"),
+                    "incoming_sl": bundle.get(f"{leg}_stop_loss"),
+                    "mark_price": bundle.get("mark_price"),
+                    "unrealised_pnl": bundle.get(f"{leg}_unrealised_pnl"),
+                    "seq": bundle.get(f"{leg}_ws_seq"),
+                    "freshness": bundle.get("freshness"),
+                    "state_before": (previous or {}).get(f"{leg}_state"),
+                    "state_after": bundle.get(f"{leg}_state"),
+                    "conflicts": bundle.get("conflicts"),
+                    "reason": bundle.get("reason"),
+                    "incoming_kind": type(incoming).__name__,
+                },
+                symbol=str(bundle.get("symbol") or "") or None,
+                live_setup_id=str(bundle.get("live_setup_id") or "") or None,
+            )
+    except Exception:
+        pass
+
+
 def reset_obs_runtime_for_tests() -> None:
     with _LOCK:
         _WS_RUNTIME.update(

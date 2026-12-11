@@ -1375,38 +1375,63 @@ def trace_order_confirmation_result(
     aid = action_id or ctx.action_id
     oid = order_id or r.get("order_id")
     link = order_link_id or r.get("order_link_id")
+    payload = {
+        "operation": operation,
+        "source": source,
+        "confirmed": event_type.endswith("_confirmed"),
+        "failure_reason": r.get("reason") or r.get("status"),
+        "order_id": oid,
+        "order_link_id": link,
+        "normalized_status": r.get("normalized_status") or r.get("order_status"),
+        "terminal_confirmed": r.get("terminal_confirmed"),
+        "summary": {
+            k: r.get(k)
+            for k in (
+                "ok",
+                "create_confirmed",
+                "conditional_confirmed",
+                "price_confirmed",
+                "confirmed",
+                "terminal_confirmed",
+                "reason",
+                "status",
+                "via",
+            )
+            if k in r
+        },
+    }
     trace_emit(
         stage="order_engine",
         event_type=event_type,
-        payload={
-            "operation": operation,
-            "source": source,
-            "confirmed": event_type.endswith("_confirmed"),
-            "failure_reason": r.get("reason") or r.get("status"),
-            "order_id": oid,
-            "order_link_id": link,
-            "normalized_status": r.get("normalized_status") or r.get("order_status"),
-            "terminal_confirmed": r.get("terminal_confirmed"),
-            "summary": {
-                k: r.get(k)
-                for k in (
-                    "ok",
-                    "create_confirmed",
-                    "conditional_confirmed",
-                    "price_confirmed",
-                    "confirmed",
-                    "terminal_confirmed",
-                    "reason",
-                    "status",
-                    "via",
-                )
-                if k in r
-            },
-        },
+        payload=payload,
         symbol=sym,
         live_setup_id=live_setup_id or ctx.live_setup_id or None,
         action_id=aid,
     )
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_exchange_write_audit
+
+        if event_type.endswith("_confirmed"):
+            write_state = "exchange-confirmed"
+        elif event_type.endswith("_failed"):
+            write_state = "rejected"
+        else:
+            write_state = "acknowledged"
+        emit_exchange_write_audit(
+            state=write_state,
+            symbol=sym,
+            payload={
+                "operation": operation,
+                "confirmation_event": event_type,
+                "ack_is_not_fill": True,
+                "order_id": oid,
+                "order_link_id": link,
+                "action_id": aid,
+                "source": source,
+            },
+        )
+    except Exception:
+        pass
 
 
 def trace_position_authority_decision(

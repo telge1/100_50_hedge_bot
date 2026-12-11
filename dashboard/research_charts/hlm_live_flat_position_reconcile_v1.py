@@ -323,6 +323,38 @@ def assess_flat_release_eligibility(
     return out
 
 
+# Observability wrap: preserve the canonical eligibility implementation.
+_assess_flat_release_eligibility_canonical = assess_flat_release_eligibility
+
+
+def assess_flat_release_eligibility(  # type: ignore[no-redef]
+    *,
+    session: dict[str, Any],
+    exchange_snapshot: dict[str, Any],
+    position_authority: dict[str, Any] | None = None,
+    worker_accounting: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    out = _assess_flat_release_eligibility_canonical(
+        session=session,
+        exchange_snapshot=exchange_snapshot,
+        position_authority=position_authority,
+        worker_accounting=worker_accounting,
+    )
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_flat_reconcile_decision
+
+        emit_flat_reconcile_decision(
+            session=session,
+            exchange_snapshot=exchange_snapshot,
+            position_authority=position_authority,
+            worker_accounting=worker_accounting,
+            result=out,
+        )
+    except Exception:
+        pass
+    return out
+
+
 def needs_flat_position_lifecycle_reconcile(session: dict[str, Any] | None) -> bool:
     if not session or session.get("entry_submit_inflight") or session.get("entry_amend_inflight"):
         return False

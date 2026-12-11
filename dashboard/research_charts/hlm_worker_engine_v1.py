@@ -134,9 +134,40 @@ class HlmWorkerEngine:
             "trade_generation": st.recorded_trade_generation,
             "fills": [f.to_dict() for f in st.fills],
         }
-        path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-        if st.dedupe:
-            st.dedupe.save()
+        try:
+            path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+            if st.dedupe:
+                st.dedupe.save()
+        except Exception as exc:
+            try:
+                from .hlm_execution_trace_obs_v1 import REASON_PERSIST_FAILED, emit_debug_event, emit_processing_outcome
+
+                emit_debug_event(
+                    "ledger_persist_result",
+                    payload={"ok": False, "path": str(path), "error": str(exc)[:200], "fill_count": len(st.fills)},
+                    symbol=st.symbol,
+                    live_setup_id=st.setup_id if str(st.setup_id).endswith("-live") else f"{st.setup_id}-live",
+                )
+                emit_processing_outcome(reason=REASON_PERSIST_FAILED, payload={"path": str(path)}, symbol=st.symbol)
+            except Exception:
+                pass
+            raise
+        try:
+            from .hlm_execution_trace_obs_v1 import REASON_APPLIED_PERSISTED, emit_debug_event, emit_processing_outcome
+
+            emit_debug_event(
+                "ledger_persist_result",
+                payload={"ok": True, "path": str(path), "fill_count": len(st.fills)},
+                symbol=st.symbol,
+                live_setup_id=st.setup_id if str(st.setup_id).endswith("-live") else f"{st.setup_id}-live",
+            )
+            emit_processing_outcome(
+                reason=REASON_APPLIED_PERSISTED,
+                payload={"fill_count": len(st.fills)},
+                symbol=st.symbol,
+            )
+        except Exception:
+            pass
 
     def retire_setup_trade_state(
         self,
@@ -256,11 +287,57 @@ class HlmWorkerEngine:
                     if owner.get("ownership") != "accepted":
                         st.quarantine.append({**owner, "exec_id": merged.exec_id, "ts": utc_now()})
                         row["ownership"] = owner
+                        try:
+                            from .hlm_execution_trace_obs_v1 import REASON_UNOWNED, emit_processing_outcome
+
+                            emit_processing_outcome(
+                                reason=REASON_UNOWNED,
+                                payload={
+                                    "exec_id": merged.exec_id,
+                                    "ownership": owner.get("ownership"),
+                                    "ownership_reason": owner.get("reason"),
+                                },
+                                message=message,
+                                symbol=sym,
+                            )
+                        except Exception:
+                            pass
                         results.append(row)
                         continue
                     before_ledger = accounting_state_snapshot(st.accounting)
                     applied = self._try_apply(st, merged, owner["action"], status)
                     after_ledger = accounting_state_snapshot(st.accounting)
+                    try:
+                        from .hlm_execution_trace_obs_v1 import (
+                            REASON_DUPLICATE,
+                            REASON_LEDGER_NOT_APPLIED,
+                            REASON_STALE,
+                            emit_processing_outcome,
+                        )
+
+                        if applied == "duplicate":
+                            emit_processing_outcome(
+                                reason=REASON_DUPLICATE,
+                                payload={"exec_id": merged.exec_id, "apply_result": applied},
+                                message=message,
+                                symbol=sym,
+                            )
+                        elif applied in ("stale_entry_link_generation", "stale_trade_generation"):
+                            emit_processing_outcome(
+                                reason=REASON_STALE,
+                                payload={"exec_id": merged.exec_id, "apply_result": applied},
+                                message=message,
+                                symbol=sym,
+                            )
+                        elif applied != "applied":
+                            emit_processing_outcome(
+                                reason=REASON_LEDGER_NOT_APPLIED,
+                                payload={"exec_id": merged.exec_id, "apply_result": applied},
+                                message=message,
+                                symbol=sym,
+                            )
+                    except Exception:
+                        pass
                     row["ownership"] = owner
                     row["applied"] = applied
                     try:
@@ -324,7 +401,34 @@ class HlmWorkerEngine:
                 return "stale_trade_generation"
         long_before_apply = st.accounting.long_qty if st.accounting else Decimal("0")
         dedupe = st.dedupe_store()
-        if merged.exec_id and dedupe.seen(merged.exec_id):
+        marker_present = bool(merged.exec_id and dedupe.seen(merged.exec_id))
+        ledger_present = bool(
+            merged.exec_id
+            and any(str(getattr(f, "execution_id", "") or "") == str(merged.exec_id) for f in (st.fills or []))
+        )
+        try:
+            from .hlm_execution_trace_obs_v1 import emit_dedupe_membership
+
+            emit_dedupe_membership(
+                exec_id=str(merged.exec_id or ""),
+                marker_present=marker_present,
+                ledger_present=ledger_present,
+                resolver="try_apply_precheck",
+                result="duplicate_short_circuit" if marker_present else "proceed",
+                resolved=bool(marker_present and ledger_present),
+                extra={
+                    "qty": format(merged.qty, "f") if merged.qty is not None else None,
+                    "price": format(merged.price, "f") if merged.price is not None else None,
+                    "fee": format(merged.fee, "f") if merged.fee is not None else None,
+                    "fee_currency": merged.fee_currency,
+                    "position_idx": merged.position_idx,
+                    "order_id": merged.order_id,
+                    "order_link_id": merged.order_link_id,
+                },
+            )
+        except Exception:
+            pass
+        if marker_present:
             return "duplicate"
         seen = dedupe.merge_book_seen()
         status = apply_merged_to_ledger(
@@ -470,13 +574,45 @@ class HlmWorkerEngine:
             connection_epoch = readiness_from_status().get("connection_epoch")
         except Exception:
             pass
-        for item in rows:
+        for row_index, item in enumerate(rows):
             parsed = normalize_ws_position_row(item)
             if not parsed.get("ok"):
+                try:
+                    from .hlm_execution_trace_obs_v1 import (
+                        REASON_PARSER_REJECTED,
+                        bind_context_from_message,
+                        emit_processing_outcome,
+                    )
+
+                    bind_context_from_message(message)
+                    emit_processing_outcome(
+                        reason=REASON_PARSER_REJECTED,
+                        payload={"detail": parsed, "topic": message.get("topic")},
+                        message=message,
+                        data_row_index=row_index,
+                    )
+                except Exception:
+                    pass
                 continue
             sym = str(parsed["row"]["symbol"])
             setup = setups.get(sym)
             if not setup:
+                try:
+                    from .hlm_execution_trace_obs_v1 import (
+                        REASON_UNOWNED,
+                        bind_context_from_message,
+                        emit_processing_outcome,
+                    )
+
+                    bind_context_from_message(message)
+                    emit_processing_outcome(
+                        reason=REASON_UNOWNED,
+                        payload={"symbol": sym, "reason": "no_active_setup"},
+                        message=message,
+                        data_row_index=row_index,
+                    )
+                except Exception:
+                    pass
                 continue
             st = self.ensure_setup(sym, setup)
             idx = int(parsed["position_idx"])
@@ -512,8 +648,24 @@ class HlmWorkerEngine:
                     "positionIdx": idx,
                     "reconciled": True,
                     "position_authority": authority_bundle,
+                    "data_row_index": row_index,
                 }
             )
+            try:
+                from .hlm_execution_trace_obs_v1 import bind_context_from_message, emit_debug_event
+                from .hlm_execution_trace_v1 import bind_trace_context
+
+                bind_context_from_message(message)
+                bind_trace_context(physical_position_idx=idx, symbol=sym, live_setup_id=live_sid)
+                emit_debug_event(
+                    "ws_row_identified",
+                    payload={"kind": "position", "physical_position_idx": idx, "data_row_index": row_index},
+                    message=message,
+                    symbol=sym,
+                    live_setup_id=live_sid,
+                )
+            except Exception:
+                pass
         return out
 
     def _ingest_order(self, message: dict[str, Any]) -> list[dict[str, Any]]:
