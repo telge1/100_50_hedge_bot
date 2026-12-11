@@ -3,8 +3,8 @@
 **Acceptance:** `HLM_V1_UNIFIED_DIRECTION_COORDINATOR_REGRESSION_CLOSURE_VERIFIED`  
 **Branch:** `feature/hlm-unified-direction-integration-v1`  
 **Pre-change tag:** `recovery-pre-hlm-unified-coordinator-regression-closure-20261211T1905Z` → `d82d47f6`  
-**Post-change tag:** `recovery-hlm-unified-direction-coordinator-regression-closure-20261211T1915Z` → `19dfe442`  
-**Verified HEAD:** `19dfe4423c7ad3717d91af0bbe7f4612923a2414` (`19dfe442`)  
+**Post-change tag:** `recovery-hlm-unified-direction-coordinator-regression-closure-20261211T1915Z` → `fb756c40`  
+**Verified HEAD:** `fb756c40ed9aa71d4d0c697b50c67f08d508878d` (`fb756c40`)  
 
 **Mode:** Mock / isolated pytest only. **0** REAL exchange writes. No production deploy or restart.
 
