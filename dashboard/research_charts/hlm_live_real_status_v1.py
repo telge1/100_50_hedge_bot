@@ -85,6 +85,9 @@ def enrich_hlm_status_from_real_session(
     out["manual_sim_lab"] = lab
     if lc.get("hedge_state"):
         out["hedge_lifecycle_p1hfg"] = lc
+    from .hlm_live_real_open_pnl_v1 import enrich_real_open_pnl_status_fields
+
+    out = enrich_real_open_pnl_status_fields(out, symbol=sym, session=session)
     if setup:
         from .hlm_live_real_exit_status_v1 import enrich_real_exit_status_fields
 

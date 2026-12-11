@@ -55,6 +55,40 @@ def _avg_from_rows(rows: list[dict[str, Any]]) -> Decimal | None:
     return weighted / total_sz
 
 
+def _decimal_from_field(val: Any) -> Decimal | None:
+    if val is None or val == "":
+        return None
+    try:
+        d = Decimal(str(val))
+    except Exception:
+        return None
+    if not d.is_finite():
+        return None
+    return d
+
+
+def _unrealised_from_rows(rows: list[dict[str, Any]]) -> Decimal | None:
+    if not rows:
+        return None
+    total = Decimal("0")
+    found = False
+    for row in rows:
+        up = _decimal_from_field(row.get("unrealisedPnl") or row.get("unrealised_pnl"))
+        if up is not None:
+            total += up
+            found = True
+    return total if found else None
+
+
+def _mark_from_rows(*row_groups: list[dict[str, Any]]) -> Decimal | None:
+    for rows in row_groups:
+        for row in rows or []:
+            mp = _decimal_from_field(row.get("markPrice") or row.get("mark_price"))
+            if mp is not None and mp > 0:
+                return mp
+    return None
+
+
 def _classify_observed_leg(*, qty: Decimal, conflicting: bool) -> str:
     if conflicting:
         return CONFLICTING
@@ -74,6 +108,9 @@ def _bundle_to_public(bundle: dict[str, Any]) -> dict[str, Any]:
         "observed_rest_short_qty",
         "long_avg_price",
         "short_avg_price",
+        "long_unrealised_pnl",
+        "short_unrealised_pnl",
+        "mark_price",
     ):
         val = out.get(key)
         if isinstance(val, Decimal):
@@ -279,6 +316,12 @@ def ingest_rest_reconcile(
         "last_confirmed_short_qty": observed_short,
         "long_avg_price": _avg_from_rows(list(norm.get("long_rows") or [])),
         "short_avg_price": _avg_from_rows(list(norm.get("short_rows") or [])),
+        "long_unrealised_pnl": _unrealised_from_rows(list(norm.get("long_rows") or [])),
+        "short_unrealised_pnl": _unrealised_from_rows(list(norm.get("short_rows") or [])),
+        "mark_price": _mark_from_rows(
+            list(norm.get("long_rows") or []),
+            list(norm.get("short_rows") or []),
+        ),
         "source": SOURCE_REST,
         "snapshot_timestamp": obs_ts,
         "last_confirmed_snapshot_timestamp": obs_ts,
@@ -422,6 +465,9 @@ def ingest_position_hints(
         "last_confirmed_short_qty": last_conf_short,
         "long_avg_price": prev_bundle.get("long_avg_price") if prev_bundle else None,
         "short_avg_price": prev_bundle.get("short_avg_price") if prev_bundle else None,
+        "long_unrealised_pnl": prev_bundle.get("long_unrealised_pnl") if prev_bundle else None,
+        "short_unrealised_pnl": prev_bundle.get("short_unrealised_pnl") if prev_bundle else None,
+        "mark_price": prev_bundle.get("mark_price") if prev_bundle else None,
         "source": SOURCE_HINTS,
         "snapshot_timestamp": last_conf_ts,
         "last_confirmed_snapshot_timestamp": last_conf_ts,
