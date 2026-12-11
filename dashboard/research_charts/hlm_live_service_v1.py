@@ -795,17 +795,24 @@ def _live_real_state_light(sym: str, sid: str, *, pending_bind: bool = False) ->
         try:
             from .hlm_hedge_panel_status_v1 import build_hedge_panel_status
             from .hlm_live_entry_preparation_v1 import hedge_auto_placement_allowed, is_entry_only_preview
-
-            from .hlm_central_post_fill_reconcile_v1 import confirmed_snapshot
+            from .hlm_live_real_projection_v1 import build_canonical_real_projection
             from decimal import Decimal
 
-            _snap = confirmed_snapshot(doc)
-            _lq = Decimal(str(_snap.get("long_qty") or "0")) if _snap else None
-            _sq = Decimal(str(_snap.get("short_qty") or "0")) if _snap else None
-            if _lq is None and (doc.get("position_authority") or {}).get("current_long_qty") is not None:
-                _lq = Decimal(str(doc["position_authority"]["current_long_qty"]))
-            if _sq is None and (doc.get("position_authority") or {}).get("current_short_qty") is not None:
-                _sq = Decimal(str(doc["position_authority"]["current_short_qty"]))
+            _proj = build_canonical_real_projection(doc, symbol=sym, preview=preview_for_bind)
+            out["canonical_projection"] = _proj
+            _lq = _sq = None
+            pl = _proj.get("physical_long") or {}
+            ps = _proj.get("physical_short") or {}
+            if pl.get("quantity") not in (None, "", "—"):
+                try:
+                    _lq = Decimal(str(pl["quantity"]))
+                except Exception:
+                    _lq = None
+            if ps.get("quantity") not in (None, "", "—"):
+                try:
+                    _sq = Decimal(str(ps["quantity"]))
+                except Exception:
+                    _sq = None
             out["hedge_panel_status"] = build_hedge_panel_status(
                 session_doc=doc,
                 long_qty=_lq,

@@ -35,49 +35,37 @@ def enrich_hlm_status_from_real_session(
         sid = live_setup_id_from_hedge(setup)
         preview = load_preview(sym, sid, root=resolve_live_preview_dir())
 
+    from .hlm_live_real_projection_v1 import (
+        apply_projection_to_status_position,
+        build_canonical_real_projection,
+        resolve_session_position_authority,
+    )
+
+    authority = resolve_session_position_authority(session, symbol=sym)
+    if authority and not session.get("position_authority"):
+        session["position_authority"] = authority
+    projection = build_canonical_real_projection(session, symbol=sym, preview=preview)
+    out = apply_projection_to_status_position(out, projection)
     lc = dict(session.get("hedge_lifecycle_p1hfg") or {})
-    long_qty = Decimal("0")
-    long_avg = None
-    if preview:
+    pos = dict(out.get("position") or {})
+    if not pos.get("long_size") and preview and not session.get("real_session_active"):
         ref = preview.get("exchange_snapshot_ref") or {}
         rd = preview.get("readiness") or {}
         try:
-            long_qty = Decimal(str(ref.get("long_qty") if ref.get("long_qty") is not None else rd.get("long_size") or "0"))
+            planned_qty = Decimal(str(ref.get("long_qty") if ref.get("long_qty") is not None else rd.get("long_size") or "0"))
         except Exception:
-            long_qty = Decimal("0")
-        long_avg = ref.get("long_avg") or rd.get("long_avg")
-        if long_qty <= 0:
+            planned_qty = Decimal("0")
+        if planned_qty <= 0:
             try:
                 planned = (preview.get("strategy") or {}).get("planned_long_qty")
                 if planned not in (None, ""):
-                    long_qty = Decimal(str(planned))
+                    planned_qty = Decimal(str(planned))
             except Exception:
                 pass
-    try:
-        hedge_short = Decimal(str(lc.get("hedge_cum_filled_qty") or "0"))
-    except Exception:
-        hedge_short = Decimal("0")
-    from .hlm_live_entry_fill_authority_v1 import (
-        authoritative_long_entry_fill_price,
-        authoritative_short_entry_fill_price,
-    )
-
-    long_fill_px = authoritative_long_entry_fill_price(session)
-    short_fill_px = authoritative_short_entry_fill_price(session)
-    if long_fill_px and long_qty > 0:
-        long_avg = long_fill_px
-    snap_short = short_fill_px
-    pos = dict(out.get("position") or {})
-    pos.update(
-        {
-            "long_size": format(long_qty, "f") if long_qty > 0 else "0",
-            "long_entry_avg": long_avg,
-            "short_size": format(hedge_short, "f") if hedge_short > 0 else (pos.get("short_size") or "0"),
-            "short_entry_avg": snap_short or pos.get("short_entry_avg"),
-            "current_hedge_pct": pos.get("current_hedge_pct"),
-            "mark_price": pos.get("mark_price"),
-        }
-    )
+        if planned_qty > 0:
+            pos["long_size"] = format(planned_qty, "f")
+            pos["long_entry_avg"] = pos.get("long_entry_avg") or ref.get("long_avg") or rd.get("long_avg")
+    pos["current_hedge_pct"] = pos.get("current_hedge_pct")
     out["position"] = pos
     lab = dict(out.get("manual_sim_lab") or {})
     lab["simulation_lab_active"] = False

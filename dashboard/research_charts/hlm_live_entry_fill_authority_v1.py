@@ -59,8 +59,19 @@ def clear_obsolete_real_entry_fill_fields(session: dict[str, Any]) -> bool:
 def authoritative_long_entry_fill_price(session: dict[str, Any]) -> str | None:
     """
     Current-generation long entry average for REAL market-entry overlay.
-    Prefers confirmed REST snapshot, then order_map bound to this trade_generation.
+    Prefers Position Authority, then confirmed REST snapshot, then order_map.
     """
+    from .hlm_live_real_projection_v1 import resolve_session_position_authority
+
+    pa = resolve_session_position_authority(session, symbol=str(session.get("symbol") or ""))
+    if pa:
+        avg = pa.get("long_avg_price")
+        qty = pa.get("current_long_qty")
+        try:
+            if avg not in (None, "") and Decimal(str(qty or "0")) > 0:
+                return str(avg)
+        except Exception:
+            pass
     snap = confirmed_snapshot(session)
     tg = _trade_generation(session)
     if snap:

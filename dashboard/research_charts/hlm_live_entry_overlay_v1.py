@@ -46,7 +46,13 @@ def build_real_market_entry_fill_overlay(
         return None
     if lpx <= 0:
         return None
-    qty = strat.get("planned_long_qty") or "0"
+    from .hlm_live_real_projection_v1 import build_canonical_real_projection
+
+    proj = build_canonical_real_projection(session, symbol=symbol, preview=preview)
+    primary = proj.get("primary_entry") or {}
+    qty = primary.get("quantity") if primary.get("resolution") == "confirmed" else None
+    if qty in (None, ""):
+        qty = strat.get("planned_long_qty") or "0"
     sid = setup_id.replace("-live", "")
     coin = _coin_label(symbol)
     return {

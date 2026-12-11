@@ -745,7 +745,19 @@
     $("hlmShortSize").textContent = fmtMaybe(pos.short_size);
     const longEntry = $("hlmLongEntry");
     const shortEntry = $("hlmShortEntry");
-    if (longEntry) longEntry.textContent = fmtPrice(pos.long_entry_avg, sym);
+    const primaryEntryPx =
+      pos.primary_entry_avg != null && pos.primary_entry_avg !== ""
+        ? pos.primary_entry_avg
+        : pos.long_entry_avg;
+    if (longEntry) {
+      if (primaryEntryPx != null && primaryEntryPx !== "" && primaryEntryPx !== "—") {
+        longEntry.textContent = fmtPrice(primaryEntryPx, sym);
+      } else if (pos.primary_entry_resolution === "unresolved") {
+        longEntry.textContent = "—";
+      } else {
+        longEntry.textContent = fmtPrice(pos.long_entry_avg, sym);
+      }
+    }
     if (shortEntry) shortEntry.textContent = fmtPrice(pos.short_entry_avg, sym);
     const hedgePct = pos.current_hedge_pct;
     const pctEl = $("hlmHedgePct");
