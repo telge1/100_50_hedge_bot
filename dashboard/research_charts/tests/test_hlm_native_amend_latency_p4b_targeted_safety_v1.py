@@ -9,10 +9,15 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from research_charts.hlm_hedge_lifecycle_v1 import HEDGE_FILLED, HEDGE_PREPARED, REHEDGE_ACTIVE, TP_ACTIVE
+from research_charts.hlm_hedge_lifecycle_v1 import HEDGE_FILLED, HEDGE_PREPARED, REHEDGE_ACTIVE, REHEDGE_FILLED, REHEDGE_UNKNOWN, TP_ACTIVE
+from research_charts.hlm_setup_actions_v1 import RE_HEDGE_50
+from research_charts.hlm_setup_ledger_v1 import HlmAccountingState, HlmSetupFill, apply_fill
+from research_charts.hlm_trade_coordinator_v1 import ACTION_RE_HEDGE_50, normalize_pending_intent
 from research_charts.hlm_instrument_precision_v1 import clear_instrument_cache_for_tests, prime_instrument_cache
 from research_charts.hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
 from research_charts.hlm_live_real_store_v1 import load_real_session, save_real_session
+from research_charts.hlm_central_post_fill_reconcile_v1 import accounting_for_order_functions
+from research_charts.hlm_live_rehedge_coordination_v1 import process_rehedge_coordination_tick_v1
 from research_charts.hlm_live_rehedge_execution_v1 import process_automatic_rehedge_v1
 from research_charts.hlm_live_store_v1 import save_preview
 from research_charts.hlm_setup_cooperative_yield_v1 import cooperative_yield_enabled, personal_amend_lock
@@ -126,6 +131,9 @@ def p4b_env(monkeypatch, tmp_path):
 
         def __init__(self) -> None:
             self.accounting = self
+            self.fills: list = []
+            self.open_orders: list = []
+            self.recorded_trade_generation = 15
 
         @property
         def position_snapshot(self):
@@ -134,9 +142,6 @@ def p4b_env(monkeypatch, tmp_path):
                 long_qty=Decimal(str(om._long_qty)),
                 short_qty=Decimal(str(om._short_qty)),
             )
-            self.fills: list = []
-            self.open_orders: list = []
-            self.recorded_trade_generation = 15
 
         def ensure_setup(self, symbol: str, setup_id: str):
             return self
@@ -148,7 +153,13 @@ def p4b_env(monkeypatch, tmp_path):
             return []
 
         def to_dict(self):
-            return {"long_qty": "500", "short_qty": "250"}
+            return {
+                "long_qty": format(self.long_qty, "f"),
+                "short_qty": format(self.short_qty, "f"),
+            }
+
+    worker_engine = _Engine()
+    isolated["worker_engine"] = worker_engine
 
     mp.setattr(execution.HlmLiveRealExecutor, "reconcile_positions", lambda self, **k: {
         "ok": True,
@@ -164,7 +175,7 @@ def p4b_env(monkeypatch, tmp_path):
         lambda *a, **k: {"skipped": True, "actual_exchange_writes": 0},
     )
     mp.setattr("research_charts.hlm_live_real_worker_bridge_v1._start_ws_listener_if_needed", lambda **k: None)
-    mp.setattr("research_charts.hlm_live_real_worker_bridge_v1.get_engine", lambda **k: _Engine())
+    mp.setattr("research_charts.hlm_live_real_worker_bridge_v1.get_engine", lambda **k: worker_engine)
     mp.setattr("research_charts.workspace_session.get_workspace", lambda: None)
     mp.setattr(
         "research_charts.hlm_hedge_worker_snapshot_v1.should_run_p1hfg_worker_tick",
@@ -481,3 +492,249 @@ def test_p4b_e_rehedge_reject_no_duplicate_writes(p4b_env, monkeypatch):
         "rehedge_unknown_no_recreate",
         "rehedge_already_handled",
     ) or not out.get("ok")
+
+
+def _place_rehedge_via_worker(p4b_env, monkeypatch, *, sid: str = "hlm-p4c-place-live"):
+    """P4B yield authority + one worker rehedge place (extended for P4C)."""
+    _drive_hedge_yield(
+        p4b_env,
+        sid="hlm-p4c-yield-live",
+        pre_long=Decimal("500"),
+        pre_short=Decimal("250"),
+        post_long=Decimal("500"),
+        post_short=Decimal("125"),
+        hedge_state=HEDGE_FILLED,
+    )
+    om = p4b_env["om"]
+    om._long_qty = "500"
+    om._short_qty = "125"
+    _save_hedge_tp_session(p4b_env, sid, long_qty="500", short_qty="125", tp_ack=False)
+    monkeypatch.setattr(
+        "research_charts.hlm_live_price_snapshot_v1.fetch_live_price_snapshot",
+        lambda *a, **k: SimpleNamespace(last_price=Decimal("0.042"), mark_price=Decimal("0.042")),
+    )
+    from research_charts.hlm_autonomous_worker_v1 import reconcile_owned_session
+
+    out = reconcile_owned_session(_SYM, sid, exec_root=p4b_env["real_exec"])
+    doc = load_real_session(_SYM, sid, root=p4b_env["real_exec"]) or {}
+    rh_posts = _rehedge_create_posts(om)
+    rh_map = (doc.get("order_map") or {}).get("rh1") or {}
+    rh_oid = str(rh_map.get("order_id") or "")
+    return {"out": out, "doc": doc, "om": om, "rh_posts": rh_posts, "rh_oid": rh_oid, "sid": sid}
+
+
+def test_p4c_rehedge_bind_confirm_identities_after_yield(p4b_env, monkeypatch):
+    """Explicit bind: order_map, lifecycle, and submitted qty match fake exchange."""
+    monkeypatch.setenv("HLM_TRADE_COORDINATOR_ENFORCEMENT", "1")
+    row = _place_rehedge_via_worker(p4b_env, monkeypatch)
+    assert len(row["rh_posts"]) == 1, row["rh_posts"]
+    doc = row["doc"]
+    lc = doc.get("hedge_lifecycle_p1hfg") or {}
+    assert lc.get("rehedge_state") == REHEDGE_ACTIVE
+    rh_map = doc["order_map"]["rh1"]
+    assert rh_map.get("order_id")
+    assert rh_map["order_id"] == lc.get("rehedge_order_id")
+    assert Decimal(str(rh_map.get("rehedge_qty") or "0")) == Decimal(str(row["rh_posts"][0]["qty"]))
+    assert Decimal(str(rh_map.get("rehedge_qty"))) == Decimal("187")
+    open_rows = row["om"].fetch_open_orders(_SYM)
+    assert any(str(r.get("orderId")) == rh_map["order_id"] for r in open_rows)
+    pi = normalize_pending_intent(doc.get("pending_intent"))
+    if pi:
+        assert pi.get("action") == ACTION_RE_HEDGE_50
+        assert pi.get("status") in ("completed", "acked", "pending")
+
+
+def test_p4c_rehedge_fill_updates_ledger_and_coordinator(p4b_env, monkeypatch):
+    """After bind, simulated RE_HEDGE fill + worker tick → REHEDGE_FILLED, ledger short qty."""
+    row = _place_rehedge_via_worker(p4b_env, monkeypatch)
+    rh_oid = row["rh_oid"]
+    assert rh_oid, row["doc"]
+    om = row["om"]
+    fill_qty = Decimal(str(row["rh_posts"][0]["qty"]))
+    om.fill_conditional_order(rh_oid)
+    om._short_qty = "250"
+    engine = p4b_env["worker_engine"]
+    rh_fill = HlmSetupFill(
+        hedge_setup_id="hlm-p4c",
+        symbol=_SYM,
+        execution_id="p4c-rh-exec-1",
+        order_id=rh_oid,
+        order_link_id=(row["doc"].get("order_map") or {}).get("rh1", {}).get("order_link_id"),
+        timestamp="2026-12-11T10:00:00Z",
+        side="Sell",
+        position_idx=2,
+        action=RE_HEDGE_50,
+        qty=fill_qty,
+        fill_price=Decimal("0.03900"),
+        fee=Decimal("0"),
+        fee_currency="USDT",
+        data_source="mock_ws",
+    )
+    ledger = HlmAccountingState(
+        hedge_setup_id="hlm-p4c",
+        symbol=_SYM,
+        original_main_position_qty=Decimal("500"),
+        long_qty=Decimal("500"),
+        long_avg=Decimal("0.04"),
+        short_qty=Decimal("125"),
+        short_avg=Decimal("0.039"),
+        realized_gross_pnl=Decimal("0"),
+        fees_paid=Decimal("0"),
+        funding_net=Decimal("0"),
+        fill_count=2,
+        ledger_revision="p4c",
+        data_source="mock",
+        accounting_status="ok",
+    )
+    assert apply_fill(ledger, rh_fill, seen=set()) is True
+    engine.accounting = ledger
+    engine.fills.append(rh_fill)
+    doc = load_real_session(_SYM, row["sid"], root=p4b_env["real_exec"]) or {}
+    lc = dict(doc.get("hedge_lifecycle_p1hfg") or {})
+    lc["first_tp_done"] = True
+    doc["hedge_lifecycle_p1hfg"] = lc
+    snap = dict(doc.get("confirmed_position_snapshot") or {})
+    snap.update(
+        {
+            "schema": "central_position_reconciliation_v1",
+            "status": "confirmed",
+            "symbol": _SYM,
+            "long_qty": "500",
+            "short_qty": "250",
+            "ledger_revision": "p4c",
+        }
+    )
+    doc["confirmed_position_snapshot"] = snap
+    save_real_session(doc, root=p4b_env["real_exec"])
+
+    from research_charts.hlm_autonomous_worker_v1 import reconcile_owned_session
+
+    out2 = reconcile_owned_session(_SYM, row["sid"], exec_root=p4b_env["real_exec"])
+    tick = out2.get("worker_tick") or {}
+    p1 = tick.get("p1hfg_hedge_tick") or {}
+    doc2 = load_real_session(_SYM, row["sid"], root=p4b_env["real_exec"]) or {}
+    merged_acct = accounting_for_order_functions(doc2, ledger)
+    coord = process_rehedge_coordination_tick_v1(
+        symbol=_SYM,
+        live_setup_id=row["sid"],
+        session_doc=doc2,
+        preview=_preview_tp_rh(row["sid"]),
+        accounting=merged_acct,
+        executor=None,
+        open_orders=om.fetch_open_orders(_SYM),
+        submit_qty_amend_fn=lambda _p: {"ok": True, "actual_exchange_writes": 0},
+        cancel_close_rest_fn=None,
+    )
+    assert coord.get("ok") is True, coord
+    lc2 = doc2.get("hedge_lifecycle_p1hfg") or {}
+    assert lc2.get("rehedge_state") == REHEDGE_FILLED, (lc2, coord, p1)
+    acct = tick.get("accounting") or {}
+    assert Decimal(str(acct.get("short_qty") or "0")) >= Decimal("250")
+    assert ledger.short_qty >= Decimal("250")
+    assert len(_rehedge_create_posts(om)) == 1
+
+
+def test_p4c_ambiguous_rehedge_ack_reconcile_without_duplicate_create(p4b_env, monkeypatch):
+    """Exchange has order; client sees unknown ack → bind reconcile, no second create."""
+    import json
+
+    monkeypatch.setattr(
+        "research_charts.hlm_live_price_snapshot_v1.fetch_live_price_snapshot",
+        lambda *a, **k: SimpleNamespace(last_price=Decimal("0.042"), mark_price=Decimal("0.042")),
+    )
+    sid = "hlm-p4c-ambiguous-live"
+    om = p4b_env["om"]
+    def _open_rows(_executor, *, symbol: str) -> list:
+        return om.fetch_open_orders(symbol)
+
+    for _mod in (
+        "research_charts.hlm_live_rehedge_bind_v1",
+        "research_charts.hlm_live_partial_tp_bind_v1",
+    ):
+        monkeypatch.setattr(f"{_mod}.fetch_open_order_rows", _open_rows)
+    _save_hedge_tp_session(p4b_env, sid, long_qty="400", short_qty="200", tp_ack=True)
+    doc = load_real_session(_SYM, sid, root=p4b_env["real_exec"]) or {}
+    doc["hedge_close_25_fill_confirmed"] = True
+    doc["open_orders_snapshot_ok"] = True
+    save_real_session(doc, root=p4b_env["real_exec"])
+    doc = load_real_session(_SYM, sid, root=p4b_env["real_exec"]) or {}
+    preview = _preview_tp_rh(sid)
+    rh_line = next(l for l in preview["action_lines"] if l["live_line_ref"] == "rh1")
+    posts_before = len(_rehedge_create_posts(om))
+    open_before_submit = om.fetch_open_orders(_SYM)
+
+    def _submit_ambiguous(prep):
+        body = dict(prep.get("body") or {})
+        om._post("/v5/order/create", json.dumps(body))
+        oid = str((om._conditional[-1] if om._conditional else {}).get("orderId") or "")
+        return {
+            "ok": False,
+            "exchange_status_unknown": True,
+            "actual_exchange_writes": 1,
+            "order_id": oid,
+            "confirm": {"confirmed": False, "reason": "client_timeout"},
+        }
+
+    from research_charts.hlm_live_real_execution_v1 import HlmLiveRealExecutor
+
+    ex = HlmLiveRealExecutor()
+    out = process_automatic_rehedge_v1(
+        symbol=_SYM,
+        live_setup_id=sid,
+        session_doc=doc,
+        preview=preview,
+        accounting=SimpleNamespace(long_qty=Decimal("400"), short_qty=Decimal("200")),
+        executor=ex,
+        submit_rehedge_fn=_submit_ambiguous,
+        last_price=Decimal("0.042"),
+        mark_price=Decimal("0.042"),
+    )
+    assert (doc.get("hedge_lifecycle_p1hfg") or {}).get("rehedge_state") == REHEDGE_UNKNOWN, out
+    assert len(_rehedge_create_posts(om)) == posts_before + 1
+    lc_after = doc.get("hedge_lifecycle_p1hfg") or {}
+    created_oid = str(lc_after.get("rehedge_order_id") or "") or str(
+        (om._conditional[-1] if om._conditional else {}).get("orderId") or ""
+    )
+    assert created_oid, (lc_after, om._conditional)
+
+    from research_charts.hlm_live_rehedge_bind_v1 import bind_rehedge_after_create
+    from research_charts.hlm_live_rehedge_qty_v1 import initial_rehedge_qty
+
+    qty_plan = initial_rehedge_qty(
+        symbol=_SYM,
+        long_qty=Decimal("400"),
+        short_qty=Decimal("200"),
+        lifecycle=doc.get("hedge_lifecycle_p1hfg") or {},
+        session_doc=doc,
+        order_map=doc.get("order_map"),
+    )
+    if om._conditional:
+        rh_line["order_link_id"] = str(om._conditional[-1].get("orderLinkId") or rh_line.get("order_link_id") or "")
+    bind = bind_rehedge_after_create(
+        session_doc=doc,
+        preview=preview,
+        live_line_ref="rh1",
+        line=rh_line,
+        expected_qty=qty_plan["qty"],
+        expected_trigger=Decimal("0.03900"),
+        executor=ex,
+        symbol=_SYM,
+        open_orders_before=open_before_submit,
+    )
+    assert bind.get("bound") is True, bind
+    save_real_session(doc, root=p4b_env["real_exec"])
+    assert (doc.get("order_map") or {}).get("rh1", {}).get("order_id")
+
+    out2 = process_automatic_rehedge_v1(
+        symbol=_SYM,
+        live_setup_id=sid,
+        session_doc=doc,
+        preview=preview,
+        accounting=SimpleNamespace(long_qty=Decimal("400"), short_qty=Decimal("200")),
+        executor=ex,
+        submit_rehedge_fn=_submit_ambiguous,
+        last_price=Decimal("0.042"),
+        mark_price=Decimal("0.042"),
+    )
+    assert len(_rehedge_create_posts(om)) == posts_before + 1
+    assert out2.get("reason") in ("rehedge_already_handled", "rehedge_already_bound", "rehedge_unknown_no_recreate")
