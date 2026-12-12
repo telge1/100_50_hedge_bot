@@ -49,6 +49,14 @@ _PANEL_LABELS: dict[str, str] = {
     "initial_tp_active": "Initial Long TP auf Bybit aktiv",
     "initial_tp_rejected": "Initial Long TP abgelehnt",
     "required_order_missing": "Erforderliche Order fehlt / fehlgeschlagen",
+    "close_rest_waiting_partial_tp": "Close Rest wartet auf Partial TP",
+    "close_rest_deferred": "Close Rest zurückgestellt (keine Exchange-Order)",
+    "close_rest_submitting": "Close Rest wird gesendet",
+    "close_rest_active": "Close Rest Conditional auf Bybit aktiv",
+    "close_rest_filled": "Close Rest ausgeführt",
+    "close_rest_cancelled": "Close Rest storniert",
+    "close_rest_rejected": "Close Rest abgelehnt",
+    "close_rest_unknown": "Unklarer Exchange-Zustand (Close Rest)",
 }
 
 
@@ -139,6 +147,36 @@ def build_hedge_panel_status(
         primary = "rehedge_active"
     elif lifecycle.get("tp_state") == TP_FILLED:
         primary = "partial_tp_filled"
+        try:
+            from .hlm_live_close_rest_projection_v1 import build_close_rest_visibility
+
+            cr_vis = build_close_rest_visibility(session_doc=session_doc, short_qty=sq, symbol=str((session_doc or {}).get("symbol") or ""))
+            cr_phase = str(cr_vis.get("phase") or "idle")
+            if cr_phase == "deferred":
+                primary = "close_rest_deferred"
+                severity = "warning"
+            elif cr_phase == "submitting":
+                primary = "close_rest_submitting"
+            elif cr_phase == "active":
+                primary = "close_rest_active"
+            elif cr_phase == "terminal":
+                st_cr = str(cr_vis.get("lifecycle_state") or "")
+                if st_cr == "CLOSE_REST_FILLED":
+                    primary = "close_rest_filled"
+                elif st_cr == "CLOSE_REST_CANCELLED":
+                    primary = "close_rest_cancelled"
+                elif st_cr == "CLOSE_REST_REJECTED":
+                    primary = "close_rest_rejected"
+            elif cr_phase == "unknown":
+                primary = "close_rest_unknown"
+                severity = "warning"
+            elif cr_phase == "rejected":
+                primary = "close_rest_rejected"
+                severity = "warning"
+            elif cr_phase == "waiting_partial_tp" and hedge_configured and lq > 0:
+                primary = "close_rest_waiting_partial_tp"
+        except Exception:
+            pass
     elif lifecycle.get("tp_state") == TP_ACTIVE and lifecycle.get("tp_ack"):
         primary = "partial_tp_active"
     elif lifecycle.get("hedge_state") in (HEDGE_FILLED, HEDGE_PARTIALLY_FILLED):
@@ -172,7 +210,7 @@ def build_hedge_panel_status(
         if not dict(init_legs.get("long_tp") or {}).get("confirmed_price"):
             execution_blockers.append("initial_long_tp_missing")
 
-    return {
+    out: dict[str, Any] = {
         "primary_key": primary,
         "primary_label": _PANEL_LABELS.get(primary, primary),
         "severity": severity,
@@ -202,7 +240,21 @@ def build_hedge_panel_status(
             "hedge_order_ack": exchange_confirmed_hedge,
             "partial_tp_ack": exchange_confirmed_tp,
             "rehedge_order_ack": str(lifecycle.get("rehedge_state") or "") == "REHEDGE_ACTIVE",
+            "close_rest_order_ack": False,
             "show_success_only_when_confirmed": True,
         },
         "labels": dict(_PANEL_LABELS),
     }
+    try:
+        from .hlm_live_close_rest_projection_v1 import build_close_rest_visibility
+
+        cr_vis = build_close_rest_visibility(
+            session_doc=session_doc,
+            short_qty=sq,
+            symbol=str((session_doc or {}).get("symbol") or ""),
+        )
+        out["close_rest_visibility"] = cr_vis
+        out["exchange_confirmed"]["close_rest_order_ack"] = bool(cr_vis.get("exchange_confirmed_active"))
+    except Exception:
+        pass
+    return out

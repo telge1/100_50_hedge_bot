@@ -14,7 +14,6 @@ from .hlm_hedge_lifecycle_v1 import (
     CLOSE_REST_TRIGGER_ALREADY_CROSSED,
     CLOSE_REST_UNKNOWN,
     TP_FILLED,
-    hedge_trigger_crossed_block,
     merge_lifecycle,
     persist_lifecycle,
 )
@@ -26,6 +25,7 @@ from .hlm_live_close_rest_trigger_v1 import initial_close_rest_trigger
 from .hlm_live_exchange_snapshot_v1 import qty_step
 from .hlm_live_partial_tp_bind_v1 import fetch_open_order_rows
 from .hlm_live_price_snapshot_v1 import fetch_live_price_snapshot
+from .hlm_live_trigger_guard_v1 import trigger_block_for_last_price
 from .hlm_hedge_schema_v1 import DIRECTION_DOWN, DIRECTION_UP
 
 
@@ -33,6 +33,51 @@ def _dec(val: Any) -> Decimal:
     if val is None:
         return Decimal("0")
     return Decimal(str(val))
+
+
+def _trace_close_rest_decision(
+    *,
+    session_doc: dict[str, Any],
+    symbol: str,
+    lifecycle: dict[str, Any],
+    trigger: Decimal,
+    qty: Decimal,
+    decision: str,
+    price_block: dict[str, Any] | None = None,
+    submit_out: dict[str, Any] | None = None,
+) -> None:
+    try:
+        from .hlm_execution_trace_v1 import trace_emit
+
+        last_dec = str(lifecycle.get("_close_rest_last_trace_decision") or "")
+        if last_dec == decision and not submit_out:
+            return
+        lifecycle["_close_rest_last_trace_decision"] = decision
+        trace_emit(
+            stage="close_rest_automatic",
+            event_type="close_rest_lifecycle_decision",
+            symbol=symbol,
+            live_setup_id=str(session_doc.get("live_setup_id") or ""),
+            trade_generation=int(session_doc.get("trade_generation") or 0) or None,
+            payload={
+                "decision": decision,
+                "close_rest_state": lifecycle.get("close_rest_state"),
+                "desired_trigger": format(trigger, "f"),
+                "remaining_qty": format(qty, "f"),
+                "confirmed_trigger": lifecycle.get("close_rest_submitted_trigger"),
+                "price_block": price_block,
+                "submit": (
+                    {
+                        "order_id": (submit_out.get("confirm") or {}).get("order_id") or submit_out.get("order_id"),
+                        "writes": submit_out.get("actual_exchange_writes"),
+                    }
+                    if submit_out
+                    else None
+                ),
+            },
+        )
+    except Exception:
+        pass
 
 
 _CLOSE_REST_SUBMISSION_TERMINAL = frozenset(
@@ -229,19 +274,75 @@ def process_automatic_close_rest_v1(
         lifecycle["close_rest_submitted_trigger"] = trigger_s
 
     trigger = Decimal(str(trigger_s))
+    import time as _time_cr
+
     prices = fetch_live_price_snapshot(sym)
-    lp = last_price if last_price is not None else prices.last_price
-    mp = mark_price if mark_price is not None else prices.mark_price
+    if last_price is not None:
+        from dataclasses import replace
+
+        prices = replace(
+            prices,
+            last_price=last_price,
+            mark_price=mark_price if mark_price is not None else prices.mark_price,
+            fetched_at=_time_cr.time(),
+            source="worker_tick",
+        )
+    elif mark_price is not None:
+        from dataclasses import replace
+
+        prices = replace(prices, mark_price=mark_price, fetched_at=_time_cr.time(), source="worker_tick")
+    fresh_lp = prices.fresh_last_price()
+    lp = fresh_lp if fresh_lp is not None else last_price
     rest_trig_dir = DIRECTION_DOWN if short_primary else DIRECTION_UP
-    crossed = hedge_trigger_crossed_block(
+    price_block = trigger_block_for_last_price(
         trigger_price=trigger,
         trigger_direction=rest_trig_dir,
-        last_price=lp,
-        mark_price=mp,
+        trigger_by="LastPrice",
+        prices=prices,
     )
+    if price_block and str(price_block.get("error") or "") == "stale_or_missing_last_price":
+        _trace_close_rest_decision(
+            session_doc=session_doc,
+            symbol=sym,
+            lifecycle=lifecycle,
+            trigger=trigger,
+            qty=qty,
+            decision="skipped_last_price_unavailable",
+            price_block=price_block,
+        )
+        out.update(
+            {
+                "reason": "close_rest_last_price_unavailable",
+                "price_snapshot": price_block.get("price_snapshot"),
+                "actual_exchange_writes": 0,
+            }
+        )
+        persist_lifecycle(session_doc, lifecycle)
+        return out
+    crossed = None
+    if price_block and str(price_block.get("error") or "") == "trigger_already_crossed":
+        from .hlm_hedge_lifecycle_v1 import HEDGE_TRIGGER_ALREADY_CROSSED
+
+        crossed = {
+            "ok": False,
+            "blocked": True,
+            "error": HEDGE_TRIGGER_ALREADY_CROSSED,
+            "state": HEDGE_TRIGGER_ALREADY_CROSSED,
+            "safety": price_block.get("safety"),
+            "price_snapshot": price_block.get("price_snapshot"),
+        }
     if crossed:
         import time as _time_defer
 
+        _trace_close_rest_decision(
+            session_doc=session_doc,
+            symbol=sym,
+            lifecycle=lifecycle,
+            trigger=trigger,
+            qty=qty,
+            decision="deferred_trigger_crossed",
+            price_block=crossed,
+        )
         lifecycle["close_rest_state"] = CLOSE_REST_TRIGGER_ALREADY_CROSSED
         lifecycle["close_rest_done"] = False
         blockers = lifecycle.setdefault("blockers", [])
@@ -267,6 +368,15 @@ def process_automatic_close_rest_v1(
         if isinstance(blockers, list):
             lifecycle["blockers"] = [b for b in blockers if b != CLOSE_REST_TRIGGER_ALREADY_CROSSED]
         session_doc.pop("close_rest_deferred_at_ms", None)
+        _trace_close_rest_decision(
+            session_doc=session_doc,
+            symbol=sym,
+            lifecycle=lifecycle,
+            trigger=trigger,
+            qty=qty,
+            decision="deferred_cleared_eligible",
+            price_block={"last_price": format(lp, "f") if lp is not None else None},
+        )
 
     if submit_close_rest_fn is None:
         out["reason"] = "missing_submit_fn"
@@ -365,6 +475,15 @@ def process_automatic_close_rest_v1(
     else:
         lifecycle["close_rest_state"] = CLOSE_REST_REJECTED
 
+    _trace_close_rest_decision(
+        session_doc=session_doc,
+        symbol=sym,
+        lifecycle=lifecycle,
+        trigger=trigger,
+        qty=qty,
+        decision="submitted" if writes else "submit_rejected",
+        submit_out=submit_out if isinstance(submit_out, dict) else None,
+    )
     persist_lifecycle(session_doc, lifecycle)
     return {
         "ok": bool(submit_out.get("ok")),

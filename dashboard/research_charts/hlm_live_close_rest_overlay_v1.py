@@ -5,6 +5,12 @@ from __future__ import annotations
 from typing import Any
 
 from .hlm_exit_overlays_v1 import overlay_id
+from .hlm_hedge_lifecycle_v1 import (
+    CLOSE_REST_CANCELLED,
+    CLOSE_REST_FILLED,
+    CLOSE_REST_REJECTED,
+    CLOSE_REST_TRIGGER_ALREADY_CROSSED,
+)
 from .hlm_live_close_rest_gate_v1 import CLOSE_REST_AUTO_LINE_REF, close_rest_native_amend_enabled
 from .hlm_live_real_chart_order_adapter_v1 import KIND_HEDGE_CLOSE_REST_REAL
 
@@ -19,12 +25,15 @@ def build_real_close_rest_overlay(
 ) -> dict[str, Any] | None:
     lc = dict(session.get("hedge_lifecycle_p1hfg") or {})
     state = str(lc.get("close_rest_state") or "")
-    if state not in ("CLOSE_REST_ACTIVE", "CLOSE_REST_SUBMITTING", "CLOSE_REST_UNKNOWN"):
-        if not lc.get("close_rest_order_id"):
-            return None
+    if lc.get("close_rest_done") or state in (CLOSE_REST_FILLED, CLOSE_REST_CANCELLED, CLOSE_REST_REJECTED):
+        return None
     ref = CLOSE_REST_AUTO_LINE_REF
     mapped = dict((session.get("order_map") or {}).get(ref) or {})
     oid = str(mapped.get("order_id") or lc.get("close_rest_order_id") or "").strip()
+    deferred = state == CLOSE_REST_TRIGGER_ALREADY_CROSSED and not oid
+    if state not in ("CLOSE_REST_ACTIVE", "CLOSE_REST_SUBMITTING", "CLOSE_REST_UNKNOWN"):
+        if not oid and not deferred:
+            return None
     trig = mapped.get("confirmed_trigger_price") or lc.get("close_rest_submitted_trigger")
     if trig is None:
         return None
@@ -38,8 +47,17 @@ def build_real_close_rest_overlay(
     coin = symbol.upper().replace("USDT", "")
     sid = setup_id.replace("-live", "") if setup_id.endswith("-live") else setup_id
     amend_on = close_rest_native_amend_enabled()
-    draggable = amend_on and bool(oid)
-    label = f"CLOSE REST | {qty} {coin} @ {trig}"
+    draggable = amend_on and bool(oid) and not deferred
+    if deferred:
+        label = f"CLOSE REST DEFERRED | {qty} {coin} @ {trig}"
+        line_style = "dashed"
+        opacity = 0.55
+        exec_status = "DEFERRED"
+    else:
+        label = f"CLOSE REST | {qty} {coin} @ {trig}"
+        line_style = "solid"
+        opacity = 1.0
+        exec_status = "ACTIVE" if oid else "UNRESOLVED"
 
     return {
         "id": overlay_id(sid, KIND_HEDGE_CLOSE_REST_REAL),
@@ -49,7 +67,7 @@ def build_real_close_rest_overlay(
         "price": px,
         "label_text": label,
         "axis_price_label": str(trig),
-        "style": {"color": CLOSE_REST_COLOR, "width": 2, "line_style": "solid", "opacity": 1.0},
+        "style": {"color": CLOSE_REST_COLOR, "width": 2, "line_style": line_style, "opacity": opacity},
         "metadata": {
             "hlm_system": True,
             "hlm_exit_kind": KIND_HEDGE_CLOSE_REST_REAL,
@@ -58,7 +76,8 @@ def build_real_close_rest_overlay(
             "live_line_ref": ref,
             "locked": not draggable,
             "draggable": draggable,
-            "execution_status": "ACTIVE" if oid else "UNRESOLVED",
+            "close_rest_deferred": deferred,
+            "execution_status": exec_status,
             "exchange_order_id": oid or None,
             "order_id": oid or None,
             "order_link_id": mapped.get("order_link_id"),

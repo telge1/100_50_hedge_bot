@@ -504,6 +504,31 @@ def _post_tp_cycle_active(lifecycle: dict[str, Any]) -> bool:
     return False
 
 
+def _close_rest_substate(doc: dict[str, Any], lifecycle: dict[str, Any]) -> dict[str, Any]:
+    base = {
+        "lifecycle_state": lifecycle.get("close_rest_state"),
+        "done": bool(lifecycle.get("close_rest_done")),
+    }
+    try:
+        from .hlm_live_close_rest_projection_v1 import build_close_rest_visibility
+
+        vis = build_close_rest_visibility(
+            session_doc=doc,
+            symbol=str(doc.get("symbol") or ""),
+        )
+        base["phase"] = vis.get("phase")
+        base["desired_trigger_price"] = vis.get("desired_trigger_price")
+        base["confirmed_trigger_price"] = vis.get("confirmed_trigger_price")
+        base["exchange_order_id"] = vis.get("exchange_order_id")
+        base["defer_reason"] = vis.get("defer_reason")
+        base["remaining_short_qty"] = vis.get("remaining_short_qty")
+        base["price_evidence"] = vis.get("price_evidence")
+        base["exchange_confirmed_active"] = bool(vis.get("exchange_confirmed_active"))
+    except Exception:
+        pass
+    return base
+
+
 def build_order_substates(session_doc: dict[str, Any] | None) -> dict[str, Any]:
     doc = session_doc or {}
     lifecycle = merge_lifecycle(doc)
@@ -537,10 +562,7 @@ def build_order_substates(session_doc: dict[str, Any] | None) -> dict[str, Any]:
             "fill_confirmed": partial_tp_fill_confirmed(session_doc=doc, lifecycle=lifecycle),
             "first_tp_done_flag": bool(lifecycle.get("first_tp_done")),
         },
-        "close_rest": {
-            "lifecycle_state": lifecycle.get("close_rest_state"),
-            "done": bool(lifecycle.get("close_rest_done")),
-        },
+        "close_rest": _close_rest_substate(doc, lifecycle),
         "rehedge": {
             "lifecycle_state": lifecycle.get("rehedge_state"),
             "qty_amend_state": lifecycle.get("rehedge_qty_amend_state"),

@@ -141,6 +141,16 @@ def merge_confirmed_exchange_metadata_on_action_lines(
             )
         except Exception:
             pass
+    try:
+        from .hlm_live_close_rest_projection_v1 import enrich_action_lines_close_rest_projection
+
+        out = enrich_action_lines_close_rest_projection(
+            out,
+            session_doc=sess,
+            symbol=str(symbol or "").upper(),
+        )
+    except Exception:
+        pass
     return out
 
 
