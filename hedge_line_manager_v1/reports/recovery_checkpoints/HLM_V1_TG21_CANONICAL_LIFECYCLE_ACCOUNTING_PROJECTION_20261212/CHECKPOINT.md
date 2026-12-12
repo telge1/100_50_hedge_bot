@@ -3,6 +3,8 @@
 **Acceptance marker:** `HLM_V1_TG21_CANONICAL_LIFECYCLE_ACCOUNTING_PROJECTION_VERIFIED`  
 **Date:** 2026-12-12  
 **Pre-integration recovery tag:** `recovery-pre-hlm-tg21-canonical-lifecycle-integration-20261212T1418Z` → `9b5337f4`  
+**Post-verification tag:** `recovery-hlm-tg21-canonical-lifecycle-accounting-projection-verified-20261212T1419Z` → `599d08ef`  
+**Functional commit:** `599d08ef`  
 **Source candidate (not merged):** `4bcf1f15` @ `hlm-real-chart-sync-long-exit-cleanup`  
 **Production functional baseline (unchanged):** `7076c08a` — no deploy/restart in this scope
 
