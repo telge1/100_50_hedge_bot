@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 from decimal import Decimal
 from typing import Any
 
@@ -94,275 +93,257 @@ def execute_initial_long_tp_operator_amend(
             return out
         if timing is not None:
             timing.mark("personal_amend_lock_acquired")
+            timing.mark("serialized_setup_acquired")
 
-        from .hlm_live_worker_queue_v1 import serialized_setup
+        exec_root = resolve_real_exec_dir()
+        sess_doc = load_real_session(sym, sid, root=exec_root) or {}
+        if not sess_doc.get("real_session_active"):
+            return {
+                "ok": False,
+                "reason": "no_real_session",
+                "actual_exchange_writes": 0,
+                "adapter": "initial_long_tp_operator",
+            }
 
-        lock_t0 = time.monotonic()
-        with serialized_setup(sym, sid, blocking=True) as setup_locked:
-            if not setup_locked:
-                out = {
-                    "ok": False,
-                    "blocked": True,
-                    "reason": "setup_lock_busy",
-                    "actual_exchange_writes": 0,
-                    "adapter": "initial_long_tp_operator",
-                }
-                _trace("initial_long_tp_operator_blocked", {"reason": out["reason"]}, symbol=sym)
-                return out
-            if timing is not None:
-                wait_ms = (time.monotonic() - lock_t0) * 1000.0
-                timing.note_setup_lock_wait_ms(wait_ms)
-                timing.mark("serialized_setup_acquired")
+        req = body or {}
+        req_gen = req.get("trade_generation")
+        sess_gen = sess_doc.get("trade_generation")
+        if req_gen is not None and sess_gen is not None and int(req_gen) != int(sess_gen):
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": "stale_trade_generation",
+                "chart_rollback": True,
+                "actual_exchange_writes": 0,
+                "adapter": "initial_long_tp_operator",
+            }
+        if str(sess_doc.get("live_setup_id") or "") != sid:
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": "setup_mismatch",
+                "actual_exchange_writes": 0,
+                "adapter": "initial_long_tp_operator",
+            }
+        if sess_doc.get("dynamic_exits_armed") or sess_doc.get("setup_completed"):
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": "initial_tp_ownership_retired",
+                "chart_rollback": True,
+                "actual_exchange_writes": 0,
+                "adapter": "initial_long_tp_operator",
+            }
+        if sess_doc.get("entry_amend_inflight") or sess_doc.get("entry_cancel_inflight"):
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": "entry_coordination_inflight",
+                "actual_exchange_writes": 0,
+                "adapter": "initial_long_tp_operator",
+            }
 
-            exec_root = resolve_real_exec_dir()
-            sess_doc = load_real_session(sym, sid, root=exec_root) or {}
-            if not sess_doc.get("real_session_active"):
-                return {
-                    "ok": False,
-                    "reason": "no_real_session",
-                    "actual_exchange_writes": 0,
-                    "adapter": "initial_long_tp_operator",
-                }
+        accounting: HlmAccountingState | None = accounting_for_order_functions(sess_doc, None)
+        if accounting is None or accounting.long_qty <= 0:
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": "no_confirmed_long_position",
+                "chart_rollback": True,
+                "actual_exchange_writes": 0,
+                "adapter": "initial_long_tp_operator",
+            }
 
-            req = body or {}
-            req_gen = req.get("trade_generation")
-            sess_gen = sess_doc.get("trade_generation")
-            if req_gen is not None and sess_gen is not None and int(req_gen) != int(sess_gen):
-                return {
-                    "ok": False,
-                    "blocked": True,
-                    "reason": "stale_trade_generation",
-                    "chart_rollback": True,
-                    "actual_exchange_writes": 0,
-                    "adapter": "initial_long_tp_operator",
-                }
-            if str(sess_doc.get("live_setup_id") or "") != sid:
-                return {
-                    "ok": False,
-                    "blocked": True,
-                    "reason": "setup_mismatch",
-                    "actual_exchange_writes": 0,
-                    "adapter": "initial_long_tp_operator",
-                }
-            if sess_doc.get("dynamic_exits_armed") or sess_doc.get("setup_completed"):
-                return {
-                    "ok": False,
-                    "blocked": True,
-                    "reason": "initial_tp_ownership_retired",
-                    "chart_rollback": True,
-                    "actual_exchange_writes": 0,
-                    "adapter": "initial_long_tp_operator",
-                }
-            if sess_doc.get("entry_amend_inflight") or sess_doc.get("entry_cancel_inflight"):
-                return {
-                    "ok": False,
-                    "blocked": True,
-                    "reason": "entry_coordination_inflight",
-                    "actual_exchange_writes": 0,
-                    "adapter": "initial_long_tp_operator",
-                }
-
-            accounting: HlmAccountingState | None = accounting_for_order_functions(sess_doc, None)
-            if accounting is None or accounting.long_qty <= 0:
-                return {
-                    "ok": False,
-                    "blocked": True,
-                    "reason": "no_confirmed_long_position",
-                    "chart_rollback": True,
-                    "actual_exchange_writes": 0,
-                    "adapter": "initial_long_tp_operator",
-                }
-
-            legs = dict(sess_doc.get("exit_legs") or {})
-            prev_tp = (
-                (legs.get("long_tp") or {}).get("exchange_confirmed_price")
-                or (legs.get("long_tp") or {}).get("confirmed_price")
+        legs = dict(sess_doc.get("exit_legs") or {})
+        prev_tp = (
+            (legs.get("long_tp") or {}).get("exchange_confirmed_price")
+            or (legs.get("long_tp") or {}).get("confirmed_price")
+        )
+        if prev_tp and str(prev_tp) == str(px_s):
+            _trace(
+                "initial_long_tp_operator_skipped",
+                {"reason": "trigger_unchanged", "price": px_s},
+                symbol=sym,
             )
-            if prev_tp and str(prev_tp) == str(px_s):
-                _trace(
-                    "initial_long_tp_operator_skipped",
-                    {"reason": "trigger_unchanged", "price": px_s},
-                    symbol=sym,
-                )
+            return {
+                "ok": True,
+                "skipped": True,
+                "reason": "trigger_unchanged",
+                "actual_exchange_writes": 0,
+                "adapter": "initial_long_tp_operator",
+                "coordinator_action": ACTION_INITIAL_LONG_TP_SYNC,
+            }
+
+        _trace(
+            "initial_long_tp_operator_scheduled",
+            {"price": px_s, "trade_generation": sess_gen},
+            symbol=sym,
+        )
+        if timing is not None:
+            timing.mark("coordinator_plan_start")
+
+        prep = plan_real_initial_long_tp_sync(
+            symbol=sym,
+            setup_id=base,
+            session_doc=sess_doc,
+            preview=preview,
+            ledger=accounting,
+            position_snapshot=None,
+            existing_legs=legs,
+        )
+        if not prep.get("ok") and not prep.get("skipped"):
+            reason = prep.get("reason") or "initial_long_tp_plan_failed"
+            return {
+                "ok": False,
+                "blocked": bool(prep.get("blocked")),
+                "reason": reason,
+                "chart_rollback": True,
+                "actual_exchange_writes": 0,
+                "adapter": "initial_long_tp_operator",
+                "plan": prep,
+            }
+
+        skip = bool(prep.get("skip_automatic_sync"))
+        skip_reason = str(prep.get("skip_reason") or "")
+        if skip:
+            if skip_reason in _SKIP_OK_REASONS:
                 return {
                     "ok": True,
                     "skipped": True,
-                    "reason": "trigger_unchanged",
+                    "reason": skip_reason,
                     "actual_exchange_writes": 0,
                     "adapter": "initial_long_tp_operator",
                     "coordinator_action": ACTION_INITIAL_LONG_TP_SYNC,
                 }
+            blocked = skip_reason in _BLOCK_SKIP_REASONS or bool(skip_reason)
+            return {
+                "ok": False,
+                "blocked": blocked,
+                "reason": skip_reason or "initial_long_tp_sync_skipped",
+                "chart_rollback": blocked,
+                "actual_exchange_writes": 0,
+                "adapter": "initial_long_tp_operator",
+                "plan": prep,
+            }
 
-            _trace(
-                "initial_long_tp_operator_scheduled",
-                {"price": px_s, "trade_generation": sess_gen},
-                symbol=sym,
-            )
-            if timing is not None:
-                timing.mark("coordinator_plan_start")
+        if preview_root is None:
+            from .hlm_live_store_v1 import resolve_live_preview_dir
 
-            prep = plan_real_initial_long_tp_sync(
-                symbol=sym,
-                setup_id=base,
-                session_doc=sess_doc,
-                preview=preview,
-                ledger=accounting,
-                position_snapshot=None,
-                existing_legs=legs,
-            )
-            if not prep.get("ok") and not prep.get("skipped"):
-                reason = prep.get("reason") or "initial_long_tp_plan_failed"
-                return {
-                    "ok": False,
-                    "blocked": bool(prep.get("blocked")),
-                    "reason": reason,
-                    "chart_rollback": True,
-                    "actual_exchange_writes": 0,
-                    "adapter": "initial_long_tp_operator",
-                    "plan": prep,
-                }
+            preview_root = resolve_live_preview_dir()
+        sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root)
+        from .hlm_hedge_worker_snapshot_v1 import fetch_worker_open_orders
 
-            skip = bool(prep.get("skip_automatic_sync"))
-            skip_reason = str(prep.get("skip_reason") or "")
-            if skip:
-                if skip_reason in _SKIP_OK_REASONS:
-                    return {
-                        "ok": True,
-                        "skipped": True,
-                        "reason": skip_reason,
-                        "actual_exchange_writes": 0,
-                        "adapter": "initial_long_tp_operator",
-                        "coordinator_action": ACTION_INITIAL_LONG_TP_SYNC,
-                    }
-                blocked = skip_reason in _BLOCK_SKIP_REASONS or bool(skip_reason)
-                return {
-                    "ok": False,
-                    "blocked": blocked,
-                    "reason": skip_reason or "initial_long_tp_sync_skipped",
-                    "chart_rollback": blocked,
-                    "actual_exchange_writes": 0,
-                    "adapter": "initial_long_tp_operator",
-                    "plan": prep,
-                }
+        open_snapshot = fetch_worker_open_orders(sym, sess.executor)
+        if timing is not None:
+            timing.note_rest_read(1)
+            timing.mark("open_orders_snapshot")
 
-            if preview_root is None:
-                from .hlm_live_store_v1 import resolve_live_preview_dir
+        if timing is not None:
+            timing.mark("exchange_dispatch_start")
 
-                preview_root = resolve_live_preview_dir()
-            sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root)
-            from .hlm_hedge_worker_snapshot_v1 import fetch_worker_open_orders
+        init_sync = sync_dynamic_exits_to_real_exchange(
+            symbol=sym,
+            setup_id=base,
+            accounting=prep["accounting"],
+            position_snapshot=None,
+            existing_legs=legs,
+            live_setup_id=sid,
+            executor=sess.executor,
+            exit_levels=prep.get("exit_levels"),
+            sync_plan=prep.get("sync_plan"),
+            composite_exit_revision=prep.get("composite_exit_revision"),
+            session_doc=sess_doc,
+            open_orders=open_snapshot.as_list(),
+            open_orders_snapshot_ok=bool(open_snapshot.ok),
+            preview=preview,
+            manual_drag_leg="long_tp",
+            manual_drag_price=px,
+        )
 
-            open_snapshot = fetch_worker_open_orders(sym, sess.executor)
-            if timing is not None:
-                timing.note_rest_read(1)
-                timing.mark("open_orders_snapshot")
+        if timing is not None:
+            timing.note_rest_write(int(init_sync.get("actual_exchange_writes") or 0))
+            timing.mark("exchange_dispatch_complete")
 
-            if timing is not None:
-                timing.mark("exchange_dispatch_start")
+        if init_sync.get("blocked"):
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": init_sync.get("reason") or "coordinator_denied",
+                "chart_rollback": True,
+                "actual_exchange_writes": 0,
+                "adapter": "initial_long_tp_operator",
+                "initial_long_tp_sync": init_sync,
+                "trade_coordinator_enforcement": init_sync.get("trade_coordinator_enforcement"),
+            }
 
-            init_sync = sync_dynamic_exits_to_real_exchange(
-                symbol=sym,
-                setup_id=base,
-                accounting=prep["accounting"],
-                position_snapshot=None,
-                existing_legs=legs,
-                live_setup_id=sid,
-                executor=sess.executor,
-                exit_levels=prep.get("exit_levels"),
-                sync_plan=prep.get("sync_plan"),
-                composite_exit_revision=prep.get("composite_exit_revision"),
-                session_doc=sess_doc,
-                open_orders=open_snapshot.as_list(),
-                open_orders_snapshot_ok=bool(open_snapshot.ok),
-                preview=preview,
-                manual_drag_leg="long_tp",
-                manual_drag_price=px,
-            )
-
-            if timing is not None:
-                timing.note_rest_write(int(init_sync.get("actual_exchange_writes") or 0))
-                timing.mark("exchange_dispatch_complete")
-
-            if init_sync.get("blocked"):
-                return {
-                    "ok": False,
-                    "blocked": True,
-                    "reason": init_sync.get("reason") or "coordinator_denied",
-                    "chart_rollback": True,
-                    "actual_exchange_writes": 0,
-                    "adapter": "initial_long_tp_operator",
-                    "initial_long_tp_sync": init_sync,
-                    "trade_coordinator_enforcement": init_sync.get("trade_coordinator_enforcement"),
-                }
-
-            if init_sync.get("skipped"):
-                return {
-                    "ok": True,
-                    "skipped": True,
-                    "reason": init_sync.get("skip_reason") or init_sync.get("reason"),
-                    "actual_exchange_writes": 0,
-                    "adapter": "initial_long_tp_operator",
-                    "initial_long_tp_sync": init_sync,
-                }
-
-            submit_ok = _operator_submit_succeeded(init_sync)
-            if not submit_ok:
-                _trace(
-                    "initial_long_tp_operator_rejected",
-                    {"price": px_s, "sync": init_sync},
-                    symbol=sym,
-                )
-                return {
-                    "ok": False,
-                    "reason": "exchange_rejected",
-                    "chart_rollback": True,
-                    "actual_exchange_writes": int(init_sync.get("actual_exchange_writes") or 0),
-                    "adapter": "initial_long_tp_operator",
-                    "initial_long_tp_sync": init_sync,
-                }
-
-            from .hlm_live_real_exit_lifecycle_v1 import bind_manual_override_meta
-            from .hlm_live_real_exit_leg_v1 import merge_worker_exit_legs
-
-            legs_merged = merge_worker_exit_legs(
-                legs,
-                init_sync,
-                symbol=sym,
-                session_doc=sess_doc,
-                accounting=accounting,
-                exit_levels=prep.get("exit_levels"),
-                composite_exit_revision=prep.get("composite_exit_revision"),
-                executor=sess.executor,
-            )
-            sess_doc["exit_legs"] = legs_merged
-            bind_manual_override_meta(sess_doc, leg="long_tp", price=px_s)
-            persist_initial_long_tp(hedge_setup_id=base, symbol=sym, price=px)
-            save_real_session(sess_doc, root=exec_root)
-
-            leg_row = legs_merged.get("long_tp") or {}
-            if timing is not None and leg_row.get("confirmation_status") == "exchange_confirmed":
-                timing.note_price_confirmed()
-
-            _trace(
-                "initial_long_tp_operator_complete",
-                {
-                    "price": px_s,
-                    "actual_exchange_writes": int(init_sync.get("actual_exchange_writes") or 0),
-                    "confirmation_status": leg_row.get("confirmation_status"),
-                    "applied_exit_revision": sess_doc.get("applied_exit_revision"),
-                },
-                symbol=sym,
-            )
-
-            if timing is not None:
-                timing.mark("confirmed_projection_persisted")
-
+        if init_sync.get("skipped"):
             return {
                 "ok": True,
+                "skipped": True,
+                "reason": init_sync.get("skip_reason") or init_sync.get("reason"),
+                "actual_exchange_writes": 0,
+                "adapter": "initial_long_tp_operator",
+                "initial_long_tp_sync": init_sync,
+            }
+
+        submit_ok = _operator_submit_succeeded(init_sync)
+        if not submit_ok:
+            _trace(
+                "initial_long_tp_operator_rejected",
+                {"price": px_s, "sync": init_sync},
+                symbol=sym,
+            )
+            return {
+                "ok": False,
+                "reason": "exchange_rejected",
+                "chart_rollback": True,
                 "actual_exchange_writes": int(init_sync.get("actual_exchange_writes") or 0),
                 "adapter": "initial_long_tp_operator",
-                "coordinator_action": ACTION_INITIAL_LONG_TP_SYNC,
                 "initial_long_tp_sync": init_sync,
-                "exit_legs": legs_merged,
-                "confirmed_price": leg_row.get("exchange_confirmed_price") or leg_row.get("confirmed_price"),
             }
+
+        from .hlm_live_real_exit_lifecycle_v1 import bind_manual_override_meta
+        from .hlm_live_real_exit_leg_v1 import merge_worker_exit_legs
+
+        legs_merged = merge_worker_exit_legs(
+            legs,
+            init_sync,
+            symbol=sym,
+            session_doc=sess_doc,
+            accounting=accounting,
+            exit_levels=prep.get("exit_levels"),
+            composite_exit_revision=prep.get("composite_exit_revision"),
+            executor=sess.executor,
+        )
+        sess_doc["exit_legs"] = legs_merged
+        bind_manual_override_meta(sess_doc, leg="long_tp", price=px_s)
+        persist_initial_long_tp(hedge_setup_id=base, symbol=sym, price=px)
+        save_real_session(sess_doc, root=exec_root)
+
+        leg_row = legs_merged.get("long_tp") or {}
+        if timing is not None and leg_row.get("confirmation_status") == "exchange_confirmed":
+            timing.note_price_confirmed()
+
+        _trace(
+            "initial_long_tp_operator_complete",
+            {
+                "price": px_s,
+                "actual_exchange_writes": int(init_sync.get("actual_exchange_writes") or 0),
+                "confirmation_status": leg_row.get("confirmation_status"),
+                "applied_exit_revision": sess_doc.get("applied_exit_revision"),
+            },
+            symbol=sym,
+        )
+
+        if timing is not None:
+            timing.mark("confirmed_projection_persisted")
+
+        return {
+            "ok": True,
+            "actual_exchange_writes": int(init_sync.get("actual_exchange_writes") or 0),
+            "adapter": "initial_long_tp_operator",
+            "coordinator_action": ACTION_INITIAL_LONG_TP_SYNC,
+            "initial_long_tp_sync": init_sync,
+            "exit_legs": legs_merged,
+            "confirmed_price": leg_row.get("exchange_confirmed_price") or leg_row.get("confirmed_price"),
+        }

@@ -931,6 +931,7 @@ def test_native_amend_modules_register_personal_kinds():
         "hlm_live_partial_tp_native_amend_v1.py": "partial_tp_native_trigger",
         "hlm_live_rehedge_native_amend_v1.py": "rehedge_native_trigger",
         "hlm_live_close_rest_native_amend_v1.py": "close_rest_native_trigger",
+        "hlm_live_initial_long_tp_operator_amend_v1.py": "initial_long_tp_operator",
         "hlm_live_real_session_v1.py": "entry_limit",
     }
     for name, kind in expected.items():
