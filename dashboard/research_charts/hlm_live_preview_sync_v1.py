@@ -87,7 +87,11 @@ def merge_confirmed_exchange_metadata_on_action_lines(
                     break
         oid = str(mapped.get("order_id") or "").strip()
         if oid:
-            row["exchange_status"] = EXECUTION_STATUS_ACTIVE
+            if str(mapped.get("exchange_status") or "") == "Filled":
+                row["exchange_status"] = EXECUTION_STATUS_FILLED
+                row["armed"] = False
+            else:
+                row["exchange_status"] = EXECUTION_STATUS_ACTIVE
             row["exchange_order_id"] = oid
             trig = mapped.get("confirmed_trigger_price")
             if trig not in (None, ""):

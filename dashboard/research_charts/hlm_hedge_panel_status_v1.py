@@ -35,6 +35,7 @@ _PANEL_LABELS: dict[str, str] = {
     "hedge_min_qty_blocked": "Hedge-Mindestmenge nicht erreicht",
     "hedge_exchange_unknown": "Unklarer Exchange-Zustand (Hedge)",
     "partial_tp_active": "Partial TP aktiv",
+    "partial_tp_filled": "Partial TP ausgeführt",
     "partial_tp_pending_ack": "Partial TP gesendet — Exchange-Bestätigung ausstehend",
     "partial_tp_unknown": "Unklarer Exchange-Zustand (TP)",
     "short_without_long": "SHORT_WITHOUT_LONG — kritisch",
@@ -82,9 +83,9 @@ def build_hedge_panel_status(
         HEDGE_PARTIALLY_FILLED,
         HEDGE_FILLED,
     )
-    exchange_confirmed_tp = bool(lifecycle.get("first_tp_done")) and lifecycle.get("tp_state") in (
-        TP_ACTIVE,
-        TP_FILLED,
+    tp_state = str(lifecycle.get("tp_state") or "")
+    exchange_confirmed_tp = tp_state == TP_FILLED or (
+        bool(lifecycle.get("first_tp_done")) and tp_state == TP_ACTIVE
     )
 
     if not gate.get("hedge_execution_enabled"):
@@ -136,7 +137,9 @@ def build_hedge_panel_status(
         severity = "warning"
     elif str(lifecycle.get("rehedge_state") or "") == "REHEDGE_ACTIVE":
         primary = "rehedge_active"
-    elif lifecycle.get("tp_state") in (TP_ACTIVE, TP_FILLED) and lifecycle.get("tp_ack"):
+    elif lifecycle.get("tp_state") == TP_FILLED:
+        primary = "partial_tp_filled"
+    elif lifecycle.get("tp_state") == TP_ACTIVE and lifecycle.get("tp_ack"):
         primary = "partial_tp_active"
     elif lifecycle.get("hedge_state") in (HEDGE_FILLED, HEDGE_PARTIALLY_FILLED):
         primary = "hedge_filled" if lifecycle.get("hedge_state") == HEDGE_FILLED else "hedge_partially_filled"

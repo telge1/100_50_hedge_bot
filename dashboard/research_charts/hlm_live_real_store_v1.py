@@ -99,9 +99,14 @@ def _merge_mapping_field(target: dict[str, Any], key: str, value: Any) -> None:
 
 def merge_session_doc_patch(target: dict[str, Any], patch: dict[str, Any]) -> None:
     """Apply in-memory session mutations onto the latest on-disk document (no full replace)."""
+    from .hlm_execution_accounting_gate_convergence_v1 import SESSION_PATCH_UNSET
+
     skip = frozenset({"state_revision", "updated_at", "data_source", "hlm_session_revision_stale_catch_up"})
     for key, value in patch.items():
         if key in skip:
+            continue
+        if value is SESSION_PATCH_UNSET:
+            target.pop(key, None)
             continue
         if key in ("order_map", "hedge_submit_pending_identity"):
             _merge_mapping_field(target, key, value)

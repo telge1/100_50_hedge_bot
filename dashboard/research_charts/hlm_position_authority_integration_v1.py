@@ -214,6 +214,10 @@ def _session_discrepancy_from_bundle(
     *,
     accounting: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
+    from .hlm_execution_accounting_gate_convergence_v1 import transient_hint_accounting_mismatch
+
+    if transient_hint_accounting_mismatch(bundle, accounting=accounting):
+        return None
     conflicts = list(bundle.get("conflicts") or [])
     acct_long = (accounting or {}).get("long_qty")
     acct_short = (accounting or {}).get("short_qty")
@@ -287,9 +291,12 @@ def apply_authoritative_position_authority_to_session(
                 blockers.append(code)
         if isinstance(snap, dict):
             snap["reconciliation_blockers"] = blockers
-        session_doc.setdefault("execution_accounting_recovery_recommended", True)
+        session_doc["execution_accounting_recovery_recommended"] = True
     else:
         session_doc.pop("accounting_position_discrepancy", None)
+        from .hlm_execution_accounting_gate_convergence_v1 import reconcile_execution_accounting_recovery_gate
+
+        reconcile_execution_accounting_recovery_gate(session_doc)
     return public
 
 
@@ -304,11 +311,16 @@ def session_patch_from_position_authority(
         return patch
     if str(bundle.get("freshness") or "") not in ("fresh", "hint_only"):
         return patch
+    from .hlm_execution_accounting_gate_convergence_v1 import SESSION_PATCH_UNSET
+
     patch["position_authority"] = dict(bundle)
     discrepancy = _session_discrepancy_from_bundle(bundle, accounting=accounting)
     if discrepancy:
         patch["accounting_position_discrepancy"] = discrepancy
         patch["execution_accounting_recovery_recommended"] = True
+    else:
+        patch["accounting_position_discrepancy"] = SESSION_PATCH_UNSET
+        patch["execution_accounting_recovery_recommended"] = SESSION_PATCH_UNSET
     return patch
 
 

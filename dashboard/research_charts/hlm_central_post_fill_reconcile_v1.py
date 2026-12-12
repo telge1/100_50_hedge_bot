@@ -344,6 +344,16 @@ def _publish_confirmed(
     }
     session_doc["confirmed_position_snapshot"] = snap
     session_doc["position_authority"] = authority_bundle
+    from .hlm_position_authority_integration_v1 import apply_authoritative_position_authority_to_session
+
+    apply_authoritative_position_authority_to_session(
+        session_doc,
+        authority_bundle,
+        accounting=accounting_hint_from_values(long_qty=ledger.long_qty, short_qty=ledger.short_qty),
+    )
+    from .hlm_execution_accounting_gate_convergence_v1 import reconcile_execution_accounting_recovery_gate
+
+    reconcile_execution_accounting_recovery_gate(session_doc)
     _trace(
         "post_fill_snapshot_confirmed",
         {

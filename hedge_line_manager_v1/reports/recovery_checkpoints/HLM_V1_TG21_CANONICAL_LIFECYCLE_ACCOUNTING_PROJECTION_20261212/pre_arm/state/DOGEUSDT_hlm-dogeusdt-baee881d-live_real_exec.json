@@ -1,0 +1,23 @@
+{
+  "symbol": "DOGEUSDT",
+  "live_setup_id": "hlm-dogeusdt-baee881d-live",
+  "trade_generation": 20,
+  "real_session_active": false,
+  "dynamic_exits_armed": true,
+  "hedge_close_25_fill_confirmed": true,
+  "hedge_close_25_fill_confirmed_generation": 20,
+  "hedge_lifecycle_p1hfg": {
+    "hedge_state": "HEDGE_FILLED",
+    "tp_state": "TP_FILLED",
+    "first_tp_done": true,
+    "tp_ack": true,
+    "hedge_cum_filled_qty": "250"
+  },
+  "exchange_lifecycle_confirmations": {
+    "hedge_close_25": {
+      "exchange_fill_confirmed": true,
+      "trade_generation": 20,
+      "accounting_complete": true
+    }
+  }
+}

@@ -617,6 +617,8 @@ def process_real_worker_tick(
             fresh_positions_fn = _fresh_positions_from_hint
         if close_25:
             sess_doc["hedge_close_25_fill_confirmed"] = True
+            if sess_doc.get("trade_generation") is not None:
+                sess_doc["hedge_close_25_fill_confirmed_generation"] = sess_doc.get("trade_generation")
             try:
                 from .hlm_order_exchange_lifecycle_integration_v1 import mark_hedge_close_25_execution_accounting_complete
 

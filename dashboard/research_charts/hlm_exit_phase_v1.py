@@ -66,6 +66,41 @@ def clear_initial_long_tp_exit_state(*, hedge_setup_id: str, symbol: str) -> boo
     return delete_exit_state(hedge_setup_id, symbol=sym)
 
 
+def reset_exit_state_for_automatic_clean_start(
+    *,
+    hedge_setup_id: str,
+    symbol: str,
+    strategy: dict[str, Any] | None,
+) -> bool:
+    """Ensure persisted exit levels cannot arm dynamic BE from a prior trade generation."""
+    if realign_exit_state_for_automatic_clean_start(
+        hedge_setup_id=hedge_setup_id, symbol=symbol, strategy=strategy
+    ):
+        return True
+    sym = symbol.upper()
+    base_id = str(hedge_setup_id or "").replace("-live", "").strip()
+    if not base_id:
+        return False
+    state = load_exit_state(base_id, symbol=sym)
+    if state is None:
+        return False
+    if not state.dynamic_exits_armed and not state.setup_completed:
+        return False
+    reset = HlmExitLevelState(
+        hedge_setup_id=base_id,
+        symbol=sym,
+        long_tp_price=state.initial_long_tp_price or state.long_tp_price,
+        short_sl_price=None,
+        applied_revision=None,
+        initial_long_tp_price=state.initial_long_tp_price or state.long_tp_price,
+        dynamic_exits_armed=False,
+        setup_completed=False,
+        deferred_disabled=state.deferred_disabled,
+    )
+    save_exit_state(reset)
+    return True
+
+
 def realign_exit_state_for_automatic_clean_start(
     *,
     hedge_setup_id: str,

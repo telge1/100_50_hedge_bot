@@ -62,8 +62,9 @@ def mark_action_execution_accounting_complete(session_doc: dict[str, Any], confi
         elc_root[confirmation_key] = row
         session_doc["exchange_lifecycle_confirmations"] = elc_root
     if not session_doc.get("execution_accounting_pending"):
-        if not session_doc.get("accounting_position_discrepancy"):
-            session_doc.pop("execution_accounting_recovery_recommended", None)
+        from .hlm_execution_accounting_gate_convergence_v1 import reconcile_execution_accounting_recovery_gate
+
+        reconcile_execution_accounting_recovery_gate(session_doc)
 
 
 def mark_hedge_close_25_execution_accounting_complete(session_doc: dict[str, Any]) -> None:
@@ -85,6 +86,7 @@ def _record_exchange_confirmation(
     elc_root[confirmation_key] = {
         "schema": EXCHANGE_LIFECYCLE_SCHEMA,
         "confirmation_key": confirmation_key,
+        "trade_generation": session_doc.get("trade_generation"),
         "action": ownership.get("action"),
         "live_line_ref": ownership.get("live_line_ref"),
         "order_id": lc.get("order_id") or observation.get("order_id"),

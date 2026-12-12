@@ -189,9 +189,49 @@ def _session_primary_side(session_doc: dict[str, Any]) -> str:
     return primary_side_from_preview(session_doc)
 
 
+def _hedge_cycle_established(lifecycle: dict[str, Any]) -> bool:
+    hedge_cum = Decimal(str(lifecycle.get("hedge_cum_filled_qty") or "0"))
+    hedge_state = str(lifecycle.get("hedge_state") or "")
+    if hedge_cum > 0:
+        return True
+    return hedge_state in (HEDGE_FILLED, HEDGE_PARTIALLY_FILLED, HEDGE_PENDING_TRIGGER)
+
+
+def _session_trade_generation(session_doc: dict[str, Any]) -> int | None:
+    raw = session_doc.get("trade_generation")
+    if raw is None:
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def _confirmation_matches_trade_generation(
+    row: dict[str, Any] | None, session_doc: dict[str, Any]
+) -> bool:
+    if not isinstance(row, dict):
+        return False
+    tg = _session_trade_generation(session_doc)
+    row_tg = row.get("trade_generation")
+    if row_tg is None or tg is None:
+        return True
+    try:
+        return int(row_tg) == tg
+    except (TypeError, ValueError):
+        return False
+
+
 def partial_tp_accounting_complete(session_doc: dict[str, Any]) -> bool:
     """Exact execution ledger completion for partial TP (hedge_close_25)."""
-    return bool(session_doc.get("hedge_close_25_fill_confirmed"))
+    if not session_doc.get("hedge_close_25_fill_confirmed"):
+        return False
+    flag_gen = session_doc.get("hedge_close_25_fill_confirmed_generation")
+    tg = _session_trade_generation(session_doc)
+    if flag_gen is not None and tg is not None and int(flag_gen) != tg:
+        return False
+    lifecycle = merge_lifecycle(session_doc)
+    return _hedge_cycle_established(lifecycle)
 
 
 def partial_tp_exchange_fill_confirmed(
@@ -201,9 +241,10 @@ def partial_tp_exchange_fill_confirmed(
 ) -> bool:
     """Exchange-confirmed owned partial TP fill (Order Authority / lifecycle), not ledger completion."""
     elc = (session_doc.get("exchange_lifecycle_confirmations") or {}).get("hedge_close_25") or {}
-    if elc.get("exchange_fill_confirmed"):
-        return True
-    if str(lifecycle.get("tp_state") or "") == TP_FILLED:
+    if elc.get("exchange_fill_confirmed") and _confirmation_matches_trade_generation(elc, session_doc):
+        if _hedge_cycle_established(lifecycle):
+            return True
+    if str(lifecycle.get("tp_state") or "") == TP_FILLED and _hedge_cycle_established(lifecycle):
         return True
     omap = session_doc.get("order_map") if isinstance(session_doc.get("order_map"), dict) else {}
     for mapped in omap.values():
@@ -211,8 +252,17 @@ def partial_tp_exchange_fill_confirmed(
             continue
         if str(mapped.get("hedge_action") or "") != "hedge_close_25":
             continue
+        gen = mapped.get("generation")
+        tg = _session_trade_generation(session_doc)
+        if gen is not None and tg is not None:
+            try:
+                if int(gen) != tg:
+                    continue
+            except (TypeError, ValueError):
+                pass
         if str(mapped.get("exchange_status") or "") == "Filled":
-            return True
+            if _hedge_cycle_established(lifecycle):
+                return True
     oa = session_doc.get("order_authority") if isinstance(session_doc.get("order_authority"), dict) else {}
     for row in (oa.get("by_order_id") or {}).values():
         if not isinstance(row, dict):

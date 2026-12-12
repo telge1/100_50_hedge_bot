@@ -244,6 +244,13 @@ def clear_active_trade_execution_state(session: dict[str, Any]) -> list[str]:
         "initial_long_tp_sync_meta",
         "exchange_error",
         "entry_coordination",
+        "exchange_lifecycle_confirmations",
+        "execution_accounting_pending",
+        "execution_accounting_recovery_recommended",
+        "accounting_position_discrepancy",
+        "order_authority",
+        "partial_tp_fill_history",
+        "close_rest_deferred_at_ms",
     ):
         if key in session:
             session.pop(key, None)
@@ -258,6 +265,8 @@ def clear_active_trade_execution_state(session: dict[str, Any]) -> list[str]:
     session["dynamic_exits_armed"] = False
     session["setup_completed"] = False
     session["hedge_lifecycle_p1hfg"] = _empty_hedge_lifecycle()
+    session.pop("hedge_close_25_fill_confirmed", None)
+    session.pop("hedge_close_25_fill_confirmed_generation", None)
     session.pop("real_session_active", None)
     session["real_session_active"] = False
     session["pending_entry_session_active"] = False
@@ -390,16 +399,17 @@ def prepare_automatic_clean_start_for_real_trade(
         session_doc=sess,
     )
     try:
-        from .hlm_exit_phase_v1 import realign_exit_state_for_automatic_clean_start
+        from .hlm_exit_phase_v1 import reset_exit_state_for_automatic_clean_start
 
         base_setup = live_setup_id.replace("-live", "")
-        realign_exit_state_for_automatic_clean_start(
+        reset_exit_state_for_automatic_clean_start(
             hedge_setup_id=base_setup,
             symbol=symbol,
             strategy=dict(preview.get("strategy") or {}),
         )
     except Exception:
         pass
+    preview.pop("dynamic_exits_armed", None)
     _align_trade_generation(sess, preview)
     if not adopt_existing_long and executor is not None:
         from .hlm_worker_engine_v1 import synchronize_worker_trade_generation_for_new_entry
