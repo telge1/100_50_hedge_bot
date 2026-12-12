@@ -11,6 +11,7 @@ import pytest
 
 from research_charts.hlm_hedge_lifecycle_v1 import (
     CLOSE_REST_ACTIVE,
+    CLOSE_REST_SUBMITTING,
     CLOSE_REST_TRIGGER_ALREADY_CROSSED,
     TP_FILLED,
     merge_lifecycle,
@@ -20,6 +21,7 @@ from research_charts.hlm_live_close_rest_execution_v1 import process_automatic_c
 from research_charts.hlm_live_close_rest_gate_v1 import CLOSE_REST_AUTO_LINE_REF
 from research_charts.hlm_live_close_rest_overlay_v1 import build_real_close_rest_overlay
 from research_charts.hlm_live_close_rest_projection_v1 import (
+    apply_close_rest_projection_to_action_line,
     build_close_rest_visibility,
     enrich_action_lines_close_rest_projection,
 )
@@ -319,3 +321,62 @@ def test_case_i_terminal_no_active_overlay(env):
     )
     lines = enrich_action_lines_close_rest_projection(merged, session_doc=session, symbol=_SYM)
     assert lines[0].get("close_rest_terminal") is True
+
+
+def test_case_j_submitting_with_oid_not_exchange_confirmed_active(env):
+    """SUBMITTING + orderId must not project exchange-confirmed ACTIVE (panel, chart, action line)."""
+    session = _session()
+    lc = session["hedge_lifecycle_p1hfg"]
+    lc["close_rest_state"] = CLOSE_REST_SUBMITTING
+    lc["close_rest_submitted_trigger"] = "0.04783"
+    session["order_map"] = {
+        CLOSE_REST_AUTO_LINE_REF: {
+            "order_id": "cr-pending-oid",
+            "close_rest_qty": "125",
+        }
+    }
+    vis = build_close_rest_visibility(session_doc=session, short_qty=Decimal("125"), symbol=_SYM)
+    assert vis["phase"] == "submitting"
+    assert vis.get("exchange_confirmed_active") is False
+
+    line = apply_close_rest_projection_to_action_line(
+        {"hedge_action": "hedge_close_rest", "live_line_ref": CLOSE_REST_AUTO_LINE_REF},
+        vis,
+    )
+    assert line.get("execution_status") == "REPLACING"
+    assert line.get("close_rest_submit_pending") is True
+    assert line.get("armed") is False
+
+    panel = build_hedge_panel_status(session_doc=session, long_qty=Decimal("375"), short_qty=Decimal("125"))
+    assert panel["exchange_confirmed"]["close_rest_order_ack"] is False
+
+    ov = build_real_close_rest_overlay(symbol=_SYM, setup_id=_LIVE, session=session)
+    assert ov is not None
+    assert ov["metadata"]["execution_status"] == "PENDING"
+    assert ov["metadata"].get("exchange_confirmed_active") is False
+    assert ov["style"]["line_style"] == "dotted"
+
+
+def test_case_k_active_oid_exchange_confirmed_projection(env):
+    session = _session()
+    lc = session["hedge_lifecycle_p1hfg"]
+    lc["close_rest_state"] = CLOSE_REST_ACTIVE
+    lc["close_rest_submitted_trigger"] = "0.04783"
+    session["order_map"] = {
+        CLOSE_REST_AUTO_LINE_REF: {
+            "order_id": "cr-active-oid",
+            "confirmed_trigger_price": "0.04783",
+            "close_rest_qty": "125",
+        }
+    }
+    vis = build_close_rest_visibility(session_doc=session, short_qty=Decimal("125"), symbol=_SYM)
+    assert vis["phase"] == "active"
+    assert vis.get("exchange_confirmed_active") is True
+    line = apply_close_rest_projection_to_action_line(
+        {"hedge_action": "hedge_close_rest", "live_line_ref": CLOSE_REST_AUTO_LINE_REF},
+        vis,
+    )
+    assert line.get("execution_status") == "ACTIVE"
+    ov = build_real_close_rest_overlay(symbol=_SYM, setup_id=_LIVE, session=session)
+    assert ov["metadata"]["execution_status"] == "ACTIVE"
+    assert ov["style"]["line_style"] == "solid"

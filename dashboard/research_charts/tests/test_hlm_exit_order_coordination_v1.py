@@ -14,6 +14,7 @@ from research_charts.hlm_hedge_lifecycle_v1 import (
     CLOSE_REST_FILLED,
     REHEDGE_ACTIVE,
     TP_ACTIVE,
+    TP_FILLED,
     merge_lifecycle,
     persist_lifecycle,
 )
@@ -177,9 +178,45 @@ def test_c_rehedge_full_cancels_obsolete_partial_tp(coord_env):
     assert out.get("partial_tp_cancel_rehedge")
 
 
-def test_d_close_rest_qty_resized_when_short_changes(coord_env):
-    """D — active Close Rest qty tracks remaining short."""
+def _session_cr_s8(*, cr_oid: str = "cr-1") -> dict:
+    doc = _session_cr_pt(cr_oid=cr_oid)
+    doc["real_session_active"] = True
+    doc["trade_generation"] = 23
+    lc = doc["hedge_lifecycle_p1hfg"]
+    lc["tp_state"] = TP_FILLED
+    lc["tp_ack"] = True
+    lc["first_tp_done"] = True
+    lc["hedge_state"] = "HEDGE_FILLED"
+    lc["hedge_cum_filled_qty"] = "250"
+    return doc
+
+
+def test_d_close_rest_qty_amend_blocked_in_s6_partial_tp_pending(coord_env):
+    """S6 — coordinator blocks CLOSE_REST_QTY_AMEND while partial TP is still active."""
     doc = _session_cr_pt()
+    lc = merge_lifecycle(doc)
+    amends: list[str] = []
+
+    def _amend(body):
+        amends.append(str(body.get("qty")))
+        return {"ok": True, "actual_exchange_writes": 1}
+
+    out = reconcile_active_close_rest_qty(
+        symbol="DOGEUSDT",
+        session_doc=doc,
+        lifecycle=lc,
+        short_qty=Decimal("80"),
+        long_qty=Decimal("400"),
+        submit_qty_amend_fn=_amend,
+        open_orders=[{"orderId": "cr-1", "orderStatus": "New", "qty": "100"}],
+    )
+    assert amends == []
+    assert out.get("reason") == "coordinator_close_rest_qty_amend_not_allowed"
+
+
+def test_d_close_rest_qty_resized_in_s8_hedge_cycle_active(coord_env):
+    """S8 — active Close Rest qty tracks remaining short when coordinator allows amend."""
+    doc = _session_cr_s8()
     lc = merge_lifecycle(doc)
     amends: list[str] = []
 

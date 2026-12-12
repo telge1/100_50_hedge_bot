@@ -16,7 +16,12 @@ from .hlm_hedge_lifecycle_v1 import (
     TP_FILLED,
     merge_lifecycle,
 )
-from .hlm_hedge_schema_v1 import EXECUTION_STATUS_ACTIVE, EXECUTION_STATUS_DRAFT, EXECUTION_STATUS_FILLED
+from .hlm_hedge_schema_v1 import (
+    EXECUTION_STATUS_ACTIVE,
+    EXECUTION_STATUS_DRAFT,
+    EXECUTION_STATUS_FILLED,
+    EXECUTION_STATUS_REPLACING,
+)
 from .hlm_live_close_rest_gate_v1 import CLOSE_REST_AUTO_LINE_REF
 from .hlm_live_price_snapshot_v1 import LivePriceSnapshot, fetch_live_price_snapshot
 
@@ -164,7 +169,28 @@ def apply_close_rest_projection_to_action_line(
         out["close_rest_visibility"] = meta
         return out
 
-    if phase in ("active", "submitting") and oid:
+    exchange_confirmed = bool(visibility.get("exchange_confirmed_active"))
+
+    if phase == "submitting" or (oid and not exchange_confirmed and phase != "terminal"):
+        trig = confirmed or desired
+        if trig:
+            out["trigger_price_exchange"] = trig
+            out["trigger_price_raw"] = trig
+        if oid:
+            out["exchange_order_id"] = oid
+        else:
+            out.pop("exchange_order_id", None)
+        out["execution_status"] = EXECUTION_STATUS_REPLACING
+        out["close_rest_submit_pending"] = True
+        out["armed"] = False
+        out["close_rest_deferred"] = False
+        out.pop("close_rest_defer_reason", None)
+        meta = dict(out.get("close_rest_visibility") or {})
+        meta.update({"phase": phase, "exchange_confirmed_active": False})
+        out["close_rest_visibility"] = meta
+        return out
+
+    if phase == "active" and exchange_confirmed and oid:
         trig = confirmed or desired
         if trig:
             out["trigger_price_exchange"] = trig
@@ -174,6 +200,7 @@ def apply_close_rest_projection_to_action_line(
         out["execution_status"] = EXECUTION_STATUS_ACTIVE
         out["armed"] = True
         out["close_rest_deferred"] = False
+        out.pop("close_rest_submit_pending", None)
         return out
 
     if desired and phase in ("eligible_pending_submit", "waiting_partial_tp", "idle"):

@@ -23,18 +23,24 @@ def build_real_close_rest_overlay(
     setup_id: str,
     session: dict[str, Any],
 ) -> dict[str, Any] | None:
+    from .hlm_live_close_rest_projection_v1 import build_close_rest_visibility
+
     lc = dict(session.get("hedge_lifecycle_p1hfg") or {})
     state = str(lc.get("close_rest_state") or "")
     if lc.get("close_rest_done") or state in (CLOSE_REST_FILLED, CLOSE_REST_CANCELLED, CLOSE_REST_REJECTED):
         return None
     ref = CLOSE_REST_AUTO_LINE_REF
+    vis = build_close_rest_visibility(session_doc=session, symbol=symbol)
+    phase = str(vis.get("phase") or "idle")
+    if phase == "terminal":
+        return None
     mapped = dict((session.get("order_map") or {}).get(ref) or {})
-    oid = str(mapped.get("order_id") or lc.get("close_rest_order_id") or "").strip()
-    deferred = state == CLOSE_REST_TRIGGER_ALREADY_CROSSED and not oid
-    if state not in ("CLOSE_REST_ACTIVE", "CLOSE_REST_SUBMITTING", "CLOSE_REST_UNKNOWN"):
-        if not oid and not deferred:
-            return None
-    trig = mapped.get("confirmed_trigger_price") or lc.get("close_rest_submitted_trigger")
+    oid = str(vis.get("exchange_order_id") or mapped.get("order_id") or lc.get("close_rest_order_id") or "").strip()
+    deferred = phase == "deferred" or bool(vis.get("defer_reason"))
+    exchange_confirmed = bool(vis.get("exchange_confirmed_active"))
+    if phase not in ("deferred", "active", "submitting", "unknown", "eligible_pending_submit") and not oid:
+        return None
+    trig = vis.get("confirmed_trigger_price") or mapped.get("confirmed_trigger_price") or lc.get("close_rest_submitted_trigger")
     if trig is None:
         return None
     try:
@@ -47,17 +53,27 @@ def build_real_close_rest_overlay(
     coin = symbol.upper().replace("USDT", "")
     sid = setup_id.replace("-live", "") if setup_id.endswith("-live") else setup_id
     amend_on = close_rest_native_amend_enabled()
-    draggable = amend_on and bool(oid) and not deferred
+    draggable = amend_on and exchange_confirmed and bool(oid) and not deferred
     if deferred:
         label = f"CLOSE REST DEFERRED | {qty} {coin} @ {trig}"
         line_style = "dashed"
         opacity = 0.55
         exec_status = "DEFERRED"
-    else:
+    elif exchange_confirmed:
         label = f"CLOSE REST | {qty} {coin} @ {trig}"
         line_style = "solid"
         opacity = 1.0
-        exec_status = "ACTIVE" if oid else "UNRESOLVED"
+        exec_status = "ACTIVE"
+    elif phase == "submitting" or oid:
+        label = f"CLOSE REST PENDING | {qty} {coin} @ {trig}"
+        line_style = "dotted"
+        opacity = 0.75
+        exec_status = "PENDING"
+    else:
+        label = f"CLOSE REST | {qty} {coin} @ {trig}"
+        line_style = "dashed"
+        opacity = 0.65
+        exec_status = "UNRESOLVED"
 
     return {
         "id": overlay_id(sid, KIND_HEDGE_CLOSE_REST_REAL),
@@ -77,6 +93,8 @@ def build_real_close_rest_overlay(
             "locked": not draggable,
             "draggable": draggable,
             "close_rest_deferred": deferred,
+            "close_rest_submit_pending": exec_status == "PENDING",
+            "exchange_confirmed_active": exchange_confirmed,
             "execution_status": exec_status,
             "exchange_order_id": oid or None,
             "order_id": oid or None,
