@@ -1,11 +1,28 @@
 #!/usr/bin/env bash
 # Final deployment candidate regression — records git HEAD in evidence (no production writes).
 set -uo pipefail
-ROOT="${1:-/home/telgenbuescher/projects/spread_recovery_hedge_short_dev}"
+CANONICAL_WT="${HLM_CANONICAL_WORKTREE:-/home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev}"
+ROOT="${1:-${CANONICAL_WT}}"
 STAMP="${2:-FINAL_DEPLOY_BLOCKER_RESOLUTION}"
 OUT_DIR="${ROOT}/hedge_line_manager_v1/reports/recovery_checkpoints/${STAMP}"
 mkdir -p "$OUT_DIR"
-HEAD="$(git -C "$ROOT" rev-parse HEAD)"
+PREFLIGHT_PY="${ROOT}/hedge_line_manager_v1/tools/hlm_canonical_development_preflight_v1.py"
+if [[ -f "${PREFLIGHT_PY}" ]]; then
+  python3 "${PREFLIGHT_PY}" dev --root "${ROOT}" || {
+    echo "HLM deployment regression blocked: run from canonical worktree ${CANONICAL_WT} on feature/hlm-unified-direction-integration-v1"
+    exit 1
+  }
+  HEAD="$(git -C "$ROOT" rev-parse HEAD)"
+  DEPLOY_PF="${ROOT}/hedge_line_manager_v1/tools/hlm_canonical_deployment_preflight_v1.py"
+  if [[ -f "${DEPLOY_PF}" ]]; then
+    python3 "${DEPLOY_PF}" --source-root "${ROOT}" --candidate-sha "${HEAD}" \
+      ${HLM_DEPLOY_AUTHORIZED_SHA:+--authorized-sha "$HLM_DEPLOY_AUTHORIZED_SHA"} \
+      ${HLM_DEPLOY_CHECKPOINT:+--checkpoint "$HLM_DEPLOY_CHECKPOINT"} \
+      ${HLM_DEPLOY_MANIFEST_SHA256:+--manifest-sha256 "$HLM_DEPLOY_MANIFEST_SHA256"} || exit 1
+  fi
+else
+  HEAD="$(git -C "$ROOT" rev-parse HEAD)"
+fi
 DATE="$(date -u +%Y-%m-%dT%H:%MZ)"
 PY="${ROOT}/.venv/bin/python"
 if [ ! -x "$PY" ]; then PY="${ROOT}/dashboard/.venv_test/bin/python3"; fi

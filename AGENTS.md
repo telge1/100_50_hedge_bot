@@ -24,6 +24,48 @@ Full detail: [DASHBOARD_RESTART.md](DASHBOARD_RESTART.md).
 
 Do not set `HLM_LIVE_REAL_WRITES`, `HLM_LIVE_USER_REAL_ARMED`, or mock execution on production :3000 unless the user explicitly arms REAL trading.
 
+## HLM canonical development branch and worktree (binding)
+
+| Role | Path / ref |
+|------|------------|
+| **Only authorized HLM development branch** | `feature/hlm-unified-direction-integration-v1` |
+| **Only authorized HLM development worktree** | `/home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev` |
+| **Production runtime tree (not for HLM dev)** | `/home/telgenbuescher/projects/spread_recovery_hedge_short_dev` |
+
+Cursor rule: [.cursor/rules/hlm-canonical-development-worktree.mdc](.cursor/rules/hlm-canonical-development-worktree.mdc).
+
+### Mandatory preflight
+
+Before **any** HLM file modification, commit, or deployment preparation:
+
+```bash
+python3 hedge_line_manager_v1/tools/hlm_canonical_development_preflight_v1.py dev --root "$(pwd)"
+```
+
+**Exit non-zero → STOP.** Do not switch branch, worktree, stash, reset, or clean automatically.
+
+Before byte-deploy or deployment regression on a candidate:
+
+```bash
+python3 hedge_line_manager_v1/tools/hlm_canonical_deployment_preflight_v1.py \
+  --source-root /home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev \
+  --candidate-sha <immutable-sha> \
+  --authorized-sha <same-sha-when-required> \
+  --checkpoint hedge_line_manager_v1/reports/recovery_checkpoints/<…>/CHECKPOINT.md
+```
+
+Production runtime Git `HEAD` does **not** have to equal the deployed runtime commit (byte-deploy). Deployment rejects candidates not on the canonical integration **lineage**, wrong authorized SHA, missing checkpoint, or inconsistent runtime manifest when provided.
+
+### Local commit protection
+
+```bash
+./hedge_line_manager_v1/tools/hlm_install_local_git_hooks_v1.sh
+```
+
+HLM-staged commits are blocked off canonical branch/worktree. Override only with operator authorization: `HLM_CANONICAL_DEVELOPMENT_OVERRIDE=1` and `HLM_CANONICAL_OVERRIDE_REASON`. See [.githooks/README.md](.githooks/README.md) for bypass limits (`--no-verify`, local-only hooks).
+
+Divergent historical branches (e.g. `hlm-real-chart-sync-long-exit-cleanup`) are for **read-only** inspection unless the operator explicitly authorizes development there.
+
 ## HLM stability, git backup, and regression protection (mandatory)
 
 Stability and recoverability take priority over new HLM features. Cursor rule: [.cursor/rules/hlm-stability-and-recovery.mdc](.cursor/rules/hlm-stability-and-recovery.mdc).

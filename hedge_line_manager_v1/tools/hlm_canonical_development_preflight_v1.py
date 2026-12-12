@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+"""HLM canonical development worktree + branch preflight (read-only; no git mutations)."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+CANONICAL_BRANCH = "feature/hlm-unified-direction-integration-v1"
+CANONICAL_WORKTREE = Path(
+    "/home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev"
+).resolve()
+
+# Integration lineage: commits must be reachable from the canonical branch tip.
+CANONICAL_LINEAGE_REF = f"refs/heads/{CANONICAL_BRANCH}"
+
+HLM_STAGED_PATH_PREFIXES = (
+    "dashboard/research_charts/hlm_",
+    "dashboard/static/js/research/hlm_",
+    "hedge_line_manager_v1/",
+    "research/hlm_real/",
+)
+
+OVERRIDE_ENV = "HLM_CANONICAL_DEVELOPMENT_OVERRIDE"
+OVERRIDE_REASON_ENV = "HLM_CANONICAL_OVERRIDE_REASON"
+
+
+def _run_git(repo_root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "-C", str(repo_root), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def resolved_repo_root(start: Path | None = None) -> Path:
+    root = start or Path.cwd()
+    proc = _run_git(root, "rev-parse", "--show-toplevel")
+    if proc.returncode != 0:
+        raise RuntimeError(f"not a git repository: {root}\n{proc.stderr}")
+    return Path(proc.stdout.strip()).resolve()
+
+
+def git_identity(repo_root: Path) -> dict[str, str]:
+    branch_proc = _run_git(repo_root, "branch", "--show-current")
+    branch = (branch_proc.stdout or "").strip()
+    head_proc = _run_git(repo_root, "rev-parse", "HEAD")
+    head = (head_proc.stdout or "").strip()
+    sym = _run_git(repo_root, "symbolic-ref", "-q", "HEAD")
+    detached = sym.returncode != 0
+    wt_proc = _run_git(repo_root, "worktree", "list", "--porcelain")
+    worktree_path = repo_root
+    if wt_proc.returncode == 0:
+        lines = wt_proc.stdout.splitlines()
+        i = 0
+        while i < len(lines):
+            if lines[i].startswith("worktree "):
+                wt = Path(lines[i].split(" ", 1)[1].strip()).resolve()
+                details: dict[str, str] = {"worktree": str(wt)}
+                i += 1
+                while i < len(lines) and not lines[i].startswith("worktree "):
+                    if lines[i].startswith("branch "):
+                        details["branch"] = lines[i].split(" ", 1)[1].strip()
+                    if lines[i].startswith("detached"):
+                        details["detached"] = "1"
+                    i += 1
+                if wt == repo_root:
+                    worktree_path = wt
+                    break
+            else:
+                i += 1
+    return {
+        "repo_root": str(repo_root),
+        "worktree_path": str(worktree_path),
+        "branch": branch,
+        "head": head,
+        "detached": "1" if detached else "0",
+    }
+
+
+def override_active() -> tuple[bool, str]:
+    if os.environ.get(OVERRIDE_ENV) not in ("1", "true", "TRUE", "yes", "YES"):
+        return False, ""
+    reason = (os.environ.get(OVERRIDE_REASON_ENV) or "").strip()
+    if not reason:
+        return False, ""
+    return True, reason
+
+
+def evaluate_development(repo_root: Path) -> dict:
+    id_ = git_identity(repo_root)
+    blockers: list[str] = []
+    if id_["worktree_path"] != str(CANONICAL_WORKTREE):
+        blockers.append("WORKTREE_PATH_MISMATCH")
+    if id_["detached"] == "1":
+        blockers.append("DETACHED_HEAD")
+    if id_["branch"] != CANONICAL_BRANCH:
+        blockers.append("BRANCH_MISMATCH")
+    lineage_ok, lineage_detail = candidate_on_canonical_lineage(repo_root, id_["head"])
+    if not lineage_ok:
+        blockers.append("LINEAGE_NOT_CANONICAL_INTEGRATION")
+    ok = not blockers
+    return {
+        "ok": ok,
+        "blockers": blockers,
+        "identity": id_,
+        "lineage": lineage_detail,
+        "expected": {
+            "branch": CANONICAL_BRANCH,
+            "worktree_path": str(CANONICAL_WORKTREE),
+        },
+    }
+
+
+def candidate_on_canonical_lineage(repo_root: Path, candidate_sha: str) -> tuple[bool, dict]:
+    ref = CANONICAL_LINEAGE_REF
+    verify_ref = _run_git(repo_root, "rev-parse", "--verify", ref)
+    if verify_ref.returncode != 0:
+        return False, {"error": "canonical_branch_ref_missing", "ref": ref, "stderr": verify_ref.stderr}
+    tip = verify_ref.stdout.strip()
+    anc = _run_git(repo_root, "merge-base", "--is-ancestor", candidate_sha, tip)
+    on_lineage = anc.returncode == 0
+    return on_lineage, {
+        "candidate_sha": candidate_sha,
+        "canonical_branch_tip": tip,
+        "is_ancestor_of_tip": on_lineage,
+    }
+
+
+def staged_hlm_paths(repo_root: Path) -> list[str]:
+    proc = _run_git(repo_root, "diff", "--cached", "--name-only")
+    if proc.returncode != 0:
+        return []
+    out: list[str] = []
+    for line in (proc.stdout or "").splitlines():
+        path = line.strip()
+        if not path:
+            continue
+        if any(path.startswith(p) for p in HLM_STAGED_PATH_PREFIXES):
+            out.append(path)
+    return out
+
+
+def format_report(result: dict) -> str:
+    lines = ["HLM canonical development preflight"]
+    exp = result.get("expected") or {}
+    ident = result.get("identity") or {}
+    lines.append(f"  expected branch: {exp.get('branch')}")
+    lines.append(f"  expected worktree: {exp.get('worktree_path')}")
+    lines.append(f"  actual branch: {ident.get('branch')!r}")
+    lines.append(f"  actual worktree: {ident.get('worktree_path')}")
+    lines.append(f"  actual HEAD: {ident.get('head')}")
+    lines.append(f"  detached HEAD: {ident.get('detached') == '1'}")
+    if result.get("ok"):
+        lines.append("  result: PASS")
+    else:
+        lines.append("  result: BLOCKED")
+        for b in result.get("blockers") or []:
+            lines.append(f"  blocker: {b}")
+    return "\n".join(lines)
+
+
+def cmd_dev(repo_root: Path) -> int:
+    overridden, reason = override_active()
+    result = evaluate_development(repo_root)
+    if overridden:
+        print(format_report(result))
+        print(f"  override: ACTIVE ({OVERRIDE_ENV}) reason={reason!r}")
+        return 0
+    print(format_report(result))
+    return 0 if result["ok"] else 1
+
+
+def cmd_staged(repo_root: Path) -> int:
+    paths = staged_hlm_paths(repo_root)
+    if not paths:
+        return 0
+    overridden, reason = override_active()
+    result = evaluate_development(repo_root)
+    if overridden:
+        print(format_report(result))
+        print(f"  staged_hlm_files: {len(paths)}")
+        print(f"  override: ACTIVE reason={reason!r}")
+        return 0
+    print(format_report(result))
+    if not result["ok"]:
+        print(f"  staged_hlm_files ({len(paths)}):")
+        for p in paths[:20]:
+            print(f"    - {p}")
+        if len(paths) > 20:
+            print(f"    ... and {len(paths) - 20} more")
+    return 0 if result["ok"] else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "mode",
+        choices=("dev", "staged"),
+        help="dev=worktree preflight; staged=pre-commit (only if HLM paths staged)",
+    )
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=None,
+        help="Repository root (default: resolve from cwd)",
+    )
+    args = parser.parse_args(argv)
+    try:
+        repo_root = resolved_repo_root(args.root)
+    except RuntimeError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if args.mode == "dev":
+        return cmd_dev(repo_root)
+    return cmd_staged(repo_root)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

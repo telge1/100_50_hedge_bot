@@ -1,0 +1,51 @@
+---
+description: Mandatory HLM canonical branch and development worktree (always STOP on mismatch)
+globs:
+alwaysApply: true
+---
+
+# HLM canonical development authority (mandatory)
+
+## Single authorized development target
+
+| Field | Value |
+|--------|--------|
+| **Branch** | `feature/hlm-unified-direction-integration-v1` |
+| **Worktree** | `/home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev` |
+
+The production dashboard tree `/home/telgenbuescher/projects/spread_recovery_hedge_short_dev` is **runtime only**, not an authorized HLM development worktree.
+
+Historical branches (e.g. `hlm-real-chart-sync-long-exit-cleanup`) are **read-only** unless the operator explicitly authorizes otherwise.
+
+## Mandatory preflight (before any HLM file edit, commit, or deploy prep)
+
+Run (from the intended repo root):
+
+```bash
+python3 hedge_line_manager_v1/tools/hlm_canonical_development_preflight_v1.py dev --root "$(pwd)"
+```
+
+**On non-zero exit: STOP.** Do not modify HLM files, commit, cherry-pick, merge, stash, checkout, reset, or clean to “fix” the mismatch.
+
+Re-run the same preflight immediately before:
+
+- staging HLM paths for commit
+- creating deployment checkpoints or manifests
+- preparing byte-deploy candidates
+
+## Prohibited without explicit operator authorization
+
+- HLM development on any other branch or worktree
+- Automatic `git checkout`, `reset`, `stash`, `clean`, or branch creation
+- Blind cherry-pick or merge from divergent branches (e.g. commits only on `hlm-real-chart-sync-long-exit-cleanup`)
+- Treating Cursor workspace root `/home/telgenbuescher/projects/spread_recovery_hedge_short_dev` as the integration branch
+
+## Technical guard
+
+- Development: `hedge_line_manager_v1/tools/hlm_canonical_development_preflight_v1.py`
+- Deployment: `hedge_line_manager_v1/tools/hlm_canonical_deployment_preflight_v1.py`
+- Local commit hook: `.githooks/pre-commit` (enable via `hedge_line_manager_v1/tools/hlm_install_local_git_hooks_v1.sh`)
+
+Operator override (auditable): `HLM_CANONICAL_DEVELOPMENT_OVERRIDE=1` and non-empty `HLM_CANONICAL_OVERRIDE_REASON`.
+
+Full policy: [AGENTS.md](../../AGENTS.md) (HLM canonical development section).
