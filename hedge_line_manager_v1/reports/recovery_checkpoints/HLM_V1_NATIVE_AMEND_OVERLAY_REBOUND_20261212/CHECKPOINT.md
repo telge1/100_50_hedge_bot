@@ -23,7 +23,7 @@
 - `mergeHlmNativeAmendOverlayAuthority` in `loadOverlays` refuses to downgrade matching `hlm-exit` overlays below guard authority; terminal `FILLED`/`CANCELLED` server status still wins.
 - Native amend handlers record outcomes via `hlmNotifyNativeAmendOutcome` **before** finishing drag UI; uncertain outcomes keep overlay guard pending (no definitive rollback).
 
-**Verified commit:** `ebe87197` — tag `recovery-hlm-native-amend-overlay-rebound-verified-ebe87197`.
+**Verified commit:** `f1be531c` — tag `recovery-hlm-native-amend-overlay-rebound-verified-f1be531c` (supersedes misnamed `…-ebe87197` on same tree).
 
 ## Verification
 
