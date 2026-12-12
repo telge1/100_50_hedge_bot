@@ -92,6 +92,9 @@
     } else if (opts.clear_discarded_preview_id) {
       delete _hlmPreviewDiscardedId[symU];
     }
+    if (opts.setup_reset_epoch) {
+      window.__HLM_SETUP_RESET_EPOCH = String(opts.setup_reset_epoch);
+    }
     clearTimeout(_hlmPreviewDebounceTimer);
     _hlmPreviewDebounceTimer = null;
     clearTimeout(_hlmCanonicalSyncTimer);
@@ -108,6 +111,8 @@
       ready_for_start: false,
       structural_valid: false,
     };
+    clearPreparedDrawingOverlayGuard();
+    clearLiveNativeAmendOverlayGuard();
   }
 
   function clearTradingBoxAfterReset(sym) {
@@ -1310,6 +1315,7 @@
     confirmedPrice: null,
     displayPrice: null,
     overlayGuard: null,
+    preparedGuard: null,
   };
 
   function hlmDragRoleToExitKinds(role) {
@@ -1319,6 +1325,117 @@
     if (r === "re_hedge_50") return ["re_hedge_real", "re_hedge_50"];
     if (r === "long_limit") return ["long_limit_real", "long_limit_prepared"];
     return [];
+  }
+
+  function isRealNativeAmendDragContext(role, meta) {
+    meta = meta || {};
+    if (window.__HLM_REAL_SESSION_ACTIVE !== true) return false;
+    if (meta.orderId || meta.order_id || meta.exchange_order_id) return true;
+    const ek = String(meta.exitKind || meta.hlm_exit_kind || "");
+    if (ek.indexOf("_real") >= 0) return true;
+    if (role === "hedge_close_rest") return true;
+    return false;
+  }
+
+  function beginPreparedDrawingOverlayGuard(sym, role, price, meta) {
+    meta = meta || {};
+    const symU = String(sym || focusSymbol() || "").toUpperCase();
+    if (!symU || !role || price == null) return;
+    const prevSeq =
+      _hlmDragLive.preparedGuard && _hlmDragLive.preparedGuard.sym === symU
+        ? Number(_hlmDragLive.preparedGuard.mutateSeq || 0)
+        : 0;
+    const rev = window.__HLM_LIVE_PREVIEW_REVISION;
+    const prev = window.__HLM_LIVE_LAST_PREVIEW || {};
+    _hlmDragLive.preparedGuard = {
+      sym: symU,
+      role: String(role),
+      drawingId: meta.drawingId ? String(meta.drawingId) : null,
+      overlayId: meta.overlayId ? String(meta.overlayId) : null,
+      exitKind: meta.exitKind ? String(meta.exitKind) : null,
+      previewRevision: rev != null ? Number(rev) : null,
+      previewId: prev.preview_id ? String(prev.preview_id) : null,
+      setupResetEpoch: window.__HLM_SETUP_RESET_EPOCH || null,
+      mutateSeq: prevSeq + 1,
+      requestedPrice: price,
+      confirmedBaseline:
+        _hlmDragLive.confirmedPrice != null && _hlmDragLive.confirmedPrice !== ""
+          ? _hlmDragLive.confirmedPrice
+          : null,
+      outcome: "pending",
+      confirmedPrice: null,
+      dragActive: _hlmDragLive.active === true && _hlmDragLive.pending !== true,
+    };
+  }
+
+  function getPreparedDrawingOverlayGuard(sym) {
+    const g = _hlmDragLive.preparedGuard;
+    if (!g) return null;
+    const symU = String(sym || "").toUpperCase();
+    if (symU && g.sym !== symU) return null;
+    if (
+      g.setupResetEpoch &&
+      window.__HLM_SETUP_RESET_EPOCH &&
+      String(g.setupResetEpoch) !== String(window.__HLM_SETUP_RESET_EPOCH)
+    ) {
+      _hlmDragLive.preparedGuard = null;
+      return null;
+    }
+    const discarded = _hlmPreviewDiscardedId[g.sym];
+    if (discarded && g.previewId && discarded === g.previewId) {
+      _hlmDragLive.preparedGuard = null;
+      return null;
+    }
+    return g;
+  }
+
+  function clearPreparedDrawingOverlayGuardIfConverged(serverPrice, sym) {
+    const g = getPreparedDrawingOverlayGuard(sym);
+    if (!g || g.outcome !== "confirmed" || g.confirmedPrice == null) return;
+    if (priceNumericEqual(g.confirmedPrice, serverPrice)) {
+      _hlmDragLive.preparedGuard = null;
+    }
+  }
+
+  function clearPreparedDrawingOverlayGuard() {
+    _hlmDragLive.preparedGuard = null;
+  }
+
+  function notePreparedDrawingOverlayOutcome(opts) {
+    opts = opts || {};
+    const g = _hlmDragLive.preparedGuard;
+    if (!g) return null;
+    const symU = String(opts.symbol || g.sym || "").toUpperCase();
+    if (symU && g.sym !== symU) return g;
+    const ok = opts.ok === true;
+    if (ok) {
+      const px = opts.confirmed_price != null ? opts.confirmed_price : g.requestedPrice;
+      g.outcome = "confirmed";
+      g.confirmedPrice = px;
+      g.requestedPrice = px;
+      g.dragActive = false;
+      if (px != null) {
+        _hlmDragLive.confirmedPrice = String(px);
+        _hlmDragLive.displayPrice = px;
+      }
+      if (opts.preview_revision != null) g.previewRevision = Number(opts.preview_revision);
+    } else if (opts.needs_reconcile === true || opts.uncertain === true) {
+      g.outcome = "uncertain";
+      g.dragActive = false;
+    } else {
+      g.outcome = "rejected";
+      g.dragActive = false;
+      const rev =
+        opts.revert_price != null && opts.revert_price !== ""
+          ? opts.revert_price
+          : g.confirmedBaseline;
+      if (rev != null) {
+        g.confirmedPrice = rev;
+        g.requestedPrice = rev;
+        _hlmDragLive.displayPrice = rev;
+      }
+    }
+    return g;
   }
 
   function beginNativeAmendOverlayGuard(sym, role, price, meta) {
@@ -1567,6 +1684,11 @@
     _hlmDragLive.overlayId = opts.overlayId || null;
     _hlmDragLive.confirmedPrice = confirmed;
     _hlmDragLive.displayPrice = opts.price != null ? opts.price : confirmed;
+    const pg = _hlmDragLive.preparedGuard;
+    if (pg && pg.sym === sym && pg.role === role) {
+      pg.dragActive = true;
+      if (opts.price != null) pg.requestedPrice = opts.price;
+    }
     clearLiveDragDatasetFlags();
     if (_hlmDragLive.displayPrice != null) applyLiveDragDisplay(role, sym, _hlmDragLive.displayPrice);
     refreshLiveDragStartButton(window.__HLM_LIVE_LAST_VALIDATION);
@@ -1578,6 +1700,11 @@
     if (!r || !symU || price == null) return;
     if (!_hlmDragLive.active) beginLiveDragPriceDisplay({ sym: symU, role: r, price: price });
     _hlmDragLive.displayPrice = price;
+    const pg = getPreparedDrawingOverlayGuard(symU);
+    if (pg && pg.role === r) {
+      pg.requestedPrice = price;
+      pg.dragActive = true;
+    }
     applyLiveDragDisplay(r, symU, price);
   }
 
@@ -1595,7 +1722,12 @@
       _hlmDragLive.displayPrice = price;
       applyLiveDragDisplay(_hlmDragLive.role || role, symU, price);
     }
-    beginNativeAmendOverlayGuard(symU, role, price, meta || {});
+    const dragMeta = meta || {};
+    if (isRealNativeAmendDragContext(role, dragMeta)) {
+      beginNativeAmendOverlayGuard(symU, role, price, dragMeta);
+    } else {
+      beginPreparedDrawingOverlayGuard(symU, role, price, dragMeta);
+    }
     setLiveSyncStatus("busy", "Aktualisierung läuft …");
     refreshLiveDragStartButton(window.__HLM_LIVE_LAST_VALIDATION);
   }
@@ -3998,6 +4130,7 @@
         if ($("hlmTradeLimitPrice")) $("hlmTradeLimitPrice").value = "";
         invalidateLivePreviewClientState(sym, {
           discarded_preview_id: body.discarded_preview_id || null,
+          setup_reset_epoch: body.setup_reset_epoch || null,
         });
         clearTradingBoxAfterReset(sym);
         if (body.snapshot && typeof window.__researchApplyWorkspaceSnapshot === "function") {
@@ -4253,6 +4386,10 @@
     noteLiveNativeAmendOutcome: noteLiveNativeAmendOutcome,
     clearLiveNativeAmendOverlayGuardIfConverged: clearLiveNativeAmendOverlayGuardIfConverged,
     clearLiveNativeAmendOverlayGuard: clearLiveNativeAmendOverlayGuard,
+    getPreparedDrawingOverlayGuard: getPreparedDrawingOverlayGuard,
+    notePreparedDrawingOverlayOutcome: notePreparedDrawingOverlayOutcome,
+    clearPreparedDrawingOverlayGuard: clearPreparedDrawingOverlayGuard,
+    clearPreparedDrawingOverlayGuardIfConverged: clearPreparedDrawingOverlayGuardIfConverged,
     hlmDragRoleToExitKinds: hlmDragRoleToExitKinds,
     getOperatorUiMode: getOperatorUiMode,
     setOperatorUiMode: setOperatorUiMode,

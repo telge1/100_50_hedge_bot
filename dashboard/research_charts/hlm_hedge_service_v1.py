@@ -204,48 +204,120 @@ _SAFE_RESET_SETUP_ACTIONS = frozenset(
 _UNRESOLVED_EXCHANGE_HLINE_STATUSES = frozenset(
     {"ACTIVE", "SUBMITTING", "PENDING", "REPLACING", "PARTIALLY_FILLED", "NEW", "UNTRIGGERED"}
 )
+_EXCHANGE_ORDER_ID_META_KEYS = (
+    "hlm_exchange_order_id",
+    "exchange_order_id",
+    "hlm_live_real_order_id",
+    "hlm_live_prepared_order_id",
+)
 
 
-def has_unresolved_exchange_hedge_binding(meta: dict[str, Any]) -> bool:
+def _drawing_has_exchange_order_identity(meta: dict[str, Any]) -> bool:
+    return any(str(meta.get(key) or "").strip() for key in _EXCHANGE_ORDER_ID_META_KEYS)
+
+
+def has_unresolved_exchange_hedge_binding(
+    meta: dict[str, Any],
+    *,
+    flat_gate: dict[str, Any] | None = None,
+) -> bool:
     """True when drawing still represents an in-flight or live exchange hedge binding."""
     st = str(meta.get("execution_status") or "").upper()
+    ex_st = str(meta.get("exchange_status") or "").upper()
+    if flat_gate and flat_gate.get("ok") and not flat_gate.get("real_session_active"):
+        if int(flat_gate.get("open_orders_count") or 0) == 0:
+            if st in ("FILLED", "CANCELLED", "ARCHIVED", "DRAFT", ""):
+                return False
+            if st in _UNRESOLVED_EXCHANGE_HLINE_STATUSES or ex_st in _UNRESOLVED_EXCHANGE_HLINE_STATUSES:
+                return False
     if st in _UNRESOLVED_EXCHANGE_HLINE_STATUSES:
         return True
-    for key in ("hlm_exchange_order_id", "exchange_order_id", "hlm_live_real_order_id", "hlm_live_prepared_order_id"):
+    for key in _EXCHANGE_ORDER_ID_META_KEYS:
         oid = str(meta.get(key) or "").strip()
         if oid and st not in ("", "DRAFT", "CANCELLED", "FILLED", "ARCHIVED"):
             return True
     return False
 
 
-def should_purge_safe_reset_setup_hline(
-    meta: dict[str, Any], *, hedge_setup_id: str, symbol: str, live_setup_id: str
-) -> bool:
-    """Explicit RESET SETUP: archive symbol-scoped HLM hedge hlines (SIM + LIVE preview), not exchange-bound."""
+def safe_reset_purge_skip_reason(
+    meta: dict[str, Any],
+    *,
+    hedge_setup_id: str,
+    symbol: str,
+    live_setup_id: str,
+    flat_gate: dict[str, Any] | None,
+) -> str | None:
+    """Human-readable skip reason when safe-reset purge is not allowed for this hline."""
     del hedge_setup_id, symbol, live_setup_id
     if not is_hedge_hline_metadata(meta):
-        return False
-    if has_unresolved_exchange_hedge_binding(meta):
-        return False
+        return "not_hedge_hline_metadata"
     action = str(meta.get("hedge_action") or "").strip()
     if action and action not in _SAFE_RESET_SETUP_ACTIONS:
-        return False
-    return True
+        return f"unsupported_action:{action or 'empty'}"
+    if has_unresolved_exchange_hedge_binding(meta, flat_gate=flat_gate):
+        st = str(meta.get("execution_status") or "").upper()
+        if _drawing_has_exchange_order_identity(meta):
+            return "unresolved_exchange_binding_with_order_id"
+        return f"unresolved_exchange_binding_status:{st or 'unknown'}"
+    return None
+
+
+def should_purge_safe_reset_setup_hline(
+    meta: dict[str, Any],
+    *,
+    hedge_setup_id: str,
+    symbol: str,
+    live_setup_id: str,
+    flat_gate: dict[str, Any] | None = None,
+) -> bool:
+    """Explicit RESET SETUP: archive symbol-scoped HLM hedge hlines (SIM + LIVE preview), not exchange-bound."""
+    return (
+        safe_reset_purge_skip_reason(
+            meta,
+            hedge_setup_id=hedge_setup_id,
+            symbol=symbol,
+            live_setup_id=live_setup_id,
+            flat_gate=flat_gate,
+        )
+        is None
+    )
 
 
 def purge_safe_reset_setup_hlines_for_reset(
-    session: Any, *, symbol: str, hedge_setup_id: str, live_setup_id: str
+    session: Any,
+    *,
+    symbol: str,
+    hedge_setup_id: str,
+    live_setup_id: str,
+    flat_gate: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Remove persisted setup-owned HLM hedge hlines for explicit flat-gated RESET SETUP."""
     sym = str(symbol or "").upper()
     removed_ids: list[str] = []
+    purge_decisions: list[dict[str, Any]] = []
     for drawing in list(session.drawings.get_drawings(sym, include_hidden=True)):
         if drawing.drawing_type != "hline":
             continue
         meta = dict(drawing.metadata or {})
-        if not should_purge_safe_reset_setup_hline(
-            meta, hedge_setup_id=hedge_setup_id, symbol=sym, live_setup_id=live_setup_id
-        ):
+        if not is_hedge_hline_metadata(meta):
+            continue
+        skip = safe_reset_purge_skip_reason(
+            meta,
+            hedge_setup_id=hedge_setup_id,
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            flat_gate=flat_gate,
+        )
+        decision = {
+            "drawing_id": drawing.drawing_id,
+            "hedge_action": str(meta.get("hedge_action") or ""),
+            "execution_status": str(meta.get("execution_status") or ""),
+            "exchange_status": str(meta.get("exchange_status") or ""),
+            "purged": skip is None,
+            "skip_reason": skip,
+        }
+        purge_decisions.append(decision)
+        if skip is not None:
             continue
         did = drawing.drawing_id
         if session._selected_drawing_id == did:
@@ -254,7 +326,11 @@ def purge_safe_reset_setup_hlines_for_reset(
         removed_ids.append(did)
     if removed_ids:
         session.persist_drawings()
-    return {"removed_count": len(removed_ids), "removed_drawing_ids": removed_ids}
+    return {
+        "removed_count": len(removed_ids),
+        "removed_drawing_ids": removed_ids,
+        "purge_decisions": purge_decisions,
+    }
 
 
 def purge_sim_hedge_hlines_for_reset(session: Any, *, symbol: str, hedge_setup_id: str) -> dict[str, Any]:

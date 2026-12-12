@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import time
+import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -239,7 +241,9 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     if not sym:
         raise HlmHedgeValidationError("symbol required")
 
+    t0 = time.monotonic()
     gate = assess_safe_reset_flat_gate(symbol=sym)
+    t_gate = time.monotonic()
     if not gate.get("ok"):
         raise HlmHedgeValidationError("safe reset blocked: " + ",".join(gate.get("blockers") or ["unknown"]))
 
@@ -252,10 +256,13 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     setup = setup_id_for_symbol(sym) or f"hlm-{sym.lower()}"
     sid = resolve_live_setup_id(body, sym)
     preview = load_preview(sym, sid, root=resolve_live_preview_dir())
+    preview_revision_before = int((preview or {}).get("revision") or 0)
     preserved = _extract_preserved_preferences(preview, body)
     stamp = _utc_stamp()
+    correlation_id = str(body.get("correlation_id") or f"hlm-safe-reset-{uuid.uuid4().hex[:12]}")
 
     backup_dir = _backup_symbol_state(symbol=sym, stamp=stamp)
+    t_backup = time.monotonic()
 
     from .hlm_hedge_service_v1 import (
         purge_safe_reset_setup_hlines_for_reset,
@@ -273,14 +280,15 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
         if not is_hedge_hline_metadata(meta):
             continue
         if should_purge_safe_reset_setup_hline(
-            meta, hedge_setup_id=setup, symbol=sym, live_setup_id=sid
+            meta, hedge_setup_id=setup, symbol=sym, live_setup_id=sid, flat_gate=gate
         ):
             to_purge.append(drawing.drawing_id)
 
     archive_path = _archive_drawing_records(session, symbol=sym, drawing_ids=to_purge, stamp=stamp)
     purged = purge_safe_reset_setup_hlines_for_reset(
-        session, symbol=sym, hedge_setup_id=setup, live_setup_id=sid
+        session, symbol=sym, hedge_setup_id=setup, live_setup_id=sid, flat_gate=gate
     )
+    t_purge = time.monotonic()
 
     preview_deleted = delete_preview(sym, sid, root=resolve_live_preview_dir())
 
@@ -310,22 +318,67 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
         snap["sim_lab"] = sim_status_payload(sym)
     except Exception:
         pass
+    t_done = time.monotonic()
+    setup_reset_epoch = stamp
+    remaining_hlm = len(
+        [
+            d
+            for d in (session.drawings.get_drawings(sym, include_hidden=True) or [])
+            if d.drawing_type == "hline" and is_hedge_hline_metadata(dict(d.metadata or {}))
+        ]
+    )
+    phase_timings_ms = {
+        "flat_gate_ms": round((t_gate - t0) * 1000.0, 2),
+        "backup_ms": round((t_backup - t_gate) * 1000.0, 2),
+        "drawing_purge_ms": round((t_purge - t_backup) * 1000.0, 2),
+        "total_ms": round((t_done - t0) * 1000.0, 2),
+    }
+    try:
+        from .hlm_execution_trace_v1 import trace_emit
+
+        trace_emit(
+            stage="reset_setup",
+            event_type="safe_reset_setup_completed",
+            symbol=sym,
+            live_setup_id=sid,
+            correlation_id=correlation_id,
+            payload={
+                "correlation_id": correlation_id,
+                "flat_gate_ok": True,
+                "preview_revision_before": preview_revision_before,
+                "setup_reset_epoch": setup_reset_epoch,
+                "removed_drawing_ids": purged.get("removed_drawing_ids"),
+                "purge_decisions": purged.get("purge_decisions"),
+                "remaining_hlm_owned_hlines": remaining_hlm,
+                "phase_timings_ms": phase_timings_ms,
+                "chart_reload_recommended": False,
+            },
+        )
+    except Exception:
+        pass
 
     return {
         "ok": True,
         "symbol": sym,
         "hedge_setup_id": setup,
         "live_setup_id": sid,
+        "correlation_id": correlation_id,
         "backup_dir": str(backup_dir),
         "hedge_hline_archive": str(archive_path),
         "preview_discarded": preview_deleted,
         "discarded_preview_id": discarded_preview_id,
+        "preview_revision_before": preview_revision_before,
+        "setup_reset_epoch": setup_reset_epoch,
         "removed_sim_hedge_lines": purged.get("removed_count"),
         "removed_drawing_ids": purged.get("removed_drawing_ids"),
+        "purge_decisions": purged.get("purge_decisions"),
+        "remaining_hlm_owned_hlines": remaining_hlm,
         "removed_sim_lab_artifacts": removed_lab,
         "preserved_preferences": preserved,
         "flat_gate": gate,
-        "chart_reload_recommended": True,
+        "phase_timings_ms": phase_timings_ms,
+        "chart_reload_recommended": False,
+        "hlm_overlay_resync_required": True,
         "exchange_writes": 0,
         "actual_exchange_writes": 0,
         "snapshot": snap,

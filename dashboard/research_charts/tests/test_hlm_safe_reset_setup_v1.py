@@ -168,7 +168,34 @@ def test_safe_reset_suppresses_dev_scenario_snapshot(reset_env, monkeypatch, tmp
 
 REPO = Path(__file__).resolve().parents[3]
 MJS = REPO / "hedge_line_manager_v1/tools/hlm_safe_reset_setup_browser_e2e.mjs"
+STALE_ACTIVE_MJS = REPO / "hedge_line_manager_v1/tools/hlm_safe_reset_stale_active_api_e2e.mjs"
 NODE = Path.home() / ".nvm/versions/node/v22.12.0/bin/node"
+
+
+def test_safe_reset_stale_active_metadata_api_e2e():
+    import os
+    import subprocess
+
+    if not STALE_ACTIVE_MJS.is_file():
+        pytest.skip("stale active api e2e missing")
+    node = str(NODE) if NODE.is_file() else "node"
+    env = os.environ.copy()
+    env["HLM_AUDIT_READ_ONLY"] = "1"
+    env["HLM_FORBID_LIVE_EXCHANGE_WRITES"] = "1"
+    env.setdefault("POOLS_OB_DELTA_BOT_ROOT", str(REPO.parent / "pools+ob+delta_bot"))
+    proc = subprocess.run(
+        [node, str(STALE_ACTIVE_MJS)],
+        cwd=str(REPO),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    if proc.returncode != 0:
+        sys.stderr.write(proc.stdout)
+        sys.stderr.write(proc.stderr)
+    assert proc.returncode == 0, (proc.stderr or proc.stdout)[-4000:]
+    assert '"ok":true' in proc.stdout.replace(" ", "")
 
 
 def test_safe_reset_setup_browser_e2e():

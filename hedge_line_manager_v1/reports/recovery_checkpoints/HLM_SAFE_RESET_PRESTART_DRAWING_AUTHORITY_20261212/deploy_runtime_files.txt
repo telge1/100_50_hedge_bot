@@ -1,0 +1,6 @@
+# Candidate runtime files — safe RESET + pre-START drawing authority (dev only, not deployed)
+dashboard/research_charts/hlm_hedge_service_v1.py
+dashboard/research_charts/hlm_safe_reset_setup_v1.py
+dashboard/static/js/research/hlm_hedge_manager_v1.js
+dashboard/static/js/research/research_charts.js
+dashboard/templates/research_charts.html

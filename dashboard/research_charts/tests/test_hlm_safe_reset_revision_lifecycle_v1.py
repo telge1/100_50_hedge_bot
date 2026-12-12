@@ -179,6 +179,46 @@ def test_unresolved_exchange_binding_blocks_safe_reset_purge():
     )
 
 
+def test_stale_active_metadata_purges_when_exchange_flat_gate():
+    """2026-12-12 incident: stale ACTIVE without live binding must not block purge when gate is flat."""
+    flat_gate = {
+        "ok": True,
+        "real_session_active": False,
+        "open_orders_count": 0,
+    }
+    for action in ("hedge_close_25", "re_hedge_50"):
+        meta = {
+            "hedge_action": action,
+            "hedge_setup_id": _CANON,
+            "execution_status": "ACTIVE",
+            "exchange_status": "ACTIVE",
+        }
+        assert has_unresolved_exchange_hedge_binding(meta, flat_gate=flat_gate) is False
+        assert (
+            should_purge_safe_reset_setup_hline(
+                meta,
+                hedge_setup_id=_CANON,
+                symbol="DOGEUSDT",
+                live_setup_id=f"{_CANON}-live",
+                flat_gate=flat_gate,
+            )
+            is True
+        )
+
+
+def test_unresolved_binding_still_blocks_when_real_session_active():
+    meta = {
+        "hedge_action": "hedge_close_25",
+        "execution_status": "ACTIVE",
+    }
+    flat_gate = {
+        "ok": True,
+        "real_session_active": True,
+        "open_orders_count": 0,
+    }
+    assert has_unresolved_exchange_hedge_binding(meta, flat_gate=flat_gate) is True
+
+
 def test_sim_reset_purge_unchanged_for_live_preview_owner():
     meta = {
         "hedge_action": "hedge_open_50",
@@ -201,6 +241,7 @@ def test_frontend_lifecycle_source_contract():
     assert "livePreviewResponseStale" in text
     assert "clearTradingBoxAfterReset" in text
     assert "discarded_preview_id" in text
+    assert "setup_reset_epoch" in text
     assert 'phase: "stale_preview_response_ignored"' in text
     assert 'phase: "stale_revision_ignored"' not in text
     stale_chunk = text.split('phase: "stale_preview_response_ignored"')[0]
@@ -212,11 +253,12 @@ def test_frontend_lifecycle_source_contract():
 def test_cache_delivery_bumped_for_reset_setup_fix():
     html = TEMPLATE.read_text(encoding="utf-8")
     js = _RESEARCH_JS.read_text(encoding="utf-8")
-    assert "hlm-reset-setup-lifecycle-delivery-20261210" in html
-    assert "hlm-reset-setup-lifecycle-20261210" in html
-    assert "research-chart-price-scale-protection-reset-setup-20261210" in js
-    pane = (DASHBOARD_ROOT / "static/research_trp/pane.html").read_text(encoding="utf-8")
-    assert "chart-price-scale-order-drag-protection-20261210" in pane
+    token = "hlm-safe-reset-prestart-drawing-authority-20261212"
+    assert token in html
+    assert f"research_charts.js?v={token}" in html
+    assert f"hlm_hedge_manager_v1.js?v={token}" in html
+    assert f'const ASSET_V = "{token}"' in js
+    assert "mergeHlmPreparedDrawingOverlayAuthority" in js
 
 
 def test_gate_still_blocks_reset(reset_lifecycle_env, monkeypatch):

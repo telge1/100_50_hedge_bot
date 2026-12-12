@@ -43,7 +43,7 @@ def test_long_short_card_semantic_classes():
 def test_cache_delivery_bumped_for_panel_redesign():
     html = HTML.read_text(encoding="utf-8")
     assert "hlm-pnl-direction-visual-polish-20261211" in html
-    assert "hlm-reset-setup-lifecycle-delivery-20261210" in html
+    assert "hlm-safe-reset-prestart-drawing-authority-20261212" in html
 
 
 def test_cumulative_pnl_row_and_trade_direction_controls():

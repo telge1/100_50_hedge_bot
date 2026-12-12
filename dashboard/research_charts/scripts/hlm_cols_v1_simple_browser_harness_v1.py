@@ -225,6 +225,7 @@ def main() -> None:
                 "long_size": "0",
                 "short_size": "0",
                 "open_orders_count": 0,
+                "real_session_active": False,
                 "actual_exchange_writes": 0,
             }
 
@@ -290,6 +291,24 @@ def main() -> None:
         ws.drawings.update_drawing(updated)
         ws.persist_drawings()
         return {"ok": True, "drawing_id": did, "hedge_setup_id": setup}
+
+    @app.post("/api/research/e2e/patch-drawing-meta")
+    async def e2e_patch_drawing_meta(body: dict = Body(default_factory=dict)):
+        """Test harness — merge metadata onto a drawing (e.g. stale execution_status)."""
+        ws = get_workspace()
+        did = str(body.get("drawing_id") or "")
+        patch = body.get("metadata") if isinstance(body.get("metadata"), dict) else {}
+        if not did or not patch:
+            return {"ok": False, "error": "drawing_id_and_metadata_required"}
+        drawing = ws.drawings.get_drawing(did)
+        if drawing is None:
+            return {"ok": False, "error": "drawing_not_found"}
+        meta = dict(drawing.metadata or {})
+        meta.update(patch)
+        updated = ws._trp["dc_replace"](drawing, metadata=meta)
+        ws.drawings.update_drawing(updated)
+        ws.persist_drawings()
+        return {"ok": True, "drawing_id": did, "metadata": meta}
 
     @app.post("/api/research/hlm/hedge/assign")
     async def hedge_assign(body: dict = Body(default_factory=dict)):
