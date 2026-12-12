@@ -31,8 +31,9 @@
 
 | Tag | Role |
 |-----|------|
-| `recovery-pre-hlm-clean-start-stale-position-authority-20261212T0930Z` | Pre-change |
-| *(post-commit tag)* | Post-correction |
+| `recovery-pre-hlm-unified-clean-start-stale-position-authority-20261212T1000Z` | Unified pre-change (`9613de27`) |
+| `recovery-hlm-unified-clean-start-stale-position-authority-20261212T1005Z` | Unified correction `43d5a110` |
+| `recovery-pre-hlm-clean-start-stale-position-authority-20261212T0930Z` | Non-unified branch pre-change (`ae8f82d9` parent) |
 
 ## Production auto-recovery (tg19 persisted state)
 
