@@ -32,6 +32,8 @@ def _exchange_snapshot_dict(
     open_orders: list[dict[str, Any]] | None,
     setup_id: str,
     session: dict[str, Any],
+    positions_ok: bool = True,
+    open_orders_ok: bool = True,
 ) -> dict[str, Any]:
     from .hlm_live_entry_dedup_v1 import matching_setup_open_orders
 
@@ -46,8 +48,8 @@ def _exchange_snapshot_dict(
         "open_orders_total": len(orders),
         "entry_open_matches": len(matched),
         "setup_open_orders": len([o for o in orders if str(o.get("orderLinkId") or "").startswith("h:")]),
-        "positions_ok": True,
-        "open_orders_ok": True,
+        "positions_ok": bool(positions_ok),
+        "open_orders_ok": bool(open_orders_ok),
         "order_writes_disabled": True,
         "source": "real_start_preflight",
     }
@@ -98,9 +100,12 @@ def assess_automatic_clean_start_before_real_trade(
     short_qty: Decimal,
     open_orders: list[dict[str, Any]] | None,
     adopt_existing_long: bool = False,
+    positions_read_ok: bool = True,
+    open_orders_read_ok: bool = True,
+    worker_accounting: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Read-only gate: exchange + session must be safe for a new trade."""
-    sess = dict(session or {})
+    sess = session if isinstance(session, dict) else {}
     if adopt_existing_long:
         if long_qty <= 0:
             return {"ok": False, "blocked": True, "reason": "adopt_no_long_on_exchange"}
@@ -116,8 +121,26 @@ def assess_automatic_clean_start_before_real_trade(
         open_orders=open_orders,
         setup_id=live_setup_id,
         session=sess,
+        positions_ok=positions_read_ok,
+        open_orders_ok=open_orders_read_ok,
     )
-    flat = assess_flat_release_eligibility(session=sess, exchange_snapshot=snap)
+    from .hlm_live_flat_position_reconcile_v1 import reconcile_position_authority_for_clean_start_gate
+
+    pa = reconcile_position_authority_for_clean_start_gate(
+        sess,
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+        long_qty=long_qty,
+        short_qty=short_qty,
+        worker_accounting=worker_accounting,
+        positions_read_ok=positions_read_ok,
+    )
+    flat = assess_flat_release_eligibility(
+        session=sess,
+        exchange_snapshot=snap,
+        position_authority=pa,
+        worker_accounting=worker_accounting,
+    )
     if not flat.get("ok"):
         return {
             "ok": False,

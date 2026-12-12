@@ -72,9 +72,26 @@ def sanitize_obsolete_terminal_metadata_on_active_entry(session: dict[str, Any])
     return True
 
 
+def _session_trade_generation(session: dict[str, Any]) -> int:
+    try:
+        return int(session.get("trade_generation") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _position_authority_generation_aligned(session: dict[str, Any], pa: dict[str, Any] | None) -> bool:
+    if not pa:
+        return False
+    try:
+        pa_gen = int(pa.get("trade_generation"))
+    except (TypeError, ValueError):
+        return False
+    return pa_gen == _session_trade_generation(session)
+
+
 def _resolve_position_authority(session: dict[str, Any], *, symbol: str, live_setup_id: str) -> dict[str, Any] | None:
     pa = session.get("position_authority")
-    if isinstance(pa, dict) and pa:
+    if isinstance(pa, dict) and pa and _position_authority_generation_aligned(session, pa):
         return pa
     from .hlm_position_authority_v1 import read_position_authority_bundle
 
@@ -82,6 +99,53 @@ def _resolve_position_authority(session: dict[str, Any], *, symbol: str, live_se
         symbol=symbol,
         live_setup_id=live_setup_id,
         trade_generation=session.get("trade_generation"),
+    )
+
+
+def positions_bundle_from_exchange_quantities(
+    *,
+    symbol: str,
+    long_qty: Decimal,
+    short_qty: Decimal,
+    ok: bool = True,
+) -> dict[str, Any]:
+    """Synthetic positions bundle for REST-confirmed quantities (explicit zeros are valid)."""
+    sym = symbol.upper()
+    if not ok:
+        return {"ok": False, "symbol": sym, "long": [], "short": []}
+    return {
+        "ok": True,
+        "symbol": sym,
+        "long": [{"symbol": sym, "size": format(long_qty, "f"), "side": "Buy"}] if long_qty > 0 else [],
+        "short": [{"symbol": sym, "size": format(short_qty, "f"), "side": "Sell"}] if short_qty > 0 else [],
+    }
+
+
+def reconcile_position_authority_for_clean_start_gate(
+    session: dict[str, Any],
+    *,
+    symbol: str,
+    live_setup_id: str,
+    long_qty: Decimal,
+    short_qty: Decimal,
+    worker_accounting: dict[str, Any] | None = None,
+    positions_read_ok: bool = True,
+) -> dict[str, Any] | None:
+    """Ingest fresh REST preflight into generation-scoped Position Authority before flat eligibility."""
+    bundle = positions_bundle_from_exchange_quantities(
+        symbol=symbol,
+        long_qty=long_qty,
+        short_qty=short_qty,
+        ok=positions_read_ok,
+    )
+    if not bundle.get("ok"):
+        return _resolve_position_authority(session, symbol=symbol, live_setup_id=live_setup_id)
+    return _ingest_position_authority_from_bundles(
+        session,
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+        positions_bundle=bundle,
+        worker_accounting=worker_accounting,
     )
 
 
@@ -341,10 +405,15 @@ def assess_flat_release_eligibility(  # type: ignore[no-redef]
     worker_accounting: dict[str, Any] | None = None,
     worker_state: Any | None = None,
 ) -> dict[str, Any]:
+    sym = str(session.get("symbol") or exchange_snapshot.get("symbol") or "").upper()
+    live_sid = str(session.get("live_setup_id") or "")
+    resolved_pa = position_authority
+    if resolved_pa is None:
+        resolved_pa = _resolve_position_authority(session, symbol=sym, live_setup_id=live_sid)
     out = _assess_flat_release_eligibility_canonical(
         session=session,
         exchange_snapshot=exchange_snapshot,
-        position_authority=position_authority,
+        position_authority=resolved_pa,
         worker_accounting=worker_accounting,
         worker_state=worker_state,
     )
@@ -354,7 +423,7 @@ def assess_flat_release_eligibility(  # type: ignore[no-redef]
         emit_flat_reconcile_decision(
             session=session,
             exchange_snapshot=exchange_snapshot,
-            position_authority=position_authority,
+            position_authority=resolved_pa,
             worker_accounting=worker_accounting,
             result=out,
         )
