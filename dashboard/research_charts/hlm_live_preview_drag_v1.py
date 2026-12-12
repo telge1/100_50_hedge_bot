@@ -193,27 +193,36 @@ def _preview_drag_update_price_unlocked(
                     "revert_price": old_px,
                 }
             elif sess_doc.get("real_session_active"):
-                from .hlm_live_service_v1 import live_real_exit_drag
+                from .hlm_entry_amend_timing_v1 import entry_amend_timing_scope
+                from .hlm_live_initial_long_tp_operator_amend_v1 import execute_initial_long_tp_operator_amend
 
-                exit_out = live_real_exit_drag(
-                    {
-                        "symbol": sym,
-                        "live_setup_id": sid,
-                        "leg": "long_tp",
-                        "price": format(px_ex, "f"),
-                        "trigger_price": format(px_ex, "f"),
-                    }
-                )
+                drag_id = str(body.get("drag_id") or body.get("overlay_id") or "") or None
+                with entry_amend_timing_scope(drag_id=drag_id) as timing:
+                    if body.get("client_dispatch_mono_ms") is not None:
+                        timing.note_client_dispatch_mono_ms(float(body["client_dispatch_mono_ms"]))
+                    timing.mark("backend_receive")
+                    exit_out = execute_initial_long_tp_operator_amend(
+                        symbol=sym,
+                        live_setup_id=sid,
+                        operator_price=px_ex,
+                        preview=preview,
+                        body=body,
+                        timing=timing,
+                        preview_root=preview_root,
+                    )
+                    exit_out["timing"] = timing.to_dict()
                 cr_plan = {
                     "ok": bool(exit_out.get("ok")),
                     "reason": exit_out.get("reason"),
-                    "real_exit_drag": exit_out,
+                    "initial_long_tp_operator": exit_out,
                     "actual_exchange_writes": int(exit_out.get("actual_exchange_writes") or 0),
                 }
+                if exit_out.get("skipped"):
+                    cr_plan["skipped"] = True
                 if not exit_out.get("ok"):
                     cr_plan["chart_rollback"] = True
                     cr_plan["revert_price"] = old_px
-                else:
+                elif not exit_out.get("skipped"):
                     apply_initial_long_tp_drag_to_preview(preview, price_exchange=px_ex, price_raw=px_raw)
         if cr_plan.get("chart_rollback"):
             return {

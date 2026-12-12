@@ -76,6 +76,11 @@ NORMAL_EVENT_TYPES = frozenset(
         "flat_accounting_lifecycle",
         "drawing_setup_mismatch",
         "initial_long_tp_decision",
+        "initial_long_tp_operator_scheduled",
+        "initial_long_tp_operator_complete",
+        "initial_long_tp_operator_blocked",
+        "initial_long_tp_operator_skipped",
+        "initial_long_tp_operator_rejected",
         "native_amend_price",
         "overlay_restore",
     }
