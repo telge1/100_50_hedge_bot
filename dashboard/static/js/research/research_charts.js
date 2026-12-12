@@ -4041,13 +4041,13 @@
       amend.ok ? "ok" : uncertain ? "info" : "error"
     );
     if (!amend.ok && (wsBody.chart_rollback || amend.revert_price) && !uncertain) {
-      void refreshOverlaysVisible(sym);
+      void refreshHlmOverlays(sym);
     }
     applyWorkspace(wsBody);
     hlmFinishNativeAmendDragUi(wsBody, amend.ok ? null : amend.reason || amend.error, {
       keep_pending: uncertain,
     });
-    void refreshOverlaysVisible(sym).then(function () {
+    void refreshHlmOverlays(sym).then(function () {
       if (amend.ok) {
         if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealStateLight) {
           void window.HlmHedgeManager.refreshRealStateLight(sym);
@@ -4448,9 +4448,7 @@
     } catch (e) {
       /* fallback overlay refresh below */
     }
-    if (typeof refreshOverlaysVisible === "function") {
-      await refreshOverlaysVisible(sym);
-    }
+    await refreshHlmOverlays(sym);
   }
 
   function dispatchHlmLivePreviewDrag(sym, payload) {
@@ -11600,7 +11598,7 @@
         "REAL Hedge Drag gesperrt: " + (hedgeCoerce.error || "binding_mismatch"),
         "error"
       );
-      await refreshOverlaysVisible(data.symbol);
+      await refreshHlmOverlays(data.symbol);
       return;
     }
     const plainHlinePoint = isPlainHlinePoint(data);
@@ -11677,7 +11675,7 @@
           "Prepared-Limit gesperrt — REAL Pending Entry Linie verwenden.",
           "error"
         );
-        await refreshOverlaysVisible();
+        await refreshHlmOverlays(paneSymbol(pane));
         return;
       }
       data.client_dispatch_mono_ms =
@@ -11710,7 +11708,7 @@
         "REAL Partial TP aktiv — orangefarbene REAL PARTIAL TP Linie verwenden.",
         "error"
       );
-      await refreshOverlaysVisible(data.symbol || (pane && paneSymbol(pane)));
+      await refreshHlmOverlays(data.symbol || (pane && paneSymbol(pane)));
       return;
     }
     const chartBind = window.__HLM_INITIAL_LONG_TP_CHART || {};
@@ -11775,7 +11773,7 @@
           "REAL Hedge aktiv — REAL HEDGE STOP Linie verwenden (Order gebunden).",
           "error"
         );
-        await refreshOverlaysVisible(sym);
+        await refreshHlmOverlays(sym);
         return;
       }
       const preDragConfirm = hlmLivePreviewPreDragConfirmPrice(hedgeAction, dragMeta);
@@ -11832,7 +11830,7 @@
           rollback_cause: body.reason || body.error || rejectMsg,
         });
         setStatus("LIVE Preview Drag abgelehnt — " + rejectMsg, "error");
-        await refreshOverlaysVisible(sym);
+        await refreshHlmOverlays(sym);
         return;
       }
       if (dragBody && dragBody.ok) {
@@ -11857,7 +11855,7 @@
           applyWorkspace(dragBody.workspace);
         }
         if (typeof refreshOverlaysVisible === "function") {
-          await refreshOverlaysVisible(sym);
+          await refreshHlmOverlays(sym);
         }
         if (window.HlmHedgeManager && window.HlmHedgeManager.renderLivePreviewState) {
           window.HlmHedgeManager.renderLivePreviewState({
@@ -11949,7 +11947,7 @@
         rollback_cause: (dragBody && (dragBody.reason || dragBody.message)) || rejectMsg,
       });
       setStatus("LIVE Preview Drag fehlgeschlagen — " + rejectMsg, "error");
-      await refreshOverlaysVisible(sym);
+      await refreshHlmOverlays(sym);
       return;
     }
     const hlmExitDragTraceKey = isHlmExitDrag ? hlmChartDragTraceKey(data) : null;
@@ -12021,7 +12019,7 @@
               validation: retry.validation || { valid: true },
             });
           }
-          await refreshOverlaysVisible();
+          await refreshHlmOverlays(paneSymbol(pane));
           setStatus("Prepared LONG LIMIT aktualisiert", "ok");
           if (hlmExitDragTraceKey) {
             hlmChartDragTraceExitOutcome(
@@ -12035,7 +12033,7 @@
           return;
         }
       }
-      await refreshOverlaysVisible();
+      await refreshHlmOverlays(paneSymbol(pane));
       setStatus("Prepared Entry Drag abgebrochen", "info");
       if (hlmExitDragTraceKey) {
         hlmChartDragTraceRelease(hlmExitDragTraceKey, {
@@ -12066,7 +12064,7 @@
             validation: wsBody.validation || { valid: true },
           });
         }
-        await refreshOverlaysVisible();
+        await refreshHlmOverlays(paneSymbol(pane));
         setStatus("Prepared LONG LIMIT · " + (ped.limit_price || ""), "ok");
         if (hlmExitDragTraceKey) {
           hlmChartDragTraceExitOutcome(
@@ -12099,7 +12097,7 @@
           wsBody
         );
       }
-      await refreshOverlaysVisible();
+      await refreshHlmOverlays(paneSymbol(pane));
       return;
     }
     if (
@@ -12117,7 +12115,7 @@
           const retry = await sendJson("/api/research/drawings/event", "POST", data);
           if (retry && retry.real_entry_amend && retry.real_entry_amend.ok) {
             applyWorkspace(retry);
-            await refreshOverlaysVisible();
+            await refreshHlmOverlays(paneSymbol(pane));
             if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
               await window.HlmHedgeManager.refreshRealState(paneSymbol(pane));
             }
@@ -12148,7 +12146,7 @@
             return;
           }
         }
-        await refreshOverlaysVisible();
+        await refreshHlmOverlays(paneSymbol(pane));
         if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
           await window.HlmHedgeManager.refreshRealState(paneSymbol(pane));
         }
@@ -12174,10 +12172,10 @@
         rea.ok ? "ok" : "error"
       );
       if (!rea.ok && (wsBody.chart_rollback || rea.revert_price)) {
-        await refreshOverlaysVisible();
+        await refreshHlmOverlays(paneSymbol(pane));
       }
       applyWorkspace(wsBody);
-      await refreshOverlaysVisible();
+      await refreshHlmOverlays(paneSymbol(pane));
       if (rea.ok) {
         if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealStateLight) {
           await window.HlmHedgeManager.refreshRealStateLight(paneSymbol(pane));
@@ -12273,7 +12271,7 @@
         red.ok ? "ok" : "info"
       );
       applyWorkspace(wsBody);
-      await refreshOverlaysVisible();
+      await refreshHlmOverlays(paneSymbol(pane));
       if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
         await window.HlmHedgeManager.refreshRealState(paneSymbol(pane));
       }
@@ -12285,7 +12283,7 @@
         "error"
       );
       applyWorkspace(wsBody || {});
-      await refreshOverlaysVisible();
+      await refreshHlmOverlays(paneSymbol(pane));
       if (window.HlmHedgeManager && window.HlmHedgeManager.refresh) {
         await window.HlmHedgeManager.refresh(paneSymbol(pane));
       }
@@ -12321,7 +12319,12 @@
       deactivateToolsLocal();
       await pushInteractionMode();
       if (!plainHlinePoint) {
-        await refreshOverlaysVisible();
+        const drawingSym = data.symbol || paneSymbol(pane);
+        if (wsBody && wsBody.hlm) {
+          await refreshHlmOverlays(drawingSym);
+        } else {
+          await refreshOverlaysVisible();
+        }
       }
     } else {
       visibleIds().forEach(function (pid) {
@@ -13467,16 +13470,31 @@
       overlay_count: (nextOverlays || []).length,
       hlm_exit_kinds: hlmKinds,
       sent_to_iframe: true,
+      source_action: meta.sourceAction || "overlays",
     });
     if (
       exactOriginEnabledForPane(pane) &&
       window.PD1ExactOriginResearch &&
       PD1ExactOriginResearch.paneSupports(pane)
     ) {
+      const skipEoPool = meta.skipExactOriginPoolRefresh === true;
       const canvasOn =
         PD1ExactOriginResearch.isCanvasPathEnabled &&
         PD1ExactOriginResearch.isCanvasPathEnabled();
-      if (canvasOn && repaintExactOriginDensityFromCache(pane)) {
+      let cacheRepaint = false;
+      if (canvasOn) {
+        cacheRepaint = !!repaintExactOriginDensityFromCache(pane);
+      }
+      if (skipEoPool) {
+        hlmOverlayDeliveryTrace("hlm_overlay_pool_refresh_skip", {
+          symbol: sym,
+          pane_id: paneId,
+          source_action: meta.sourceAction || "overlays",
+          skip_exact_origin_pool_refresh: true,
+          canvas_on: canvasOn,
+          cache_repaint: cacheRepaint,
+        });
+      } else if (canvasOn && cacheRepaint) {
         /* canvas density kept in iframe — do not force CH reload on drawing overlay sync */
       } else {
         const hasEod =
@@ -13497,6 +13515,64 @@
     const chart = api(pane);
     if (chart && body.lld_ema) chart.setLldEma(body.lld_ema);
     if (body.clusters) renderLegend((state.workspace || {}).liquidity, body.clusters);
+  }
+
+  const HLM_OVERLAY_SYNC_SOURCE_ACTION = "hlm-overlay-sync";
+
+  function hlmOverlaySyncLoadMeta(extra) {
+    return Object.assign(
+      {
+        sourceAction: HLM_OVERLAY_SYNC_SOURCE_ACTION,
+        skipExactOriginPoolRefresh: true,
+      },
+      extra || {}
+    );
+  }
+
+  function visiblePaneIdsForSymbol(sym) {
+    const key = String(sym || "").trim().toUpperCase();
+    if (!key) return [];
+    return visibleIds().filter(function (pid) {
+      const pane = state.panes[pid];
+      if (!pane) return false;
+      const ps = paneSymbol(pane);
+      return ps && String(ps).toUpperCase() === key;
+    });
+  }
+
+  async function refreshHlmOverlays(sym) {
+    const key = String(sym || "").trim().toUpperCase();
+    if (!key) {
+      hlmOverlayDeliveryTrace("hlm_overlay_refresh_failed", {
+        requested_symbol: sym,
+        reason: "invalid_hlm_overlay_symbol",
+        refresh_scheduled: false,
+      });
+      return { ok: false, reason: "invalid_hlm_overlay_symbol", pane_ids: [], excluded_pane_ids: visibleIds() };
+    }
+    const paneIds = visiblePaneIdsForSymbol(key);
+    const excluded = visibleIds().filter(function (pid) {
+      return paneIds.indexOf(pid) < 0;
+    });
+    hlmOverlayDeliveryTrace("hlm_overlay_symbol_scope", {
+      requested_symbol: key,
+      refreshed_pane_ids: paneIds,
+      excluded_pane_ids: excluded,
+      source_action: HLM_OVERLAY_SYNC_SOURCE_ACTION,
+    });
+    if (!paneIds.length) {
+      hlmOverlayDeliveryTrace("hlm_overlay_refresh_failed", {
+        requested_symbol: key,
+        reason: "no_visible_pane_for_symbol",
+        refresh_scheduled: false,
+        excluded_pane_ids: excluded,
+      });
+      return { ok: false, reason: "no_visible_pane_for_symbol", pane_ids: [], excluded_pane_ids: excluded };
+    }
+    await mapLimit(paneIds, PANE_HTTP_LIMIT, function (pid) {
+      return loadOverlays(pid, hlmOverlaySyncLoadMeta());
+    });
+    return { ok: true, pane_ids: paneIds, excluded_pane_ids: excluded };
   }
 
   async function refreshOverlaysVisible() {
@@ -17062,6 +17138,7 @@
   window.__researchApplyWorkspace = applyWorkspace;
   window.__researchApplyOptimisticHlmAssign = applyOptimisticHlmAssign;
   window.__researchRefreshOverlays = refreshOverlaysVisible;
+  window.__researchRefreshHlmOverlays = refreshHlmOverlays;
   window.__researchAwaitPendingToolSync = awaitPendingToolSync;
   window.__researchAwaitHlmAssignReady = awaitHlmAssignReady;
   window.__researchPrepareHlmAssign = prepareHlmAssign;

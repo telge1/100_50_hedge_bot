@@ -33,6 +33,12 @@
     return document.getElementById(id);
   }
 
+  function refreshResearchHlmOverlays(sym) {
+    const fn = window.__researchRefreshHlmOverlays;
+    if (typeof fn !== "function") return Promise.resolve(null);
+    return fn(sym || focusSymbol());
+  }
+
   var _hlmPreviewInflight = null;
   var _hlmPreviewInflightSym = "";
   var _hlmPreviewDebounceTimer = null;
@@ -444,8 +450,8 @@
     if (modeChip && !modeChip.dataset.lifecycleMode) {
       modeChip.textContent = mode === "sim" ? "SIMULATOR" : "REAL UI";
     }
-    if (!opts.skip_overlay_refresh && typeof window.__researchRefreshOverlays === "function") {
-      void window.__researchRefreshOverlays(focusSymbol());
+    if (!opts.skip_overlay_refresh) {
+      void refreshResearchHlmOverlays(focusSymbol());
     }
     if (
       _hlmDragLive.pending &&
@@ -2420,14 +2426,12 @@
         origin: opts.origin || "user",
       });
       if (body && window.__researchApplyWorkspace) window.__researchApplyWorkspace(body);
-      if (typeof window.__researchRefreshOverlays === "function") {
-        await window.__researchRefreshOverlays();
-      }
+      const sym = body.hlm && body.hlm.symbol ? body.hlm.symbol : focusSymbol();
+      await refreshResearchHlmOverlays(sym);
       if (body && body.hlm) {
         renderPanel(body.hlm);
         hlmAssignLog("persistence", { lines: (body.hlm.lines || []).length });
       }
-      const sym = body.hlm && body.hlm.symbol ? body.hlm.symbol : focusSymbol();
       const panel = $("hlmManagerPanel");
       if (panel && !panel.hidden) void refresh(sym);
       if (livePreviewEnabled()) {
@@ -2668,9 +2672,7 @@
       if (typeof window.__researchBumpHlmOverlayFetch === "function") {
         window.__researchBumpHlmOverlayFetch(s);
       }
-      if (typeof window.__researchRefreshOverlays === "function") {
-        await window.__researchRefreshOverlays(s);
-      }
+      await refreshResearchHlmOverlays(s);
     }
   }
 
@@ -2696,8 +2698,8 @@
       if (window.__researchReloadVisible) await window.__researchReloadVisible();
     }
     await afterOverlayCoordinationRefresh(body, sym);
-    if (typeof window.__researchRefreshOverlays === "function" && body.overlay_refresh !== true) {
-      await window.__researchRefreshOverlays(sym);
+    if (body.overlay_refresh !== true) {
+      await refreshResearchHlmOverlays(sym);
     }
     if (okMessage && window.__researchSetStatus) {
       window.__researchSetStatus(okMessage, "ok");
@@ -2984,9 +2986,7 @@
       }
       await refresh(sym);
       await afterOverlayCoordinationRefresh(prep, sym);
-      if (typeof window.__researchRefreshOverlays === "function") {
-        await window.__researchRefreshOverlays(sym);
-      }
+      await refreshResearchHlmOverlays(sym);
       const isLimit = String(ot).toLowerCase() === "limit";
       paintTradePrepareLongFeedback(
         isLimit
@@ -3195,7 +3195,7 @@
   function scheduleProductiveOverlayRefresh(sym, meta) {
     meta = meta || {};
     const key = String(sym || focusSymbol()).toUpperCase();
-    if (typeof window.__researchRefreshOverlays !== "function") {
+    if (typeof window.__researchRefreshHlmOverlays !== "function") {
       hlmTrace("hlm_overlay_refresh_decision", {
         caller: meta.caller || "scheduleProductiveOverlayRefresh",
         symbol: key,
@@ -3237,7 +3237,7 @@
         debounce_ms: 140,
       });
       if (window.__researchBumpHlmOverlayFetch) window.__researchBumpHlmOverlayFetch(key);
-      void window.__researchRefreshOverlays(key);
+      void refreshResearchHlmOverlays(key);
     }, 140);
   }
 
@@ -3523,7 +3523,7 @@
         $("hlmLiveStatusText").textContent =
           "REAL · BE " + be.price + (body.hedge_close_25_fill_confirmed ? " · close25✓" : "");
       }
-      if (!opts.skip_overlay_refresh && typeof window.__researchRefreshOverlays === "function") {
+      if (!opts.skip_overlay_refresh) {
         if (body.pending_entry_session_active) {
           hlmTrace("hlm_overlay_refresh_decision", {
             caller: "refreshRealState",
@@ -3533,7 +3533,7 @@
             refresh_scheduled: true,
             path: "immediate_pending_entry",
           });
-          await window.__researchRefreshOverlays(key);
+          await refreshResearchHlmOverlays(key);
         } else if (fpChanged) {
           hlmTrace("hlm_overlay_refresh_decision", {
             caller: "refreshRealState",
@@ -4145,8 +4145,8 @@
         renderLivePreviewState({ validation: window.__HLM_LIVE_LAST_VALIDATION });
         if (body.chart_reload_recommended === true && window.__researchReloadVisible) {
           await window.__researchReloadVisible();
-        } else if (typeof window.__researchRefreshOverlays === "function") {
-          await window.__researchRefreshOverlays(sym);
+        } else {
+          await refreshResearchHlmOverlays(sym);
         }
         if (window.__researchSetStatus) {
           window.__researchSetStatus(
