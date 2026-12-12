@@ -54,25 +54,73 @@ def _coerce_bool(val: Any) -> bool:
     return bool(val) if val is not None else False
 
 
+def _legacy_ws_status_matches_readiness(raw: dict[str, Any], ws: dict[str, Any]) -> bool:
+    """Legacy ws.* is live connection evidence only when epoch-aligned with private_ws_readiness."""
+    we = ws.get("connection_epoch")
+    if we is None:
+        return False
+    re = raw.get("connection_epoch")
+    if re is None:
+        return False
+    try:
+        return int(we) == int(re) and int(we) > 0
+    except (TypeError, ValueError):
+        return False
+
+
+def detach_stale_legacy_ws_connection_evidence() -> None:
+    """Drop pre-reconnect ws.* fields so readiness cannot inherit a prior process connection."""
+    st = load_worker_status()
+    raw = dict(st.get("private_ws_readiness") or {})
+    ws = dict(st.get("ws") or {})
+    if _legacy_ws_status_matches_readiness(raw, ws):
+        return
+    epoch = int(raw.get("connection_epoch") or 0)
+    save_worker_status(
+        {
+            "ws": {
+                "connected": False,
+                "authenticated": False,
+                "subscriptions": {},
+                "connection_epoch": epoch,
+            },
+            "autonomous_worker": {"ws_connected": False},
+        }
+    )
+    if raw.get("connected") or raw.get("authenticated") or raw.get("position_subscribed"):
+        patch_readiness(
+            {
+                "connected": False,
+                "authenticated": False,
+                "position_subscribed": False,
+                "order_subscribed": False,
+                "execution_fast_subscribed": False,
+                "execution_full_subscribed": False,
+                "heartbeat_ok": False,
+            }
+        )
+
+
 def readiness_from_status(status: dict[str, Any] | None = None) -> dict[str, Any]:
     st = status if status is not None else load_worker_status()
     base = default_readiness_patch()["private_ws_readiness"]
     raw = dict(st.get("private_ws_readiness") or {})
     ws = dict(st.get("ws") or {})
     out = {**base, **raw}
-    if ws.get("connected") is not None and "connected" not in raw:
-        out["connected"] = _coerce_bool(ws.get("connected"))
-    if ws.get("authenticated") is not None and "authenticated" not in raw:
-        out["authenticated"] = _coerce_bool(ws.get("authenticated"))
-    subs = ws.get("subscriptions") or {}
-    if REQUIRED_POSITION_TOPIC in subs and "position_subscribed" not in raw:
-        out["position_subscribed"] = _coerce_bool(subs.get(REQUIRED_POSITION_TOPIC))
-    if REQUIRED_ORDER_TOPIC in subs and "order_subscribed" not in raw:
-        out["order_subscribed"] = _coerce_bool(subs.get(REQUIRED_ORDER_TOPIC))
-    if EXEC_FAST_TOPIC in subs and "execution_fast_subscribed" not in raw:
-        out["execution_fast_subscribed"] = _coerce_bool(subs.get(EXEC_FAST_TOPIC))
-    if EXEC_FULL_TOPIC in subs and "execution_full_subscribed" not in raw:
-        out["execution_full_subscribed"] = _coerce_bool(subs.get(EXEC_FULL_TOPIC))
+    if _legacy_ws_status_matches_readiness(raw, ws):
+        if ws.get("connected") is not None and "connected" not in raw:
+            out["connected"] = _coerce_bool(ws.get("connected"))
+        if ws.get("authenticated") is not None and "authenticated" not in raw:
+            out["authenticated"] = _coerce_bool(ws.get("authenticated"))
+        subs = ws.get("subscriptions") or {}
+        if REQUIRED_POSITION_TOPIC in subs and "position_subscribed" not in raw:
+            out["position_subscribed"] = _coerce_bool(subs.get(REQUIRED_POSITION_TOPIC))
+        if REQUIRED_ORDER_TOPIC in subs and "order_subscribed" not in raw:
+            out["order_subscribed"] = _coerce_bool(subs.get(REQUIRED_ORDER_TOPIC))
+        if EXEC_FAST_TOPIC in subs and "execution_fast_subscribed" not in raw:
+            out["execution_fast_subscribed"] = _coerce_bool(subs.get(EXEC_FAST_TOPIC))
+        if EXEC_FULL_TOPIC in subs and "execution_full_subscribed" not in raw:
+            out["execution_full_subscribed"] = _coerce_bool(subs.get(EXEC_FULL_TOPIC))
     out["overall"] = _compute_overall(out)
     return out
 

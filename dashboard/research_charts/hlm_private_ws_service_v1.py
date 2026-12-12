@@ -309,7 +309,9 @@ def _recover_owned_sessions_after_overflow(*, fetched: dict[str, dict[str, Any]]
 
 def request_private_ws_connection(*, reason: str = "ensure") -> None:
     from .hlm_autonomous_worker_v1 import request_autonomous_private_ws_start
+    from .hlm_private_ws_readiness_v1 import detach_stale_legacy_ws_connection_evidence
 
+    detach_stale_legacy_ws_connection_evidence()
     patch_readiness({"ensure_requested_at": utc_now(), "ensure_reason": reason[:120]})
     request_autonomous_private_ws_start(reason=reason)
 
@@ -360,12 +362,18 @@ def ensure_private_ws(
                     request_private_ws_connection(reason=reason)
                     deadline = time.monotonic() + timeout
                     while time.monotonic() < deadline:
-                        snap = readiness_from_status()
-                        if snap.get("position_subscribed") and snap.get("order_subscribed") and snap.get("authenticated"):
-                            epoch = int(snap.get("connection_epoch") or 0)
-                            if not snap.get("exchange_synced"):
-                                on_private_ws_subscribed_sync(connection_epoch=epoch, symbol=symbol)
+                        snap = readiness_public_snapshot()
+                        if snap.get("overall") == "READY":
                             break
+                        if (
+                            snap.get("authenticated")
+                            and snap.get("position_subscribed")
+                            and snap.get("order_subscribed")
+                            and snap.get("heartbeat_ok")
+                        ):
+                            epoch = int(snap.get("connection_epoch") or 0)
+                            if epoch > 0 and not snap.get("exchange_synced"):
+                                on_private_ws_subscribed_sync(connection_epoch=epoch, symbol=symbol)
                         time.sleep(0.2)
                     out = readiness_public_snapshot()
                     inflight["result"] = {**out, "ensured": True}

@@ -223,12 +223,15 @@ def _on_ws_message(msg: dict[str, Any]) -> None:
 
 def _immediate_private_ws_recovery_required() -> bool:
     """Active/pending REAL sessions need WS without waiting for HLM panel open."""
-    from .hlm_live_p6_real_gate_v1 import real_execution_armed
-
-    if not real_execution_armed():
-        return False
     counts = count_owned_sessions()
     return counts["active_sessions"] > 0 or counts["pending_sessions"] > 0
+
+
+def _private_ws_connect_permitted() -> bool:
+    """Read-only private WS is independent of REAL order-write arming."""
+    if os.environ.get("HLM_PRIVATE_READ_ENABLED", "").strip() != "1":
+        return False
+    return True
 
 
 def request_autonomous_private_ws_start(*, reason: str = "ensure") -> bool:
@@ -256,7 +259,6 @@ def _run_ws_loop() -> None:
     global _WS_CONNECTED
     if os.environ.get("HLM_AUTONOMOUS_WS_ENABLED", "1").strip() == "0":
         return
-    from .hlm_live_p6_real_gate_v1 import real_execution_armed
     from .hlm_worker_ws_v1 import HlmWorkerWsClient
 
     client = HlmWorkerWsClient(_on_ws_message)
@@ -264,7 +266,7 @@ def _run_ws_loop() -> None:
     async def _main() -> None:
         global _WS_CONNECTED
         while not _STOP.is_set():
-            if not real_execution_armed():
+            if not _private_ws_connect_permitted():
                 await asyncio.sleep(2)
                 continue
             if not (_WS_START_REQUEST.is_set() or _immediate_private_ws_recovery_required()):
