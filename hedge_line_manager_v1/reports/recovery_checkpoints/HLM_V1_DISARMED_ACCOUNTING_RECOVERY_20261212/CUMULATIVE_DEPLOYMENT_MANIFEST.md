@@ -9,7 +9,7 @@
 | 5 | Native amend overlay rebound guard | `f1be531c` | `recovery-hlm-native-amend-overlay-rebound-verified-f1be531c` |
 | 6 | Cooperative yield unified compatibility (operator lock handoff) | `8f82131f` | `recovery-hlm-cooperative-yield-unified-compatibility-verified-a5c01503` (points at `8f82131f`) |
 | 7 | Normal heartbeat READY flicker fix | `3e1b00d8` | `recovery-hlm-heartbeat-ready-flicker-verified-3e1b00d8` |
-| 8 | Disarmed owned execution accounting recovery | `20685cec` | `recovery-hlm-disarmed-accounting-recovery-verified-20685cec` |
+| 8 | Disarmed owned execution accounting recovery | `e45aed60` | `recovery-hlm-disarmed-accounting-recovery-verified-e45aed60` |
 
 **Baseline:** `HLM_V1_REAL_FUNCTIONAL_BASELINE_PERSONALLY_VERIFIED_20261210` → `0bc51292` (frozen).
 
