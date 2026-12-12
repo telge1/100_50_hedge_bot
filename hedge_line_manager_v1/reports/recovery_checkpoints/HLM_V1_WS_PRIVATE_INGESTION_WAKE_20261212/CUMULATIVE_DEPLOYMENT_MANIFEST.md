@@ -6,6 +6,7 @@
 | 2 | Close Rest deferred activation | `568e2e4d` | `recovery-hlm-close-rest-deferred-activation-verified-568e2e4d` |
 | 3 | Private WS ingestion wake + ingest-first reconcile | `8ab548c9` | `recovery-hlm-ws-private-ingestion-wake-verified-8ab548c9` |
 | 4 | Immediate initial LONG TP operator amend | `708fbad5` | `recovery-hlm-initial-long-tp-operator-amend-verified-708fbad5` |
+| 5 | Native amend overlay rebound guard | `ebe87197` | `recovery-hlm-native-amend-overlay-rebound-verified-ebe87197` |
 
 **Baseline:** `HLM_V1_REAL_FUNCTIONAL_BASELINE_PERSONALLY_VERIFIED_20261210` → `0bc51292` (frozen).
 

@@ -44,10 +44,10 @@ def test_hlm_canonical_sync_epoch_ownership():
 def test_research_charts_finishes_exit_drag_sync_after_native_amend():
     text = RC_JS.read_text(encoding="utf-8")
     assert "function hlmFinishExitDragSyncUi" in text
-    assert "hlmFinishExitDragSyncUi(" in text
-    idx = text.index('if (isHlmExitDrag && wsBody && wsBody.real_partial_tp_amend)')
-    tail = text[idx : idx + 2200]
-    assert "hlmFinishExitDragSyncUi" in tail
+    assert "hlmHandleRealNativeAmendExitDrag" in text
+    idx = text.index('hlmHandleRealNativeAmendExitDrag(wsBody, data, pane, "real_partial_tp_amend"')
+    tail = text[idx : idx + 800]
+    assert "hlmFinishNativeAmendDragUi" in text
 
 
 @pytest.mark.skipif(not MJS.is_file(), reason="e2e script missing")
