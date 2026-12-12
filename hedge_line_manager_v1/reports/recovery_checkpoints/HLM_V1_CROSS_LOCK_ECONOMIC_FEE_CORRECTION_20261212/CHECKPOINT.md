@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-12  
 **Pre-change recovery tag:** `recovery-pre-hlm-cross-lock-economic-fee-correction-20261212T1310Z` → `b9a14263`  
-**Post-verification tag:** `recovery-hlm-cross-lock-economic-fee-correction-verified-<COMMIT>` (set on commit)  
+**Post-verification tag:** `recovery-hlm-cross-lock-economic-fee-correction-verified-20261212T1315Z` → `7076c08a`  
 **Production MainPID (unchanged):** `827459`  
 **Production runtime (unchanged):** cumulative `49569960` + deployed Cross-Lock physical-leg `b9a14263` (`hlm_worker_external_position_closure_v1.py` @ `fed05d0f…`)  
 **Disarmed:** yes — no deploy, restart, or archive edits in this correction scope.
