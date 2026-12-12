@@ -45,10 +45,11 @@ _LIVE = "hlm-dogeusdt-baee881d-live"
 _SETUP = "hlm-dogeusdt-baee881d"
 _TP_OID = "8b935c01-7b0f-4b95-9262-50711a4c3cb4"
 _EXEC_TP = "7da3d3dd-8f3f-5203-adce-57cba1050ebc"
-_EXT_SHORT = "3aec0b2f-0000-4000-8000-000000000001"
-_EXT_LONG_PAIR = "2377f99b-0000-4000-8000-000000000003"
-_EXT_LONG_REST = "a49dd062-0000-4000-8000-000000000002"
-_OID_LONG_REST = "7aaf5e20-0000-4000-8000-000000000099"
+_CROSS_LOCK_EXEC = "3aec0b2f-e8a9-4edb-b8da-5fe6b1c71ed7"
+_OID_CROSS_SHORT = "3aec0b2f-e8a9-4edb-b8da-5fe6b1c71ed7"
+_OID_CROSS_LONG = "2377f99b-c84c-4677-838f-32be23f9290e"
+_EXT_LONG_REST = "a49dd062-1e08-5a6d-9ee2-e97200e25261"
+_OID_LONG_REST = "7aaf5e20-c6bb-47e5-adb1-7c528288febf"
 
 
 @pytest.fixture
@@ -75,19 +76,19 @@ def _tg20_external_attributions():
     return [
         {
             "trade_generation": 20,
-            "order_id": _EXT_SHORT,
-            "exec_id": _EXT_SHORT,
+            "order_id": _OID_CROSS_SHORT,
+            "exec_id": _CROSS_LOCK_EXEC,
             "classification": "cross_lock_physical_leg",
-            "cross_lock_pair_exec_id": _EXT_LONG_PAIR,
+            "cross_lock_pair_order_id": _OID_CROSS_LONG,
             "position_idx": 2,
             "operator": "test_fixture",
         },
         {
             "trade_generation": 20,
-            "order_id": _EXT_LONG_PAIR,
-            "exec_id": _EXT_LONG_PAIR,
+            "order_id": _OID_CROSS_LONG,
+            "exec_id": _CROSS_LOCK_EXEC,
             "classification": "cross_lock_physical_leg",
-            "cross_lock_pair_exec_id": _EXT_SHORT,
+            "cross_lock_pair_order_id": _OID_CROSS_SHORT,
             "position_idx": 1,
             "operator": "test_fixture",
         },
@@ -121,8 +122,9 @@ def _fake_om_tg20_full():
         },
         {
             "symbol": _SYM,
-            "execId": _EXT_SHORT,
-            "orderId": _EXT_SHORT,
+            "execId": _CROSS_LOCK_EXEC,
+            "orderId": _OID_CROSS_SHORT,
+            "createType": "CreateByCloseAllCrossLocked_PassThrough",
             "execType": "Trade",
             "execQty": "125",
             "execPrice": "0.04767",
@@ -133,8 +135,9 @@ def _fake_om_tg20_full():
         },
         {
             "symbol": _SYM,
-            "execId": _EXT_LONG_PAIR,
-            "orderId": _EXT_LONG_PAIR,
+            "execId": _CROSS_LOCK_EXEC,
+            "orderId": _OID_CROSS_LONG,
+            "createType": "CreateByCloseAllCrossLocked_PassThrough",
             "execType": "Trade",
             "execQty": "125",
             "execPrice": "0.04767",
