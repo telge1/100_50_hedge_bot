@@ -361,10 +361,12 @@ class HlmWorkerWsClient:
                     pass
                 from .hlm_private_ws_readiness_v1 import record_epoch_heartbeat_ping_sent
 
+                pong_deadline_mono = ping_mono + _pong_response_deadline_sec()
                 record_epoch_heartbeat_ping_sent(
                     connection_epoch=epoch,
                     connection_instance_id=self.connection_instance_id,
                     ping_at=ping_at,
+                    pong_deadline_mono=pong_deadline_mono,
                 )
                 self._hb.register_ping_sent(ping_mono=ping_mono)
                 await ws.send(json.dumps(ping_message()))
@@ -378,6 +380,12 @@ class HlmWorkerWsClient:
                         )
                     except Exception:
                         pass
+                    from .hlm_private_ws_readiness_v1 import record_epoch_heartbeat_pong_deadline_expired
+
+                    record_epoch_heartbeat_pong_deadline_expired(
+                        connection_epoch=epoch,
+                        connection_instance_id=self.connection_instance_id,
+                    )
                     raise RuntimeError("heartbeat pong response deadline expired")
         except asyncio.CancelledError:
             return
@@ -405,6 +413,12 @@ class HlmWorkerWsClient:
                             )
                         except Exception:
                             pass
+                        from .hlm_private_ws_readiness_v1 import record_epoch_heartbeat_pong_deadline_expired
+
+                        record_epoch_heartbeat_pong_deadline_expired(
+                            connection_epoch=epoch,
+                            connection_instance_id=self.connection_instance_id,
+                        )
                         raise RuntimeError("heartbeat pong response deadline expired") from None
                 try:
                     from .hlm_execution_trace_obs_v1 import emit_debug_event

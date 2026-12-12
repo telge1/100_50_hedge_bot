@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 from typing import Any, Literal
 
 from .hlm_worker_status_v1 import load_worker_status, save_worker_status, utc_now
@@ -15,6 +16,11 @@ EXEC_FAST_TOPIC = "execution.fast.linear"
 EXEC_FULL_TOPIC = "execution.linear"
 
 _HEARTBEAT_PONG_TIMEOUT_SEC = float(os.environ.get("HLM_PRIVATE_WS_PONG_TIMEOUT_SEC", "35"))
+
+
+def pong_response_deadline_sec() -> float:
+    """Monotonic allowance after an application ping before readiness fails."""
+    return float(os.environ.get("HLM_PRIVATE_WS_PING_RESPONSE_SEC", str(_HEARTBEAT_PONG_TIMEOUT_SEC)))
 
 
 def _ws_url_label() -> str:
@@ -44,6 +50,7 @@ def default_readiness_patch() -> dict[str, Any]:
             "last_pong_at": None,
             "heartbeat_evidence_epoch": 0,
             "heartbeat_connection_instance_id": None,
+            "heartbeat_pong_deadline_mono": None,
             "last_disconnect_reason": None,
             "last_sync_at": None,
             "last_sync_symbols": [],
@@ -137,7 +144,7 @@ def _compute_overall(r: dict[str, Any]) -> OverallStatus:
         and r.get("authenticated")
         and r.get("position_subscribed")
         and r.get("order_subscribed")
-        and r.get("heartbeat_ok")
+        and heartbeat_is_valid(r)
         and r.get("exchange_synced")
     )
     return "READY" if required else "NOT_READY"
@@ -159,7 +166,7 @@ def readiness_blockers(r: dict[str, Any] | None = None) -> list[str]:
         blockers.append("position_not_subscribed")
     if not snap.get("order_subscribed"):
         blockers.append("order_not_subscribed")
-    if not snap.get("heartbeat_ok"):
+    if not heartbeat_is_valid(snap):
         blockers.append("heartbeat_not_ok")
     if not snap.get("exchange_synced"):
         blockers.append("exchange_not_synced")
@@ -207,6 +214,7 @@ def invalidate_readiness_for_epoch(*, connection_epoch: int, reason: str) -> dic
             "heartbeat_connection_instance_id": None,
             "last_ping_at": None,
             "last_pong_at": None,
+            "heartbeat_pong_deadline_mono": None,
             "exchange_synced": False,
             "sync_conflict": False,
             "last_disconnect_reason": (reason or "")[:240] or None,
@@ -229,8 +237,23 @@ def reset_heartbeat_evidence_for_epoch(
             "heartbeat_connection_instance_id": connection_instance_id,
             "last_ping_at": None,
             "last_pong_at": None,
+            "heartbeat_pong_deadline_mono": None,
         }
     )
+
+
+def _epoch_matches_live_readiness(connection_epoch: int, connection_instance_id: str | None) -> bool:
+    cur = readiness_from_status()
+    try:
+        live_epoch = int(cur.get("connection_epoch") or 0)
+    except (TypeError, ValueError):
+        return False
+    if live_epoch != int(connection_epoch):
+        return False
+    live_inst = cur.get("heartbeat_connection_instance_id")
+    if connection_instance_id and live_inst not in (None, connection_instance_id):
+        return False
+    return True
 
 
 def record_epoch_heartbeat_ping_sent(
@@ -238,13 +261,36 @@ def record_epoch_heartbeat_ping_sent(
     connection_epoch: int,
     connection_instance_id: str | None,
     ping_at: str,
+    pong_deadline_mono: float | None = None,
 ) -> dict[str, Any]:
-    return patch_readiness(
+    """Record an outstanding application ping without clearing prior epoch pong evidence."""
+    if not _epoch_matches_live_readiness(connection_epoch, connection_instance_id):
+        return readiness_from_status()
+    merged = patch_readiness(
         {
             "connection_epoch": connection_epoch,
             "heartbeat_connection_instance_id": connection_instance_id,
             "last_ping_at": ping_at,
+            "heartbeat_pong_deadline_mono": pong_deadline_mono,
+        }
+    )
+    valid = heartbeat_is_valid(merged)
+    if valid != _coerce_bool(merged.get("heartbeat_ok")):
+        merged = patch_readiness({"heartbeat_ok": valid})
+    return merged
+
+
+def record_epoch_heartbeat_pong_deadline_expired(
+    *,
+    connection_epoch: int,
+    connection_instance_id: str | None,
+) -> dict[str, Any]:
+    if not _epoch_matches_live_readiness(connection_epoch, connection_instance_id):
+        return readiness_from_status()
+    return patch_readiness(
+        {
             "heartbeat_ok": False,
+            "heartbeat_pong_deadline_mono": time.monotonic() - 1.0,
         }
     )
 
@@ -255,6 +301,8 @@ def record_epoch_heartbeat_pong(
     connection_instance_id: str | None,
     conn_id: str | None = None,
 ) -> dict[str, Any]:
+    if not _epoch_matches_live_readiness(connection_epoch, connection_instance_id):
+        return readiness_from_status()
     pong_at = utc_now()
     merged = patch_readiness(
         {
@@ -263,6 +311,7 @@ def record_epoch_heartbeat_pong(
             "heartbeat_evidence_epoch": connection_epoch,
             "last_pong_at": pong_at,
             "heartbeat_ok": True,
+            "heartbeat_pong_deadline_mono": None,
             "bybit_conn_id": (conn_id or "")[:120] or None,
         }
     )
@@ -357,15 +406,24 @@ def note_inbound_trading_message_overflow(
 
 
 def heartbeat_is_valid(r: dict[str, Any] | None = None) -> bool:
+    """Current-epoch pong evidence, with an optional outstanding ping inside its deadline."""
     snap = r if r is not None else readiness_from_status()
-    if not _coerce_bool(snap.get("heartbeat_ok")):
-        return False
     try:
         conn_epoch = int(snap.get("connection_epoch") or 0)
         evidence_epoch = int(snap.get("heartbeat_evidence_epoch") or 0)
     except (TypeError, ValueError):
         return False
-    return conn_epoch > 0 and conn_epoch == evidence_epoch
+    if conn_epoch <= 0 or evidence_epoch != conn_epoch:
+        return False
+    deadline = snap.get("heartbeat_pong_deadline_mono")
+    if deadline is not None:
+        try:
+            deadline_f = float(deadline)
+        except (TypeError, ValueError):
+            deadline_f = None
+        if deadline_f is not None and time.monotonic() >= deadline_f:
+            return False
+    return True
 
 
 def assert_ready_for_primary_entry() -> dict[str, Any]:
@@ -375,8 +433,9 @@ def assert_ready_for_primary_entry() -> dict[str, Any]:
     if not real_execution_armed():
         return {"ok": True, "skipped": "real_execution_not_armed"}
     snap = readiness_from_status()
-    if not heartbeat_is_valid(snap):
-        snap = patch_readiness({"heartbeat_ok": False})
+    valid = heartbeat_is_valid(snap)
+    if valid != _coerce_bool(snap.get("heartbeat_ok")):
+        snap = patch_readiness({"heartbeat_ok": valid})
     if snap.get("overall") != "READY":
         out = {
             "ok": False,

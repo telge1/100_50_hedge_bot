@@ -132,11 +132,13 @@ def test_direction_contract_matches_s2_indices():
 def test_readiness_snapshot_has_no_strategy_fields(p6ws1_env):
     patch_readiness(
         {
+            "connection_epoch": 1,
             "connected": True,
             "authenticated": True,
             "position_subscribed": True,
             "order_subscribed": True,
             "heartbeat_ok": True,
+            "heartbeat_evidence_epoch": 1,
             "exchange_synced": True,
         }
     )
@@ -292,11 +294,13 @@ def test_long_primary_and_short_primary_same_readiness_contract(p6ws1_env):
     for contract in (LONG_PRIMARY_WS, SHORT_PRIMARY_WS):
         patch_readiness(
             {
+                "connection_epoch": 1,
                 "connected": True,
                 "authenticated": True,
                 "position_subscribed": True,
                 "order_subscribed": True,
                 "heartbeat_ok": True,
+                "heartbeat_evidence_epoch": 1,
                 "exchange_synced": True,
             }
         )

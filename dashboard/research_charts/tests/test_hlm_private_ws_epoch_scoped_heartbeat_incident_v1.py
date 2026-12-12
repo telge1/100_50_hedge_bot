@@ -15,8 +15,11 @@ from research_charts.hlm_private_ws_readiness_v1 import (
     heartbeat_is_valid,
     mark_exchange_sync_complete,
     patch_readiness,
+    readiness_blockers,
     readiness_from_status,
+    record_epoch_heartbeat_ping_sent,
     record_epoch_heartbeat_pong,
+    record_epoch_heartbeat_pong_deadline_expired,
 )
 from research_charts.hlm_autonomous_worker_v1 import stop_autonomous_worker
 from research_charts.hlm_private_ws_service_v1 import ensure_private_ws
@@ -101,6 +104,116 @@ def hb_env(tmp_path, monkeypatch):
     stop_autonomous_worker()
 
 
+def _ready_baseline_epoch(*, epoch: int = 1, instance: str | None = "inst-a") -> None:
+    patch_readiness(
+        {
+            "connection_epoch": epoch,
+            "connected": True,
+            "authenticated": True,
+            "position_subscribed": True,
+            "order_subscribed": True,
+            "execution_full_subscribed": True,
+            "exchange_synced": True,
+            "heartbeat_ok": True,
+            "heartbeat_evidence_epoch": epoch,
+            "heartbeat_connection_instance_id": instance,
+            "heartbeat_pong_deadline_mono": None,
+        }
+    )
+
+
+def test_a_initial_connection_not_ready_until_first_valid_pong(hb_env):
+    patch_readiness(
+        {
+            "connection_epoch": 1,
+            "connected": True,
+            "authenticated": True,
+            "position_subscribed": True,
+            "order_subscribed": True,
+            "exchange_synced": True,
+            "heartbeat_evidence_epoch": 0,
+            "heartbeat_ok": False,
+        }
+    )
+    snap = readiness_from_status()
+    assert snap.get("overall") == "NOT_READY"
+    assert "heartbeat_not_ok" in readiness_blockers(snap)
+    import time
+
+    # First ping only — still no epoch pong evidence.
+
+    record_epoch_heartbeat_ping_sent(
+        connection_epoch=1,
+        connection_instance_id="inst-a",
+        ping_at="2026-12-12T10:00:00Z",
+        pong_deadline_mono=time.monotonic() + 5.0,
+    )
+    snap = readiness_from_status()
+    assert heartbeat_is_valid(snap) is False
+    assert snap.get("overall") == "NOT_READY"
+    record_epoch_heartbeat_pong(connection_epoch=1, connection_instance_id="inst-a")
+    snap = readiness_from_status()
+    assert heartbeat_is_valid(snap) is True
+    assert snap.get("overall") == "READY"
+
+
+def test_b_established_ready_stays_ready_while_pong_pending(hb_env):
+    import time
+
+    _ready_baseline_epoch(epoch=2, instance="inst-b")
+    record_epoch_heartbeat_ping_sent(
+        connection_epoch=2,
+        connection_instance_id="inst-b",
+        ping_at="2026-12-12T10:00:20Z",
+        pong_deadline_mono=time.monotonic() + 8.0,
+    )
+    snap = readiness_from_status()
+    assert heartbeat_is_valid(snap) is True
+    assert snap.get("overall") == "READY"
+    assert "heartbeat_not_ok" not in readiness_blockers(snap)
+
+
+def test_c_valid_pong_maintains_ready(hb_env):
+    _ready_baseline_epoch(epoch=3, instance="inst-c")
+    record_epoch_heartbeat_pong(connection_epoch=3, connection_instance_id="inst-c")
+    snap = readiness_from_status()
+    assert snap.get("overall") == "READY"
+    assert heartbeat_is_valid(snap) is True
+
+
+def test_d_missing_pong_past_deadline_not_ready(hb_env):
+    import time
+
+    _ready_baseline_epoch(epoch=4, instance="inst-d")
+    record_epoch_heartbeat_ping_sent(
+        connection_epoch=4,
+        connection_instance_id="inst-d",
+        ping_at="2026-12-12T10:00:20Z",
+        pong_deadline_mono=time.monotonic() - 0.01,
+    )
+    snap = readiness_from_status()
+    assert heartbeat_is_valid(snap) is False
+    assert snap.get("overall") == "NOT_READY"
+    record_epoch_heartbeat_pong_deadline_expired(connection_epoch=4, connection_instance_id="inst-d")
+    assert readiness_from_status().get("overall") == "NOT_READY"
+
+
+def test_e_obsolete_epoch_ping_does_not_touch_readiness(hb_env):
+    _ready_baseline_epoch(epoch=5, instance="inst-e")
+    import time
+
+    record_epoch_heartbeat_ping_sent(
+        connection_epoch=4,
+        connection_instance_id="inst-e",
+        ping_at="2026-12-12T10:00:20Z",
+        pong_deadline_mono=time.monotonic() + 8.0,
+    )
+    snap = readiness_from_status()
+    assert snap.get("connection_epoch") == 5
+    assert heartbeat_is_valid(snap) is True
+    assert snap.get("overall") == "READY"
+
+
 def test_documented_bybit_pong_and_legacy_variants():
     assert _is_pong_message(_DOCUMENTED_PONG) is True
     assert _is_pong_message(BYBIT_DOCUMENTED_PONG_EXAMPLE) is True
@@ -156,7 +269,7 @@ def test_a_incident_idle_recv_survives_then_ready(hb_env, monkeypatch):
     assert str(snap.get("last_pong_at") or "") > "2026-12-12T08:39:22Z"
 
 
-def test_b_missing_pong_triggers_not_ready(hb_env, monkeypatch):
+def test_f_missing_pong_triggers_not_ready(hb_env, monkeypatch):
     monkeypatch.setenv("HLM_PRIVATE_WS_PING_RESPONSE_SEC", "0.12")
     monkeypatch.setenv("HLM_PRIVATE_WS_PING_INTERVAL_SEC", "0.05")
 
