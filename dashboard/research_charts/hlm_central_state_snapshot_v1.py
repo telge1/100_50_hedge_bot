@@ -343,7 +343,6 @@ def _completed_trade_lifecycle(session_doc: dict[str, Any], lifecycle: dict[str,
     if lifecycle.get("close_rest_done") and str(lifecycle.get("close_rest_state") or "") in (
         CLOSE_REST_FILLED,
         "CLOSE_REST_REJECTED",
-        "CLOSE_REST_TRIGGER_ALREADY_CROSSED",
     ):
         return True
     if str(session_doc.get("hlm_main_state") or "") == S10_COMPLETED:

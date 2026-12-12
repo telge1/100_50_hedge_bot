@@ -200,8 +200,21 @@ def test_trigger_already_crossed_blocks(monkeypatch):
         last_price=trig + Decimal("0.001"),
     )
     assert doc["hedge_lifecycle_p1hfg"].get("close_rest_state") == CLOSE_REST_TRIGGER_ALREADY_CROSSED
-    assert out.get("skipped") is False
+    assert out.get("reason") == "close_rest_trigger_deferred"
+    assert out.get("deferred") is True
     assert out.get("actual_exchange_writes") == 0
+    again = process_automatic_close_rest_v1(
+        symbol="DOGEUSDT",
+        live_setup_id="hlm-dogeusdt-x-live",
+        session_doc=doc,
+        accounting=acc,
+        executor=None,
+        submit_close_rest_fn=MagicMock(),
+        partial_tp_fill_confirmed=True,
+        last_price=trig + Decimal("0.001"),
+    )
+    assert again.get("reason") == "close_rest_trigger_deferred"
+    assert again.get("actual_exchange_writes") == 0
 
 
 def test_native_close_rest_amend_confirms(monkeypatch, tmp_path):
