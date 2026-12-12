@@ -2,6 +2,7 @@
 
 **Date:** 2026-12-12  
 **Pre-change recovery tag:** `recovery-pre-hlm-canonical-enforcement-final-closure-20261212T1415Z` → `5006f3c8`  
+**Post-verification tag:** `recovery-hlm-canonical-enforcement-final-closure-verified-20261212T1415Z` → `96f16331`  
 **Canonical integration lineage anchor:** `7076c08a40cf54a1d9ce9c4f5012a7d2e67ce444` (tag `recovery-hlm-cross-lock-economic-fee-correction-verified-20261212T1315Z`)  
 **Wrong-branch candidate preserved (not integrated):** `4bcf1f15` on `hlm-real-chart-sync-long-exit-cleanup`  
 **Production runtime:** unchanged — no byte-deploy, restart, or exchange writes in this scope.
