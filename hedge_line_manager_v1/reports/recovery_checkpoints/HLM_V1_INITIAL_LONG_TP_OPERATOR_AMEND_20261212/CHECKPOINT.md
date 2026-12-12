@@ -8,7 +8,7 @@
 
 **Frozen REAL baseline (unchanged):** `HLM_V1_REAL_FUNCTIONAL_BASELINE_PERSONALLY_VERIFIED_20261210` → `0bc51292`.
 
-**Verified commit:** `6fac40c8` — tag `recovery-hlm-initial-long-tp-operator-amend-verified-6fac40c8`.
+**Verified commit:** `708fbad5` — tag `recovery-hlm-initial-long-tp-operator-amend-verified-708fbad5` (supersedes misnamed `recovery-hlm-initial-long-tp-operator-amend-verified-6fac40c8` on same tree).
 
 **Production:** Not deployed; MainPID `779586` disarmed; no restart.
 
