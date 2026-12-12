@@ -1,10 +1,11 @@
-"""Map WS orderLinkId to setup + ledger action (unknown → quarantine)."""
+"""Map WS orderLinkId / exchange orderId to setup + ledger action (unknown → quarantine)."""
 
 from __future__ import annotations
 
 import re
 from typing import Any
 
+from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
 from .hlm_order_ownership_v1 import (
     HLM_SETUP_PREFIX,
     is_compact_hlm_order_link,
@@ -38,6 +39,23 @@ _TAG_ACTION: dict[str, str] = {
     "short-sl": HEDGE_FINAL_CLOSE,
 }
 
+_HEDGE_ACTION_CANONICAL: dict[str, str] = {
+    "main_long_open": MAIN_LONG_OPEN,
+    "main_short_open": MAIN_SHORT_OPEN,
+    "hedge_open_50": HEDGE_OPEN_50,
+    "hedge_close_25": HEDGE_CLOSE_25,
+    "hedge_close_rest": HEDGE_CLOSE_REST,
+    "re_hedge_50": RE_HEDGE_50,
+    "main_long_close": MAIN_LONG_CLOSE,
+    "hedge_final_close": HEDGE_FINAL_CLOSE,
+}
+
+_LIFECYCLE_ORDER_FIELDS: tuple[tuple[str, str], ...] = (
+    ("hedge_order_id", HEDGE_OPEN_50),
+    ("rehedge_order_id", RE_HEDGE_50),
+    ("close_rest_order_id", HEDGE_CLOSE_REST),
+)
+
 
 def parse_setup_link(order_link_id: str) -> tuple[str | None, str | None]:
     link = str(order_link_id or "").strip()
@@ -68,27 +86,293 @@ def resolve_action_for_link(order_link_id: str, setup_id: str | None) -> str | N
     return None
 
 
+def _base_setup_id(setup: str) -> str:
+    sid = str(setup or "")
+    return sid.replace("-live", "") if sid.endswith("-live") else sid
+
+
+def canonical_action_from_session_row(
+    *,
+    live_line_ref: str,
+    row: dict[str, Any],
+) -> str | None:
+    if live_line_ref == LIVE_ENTRY_REF:
+        return MAIN_LONG_OPEN
+    ha = str(row.get("hedge_action") or "").strip().lower()
+    if ha:
+        action = _HEDGE_ACTION_CANONICAL.get(ha.replace("-", "_"))
+        if action and action in ALL_ACTIONS:
+            return action
+    return None
+
+
+def find_session_order_id_bindings(
+    session_doc: dict[str, Any],
+    order_id: str,
+) -> list[dict[str, Any]]:
+    """All unambiguous session bindings for an exchange orderId (no fabrication)."""
+    oid = str(order_id or "").strip()
+    if not oid:
+        return []
+    out: list[dict[str, Any]] = []
+    omap = session_doc.get("order_map") or {}
+    if isinstance(omap, dict):
+        for ref, mapped in omap.items():
+            if not isinstance(mapped, dict):
+                continue
+            if str(mapped.get("order_id") or "").strip() == oid:
+                action = canonical_action_from_session_row(live_line_ref=str(ref), row=mapped)
+                if action:
+                    out.append(
+                        {
+                            "live_line_ref": str(ref),
+                            "action": action,
+                            "order_link_id": str(mapped.get("order_link_id") or "").strip() or None,
+                            "row": mapped,
+                            "source": "order_map",
+                        }
+                    )
+    lc = session_doc.get("hedge_lifecycle_p1hfg") or {}
+    if isinstance(lc, dict):
+        for field, action in _LIFECYCLE_ORDER_FIELDS:
+            if str(lc.get(field) or "").strip() == oid:
+                out.append(
+                    {
+                        "live_line_ref": None,
+                        "action": action,
+                        "order_link_id": None,
+                        "row": lc,
+                        "source": f"hedge_lifecycle.{field}",
+                    }
+                )
+    return out
+
+
+def _validate_execution_semantics(
+    *,
+    action: str,
+    position_idx: int | None,
+    side: str,
+) -> str | None:
+    """Return quarantine reason when optional WS fields contradict the owned action."""
+    if position_idx is None:
+        return None
+    side_u = str(side or "").strip().capitalize()
+    idx = int(position_idx)
+    expected: tuple[int, str] | None = None
+    if action == MAIN_LONG_OPEN:
+        expected = (1, "Buy")
+    elif action == MAIN_SHORT_OPEN:
+        expected = (2, "Sell")
+    elif action in (HEDGE_OPEN_50, RE_HEDGE_50):
+        expected = (2, "Sell")
+    elif action in (HEDGE_CLOSE_25, HEDGE_CLOSE_REST, HEDGE_FINAL_CLOSE):
+        expected = (2, "Buy")
+    elif action == MAIN_LONG_CLOSE:
+        expected = (1, "Sell")
+    if expected is None:
+        return None
+    exp_idx, exp_side = expected
+    if idx != exp_idx:
+        return "execution_position_idx_mismatch"
+    if side_u and side_u != exp_side:
+        return "execution_side_mismatch"
+    return None
+
+
+def _classify_by_parseable_order_link(
+    *,
+    order_link_id: str,
+    symbol: str,
+    setup: str,
+) -> dict[str, Any]:
+    sym = symbol.upper()
+    sid, tag = parse_setup_link(order_link_id)
+    if not sid:
+        return {"ownership": "quarantine", "reason": "unknown_order_link", "symbol": sym}
+    base = _base_setup_id(setup)
+    if is_compact_hlm_order_link(order_link_id):
+        if setup_key_digest(base) != sid:
+            return {"ownership": "quarantine", "reason": "setup_mismatch", "symbol": sym, "setup_id": sid}
+    elif sid != base and sid != setup:
+        return {"ownership": "quarantine", "reason": "setup_mismatch", "symbol": sym, "setup_id": sid}
+    action = resolve_action_for_link(order_link_id, base)
+    resolved_tag = resolve_tag_for_order_link(base, order_link_id) or tag
+    if not action:
+        return {
+            "ownership": "quarantine",
+            "reason": "unknown_tag",
+            "symbol": sym,
+            "setup_id": sid,
+            "tag": resolved_tag,
+        }
+    return {
+        "ownership": "accepted",
+        "setup_id": setup,
+        "action": action,
+        "tag": resolved_tag,
+        "symbol": sym,
+        "resolution": "order_link_id",
+    }
+
+
+def _classify_by_session_order_id(
+    *,
+    order_id: str,
+    symbol: str,
+    setup: str,
+    session_doc: dict[str, Any],
+    order_link_id: str,
+    position_idx: int | None,
+    side: str,
+) -> dict[str, Any]:
+    sym = symbol.upper()
+    bindings = find_session_order_id_bindings(session_doc, order_id)
+    if not bindings:
+        return {"ownership": "quarantine", "reason": "unknown_order_id", "symbol": sym, "order_id": order_id}
+    actions = {b["action"] for b in bindings}
+    refs = {b.get("live_line_ref") for b in bindings}
+    if len(actions) > 1 or len(refs) > 1:
+        return {
+            "ownership": "quarantine",
+            "reason": "ambiguous_order_id_binding",
+            "symbol": sym,
+            "order_id": order_id,
+            "bindings": len(bindings),
+        }
+    binding = bindings[0]
+    link = str(order_link_id or "").strip()
+    mapped_link = binding.get("order_link_id")
+    if link and mapped_link and link != mapped_link:
+        return {
+            "ownership": "quarantine",
+            "reason": "contradictory_order_identity",
+            "symbol": sym,
+            "order_id": order_id,
+            "order_link_id": link,
+            "mapped_order_link_id": mapped_link,
+        }
+    if link:
+        sid, _ = parse_setup_link(link)
+        if sid:
+            base = _base_setup_id(setup)
+            link_owner = _classify_by_parseable_order_link(order_link_id=link, symbol=sym, setup=setup)
+            if link_owner.get("ownership") == "accepted":
+                if link_owner.get("action") != binding["action"]:
+                    return {
+                        "ownership": "quarantine",
+                        "reason": "contradictory_order_identity",
+                        "symbol": sym,
+                        "order_id": order_id,
+                        "order_link_id": link,
+                        "link_action": link_owner.get("action"),
+                        "bound_action": binding["action"],
+                    }
+            elif link_owner.get("reason") in ("setup_mismatch", "unknown_tag"):
+                return link_owner
+    action = str(binding["action"])
+    sem_err = _validate_execution_semantics(action=action, position_idx=position_idx, side=side)
+    if sem_err:
+        return {
+            "ownership": "quarantine",
+            "reason": sem_err,
+            "symbol": sym,
+            "order_id": order_id,
+            "action": action,
+        }
+    return {
+        "ownership": "accepted",
+        "setup_id": setup,
+        "action": action,
+        "symbol": sym,
+        "live_line_ref": binding.get("live_line_ref"),
+        "order_id": order_id,
+        "resolution": "order_id",
+        "binding_source": binding.get("source"),
+    }
+
+
 def classify_event_ownership(
     *,
     order_link_id: str,
     symbol: str,
     active_setups: dict[str, str],
+    order_id: str | None = None,
+    session_doc: dict[str, Any] | None = None,
+    position_idx: int | None = None,
+    side: str | None = None,
 ) -> dict[str, Any]:
     sym = symbol.upper()
     setup = active_setups.get(sym)
-    sid, tag = parse_setup_link(order_link_id)
-    if not sid:
-        return {"ownership": "quarantine", "reason": "unknown_order_link", "symbol": sym}
-    if setup:
-        if is_compact_hlm_order_link(order_link_id):
-            if setup_key_digest(setup) != sid:
-                return {"ownership": "quarantine", "reason": "setup_mismatch", "symbol": sym, "setup_id": sid}
-        elif sid != setup:
-            return {"ownership": "quarantine", "reason": "setup_mismatch", "symbol": sym, "setup_id": sid}
+    link = str(order_link_id or "").strip()
+    oid = str(order_id or "").strip()
+    sid, _ = parse_setup_link(link)
+
+    if sid and setup:
+        link_owner = _classify_by_parseable_order_link(order_link_id=link, symbol=sym, setup=setup)
+        if link_owner.get("ownership") == "accepted":
+            if oid and session_doc is not None:
+                bindings = find_session_order_id_bindings(session_doc, oid)
+                if len(bindings) == 1:
+                    bound = bindings[0]
+                    if bound["action"] != link_owner["action"]:
+                        return {
+                            "ownership": "quarantine",
+                            "reason": "contradictory_order_identity",
+                            "symbol": sym,
+                            "order_id": oid,
+                            "order_link_id": link,
+                            "link_action": link_owner.get("action"),
+                            "bound_action": bound.get("action"),
+                        }
+                    mapped_link = bound.get("order_link_id")
+                    if mapped_link and link and mapped_link != link:
+                        return {
+                            "ownership": "quarantine",
+                            "reason": "contradictory_order_identity",
+                            "symbol": sym,
+                            "order_id": oid,
+                            "order_link_id": link,
+                        }
+            sem_err = _validate_execution_semantics(
+                action=str(link_owner["action"]),
+                position_idx=position_idx,
+                side=str(side or ""),
+            )
+            if sem_err:
+                return {
+                    "ownership": "quarantine",
+                    "reason": sem_err,
+                    "symbol": sym,
+                    "action": link_owner.get("action"),
+                }
+            return link_owner
+        if link_owner.get("reason") != "unknown_order_link":
+            return link_owner
+
     if setup is None:
-        return {"ownership": "quarantine", "reason": "no_active_setup", "symbol": sym, "setup_id": sid}
-    action = resolve_action_for_link(order_link_id, setup)
-    resolved_tag = resolve_tag_for_order_link(setup, order_link_id) or tag
-    if not action:
-        return {"ownership": "quarantine", "reason": "unknown_tag", "symbol": sym, "setup_id": sid, "tag": resolved_tag}
-    return {"ownership": "accepted", "setup_id": setup, "action": action, "tag": resolved_tag, "symbol": sym}
+        if sid:
+            return {"ownership": "quarantine", "reason": "no_active_setup", "symbol": sym, "setup_id": sid}
+        return {"ownership": "quarantine", "reason": "no_active_setup", "symbol": sym}
+
+    if not oid:
+        return {"ownership": "quarantine", "reason": "unknown_order_link", "symbol": sym}
+
+    doc = session_doc
+    if doc is None:
+        try:
+            from .hlm_live_real_store_v1 import load_real_session
+
+            live_sid = setup if str(setup).endswith("-live") else f"{setup}-live"
+            doc = load_real_session(sym, live_sid) or {}
+        except Exception:
+            doc = {}
+    return _classify_by_session_order_id(
+        order_id=oid,
+        symbol=sym,
+        setup=setup,
+        session_doc=doc,
+        order_link_id=link,
+        position_idx=position_idx,
+        side=str(side or ""),
+    )

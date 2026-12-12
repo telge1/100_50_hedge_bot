@@ -12,7 +12,11 @@ from .hlm_order_authority_v1 import (
     observation_lifecycle_evidence,
 )
 from .hlm_order_ownership_v1 import order_belongs_to_setup, resolve_tag_for_order_link
-from .hlm_worker_ownership_v1 import resolve_action_for_link
+from .hlm_worker_ownership_v1 import (
+    canonical_action_from_session_row,
+    find_session_order_id_bindings,
+    resolve_action_for_link,
+)
 
 _UNRESOLVED = "unresolved"
 _OWNED = "owned"
@@ -56,13 +60,17 @@ def resolve_order_ownership(
         for ref, mapped in omap.items():
             if not isinstance(mapped, dict):
                 continue
-            if str(mapped.get("order_id") or "") == oid:
-                live_line_ref = ref
-                action = action or mapped.get("hedge_action")
-                break
             if link and str(mapped.get("order_link_id") or "") == link:
                 live_line_ref = ref
-                action = action or mapped.get("hedge_action")
+                action = action or canonical_action_from_session_row(live_line_ref=str(ref), row=mapped)
+                break
+    if oid:
+        for binding in find_session_order_id_bindings(session_doc, oid):
+            if live_line_ref is None:
+                live_line_ref = binding.get("live_line_ref")
+            action = action or binding.get("action")
+            if live_line_ref and action:
+                break
     if not link and not live_line_ref:
         return {"ownership": _UNRESOLVED, "reason": "no_link_or_binding", "order_id": oid, "symbol": sym}
     entry_link_gen = session_doc.get("entry_order_link_generation")

@@ -309,8 +309,12 @@ def recover_owned_order_executions(
             status, merged = worker_state.merge_book.ingest_raw_execution(ev)
             owner = classify_event_ownership(
                 order_link_id=merged.order_link_id,
+                order_id=merged.order_id,
                 symbol=merged.symbol or sym,
                 active_setups=setups,
+                session_doc=session_doc,
+                position_idx=merged.position_idx,
+                side=merged.side,
             )
             if owner.get("ownership") != "accepted":
                 try:

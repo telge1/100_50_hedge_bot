@@ -24,7 +24,7 @@ from .hlm_position_model_v1 import (
 from .hlm_recovery_v1 import PersistedExecDedupe
 from .hlm_setup_ledger_v1 import HlmAccountingState, HlmSetupFill, replay_ledger
 from .hlm_setup_registry_v1 import registry_snapshot
-from .hlm_setup_actions_v1 import HEDGE_OPEN_50, MAIN_LONG_OPEN, MAIN_SHORT_OPEN
+from .hlm_setup_actions_v1 import HEDGE_CLOSE_25, HEDGE_CLOSE_REST, HEDGE_OPEN_50, MAIN_LONG_OPEN, MAIN_SHORT_OPEN, RE_HEDGE_50
 from .hlm_worker_guard_v1 import assert_worker_orders_disabled
 from .hlm_worker_ownership_v1 import classify_event_ownership
 from .hlm_worker_status_v1 import save_worker_status, utc_now
@@ -288,10 +288,18 @@ class HlmWorkerEngine:
                     if merged.symbol and merged.symbol != sym:
                         continue
                     row = {"topic": topic, "status": status, "exec_id": merged.exec_id, "symbol": merged.symbol}
+                    from .hlm_live_real_store_v1 import load_real_session
+
+                    _live_sid = sid if str(sid).endswith("-live") else f"{sid}-live"
+                    _sess_doc = load_real_session(sym, _live_sid) or {}
                     owner = classify_event_ownership(
                         order_link_id=merged.order_link_id,
+                        order_id=merged.order_id,
                         symbol=merged.symbol or sym,
                         active_setups=setups,
+                        session_doc=_sess_doc,
+                        position_idx=merged.position_idx,
+                        side=merged.side,
                     )
                     try:
                         from .hlm_execution_trace_v1 import (
@@ -409,6 +417,11 @@ class HlmWorkerEngine:
 
         live_sid = st.setup_id if str(st.setup_id).endswith("-live") else f"{st.setup_id}-live"
         session_doc = load_real_session(st.symbol, live_sid) or {}
+        oid = str(merged.order_id or "").strip()
+        sess_trade_gen = int(session_doc.get("trade_generation") or 1)
+        if st.recorded_trade_generation is not None and st.recorded_trade_generation != sess_trade_gen:
+            return "stale_trade_generation"
+        hedge_exit_actions = {HEDGE_OPEN_50, HEDGE_CLOSE_25, RE_HEDGE_50, HEDGE_CLOSE_REST}
         if link:
             sess_link_gen = int(session_doc.get("entry_order_link_generation") or 1)
             if action in (MAIN_LONG_OPEN, MAIN_SHORT_OPEN):
@@ -418,7 +431,6 @@ class HlmWorkerEngine:
             elif action == HEDGE_OPEN_50:
                 lc = session_doc.get("hedge_lifecycle_p1hfg") or {}
                 hedge_ids = _session_bound_hedge_order_ids(session_doc)
-                oid = str(merged.order_id or "").strip()
                 if hedge_ids and oid and oid not in hedge_ids:
                     return "stale_entry_link_generation"
                 if not hedge_ids and oid and (sess_link_gen > 1 or int(session_doc.get("trade_generation") or 1) > 1):
@@ -429,9 +441,15 @@ class HlmWorkerEngine:
                         cum = Decimal("0")
                     if state == "HEDGE_PREPARED" and cum <= 0:
                         return "stale_entry_link_generation"
-            sess_trade_gen = int(session_doc.get("trade_generation") or 1)
-            if st.recorded_trade_generation is not None and st.recorded_trade_generation != sess_trade_gen:
-                return "stale_trade_generation"
+        elif oid and action in hedge_exit_actions:
+            hedge_ids = _session_bound_hedge_order_ids(session_doc)
+            if hedge_ids and oid not in hedge_ids:
+                return "stale_entry_link_generation"
+        elif oid and action in (MAIN_LONG_OPEN, MAIN_SHORT_OPEN):
+            entry_row = (session_doc.get("order_map") or {}).get("live-entry") or {}
+            entry_oid = str(entry_row.get("order_id") or "").strip()
+            if entry_oid and entry_oid != oid:
+                return "stale_entry_link_generation"
         from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir
 
         preview_doc_gate = load_preview(st.symbol, live_sid, root=resolve_live_preview_dir())
