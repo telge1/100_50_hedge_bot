@@ -47,14 +47,16 @@ python3 hedge_line_manager_v1/tools/hlm_canonical_development_preflight_v1.py de
 Before byte-deploy or deployment regression on a candidate:
 
 ```bash
-python3 hedge_line_manager_v1/tools/hlm_canonical_deployment_preflight_v1.py \
-  --source-root /home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev \
+./hedge_line_manager_v1/tools/hlm_canonical_production_byte_deploy_preflight_v1.sh \
   --candidate-sha <immutable-sha> \
-  --authorized-sha <same-sha-when-required> \
-  --checkpoint hedge_line_manager_v1/reports/recovery_checkpoints/<…>/CHECKPOINT.md
+  --authorized-sha <same-sha> \
+  --checkpoint hedge_line_manager_v1/reports/recovery_checkpoints/<…>/CHECKPOINT.md \
+  --manifest-sha256 hedge_line_manager_v1/reports/recovery_checkpoints/<…>/deploy_runtime.sha256
 ```
 
-Production runtime Git `HEAD` does **not** have to equal the deployed runtime commit (byte-deploy). Deployment rejects candidates not on the canonical integration **lineage**, wrong authorized SHA, missing checkpoint, or inconsistent runtime manifest when provided.
+Candidate inspection / regression dry-runs: `hlm_canonical_deployment_preflight_v1.py --mode inspect` (authorization optional).
+
+Production runtime Git `HEAD` does **not** have to equal the deployed runtime commit (byte-deploy). Production mode rejects candidates not on the anchored canonical integration **lineage** (baseline `7076c08a`), wrong authorized SHA, missing checkpoint, or inconsistent runtime manifest.
 
 ### Local commit protection
 

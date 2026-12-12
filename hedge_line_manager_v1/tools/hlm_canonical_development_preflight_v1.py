@@ -14,8 +14,13 @@ CANONICAL_WORKTREE = Path(
     "/home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev"
 ).resolve()
 
-# Integration lineage: commits must be reachable from the canonical branch tip.
+# Integration lineage: commits must be on the approved canonical integration history
+# (anchored baseline), not merely on an arbitrarily rewritten branch tip.
 CANONICAL_LINEAGE_REF = f"refs/heads/{CANONICAL_BRANCH}"
+CANONICAL_LINEAGE_ANCHOR_TAG = (
+    "recovery-hlm-cross-lock-economic-fee-correction-verified-20261212T1315Z"
+)
+CANONICAL_LINEAGE_ANCHOR_SHA = "7076c08a40cf54a1d9ce9c4f5012a7d2e67ce444"
 
 HLM_STAGED_PATH_PREFIXES = (
     "dashboard/research_charts/hlm_",
@@ -116,19 +121,55 @@ def evaluate_development(repo_root: Path) -> dict:
     }
 
 
+def resolve_canonical_lineage_anchor(repo_root: Path) -> tuple[str | None, dict]:
+    for ref in (CANONICAL_LINEAGE_ANCHOR_TAG, CANONICAL_LINEAGE_ANCHOR_SHA):
+        proc = _run_git(repo_root, "rev-parse", "--verify", ref)
+        if proc.returncode == 0:
+            sha = proc.stdout.strip()
+            return sha, {"ref": ref, "sha": sha}
+    return None, {
+        "error": "canonical_lineage_anchor_missing",
+        "tried": [CANONICAL_LINEAGE_ANCHOR_TAG, CANONICAL_LINEAGE_ANCHOR_SHA],
+    }
+
+
 def candidate_on_canonical_lineage(repo_root: Path, candidate_sha: str) -> tuple[bool, dict]:
     ref = CANONICAL_LINEAGE_REF
     verify_ref = _run_git(repo_root, "rev-parse", "--verify", ref)
     if verify_ref.returncode != 0:
         return False, {"error": "canonical_branch_ref_missing", "ref": ref, "stderr": verify_ref.stderr}
     tip = verify_ref.stdout.strip()
-    anc = _run_git(repo_root, "merge-base", "--is-ancestor", candidate_sha, tip)
-    on_lineage = anc.returncode == 0
-    return on_lineage, {
+    anchor_sha, anchor_detail = resolve_canonical_lineage_anchor(repo_root)
+    if not anchor_sha:
+        return False, {
+            "error": "canonical_lineage_anchor_missing",
+            "anchor": anchor_detail,
+            "canonical_branch_tip": tip,
+            "candidate_sha": candidate_sha,
+        }
+    tip_has_anchor = _run_git(repo_root, "merge-base", "--is-ancestor", anchor_sha, tip).returncode == 0
+    candidate_has_anchor = (
+        _run_git(repo_root, "merge-base", "--is-ancestor", anchor_sha, candidate_sha).returncode == 0
+    )
+    on_tip = _run_git(repo_root, "merge-base", "--is-ancestor", candidate_sha, tip).returncode == 0
+    on_lineage = tip_has_anchor and candidate_has_anchor and on_tip
+    detail = {
         "candidate_sha": candidate_sha,
         "canonical_branch_tip": tip,
-        "is_ancestor_of_tip": on_lineage,
+        "lineage_anchor_sha": anchor_sha,
+        "lineage_anchor": anchor_detail,
+        "tip_contains_lineage_anchor": tip_has_anchor,
+        "candidate_contains_lineage_anchor": candidate_has_anchor,
+        "is_ancestor_of_tip": on_tip,
+        "on_approved_canonical_integration_lineage": on_lineage,
     }
+    if not tip_has_anchor:
+        detail["error"] = "canonical_branch_tip_not_on_approved_lineage"
+    elif not candidate_has_anchor:
+        detail["error"] = "candidate_not_on_approved_lineage_anchor"
+    elif not on_tip:
+        detail["error"] = "candidate_not_reachable_from_canonical_tip"
+    return on_lineage, detail
 
 
 def staged_hlm_paths(repo_root: Path) -> list[str]:

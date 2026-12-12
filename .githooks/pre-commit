@@ -2,7 +2,11 @@
 # HLM canonical development guard (local). Preserve unrelated commits.
 set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
-GUARD="${ROOT}/hedge_line_manager_v1/tools/hlm_canonical_development_preflight_v1.py"
+CANONICAL_WT="${HLM_CANONICAL_WORKTREE:-/home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev}"
+GUARD="${CANONICAL_WT}/hedge_line_manager_v1/tools/hlm_canonical_development_preflight_v1.py"
+if [[ ! -f "${GUARD}" ]]; then
+  GUARD="${ROOT}/hedge_line_manager_v1/tools/hlm_canonical_development_preflight_v1.py"
+fi
 if [[ ! -x "${GUARD}" && -f "${GUARD}" ]]; then
   : # invoked via python below
 fi

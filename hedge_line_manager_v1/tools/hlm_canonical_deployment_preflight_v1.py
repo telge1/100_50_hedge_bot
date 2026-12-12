@@ -71,14 +71,16 @@ def parse_manifest(manifest_path: Path) -> list[tuple[str, str, str]]:
 
 def evaluate_deployment(
     source_root: Path,
-  candidate_sha: str,
-  *,
-  authorized_sha: str | None,
-  checkpoint_path: Path | None,
-  manifest_path: Path | None,
-  runtime_root: Path | None,
+    candidate_sha: str,
+    *,
+    mode: str,
+    authorized_sha: str | None,
+    checkpoint_path: Path | None,
+    manifest_path: Path | None,
+    runtime_root: Path | None,
 ) -> dict:
     blockers: list[str] = []
+    production_mode = mode == "production"
     dev = evaluate_development(source_root)
     if not dev["ok"]:
         blockers.extend(dev["blockers"])
@@ -89,6 +91,13 @@ def evaluate_deployment(
     lineage_ok, lineage_detail = candidate_on_canonical_lineage(source_root, candidate_sha)
     if not lineage_ok:
         blockers.append("CANDIDATE_NOT_ON_CANONICAL_INTEGRATION_LINEAGE")
+    if production_mode:
+        if not authorized_sha:
+            blockers.append("DEPLOY_AUTHORIZED_SHA_MISSING")
+        if checkpoint_path is None:
+            blockers.append("DEPLOY_CHECKPOINT_NOT_PROVIDED")
+        if manifest_path is None:
+            blockers.append("RUNTIME_MANIFEST_NOT_PROVIDED")
     if authorized_sha and candidate_sha != authorized_sha:
         blockers.append("CANDIDATE_SHA_NOT_AUTHORIZED")
     checkpoint_detail: dict | None = None
@@ -128,6 +137,7 @@ def evaluate_deployment(
     return {
         "ok": not blockers,
         "blockers": blockers,
+        "mode": mode,
         "development": dev,
         "candidate_sha": candidate_sha,
         "authorized_sha": authorized_sha,
@@ -146,6 +156,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-root", type=Path, default=CANONICAL_WORKTREE)
     parser.add_argument("--candidate-sha", required=True)
+    parser.add_argument(
+        "--mode",
+        choices=("production", "inspect"),
+        default="inspect",
+        help="production=fail-closed byte-deploy; inspect=read-only candidate checks",
+    )
     parser.add_argument("--authorized-sha", default=os.environ.get("HLM_DEPLOY_AUTHORIZED_SHA"))
     parser.add_argument("--checkpoint", type=Path, default=None)
     parser.add_argument("--manifest-sha256", type=Path, default=None)
@@ -160,12 +176,14 @@ def main(argv: list[str] | None = None) -> int:
     result = evaluate_deployment(
         source_root,
         args.candidate_sha.strip(),
+        mode=args.mode,
         authorized_sha=(args.authorized_sha or "").strip() or None,
         checkpoint_path=args.checkpoint,
         manifest_path=args.manifest_sha256,
         runtime_root=args.runtime_root.resolve() if args.runtime_root else None,
     )
     print(format_report(result["development"]))
+    print(f"  deploy mode: {result['mode']}")
     print(f"  deploy candidate: {result['candidate_sha']}")
     if result.get("authorized_sha"):
         print(f"  authorized SHA: {result['authorized_sha']}")

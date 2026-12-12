@@ -1,6 +1,8 @@
 # Local Git hooks (HLM)
 
-These hooks are **repository-local**. They are not active until this worktree sets:
+These hooks are **repository-local**. `core.hooksPath` is stored in the shared
+Git config for linked worktrees; each worktree resolves `.githooks` relative to
+its own top-level directory. They are not active until a worktree sets:
 
 ```bash
 git config core.hooksPath .githooks
@@ -22,6 +24,23 @@ When staged paths touch HLM development areas (`dashboard/research_charts/hlm_*`
 - `HEAD` is on the canonical integration branch lineage
 
 Non-HLM commits are unaffected.
+
+The pre-commit hook invokes the guard from the **canonical development worktree**
+(first), so production/runtime checkouts reject HLM commits even when their Git
+`HEAD` does not yet contain the guard script.
+
+Production byte-deploy must use:
+
+```bash
+./hedge_line_manager_v1/tools/hlm_canonical_production_byte_deploy_preflight_v1.sh \
+  --candidate-sha <sha> \
+  --authorized-sha <same-sha> \
+  --checkpoint hedge_line_manager_v1/reports/recovery_checkpoints/<…>/CHECKPOINT.md \
+  --manifest-sha256 hedge_line_manager_v1/reports/recovery_checkpoints/<…>/deploy_runtime.sha256
+```
+
+Development dry-runs and candidate inspection may use
+`hlm_canonical_deployment_preflight_v1.py --mode inspect` (authorization optional).
 
 ## Bypass (auditable, operator-only)
 

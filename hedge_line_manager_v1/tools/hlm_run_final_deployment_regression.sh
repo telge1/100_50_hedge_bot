@@ -15,7 +15,7 @@ if [[ -f "${PREFLIGHT_PY}" ]]; then
   HEAD="$(git -C "$ROOT" rev-parse HEAD)"
   DEPLOY_PF="${ROOT}/hedge_line_manager_v1/tools/hlm_canonical_deployment_preflight_v1.py"
   if [[ -f "${DEPLOY_PF}" ]]; then
-    python3 "${DEPLOY_PF}" --source-root "${ROOT}" --candidate-sha "${HEAD}" \
+    python3 "${DEPLOY_PF}" --mode inspect --source-root "${ROOT}" --candidate-sha "${HEAD}" \
       ${HLM_DEPLOY_AUTHORIZED_SHA:+--authorized-sha "$HLM_DEPLOY_AUTHORIZED_SHA"} \
       ${HLM_DEPLOY_CHECKPOINT:+--checkpoint "$HLM_DEPLOY_CHECKPOINT"} \
       ${HLM_DEPLOY_MANIFEST_SHA256:+--manifest-sha256 "$HLM_DEPLOY_MANIFEST_SHA256"} || exit 1

@@ -84,6 +84,49 @@ def test_e_invalid_candidate_ancestry_blocked():
 
 
 @pytest.mark.skipif(not _PRODUCTION_RUNTIME.is_dir(), reason="production runtime tree missing")
+def test_f_git_pre_commit_rejects_production_hlm_commit_automatically(tmp_path: Path):
+    branch = subprocess.run(
+        ["git", "-C", str(_PRODUCTION_RUNTIME), "branch", "--show-current"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    if branch == guard.CANONICAL_BRANCH:
+        pytest.skip("production runtime on canonical branch")
+    hooks_path = subprocess.run(
+        ["git", "-C", str(_PRODUCTION_RUNTIME), "config", "--get", "core.hooksPath"],
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    assert hooks_path == ".githooks"
+    fixture = _PRODUCTION_RUNTIME / "hedge_line_manager_v1/tools/.hlm_hook_enforcement_fixture.py"
+    fixture.parent.mkdir(parents=True, exist_ok=True)
+    fixture.write_text("# hook enforcement fixture\n", encoding="utf-8")
+    try:
+        subprocess.run(
+            ["git", "-C", str(_PRODUCTION_RUNTIME), "add", str(fixture.relative_to(_PRODUCTION_RUNTIME))],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        proc = subprocess.run(
+            ["git", "-C", str(_PRODUCTION_RUNTIME), "commit", "-m", "hlm hook enforcement fixture"],
+            capture_output=True,
+            text=True,
+        )
+        assert proc.returncode != 0, proc.stdout + proc.stderr
+        combined = proc.stdout + proc.stderr
+        assert "HLM commit blocked" in combined or "result: BLOCKED" in combined
+    finally:
+        subprocess.run(
+            ["git", "-C", str(_PRODUCTION_RUNTIME), "reset", "HEAD", str(fixture.relative_to(_PRODUCTION_RUNTIME))],
+            capture_output=True,
+        )
+        if fixture.exists():
+            fixture.unlink()
+
+
+@pytest.mark.skipif(not _PRODUCTION_RUNTIME.is_dir(), reason="production runtime tree missing")
 def test_f_unauthorized_hlm_staged_commit_blocked(tmp_path: Path):
     branch = subprocess.run(
         ["git", "-C", str(_PRODUCTION_RUNTIME), "branch", "--show-current"],
@@ -140,3 +183,73 @@ def test_deploy_wrong_lineage_blocked():
     )
     assert proc.returncode == 1
     assert "CANDIDATE_NOT_ON_CANONICAL_INTEGRATION_LINEAGE" in proc.stdout
+
+
+@pytest.mark.skipif(not _CANONICAL_WT.is_dir(), reason="canonical worktree not present")
+def test_deploy_production_mode_requires_authorization_and_evidence():
+    head = subprocess.run(
+        ["git", "-C", str(_CANONICAL_WT), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    base = [
+        sys.executable,
+        str(_DEPLOY_PY),
+        "--mode",
+        "production",
+        "--source-root",
+        str(_CANONICAL_WT),
+        "--candidate-sha",
+        head,
+    ]
+    proc = subprocess.run(base, capture_output=True, text=True, cwd=str(_TOOLS))
+    assert proc.returncode == 1
+    assert "DEPLOY_AUTHORIZED_SHA_MISSING" in proc.stdout
+    assert "DEPLOY_CHECKPOINT_NOT_PROVIDED" in proc.stdout
+    assert "RUNTIME_MANIFEST_NOT_PROVIDED" in proc.stdout
+
+
+@pytest.mark.skipif(not _CANONICAL_WT.is_dir(), reason="canonical worktree not present")
+def test_deploy_production_mode_rejects_missing_checkpoint(tmp_path: Path):
+    head = subprocess.run(
+        ["git", "-C", str(_CANONICAL_WT), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    missing_cp = tmp_path / "missing_CHECKPOINT.md"
+    missing_manifest = tmp_path / "missing_deploy_runtime.sha256"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(_DEPLOY_PY),
+            "--mode",
+            "production",
+            "--source-root",
+            str(_CANONICAL_WT),
+            "--candidate-sha",
+            head,
+            "--authorized-sha",
+            head,
+            "--checkpoint",
+            str(missing_cp),
+            "--manifest-sha256",
+            str(missing_manifest),
+        ],
+        capture_output=True,
+        text=True,
+        cwd=str(_TOOLS),
+    )
+    assert proc.returncode == 1
+    assert "DEPLOY_CHECKPOINT_MISSING" in proc.stdout
+    assert "RUNTIME_MANIFEST_MISSING" in proc.stdout
+
+
+@pytest.mark.skipif(not _CANONICAL_WT.is_dir(), reason="canonical worktree not present")
+def test_lineage_anchor_preserves_verified_baseline_7076c08a():
+    ok, detail = guard.candidate_on_canonical_lineage(
+        guard.resolved_repo_root(_CANONICAL_WT), "7076c08a"
+    )
+    assert ok is True
+    assert detail.get("lineage_anchor_sha", "").startswith("7076c08a")
