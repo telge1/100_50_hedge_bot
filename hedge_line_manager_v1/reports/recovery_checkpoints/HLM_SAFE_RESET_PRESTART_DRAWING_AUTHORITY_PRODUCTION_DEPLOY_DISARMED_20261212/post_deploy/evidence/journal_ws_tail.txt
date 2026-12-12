@@ -1,0 +1,4 @@
+Dec 12 19:40:29 server-telgenbuescher dashboard-user[891250]: INFO:     197.186.16.81:0 - "POST /api/research/hlm/execution-trace/ingest HTTP/1.1" 200 OK
+Dec 12 19:40:35 server-telgenbuescher dashboard-user[891250]: INFO:     127.0.0.1:42372 - "GET /api/research/hlm/exchange/snapshot?symbol=DOGEUSDT HTTP/1.1" 404 Not Found
+Dec 12 19:40:35 server-telgenbuescher dashboard-user[891250]: INFO:     127.0.0.1:42384 - "GET /api/research/hlm/position-authority?symbol=DOGEUSDT HTTP/1.1" 404 Not Found
+Dec 12 19:41:19 server-telgenbuescher dashboard-user[922865]: 2026-12-12 19:41:19,000 - research_charts.hlm_autonomous_worker_v1 - INFO - HLM autonomous worker started (observe_only=True)

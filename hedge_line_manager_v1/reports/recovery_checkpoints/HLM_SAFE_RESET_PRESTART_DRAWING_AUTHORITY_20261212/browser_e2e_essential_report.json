@@ -1,0 +1,135 @@
+{
+  "candidate_sha": "5cde9a7bb9ccb5eebca5cfb199761de03d669b62",
+  "playwright": "e2e-node/playwright@1.49.1",
+  "shell": "/e2e/operator-workflow",
+  "scenarios": {
+    "B": {
+      "pass": true,
+      "http_status": 400,
+      "body": {
+        "ok": false,
+        "error": "safe reset blocked: exchange:open_orders_present",
+        "blocked": true
+      }
+    },
+    "C": {
+      "pass": true,
+      "http_status": 400,
+      "body": {
+        "ok": false,
+        "error": "safe reset blocked: exchange:evidence_unavailable",
+        "blocked": true
+      }
+    },
+    "A": {
+      "pass": true,
+      "hedge_overlays_before": 8,
+      "hedge_overlays_after": 0,
+      "manual_preserved": true,
+      "incident_ids": [
+        "d-1cf1c6cbeab0",
+        "d-62ef6836539f",
+        "d-9c4d0be52841"
+      ],
+      "reset_click_to_settle_ms": 2019,
+      "iframe_reloads_during_reset": 0
+    },
+    "D": {
+      "pass": true,
+      "manual_drawing_id": "d-c019f5f451cd"
+    },
+    "O": {
+      "pass": true,
+      "reset_click_to_settle_ms": 2019,
+      "iframe_reloads": 0,
+      "note": "Comparable harness only; not production REST"
+    },
+    "E": {
+      "pass": false,
+      "evidence": [
+        {
+          "role": "hedge_close_25",
+          "wanted": "0.05561",
+          "preview": "0.05550",
+          "persisted_overlay": "0.05550",
+          "chart": null,
+          "panel": "0.05561"
+        },
+        {
+          "role": "hedge_open_50",
+          "wanted": "0.05131",
+          "preview": "0.05120",
+          "persisted_overlay": "0.05120",
+          "chart": null,
+          "panel": "0.05131"
+        },
+        {
+          "role": "re_hedge_50",
+          "wanted": "0.05091",
+          "preview": "0.05080",
+          "persisted_overlay": "0.05080",
+          "chart": null,
+          "panel": "0.05091"
+        }
+      ]
+    },
+    "F": {
+      "pass": false,
+      "chart_price": null,
+      "wanted": 0.051,
+      "stale_delivered": true
+    },
+    "G": {
+      "pass": false,
+      "chart_price": null,
+      "wanted": 0.051149999999999994
+    },
+    "H": {
+      "pass": false,
+      "chart_price": null,
+      "wanted": 0.051269999999999996
+    },
+    "I": {
+      "pass": false,
+      "completion_order": [
+        {
+          "seq": 1,
+          "price": 0.05137
+        },
+        {
+          "seq": 2,
+          "price": 0.05147
+        }
+      ],
+      "final_preview": "0.05080"
+    },
+    "persistence_failure": {
+      "pass": false,
+      "drag_ok": true,
+      "preview_after": "0.05080"
+    },
+    "L": {
+      "pass": false,
+      "price": "0.05080"
+    },
+    "J": {
+      "pass": true,
+      "hedge_overlays": 0
+    },
+    "K": {
+      "pass": true,
+      "note": "hline placed post-reset"
+    }
+  },
+  "environment": {
+    "port": 3311,
+    "setup": "hlm-prestart-authority-e2e"
+  },
+  "error": "Error: frame.evaluate: Frame was detached",
+  "pass": false,
+  "essential_complete": false,
+  "iterations": [
+    "iter1:240s timeout missing hlmReHedgePx",
+    "iter2:3311 partial through J; E/F/G/H fail; N frame detached"
+  ]
+}

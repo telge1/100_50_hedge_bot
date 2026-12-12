@@ -1,5 +1,7 @@
 # HLM safe RESET + pre-START drawing authority — development checkpoint (2026-12-12)
 
+**Immutable functional candidate:** `5cde9a7bb9ccb5eebca5cfb199761de03d669b62`
+
 **Pre-change recovery tag:** `recovery-pre-hlm-safe-reset-prestart-drawing-authority-20261212T1705Z` → `e05da8a4113b8a2ebf25744f816424a4e0d64fa2`
 
 **Production:** untouched (MainPID 891250, REAL-armed, flat tg24).

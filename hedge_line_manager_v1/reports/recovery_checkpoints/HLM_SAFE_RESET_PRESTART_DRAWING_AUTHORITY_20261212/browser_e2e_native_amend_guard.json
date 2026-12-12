@@ -1,0 +1,30 @@
+{
+  "steps": [
+    {
+      "seed": {
+        "ok": true,
+        "live_setup_id": "hlm-canonical-chart-lines-e2e-live",
+        "tp_order_id": "cols-tp-oid-1",
+        "rehedge_order_id": "cols-rh-oid-1",
+        "preview_revision": 4,
+        "real_session_active": true,
+        "partial_tp_overlay_built": true,
+        "partial_tp_overlay_id": "hlm-exit:hlm-canonical-chart-lines-e2e:hedge_close_25_real",
+        "preview_action_lines": 3,
+        "composed_overlay_ids": [
+          "hlm-exit:hlm-canonical-chart-lines-e2e:hedge_close_25_real",
+          "hlm-exit:hlm-canonical-chart-lines-e2e:re_hedge_real"
+        ]
+      }
+    },
+    {
+      "overlay_kinds": {
+        "hedge_close_25_real": 1,
+        "re_hedge_real": 1
+      }
+    }
+  ],
+  "port": 3345,
+  "setupId": "hlm-canonical-chart-lines-e2e",
+  "tag": "HLM_CANONICAL_CHART_LINES_BROWSER_VERIFIED"
+}

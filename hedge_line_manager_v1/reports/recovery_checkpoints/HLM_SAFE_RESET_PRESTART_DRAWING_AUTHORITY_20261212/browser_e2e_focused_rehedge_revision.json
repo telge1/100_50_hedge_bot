@@ -1,0 +1,60 @@
+{
+  "candidate_sha": "5cde9a7bb9ccb5eebca5cfb199761de03d669b62",
+  "mode": "focused_rehedge_revision_harness_fix",
+  "reset_evidence_reused": "HLM_SAFE_RESET_PRESTART_DRAWING_AUTHORITY_20261212/browser_e2e_essential_report.json scenarios A+D+J",
+  "pass": false,
+  "before": {
+    "preview_price": "0.04760",
+    "preview_revision": 5,
+    "overlay_price": "0.04760",
+    "panel_price": "",
+    "chart_price": "0.04760"
+  },
+  "drag_http": {
+    "http_status": 200,
+    "ok": true,
+    "flags_revision": 5,
+    "response_line_price": "0.04771"
+  },
+  "after_drag": {
+    "preview_price": "0.04771",
+    "preview_revision": 6,
+    "overlay_price": "0.04771",
+    "panel_price": "0.04771",
+    "chart_price": "0.04771"
+  },
+  "after_drag_pass": true,
+  "stale_overlay": {
+    "stale_delivered": true,
+    "after": {
+      "preview_price": "0.04771",
+      "preview_revision": 6,
+      "overlay_price": "0.04771",
+      "panel_price": "0.04771",
+      "chart_price": "0.04771"
+    },
+    "pass": true
+  },
+  "stale_revision_reject": {
+    "http_status": 500,
+    "after": {
+      "preview_price": "0.04771",
+      "preview_revision": 6,
+      "overlay_price": "0.04771",
+      "panel_price": "0.04771",
+      "chart_price": "0.04771"
+    },
+    "pass": false
+  },
+  "rapid_drag": {
+    "http_status": 200,
+    "after": {
+      "preview_price": "0.04780",
+      "preview_revision": 7,
+      "overlay_price": "0.04780",
+      "panel_price": "0.04780",
+      "chart_price": "0.04780"
+    },
+    "pass": true
+  }
+}

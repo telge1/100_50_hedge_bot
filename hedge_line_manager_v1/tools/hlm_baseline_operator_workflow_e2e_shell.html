@@ -82,6 +82,10 @@
                 <span class="hlm-hedge-order-label">Hedge TP 25%</span>
                 <div id="hlmHedgeTpPx" class="hlm-hedge-order-price">—</div>
               </div>
+              <div class="hlm-hedge-order-card hlm-hedge-rehedge-card">
+                <span class="hlm-hedge-order-label">Re-Hedge 50%</span>
+                <div id="hlmReHedgePx" class="hlm-hedge-order-price">—</div>
+              </div>
             </section>
             <section class="hlm-section hlm-trade-result-section">
               <h3>Ergebnis</h3>
@@ -121,17 +125,55 @@
       const SYM = "DOGEUSDT";
       const TF = "5m";
 
+      function syncLivePreviewRevisionFromPreview(preview, validation) {
+        if (!preview) return;
+        const rev = Number(preview.revision || 0);
+        liveFlags.revision = rev;
+        window.__HLM_LIVE_PREVIEW_REVISION = rev;
+        window.__HLM_LIVE_LAST_PREVIEW = preview;
+        if (validation) window.__HLM_LIVE_LAST_VALIDATION = validation;
+        if (window.HlmHedgeManager && window.HlmHedgeManager.renderLivePreviewState) {
+          window.HlmHedgeManager.renderLivePreviewState({
+            preview: preview,
+            validation: validation || window.__HLM_LIVE_LAST_VALIDATION || {},
+          });
+        }
+      }
+
+      window.__e2eSyncLivePreviewRevision = syncLivePreviewRevisionFromPreview;
+      window.__e2eSyncLivePreviewFromApi = async function (symbol) {
+        const sym = String(symbol || SYM).toUpperCase();
+        const r = await fetch(
+          "/api/research/hlm/live/preview?symbol=" + encodeURIComponent(sym) + "&finalize=full"
+        );
+        const j = await r.json().catch(function () {
+          return {};
+        });
+        syncLivePreviewRevisionFromPreview(j.preview, j.validation);
+        return j;
+      };
+
       async function refreshPaneOverlays(symbol) {
         const sym = String(symbol || SYM).toUpperCase();
         const r = await fetch("/api/research/overlays?symbol=" + encodeURIComponent(sym) + "&timeframe=" + TF);
         const j = await r.json().catch(function () { return {}; });
-        const ovs = j.overlays || [];
+        let ovs = j.overlays || [];
+        const prev = window.__e2eLastPaneOverlays || [];
+        if (window.__hlmApplyOverlayDeliveryAuthority) {
+          ovs = window.__hlmApplyOverlayDeliveryAuthority(sym, ovs, prev);
+        }
+        window.__e2eLastPaneOverlays = (ovs || []).slice();
         const iframe = document.getElementById("pane");
         const w = iframe && iframe.contentWindow;
         if (!w || !w.chartApi) return ovs;
+        window.__e2ePaneRenderedPrices = {};
         w.chartApi.clearOverlays();
         ovs.forEach(function (ov) {
-          if (ov) w.chartApi.addOverlay(ov);
+          if (!ov) return;
+          const m = ov.metadata || {};
+          const did = m.drawing_id || m.sim_drawing_id;
+          if (did && ov.price != null) window.__e2ePaneRenderedPrices[String(did)] = Number(ov.price);
+          w.chartApi.addOverlay(ov);
         });
         return ovs;
       }
@@ -177,9 +219,29 @@
           return;
         }
         if (data.type === "drag") {
+          const meta3 = data.metadata || {};
           const role3 = window.HlmHedgeManager && window.HlmHedgeManager.resolveTradingDragRoleFromEvent(data);
-          if (role3) window.HlmHedgeManager.setLiveDragPending(data.symbol, role3, data.price);
-          const body = Object.assign({}, data, { live_preview_flags: liveFlags });
+          if (window.__HLM_LIVE_PREVIEW_REVISION != null) {
+            liveFlags.revision = Number(window.__HLM_LIVE_PREVIEW_REVISION);
+          }
+          window.__e2eLastDragHttp = { done: false, role: role3 || null, requested_price: data.price };
+          if (role3) {
+            window.HlmHedgeManager.setLiveDragPending(data.symbol, role3, data.price, {
+              overlayId: data.overlay_id,
+              drawingId: meta3.drawing_id || meta3.sim_drawing_id,
+              exitKind: meta3.hlm_exit_kind,
+              orderId: meta3.order_id || meta3.exchange_order_id,
+            });
+          }
+          const body = Object.assign({}, data, {
+            live_preview_flags: {
+              active: liveFlags.active,
+              revision:
+                window.__HLM_LIVE_PREVIEW_REVISION != null
+                  ? Number(window.__HLM_LIVE_PREVIEW_REVISION)
+                  : liveFlags.revision,
+            },
+          });
           const r = await fetch("/api/research/e2e/parent-handle-drawing-event", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -187,11 +249,36 @@
           });
           const j = await r.json().catch(function () { return {}; });
           if (r.ok && j.preview) {
-            window.HlmHedgeManager.renderLivePreviewState({ preview: j.preview, validation: j.validation || {} });
-            if (j.preview.revision) liveFlags.revision = j.preview.revision;
+            if (window.HlmHedgeManager.notePreparedDrawingOverlayOutcome) {
+              const lines = j.preview.action_lines || [];
+              const line = role3 ? lines.find(function (l) { return l && l.hedge_action === role3; }) : null;
+              window.HlmHedgeManager.notePreparedDrawingOverlayOutcome({
+                symbol: data.symbol,
+                ok: true,
+                confirmed_price: line && line.trigger_price_exchange != null ? line.trigger_price_exchange : data.price,
+                preview_revision: j.preview.revision,
+              });
+            }
+            syncLivePreviewRevisionFromPreview(j.preview, j.validation || {});
           } else if (window.HlmHedgeManager && window.HlmHedgeManager.rejectLiveDragPriceDisplay) {
+            if (window.HlmHedgeManager.notePreparedDrawingOverlayOutcome) {
+              window.HlmHedgeManager.notePreparedDrawingOverlayOutcome({
+                symbol: data.symbol,
+                ok: false,
+                revert_price: j.revert_price,
+              });
+            }
             window.HlmHedgeManager.rejectLiveDragPriceDisplay(j.message || "drag rejected", j.revert_price, data.symbol);
           }
+          window.__e2eLastDragHttp = {
+            done: true,
+            http_status: r.status,
+            ok: !!(r.ok && j.preview),
+            body: j,
+            role: role3 || null,
+            requested_price: data.price,
+            live_preview_flags_revision: body.live_preview_flags.revision,
+          };
           await refreshPaneOverlays(data.symbol);
           return;
         }
@@ -297,7 +384,8 @@
         document.getElementById("hlmPanelTpl").content.cloneNode(true)
       );
     </script>
-    <script src="/static/js/research/hlm_hedge_manager_v1.js?v=hlm-hedge-open-rehedge-price-isolation-20261207"></script>
+    <script src="/static/js/research/hlm_hedge_manager_v1.js?v=hlm-safe-reset-prestart-drawing-authority-20261212"></script>
+    <script src="/static/js/research/hlm_operator_overlay_authority_bridge_v1.js?v=hlm-safe-reset-prestart-drawing-authority-20261212"></script>
     <script>
       document.getElementById("pane").addEventListener("load", function () {
         wirePaneBridge();

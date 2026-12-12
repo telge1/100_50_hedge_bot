@@ -4,10 +4,11 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { chromium } from "playwright";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const playwrightPkg = path.join(__dirname, "e2e-node/node_modules/playwright/index.mjs");
+const { chromium } = await import(pathToFileURL(playwrightPkg).href);
 const repoRoot = path.resolve(__dirname, "../..");
 const harness = path.join(repoRoot, "dashboard/research_charts/scripts/hlm_cols_v1_simple_browser_harness_v1.py");
 const port = Number(process.env.HLM_CANONICAL_CHART_LINES_E2E_PORT || 3227);

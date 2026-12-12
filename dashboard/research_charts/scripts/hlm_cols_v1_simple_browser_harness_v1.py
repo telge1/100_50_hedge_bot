@@ -219,6 +219,31 @@ def main() -> None:
         import research_charts.hlm_safe_reset_setup_v1 as _safe_reset_mod
 
         def _e2e_flat_gate(**_kwargs: Any) -> dict[str, Any]:
+            mode = os.environ.get("HLM_E2E_SAFE_RESET_GATE_MODE", "flat").strip().lower()
+            if mode == "open_orders":
+                return {
+                    "ok": False,
+                    "blockers": ["exchange:open_orders_present"],
+                    "open_orders_count": 1,
+                    "real_session_active": False,
+                }
+            if mode in ("uncertain", "unavailable"):
+                return {
+                    "ok": False,
+                    "blockers": ["exchange:evidence_unavailable"],
+                    "open_orders_count": 0,
+                    "real_session_active": False,
+                }
+            if mode == "real_session":
+                return {
+                    "ok": True,
+                    "blockers": [],
+                    "long_size": "0",
+                    "short_size": "0",
+                    "open_orders_count": 0,
+                    "real_session_active": True,
+                    "actual_exchange_writes": 0,
+                }
             return {
                 "ok": True,
                 "blockers": [],
@@ -339,11 +364,28 @@ def main() -> None:
         ws = get_workspace()
         return live_prepare(ws, body)
 
+    from research_charts.hlm_live_service_v1 import live_start, live_validate
+
+    @app.post("/api/research/hlm/live/preview/validate")
+    async def preview_validate(body: dict = Body(default_factory=dict)):
+        ws = get_workspace()
+        return live_validate(body, session=ws)
+
+    @app.post("/api/research/hlm/live/start")
+    async def live_start_route(body: dict = Body(default_factory=dict)):
+        out = live_start(body)
+        exchange_ok = bool(out.get("ok")) and (
+            bool(out.get("real_session_active")) or bool(out.get("pending_entry_session_active"))
+        )
+        return {"success": exchange_ok, "http_ok": True, "exchange_success": exchange_ok, **out}
+
     preview_drag_http_log: list[dict[str, Any]] = []
 
     @app.post("/api/research/hlm/live/preview/drag")
     async def preview_drag(body: dict = Body(default_factory=dict)):
         from fastapi.responses import JSONResponse
+
+        from research_charts.hlm_hedge_schema_v1 import HlmHedgeValidationError
 
         ws = get_workspace()
         preview_drag_http_log.append(
@@ -354,7 +396,15 @@ def main() -> None:
                 "trigger_price": body.get("trigger_price"),
             }
         )
-        out = live_drag(ws, body)
+        try:
+            out = live_drag(ws, body)
+        except HlmHedgeValidationError as exc:
+            preview_drag_http_log[-1]["ok"] = False
+            preview_drag_http_log[-1]["message"] = str(exc)
+            return JSONResponse(
+                {"ok": False, "chart_rollback": True, "message": str(exc)},
+                status_code=400,
+            )
         preview_drag_http_log[-1]["ok"] = bool(out.get("ok"))
         preview_drag_http_log[-1]["hedge_action"] = str(
             (out.get("chart_line_unified") or {}).get("hedge_action")
@@ -390,8 +440,15 @@ def main() -> None:
 
     @app.post("/api/research/hlm/live/preview/safe-reset-setup")
     async def preview_safe_reset(body: dict = Body(default_factory=dict)):
+        from fastapi.responses import JSONResponse
+
+        from research_charts.hlm_hedge_schema_v1 import HlmHedgeValidationError
+
         ws = get_workspace()
-        return live_safe_reset_setup(ws, body)
+        try:
+            return live_safe_reset_setup(ws, body)
+        except HlmHedgeValidationError as exc:
+            return JSONResponse({"ok": False, "error": str(exc), "blocked": True}, status_code=400)
 
     @app.post("/api/research/hlm/live/real/chart/assign")
     async def live_real_chart_assign_route(body: dict = Body(default_factory=dict)):

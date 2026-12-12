@@ -1,0 +1,332 @@
+"""SAFE RESET SETUP — flat-gated prepared-state cleanup (no exchange writes)."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+from datetime import datetime, timezone
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from .hlm_hedge_schema_v1 import HlmHedgeValidationError, is_hedge_hline_metadata
+from .hlm_live_gate_v1 import assert_live_execution_locked
+from .hlm_live_store_v1 import delete_preview, load_preview, resolve_live_preview_dir
+from .hlm_setup_registry_v1 import setup_id_for_symbol
+
+
+def _utc_stamp() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H%M%SZ")
+
+
+def _archive_dir() -> Path:
+    base = Path(__file__).resolve().parent / "user_data" / "hlm_safe_reset_archive_v1"
+    base.mkdir(parents=True, exist_ok=True)
+    return base
+
+
+def _live_exchange_gate_reads_allowed() -> bool:
+    """Pytest isolation must not read production exchange for flat gate (fail closed)."""
+    if os.environ.get("HLM_TEST_ISOLATION_ACTIVE", "").strip() != "1":
+        return True
+    return os.environ.get("HLM_TEST_ALLOW_REAL_BYBIT_NETWORK", "").strip() == "1"
+
+
+def assess_safe_reset_flat_gate(*, symbol: str) -> dict[str, Any]:
+    """Fresh exchange + session gate; fails closed on missing or stale private read."""
+    from .hlm_bybit_readonly_v1 import HlmPrivateReadBlocked, fetch_open_orders, fetch_positions, private_read_status
+    from .hlm_live_pending_entry_v1 import pending_entry_session_active
+    from .hlm_live_real_session_v1 import real_session_active
+    from .hlm_live_real_store_v1 import load_real_session
+
+    sym = symbol.upper()
+    sid = f"{setup_id_for_symbol(sym) or f'hlm-{sym.lower()}'}-live"
+    blockers: list[str] = []
+
+    exchange_reads_allowed = _live_exchange_gate_reads_allowed()
+
+    try:
+        private_read_status()
+    except HlmPrivateReadBlocked as exc:
+        blockers.append(f"private_read:{exc}")
+
+    long_s = short_s = None
+    order_count: int | None = None
+    positions_ok = False
+    orders_ok = False
+    if not exchange_reads_allowed:
+        blockers.append("test:isolated_exchange_gate_forbidden")
+    try:
+        if not exchange_reads_allowed:
+            raise HlmPrivateReadBlocked("isolated test env")
+        pos = fetch_positions(sym)
+        if isinstance(pos, dict) and pos.get("ok"):
+            positions_ok = True
+            long_s, short_s = "0", "0"
+            for row in pos.get("long") or []:
+                long_s = str(row.get("size") or row.get("qty") or "0")
+            for row in pos.get("short") or []:
+                short_s = str(row.get("size") or row.get("qty") or "0")
+        else:
+            blockers.append("exchange:positions_unavailable")
+    except HlmPrivateReadBlocked:
+        blockers.append("exchange:positions_blocked")
+    except Exception:
+        blockers.append("exchange:positions_error")
+
+    try:
+        if not exchange_reads_allowed:
+            raise HlmPrivateReadBlocked("isolated test env")
+        orders = fetch_open_orders(sym)
+        if isinstance(orders, dict) and orders.get("ok"):
+            orders_ok = True
+            order_count = len(orders.get("orders") or [])
+        else:
+            blockers.append("exchange:open_orders_unavailable")
+    except HlmPrivateReadBlocked:
+        blockers.append("exchange:open_orders_blocked")
+    except Exception:
+        blockers.append("exchange:open_orders_error")
+
+    if positions_ok:
+        try:
+            if Decimal(str(long_s or "0")) != 0:
+                blockers.append("exchange:long_not_flat")
+            if Decimal(str(short_s or "0")) != 0:
+                blockers.append("exchange:short_not_flat")
+        except Exception:
+            blockers.append("exchange:position_parse_error")
+
+    if orders_ok and int(order_count or 0) != 0:
+        blockers.append("exchange:open_orders_present")
+
+    doc = load_real_session(sym, sid)
+    real_active = bool(doc and doc.get("real_session_active"))
+    pending = pending_entry_session_active(doc) if doc else False
+    if real_active:
+        blockers.append("session:real_session_active")
+    if pending:
+        blockers.append("session:pending_entry_active")
+    if doc and str(doc.get("flat_reconcile_status") or "").upper() == "UNKNOWN":
+        blockers.append("session:unknown_flat_reconcile")
+
+    worker_path = Path(__file__).resolve().parent / "user_data" / "hlm_worker" / "status.json"
+    worker: dict[str, Any] = {}
+    if worker_path.is_file():
+        try:
+            worker = json.loads(worker_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            blockers.append("worker:status_unreadable")
+    else:
+        blockers.append("worker:status_missing")
+    ws = worker.get("ws") or {}
+    if not worker.get("worker_online"):
+        blockers.append("worker:offline")
+    if not ws.get("connected") or not ws.get("authenticated"):
+        blockers.append("worker:ws_not_ready")
+    if worker.get("last_execution_fault"):
+        blockers.append("worker:execution_fault")
+
+    preview = load_preview(sym, sid, root=resolve_live_preview_dir())
+    if preview:
+        for row in preview.get("action_lines") or []:
+            st = str(row.get("exchange_status") or "").upper()
+            if st in ("REPLACING", "ACTIVE", "PENDING", "SUBMITTING"):
+                blockers.append("preview:in_flight_action_line")
+                break
+
+    ok = not blockers
+    return {
+        "ok": ok,
+        "symbol": sym,
+        "live_setup_id": sid,
+        "long_size": long_s,
+        "short_size": short_s,
+        "open_orders_count": order_count,
+        "real_session_active": real_active,
+        "pending_entry_session_active": pending,
+        "blockers": blockers,
+        "actual_exchange_writes": 0,
+    }
+
+
+def _extract_preserved_preferences(preview: dict[str, Any] | None, body: dict[str, Any]) -> dict[str, str]:
+    strat = dict((preview or {}).get("strategy") or {})
+    out: dict[str, str] = {}
+    for key, src in (
+        ("planned_long_qty", body.get("planned_long_qty") or strat.get("planned_long_qty")),
+        ("entry_type", body.get("entry_type") or strat.get("entry_type") or "Market"),
+        ("close_rest_offset_pct", body.get("close_rest_offset_pct") or strat.get("close_rest_offset_pct")),
+    ):
+        if src not in (None, ""):
+            out[key] = str(src).strip()
+    return out
+
+
+def _backup_symbol_state(*, symbol: str, stamp: str) -> Path:
+    sym = symbol.upper()
+    dest = _archive_dir() / f"{sym}_{stamp}"
+    dest.mkdir(parents=True, exist_ok=True)
+    ud = Path(__file__).resolve().parent / "user_data"
+    sim_root = Path(os.environ.get("HLM_SIM_USER_DATA_DIR", str(ud / "hlm_sim_prod_v1")))
+    paths = [
+        ud / "drawings.json",
+        resolve_live_preview_dir(),
+        sim_root / "sim_lab",
+    ]
+    for src in paths:
+        if not src.exists():
+            continue
+        name = src.name
+        if src.is_dir():
+            shutil.copytree(src, dest / name, dirs_exist_ok=True)
+        else:
+            shutil.copy2(src, dest / name)
+    setup = setup_id_for_symbol(sym) or f"hlm-{sym.lower()}"
+    live_sid = f"{setup}-live"
+    prev_file = resolve_live_preview_dir() / f"{sym}_{live_sid.replace('/', '_')}_preview.json"
+    if prev_file.is_file():
+        shutil.copy2(prev_file, dest / prev_file.name)
+    manifest = {"symbol": sym, "archived_at": stamp, "paths": [str(dest)]}
+    (dest / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return dest
+
+
+def _archive_drawing_records(session: Any, *, symbol: str, drawing_ids: list[str], stamp: str) -> Path:
+    sym = symbol.upper()
+    rows: list[dict[str, Any]] = []
+    for did in drawing_ids:
+        try:
+            d = session.drawings.get_drawing(did)
+        except KeyError:
+            continue
+        if d is None:
+            continue
+        rows.append(
+            {
+                "drawing_id": d.drawing_id,
+                "symbol": d.symbol,
+                "price": d.price,
+                "metadata": dict(d.metadata or {}),
+                "style": {
+                    "color": getattr(d.style, "color", None),
+                    "width": float(getattr(d.style, "width", 0) or 0),
+                    "line_style": getattr(d.style, "line_style", None),
+                },
+            }
+        )
+    out = _archive_dir() / f"{sym}_{stamp}_hedge_hlines.json"
+    out.write_text(json.dumps({"archived_at": stamp, "symbol": sym, "drawings": rows}, indent=2), encoding="utf-8")
+    return out
+
+
+def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
+    """
+    Reset prepared HLM state for one symbol: archive+remove SIM hedge hlines, discard preview,
+    idle SIM lab, preserve operator qty/entry/offset (not trigger prices).
+    """
+    assert_live_execution_locked()
+    raw_confirm = body.get("confirm") if body.get("confirm") is not None else body.get("confirmed")
+    if isinstance(raw_confirm, bool):
+        confirmed = raw_confirm
+    else:
+        confirmed = str(raw_confirm or "").lower() in ("1", "true", "yes")
+    if not confirmed:
+        raise HlmHedgeValidationError("safe reset requires confirm=true")
+
+    sym = str(body.get("symbol") or "").upper()
+    if not sym:
+        raise HlmHedgeValidationError("symbol required")
+
+    gate = assess_safe_reset_flat_gate(symbol=sym)
+    if not gate.get("ok"):
+        raise HlmHedgeValidationError("safe reset blocked: " + ",".join(gate.get("blockers") or ["unknown"]))
+
+    from .hlm_live_gate_v1 import require_live_preview_enabled
+
+    require_live_preview_enabled()
+
+    from .hlm_live_service_v1 import resolve_live_setup_id
+
+    setup = setup_id_for_symbol(sym) or f"hlm-{sym.lower()}"
+    sid = resolve_live_setup_id(body, sym)
+    preview = load_preview(sym, sid, root=resolve_live_preview_dir())
+    preserved = _extract_preserved_preferences(preview, body)
+    stamp = _utc_stamp()
+
+    backup_dir = _backup_symbol_state(symbol=sym, stamp=stamp)
+
+    from .hlm_hedge_service_v1 import (
+        purge_safe_reset_setup_hlines_for_reset,
+        should_purge_safe_reset_setup_hline,
+    )
+
+    discarded_preview_id = str((preview or {}).get("preview_id") or "").strip() or None
+
+    # Collect setup-owned HLM hedge hlines (SIM + LIVE preview, incl. initial_long_tp).
+    to_purge: list[str] = []
+    for drawing in list(session.drawings.get_drawings(sym, include_hidden=True)):
+        if drawing.drawing_type != "hline":
+            continue
+        meta = dict(drawing.metadata or {})
+        if not is_hedge_hline_metadata(meta):
+            continue
+        if should_purge_safe_reset_setup_hline(
+            meta, hedge_setup_id=setup, symbol=sym, live_setup_id=sid
+        ):
+            to_purge.append(drawing.drawing_id)
+
+    archive_path = _archive_drawing_records(session, symbol=sym, drawing_ids=to_purge, stamp=stamp)
+    purged = purge_safe_reset_setup_hlines_for_reset(
+        session, symbol=sym, hedge_setup_id=setup, live_setup_id=sid
+    )
+
+    preview_deleted = delete_preview(sym, sid, root=resolve_live_preview_dir())
+
+    from .hlm_manual_sim_lab_v1 import ensure_bundle, reset_bundle
+
+    reset_bundle(symbol=sym, hedge_setup_id=setup, mark_idle=False)
+    # Drop stale lab JSON for other setup ids on symbol (same as sim_reset orphan cleanup) without purge_sim_lab extreme?
+    from .hlm_manual_sim_lab_v1 import purge_sim_lab_artifacts_for_symbol
+
+    removed_lab = purge_sim_lab_artifacts_for_symbol(sym)
+    reset_bundle(symbol=sym, hedge_setup_id=setup, mark_idle=True)
+    ensure_bundle(symbol=sym, hedge_setup_id=setup)
+
+    from .hlm_exit_phase_v1 import clear_initial_long_tp_exit_state
+
+    clear_initial_long_tp_exit_state(hedge_setup_id=setup, symbol=sym)
+
+    prefs_path = _archive_dir() / f"{sym}_{stamp}_preserved_preferences.json"
+    prefs_path.write_text(json.dumps(preserved, indent=2), encoding="utf-8")
+
+    from .hlm_hedge_service_v1 import hlm_status
+    from .hlm_manual_sim_service_v1 import sim_status_payload
+
+    snap = session.snapshot()
+    snap["hlm"] = hlm_status(session, symbol=sym)
+    try:
+        snap["sim_lab"] = sim_status_payload(sym)
+    except Exception:
+        pass
+
+    return {
+        "ok": True,
+        "symbol": sym,
+        "hedge_setup_id": setup,
+        "live_setup_id": sid,
+        "backup_dir": str(backup_dir),
+        "hedge_hline_archive": str(archive_path),
+        "preview_discarded": preview_deleted,
+        "discarded_preview_id": discarded_preview_id,
+        "removed_sim_hedge_lines": purged.get("removed_count"),
+        "removed_drawing_ids": purged.get("removed_drawing_ids"),
+        "removed_sim_lab_artifacts": removed_lab,
+        "preserved_preferences": preserved,
+        "flat_gate": gate,
+        "chart_reload_recommended": True,
+        "exchange_writes": 0,
+        "actual_exchange_writes": 0,
+        "snapshot": snap,
+    }

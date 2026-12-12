@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "symbol": "DOGEUSDT",
+  "live_setup_id": "hlm-dogeusdt-baee881d-live",
+  "long_size": "0",
+  "short_size": "0",
+  "open_orders_count": 0,
+  "real_session_active": false,
+  "pending_entry_session_active": false,
+  "blockers": [],
+  "actual_exchange_writes": 0
+}
