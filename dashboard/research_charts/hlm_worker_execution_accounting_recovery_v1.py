@@ -130,6 +130,42 @@ def reconcile_recovery_exec_state(worker_state: Any, exec_id: str) -> None:
             pass
 
 
+def resolve_order_manager_for_accounting_recovery(executor: Any | None) -> Any | None:
+    """Load OM for GET /v5/execution/list — private read only; not gated by REAL write arming."""
+    from .hlm_canonical_order_manager_v1 import load_canonical_order_manager
+
+    try:
+        from .hlm_bybit_readonly_v1 import assert_private_read_allowed
+
+        assert_private_read_allowed()
+        return load_canonical_order_manager(require_credentials=True)
+    except Exception:
+        pass
+    if executor is None:
+        return None
+    injected = getattr(executor, "_om", None)
+    if injected is not None and hasattr(injected, "fetch_execution_list_result"):
+        try:
+            from .hlm_execution_trace_v1 import maybe_wrap_order_manager_for_trace
+
+            return maybe_wrap_order_manager_for_trace(injected)
+        except Exception:
+            return injected
+    if hasattr(executor, "_om_or_load"):
+        try:
+            from .hlm_live_p6_real_gate_v1 import real_execution_armed
+
+            if real_execution_armed():
+                return executor._om_or_load()
+        except Exception:
+            pass
+        try:
+            return executor._om_or_load()
+        except Exception:
+            return None
+    return None
+
+
 def _fetch_execution_pages(om: Any, *, symbol: str, order_id: str) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     cursor: str | None = None
@@ -266,12 +302,7 @@ def recover_owned_order_executions(
             return _obs("cooldown", {"ok": True, "skipped": "recovery_cooldown"})
         _INFLIGHT.add(key)
     try:
-        om = None
-        if executor is not None and hasattr(executor, "_om_or_load"):
-            try:
-                om = executor._om_or_load()
-            except Exception:
-                om = None
+        om = resolve_order_manager_for_accounting_recovery(executor)
         if om is None:
             return _obs("recovery_failed", {"ok": False, "reason": "execution_list_unavailable"})
         try:

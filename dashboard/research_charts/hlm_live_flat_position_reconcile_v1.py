@@ -664,13 +664,16 @@ def _maybe_release_symbol_guard(session: dict[str, Any], *, symbol: str, live_se
 
 def _readonly_history_order_manager(executor: Any | None) -> Any:
     """GET /v5/order/history only — does not pass REAL write gate."""
+    from .hlm_worker_execution_accounting_recovery_v1 import resolve_order_manager_for_accounting_recovery
+
+    om = resolve_order_manager_for_accounting_recovery(executor)
+    if om is not None:
+        return om
     from .hlm_canonical_order_manager_v1 import load_canonical_order_manager
 
     try:
         return load_canonical_order_manager(require_credentials=True)
     except Exception:
-        if executor is not None and hasattr(executor, "_om_or_load"):
-            return executor._om_or_load()
         return executor
 
 
