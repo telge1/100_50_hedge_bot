@@ -129,7 +129,8 @@ def test_disarmed_panel_ensure_private_ws_ready_three_topics_no_exchange_writes(
     out = ensure_private_ws(symbol="DOGEUSDT", wait_timeout_sec=5.0, reason="panel_open")
     snap = readiness_from_status()
 
-    assert out.get("overall") == "READY" or snap.get("overall") == "READY"
+    assert out.get("ready") is True or snap.get("overall") == "READY"
+    assert out.get("overall") == "READY"
     assert snap["authenticated"] is True
     assert snap["position_subscribed"] is True
     assert snap["order_subscribed"] is True

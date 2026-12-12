@@ -42,6 +42,8 @@ def default_readiness_patch() -> dict[str, Any]:
             "overall": "NOT_READY",
             "last_ping_at": None,
             "last_pong_at": None,
+            "heartbeat_evidence_epoch": 0,
+            "heartbeat_connection_instance_id": None,
             "last_disconnect_reason": None,
             "last_sync_at": None,
             "last_sync_symbols": [],
@@ -201,6 +203,10 @@ def invalidate_readiness_for_epoch(*, connection_epoch: int, reason: str) -> dic
             "execution_fast_subscribed": False,
             "execution_full_subscribed": False,
             "heartbeat_ok": False,
+            "heartbeat_evidence_epoch": 0,
+            "heartbeat_connection_instance_id": None,
+            "last_ping_at": None,
+            "last_pong_at": None,
             "exchange_synced": False,
             "sync_conflict": False,
             "last_disconnect_reason": (reason or "")[:240] or None,
@@ -208,6 +214,67 @@ def invalidate_readiness_for_epoch(*, connection_epoch: int, reason: str) -> dic
         },
         recompute=True,
     )
+
+
+def reset_heartbeat_evidence_for_epoch(
+    *,
+    connection_epoch: int,
+    connection_instance_id: str | None = None,
+) -> dict[str, Any]:
+    return patch_readiness(
+        {
+            "connection_epoch": connection_epoch,
+            "heartbeat_ok": False,
+            "heartbeat_evidence_epoch": 0,
+            "heartbeat_connection_instance_id": connection_instance_id,
+            "last_ping_at": None,
+            "last_pong_at": None,
+        }
+    )
+
+
+def record_epoch_heartbeat_ping_sent(
+    *,
+    connection_epoch: int,
+    connection_instance_id: str | None,
+    ping_at: str,
+) -> dict[str, Any]:
+    return patch_readiness(
+        {
+            "connection_epoch": connection_epoch,
+            "heartbeat_connection_instance_id": connection_instance_id,
+            "last_ping_at": ping_at,
+            "heartbeat_ok": False,
+        }
+    )
+
+
+def record_epoch_heartbeat_pong(
+    *,
+    connection_epoch: int,
+    connection_instance_id: str | None,
+    conn_id: str | None = None,
+) -> dict[str, Any]:
+    pong_at = utc_now()
+    merged = patch_readiness(
+        {
+            "connection_epoch": connection_epoch,
+            "heartbeat_connection_instance_id": connection_instance_id,
+            "heartbeat_evidence_epoch": connection_epoch,
+            "last_pong_at": pong_at,
+            "heartbeat_ok": True,
+            "bybit_conn_id": (conn_id or "")[:120] or None,
+        }
+    )
+    save_worker_status(
+        {
+            "ws": {
+                "last_pong_at": pong_at,
+                "connection_epoch": connection_epoch,
+            }
+        }
+    )
+    return merged
 
 
 def mark_exchange_sync_complete(
@@ -291,29 +358,14 @@ def note_inbound_trading_message_overflow(
 
 def heartbeat_is_valid(r: dict[str, Any] | None = None) -> bool:
     snap = r if r is not None else readiness_from_status()
-    if not snap.get("last_pong_at"):
-        return False
-    if not snap.get("last_ping_at"):
+    if not _coerce_bool(snap.get("heartbeat_ok")):
         return False
     try:
-        from datetime import datetime, timezone
-
-        fmt = "%Y-%m-%dT%H:%M:%SZ"
-
-        def _parse(ts: str) -> float:
-            return datetime.strptime(ts, fmt).replace(tzinfo=timezone.utc).timestamp()
-
-        pong_t = _parse(str(snap["last_pong_at"]))
-        ping_t = _parse(str(snap["last_ping_at"]))
-        if pong_t < ping_t - 1.0:
-            return False
-        import time
-
-        if time.time() - pong_t > _HEARTBEAT_PONG_TIMEOUT_SEC:
-            return False
-    except Exception:
-        return _coerce_bool(snap.get("heartbeat_ok"))
-    return True
+        conn_epoch = int(snap.get("connection_epoch") or 0)
+        evidence_epoch = int(snap.get("heartbeat_evidence_epoch") or 0)
+    except (TypeError, ValueError):
+        return False
+    return conn_epoch > 0 and conn_epoch == evidence_epoch
 
 
 def assert_ready_for_primary_entry() -> dict[str, Any]:

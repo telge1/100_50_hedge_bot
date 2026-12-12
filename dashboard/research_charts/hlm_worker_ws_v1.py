@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import time
+from dataclasses import dataclass
 from typing import Any, Callable
 
 from . import hlm_dev_runtime_v1 as hlm_dev
@@ -28,6 +29,14 @@ logger = logging.getLogger(__name__)
 
 WS_MAINNET = "wss://stream.bybit.com/v5/private"
 WS_TESTNET = "wss://stream-testnet.bybit.com/v5/private"
+
+BYBIT_DOCUMENTED_PONG_EXAMPLE = {
+    "retCode": 0,
+    "retMsg": "OK",
+    "op": "pong",
+    "data": ["1711002002529"],
+    "connId": "cnt5leec0hvan15eukcg-2v",
+}
 
 def hlm_ws_topics() -> tuple[str, ...]:
     """Target three-topic architecture; fast execution opt-in for legacy verification."""
@@ -49,6 +58,11 @@ def _recv_timeout_sec() -> float:
 
 def _pong_deadline_sec() -> float:
     return float(os.environ.get("HLM_PRIVATE_WS_PONG_TIMEOUT_SEC", "35"))
+
+
+def _pong_response_deadline_sec() -> float:
+    """Monotonic deadline for an outstanding application ping on the current connection."""
+    return float(os.environ.get("HLM_PRIVATE_WS_PING_RESPONSE_SEC", str(_pong_deadline_sec())))
 
 
 def _control_timeout_sec() -> float:
@@ -104,13 +118,75 @@ def _is_subscribe_success(msg: dict[str, Any]) -> bool:
     return msg.get("op") == "subscribe" and msg.get("success") is True
 
 
+def _pong_ret_code_ok(msg: dict[str, Any]) -> bool:
+    if "retCode" not in msg:
+        return True
+    try:
+        return int(msg.get("retCode")) == 0
+    except (TypeError, ValueError):
+        return False
+
+
 def _is_pong_message(msg: dict[str, Any]) -> bool:
+    """Application-level JSON pong (not the WebSocket protocol pong frame)."""
     op = str(msg.get("op") or "")
     if op == "pong":
-        return True
-    if op == "ping" and str(msg.get("ret_msg") or "").lower() == "pong":
-        return True
+        return _pong_ret_code_ok(msg)
+    if op == "ping":
+        ret_msg = str(msg.get("ret_msg") or "").lower()
+        if ret_msg == "pong" and _pong_ret_code_ok(msg):
+            return True
+        if msg.get("success") is True and ret_msg == "pong":
+            return True
     return False
+
+
+def _pong_conn_id(msg: dict[str, Any]) -> str | None:
+    for key in ("connId", "conn_id"):
+        val = msg.get(key)
+        if val not in (None, ""):
+            return str(val)
+    return None
+
+
+@dataclass
+class _EpochHeartbeatState:
+    epoch: int
+    outstanding_ping_mono: float | None = None
+    pong_deadline_mono: float | None = None
+    last_rtt_ms: float | None = None
+    conn_id: str | None = None
+    heartbeat_ok: bool = False
+
+    def reset_for_epoch(self, epoch: int) -> None:
+        self.epoch = epoch
+        self.outstanding_ping_mono = None
+        self.pong_deadline_mono = None
+        self.last_rtt_ms = None
+        self.conn_id = None
+        self.heartbeat_ok = False
+
+    def register_ping_sent(self, *, ping_mono: float) -> None:
+        self.outstanding_ping_mono = ping_mono
+        self.pong_deadline_mono = ping_mono + _pong_response_deadline_sec()
+        self.heartbeat_ok = False
+
+    def register_pong(self, *, receive_mono: float, conn_id: str | None) -> float | None:
+        if self.outstanding_ping_mono is None:
+            return None
+        rtt_ms = round((receive_mono - self.outstanding_ping_mono) * 1000.0, 2)
+        self.last_rtt_ms = rtt_ms
+        self.outstanding_ping_mono = None
+        self.pong_deadline_mono = None
+        self.heartbeat_ok = True
+        if conn_id:
+            self.conn_id = conn_id
+        return rtt_ms
+
+    def outstanding_pong_expired(self, *, now_mono: float) -> bool:
+        if self.outstanding_ping_mono is None or self.pong_deadline_mono is None:
+            return False
+        return now_mono >= self.pong_deadline_mono
 
 
 def _subscription_flags_for_topics(topics: tuple[str, ...] | list[str]) -> dict[str, bool]:
@@ -135,10 +211,61 @@ class HlmWorkerWsClient:
         self.connection_epoch = 0
         self._last_disconnect_reason: str | None = None
         self._heartbeat_task: asyncio.Task[None] | None = None
+        self._hb = _EpochHeartbeatState(epoch=0)
         from .hlm_execution_trace_obs_v1 import new_connection_instance_id, set_ws_runtime
 
         self.connection_instance_id = new_connection_instance_id()
         set_ws_runtime(connection_instance_id=self.connection_instance_id, connection_epoch=0)
+
+    async def _cancel_heartbeat_task(self) -> None:
+        task = self._heartbeat_task
+        if task is None:
+            return
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+        self._heartbeat_task = None
+
+    def _begin_epoch_heartbeat(self, epoch: int) -> None:
+        self._hb.reset_for_epoch(epoch)
+        from .hlm_private_ws_readiness_v1 import reset_heartbeat_evidence_for_epoch
+
+        reset_heartbeat_evidence_for_epoch(connection_epoch=epoch, connection_instance_id=self.connection_instance_id)
+
+    def _record_pong(
+        self,
+        data: dict[str, Any],
+        *,
+        epoch: int,
+        receive_mono: float,
+    ) -> None:
+        if epoch != self.connection_epoch or epoch != self._hb.epoch:
+            return
+        rtt_ms = self._hb.register_pong(receive_mono=receive_mono, conn_id=_pong_conn_id(data))
+        if rtt_ms is None:
+            return
+        try:
+            from .hlm_execution_trace_obs_v1 import emit_debug_event
+
+            emit_debug_event(
+                "ws_heartbeat",
+                payload={
+                    "kind": "pong_valid",
+                    "rtt_ms": rtt_ms,
+                    "connection_epoch": epoch,
+                    "connection_instance_id": self.connection_instance_id,
+                    "conn_id": self._hb.conn_id,
+                },
+            )
+        except Exception:
+            pass
+        from .hlm_private_ws_readiness_v1 import record_epoch_heartbeat_pong
+
+        record_epoch_heartbeat_pong(
+            connection_epoch=epoch,
+            connection_instance_id=self.connection_instance_id,
+            conn_id=self._hb.conn_id,
+        )
 
     def _bump_epoch(self) -> int:
         self.connection_epoch += 1
@@ -174,27 +301,7 @@ class HlmWorkerWsClient:
             raw = await asyncio.wait_for(ws.recv(), timeout=_recv_timeout_sec())
         data = json.loads(raw)
         if _is_pong_message(data):
-            rtt_ms = None
-            try:
-                from .hlm_execution_trace_obs_v1 import emit_debug_event, ws_runtime_snapshot
-
-                ping_mono = ws_runtime_snapshot().get("last_ping_mono")
-                if isinstance(ping_mono, (int, float)):
-                    rtt_ms = round((time.monotonic() - float(ping_mono)) * 1000.0, 2)
-                emit_debug_event(
-                    "ws_heartbeat",
-                    payload={"kind": "pong_valid", "rtt_ms": rtt_ms, "connection_epoch": epoch},
-                )
-            except Exception:
-                pass
-            patch_readiness(
-                {
-                    "connection_epoch": epoch,
-                    "last_pong_at": utc_now(),
-                    "heartbeat_ok": True,
-                }
-            )
-            save_worker_status({"ws": {"last_pong_at": utc_now()}})
+            self._record_pong(data, epoch=epoch, receive_mono=time.monotonic())
             return None
         if "topic" in data:
             self._handle_topic_message(data)
@@ -252,35 +359,26 @@ class HlmWorkerWsClient:
                     )
                 except Exception:
                     pass
-                patch_readiness({"connection_epoch": epoch, "last_ping_at": ping_at, "heartbeat_ok": False})
-                save_worker_status({"ws": {"last_ping_at": ping_at}})
+                from .hlm_private_ws_readiness_v1 import record_epoch_heartbeat_ping_sent
+
+                record_epoch_heartbeat_ping_sent(
+                    connection_epoch=epoch,
+                    connection_instance_id=self.connection_instance_id,
+                    ping_at=ping_at,
+                )
+                self._hb.register_ping_sent(ping_mono=ping_mono)
                 await ws.send(json.dumps(ping_message()))
-                snap = patch_readiness({"connection_epoch": epoch})
-                last_pong = snap.get("last_pong_at")
-                last_ping = snap.get("last_ping_at")
-                if last_ping and not last_pong:
-                    continue
-                if last_ping and last_pong:
+                if self._hb.outstanding_pong_expired(now_mono=time.monotonic()):
                     try:
-                        from datetime import datetime, timezone
+                        from .hlm_execution_trace_obs_v1 import emit_ws_connection_event
 
-                        fmt = "%Y-%m-%dT%H:%M:%SZ"
-                        pong_t = datetime.strptime(str(last_pong), fmt).replace(tzinfo=timezone.utc).timestamp()
-                        if time.time() - pong_t > _pong_deadline_sec():
-                            try:
-                                from .hlm_execution_trace_obs_v1 import emit_ws_connection_event
-
-                                emit_ws_connection_event(
-                                    "ws_heartbeat_timeout",
-                                    payload={"kind": "pong_deadline", "connection_epoch": epoch},
-                                )
-                            except Exception:
-                                pass
-                            raise RuntimeError("heartbeat pong timeout")
-                    except RuntimeError:
-                        raise
+                        emit_ws_connection_event(
+                            "ws_heartbeat_timeout",
+                            payload={"kind": "pong_response_deadline", "connection_epoch": epoch},
+                        )
                     except Exception:
                         pass
+                    raise RuntimeError("heartbeat pong response deadline expired")
         except asyncio.CancelledError:
             return
         except Exception as exc:
@@ -296,41 +394,18 @@ class HlmWorkerWsClient:
             try:
                 await self._recv_dispatch(ws, epoch=epoch, deadline=None)
             except asyncio.TimeoutError:
-                snap = patch_readiness({"connection_epoch": epoch})
-                last_ping = snap.get("last_ping_at")
-                last_pong = snap.get("last_pong_at")
-                if last_ping and (not last_pong or str(last_pong) < str(last_ping)):
-                    try:
-                        from .hlm_execution_trace_obs_v1 import emit_ws_connection_event
+                if self.connection_epoch == epoch and self._hb.epoch == epoch:
+                    if self._hb.outstanding_pong_expired(now_mono=time.monotonic()):
+                        try:
+                            from .hlm_execution_trace_obs_v1 import emit_ws_connection_event
 
-                        emit_ws_connection_event(
-                            "ws_heartbeat_timeout",
-                            payload={"kind": "pong_missing_after_ping", "connection_epoch": epoch},
-                        )
-                    except Exception:
-                        pass
-                    raise RuntimeError("heartbeat pong missing after ping") from None
-                if last_pong:
-                    try:
-                        from datetime import datetime, timezone
-
-                        fmt = "%Y-%m-%dT%H:%M:%SZ"
-                        pong_t = datetime.strptime(str(last_pong), fmt).replace(tzinfo=timezone.utc).timestamp()
-                        if time.time() - pong_t > _pong_deadline_sec():
-                            try:
-                                from .hlm_execution_trace_obs_v1 import emit_ws_connection_event
-
-                                emit_ws_connection_event(
-                                    "ws_heartbeat_timeout",
-                                    payload={"kind": "heartbeat_stale", "connection_epoch": epoch},
-                                )
-                            except Exception:
-                                pass
-                            raise RuntimeError("heartbeat stale") from None
-                    except RuntimeError:
-                        raise
-                    except Exception:
-                        pass
+                            emit_ws_connection_event(
+                                "ws_heartbeat_timeout",
+                                payload={"kind": "pong_response_deadline", "connection_epoch": epoch},
+                            )
+                        except Exception:
+                            pass
+                        raise RuntimeError("heartbeat pong response deadline expired") from None
                 try:
                     from .hlm_execution_trace_obs_v1 import emit_debug_event
 
@@ -339,12 +414,12 @@ class HlmWorkerWsClient:
                         payload={
                             "connection_epoch": epoch,
                             "recv_timeout_sec": _recv_timeout_sec(),
-                            "heartbeat_ok": True,
                             "note": "idle receive timeout is not a heartbeat failure",
                         },
                     )
                 except Exception:
                     pass
+                continue
 
     async def run(self, *, probe_seconds: float | None = None) -> None:
         import websockets
@@ -352,7 +427,9 @@ class HlmWorkerWsClient:
         api_key, api_secret = _load_credentials()
         started = time.time()
         while self.running:
+            await self._cancel_heartbeat_task()
             epoch = self._bump_epoch()
+            self._begin_epoch_heartbeat(epoch)
             invalidate_readiness_for_epoch(connection_epoch=epoch, reason="connecting")
             self.subscribed = {t: False for t in HLM_WS_TOPICS}
             hb_task: asyncio.Task[None] | None = None
@@ -367,6 +444,16 @@ class HlmWorkerWsClient:
                 except Exception:
                     pass
                 async with websockets.connect(_ws_url()) as ws:
+                    save_worker_status(
+                        {
+                            "ws": {
+                                "connected": False,
+                                "authenticated": False,
+                                "subscriptions": {},
+                                "connection_epoch": epoch,
+                            }
+                        }
+                    )
                     patch_readiness(
                         {
                             "connection_epoch": epoch,

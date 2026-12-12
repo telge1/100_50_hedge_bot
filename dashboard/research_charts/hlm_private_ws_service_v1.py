@@ -28,6 +28,51 @@ _OVERFLOW_PENDING_GEN = 0
 WS_ENSURE_WAIT_SEC = float(__import__("os").environ.get("HLM_PRIVATE_WS_ENSURE_WAIT_SEC", "45"))
 
 
+def _readiness_overall(snap: dict[str, Any]) -> str:
+    pr = snap.get("private_ws_readiness")
+    if isinstance(pr, dict) and pr.get("overall"):
+        return str(pr.get("overall"))
+    if snap.get("overall"):
+        return str(snap.get("overall"))
+    return "NOT_READY"
+
+
+def _readiness_dict(snap: dict[str, Any]) -> dict[str, Any]:
+    pr = snap.get("private_ws_readiness")
+    return dict(pr) if isinstance(pr, dict) else dict(snap)
+
+
+def _format_ensure_response(
+    snap: dict[str, Any],
+    *,
+    ensured: bool,
+    wait_timed_out: bool = False,
+    ensure_accepted: bool = True,
+    error: str | None = None,
+) -> dict[str, Any]:
+    pr = _readiness_dict(snap)
+    overall = _readiness_overall(snap)
+    ready = overall == "READY"
+    out: dict[str, Any] = {
+        "ok": error is None,
+        "ensure_accepted": ensure_accepted,
+        "ready": ready,
+        "overall": overall,
+        "ensured": ensured and ready,
+        "private_ws_readiness": pr,
+        "execution_subscription": snap.get("execution_subscription")
+        or {
+            "execution_fast_linear": pr.get("execution_fast_subscribed"),
+            "execution_linear": pr.get("execution_full_subscribed"),
+        },
+    }
+    if wait_timed_out:
+        out["wait_timed_out"] = True
+    if error:
+        out["error"] = error
+    return out
+
+
 def _symbols_for_exchange_sync(extra_symbol: str | None = None) -> list[str]:
     symbols: list[str] = []
     seen: set[str] = set()
@@ -363,22 +408,28 @@ def ensure_private_ws(
                     deadline = time.monotonic() + timeout
                     while time.monotonic() < deadline:
                         snap = readiness_public_snapshot()
-                        if snap.get("overall") == "READY":
+                        pr = _readiness_dict(snap)
+                        if _readiness_overall(snap) == "READY":
                             break
                         if (
-                            snap.get("authenticated")
-                            and snap.get("position_subscribed")
-                            and snap.get("order_subscribed")
-                            and snap.get("heartbeat_ok")
+                            pr.get("authenticated")
+                            and pr.get("position_subscribed")
+                            and pr.get("order_subscribed")
+                            and pr.get("heartbeat_ok")
                         ):
-                            epoch = int(snap.get("connection_epoch") or 0)
-                            if epoch > 0 and not snap.get("exchange_synced"):
+                            epoch = int(pr.get("connection_epoch") or 0)
+                            if epoch > 0 and not pr.get("exchange_synced"):
                                 on_private_ws_subscribed_sync(connection_epoch=epoch, symbol=symbol)
                         time.sleep(0.2)
                     out = readiness_public_snapshot()
-                    inflight["result"] = {**out, "ensured": True}
+                    inflight["result"] = _format_ensure_response(out, ensured=True)
                 except Exception as exc:
-                    inflight["result"] = {"ok": False, "error": str(exc)[:200]}
+                    inflight["result"] = _format_ensure_response(
+                        readiness_public_snapshot(),
+                        ensured=False,
+                        ensure_accepted=False,
+                        error=str(exc)[:200],
+                    )
                 finally:
                     inflight["done"] = True
 
@@ -387,17 +438,14 @@ def ensure_private_ws(
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if inflight.get("done"):
-            result = inflight.get("result") or readiness_public_snapshot()
-            return {"ok": True, "ensured": True, **result}
+            result = inflight.get("result")
+            if isinstance(result, dict) and "ready" in result:
+                return result
+            return _format_ensure_response(result or readiness_public_snapshot(), ensured=True)
         time.sleep(0.25)
 
     snap = readiness_public_snapshot()
-    return {
-        "ok": True,
-        "ensured": False,
-        "wait_timed_out": True,
-        **snap,
-    }
+    return _format_ensure_response(snap, ensured=False, wait_timed_out=True)
 
 
 def private_ws_entry_gate() -> dict[str, Any]:
