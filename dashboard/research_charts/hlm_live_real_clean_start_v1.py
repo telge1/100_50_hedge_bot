@@ -72,7 +72,9 @@ def _prior_trade_lifecycle_unresolved(session: dict[str, Any]) -> str | None:
     if _pending_intent_unresolved(session):
         return "pending_coordinator_intent_unresolved"
     status = str(session.get("entry_submit_status") or "")
-    flat_reconciled = status == FLAT_RECONCILE_STATUS
+    from .hlm_historical_session_retirement_v1 import HISTORICAL_INCOMPLETE_ACCOUNTING_STATUS
+
+    flat_reconciled = status in (FLAT_RECONCILE_STATUS, HISTORICAL_INCOMPLETE_ACCOUNTING_STATUS)
     if status == "UNKNOWN_RECONCILIATION_REQUIRED":
         return "entry_unknown_reconciliation_required"
     if session.get("entry_terminal_reconcile_required"):

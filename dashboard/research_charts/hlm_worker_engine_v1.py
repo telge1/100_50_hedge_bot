@@ -1070,7 +1070,9 @@ def _session_ready_for_pre_entry_ledger_retire(session_doc: dict[str, Any]) -> b
     if pending_entry_session_active(session_doc):
         return False
     status = str(session_doc.get("entry_submit_status") or "")
-    return status == FLAT_RECONCILE_STATUS
+    from .hlm_historical_session_retirement_v1 import HISTORICAL_INCOMPLETE_ACCOUNTING_STATUS
+
+    return status in (FLAT_RECONCILE_STATUS, HISTORICAL_INCOMPLETE_ACCOUNTING_STATUS)
 
 
 def _merge_pre_entry_session_identity(

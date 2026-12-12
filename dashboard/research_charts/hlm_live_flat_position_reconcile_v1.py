@@ -978,6 +978,43 @@ def reconcile_flat_position_lifecycle_session(
     return out
 
 
+def recover_historical_session_retirement_operator(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    operator: str,
+    reason: str,
+    exchange_snapshot: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Disarmed historical retirement: owned + attributed external recovery, then controlled archival."""
+    from .hlm_historical_session_retirement_v1 import reconcile_historical_session_retirement
+    from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
+    from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir
+
+    sym = symbol.upper()
+    root = resolve_real_exec_dir()
+    session = load_real_session(sym, live_setup_id, root=root) or {}
+    snap = exchange_snapshot or build_flat_reconcile_snapshot(symbol=sym, live_setup_id=live_setup_id, session=session)
+    prow = resolve_live_preview_dir()
+    preview = load_preview(sym, live_setup_id, root=prow)
+    from .hlm_live_real_execution_v1 import HlmLiveRealExecutor
+
+    out = reconcile_historical_session_retirement(
+        symbol=sym,
+        live_setup_id=live_setup_id,
+        session=session,
+        executor=HlmLiveRealExecutor(),
+        preview=preview,
+        preview_root=prow,
+        persist_preview=True,
+        exec_root=root,
+        operator=operator,
+        exchange_snapshot=snap,
+    )
+    out["recovery_reason"] = reason
+    return out
+
+
 def recover_flat_real_session_operator(
     *,
     symbol: str,

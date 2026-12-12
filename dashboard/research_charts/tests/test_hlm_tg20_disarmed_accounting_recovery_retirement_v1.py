@@ -60,6 +60,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("HLM_LIVE_USER_REAL_ARMED", "0")
     monkeypatch.setenv("HLM_PRIVATE_READ_ENABLED", "1")
     monkeypatch.setenv("HLM_AUTONOMOUS_OBSERVE_ONLY", "1")
+    monkeypatch.setenv("HLM_ALLOW_ACCOUNTING_RECOVERY_TEST_OM", "1")
     clear_recovery_cooldown_for_tests()
     yield iso
     clear_recovery_cooldown_for_tests()

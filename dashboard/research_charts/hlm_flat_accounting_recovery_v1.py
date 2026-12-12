@@ -292,10 +292,16 @@ def maybe_finalize_flat_accounting_recovery_at_worker_tick(
         symbol=sym,
         executor=executor,
     )
+    from .hlm_worker_external_position_closure_v1 import recover_attributed_external_position_closures
+
+    ext = recover_attributed_external_position_closures(
+        engine, st, session, symbol=sym, executor=executor
+    )
     out: dict[str, Any] = {
         "ok": True,
         "accounting_recovery_tick": True,
         "recovery_attempt": rec,
+        "external_closure_recovery": ext,
     }
     if not accounting_recovery_complete(st, session, symbol=sym):
         out["accounting_recovery_pending"] = True
@@ -318,6 +324,15 @@ def maybe_finalize_flat_accounting_recovery_at_worker_tick(
             )
         except Exception:
             pass
+        return out
+
+    if st.accounting is not None and (st.accounting.long_qty > 0 or st.accounting.short_qty > 0):
+        out["accounting_recovery_pending"] = True
+        out["reason"] = "worker_ledger_not_flat_after_recovery"
+        out["ledger_long_qty"] = format(st.accounting.long_qty, "f")
+        out["ledger_short_qty"] = format(st.accounting.short_qty, "f")
+        _sync_state_revision_from_disk(session, symbol=sym, live_setup_id=live_setup_id, root=root)
+        save_real_session(session, root=root)
         return out
 
     pending = dict(session.get("accounting_recovery_pending") or {})
