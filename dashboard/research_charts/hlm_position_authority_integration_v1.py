@@ -207,3 +207,132 @@ def update_position_authority_from_hints(
 def attach_position_authority(target: dict[str, Any], bundle: dict[str, Any] | None) -> None:
     if bundle is not None:
         target["position_authority"] = bundle
+
+
+def _session_discrepancy_from_bundle(
+    bundle: dict[str, Any],
+    *,
+    accounting: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    conflicts = list(bundle.get("conflicts") or [])
+    acct_long = (accounting or {}).get("long_qty")
+    acct_short = (accounting or {}).get("short_qty")
+    if acct_long is None:
+        acct_long = bundle.get("accounting_observed_long_qty")
+    if acct_short is None:
+        acct_short = bundle.get("accounting_observed_short_qty")
+    ex_long = bundle.get("current_long_qty")
+    if ex_long is None:
+        ex_long = bundle.get("last_confirmed_long_qty")
+    ex_short = bundle.get("current_short_qty")
+    if ex_short is None:
+        ex_short = bundle.get("last_confirmed_short_qty")
+    mismatch_long = (
+        acct_long is not None
+        and ex_long is not None
+        and str(acct_long) != str(ex_long)
+        and (Decimal(str(acct_long)) > 0 or Decimal(str(ex_long)) > 0)
+    )
+    mismatch_short = (
+        acct_short is not None
+        and ex_short is not None
+        and str(acct_short) != str(ex_short)
+        and (Decimal(str(acct_short)) > 0 or Decimal(str(ex_short)) > 0)
+    )
+    if not mismatch_long and not mismatch_short and not any(
+        c in conflicts for c in ("accounting_long_mismatch", "accounting_short_mismatch")
+    ):
+        return None
+    return {
+        "exchange_long_qty": str(ex_long) if ex_long is not None else None,
+        "exchange_short_qty": str(ex_short) if ex_short is not None else None,
+        "accounting_long_qty": str(acct_long) if acct_long is not None else None,
+        "accounting_short_qty": str(acct_short) if acct_short is not None else None,
+        "conflicts": list(
+            dict.fromkeys(
+                conflicts
+                + (["accounting_long_mismatch"] if mismatch_long else [])
+                + (["accounting_short_mismatch"] if mismatch_short else [])
+            )
+        ),
+        "position_authority_freshness": bundle.get("freshness"),
+        "position_authority_source": bundle.get("source"),
+    }
+
+
+def apply_authoritative_position_authority_to_session(
+    session_doc: dict[str, Any],
+    bundle: dict[str, Any] | None,
+    *,
+    accounting: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Persist exchange-confirmed physical exposure on the session without mutating ledger quantities."""
+    if not isinstance(session_doc, dict) or not isinstance(bundle, dict) or not bundle:
+        return None
+    freshness = str(bundle.get("freshness") or "")
+    if freshness not in ("fresh", "hint_only"):
+        return None
+    public = dict(bundle)
+    session_doc["position_authority"] = public
+    snap = session_doc.get("confirmed_position_snapshot")
+    if isinstance(snap, dict):
+        snap["position_authority"] = dict(public)
+        snap.setdefault("schema", "hlm_confirmed_position_snapshot_v1")
+    discrepancy = _session_discrepancy_from_bundle(public, accounting=accounting)
+    if discrepancy:
+        session_doc["accounting_position_discrepancy"] = discrepancy
+        blockers = list((snap or {}).get("reconciliation_blockers") or []) if isinstance(snap, dict) else []
+        for code in discrepancy.get("conflicts") or []:
+            if code not in blockers:
+                blockers.append(code)
+        if isinstance(snap, dict):
+            snap["reconciliation_blockers"] = blockers
+        session_doc.setdefault("execution_accounting_recovery_recommended", True)
+    else:
+        session_doc.pop("accounting_position_discrepancy", None)
+    return public
+
+
+def session_patch_from_position_authority(
+    bundle: dict[str, Any] | None,
+    *,
+    accounting: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build a merge patch for persist_real_session_patch (atomic, no ledger overwrite)."""
+    patch: dict[str, Any] = {}
+    if not isinstance(bundle, dict) or not bundle:
+        return patch
+    if str(bundle.get("freshness") or "") not in ("fresh", "hint_only"):
+        return patch
+    patch["position_authority"] = dict(bundle)
+    discrepancy = _session_discrepancy_from_bundle(bundle, accounting=accounting)
+    if discrepancy:
+        patch["accounting_position_discrepancy"] = discrepancy
+        patch["execution_accounting_recovery_recommended"] = True
+    return patch
+
+
+def persist_authoritative_position_authority(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    session_doc: dict[str, Any] | None,
+    bundle: dict[str, Any] | None,
+    accounting: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    if session_doc is not None:
+        applied = apply_authoritative_position_authority_to_session(
+            session_doc, bundle, accounting=accounting
+        )
+    else:
+        applied = bundle
+    patch = session_patch_from_position_authority(bundle, accounting=accounting)
+    if not patch:
+        return applied
+    try:
+        from .hlm_live_real_store_v1 import persist_real_session_patch
+
+        persist_real_session_patch(symbol.upper(), live_setup_id, patch)
+    except Exception:
+        pass
+    return applied

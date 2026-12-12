@@ -793,12 +793,34 @@ class HlmWorkerEngine:
                 received_timestamp=recv_ts,
                 connection_epoch=int(connection_epoch) if connection_epoch else None,
             )
+            trade_gen = resolve_trade_generation_for_live_setup(symbol=sym, live_setup_id=live_sid)
+            acct_hint = None
+            if st.accounting:
+                from .hlm_position_authority_integration_v1 import accounting_hint_from_values
+
+                acct_hint = accounting_hint_from_values(
+                    long_qty=st.accounting.long_qty,
+                    short_qty=st.accounting.short_qty,
+                )
             authority_bundle = update_position_authority_from_hints(
                 symbol=sym,
                 live_setup_id=live_sid,
-                trade_generation=resolve_trade_generation_for_live_setup(symbol=sym, live_setup_id=live_sid),
+                trade_generation=trade_gen,
+                accounting=acct_hint,
                 ws_position_hint=hint,
             )
+            try:
+                from .hlm_position_authority_integration_v1 import persist_authoritative_position_authority
+
+                persist_authoritative_position_authority(
+                    symbol=sym,
+                    live_setup_id=live_sid,
+                    session_doc=None,
+                    bundle=authority_bundle,
+                    accounting=acct_hint,
+                )
+            except Exception:
+                pass
             out.append(
                 {
                     "symbol": sym,

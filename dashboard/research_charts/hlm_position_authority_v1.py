@@ -18,6 +18,15 @@ CONFLICTING = "CONFLICTING"
 SOURCE_REST = "rest_position_snapshot"
 SOURCE_HINTS = "position_evidence_hints"
 
+# Sources allowed to mutate current leg quantities in hint ingest (never ledger/accounting alone).
+_WS_PHYSICAL_QTY_SOURCES = frozenset(
+    {
+        "ws_position",
+        "worker_ws_position_event",
+        "rest_position_snapshot",
+    }
+)
+
 _CONFIRMED_STORE: dict[str, dict[str, Any]] = {}
 
 
@@ -95,6 +104,28 @@ def _classify_observed_leg(*, qty: Decimal, conflicting: bool) -> str:
     if qty > 0:
         return CONFIRMED_ACTIVE
     return CONFIRMED_FLAT
+
+
+def _rest_confirmed_bundle(prev_bundle: dict[str, Any] | None) -> bool:
+    if not isinstance(prev_bundle, dict):
+        return False
+    return (
+        str(prev_bundle.get("freshness") or "") == "fresh"
+        and str(prev_bundle.get("data_validity") or "") == "valid"
+    )
+
+
+def _attach_accounting_observation(
+    bundle: dict[str, Any],
+    *,
+    accounting: dict[str, Any] | None,
+) -> None:
+    if not accounting:
+        return
+    if accounting.get("long_qty") is not None:
+        bundle["accounting_observed_long_qty"] = str(accounting.get("long_qty"))
+    if accounting.get("short_qty") is not None:
+        bundle["accounting_observed_short_qty"] = str(accounting.get("short_qty"))
 
 
 def _bundle_to_public(bundle: dict[str, Any]) -> dict[str, Any]:
@@ -340,6 +371,7 @@ def ingest_rest_reconcile(
         "long_exit_authoritative": False,
         "short_exit_authoritative": False,
     }
+    _attach_accounting_observation(bundle, accounting=accounting)
     _CONFIRMED_STORE[key] = {"bundle": dict(bundle), "ts": now}
     _emit_trace(bundle, previous=prev_bundle, incoming=reconcile)
     return _bundle_to_public(bundle)
@@ -391,13 +423,18 @@ def ingest_position_hints(
     if ws_execution_hint:
         evidence.append("ws_execution_hint")
 
+    ws_qty_trusted = False
     if ws_position_hint:
         hint = dict(ws_position_hint)
+        hint_src = str(hint.get("source") or "").strip()
+        ws_qty_trusted = hint_src in _WS_PHYSICAL_QTY_SOURCES
         recv_ts = float(hint.get("received_timestamp") or hint.get("timestamp") or hint.get("ts") or now)
         obs_ts = float(hint.get("observation_timestamp") or hint.get("timestamp") or hint.get("ts") or recv_ts)
         age_ref = recv_ts if hint.get("received_timestamp") is not None else obs_ts
         if age_ref and (now - age_ref) > max_ws_age_sec:
             evidence.append("ws_position_hint_stale_ignored")
+        elif not ws_qty_trusted:
+            evidence.append("non_physical_hint_qty_ignored")
         else:
             update_leg = str(hint.get("update_leg") or "").lower()
             if update_leg in ("long", "short"):
@@ -443,6 +480,15 @@ def ingest_position_hints(
                     qty, _ = _leg_qty_from_hint(hint, "short")
                     current_short = qty
                     short_ws_obs_ts = obs_ts
+
+    if _rest_confirmed_bundle(prev_bundle) and not ws_qty_trusted:
+        lc_long = _qty_decimal(prev_bundle.get("last_confirmed_long_qty"))
+        lc_short = _qty_decimal(prev_bundle.get("last_confirmed_short_qty"))
+        if lc_long is not None:
+            current_long = lc_long
+        if lc_short is not None:
+            current_short = lc_short
+        conflicts.append("hint_qty_ignored_rest_confirmed")
 
     last_conf_long = _qty_decimal(prev_bundle.get("last_confirmed_long_qty")) if prev_bundle else None
     last_conf_short = _qty_decimal(prev_bundle.get("last_confirmed_short_qty")) if prev_bundle else None
@@ -515,6 +561,7 @@ def ingest_position_hints(
         "long_exit_authoritative": False,
         "short_exit_authoritative": False,
     }
+    _attach_accounting_observation(bundle, accounting=accounting)
     _CONFIRMED_STORE[key] = {"bundle": dict(bundle), "ts": now}
     _emit_trace(bundle, previous=prev_bundle, incoming={"hints": True})
     return _bundle_to_public(bundle)

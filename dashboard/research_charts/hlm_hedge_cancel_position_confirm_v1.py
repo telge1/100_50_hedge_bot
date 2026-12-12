@@ -9,6 +9,7 @@ from .hlm_hedge_open_cancel_v1 import plan_open_hedge_cancels
 from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
 from .hlm_position_authority_integration_v1 import (
     accounting_hint_from_values,
+    apply_authoritative_position_authority_to_session,
     update_position_authority_from_hints,
     update_position_authority_from_reconcile,
 )
@@ -22,6 +23,21 @@ POSITION_STALE = "POSITION_STALE"
 POSITION_READ_FAILED = "POSITION_READ_FAILED"
 
 SessionLongProbe = Callable[..., dict[str, Any] | None]
+
+
+def _persist_rest_position_authority(
+    session_doc: dict[str, Any],
+    *,
+    rest_norm: dict[str, Any],
+    bundle: dict[str, Any] | None,
+    accounting_hint: dict[str, str],
+) -> None:
+    if rest_norm.get("ok") and bundle:
+        apply_authoritative_position_authority_to_session(
+            session_doc,
+            bundle,
+            accounting=accounting_hint,
+        )
 
 
 def _dec(val: Any) -> Decimal:
@@ -192,6 +208,12 @@ def resolve_long_position_for_hedge_tick(
                 accounting=accounting_hint,
                 ws_position_hint=worker_position_hint,
             )
+            _persist_rest_position_authority(
+                session_doc,
+                rest_norm=rest_norm,
+                bundle=position_authority_bundle,
+                accounting_hint=accounting_hint,
+            )
         except Exception:
             position_authority_bundle = _hints_authority()
             rest_norm = {"ok": False, "reason": "authority_ingest_failed"}
@@ -351,6 +373,12 @@ def resolve_short_position_for_hedge_tick(
                 reconcile=rest_reconcile_raw,
                 accounting=accounting_hint,
                 ws_position_hint=worker_position_hint,
+            )
+            _persist_rest_position_authority(
+                session_doc,
+                rest_norm=rest_norm,
+                bundle=position_authority_bundle,
+                accounting_hint=accounting_hint,
             )
         except Exception:
             position_authority_bundle = _hints_authority()

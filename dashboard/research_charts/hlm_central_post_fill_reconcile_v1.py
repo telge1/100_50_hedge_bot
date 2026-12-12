@@ -514,6 +514,16 @@ def reconcile_after_worker_fills(
                 "pending_execution_ids": batch,
             }
             session_doc["opening_writes_blocked"] = True
+            from .hlm_position_authority_integration_v1 import (
+                apply_authoritative_position_authority_to_session,
+            )
+
+            apply_authoritative_position_authority_to_session(
+                session_doc,
+                authority_bundle,
+                accounting=accounting_hint,
+            )
+            session_doc["position_authority"] = authority_bundle
             out.update(
                 {
                     "ok": False,
@@ -521,6 +531,7 @@ def reconcile_after_worker_fills(
                     "attempts": attempts,
                     "reason": last_reason,
                     "blockers": blockers,
+                    "position_authority": authority_bundle,
                 }
             )
             return out

@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
+from .hlm_logical_order_link_v1 import LOGICAL_IDENTITIES_KEY
 from .hlm_order_ownership_v1 import (
     HLM_SETUP_PREFIX,
     is_compact_hlm_order_link,
@@ -54,6 +55,12 @@ _LIFECYCLE_ORDER_FIELDS: tuple[tuple[str, str], ...] = (
     ("hedge_order_id", HEDGE_OPEN_50),
     ("rehedge_order_id", RE_HEDGE_50),
     ("close_rest_order_id", HEDGE_CLOSE_REST),
+)
+
+_LIFECYCLE_ORDER_TRADE_GEN_FIELDS: tuple[tuple[str, str], ...] = (
+    ("hedge_order_id", "confirmed_hedge_entry_trade_generation"),
+    ("rehedge_order_id", "rehedge_trade_generation"),
+    ("close_rest_order_id", "close_rest_trade_generation"),
 )
 
 
@@ -106,6 +113,79 @@ def canonical_action_from_session_row(
     return None
 
 
+def _session_trade_generation(session_doc: dict[str, Any] | None) -> int | None:
+    try:
+        tg = (session_doc or {}).get("trade_generation")
+        return int(tg) if tg is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _order_id_archived_in_terminal_records(session_doc: dict[str, Any], order_id: str) -> bool:
+    oid = str(order_id or "").strip()
+    if not oid:
+        return False
+    for key in ("terminal_hedge_records", "terminal_entry_records"):
+        for row in (session_doc or {}).get(key) or []:
+            if not isinstance(row, dict):
+                continue
+            for field in ("hedge_order_id", "order_id", "close_rest_order_id", "rehedge_order_id"):
+                if str(row.get(field) or "").strip() == oid:
+                    return True
+    return False
+
+
+def _order_id_binding_trade_generation(
+    session_doc: dict[str, Any],
+    binding: dict[str, Any],
+) -> int | None:
+    sess_tg = _session_trade_generation(session_doc)
+    if binding.get("source", "").startswith("hedge_lifecycle."):
+        lc = (session_doc or {}).get("hedge_lifecycle_p1hfg") or {}
+        for order_field, gen_field in _LIFECYCLE_ORDER_TRADE_GEN_FIELDS:
+            if str(lc.get(order_field) or "").strip() == str(binding.get("order_id") or ""):
+                try:
+                    return int(lc.get(gen_field) or sess_tg or 0)
+                except (TypeError, ValueError):
+                    return sess_tg
+        if sess_tg is not None and binding.get("action") == HEDGE_OPEN_50:
+            try:
+                return int(lc.get("confirmed_hedge_entry_trade_generation") or sess_tg)
+            except (TypeError, ValueError):
+                return sess_tg
+        return sess_tg
+    ref = str(binding.get("live_line_ref") or "").strip()
+    if ref:
+        ident = dict((session_doc or {}).get(LOGICAL_IDENTITIES_KEY) or {}).get(ref) or {}
+        try:
+            bind_tg = ident.get("trade_generation")
+            if bind_tg is not None:
+                return int(bind_tg)
+        except (TypeError, ValueError):
+            pass
+    return sess_tg
+
+
+def _order_id_binding_current_trade_generation(
+    session_doc: dict[str, Any] | None,
+    binding: dict[str, Any],
+    *,
+    order_id: str,
+) -> str | None:
+    """Return quarantine reason when binding is not scoped to the active trade_generation."""
+    if not session_doc:
+        return None
+    sess_tg = _session_trade_generation(session_doc)
+    if sess_tg is None:
+        return None
+    if _order_id_archived_in_terminal_records(session_doc, order_id):
+        return "stale_order_id_terminal_archive"
+    bind_tg = _order_id_binding_trade_generation(session_doc, binding)
+    if bind_tg is not None and int(bind_tg) != int(sess_tg):
+        return "stale_order_id_trade_generation"
+    return None
+
+
 def find_session_order_id_bindings(
     session_doc: dict[str, Any],
     order_id: str,
@@ -128,6 +208,7 @@ def find_session_order_id_bindings(
                             "live_line_ref": str(ref),
                             "action": action,
                             "order_link_id": str(mapped.get("order_link_id") or "").strip() or None,
+                            "order_id": oid,
                             "row": mapped,
                             "source": "order_map",
                         }
@@ -141,6 +222,7 @@ def find_session_order_id_bindings(
                         "live_line_ref": None,
                         "action": action,
                         "order_link_id": None,
+                        "order_id": oid,
                         "row": lc,
                         "source": f"hedge_lifecycle.{field}",
                     }
@@ -241,6 +323,17 @@ def _classify_by_session_order_id(
             "bindings": len(bindings),
         }
     binding = bindings[0]
+    stale_gen = _order_id_binding_current_trade_generation(
+        session_doc, binding, order_id=order_id
+    )
+    if stale_gen:
+        return {
+            "ownership": "quarantine",
+            "reason": stale_gen,
+            "symbol": sym,
+            "order_id": order_id,
+            "binding_source": binding.get("source"),
+        }
     link = str(order_link_id or "").strip()
     mapped_link = binding.get("order_link_id")
     if link and mapped_link and link != mapped_link:

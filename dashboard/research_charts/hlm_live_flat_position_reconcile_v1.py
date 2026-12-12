@@ -744,7 +744,11 @@ def _ingest_position_authority_from_bundles(
         reconcile=reconcile,
         accounting=worker_accounting,
     )
-    session["position_authority"] = bundle
+    from .hlm_position_authority_integration_v1 import apply_authoritative_position_authority_to_session
+
+    apply_authoritative_position_authority_to_session(
+        session, bundle, accounting=worker_accounting
+    )
     return bundle
 
 
