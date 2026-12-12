@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import uuid
 from collections import deque
 from decimal import Decimal
 from typing import Any
@@ -103,6 +104,34 @@ def _persist_exit_legs(symbol: str, live_setup_id: str, legs: dict[str, Any]) ->
     persist_real_session_patch(symbol, live_setup_id, {"exit_legs": legs})
 
 
+def _drain_message_queue_for_symbol(
+    q: deque[dict[str, Any]],
+    *,
+    symbol: str,
+    engine: HlmWorkerEngine,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Drain owned-symbol messages only; leave other setups' rows on the deque."""
+    from .hlm_ws_private_ingestion_wake_v1 import is_private_ingestion_topic, private_ws_message_symbol
+
+    sym = symbol.upper()
+    results: list[dict[str, Any]] = []
+    deferred: list[dict[str, Any]] = []
+    while q:
+        msg = q.popleft()
+        if not is_private_ingestion_topic(msg):
+            deferred.append(msg)
+            continue
+        msg_sym = private_ws_message_symbol(msg)
+        if msg_sym and msg_sym != sym:
+            deferred.append(msg)
+            continue
+        batch = engine.ingest_ws_message(msg)
+        results.extend(batch)
+    for msg in deferred:
+        q.append(msg)
+    return results, deferred
+
+
 def process_real_worker_tick(
     *,
     symbol: str,
@@ -112,6 +141,7 @@ def process_real_worker_tick(
     observe_only: bool | None = None,
     open_orders: list[dict[str, Any]] | None = None,
     hedge_dispatch_only: bool = False,
+    ws_ingest_only: bool = False,
     confirmed_long_qty: Decimal | None = None,
     worker_position_long_qty: Decimal | None = None,
     worker_position_short_qty: Decimal | None = None,
@@ -127,17 +157,18 @@ def process_real_worker_tick(
     sym = symbol.upper()
     base = setup_id.replace("-live", "")
     sess_doc = load_real_session(sym, live_setup_id) or {}
+    tick_id = f"tick-{uuid.uuid4().hex[:16]}"
     try:
-        from .hlm_execution_trace_v1 import bind_trace_context, trace_emit
+        from .hlm_execution_trace_v1 import bind_trace_context, execution_trace_mode, trace_emit
 
-        bind_trace_context(symbol=sym, live_setup_id=live_setup_id)
+        bind_trace_context(symbol=sym, live_setup_id=live_setup_id, worker_tick_id=tick_id)
         tick_payload: dict[str, Any] = {
             "setup_id": setup_id,
             "hedge_dispatch_only": hedge_dispatch_only,
+            "ws_ingest_only": ws_ingest_only,
             "observe_only": observe_only,
+            "worker_tick_id": tick_id,
         }
-        from .hlm_execution_trace_v1 import execution_trace_mode
-
         if execution_trace_mode() == "FULL":
             tick_payload["worker_position_long_qty"] = (
                 format(worker_position_long_qty, "f") if worker_position_long_qty is not None else None
@@ -151,22 +182,25 @@ def process_real_worker_tick(
         trace_emit(stage="worker", event_type="worker_tick", payload=tick_payload)
     except Exception:
         pass
-    if not real_session_active(sym, live_setup_id):
-        return {"ok": False, "reason": "no_real_session", "actual_exchange_writes": 0}
-    from .hlm_live_flat_position_reconcile_v1 import maybe_flat_reconcile_at_worker_tick
+    from .hlm_flat_accounting_recovery_v1 import maybe_finalize_flat_accounting_recovery_at_worker_tick
 
-    flat_early = maybe_flat_reconcile_at_worker_tick(
+    accounting_fin = maybe_finalize_flat_accounting_recovery_at_worker_tick(
         symbol=sym,
         live_setup_id=live_setup_id,
         executor=executor,
+        session_doc=sess_doc,
     )
-    if flat_early and flat_early.get("released"):
-        return {
-            "ok": True,
-            "flat_position_reconcile": flat_early,
-            "actual_exchange_writes": 0,
-            "worker_skipped_dependent": True,
-        }
+    if accounting_fin:
+        sess_doc = load_real_session(sym, live_setup_id) or sess_doc
+        if accounting_fin.get("finalized") or accounting_fin.get("accounting_recovery_pending"):
+            return {
+                "ok": True,
+                "flat_accounting_recovery": accounting_fin,
+                "actual_exchange_writes": 0,
+                "worker_skipped_dependent": not accounting_fin.get("finalized"),
+            }
+    if not real_session_active(sym, live_setup_id):
+        return {"ok": False, "reason": "no_real_session", "actual_exchange_writes": 0}
     _start_ws_listener_if_needed()
     engine = get_engine(symbol=sym, setup_id=live_setup_id)
     st = engine.ensure_setup(sym, base)
@@ -182,9 +216,83 @@ def process_real_worker_tick(
     maybe_correct_phantom_worker_short(engine, st, sess_doc, executor=executor)
     results: list[dict[str, Any]] = []
     q = _message_queue()
-    while q:
-        msg = q.popleft()
-        results.extend(engine.ingest_ws_message(msg))
+    session_persist_required = False
+    if ws_ingest_only:
+        results, _deferred = _drain_message_queue_for_symbol(q, symbol=sym, engine=engine)
+        session_persist_required = any(
+            r.get("ownership") == "owned" and (r.get("session_patch") or {}).get("ok") for r in results
+        )
+    else:
+        while q:
+            msg = q.popleft()
+            batch = engine.ingest_ws_message(msg)
+            results.extend(batch)
+            if any(r.get("ownership") == "owned" and (r.get("session_patch") or {}).get("ok") for r in batch):
+                session_persist_required = True
+    if session_persist_required:
+        try:
+            persist_real_session_patch(sym, live_setup_id, sess_doc)
+        except HlmSessionRevisionStaleError:
+            pass
+    flat_late = None
+    if not ws_ingest_only:
+        from .hlm_live_flat_position_reconcile_v1 import maybe_flat_reconcile_at_worker_tick
+
+        flat_late = maybe_flat_reconcile_at_worker_tick(
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            executor=executor,
+            session_doc=sess_doc,
+            worker_state=st,
+        )
+        if flat_late and flat_late.get("released"):
+            return {
+                "ok": True,
+                "flat_position_reconcile": flat_late,
+                "actual_exchange_writes": 0,
+                "worker_skipped_dependent": True,
+            }
+    for row in results:
+        if row.get("ownership") != "owned" or not row.get("observation"):
+            continue
+        from .hlm_order_priority_wake_v1 import priority_wake_hint_from_order_result
+        from .hlm_worker_execution_accounting_recovery_v1 import recover_owned_order_executions
+
+        own = {
+            "ownership": row.get("ownership"),
+            "action": row.get("action"),
+            "live_setup_id": live_setup_id,
+            "symbol": sym,
+        }
+        rec = recover_owned_order_executions(
+            engine,
+            st,
+            symbol=sym,
+            session_doc=sess_doc,
+            observation=row["observation"],
+            executor=executor,
+            ownership=own,
+        )
+        if rec.get("recovered"):
+            for item in rec.get("applied") or []:
+                if item.get("apply_status") == "applied":
+                    results.append(
+                        {
+                            "topic": "execution.linear",
+                            "status": "applied",
+                            "exec_id": item.get("exec_id"),
+                            "applied": "applied",
+                            "source": "rest_execution_recovery",
+                        }
+                    )
+        hint = priority_wake_hint_from_order_result(row, session_doc=sess_doc)
+        if hint:
+            try:
+                from .hlm_autonomous_worker_v1 import schedule_order_lifecycle_wake
+
+                schedule_order_lifecycle_wake(hint)
+            except Exception:
+                pass
     from .hlm_central_post_fill_reconcile_v1 import (
         accounting_for_order_functions,
         collect_newly_applied_execution_ids,
@@ -237,6 +345,64 @@ def process_real_worker_tick(
     accounting = accounting_for_order_functions(sess_doc, st.accounting)
     if accounting is None and confirmed_snapshot(sess_doc) is not None:
         accounting = accounting_for_order_functions(sess_doc, None)
+    if ws_ingest_only:
+        from .hlm_live_real_projection_v1 import build_canonical_real_projection
+        from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir
+
+        preview_for_proj = load_preview(sym, live_setup_id, root=resolve_live_preview_dir())
+        try:
+            build_canonical_real_projection(sess_doc, symbol=sym, preview=preview_for_proj)
+        except Exception:
+            pass
+        lifecycle_followup = bool(applied_exec_ids)
+        if not lifecycle_followup:
+            for row in results:
+                if row.get("ownership") != "owned":
+                    continue
+                lc = dict((row.get("observation") or {}).get("lifecycle") or row.get("lifecycle") or {})
+                if lc.get("is_filled") or lc.get("cum_exec_qty"):
+                    lifecycle_followup = True
+                    break
+        ingest_out: dict[str, Any] = {
+            "ok": True,
+            "ws_ingest_only": True,
+            "observe_only": bool(observe_only),
+            "worker_results": results,
+            "post_fill_reconcile": post_fill_reconcile,
+            "accounting": accounting.to_dict() if accounting else None,
+            "actual_exchange_writes": 0,
+            "lifecycle_followup": lifecycle_followup,
+            "lifecycle_followup_reason": "applied_executions" if applied_exec_ids else "owned_order_lifecycle",
+        }
+        if results:
+            append_audit_event(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                event_type="worker_ingest",
+                payload={
+                    "setup_id": base,
+                    "results_count": len(results),
+                    "ws_ingest_only": True,
+                },
+            )
+        try:
+            from .hlm_execution_trace_v1 import trace_emit
+
+            trace_emit(
+                stage="worker",
+                event_type="ws_ingest_only_complete",
+                payload={
+                    "worker_tick_id": tick_id,
+                    "results_count": len(results),
+                    "applied_execution_ids": list(applied_exec_ids),
+                    "lifecycle_followup": lifecycle_followup,
+                },
+                symbol=sym,
+                live_setup_id=live_setup_id,
+            )
+        except Exception:
+            pass
+        return ingest_out
     position_snapshot = engine._position_snapshot(st)  # type: ignore[attr-defined]
     be = compute_combined_be(accounting, position_snapshot, calculated_at="real") if accounting else None
     close_25 = False
@@ -249,6 +415,116 @@ def process_real_worker_tick(
     exit_sync = None
     writes = 0
     deferred = None
+    open_rows = None
+    open_rows_for_be = None
+    fresh_positions_fn = None
+    yield_state = {"rebuilt": False, "cooperative_yield": None}
+
+    def _yield_tick(boundary: str) -> dict[str, Any] | None:
+        """One safe-boundary check. Discards pre-yield snapshots when it yields."""
+        nonlocal sess_doc, preview_doc, accounting, open_snapshot, open_rows, open_rows_for_be, fresh_positions_fn
+        from .hlm_central_post_fill_reconcile_v1 import (
+            accounting_for_order_functions,
+            adopt_post_yield_position_read,
+            fresh_positions_from_confirmed_snapshot,
+        )
+        from .hlm_hedge_worker_snapshot_v1 import fetch_worker_open_orders
+        from .hlm_setup_cooperative_yield_v1 import CooperativeYieldAbort, note_periodic_yield_boundary
+
+        def _persist_unknown_position() -> None:
+            try:
+                persist_real_session_patch(
+                    sym,
+                    live_setup_id,
+                    {
+                        "confirmed_position_snapshot": sess_doc.get("confirmed_position_snapshot"),
+                        "opening_writes_blocked": True,
+                    },
+                )
+            except HlmSessionRevisionStaleError:
+                return
+
+        try:
+            refreshed = note_periodic_yield_boundary(
+                boundary,
+                refetch_positions=True,
+                executor=executor,
+            )
+        except CooperativeYieldAbort as exc:
+            adopt_post_yield_position_read(
+                session_doc=sess_doc,
+                reconcile=None,
+                ledger=st.accounting,
+                symbol=sym,
+                live_setup_id=live_setup_id,
+            )
+            fresh_positions_fn = None
+            _persist_unknown_position()
+            return {
+                "ok": False,
+                "yield_recovery": exc.reason,
+                "cooperative_yield": dict(exc.meta),
+                "continuation": "safe_reconcile_recovery",
+                "position_authority": "unknown",
+                "actual_exchange_writes": writes,
+            }
+        if not refreshed:
+            return None
+        meta = dict(refreshed["meta"])
+        if not refreshed.get("continue_reconcile"):
+            return {
+                "ok": True,
+                "session_closed_during_yield": True,
+                "continuation": refreshed.get("stop_reason"),
+                "cooperative_yield": meta,
+                "actual_exchange_writes": writes,
+            }
+        sess_doc = refreshed["session"]
+        preview_doc = refreshed.get("preview")
+        accounting = accounting_for_order_functions(sess_doc, st.accounting)
+        open_snapshot = fetch_worker_open_orders(sym, executor)
+        fetched = open_snapshot.as_list() if open_snapshot is not None and getattr(open_snapshot, "ok", False) else None
+        open_rows = fetched
+        open_rows_for_be = fetched
+        meta["post_yield_rest_reads"] = int(meta.get("post_yield_rest_reads") or 0) + (1 if open_snapshot is not None else 0)
+        meta["discarded_pre_yield_orders"] = True
+        adopted = adopt_post_yield_position_read(
+            session_doc=sess_doc,
+            reconcile=meta.get("position_refresh") if isinstance(meta.get("position_refresh"), dict) else None,
+            ledger=st.accounting,
+            symbol=sym,
+            live_setup_id=live_setup_id,
+        )
+        meta["post_yield_position"] = {
+            "confirmed": bool(adopted.get("confirmed")),
+            "unknown": bool(adopted.get("unknown")),
+            "reason": adopted.get("reason"),
+            "long_qty": adopted.get("long_qty"),
+            "short_qty": adopted.get("short_qty"),
+        }
+        fresh_positions_fn = None
+        if not adopted.get("confirmed"):
+            _persist_unknown_position()
+            return {
+                "ok": False,
+                "yield_recovery": "post_yield_position_unconfirmed",
+                "cooperative_yield": meta,
+                "continuation": "safe_reconcile_recovery",
+                "position_authority": "unknown",
+                "actual_exchange_writes": writes,
+            }
+        fresh = fresh_positions_from_confirmed_snapshot(sess_doc)
+        if fresh:
+            captured = dict(fresh)
+
+            def _post_yield_positions(**kwargs: Any) -> dict[str, Any]:
+                return dict(captured)
+
+            fresh_positions_fn = _post_yield_positions
+        accounting = accounting_for_order_functions(sess_doc, st.accounting)
+        yield_state["rebuilt"] = True
+        yield_state["cooperative_yield"] = meta
+        return None
     from .hlm_live_gate_v1 import mock_execution_enabled
 
     if mock_execution_enabled():
@@ -341,6 +617,32 @@ def process_real_worker_tick(
             fresh_positions_fn = _fresh_positions_from_hint
         if close_25:
             sess_doc["hedge_close_25_fill_confirmed"] = True
+            if sess_doc.get("trade_generation") is not None:
+                sess_doc["hedge_close_25_fill_confirmed_generation"] = sess_doc.get("trade_generation")
+            try:
+                from .hlm_order_exchange_lifecycle_integration_v1 import mark_hedge_close_25_execution_accounting_complete
+
+                mark_hedge_close_25_execution_accounting_complete(sess_doc)
+            except Exception:
+                pass
+        _stop = _yield_tick("before_p1hfg")
+        if _stop:
+            return _stop
+        if yield_state["rebuilt"]:
+            sess._order_map = dict(sess_doc.get("order_map") or {})
+            if preview_doc is not None:
+                sess.preview = preview_doc
+            run_p1hfg, run_reason = should_run_p1hfg_worker_tick(
+                allow_dependent=allow_dependent,
+                observe_only=bool(observe_only),
+                hedge_gate_on=gate_on,
+                session_doc=sess_doc,
+                preview=preview_doc,
+                open_orders=open_rows if open_snapshot.ok else None,
+                open_orders_snapshot_ok=open_snapshot.ok,
+                setup_id=base,
+                long_qty_hint=accounting.long_qty if accounting else 0,
+            )
         if run_p1hfg and gate_on:
             from .hlm_hedge_execution_v1 import process_p1hfg_tick
 
@@ -351,6 +653,10 @@ def process_real_worker_tick(
                 chart_session = get_workspace()
             except Exception:
                 chart_session = None
+            from .hlm_setup_cooperative_yield_v1 import protected_exchange_section
+
+            _p1_guard = protected_exchange_section("p1hfg_tick")
+            _p1_guard.__enter__()
             try:
                 p1hfg_tick = process_p1hfg_tick(
                     symbol=sym,
@@ -443,6 +749,8 @@ def process_real_worker_tick(
                     "message": str(exc)[:200],
                     "actual_exchange_writes": 0,
                 }
+            finally:
+                _p1_guard.__exit__(None, None, None)
             p1hfg_tick["worker_run_reason"] = run_reason
             p1hfg_tick["open_orders_passed"] = len(open_rows)
             p1hfg_tick["open_orders_snapshot_ok"] = open_snapshot.ok
@@ -493,10 +801,19 @@ def process_real_worker_tick(
         from .hlm_hedge_execution_scope_v1 import hedge_worker_legacy_dependent_writes_allowed
 
         legacy_writes = hedge_worker_legacy_dependent_writes_allowed() and not hedge_dispatch_only
+        _stop = _yield_tick("before_deferred_activation")
+        if _stop:
+            return _stop
         if not observe_only and allow_dependent and legacy_writes:
-            deferred = sess.activate_deferred_orders(body=tick_body)
+            from .hlm_setup_cooperative_yield_v1 import protected_exchange_section
+
+            with protected_exchange_section("deferred_activation"):
+                deferred = sess.activate_deferred_orders(body=tick_body)
             writes += int(deferred.get("actual_exchange_writes") or 0)
     open_rows_for_be = open_snapshot.as_list() if open_snapshot is not None and open_snapshot.ok else None
+    _stop = _yield_tick("before_initial_tp")
+    if _stop:
+        return _stop
     if (
         accounting
         and not observe_only
@@ -518,6 +835,24 @@ def process_real_worker_tick(
             preview=preview_doc,
             setup_id=base,
         )
+        try:
+            from .hlm_execution_trace_v1 import trace_emit
+
+            trace_emit(
+                stage="worker",
+                event_type="initial_long_tp_decision",
+                payload={
+                    "eligible": bool(init_auth.get("authorized")),
+                    "reason": init_auth.get("reason"),
+                    "submitted": False,
+                    "trade_generation": sess_doc.get("trade_generation"),
+                    "initial_long_tp_price": init_auth.get("initial_long_tp_price"),
+                },
+                symbol=sym,
+                live_setup_id=live_setup_id,
+            )
+        except Exception:
+            pass
         if init_auth.get("authorized") and not dependent_position_writes_blocked(sess_doc):
             legs_init = _exit_legs_from_session(sym, live_setup_id)
             prep_init = plan_real_initial_long_tp_sync(
@@ -547,6 +882,24 @@ def process_real_worker_tick(
                     preview=preview_doc,
                 )
                 writes += int((init_sync or {}).get("actual_exchange_writes") or 0)
+                try:
+                    from .hlm_execution_trace_v1 import trace_emit
+
+                    trace_emit(
+                        stage="worker",
+                        event_type="initial_long_tp_decision",
+                        payload={
+                            "eligible": True,
+                            "submitted": int((init_sync or {}).get("actual_exchange_writes") or 0) > 0,
+                            "skipped": bool((init_sync or {}).get("skipped")),
+                            "actual_exchange_writes": int((init_sync or {}).get("actual_exchange_writes") or 0),
+                            "trade_generation": sess_doc.get("trade_generation"),
+                        },
+                        symbol=sym,
+                        live_setup_id=live_setup_id,
+                    )
+                except Exception:
+                    pass
                 if init_sync and not init_sync.get("skipped"):
                     from .hlm_live_real_exit_leg_v1 import merge_worker_exit_legs
 
@@ -585,6 +938,9 @@ def process_real_worker_tick(
                     open_orders_snapshot_ok=bool(open_snapshot.ok) if open_snapshot is not None else True,
                     preview=preview_doc,
                 )
+    _stop = _yield_tick("before_dynamic_be")
+    if _stop:
+        return _stop
     if accounting and not observe_only and not hedge_dispatch_only:
         from .hlm_live_real_dynamic_be_authorization_v1 import dynamic_be_exit_worker_writes_authorized
 
@@ -641,6 +997,10 @@ def process_real_worker_tick(
                     preview=preview_doc,
                 )
             elif prep.get("ok"):
+                from .hlm_setup_cooperative_yield_v1 import protected_exchange_section
+
+                _be_guard = protected_exchange_section("dynamic_be_legs")
+                _be_guard.__enter__()
                 try:
                     exit_sync = sync_dynamic_exits_to_real_exchange(
                         symbol=sym,
@@ -673,6 +1033,8 @@ def process_real_worker_tick(
                         message=str(exc),
                     )
                     raise
+                finally:
+                    _be_guard.__exit__(None, None, None)
             else:
                 exit_sync = {"ok": False, "reason": (prep.get("sync_plan") or {}).get("reason")}
             writes += int((exit_sync or {}).get("actual_exchange_writes") or 0)
@@ -702,6 +1064,9 @@ def process_real_worker_tick(
                 "reason": be_auth.get("reason"),
                 "authorization_blockers": [be_auth.get("reason")],
             }
+    _stop = _yield_tick("before_full_trade_closure")
+    if _stop:
+        return _stop
     if accounting and not observe_only and not hedge_dispatch_only and st.accounting:
         from .hlm_live_full_trade_closure_v1 import process_full_trade_be_closure_tick
 
@@ -743,6 +1108,9 @@ def process_real_worker_tick(
             },
         )
     initial_tp_completion = None
+    _stop = _yield_tick("before_initial_tp_completion")
+    if _stop:
+        return _stop
     if accounting and allow_dependent and not observe_only and not hedge_dispatch_only:
         from .hlm_exit_remainder_apply_v1 import reconcile_initial_long_tp_setup_completion
         from .hlm_live_real_initial_tp_authorization_v1 import initial_long_tp_setup_completion_authorized
@@ -795,7 +1163,7 @@ def process_real_worker_tick(
         if pa:
             ws_position_authority = pa
             break
-    return {
+    tick_out: dict[str, Any] = {
         "ok": True,
         "observe_only": bool(observe_only),
         "worker_results": results,
@@ -812,6 +1180,9 @@ def process_real_worker_tick(
         "initial_tp_completion": initial_tp_completion,
         "actual_exchange_writes": writes,
     }
+    if yield_state.get("cooperative_yield"):
+        tick_out["cooperative_yield"] = dict(yield_state["cooperative_yield"])
+    return tick_out
 
 
 def ingest_real_worker_messages(

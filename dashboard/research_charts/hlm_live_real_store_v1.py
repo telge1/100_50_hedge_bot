@@ -58,7 +58,12 @@ def _read_session_file(path: Path) -> dict[str, Any] | None:
 
 def load_real_session(symbol: str, live_setup_id: str, *, root: Path | None = None) -> dict[str, Any] | None:
     path = session_path(symbol, live_setup_id, root=root)
-    return _read_session_file(path)
+    doc = _read_session_file(path)
+    if doc:
+        from .hlm_direction_config_v1 import enrich_session_direction_metadata
+
+        enrich_session_direction_metadata(doc)
+    return doc
 
 
 def _prepare_revision(doc: dict[str, Any], previous: dict[str, Any] | None) -> None:
@@ -94,9 +99,14 @@ def _merge_mapping_field(target: dict[str, Any], key: str, value: Any) -> None:
 
 def merge_session_doc_patch(target: dict[str, Any], patch: dict[str, Any]) -> None:
     """Apply in-memory session mutations onto the latest on-disk document (no full replace)."""
+    from .hlm_execution_accounting_gate_convergence_v1 import SESSION_PATCH_UNSET
+
     skip = frozenset({"state_revision", "updated_at", "data_source", "hlm_session_revision_stale_catch_up"})
     for key, value in patch.items():
         if key in skip:
+            continue
+        if value is SESSION_PATCH_UNSET:
+            target.pop(key, None)
             continue
         if key in ("order_map", "hedge_submit_pending_identity"):
             _merge_mapping_field(target, key, value)

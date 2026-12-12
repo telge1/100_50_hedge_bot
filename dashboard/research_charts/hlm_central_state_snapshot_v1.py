@@ -42,6 +42,7 @@ S0_IDLE = "S0_IDLE"
 S1_PREPARED = "S1_PREPARED"
 S2_ENTRY_PENDING = "S2_ENTRY_PENDING"
 S3_LONG_CONFIRMED = "S3_LONG_CONFIRMED"
+S3_SHORT_CONFIRMED = "S3_SHORT_CONFIRMED"
 S4_HEDGE_PENDING = "S4_HEDGE_PENDING"
 S5_HEDGE_CONFIRMED = "S5_HEDGE_CONFIRMED"
 S6_PARTIAL_TP_PENDING = "S6_PARTIAL_TP_PENDING"
@@ -55,6 +56,7 @@ ALL_MAIN_STATES = (
     S1_PREPARED,
     S2_ENTRY_PENDING,
     S3_LONG_CONFIRMED,
+    S3_SHORT_CONFIRMED,
     S4_HEDGE_PENDING,
     S5_HEDGE_CONFIRMED,
     S6_PARTIAL_TP_PENDING,
@@ -110,10 +112,30 @@ def _position_qtys(session_doc: dict[str, Any] | None) -> tuple[Decimal, Decimal
     pa = _position_authority_bundle(doc)
     long_state = pa.get("long_state")
     short_state = pa.get("short_state")
-    long_known = pa.get("observed_rest_long_qty") is not None or pa.get("long_qty") is not None
-    short_known = pa.get("observed_rest_short_qty") is not None or pa.get("short_qty") is not None
-    long_q = _dec(pa.get("observed_rest_long_qty") if long_known else None)
-    short_q = _dec(pa.get("observed_rest_short_qty") if short_known else None)
+    long_known = (
+        pa.get("observed_rest_long_qty") is not None
+        or pa.get("long_qty") is not None
+        or pa.get("current_long_qty") is not None
+    )
+    short_known = (
+        pa.get("observed_rest_short_qty") is not None
+        or pa.get("short_qty") is not None
+        or pa.get("current_short_qty") is not None
+    )
+    long_q = _dec(
+        pa.get("observed_rest_long_qty")
+        if pa.get("observed_rest_long_qty") is not None
+        else pa.get("current_long_qty")
+        if pa.get("current_long_qty") is not None
+        else None
+    )
+    short_q = _dec(
+        pa.get("observed_rest_short_qty")
+        if pa.get("observed_rest_short_qty") is not None
+        else pa.get("current_short_qty")
+        if pa.get("current_short_qty") is not None
+        else None
+    )
     qty_known = long_known and short_known
     if not qty_known:
         acct = doc.get("accounting") if isinstance(doc.get("accounting"), dict) else {}
@@ -146,10 +168,115 @@ def _long_confirmed_active(session_doc: dict[str, Any]) -> bool:
     return False
 
 
-def partial_tp_fill_confirmed(*, session_doc: dict[str, Any], lifecycle: dict[str, Any]) -> bool:
-    if session_doc.get("hedge_close_25_fill_confirmed"):
+def _short_confirmed_active(session_doc: dict[str, Any]) -> bool:
+    _, short_q, _, short_state, ss = _position_qtys(session_doc)
+    if short_state == CONFIRMED_ACTIVE:
         return True
-    return str(lifecycle.get("tp_state") or "") == TP_FILLED
+    if ss in (None, "") and short_q > 0:
+        return True
+    if (
+        str(session_doc.get("entry_submit_status") or "") == "ORDER_CONFIRMED"
+        and short_q > 0
+        and str(session_doc.get("primary_side") or "") == "short"
+    ):
+        return True
+    return False
+
+
+def _session_primary_side(session_doc: dict[str, Any]) -> str:
+    from .hlm_direction_config_v1 import primary_side_from_preview
+
+    return primary_side_from_preview(session_doc)
+
+
+def _hedge_cycle_established(lifecycle: dict[str, Any]) -> bool:
+    hedge_cum = Decimal(str(lifecycle.get("hedge_cum_filled_qty") or "0"))
+    hedge_state = str(lifecycle.get("hedge_state") or "")
+    if hedge_cum > 0:
+        return True
+    return hedge_state in (HEDGE_FILLED, HEDGE_PARTIALLY_FILLED, HEDGE_PENDING_TRIGGER)
+
+
+def _session_trade_generation(session_doc: dict[str, Any]) -> int | None:
+    raw = session_doc.get("trade_generation")
+    if raw is None:
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def _confirmation_matches_trade_generation(
+    row: dict[str, Any] | None, session_doc: dict[str, Any]
+) -> bool:
+    if not isinstance(row, dict):
+        return False
+    tg = _session_trade_generation(session_doc)
+    row_tg = row.get("trade_generation")
+    if row_tg is None or tg is None:
+        return True
+    try:
+        return int(row_tg) == tg
+    except (TypeError, ValueError):
+        return False
+
+
+def partial_tp_accounting_complete(session_doc: dict[str, Any]) -> bool:
+    """Exact execution ledger completion for partial TP (hedge_close_25)."""
+    if not session_doc.get("hedge_close_25_fill_confirmed"):
+        return False
+    flag_gen = session_doc.get("hedge_close_25_fill_confirmed_generation")
+    tg = _session_trade_generation(session_doc)
+    if flag_gen is not None and tg is not None and int(flag_gen) != tg:
+        return False
+    lifecycle = merge_lifecycle(session_doc)
+    return _hedge_cycle_established(lifecycle)
+
+
+def partial_tp_exchange_fill_confirmed(
+    *,
+    session_doc: dict[str, Any],
+    lifecycle: dict[str, Any],
+) -> bool:
+    """Exchange-confirmed owned partial TP fill (Order Authority / lifecycle), not ledger completion."""
+    elc = (session_doc.get("exchange_lifecycle_confirmations") or {}).get("hedge_close_25") or {}
+    if elc.get("exchange_fill_confirmed") and _confirmation_matches_trade_generation(elc, session_doc):
+        if _hedge_cycle_established(lifecycle):
+            return True
+    if str(lifecycle.get("tp_state") or "") == TP_FILLED and _hedge_cycle_established(lifecycle):
+        return True
+    omap = session_doc.get("order_map") if isinstance(session_doc.get("order_map"), dict) else {}
+    for mapped in omap.values():
+        if not isinstance(mapped, dict):
+            continue
+        if str(mapped.get("hedge_action") or "") != "hedge_close_25":
+            continue
+        gen = mapped.get("generation")
+        tg = _session_trade_generation(session_doc)
+        if gen is not None and tg is not None:
+            try:
+                if int(gen) != tg:
+                    continue
+            except (TypeError, ValueError):
+                pass
+        if str(mapped.get("exchange_status") or "") == "Filled":
+            if _hedge_cycle_established(lifecycle):
+                return True
+    oa = session_doc.get("order_authority") if isinstance(session_doc.get("order_authority"), dict) else {}
+    for row in (oa.get("by_order_id") or {}).values():
+        if not isinstance(row, dict):
+            continue
+        if row.get("action") == "HEDGE_CLOSE_25" and row.get("is_filled"):
+            return True
+    return False
+
+
+def partial_tp_fill_confirmed(*, session_doc: dict[str, Any], lifecycle: dict[str, Any]) -> bool:
+    """Coordinator/lifecycle gate: exchange fill confirmed OR exact accounting complete."""
+    if partial_tp_accounting_complete(session_doc):
+        return True
+    return partial_tp_exchange_fill_confirmed(session_doc=session_doc, lifecycle=lifecycle)
 
 
 def partial_tp_ack_without_fill(*, session_doc: dict[str, Any], lifecycle: dict[str, Any]) -> bool:
@@ -266,7 +393,6 @@ def _completed_trade_lifecycle(session_doc: dict[str, Any], lifecycle: dict[str,
     if lifecycle.get("close_rest_done") and str(lifecycle.get("close_rest_state") or "") in (
         CLOSE_REST_FILLED,
         "CLOSE_REST_REJECTED",
-        "CLOSE_REST_TRIGGER_ALREADY_CROSSED",
     ):
         return True
     if str(session_doc.get("hlm_main_state") or "") == S10_COMPLETED:
@@ -327,14 +453,24 @@ def _exit_reconciliation_active(session_doc: dict[str, Any], flat: dict[str, Any
         pass
     long_q = _dec(flat.get("long_qty"))
     short_q = _dec(flat.get("short_qty"))
+    primary_side = _session_primary_side(session_doc)
     if session_doc.get("real_session_active") and long_q == 0 and short_q > 0:
+        if primary_side == "short":
+            return False
         return True
     if flat.get("long_confirmed_flat") and short_q > 0:
+        if primary_side == "short":
+            return False
         return True
     return False
 
 
-def _hedge_target_qty(session_doc: dict[str, Any], long_q: Decimal) -> Decimal:
+def _hedge_target_qty(session_doc: dict[str, Any], long_q: Decimal, *, short_q: Decimal | None = None) -> Decimal:
+    if _session_primary_side(session_doc) == "short":
+        sq = short_q if short_q is not None else _dec(_position_qtys(session_doc)[1])
+        if sq <= 0:
+            return Decimal("0")
+        return initial_hedge_qty(sq, step=None)
     if long_q <= 0:
         return Decimal("0")
     return initial_hedge_qty(long_q, step=None)
@@ -467,8 +603,12 @@ def derive_hlm_main_state(
         reasons.extend(f"s10_blocked:{r}" for r in s10_blocked)
         return {"main_state": S9_EXIT_RECONCILIATION, "flat": flat, "reasons": reasons}
 
-    if long_q == 0 and short_q > 0:
+    primary_side = _session_primary_side(doc)
+    if primary_side != "short" and long_q == 0 and short_q > 0:
         reasons.append("long_zero_short_positive_never_s10")
+        return {"main_state": S9_EXIT_RECONCILIATION, "flat": flat, "reasons": reasons}
+    if primary_side == "short" and short_q == 0 and long_q > 0:
+        reasons.append("short_zero_long_positive_exit_reconcile")
         return {"main_state": S9_EXIT_RECONCILIATION, "flat": flat, "reasons": reasons}
 
     partial_tp_done = partial_tp_fill_confirmed(session_doc=doc, lifecycle=lifecycle)
@@ -488,7 +628,7 @@ def derive_hlm_main_state(
             reasons.append("rehedge_preplace_allowed_in_s6")
         return {"main_state": S6_PARTIAL_TP_PENDING, "flat": flat, "reasons": reasons}
 
-    hedge_target = _hedge_target_qty(doc, long_q)
+    hedge_target = _hedge_target_qty(doc, long_q, short_q=short_q)
     hedge_cum = _hedge_cum_filled(lifecycle)
     hedge_state = str(lifecycle.get("hedge_state") or "")
 
@@ -513,7 +653,11 @@ def derive_hlm_main_state(
         reasons.append("hedge_open_incomplete")
         return {"main_state": S4_HEDGE_PENDING, "flat": flat, "reasons": reasons}
 
-    if _long_confirmed_active(doc):
+    if primary_side == "short" and _short_confirmed_active(doc):
+        reasons.append("short_confirmed_active")
+        return {"main_state": S3_SHORT_CONFIRMED, "flat": flat, "reasons": reasons}
+
+    if primary_side != "short" and _long_confirmed_active(doc):
         reasons.append("long_confirmed_active")
         return {"main_state": S3_LONG_CONFIRMED, "flat": flat, "reasons": reasons}
 
@@ -525,6 +669,9 @@ def derive_hlm_main_state(
         return {"main_state": S2_ENTRY_PENDING, "flat": flat, "reasons": reasons}
 
     if real_active:
+        if primary_side == "short":
+            reasons.append("real_session_fallback_short_path")
+            return {"main_state": S3_SHORT_CONFIRMED if short_q > 0 else S2_ENTRY_PENDING, "flat": flat, "reasons": reasons}
         reasons.append("real_session_fallback_long_path")
         return {"main_state": S3_LONG_CONFIRMED if long_q > 0 else S2_ENTRY_PENDING, "flat": flat, "reasons": reasons}
 
