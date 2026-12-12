@@ -32,9 +32,8 @@ _CROSS_LOCK_EXEC = "3aec0b2f-e8a9-4edb-b8da-5fe6b1c71ed7"
 _OID_CROSS_SHORT = "3aec0b2f-e8a9-4edb-b8da-5fe6b1c71ed7"
 _OID_CROSS_LONG = "2377f99b-c84c-4677-838f-32be23f9290e"
 
-PROD_LEDGER = Path(
-    "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data"
-    "/hlm_worker/ledger_hlm-dogeusdt-baee881d.json"
+FROZEN_FIVE_FILL_LEDGER = (
+    Path(__file__).resolve().parent / "fixtures" / "hlm_tg20_five_fill_ledger_pre_cross_lock_long_v1.json"
 )
 
 
@@ -56,8 +55,8 @@ def env(tmp_path, monkeypatch):
 
 
 def _load_production_fills() -> list[HlmSetupFill]:
-    assert PROD_LEDGER.is_file(), "production ledger snapshot required for compat test"
-    raw = json.loads(PROD_LEDGER.read_text(encoding="utf-8"))
+    assert FROZEN_FIVE_FILL_LEDGER.is_file(), "frozen tg20 five-fill ledger fixture required"
+    raw = json.loads(FROZEN_FIVE_FILL_LEDGER.read_text(encoding="utf-8"))
     assert len(raw.get("fills") or []) == 5
     out: list[HlmSetupFill] = []
     for row in raw["fills"]:
@@ -158,7 +157,8 @@ def test_production_five_fill_ledger_recovers_missing_cross_lock_long_once(env, 
     )
     new_fill = st.fills[-1]
     assert new_fill.execution_id == composite
-    assert new_fill.fee == Decimal("0")
+    assert new_fill.fee == Decimal("0.00327732")
+    assert st.accounting.fees_paid == Decimal("0.03932984")
     assert new_fill.data_source == EXTERNAL_CLOSURE_DATA_SOURCE
 
     repeat = recover_attributed_external_position_closures(engine, st, session, symbol=_SYM, executor=ex)

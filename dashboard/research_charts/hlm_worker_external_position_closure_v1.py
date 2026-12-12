@@ -126,31 +126,22 @@ def ledger_execution_id_for_external_apply(
     return exchange_exec_id
 
 
-def cross_lock_incremental_fee_for_leg(
-    worker_state: Any,
+def cross_lock_fee_for_physical_leg(
     *,
-    exchange_exec_id: str,
-    order_id: str,
     rest_fee: Decimal | None,
+    attribution: dict[str, Any],
 ) -> tuple[Decimal | None, str]:
     """
-  Return (fee_to_book, fee_attribution_note).
-  When Bybit echoes the same execFee on both pass-through legs, book incremental 0 on the second leg.
-  """
+    Book REST execFee per verified Cross-Lock physical leg.
+
+    Identical fee amounts on sibling pass-through rows are not treated as proof of one economic fee.
+    Operator may set ``single_economic_fee_confirmed`` on attribution only with separate evidence.
+    """
     if rest_fee is None:
         return None, "rest_fee_missing"
-    for fill in getattr(worker_state, "fills", None) or []:
-        if getattr(fill, "data_source", "") != EXTERNAL_CLOSURE_DATA_SOURCE:
-            continue
-        fid = str(getattr(fill, "execution_id", "") or "")
-        if not fid.startswith(exchange_exec_id):
-            continue
-        if str(getattr(fill, "order_id", "") or "") == str(order_id or ""):
-            continue
-        prior_fee = getattr(fill, "fee", None)
-        if prior_fee is not None and prior_fee > 0 and rest_fee == prior_fee:
-            return Decimal("0"), "cross_lock_economic_fee_on_sibling_leg"
-    return rest_fee, "rest_fee_booked"
+    if attribution.get("single_economic_fee_confirmed") is True:
+        return Decimal("0"), "operator_single_economic_fee_confirmed"
+    return rest_fee, "cross_lock_rest_fee_per_physical_leg"
 
 
 def _utc_stamp() -> str:
@@ -345,9 +336,7 @@ def apply_external_attributed_execution_row(
     side = str(rest_row.get("side") or "")
     rest_fee = _dec(rest_row.get("execFee") or rest_row.get("fee"))
     if cross_lock:
-        fee, fee_note = cross_lock_incremental_fee_for_leg(
-            worker_state, exchange_exec_id=exchange_exec_id, order_id=order_id, rest_fee=rest_fee
-        )
+        fee, fee_note = cross_lock_fee_for_physical_leg(rest_fee=rest_fee, attribution=attribution)
     else:
         fee, fee_note = rest_fee, "rest_fee_booked"
     ledger_exec_id = ledger_execution_id_for_external_apply(

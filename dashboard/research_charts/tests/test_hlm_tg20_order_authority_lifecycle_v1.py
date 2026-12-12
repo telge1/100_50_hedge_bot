@@ -93,16 +93,14 @@ def _tg20_session() -> dict:
         "close_rest_state": None,
         "close_rest_done": False,
     }
-    s.setdefault(
-        "order_map",
-        {
-            _TP_REF: {
-                "order_id": _TP_OID,
-                "hedge_action": "hedge_close_25",
-                "partial_tp_qty": "125",
-            }
-        },
-    )
+    _tp_row = {
+        "order_id": _TP_OID,
+        "hedge_action": "hedge_close_25",
+        "partial_tp_qty": "125",
+    }
+    omap = dict(s.get("order_map") or {})
+    omap[_TP_REF] = {**(omap.get(_TP_REF) or {}), **_tp_row}
+    s["order_map"] = omap
     s.pop("hedge_close_25_fill_confirmed", None)
     s.pop("exchange_lifecycle_confirmations", None)
     s.pop("execution_accounting_pending", None)
