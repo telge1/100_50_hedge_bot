@@ -980,6 +980,12 @@ def process_p1hfg_tick(
     exit_coord_out = None
     if partial_tp_fill_confirmed:
         session_doc["hedge_close_25_fill_confirmed"] = True
+        try:
+            from .hlm_order_exchange_lifecycle_integration_v1 import mark_hedge_close_25_execution_accounting_complete
+
+            mark_hedge_close_25_execution_accounting_complete(session_doc)
+        except Exception:
+            pass
         lifecycle = merge_lifecycle(session_doc)
         if lifecycle.get("first_tp_done") or lifecycle.get("tp_ack"):
             lifecycle["tp_state"] = TP_FILLED

@@ -313,11 +313,13 @@ def evaluate_trade_coordinator(
     lifecycle = merge_lifecycle(session_doc)
     snap = build_central_state_snapshot(session_doc, open_orders=open_orders)
     main_state = snap["main_state"]
-    long_q = accounting_long if accounting_long is not None else _dec(
-        (session_doc.get("accounting") or {}).get("long_qty")
+    from .hlm_coordinator_action_evidence_v1 import (
+        coordinator_exposure_qtys,
+        economics_action_blocked,
     )
-    short_q = accounting_short if accounting_short is not None else _dec(
-        (session_doc.get("accounting") or {}).get("short_qty")
+
+    long_q, short_q = coordinator_exposure_qtys(
+        session_doc, accounting_long=accounting_long, accounting_short=accounting_short
     )
     from .hlm_direction_config_v1 import is_short_primary_doc
 
@@ -335,6 +337,10 @@ def evaluate_trade_coordinator(
     def allow(action: str, reason: str) -> None:
         if auth_block and action in _WRITE_ACTIONS:
             blocked.append({"action": action, "reason": auth_reason})
+            return
+        econ_block, econ_reason = economics_action_blocked(session_doc, action)
+        if econ_block and action in _WRITE_ACTIONS:
+            blocked.append({"action": action, "reason": econ_reason})
             return
         if _pending_blocks_action(session_doc, action):
             blocked.append({"action": action, "reason": "pending_intent_in_flight"})

@@ -112,10 +112,30 @@ def _position_qtys(session_doc: dict[str, Any] | None) -> tuple[Decimal, Decimal
     pa = _position_authority_bundle(doc)
     long_state = pa.get("long_state")
     short_state = pa.get("short_state")
-    long_known = pa.get("observed_rest_long_qty") is not None or pa.get("long_qty") is not None
-    short_known = pa.get("observed_rest_short_qty") is not None or pa.get("short_qty") is not None
-    long_q = _dec(pa.get("observed_rest_long_qty") if long_known else None)
-    short_q = _dec(pa.get("observed_rest_short_qty") if short_known else None)
+    long_known = (
+        pa.get("observed_rest_long_qty") is not None
+        or pa.get("long_qty") is not None
+        or pa.get("current_long_qty") is not None
+    )
+    short_known = (
+        pa.get("observed_rest_short_qty") is not None
+        or pa.get("short_qty") is not None
+        or pa.get("current_short_qty") is not None
+    )
+    long_q = _dec(
+        pa.get("observed_rest_long_qty")
+        if pa.get("observed_rest_long_qty") is not None
+        else pa.get("current_long_qty")
+        if pa.get("current_long_qty") is not None
+        else None
+    )
+    short_q = _dec(
+        pa.get("observed_rest_short_qty")
+        if pa.get("observed_rest_short_qty") is not None
+        else pa.get("current_short_qty")
+        if pa.get("current_short_qty") is not None
+        else None
+    )
     qty_known = long_known and short_known
     if not qty_known:
         acct = doc.get("accounting") if isinstance(doc.get("accounting"), dict) else {}
@@ -169,10 +189,44 @@ def _session_primary_side(session_doc: dict[str, Any]) -> str:
     return primary_side_from_preview(session_doc)
 
 
-def partial_tp_fill_confirmed(*, session_doc: dict[str, Any], lifecycle: dict[str, Any]) -> bool:
-    if session_doc.get("hedge_close_25_fill_confirmed"):
+def partial_tp_accounting_complete(session_doc: dict[str, Any]) -> bool:
+    """Exact execution ledger completion for partial TP (hedge_close_25)."""
+    return bool(session_doc.get("hedge_close_25_fill_confirmed"))
+
+
+def partial_tp_exchange_fill_confirmed(
+    *,
+    session_doc: dict[str, Any],
+    lifecycle: dict[str, Any],
+) -> bool:
+    """Exchange-confirmed owned partial TP fill (Order Authority / lifecycle), not ledger completion."""
+    elc = (session_doc.get("exchange_lifecycle_confirmations") or {}).get("hedge_close_25") or {}
+    if elc.get("exchange_fill_confirmed"):
         return True
-    return str(lifecycle.get("tp_state") or "") == TP_FILLED
+    if str(lifecycle.get("tp_state") or "") == TP_FILLED:
+        return True
+    omap = session_doc.get("order_map") if isinstance(session_doc.get("order_map"), dict) else {}
+    for mapped in omap.values():
+        if not isinstance(mapped, dict):
+            continue
+        if str(mapped.get("hedge_action") or "") != "hedge_close_25":
+            continue
+        if str(mapped.get("exchange_status") or "") == "Filled":
+            return True
+    oa = session_doc.get("order_authority") if isinstance(session_doc.get("order_authority"), dict) else {}
+    for row in (oa.get("by_order_id") or {}).values():
+        if not isinstance(row, dict):
+            continue
+        if row.get("action") == "HEDGE_CLOSE_25" and row.get("is_filled"):
+            return True
+    return False
+
+
+def partial_tp_fill_confirmed(*, session_doc: dict[str, Any], lifecycle: dict[str, Any]) -> bool:
+    """Coordinator/lifecycle gate: exchange fill confirmed OR exact accounting complete."""
+    if partial_tp_accounting_complete(session_doc):
+        return True
+    return partial_tp_exchange_fill_confirmed(session_doc=session_doc, lifecycle=lifecycle)
 
 
 def partial_tp_ack_without_fill(*, session_doc: dict[str, Any], lifecycle: dict[str, Any]) -> bool:

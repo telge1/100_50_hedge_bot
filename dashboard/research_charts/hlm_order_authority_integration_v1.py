@@ -169,13 +169,30 @@ def apply_owned_order_to_session(
     oa["by_order_id"] = by_id
     oa["last_ws_updated_ms"] = max(int(oa.get("last_ws_updated_ms") or 0), int(observation.get("updated_time_ms") or 0))
     session_doc["order_authority"] = oa
+    exchange_lifecycle: dict[str, Any] = {"ok": False, "skipped": "not_attempted"}
+    try:
+        from .hlm_order_exchange_lifecycle_integration_v1 import apply_owned_order_exchange_lifecycle
+
+        exchange_lifecycle = apply_owned_order_exchange_lifecycle(
+            session_doc,
+            ownership=ownership,
+            observation=observation,
+            duplicate_filled_message=bool(observation.get("duplicate_filled_message")),
+        )
+    except Exception:
+        pass
     try:
         from .hlm_live_flat_position_reconcile_v1 import sanitize_obsolete_terminal_metadata_on_active_entry
 
         sanitize_obsolete_terminal_metadata_on_active_entry(session_doc)
     except Exception:
         pass
-    return {"ok": True, "live_line_ref": ref, "amend_applied": amended if ref else False}
+    return {
+        "ok": True,
+        "live_line_ref": ref,
+        "amend_applied": amended if ref else False,
+        "exchange_lifecycle": exchange_lifecycle,
+    }
 
 
 def ingest_ws_order_message_for_sessions(
@@ -202,7 +219,9 @@ def ingest_ws_order_message_for_sessions(
         if not ing.get("ok"):
             results.append(ing)
             continue
-        obs = ing.get("observation") or {}
+        obs = dict(ing.get("observation") or {})
+        if ing.get("duplicate_filled_message"):
+            obs["duplicate_filled_message"] = True
         sym = str(obs.get("symbol") or "").upper()
         for sess in sessions_by_sym.get(sym, []):
             own = resolve_order_ownership(obs, session_doc=sess)

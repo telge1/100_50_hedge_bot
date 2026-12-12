@@ -521,6 +521,12 @@ def process_real_worker_tick(
             fresh_positions_fn = _fresh_positions_from_hint
         if close_25:
             sess_doc["hedge_close_25_fill_confirmed"] = True
+            try:
+                from .hlm_order_exchange_lifecycle_integration_v1 import mark_hedge_close_25_execution_accounting_complete
+
+                mark_hedge_close_25_execution_accounting_complete(sess_doc)
+            except Exception:
+                pass
         _stop = _yield_tick("before_p1hfg")
         if _stop:
             return _stop

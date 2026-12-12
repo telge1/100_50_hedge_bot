@@ -1,0 +1,209 @@
+"""Exchange-confirmed owned-order lifecycle (independent of execution ledger publication)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .hlm_hedge_lifecycle_v1 import (
+    CLOSE_REST_FILLED,
+    HEDGE_FILLED,
+    HEDGE_PARTIALLY_FILLED,
+    REHEDGE_ACTIVE,
+    REHEDGE_FILLED,
+    TP_FILLED,
+    TP_PARTIALLY_FILLED,
+    merge_lifecycle,
+    persist_lifecycle,
+)
+from .hlm_order_authority_v1 import observation_lifecycle_evidence
+from .hlm_setup_actions_v1 import (
+    HEDGE_CLOSE_25,
+    HEDGE_CLOSE_REST,
+    HEDGE_OPEN_50,
+    MAIN_LONG_OPEN,
+    MAIN_SHORT_OPEN,
+    RE_HEDGE_50,
+)
+
+EXCHANGE_LIFECYCLE_SCHEMA = "hlm_exchange_lifecycle_confirmations_v1"
+
+_ACTION_CONFIRMATION_KEY: dict[str, str] = {
+    MAIN_LONG_OPEN: "main_long_open",
+    MAIN_SHORT_OPEN: "main_short_open",
+    HEDGE_OPEN_50: "hedge_open_50",
+    HEDGE_CLOSE_25: "hedge_close_25",
+    HEDGE_CLOSE_REST: "hedge_close_rest",
+    RE_HEDGE_50: "re_hedge_50",
+}
+
+
+def _accounting_complete_for_key(session_doc: dict[str, Any], key: str) -> bool:
+    if key == "hedge_close_25":
+        return bool(session_doc.get("hedge_close_25_fill_confirmed"))
+    elc = (session_doc.get("exchange_lifecycle_confirmations") or {}).get(key) or {}
+    return bool(elc.get("accounting_complete"))
+
+
+def mark_action_execution_accounting_complete(session_doc: dict[str, Any], confirmation_key: str) -> None:
+    """Clear pending accounting marker after canonical ledger apply (does not set hedge_close_25_fill_confirmed)."""
+    if not confirmation_key:
+        return
+    pending = dict(session_doc.get("execution_accounting_pending") or {})
+    if confirmation_key in pending:
+        pending.pop(confirmation_key, None)
+        if pending:
+            session_doc["execution_accounting_pending"] = pending
+        else:
+            session_doc.pop("execution_accounting_pending", None)
+    elc_root = dict(session_doc.get("exchange_lifecycle_confirmations") or {})
+    row = dict(elc_root.get(confirmation_key) or {})
+    if row:
+        row["accounting_complete"] = True
+        elc_root[confirmation_key] = row
+        session_doc["exchange_lifecycle_confirmations"] = elc_root
+    if not session_doc.get("execution_accounting_pending"):
+        if not session_doc.get("accounting_position_discrepancy"):
+            session_doc.pop("execution_accounting_recovery_recommended", None)
+
+
+def mark_hedge_close_25_execution_accounting_complete(session_doc: dict[str, Any]) -> None:
+    mark_action_execution_accounting_complete(session_doc, "hedge_close_25")
+
+
+def _record_exchange_confirmation(
+    session_doc: dict[str, Any],
+    *,
+    confirmation_key: str,
+    observation: dict[str, Any],
+    ownership: dict[str, Any],
+    exchange_fill_confirmed: bool,
+) -> None:
+    lc = observation_lifecycle_evidence(observation)
+    elc_root = dict(session_doc.get("exchange_lifecycle_confirmations") or {})
+    prev = dict(elc_root.get(confirmation_key) or {})
+    accounting_done = _accounting_complete_for_key(session_doc, confirmation_key)
+    elc_root[confirmation_key] = {
+        "schema": EXCHANGE_LIFECYCLE_SCHEMA,
+        "confirmation_key": confirmation_key,
+        "action": ownership.get("action"),
+        "live_line_ref": ownership.get("live_line_ref"),
+        "order_id": lc.get("order_id") or observation.get("order_id"),
+        "order_link_id": lc.get("order_link_id") or observation.get("order_link_id"),
+        "order_status": lc.get("order_status"),
+        "exchange_fill_confirmed": exchange_fill_confirmed,
+        "accounting_complete": accounting_done,
+        "cum_exec_qty": lc.get("cum_exec_qty"),
+        "leaves_qty": lc.get("leaves_qty"),
+        "trigger_price": lc.get("trigger_price"),
+        "updated_time_ms": lc.get("updated_time_ms") or observation.get("updated_time_ms"),
+        "source": observation.get("source") or "order_ws",
+    }
+    session_doc["exchange_lifecycle_confirmations"] = elc_root
+    if exchange_fill_confirmed and not accounting_done:
+        pending = dict(session_doc.get("execution_accounting_pending") or {})
+        pending[confirmation_key] = True
+        session_doc["execution_accounting_pending"] = pending
+        session_doc["execution_accounting_recovery_recommended"] = True
+
+
+def _apply_lifecycle_substates(
+    session_doc: dict[str, Any],
+    *,
+    action: str | None,
+    lc: dict[str, Any],
+) -> bool:
+    if not action:
+        return False
+    lifecycle = merge_lifecycle(session_doc)
+    changed = False
+    status = str(lc.get("order_status") or "")
+    filled = status == "Filled" or lc.get("is_filled") is True
+    partial = status == "PartiallyFilled"
+
+    if action == HEDGE_CLOSE_25:
+        if filled:
+            if lifecycle.get("tp_state") != TP_FILLED:
+                lifecycle["tp_state"] = TP_FILLED
+                changed = True
+            if not lifecycle.get("first_tp_done"):
+                lifecycle["first_tp_done"] = True
+                changed = True
+            if lc.get("order_id") and lifecycle.get("tp_order_id") != lc.get("order_id"):
+                lifecycle["tp_order_id"] = lc.get("order_id")
+                changed = True
+        elif partial and str(lifecycle.get("tp_state") or "") not in (TP_FILLED,):
+            if lifecycle.get("tp_state") != TP_PARTIALLY_FILLED:
+                lifecycle["tp_state"] = TP_PARTIALLY_FILLED
+                changed = True
+    elif action == HEDGE_OPEN_50:
+        if filled:
+            if lifecycle.get("hedge_state") != HEDGE_FILLED:
+                lifecycle["hedge_state"] = HEDGE_FILLED
+                changed = True
+        elif partial and str(lifecycle.get("hedge_state") or "") != HEDGE_FILLED:
+            if lifecycle.get("hedge_state") != HEDGE_PARTIALLY_FILLED:
+                lifecycle["hedge_state"] = HEDGE_PARTIALLY_FILLED
+                changed = True
+    elif action == RE_HEDGE_50:
+        if filled:
+            if lifecycle.get("rehedge_state") != REHEDGE_FILLED:
+                lifecycle["rehedge_state"] = REHEDGE_FILLED
+                changed = True
+        elif partial and str(lifecycle.get("rehedge_state") or "") not in (REHEDGE_FILLED, REHEDGE_ACTIVE):
+            if lifecycle.get("rehedge_state") != REHEDGE_ACTIVE:
+                lifecycle["rehedge_state"] = REHEDGE_ACTIVE
+                changed = True
+    elif action == HEDGE_CLOSE_REST:
+        if filled:
+            if lifecycle.get("close_rest_state") != CLOSE_REST_FILLED:
+                lifecycle["close_rest_state"] = CLOSE_REST_FILLED
+                changed = True
+            if not lifecycle.get("close_rest_done"):
+                lifecycle["close_rest_done"] = True
+                changed = True
+
+    if changed:
+        persist_lifecycle(session_doc, lifecycle)
+    return changed
+
+
+def apply_owned_order_exchange_lifecycle(
+    session_doc: dict[str, Any],
+    *,
+    ownership: dict[str, Any],
+    observation: dict[str, Any],
+    duplicate_filled_message: bool = False,
+) -> dict[str, Any]:
+    """
+    Persist exchange order evidence on the session lifecycle without fabricating ledger fills.
+    hedge_close_25_fill_confirmed remains ledger/accounting completion only.
+    """
+    if ownership.get("ownership") != "owned":
+        return {"ok": False, "skipped": ownership.get("reason")}
+    if duplicate_filled_message:
+        return {"ok": True, "skipped": "duplicate_filled_message"}
+    action = ownership.get("action")
+    key = _ACTION_CONFIRMATION_KEY.get(str(action or ""))
+    if not key:
+        return {"ok": True, "skipped": "no_lifecycle_mapping", "action": action}
+    lc = observation_lifecycle_evidence(observation)
+    status = str(lc.get("order_status") or "")
+    if status not in ("Filled", "PartiallyFilled", "Triggered", "Untriggered", "Active", "New"):
+        return {"ok": True, "skipped": "non_actionable_status", "order_status": status}
+    exchange_fill = status == "Filled" or lc.get("is_filled") is True
+    if exchange_fill or status == "PartiallyFilled":
+        _record_exchange_confirmation(
+            session_doc,
+            confirmation_key=key,
+            observation=observation,
+            ownership=ownership,
+            exchange_fill_confirmed=exchange_fill,
+        )
+    lifecycle_changed = _apply_lifecycle_substates(session_doc, action=action, lc=lc)
+    return {
+        "ok": True,
+        "confirmation_key": key,
+        "exchange_fill_confirmed": exchange_fill,
+        "lifecycle_changed": lifecycle_changed,
+        "order_status": status,
+    }
