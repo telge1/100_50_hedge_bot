@@ -104,6 +104,34 @@ def _persist_exit_legs(symbol: str, live_setup_id: str, legs: dict[str, Any]) ->
     persist_real_session_patch(symbol, live_setup_id, {"exit_legs": legs})
 
 
+def _drain_message_queue_for_symbol(
+    q: deque[dict[str, Any]],
+    *,
+    symbol: str,
+    engine: HlmWorkerEngine,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Drain owned-symbol messages only; leave other setups' rows on the deque."""
+    from .hlm_ws_private_ingestion_wake_v1 import is_private_ingestion_topic, private_ws_message_symbol
+
+    sym = symbol.upper()
+    results: list[dict[str, Any]] = []
+    deferred: list[dict[str, Any]] = []
+    while q:
+        msg = q.popleft()
+        if not is_private_ingestion_topic(msg):
+            deferred.append(msg)
+            continue
+        msg_sym = private_ws_message_symbol(msg)
+        if msg_sym and msg_sym != sym:
+            deferred.append(msg)
+            continue
+        batch = engine.ingest_ws_message(msg)
+        results.extend(batch)
+    for msg in deferred:
+        q.append(msg)
+    return results, deferred
+
+
 def process_real_worker_tick(
     *,
     symbol: str,
@@ -113,6 +141,7 @@ def process_real_worker_tick(
     observe_only: bool | None = None,
     open_orders: list[dict[str, Any]] | None = None,
     hedge_dispatch_only: bool = False,
+    ws_ingest_only: bool = False,
     confirmed_long_qty: Decimal | None = None,
     worker_position_long_qty: Decimal | None = None,
     worker_position_short_qty: Decimal | None = None,
@@ -136,6 +165,7 @@ def process_real_worker_tick(
         tick_payload: dict[str, Any] = {
             "setup_id": setup_id,
             "hedge_dispatch_only": hedge_dispatch_only,
+            "ws_ingest_only": ws_ingest_only,
             "observe_only": observe_only,
             "worker_tick_id": tick_id,
         }
@@ -187,33 +217,41 @@ def process_real_worker_tick(
     results: list[dict[str, Any]] = []
     q = _message_queue()
     session_persist_required = False
-    while q:
-        msg = q.popleft()
-        batch = engine.ingest_ws_message(msg)
-        results.extend(batch)
-        if any(r.get("ownership") == "owned" and (r.get("session_patch") or {}).get("ok") for r in batch):
-            session_persist_required = True
+    if ws_ingest_only:
+        results, _deferred = _drain_message_queue_for_symbol(q, symbol=sym, engine=engine)
+        session_persist_required = any(
+            r.get("ownership") == "owned" and (r.get("session_patch") or {}).get("ok") for r in results
+        )
+    else:
+        while q:
+            msg = q.popleft()
+            batch = engine.ingest_ws_message(msg)
+            results.extend(batch)
+            if any(r.get("ownership") == "owned" and (r.get("session_patch") or {}).get("ok") for r in batch):
+                session_persist_required = True
     if session_persist_required:
         try:
             persist_real_session_patch(sym, live_setup_id, sess_doc)
         except HlmSessionRevisionStaleError:
             pass
-    from .hlm_live_flat_position_reconcile_v1 import maybe_flat_reconcile_at_worker_tick
+    flat_late = None
+    if not ws_ingest_only:
+        from .hlm_live_flat_position_reconcile_v1 import maybe_flat_reconcile_at_worker_tick
 
-    flat_late = maybe_flat_reconcile_at_worker_tick(
-        symbol=sym,
-        live_setup_id=live_setup_id,
-        executor=executor,
-        session_doc=sess_doc,
-        worker_state=st,
-    )
-    if flat_late and flat_late.get("released"):
-        return {
-            "ok": True,
-            "flat_position_reconcile": flat_late,
-            "actual_exchange_writes": 0,
-            "worker_skipped_dependent": True,
-        }
+        flat_late = maybe_flat_reconcile_at_worker_tick(
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            executor=executor,
+            session_doc=sess_doc,
+            worker_state=st,
+        )
+        if flat_late and flat_late.get("released"):
+            return {
+                "ok": True,
+                "flat_position_reconcile": flat_late,
+                "actual_exchange_writes": 0,
+                "worker_skipped_dependent": True,
+            }
     for row in results:
         if row.get("ownership") != "owned" or not row.get("observation"):
             continue
@@ -307,6 +345,64 @@ def process_real_worker_tick(
     accounting = accounting_for_order_functions(sess_doc, st.accounting)
     if accounting is None and confirmed_snapshot(sess_doc) is not None:
         accounting = accounting_for_order_functions(sess_doc, None)
+    if ws_ingest_only:
+        from .hlm_live_real_projection_v1 import build_canonical_real_projection
+        from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir
+
+        preview_for_proj = load_preview(sym, live_setup_id, root=resolve_live_preview_dir())
+        try:
+            build_canonical_real_projection(sess_doc, symbol=sym, preview=preview_for_proj)
+        except Exception:
+            pass
+        lifecycle_followup = bool(applied_exec_ids)
+        if not lifecycle_followup:
+            for row in results:
+                if row.get("ownership") != "owned":
+                    continue
+                lc = dict((row.get("observation") or {}).get("lifecycle") or row.get("lifecycle") or {})
+                if lc.get("is_filled") or lc.get("cum_exec_qty"):
+                    lifecycle_followup = True
+                    break
+        ingest_out: dict[str, Any] = {
+            "ok": True,
+            "ws_ingest_only": True,
+            "observe_only": bool(observe_only),
+            "worker_results": results,
+            "post_fill_reconcile": post_fill_reconcile,
+            "accounting": accounting.to_dict() if accounting else None,
+            "actual_exchange_writes": 0,
+            "lifecycle_followup": lifecycle_followup,
+            "lifecycle_followup_reason": "applied_executions" if applied_exec_ids else "owned_order_lifecycle",
+        }
+        if results:
+            append_audit_event(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                event_type="worker_ingest",
+                payload={
+                    "setup_id": base,
+                    "results_count": len(results),
+                    "ws_ingest_only": True,
+                },
+            )
+        try:
+            from .hlm_execution_trace_v1 import trace_emit
+
+            trace_emit(
+                stage="worker",
+                event_type="ws_ingest_only_complete",
+                payload={
+                    "worker_tick_id": tick_id,
+                    "results_count": len(results),
+                    "applied_execution_ids": list(applied_exec_ids),
+                    "lifecycle_followup": lifecycle_followup,
+                },
+                symbol=sym,
+                live_setup_id=live_setup_id,
+            )
+        except Exception:
+            pass
+        return ingest_out
     position_snapshot = engine._position_snapshot(st)  # type: ignore[attr-defined]
     be = compute_combined_be(accounting, position_snapshot, calculated_at="real") if accounting else None
     close_25 = False

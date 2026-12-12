@@ -180,6 +180,7 @@ def _wake_pending_for(symbol: str, live_setup_id: str) -> bool:
 def _on_ws_message(msg: dict[str, Any]) -> None:
     global _WS_CONNECTED
     from .hlm_ws_execution_telemetry_v1 import record_worker_wake, snapshot as ws_telemetry_snapshot
+    from .hlm_ws_private_ingestion_wake_v1 import schedule_private_ws_ingestion_wakes_for_message
 
     recv_mono = time.monotonic()
     _WS_CONNECTED = True
@@ -193,6 +194,11 @@ def _on_ws_message(msg: dict[str, Any]) -> None:
             }
         )
         return
+    ingest_scheduled = schedule_private_ws_ingestion_wakes_for_message(
+        msg,
+        sessions,
+        schedule_wake=_schedule_wake,
+    )
     wakes = analyze_ws_message_for_sessions(
         msg,
         sessions,
@@ -214,6 +220,7 @@ def _on_ws_message(msg: dict[str, Any]) -> None:
             "ws": {"last_event_at": utc_now(), "queue_depth": queue_depth()},
             "autonomous_worker": {
                 "last_execution_wake_count": len(wakes),
+                "last_ingestion_wake_count": ingest_scheduled,
                 "last_ws_recv_at": utc_now(),
             },
             "ws_execution_telemetry": ws_telemetry_snapshot(),
@@ -345,7 +352,17 @@ def reconcile_owned_session(
     from .hlm_setup_cooperative_yield_v1 import CooperativeYieldAbort
     from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir
 
+    from .hlm_ws_private_ingestion_wake_v1 import (
+        finish_ingestion_wake_cycle,
+        is_ws_lifecycle_followup_wake,
+        is_ws_private_ingestion_wake,
+        mark_ingestion_wake_consumed,
+        note_ingestion_wake_lock_busy,
+        schedule_lifecycle_followup_wake,
+    )
+
     sym = symbol.upper()
+    ingest_wake = is_ws_private_ingestion_wake(wake_hint)
     priority_ws = bool(wake_hint and wake_hint.get("exec_id"))
     background_periodic = wake_hint is None
     correlation = None
@@ -372,10 +389,17 @@ def reconcile_owned_session(
                 timing.mark("queue_dequeued")
             if wake_hint.get("queue_enqueued_utc"):
                 timing.wall_utc["queue_enqueued"] = str(wake_hint["queue_enqueued_utc"])
-        timing.meta["reconcile_mode"] = (
-            "priority_ws_fill" if priority_ws else ("background_periodic" if background_periodic else "wake")
-        )
+        if ingest_wake:
+            timing.meta["reconcile_mode"] = "ws_private_ingestion"
+        elif is_ws_lifecycle_followup_wake(wake_hint):
+            timing.meta["reconcile_mode"] = "ws_lifecycle_followup"
+        else:
+            timing.meta["reconcile_mode"] = (
+                "priority_ws_fill" if priority_ws else ("background_periodic" if background_periodic else "wake")
+            )
         lock_blocking = priority_ws
+        if ingest_wake:
+            lock_blocking = False
         _yield_hold = None
         _yield_token = None
         if background_periodic:
@@ -404,6 +428,14 @@ def reconcile_owned_session(
                     from .hlm_ws_execution_telemetry_v1 import record_reconcile_deferred
 
                     record_reconcile_deferred("setup_lock_busy")
+                    if ingest_wake:
+                        note_ingestion_wake_lock_busy(sym, live_setup_id)
+                        finish_ingestion_wake_cycle(
+                            sym,
+                            live_setup_id,
+                            message_queue_depth=queue_depth(),
+                            schedule_wake=_schedule_wake,
+                        )
                     out["reconcile_deferred"] = "setup_lock_busy"
                     out["ok"] = True
                     timing.mark("setup_lock_busy")
@@ -418,6 +450,84 @@ def reconcile_owned_session(
                     sess = HlmLiveRealSession.open(sym, live_setup_id, preview_root=preview_root)
                     executor = sess.executor
                     timing.mark("session_loaded")
+                    if ingest_wake:
+                        try:
+                            from .hlm_execution_trace_v1 import trace_emit
+
+                            trace_emit(
+                                stage="worker",
+                                event_type="ws_ingestion_wake_consumed",
+                                payload={
+                                    "symbol": sym,
+                                    "live_setup_id": live_setup_id,
+                                    "message_queue_depth": queue_depth(),
+                                },
+                                symbol=sym,
+                                live_setup_id=live_setup_id,
+                            )
+                        except Exception:
+                            pass
+                        mark_ingestion_wake_consumed(sym, live_setup_id)
+                        if pending_entry_session_active(doc):
+                            rest_calls_inside_setup_lock += 1
+                            rec = reconcile_pending_entry_session(
+                                symbol=sym,
+                                live_setup_id=live_setup_id,
+                                doc=dict(doc),
+                                executor=executor,
+                                preview=preview,
+                                preview_root=preview_root,
+                                persist_preview=True,
+                                priority_ws_fill=False,
+                                background_periodic=False,
+                            )
+                            out["pending_entry_reconcile"] = rec
+                            out["actual_exchange_writes"] += int(rec.get("actual_exchange_writes") or 0)
+                            timing.mark("pending_reconcile_done")
+                            doc = load_real_session(sym, live_setup_id, root=exec_root) or doc
+                        tick: dict[str, Any] = {"ok": True, "actual_exchange_writes": 0, "ws_ingest_only": True}
+                        if real_session_active(sym, live_setup_id):
+                            tick = process_real_worker_tick(
+                                symbol=sym,
+                                live_setup_id=live_setup_id,
+                                setup_id=live_setup_id,
+                                executor=executor,
+                                observe_only=observe_only(),
+                                ws_ingest_only=True,
+                            )
+                            out["worker_tick"] = tick
+                            out["actual_exchange_writes"] += int(tick.get("actual_exchange_writes") or 0)
+                            if tick.get("lifecycle_followup"):
+                                schedule_lifecycle_followup_wake(
+                                    sym,
+                                    live_setup_id,
+                                    schedule_wake=_schedule_wake,
+                                    reason=str(tick.get("lifecycle_followup_reason") or "post_ingest"),
+                                )
+                        finish_ingestion_wake_cycle(
+                            sym,
+                            live_setup_id,
+                            message_queue_depth=queue_depth(),
+                            schedule_wake=_schedule_wake,
+                        )
+                        timing.mark("worker_tick_done")
+                        timing.meta["ws_ingest_only"] = True
+                        timing.mark_wall("audit_persisted")
+                        append_audit_event(
+                            symbol=sym,
+                            live_setup_id=live_setup_id,
+                            event_type="autonomous_fill_timing",
+                            payload={
+                                **timing.to_audit_payload(),
+                                "ws_ingest_only": True,
+                                "actual_exchange_writes": out["actual_exchange_writes"],
+                                "observe_only": observe_only(),
+                                "audit_ts_marks_end_of_reconcile": True,
+                            },
+                        )
+                        timing.mark("setup_lock_released")
+                        timing.mark_wall("lock_released")
+                        raise _ReconcileHalt()
                     _refreshed = _reconcile_yield_boundary(
                         "before_pending_entry",
                         out=out,
@@ -878,6 +988,11 @@ def autonomous_worker_status_snapshot() -> dict[str, Any]:
 def inject_ws_message_for_tests(msg: dict[str, Any]) -> list[dict[str, Any]]:
     sessions = list(iter_owned_real_sessions())
     return analyze_ws_message_for_sessions(msg, sessions, seen_exec_ids=_SEEN_EXEC_IDS)
+
+
+def simulate_private_ws_message_for_tests(msg: dict[str, Any]) -> None:
+    """Production-equivalent enqueue + entry wakes + private-topic ingestion wakes."""
+    _on_ws_message(msg)
 
 
 def drain_wake_queue_for_tests() -> list[tuple[str, str, dict[str, Any]]]:
