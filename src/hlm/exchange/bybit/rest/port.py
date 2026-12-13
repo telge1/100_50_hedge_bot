@@ -15,10 +15,12 @@ from .models import (
     OpenOrdersReadResult,
     PositionsReadResult,
     ReadonlyExchangeSnapshot,
+    WalletReadResult,
 )
 from .normalize import (
     merge_open_order_items,
     normalize_instrument_from_public_api_payload,
+    normalize_wallet_api_result,
     split_position_rows,
 )
 from .transport import ReadonlyBybitRestTransport, TransportEnvelope
@@ -167,6 +169,55 @@ class BybitRestSnapshotPort:
                 "confirmed_empty": parsed.confirmed_empty,
                 "snapshot_complete": parsed.snapshot_complete,
                 "pagination_complete": parsed.pagination_complete,
+            },
+            duration_ms=duration_ms,
+        )
+        return parsed
+
+    def read_wallet(self, auth: PrivateReadAuthProbe, *, account_type: str = "UNIFIED") -> WalletReadResult:
+        acct = account_type.strip().upper() or "UNIFIED"
+        start = _mono()
+        status = auth.probe()
+        if not status.allows_private_read:
+            log_decision(
+                ComponentId.REST_ADAPTER,
+                event_name="rest_read_wallet",
+                message="wallet read blocked",
+                decision="reject",
+                rejection_reason=status.outcome.value,
+                inputs={"request_type": "wallet_balance", "account_type": acct},
+                result={"auth_outcome": status.outcome.value},
+                duration_ms=(_mono() - start) * 1000.0,
+            )
+            return WalletReadResult(
+                outcome=ExchangeReadOutcome.AUTH_BLOCKED,
+                account_type=acct,
+                message=status.reason or status.outcome.value,
+                fetched_at_monotonic=start,
+                snapshot_complete=False,
+            )
+
+        env = self._transport.fetch_wallet_balance(acct)
+        duration_ms = (_mono() - start) * 1000.0
+        parsed = _parse_wallet_envelope(env, account_type=acct, fetched_at=start)
+        primary = parsed.primary_account
+        log_decision(
+            ComponentId.REST_ADAPTER,
+            event_name="rest_read_wallet",
+            message="wallet read completed",
+            decision="accept" if parsed.ok else "reject",
+            rejection_reason=None if parsed.ok else parsed.outcome.value,
+            inputs={"request_type": "wallet_balance", "account_type": acct},
+            result={
+                "outcome": parsed.outcome.value,
+                "snapshot_complete": parsed.snapshot_complete,
+                "account_rows": len(parsed.accounts),
+                "has_usdt_coin": bool(
+                    primary and any(c.coin == "USDT" for c in primary.coins)
+                ),
+                "total_available_state": (
+                    primary.total_available_balance.state.value if primary else "missing"
+                ),
             },
             duration_ms=duration_ms,
         )
@@ -374,4 +425,86 @@ def _parse_open_orders_envelope(
         source=env.source,
         snapshot_complete=False,
         pagination_complete=False,
+    )
+
+
+def _parse_wallet_envelope(
+    env: TransportEnvelope,
+    *,
+    account_type: str,
+    fetched_at: float,
+) -> WalletReadResult:
+    acct = account_type.strip().upper() or "UNIFIED"
+    if not env.ok:
+        outcome = ExchangeReadOutcome.EXCHANGE_ERROR if env.ret_code not in (None, 0) else ExchangeReadOutcome.UNAVAILABLE
+        return WalletReadResult(
+            outcome=outcome,
+            account_type=acct,
+            ret_code=env.ret_code,
+            message=env.message,
+            fetched_at_monotonic=fetched_at,
+            source=env.source,
+            snapshot_complete=False,
+        )
+    payload = env.payload
+    if not isinstance(payload, dict):
+        return WalletReadResult(
+            outcome=ExchangeReadOutcome.INVALID_PAYLOAD,
+            account_type=acct,
+            message="wallet_payload_invalid",
+            fetched_at_monotonic=fetched_at,
+            source=env.source,
+            snapshot_complete=False,
+        )
+    if payload.get("ok") is False:
+        return WalletReadResult(
+            outcome=ExchangeReadOutcome.EXCHANGE_ERROR,
+            account_type=acct,
+            ret_code=int(payload.get("retCode") or -1),
+            message=str(payload.get("retMsg") or payload.get("reason") or "wallet_failed"),
+            fetched_at_monotonic=fetched_at,
+            source=env.source,
+            snapshot_complete=False,
+        )
+    result: dict[str, Any] | None = None
+    ret_code: int | None = None
+    if payload.get("ok") is True and isinstance(payload.get("result"), dict):
+        result = payload["result"]
+        ret_code = int(payload["retCode"]) if payload.get("retCode") is not None else 0
+    elif payload.get("retCode") == 0 and isinstance(payload.get("result"), dict):
+        result = payload["result"]
+        ret_code = 0
+    elif "list" in payload:
+        result = payload
+        ret_code = 0
+    if result is None:
+        return WalletReadResult(
+            outcome=ExchangeReadOutcome.INVALID_PAYLOAD,
+            account_type=acct,
+            message="wallet_result_missing",
+            fetched_at_monotonic=fetched_at,
+            source=env.source,
+            snapshot_complete=False,
+        )
+    accounts = normalize_wallet_api_result(result, account_type=acct)
+    if not accounts:
+        return WalletReadResult(
+            outcome=ExchangeReadOutcome.INCOMPLETE_DATA,
+            account_type=acct,
+            accounts=(),
+            ret_code=ret_code,
+            fetched_at_monotonic=fetched_at,
+            source=env.source or "bybit_wallet_balance",
+            snapshot_complete=False,
+            raw_result=result,
+        )
+    return WalletReadResult(
+        outcome=ExchangeReadOutcome.SUCCESS,
+        account_type=acct,
+        accounts=accounts,
+        ret_code=ret_code,
+        fetched_at_monotonic=fetched_at,
+        source=env.source or "bybit_wallet_balance",
+        snapshot_complete=True,
+        raw_result=result,
     )

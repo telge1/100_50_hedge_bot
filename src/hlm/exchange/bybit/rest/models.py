@@ -22,6 +22,15 @@ class ExchangeReadOutcome(str, Enum):
     INVALID_PAYLOAD = "invalid_payload"
     AUTH_BLOCKED = "auth_blocked"
     INCOMPLETE_PAGINATION = "incomplete_pagination"
+    INCOMPLETE_DATA = "incomplete_data"
+
+
+class MonetaryFieldState(str, Enum):
+    """Explicit presence semantics — no silent zero substitution."""
+
+    PRESENT = "present"
+    CONFIRMED_ZERO = "confirmed_zero"
+    MISSING = "missing"
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,6 +265,73 @@ class OpenOrdersReadResult:
             "ok": True,
             "symbol": self.symbol,
             "orders": [o.to_legacy_dict() for o in self.orders],
+            "order_writes_disabled": True,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class MonetaryAmount:
+    value: Decimal | None
+    state: MonetaryFieldState
+
+    @property
+    def is_missing(self) -> bool:
+        return self.state == MonetaryFieldState.MISSING
+
+
+@dataclass(frozen=True, slots=True)
+class CoinWalletSnapshot:
+    coin: str
+    equity: MonetaryAmount
+    wallet_balance: MonetaryAmount
+    available_balance: MonetaryAmount
+    available_to_withdraw: MonetaryAmount
+    used_margin: MonetaryAmount
+
+
+@dataclass(frozen=True, slots=True)
+class AccountWalletSnapshot:
+    account_type: str
+    total_equity: MonetaryAmount
+    total_wallet_balance: MonetaryAmount
+    total_margin_balance: MonetaryAmount
+    total_available_balance: MonetaryAmount
+    coins: tuple[CoinWalletSnapshot, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class WalletReadResult:
+    outcome: ExchangeReadOutcome
+    account_type: str
+    accounts: tuple[AccountWalletSnapshot, ...] = ()
+    ret_code: int | None = None
+    message: str | None = None
+    fetched_at_monotonic: float | None = None
+    source: str | None = None
+    snapshot_complete: bool = False
+    raw_result: dict[str, Any] | None = None
+
+    @property
+    def ok(self) -> bool:
+        return self.outcome == ExchangeReadOutcome.SUCCESS and self.snapshot_complete
+
+    @property
+    def primary_account(self) -> AccountWalletSnapshot | None:
+        return self.accounts[0] if self.accounts else None
+
+    def to_legacy_dict(self) -> dict[str, Any]:
+        if not self.ok and self.outcome != ExchangeReadOutcome.SUCCESS:
+            return {
+                "ok": False,
+                "retCode": self.ret_code if self.ret_code is not None else -1,
+                "retMsg": self.message or self.outcome.value,
+                "result": {},
+                "order_writes_disabled": True,
+            }
+        result = dict(self.raw_result) if self.raw_result is not None else {"list": []}
+        return {
+            "ok": True,
+            "result": result,
             "order_writes_disabled": True,
         }
 

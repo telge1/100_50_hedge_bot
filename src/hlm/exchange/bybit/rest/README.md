@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Read-only REST snapshot port for linear instrument metadata, private position list, and open-order normalization (Phase 2a.1–2a.2). No order writes, signing, or live network in CI tests.
+Read-only REST snapshot port for instrument metadata, positions, open orders, and wallet/margin reads (Phase 2a.1–2a.3). No order writes, signing, or live network in CI tests.
 
 ## Owned state
 
@@ -10,10 +10,10 @@ None — stateless normalization and transport orchestration. Instrument cache r
 
 ## Public interface
 
-- `BybitRestSnapshotPort` — `read_instrument_meta`, `read_positions`, `read_open_orders`, `read_reference_price`, `read_exchange_snapshot`
+- `BybitRestSnapshotPort` — `read_instrument_meta`, `read_positions`, `read_open_orders`, `read_wallet`, `read_reference_price`, `read_exchange_snapshot`
 - `ReadonlyBybitRestTransport` / `FakeBybitRestTransport` — injectable read-only transport
 - `PrivateReadAuthProbe` — explicit private-read gate (fail-closed)
-- Typed results: `InstrumentReadResult`, `PositionsReadResult`, `OpenOrdersReadResult`, `ReadonlyExchangeSnapshot`
+- Typed results: `InstrumentReadResult`, `PositionsReadResult`, `OpenOrdersReadResult`, `WalletReadResult`, `ReadonlyExchangeSnapshot`
 
 Legacy dict adapters: `InstrumentMeta.to_legacy_dict()`, `PositionsReadResult.to_legacy_positions_dict()`.
 
@@ -37,4 +37,4 @@ Opt-in bridge: `dashboard/research_charts/hlm_v2_bybit_rest_bridge_v1.py` (`HLM_
 
 ## Migration status
 
-**Phase 2a.2 — `callers_migrating`:** Open orders + instrument + positions normalization in V2; legacy HTTP/signing/coalescing unchanged. See `PHASE_2A1_REST_PORT_VERIFICATION.md`, `PHASE_2A2_OPEN_ORDERS_REST_VERIFICATION.md`, LEG-019.
+**Phase 2a.3 — `callers_migrating`:** Wallet/margin reads added; legacy HTTP/signing/coalescing unchanged. See Phase 2a.1–2a.3 verification docs, LEG-019.

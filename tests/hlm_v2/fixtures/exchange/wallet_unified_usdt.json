@@ -1,0 +1,24 @@
+{
+  "ok": true,
+  "result": {
+    "list": [
+      {
+        "accountType": "UNIFIED",
+        "totalEquity": "150000.50",
+        "totalWalletBalance": "140000.00",
+        "totalMarginBalance": "120000.00",
+        "totalAvailableBalance": "100000.25",
+        "coin": [
+          {
+            "coin": "USDT",
+            "equity": "150000.50",
+            "walletBalance": "140000.00",
+            "availableBalance": "100000.25",
+            "availableToWithdraw": "99000.00",
+            "usedMargin": "20000.00"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -7,8 +7,13 @@ from .models import (
     InstrumentReadResult,
     OpenOrderSnapshot,
     OpenOrdersReadResult,
+    AccountWalletSnapshot,
+    CoinWalletSnapshot,
+    MonetaryAmount,
+    MonetaryFieldState,
     PositionLegSnapshot,
     PositionsReadResult,
+    WalletReadResult,
     PrivateAuthOutcome,
     PrivateReadAuthStatus,
     ReadonlyExchangeSnapshot,
@@ -18,6 +23,8 @@ from .normalize import (
     normalize_instrument_from_list_item,
     normalize_open_order_info,
     normalize_position_row,
+    normalize_wallet_api_result,
+    wallet_available_usdt_from_legacy_wallet,
 )
 from .port import BybitRestSnapshotPort
 from .transport import FakeBybitRestTransport, ReadonlyBybitRestTransport, TransportEnvelope
@@ -30,7 +37,12 @@ __all__ = [
     "InstrumentReadResult",
     "OpenOrderSnapshot",
     "OpenOrdersReadResult",
+    "AccountWalletSnapshot",
+    "CoinWalletSnapshot",
+    "MonetaryAmount",
+    "MonetaryFieldState",
     "PositionLegSnapshot",
+    "WalletReadResult",
     "PositionsReadResult",
     "PrivateAuthOutcome",
     "PrivateReadAuthProbe",
@@ -43,4 +55,6 @@ __all__ = [
     "normalize_instrument_from_list_item",
     "normalize_open_order_info",
     "normalize_position_row",
+    "normalize_wallet_api_result",
+    "wallet_available_usdt_from_legacy_wallet",
 ]

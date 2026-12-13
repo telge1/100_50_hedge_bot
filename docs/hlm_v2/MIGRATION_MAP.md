@@ -2,7 +2,7 @@
 
 | Legacy path | Target path | Phase | Runtime impact |
 |-------------|-------------|-------|----------------|
-| `hlm_instrument_precision_v1` (public parse) + `hlm_bybit_readonly_v1` (position + open-order normalize) | `src/hlm/exchange/bybit/rest/` | **2a.2 done** (orders) | None until `HLM_V2_BYBIT_REST_PORT` cutover; HTTP/signing/coalesce stays legacy |
+| `hlm_instrument_precision_v1` + `hlm_bybit_readonly_v1` + preflight/readiness wallet parsers | `src/hlm/exchange/bybit/rest/` | **2a.3 done** (wallet) | None until `HLM_V2_BYBIT_REST_PORT` cutover; HTTP/signing/coalesce stays legacy |
 | `hlm_central_state_snapshot_v1.py` | `src/hlm/core/state_machine/` (extract + bridge) | 1b–2 | None until import switch |
 | `hlm_trade_coordinator_v1.py` | `src/hlm/core/trading_manager/` | 2 | Coordinator enforcement |
 | `hlm_combined_be_v1.py` | `src/hlm/strategy/break_even/` | **1b.1 done** | Legacy bridge imports modular calculator |

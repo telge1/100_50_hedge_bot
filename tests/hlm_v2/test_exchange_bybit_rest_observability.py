@@ -87,3 +87,17 @@ def test_open_orders_observability_routing(obs_env) -> None:
     time.sleep(0.05)
     rest_path = obs_env.log_path_for(ComponentId.REST_ADAPTER)
     assert "rest_read_open_orders" in rest_path.read_text(encoding="utf-8")
+
+
+def test_wallet_observability_no_balance_values(obs_env) -> None:
+    payload = json.loads((_FIX / "wallet_unified_usdt.json").read_text(encoding="utf-8"))
+    transport = FakeBybitRestTransport(
+        wallet={"UNIFIED": TransportEnvelope(ok=True, payload=payload)}
+    )
+    port = BybitRestSnapshotPort(transport)
+    port.read_wallet(_Auth())
+    time.sleep(0.05)
+    text = obs_env.log_path_for(ComponentId.REST_ADAPTER).read_text(encoding="utf-8")
+    assert "rest_read_wallet" in text
+    assert "100000.25" not in text
+    assert "99000" not in text

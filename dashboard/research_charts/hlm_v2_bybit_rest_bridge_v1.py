@@ -57,6 +57,17 @@ def open_orders_dict_via_v2(
     return result.to_legacy_dict()
 
 
+def wallet_dict_via_v2(
+    *,
+    transport: ReadonlyBybitRestTransport,
+    auth: PrivateReadAuthProbe,
+    account_type: str = "UNIFIED",
+) -> dict[str, Any]:
+    port = BybitRestSnapshotPort(transport)
+    result = port.read_wallet(auth, account_type=account_type)
+    return result.to_legacy_dict()
+
+
 class _StaticAuthProbe:
     def __init__(self, status: PrivateReadAuthStatus) -> None:
         self._status = status

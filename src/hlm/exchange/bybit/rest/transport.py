@@ -34,6 +34,9 @@ class ReadonlyBybitRestTransport(Protocol):
     def fetch_open_orders(self, symbol: str) -> TransportEnvelope:
         """Private open orders (regular + conditional pages) — auth gated by port."""
 
+    def fetch_wallet_balance(self, account_type: str) -> TransportEnvelope:
+        """Private ``/v5/account/wallet-balance`` — auth gated by port."""
+
 
 @dataclass
 class FakeBybitRestTransport:
@@ -43,6 +46,7 @@ class FakeBybitRestTransport:
     tickers: dict[str, TransportEnvelope] = field(default_factory=dict)
     positions: dict[str, TransportEnvelope] = field(default_factory=dict)
     open_orders: dict[str, TransportEnvelope] = field(default_factory=dict)
+    wallet: dict[str, TransportEnvelope] = field(default_factory=dict)
 
     def fetch_linear_instruments_info(self, symbol: str) -> TransportEnvelope:
         sym = symbol.strip().upper()
@@ -67,3 +71,9 @@ class FakeBybitRestTransport:
         if sym not in self.open_orders:
             return TransportEnvelope(ok=False, message="open_orders_not_configured", source="fake_transport")
         return self.open_orders[sym]
+
+    def fetch_wallet_balance(self, account_type: str) -> TransportEnvelope:
+        key = account_type.strip().upper() or "UNIFIED"
+        if key not in self.wallet:
+            return TransportEnvelope(ok=False, message="wallet_not_configured", source="fake_transport")
+        return self.wallet[key]

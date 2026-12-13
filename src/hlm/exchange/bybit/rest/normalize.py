@@ -6,7 +6,15 @@ from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 
-from .models import InstrumentMeta, OpenOrderSnapshot, PositionLegSnapshot
+from .models import (
+    AccountWalletSnapshot,
+    CoinWalletSnapshot,
+    InstrumentMeta,
+    MonetaryAmount,
+    MonetaryFieldState,
+    OpenOrderSnapshot,
+    PositionLegSnapshot,
+)
 
 
 def normalize_position_row(raw: dict[str, Any]) -> PositionLegSnapshot:
@@ -165,3 +173,92 @@ def merge_open_order_items(
             norm = replace(norm, symbol=sym)
         orders.append(norm)
     return tuple(orders)
+
+
+def _monetary_from_raw(raw: Any) -> MonetaryAmount:
+    if raw in (None, ""):
+        return MonetaryAmount(None, MonetaryFieldState.MISSING)
+    try:
+        dec = Decimal(str(raw))
+    except Exception:
+        return MonetaryAmount(None, MonetaryFieldState.MISSING)
+    if dec == 0:
+        return MonetaryAmount(dec, MonetaryFieldState.CONFIRMED_ZERO)
+    return MonetaryAmount(dec, MonetaryFieldState.PRESENT)
+
+
+def normalize_coin_wallet_row(row: dict[str, Any]) -> CoinWalletSnapshot:
+    return CoinWalletSnapshot(
+        coin=str(row.get("coin") or "").upper(),
+        equity=_monetary_from_raw(row.get("equity")),
+        wallet_balance=_monetary_from_raw(row.get("walletBalance")),
+        available_balance=_monetary_from_raw(row.get("availableBalance")),
+        available_to_withdraw=_monetary_from_raw(row.get("availableToWithdraw")),
+        used_margin=_monetary_from_raw(row.get("usedMargin") or row.get("totalPositionIM")),
+    )
+
+
+def normalize_account_wallet_row(row: dict[str, Any], *, account_type: str) -> AccountWalletSnapshot:
+    coins = tuple(
+        normalize_coin_wallet_row(c) for c in (row.get("coin") or []) if isinstance(c, dict)
+    )
+    return AccountWalletSnapshot(
+        account_type=str(row.get("accountType") or account_type),
+        total_equity=_monetary_from_raw(row.get("totalEquity")),
+        total_wallet_balance=_monetary_from_raw(row.get("totalWalletBalance")),
+        total_margin_balance=_monetary_from_raw(row.get("totalMarginBalance")),
+        total_available_balance=_monetary_from_raw(row.get("totalAvailableBalance")),
+        coins=coins,
+    )
+
+
+def normalize_wallet_api_result(
+    result: dict[str, Any] | None,
+    *,
+    account_type: str,
+) -> tuple[AccountWalletSnapshot, ...]:
+    if not isinstance(result, dict):
+        return ()
+    rows = result.get("list") or []
+    if not isinstance(rows, list):
+        return ()
+    accounts: list[AccountWalletSnapshot] = []
+    for row in rows:
+        if isinstance(row, dict):
+            accounts.append(normalize_account_wallet_row(row, account_type=account_type))
+    return tuple(accounts)
+
+
+def wallet_available_usdt_from_legacy_wallet(wallet: dict[str, Any] | None) -> str | None:
+    """Copy of ``hlm_live_preflight_v1._wallet_available_usdt`` for equivalence tests."""
+    if not isinstance(wallet, dict) or not wallet.get("ok"):
+        return None
+    try:
+        payload = wallet.get("result") if wallet.get("result") is not None else wallet
+        lst = (payload or {}).get("list") or []
+        if not lst:
+            return None
+        coins = lst[0].get("coin") or []
+        for c in coins:
+            if str(c.get("coin") or "").upper() == "USDT":
+                avail = c.get("availableToWithdraw") or c.get("availableBalance") or c.get("walletBalance")
+                if avail not in (None, ""):
+                    return str(avail)
+        total = lst[0].get("totalAvailableBalance")
+        if total not in (None, ""):
+            return str(total)
+    except Exception:
+        return None
+    return None
+
+
+def wallet_total_available_for_readiness(wallet: dict[str, Any] | None) -> Decimal | None:
+    """Copy of ``hlm_live_readiness_v1.build_readiness`` wallet branch."""
+    if isinstance(wallet, dict) and wallet.get("ok"):
+        lst = (wallet.get("result") or {}).get("list") or []
+        if lst:
+            try:
+                return Decimal(str(lst[0].get("totalAvailableBalance") or "0"))
+            except Exception:
+                return None
+    return None
