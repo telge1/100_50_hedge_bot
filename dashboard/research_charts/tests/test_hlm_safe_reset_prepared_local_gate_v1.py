@@ -22,6 +22,21 @@ from research_charts.workspace_session import reset_workspace_for_tests  # noqa:
 
 _CANON = "hlm-dogeusdt-baee881d"
 _FIXTURE = Path(__file__).resolve().parent / "fixtures" / "hlm_canonical_setup_isolation_v1"
+_TG24_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "hlm_safe_reset_tg24_idle_opening_latch_v1.json"
+
+
+def _tg24_session() -> dict:
+    return json.loads(_TG24_FIXTURE.read_text(encoding="utf-8"))
+
+
+def _mock_tg24_session(monkeypatch) -> dict:
+    doc = _tg24_session()
+
+    def _load(*_a, **_k):
+        return json.loads(json.dumps(doc))
+
+    monkeypatch.setattr("research_charts.hlm_live_real_store_v1.load_real_session", _load)
+    return doc
 
 
 def _flat_exchange_mocks(monkeypatch) -> None:
@@ -226,3 +241,89 @@ def test_reset_blocked_when_gate_exchange_orders(prepared_reset_env, monkeypatch
     )
     with pytest.raises(HlmHedgeValidationError, match="blocked"):
         safe_reset_setup(ws, {"symbol": "DOGEUSDT", "confirm": True})
+
+
+def test_tg24_historical_opening_latch_prepared_local_permitted(monkeypatch):
+    monkeypatch.delenv("HLM_TEST_ISOLATION_ACTIVE", raising=False)
+    _flat_exchange_mocks(monkeypatch)
+    _worker_ws_disconnected(monkeypatch)
+    _mock_tg24_session(monkeypatch)
+    gate = assess_safe_reset_flat_gate(symbol="DOGEUSDT")
+    assert gate.get("ok") is True
+    assert gate.get("gate_profile") == "prepared_local"
+    assert gate.get("historical_opening_writes_latch_non_blocking") is True
+    assert "session:opening_writes_blocked" not in (gate.get("blockers") or [])
+    assert gate.get("historical_opening_writes_latch_diagnostic")
+
+
+def test_historical_latch_blocks_with_active_real_session(monkeypatch):
+    monkeypatch.delenv("HLM_TEST_ISOLATION_ACTIVE", raising=False)
+    _flat_exchange_mocks(monkeypatch)
+    _worker_ws_disconnected(monkeypatch)
+    doc = _tg24_session()
+    doc["real_session_active"] = True
+    doc["hlm_main_state"] = "S8_HEDGE_CYCLE_ACTIVE"
+    doc["entry_submit_status"] = "ORDER_CONFIRMED"
+    monkeypatch.setattr(
+        "research_charts.hlm_live_real_store_v1.load_real_session",
+        lambda *a, **k: json.loads(json.dumps(doc)),
+    )
+    gate = assess_safe_reset_flat_gate(symbol="DOGEUSDT")
+    assert gate.get("ok") is False
+    assert "session:real_session_active" in (gate.get("blockers") or [])
+
+
+def test_historical_latch_blocks_with_exit_reconciliation_active(monkeypatch):
+    monkeypatch.delenv("HLM_TEST_ISOLATION_ACTIVE", raising=False)
+    _flat_exchange_mocks(monkeypatch)
+    _worker_ws_disconnected(monkeypatch)
+    doc = _tg24_session()
+    doc["hlm_exit_reconciliation_active"] = True
+    monkeypatch.setattr(
+        "research_charts.hlm_live_real_store_v1.load_real_session",
+        lambda *a, **k: json.loads(json.dumps(doc)),
+    )
+    gate = assess_safe_reset_flat_gate(symbol="DOGEUSDT")
+    assert gate.get("ok") is False
+    assert "session:opening_writes_blocked" in (gate.get("blockers") or [])
+
+
+def test_historical_latch_blocks_when_rest_not_flat(monkeypatch):
+    monkeypatch.delenv("HLM_TEST_ISOLATION_ACTIVE", raising=False)
+    _worker_ws_disconnected(monkeypatch)
+    _mock_tg24_session(monkeypatch)
+    monkeypatch.setattr(
+        "research_charts.hlm_bybit_readonly_v1.private_read_status",
+        lambda: {"ok": True},
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_bybit_readonly_v1.fetch_positions",
+        lambda sym: {"ok": True, "long": [{"size": "10"}], "short": []},
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_bybit_readonly_v1.fetch_open_orders",
+        lambda sym: {"ok": True, "orders": []},
+    )
+    gate = assess_safe_reset_flat_gate(symbol="DOGEUSDT")
+    assert gate.get("ok") is False
+    assert "exchange:long_not_flat" in (gate.get("blockers") or [])
+
+
+def test_safe_reset_does_not_persist_real_session_opening_writes_latch():
+    text = (DASHBOARD_ROOT / "research_charts" / "hlm_safe_reset_setup_v1.py").read_text(encoding="utf-8")
+    assert "persist_real_session" not in text
+    assert "save_real_session" not in text
+
+
+def test_tg24_historical_latch_unchanged_after_prepared_local_reset(prepared_reset_env, monkeypatch):
+    doc = _tg24_session()
+    monkeypatch.setattr(
+        "research_charts.hlm_live_real_store_v1.load_real_session",
+        lambda *a, **k: json.loads(json.dumps(doc)),
+    )
+    ws = prepared_reset_env["ws"]
+    before = doc.get("opening_writes_blocked")
+    out = live_safe_reset_setup(ws, {"symbol": "DOGEUSDT", "confirm": True, "planned_long_qty": "400"})
+    assert out["ok"] is True
+    assert out.get("gate_profile") == "prepared_local"
+    assert doc.get("opening_writes_blocked") == before is True

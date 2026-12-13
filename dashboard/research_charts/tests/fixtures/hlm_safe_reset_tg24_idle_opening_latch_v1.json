@@ -1,0 +1,31 @@
+{
+  "symbol": "DOGEUSDT",
+  "live_setup_id": "hlm-dogeusdt-baee881d-live",
+  "trade_generation": 24,
+  "real_session_active": false,
+  "pending_entry_session_active": false,
+  "entry_submit_status": "ENTRY_POSITION_FLAT_RECONCILED",
+  "hlm_main_state": "S0_IDLE",
+  "hlm_exit_reconciliation_active": false,
+  "opening_writes_blocked": true,
+  "order_map": {},
+  "position_authority": {
+    "current_long_qty": "0",
+    "current_short_qty": "0",
+    "observed_rest_long_qty": "0",
+    "observed_rest_short_qty": "0",
+    "long_state": "CONFIRMED_FLAT",
+    "short_state": "CONFIRMED_FLAT"
+  },
+  "confirmed_position_snapshot": {
+    "status": "confirmed",
+    "long_qty": "500",
+    "short_qty": "125",
+    "position_authority": {
+      "current_long_qty": "0",
+      "current_short_qty": "0",
+      "long_state": "CONFIRMED_FLAT",
+      "short_state": "CONFIRMED_FLAT"
+    }
+  }
+}

@@ -85,6 +85,59 @@ def _append_drawing_exchange_binding_blockers(
     return out
 
 
+_ENTRY_FLAT_RECONCILED = "ENTRY_POSITION_FLAT_RECONCILED"
+_HISTORICAL_LATCH_DIAGNOSTIC = (
+    "historical_opening_writes_latch_non_blocking:"
+    "s0_idle_entry_flat_reconciled_position_authority_confirmed_flat_rest_proven"
+)
+
+
+def _session_order_map_empty(doc: dict[str, Any]) -> bool:
+    omap = doc.get("order_map")
+    if omap is None:
+        return True
+    if not isinstance(omap, dict):
+        return False
+    return not omap
+
+
+def historical_opening_writes_latch_non_blocking_for_prepared_local(
+    doc: dict[str, Any] | None,
+    *,
+    exchange_flat_proven: bool,
+    real_active: bool,
+    pending: bool,
+    accounting_recovery_pending: bool,
+) -> bool:
+    """True when a persisted opening_writes_blocked latch is historical idle protection only."""
+    if not doc or not doc.get("opening_writes_blocked"):
+        return False
+    if not exchange_flat_proven or real_active or pending or accounting_recovery_pending:
+        return False
+    if doc.get("hlm_exit_reconciliation_active"):
+        return False
+    if doc.get("accounting_recovery_pending"):
+        return False
+    from .hlm_central_state_snapshot_v1 import S0_IDLE
+
+    if str(doc.get("hlm_main_state") or "").strip() != S0_IDLE:
+        return False
+    if str(doc.get("entry_submit_status") or "").strip() != _ENTRY_FLAT_RECONCILED:
+        return False
+    if not _session_order_map_empty(doc):
+        return False
+    from .hlm_central_state_snapshot_v1 import classify_flat_evidence
+
+    flat = classify_flat_evidence(doc)
+    if not flat.get("position_authority_present"):
+        return False
+    if flat.get("authority_blocks_flat"):
+        return False
+    if not flat.get("all_positions_confirmed_flat"):
+        return False
+    return True
+
+
 def assess_safe_reset_flat_gate(*, symbol: str, workspace_session: Any | None = None) -> dict[str, Any]:
     """Fresh exchange + session gate; fails closed on missing or stale private read."""
     from .hlm_bybit_readonly_v1 import HlmPrivateReadBlocked, fetch_open_orders, fetch_positions, private_read_status
@@ -165,10 +218,9 @@ def assess_safe_reset_flat_gate(*, symbol: str, workspace_session: Any | None = 
 
     from .hlm_flat_accounting_recovery_v1 import session_accounting_recovery_pending
 
-    if doc and session_accounting_recovery_pending(doc):
+    accounting_recovery = bool(doc and session_accounting_recovery_pending(doc))
+    if accounting_recovery:
         blockers.append("session:accounting_recovery_pending")
-    if doc and doc.get("opening_writes_blocked"):
-        blockers.append("session:opening_writes_blocked")
 
     preview = load_preview(sym, sid, root=resolve_live_preview_dir())
     if preview:
@@ -194,6 +246,21 @@ def assess_safe_reset_flat_gate(*, symbol: str, workspace_session: Any | None = 
     )
     if exchange_flat_proven:
         binding_gate["ok"] = True
+
+    historical_opening_writes_latch_non_blocking = False
+    if doc and doc.get("opening_writes_blocked"):
+        historical_opening_writes_latch_non_blocking = (
+            historical_opening_writes_latch_non_blocking_for_prepared_local(
+                doc,
+                exchange_flat_proven=exchange_flat_proven,
+                real_active=real_active,
+                pending=pending,
+                accounting_recovery_pending=accounting_recovery,
+            )
+        )
+        if not historical_opening_writes_latch_non_blocking:
+            blockers.append("session:opening_writes_blocked")
+
     if workspace_session is not None:
         blockers.extend(
             _append_drawing_exchange_binding_blockers(
@@ -249,6 +316,10 @@ def assess_safe_reset_flat_gate(*, symbol: str, workspace_session: Any | None = 
         "gate_profile": gate_profile,
         "ws_ready": ws_ready,
         "prepared_local_eligible": prepared_local_eligible,
+        "historical_opening_writes_latch_non_blocking": historical_opening_writes_latch_non_blocking,
+        "historical_opening_writes_latch_diagnostic": (
+            _HISTORICAL_LATCH_DIAGNOSTIC if historical_opening_writes_latch_non_blocking else None
+        ),
         "actual_exchange_writes": 0,
     }
 
