@@ -1,0 +1,19 @@
+{
+  "real_execution_armed": true,
+  "preflight_ok": true,
+  "preflight_blockers": [],
+  "long_size": "0",
+  "short_size": "0",
+  "open_orders_count": 0,
+  "position_conflict": false,
+  "private_read_enabled": true,
+  "private_ws_overall": "READY",
+  "worker_online": true,
+  "autonomous_execution_armed": false,
+  "canonical_ok": true,
+  "close_rest_semantics": "signed_v2",
+  "close_rest_trigger_preview": "0.04849",
+  "ledger_long": "0",
+  "ledger_short": "0",
+  "all_pass": true
+}

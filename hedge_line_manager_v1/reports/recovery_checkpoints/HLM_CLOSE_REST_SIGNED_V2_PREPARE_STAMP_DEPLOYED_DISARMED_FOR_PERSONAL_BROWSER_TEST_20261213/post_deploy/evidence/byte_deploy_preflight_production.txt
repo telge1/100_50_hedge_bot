@@ -1,0 +1,12 @@
+HLM canonical development preflight
+  expected branch: feature/hlm-unified-direction-integration-v1
+  expected worktree: /home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev
+  actual branch: 'feature/hlm-unified-direction-integration-v1'
+  actual worktree: /home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev
+  actual HEAD: 729ced44a35753a78fa851fe8b9f8d3b98d10484
+  detached HEAD: False
+  result: PASS
+  deploy mode: production
+  deploy candidate: 729ced44a35753a78fa851fe8b9f8d3b98d10484
+  authorized SHA: 729ced44a35753a78fa851fe8b9f8d3b98d10484
+  deploy preflight: PASS

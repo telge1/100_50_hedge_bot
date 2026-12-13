@@ -1,0 +1,10 @@
+{
+  "revision_before": 19,
+  "revision_after": 20,
+  "close_rest_offset_pct": "0.9",
+  "close_rest_offset_pct_semantics": "signed_v2",
+  "trigger_preview": "0.04849",
+  "action_lines_unchanged": true,
+  "semantics_ok": true,
+  "trigger_ok": true
+}
