@@ -15,8 +15,10 @@ from .hlm_order_ownership_v1 import order_belongs_to_setup, resolve_tag_for_orde
 from .hlm_worker_ownership_v1 import (
     canonical_action_from_session_row,
     find_session_order_id_bindings,
+    infer_native_initial_long_tp_order_binding,
     resolve_action_for_link,
 )
+from .hlm_setup_actions_v1 import MAIN_LONG_CLOSE
 
 _UNRESOLVED = "unresolved"
 _OWNED = "owned"
@@ -72,7 +74,24 @@ def resolve_order_ownership(
             if live_line_ref and action:
                 break
     if not link and not live_line_ref:
-        return {"ownership": _UNRESOLVED, "reason": "no_link_or_binding", "order_id": oid, "symbol": sym}
+        if oid and not action:
+            inferred = infer_native_initial_long_tp_order_binding(
+                session_doc,
+                order_id=oid,
+                position_idx=observation.get("position_idx"),
+                side=str(observation.get("side") or ""),
+            )
+            if inferred is not None:
+                action = inferred.get("action")
+                live_line_ref = inferred.get("live_line_ref")
+        if oid and action and not live_line_ref:
+            bindings = find_session_order_id_bindings(session_doc, oid)
+            if len(bindings) == 1:
+                live_line_ref = bindings[0].get("live_line_ref")
+        if not action:
+            return {"ownership": _UNRESOLVED, "reason": "no_link_or_binding", "order_id": oid, "symbol": sym}
+        if not live_line_ref and action == MAIN_LONG_CLOSE:
+            live_line_ref = "long_tp"
     entry_link_gen = session_doc.get("entry_order_link_generation")
     link_gen = _link_generation_suffix(link)
     if link_gen is not None and entry_link_gen is not None:
@@ -145,7 +164,17 @@ def apply_owned_order_to_session(
         if not ref and ownership.get("action") == "MAIN_LONG_OPEN":
             ref = LIVE_ENTRY_REF
     amended = False
-    if ref:
+    if ref == "long_tp" or (not ref and ownership.get("action") == MAIN_LONG_CLOSE):
+        legs = dict(session_doc.get("exit_legs") or {})
+        lt = dict(legs.get("long_tp") or {})
+        if oid and not lt.get("order_id"):
+            lt["order_id"] = oid
+            legs["long_tp"] = lt
+            session_doc["exit_legs"] = legs
+            if not session_doc.get("initial_long_tp_order_id"):
+                session_doc["initial_long_tp_order_id"] = oid
+        ref = ref or "long_tp"
+    if ref and ref != "long_tp":
         row = dict(omap.get(ref) or {})
         if link and not row.get("order_link_id"):
             row["order_link_id"] = link

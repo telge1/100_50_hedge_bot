@@ -140,6 +140,15 @@ def _order_id_binding_trade_generation(
     binding: dict[str, Any],
 ) -> int | None:
     sess_tg = _session_trade_generation(session_doc)
+    if binding.get("source", "").startswith("exit_legs."):
+        leg_row = binding.get("row") if isinstance(binding.get("row"), dict) else {}
+        try:
+            leg_tg = leg_row.get("trade_generation")
+            if leg_tg is not None:
+                return int(leg_tg)
+        except (TypeError, ValueError):
+            pass
+        return sess_tg
     if binding.get("source", "").startswith("hedge_lifecycle."):
         lc = (session_doc or {}).get("hedge_lifecycle_p1hfg") or {}
         for order_field, gen_field in _LIFECYCLE_ORDER_TRADE_GEN_FIELDS:
@@ -186,6 +195,50 @@ def _order_id_binding_current_trade_generation(
     return None
 
 
+def infer_native_initial_long_tp_order_binding(
+    session_doc: dict[str, Any] | None,
+    *,
+    order_id: str,
+    position_idx: int | None = None,
+    side: str | None = None,
+) -> dict[str, Any] | None:
+    """Session-scoped native full LONG TP (trading-stop) when orderLinkId is empty."""
+    oid = str(order_id or "").strip()
+    if not oid or not session_doc:
+        return None
+    legs = session_doc.get("exit_legs") or {}
+    if not isinstance(legs, dict):
+        return None
+    lt = legs.get("long_tp")
+    if not isinstance(lt, dict):
+        return None
+    if str(lt.get("exit_phase_owner") or "") != "initial":
+        return None
+    if not (lt.get("exchange_confirmed_price") or lt.get("confirmed_price")):
+        return None
+    sess_tg = _session_trade_generation(session_doc)
+    leg_tg = lt.get("trade_generation")
+    if sess_tg is not None and leg_tg is not None:
+        try:
+            if int(sess_tg) != int(leg_tg):
+                return None
+        except (TypeError, ValueError):
+            return None
+    if position_idx is not None and int(position_idx) != 1:
+        return None
+    side_u = str(side or "").strip().capitalize()
+    if side_u and side_u != "Sell":
+        return None
+    return {
+        "live_line_ref": "long_tp",
+        "action": MAIN_LONG_CLOSE,
+        "order_link_id": None,
+        "order_id": oid,
+        "row": lt,
+        "source": "exit_legs.long_tp.native_inference",
+    }
+
+
 def find_session_order_id_bindings(
     session_doc: dict[str, Any],
     order_id: str,
@@ -227,6 +280,37 @@ def find_session_order_id_bindings(
                         "source": f"hedge_lifecycle.{field}",
                     }
                 )
+    top_tp_oid = str(session_doc.get("initial_long_tp_order_id") or "").strip()
+    if top_tp_oid == oid:
+        out.append(
+            {
+                "live_line_ref": "long_tp",
+                "action": MAIN_LONG_CLOSE,
+                "order_link_id": None,
+                "order_id": oid,
+                "row": {},
+                "source": "initial_long_tp_order_id",
+            }
+        )
+    legs = session_doc.get("exit_legs") or {}
+    if isinstance(legs, dict):
+        for leg_name, action in (("long_tp", MAIN_LONG_CLOSE), ("initial_long_tp", MAIN_LONG_CLOSE)):
+            leg_row = legs.get(leg_name)
+            if not isinstance(leg_row, dict):
+                continue
+            leg_oid = str(leg_row.get("order_id") or "").strip()
+            if leg_oid != oid:
+                continue
+            out.append(
+                {
+                    "live_line_ref": leg_name,
+                    "action": action,
+                    "order_link_id": None,
+                    "order_id": oid,
+                    "row": leg_row,
+                    "source": f"exit_legs.{leg_name}",
+                }
+            )
     return out
 
 
@@ -310,6 +394,15 @@ def _classify_by_session_order_id(
 ) -> dict[str, Any]:
     sym = symbol.upper()
     bindings = find_session_order_id_bindings(session_doc, order_id)
+    if not bindings:
+        inferred = infer_native_initial_long_tp_order_binding(
+            session_doc,
+            order_id=order_id,
+            position_idx=position_idx,
+            side=side,
+        )
+        if inferred is not None:
+            bindings = [inferred]
     if not bindings:
         return {"ownership": "quarantine", "reason": "unknown_order_id", "symbol": sym, "order_id": order_id}
     actions = {b["action"] for b in bindings}

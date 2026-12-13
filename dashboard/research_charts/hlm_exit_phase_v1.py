@@ -20,6 +20,21 @@ def _decimal_or_none(v: Any) -> Decimal | None:
         return None
 
 
+def strategy_explicitly_no_operator_initial_tp(strategy: dict[str, Any] | None) -> bool:
+    """REAL preview for this trade generation: dynamic phase and no operator initial LONG TP."""
+    strat = dict(strategy or {})
+    if _decimal_or_none(strat.get("initial_long_tp_price")) is not None:
+        return False
+    phase = str(strat.get("exit_phase") or "").strip().lower()
+    if phase == "initial":
+        return False
+    if phase != "dynamic":
+        return False
+    if "initial_long_tp_price" not in strat:
+        return False
+    return strat.get("initial_long_tp_price") in (None, "")
+
+
 def initial_phase_active(
     state: HlmExitLevelState | None,
     *,
@@ -32,9 +47,10 @@ def initial_phase_active(
         return False
     if state and state.dynamic_exits_armed:
         return False
-    init = (state.initial_long_tp_price if state else None) or _decimal_or_none(
-        (strategy or {}).get("initial_long_tp_price")
-    )
+    if strategy_explicitly_no_operator_initial_tp(strategy):
+        return False
+    strat_init = _decimal_or_none((strategy or {}).get("initial_long_tp_price"))
+    init = strat_init if strat_init is not None else (state.initial_long_tp_price if state else None)
     return init is not None and init > 0
 
 
@@ -194,7 +210,14 @@ def exit_levels_payload_for_sync(
 ) -> dict[str, Any]:
     """Values passed into plan_dynamic_be_exit_sync exit_levels (long_tp_price target)."""
     overrides = dict(manual_overrides or {})
-    if state and not dynamic_armed and overrides.get("long_tp") is None and state.long_tp_price is not None:
+    stale_persisted_blocked = strategy_explicitly_no_operator_initial_tp(strategy)
+    if (
+        state
+        and not dynamic_armed
+        and not stale_persisted_blocked
+        and overrides.get("long_tp") is None
+        and state.long_tp_price is not None
+    ):
         overrides.setdefault("long_tp", format(state.long_tp_price, "f"))
     if initial_phase_active(state, strategy=strategy, dynamic_armed=dynamic_armed):
         init = state.initial_long_tp_price if state else _decimal_or_none((strategy or {}).get("initial_long_tp_price"))
@@ -204,7 +227,12 @@ def exit_levels_payload_for_sync(
         long_tp = overrides.get("long_tp")
         short_sl = overrides.get("short_sl")
     else:
-        long_tp = overrides.get("long_tp") or (format(state.long_tp_price, "f") if state and state.long_tp_price else None)
+        if stale_persisted_blocked:
+            long_tp = overrides.get("long_tp")
+        else:
+            long_tp = overrides.get("long_tp") or (
+                format(state.long_tp_price, "f") if state and state.long_tp_price else None
+            )
         short_sl = overrides.get("short_sl") or (format(state.short_sl_price, "f") if state and state.short_sl_price else None)
     return {"exit_phase": "dynamic", "long_tp_price": long_tp, "short_sl_price": short_sl}
 

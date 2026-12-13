@@ -1118,11 +1118,25 @@ class HlmLiveRealSession:
             _tmark("freshness_check_end")
             _tmark("payload_build_begin")
             doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
-            rebuild_body = {
-                **self._rebuild_body(body_in),
-                "_session_doc_for_order_links": doc,
-            }
+            from .hlm_live_position_snapshot_authority_v1 import (
+                authoritative_long_qty_for_hedge_safety,
+                merge_priority_hedge_prep_exchange_snapshot,
+            )
+
+            rebuild_body = merge_priority_hedge_prep_exchange_snapshot(
+                {
+                    **self._rebuild_body(body_in),
+                    "_session_doc_for_order_links": doc,
+                },
+                doc,
+                reconciled_snap=snap,
+                priority_dispatch=priority_dispatch,
+                qty_hint=body_in.get("confirmed_long_qty"),
+            )
             rebuild_order_preparation(self.preview, body=rebuild_body)
+            hedge_long_qty = authoritative_long_qty_for_hedge_safety(
+                snap, doc, priority_dispatch=priority_dispatch
+            )
             _tmark("payload_build_end")
             prep = next(
                 (p for p in self.preview.get("prepared_orders") or [] if p.get("live_line_ref") == live_line_ref and p.get("ok")),
@@ -1144,7 +1158,7 @@ class HlmLiveRealSession:
                         "reason": "hedge_execution_gate_off",
                         "actual_exchange_writes": 0,
                     }
-                if snap.long_qty <= 0:
+                if hedge_long_qty <= 0:
                     return {
                         "ok": False,
                         "blocked": True,
@@ -1187,8 +1201,10 @@ class HlmLiveRealSession:
                 )
                 save_real_session(doc, root=self.exec_root)
 
-            snap = exchange_snapshot_for_preview(self.preview, self._rebuild_body(body_in))
-            if priority_dispatch and snap.long_qty <= 0:
+            snap = exchange_snapshot_for_preview(self.preview, rebuild_body)
+            submit_long_qty = snap.long_qty if snap.long_qty > 0 else hedge_long_qty
+            submit_short_qty = snap.short_qty
+            if priority_dispatch and submit_long_qty <= 0:
                 return {
                     "ok": False,
                     "blocked": True,
@@ -1205,8 +1221,8 @@ class HlmLiveRealSession:
                 setup_id=self.base_setup_id,
                 live_setup_id=self.live_setup_id,
                 leg=leg,
-                long_qty=snap.long_qty,
-                short_qty=snap.short_qty,
+                long_qty=submit_long_qty,
+                short_qty=submit_short_qty,
                 session_doc=doc,
                 live_line_ref=live_line_ref,
             )
