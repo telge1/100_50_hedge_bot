@@ -23,6 +23,20 @@ class ExchangeReadOutcome(str, Enum):
     AUTH_BLOCKED = "auth_blocked"
     INCOMPLETE_PAGINATION = "incomplete_pagination"
     INCOMPLETE_DATA = "incomplete_data"
+    DATA_CONFLICT = "data_conflict"
+
+
+class PaginationTerminationReason(str, Enum):
+    """Why cursor pagination stopped (not necessarily complete)."""
+
+    COMPLETE = "complete"
+    NO_MORE_PAGES = "no_more_pages"
+    MAX_PAGES_REACHED = "max_pages_reached"
+    REPEATED_CURSOR = "repeated_cursor"
+    MALFORMED_CURSOR = "malformed_cursor"
+    PAGE_FETCH_FAILED = "page_fetch_failed"
+    PAGE_INVALID = "page_invalid"
+    MID_PAGINATION_EXCHANGE_ERROR = "mid_pagination_exchange_error"
 
 
 class MonetaryFieldState(str, Enum):
@@ -233,6 +247,30 @@ class OpenOrderSnapshot:
 
 
 @dataclass(frozen=True, slots=True)
+class OpenOrdersQueryScope:
+    """Open-order read scope — each filter is independent; omitting StopOrder does not prove absence."""
+
+    symbol: str
+    order_filters: tuple[str, ...] = ("Order", "StopOrder")
+
+
+@dataclass(frozen=True, slots=True)
+class PaginatedReadStats:
+    page_count: int = 0
+    raw_row_count: int = 0
+    normalized_row_count: int = 0
+    invalid_record_count: int = 0
+    duplicate_suppressed: int = 0
+    execution_conflict_count: int = 0
+    pagination_complete: bool = False
+    termination_reason: PaginationTerminationReason | None = None
+    filters_queried: tuple[str, ...] = ()
+    filters_complete: tuple[str, ...] = ()
+    request_started_monotonic: float | None = None
+    request_completed_monotonic: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class OpenOrdersReadResult:
     outcome: ExchangeReadOutcome
     symbol: str
@@ -243,6 +281,8 @@ class OpenOrdersReadResult:
     source: str | None = None
     snapshot_complete: bool = False
     pagination_complete: bool = False
+    scope: OpenOrdersQueryScope | None = None
+    stats: PaginatedReadStats | None = None
 
     @property
     def ok(self) -> bool:
@@ -345,6 +385,7 @@ class HistoryQueryScope:
     order_link_id: str | None = None
     limit: int = 10
     start_time_ms: int | None = None
+    end_time_ms: int | None = None
     cursor: str | None = None
 
 
@@ -381,6 +422,8 @@ class OrderHistoryReadResult:
     snapshot_complete: bool = False
     next_page_cursor: str | None = None
     raw_orders: tuple[dict[str, Any], ...] = ()
+    stats: PaginatedReadStats | None = None
+    invalid_record_count: int = 0
 
     @property
     def ok(self) -> bool:
@@ -443,6 +486,9 @@ class ExecutionHistoryReadResult:
     next_page_cursor: str | None = None
     duplicate_suppressed: int = 0
     raw_row_count: int = 0
+    stats: PaginatedReadStats | None = None
+    invalid_record_count: int = 0
+    execution_conflict_count: int = 0
 
     @property
     def ok(self) -> bool:

@@ -34,6 +34,9 @@ class ReadonlyBybitRestTransport(Protocol):
     def fetch_open_orders(self, symbol: str) -> TransportEnvelope:
         """Private open orders (regular + conditional pages) — auth gated by port."""
 
+    def fetch_open_orders_page(self, scope_key: str) -> TransportEnvelope:
+        """Private open-order page — ``scope_key`` from ``open_orders_page_key``."""
+
     def fetch_wallet_balance(self, account_type: str) -> TransportEnvelope:
         """Private ``/v5/account/wallet-balance`` — auth gated by port."""
 
@@ -52,6 +55,7 @@ class FakeBybitRestTransport:
     tickers: dict[str, TransportEnvelope] = field(default_factory=dict)
     positions: dict[str, TransportEnvelope] = field(default_factory=dict)
     open_orders: dict[str, TransportEnvelope] = field(default_factory=dict)
+    open_orders_paged: dict[str, TransportEnvelope] = field(default_factory=dict)
     wallet: dict[str, TransportEnvelope] = field(default_factory=dict)
     order_history: dict[str, TransportEnvelope] = field(default_factory=dict)
     execution_list: dict[str, TransportEnvelope] = field(default_factory=dict)
@@ -79,6 +83,12 @@ class FakeBybitRestTransport:
         if sym not in self.open_orders:
             return TransportEnvelope(ok=False, message="open_orders_not_configured", source="fake_transport")
         return self.open_orders[sym]
+
+    def fetch_open_orders_page(self, scope_key: str) -> TransportEnvelope:
+        key = scope_key.strip()
+        if key not in self.open_orders_paged:
+            return TransportEnvelope(ok=False, message="open_orders_page_not_configured", source="fake_transport")
+        return self.open_orders_paged[key]
 
     def fetch_wallet_balance(self, account_type: str) -> TransportEnvelope:
         key = account_type.strip().upper() or "UNIFIED"

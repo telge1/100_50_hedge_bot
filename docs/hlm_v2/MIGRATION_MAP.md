@@ -2,7 +2,7 @@
 
 | Legacy path | Target path | Phase | Runtime impact |
 |-------------|-------------|-------|----------------|
-| `hlm_bybit_readonly_v1` + OM history/execution + consumer parsers | `src/hlm/exchange/bybit/rest/` | **2a.4 done** (history) | Cutover via `HLM_V2_BYBIT_REST_PORT`; OM/signing/coalesce stays legacy |
+| `hlm_bybit_readonly_v1` + OM history/execution + consumer parsers | `src/hlm/exchange/bybit/rest/` | **2a.5 done** (pagination/integrity) | Cutover via `HLM_V2_BYBIT_REST_PORT`; consumers must read completeness outcomes |
 | `hlm_central_state_snapshot_v1.py` | `src/hlm/core/state_machine/` (extract + bridge) | 1b–2 | None until import switch |
 | `hlm_trade_coordinator_v1.py` | `src/hlm/core/trading_manager/` | 2 | Coordinator enforcement |
 | `hlm_combined_be_v1.py` | `src/hlm/strategy/break_even/` | **1b.1 done** | Legacy bridge imports modular calculator |

@@ -321,6 +321,15 @@ def normalize_execution_row(row: dict[str, Any]) -> ExecutionSnapshot | None:
     )
 
 
+def _execution_row_fingerprint(row: dict[str, Any]) -> tuple[str, ...]:
+    return (
+        str(row.get("execPrice") or row.get("price") or ""),
+        str(row.get("execQty") or row.get("qty") or ""),
+        str(row.get("execFee") or row.get("fee") or ""),
+        str(row.get("feeCurrency") or row.get("fee_currency") or ""),
+    )
+
+
 def dedupe_execution_rows(
     rows: list[dict[str, Any]],
     *,
@@ -328,11 +337,30 @@ def dedupe_execution_rows(
     order_id: str | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     """Mirror ``hlm_live_close_rest_hedge_fill_ref_v1.dedupe_execution_rows``."""
+    deduped, suppressed, _conflicts = classify_execution_rows(
+        rows, symbol=symbol, order_id=order_id
+    )
+    return deduped, suppressed
+
+
+def classify_execution_rows(
+    rows: list[dict[str, Any]],
+    *,
+    symbol: str,
+    order_id: str | None = None,
+) -> tuple[list[dict[str, Any]], int, int]:
+    """
+    Filter, dedupe identical execId repeats, and count conflicting execId facts.
+
+    Conflicts are not silently resolved — callers must fail-closed on ``conflicts > 0``.
+    """
     sym = symbol.upper()
     oid = str(order_id or "").strip()
     seen: set[str] = set()
+    fingerprints: dict[str, tuple[str, ...]] = {}
     out: list[dict[str, Any]] = []
     suppressed = 0
+    conflicts = 0
     for row in rows:
         row_sym = str(row.get("symbol") or sym).upper()
         row_oid = str(row.get("orderId") or "")
@@ -341,13 +369,18 @@ def dedupe_execution_rows(
         if oid and row_oid != oid:
             continue
         eid = str(row.get("execId") or row.get("exec_id") or "").strip()
+        fp = _execution_row_fingerprint(row)
         if eid:
             if eid in seen:
-                suppressed += 1
+                if fingerprints.get(eid) != fp:
+                    conflicts += 1
+                else:
+                    suppressed += 1
                 continue
             seen.add(eid)
+            fingerprints[eid] = fp
         out.append(row)
-    return out, suppressed
+    return out, suppressed, conflicts
 
 
 def wallet_total_available_for_readiness(wallet: dict[str, Any] | None) -> Decimal | None:

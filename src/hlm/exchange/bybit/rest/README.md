@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Read-only REST snapshot port for instruments, positions, open orders, wallet, order history and execution history (Phase 2a.1–2a.4). No order writes, signing, or live network in CI tests.
+Read-only REST snapshot port with shared cursor pagination and data-integrity contracts (Phase 2a.1–2a.5). No order writes, signing, or live network in CI tests.
 
 ## Owned state
 
@@ -13,7 +13,7 @@ None — stateless normalization and transport orchestration. Instrument cache r
 - `BybitRestSnapshotPort` — instrument, positions, open orders, wallet, **order history**, **execution history**, reference price, exchange snapshot bundle
 - `ReadonlyBybitRestTransport` / `FakeBybitRestTransport` — injectable read-only transport
 - `PrivateReadAuthProbe` — explicit private-read gate (fail-closed)
-- Typed results: `InstrumentReadResult`, `PositionsReadResult`, `OpenOrdersReadResult`, `WalletReadResult`, `ReadonlyExchangeSnapshot`
+- Typed results: instrument/position/open-order/wallet/history results; `PaginatedReadStats`, `OpenOrdersQueryScope`, `pagination.paginate_cursor_pages`
 
 Legacy dict adapters: `InstrumentMeta.to_legacy_dict()`, `PositionsReadResult.to_legacy_positions_dict()`.
 
@@ -37,4 +37,4 @@ Opt-in bridge: `dashboard/research_charts/hlm_v2_bybit_rest_bridge_v1.py` (`HLM_
 
 ## Migration status
 
-**Phase 2a.4 — `callers_migrating`:** Order + execution history reads; legacy OM/signing unchanged. See Phase 2a.1–2a.4 verification docs, LEG-019.
+**Phase 2a.5 — `callers_migrating`:** Central pagination, filter completeness, malformed-row and execId conflict handling. See Phase 2a.1–2a.5 docs, LEG-019.
