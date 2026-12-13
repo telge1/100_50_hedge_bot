@@ -1,0 +1,25 @@
+{
+  "order_execution_disabled": true,
+  "last_execution_fault": null,
+  "hlm_execution_status": "OK",
+  "autonomous_worker": {
+    "running": true,
+    "started_at": "2026-12-13T09:25:48Z",
+    "observe_only": true,
+    "mode": "dashboard_singleton",
+    "stopped_at": "2026-12-13T09:25:48Z",
+    "ws_connected": false,
+    "last_reconcile_at": "2026-12-12T16:41:24Z",
+    "pending_sessions": 0,
+    "active_sessions": 1,
+    "queue_depth": 0,
+    "wake_queue_depth": 0,
+    "quarantine_count": 0,
+    "execution_armed": false,
+    "last_execution_wake_count": 0,
+    "last_ws_recv_at": "2026-12-12T14:55:07Z",
+    "private_ws_start_requested": true,
+    "private_ws_start_reason": "panel_open",
+    "last_ingestion_wake_count": 0
+  }
+}
