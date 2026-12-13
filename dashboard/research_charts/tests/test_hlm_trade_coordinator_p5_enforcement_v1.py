@@ -99,6 +99,11 @@ def _preview() -> dict:
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
+    from research_charts.hlm_bybit_read_coalesce_v1 import clear_preview_read_cache
+    from research_charts.hlm_position_authority_v1 import clear_position_authority_store
+
+    clear_position_authority_store()
+    clear_preview_read_cache()
     apply_hlm_test_isolation(monkeypatch, tmp_path)
     monkeypatch.setenv("HLM_TRADE_COORDINATOR_SHADOW", "1")
     monkeypatch.setenv("HLM_TRADE_COORDINATOR_ENFORCEMENT", "1")
@@ -113,7 +118,9 @@ def env(tmp_path, monkeypatch):
         "DOGEUSDT",
         {"symbol": "DOGEUSDT", "tick_size": "0.00001", "qty_step": "1", "min_order_qty": "1", "price_scale": 5},
     )
-    return {}
+    yield {}
+    clear_position_authority_store()
+    clear_preview_read_cache()
 
 
 def test_s2_denies_duplicate_entry_submit(env):
@@ -235,14 +242,16 @@ def test_enforcement_blocks_hedge_submit_without_authorization(env, monkeypatch)
         hedge_lifecycle_p1hfg={"schema": "p1hfg_v1", "hedge_state": "HEDGE_PREPARED", "hedge_cum_filled_qty": "0"},
     )
     submit_hedge = MagicMock(return_value={"ok": True, "actual_exchange_writes": 1})
+    _long_probe = lambda **kw: {  # noqa: E731
+        "state": "CONFIRMED_ACTIVE",
+        "long_qty": Decimal("500"),
+        "short_qty": Decimal("0"),
+        "position_authority": session["position_authority"],
+    }
+    # Patch contract import site — process_p1hfg_tick resolves via position_authority_contract_v1.
     monkeypatch.setattr(
-        "research_charts.hlm_hedge_cancel_position_confirm_v1.resolve_long_position_for_hedge_tick",
-        lambda **kw: {
-            "state": "CONFIRMED_ACTIVE",
-            "long_qty": Decimal("500"),
-            "short_qty": Decimal("0"),
-            "position_authority": session["position_authority"],
-        },
+        "research_charts.hlm_position_authority_contract_v1.resolve_long_position_for_hedge_tick",
+        _long_probe,
     )
     monkeypatch.setattr(
         "research_charts.hlm_live_order_prepare_v1.exchange_snapshot_for_preview",

@@ -45,7 +45,44 @@
 | P1HC-01/02 + safety tests | **PASS** |
 | P5 isolated same-tick | **PASS** |
 
-**Open legacy inventory:** **9** failures (P5-01, P3-01–04, PTP-01–04) — see `KNOWN_LEGACY_REGRESSION_BASELINE.md`.
+**Open legacy inventory:** **9** failures (P3-01–04, PTP-01–04, P1HC-FH-01) — see `KNOWN_LEGACY_REGRESSION_BASELINE.md`.
+
+---
+
+## Phase 1g.2 — P5 coordinator test isolation (LEG-REG-P5-01 resolved)
+
+**Scope:** Test fixture teardown only — **no** production coordinator or authorization changes.
+
+### Reproduced sequence (@ `6215b6a0`)
+
+| Run | Result |
+|-----|--------|
+| `test_isolated_tick_partial_tp_then_rehedge_same_tick` alone | **PASS** |
+| `test_enforcement_blocks_hedge_submit_without_authorization` → isolated | **FAIL** (`tp_submit.called` false) |
+| Full `test_hlm_trade_coordinator_p5_enforcement_v1.py` | **FAIL** (same) |
+| Isolated → enforcement (reverse) | **PASS** |
+
+### Root cause (proven)
+
+1. **Process-scoped `_CONFIRMED_STORE`** in `hlm_position_authority_v1.py` — generation key `DOGEUSDT:p5-coord-live:1`.
+2. `test_enforcement_blocks_hedge_submit_without_authorization` monkeypatched `hlm_hedge_cancel_position_confirm_v1.resolve_long_position_for_hedge_tick`, but `process_p1hfg_tick` calls **`hlm_position_authority_contract_v1`**’s **import-time binding** of the same function — patch did not apply to the productive path.
+3. Real resolve ran with **accounting `short_qty=0`**, ingesting authority hints into `_CONFIRMED_STORE`.
+4. Following test: `resolve_long_position_for_hedge_tick` + partial-TP path saw **stale short leg** → blocker `insufficient_short_for_tp` → `submit_tp_fn` never called.
+
+### Correction
+
+| Change | Purpose |
+|--------|---------|
+| P5 `env` fixture: `clear_position_authority_store()` + `clear_preview_read_cache()` before/after each test | Order-independent module runs |
+| Enforcement test: patch `hlm_position_authority_contract_v1.resolve_long_position_for_hedge_tick` | Probe targets the import site used by ticks |
+
+### Safety
+
+Unauthorized hedge / partial-TP / re-hedge blocking tests unchanged. Coordinator enforcement remains **on** in P5 module. No exchange writes.
+
+### Newly documented pre-existing defect (not fixed)
+
+**LEG-REG-P1HC-FH-01** — `test_full_hedge_with_lines_still_requires_hedge`: `preparation_mode` stays `entry_only` @ `6215b6a0` (chart line not picked up by prepare path). Inventoried; not in Phase 1g.2 scope.
 
 ---
 
@@ -59,8 +96,8 @@ The **eleven documented legacy failures** were **reproduced on HEAD `a77312ca`**
 
 | Bucket | Failures | Dominant classification |
 |--------|----------|-------------------------|
-| P1HC entry-only | 2 | **Test / environment mismatch** on readiness preflight — **resolved Phase 1g.1** |
-| P5 full module | 1 | **Test isolation defect** (same test passes isolated) |
+| P1HC entry-only | 2 | **Resolved Phase 1g.1** |
+| P5 full module | 1 | **Resolved Phase 1g.2** (position authority store + patch site) |
 | P3 LIVE-P3 | 4 | **Test fixture / obsolete expectations** + empty preview prepare path |
 | Partial TP reuse | 4 | **Obsolete test expectations** (3) + **fixture vs tightened gate** (1) |
 
@@ -130,7 +167,11 @@ See **Phase 1g.1** section above for correction and safety tests. Historical Pha
 
 ---
 
-### LEG-REG-P5-01 — P5 same-tick full module
+### LEG-REG-P5-01 — P5 same-tick full module — **RESOLVED (Phase 1g.2)**
+
+See **Phase 1g.2** above. Historical Phase 1f evidence retained below.
+
+### LEG-REG-P5-01 — historical Phase 1f evidence
 
 | Field | Value |
 |-------|--------|

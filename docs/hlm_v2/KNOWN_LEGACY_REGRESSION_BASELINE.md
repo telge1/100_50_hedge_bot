@@ -11,14 +11,14 @@ Tracked failures that are **not** introduced by modular calculator extractions. 
 | Count | Suite | Pass | Fail | Same on `599d08ef`? |
 |-------|-------|------|------|---------------------|
 | 8 | P3 + PTP (see rows below) | — | 8 | **Yes** (all eight) |
-| 1 | P5 enforcement full module (LEG-REG-P5-01) | 6 | 1 | **Yes** (pre-1b.4; isolated PASS) |
-## Resolved (Phase 1g.1)
+## Resolved
 
-| ID | Resolution |
-|----|------------|
-| LEG-REG-P1HC-01 / LEG-REG-P1HC-02 | **Fixed** — explicit test-boundary stubs for `private_read_status` + deterministic validate-time exchange bundle; fail-closed production path unchanged. See `LEGACY_REGRESSION_READINESS_ANALYSIS.md` § Phase 1g.1. |
+| ID | Phase | Resolution |
+|----|-------|------------|
+| LEG-REG-P1HC-01 / LEG-REG-P1HC-02 | 1g.1 | Explicit test-boundary stubs for `private_read_status` + deterministic validate-time exchange bundle. |
+| LEG-REG-P5-01 | 1g.2 | `clear_position_authority_store()` / `clear_preview_read_cache()` in P5 `env` fixture; enforcement test patches contract import site for long probe. |
 
-**Open failure count:** **9** (was 11 before P1HC correction).
+**Open failure count:** **9** (8 original P3/PTP + 1 newly inventoried P1HC module defect below).
 
 ## Inventory
 
@@ -32,7 +32,7 @@ Tracked failures that are **not** introduced by modular calculator extractions. 
 | LEG-REG-PTP-02 | `test_hlm_partial_tp_reuse_v1.py::test_reuse_requires_down_trigger` | `mirrored_trigger` vs `down_trigger` | Same |
 | LEG-REG-PTP-03 | `test_hlm_partial_tp_reuse_v1.py::test_reuse_rejects_no_short` | `no_remaining_hedge_leg` vs `no_remaining_short` | Same |
 | LEG-REG-PTP-04 | `test_hlm_partial_tp_reuse_v1.py::test_manual_reuse_eligible_helper` | Eligibility false | Same |
-| LEG-REG-P5-01 | `test_hlm_trade_coordinator_p5_enforcement_v1.py::test_isolated_tick_partial_tp_then_rehedge_same_tick` | `tp_submit.called` is False when entire module file is collected/run | **Repro on `8ee84106` with no 1b.4 file changes** (`git stash`); **PASS** when test is run in isolation |
+| LEG-REG-P1HC-FH-01 | `test_hlm_p1hc_entry_only_preparation_v1.py::test_full_hedge_with_lines_still_requires_hedge` | `preparation_mode` is `entry_only` (expected `full_hedge`) after chart hedge line + `live_prepare` | **Pre-existing @ `6215b6a0`** (before Phase 1g.2); fails **in isolation**; chart/setup lane filter — **out of scope** for 1g.1/1g.2 |
 ## Passing gates within failing modules (calculator / F2 not implicated)
 
 | Test | Status |
@@ -43,16 +43,13 @@ Tracked failures that are **not** introduced by modular calculator extractions. 
 
 ## Reproduce
 
-### P5 full-module flake (LEG-REG-P5-01)
+### P5 coordinator module (resolved @ Phase 1g.2)
 
 ```bash
 cd dashboard
-PYTHONPATH="$ROOT/src:$ROOT/dashboard:$ROOT" python -m pytest research_charts/tests/test_hlm_trade_coordinator_p5_enforcement_v1.py -q
-# Often 1 failed: test_isolated_tick_partial_tp_then_rehedge_same_tick
-
 PYTHONPATH="$ROOT/src:$ROOT/dashboard:$ROOT" python -m pytest \
-  research_charts/tests/test_hlm_trade_coordinator_p5_enforcement_v1.py::test_isolated_tick_partial_tp_then_rehedge_same_tick -q
-# PASS (binding gate)
+  research_charts/tests/test_hlm_trade_coordinator_p5_enforcement_v1.py -q
+# 7 passed — order-independent (enforcement then isolated, full module x2)
 ```
 
 ### P1HC entry-only (resolved @ Phase 1g.1)
@@ -66,7 +63,14 @@ PYTHONPATH="$ROOT/src:$ROOT/dashboard:$ROOT" python -m pytest \
 # PASS — positive scenarios use explicit private-read stub; negative scenarios assert PRIVATE_READ_BLOCKED
 ```
 
-**Note:** `test_full_hedge_with_lines_still_requires_hedge` still fails on pre-1g.1 HEAD (setup lane / chart filter; **not** part of LEG-REG-P1HC-01/02).
+### P1HC full-hedge preparation mode (LEG-REG-P1HC-FH-01)
+
+```bash
+cd dashboard
+PYTHONPATH="$ROOT/src:$ROOT/dashboard:$ROOT" python -m pytest \
+  research_charts/tests/test_hlm_p1hc_entry_only_preparation_v1.py::test_full_hedge_with_lines_still_requires_hedge -q
+# FAIL — preparation_mode entry_only despite hedge line on chart (setup lane / registry; not P1HC readiness)
+```
 
 ## Reproduce (P3 / partial TP reuse)
 
