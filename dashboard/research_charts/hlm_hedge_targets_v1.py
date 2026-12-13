@@ -1,6 +1,7 @@
 """Hedge target quantities (Master-Plan reference qty Q0) — math only.
 
-Authoritative Hedge Open (F1) + ``round_qty``: ``hlm.strategy.hedge`` (Phase 1b.2 bridge).
+Authoritative Hedge Open (F1) + ``round_qty``: ``hlm.strategy.hedge`` (Phase 1b.2).
+Partial TP (F2) ``partial_close_25_qty``: ``hlm.strategy.partial_tp`` (Phase 1b.3 bridge).
 """
 
 from __future__ import annotations
@@ -18,18 +19,13 @@ if _SRC.is_dir():
         sys.path.insert(0, _src)
 
 from hlm.strategy.hedge import initial_hedge_qty, round_qty  # noqa: E402
+from hlm.strategy.partial_tp import partial_close_25_qty  # noqa: E402
 
 _Q = Decimal
 
 
 def _q(x: Decimal | str | float | int) -> Decimal:
     return x if isinstance(x, Decimal) else Decimal(str(x))
-
-
-def partial_close_25_qty(original_long_qty: Decimal, *, step: Decimal | None = None) -> Decimal:
-    """F2 — 25 percentage points of Q0 (not 25 % of short)."""
-    q = _q(original_long_qty) * _Q("0.25")
-    return round_qty(q, step=step)
 
 
 def re_hedge_target_qty(original_long_qty: Decimal, current_short_qty: Decimal, *, step: Decimal | None = None) -> Decimal:
