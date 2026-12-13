@@ -1,0 +1,3 @@
+trade_generation 24
+active_fills 0
+fill_count 0

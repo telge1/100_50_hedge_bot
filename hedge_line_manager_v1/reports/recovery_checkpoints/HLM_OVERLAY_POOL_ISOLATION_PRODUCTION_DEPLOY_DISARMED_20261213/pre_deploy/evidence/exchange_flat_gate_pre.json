@@ -1,0 +1,16 @@
+{
+  "ok": false,
+  "symbol": "DOGEUSDT",
+  "live_setup_id": "hlm-doge-test-live",
+  "long_size": null,
+  "short_size": null,
+  "open_orders_count": null,
+  "real_session_active": false,
+  "pending_entry_session_active": false,
+  "blockers": [
+    "exchange:positions_blocked",
+    "exchange:open_orders_blocked",
+    "worker:ws_not_ready"
+  ],
+  "actual_exchange_writes": 0
+}
