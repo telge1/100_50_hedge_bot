@@ -18,17 +18,14 @@ Tracked failures that are **not** introduced by modular calculator extractions. 
 | LEG-REG-P1HC-01 / LEG-REG-P1HC-02 | 1g.1 | Explicit test-boundary stubs for `private_read_status` + deterministic validate-time exchange bundle. |
 | LEG-REG-P5-01 | 1g.2 | `clear_position_authority_store()` / `clear_preview_read_cache()` in P5 `env` fixture; enforcement test patches contract import site for long probe. |
 | LEG-REG-P1HC-FH-01 | 1g.3 | LIVE-lane chart fixture (`drawing_lane="live"`) for REAL prepare hedge collect; SIM-lane regression test documents filter behavior. |
+| LEG-REG-P3-01–04 | 1g.4 | LIVE-lane P3 fixture; compact `h:` orderLinkId contract assertions; `force_refresh` on prepare. |
 
-**Open failure count:** **8** (P3-01–04, PTP-01–04).
+**Open failure count:** **4** (PTP-01–04).
 
 ## Inventory
 
 | ID | Test | Failure | Baseline evidence |
 |----|------|---------|-------------------|
-| LEG-REG-P3-01 | `test_hlm_live_p3_v1.py::test_conditional_prepare_parameters` | Order link / preview assertion | FAIL on V2 + `599d08ef` (full P3 run, `POOLS_OB_DELTA_BOT_ROOT` set) |
-| LEG-REG-P3-02 | `test_hlm_live_p3_v1.py::test_full_preview_preparation_locked_start` | `prepared_orders` empty | Same |
-| LEG-REG-P3-03 | `test_hlm_live_p3_v1.py::test_cr_prepare_not_amend` | IndexError (no prepared order) | Same |
-| LEG-REG-P3-04 | `test_hlm_live_p3_v1.py::test_close_rest_ki003_blocked` | StopIteration | Same |
 | LEG-REG-PTP-01 | `test_hlm_partial_tp_reuse_v1.py::test_reuse_caps_remaining_short_after_fill` | Rule string `remaining_hedge` vs `remaining_short` | Same on V2 and `599d08ef` |
 | LEG-REG-PTP-02 | `test_hlm_partial_tp_reuse_v1.py::test_reuse_requires_down_trigger` | `mirrored_trigger` vs `down_trigger` | Same |
 | LEG-REG-PTP-03 | `test_hlm_partial_tp_reuse_v1.py::test_reuse_rejects_no_short` | `no_remaining_hedge_leg` vs `no_remaining_short` | Same |
@@ -72,13 +69,20 @@ PYTHONPATH="$ROOT/src:$ROOT/dashboard:$ROOT" python -m pytest \
 # 9 passed — LIVE-lane hedge lines required for full_hedge classification
 ```
 
-## Reproduce (P3 / partial TP reuse)
+## Reproduce (P3 — resolved @ Phase 1g.4)
+
+```bash
+cd dashboard
+PYTHONPATH="$ROOT/src:$ROOT/dashboard:$ROOT" python -m pytest research_charts/tests/test_hlm_live_p3_v1.py -q
+# 10 passed
+```
+
+## Reproduce (partial TP reuse)
 
 ```bash
 export POOLS_OB_DELTA_BOT_ROOT=/path/to/pools+ob+delta_bot
 export PYTHONPATH="$ROOT/dashboard:$ROOT/src:$ROOT:$POOLS_OB_DELTA_BOT_ROOT"
-cd dashboard && python -m pytest research_charts/tests/test_hlm_live_p3_v1.py -q
-python -m pytest research_charts/tests/test_hlm_partial_tp_reuse_v1.py -q
+cd dashboard && python -m pytest research_charts/tests/test_hlm_partial_tp_reuse_v1.py -q
 ```
 
 Do **not** treat these as PASS for release gating until unified-direction parity or test expectation updates are operator-approved.

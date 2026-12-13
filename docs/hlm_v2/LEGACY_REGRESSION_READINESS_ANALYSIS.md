@@ -45,7 +45,39 @@
 | P1HC-01/02 + safety tests | **PASS** |
 | P5 isolated same-tick | **PASS** |
 
-**Open legacy inventory:** **8** failures (P3-01–04, PTP-01–04) — see `KNOWN_LEGACY_REGRESSION_BASELINE.md`.
+**Open legacy inventory:** **4** failures (PTP-01–04) — see `KNOWN_LEGACY_REGRESSION_BASELINE.md`.
+
+---
+
+## Phase 1g.4 — P3 order preparation regressions (LEG-REG-P3-01–04 resolved)
+
+**Scope:** Test fixture + obsolete expectation updates only.
+
+### P3-01 — order link contract
+
+| Item | Evidence |
+|------|----------|
+| **Failure** | Expected `hlm-setup:` prefix; actual `h:e73941cf:929d07d9` |
+| **Generator** | `prepare_sell_stop_market_conditional` → `hedge_line_order_link_id` → `setup_order_link_id` → `compact_order_link_id` (`hlm_order_ownership_v1.py`) |
+| **Evolution** | Legacy verbose `hlm-setup:{sid}:{tag}` replaced by **≤36 char** compact `h:{setup_digest}:{tag_digest}` (Bybit limit + ownership via digest) |
+| **Classification** | **Obsolete test expectation** |
+| **Fix** | Assert `link == hedge_line_order_link_id(...)`, `is_compact_hlm_order_link`, `order_belongs_to_setup`, `resolve_tag_for_order_link == hedge-open-50`, body `orderLinkId` match |
+
+### P3-02 / P3-03 / P3-04 — empty `action_lines` / `prepared_orders`
+
+| Item | Evidence |
+|------|----------|
+| **Failure** | `action_lines: []` → no `prepared_orders`; IndexError / StopIteration |
+| **Root cause** | Same as Phase 1g.3: `p3_env` used default **SIM** `drawing_lane`; REAL `collect_sim_hlines` filters **LIVE** lane only |
+| **Not** | Missing confirmed position or TG25-style runtime defect — no action lines reached prepare pipeline |
+| **Fix** | `_assign_live_hedge_line` (`drawing_lane="live"` + persist); `p3_env_base` / `p3_env` split; `force_refresh` on full prepare; negative `test_sim_lane_hedge_lines_excluded_from_live_prepare` |
+
+### Verification (@ Phase 1g.4 commit)
+
+| Gate | Result |
+|------|--------|
+| `test_hlm_live_p3_v1.py` | **10 passed** |
+| P1HC (9) + P5 (7) + V2 (155) + legacy bundle (62) | **PASS** |
 
 ---
 
@@ -244,7 +276,11 @@ See **Phase 1g.2** above. Historical Phase 1f evidence retained below.
 
 ---
 
-### LEG-REG-P3-01 — `test_conditional_prepare_parameters`
+### LEG-REG-P3-01 — `test_conditional_prepare_parameters` — **RESOLVED (Phase 1g.4)**
+
+See Phase 1g.4. Historical Phase 1f evidence below.
+
+### LEG-REG-P3-01 — historical Phase 1f evidence
 
 | Field | Value |
 |-------|--------|
@@ -259,7 +295,7 @@ See **Phase 1g.2** above. Historical Phase 1f evidence retained below.
 
 ---
 
-### LEG-REG-P3-02 — `test_full_preview_preparation_locked_start`
+### LEG-REG-P3-02 — **RESOLVED (Phase 1g.4)** — historical Phase 1f evidence
 
 | Field | Value |
 |-------|--------|
