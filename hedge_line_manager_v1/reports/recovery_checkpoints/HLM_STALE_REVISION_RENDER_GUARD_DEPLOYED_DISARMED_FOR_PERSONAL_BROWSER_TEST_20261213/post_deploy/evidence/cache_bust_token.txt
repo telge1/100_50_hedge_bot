@@ -1,0 +1,2 @@
+hlm-stale-revision-render-guard-20261213
+    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-stale-revision-render-guard-20261213"></script>

@@ -8,6 +8,6 @@
 
 **Cache token (HLM script only):** `hlm-stale-revision-render-guard-20261213`
 
-**Candidate SHA:** _(filled at commit)_
+**Candidate SHA:** `263e6f3b7cd26bbc97dd46ae2a6146080d003e62`
 
 **Rollback:** restore bytes from `HLM_STALE_REVISION_RENDER_GUARD_DEPLOYED_DISARMED_FOR_PERSONAL_BROWSER_TEST_20261213/pre_deploy/runtime_backup/` or prior deploy tag `HLM_CLOSE_REST_DRAG_EPOCH_FIX_DEPLOYED_DISARMED_FOR_PERSONAL_BROWSER_TEST_20261213`.
