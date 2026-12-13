@@ -1,0 +1,14 @@
+{
+  "symbol": "DOGEUSDT",
+  "priceScale": 5,
+  "priceFilter": {
+    "minPrice": "0.00001",
+    "maxPrice": "199.99998",
+    "tickSize": "0.00001"
+  },
+  "lotSizeFilter": {
+    "qtyStep": "1",
+    "minOrderQty": "1",
+    "minNotionalValue": "5"
+  }
+}

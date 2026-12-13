@@ -40,6 +40,8 @@ def component_id(rel_path: str) -> str:
         return "strategy.entry"
     if rel.startswith("observability/"):
         return "observability"
+    if rel.startswith("exchange/"):
+        return "exchange.bybit.rest"
     if rel.startswith("architecture/"):
         return "architecture"
     if rel == "__init__.py":

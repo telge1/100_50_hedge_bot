@@ -1,6 +1,6 @@
 {
   "functional_reference_commit": "599d08ef8f1f3ced73caf3e1bbf532481d50c840",
-  "hlm_module_count": 256,
+  "hlm_module_count": 257,
   "internal_dependency_edges": 1903,
   "mutual_import_pairs": [
     [

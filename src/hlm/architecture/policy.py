@@ -29,6 +29,7 @@ LAYER_RANK: dict[str, int] = {
     "strategy.close_rest": 30,
     "strategy.entry": 30,
     "observability": 40,
+    "exchange.bybit.rest": 45,
     "architecture": 40,
     "core.state_machine": 50,
     "core.trading_manager": 55,
@@ -168,5 +169,9 @@ def calculator_import_allowed(target_module: str | None, *, in_type_checking: bo
 def target_component_for_import(target_module: str | None) -> str | None:
     if not target_module or not target_module.startswith("hlm."):
         return None
-    rel_path = target_module[len("hlm.") :].replace(".", "/") + ".py"
+    suffix = target_module[len("hlm.") :]
+    if "." not in suffix:
+        rel_path = f"{suffix}/__init__.py"
+    else:
+        rel_path = suffix.replace(".", "/") + ".py"
     return component_id(rel_path)

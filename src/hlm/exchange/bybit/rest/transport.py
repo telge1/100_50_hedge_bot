@@ -1,0 +1,59 @@
+"""Injectable read-only transport boundary (no writes, no live network in CI)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+
+@dataclass(frozen=True, slots=True)
+class TransportEnvelope:
+    """Raw exchange payload or error metadata from transport."""
+
+    ok: bool
+    payload: dict[str, Any] | list[Any] | None = None
+    ret_code: int | None = None
+    message: str | None = None
+    http_status: int | None = None
+    source: str | None = None
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+class ReadonlyBybitRestTransport(Protocol):
+    """Read-only methods only — implementations must not expose order writes."""
+
+    def fetch_linear_instruments_info(self, symbol: str) -> TransportEnvelope:
+        """Public ``/v5/market/instruments-info`` (category=linear)."""
+
+    def fetch_linear_ticker_last_price(self, symbol: str) -> TransportEnvelope:
+        """Public ``/v5/market/tickers`` last price."""
+
+    def fetch_position_list(self, symbol: str) -> TransportEnvelope:
+        """Private ``/v5/position/list`` — caller must gate auth before invoke."""
+
+
+@dataclass
+class FakeBybitRestTransport:
+    """Deterministic transport for unit tests."""
+
+    instruments: dict[str, TransportEnvelope] = field(default_factory=dict)
+    tickers: dict[str, TransportEnvelope] = field(default_factory=dict)
+    positions: dict[str, TransportEnvelope] = field(default_factory=dict)
+
+    def fetch_linear_instruments_info(self, symbol: str) -> TransportEnvelope:
+        sym = symbol.strip().upper()
+        if sym not in self.instruments:
+            return TransportEnvelope(ok=False, message="instrument_not_configured", source="fake_transport")
+        return self.instruments[sym]
+
+    def fetch_linear_ticker_last_price(self, symbol: str) -> TransportEnvelope:
+        sym = symbol.strip().upper()
+        if sym not in self.tickers:
+            return TransportEnvelope(ok=False, message="ticker_not_configured", source="fake_transport")
+        return self.tickers[sym]
+
+    def fetch_position_list(self, symbol: str) -> TransportEnvelope:
+        sym = symbol.strip().upper()
+        if sym not in self.positions:
+            return TransportEnvelope(ok=False, message="positions_not_configured", source="fake_transport")
+        return self.positions[sym]

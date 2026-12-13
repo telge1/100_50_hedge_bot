@@ -1,0 +1,28 @@
+# REST read interface ownership (Phase 2a.1)
+
+## Authoritative runtime (default)
+
+| Concern | Owner |
+|---------|--------|
+| HTTP / OM signing / credentials | `hlm_bybit_readonly_v1`, pools OM |
+| Public instrument fetch + cache | `hlm_instrument_precision_v1` |
+| Coalesced multi-read bundle | `hlm_live_exchange_bundle_v1` |
+| Strict positions read contract | `hlm_positions_read_v1` |
+
+## Modular port (`src/hlm/exchange/bybit/rest/`)
+
+| Concern | Owner |
+|---------|--------|
+| Normalization parity | `normalize.py` |
+| Typed read results + fail-closed auth model | `models.py`, `auth.py` |
+| Transport injection | `transport.py` |
+| Orchestration + observability | `port.py` (`BybitRestSnapshotPort`) |
+| Dev bridge (opt-in) | `hlm_v2_bybit_rest_bridge_v1.py` |
+
+## Dependency direction
+
+`strategy/*` must not import exchange REST. Exchange REST may import `hlm.observability` only (not legacy dashboard).
+
+## Retirement
+
+See LEG-019 in `LEGACY_RETIREMENT_INVENTORY.md`.
