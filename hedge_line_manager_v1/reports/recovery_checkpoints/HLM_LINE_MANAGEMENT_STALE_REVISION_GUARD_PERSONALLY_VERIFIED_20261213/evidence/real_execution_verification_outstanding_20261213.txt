@@ -1,0 +1,18 @@
+REAL execution verification — explicitly OUTSTANDING for this freeze.
+
+This checkpoint does NOT claim REAL verification, REAL START, worker trade-generation REAL
+behavior, or exchange write correctness.
+
+Binding REAL functional baseline (unchanged, separate freeze):
+  Tag HLM_V1_REAL_FUNCTIONAL_BASELINE_PERSONALLY_VERIFIED_20261210
+  Commit 0bc51292
+
+Production at line-management personal verify remains DISARMED:
+  HLM_LIVE_USER_REAL_ARMED=0
+  HLM_LIVE_REAL_WRITES=0
+  HLM_HEDGE_EXECUTION_ENABLED=0
+  (see evidence/flat_preflight_at_personal_verify.json)
+
+Any future REAL re-verification requires its own operator session, unique recovery tag,
+and checkpoint — it must not retag or replace this line-management freeze or the 2026-12-10
+REAL baseline.

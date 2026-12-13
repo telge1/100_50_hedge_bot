@@ -1,0 +1,27 @@
+Outstanding PLMA / revision-authority pytest failures (worktree HEAD after stale guard deploy evidence).
+Not part of this personal line-management verify freeze. No application code changed to address these.
+
+Source file: dashboard/research_charts/tests/test_hlm_prepared_preview_revision_authority_v1.py
+
+1) test_production_handler_source_contracts
+   - Assert fails: substring 'awaitPreparedLocalPreviewMutationBarrier(sym)' not present in
+     dashboard/static/js/research/research_charts.js (worktree; production :3000 research_charts.js
+     is drag-epoch bytes @ 6c804d2a… and may differ from test contract expectations).
+
+2) test_backend_chart_assign_advances_revision_before_delayed_sync
+   - HlmHedgeValidationError: setup_reset_epoch required after RESET
+   - revision_env fixture does not supply epoch on all chart-assign paths under current
+     hlm_live_setup_reset_state_v1.py on production disk.
+
+3) test_backend_rapid_drags_same_line
+   - Same: setup_reset_epoch required after RESET
+
+4) test_backend_consecutive_drags_different_roles
+   - Same: setup_reset_epoch required after RESET
+
+Passing related frontend/node coverage at checkpoint authoring time:
+- test_cache_delivery_bumped, test_revision_authority_lifecycle_cases_cases_a_through_h
+- test_node_revision_authority_executes, test_node_stale_revision_render_guard_executes
+- test_hlm_safe_reset_revision_lifecycle_v1.py (11 tests)
+- dashboard/tests/test_hlm_plma_production_queue_vm_v1.js
+- dashboard/tests/test_hlm_render_live_preview_stale_revision_guard_v1.js

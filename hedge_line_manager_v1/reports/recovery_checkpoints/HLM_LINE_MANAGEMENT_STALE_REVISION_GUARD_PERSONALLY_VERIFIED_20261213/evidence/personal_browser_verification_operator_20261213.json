@@ -1,0 +1,44 @@
+{
+  "verified_at_utc": "2026-12-13",
+  "symbol": "DOGEUSDT",
+  "verification_scope": "prepared_local_chart_line_dragging_and_trading_box_coherence_after_stale_revision_render_guard",
+  "excludes": [
+    "active_REAL_execution",
+    "REAL_arming",
+    "REAL_START",
+    "exchange_order_placement",
+    "automated_playwright_harness"
+  ],
+  "production_mainpid": "1164514",
+  "functional_candidate_sha": "263e6f3b7cd26bbc97dd46ae2a6146080d003e62",
+  "prior_line_management_deploys_in_cumulative_lineage": {
+    "direct_line_commit_personal_freeze": "HLM_DIRECT_LINE_COMMIT_PERSONALLY_VERIFIED_20261213",
+    "direct_line_commit_bytes": "e6e32f6ee31651f9710e9990316299bdabe7f054",
+    "close_rest_trading_box_deploy": "HLM_CLOSE_REST_TRADING_BOX_PERSISTENT_LINE_DEPLOYED_DISARMED_FOR_PERSONAL_BROWSER_TEST_20261213",
+    "reset_epoch_drag_static_deploy": "HLM_CLOSE_REST_DRAG_EPOCH_FIX_DEPLOYED_DISARMED_FOR_PERSONAL_BROWSER_TEST_20261213",
+    "reset_epoch_candidate_sha": "82f5c51561e5f0132b8d782cffe0aff20ab5e79c",
+    "stale_revision_guard_static_deploy": "HLM_STALE_REVISION_RENDER_GUARD_DEPLOYED_DISARMED_FOR_PERSONAL_BROWSER_TEST_20261213"
+  },
+  "operator_confirmed": {
+    "chart_line_dragging_works_correctly": true,
+    "trading_box_prices_remain_coherent_during_and_after_drag": true,
+    "no_stale_revision_ui_regression_observed": true,
+    "browser_session_after_hlm_stale_revision_render_guard_cache_bust": true
+  },
+  "persisted_preview_at_freeze": {
+    "path": "dashboard/research_charts/user_data/hlm_live_preview_v1/DOGEUSDT_hlm-dogeusdt-baee881d-live_preview.json",
+    "revision": 14,
+    "preview_id": "hlm-prev-c5f825ebc399f94d",
+    "copy_in_checkpoint": "evidence/persisted_state/DOGEUSDT_hlm-dogeusdt-baee881d-live_preview.json"
+  },
+  "configured_trigger_prices_exchange_at_freeze": {
+    "hedge_open_50": "0.0479",
+    "hedge_close_25_partial_tp": "0.04784",
+    "re_hedge_50": "0.0478",
+    "close_rest_offset_pct": "-0.3"
+  },
+  "hlm_frontend_cache_tokens_on_disk": {
+    "hlm_hedge_manager_v1.js": "hlm-stale-revision-render-guard-20261213",
+    "research_charts.js": "hlm-close-rest-drag-epoch-fix-20261213"
+  }
+}

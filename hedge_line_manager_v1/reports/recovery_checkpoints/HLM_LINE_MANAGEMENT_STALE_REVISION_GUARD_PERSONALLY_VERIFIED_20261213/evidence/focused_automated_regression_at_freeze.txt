@@ -1,0 +1,9 @@
+Focused automated regression recorded at personal verify freeze (2026-12-13).
+Command environment: spread_recovery_hedge_short_dev .venv, worktree dashboard cwd.
+
+PASS dashboard/tests/test_hlm_render_live_preview_stale_revision_guard_v1.js
+PASS dashboard/tests/test_hlm_plma_production_queue_vm_v1.js
+PASS research_charts/tests/test_hlm_safe_reset_revision_lifecycle_v1.py (11)
+PASS research_charts/tests/test_hlm_prepared_preview_revision_authority_v1.py -k "not test_backend and not test_production_handler" (8)
+
+Outstanding: see plma_pytest_outstanding_failures_20261213.txt (4 backend/RC contract tests).
