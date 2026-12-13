@@ -1,0 +1,19 @@
+{
+  "test": "dashboard/tests/test_hlm_plma_production_queue_vm_v1.js",
+  "node": "v22.12.0",
+  "timeout_s": 30,
+  "ok": true,
+  "expected": "POST 7 accept 8, POST 8 accept 9",
+  "results": {
+    "test1": {
+      "posts": [
+        { "rev": 7, "drawing": "d-open" },
+        { "rev": 8, "drawing": "d-close" }
+      ],
+      "accepted": [8, 9]
+    },
+    "test2": { "events": ["drag_post", "sync_work_start"] },
+    "test3": { "revisions": [7, 7] }
+  },
+  "run_utc": "2026-12-13T12:25:00Z"
+}

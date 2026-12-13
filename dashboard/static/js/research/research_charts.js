@@ -478,7 +478,7 @@
   const SYNC_CHART_KEY = "research.sync_chart_after_bt";
   const HISTORY_SPAN_DAYS = { rolling: 17, "7d": 7, "30d": 30, "90d": 90 };
   /* prepared-drawing-overlay-authority-20261212 safe-reset flat-gate purge */
-  const ASSET_V = "hlm-prepared-preview-mutation-barrier-20261213";
+  const ASSET_V = "hlm-prepared-local-preview-mutation-authority-20261213";
   const BT_D26_DISPLAY_MODE_KEY = "researchBtD26DisplayMode";
   const PANE_LOAD_RECOVERY_MAX = 2;
   try { console.info("[research] asset lld-cull-25"); } catch (e) { /* ignore */ }
@@ -4369,8 +4369,6 @@
     return coerceRealHedgeDragToExitOverlay(data);
   }
 
-  var _hlmLivePreviewDragChainByKey = {};
-
   function hlmLivePreviewPreDragConfirmPrice(hedgeAction, dragMeta) {
     const action = String(hedgeAction || "");
     if (!action) return null;
@@ -4472,26 +4470,98 @@
     await refreshHlmOverlays(sym);
   }
 
-  function dispatchHlmLivePreviewDrag(sym, payload) {
-    const key =
-      String(sym || "").toUpperCase() +
-      "|" +
-      String(payload.sim_drawing_id || payload.live_line_ref || payload.overlay_id || "");
-    const prev = _hlmLivePreviewDragChainByKey[key] || Promise.resolve();
-    const next = prev
-      .catch(function () {
-        return null;
-      })
-      .then(function () {
-        return sendJson("/api/research/hlm/live/preview/drag", "POST", payload);
-      });
-    _hlmLivePreviewDragChainByKey[key] = next.finally(function () {
-      if (_hlmLivePreviewDragChainByKey[key] === next) {
-        delete _hlmLivePreviewDragChainByKey[key];
-      }
-    });
-    return next;
+  function hlmLivePreviewDragServerRevision(dragBody) {
+    if (!dragBody) return null;
+    if (dragBody.preview && dragBody.preview.revision != null) return dragBody.preview.revision;
+    if (dragBody.preview_revision != null) return dragBody.preview_revision;
+    return null;
   }
+
+  async function hlmLivePreviewDragPostWithRecovery(sym, payload, dragMeta, ctx) {
+    const symU = String(sym || "").toUpperCase();
+    const hm = window.HlmHedgeManager;
+    const revision =
+      ctx && typeof ctx.readRevision === "function"
+        ? ctx.readRevision()
+        : hm && hm.getAcceptedPreviewRevision
+          ? hm.getAcceptedPreviewRevision(symU)
+          : window.__HLM_LIVE_PREVIEW_REVISION;
+    const body = Object.assign({}, payload, { revision: revision });
+    try {
+      const dragBody = await sendJson("/api/research/hlm/live/preview/drag", "POST", body);
+      if (ctx && typeof ctx.noteServerRevision === "function") {
+        const srv = hlmLivePreviewDragServerRevision(dragBody);
+        if (srv != null) ctx.noteServerRevision(srv);
+      }
+      if (dragBody && dragBody.ok !== false && hm && hm.applyAcceptedLivePreviewRevision) {
+        hm.applyAcceptedLivePreviewRevision(symU, dragBody, { source: "preview_drag" });
+      }
+      return dragBody;
+    } catch (dragErr) {
+      const errBody = dragErr && dragErr.body ? dragErr.body : {};
+      if (hlmLivePreviewDragRejectIsStaleRevision(errBody, dragErr && dragErr.message)) {
+        let recovery = "stale_revision";
+        try {
+          await hlmLivePreviewDragRecoverStaleRevision(symU, errBody, dragMeta);
+          recovery = "stale_revision_recovered";
+        } catch (recoverErr) {
+          recovery = "stale_revision_recover_failed";
+          throw recoverErr;
+        } finally {
+          if (ctx && ctx.meta) ctx.meta.recovery_outcome = recovery;
+        }
+        if (ctx && typeof ctx.noteServerRevision === "function" && errBody.preview_revision != null) {
+          ctx.noteServerRevision(errBody.preview_revision);
+        }
+        return {
+          ok: false,
+          chart_rollback: true,
+          stale_revision_recovered: true,
+          preview_revision: errBody.preview_revision,
+          sim_drawing_id: errBody.sim_drawing_id,
+          revert_price: errBody.revert_price,
+          message: (dragErr && dragErr.message) || "stale preview revision",
+        };
+      }
+      throw dragErr;
+    }
+  }
+
+  function dispatchHlmLivePreviewDrag(sym, payload, opts) {
+    opts = opts || {};
+    const symU = String(sym || "").toUpperCase();
+    const dragMeta = opts.drag_meta || {
+      drawing_id: payload.sim_drawing_id,
+      sim_drawing_id: payload.sim_drawing_id,
+      live_line_ref: payload.live_line_ref,
+      hedge_action: payload.hedge_action,
+    };
+    const liveSetupId =
+      opts.live_setup_id ||
+      (window.__HLM_LIVE_LAST_PREVIEW && window.__HLM_LIVE_LAST_PREVIEW.live_setup_id) ||
+      null;
+    const plma =
+      (window.HlmHedgeManager && window.HlmHedgeManager.runPreparedLocalPreviewMutation) ||
+      (window.__HLM_PREVIEW_CLIENT_LIFECYCLE &&
+        window.__HLM_PREVIEW_CLIENT_LIFECYCLE.runPreparedLocalPreviewMutation);
+    if (!plma) {
+      return hlmLivePreviewDragPostWithRecovery(symU, payload, dragMeta, null);
+    }
+    return plma(
+      symU,
+      {
+        type: "preview_drag",
+        drawing_id: payload.sim_drawing_id || payload.live_line_ref || payload.overlay_id || null,
+        live_setup_id: liveSetupId,
+        correlationId: opts.correlation_id || null,
+      },
+      function (ctx) {
+        return hlmLivePreviewDragPostWithRecovery(symU, payload, dragMeta, ctx);
+      }
+    );
+  }
+
+  window.__researchDispatchHlmLivePreviewDrag = dispatchHlmLivePreviewDrag;
 
   async function rollbackHedgePreviewDragChart(sym, revertPrice, drawingId) {
     if (revertPrice == null || revertPrice === "") return;
@@ -11801,23 +11871,10 @@
       const rollbackDid =
         dragMeta.drawing_id || dragMeta.sim_drawing_id || undefined;
       const livePreviewDragTraceKey = hlmChartDragTraceKey(data);
-      if (
-        window.HlmHedgeManager &&
-        window.HlmHedgeManager.awaitPreparedLocalPreviewMutationBarrier
-      ) {
-        await window.HlmHedgeManager.awaitPreparedLocalPreviewMutationBarrier(sym);
-      } else if (window.HlmHedgeManager && window.HlmHedgeManager.awaitPendingChartAssignRevision) {
-        await window.HlmHedgeManager.awaitPendingChartAssignRevision(sym);
-      }
-      const acceptedRevision =
-        window.HlmHedgeManager && window.HlmHedgeManager.getAcceptedPreviewRevision
-          ? window.HlmHedgeManager.getAcceptedPreviewRevision(sym)
-          : window.__HLM_LIVE_PREVIEW_REVISION;
       const livePreviewApiPayload = {
         symbol: sym,
         overlay_id: data.overlay_id,
         trigger_price: data.price,
-        revision: acceptedRevision,
         live_line_ref: dragMeta.live_line_ref || undefined,
         sim_drawing_id: dragMeta.drawing_id || undefined,
         hedge_action: hedgeAction,
@@ -11825,11 +11882,13 @@
       maybeBeginHlmLiveDragPending(data);
       let dragBody = null;
       try {
-        dragBody = await dispatchHlmLivePreviewDrag(sym, livePreviewApiPayload);
+        dragBody = await dispatchHlmLivePreviewDrag(sym, livePreviewApiPayload, {
+          drag_meta: dragMeta,
+          live_setup_id: chartBind.live_setup_id || null,
+        });
       } catch (dragErr) {
         const body = dragErr && dragErr.body ? dragErr.body : {};
         if (hlmLivePreviewDragRejectIsStaleRevision(body, dragErr && dragErr.message)) {
-          await hlmLivePreviewDragRecoverStaleRevision(sym, body, dragMeta);
           if (window.HlmHedgeManager && window.HlmHedgeManager.confirmLiveDragPriceDisplay) {
             window.HlmHedgeManager.confirmLiveDragPriceDisplay(
               window.__HLM_LIVE_LAST_PREVIEW,
@@ -17245,7 +17304,37 @@
     if (dd && dd.deleted_id) setStatus("Gelöscht: " + dd.deleted_id);
   };
 
+  window.__researchE2eRegisterOperatorPane = function (iframeEl, opts) {
+    opts = opts || {};
+    const paneId = opts.pane_id || "pane-0";
+    const symU = String(opts.symbol || state.symbol || "DOGEUSDT").toUpperCase();
+    state.symbol = symU;
+    const pane = {
+      id: paneId,
+      iframe: iframeEl,
+      tf: opts.timeframe || "5m",
+      symbol: symU,
+    };
+    state.panes[paneId] = pane;
+    attachBridge(pane);
+    return paneId;
+  };
+
+  window.__researchHandlePaneDrawingEvent = function (paneId, blob) {
+    return handleDrawingEvent(paneId, blob);
+  };
+
   document.addEventListener("DOMContentLoaded", function () {
+    if (window.__RESEARCH_E2E_MINIMAL_HOST) {
+      if (typeof window.__researchE2eMinimalHostReady === "function") {
+        try {
+          window.__researchE2eMinimalHostReady();
+        } catch (eReady) {
+          /* e2e bootstrap */
+        }
+      }
+      return;
+    }
     boot().catch(function (err) {
       if (err && err.name === "AbortError") return;
       setStatus(String(err.message || err), "error");

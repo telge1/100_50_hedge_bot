@@ -191,7 +191,195 @@
     return tracked;
   }
 
-  function flushScheduledCanonicalLiveSync() {
+  var _plmaLanes = {};
+  var _plmaActiveKey = null;
+  var _plmaActiveDepth = 0;
+  var _plmaCorrelationSeq = 0;
+
+  function preparedLocalPreviewMutationAuthorityEnabled(symU) {
+    return (
+      livePreviewEnabled() &&
+      !window.__HLM_REAL_SESSION_ACTIVE &&
+      !window.__HLM_PENDING_ENTRY_SESSION
+    );
+  }
+
+  function preparedLocalMutationLaneKey(symU, liveSetupId) {
+    const sid =
+      liveSetupId ||
+      (window.__HLM_LIVE_LAST_PREVIEW &&
+        String(window.__HLM_LIVE_LAST_PREVIEW.symbol || "").toUpperCase() === symU &&
+        window.__HLM_LIVE_LAST_PREVIEW.live_setup_id) ||
+      "";
+    return String(symU || "").toUpperCase() + "|" + String(sid || "live");
+  }
+
+  function plmaTrace(event, payload) {
+    try {
+      hlmTrace("hlm_plma_" + event, payload || {});
+    } catch (e1) {
+      /* trace delivery must not block */
+    }
+  }
+
+  function awaitPreparedLocalMutationLaneQuiescent(symU, liveSetupId) {
+    const key = preparedLocalMutationLaneKey(symU, liveSetupId);
+    if (_plmaActiveKey === key && _plmaActiveDepth > 0) {
+      return Promise.resolve(null);
+    }
+    const lane = _plmaLanes[key];
+    if (!lane) return Promise.resolve(null);
+    return lane.tail.catch(function () {
+      return null;
+    });
+  }
+
+  function runPreparedLocalPreviewMutation(sym, meta, workFn) {
+    meta = meta || {};
+    const symU = String(sym || focusSymbol() || "").toUpperCase();
+    if (!symU || typeof workFn !== "function") {
+      return Promise.resolve(null);
+    }
+    if (!preparedLocalPreviewMutationAuthorityEnabled(symU)) {
+      return Promise.resolve(
+        workFn({
+          bypass: true,
+          symU: symU,
+          liveSetupId: meta.live_setup_id || null,
+          submittedRevision: getAcceptedPreviewRevision(symU),
+          readRevision: function () {
+            return getAcceptedPreviewRevision(symU);
+          },
+        })
+      );
+    }
+    const liveSetupId = meta.live_setup_id || null;
+    const key = preparedLocalMutationLaneKey(symU, liveSetupId);
+    let lane = _plmaLanes[key];
+    if (!lane) {
+      lane = { tail: Promise.resolve() };
+      _plmaLanes[key] = lane;
+    }
+    const correlationId =
+      meta.correlationId || "plma-" + String(++_plmaCorrelationSeq) + "-" + String(meta.type || "mutation");
+    const job = async function () {
+      const epochAtStart = window.__HLM_SETUP_RESET_EPOCH || null;
+      plmaTrace("queue_entry", {
+        symbol: symU,
+        live_setup_id: liveSetupId,
+        mutation: meta.type || "mutation",
+        correlation_id: correlationId,
+        drawing_id: meta.drawing_id || null,
+      });
+      await awaitPendingChartAssignRevision(symU);
+      const mutationType = String(meta.type || "");
+      if (mutationType !== "canonical_sync") {
+        const flushed = flushScheduledCanonicalLiveSyncDirect();
+        if (flushed) {
+          await flushed.catch(function () {
+            return null;
+          });
+        }
+        if (_hlmCanonicalSyncChain) {
+          await _hlmCanonicalSyncChain.catch(function () {
+            return null;
+          });
+        } else if (_hlmCanonicalSyncInflight) {
+          await _hlmCanonicalSyncInflight.catch(function () {
+            return null;
+          });
+        }
+      }
+      if (mutationType !== "prepare" && _hlmLivePrepareInflight && _hlmLivePrepareInflightSym === symU) {
+        await _hlmLivePrepareInflight.catch(function () {
+          return null;
+        });
+      }
+      if (
+        epochAtStart &&
+        window.__HLM_SETUP_RESET_EPOCH &&
+        String(window.__HLM_SETUP_RESET_EPOCH) !== String(epochAtStart)
+      ) {
+        const epochErr = new Error("setup_reset_epoch_mismatch");
+        epochErr.code = "setup_reset_epoch_mismatch";
+        plmaTrace("epoch_reject", {
+          symbol: symU,
+          correlation_id: correlationId,
+          epoch_at_start: epochAtStart,
+          epoch_now: window.__HLM_SETUP_RESET_EPOCH,
+        });
+        throw epochErr;
+      }
+      const submittedRevision = getAcceptedPreviewRevision(symU);
+      plmaTrace("mutation_start", {
+        symbol: symU,
+        live_setup_id: liveSetupId,
+        mutation: mutationType,
+        correlation_id: correlationId,
+        drawing_id: meta.drawing_id || null,
+        submitted_revision: submittedRevision,
+        setup_reset_epoch: epochAtStart,
+      });
+      _plmaActiveKey = key;
+      _plmaActiveDepth += 1;
+      let outcome = "ok";
+      let serverRevision = null;
+      let acceptedRevision = null;
+      try {
+        const result = await workFn({
+          symU: symU,
+          liveSetupId: liveSetupId,
+          correlationId: correlationId,
+          submittedRevision: submittedRevision,
+          meta: meta,
+          readRevision: function () {
+            return getAcceptedPreviewRevision(symU);
+          },
+          noteServerRevision: function (rev) {
+            if (rev != null) serverRevision = rev;
+          },
+        });
+        acceptedRevision = getAcceptedPreviewRevision(symU);
+        return result;
+      } catch (err) {
+        outcome = "error";
+        throw err;
+      } finally {
+        _plmaActiveDepth -= 1;
+        if (_plmaActiveDepth <= 0) {
+          _plmaActiveDepth = 0;
+          if (_plmaActiveKey === key) _plmaActiveKey = null;
+        }
+        acceptedRevision = acceptedRevision != null ? acceptedRevision : getAcceptedPreviewRevision(symU);
+        plmaTrace("mutation_complete", {
+          symbol: symU,
+          live_setup_id: liveSetupId,
+          mutation: mutationType,
+          correlation_id: correlationId,
+          drawing_id: meta.drawing_id || null,
+          submitted_revision: submittedRevision,
+          server_revision: serverRevision,
+          accepted_revision: acceptedRevision,
+          outcome: outcome,
+          recovery: meta.recovery_outcome || null,
+        });
+        plmaTrace("queue_complete", {
+          symbol: symU,
+          correlation_id: correlationId,
+          mutation: mutationType,
+          outcome: outcome,
+        });
+      }
+    };
+    const next = lane.tail.then(job, job);
+    lane.tail = next.then(
+      function () {},
+      function () {}
+    );
+    return next;
+  }
+
+  function flushScheduledCanonicalLiveSyncDirect() {
     if (_hlmCanonicalSyncTimer) {
       clearTimeout(_hlmCanonicalSyncTimer);
       _hlmCanonicalSyncTimer = null;
@@ -202,10 +390,14 @@
           symbol: pending.symU,
           reason: pending.reason || "",
         });
-        return runCanonicalLiveSync(pending.symU, pending.reason || "debounce_flush");
+        return runCanonicalLiveSyncDirect(pending.symU, pending.reason || "debounce_flush");
       }
     }
     return Promise.resolve(null);
+  }
+
+  function flushScheduledCanonicalLiveSync() {
+    return flushScheduledCanonicalLiveSyncDirect();
   }
 
   async function awaitPreparedLocalPreviewMutationBarrier(sym, opts) {
@@ -216,29 +408,9 @@
     }
     const symU = String(sym || focusSymbol() || "").toUpperCase();
     const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
-    await awaitPendingChartAssignRevision(symU);
-    const flushed = flushScheduledCanonicalLiveSync();
-    if (flushed) {
-      await flushed.catch(function () {
-        return null;
-      });
-    }
-    if (_hlmCanonicalSyncChain) {
-      await _hlmCanonicalSyncChain.catch(function () {
-        return null;
-      });
-    } else if (_hlmCanonicalSyncInflight) {
-      await _hlmCanonicalSyncInflight.catch(function () {
-        return null;
-      });
-    }
+    await awaitPreparedLocalMutationLaneQuiescent(symU);
     if (_hlmPreviewInflight && _hlmPreviewInflightSym === symU) {
       await _hlmPreviewInflight.catch(function () {
-        return null;
-      });
-    }
-    if (_hlmLivePrepareInflight && _hlmLivePrepareInflightSym === symU) {
-      await _hlmLivePrepareInflight.catch(function () {
         return null;
       });
     }
@@ -2557,7 +2729,7 @@
     }
   }
 
-  function runCanonicalLiveSync(sym, reason) {
+  function runCanonicalLiveSyncDirect(sym, reason) {
     if (!livePreviewEnabled()) return Promise.resolve(null);
     const symU = String(sym || focusSymbol()).toUpperCase();
     _hlmCanonicalSyncEpoch += 1;
@@ -2580,6 +2752,21 @@
       if (_hlmCanonicalSyncChain === queued) _hlmCanonicalSyncChain = null;
     });
     return queued;
+  }
+
+  function runCanonicalLiveSync(sym, reason) {
+    if (!livePreviewEnabled()) return Promise.resolve(null);
+    const symU = String(sym || focusSymbol()).toUpperCase();
+    if (!preparedLocalPreviewMutationAuthorityEnabled(symU)) {
+      return runCanonicalLiveSyncDirect(symU, reason);
+    }
+    return runPreparedLocalPreviewMutation(
+      symU,
+      { type: "canonical_sync", reason: reason || "" },
+      function () {
+        return runCanonicalLiveSyncDirect(symU, reason);
+      }
+    );
   }
 
   async function executeAssignRequest(req, opts) {
@@ -2638,9 +2825,12 @@
           trigger_direction: req.trigger_direction,
           setup_reset_epoch: window.__HLM_SETUP_RESET_EPOCH || null,
         });
-        registerChartAssignInflight(
-          symU,
-          sendJson("/api/research/hlm/live/real/chart/assign", "POST", chartAssignPayload).then(function (chartBody) {
+        const liveSetupId =
+          (window.__HLM_LIVE_LAST_PREVIEW && window.__HLM_LIVE_LAST_PREVIEW.live_setup_id) || null;
+        const chartAssignWork = function () {
+          return sendJson("/api/research/hlm/live/real/chart/assign", "POST", chartAssignPayload).then(function (
+            chartBody
+          ) {
             if (chartBody && (chartBody.ok === false || chartBody.success === false)) {
               reportHlmFailure("LIVE Chart Assign", chartBody, chartBody.http_status);
               return chartBody;
@@ -2649,8 +2839,31 @@
               applyAcceptedLivePreviewRevision(symU, chartBody, { source: "chart_assign" });
             }
             return chartBody;
-          })
-        );
+          });
+        };
+        const chartAssignReq = preparedLocalPreviewMutationAuthorityEnabled(symU)
+          ? runPreparedLocalPreviewMutation(
+              symU,
+              {
+                type: "chart_assign",
+                drawing_id: req.drawing_id,
+                live_setup_id: liveSetupId,
+              },
+              function (ctx) {
+                return chartAssignWork().then(function (chartBody) {
+                  if (ctx && typeof ctx.noteServerRevision === "function" && chartBody && chartBody.preview) {
+                    const rev =
+                      chartBody.preview.revision != null
+                        ? chartBody.preview.revision
+                        : chartBody.preview_revision;
+                    if (rev != null) ctx.noteServerRevision(rev);
+                  }
+                  return chartBody;
+                });
+              }
+            )
+          : chartAssignWork();
+        registerChartAssignInflight(symU, chartAssignReq);
         void refreshLivePreview(symU, { finalize: "light" });
         schedulePreviewExchangeSync(symU, "assign");
         if (window.__HLM_REAL_SESSION_ACTIVE) void refreshRealState(symU);
@@ -3163,10 +3376,30 @@
     setLiveSyncStatus("busy", "PREPARE LONG …");
     try {
       if (window.__researchSetStatus) window.__researchSetStatus("PREPARE LONG …", "info");
-      const prep = await registerLivePrepareInflight(
-        sym,
-        sendJson("/api/research/hlm/live/preview/prepare", "POST", payload)
-      );
+      const liveSetupId =
+        (window.__HLM_LIVE_LAST_PREVIEW && window.__HLM_LIVE_LAST_PREVIEW.live_setup_id) || null;
+      const preparePost = function () {
+        return registerLivePrepareInflight(
+          sym,
+          sendJson("/api/research/hlm/live/preview/prepare", "POST", payload)
+        );
+      };
+      const prep = preparedLocalPreviewMutationAuthorityEnabled(String(sym).toUpperCase())
+        ? await runPreparedLocalPreviewMutation(
+            sym,
+            { type: "prepare", live_setup_id: liveSetupId },
+            function (ctx) {
+              return preparePost().then(function (body) {
+                if (ctx && typeof ctx.noteServerRevision === "function" && body && body.preview) {
+                  const rev =
+                    body.preview.revision != null ? body.preview.revision : body.preview_revision;
+                  if (rev != null) ctx.noteServerRevision(rev);
+                }
+                return body;
+              });
+            }
+          )
+        : await preparePost();
       if (!prep || prep.ok === false) {
         const msg =
           (prep && (prep.message || prep.error || prep.reason)) ||
@@ -4556,6 +4789,7 @@
     getAcceptedPreviewRevision: getAcceptedPreviewRevision,
     awaitPendingChartAssignRevision: awaitPendingChartAssignRevision,
     awaitPreparedLocalPreviewMutationBarrier: awaitPreparedLocalPreviewMutationBarrier,
+    runPreparedLocalPreviewMutation: runPreparedLocalPreviewMutation,
     flushScheduledCanonicalLiveSync: flushScheduledCanonicalLiveSync,
     invalidateLivePreviewClientState: invalidateLivePreviewClientState,
     clearTradingBoxAfterReset: clearTradingBoxAfterReset,
@@ -4580,6 +4814,7 @@
     executeAssignRequest: executeAssignRequest,
     awaitPendingChartAssignRevision: awaitPendingChartAssignRevision,
     awaitPreparedLocalPreviewMutationBarrier: awaitPreparedLocalPreviewMutationBarrier,
+    runPreparedLocalPreviewMutation: runPreparedLocalPreviewMutation,
     flushScheduledCanonicalLiveSync: flushScheduledCanonicalLiveSync,
     getAcceptedPreviewRevision: getAcceptedPreviewRevision,
     applyAcceptedLivePreviewRevision: applyAcceptedLivePreviewRevision,

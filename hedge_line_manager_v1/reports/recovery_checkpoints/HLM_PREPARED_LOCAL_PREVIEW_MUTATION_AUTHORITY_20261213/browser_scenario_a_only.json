@@ -1,0 +1,65 @@
+{
+  "pass": false,
+  "http_log": [
+    {
+      "ts": 1797163395.902267,
+      "sim_drawing_id": "d-de53c9092601",
+      "revision": 5,
+      "trigger_price": 0.0515,
+      "hedge_action": "hedge_open_50",
+      "ok": false,
+      "message": "stale preview revision"
+    },
+    {
+      "ts": 1797163395.911226,
+      "sim_drawing_id": "d-83c7109bbbe2",
+      "revision": 5,
+      "trigger_price": 0.0508,
+      "hedge_action": "re_hedge_50",
+      "ok": false,
+      "message": "stale preview revision"
+    }
+  ],
+  "revision_sequence": [
+    {
+      "revision": 5,
+      "ok": false,
+      "hedge_action": "hedge_open_50",
+      "sim_drawing_id": "d-de53c9092601",
+      "message": "stale preview revision"
+    },
+    {
+      "revision": 5,
+      "ok": false,
+      "hedge_action": "re_hedge_50",
+      "sim_drawing_id": "d-83c7109bbbe2",
+      "message": "stale preview revision"
+    }
+  ],
+  "prices": {
+    "open": {
+      "want": "0.05150",
+      "preview": "0.05120",
+      "panel": "0.05150",
+      "chart": null
+    },
+    "close": {
+      "want": "0.05080",
+      "preview": "0.05050",
+      "panel": "",
+      "chart": null
+    },
+    "persisted_revision": 7,
+    "client_revision": 5
+  },
+  "blockers": [
+    "internal_stale_revision"
+  ],
+  "unhandled": [],
+  "exchange_writes": {
+    "place_limit": 0,
+    "amend": 0,
+    "cancel": 0,
+    "create_posts": 0
+  }
+}

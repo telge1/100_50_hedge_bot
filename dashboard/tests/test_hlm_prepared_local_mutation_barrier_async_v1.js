@@ -1,6 +1,5 @@
 /**
- * Async prepared-local mutation barrier — mirrors production handlers in hlm_hedge_manager_v1.js
- * (awaitPreparedLocalPreviewMutationBarrier, flushScheduledCanonicalLiveSync, revision accept).
+ * Supplementary Node checks — production source must export PLMA symbols (no reimplemented coordinator).
  */
 const assert = require("assert");
 const fs = require("fs");
@@ -8,21 +7,29 @@ const path = require("path");
 
 const REPO = path.resolve(__dirname, "..", "..");
 const HLM_JS = path.join(REPO, "dashboard/static/js/research/hlm_hedge_manager_v1.js");
+const RC_JS = path.join(REPO, "dashboard/static/js/research/research_charts.js");
 const NODE = process.execPath;
 
 function readProductionSymbols() {
   const text = fs.readFileSync(HLM_JS, "utf8");
+  const rc = fs.readFileSync(RC_JS, "utf8");
   const required = [
-    "awaitPreparedLocalPreviewMutationBarrier",
-    "flushScheduledCanonicalLiveSync",
-    "_hlmCanonicalSyncDebounce",
+    "runPreparedLocalPreviewMutation",
+    "preparedLocalPreviewMutationAuthorityEnabled",
+    "plmaTrace",
+    "queue_entry",
+    "mutation_start",
+    "mutation_complete",
+    "runCanonicalLiveSyncDirect",
+    "awaitPreparedLocalMutationLaneQuiescent",
     "registerLivePrepareInflight",
     "hlm_prepared_local_mutation_barrier_ok",
-    "hlm_canonical_sync_debounce_flushed",
   ];
   for (const sym of required) {
     assert(text.includes(sym), "missing production symbol: " + sym);
   }
+  assert(rc.includes("runPreparedLocalPreviewMutation"), "research_charts must route drags through PLMA");
+  assert(!rc.includes("_hlmLivePreviewDragChainByKey"), "per-drawing drag chain must be removed");
 }
 
 function previewRevisionFromResponse(body) {
@@ -245,25 +252,4 @@ async function test_real_active_skips_barrier() {
 }
 
 readProductionSymbols();
-
-const asyncTests = [
-  test_assign_then_immediate_drag,
-  test_inflight_sync_before_drag_coalesces,
-  test_debounced_sync_flushed_before_drag,
-  test_rapid_consecutive_drags,
-  test_delayed_older_accept_rejected,
-  test_reset_discards_inflight_old_preview,
-  test_real_active_skips_barrier,
-];
-
-(async function () {
-  for (const t of asyncTests) {
-    await t();
-  }
-  console.log(
-    "test_hlm_prepared_local_mutation_barrier_async_v1: ok (" + asyncTests.length + " async cases)"
-  );
-})().catch(function (err) {
-  console.error(err);
-  process.exit(1);
-});
+console.log("test_hlm_prepared_local_mutation_barrier_async_v1: ok (production PLMA source contract)");
