@@ -1,5 +1,7 @@
 # HLM Close Rest Trading Box authority + persistent line — deployment candidate
 
+**Immutable candidate:** `ebcc6592c9ed2f96486b082dcd5ca76e7da30f07`
+
 **Parent DLC baseline:** `HLM_DIRECT_LINE_COMMIT_PERSONALLY_VERIFIED_20261213` → `e6e32f6ee31651f9710e9990316299bdabe7f054`
 
 ## Scope

@@ -1,0 +1,16 @@
+dashboard/research_charts/hlm_live_close_rest_manual_drag_v1.py: OK
+dashboard/research_charts/hlm_live_close_rest_execution_v1.py: OK
+dashboard/research_charts/hlm_live_close_rest_offset_v1.py: OK
+dashboard/research_charts/hlm_live_close_rest_overlay_v1.py: OK
+dashboard/research_charts/hlm_live_close_rest_trigger_v1.py: OK
+dashboard/research_charts/hlm_live_close_rest_projection_v1.py: OK
+dashboard/research_charts/hlm_hedge_panel_status_v1.py: OK
+dashboard/research_charts/hlm_live_entry_preparation_v1.py: OK
+dashboard/research_charts/hlm_live_setup_reset_state_v1.py: OK
+dashboard/research_charts/hlm_live_service_v1.py: OK
+dashboard/research_charts/hlm_exit_service_v1.py: OK
+dashboard/research_charts/hlm_live_store_v1.py: OK
+dashboard/research_charts/hlm_live_sync_coordinator_v1.py: OK
+dashboard/research_charts/hlm_live_preview_sync_v1.py: OK
+dashboard/static/js/research/hlm_hedge_manager_v1.js: OK
+dashboard/templates/research_charts.html: OK

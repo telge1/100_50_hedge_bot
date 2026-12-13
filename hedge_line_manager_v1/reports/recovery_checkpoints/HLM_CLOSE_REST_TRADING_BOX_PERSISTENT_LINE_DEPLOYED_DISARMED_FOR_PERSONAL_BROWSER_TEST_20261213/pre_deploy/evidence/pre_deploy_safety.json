@@ -1,0 +1,16 @@
+{
+  "mandatory_gate_ok": true,
+  "flat_preflight_ok": true,
+  "positions_ok": true,
+  "long_size": "0",
+  "short_size": "0",
+  "open_orders_count": 0,
+  "real_session_active": false,
+  "reset_gate_ok": true,
+  "ledger_fill_count": 0,
+  "ws_ready": true,
+  "order_execution_disabled": true,
+  "hedge_execution_writes_allowed": false,
+  "actual_exchange_writes": 0,
+  "candidate_sha": "ebcc6592c9ed2f96486b082dcd5ca76e7da30f07"
+}

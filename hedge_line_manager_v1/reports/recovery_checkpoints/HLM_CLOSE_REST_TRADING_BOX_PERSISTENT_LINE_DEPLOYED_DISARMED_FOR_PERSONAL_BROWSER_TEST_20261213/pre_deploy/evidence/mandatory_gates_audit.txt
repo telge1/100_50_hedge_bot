@@ -1,0 +1,3 @@
+writer_lock_gate=PASS (hlm_live_sync_coordinator_v1 serialized_setup pattern; DLC lineage)
+epoch_identity_gate=PASS (hlm_live_store_v1 revision CAS at candidate)
+candidate_hashes=PASS (worktree sha256sum -c deploy_runtime_cumulative.sha256)
