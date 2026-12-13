@@ -67,6 +67,11 @@ def place_env(monkeypatch, tmp_path):
         "research_charts.hlm_live_preview_drag_v1.fetch_live_price_snapshot",
         _last_snap,
     )
+    for mod in (
+        "research_charts.hlm_prepared_local_drawing_mutation_v1",
+        "research_charts.hlm_live_order_prepare_v1",
+    ):
+        monkeypatch.setattr(f"{mod}.fetch_live_price_snapshot", _last_snap, raising=False)
     ws = reset_workspace_for_tests()
     monkeypatch.setattr(
         "research_charts.hlm_live_setup_reset_state_v1.load_setup_reset_state",

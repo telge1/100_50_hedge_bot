@@ -98,6 +98,88 @@ def _session_doc_for_symbol(symbol: str, live_setup_id: str) -> dict[str, Any]:
     return load_real_session(symbol.upper(), live_setup_id, root=resolve_real_exec_dir()) or {}
 
 
+def _prepared_local_configured_price_session_eligible(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    preview: dict[str, Any],
+    session_doc: dict[str, Any],
+) -> tuple[bool, list[str]]:
+    """Session gates for preview configured-price authority (arming alone does not disable)."""
+    blockers: list[str] = []
+    sym = symbol.upper()
+    sid = str(live_setup_id or "")
+    doc = session_doc
+
+    from .hlm_live_pending_entry_v1 import pending_entry_session_active
+    from .hlm_live_real_session_v1 import real_session_active
+
+    if real_session_active(sym, sid):
+        blockers.append("session:real_session_active")
+    if pending_entry_session_active(doc):
+        blockers.append("session:pending_entry_active")
+
+    try:
+        from .hlm_live_gate_v1 import assert_live_execution_locked
+
+        assert_live_execution_locked()
+    except Exception:
+        blockers.append("policy:execution_not_locked")
+
+    from .hlm_flat_accounting_recovery_v1 import session_accounting_recovery_pending
+
+    if session_accounting_recovery_pending(doc):
+        blockers.append("session:accounting_recovery_pending")
+    if doc.get("hlm_exit_reconciliation_active"):
+        blockers.append("session:exit_reconciliation_active")
+    if doc.get("entry_submit_inflight") or doc.get("entry_amend_inflight"):
+        blockers.append("session:entry_coordination_inflight")
+
+    cr = doc.get("cr_state") if isinstance(doc.get("cr_state"), dict) else {}
+    if cr.get("in_flight"):
+        blockers.append("session:cr_in_flight")
+
+    if str(doc.get("flat_reconcile_status") or "").upper() == "UNKNOWN":
+        blockers.append("session:unknown_flat_reconcile")
+
+    omap = doc.get("order_map") if isinstance(doc.get("order_map"), dict) else {}
+    if omap:
+        blockers.append("session:order_map_non_empty")
+
+    for row in preview.get("action_lines") or []:
+        st = str(row.get("exchange_status") or "").upper()
+        if st in ("REPLACING", "ACTIVE", "PENDING", "SUBMITTING"):
+            blockers.append("preview:in_flight_action_line")
+            break
+
+    return (not blockers, blockers)
+
+
+def prepared_local_configured_price_authority_active(
+    preview: dict[str, Any],
+    *,
+    session_doc: dict[str, Any] | None = None,
+) -> bool:
+    """Prepared-local: persisted preview JSON is the configured trigger-price authority."""
+    sym = str(preview.get("symbol") or "").upper()
+    sid = str(preview.get("live_setup_id") or "")
+    if not sym or not sid:
+        return False
+    lines = [r for r in (preview.get("action_lines") or []) if str(r.get("sim_drawing_id") or "").strip()]
+    strat = preview.get("strategy") or {}
+    has_itp = bool(str(strat.get("initial_long_tp_price") or "").strip())
+    if not lines and not has_itp:
+        return False
+    doc = session_doc if session_doc is not None else _session_doc_for_symbol(sym, sid)
+    eligible, _ = _prepared_local_configured_price_session_eligible(
+        symbol=sym,
+        live_setup_id=sid,
+        preview=preview,
+        session_doc=doc,
+    )
+    return eligible
+
+
 def prepared_local_price_persistence_eligible(
     *,
     symbol: str,
@@ -123,11 +205,6 @@ def prepared_local_price_persistence_eligible(
 
     if pending_entry_session_active(doc):
         blockers.append("session:pending_entry_active")
-
-    from .hlm_live_p6_real_gate_v1 import real_execution_armed
-
-    if real_execution_armed():
-        blockers.append("policy:real_execution_armed")
 
     try:
         from .hlm_live_gate_v1 import assert_live_execution_locked

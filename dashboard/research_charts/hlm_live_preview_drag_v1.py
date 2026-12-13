@@ -160,6 +160,10 @@ def _preview_drag_update_price_unlocked(
     hedge_action = str(target.get("hedge_action") or "")
     sid = str(preview.get("live_setup_id") or "")
 
+    from .hlm_live_setup_reset_state_v1 import assert_preview_drag_reset_epoch
+
+    assert_preview_drag_reset_epoch(body, symbol=sym, live_setup_id=sid)
+
     from .hlm_live_real_session_v1 import real_session_active
 
     real_active = bool(real_session_active(sym, sid))
@@ -237,6 +241,8 @@ def _preview_drag_update_price_unlocked(
         }
 
     cr_plan: dict[str, Any]
+    chart_sync: dict[str, Any] | None = None
+    defer_chart_projection = bool(prepared_local_persistence and not real_active)
 
     if kind == "initial_long_tp":
         from .hlm_live_preview_sync_v1 import apply_initial_long_tp_drag_to_preview, sync_chart_hedge_hline_price
@@ -244,7 +250,8 @@ def _preview_drag_update_price_unlocked(
         old_dec = Decimal(str(old_px or "0"))
         updated_line = apply_initial_long_tp_drag_to_preview(preview, price_exchange=px_ex, price_raw=px_raw)
         cr_plan = {"ok": True, "skipped": True, "reason": "initial_long_tp_strategy_field"}
-        chart_sync = sync_chart_hedge_hline_price(session, drawing_id=sim_id, symbol=sym, price_exchange=px_ex)
+        if not defer_chart_projection:
+            chart_sync = sync_chart_hedge_hline_price(session, drawing_id=sim_id, symbol=sym, price_exchange=px_ex)
         if real_session_active(sym, sid) and not preview.get("dynamic_exits_armed"):
             from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
 
@@ -321,7 +328,8 @@ def _preview_drag_update_price_unlocked(
         )
         from .hlm_live_preview_sync_v1 import sync_chart_hedge_hline_price
 
-        chart_sync = sync_chart_hedge_hline_price(session, drawing_id=sim_id, symbol=sym, price_exchange=px_ex)
+        if not defer_chart_projection:
+            chart_sync = sync_chart_hedge_hline_price(session, drawing_id=sim_id, symbol=sym, price_exchange=px_ex)
         updated_line = line
 
     preview["last_drag_at"] = _utc()
@@ -330,17 +338,36 @@ def _preview_drag_update_price_unlocked(
     preview["revision"] = int(preview.get("revision") or 0) + 1
 
     from .hlm_live_preview_sync_v1 import apply_sync_state, assess_preview_sync, rebuild_body_from_exchange_ref
+    from .hlm_live_real_sync_isolation_v1 import assess_preview_sync_for_finalize
     from .hlm_live_finalize_v1 import FINALIZE_SYNC, finalize_preview_from_session
 
     rb = dict(body or {})
     rb.update(rebuild_body_from_exchange_ref(preview))
-    if real_session_active(sym, sid):
+    if prepared_local_persistence:
+        rebuild_order_preparation(preview, body=rb, reuse_readiness=True)
+        if session is not None:
+            apply_sync_state(preview, assess_preview_sync_for_finalize(session, preview, symbol=sym))
+        save_preview(
+            preview,
+            root=preview_root,
+            expected_revision=int(preview.get("revision") or 1) - 1,
+        )
+        if defer_chart_projection:
+            try:
+                chart_sync = sync_chart_hedge_hline_price(
+                    session, drawing_id=sim_id, symbol=sym, price_exchange=px_ex
+                )
+            except Exception as exc:
+                chart_sync = {"ok": False, "error": str(exc)[:160], "projection_failed_after_persist": True}
+    elif real_session_active(sym, sid):
         from .hlm_live_finalize_v1 import FINALIZE_FULL
 
         finalize_preview_from_session(session, preview, rb, FINALIZE_FULL, use_exchange_cache=False)
+        save_preview(preview, root=preview_root)
     else:
         finalize_preview_from_session(session, preview, rb, FINALIZE_SYNC)
         apply_sync_state(preview, assess_preview_sync(session, preview, symbol=sym))
+        save_preview(preview, root=preview_root)
 
     preview["last_drag_cr_plan"] = cr_plan
     preview["chart_line_unified"] = {
@@ -356,7 +383,6 @@ def _preview_drag_update_price_unlocked(
         sess_doc = load_real_session(sym, sid, root=resolve_real_exec_dir()) or {}
         _assert_presubmit_session_identity(sess_doc, preview, sym=sym, sid=sid)
         _reassert_presubmit_eligibility(sess_doc, preview, hedge_action=hedge_action)
-    save_preview(preview, root=preview_root)
     from .hlm_hedge_service_v1 import hlm_status
     from .hlm_live_service_v1 import validate_preview_doc
 

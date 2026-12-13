@@ -198,6 +198,18 @@ def prepare_live_preview(
     else:
         chart_ctx = existing if existing else {"hedge_setup_id": base_setup}
         action_lines = build_action_lines_from_chart(session, symbol=sym, existing_preview=chart_ctx)
+        if existing:
+            from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
+            from .hlm_prepared_local_drawing_mutation_v1 import prepared_local_configured_price_authority_active
+            from .hlm_live_preview_sync_v1 import preserve_prepared_local_configured_prices
+
+            sid0 = str(existing.get("live_setup_id") or live_setup_id)
+            doc0 = load_real_session(sym, sid0, root=resolve_real_exec_dir()) if sid0 else {}
+            if prepared_local_configured_price_authority_active(existing, session_doc=doc0):
+                action_lines = preserve_prepared_local_configured_prices(existing, action_lines)
+                strat0 = dict(existing.get("strategy") or {})
+                if strat0.get("initial_long_tp_price"):
+                    initial_long_tp_price = str(strat0.get("initial_long_tp_price"))
         if not action_lines:
             raise HlmHedgeValidationError("no hedge action hlines for symbol")
 

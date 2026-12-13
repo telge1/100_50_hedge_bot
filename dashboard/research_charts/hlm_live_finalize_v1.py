@@ -59,6 +59,14 @@ def finalize_preview_from_session(
         rebind_chart_lines = mode in (FINALIZE_SYNC, FINALIZE_FULL)
     if preparation_chart_rebind_forbidden(preview, symbol=sym):
         rebind_chart_lines = False
+    if rebind_chart_lines:
+        from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
+        from .hlm_prepared_local_drawing_mutation_v1 import prepared_local_configured_price_authority_active
+
+        sid = str(preview.get("live_setup_id") or "")
+        doc = load_real_session(sym, sid, root=resolve_real_exec_dir()) if sid else {}
+        if prepared_local_configured_price_authority_active(preview, session_doc=doc):
+            rebind_chart_lines = False
     rid = preview.get("perf_request_id") or perf_begin(symbol=sym)
     preview["perf_request_id"] = rid
     perf_set_symbol(sym)

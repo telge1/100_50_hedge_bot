@@ -224,6 +224,23 @@ def assess_pre_start_configuration_sync(
 ) -> dict[str, Any]:
     sym = symbol.upper()
     sess = _session_doc(preview, symbol=sym)
+    from .hlm_prepared_local_drawing_mutation_v1 import prepared_local_configured_price_authority_active
+
+    if prepared_local_configured_price_authority_active(preview, session_doc=sess):
+        prev_fp = preview_action_line_fingerprint(preview)
+        reasons = list(detect_pre_start_drawing_conflicts(session, preview, symbol=sym))
+        status = SYNC_SYNCED if not reasons else SYNC_STALE
+        return {
+            "status": status,
+            "reasons": reasons,
+            "checked_at": _utc(),
+            "sim_fingerprint": prev_fp,
+            "preview_fingerprint": prev_fp,
+            "missing_sim_drawing_ids": [],
+            "chart_only_sim_drawing_ids": [],
+            "pre_start_real_sync": True,
+            "prepared_local_configured_price_authority": True,
+        }
     canon = build_action_lines_from_chart(session, symbol=sym, existing_preview=preview)
     archive_obsolete_pre_start_action_lines(preview, session_doc=sess, canonical_lines=canon)
     from .hlm_live_preview_sync_v1 import rebind_preview_action_lines_from_chart

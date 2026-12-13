@@ -55,7 +55,12 @@ def load_preview(symbol: str, live_setup_id: str, *, root: Path | None = None) -
         return None
 
 
-def save_preview(doc: dict[str, Any], *, root: Path | None = None) -> Path:
+def save_preview(
+    doc: dict[str, Any],
+    *,
+    root: Path | None = None,
+    expected_revision: int | None = None,
+) -> Path:
     sym = str(doc.get("symbol") or "").upper()
     sid = str(doc.get("live_setup_id") or "")
     if not sym or not sid:
@@ -64,7 +69,27 @@ def save_preview(doc: dict[str, Any], *, root: Path | None = None) -> Path:
     from .hlm_test_isolation_v1 import assert_hlm_state_write_allowed
 
     assert_hlm_state_write_allowed(path)
-    path.write_text(json.dumps(doc, indent=2, sort_keys=False) + "\n", encoding="utf-8")
+    new_rev = int(doc.get("revision") or 0)
+    if expected_revision is not None:
+        from .hlm_hedge_schema_v1 import HlmHedgeValidationError
+
+        on_disk = load_preview(sym, sid, root=root)
+        disk_rev = int((on_disk or {}).get("revision") or 0)
+        if disk_rev != int(expected_revision):
+            raise HlmHedgeValidationError("stale preview revision on persist")
+        if new_rev <= disk_rev:
+            raise HlmHedgeValidationError("preview revision must advance on persist")
+    payload = json.dumps(doc, indent=2, sort_keys=False) + "\n"
+    tmp = path.with_name(f"{path.name}.{secrets.token_hex(8)}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(payload, encoding="utf-8")
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
     return path
 
 

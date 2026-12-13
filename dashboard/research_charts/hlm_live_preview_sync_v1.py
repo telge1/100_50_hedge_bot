@@ -154,11 +154,56 @@ def merge_confirmed_exchange_metadata_on_action_lines(
     return out
 
 
+def _fingerprint_action_lines_structural(lines: list[dict[str, Any]], *, symbol: str) -> list[dict[str, Any]]:
+    sym = symbol.upper()
+    fp: list[dict[str, Any]] = []
+    for line in lines:
+        fp.append(
+            {
+                "hedge_action": str(line.get("hedge_action") or ""),
+                "sim_drawing_id": str(line.get("sim_drawing_id") or ""),
+                "trigger_direction": str(line.get("trigger_direction") or ""),
+                "live_line_ref": str(line.get("live_line_ref") or ""),
+            }
+        )
+    fp.sort(key=lambda r: (r["hedge_action"], r["sim_drawing_id"]))
+    return fp
+
+
+def preserve_prepared_local_configured_prices(
+    existing_preview: dict[str, Any],
+    chart_built_lines: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Merge chart structural rebinding while keeping configured preview trigger prices."""
+    by_id = {
+        str(row.get("sim_drawing_id") or ""): row for row in (existing_preview.get("action_lines") or [])
+    }
+    preserved: list[dict[str, Any]] = []
+    for row in chart_built_lines:
+        merged = dict(row)
+        sid = str(merged.get("sim_drawing_id") or "")
+        old = by_id.get(sid)
+        if old:
+            for key in (
+                "trigger_price_exchange",
+                "trigger_price_raw",
+                "live_line_ref",
+                "exchange_status",
+                "ownership",
+            ):
+                if old.get(key) not in (None, ""):
+                    merged[key] = old[key]
+        preserved.append(merged)
+    return preserved
+
+
 def resolve_authoritative_action_line_trigger(
     chart_session: Any | None,
     *,
     symbol: str,
     line: dict[str, Any],
+    preview: dict[str, Any] | None = None,
+    session_doc: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Latest tick-rounded chart drawing price for exchange submit authority (not stale preview line)."""
     sym = str(symbol or "").upper()
@@ -174,6 +219,18 @@ def resolve_authoritative_action_line_trigger(
         "preview_stale": False,
         "hedge_action": str(line.get("hedge_action") or ""),
     }
+    if preview is not None:
+        from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
+        from .hlm_prepared_local_drawing_mutation_v1 import prepared_local_configured_price_authority_active
+
+        sid = str(preview.get("live_setup_id") or "")
+        if session_doc is None and sid:
+            doc = load_real_session(sym, sid, root=resolve_real_exec_dir()) or {}
+        else:
+            doc = session_doc or {}
+        if prepared_local_configured_price_authority_active(preview, session_doc=doc):
+            result["source"] = "preview_configured_authority"
+            return result
     if chart_session is None or not sim_id:
         return result
     try:
@@ -402,6 +459,21 @@ def live_prepare_requires_full_transfer(
     sim_fp = sim_action_line_fingerprint(session, sym, preview=existing)
     prev_fp = preview_action_line_fingerprint(existing)
     if sim_fp != prev_fp:
+        from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
+        from .hlm_prepared_local_drawing_mutation_v1 import prepared_local_configured_price_authority_active
+
+        sid = str(existing.get("live_setup_id") or "")
+        doc = load_real_session(sym, sid, root=resolve_real_exec_dir()) if sid else {}
+        if prepared_local_configured_price_authority_active(existing, session_doc=doc):
+
+            def _strip_prices(fp: list[dict[str, Any]]) -> list[dict[str, Any]]:
+                return [
+                    {k: v for k, v in row.items() if k != "trigger_price_exchange"}
+                    for row in fp
+                ]
+
+            if _strip_prices(sim_fp) == _strip_prices(prev_fp):
+                return False
         return True
     return False
 
@@ -457,8 +529,16 @@ def rebind_preview_action_lines_from_chart(session: Any, preview: dict[str, Any]
     sym = symbol.upper()
     if preparation_chart_rebind_forbidden(preview, symbol=sym):
         return False
-    normalize_pre_start_preview_before_rebind(session, preview, symbol=sym)
-    sync_initial_long_tp_strategy_from_chart(session, preview, symbol=sym)
+    from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
+    from .hlm_prepared_local_drawing_mutation_v1 import prepared_local_configured_price_authority_active
+
+    sid = str(preview.get("live_setup_id") or "")
+    sess_doc = load_real_session(sym, sid, root=resolve_real_exec_dir()) if sid else {}
+    price_authority = prepared_local_configured_price_authority_active(preview, session_doc=sess_doc)
+    if not price_authority:
+        normalize_pre_start_preview_before_rebind(session, preview, symbol=sym)
+    if not price_authority:
+        sync_initial_long_tp_strategy_from_chart(session, preview, symbol=sym)
     _promote_entry_only_when_chart_has_hedge_lines(session, preview, symbol=sym)
     if is_entry_only_preview(preview):
         if chart_hedge_action_line_count(session, sym, preview=preview) > 0:
@@ -477,8 +557,13 @@ def rebind_preview_action_lines_from_chart(session: Any, preview: dict[str, Any]
             return True
         return False
     new_lines = build_action_lines_from_chart(session, symbol=sym, existing_preview=preview)
-    old_fp = _fingerprint_action_lines(list(preview.get("action_lines") or []), symbol=sym)
-    new_fp = _fingerprint_action_lines(new_lines, symbol=sym)
+    if price_authority:
+        new_lines = preserve_prepared_local_configured_prices(preview, new_lines)
+        old_fp = _fingerprint_action_lines_structural(list(preview.get("action_lines") or []), symbol=sym)
+        new_fp = _fingerprint_action_lines_structural(new_lines, symbol=sym)
+    else:
+        old_fp = _fingerprint_action_lines(list(preview.get("action_lines") or []), symbol=sym)
+        new_fp = _fingerprint_action_lines(new_lines, symbol=sym)
     if old_fp == new_fp:
         return False
     preview["action_lines"] = new_lines
@@ -789,8 +874,15 @@ def sync_initial_long_tp_strategy_from_chart(
     session: Any, preview: dict[str, Any], *, symbol: str
 ) -> dict[str, Any]:
     from .hlm_live_initial_long_tp_authority_v1 import apply_authoritative_initial_long_tp_to_preview
+    from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
+    from .hlm_prepared_local_drawing_mutation_v1 import prepared_local_configured_price_authority_active
 
-    return apply_authoritative_initial_long_tp_to_preview(session, preview, symbol=symbol)
+    sym = str(symbol or preview.get("symbol") or "").upper()
+    sid = str(preview.get("live_setup_id") or "")
+    doc = load_real_session(sym, sid, root=resolve_real_exec_dir()) if sid else {}
+    if prepared_local_configured_price_authority_active(preview, session_doc=doc):
+        return {"ok": True, "skipped": "prepared_local_configured_price_authority"}
+    return apply_authoritative_initial_long_tp_to_preview(session, preview, symbol=sym)
 
 
 def assess_preview_sync(session: Any, preview: dict[str, Any], *, symbol: str) -> dict[str, Any]:

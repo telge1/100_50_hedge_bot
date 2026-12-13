@@ -63,6 +63,8 @@ def _authoritative_trigger_for_line(
     symbol: str,
     line: dict[str, Any] | None,
     chart_session: Any | None = None,
+    preview: dict[str, Any] | None = None,
+    session_doc: dict[str, Any] | None = None,
 ) -> Decimal | None:
     if not line:
         return None
@@ -72,7 +74,13 @@ def _authoritative_trigger_for_line(
     )
 
     ws = _chart_session_for_authoritative(chart_session)
-    auth = resolve_authoritative_action_line_trigger(ws, symbol=symbol, line=line)
+    auth = resolve_authoritative_action_line_trigger(
+        ws,
+        symbol=symbol,
+        line=line,
+        preview=preview,
+        session_doc=session_doc,
+    )
     apply_authoritative_trigger_to_action_line(line, auth)
     if not auth.get("ok"):
         return None
@@ -643,7 +651,11 @@ def process_p1hfg_tick(
                 out["reason"] = qty_plan.get("error")
             else:
                 trig_auth = _authoritative_trigger_for_line(
-                    symbol=sym, line=open_line, chart_session=chart_session
+                    symbol=sym,
+                    line=open_line,
+                    chart_session=chart_session,
+                    preview=preview,
+                    session_doc=session_doc,
                 )
                 trigger = trig_auth if trig_auth is not None else Decimal(str(open_line.get("trigger_price_exchange") or "0"))
                 crossed = hedge_trigger_crossed_block(
@@ -844,7 +856,11 @@ def process_p1hfg_tick(
             out["reason"] = "missing_tp_submit_fn"
         else:
             trig_auth = _authoritative_trigger_for_line(
-                symbol=sym, line=close_line, chart_session=chart_session
+                symbol=sym,
+                line=close_line,
+                chart_session=chart_session,
+                preview=preview,
+                session_doc=session_doc,
             )
             trigger_tp = (
                 trig_auth

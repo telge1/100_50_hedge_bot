@@ -133,6 +133,12 @@ def assert_chart_assign_reset_epoch(body: dict[str, Any], *, symbol: str, live_s
     assert_live_setup_reset_epoch(body, symbol=symbol, live_setup_id=live_setup_id)
 
 
+def assert_preview_drag_reset_epoch(body: dict[str, Any], *, symbol: str, live_setup_id: str) -> None:
+    """Server-side RESET epoch guard for preview/drag (prepared-local setups)."""
+    if prepared_local_reset_epoch_guard_active(symbol, live_setup_id):
+        assert_live_setup_reset_epoch(body, symbol=symbol, live_setup_id=live_setup_id)
+
+
 def prepare_body_for_chart_assign_bootstrap(
     body: dict[str, Any],
     *,

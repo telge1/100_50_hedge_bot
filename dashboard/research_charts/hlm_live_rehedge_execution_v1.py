@@ -143,6 +143,8 @@ def process_automatic_rehedge_v1(
             symbol=symbol.upper(),
             line=rh_line,
             chart_session=chart_session,
+            preview=preview,
+            session_doc=session_doc,
         )
         if trig_auth is not None:
             trigger_s = format(trig_auth, "f")
