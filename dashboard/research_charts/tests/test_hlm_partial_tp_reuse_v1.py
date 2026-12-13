@@ -61,26 +61,26 @@ def test_initial_partial_tp_blocked_without_half_hedge():
     assert out.error == "close_25_requires_full_50_hedge"
 
 
-def test_reuse_caps_remaining_short_after_fill():
+def test_reuse_caps_remaining_hedge_leg_after_fill():
     snap = _snap(short="100", c25_fill=True)
     out = resolve_action_qty(hedge_action="hedge_close_25", trigger_direction="down", snap=snap)
     assert out.ok is True
     assert out.qty == Decimal("100")
-    assert out.rule == "min(0.25*q0,remaining_short)"
+    assert out.rule == "min(0.25*q0,remaining_hedge)"
 
 
-def test_reuse_requires_down_trigger():
+def test_reuse_requires_mirrored_trigger_for_long_primary():
     snap = _snap(short="100", c25_fill=True)
     out = resolve_action_qty(hedge_action="hedge_close_25", trigger_direction="up", snap=snap)
     assert out.ok is False
-    assert out.error == "partial_tp_reuse_requires_down_trigger"
+    assert out.error == "partial_tp_reuse_requires_mirrored_trigger"
 
 
-def test_reuse_rejects_no_short():
+def test_reuse_rejects_no_hedge_leg():
     snap = _snap(short="0", c25_fill=True)
     out = resolve_action_qty(hedge_action="hedge_close_25", trigger_direction="down", snap=snap)
     assert out.ok is False
-    assert out.error == "no_remaining_short"
+    assert out.error == "no_remaining_hedge_leg"
 
 
 def test_archive_filled_partial_tp_releases_binding():
@@ -140,9 +140,16 @@ def _coord_session(**over) -> dict:
 
 @pytest.fixture
 def coord_env(tmp_path, monkeypatch):
+    from research_charts.hlm_bybit_read_coalesce_v1 import clear_preview_read_cache
+    from research_charts.hlm_position_authority_v1 import clear_position_authority_store
+
+    clear_position_authority_store()
+    clear_preview_read_cache()
     apply_hlm_test_isolation(monkeypatch, tmp_path)
     monkeypatch.setenv("HLM_TRADE_COORDINATOR_SHADOW", "1")
-    return {}
+    yield {}
+    clear_position_authority_store()
+    clear_preview_read_cache()
 
 
 def test_coordinator_allows_reuse_in_s7(coord_env):
@@ -190,8 +197,43 @@ def test_coordinator_denies_reuse_when_tp_in_flight(coord_env):
 
 
 def test_manual_reuse_eligible_helper():
-    session = {"hedge_close_25_fill_confirmed": True}
-    lc = {**merge_lifecycle({}), "first_tp_done": True, "tp_state": TP_FILLED}
+    session = {
+        "hedge_close_25_fill_confirmed": True,
+        "trade_generation": 1,
+        "hedge_close_25_fill_confirmed_generation": 1,
+    }
+    lc = {
+        **merge_lifecycle({}),
+        "hedge_state": HEDGE_FILLED,
+        "hedge_cum_filled_qty": "200",
+        "first_tp_done": True,
+        "tp_state": TP_FILLED,
+    }
+    assert partial_tp_fill_confirmed(session_doc=session, lifecycle=lc)
     assert partial_tp_manual_reuse_eligible(session_doc=session, lifecycle=lc, short_qty=Decimal("50"))
     assert not partial_tp_in_flight(lc)
-    assert partial_tp_fill_confirmed(session_doc=session, lifecycle=lc)
+
+
+def test_manual_reuse_ineligible_without_hedge_cycle(coord_env):
+    session = {"hedge_close_25_fill_confirmed": True, "trade_generation": 1}
+    lc = {**merge_lifecycle({}), "first_tp_done": True, "tp_state": TP_FILLED}
+    assert not partial_tp_fill_confirmed(session_doc=session, lifecycle=lc)
+    assert not partial_tp_manual_reuse_eligible(session_doc=session, lifecycle=lc, short_qty=Decimal("50"))
+
+
+def test_manual_reuse_ineligible_when_tp_in_flight(coord_env):
+    session = {
+        "hedge_close_25_fill_confirmed": True,
+        "trade_generation": 1,
+        "hedge_close_25_fill_confirmed_generation": 1,
+    }
+    lc = {
+        **merge_lifecycle({}),
+        "hedge_state": HEDGE_FILLED,
+        "hedge_cum_filled_qty": "200",
+        "first_tp_done": True,
+        "tp_state": TP_ACTIVE,
+        "tp_ack": True,
+    }
+    assert partial_tp_in_flight(lc)
+    assert not partial_tp_manual_reuse_eligible(session_doc=session, lifecycle=lc, short_qty=Decimal("50"))

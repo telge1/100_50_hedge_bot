@@ -3,14 +3,15 @@
 Tracked failures that are **not** introduced by modular calculator extractions. New V2 work must not add failures beyond this inventory without updating evidence.
 
 **Functional reference:** `599d08ef8f1f3ced73caf3e1bbf532481d50c840`  
-**Last verified V2 HEAD:** Phase 1g.1 P1HC correction (see git log on `feature/hlm-modular-v2-v1`)  
-**Prior baseline HEAD:** `85666c7f` (Phase 1b.7 G1)
+**Last verified V2 HEAD:** Phase 1g.5 Partial TP reuse correction (see git log on `feature/hlm-modular-v2-v1`)  
+**Prior baseline HEAD:** `0fe5a4c0` (Phase 1g.4 doc follow-up; functional 1g.4 @ `710892f5`)
 
 ## Summary
 
 | Count | Suite | Pass | Fail | Same on `599d08ef`? |
 |-------|-------|------|------|---------------------|
-| 8 | P3 + PTP (see rows below) | — | 8 | **Yes** (all eight) |
+| 0 | Open documented legacy regressions | — | 0 | N/A (inventory cleared @ 1g.5) |
+
 ## Resolved
 
 | ID | Phase | Resolution |
@@ -19,18 +20,25 @@ Tracked failures that are **not** introduced by modular calculator extractions. 
 | LEG-REG-P5-01 | 1g.2 | `clear_position_authority_store()` / `clear_preview_read_cache()` in P5 `env` fixture; enforcement test patches contract import site for long probe. |
 | LEG-REG-P1HC-FH-01 | 1g.3 | LIVE-lane chart fixture (`drawing_lane="live"`) for REAL prepare hedge collect; SIM-lane regression test documents filter behavior. |
 | LEG-REG-P3-01–04 | 1g.4 | LIVE-lane P3 fixture; compact `h:` orderLinkId contract assertions; `force_refresh` on prepare. |
+| LEG-REG-PTP-01 | 1g.5 | Obsolete rule string — production uses `min(0.25*q0,remaining_hedge)` (`hlm_live_qty_state_v1.py`). |
+| LEG-REG-PTP-02 | 1g.5 | Obsolete rejection reason — production uses `partial_tp_reuse_requires_mirrored_trigger` (LONG-primary reuse still requires down trigger). |
+| LEG-REG-PTP-03 | 1g.5 | Obsolete rejection reason — production uses `no_remaining_hedge_leg`. |
+| LEG-REG-PTP-04 | 1g.5 | Incomplete fixture — `partial_tp_fill_confirmed` requires `_hedge_cycle_established`; added hedge fill evidence + trade_generation alignment; negative tests for missing cycle and in-flight TP. |
 
-**Open failure count:** **4** (PTP-01–04).
+**Open failure count:** **0**.
 
-## Inventory
+**Verdict (documented inventory only):** `HLM_MODULAR_V2_KNOWN_LEGACY_REGRESSIONS_RESOLVED` @ Phase 1g.5 when all gates in `LEGACY_REGRESSION_READINESS_ANALYSIS.md` pass at the commit SHA.
 
-| ID | Test | Failure | Baseline evidence |
-|----|------|---------|-------------------|
-| LEG-REG-PTP-01 | `test_hlm_partial_tp_reuse_v1.py::test_reuse_caps_remaining_short_after_fill` | Rule string `remaining_hedge` vs `remaining_short` | Same on V2 and `599d08ef` |
-| LEG-REG-PTP-02 | `test_hlm_partial_tp_reuse_v1.py::test_reuse_requires_down_trigger` | `mirrored_trigger` vs `down_trigger` | Same |
-| LEG-REG-PTP-03 | `test_hlm_partial_tp_reuse_v1.py::test_reuse_rejects_no_short` | `no_remaining_hedge_leg` vs `no_remaining_short` | Same |
-| LEG-REG-PTP-04 | `test_hlm_partial_tp_reuse_v1.py::test_manual_reuse_eligible_helper` | Eligibility false | Same |
-## Passing gates within failing modules (calculator / F2 not implicated)
+## Historical inventory (resolved)
+
+| ID | Test (current name) | Was | Production contract |
+|----|----------------------|-----|---------------------|
+| LEG-REG-PTP-01 | `test_reuse_caps_remaining_hedge_leg_after_fill` | `remaining_short` rule string | `min(0.25*q0,remaining_hedge)` @ `599d08ef` and current |
+| LEG-REG-PTP-02 | `test_reuse_requires_mirrored_trigger_for_long_primary` | `down_trigger` reason | `partial_tp_reuse_requires_mirrored_trigger` |
+| LEG-REG-PTP-03 | `test_reuse_rejects_no_hedge_leg` | `no_remaining_short` | `no_remaining_hedge_leg` |
+| LEG-REG-PTP-04 | `test_manual_reuse_eligible_helper` | Eligibility false without hedge cycle | `_hedge_cycle_established` via `hedge_state` / `hedge_cum_filled_qty` |
+
+## Passing gates within Partial TP module (calculator / F2 not implicated)
 
 | Test | Status |
 |------|--------|
@@ -69,7 +77,7 @@ PYTHONPATH="$ROOT/src:$ROOT/dashboard:$ROOT" python -m pytest \
 # 9 passed — LIVE-lane hedge lines required for full_hedge classification
 ```
 
-## Reproduce (P3 — resolved @ Phase 1g.4)
+### P3 (resolved @ Phase 1g.4)
 
 ```bash
 cd dashboard
@@ -77,12 +85,16 @@ PYTHONPATH="$ROOT/src:$ROOT/dashboard:$ROOT" python -m pytest research_charts/te
 # 10 passed
 ```
 
-## Reproduce (partial TP reuse)
+### Partial TP reuse (resolved @ Phase 1g.5)
 
 ```bash
 export POOLS_OB_DELTA_BOT_ROOT=/path/to/pools+ob+delta_bot
 export PYTHONPATH="$ROOT/dashboard:$ROOT/src:$ROOT:$POOLS_OB_DELTA_BOT_ROOT"
 cd dashboard && python -m pytest research_charts/tests/test_hlm_partial_tp_reuse_v1.py -q
+# 12 passed
 ```
 
-Do **not** treat these as PASS for release gating until unified-direction parity or test expectation updates are operator-approved.
+## Limitations
+
+- Cleared inventory covers **documented** legacy regression rows only — not unconditional foundation acceptance, REAL runtime readiness, or Phase 2 approval.
+- Partial TP negative paths (`test_manual_reuse_ineligible_*`) assert production gates without weakening error-string contracts.

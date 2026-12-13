@@ -7,6 +7,89 @@
 
 ---
 
+## Phase 1g.5 — Partial TP reuse regressions (LEG-REG-PTP-01–04 resolved)
+
+**Scope:** Test-only corrections — **no** production Partial TP formulas, `_hedge_cycle_established`, or `partial_tp_manual_reuse_eligible` changes.
+
+**Pre-change HEAD:** `0fe5a4c0` (functional 1g.4 @ `710892f5`).
+
+### Reproduction (@ `0fe5a4c0`)
+
+| Gate | Result |
+|------|--------|
+| `test_hlm_partial_tp_reuse_v1.py` | **4 failed, 6 passed** (PTP-01–04) |
+
+### LEG-REG-PTP-01 — rule string
+
+| Field | Value |
+|-------|--------|
+| **Expected (stale)** | `out.rule == "min(0.25*q0,remaining_short)"` |
+| **Actual** | `min(0.25*q0,remaining_hedge)` |
+| **Authority** | `hlm_live_qty_state_v1.py` partial TP cap after fill |
+| **@ `599d08ef`** | Same `remaining_hedge` naming |
+| **Classification** | **Obsolete test expectation** (direction-neutral hedge-leg terminology) |
+| **Fix** | Rename test `test_reuse_caps_remaining_hedge_leg_after_fill`; assert `remaining_hedge` rule |
+
+### LEG-REG-PTP-02 — trigger rejection reason
+
+| Field | Value |
+|-------|--------|
+| **Expected (stale)** | `partial_tp_reuse_requires_down_trigger` |
+| **Actual** | `partial_tp_reuse_requires_mirrored_trigger` |
+| **Semantics** | LONG-primary manual reuse still requires **down** mirrored trigger; string encodes direction-aware contract |
+| **@ `599d08ef`** | `mirrored_trigger` |
+| **Classification** | **Obsolete test expectation** |
+| **Fix** | `test_reuse_requires_mirrored_trigger_for_long_primary`; assert `mirrored_trigger` reason |
+
+### LEG-REG-PTP-03 — zero hedge leg
+
+| Field | Value |
+|-------|--------|
+| **Expected (stale)** | `no_remaining_short` |
+| **Actual** | `no_remaining_hedge_leg` |
+| **Classification** | **Obsolete test expectation** |
+| **Fix** | `test_reuse_rejects_no_hedge_leg` |
+
+### LEG-REG-PTP-04 — manual reuse eligibility / hedge cycle
+
+| Field | Value |
+|-------|--------|
+| **Expected** | `partial_tp_manual_reuse_eligible(...)` → **True** |
+| **Actual** | **False** — `partial_tp_fill_confirmed` false because `partial_tp_accounting_complete` requires `_hedge_cycle_established(lifecycle)` |
+| **Path** | `hlm_central_state_snapshot_v1.py` — hedge fill evidence (`hedge_cum_filled_qty > 0` or `hedge_state` in filled states) |
+| **Fixture gap** | Session had `hedge_close_25_fill_confirmed` + `first_tp_done` / `TP_FILLED` only — **no** established hedge cycle |
+| **Classification** | **Incomplete test fixture** — not a production eligibility bypass |
+| **Fix** | Add `hedge_state: HEDGE_FILLED`, `hedge_cum_filled_qty`, aligned `trade_generation` / `hedge_close_25_fill_confirmed_generation`; add `test_manual_reuse_ineligible_without_hedge_cycle` and `test_manual_reuse_ineligible_when_tp_in_flight` |
+| **Isolation** | `coord_env`: `clear_position_authority_store()` + `clear_preview_read_cache()` (P5 pattern) |
+
+### Safety verification (test assertions)
+
+| Scenario | Result |
+|----------|--------|
+| Established hedge cycle + confirmed partial TP fill | Eligible helper **True** |
+| No hedge cycle | `partial_tp_fill_confirmed` false → not eligible |
+| `TP_ACTIVE` in-flight | `partial_tp_in_flight` → not eligible |
+| Coordinator reuse S7 / deny in-flight | PASS (unchanged behavior) |
+| F2 initial partial TP qty gates | PASS |
+
+### Gates @ Phase 1g.5 commit
+
+| Gate | Result |
+|------|--------|
+| `test_hlm_partial_tp_reuse_v1.py` | **12 passed** |
+| P3 (10) + P1HC (9) + P5 (7) combined one process | **PASS** |
+| Mandatory legacy bundle (62) + PTP same process | **74 passed** |
+| Legacy bundle without `src` on `PYTHONPATH` | **62 passed** |
+| `tests/hlm_v2/` | **155 passed** |
+| Architecture / observability / hygiene | **40 passed** |
+| `test_hlm_tg21_lifecycle_accounting_gate_v1.py` + worker hedge link | **11 passed** |
+
+**Open legacy inventory:** **0** — `HLM_MODULAR_V2_KNOWN_LEGACY_REGRESSIONS_RESOLVED` (documented inventory only).
+
+**Remaining blockers:** Phase 2 not approved; foundation acceptance unchanged; no REAL verification in this phase.
+
+---
+
 ## Phase 1g.1 — P1HC mock readiness correction (LEG-REG-P1HC-01/02 resolved)
 
 **Scope:** Test fixture / fake exchange boundary only — **no** production START authorization or `PRIVATE_READ_BLOCKED` changes.
@@ -45,7 +128,7 @@
 | P1HC-01/02 + safety tests | **PASS** |
 | P5 isolated same-tick | **PASS** |
 
-**Open legacy inventory:** **4** failures (PTP-01–04) — see `KNOWN_LEGACY_REGRESSION_BASELINE.md`.
+**Open legacy inventory:** **0** @ Phase 1g.5 — see `KNOWN_LEGACY_REGRESSION_BASELINE.md`.
 
 ---
 
@@ -330,7 +413,7 @@ See Phase 1g.4. Historical Phase 1f evidence below.
 
 ---
 
-### LEG-REG-PTP-01 — `test_reuse_caps_remaining_short_after_fill`
+### LEG-REG-PTP-01 — **RESOLVED (Phase 1g.5)** — historical evidence
 
 | Field | Value |
 |-------|--------|
@@ -342,7 +425,7 @@ See Phase 1g.4. Historical Phase 1f evidence below.
 
 ---
 
-### LEG-REG-PTP-02 — `test_reuse_requires_down_trigger`
+### LEG-REG-PTP-02 — **RESOLVED (Phase 1g.5)** — historical evidence
 
 | Field | Value |
 |-------|--------|
@@ -354,7 +437,7 @@ See Phase 1g.4. Historical Phase 1f evidence below.
 
 ---
 
-### LEG-REG-PTP-03 — `test_reuse_rejects_no_short`
+### LEG-REG-PTP-03 — **RESOLVED (Phase 1g.5)** — historical evidence
 
 | Field | Value |
 |-------|--------|
@@ -365,16 +448,16 @@ See Phase 1g.4. Historical Phase 1f evidence below.
 
 ---
 
-### LEG-REG-PTP-04 — `test_manual_reuse_eligible_helper`
+### LEG-REG-PTP-04 — **RESOLVED (Phase 1g.5)** — historical evidence
 
 | Field | Value |
 |-------|--------|
 | **Expected** | `partial_tp_manual_reuse_eligible(...)` → **True** |
-| **Actual** | **False** |
+| **Actual** | **False** without hedge cycle establishment |
 | **Path** | `partial_tp_fill_confirmed` → `partial_tp_accounting_complete` / `_hedge_cycle_established` (`hlm_central_state_snapshot_v1.py`) |
-| **Fixture** | Minimal `session` + `lifecycle` with `first_tp_done` / `TP_FILLED` may not satisfy `_hedge_cycle_established` |
+| **Fixture** | Incomplete — corrected with hedge fill fields; negatives added |
 
-**Classification:** **Test fixture defect** vs **tightened runtime gate** (needs hedge-cycle establishment fields). **Unresolved** which side is “correct” without product sign-off.
+**Classification:** **Incomplete test fixture** (production gate confirmed on `599d08ef` lineage).
 
 ---
 
