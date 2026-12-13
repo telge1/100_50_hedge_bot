@@ -46,6 +46,17 @@ def positions_dict_via_v2(
     return result.to_legacy_positions_dict()
 
 
+def open_orders_dict_via_v2(
+    symbol: str,
+    *,
+    transport: ReadonlyBybitRestTransport,
+    auth: PrivateReadAuthProbe,
+) -> dict[str, Any]:
+    port = BybitRestSnapshotPort(transport)
+    result = port.read_open_orders(symbol, auth)
+    return result.to_legacy_dict()
+
+
 class _StaticAuthProbe:
     def __init__(self, status: PrivateReadAuthStatus) -> None:
         self._status = status

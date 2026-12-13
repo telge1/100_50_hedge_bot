@@ -59,3 +59,31 @@ def test_rest_adapter_log_routing_no_credentials(obs_env, caplog) -> None:
     assert "rest_read_instrument_meta" in text
     assert "BYBIT_API" not in text
     assert "secret" not in text.lower()
+
+
+def test_open_orders_observability_routing(obs_env) -> None:
+    class _Auth:
+        def probe(self) -> PrivateReadAuthStatus:
+            return PrivateReadAuthStatus(
+                outcome=PrivateAuthOutcome.AUTHENTICATED,
+                private_read_enabled=True,
+            )
+
+    transport = FakeBybitRestTransport(
+        open_orders={
+            "DOGEUSDT": TransportEnvelope(
+                ok=True,
+                payload={
+                    "pages": [
+                        {"order_filter": "Order", "rows": [], "pagination_complete": True},
+                        {"order_filter": "StopOrder", "rows": [], "pagination_complete": True},
+                    ]
+                },
+            )
+        }
+    )
+    port = BybitRestSnapshotPort(transport)
+    port.read_open_orders("DOGEUSDT", _Auth())
+    time.sleep(0.05)
+    rest_path = obs_env.log_path_for(ComponentId.REST_ADAPTER)
+    assert "rest_read_open_orders" in rest_path.read_text(encoding="utf-8")

@@ -31,6 +31,9 @@ class ReadonlyBybitRestTransport(Protocol):
     def fetch_position_list(self, symbol: str) -> TransportEnvelope:
         """Private ``/v5/position/list`` — caller must gate auth before invoke."""
 
+    def fetch_open_orders(self, symbol: str) -> TransportEnvelope:
+        """Private open orders (regular + conditional pages) — auth gated by port."""
+
 
 @dataclass
 class FakeBybitRestTransport:
@@ -39,6 +42,7 @@ class FakeBybitRestTransport:
     instruments: dict[str, TransportEnvelope] = field(default_factory=dict)
     tickers: dict[str, TransportEnvelope] = field(default_factory=dict)
     positions: dict[str, TransportEnvelope] = field(default_factory=dict)
+    open_orders: dict[str, TransportEnvelope] = field(default_factory=dict)
 
     def fetch_linear_instruments_info(self, symbol: str) -> TransportEnvelope:
         sym = symbol.strip().upper()
@@ -57,3 +61,9 @@ class FakeBybitRestTransport:
         if sym not in self.positions:
             return TransportEnvelope(ok=False, message="positions_not_configured", source="fake_transport")
         return self.positions[sym]
+
+    def fetch_open_orders(self, symbol: str) -> TransportEnvelope:
+        sym = symbol.strip().upper()
+        if sym not in self.open_orders:
+            return TransportEnvelope(ok=False, message="open_orders_not_configured", source="fake_transport")
+        return self.open_orders[sym]

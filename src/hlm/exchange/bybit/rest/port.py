@@ -12,10 +12,15 @@ from .auth import PrivateReadAuthProbe
 from .models import (
     ExchangeReadOutcome,
     InstrumentReadResult,
+    OpenOrdersReadResult,
     PositionsReadResult,
     ReadonlyExchangeSnapshot,
 )
-from .normalize import normalize_instrument_from_public_api_payload, split_position_rows
+from .normalize import (
+    merge_open_order_items,
+    normalize_instrument_from_public_api_payload,
+    split_position_rows,
+)
 from .transport import ReadonlyBybitRestTransport, TransportEnvelope
 
 
@@ -117,6 +122,51 @@ class BybitRestSnapshotPort:
                 "long_count": len(parsed.long_legs),
                 "short_count": len(parsed.short_legs),
                 "confirmed_flat": parsed.confirmed_flat,
+            },
+            duration_ms=duration_ms,
+        )
+        return parsed
+
+    def read_open_orders(self, symbol: str, auth: PrivateReadAuthProbe) -> OpenOrdersReadResult:
+        sym = symbol.strip().upper()
+        start = _mono()
+        status = auth.probe()
+        if not status.allows_private_read:
+            log_decision(
+                ComponentId.REST_ADAPTER,
+                event_name="rest_read_open_orders",
+                message="open orders read blocked",
+                decision="reject",
+                rejection_reason=status.outcome.value,
+                inputs={"symbol": sym, "request_type": "open_orders"},
+                result={"auth_outcome": status.outcome.value},
+                duration_ms=(_mono() - start) * 1000.0,
+            )
+            return OpenOrdersReadResult(
+                outcome=ExchangeReadOutcome.AUTH_BLOCKED,
+                symbol=sym,
+                message=status.reason or status.outcome.value,
+                fetched_at_monotonic=start,
+                snapshot_complete=False,
+                pagination_complete=False,
+            )
+
+        env = self._transport.fetch_open_orders(sym)
+        duration_ms = (_mono() - start) * 1000.0
+        parsed = _parse_open_orders_envelope(env, symbol=sym, fetched_at=start)
+        log_decision(
+            ComponentId.REST_ADAPTER,
+            event_name="rest_read_open_orders",
+            message="open orders read completed",
+            decision="accept" if parsed.ok else "reject",
+            rejection_reason=None if parsed.ok else parsed.outcome.value,
+            inputs={"symbol": sym, "request_type": "open_orders"},
+            result={
+                "outcome": parsed.outcome.value,
+                "order_count": len(parsed.orders),
+                "confirmed_empty": parsed.confirmed_empty,
+                "snapshot_complete": parsed.snapshot_complete,
+                "pagination_complete": parsed.pagination_complete,
             },
             duration_ms=duration_ms,
         )
@@ -241,4 +291,87 @@ def _parse_positions_envelope(
         source=env.source,
         transport_status="success",
         data_validity="invalid_shape",
+    )
+
+
+def _parse_open_orders_envelope(
+    env: TransportEnvelope,
+    *,
+    symbol: str,
+    fetched_at: float,
+) -> OpenOrdersReadResult:
+    sym = symbol.strip().upper()
+    if not env.ok:
+        outcome = ExchangeReadOutcome.EXCHANGE_ERROR if env.ret_code not in (None, 0) else ExchangeReadOutcome.UNAVAILABLE
+        return OpenOrdersReadResult(
+            outcome=outcome,
+            symbol=sym,
+            ret_code=env.ret_code,
+            message=env.message,
+            fetched_at_monotonic=fetched_at,
+            source=env.source,
+            snapshot_complete=False,
+            pagination_complete=False,
+        )
+    payload = env.payload
+    if not isinstance(payload, dict):
+        return OpenOrdersReadResult(
+            outcome=ExchangeReadOutcome.INVALID_PAYLOAD,
+            symbol=sym,
+            message="open_orders_payload_invalid",
+            fetched_at_monotonic=fetched_at,
+            source=env.source,
+            snapshot_complete=False,
+            pagination_complete=False,
+        )
+    if payload.get("ok") is False:
+        return OpenOrdersReadResult(
+            outcome=ExchangeReadOutcome.EXCHANGE_ERROR,
+            symbol=sym,
+            message=str(payload.get("reason") or payload.get("retMsg") or "open_orders_failed"),
+            fetched_at_monotonic=fetched_at,
+            source=str(payload.get("source") or env.source),
+            snapshot_complete=False,
+            pagination_complete=False,
+        )
+    pages = payload.get("pages")
+    if isinstance(pages, list):
+        filter_pages: list[tuple[str, list[Any]]] = []
+        pagination_complete = True
+        for page in pages:
+            if not isinstance(page, dict):
+                continue
+            order_filter = str(page.get("order_filter") or "Order")
+            rows = list(page.get("rows") or [])
+            filter_pages.append((order_filter, rows))
+            if page.get("pagination_complete") is False:
+                pagination_complete = False
+        if not pagination_complete:
+            return OpenOrdersReadResult(
+                outcome=ExchangeReadOutcome.INCOMPLETE_PAGINATION,
+                symbol=sym,
+                message="open_orders_pagination_incomplete",
+                fetched_at_monotonic=fetched_at,
+                source=env.source or "bybit_open_orders",
+                snapshot_complete=False,
+                pagination_complete=False,
+            )
+        orders = merge_open_order_items(symbol=sym, order_filter_pages=filter_pages)
+        return OpenOrdersReadResult(
+            outcome=ExchangeReadOutcome.SUCCESS,
+            symbol=sym,
+            orders=orders,
+            fetched_at_monotonic=fetched_at,
+            source=env.source or "bybit_open_orders",
+            snapshot_complete=True,
+            pagination_complete=True,
+        )
+    return OpenOrdersReadResult(
+        outcome=ExchangeReadOutcome.INVALID_PAYLOAD,
+        symbol=sym,
+        message="open_orders_pages_missing",
+        fetched_at_monotonic=fetched_at,
+        source=env.source,
+        snapshot_complete=False,
+        pagination_complete=False,
     )

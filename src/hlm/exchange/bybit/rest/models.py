@@ -21,6 +21,7 @@ class ExchangeReadOutcome(str, Enum):
     EXCHANGE_ERROR = "exchange_error"
     INVALID_PAYLOAD = "invalid_payload"
     AUTH_BLOCKED = "auth_blocked"
+    INCOMPLETE_PAGINATION = "incomplete_pagination"
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,6 +146,116 @@ class PositionsReadResult:
             "long": [leg.to_legacy_row() for leg in self.long_legs],
             "short": [leg.to_legacy_row() for leg in self.short_legs],
             "source": self.source or "bybit_position_list",
+            "order_writes_disabled": True,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class OpenOrderSnapshot:
+    order_id: str
+    order_link_id: str
+    symbol: str
+    side: str
+    position_idx: int
+    order_status: str
+    order_type: str
+    price: Any | None
+    trigger_price: str
+    qty: str
+    cum_exec_qty: str
+    leaves_qty: str
+    updated_time: Any | None
+    create_time: Any | None
+    reduce_only: bool
+    stop_order_type: str
+    trigger_direction: int | None = None
+
+    @classmethod
+    def from_legacy_dict(cls, row: dict[str, Any]) -> OpenOrderSnapshot | None:
+        if not isinstance(row, dict):
+            return None
+        trig = row.get("triggerDirection")
+        try:
+            trigger_direction = None if trig in (None, "") else int(trig)
+        except (TypeError, ValueError):
+            trigger_direction = None
+        return cls(
+            order_id=str(row.get("orderId") or ""),
+            order_link_id=str(row.get("orderLinkId") or ""),
+            symbol=str(row.get("symbol") or "").upper(),
+            side=str(row.get("side") or ""),
+            position_idx=int(row.get("positionIdx") or 0),
+            order_status=str(row.get("orderStatus") or ""),
+            order_type=str(row.get("orderType") or ""),
+            price=row.get("price"),
+            trigger_price=str(row.get("triggerPrice") or ""),
+            qty=str(row.get("qty") or ""),
+            cum_exec_qty=str(row.get("cumExecQty") or ""),
+            leaves_qty=str(row.get("leavesQty") or ""),
+            updated_time=row.get("updatedTime"),
+            create_time=row.get("createTime"),
+            reduce_only=bool(row.get("reduceOnly")),
+            stop_order_type=str(row.get("stopOrderType") or ""),
+            trigger_direction=trigger_direction,
+        )
+
+    def to_legacy_dict(self) -> dict[str, Any]:
+        row: dict[str, Any] = {
+            "orderId": self.order_id,
+            "orderLinkId": self.order_link_id,
+            "symbol": self.symbol,
+            "side": self.side,
+            "positionIdx": self.position_idx,
+            "orderStatus": self.order_status,
+            "orderType": self.order_type,
+            "price": self.price,
+            "triggerPrice": self.trigger_price,
+            "qty": self.qty,
+            "cumExecQty": self.cum_exec_qty,
+            "leavesQty": self.leaves_qty,
+            "updatedTime": self.updated_time,
+            "createTime": self.create_time,
+            "reduceOnly": self.reduce_only,
+            "stopOrderType": self.stop_order_type,
+        }
+        if self.trigger_direction is not None:
+            row["triggerDirection"] = self.trigger_direction
+        return row
+
+
+@dataclass(frozen=True, slots=True)
+class OpenOrdersReadResult:
+    outcome: ExchangeReadOutcome
+    symbol: str
+    orders: tuple[OpenOrderSnapshot, ...] = ()
+    ret_code: int | None = None
+    message: str | None = None
+    fetched_at_monotonic: float | None = None
+    source: str | None = None
+    snapshot_complete: bool = False
+    pagination_complete: bool = False
+
+    @property
+    def ok(self) -> bool:
+        return self.outcome == ExchangeReadOutcome.SUCCESS and self.snapshot_complete
+
+    @property
+    def confirmed_empty(self) -> bool:
+        return self.ok and not self.orders
+
+    def to_legacy_dict(self) -> dict[str, Any]:
+        if not self.ok:
+            return {
+                "ok": False,
+                "symbol": self.symbol,
+                "orders": [],
+                "order_writes_disabled": True,
+                "reason": self.message or self.outcome.value,
+            }
+        return {
+            "ok": True,
+            "symbol": self.symbol,
+            "orders": [o.to_legacy_dict() for o in self.orders],
             "order_writes_disabled": True,
         }
 

@@ -5,13 +5,20 @@ from .models import (
     ExchangeReadOutcome,
     InstrumentMeta,
     InstrumentReadResult,
+    OpenOrderSnapshot,
+    OpenOrdersReadResult,
     PositionLegSnapshot,
     PositionsReadResult,
     PrivateAuthOutcome,
     PrivateReadAuthStatus,
     ReadonlyExchangeSnapshot,
 )
-from .normalize import normalize_instrument_from_list_item, normalize_position_row
+from .normalize import (
+    merge_open_order_items,
+    normalize_instrument_from_list_item,
+    normalize_open_order_info,
+    normalize_position_row,
+)
 from .port import BybitRestSnapshotPort
 from .transport import FakeBybitRestTransport, ReadonlyBybitRestTransport, TransportEnvelope
 
@@ -21,6 +28,8 @@ __all__ = [
     "FakeBybitRestTransport",
     "InstrumentMeta",
     "InstrumentReadResult",
+    "OpenOrderSnapshot",
+    "OpenOrdersReadResult",
     "PositionLegSnapshot",
     "PositionsReadResult",
     "PrivateAuthOutcome",
@@ -30,6 +39,8 @@ __all__ = [
     "ReadonlyExchangeSnapshot",
     "TransportEnvelope",
     "auth_status_from_legacy_dict",
+    "merge_open_order_items",
     "normalize_instrument_from_list_item",
+    "normalize_open_order_info",
     "normalize_position_row",
 ]

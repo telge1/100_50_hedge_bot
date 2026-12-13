@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 
-from .models import InstrumentMeta, PositionLegSnapshot
+from .models import InstrumentMeta, OpenOrderSnapshot, PositionLegSnapshot
 
 
 def normalize_position_row(raw: dict[str, Any]) -> PositionLegSnapshot:
@@ -96,3 +97,71 @@ def normalize_instrument_from_public_api_payload(
     if not isinstance(item, dict):
         return None
     return normalize_instrument_from_list_item(item, symbol=symbol)
+
+
+def normalize_open_order_info(info: dict[str, Any]) -> OpenOrderSnapshot | None:
+    """Mirror ``hlm_bybit_readonly_v1.fetch_open_orders`` row normalization."""
+    if not isinstance(info, dict):
+        return None
+    trig_raw = info.get("triggerDirection")
+    trigger_direction: int | None
+    if trig_raw in (None, ""):
+        trigger_direction = None
+    else:
+        try:
+            trigger_direction = int(trig_raw)
+        except (TypeError, ValueError):
+            trigger_direction = None
+    return OpenOrderSnapshot(
+        order_id=str(info.get("orderId") or ""),
+        order_link_id=str(info.get("orderLinkId") or ""),
+        symbol=str(info.get("symbol") or "").upper(),
+        side=str(info.get("side") or ""),
+        position_idx=int(info.get("positionIdx") or 0),
+        order_status=str(info.get("orderStatus") or ""),
+        order_type=str(info.get("orderType") or ""),
+        price=info.get("price"),
+        trigger_price=str(info.get("triggerPrice") or ""),
+        qty=str(info.get("qty") or ""),
+        cum_exec_qty=str(info.get("cumExecQty") or ""),
+        leaves_qty=str(info.get("leavesQty") or ""),
+        updated_time=info.get("updatedTime"),
+        create_time=info.get("createTime"),
+        reduce_only=bool(info.get("reduceOnly")),
+        stop_order_type=str(info.get("stopOrderType") or ""),
+        trigger_direction=trigger_direction,
+    )
+
+
+def merge_open_order_items(
+    *,
+    symbol: str,
+    order_filter_pages: list[tuple[str, list[Any]]],
+) -> tuple[OpenOrderSnapshot, ...]:
+    """Merge Order + StopOrder pages with legacy orderId de-duplication."""
+    sym = symbol.strip().upper()
+    rows: list[Any] = []
+    seen_ids: set[str] = set()
+    for _filter, part in order_filter_pages:
+        for item in part or []:
+            info = item.get("info") if isinstance(item, dict) and item.get("info") else item
+            if not isinstance(info, dict):
+                continue
+            oid = str(info.get("orderId") or "")
+            if oid and oid in seen_ids:
+                continue
+            if oid:
+                seen_ids.add(oid)
+            rows.append(item)
+    orders: list[OpenOrderSnapshot] = []
+    for item in rows:
+        info = item.get("info") if isinstance(item, dict) and item.get("info") else item
+        if not isinstance(info, dict):
+            continue
+        norm = normalize_open_order_info(info)
+        if norm is None:
+            continue
+        if not norm.symbol:
+            norm = replace(norm, symbol=sym)
+        orders.append(norm)
+    return tuple(orders)

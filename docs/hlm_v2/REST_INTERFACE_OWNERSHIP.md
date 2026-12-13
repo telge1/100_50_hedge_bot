@@ -7,6 +7,7 @@
 | HTTP / OM signing / credentials | `hlm_bybit_readonly_v1`, pools OM |
 | Public instrument fetch + cache | `hlm_instrument_precision_v1` |
 | Coalesced multi-read bundle | `hlm_live_exchange_bundle_v1` |
+| Open orders fetch + normalize | `hlm_bybit_readonly_v1.fetch_open_orders` |
 | Strict positions read contract | `hlm_positions_read_v1` |
 
 ## Modular port (`src/hlm/exchange/bybit/rest/`)
@@ -17,6 +18,7 @@
 | Typed read results + fail-closed auth model | `models.py`, `auth.py` |
 | Transport injection | `transport.py` |
 | Orchestration + observability | `port.py` (`BybitRestSnapshotPort`) |
+| Open-order merge + normalize | `normalize.py` (`merge_open_order_items`) |
 | Dev bridge (opt-in) | `hlm_v2_bybit_rest_bridge_v1.py` |
 
 ## Dependency direction
