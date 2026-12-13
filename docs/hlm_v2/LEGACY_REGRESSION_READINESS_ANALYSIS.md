@@ -308,7 +308,7 @@ See Phase 1g.4. Historical Phase 1f evidence below.
 
 ---
 
-### LEG-REG-P3-03 — `test_cr_prepare_not_amend`
+### LEG-REG-P3-03 — **RESOLVED (Phase 1g.4)** — historical Phase 1f evidence
 
 | Field | Value |
 |-------|--------|
@@ -319,7 +319,7 @@ See Phase 1g.4. Historical Phase 1f evidence below.
 
 ---
 
-### LEG-REG-P3-04 — `test_close_rest_ki003_blocked`
+### LEG-REG-P3-04 — **RESOLVED (Phase 1g.4)** — historical Phase 1f evidence
 
 | Field | Value |
 |-------|--------|
