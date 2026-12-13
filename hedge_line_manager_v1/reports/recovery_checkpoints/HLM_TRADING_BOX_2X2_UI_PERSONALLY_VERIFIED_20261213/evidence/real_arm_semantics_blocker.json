@@ -1,0 +1,9 @@
+{
+  "blocker": "CLOSE_REST_POSITIVE_OFFSET_LEGACY_MIGRATION_INVERTS_OPERATOR_INPUT",
+  "production_preview_state": "close_rest_offset_pct=0.9 without close_rest_offset_pct_semantics",
+  "expected_signed_percent": "0.9",
+  "actual_effective_signed_percent": "-0.9",
+  "expected_trigger_at_0.04806_hedge": "0.04849",
+  "actual_trigger_preview": "0.04763",
+  "legacy_migrated": true
+}
