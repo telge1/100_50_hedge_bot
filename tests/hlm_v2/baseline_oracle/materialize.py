@@ -44,17 +44,32 @@ def baseline_byte_identical(git_path: str, repo: Path | None = None) -> bool:
 
 def _write_stub_instrument_precision(charts: Path) -> None:
     charts.joinpath("hlm_instrument_precision_v1.py").write_text(
-        '''"""Test stub — tick rounding only (no network)."""
+        '''"""Test stub — 599d08ef-compatible instrument API (no network)."""
 from decimal import Decimal, ROUND_HALF_UP
 
-def round_trade_price(price: Decimal, *, tick_size: Decimal) -> Decimal:
-    if tick_size <= 0:
-        raise ValueError("invalid_tick_size")
-    steps = (price / tick_size).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
-    return (steps * tick_size).quantize(tick_size)
+_DOGE = {"tick_size": "0.00001", "price_decimal_places": 5}
 
-def format_trade_price(price: Decimal, *, decimal_places: int) -> str:
-    return format(price, "f")
+
+def get_instrument_meta(symbol: str) -> dict:
+    if str(symbol or "").upper() == "DOGEUSDT":
+        return dict(_DOGE)
+    raise ValueError("instrument_meta_missing")
+
+
+def round_trade_price(symbol: str, price: Decimal | float | str) -> Decimal:
+    meta = get_instrument_meta(symbol)
+    tick = Decimal(str(meta["tick_size"]))
+    px = Decimal(str(price))
+    steps = (px / tick).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    return (steps * tick).quantize(tick)
+
+
+def format_trade_price(symbol: str, price: Decimal | float | str | None) -> str | None:
+    if price is None or price == "":
+        return None
+    meta = get_instrument_meta(symbol)
+    dec = int(meta["price_decimal_places"])
+    return format(Decimal(str(price)), f".{dec}f")
 ''',
         encoding="utf-8",
     )

@@ -215,6 +215,42 @@ def test_modular_dynamic_rehedge_matches_independent_fixture():
             assert mod.get("rule") == exp["rule"]
 
 
+@pytest.mark.parametrize(
+    "offset,expected",
+    [
+        (r["offset"], r["expected"])
+        for r in _load("close_rest_baseline_599d08ef.json")["trigger_matrix"]
+    ],
+)
+def test_oracle_close_rest_trigger_matches_frozen_fixture(offset: str, expected: str) -> None:
+    got = run_baseline_call(
+        module="research_charts.hlm_live_close_rest_offset_v1",
+        function="close_rest_trigger_from_hedge_open",
+        kwargs={
+            "symbol": "DOGEUSDT",
+            "hedge_open_price": {"__decimal__": True, "value": "0.04786"},
+            "offset_raw": offset.replace(",", "."),
+            "strategy": None,
+        },
+        include=frozenset({"hlm_live_close_rest_offset_v1.py"}),
+    )
+    assert got["ok"] is True
+    assert got["trigger_price"] == expected
+
+
+def test_oracle_close_rest_parse_matches_frozen_fixture() -> None:
+    data = _load("close_rest_baseline_599d08ef.json")
+    got = run_baseline_call(
+        module="research_charts.hlm_live_close_rest_offset_v1",
+        function="parse_close_rest_offset_percent",
+        kwargs={"raw": "0.3", "apply_legacy_migration": True},
+        include=frozenset({"hlm_live_close_rest_offset_v1.py"}),
+    )
+    exp = data["parse_0_3_unsigned"]
+    assert got["ok"] == exp["ok"]
+    assert got["signed_percent"]["value"] == exp["signed_percent"] if isinstance(got.get("signed_percent"), dict) else format(got["signed_percent"], "f") == exp["signed_percent"]
+
+
 def test_close_rest_fixture_has_independent_schema():
     data = _load("close_rest_baseline_599d08ef.json")
     assert data["functional_reference"] == BASELINE_SHA
