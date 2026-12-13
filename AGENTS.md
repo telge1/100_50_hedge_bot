@@ -141,6 +141,8 @@ V2 modular work is **not** developed on `feature/hlm-unified-direction-integrati
 
 Before V2 commits touching `dashboard/research_charts/hlm_*`: ensure changes are limited to approved migration phases; run `tests/hlm_v2/` and documented legacy regressions.
 
+AST architecture enforcement (Phase 1e.2+): `hlm.architecture.import_graph.validate_src_hlm_package` and `tests/hlm_v2/test_architecture_import_graph.py` must pass; documented legacy bridge allowlists in `hlm.architecture.policy.LEGACY_BRIDGE_EXCEPTIONS`.
+
 Physical package layout is mandatory: see `src/hlm/**/README.md`, `docs/hlm_v2/TARGET_DIRECTORY_TREE.md`, and `tests/hlm_v2/test_package_structure.py`.
 
 Regenerate legacy architecture metrics (59d08ef runtime modules only):

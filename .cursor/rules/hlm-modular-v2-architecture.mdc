@@ -20,7 +20,7 @@ globs:
 3. **Execution** — all exchange writes via future `src/hlm/execution/` port delegating to `HlmLiveRealExecutor`; no new REST call sites in strategy or SM.
 4. **Calculators** — `src/hlm/strategy/**` must stay I/O-free (no `save_*`, no `research_charts` OM).
 5. **State ownership** — respect `src/hlm/architecture/ownership.py`; do not add writers to authoritative fields from preview/chart paths.
-6. **Tests** — run `tests/hlm_v2/` on every V2 change; do not disable architecture tests.
+6. **Tests** — run `tests/hlm_v2/` on every V2 change; do not disable architecture tests. AST enforcement: `test_architecture_import_graph.py` + `validate_src_hlm_dependencies`.
 7. **Migration** — no mass relocation of `dashboard/research_charts/hlm_*.py` without an approved phase in `docs/hlm_v2/MIGRATION_MAP.md`.
 8. **Pool / production** — no pool module changes; no production wiring in Phase 1a–1b foundation work.
 

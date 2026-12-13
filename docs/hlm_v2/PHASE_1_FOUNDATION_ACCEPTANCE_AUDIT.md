@@ -405,3 +405,12 @@ This document is the sole intended commit for Phase 1d. **STOP** — await expli
 | OBS-03 handler / FD lifecycle | Suspected | **Corrected** — explicit handler `flush`/`close`; `test_handler_closure_drops_fd_growth` |
 | OBS-H1 sentinel on full queue | Hypothesis | **Addressed** — `_BoundedQueue` delegate + `_admit_shutdown_sentinel` (bounded blocking put) |
 | Canonical execution audit | Preserved | `execution_trace.py` unchanged — no duplicate JSONL |
+
+## Appendix B — Phase 1e.2 AST architecture enforcement (post-audit)
+
+| Finding | Phase 1d | Phase 1e.2 |
+|---------|----------|------------|
+| ARCH-01 regex-only legacy import scan | High gap (missed nested facade imports) | **Implemented** — `import_analysis.py`, `import_graph.py`, `policy.py`; 14 fixture regression tests |
+| Nested `research_charts` in bridges | Unenforced at runtime | **Enforced** with explicit `LEGACY_BRIDGE_EXCEPTIONS` (LEG-003 / LEG-004) |
+| Calculator / layer / cycle rules | Manual tests only | **Automated** — `RULE_CALCULATOR_PURITY`, `RULE_LAYER_UPWARD`, `RULE_*_CYCLE` |
+| Metrics | Legacy mutual-import baseline only | **`v2_import_graph_snapshot.json`** (additive; `architecture_metrics_baseline.json` unchanged) |

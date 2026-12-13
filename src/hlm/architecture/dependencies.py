@@ -9,6 +9,9 @@ from enum import IntEnum
 from pathlib import Path
 from typing import Iterable
 
+from .import_graph import validate_src_hlm_package
+from .policy import legacy_hlm_module_name
+
 _PKG_ROOT = Path(__file__).resolve().parents[1]
 _ARCH_DATA = Path(__file__).resolve().parent / "data"
 
@@ -18,7 +21,7 @@ class Layer(IntEnum):
     COMMANDS_EVENTS = 2
     STATE_MACHINE = 3
     ARCHITECTURE = 4
-    LEGACY_BRIDGE = 99  # research_charts imports allowed only in bridge modules
+    LEGACY_BRIDGE = 99
 
 
 FORBIDDEN_HLM_IMPORTS_IN_SRC: tuple[re.Pattern[str], ...] = (
@@ -71,7 +74,7 @@ def _iter_src_python(root: Path | None = None) -> Iterable[tuple[str, Path]]:
         yield rel, path
 
 
-def _extract_hlm_imports(text: str) -> set[str]:
+def _extract_hlm_imports_regex(text: str) -> set[str]:
     found: set[str] = set()
     for m in re.finditer(r"from research_charts\.(hlm_\w+) import", text):
         found.add(m.group(1))
@@ -81,36 +84,13 @@ def _extract_hlm_imports(text: str) -> set[str]:
 
 
 def validate_src_hlm_dependencies(pkg_root: Path | None = None) -> list[ImportViolation]:
+    """AST-backed validation (replaces regex-only legacy discovery)."""
     root = pkg_root or _PKG_ROOT
     violations: list[ImportViolation] = []
-    for rel, path in _iter_src_python(root):
-        text = path.read_text(encoding="utf-8")
-        layer = _layer_for_path(rel)
-        imports = _extract_hlm_imports(text)
-        if layer in (Layer.MODELS, Layer.COMMANDS_EVENTS, Layer.ARCHITECTURE) and imports:
-            for imp in sorted(imports):
-                violations.append(
-                    ImportViolation(rel, imp, f"layer {layer.name} must not import legacy runtime")
-                )
-        if layer == Layer.STATE_MACHINE:
-            basename = Path(rel).name
-            if "trading_manager" in rel:
-                extra = imports - ALLOWED_LEGACY_MODULES_COORDINATOR
-                if extra:
-                    for imp in sorted(extra):
-                        violations.append(ImportViolation(rel, imp, "trading_manager bridge allowlist"))
-            else:
-                for imp in sorted(imports - ALLOWED_LEGACY_MODULES_STATE_MACHINE):
-                    violations.append(ImportViolation(rel, imp, "state_machine bridge import not allowlisted"))
-                if basename == "facade.py":
-                    extra = imports - ALLOWED_LEGACY_MODULES_STATE_MACHINE
-                    if extra:
-                        for imp in sorted(extra):
-                            violations.append(ImportViolation(rel, imp, "facade may only import snapshot/lifecycle"))
-        for imp in imports:
-            for pat in FORBIDDEN_HLM_IMPORTS_IN_SRC:
-                if pat.match(imp):
-                    violations.append(ImportViolation(rel, imp, "forbidden legacy dependency"))
+    arch_violations, _ = validate_src_hlm_package(root)
+    for v in arch_violations:
+        imported = v.target or v.rule_id
+        violations.append(ImportViolation(v.source_rel, imported, f"{v.rule_id}: {v.detail}"))
     return violations
 
 
