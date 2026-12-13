@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from decimal import ROUND_DOWN, Decimal
 
-from .models import DEFAULT_HEDGE_OPEN_FRACTION, DEFAULT_QTY_QUANTIZE, HedgeOpenQuantityInput
+from .models import (
+    DEFAULT_HEDGE_OPEN_FRACTION,
+    DEFAULT_QTY_QUANTIZE,
+    EmergencyHedgeQtyInput,
+    HedgeOpenQuantityInput,
+)
 
 _Q = Decimal
 
@@ -31,3 +36,20 @@ def initial_hedge_qty(original_long_qty: Decimal, *, step: Decimal | None = None
 def compute_hedge_open_qty(inp: HedgeOpenQuantityInput) -> Decimal:
     """Explicit-input wrapper; same formula as ``initial_hedge_qty``."""
     return initial_hedge_qty(inp.confirmed_original_qty, step=inp.qty_step)
+
+
+def emergency_hedge_qty(
+    current_long_qty: Decimal,
+    current_short_qty: Decimal,
+    *,
+    step: Decimal | None = None,
+) -> Decimal:
+    """G1 — max(0, long − short) toward 100:100, rounded down to qty step."""
+    gap = _to_decimal(current_long_qty) - _to_decimal(current_short_qty)
+    if gap <= 0:
+        return Decimal("0")
+    return round_qty(gap, step=step)
+
+
+def compute_emergency_hedge_qty(inp: EmergencyHedgeQtyInput) -> Decimal:
+    return emergency_hedge_qty(inp.current_long_qty, inp.current_short_qty, step=inp.qty_step)

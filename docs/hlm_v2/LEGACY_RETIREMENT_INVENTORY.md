@@ -35,7 +35,7 @@ Living register of legacy modules, bridges, and duplicate candidates. Update in 
 | LEG-016 | `hlm_live_qty_state_v1` entry branches | Delegates main_long/short open qty | Order prepare, P3 | `src/hlm/strategy/entry/` | `extracted_bridge` | Full `resolve_action_qty` migrates later | `test_entry_calculator.py`, `test_hlm_p1hc_entry_only_preparation_v1.py` | — |
 | LEG-017 | `hlm_live_entry_preparation_v1.validate_entry_config` | Strategy validation modular; preview gates local | Entry-only prepare | `src/hlm/strategy/entry/` | `extracted_bridge` | Lifecycle gates in orchestration layer | entry preparation tests | — |
 | LEG-018 | `hlm_live_conditional_prepare_v1` entry limit/qty format | `_validate_trigger` + `_format_entry_qty` | REAL-TEST-03, limit prepare | `src/hlm/strategy/entry/` | `extracted_bridge` | Order-link assembly stays legacy | `test_hlm_real_test_03_v1.py` | — |
-| LEG-010 | `dashboard/research_charts/hlm_hedge_targets_v1.py` | Legacy import path; G1/snapshot helpers; re-exports F1/F2/F4 + `round_qty` from modular | `hlm_hedge_lifecycle_v1`, `hlm_live_qty_state_v1`, coordinator, many live modules | `src/hlm/strategy/hedge/` + `partial_tp/` + `rehedge/` | `extracted_bridge` | Callers use `hlm.strategy.*`; G1 migrated later; `PYTHONPATH`/packaging includes `src` | Phase 1b.2–1b.4 checkpoints | — |
+| LEG-010 | `dashboard/research_charts/hlm_hedge_targets_v1.py` | Legacy import path; snapshot/ratio/lock helpers; re-exports F1/F2/F4/G1 + `round_qty` | `hlm_hedge_lifecycle_v1`, `hlm_emergency_v1`, coordinator, many live modules | `src/hlm/strategy/hedge/` + `partial_tp/` + `rehedge/` | `extracted_bridge` | Callers use `hlm.strategy.*`; only snapshot helpers remain local | Phase 1b.2–1b.7 checkpoints | — |
 
 ## Duplicate implementation candidates
 
@@ -44,7 +44,8 @@ Rows to watch—**must not** reach `retired` on the modular side while a full le
 | ID | Candidate A | Candidate B | Owner decision |
 |----|-------------|-------------|----------------|
 | DUP-001 | `hlm_combined_be_v1.py` (bridge) | `strategy/break_even/calculator.py` | **Resolved:** calculator authoritative; bridge only (LEG-001) |
-| DUP-002 | `hlm_hedge_targets_v1.py` F1 body (removed) | `strategy/hedge/calculator.py` | **Resolved:** F1 + `round_qty` modular; legacy retains F4/G1 (LEG-010) |
+| DUP-002 | `hlm_hedge_targets_v1.py` F1 body (removed) | `strategy/hedge/calculator.py` | **Resolved:** F1 + `round_qty` modular (LEG-010) |
+| DUP-007 | `hlm_hedge_targets_v1.py` G1 body (removed) | `strategy/hedge/calculator.py` | **Resolved:** G1 modular Phase 1b.7 |
 | DUP-003 | `hlm_hedge_targets_v1.py` F2 body (removed) | `strategy/partial_tp/calculator.py` | **Resolved:** F2 modular; legacy re-exports (LEG-011) |
 | DUP-004 | `hlm_hedge_targets_v1.py` F4 body (removed) | `strategy/rehedge/calculator.py` | **Resolved:** F4 + dynamic qty math modular (LEG-012/013) |
 | DUP-005 | `hlm_live_close_rest_offset_v1.py` calc bodies (removed) | `strategy/close_rest/calculator.py` | **Resolved:** baseline math modular (LEG-014/015) |

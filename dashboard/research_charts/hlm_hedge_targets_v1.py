@@ -1,6 +1,6 @@
 """Hedge target quantities (Master-Plan reference qty Q0) — math only.
 
-Authoritative Hedge Open (F1) + ``round_qty``: ``hlm.strategy.hedge`` (Phase 1b.2).
+Authoritative Hedge Open (F1) + ``round_qty`` + G1 ``emergency_hedge_qty``: ``hlm.strategy.hedge`` (Phase 1b.2 / 1b.7).
 Partial TP (F2) ``partial_close_25_qty``: ``hlm.strategy.partial_tp`` (Phase 1b.3 bridge).
 Re-Hedge (F4) ``re_hedge_target_qty``: ``hlm.strategy.rehedge`` (Phase 1b.4 bridge).
 """
@@ -19,7 +19,7 @@ if _SRC.is_dir():
     if _src not in sys.path:
         sys.path.insert(0, _src)
 
-from hlm.strategy.hedge import initial_hedge_qty, round_qty  # noqa: E402
+from hlm.strategy.hedge import emergency_hedge_qty, initial_hedge_qty, round_qty  # noqa: E402
 from hlm.strategy.partial_tp import partial_close_25_qty  # noqa: E402
 from hlm.strategy.rehedge import re_hedge_target_qty  # noqa: E402
 
@@ -28,14 +28,6 @@ _Q = Decimal
 
 def _q(x: Decimal | str | float | int) -> Decimal:
     return x if isinstance(x, Decimal) else Decimal(str(x))
-
-
-def emergency_hedge_qty(current_long_qty: Decimal, current_short_qty: Decimal, *, step: Decimal | None = None) -> Decimal:
-    """G1 — max(0, long - short) toward 100:100."""
-    gap = _q(current_long_qty) - _q(current_short_qty)
-    if gap <= 0:
-        return Decimal("0")
-    return round_qty(gap, step=step)
 
 
 def hedge_ratio_pct(short_qty: Decimal, original_long_qty: Decimal | None) -> Decimal | None:

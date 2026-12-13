@@ -1,0 +1,29 @@
+{
+  "functional_reference": "599d08ef8f1f3ced73caf3e1bbf532481d50c840",
+  "cases": [
+    {
+      "long": "100",
+      "short": "40",
+      "step": null,
+      "expected": "60.00000000"
+    },
+    {
+      "long": "100",
+      "short": "100",
+      "step": null,
+      "expected": "0"
+    },
+    {
+      "long": "100",
+      "short": "110",
+      "step": null,
+      "expected": "0"
+    },
+    {
+      "long": "49.9",
+      "short": "10",
+      "step": "10",
+      "expected": "30"
+    }
+  ]
+}

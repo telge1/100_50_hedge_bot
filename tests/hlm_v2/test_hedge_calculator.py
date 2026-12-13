@@ -11,8 +11,11 @@ import pytest
 
 from hlm.strategy.hedge import (
     DEFAULT_HEDGE_OPEN_FRACTION,
+    EmergencyHedgeQtyInput,
     HedgeOpenQuantityInput,
+    compute_emergency_hedge_qty,
     compute_hedge_open_qty,
+    emergency_hedge_qty,
     initial_hedge_qty,
     round_qty,
 )
@@ -60,6 +63,37 @@ def test_round_qty_non_positive_returns_zero_with_step():
 
 def test_round_qty_step_down():
     assert round_qty(Decimal("49.9"), step=Decimal("10")) == Decimal("40")
+
+
+@pytest.mark.parametrize(
+    "case",
+    __import__("json")
+    .loads((__import__("pathlib").Path(__file__).parent / "fixtures" / "emergency_hedge_g1_baseline_599d08ef.json").read_text())[
+        "cases"
+    ],
+)
+def test_g1_matches_independent_599d08ef_reference(case: dict):
+    step = Decimal(case["step"]) if case.get("step") else None
+    qty = emergency_hedge_qty(Decimal(case["long"]), Decimal(case["short"]), step=step)
+    assert format(qty, "f") == case["expected"]
+
+
+def test_modular_g1_matches_legacy_bridge():
+    from research_charts.hlm_hedge_targets_v1 import emergency_hedge_qty as leg
+
+    for long, short, step in [
+        (Decimal("100"), Decimal("40"), None),
+        (Decimal("100"), Decimal("100"), None),
+        (Decimal("50"), Decimal("10"), Decimal("1")),
+    ]:
+        assert emergency_hedge_qty(long, short, step=step) == leg(long, short, step=step)
+
+
+def test_g1_input_immutability():
+    inp = EmergencyHedgeQtyInput(current_long_qty=Decimal("100"), current_short_qty=Decimal("40"))
+    before = copy.deepcopy(inp)
+    compute_emergency_hedge_qty(inp)
+    assert inp == before
 
 
 def test_hedge_package_has_no_prohibited_imports():

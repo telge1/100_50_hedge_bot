@@ -15,3 +15,12 @@ class HedgeOpenQuantityInput:
 
     confirmed_original_qty: Decimal
     qty_step: Decimal | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class EmergencyHedgeQtyInput:
+    """Confirmed long and short leg quantities for G1 gap sizing."""
+
+    current_long_qty: Decimal
+    current_short_qty: Decimal
+    qty_step: Decimal | None = None
