@@ -197,6 +197,66 @@ def preserve_prepared_local_configured_prices(
     return preserved
 
 
+_CONFIGURED_PRICE_KEYS = frozenset(
+    {
+        "trigger_price_exchange",
+        "trigger_price_raw",
+        "live_line_ref",
+    }
+)
+_STRATEGY_CONFIGURED_PRICE_KEYS = frozenset(
+    {
+        "initial_long_tp_price",
+        "initial_short_tp_price",
+    }
+)
+
+
+def merge_full_validate_diagnostics_onto_authoritative(
+    *,
+    stale_finalized: dict[str, Any],
+    authoritative: dict[str, Any],
+) -> None:
+    """Apply FULL-finalize diagnostics from a stale in-memory doc onto the current on-disk preview.
+
+    Configured trigger prices and line refs on ``authoritative`` are never replaced.
+    """
+    import copy
+
+    for key in (
+        "safety_blockers",
+        "exchange_blockers",
+        "policy_blockers",
+        "real_arm_blockers",
+        "readiness_notes",
+        "exchange_sync",
+        "sync_state",
+        "perf_request_id",
+    ):
+        if key in stale_finalized:
+            authoritative[key] = copy.deepcopy(stale_finalized[key])
+    auth_lines = list(authoritative.get("action_lines") or [])
+    stale_by_id = {
+        str(row.get("sim_drawing_id") or ""): row for row in (stale_finalized.get("action_lines") or [])
+    }
+    for auth_line in auth_lines:
+        sid = str(auth_line.get("sim_drawing_id") or "")
+        stale_line = stale_by_id.get(sid)
+        if not stale_line:
+            continue
+        for key, val in stale_line.items():
+            if key in _CONFIGURED_PRICE_KEYS or key.startswith("trigger_price"):
+                continue
+            auth_line[key] = copy.deepcopy(val)
+    authoritative["action_lines"] = auth_lines
+    auth_strat = dict(authoritative.get("strategy") or {})
+    for key, val in (stale_finalized.get("strategy") or {}).items():
+        if key in _STRATEGY_CONFIGURED_PRICE_KEYS:
+            continue
+        auth_strat[key] = copy.deepcopy(val)
+    authoritative["strategy"] = auth_strat
+
+
 def resolve_authoritative_action_line_trigger(
     chart_session: Any | None,
     *,

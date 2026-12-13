@@ -8,6 +8,7 @@ from typing import Any, Callable
 
 from .hlm_live_finalize_v1 import FINALIZE_FULL, finalize_preview_from_session
 from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir, save_preview
+from .hlm_live_preview_sync_v1 import merge_full_validate_diagnostics_onto_authoritative
 
 
 def preview_root():
@@ -37,6 +38,45 @@ def _slot(sym: str) -> dict[str, Any]:
 
 def exchange_sync_status(symbol: str) -> dict[str, Any]:
     return dict(_slot(symbol))
+
+
+def _persist_after_full_validate(
+    sym: str,
+    live_setup_id: str,
+    preview: dict[str, Any],
+    *,
+    base_revision: int,
+) -> None:
+    """Revision-guarded persist; never overwrite a newer configured-price commit."""
+    from .hlm_hedge_schema_v1 import HlmHedgeValidationError
+
+    root = preview_root()
+    try:
+        save_preview(
+            preview,
+            root=root,
+            expected_revision=base_revision,
+            allow_unchanged_revision=True,
+        )
+        return
+    except HlmHedgeValidationError:
+        pass
+    latest = load_preview(sym, live_setup_id, root=root)
+    if not latest:
+        return
+    latest_rev = int(latest.get("revision") or 0)
+    if latest_rev == base_revision:
+        return
+    merge_full_validate_diagnostics_onto_authoritative(stale_finalized=preview, authoritative=latest)
+    try:
+        save_preview(
+            latest,
+            root=root,
+            expected_revision=latest_rev,
+            allow_unchanged_revision=True,
+        )
+    except HlmHedgeValidationError:
+        return
 
 
 def start_real_sync_blockers(symbol: str) -> list[str]:
@@ -69,10 +109,11 @@ def schedule_full_validate(
             if not preview:
                 slot["status"] = "idle"
                 return
+            base_revision = int(preview.get("revision") or 0)
             out = finalize_preview_from_session(
                 ws, preview, {"symbol": sym, "hedge_setup_id": live_setup_id}, FINALIZE_FULL, use_exchange_cache=True
             )
-            save_preview(preview, root=preview_root())
+            _persist_after_full_validate(sym, live_setup_id, preview, base_revision=base_revision)
             slot["status"] = "ok"
             slot["last_ok_at"] = time.time()
             slot["preview_revision"] = out.get("preview_revision")
@@ -119,10 +160,12 @@ def run_full_validate_now(
         if not preview:
             slot["status"] = "idle"
             return {"ok": False, "error": "no_preview"}
+        base_revision = int(preview.get("revision") or 0)
         out = finalize_preview_from_session(
             ws, preview, {"symbol": sym, "hedge_setup_id": live_setup_id}, FINALIZE_FULL, use_exchange_cache=False
         )
-        save_preview(preview, root=preview_root())
+        _persist_after_full_validate(sym, live_setup_id, preview, base_revision=base_revision)
+        preview = load_preview(sym, live_setup_id, root=preview_root()) or preview
         slot.update(
             {
                 "status": "ok",

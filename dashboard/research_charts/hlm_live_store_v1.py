@@ -60,6 +60,7 @@ def save_preview(
     *,
     root: Path | None = None,
     expected_revision: int | None = None,
+    allow_unchanged_revision: bool = False,
 ) -> Path:
     sym = str(doc.get("symbol") or "").upper()
     sid = str(doc.get("live_setup_id") or "")
@@ -77,7 +78,9 @@ def save_preview(
         disk_rev = int((on_disk or {}).get("revision") or 0)
         if disk_rev != int(expected_revision):
             raise HlmHedgeValidationError("stale preview revision on persist")
-        if new_rev <= disk_rev:
+        if new_rev < disk_rev:
+            raise HlmHedgeValidationError("preview revision regressed on persist")
+        if new_rev == disk_rev and not allow_unchanged_revision:
             raise HlmHedgeValidationError("preview revision must advance on persist")
     payload = json.dumps(doc, indent=2, sort_keys=False) + "\n"
     tmp = path.with_name(f"{path.name}.{secrets.token_hex(8)}.{os.getpid()}.tmp")
