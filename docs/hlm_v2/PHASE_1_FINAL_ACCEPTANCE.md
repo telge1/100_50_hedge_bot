@@ -258,3 +258,133 @@ Phase 1 foundation acceptance complete. **Await explicit operator approval befor
 
 **Foundation acceptance tag:** `recovery-hlm-modular-v2-phase1-foundation-accepted-dev-verified-20261213T210557ZZ` → `936138ca`  
 **Pre-tag (1e.5):** `recovery-pre-hlm-modular-v2-phase1e5-final-foundation-acceptance-20261213T211200Z` → `747a3f4d`
+
+---
+
+## 14. Phase 1g.6 — Final runtime migration readiness addendum
+
+**Checkpoint HEAD:** `75904ac2eeb7ae690dbcf7b018c7505e5f6e8df4`  
+**Prior 1g.5 tag:** `recovery-hlm-modular-v2-phase1g5-ptp-legacy-regression-20261213T2129Z` → `75904ac2` (remote verified)  
+**Legacy inventory verdict:** `HLM_MODULAR_V2_KNOWN_LEGACY_REGRESSIONS_RESOLVED` (12/12 documented failures cleared @ 1g.5)  
+**Run UTC:** 2026-12-13 (integrated gate, no live network, no REAL arming)
+
+### 14.1 Canonical preflight (@ `75904ac2`)
+
+| Check | Result |
+|-------|--------|
+| Worktree | `/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev` |
+| Branch | `feature/hlm-modular-v2-v1` |
+| `HEAD` == `origin/feature/hlm-modular-v2-v1` | **Yes** — `75904ac2` |
+| Canonical dev preflight | **PASS** |
+| `599d08ef` ancestor of `HEAD` | **Yes** |
+| `core.hooksPath` | `.githooks` — canonical guard + hygiene staged scan present |
+| Untracked (preserved) | `HLM_V1_TG23_CANONICAL_HISTORICAL_RETIREMENT_20261212/CHECKPOINT.md` only |
+
+### 14.2 Integrated regression gate (all PASS)
+
+| Run | Count | Result | Overlap note |
+|-----|-------|--------|--------------|
+| `tests/hlm_v2/` | **155** | **155 passed** | Superset gate (includes arch, observability, hygiene, oracles) |
+| Mandatory legacy bundle (+ `src` on `PYTHONPATH`) | **62** | **62 passed** | Disjoint from P3/P1HC/P5/PTP modules |
+| Mandatory legacy bundle (no `src` on `PYTHONPATH`) | **62** | **62 passed** | Same 62 tests, import-path isolation |
+| P3 `test_hlm_live_p3_v1.py` | **10** | **10 passed** | LEG-REG-P3-01–04 remain resolved |
+| P1HC `test_hlm_p1hc_entry_only_preparation_v1.py` | **9** | **9 passed** | LEG-REG-P1HC-01/02/FH-01 remain resolved |
+| P5 `test_hlm_trade_coordinator_p5_enforcement_v1.py` | **7** | **7 passed** | LEG-REG-P5-01 remain resolved |
+| Partial TP `test_hlm_partial_tp_reuse_v1.py` | **12** | **12 passed** | LEG-REG-PTP-01–04 remain resolved |
+| Four legacy modules one process | **38** | **38 passed** | = P3+P1HC+P5+PTP (no duplicate cases) |
+| Legacy 62 + PTP one process | **74** | **74 passed** | = 62 + 12 (no overlap) |
+| TG21 lifecycle + worker hedge-link | **11** | **11 passed** | Dashboard regression (not in mandatory 62) |
+| Arch + observability lifecycle + hygiene subset | **40** | **40 passed** | **⊂** V2 155 (re-run for combined-process confidence) |
+
+**Unique test nodes exercised (non-overlapping estimate):** **155** (V2) + **62** (mandatory bundle) + **38** (P3/P1HC/P5/PTP) + **11** (TG21/worker) ≈ **266** distinct cases. Overlapping reruns: 40 ⊆ 155; combined 38-module run duplicates individual module counts only.
+
+**Open documented legacy failure count:** **0**.
+
+### 14.3 Production behavior preservation (Phase 1g.1–1g.5)
+
+| Phase | Commits | Production paths touched |
+|-------|---------|--------------------------|
+| 1g.1 P1HC | `6215b6a0` | **None** — `hlm_p1hc_readiness_fixture_v1.py` + P1HC tests + docs |
+| 1g.2 P5 | `11dbdce2` | **None** — P5 test isolation + docs |
+| 1g.3 P1HC-FH | `f242bafa` | **None** — LIVE-lane test fixture + docs |
+| 1g.4 P3 | `710892f5`, `0fe5a4c0` (doc) | **None** — P3 test fixture + docs |
+| 1g.5 PTP | `75904ac2` | **None** — Partial TP reuse tests + baseline docs |
+
+**Confirmed unchanged by regression corrections:** private authentication (`private_read_status` / `assert_private_read_allowed`), START authorization, coordinator enforcement flags, SIM/LIVE lane ownership, order preparation pipelines, Partial TP eligibility (`_hedge_cycle_established`, mirrored trigger, hedge-leg qty naming), and all `src/hlm/strategy/*` calculators.
+
+No new runtime trading behavior was introduced by Phase 1g corrections.
+
+### 14.4 Binding Phase 2 migration verification requirements (carry forward)
+
+Document only — **not implemented** in Phase 1g.6:
+
+1. Explicit private authentication status at every exchange read boundary (no implicit success from readiness mocks).
+2. Fail-closed handling when exchange evidence is missing or stale.
+3. Session and trade-generation isolation in tests and future adapters.
+4. Position Authority cache lifecycle: create, invalidate, teardown between tests and runtime slices.
+5. Stale position snapshot rejection (freshness / seq / generation alignment).
+6. SIM/LIVE ownership separation (`drawing_lane`, setup digest, compact order link ownership).
+7. Semantic order ownership verification (`order_belongs_to_setup`, tag resolution).
+8. Confirmed hedge-cycle requirements before partial-TP accounting reuse.
+9. Test-order independence (authority store, preview cache, enforcement env).
+10. Deterministic fake exchange fixtures (instrument bundle, positions, private-read stubs).
+11. No implicit REAL authorization from mock configuration.
+12. Component-level structured observability (`ComponentId`, correlation, redaction) on each new port.
+
+### 14.5 Remaining foundation limitations (classified)
+
+| Limitation | First read-only REST slice (2a.1) | Later runtime ownership | Production integration | Deferred maintenance |
+|------------|-------------------------------------|-------------------------|------------------------|----------------------|
+| Entry calculator independent subprocess oracle | Low — not in REST read scope | Medium | Medium | — |
+| Observability bounded shutdown / blocked handlers | Low for new port tests | Medium | Medium | — |
+| Sustained concurrent logging | Low | Low | Medium | Benchmark deferred |
+| Runtime observability wiring on all legacy paths | Medium — new code must wire; legacy untouched | High | High | — |
+| Static AST architecture limits (dynamic imports) | Low | Low | Low | — |
+| Repository hygiene CI (local hooks only) | Low | Low | Medium | **CI parity deferred** |
+| Historical tracked artifacts / large `results/` | None | Low | Low | **Archive policy** |
+| Legacy `extracted_bridge` dual paths | Expected — bridge required for 2a.1 | High until cutover | High | Per `LEGACY_RETIREMENT_INVENTORY.md` |
+| TG25 root cause uncertainty | Low for mock read port | Medium | **High** for REAL sign-off | Investigation open |
+
+**Important:** Green documented legacy inventory does **not** resolve TG25 uncertainty, personal REAL verification, or production `:3000` readiness.
+
+### 14.6 Phase 2a.1 — Read-only Exchange REST Snapshot Port (plan only)
+
+**Scope:** Smallest independently verifiable slice — **no** order create/amend/cancel, **no** live network in CI, **no** implementation files in Phase 1g.6.
+
+| Item | Plan |
+|------|------|
+| **Authoritative legacy sources** | Public: `hlm_instrument_precision_v1` (`fetch_linear_instrument_public`, `fetch_linear_last_price_public`, `get_instrument_meta`). Bundle: `hlm_live_exchange_bundle_v1.fetch_exchange_bundle`. Private positions: `hlm_bybit_readonly_v1.fetch_positions` (+ `assert_private_read_allowed`, `private_read_status`). Structured read result: `hlm_positions_read_v1` → OM `fetch_positions_read_result`. Planning DTO: `hlm_live_exchange_snapshot_v1.LiveExchangeSnapshot`. |
+| **Target package** | `src/hlm/exchange/bybit/rest/` (per `TARGET_DIRECTORY_TREE.md`; README placeholder today) |
+| **Contracts** | Typed request/response dataclasses: `InstrumentMeta`, `MarkPrice`, `PositionLegSnapshot`, `PositionsReadResult`, `PrivateReadAuthStatus`, `ExchangeReadError` (code, message, retCode, retryable). Preserve existing dict field names at bridge boundary initially. |
+| **Authentication** | Represent `private_read_enabled`, `reason`, `order_execution_disabled` mirroring `private_read_status()`; gate private calls through injectable port (fail-closed default). |
+| **Errors / unavailable** | Distinguish: gate blocked, HTTP/transport failure, `retCode != 0`, empty list, parse/normalize failure; never fabricate positions. |
+| **Freshness** | Attach `fetched_at_monotonic` / optional exchange `updatedTime`; document max age for Position Authority consumers (align P2A integrity tests). |
+| **Dependency direction** | `src/hlm/exchange/bybit/rest` → `src/hlm/core/models` (DTOs only); **forbidden** → `strategy/*`; legacy dashboard imports **bridge** into port until cutover. |
+| **Observability** | `ComponentId.EXCHANGE_REST` (or equivalent): log read attempts, outcomes, latency, redacted auth state — no credentials in events. |
+| **Tests** | Mock transport / fixture JSON; equivalence tests vs `hlm_bybit_readonly_v1._normalize_position_row` + public instrument meta samples; **no** `requests` to production API in CI. |
+| **Independent baseline** | Extend `tests/hlm_v2/` with frozen vectors from `599d08ef` normalization behavior (read-only). |
+| **Legacy bridge** | Thin re-export in `dashboard/research_charts/` calling V2 port behind env flag (default off) until operator cutover. |
+| **Retirement** | Remove bridge when: V2 port passes equivalence suite, mandatory 62 + position-read regressions green with flag on, and migration map row updated. |
+
+**Explicitly out of scope for 2a.1:** open orders history, wallet, fee rate, WebSocket, writes, coordinator, state machine extraction.
+
+### 14.7 Runtime migration readiness verdict
+
+### `HLM_MODULAR_V2_FOUNDATION_READY_FOR_READ_ONLY_RUNTIME_MIGRATION`
+
+**Meaning:** At `75904ac2`, Phase 1 foundation plus Phase 1g legacy regression closure provide a **development-verified** base to begin **operator-approved** Phase **2a.1** — an isolated, read-only Bybit REST snapshot port under `src/hlm/exchange/bybit/rest/`, with mock-backed tests and legacy bridges.
+
+**Does not mean:**
+
+- Unconditional Phase 1 closure (original `HLM_MODULAR_V2_PHASE1_FOUNDATION_CONDITIONALLY_ACCEPTED` @ `936138ca` remains historically accurate for 1e.5 scope).
+- Production dashboard deployment readiness or personal REAL verification.
+- Approval of Phase 2 writes, private WS migration, or trading-manager extraction.
+- Resolution of TG25, CI hygiene automation, or full observability wiring on legacy paths.
+
+**Operator gate:** Explicit approval required before **any** Phase 2a.1 implementation commit.
+
+---
+
+## STOP (Phase 1g.6)
+
+Migration readiness documentation complete @ Phase 1g.6 commit. **Await explicit operator approval before Phase 2a.1 implementation.**
