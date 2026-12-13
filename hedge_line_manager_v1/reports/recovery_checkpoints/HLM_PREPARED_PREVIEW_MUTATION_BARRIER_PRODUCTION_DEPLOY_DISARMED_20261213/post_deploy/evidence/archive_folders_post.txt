@@ -1,0 +1,3 @@
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data/hlm_safe_reset_archive_v1/DOGEUSDT_2026-12-13T093013Z
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data/hlm_safe_reset_archive_v1/DOGEUSDT_2026-12-13T093013Z_hedge_hlines.json
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data/hlm_safe_reset_archive_v1/DOGEUSDT_2026-12-13T093013Z_preserved_preferences.json

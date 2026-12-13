@@ -1,0 +1,25 @@
+HLM canonical development preflight
+  expected branch: feature/hlm-unified-direction-integration-v1
+  expected worktree: /home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev
+  actual branch: 'feature/hlm-unified-direction-integration-v1'
+  actual worktree: /home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev
+  actual HEAD: 067f4ff5baef3534f9d38adb9ac20cece0b83cfc
+  detached HEAD: False
+  result: PASS
+  deploy mode: production
+  deploy candidate: 067f4ff5baef3534f9d38adb9ac20cece0b83cfc
+  authorized SHA: 067f4ff5baef3534f9d38adb9ac20cece0b83cfc
+  deploy preflight: BLOCKED
+  deploy blocker: DEPLOY_CHECKPOINT_MISSING
+HLM canonical development preflight
+  expected branch: feature/hlm-unified-direction-integration-v1
+  expected worktree: /home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev
+  actual branch: 'feature/hlm-unified-direction-integration-v1'
+  actual worktree: /home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev
+  actual HEAD: 067f4ff5baef3534f9d38adb9ac20cece0b83cfc
+  detached HEAD: False
+  result: PASS
+  deploy mode: production
+  deploy candidate: 067f4ff5baef3534f9d38adb9ac20cece0b83cfc
+  authorized SHA: 067f4ff5baef3534f9d38adb9ac20cece0b83cfc
+  deploy preflight: PASS
