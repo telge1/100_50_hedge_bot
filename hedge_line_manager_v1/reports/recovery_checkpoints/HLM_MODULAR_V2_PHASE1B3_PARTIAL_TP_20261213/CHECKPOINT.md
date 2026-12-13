@@ -3,7 +3,7 @@
 **Status:** Phase 1b.3 development verified (not personally REAL verified)  
 **Branch:** `feature/hlm-modular-v2-v1`  
 **Pre-change base:** `2b4a8433` — tag `recovery-pre-hlm-modular-v2-phase1b3-partial-tp-20261213T211200Z`  
-**Phase 1b.3 commit:** `aa76f7bd1ea1744d5f7de0ca155073cfd39a61c7`
+**Phase 1b.3 commit:** `71a6a552f671aa53f9f002a3a00893277f8ab637`
 
 ## Formula extracted (F2)
 
