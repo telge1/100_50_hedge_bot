@@ -2436,12 +2436,14 @@
       if (panel && !panel.hidden) void refresh(sym);
       if (livePreviewEnabled()) {
         const symU = String(sym || focusSymbol()).toUpperCase();
-        void sendJson("/api/research/hlm/live/real/chart/assign", "POST", {
+        const chartAssignPayload = Object.assign({}, buildLivePreparePayload(symU, { trade_fields_only: true }), {
           symbol: symU,
           drawing_id: req.drawing_id,
           hedge_action: req.hedge_action,
           trigger_direction: req.trigger_direction,
-        }).then(function (chartBody) {
+          setup_reset_epoch: window.__HLM_SETUP_RESET_EPOCH || null,
+        });
+        void sendJson("/api/research/hlm/live/real/chart/assign", "POST", chartAssignPayload).then(function (chartBody) {
           if (chartBody && (chartBody.ok === false || chartBody.success === false)) {
             reportHlmFailure("LIVE Chart Assign", chartBody, chartBody.http_status);
           }

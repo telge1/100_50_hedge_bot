@@ -15,6 +15,39 @@ from .hlm_live_store_v1 import load_preview, save_preview
 from .hlm_live_drawing_ref_v1 import drawing_id_from_overlay
 
 
+def ensure_live_preview_for_chart_assign(
+    workspace: Any,
+    body: dict[str, Any],
+    *,
+    symbol: str,
+    live_setup_id: str,
+    preview_root,
+) -> dict[str, Any]:
+    """Idempotent preview bootstrap for pre-START chart assign (uses canonical live_prepare)."""
+    from .hlm_live_setup_reset_state_v1 import (
+        assert_chart_assign_reset_epoch,
+        prepare_body_for_chart_assign_bootstrap,
+    )
+
+    sym = symbol.upper()
+    sid = live_setup_id
+    assert_chart_assign_reset_epoch(body, symbol=sym, live_setup_id=sid)
+    existing = load_preview(sym, sid, root=preview_root)
+    if existing:
+        return existing
+    from .hlm_live_gate_v1 import assert_live_execution_locked, require_live_preview_enabled
+    from .hlm_live_service_v1 import live_prepare
+
+    require_live_preview_enabled()
+    assert_live_execution_locked()
+    prep_body = prepare_body_for_chart_assign_bootstrap(body, symbol=sym, live_setup_id=sid)
+    live_prepare(workspace, prep_body)
+    preview = load_preview(sym, sid, root=preview_root)
+    if not preview:
+        raise HlmHedgeValidationError("no live preview")
+    return preview
+
+
 def merge_drawing_assign_into_preview(
     workspace: Any,
     *,
@@ -71,6 +104,7 @@ def real_chart_assign(
     preview_root,
 ) -> dict[str, Any]:
     from .hlm_live_service_v1 import resolve_live_setup_id
+    from .hlm_live_worker_queue_v1 import serialized_setup
 
     sym = str(body.get("symbol") or "").upper()
     sid = resolve_live_setup_id(body, sym)
@@ -81,16 +115,30 @@ def real_chart_assign(
         raise HlmHedgeValidationError("drawing_id required")
     hedge_action = str(body.get("hedge_action") or "")
     direction = body.get("trigger_direction")
-    merged = merge_drawing_assign_into_preview(
-        workspace,
-        symbol=sym,
-        live_setup_id=sid,
-        drawing_id=drawing_id,
-        hedge_action=hedge_action,
-        trigger_direction=str(direction) if direction else None,
-        preview_root=preview_root,
-    )
-    line = merged.get("line") or _line_for_drawing(merged.get("preview") or {}, drawing_id)
+    preview_bootstrapped = False
+    with serialized_setup(sym, sid, blocking=True) as lock_acquired:
+        if not lock_acquired:
+            raise HlmHedgeValidationError("chart assign blocked: setup:serialization_busy")
+        if not load_preview(sym, sid, root=preview_root):
+            preview_bootstrapped = True
+        preview = ensure_live_preview_for_chart_assign(
+            workspace,
+            body,
+            symbol=sym,
+            live_setup_id=sid,
+            preview_root=preview_root,
+        )
+        merged = merge_drawing_assign_into_preview(
+            workspace,
+            symbol=sym,
+            live_setup_id=sid,
+            drawing_id=drawing_id,
+            hedge_action=hedge_action,
+            trigger_direction=str(direction) if direction else None,
+            preview_root=preview_root,
+        )
+        preview = merged.get("preview") or preview
+    line = merged.get("line") or _line_for_drawing(preview or {}, drawing_id)
     submit = None
     if real_session_active(sym, sid) and line:
         sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root)
@@ -107,7 +155,13 @@ def real_chart_assign(
             submit = sess.submit_line_order(live_line_ref=ref, body=body)
         else:
             submit = {"ok": True, "deferred": True, "reason": "not_yet_eligible", "plan": plan}
-    return {"ok": True, "preview": merged.get("preview"), "line": line, "real_submit": submit}
+    return {
+        "ok": True,
+        "preview": preview,
+        "line": line,
+        "real_submit": submit,
+        "preview_bootstrapped": preview_bootstrapped,
+    }
 
 
 def real_chart_clear(body: dict[str, Any], *, preview_root) -> dict[str, Any]:

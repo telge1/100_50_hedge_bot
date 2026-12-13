@@ -497,6 +497,14 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
             pass
         t_done = time.monotonic()
         setup_reset_epoch = stamp
+        from .hlm_live_setup_reset_state_v1 import record_setup_reset_state
+
+        record_setup_reset_state(
+            sym,
+            sid,
+            setup_reset_epoch=setup_reset_epoch,
+            preserved_preferences=preserved,
+        )
         remaining_hlm = len(
             [
                 d
