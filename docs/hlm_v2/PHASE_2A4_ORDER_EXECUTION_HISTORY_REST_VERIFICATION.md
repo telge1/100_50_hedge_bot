@@ -52,14 +52,22 @@ No synthetic executions for filled orders.
 - Explicit missing-value handling
 - **History query scope** and **execId** idempotency for future accounting (document only)
 
-## Gates (@ Phase 2a.4 commit)
+## Gates
 
 | Gate | Result |
 |------|--------|
-| `tests/hlm_v2/` | **197 passed** (+17) |
-| Legacy 62 ± `src` | **PASS** |
-| Combined 49 | **PASS** |
+| `tests/hlm_v2/` | **197 passed** (+17 vs 2a.3) |
+| Legacy mandatory 62 (with / without `src`) | **62 passed** each |
+| Combined 49-case legacy regression | **49 passed** |
+| AST architecture + hygiene (pre-commit) | **PASS** |
+
+## Release
+
+| Item | Value |
+|------|-------|
+| Commit (primary) | `d88fa7ffd56c89952c2d1182f818afc01c5bcf19` |
+| Recovery tag | `recovery-hlm-modular-v2-phase2a4-order-execution-history-rest-20261213T214703Z` → `d88fa7ff` |
 
 ## Verdict
 
-`HLM_MODULAR_V2_PHASE2A4_READ_ONLY_ORDER_EXECUTION_HISTORY_DEV_VERIFIED` when commit + tag pushed.
+`HLM_MODULAR_V2_PHASE2A4_READ_ONLY_ORDER_EXECUTION_HISTORY_DEV_VERIFIED`
