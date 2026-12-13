@@ -1,0 +1,4 @@
+53:def _validation_epoch_still_valid(sym: str, live_setup_id: str, captured_epoch: str | None) -> bool:
+81:    from .hlm_live_worker_queue_v1 import serialized_setup
+88:    with serialized_setup(sym, live_setup_id, blocking=True) as acquired:
+91:        if not _validation_epoch_still_valid(sym, live_setup_id, validation_epoch):

@@ -1,0 +1,6 @@
+# Production byte-deploy manifest — Direct Line Commit P1C+P1D cumulative (3 modules)
+# Prior backend on disk: 71ad32aa (P1/P1B ten-file deploy); P1C never deployed
+# Candidate: e6e32f6ee31651f9710e9990316299bdabe7f054
+161e3581cef831b199aa27fd37a7f99a6f1e7b9bc50e78edc81f9ce11bc13db1  dashboard/research_charts/hlm_live_store_v1.py
+c7bcd70d5026c94abfc44993c24e57d5e8841ef71b310399c6901bb9ef5eda62  dashboard/research_charts/hlm_live_sync_coordinator_v1.py
+c550291d2256f4bca5a7ac3b82387e809d074aa02eafe1413ab92df9403e790b  dashboard/research_charts/hlm_live_preview_sync_v1.py

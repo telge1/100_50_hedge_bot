@@ -1,0 +1,3 @@
+writer_lock_gate=PASS (_persist_after_full_validate uses serialized_setup; save_preview inside lock)
+epoch_identity_gate=PASS (_validation_epoch_still_valid + _preview_setup_identity_matches inside lock)
+candidate_hashes=PASS (git show e6e32f6e vs deploy_runtime_production.sha256)
