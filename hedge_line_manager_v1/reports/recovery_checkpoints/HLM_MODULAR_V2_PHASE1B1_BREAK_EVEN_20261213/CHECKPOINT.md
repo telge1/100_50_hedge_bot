@@ -5,7 +5,7 @@
 **Worktree:** `/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev`  
 **Functional reference:** `599d08ef8f1f3ced73caf3e1bbf532481d50c840`  
 **Pre-change base:** hygiene policy commit (see tag `recovery-pre-hlm-modular-v2-phase1b1-break-even-20261213T200500Z`)  
-**Phase 1b.1 commit:** `169eb645031e65349b47ef6c2313c4ffe59e16c7e`
+**Phase 1b.1 commit:** `169eb64575c33cbf77191b50994f92c8440be04b`
 
 ## Delivered
 
