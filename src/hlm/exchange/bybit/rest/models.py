@@ -499,6 +499,225 @@ class ExecutionHistoryReadResult:
         return self.ok and not self.executions
 
 
+class SnapshotSection(str, Enum):
+    """Selectable read-only REST snapshot sections."""
+
+    INSTRUMENT = "instrument"
+    REFERENCE_PRICE = "reference_price"
+    POSITIONS = "positions"
+    OPEN_ORDERS = "open_orders"
+    WALLET = "wallet"
+    ORDER_HISTORY = "order_history"
+    EXECUTION_HISTORY = "execution_history"
+
+
+class SectionPresence(str, Enum):
+    NOT_REQUESTED = "not_requested"
+    SUCCESS = "success"
+    FAILED = "failed"
+    INCOMPLETE = "incomplete"
+    CONFLICT = "conflict"
+    AUTH_BLOCKED = "auth_blocked"
+    EMPTY_CONFIRMED = "empty_confirmed"
+
+
+@dataclass(frozen=True, slots=True)
+class ReferencePriceReadResult:
+    outcome: ExchangeReadOutcome
+    price: Decimal | None = None
+    message: str | None = None
+    fetched_at_monotonic: float | None = None
+
+    @property
+    def ok(self) -> bool:
+        return self.outcome == ExchangeReadOutcome.SUCCESS and self.price is not None
+
+
+@dataclass(frozen=True, slots=True)
+class ExchangeSnapshotRequest:
+    """Explicit snapshot composition plan — history only when scoped."""
+
+    symbol: str
+    requested_sections: frozenset[SnapshotSection]
+    required_sections: frozenset[SnapshotSection] = frozenset()
+    open_orders_scope: OpenOrdersQueryScope | None = None
+    wallet_account_type: str = "UNIFIED"
+    order_history_scope: HistoryQueryScope | None = None
+    execution_history_scope: HistoryQueryScope | None = None
+
+    def validation_error(self) -> str | None:
+        sym = self.symbol.strip()
+        if not sym:
+            return "symbol_required"
+        if SnapshotSection.ORDER_HISTORY in self.requested_sections and self.order_history_scope is None:
+            return "order_history_scope_required"
+        if SnapshotSection.EXECUTION_HISTORY in self.requested_sections and self.execution_history_scope is None:
+            return "execution_history_scope_required"
+        if not self.requested_sections:
+            return "no_sections_requested"
+        if not self.required_sections <= self.requested_sections:
+            return "required_not_subset_of_requested"
+        return None
+
+    @classmethod
+    def legacy_preview_bundle(cls, symbol: str) -> ExchangeSnapshotRequest:
+        """Mirror ``hlm_live_exchange_bundle_v1.fetch_exchange_bundle`` section set (no history)."""
+        sections = frozenset(
+            {
+                SnapshotSection.INSTRUMENT,
+                SnapshotSection.REFERENCE_PRICE,
+                SnapshotSection.POSITIONS,
+                SnapshotSection.OPEN_ORDERS,
+                SnapshotSection.WALLET,
+            }
+        )
+        sym = symbol.strip().upper()
+        return cls(
+            symbol=sym,
+            requested_sections=sections,
+            required_sections=frozenset({SnapshotSection.INSTRUMENT, SnapshotSection.POSITIONS}),
+            open_orders_scope=OpenOrdersQueryScope(symbol=sym),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ComposedExchangeSnapshot:
+    """Central typed exchange snapshot — not an atomic exchange observation."""
+
+    symbol: str
+    request: ExchangeSnapshotRequest
+    started_monotonic: float
+    completed_monotonic: float
+    correlation_id: str | None = None
+    source: str = "v2_rest_composed_snapshot"
+    plan_error: str | None = None
+    instrument: InstrumentReadResult | None = None
+    reference_price: ReferencePriceReadResult | None = None
+    positions: PositionsReadResult | None = None
+    open_orders: OpenOrdersReadResult | None = None
+    wallet: WalletReadResult | None = None
+    order_history: OrderHistoryReadResult | None = None
+    execution_history: ExecutionHistoryReadResult | None = None
+
+    @property
+    def observation_interval_ms(self) -> float | None:
+        return (self.completed_monotonic - self.started_monotonic) * 1000.0
+
+    def section_presence(self, section: SnapshotSection) -> SectionPresence:
+        if section not in self.request.requested_sections:
+            return SectionPresence.NOT_REQUESTED
+        result = self._section_result(section)
+        if result is None:
+            return SectionPresence.FAILED if self.plan_error else SectionPresence.FAILED
+        return _presence_from_read_result(section, result)
+
+    def _section_result(self, section: SnapshotSection) -> Any | None:
+        mapping = {
+            SnapshotSection.INSTRUMENT: self.instrument,
+            SnapshotSection.REFERENCE_PRICE: self.reference_price,
+            SnapshotSection.POSITIONS: self.positions,
+            SnapshotSection.OPEN_ORDERS: self.open_orders,
+            SnapshotSection.WALLET: self.wallet,
+            SnapshotSection.ORDER_HISTORY: self.order_history,
+            SnapshotSection.EXECUTION_HISTORY: self.execution_history,
+        }
+        return mapping.get(section)
+
+    @property
+    def required_data_complete(self) -> bool:
+        if self.plan_error:
+            return False
+        for section in self.request.required_sections:
+            presence = self.section_presence(section)
+            if presence in (SectionPresence.SUCCESS, SectionPresence.EMPTY_CONFIRMED):
+                continue
+            return False
+        return True
+
+    @property
+    def successful_sections(self) -> tuple[SnapshotSection, ...]:
+        return tuple(
+            s
+            for s in self.request.requested_sections
+            if self.section_presence(s) == SectionPresence.SUCCESS
+        )
+
+    @property
+    def failed_sections(self) -> tuple[SnapshotSection, ...]:
+        return tuple(
+            s
+            for s in self.request.requested_sections
+            if self.section_presence(s) in (SectionPresence.FAILED, SectionPresence.AUTH_BLOCKED)
+        )
+
+    @property
+    def incomplete_sections(self) -> tuple[SnapshotSection, ...]:
+        return tuple(
+            s
+            for s in self.request.requested_sections
+            if self.section_presence(s) in (SectionPresence.INCOMPLETE, SectionPresence.CONFLICT)
+        )
+
+
+def _presence_from_read_result(section: SnapshotSection, result: Any) -> SectionPresence:
+    if section == SnapshotSection.POSITIONS:
+        pos: PositionsReadResult = result
+        if pos.outcome == ExchangeReadOutcome.AUTH_BLOCKED:
+            return SectionPresence.AUTH_BLOCKED
+        if not pos.ok:
+            return SectionPresence.FAILED
+        return SectionPresence.EMPTY_CONFIRMED if pos.confirmed_flat else SectionPresence.SUCCESS
+    if section == SnapshotSection.OPEN_ORDERS:
+        oo: OpenOrdersReadResult = result
+        if oo.outcome == ExchangeReadOutcome.AUTH_BLOCKED:
+            return SectionPresence.AUTH_BLOCKED
+        if oo.outcome == ExchangeReadOutcome.DATA_CONFLICT:
+            return SectionPresence.CONFLICT
+        if oo.outcome == ExchangeReadOutcome.INCOMPLETE_PAGINATION or oo.outcome == ExchangeReadOutcome.INCOMPLETE_DATA:
+            return SectionPresence.INCOMPLETE
+        if not oo.ok:
+            return SectionPresence.FAILED
+        return SectionPresence.EMPTY_CONFIRMED if oo.confirmed_empty else SectionPresence.SUCCESS
+    if section == SnapshotSection.WALLET:
+        w: WalletReadResult = result
+        if w.outcome == ExchangeReadOutcome.AUTH_BLOCKED:
+            return SectionPresence.AUTH_BLOCKED
+        if not w.ok:
+            if w.primary_account and any(
+                c.available_balance.state != MonetaryFieldState.MISSING for c in w.primary_account.coins
+            ):
+                return SectionPresence.INCOMPLETE
+            return SectionPresence.FAILED
+        return SectionPresence.SUCCESS
+    if section == SnapshotSection.ORDER_HISTORY:
+        oh: OrderHistoryReadResult = result
+        if oh.outcome == ExchangeReadOutcome.AUTH_BLOCKED:
+            return SectionPresence.AUTH_BLOCKED
+        if oh.outcome in (ExchangeReadOutcome.INCOMPLETE_PAGINATION, ExchangeReadOutcome.INCOMPLETE_DATA):
+            return SectionPresence.INCOMPLETE
+        if not oh.ok:
+            return SectionPresence.FAILED
+        return SectionPresence.EMPTY_CONFIRMED if oh.confirmed_empty_in_scope else SectionPresence.SUCCESS
+    if section == SnapshotSection.EXECUTION_HISTORY:
+        eh: ExecutionHistoryReadResult = result
+        if eh.outcome == ExchangeReadOutcome.AUTH_BLOCKED:
+            return SectionPresence.AUTH_BLOCKED
+        if eh.outcome == ExchangeReadOutcome.DATA_CONFLICT:
+            return SectionPresence.CONFLICT
+        if eh.outcome in (ExchangeReadOutcome.INCOMPLETE_PAGINATION, ExchangeReadOutcome.INCOMPLETE_DATA):
+            return SectionPresence.INCOMPLETE
+        if not eh.ok:
+            return SectionPresence.FAILED
+        return SectionPresence.EMPTY_CONFIRMED if eh.confirmed_empty_in_scope else SectionPresence.SUCCESS
+    if section == SnapshotSection.INSTRUMENT:
+        inst: InstrumentReadResult = result
+        return SectionPresence.SUCCESS if inst.ok else SectionPresence.FAILED
+    if section == SnapshotSection.REFERENCE_PRICE:
+        ref: ReferencePriceReadResult = result
+        return SectionPresence.SUCCESS if ref.ok else SectionPresence.FAILED
+    return SectionPresence.FAILED
+
+
 @dataclass(frozen=True, slots=True)
 class ReadonlyExchangeSnapshot:
     """Instrument + positions bundle (subset of legacy exchange bundle)."""

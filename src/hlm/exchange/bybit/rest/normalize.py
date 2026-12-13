@@ -143,6 +143,38 @@ def normalize_open_order_info(info: dict[str, Any]) -> OpenOrderSnapshot | None:
     )
 
 
+def _open_order_row_fingerprint(info: dict[str, Any]) -> tuple[str, ...]:
+    return (
+        str(info.get("orderStatus") or ""),
+        str(info.get("updatedTime") or ""),
+        str(info.get("qty") or ""),
+        str(info.get("leavesQty") or ""),
+    )
+
+
+def count_open_order_id_conflicts(
+    order_filter_pages: list[tuple[str, list[Any]]],
+) -> int:
+    """Detect duplicate orderId rows with differing exchange facts (no resolution policy)."""
+    fingerprints: dict[str, tuple[str, ...]] = {}
+    conflicts = 0
+    for _filt, part in order_filter_pages:
+        for item in part or []:
+            info = item.get("info") if isinstance(item, dict) and item.get("info") else item
+            if not isinstance(info, dict):
+                continue
+            oid = str(info.get("orderId") or "").strip()
+            if not oid:
+                continue
+            fp = _open_order_row_fingerprint(info)
+            prev = fingerprints.get(oid)
+            if prev is not None and prev != fp:
+                conflicts += 1
+            else:
+                fingerprints[oid] = fp
+    return conflicts
+
+
 def merge_open_order_items(
     *,
     symbol: str,

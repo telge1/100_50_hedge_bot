@@ -7,10 +7,13 @@ from typing import Any
 
 from hlm.exchange.bybit.rest import (
     BybitRestSnapshotPort,
+    ExchangeSnapshotRequest,
     HistoryQueryScope,
     PrivateReadAuthProbe,
     PrivateReadAuthStatus,
     ReadonlyBybitRestTransport,
+    compose_exchange_snapshot,
+    legacy_bundle_dict_from_composed,
 )
 
 
@@ -67,6 +70,20 @@ def wallet_dict_via_v2(
     port = BybitRestSnapshotPort(transport)
     result = port.read_wallet(auth, account_type=account_type)
     return result.to_legacy_dict()
+
+
+def exchange_bundle_dict_via_v2(
+    symbol: str,
+    *,
+    transport: ReadonlyBybitRestTransport,
+    auth: PrivateReadAuthProbe,
+    request: ExchangeSnapshotRequest | None = None,
+    authoritative: bool = True,
+) -> dict[str, Any]:
+    port = BybitRestSnapshotPort(transport)
+    plan = request or ExchangeSnapshotRequest.legacy_preview_bundle(symbol)
+    composed = compose_exchange_snapshot(port, plan, auth)
+    return legacy_bundle_dict_from_composed(composed, authoritative=authoritative)
 
 
 def order_history_dict_via_v2(

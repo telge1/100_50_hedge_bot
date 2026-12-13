@@ -25,6 +25,7 @@ from .models import (
 )
 from .normalize import (
     classify_execution_rows,
+    count_open_order_id_conflicts,
     merge_open_order_items,
     normalize_execution_row,
     normalize_historical_order_row,
@@ -622,6 +623,19 @@ def _read_open_orders_paginated(
             scope=scope,
             stats=stats,
         )
+    conflicts = count_open_order_id_conflicts(filter_pages)
+    if conflicts > 0:
+        return OpenOrdersReadResult(
+            outcome=ExchangeReadOutcome.DATA_CONFLICT,
+            symbol=sym,
+            message="open_orders_order_id_conflicting_facts",
+            fetched_at_monotonic=fetched_at,
+            source="bybit_open_orders",
+            snapshot_complete=False,
+            pagination_complete=False,
+            scope=scope,
+            stats=stats,
+        )
     orders = merge_open_order_items(symbol=sym, order_filter_pages=filter_pages)
     return OpenOrdersReadResult(
         outcome=ExchangeReadOutcome.SUCCESS,
@@ -924,6 +938,22 @@ def _parse_open_orders_envelope(
                     filters_queried=requested_filters,
                     filters_complete=tuple(f for f, _ in filter_pages),
                     pagination_complete=False,
+                    request_started_monotonic=fetched_at,
+                    request_completed_monotonic=completed_at,
+                ),
+            )
+        conflicts = count_open_order_id_conflicts(filter_pages)
+        if conflicts > 0:
+            return OpenOrdersReadResult(
+                outcome=ExchangeReadOutcome.DATA_CONFLICT,
+                symbol=sym,
+                message="open_orders_order_id_conflicting_facts",
+                fetched_at_monotonic=fetched_at,
+                source=env.source or "bybit_open_orders",
+                snapshot_complete=False,
+                pagination_complete=False,
+                stats=PaginatedReadStats(
+                    filters_queried=requested_filters,
                     request_started_monotonic=fetched_at,
                     request_completed_monotonic=completed_at,
                 ),

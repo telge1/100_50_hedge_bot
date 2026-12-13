@@ -24,7 +24,12 @@ from .models import (
     OrderHistoryReadResult,
     PrivateAuthOutcome,
     PrivateReadAuthStatus,
+    ComposedExchangeSnapshot,
+    ExchangeSnapshotRequest,
+    ReferencePriceReadResult,
     ReadonlyExchangeSnapshot,
+    SectionPresence,
+    SnapshotSection,
 )
 from .pagination import (
     DEFAULT_MAX_PAGES,
@@ -34,6 +39,7 @@ from .pagination import (
 )
 from .normalize import (
     classify_execution_rows,
+    count_open_order_id_conflicts,
     dedupe_execution_rows,
     merge_open_order_items,
     normalize_execution_row,
@@ -45,6 +51,8 @@ from .normalize import (
     wallet_available_usdt_from_legacy_wallet,
 )
 from .port import BybitRestSnapshotPort, history_scope_key
+from .snapshot_compose import compose_exchange_snapshot, legacy_bundle_dict_from_composed
+from .snapshot_legacy import composed_snapshot_to_legacy_bundle_dict
 from .transport import FakeBybitRestTransport, ReadonlyBybitRestTransport, TransportEnvelope
 
 __all__ = [
@@ -61,6 +69,7 @@ __all__ = [
     "DEFAULT_MAX_PAGES",
     "CursorPaginationResult",
     "classify_execution_rows",
+    "count_open_order_id_conflicts",
     "open_orders_page_key",
     "paginate_cursor_pages",
     "AccountWalletSnapshot",
@@ -81,7 +90,15 @@ __all__ = [
     "PrivateReadAuthProbe",
     "PrivateReadAuthStatus",
     "ReadonlyBybitRestTransport",
+    "ComposedExchangeSnapshot",
+    "ExchangeSnapshotRequest",
+    "ReferencePriceReadResult",
     "ReadonlyExchangeSnapshot",
+    "SectionPresence",
+    "SnapshotSection",
+    "compose_exchange_snapshot",
+    "composed_snapshot_to_legacy_bundle_dict",
+    "legacy_bundle_dict_from_composed",
     "TransportEnvelope",
     "auth_status_from_legacy_dict",
     "merge_open_order_items",

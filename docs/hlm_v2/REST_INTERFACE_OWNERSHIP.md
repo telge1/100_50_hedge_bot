@@ -27,7 +27,9 @@
 | Wallet normalize + legacy oracle copies | `normalize.py` (`normalize_wallet_api_result`, `wallet_available_usdt_from_legacy_wallet`) |
 | Order / execution history | `normalize.py` + `port.read_order_history` / `read_execution_history` |
 | Cursor pagination + integrity | `pagination.py`; `classify_execution_rows`; `PaginatedReadStats` on read results |
-| Dev bridge (opt-in) | `hlm_v2_bybit_rest_bridge_v1.py` |
+| Central snapshot composition | `snapshot_compose.py`, `ComposedExchangeSnapshot` |
+| Legacy bundle mapping | `snapshot_legacy.py` |
+| Dev bridge (opt-in) | `hlm_v2_bybit_rest_bridge_v1.py` (`exchange_bundle_dict_via_v2`) |
 
 ## Dependency direction
 
