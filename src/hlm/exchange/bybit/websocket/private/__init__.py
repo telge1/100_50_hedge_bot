@@ -1,0 +1,57 @@
+"""Read-only Bybit private WebSocket transport and lifecycle (Phase 2b.1)."""
+
+from .lifecycle import PrivateWebSocketLifecycle
+from .models import (
+    DEFAULT_CORE_TOPICS,
+    EXEC_FAST_TOPIC,
+    EXEC_FULL_TOPIC,
+    ConnectionIdentity,
+    ConnectionState,
+    HandshakeResult,
+    InboundEvent,
+    LifecycleErrorCategory,
+    PrivateWsLifecycleSnapshot,
+    PrivateWsTimingConfig,
+    REQUIRED_ORDER_TOPIC,
+    REQUIRED_POSITION_TOPIC,
+)
+from .transport import (
+    FakePrivateWebSocketConnection,
+    FakePrivateWebSocketTransport,
+    PrivateWsAuthSigner,
+    PrivateWebSocketConnection,
+    PrivateWebSocketTransport,
+    extract_ack_topics,
+    is_auth_success,
+    is_pong_message,
+    is_subscribe_success,
+    ping_message,
+    subscribe_message,
+)
+
+__all__ = [
+    "ConnectionIdentity",
+    "ConnectionState",
+    "DEFAULT_CORE_TOPICS",
+    "EXEC_FAST_TOPIC",
+    "EXEC_FULL_TOPIC",
+    "FakePrivateWebSocketConnection",
+    "FakePrivateWebSocketTransport",
+    "HandshakeResult",
+    "InboundEvent",
+    "LifecycleErrorCategory",
+    "PrivateWebSocketConnection",
+    "PrivateWebSocketLifecycle",
+    "PrivateWebSocketTransport",
+    "PrivateWsAuthSigner",
+    "PrivateWsLifecycleSnapshot",
+    "PrivateWsTimingConfig",
+    "REQUIRED_ORDER_TOPIC",
+    "REQUIRED_POSITION_TOPIC",
+    "extract_ack_topics",
+    "is_auth_success",
+    "is_pong_message",
+    "is_subscribe_success",
+    "ping_message",
+    "subscribe_message",
+]

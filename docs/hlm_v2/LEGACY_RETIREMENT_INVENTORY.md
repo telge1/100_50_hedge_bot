@@ -37,6 +37,7 @@ Living register of legacy modules, bridges, and duplicate candidates. Update in 
 | LEG-018 | `hlm_live_conditional_prepare_v1` entry limit/qty format | `_validate_trigger` + `_format_entry_qty` | REAL-TEST-03, limit prepare | `src/hlm/strategy/entry/` | `extracted_bridge` | Order-link assembly stays legacy | `test_hlm_real_test_03_v1.py` | — |
 | LEG-010 | `dashboard/research_charts/hlm_hedge_targets_v1.py` | Legacy import path; snapshot/ratio/lock helpers; re-exports F1/F2/F4/G1 + `round_qty` | `hlm_hedge_lifecycle_v1`, `hlm_emergency_v1`, coordinator, many live modules | `src/hlm/strategy/hedge/` + `partial_tp/` + `rehedge/` | `extracted_bridge` | Callers use `hlm.strategy.*`; only snapshot helpers remain local | Phase 1b.2–1b.7 checkpoints | — |
 | LEG-019 | `hlm_live_exchange_bundle_v1` + readonly/OM + parsers | Preview bundle; history OM | bundle, readiness, recovery | V2 REST + cutover/transport bridges | `callers_migrating` | 2a.8: consumer-safe V2 `read_error`; REST **dev accepted** for WS; production blocked | `PHASE_2A1`–`2A8` | shared `build_readiness`; transport pagination |
+| LEG-020 | `hlm_worker_ws_v1` + `hlm_private_ws_service_v1` + readiness | Private WS owner, ensure, heartbeat | autonomous worker, REAL chain | `exchange/bybit/websocket/private` | `callers_migrating` | 2b.1: V2 lifecycle + fake transport only; **no production cutover** | `PHASE_2B1` | worker reconnect bridge; event normalization |
 
 ## Duplicate implementation candidates
 
