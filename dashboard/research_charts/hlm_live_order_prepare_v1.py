@@ -85,8 +85,18 @@ def rebuild_order_preparation(
         session_doc = None
     prepared: list[dict[str, Any]] = []
     matrix: list[dict[str, Any]] = []
+    from .hlm_prepared_local_drawing_mutation_v1 import assess_exchange_trigger_placeability_for_line
+
     for line in preview.get("action_lines") or []:
         prep = prepare_line_order(line=line, preview=preview, snap=snap, session_doc=session_doc)
+        place = assess_exchange_trigger_placeability_for_line(
+            line=line,
+            preview=preview,
+            snap=snap,
+            body=body,
+        )
+        prep["exchange_placeable"] = bool(place.get("exchange_placeable"))
+        prep["placeability_error"] = place.get("placeability_error")
         prep["live_line_ref"] = line.get("live_line_ref")
         prep["sim_drawing_id"] = line.get("sim_drawing_id")
         prepared.append(prep)

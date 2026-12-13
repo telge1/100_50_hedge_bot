@@ -86,12 +86,54 @@ def preview_drag_update_price(
                 preview_root=preview_root,
                 presubmit_serialized=True,
             )
+    from .hlm_prepared_local_drawing_mutation_v1 import (
+        prepared_local_price_persistence_eligible,
+    )
+
+    expected_rev = body.get("revision")
+    if expected_rev is not None and int(expected_rev) != int(preview.get("revision") or 0):
+        raise HlmHedgeValidationError("stale preview revision")
+    drag_target = resolve_preview_drag_target(session, preview, body)
+    kind = str(drag_target.get("kind") or "action_line")
+    hedge_action = str(drag_target.get("hedge_action") or "")
+    line_obj = drag_target.get("line") if kind != "initial_long_tp" else None
+    from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
+
+    sess_doc = load_real_session(sym, sid, root=resolve_real_exec_dir()) or {}
+    prepared_local, _pl_blockers = prepared_local_price_persistence_eligible(
+        symbol=sym,
+        live_setup_id=sid,
+        preview=preview,
+        line=line_obj if isinstance(line_obj, dict) else None,
+        kind=kind,
+        hedge_action=hedge_action,
+        session_doc=sess_doc,
+        workspace=session,
+    )
+    if prepared_local:
+        from .hlm_live_worker_queue_v1 import serialized_setup
+
+        with serialized_setup(sym, sid, blocking=True) as lock_acquired:
+            if not lock_acquired:
+                raise HlmHedgeValidationError("preview drag blocked: setup:serialization_busy")
+            preview_locked = load_preview(sym, sid, root=preview_root)
+            if not preview_locked:
+                raise HlmHedgeValidationError("no live preview")
+            return _preview_drag_update_price_unlocked(
+                session,
+                preview_locked,
+                body,
+                preview_root=preview_root,
+                presubmit_serialized=False,
+                prepared_local_persistence=True,
+            )
     return _preview_drag_update_price_unlocked(
         session,
         preview,
         body,
         preview_root=preview_root,
         presubmit_serialized=False,
+        prepared_local_persistence=False,
     )
 
 
@@ -102,6 +144,7 @@ def _preview_drag_update_price_unlocked(
     *,
     preview_root,
     presubmit_serialized: bool,
+    prepared_local_persistence: bool = False,
 ) -> dict[str, Any]:
     sym = str(preview.get("symbol") or "").upper()
     req_sym = str(body.get("symbol") or sym).upper()
@@ -150,15 +193,37 @@ def _preview_drag_update_price_unlocked(
         old_px = line.get("trigger_price_exchange") or line.get("trigger_price_raw")
 
     snap = exchange_snapshot_for_preview(preview, body)
-    prices = fetch_live_price_snapshot(sym)
-    if snap.last_price is not None:
-        prices.last_price = snap.last_price
-    block = trigger_block_for_last_price(
-        trigger_price=px_ex,
-        trigger_direction=direction,
-        trigger_by="LastPrice",
-        prices=prices,
+    placeability: dict[str, Any] | None = None
+    from .hlm_prepared_local_drawing_mutation_v1 import (
+        assess_exchange_trigger_placeability,
+        preview_drag_requires_exchange_trigger_guard,
     )
+
+    requires_trigger_guard = preview_drag_requires_exchange_trigger_guard(
+        workspace=session,
+        preview=preview,
+        body=body,
+        target=target,
+    )
+    if not requires_trigger_guard and prepared_local_persistence:
+        placeability = assess_exchange_trigger_placeability(
+            trigger_price=px_ex,
+            trigger_direction=direction,
+            symbol=sym,
+            preview=preview,
+            body=body,
+        )
+        block = None
+    else:
+        prices = fetch_live_price_snapshot(sym)
+        if snap.last_price is not None:
+            prices.last_price = snap.last_price
+        block = trigger_block_for_last_price(
+            trigger_price=px_ex,
+            trigger_direction=direction,
+            trigger_by="LastPrice",
+            prices=prices,
+        )
     if block:
         return {
             "ok": False,
@@ -310,6 +375,10 @@ def _preview_drag_update_price_unlocked(
         "close_rest_offset": close_rest_offset_status_for_preview(preview, session=session),
         "sim_drawing_id": sim_id,
     }
+    if prepared_local_persistence:
+        out["prepared_local_price_persistence"] = True
+        if placeability is not None:
+            out["exchange_trigger_placeability"] = placeability
     if presubmit_serialized:
         out["authoritative_presubmit_preview_only"] = True
     try:

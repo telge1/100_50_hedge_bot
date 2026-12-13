@@ -59,6 +59,8 @@ def should_auto_submit_line(
         return False
     if not prep or not prep.get("ok"):
         return False
+    if matrix_row.get("exchange_placeable") is False or prep.get("exchange_placeable") is False:
+        return False
     state = str(matrix_row.get("state") or "")
     if state == BLOCKED:
         return False

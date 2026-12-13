@@ -68,11 +68,27 @@ def classify_line_state(
     if not qty.ok and qty.error:
         reasons.append(qty.error)
 
+    exchange_placeable = prepare_result.get("exchange_placeable")
+    placeability_error = prepare_result.get("placeability_error")
+    if exchange_placeable is None:
+        from .hlm_prepared_local_drawing_mutation_v1 import assess_exchange_trigger_placeability_for_line
+
+        place = assess_exchange_trigger_placeability_for_line(line=line, preview=preview, snap=snap)
+        exchange_placeable = bool(place.get("exchange_placeable"))
+        placeability_error = place.get("placeability_error")
+    if exchange_placeable is False and placeability_error:
+        if placeability_error not in reasons:
+            reasons.append(str(placeability_error))
+
+    placeable_at_start = (state == PREPARED or state == ELIGIBLE) and bool(exchange_placeable)
+
     return {
         "state": state,
         "action": action,
         "live_line_ref": line.get("live_line_ref"),
-        "placeable_at_start": state == PREPARED or state == ELIGIBLE,
+        "placeable_at_start": placeable_at_start,
+        "exchange_placeable": bool(exchange_placeable),
+        "placeability_error": placeability_error,
         "reasons": reasons,
         "safety_blockers": action_blockers,
         "qty_resolution": qty.to_dict(),
