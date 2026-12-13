@@ -478,7 +478,7 @@
   const SYNC_CHART_KEY = "research.sync_chart_after_bt";
   const HISTORY_SPAN_DAYS = { rolling: 17, "7d": 7, "30d": 30, "90d": 90 };
   /* prepared-drawing-overlay-authority-20261212 safe-reset flat-gate purge */
-  const ASSET_V = "hlm-prepared-local-preview-mutation-authority-20261213";
+  const ASSET_V = "hlm-close-rest-drag-epoch-fix-20261213";
   const BT_D26_DISPLAY_MODE_KEY = "researchBtD26DisplayMode";
   const PANE_LOAD_RECOVERY_MAX = 2;
   try { console.info("[research] asset lld-cull-25"); } catch (e) { /* ignore */ }
@@ -4477,6 +4477,39 @@
     return null;
   }
 
+  function hlmLivePreviewDragResolveSetupResetEpoch(payload, ctx) {
+    if (payload && payload._hlm_drag_reset_epoch_unset) {
+      return null;
+    }
+    const rawPayload = payload && payload.setup_reset_epoch;
+    if (rawPayload != null && String(rawPayload).trim() !== "") {
+      return String(rawPayload).trim();
+    }
+    const rawCtx = ctx && ctx.setupResetEpochAtStart;
+    if (rawCtx != null && String(rawCtx).trim() !== "") {
+      return String(rawCtx).trim();
+    }
+    const cur = window.__HLM_SETUP_RESET_EPOCH;
+    if (cur != null && String(cur).trim() !== "") {
+      return String(cur).trim();
+    }
+    return null;
+  }
+
+  /** Freeze authoritative RESET epoch at drag dispatch (same timing as live chart assign). */
+  function hlmLivePreviewDragFreezeSetupResetEpoch(payload) {
+    const out = Object.assign({}, payload || {});
+    if (out.setup_reset_epoch != null && String(out.setup_reset_epoch).trim() !== "") {
+      return out;
+    }
+    if (window.__HLM_SETUP_RESET_EPOCH) {
+      out.setup_reset_epoch = window.__HLM_SETUP_RESET_EPOCH;
+      return out;
+    }
+    out._hlm_drag_reset_epoch_unset = true;
+    return out;
+  }
+
   async function hlmLivePreviewDragPostWithRecovery(sym, payload, dragMeta, ctx) {
     const symU = String(sym || "").toUpperCase();
     const hm = window.HlmHedgeManager;
@@ -4487,6 +4520,11 @@
           ? hm.getAcceptedPreviewRevision(symU)
           : window.__HLM_LIVE_PREVIEW_REVISION;
     const body = Object.assign({}, payload, { revision: revision });
+    delete body._hlm_drag_reset_epoch_unset;
+    const dragEpoch = hlmLivePreviewDragResolveSetupResetEpoch(payload, ctx);
+    if (dragEpoch) {
+      body.setup_reset_epoch = dragEpoch;
+    }
     try {
       const dragBody = await sendJson("/api/research/hlm/live/preview/drag", "POST", body);
       if (ctx && typeof ctx.noteServerRevision === "function") {
@@ -4530,11 +4568,12 @@
   function dispatchHlmLivePreviewDrag(sym, payload, opts) {
     opts = opts || {};
     const symU = String(sym || "").toUpperCase();
+    const frozenPayload = hlmLivePreviewDragFreezeSetupResetEpoch(payload);
     const dragMeta = opts.drag_meta || {
-      drawing_id: payload.sim_drawing_id,
-      sim_drawing_id: payload.sim_drawing_id,
-      live_line_ref: payload.live_line_ref,
-      hedge_action: payload.hedge_action,
+      drawing_id: frozenPayload.sim_drawing_id,
+      sim_drawing_id: frozenPayload.sim_drawing_id,
+      live_line_ref: frozenPayload.live_line_ref,
+      hedge_action: frozenPayload.hedge_action,
     };
     const liveSetupId =
       opts.live_setup_id ||
@@ -4545,18 +4584,22 @@
       (window.__HLM_PREVIEW_CLIENT_LIFECYCLE &&
         window.__HLM_PREVIEW_CLIENT_LIFECYCLE.runPreparedLocalPreviewMutation);
     if (!plma) {
-      return hlmLivePreviewDragPostWithRecovery(symU, payload, dragMeta, null);
+      return hlmLivePreviewDragPostWithRecovery(symU, frozenPayload, dragMeta, null);
     }
     return plma(
       symU,
       {
         type: "preview_drag",
-        drawing_id: payload.sim_drawing_id || payload.live_line_ref || payload.overlay_id || null,
+        drawing_id:
+          frozenPayload.sim_drawing_id ||
+          frozenPayload.live_line_ref ||
+          frozenPayload.overlay_id ||
+          null,
         live_setup_id: liveSetupId,
         correlationId: opts.correlation_id || null,
       },
       function (ctx) {
-        return hlmLivePreviewDragPostWithRecovery(symU, payload, dragMeta, ctx);
+        return hlmLivePreviewDragPostWithRecovery(symU, frozenPayload, dragMeta, ctx);
       }
     );
   }

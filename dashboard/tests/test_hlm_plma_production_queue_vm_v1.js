@@ -277,6 +277,129 @@ async function test2_sync_queued_no_bypass_fixed() {
   return { events };
 }
 
+async function test4_drag_posts_frozen_setup_reset_epoch() {
+  const posts = [];
+  const fetchImpl = async (url, init) => {
+    if (String(url).indexOf("/preview/drag") >= 0) {
+      const body = JSON.parse(init.body || "{}");
+      posts.push(body);
+      return jsonResponse({
+        ok: true,
+        preview: {
+          symbol: "DOGEUSDT",
+          revision: 8,
+          preview_id: "hlm-prev-test-vm",
+          live_setup_id: "setup-live",
+        },
+      });
+    }
+    return jsonResponse({ ok: true });
+  };
+
+  const { sandbox, hm, dispatch } = loadProductionStack(fetchImpl);
+  seedRevision7(hm);
+  sandbox.window.__HLM_SETUP_RESET_EPOCH = "epoch-vm-hydrated-20261213";
+  await withTimeout(
+    dispatch(
+      "DOGEUSDT",
+      { symbol: "DOGEUSDT", sim_drawing_id: "d-epoch", trigger_price: 1, hedge_action: "hedge_open_50" },
+      { live_setup_id: "setup-live" }
+    ),
+    "drag_epoch"
+  );
+  assert.strictEqual(posts.length, 1);
+  assert.strictEqual(posts[0].setup_reset_epoch, "epoch-vm-hydrated-20261213");
+  return { setup_reset_epoch: posts[0].setup_reset_epoch };
+}
+
+async function test5_queued_drag_keeps_dispatch_epoch_after_reset() {
+  const posts = [];
+  let releaseA = null;
+  const gateA = new Promise((r) => {
+    releaseA = r;
+  });
+  const fetchImpl = async (url, init) => {
+    if (String(url).indexOf("/preview/drag") >= 0) {
+      const body = JSON.parse(init.body || "{}");
+      posts.push(body);
+      if (posts.length === 1) {
+        await gateA;
+      }
+      return jsonResponse({
+        ok: true,
+        preview: {
+          symbol: "DOGEUSDT",
+          revision: 8,
+          preview_id: "hlm-prev-test-vm",
+          live_setup_id: "setup-live",
+        },
+      });
+    }
+    return jsonResponse({ ok: true });
+  };
+
+  const { sandbox, hm, dispatch } = loadProductionStack(fetchImpl);
+  seedRevision7(hm);
+  sandbox.window.__HLM_SETUP_RESET_EPOCH = "epoch-before-reset";
+  const pA = dispatch(
+    "DOGEUSDT",
+    { symbol: "DOGEUSDT", sim_drawing_id: "d-queued", trigger_price: 1 },
+    { live_setup_id: "setup-live" }
+  );
+  await tick();
+  await tick();
+  assert.strictEqual(posts.length, 1);
+  sandbox.window.__HLM_SETUP_RESET_EPOCH = "epoch-after-reset";
+  releaseA();
+  await withTimeout(pA, "queued_drag");
+  assert.strictEqual(posts[0].setup_reset_epoch, "epoch-before-reset");
+  return { frozen_epoch: posts[0].setup_reset_epoch };
+}
+
+async function test6_queued_drag_without_dispatch_epoch_never_inherits_later() {
+  const posts = [];
+  let releaseA = null;
+  const gateA = new Promise((r) => {
+    releaseA = r;
+  });
+  const fetchImpl = async (url, init) => {
+    if (String(url).indexOf("/preview/drag") >= 0) {
+      const body = JSON.parse(init.body || "{}");
+      posts.push(body);
+      if (posts.length === 1) {
+        await gateA;
+      }
+      return jsonResponse({
+        ok: true,
+        preview: {
+          symbol: "DOGEUSDT",
+          revision: 8,
+          preview_id: "hlm-prev-test-vm",
+          live_setup_id: "setup-live",
+        },
+      });
+    }
+    return jsonResponse({ ok: true });
+  };
+
+  const { sandbox, hm, dispatch } = loadProductionStack(fetchImpl);
+  seedRevision7(hm);
+  sandbox.window.__HLM_SETUP_RESET_EPOCH = null;
+  const pA = dispatch(
+    "DOGEUSDT",
+    { symbol: "DOGEUSDT", sim_drawing_id: "d-no-epoch", trigger_price: 1 },
+    { live_setup_id: "setup-live" }
+  );
+  await tick();
+  await tick();
+  assert.strictEqual(posts.length, 1);
+  sandbox.window.__HLM_SETUP_RESET_EPOCH = "epoch-hydrated-after-queue";
+  releaseA();
+  await withTimeout(pA, "no_epoch_queued");
+  assert.strictEqual(posts[0].setup_reset_epoch, undefined);
+  return { inherited: posts[0].setup_reset_epoch };
+}
+
 async function test3_rejected_releases_lane() {
   const posts = [];
   const fetchImpl = async (url, init) => {
@@ -325,6 +448,9 @@ async function main() {
   results.test1 = await test1_cross_line_serialization();
   results.test2 = await test2_sync_queued_no_bypass_fixed();
   results.test3 = await test3_rejected_releases_lane();
+  results.test4 = await test4_drag_posts_frozen_setup_reset_epoch();
+  results.test5 = await test5_queued_drag_keeps_dispatch_epoch_after_reset();
+  results.test6 = await test6_queued_drag_without_dispatch_epoch_never_inherits_later();
   console.log(JSON.stringify({ ok: true, results }, null, 2));
 }
 

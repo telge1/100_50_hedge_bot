@@ -30,6 +30,8 @@ function readProductionSymbols() {
   }
   assert(rc.includes("runPreparedLocalPreviewMutation"), "research_charts must route drags through PLMA");
   assert(!rc.includes("_hlmLivePreviewDragChainByKey"), "per-drawing drag chain must be removed");
+  assert(rc.includes("hlmLivePreviewDragFreezeSetupResetEpoch"), "drag must freeze authoritative RESET epoch at dispatch");
+  assert(rc.includes("setup_reset_epoch"), "drag POST must include setup_reset_epoch when guard active");
 }
 
 function previewRevisionFromResponse(body) {

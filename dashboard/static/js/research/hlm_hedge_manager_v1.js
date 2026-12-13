@@ -247,6 +247,7 @@
           symU: symU,
           liveSetupId: meta.live_setup_id || null,
           submittedRevision: getAcceptedPreviewRevision(symU),
+          setupResetEpochAtStart: window.__HLM_SETUP_RESET_EPOCH || null,
           readRevision: function () {
             return getAcceptedPreviewRevision(symU);
           },
@@ -331,6 +332,7 @@
           liveSetupId: liveSetupId,
           correlationId: correlationId,
           submittedRevision: submittedRevision,
+          setupResetEpochAtStart: epochAtStart,
           meta: meta,
           readRevision: function () {
             return getAcceptedPreviewRevision(symU);
