@@ -1,0 +1,275 @@
+# HLM Modular V2 — legacy regression readiness analysis (Phase 1f)
+
+**Worktree:** `/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev`  
+**Branch:** `feature/hlm-modular-v2-v1`  
+**Analysis HEAD:** `db84fba52c1a068750592159749545843bfae01d`  
+**Foundation:** `HLM_MODULAR_V2_PHASE1_FOUNDATION_CONDITIONALLY_ACCEPTED` (`936138ca`, tag typo documented in `PHASE_1_FINAL_ACCEPTANCE.md`)  
+**Functional reference:** `599d08ef8f1f3ced73caf3e1bbf532481d50c840`  
+**Mode:** Diagnostic only — no fixes applied in this phase.
+
+---
+
+## 1. Executive verdict
+
+The **eleven documented legacy failures** are **reproduced on current HEAD** with **no new failures** beyond the existing inventory. They **do not invalidate** Phase 1 modular calculator equivalence or the **62-test mandatory bundle** (all pass).
+
+| Bucket | Failures | Dominant classification |
+|--------|----------|-------------------------|
+| P1HC entry-only | 2 | **Test / environment mismatch** on readiness preflight (fail-closed blocks START) |
+| P5 full module | 1 | **Test isolation defect** (same test passes isolated) |
+| P3 LIVE-P3 | 4 | **Test fixture / obsolete expectations** + empty preview prepare path |
+| Partial TP reuse | 4 | **Obsolete test expectations** (3) + **fixture vs tightened gate** (1) |
+
+**None** of the eleven are proven **new V2 calculator regressions**. **P1HC** is the highest **production-integration readiness** concern for entry-only REAL START. **P5-01** is a **CI hygiene** concern, not a proven coordinator logic defect on the binding isolated gate.
+
+Foundation verdict remains **`HLM_MODULAR_V2_PHASE1_FOUNDATION_CONDITIONALLY_ACCEPTED`**. This analysis does **not** promote it to unconditional acceptance.
+
+---
+
+## 2. Preflight and regression gates (this run)
+
+| Gate | Result |
+|------|--------|
+| Canonical V2 preflight | **PASS** |
+| `tests/hlm_v2/` | **155 passed** |
+| Mandatory legacy bundle (6 modules) | **62 passed** |
+| New regressions vs Phase 1 foundation | **None** |
+
+---
+
+## 3. Per-failure evidence
+
+### LEG-REG-P1HC-01 / P1HC-02 — entry-only `ready_for_start`
+
+| Field | Value |
+|-------|--------|
+| **Tests** | `test_hlm_p1hc_entry_only_preparation_v1.py::test_entry_only_without_hedge_lines_ready[200|400]` |
+| **Expected** | After `live_validate`, `validate_preview_doc(...)["ready_for_start"] is True` |
+| **Actual** | `ready_for_start` is **False** |
+| **Assertion** | `assert v["ready_for_start"] is True` → `assert False is True` |
+| **Prior assertions** | Pass: `entry_valid`, `entry_only`, `preparation_mode == entry_only`, `action_lines == []`, sync **SYNCED** on prepare preview |
+| **Isolation** | Fails **in isolation** (not collection-order flake) |
+| **Reference @ `599d08ef`** | Test file exists; same structural flow documented as pre–1b.6 |
+
+**Code path**
+
+1. `sim_prepare_entry` → `live_prepare` (entry-only preview).
+2. `live_validate` → `_finalize_preview_from_session` → readiness / preflight attachment.
+3. `validate_preview_doc` computes `entry_ready` and `ready_for_start` (`hlm_live_service_v1.py`).
+
+**Observed blocker (repro script @ HEAD)**
+
+```json
+{
+  "ready_for_start": false,
+  "entry_ready": false,
+  "entry_valid": true,
+  "hedge_valid": false,
+  "entry_only": true,
+  "exchange_blockers": ["PRIVATE_READ_BLOCKED"],
+  "sync_after_validate": "SYNCED",
+  "real_execution_armed": true
+}
+```
+
+**Root cause (proven):** `live_validate` finalization sets `preview["exchange_preflight"]["private_authenticated"]` via `build_real_preflight` (`attach_preflight_summary` / `hlm_live_readiness_v1.py`). That flag is **false** when private read is not enabled, which adds **`PRIVATE_READ_BLOCKED`** to exchange blockers. `entry_ready` requires **empty** `exchange_blockers`, so **`ready_for_start` stays false** even with `HLM_LIVE_READINESS_MOCK=1` (mock applies to `build_readiness` snapshot path, not necessarily to preflight private-auth fields used at validate time).
+
+**Runtime relevance:** Entry-only START path (P1HC). **Personally verified LONG-primary full-hedge** REAL baseline (`0bc51292`) is a **different preparation mode**; this failure does **not** directly assert a regression on that verified chain.
+
+**Safety:** **Fail-closed** — START correctly withheld when preflight reports private read blocked. This is a **readiness contract gap** between test env and implementation, not evidence of unauthorized writes.
+
+**Classification:** **Environment-dependent failure** / **test fixture defect** (mock does not stub private preflight for validate). Possible **actual runtime functional defect** if product intent is “entry-only + readiness mock ⇒ ready_for_start” without private read.
+
+---
+
+### LEG-REG-P5-01 — P5 same-tick full module
+
+| Field | Value |
+|-------|--------|
+| **Test** | `test_hlm_trade_coordinator_p5_enforcement_v1.py::test_isolated_tick_partial_tp_then_rehedge_same_tick` |
+| **Expected** | `tp_submit.called` is **True** after `process_p1hfg_tick` |
+| **Actual** | `tp_submit.called` is **False** when collected with full file |
+| **Isolated run** | **PASS** |
+| **Smallest failing sequence** | `test_enforcement_blocks_hedge_submit_without_authorization` **then** isolated test (also fails if only those two run) |
+| **Without enforcement** | `test_s2` + `test_s4` + isolated → **PASS** |
+
+**Code path:** `process_p1hfg_tick` → partial TP branch → `_coordinator_exchange_gate` / `submit_tp_fn` (`hlm_hedge_execution_v1.py` ~828–902).
+
+**Enforcement test interaction:** `test_enforcement_blocks_hedge_submit_without_authorization` monkeypatches `exchange_snapshot_for_preview` (returns a minimal object **without** `.symbol`) and exercises coordinator **pending_intent** blocking on hedge open. Teardown restores patches, but a **subsequent test in the same pytest process** still sees **`tp_submit` not called**.
+
+**Hypothesis (strong):** **Test isolation defect** — process-scoped coordinator / enforcement / import binding state, or incomplete restoration of patched dependencies used by lazy imports in `process_p1hfg_tick`, causes the partial-TP submit path to be skipped or coordinator-denied after the enforcement test runs. **Not reproduced** when enforcement test is run alone in a subprocess followed by manual tick (shell script passed).
+
+**Runtime relevance:** Full hedge cycle after initial fill (TP + re-hedge). Relevant to coordinator enforcement but **binding gate** is isolated same-tick test (**PASS**).
+
+**Safety:** Isolated gate passing argues against a **latent same-tick safety violation** in production; full-file failure is **test harness reliability**.
+
+**Classification:** **Test isolation defect**.
+
+---
+
+### LEG-REG-P3-01 — `test_conditional_prepare_parameters`
+
+| Field | Value |
+|-------|--------|
+| **Expected** | `"hlm-setup:" in out["order_link_id"]` |
+| **Actual** | Order link id format `h:e73941cf:929d07d9` (logical link id) |
+| **Path** | `prepare_sell_stop_market_conditional` → `hedge_line_order_link_id` / `build_hedge_action_order_link_id` |
+| **@ `599d08ef`** | Test still expects `hlm-setup:` prefix |
+
+**Classification:** **Obsolete test expectation** (order-link identity migration).
+
+**Runtime relevance:** Order identity / REST payloads — important for production but **not** a numeric calculator defect.
+
+---
+
+### LEG-REG-P3-02 — `test_full_preview_preparation_locked_start`
+
+| Field | Value |
+|-------|--------|
+| **Expected** | `prev.get("prepared_orders")` non-empty |
+| **Actual** | `prepared_orders` is **[]**; `action_lines` **[]** in diagnostic prepare |
+| **Path** | `live_prepare` → preview assembly (workspace drawings → action lines → `rebuild_order_preparation`) |
+| **Fixture note** | `p3_env` assigns hedge actions on drawings but diagnostic run shows **zero action_lines** in preview |
+
+**Classification:** **Test fixture defect** and/or **runtime functional defect** in preview/drawing sync for P3 mock env (unresolved which dominates without `599d08ef` bisect). **Not** attributed to V2 `src/hlm` calculators.
+
+---
+
+### LEG-REG-P3-03 — `test_cr_prepare_not_amend`
+
+| Field | Value |
+|-------|--------|
+| **Expected** | `prev["action_lines"][0]` |
+| **Actual** | `IndexError` — empty `action_lines` (same root as P3-02) |
+
+**Classification:** **Test fixture / prepare pipeline** (dependent on P3-02).
+
+---
+
+### LEG-REG-P3-04 — `test_close_rest_ki003_blocked`
+
+| Field | Value |
+|-------|--------|
+| **Expected** | Row in `prepared_orders` for `hedge_close_rest` with KI-003 error |
+| **Actual** | `StopIteration` on empty `prepared_orders` |
+
+**Classification:** Same as P3-02/03 — **prepare path / fixture**.
+
+---
+
+### LEG-REG-PTP-01 — `test_reuse_caps_remaining_short_after_fill`
+
+| Field | Value |
+|-------|--------|
+| **Expected** | `out.rule == "min(0.25*q0,remaining_short)"` |
+| **Actual** | `min(0.25*q0,remaining_hedge)` |
+| **@ `599d08ef` code** | Already uses `remaining_hedge` / `no_remaining_hedge_leg` naming |
+
+**Classification:** **Obsolete test expectation** (direction-neutral hedge-leg naming).
+
+---
+
+### LEG-REG-PTP-02 — `test_reuse_requires_down_trigger`
+
+| Field | Value |
+|-------|--------|
+| **Expected** | `partial_tp_reuse_requires_down_trigger` |
+| **Actual** | `partial_tp_reuse_requires_mirrored_trigger` |
+| **@ `599d08ef` code** | `mirrored_trigger` string |
+
+**Classification:** **Obsolete test expectation**.
+
+---
+
+### LEG-REG-PTP-03 — `test_reuse_rejects_no_short`
+
+| Field | Value |
+|-------|--------|
+| **Expected** | `no_remaining_short` |
+| **Actual** | `no_remaining_hedge_leg` |
+
+**Classification:** **Obsolete test expectation**.
+
+---
+
+### LEG-REG-PTP-04 — `test_manual_reuse_eligible_helper`
+
+| Field | Value |
+|-------|--------|
+| **Expected** | `partial_tp_manual_reuse_eligible(...)` → **True** |
+| **Actual** | **False** |
+| **Path** | `partial_tp_fill_confirmed` → `partial_tp_accounting_complete` / `_hedge_cycle_established` (`hlm_central_state_snapshot_v1.py`) |
+| **Fixture** | Minimal `session` + `lifecycle` with `first_tp_done` / `TP_FILLED` may not satisfy `_hedge_cycle_established` |
+
+**Classification:** **Test fixture defect** vs **tightened runtime gate** (needs hedge-cycle establishment fields). **Unresolved** which side is “correct” without product sign-off.
+
+---
+
+## 4. Test isolation findings (P5)
+
+| Finding | Detail |
+|---------|--------|
+| Binding gate | Isolated node id **PASS** — use for coordinator same-tick regression |
+| Full file | **FAIL** on isolated test when run after `test_enforcement_blocks_hedge_submit_without_authorization` |
+| Minimal repro | 2-test sequence: enforcement → isolated (**FAIL** in ~0.12s) |
+| `apply_hlm_test_isolation` | Sets `HLM_TRADE_COORDINATOR_ENFORCEMENT=0` then P5 `env` fixture sets it back to **1** per test |
+| Shared mutable state | Suspected: coordinator enforcement / pending-intent / monkeypatch targets on `hlm_live_order_prepare_v1` and `hlm_hedge_cancel_position_confirm_v1` |
+
+**Recommended next isolated task:** Reproduce with logging of `out["reason"]`, `lifecycle["blockers"]`, and `_coordinator_exchange_gate` denial in isolated test **after** enforcement (no production code change until operator approves).
+
+---
+
+## 5. Phase 2 readiness matrix
+
+| Failure | REST read-only adapter | Private WS | Position authority | State machine | Order execution | Production integration |
+|---------|------------------------|------------|--------------------|---------------|-----------------|------------------------|
+| P1HC | Low block | Low | Low | Medium (preview validate) | **High** (entry-only START) | **High** for entry-only |
+| P5-01 | None | None | Low | Low | Medium (harness only) | Low (isolated PASS) |
+| P3-01 | Low (link id contract) | None | None | Low | Medium | Medium |
+| P3-02–04 | None | None | None | Medium | **High** (prepare pipeline) | Medium |
+| PTP-01–03 | None | None | None | Low | Low (strings only) | Low |
+| PTP-04 | None | None | Low | Medium | Medium | Low |
+
+**Read-only REST adapter (recommended first Phase 2 slice):** **Not blocked** by these eleven failures directly; adapter should **explicitly model** `private_authenticated` / preflight to avoid repeating P1HC-class gaps.
+
+---
+
+## 6. Prioritized corrective recommendations (do not implement without approval)
+
+1. **P1HC / private preflight (P0 readiness):** Decide product rule: should `HLM_LIVE_READINESS_MOCK=1` imply `private_authenticated` for validate? If yes, align `build_real_preflight` / finalize path or test stub; if no, update test expectations to assert `PRIVATE_READ_BLOCKED` and document entry-only START requirements.
+2. **P5 isolation (P1 harness):** Move enforcement monkeypatches to `research_charts.hlm_hedge_execution_v1.exchange_snapshot_for_preview` (lazy import site) or reset coordinator module state in fixture teardown; add regression that runs enforcement → isolated in one session.
+3. **PTP-01–03 (P2 docs):** Update test expectations to `remaining_hedge` / `mirrored_trigger` / `no_remaining_hedge_leg` with inventory reference — **no formula change**.
+4. **P3-01 (P2):** Update order-link assertion to logical id contract (`h:` prefix) or freeze legacy prefix behind explicit flag.
+5. **P3-02–04 (P2):** Fix `p3_env` / `live_prepare` drawing sync so `action_lines` and `prepared_orders` populate; bisect against `599d08ef` for regression vs stale tests.
+6. **PTP-04 (P3):** Extend test session with fields required by `_hedge_cycle_established` or document intentional tightening.
+
+---
+
+## 7. Foundation tag documentation (unchanged)
+
+Do **not** rewrite tags. Known inconsistencies (from `PHASE_1_FINAL_ACCEPTANCE.md`):
+
+- `recovery-hlm-modular-v2-phase1-foundation-accepted-dev-verified-20261213T210557ZZ` — **double `Z`**
+- 1e.4 pre-tag `…T210500Z` vs dev-tag `…T210225Z` on adjacent commits
+
+Conditional acceptance **unchanged**.
+
+---
+
+## 8. Remaining uncertainty
+
+- Whether P3 empty `prepared_orders` fails on **`599d08ef`** with identical fixture (not bisected in this phase).
+- Exact **module-level** variable responsible for P5 enforcement → isolated pollution (coordinator vs import binding).
+- Whether P1HC behavior is **intentional fail-closed** for all entry-only mock tests or an oversight when mock readiness was added.
+
+---
+
+## 9. Recommended next isolated task
+
+**Task:** P1HC readiness RCA commit scope — trace `live_validate` → `attach_preflight_summary` → `private_authenticated` with `HLM_LIVE_READINESS_MOCK=1` and document operator decision (fix implementation vs fix test). **No START bypass.**
+
+---
+
+## STOP
+
+No corrective implementation in Phase 1f. Await operator approval before fixes or Phase 2.
