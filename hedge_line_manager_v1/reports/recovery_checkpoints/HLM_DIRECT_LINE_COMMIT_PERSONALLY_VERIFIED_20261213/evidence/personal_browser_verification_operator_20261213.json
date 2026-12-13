@@ -1,0 +1,34 @@
+{
+  "verified_at_utc": "2026-12-13",
+  "symbol": "DOGEUSDT",
+  "verification_scope": "prepared_local_line_mutation_and_reload_persistence_only",
+  "excludes": [
+    "active_REAL_execution",
+    "REAL_arming",
+    "START_lifecycle",
+    "automated_browser_harness"
+  ],
+  "production_mainpid_at_deploy": "1145798",
+  "functional_candidate_sha": "e6e32f6ee31651f9710e9990316299bdabe7f054",
+  "operator_confirmed": {
+    "repeated_drag_all_three_prepared_lines": true,
+    "no_unexpected_price_changes_during_drag": true,
+    "no_sibling_line_overwrites": true,
+    "browser_reload_ctrl_r": true,
+    "all_three_chart_prices_preserved_after_reload": true,
+    "hlm_panel_restored_committed_prices": true,
+    "entry_qty_restored_500": true,
+    "hedge_qty_restored_250_125_125": true,
+    "pool_rendering_operational_936_pools": true
+  },
+  "verified_configured_prices_exchange": {
+    "hedge_open_50": "0.04795",
+    "hedge_close_25_partial_tp": "0.04786",
+    "re_hedge_50": "0.04773"
+  },
+  "separate_observations_not_in_scope": {
+    "delayed_hlm_panel_init_after_reload": true,
+    "close_rest_pct_0_5_to_minus_0_3_after_reload": true,
+    "http_429_and_pool_loading_latency_preexisting": true
+  }
+}
