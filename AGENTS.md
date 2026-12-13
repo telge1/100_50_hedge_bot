@@ -158,3 +158,12 @@ Cursor: `.cursor/rules/hlm-modular-v2-architecture.mdc`, `.cursor/rules/hlm-v2-c
 - One authoritative implementation per trading function; compatibility wrappers must have retirement criteria; no permanent duplicate legacy + modular bodies
 - Static hygiene findings are investigation-only until callers, routes, workers, and deployment scripts are verified
 - Legacy removal is incremental per approved migration phases—do not delete runtime `hlm_*.py`, pool modules, recovery archives, or tests without explicit operator authorization
+
+### V2 observability (binding)
+
+- **Policy:** [docs/hlm_v2/OBSERVABILITY.md](docs/hlm_v2/OBSERVABILITY.md)
+- **Known legacy test baseline:** [docs/hlm_v2/KNOWN_LEGACY_REGRESSION_BASELINE.md](docs/hlm_v2/KNOWN_LEGACY_REGRESSION_BASELINE.md) (8 pre-existing failures; do not regress calculators)
+- Package: `src/hlm/observability/` — structured component logs; `HLM_OBSERVABILITY_LOG_ROOT` for generated files (never commit logs)
+- Canonical execution audit remains `hlm_execution_trace_v1` / `HLM_EXECUTION_TRACE_MODE` — no duplicate trace pipeline
+- Pure strategy calculators stay I/O-free; integrate logging at component boundaries during migration
+- Cursor: `.cursor/rules/hlm-v2-observability.mdc`

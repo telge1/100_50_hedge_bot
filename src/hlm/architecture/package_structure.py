@@ -32,6 +32,7 @@ REQUIRED_COMPONENT_DIRS: tuple[str, ...] = (
     "chart",
     "preview",
     "architecture",
+    "observability",
 )
 
 REQUIRED_README_SECTIONS: tuple[str, ...] = (

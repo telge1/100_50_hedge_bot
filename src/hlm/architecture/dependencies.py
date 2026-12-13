@@ -57,7 +57,7 @@ def _layer_for_path(rel: str) -> Layer:
         return Layer.STATE_MACHINE
     if rel.startswith("core/trading_manager/"):
         return Layer.STATE_MACHINE
-    if rel.startswith("architecture/"):
+    if rel.startswith("architecture/") or rel.startswith("observability/"):
         return Layer.ARCHITECTURE
     return Layer.MODELS
 

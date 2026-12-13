@@ -14,6 +14,7 @@
 | `src/hlm/strategy/partial_tp/` | Partial TP F2 quantity calculator (Phase 1b.3) |
 | `src/hlm/strategy/*/` (other) | Placeholders (Phase 1b+ calculator extraction) |
 | `src/hlm/exchange/`, `execution/`, `persistence/` | Placeholders (explicit migration phases) |
+| `src/hlm/observability/` | Central structured logging (Phase 1c) |
 | `tests/hlm_v2/` | Architecture + equivalence contract tests |
 
 ## Component docs
@@ -27,6 +28,7 @@
 
 - Cursor: `.cursor/rules/hlm-modular-v2-architecture.mdc`, `.cursor/rules/hlm-v2-code-hygiene.mdc` (additive; does not weaken canonical guards)
 - Code hygiene and legacy retirement: [CODE_HYGIENE.md](CODE_HYGIENE.md), [LEGACY_RETIREMENT_POLICY.md](LEGACY_RETIREMENT_POLICY.md), [LEGACY_RETIREMENT_INVENTORY.md](LEGACY_RETIREMENT_INVENTORY.md)
+- Observability: [OBSERVABILITY.md](OBSERVABILITY.md); legacy test baseline: [KNOWN_LEGACY_REGRESSION_BASELINE.md](KNOWN_LEGACY_REGRESSION_BASELINE.md)
 - Legacy integration policy: `AGENTS.md`, `hlm-canonical-development-worktree.mdc`
 
 ## Workspace

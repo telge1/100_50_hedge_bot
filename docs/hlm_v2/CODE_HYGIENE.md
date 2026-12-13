@@ -2,7 +2,7 @@
 
 Permanent policy to prevent obsolete files, duplicate implementations, and unowned compatibility layers from accumulating in the V2 lineage.
 
-**Related:** [LEGACY_RETIREMENT_POLICY.md](LEGACY_RETIREMENT_POLICY.md), [LEGACY_RETIREMENT_INVENTORY.md](LEGACY_RETIREMENT_INVENTORY.md), `src/hlm/architecture/DEPENDENCY_RULES.md`.
+**Related:** [LEGACY_RETIREMENT_POLICY.md](LEGACY_RETIREMENT_POLICY.md), [LEGACY_RETIREMENT_INVENTORY.md](LEGACY_RETIREMENT_INVENTORY.md), [KNOWN_LEGACY_REGRESSION_BASELINE.md](KNOWN_LEGACY_REGRESSION_BASELINE.md), [OBSERVABILITY.md](OBSERVABILITY.md), `src/hlm/architecture/DEPENDENCY_RULES.md`.
 
 ## Mandatory principles
 

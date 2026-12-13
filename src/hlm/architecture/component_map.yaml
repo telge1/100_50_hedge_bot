@@ -1,5 +1,5 @@
 # HLM V2 component responsibility map (baseline reference 599d08ef legacy modules)
-version: phase1b3
+version: phase1c_observability
 functional_reference_commit: 599d08ef8f1f3ced73caf3e1bbf532481d50c840
 
 components:
@@ -70,6 +70,12 @@ components:
       - dashboard/research_charts/hlm_hedge_targets_v1.py
     migration_status: phase_1b_2_f1_extracted
     scope: initial_hedge_qty_and_round_qty_only
+  Observability:
+    v2_path: src/hlm/observability/
+    legacy_primary:
+      - dashboard/research_charts/hlm_execution_trace_v1.py
+    migration_status: phase_1c_foundation
+    notes: execution_trace remains canonical audit; observability is component diagnostic layer
   PartialTpCalculator:
     v2_path: src/hlm/strategy/partial_tp/
     legacy_bridge:

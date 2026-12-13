@@ -17,6 +17,8 @@ venv/
 logs/
 *.log
 *.jsonl
+# HLM V2 observability runtime (see HLM_OBSERVABILITY_LOG_ROOT; default is system temp)
+hlm_v2_observability/
 
 # =========================
 # Runtime / State Files

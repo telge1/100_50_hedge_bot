@@ -1,0 +1,25 @@
+---
+description: HLM V2 central observability and component logging requirements
+globs:
+  - src/hlm/observability/**
+  - tests/hlm_v2/test_observability.py
+  - docs/hlm_v2/OBSERVABILITY.md
+---
+
+# HLM V2 observability
+
+Read [OBSERVABILITY.md](../../docs/hlm_v2/OBSERVABILITY.md).
+
+## Rules
+
+1. **No competing execution audit** — `hlm_execution_trace_v1` stays authoritative for JSONL execution trace.
+2. **Pure calculators** — no logging imports inside `src/hlm/strategy/**/calculator.py`; log at boundaries in migration phases.
+3. **Logs outside Git** — use `HLM_OBSERVABILITY_LOG_ROOT`; never commit generated `.log` files.
+4. **Structured events** — use `emit_structured_event` / `log_decision` with explicit rejection reasons for blocked actions.
+5. **Context** — propagate `ObservabilityContext`; do not invent missing IDs.
+6. **Trading safety** — logging failures must not change decisions; emit is fail-soft.
+7. **Component completion** — new integrations require logger, events, tests, and README updates per checklist.
+
+## Tests
+
+`python3 -m pytest tests/hlm_v2/test_observability.py -q` plus full `tests/hlm_v2/`.
