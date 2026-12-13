@@ -18,8 +18,8 @@ PANE_HTML = DASHBOARD_ROOT / "static" / "research_trp" / "pane.html"
 HOST_JS = DASHBOARD_ROOT / "static" / "js" / "research" / "research_charts.js"
 TEMPLATE = DASHBOARD_ROOT / "templates" / "research_charts.html"
 CACHE_TOKEN = "chart-price-scale-order-drag-protection-20261210"
-HOST_CACHE = "hlm-prepared-preview-revision-authority-20261213"
-IFRAME_ASSET_V = "hlm-prepared-preview-revision-authority-20261213"
+HOST_CACHE = "hlm-prepared-preview-mutation-barrier-20261213"
+IFRAME_ASSET_V = "hlm-prepared-preview-mutation-barrier-20261213"
 _NODE = which("node")
 
 

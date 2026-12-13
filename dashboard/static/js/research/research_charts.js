@@ -478,7 +478,7 @@
   const SYNC_CHART_KEY = "research.sync_chart_after_bt";
   const HISTORY_SPAN_DAYS = { rolling: 17, "7d": 7, "30d": 30, "90d": 90 };
   /* prepared-drawing-overlay-authority-20261212 safe-reset flat-gate purge */
-  const ASSET_V = "hlm-prepared-preview-revision-authority-20261213";
+  const ASSET_V = "hlm-prepared-preview-mutation-barrier-20261213";
   const BT_D26_DISPLAY_MODE_KEY = "researchBtD26DisplayMode";
   const PANE_LOAD_RECOVERY_MAX = 2;
   try { console.info("[research] asset lld-cull-25"); } catch (e) { /* ignore */ }
@@ -11801,7 +11801,12 @@
       const rollbackDid =
         dragMeta.drawing_id || dragMeta.sim_drawing_id || undefined;
       const livePreviewDragTraceKey = hlmChartDragTraceKey(data);
-      if (window.HlmHedgeManager && window.HlmHedgeManager.awaitPendingChartAssignRevision) {
+      if (
+        window.HlmHedgeManager &&
+        window.HlmHedgeManager.awaitPreparedLocalPreviewMutationBarrier
+      ) {
+        await window.HlmHedgeManager.awaitPreparedLocalPreviewMutationBarrier(sym);
+      } else if (window.HlmHedgeManager && window.HlmHedgeManager.awaitPendingChartAssignRevision) {
         await window.HlmHedgeManager.awaitPendingChartAssignRevision(sym);
       }
       const acceptedRevision =

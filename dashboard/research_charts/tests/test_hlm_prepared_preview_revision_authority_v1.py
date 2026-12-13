@@ -27,9 +27,13 @@ HLM_JS = REPO / "dashboard/static/js/research/hlm_hedge_manager_v1.js"
 RC_JS = REPO / "dashboard/static/js/research/research_charts.js"
 TEMPLATE = DASHBOARD_ROOT / "templates/research_charts.html"
 NODE_TEST = REPO / "dashboard/tests/test_hlm_prepared_preview_revision_authority_v1.js"
+NODE_ASYNC_TEST = REPO / "dashboard/tests/test_hlm_prepared_local_mutation_barrier_async_v1.js"
+NODE_NATIVE_AMEND = REPO / "dashboard/tests/test_hlm_native_amend_overlay_authority_v1.js"
+NODE_PREPARED_OVERLAY = REPO / "dashboard/tests/test_hlm_prepared_drawing_overlay_authority_v1.js"
+NODE_BIN = Path("/home/telgenbuescher/.nvm/versions/node/v22.12.0/bin/node")
 _CANON = "hlm-dogeusdt-baee881d"
 _SID = f"{_CANON}-live"
-_CACHE = "hlm-prepared-preview-revision-authority-20261213"
+_CACHE = "hlm-prepared-preview-mutation-barrier-20261213"
 
 _DOGE = {
     "symbol": "DOGEUSDT",
@@ -151,7 +155,10 @@ def test_production_handler_source_contracts():
     assert "awaitPendingChartAssignRevision" in hlm
     assert "getAcceptedPreviewRevision" in hlm
     assert "applyAcceptedLivePreviewRevision: applyAcceptedLivePreviewRevision" in hlm
-    assert "awaitPendingChartAssignRevision(sym)" in rc or "awaitPendingChartAssignRevision(sym);" in rc
+    assert "awaitPreparedLocalPreviewMutationBarrier(sym)" in rc
+    assert "awaitPreparedLocalPreviewMutationBarrier" in hlm
+    assert "flushScheduledCanonicalLiveSync" in hlm
+    assert "registerLivePrepareInflight" in hlm
     assert "getAcceptedPreviewRevision(sym)" in rc
     assert "__e2eSyncLivePreviewFromApi" not in rc
     chart_chunk = hlm.split("executeAssignRequest")[1].split("async function handleAssign")[0]
@@ -233,6 +240,33 @@ def test_node_revision_authority_script_present():
     assert NODE_TEST.is_file()
     text = NODE_TEST.read_text(encoding="utf-8")
     assert "test_a_chart_assign_revision_immediate" in text
+
+
+def _run_node(script: Path) -> subprocess.CompletedProcess:
+    assert NODE_BIN.is_file(), f"node missing: {NODE_BIN}"
+    return subprocess.run(
+        [str(NODE_BIN), str(script)],
+        cwd=str(REPO),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_node_revision_authority_executes():
+    proc = _run_node(NODE_TEST)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_node_mutation_barrier_async_executes():
+    proc = _run_node(NODE_ASYNC_TEST)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_node_prepared_and_native_amend_authority_executes():
+    for script in (NODE_PREPARED_OVERLAY, NODE_NATIVE_AMEND):
+        proc = _run_node(script)
+        assert proc.returncode == 0, script.name + ": " + proc.stdout + proc.stderr
 
 
 def test_backend_chart_assign_advances_revision_before_delayed_sync(revision_env):

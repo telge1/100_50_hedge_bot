@@ -174,6 +174,85 @@
     });
   }
 
+  var _hlmCanonicalSyncDebounce = null;
+  var _hlmLivePrepareInflight = null;
+  var _hlmLivePrepareInflightSym = "";
+
+  function registerLivePrepareInflight(symU, promise) {
+    const key = String(symU || "").toUpperCase();
+    if (!key || !promise) return promise;
+    _hlmLivePrepareInflightSym = key;
+    const tracked = promise.finally(function () {
+      if (_hlmLivePrepareInflight === tracked) {
+        _hlmLivePrepareInflight = null;
+      }
+    });
+    _hlmLivePrepareInflight = tracked;
+    return tracked;
+  }
+
+  function flushScheduledCanonicalLiveSync() {
+    if (_hlmCanonicalSyncTimer) {
+      clearTimeout(_hlmCanonicalSyncTimer);
+      _hlmCanonicalSyncTimer = null;
+      const pending = _hlmCanonicalSyncDebounce;
+      _hlmCanonicalSyncDebounce = null;
+      if (pending && pending.symU) {
+        hlmTrace("hlm_canonical_sync_debounce_flushed", {
+          symbol: pending.symU,
+          reason: pending.reason || "",
+        });
+        return runCanonicalLiveSync(pending.symU, pending.reason || "debounce_flush");
+      }
+    }
+    return Promise.resolve(null);
+  }
+
+  async function awaitPreparedLocalPreviewMutationBarrier(sym, opts) {
+    opts = opts || {};
+    if (!livePreviewEnabled()) return null;
+    if (window.__HLM_REAL_SESSION_ACTIVE && opts.prepared_local_only !== false) {
+      return null;
+    }
+    const symU = String(sym || focusSymbol() || "").toUpperCase();
+    const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+    await awaitPendingChartAssignRevision(symU);
+    const flushed = flushScheduledCanonicalLiveSync();
+    if (flushed) {
+      await flushed.catch(function () {
+        return null;
+      });
+    }
+    if (_hlmCanonicalSyncChain) {
+      await _hlmCanonicalSyncChain.catch(function () {
+        return null;
+      });
+    } else if (_hlmCanonicalSyncInflight) {
+      await _hlmCanonicalSyncInflight.catch(function () {
+        return null;
+      });
+    }
+    if (_hlmPreviewInflight && _hlmPreviewInflightSym === symU) {
+      await _hlmPreviewInflight.catch(function () {
+        return null;
+      });
+    }
+    if (_hlmLivePrepareInflight && _hlmLivePrepareInflightSym === symU) {
+      await _hlmLivePrepareInflight.catch(function () {
+        return null;
+      });
+    }
+    hlmTrace("hlm_prepared_local_mutation_barrier_ok", {
+      symbol: symU,
+      revision: getAcceptedPreviewRevision(symU),
+      ms: (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0,
+    });
+    return {
+      symbol: symU,
+      revision: getAcceptedPreviewRevision(symU),
+    };
+  }
+
   function invalidateLivePreviewClientState(sym, opts) {
     opts = opts || {};
     const symU = String(sym || focusSymbol()).toUpperCase();
@@ -191,6 +270,7 @@
     _hlmPreviewDebounceTimer = null;
     clearTimeout(_hlmCanonicalSyncTimer);
     _hlmCanonicalSyncTimer = null;
+    _hlmCanonicalSyncDebounce = null;
     _hlmCanonicalSyncEpoch += 1;
     _hlmPreviewInflight = null;
     _hlmPreviewInflightSym = "";
@@ -2323,9 +2403,16 @@
     ) {
       return;
     }
+    const symU = String(sym || focusSymbol() || "").toUpperCase();
+    _hlmCanonicalSyncDebounce = { symU: symU, reason: reason || "" };
     clearTimeout(_hlmCanonicalSyncTimer);
     _hlmCanonicalSyncTimer = setTimeout(function () {
-      runCanonicalLiveSync(sym || focusSymbol(), reason);
+      _hlmCanonicalSyncTimer = null;
+      const pending = _hlmCanonicalSyncDebounce;
+      _hlmCanonicalSyncDebounce = null;
+      if (pending && pending.symU) {
+        runCanonicalLiveSync(pending.symU, pending.reason || "");
+      }
     }, 420);
   }
 
@@ -2390,7 +2477,10 @@
         });
         return { ok: false, error: "real_trade_qty_missing", validation: blockedVal };
       }
-      const prep = await sendJson("/api/research/hlm/live/preview/prepare", "POST", prepPayload);
+      const prep = await registerLivePrepareInflight(
+        symU,
+        sendJson("/api/research/hlm/live/preview/prepare", "POST", prepPayload)
+      );
       if (!prep || prep.ok === false) {
         const msg =
           (prep && (prep.message || prep.error || prep.reason)) || "LIVE prepare fehlgeschlagen";
@@ -3073,7 +3163,10 @@
     setLiveSyncStatus("busy", "PREPARE LONG …");
     try {
       if (window.__researchSetStatus) window.__researchSetStatus("PREPARE LONG …", "info");
-      const prep = await sendJson("/api/research/hlm/live/preview/prepare", "POST", payload);
+      const prep = await registerLivePrepareInflight(
+        sym,
+        sendJson("/api/research/hlm/live/preview/prepare", "POST", payload)
+      );
       if (!prep || prep.ok === false) {
         const msg =
           (prep && (prep.message || prep.error || prep.reason)) ||
@@ -4462,6 +4555,8 @@
     applyAcceptedLivePreviewRevision: applyAcceptedLivePreviewRevision,
     getAcceptedPreviewRevision: getAcceptedPreviewRevision,
     awaitPendingChartAssignRevision: awaitPendingChartAssignRevision,
+    awaitPreparedLocalPreviewMutationBarrier: awaitPreparedLocalPreviewMutationBarrier,
+    flushScheduledCanonicalLiveSync: flushScheduledCanonicalLiveSync,
     invalidateLivePreviewClientState: invalidateLivePreviewClientState,
     clearTradingBoxAfterReset: clearTradingBoxAfterReset,
     previewRevisionFromResponse: previewRevisionFromResponse,
@@ -4484,6 +4579,8 @@
     handleAssign: handleAssign,
     executeAssignRequest: executeAssignRequest,
     awaitPendingChartAssignRevision: awaitPendingChartAssignRevision,
+    awaitPreparedLocalPreviewMutationBarrier: awaitPreparedLocalPreviewMutationBarrier,
+    flushScheduledCanonicalLiveSync: flushScheduledCanonicalLiveSync,
     getAcceptedPreviewRevision: getAcceptedPreviewRevision,
     applyAcceptedLivePreviewRevision: applyAcceptedLivePreviewRevision,
     handleClear: handleClear,
