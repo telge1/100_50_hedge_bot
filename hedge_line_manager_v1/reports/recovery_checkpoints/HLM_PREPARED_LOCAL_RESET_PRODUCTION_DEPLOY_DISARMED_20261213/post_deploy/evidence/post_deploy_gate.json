@@ -1,0 +1,16 @@
+{
+  "gate": {
+    "ok": true,
+    "gate_profile": "prepared_local",
+    "prepared_local_eligible": true,
+    "blockers": [],
+    "historical_opening_writes_latch_non_blocking": true,
+    "historical_opening_writes_latch_diagnostic": "historical_opening_writes_latch_non_blocking:s0_idle_entry_flat_reconciled_position_authority_confirmed_flat_rest_proven",
+    "ws_ready": false,
+    "long_size": "0",
+    "short_size": "0",
+    "open_orders_count": 0
+  },
+  "session_opening_writes_blocked": true,
+  "trade_generation": 24
+}

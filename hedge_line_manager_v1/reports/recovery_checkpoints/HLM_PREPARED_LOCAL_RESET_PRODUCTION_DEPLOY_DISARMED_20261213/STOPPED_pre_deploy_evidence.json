@@ -1,0 +1,66 @@
+{
+  "status": "STOPPED_BEFORE_BYTE_DEPLOY_AND_RESTART",
+  "timestamp_utc": "2026-12-13T08:28:44Z",
+  "candidate_sha": "e2c48a423784076d63ee1588790400caea700878",
+  "deployed_baseline_sha": "e8bdcbcda1546f4af1678d079fa83e9b77270f3f",
+  "mainpid_expected": 922865,
+  "mainpid_actual": 922865,
+  "port_3000_listener_pid": 922865,
+  "health_http_code": 200,
+  "fresh_rest": {
+    "positions_ok": true,
+    "long_size": "0",
+    "short_size": "0",
+    "source": "bybit_position_list",
+    "open_orders_ok": true,
+    "open_orders_count": 0,
+    "conditional_order_filters": ["Order", "StopOrder"]
+  },
+  "lifecycle": {
+    "real_session_active": false,
+    "pending_entry_session_active": false,
+    "flat_reconcile_status": null,
+    "entry_submit_status": "ENTRY_POSITION_FLAT_RECONCILED",
+    "opening_writes_blocked": true,
+    "order_map_empty": true
+  },
+  "ledger": {
+    "trade_generation": 24,
+    "active_trades": null
+  },
+  "worker": {
+    "worker_online": true,
+    "order_execution_disabled": true,
+    "ws_connected": false,
+    "ws_authenticated": true
+  },
+  "disarmed_env_verified": {
+    "HLM_LIVE_USER_REAL_ARMED": "0",
+    "HLM_LIVE_REAL_WRITES": "0",
+    "HLM_HEDGE_EXECUTION_ENABLED": "0",
+    "HLM_REHEDGE_EXECUTION_ENABLED": "0",
+    "HLM_CLOSE_REST_EXECUTION_ENABLED": "0",
+    "HLM_AUTONOMOUS_OBSERVE_ONLY": "1",
+    "HLM_PRIVATE_READ_ENABLED": "1",
+    "HLM_WS_FAST_EXECUTION_ENABLED": "0",
+    "HLM_COOPERATIVE_YIELD_ENABLED": "1",
+    "HLM_EXECUTION_TRACE_MODE": "FULL",
+    "HLM_TRADE_COORDINATOR_ENFORCEMENT": "1"
+  },
+  "candidate_gate_dry_run_production_paths": {
+    "ok": false,
+    "gate_profile": "exchange_lifecycle",
+    "prepared_local_eligible": false,
+    "blockers": [
+      "session:opening_writes_blocked",
+      "worker:ws_not_ready"
+    ],
+    "note": "Dry-run after copying candidate module to production path; production process not restarted; file restored to baseline SHA256 a593dbb7…"
+  },
+  "stop_reasons": [
+    "Mandatory pre-deploy: unresolved session flag opening_writes_blocked=true despite REST flat and inactive REAL session",
+    "Post-deploy prepared_local gate would not achieve gate.ok=true (opening_writes_blocked blocks prepared_local_eligible)",
+    "Acceptance tag withheld"
+  ],
+  "production_file_sha256_after_restore": "a593dbb701ed8689d2bf9d40f24081d63d4c50356935d780ffa0bf10977f8947"
+}
