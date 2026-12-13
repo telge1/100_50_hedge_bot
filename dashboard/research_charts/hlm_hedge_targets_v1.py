@@ -2,6 +2,7 @@
 
 Authoritative Hedge Open (F1) + ``round_qty``: ``hlm.strategy.hedge`` (Phase 1b.2).
 Partial TP (F2) ``partial_close_25_qty``: ``hlm.strategy.partial_tp`` (Phase 1b.3 bridge).
+Re-Hedge (F4) ``re_hedge_target_qty``: ``hlm.strategy.rehedge`` (Phase 1b.4 bridge).
 """
 
 from __future__ import annotations
@@ -20,20 +21,13 @@ if _SRC.is_dir():
 
 from hlm.strategy.hedge import initial_hedge_qty, round_qty  # noqa: E402
 from hlm.strategy.partial_tp import partial_close_25_qty  # noqa: E402
+from hlm.strategy.rehedge import re_hedge_target_qty  # noqa: E402
 
 _Q = Decimal
 
 
 def _q(x: Decimal | str | float | int) -> Decimal:
     return x if isinstance(x, Decimal) else Decimal(str(x))
-
-
-def re_hedge_target_qty(original_long_qty: Decimal, current_short_qty: Decimal, *, step: Decimal | None = None) -> Decimal:
-    """F4 — max(0, 0.5*Q0 - short)."""
-    target = _Q("0.5") * _q(original_long_qty) - _q(current_short_qty)
-    if target <= 0:
-        return Decimal("0")
-    return round_qty(target, step=step)
 
 
 def emergency_hedge_qty(current_long_qty: Decimal, current_short_qty: Decimal, *, step: Decimal | None = None) -> Decimal:

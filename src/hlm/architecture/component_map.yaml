@@ -1,5 +1,5 @@
 # HLM V2 component responsibility map (baseline reference 599d08ef legacy modules)
-version: phase1c_observability
+version: phase1b4_rehedge
 functional_reference_commit: 599d08ef8f1f3ced73caf3e1bbf532481d50c840
 
 components:
@@ -82,3 +82,10 @@ components:
       - dashboard/research_charts/hlm_hedge_targets_v1.py
     migration_status: phase_1b_3_f2_extracted
     scope: partial_close_25_qty_only
+  RehedgeCalculator:
+    v2_path: src/hlm/strategy/rehedge/
+    legacy_bridge:
+      - dashboard/research_charts/hlm_hedge_targets_v1.py
+      - dashboard/research_charts/hlm_live_rehedge_qty_v1.py
+    migration_status: phase_1b_4_f4_extracted
+    scope: re_hedge_target_qty_and_dynamic_open_qty_math

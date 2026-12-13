@@ -2,10 +2,25 @@
 
 from __future__ import annotations
 
+import sys
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
-from .hlm_hedge_targets_v1 import initial_hedge_qty, round_qty
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_SRC = _REPO_ROOT / "src"
+if _SRC.is_dir():
+    _src = str(_SRC)
+    if _src not in sys.path:
+        sys.path.insert(0, _src)
+
+from hlm.strategy.rehedge import (
+    InitialRehedgeQtyInput,
+    RequiredRehedgeQtyInput,
+    compute_initial_rehedge_qty,
+    compute_required_rehedge_qty,
+)
+
 from .hlm_live_exchange_snapshot_v1 import qty_step
 
 
@@ -90,52 +105,18 @@ def initial_rehedge_qty(
     order_map: dict[str, Any] | None = None,
     primary_side: str = "long",
 ) -> dict[str, Any]:
-    step = qty_step(symbol.upper())
-    side = str(primary_side or "long").strip().lower()
     pending_tp = confirmed_pending_partial_tp_qty(
         lifecycle=lifecycle, session_doc=session_doc, order_map=order_map
     )
-    if side == "short":
-        if short_qty <= 0:
-            return {"ok": False, "qty": Decimal("0"), "error": "no_confirmed_short_primary", "rule": "initial_rehedge"}
-        target = initial_hedge_qty(short_qty, step=step)
-        projected_hedge = long_qty - pending_tp
-        if projected_hedge < 0:
-            projected_hedge = Decimal("0")
-        need = target - projected_hedge
-        rule = "max(0,0.5*short-(long-pending_partial_tp))"
-        projected_label = "projected_long"
-    else:
-        if long_qty <= 0:
-            return {"ok": False, "qty": Decimal("0"), "error": "no_confirmed_long", "rule": "initial_rehedge"}
-        target = initial_hedge_qty(long_qty, step=step)
-        projected_hedge = short_qty - pending_tp
-        if projected_hedge < 0:
-            projected_hedge = Decimal("0")
-        need = target - projected_hedge
-        rule = "max(0,0.5*long-(short-pending_partial_tp))"
-        projected_label = "projected_short"
-    if need <= 0:
-        return {
-            "ok": False,
-            "qty": Decimal("0"),
-            "error": "rehedge_target_satisfied",
-            "target": target,
-            projected_label: projected_hedge,
-            "rule": rule,
-        }
-    qty = round_qty(need, step=step)
-    if qty <= 0:
-        return {"ok": False, "qty": Decimal("0"), "error": "below_qty_step", "target": target}
-    out = {
-        "ok": True,
-        "qty": qty,
-        "target": target,
-        "pending_partial_tp": pending_tp,
-        "rule": rule,
-    }
-    out[projected_label] = projected_hedge
-    return out
+    return compute_initial_rehedge_qty(
+        InitialRehedgeQtyInput(
+            long_qty=long_qty,
+            short_qty=short_qty,
+            pending_partial_tp=pending_tp,
+            qty_step=qty_step(symbol.upper()),
+            primary_side=primary_side,
+        )
+    )
 
 
 def required_rehedge_qty(
@@ -148,7 +129,6 @@ def required_rehedge_qty(
     exclude_rehedge_order_id: str | None = None,
     primary_side: str = "long",
 ) -> dict[str, Any]:
-    step = qty_step(symbol.upper())
     side = str(primary_side or "long").strip().lower()
     pending_other = pending_opening_rehedge_qty(
         order_map=order_map,
@@ -156,38 +136,15 @@ def required_rehedge_qty(
         exclude_order_id=exclude_rehedge_order_id,
         primary_side=side,
     )
-    if side == "short":
-        if short_qty <= 0:
-            return {"ok": False, "qty": Decimal("0"), "error": "no_confirmed_short_primary"}
-        target = initial_hedge_qty(short_qty, step=step)
-        covered = long_qty + pending_other
-        rule = "max(0,0.5*short-long-pending_open_excl_self)"
-    else:
-        if long_qty <= 0:
-            return {"ok": False, "qty": Decimal("0"), "error": "no_confirmed_long"}
-        target = initial_hedge_qty(long_qty, step=step)
-        covered = short_qty + pending_other
-        rule = "max(0,0.5*long-short-pending_open_excl_self)"
-    need = target - covered
-    if need <= 0:
-        return {
-            "ok": False,
-            "qty": Decimal("0"),
-            "error": "rehedge_target_satisfied",
-            "target": target,
-            "covered": covered,
-        }
-    qty = round_qty(need, step=step)
-    if qty <= 0:
-        return {"ok": False, "qty": Decimal("0"), "error": "below_qty_step"}
-    return {
-        "ok": True,
-        "qty": qty,
-        "target": target,
-        "covered": covered,
-        "pending_other_open": pending_other,
-        "rule": rule,
-    }
+    return compute_required_rehedge_qty(
+        RequiredRehedgeQtyInput(
+            long_qty=long_qty,
+            short_qty=short_qty,
+            pending_other_open=pending_other,
+            qty_step=qty_step(symbol.upper()),
+            primary_side=side,
+        )
+    )
 
 
 def rehedge_pct_of_long(*, qty: Decimal, long_qty: Decimal) -> str | None:

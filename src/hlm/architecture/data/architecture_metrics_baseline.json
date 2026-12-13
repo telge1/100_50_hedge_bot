@@ -1,7 +1,7 @@
 {
   "functional_reference_commit": "599d08ef8f1f3ced73caf3e1bbf532481d50c840",
   "hlm_module_count": 256,
-  "internal_dependency_edges": 1904,
+  "internal_dependency_edges": 1903,
   "mutual_import_pairs": [
     [
       "hlm_autonomous_worker_v1",

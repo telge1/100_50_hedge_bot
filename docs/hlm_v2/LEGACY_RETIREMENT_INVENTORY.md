@@ -27,9 +27,11 @@ Living register of legacy modules, bridges, and duplicate candidates. Update in 
 | LEG-006 | `dashboard/research_charts/hlm_live_real_execution_v1.py` | Exchange write egress (authoritative) | Execution chain across live REAL | `src/hlm/execution/` | `planned` | Single write port; no new REST in strategy/SM | Deployment regression bundle (exchange guarded) | — |
 | LEG-007 | `dashboard/research_charts/hlm_live_real_store_v1.py` | `save_real_session` persistence | Live store callers per baseline JSON | `src/hlm/persistence/` | `planned` | Writer inventory unchanged or reduced with intent | `persistence_writers_baseline.json` test | — |
 | LEG-008 | `dashboard/research_charts/hlm_live_preview_sync_v1.py` | Preview sync (session writes) | Chart / preview paths | `src/hlm/preview/` | `planned` | Session writes removed from preview path per phase 5 map | Preview regression subset | — |
-| LEG-009 | `src/hlm/strategy/{entry,close_rest,rehedge}/` | README placeholders only | None | Future calculators per phase | `planned` | No duplicate `hlm_*.py` bodies alongside placeholders | `test_package_structure.py` | — |
-| LEG-011 | `hlm_hedge_targets_v1.partial_close_25_qty` re-export | F2 via `hlm.strategy.partial_tp` | Same as LEG-010 callers | `src/hlm/strategy/partial_tp/` | `extracted_bridge` | Direct `hlm.strategy.partial_tp` imports; F4/G1 still on legacy path | Phase 1b.3 checkpoint + `test_partial_tp_calculator.py` | — |
-| LEG-010 | `dashboard/research_charts/hlm_hedge_targets_v1.py` | Legacy import path; F4/G1/snapshot helpers; re-exports F1/F2 + `round_qty` from modular | `hlm_hedge_lifecycle_v1`, `hlm_live_qty_state_v1`, coordinator, many live modules | `src/hlm/strategy/hedge/` + `partial_tp/` | `extracted_bridge` | Callers use `hlm.strategy.*`; F4/G1 migrated later; `PYTHONPATH`/packaging includes `src` | Phase 1b.2–1b.3 checkpoints | — |
+| LEG-009 | `src/hlm/strategy/{entry,close_rest}/` | README placeholders only | None | Future calculators per phase | `planned` | No duplicate `hlm_*.py` bodies alongside placeholders | `test_package_structure.py` | — |
+| LEG-011 | `hlm_hedge_targets_v1.partial_close_25_qty` re-export | F2 via `hlm.strategy.partial_tp` | Same as LEG-010 callers | `src/hlm/strategy/partial_tp/` | `extracted_bridge` | Direct `hlm.strategy.partial_tp` imports | Phase 1b.3 checkpoint + `test_partial_tp_calculator.py` | — |
+| LEG-012 | `hlm_hedge_targets_v1.re_hedge_target_qty` re-export | F4 via `hlm.strategy.rehedge` | `hlm_manual_sim_lab_v1`, `hlm_live_qty_state_v1`, matrix tests | `src/hlm/strategy/rehedge/` | `extracted_bridge` | Direct modular F4 imports | Phase 1b.4 + `test_rehedge_calculator.py` | — |
+| LEG-013 | `hlm_live_rehedge_qty_v1` open/amend qty wrappers | Delegates to `compute_initial/required_rehedge_qty`; keeps pending TP + open-order aggregation | Re-hedge execution, coordination, dynamic tests | `src/hlm/strategy/rehedge/` | `extracted_bridge` | Orchestration imports modular inputs; lifecycle dict helpers remain until phase 2+ | `test_hlm_dynamic_rehedge_v1.py`, coordinator same-tick gates | — |
+| LEG-010 | `dashboard/research_charts/hlm_hedge_targets_v1.py` | Legacy import path; G1/snapshot helpers; re-exports F1/F2/F4 + `round_qty` from modular | `hlm_hedge_lifecycle_v1`, `hlm_live_qty_state_v1`, coordinator, many live modules | `src/hlm/strategy/hedge/` + `partial_tp/` + `rehedge/` | `extracted_bridge` | Callers use `hlm.strategy.*`; G1 migrated later; `PYTHONPATH`/packaging includes `src` | Phase 1b.2–1b.4 checkpoints | — |
 
 ## Duplicate implementation candidates
 
@@ -40,6 +42,7 @@ Rows to watch—**must not** reach `retired` on the modular side while a full le
 | DUP-001 | `hlm_combined_be_v1.py` (bridge) | `strategy/break_even/calculator.py` | **Resolved:** calculator authoritative; bridge only (LEG-001) |
 | DUP-002 | `hlm_hedge_targets_v1.py` F1 body (removed) | `strategy/hedge/calculator.py` | **Resolved:** F1 + `round_qty` modular; legacy retains F4/G1 (LEG-010) |
 | DUP-003 | `hlm_hedge_targets_v1.py` F2 body (removed) | `strategy/partial_tp/calculator.py` | **Resolved:** F2 modular; legacy re-exports (LEG-011) |
+| DUP-004 | `hlm_hedge_targets_v1.py` F4 body (removed) | `strategy/rehedge/calculator.py` | **Resolved:** F4 + dynamic qty math modular (LEG-012/013) |
 
 ## How to add a row
 
