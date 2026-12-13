@@ -37,4 +37,4 @@ Opt-in bridge: `dashboard/research_charts/hlm_v2_bybit_rest_bridge_v1.py` (`HLM_
 
 ## Migration status
 
-**Phase 2a.3 — `callers_migrating`:** Wallet/margin reads added; legacy HTTP/signing/coalescing unchanged. See Phase 2a.1–2a.3 verification docs, LEG-019.
+**Phase 2a.4 — `callers_migrating`:** Order + execution history reads; legacy OM/signing unchanged. See Phase 2a.1–2a.4 verification docs, LEG-019.
