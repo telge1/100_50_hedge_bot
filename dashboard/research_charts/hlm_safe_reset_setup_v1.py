@@ -331,6 +331,10 @@ def _extract_preserved_preferences(preview: dict[str, Any] | None, body: dict[st
         ("planned_long_qty", body.get("planned_long_qty") or strat.get("planned_long_qty")),
         ("entry_type", body.get("entry_type") or strat.get("entry_type") or "Market"),
         ("close_rest_offset_pct", body.get("close_rest_offset_pct") or strat.get("close_rest_offset_pct")),
+        (
+            "close_rest_offset_pct_semantics",
+            body.get("close_rest_offset_pct_semantics") or strat.get("close_rest_offset_pct_semantics"),
+        ),
     ):
         if src not in (None, ""):
             out[key] = str(src).strip()

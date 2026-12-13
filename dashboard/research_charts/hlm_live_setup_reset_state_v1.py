@@ -162,6 +162,9 @@ def prepare_body_for_chart_assign_bootstrap(
     off = body.get("close_rest_offset_pct") or preserved.get("close_rest_offset_pct")
     if off not in (None, ""):
         prep["close_rest_offset_pct"] = str(off).strip()
+    off_sem = body.get("close_rest_offset_pct_semantics") or preserved.get("close_rest_offset_pct_semantics")
+    if off_sem not in (None, ""):
+        prep["close_rest_offset_pct_semantics"] = str(off_sem).strip()
     if body.get("primary_side") not in (None, ""):
         prep["primary_side"] = body.get("primary_side")
     if not prep.get("planned_long_qty"):
@@ -181,7 +184,7 @@ def enrich_live_prepare_body_from_reset_preserves(
     st = load_setup_reset_state(symbol, live_setup_id) or {}
     preserved = dict(st.get("preserved_preferences") or {})
     out = dict(body)
-    for key in ("planned_long_qty", "close_rest_offset_pct", "entry_type", "limit_price"):
+    for key in ("planned_long_qty", "close_rest_offset_pct", "close_rest_offset_pct_semantics", "entry_type", "limit_price"):
         if out.get(key) in (None, "") and preserved.get(key) not in (None, ""):
             out[key] = preserved[key]
     return out

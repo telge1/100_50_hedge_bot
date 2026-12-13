@@ -235,10 +235,81 @@ def test_preview_persist_offset():
         session=None,
     )
     assert changed is True
-    preview["strategy"]["close_rest_offset_pct_semantics"] = CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2
+    assert preview["strategy"]["close_rest_offset_pct_semantics"] == CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2
     st = close_rest_offset_status_for_preview(preview)
     assert st["ok"] is True
     assert Decimal(st["trigger_preview"]) > Decimal("0.04370")
+
+
+def test_prepare_stamps_signed_v2_for_explicit_positive_09():
+    preview = {
+        "symbol": "DOGEUSDT",
+        "revision": 1,
+        "strategy": {"planned_long_qty": "500", "entry_type": "Market"},
+        "action_lines": [
+            {"hedge_action": "hedge_open_50", "trigger_price_exchange": "0.04806"},
+            {"hedge_action": "hedge_close_25", "trigger_price_exchange": "0.04784"},
+            {"hedge_action": "re_hedge_50", "trigger_price_exchange": "0.04780"},
+        ],
+    }
+    lines_before = [dict(ln) for ln in preview["action_lines"]]
+    apply_prepare_strategy_to_preview(
+        preview,
+        {"planned_long_qty": "500", "entry_type": "Market", "close_rest_offset_pct": "+0.9"},
+        session=None,
+    )
+    assert preview["strategy"]["close_rest_offset_pct"] == "0.9"
+    assert preview["strategy"]["close_rest_offset_pct_semantics"] == CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2
+    st = close_rest_offset_status_for_preview(preview, session=None)
+    assert st["trigger_preview"] == "0.04849"
+    assert preview["action_lines"] == lines_before
+    apply_prepare_strategy_to_preview(
+        preview,
+        {"planned_long_qty": "500", "entry_type": "Market", "close_rest_offset_pct": "0.9"},
+        session=None,
+    )
+    st2 = close_rest_offset_status_for_preview(preview, session=None)
+    assert st2["trigger_preview"] == "0.04849"
+    assert preview["strategy"]["close_rest_offset_pct_semantics"] == CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2
+
+
+def test_prepare_negative_09_trigger():
+    preview = {
+        "symbol": "DOGEUSDT",
+        "strategy": {"planned_long_qty": "500"},
+        "action_lines": [{"hedge_action": "hedge_open_50", "trigger_price_exchange": "0.04806"}],
+    }
+    apply_prepare_strategy_to_preview(preview, {"close_rest_offset_pct": "-0.9"}, session=None)
+    st = close_rest_offset_status_for_preview(preview, session=None)
+    assert st["trigger_preview"] == "0.04763"
+
+
+def test_reset_enrich_restores_close_rest_semantics():
+    from research_charts.hlm_live_setup_reset_state_v1 import (
+        enrich_live_prepare_body_from_reset_preserves,
+        record_setup_reset_state,
+    )
+
+    sym = "DOGEUSDT"
+    sid = "hlm-dogeusdt-test-live"
+    record_setup_reset_state(
+        sym,
+        sid,
+        setup_reset_epoch="epoch-sem",
+        preserved_preferences={
+            "planned_long_qty": "500",
+            "close_rest_offset_pct": "0.9",
+            "close_rest_offset_pct_semantics": CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2,
+            "entry_type": "Market",
+        },
+    )
+    out = enrich_live_prepare_body_from_reset_preserves(
+        {"symbol": sym, "planned_long_qty": "500", "entry_type": "Market"},
+        symbol=sym,
+        live_setup_id=sid,
+    )
+    assert out["close_rest_offset_pct"] == "0.9"
+    assert out["close_rest_offset_pct_semantics"] == CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2
 
 
 def test_create_uses_preview_offset_above(monkeypatch):

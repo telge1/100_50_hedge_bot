@@ -783,18 +783,39 @@ def apply_prepare_strategy_to_preview(
         changed = True
     if "close_rest_offset_pct" in body or want.get("close_rest_offset_pct") is not None:
         new_off = want.get("close_rest_offset_pct")
-        if str(strat.get("close_rest_offset_pct") or "") != str(new_off or ""):
-            if new_off is None:
-                strat.pop("close_rest_offset_pct", None)
-            else:
-                from .hlm_live_close_rest_offset_v1 import parse_close_rest_offset_percent
+        explicit_operator_offset = "close_rest_offset_pct" in body
+        from .hlm_live_close_rest_offset_v1 import (
+            CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2,
+            canonical_close_rest_offset_display,
+            parse_close_rest_offset_percent,
+        )
 
-                parsed = parse_close_rest_offset_percent(str(new_off))
-                if parsed.get("ok"):
-                    strat["close_rest_offset_pct"] = str(parsed.get("display"))
-                else:
-                    strat["close_rest_offset_pct"] = str(new_off).strip()
-            changed = True
+        if new_off is None:
+            if strat.get("close_rest_offset_pct") is not None or strat.get("close_rest_offset_pct_semantics") is not None:
+                strat.pop("close_rest_offset_pct", None)
+                strat.pop("close_rest_offset_pct_semantics", None)
+                changed = True
+        else:
+            parsed = parse_close_rest_offset_percent(str(new_off))
+            if parsed.get("ok"):
+                disp = canonical_close_rest_offset_display(parsed["signed_percent"])
+                if (
+                    str(strat.get("close_rest_offset_pct") or "") != disp
+                    or strat.get("close_rest_offset_pct_semantics") != CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2
+                ):
+                    strat["close_rest_offset_pct"] = disp
+                    strat["close_rest_offset_pct_semantics"] = CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2
+                    changed = True
+                elif (
+                    explicit_operator_offset
+                    and strat.get("close_rest_offset_pct_semantics") != CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2
+                ):
+                    strat["close_rest_offset_pct_semantics"] = CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2
+                    changed = True
+            elif str(strat.get("close_rest_offset_pct") or "") != str(new_off).strip():
+                strat["close_rest_offset_pct"] = str(new_off).strip()
+                strat.pop("close_rest_offset_pct_semantics", None)
+                changed = True
     if not changed:
         return False
     preview["strategy"] = strat
