@@ -38,4 +38,4 @@ Opt-in bridge: `dashboard/research_charts/hlm_v2_bybit_rest_bridge_v1.py` (`HLM_
 
 ## Migration status
 
-**Phase 2a.7 — `callers_migrating`:** `fetch_exchange_bundle` isolated cutover via `HLM_V2_BYBIT_REST_PORT` + dashboard legacy transport. See Phase 2a.7 doc, LEG-019.
+**Phase 2a.8 — REST dev accepted for WebSocket migration:** consumer-safe authoritative bundle mapping (`consumer_safe_bundle_read_error`). See `PHASE_2A8_REST_FINAL_ACCEPTANCE.md`.

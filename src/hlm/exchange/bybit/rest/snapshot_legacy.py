@@ -8,6 +8,39 @@ from typing import Any
 from .models import ComposedExchangeSnapshot, SectionPresence, SnapshotSection
 
 
+def consumer_safe_bundle_read_error(
+    snap: ComposedExchangeSnapshot,
+    *,
+    existing: str | None = None,
+) -> str | None:
+    """
+    Fail-closed readiness mapping — failed/incomplete sections must not look like empty books.
+
+    Used by authoritative V2 bundle cutover only; does not change legacy OFF bundle assembly.
+    """
+    if existing:
+        return existing
+    if snap.plan_error:
+        return snap.plan_error
+    if not snap.required_data_complete:
+        return "required_sections_incomplete"
+    pos_presence = snap.section_presence(SnapshotSection.POSITIONS)
+    if SnapshotSection.POSITIONS in snap.request.requested_sections and pos_presence not in (
+        SectionPresence.SUCCESS,
+        SectionPresence.EMPTY_CONFIRMED,
+    ):
+        msg = snap.positions.message if snap.positions else None
+        return (msg or f"positions_{pos_presence.value}")[:200]
+    if SnapshotSection.OPEN_ORDERS in snap.request.requested_sections:
+        oo_presence = snap.section_presence(SnapshotSection.OPEN_ORDERS)
+        if oo_presence not in (SectionPresence.SUCCESS, SectionPresence.EMPTY_CONFIRMED):
+            msg = snap.open_orders.message if snap.open_orders else None
+            return (msg or f"open_orders_{oo_presence.value}")[:200]
+    if snap.incomplete_sections or snap.failed_sections:
+        return "section_read_failed"
+    return None
+
+
 def composed_snapshot_to_legacy_bundle_dict(
     snap: ComposedExchangeSnapshot,
     *,
@@ -16,11 +49,15 @@ def composed_snapshot_to_legacy_bundle_dict(
     """Map to ``hlm_live_exchange_bundle_v1.fetch_exchange_bundle``-shaped dict."""
     sym = snap.symbol
     read_error: str | None = snap.plan_error
-    if authoritative and not snap.required_data_complete:
+    if authoritative:
+        read_error = consumer_safe_bundle_read_error(snap, existing=read_error)
+    elif not snap.required_data_complete:
         read_error = read_error or "required_sections_incomplete"
 
-    if snap.failed_sections and read_error is None:
+    if not authoritative and snap.failed_sections and read_error is None:
         read_error = "section_read_failed"
+
+    v2_ok = authoritative and snap.required_data_complete and read_error is None
 
     return {
         "symbol": sym,
@@ -31,7 +68,11 @@ def composed_snapshot_to_legacy_bundle_dict(
         "reference_price": _legacy_reference_price(snap),
         "read_error": read_error,
         "cache_eligible": False,
-        "v2_authoritative": authoritative and snap.required_data_complete,
+        "v2_authoritative": v2_ok,
+        "bundle_section_presence": {
+            s.value: snap.section_presence(s).value
+            for s in snap.request.requested_sections
+        },
     }
 
 

@@ -30,7 +30,7 @@
 | Order / execution history | `normalize.py` + `port.read_order_history` / `read_execution_history` |
 | Cursor pagination + integrity | `pagination.py`; `classify_execution_rows`; `PaginatedReadStats` on read results |
 | Central snapshot composition | `snapshot_compose.py`, `ComposedExchangeSnapshot` |
-| Legacy bundle mapping | `snapshot_legacy.py` |
+| Legacy bundle mapping | `snapshot_legacy.py` (`consumer_safe_bundle_read_error` on authoritative cutover) |
 | Dev bridge (opt-in) | `hlm_v2_bybit_rest_bridge_v1.py` (`exchange_bundle_dict_via_v2`) |
 
 ## Dependency direction
