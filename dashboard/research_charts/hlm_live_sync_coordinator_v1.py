@@ -40,43 +40,83 @@ def exchange_sync_status(symbol: str) -> dict[str, Any]:
     return dict(_slot(symbol))
 
 
+def _capture_validation_epoch(sym: str, live_setup_id: str) -> str | None:
+    from .hlm_live_setup_reset_state_v1 import load_setup_reset_state
+
+    st = load_setup_reset_state(sym, live_setup_id)
+    if not st:
+        return None
+    epoch = str(st.get("setup_reset_epoch") or "").strip()
+    return epoch or None
+
+
+def _validation_epoch_still_valid(sym: str, live_setup_id: str, captured_epoch: str | None) -> bool:
+    if captured_epoch is None:
+        return True
+    from .hlm_live_setup_reset_state_v1 import load_setup_reset_state
+
+    st = load_setup_reset_state(sym, live_setup_id)
+    if not st or not bool(st.get("reset_complete", True)):
+        return False
+    return str(st.get("setup_reset_epoch") or "").strip() == captured_epoch
+
+
+def _preview_setup_identity_matches(preview: dict[str, Any], sym: str, live_setup_id: str) -> bool:
+    return (
+        str(preview.get("symbol") or "").upper() == sym.upper()
+        and str(preview.get("live_setup_id") or "") == str(live_setup_id or "")
+    )
+
+
 def _persist_after_full_validate(
     sym: str,
     live_setup_id: str,
     preview: dict[str, Any],
     *,
     base_revision: int,
+    validation_epoch: str | None,
 ) -> None:
-    """Revision-guarded persist; never overwrite a newer configured-price commit."""
+    """Revision-guarded persist under the prepared-local drag writer lock."""
     from .hlm_hedge_schema_v1 import HlmHedgeValidationError
+    from .hlm_live_worker_queue_v1 import serialized_setup
+
+    if not _preview_setup_identity_matches(preview, sym, live_setup_id):
+        return
 
     root = preview_root()
-    try:
-        save_preview(
-            preview,
-            root=root,
-            expected_revision=base_revision,
-            allow_unchanged_revision=True,
-        )
-        return
-    except HlmHedgeValidationError:
-        pass
-    latest = load_preview(sym, live_setup_id, root=root)
-    if not latest:
-        return
-    latest_rev = int(latest.get("revision") or 0)
-    if latest_rev == base_revision:
-        return
-    merge_full_validate_diagnostics_onto_authoritative(stale_finalized=preview, authoritative=latest)
-    try:
-        save_preview(
-            latest,
-            root=root,
-            expected_revision=latest_rev,
-            allow_unchanged_revision=True,
-        )
-    except HlmHedgeValidationError:
-        return
+
+    with serialized_setup(sym, live_setup_id, blocking=True) as acquired:
+        if not acquired:
+            return
+        if not _validation_epoch_still_valid(sym, live_setup_id, validation_epoch):
+            return
+        latest = load_preview(sym, live_setup_id, root=root)
+        if not latest or not _preview_setup_identity_matches(latest, sym, live_setup_id):
+            return
+        latest_rev = int(latest.get("revision") or 0)
+        if latest_rev < base_revision:
+            return
+        if latest_rev > base_revision:
+            merge_full_validate_diagnostics_onto_authoritative(stale_finalized=preview, authoritative=latest)
+            try:
+                save_preview(
+                    latest,
+                    root=root,
+                    expected_revision=latest_rev,
+                    allow_unchanged_revision=True,
+                )
+            except HlmHedgeValidationError:
+                return
+            return
+        try:
+            save_preview(
+                preview,
+                root=root,
+                expected_revision=base_revision,
+                allow_unchanged_revision=True,
+            )
+        except HlmHedgeValidationError:
+            return
 
 
 def start_real_sync_blockers(symbol: str) -> list[str]:
@@ -110,10 +150,13 @@ def schedule_full_validate(
                 slot["status"] = "idle"
                 return
             base_revision = int(preview.get("revision") or 0)
+            validation_epoch = _capture_validation_epoch(sym, live_setup_id)
             out = finalize_preview_from_session(
                 ws, preview, {"symbol": sym, "hedge_setup_id": live_setup_id}, FINALIZE_FULL, use_exchange_cache=True
             )
-            _persist_after_full_validate(sym, live_setup_id, preview, base_revision=base_revision)
+            _persist_after_full_validate(
+                sym, live_setup_id, preview, base_revision=base_revision, validation_epoch=validation_epoch
+            )
             slot["status"] = "ok"
             slot["last_ok_at"] = time.time()
             slot["preview_revision"] = out.get("preview_revision")
@@ -161,10 +204,13 @@ def run_full_validate_now(
             slot["status"] = "idle"
             return {"ok": False, "error": "no_preview"}
         base_revision = int(preview.get("revision") or 0)
+        validation_epoch = _capture_validation_epoch(sym, live_setup_id)
         out = finalize_preview_from_session(
             ws, preview, {"symbol": sym, "hedge_setup_id": live_setup_id}, FINALIZE_FULL, use_exchange_cache=False
         )
-        _persist_after_full_validate(sym, live_setup_id, preview, base_revision=base_revision)
+        _persist_after_full_validate(
+            sym, live_setup_id, preview, base_revision=base_revision, validation_epoch=validation_epoch
+        )
         preview = load_preview(sym, live_setup_id, root=preview_root()) or preview
         slot.update(
             {
