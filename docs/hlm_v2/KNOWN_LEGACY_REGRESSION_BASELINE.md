@@ -3,7 +3,7 @@
 Tracked failures that are **not** introduced by modular calculator extractions. New V2 work must not add failures beyond this inventory without updating evidence.
 
 **Functional reference:** `599d08ef8f1f3ced73caf3e1bbf532481d50c840`  
-**Last verified V2 HEAD:** `82a3135d` (Phase 1b.6 functional `7b0aeaa0`)
+**Last verified V2 HEAD:** `85666c7f` (Phase 1b.7 G1; Phase 1b.6 functional `7b0aeaa0`)
 
 ## Summary
 
