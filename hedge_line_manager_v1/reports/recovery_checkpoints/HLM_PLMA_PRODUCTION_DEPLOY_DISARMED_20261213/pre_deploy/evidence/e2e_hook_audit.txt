@@ -1,0 +1,5 @@
+4564:  window.__researchDispatchHlmLivePreviewDrag = dispatchHlmLivePreviewDrag;
+17307:  window.__researchE2eRegisterOperatorPane = function (iframeEl, opts) {
+17328:    if (window.__RESEARCH_E2E_MINIMAL_HOST) {
+17329:      if (typeof window.__researchE2eMinimalHostReady === "function") {
+17331:          window.__researchE2eMinimalHostReady();

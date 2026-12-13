@@ -1,0 +1,5 @@
+# Production byte-deploy manifest — PLMA prepared-local preview mutation authority
+# Baseline parent: bac86f2aa1db975e1eba88134625af101d06b88c
+2ab628fb6ada53514843ee66ff6e7d8cac53feb32bc6ed65bbe44e2b906a13e0 dashboard/static/js/research/hlm_hedge_manager_v1.js
+6e37fe9019f1c3b8b656e41e5d91d17d361d698b4bd9f5db32fe6898fc45aa2d dashboard/static/js/research/research_charts.js
+913ee5cbbdc5ca364b47b4eba2c424e0f7d5ec0d56c62e6ea9d6078464a7ca4c dashboard/templates/research_charts.html

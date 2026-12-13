@@ -1,0 +1,4 @@
+BASE=http://127.0.0.1:3000
+health=200
+BASE=http://dash.immotel.de:8080
+health=200

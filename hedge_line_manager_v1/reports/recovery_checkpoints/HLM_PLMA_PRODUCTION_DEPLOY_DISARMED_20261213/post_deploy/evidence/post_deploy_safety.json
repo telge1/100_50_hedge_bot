@@ -1,0 +1,14 @@
+{
+  "positions_ok": true,
+  "long_size": "0",
+  "short_size": "0",
+  "orders_ok": true,
+  "open_orders_count": 0,
+  "real_session_active": false,
+  "pending_entry_session_active": false,
+  "reset_gate_ok": true,
+  "trade_generation": 24,
+  "order_execution_disabled": true,
+  "actual_exchange_writes": 0,
+  "mandatory_gate_ok": true
+}
