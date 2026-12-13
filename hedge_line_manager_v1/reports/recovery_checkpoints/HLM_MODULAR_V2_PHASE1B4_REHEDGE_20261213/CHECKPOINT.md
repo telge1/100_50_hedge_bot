@@ -4,7 +4,7 @@
 **Branch:** `feature/hlm-modular-v2-v1`  
 **Pre-change base:** `8ee84106` (Observability `a697fa15`)  
 **Pre-tag:** `recovery-pre-hlm-modular-v2-phase1b4-rehedge-20261213T220000Z`  
-**Phase 1b.4 commit:** _(after commit)_
+**Phase 1b.4 commit:** `e0b8df58`
 
 ## Formulas extracted
 
