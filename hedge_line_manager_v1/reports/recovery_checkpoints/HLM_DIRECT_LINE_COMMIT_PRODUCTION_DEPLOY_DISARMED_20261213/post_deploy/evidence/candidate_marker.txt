@@ -1,0 +1,1 @@
+158:def prepared_local_configured_price_authority_active(
