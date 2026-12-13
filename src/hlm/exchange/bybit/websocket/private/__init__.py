@@ -2,6 +2,21 @@
 
 from .event_normalize import NormalizationOutcome, PrivateWsNormalizedMessage, normalize_private_ws_message
 from .lifecycle import PrivateWebSocketLifecycle
+from .reconnect_orchestrator import (
+    OrchestratorDiagnostics,
+    PrivateWsReconnectOrchestrator,
+    compute_backoff_delay,
+)
+from .recovery_boundary import (
+    FakeRestRecoveryPort,
+    RecoveryPendingBuffer,
+    RestRecoveryPort,
+    RestRecoveryRequest,
+    RestRecoveryResult,
+    RestRecoveryScope,
+    WsNotificationEnvelope,
+    new_recovery_correlation_id,
+)
 from .models import (
     DEFAULT_CORE_TOPICS,
     EXEC_FAST_TOPIC,
@@ -15,6 +30,8 @@ from .models import (
     LifecycleErrorCategory,
     PrivateWsLifecycleSnapshot,
     PrivateWsTimingConfig,
+    RecoveryPhase,
+    ReconnectBackoffConfig,
     REQUIRED_ORDER_TOPIC,
     REQUIRED_POSITION_TOPIC,
 )
@@ -49,6 +66,19 @@ __all__ = [
     "normalize_order_row",
     "normalize_position_row",
     "normalize_private_ws_message",
+    "FakeRestRecoveryPort",
+    "OrchestratorDiagnostics",
+    "PrivateWsReconnectOrchestrator",
+    "RecoveryPendingBuffer",
+    "RecoveryPhase",
+    "ReconnectBackoffConfig",
+    "RestRecoveryPort",
+    "RestRecoveryRequest",
+    "RestRecoveryResult",
+    "RestRecoveryScope",
+    "WsNotificationEnvelope",
+    "compute_backoff_delay",
+    "new_recovery_correlation_id",
     "FakePrivateWebSocketConnection",
     "FakePrivateWebSocketTransport",
     "HandshakeResult",

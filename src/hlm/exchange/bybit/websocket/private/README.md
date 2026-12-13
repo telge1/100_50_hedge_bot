@@ -47,9 +47,15 @@ No global singleton; no import-time connection.
 - `tests/hlm_v2/test_exchange_bybit_websocket_private_lifecycle.py`
 - `tests/hlm_v2/test_exchange_bybit_websocket_private_event_normalize.py`
 
+## Reconnect and REST recovery (2b.3)
+
+- `PrivateWsReconnectOrchestrator` — bounded backoff, resubscribe `V2_HLM_SUBSCRIPTION_TOPICS`, then `RestRecoveryPort`
+- WS events: notification only (`authoritative_exchange_evidence=False`)
+- Pending buffer during recovery; overflow invalidates completeness
+
 ## Migration status
 
-Phase **2b.2** — position/order normalization dev-verified. Production WS owner unchanged. Execution-topic consumers remain on legacy until REST-backed migration slices.
+Phase **2b.3** — reconnect/recovery boundary dev-verified. No worker integration. Production unchanged.
 
 ## REST relationship
 

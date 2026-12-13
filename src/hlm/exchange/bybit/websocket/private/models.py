@@ -53,6 +53,37 @@ class LifecycleErrorCategory(str, Enum):
     SHUTDOWN = "shutdown"
 
 
+class RecoveryPhase(str, Enum):
+    """Stream operational phase — subscription ≠ exchange-complete; ≠ trading authorization."""
+
+    DISCONNECTED = "disconnected"
+    BACKOFF = "backoff"
+    HANDSHAKE = "handshake"
+    RECOVERY_REQUIRED = "recovery_required"
+    RECOVERY_IN_PROGRESS = "recovery_in_progress"
+    RECOVERY_COMPLETE = "recovery_complete"
+    RECOVERY_FAILED = "recovery_failed"
+    SHUTDOWN = "shutdown"
+
+
+# Bybit recommends ping every 20s; default orchestrator heartbeat interval matches docs.
+BYBIT_RECOMMENDED_HEARTBEAT_INTERVAL_SEC = 20.0
+
+
+@dataclass(frozen=True, slots=True)
+class ReconnectBackoffConfig:
+    """Bounded reconnect scheduling — avoid rapid connect/disconnect (Bybit IP limits)."""
+
+    initial_delay_sec: float = 1.0
+    max_delay_sec: float = 60.0
+    multiplier: float = 2.0
+    min_delay_sec: float = 0.5
+    max_attempts: int | None = None
+    jitter_fraction: float = 0.0
+    connect_timeout_sec: float = 15.0
+    handshake_timeout_sec: float = 15.0
+
+
 @dataclass(frozen=True, slots=True)
 class ConnectionIdentity:
     connection_instance_id: str
