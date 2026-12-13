@@ -33,14 +33,53 @@ def _bybit_trigger_direction(trigger_direction: str) -> int:
     return 2 if trigger_direction == DIRECTION_DOWN else 1
 
 
+def _format_entry_qty(qty: Decimal) -> str:
+    import sys
+    from pathlib import Path
+
+    _repo = Path(__file__).resolve().parents[2]
+    _src = _repo / "src"
+    if _src.is_dir():
+        s = str(_src)
+        if s not in sys.path:
+            sys.path.insert(0, s)
+    from hlm.strategy.entry import format_entry_order_qty
+
+    return format_entry_order_qty(qty)
+
+
 def _validate_trigger(symbol: str, price: Decimal) -> tuple[str | None, str | None]:
-    try:
-        px = round_trade_price(symbol, price)
-    except ValueError as exc:
-        return None, str(exc)
-    if px <= 0:
-        return None, "invalid_trigger"
-    return format(px, "f"), None
+    import sys
+    from pathlib import Path
+
+    _repo = Path(__file__).resolve().parents[2]
+    _src = _repo / "src"
+    if _src.is_dir():
+        s = str(_src)
+        if s not in sys.path:
+            sys.path.insert(0, s)
+
+    from hlm.strategy.entry import EntryLimitPriceInput, compute_entry_limit_price
+
+    meta = get_instrument_meta(symbol, allow_fetch=False)
+    if not meta:
+        try:
+            px = round_trade_price(symbol, price)
+        except ValueError as exc:
+            return None, str(exc)
+        if px <= 0:
+            return None, "invalid_trigger"
+        return format(px, "f"), None
+    tick = Decimal(str(meta["tick_size"]))
+    dec = int(meta.get("price_scale") if meta.get("price_scale") is not None else 8)
+    px, err = compute_entry_limit_price(
+        EntryLimitPriceInput(raw_limit_price=Decimal(str(price)), tick_size=tick, price_decimal_places=dec)
+    )
+    if err:
+        if err == "invalid_trigger":
+            return None, "invalid_trigger"
+        return None, str(err)
+    return px, None
 
 
 def prepare_main_long_open(
@@ -66,7 +105,7 @@ def prepare_main_long_open(
         "side": "Buy",
         "positionIdx": 1,
         "orderType": et,
-        "qty": format(qty, "f"),
+        "qty": _format_entry_qty(qty),
         "reduceOnly": False,
         "closeOnTrigger": False,
     }
@@ -120,7 +159,7 @@ def prepare_main_short_open(
         "side": "Sell",
         "positionIdx": 2,
         "orderType": et,
-        "qty": format(qty, "f"),
+        "qty": _format_entry_qty(qty),
         "reduceOnly": False,
         "closeOnTrigger": False,
     }

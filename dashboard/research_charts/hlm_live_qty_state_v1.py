@@ -57,19 +57,45 @@ def resolve_action_qty(
 
     side = str(primary_side or "long").strip().lower()
     if hedge_action == "main_long_open":
-        if snap.variant == "B" and long > 0:
-            if snap.adopt_existing_long:
-                st = step or Decimal("0.00000001")
-                return QtyResolution(True, round_qty(long, step=st), "adopted_existing_long")
-            return QtyResolution(False, Decimal("0"), "entry_blocked_existing_long", error="existing_long_position")
-        return QtyResolution(True, round_qty(q0, step=step), "planned_q0")
+        from hlm.strategy.entry import EntryQtyResolveInput, resolve_main_long_open_qty
+
+        res = resolve_main_long_open_qty(
+            EntryQtyResolveInput(
+                planned_q0=q0,
+                long_qty=long,
+                short_qty=short,
+                variant=str(snap.variant or ""),
+                adopt_existing_long=bool(snap.adopt_existing_long),
+                qty_step=step,
+            )
+        )
+        return QtyResolution(
+            bool(res.get("ok")),
+            res.get("qty") or Decimal("0"),
+            str(res.get("rule") or ""),
+            error=res.get("error"),
+        )
 
     if hedge_action == "main_short_open":
-        if side != "short":
-            return QtyResolution(False, Decimal("0"), "main_short_open", error="not_short_primary")
-        if snap.variant == "B" and short > 0:
-            return QtyResolution(False, Decimal("0"), "entry_blocked_existing_short", error="adopt_short_not_verified")
-        return QtyResolution(True, round_qty(q0, step=step), "planned_q0")
+        from hlm.strategy.entry import EntryQtyResolveInput, resolve_main_short_open_qty
+
+        res = resolve_main_short_open_qty(
+            EntryQtyResolveInput(
+                planned_q0=q0,
+                long_qty=long,
+                short_qty=short,
+                variant=str(snap.variant or ""),
+                adopt_existing_long=bool(snap.adopt_existing_long),
+                qty_step=step,
+                primary_side=side,
+            )
+        )
+        return QtyResolution(
+            bool(res.get("ok")),
+            res.get("qty") or Decimal("0"),
+            str(res.get("rule") or ""),
+            error=res.get("error"),
+        )
 
     if q0 <= 0:
         return QtyResolution(False, Decimal("0"), "missing_q0", error="planned_q0_required")
