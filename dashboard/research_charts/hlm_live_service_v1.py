@@ -346,6 +346,7 @@ def live_get(body: dict[str, Any], session: Any | None = None) -> dict[str, Any]
             save_preview(preview, root=preview_root())
     validation = validate_preview_doc(preview, symbol=sym)
     from .hlm_live_close_rest_offset_v1 import close_rest_offset_status_for_preview
+    from .hlm_live_setup_reset_state_v1 import live_setup_reset_authority_payload
 
     return {
         "ok": True,
@@ -359,6 +360,7 @@ def live_get(body: dict[str, Any], session: Any | None = None) -> dict[str, Any]
         "preview_revision": int((preview or {}).get("revision") or 0),
         "dynamic_exit_rules": DYNAMIC_EXIT_RULES,
         "close_rest_offset": close_rest_offset_status_for_preview(preview, session=ws),
+        "live_setup_reset_authority": live_setup_reset_authority_payload(sym, sid),
     }
 
 

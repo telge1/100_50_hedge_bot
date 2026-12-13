@@ -437,6 +437,15 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
         preserved = _extract_preserved_preferences(preview, body)
         stamp = _utc_stamp()
         correlation_id = str(body.get("correlation_id") or f"hlm-safe-reset-{uuid.uuid4().hex[:12]}")
+        from .hlm_live_setup_reset_state_v1 import record_setup_reset_state
+
+        record_setup_reset_state(
+            sym,
+            sid,
+            setup_reset_epoch=stamp,
+            preserved_preferences=preserved,
+            reset_complete=False,
+        )
 
         backup_dir = _backup_symbol_state(symbol=sym, stamp=stamp)
         t_backup = time.monotonic()
@@ -497,14 +506,16 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
             pass
         t_done = time.monotonic()
         setup_reset_epoch = stamp
-        from .hlm_live_setup_reset_state_v1 import record_setup_reset_state
-
-        record_setup_reset_state(
-            sym,
-            sid,
-            setup_reset_epoch=setup_reset_epoch,
-            preserved_preferences=preserved,
-        )
+        try:
+            record_setup_reset_state(
+                sym,
+                sid,
+                setup_reset_epoch=setup_reset_epoch,
+                preserved_preferences=preserved,
+                reset_complete=True,
+            )
+        except OSError as exc:
+            raise HlmHedgeValidationError("setup_reset_state_persist_failed") from exc
         remaining_hlm = len(
             [
                 d

@@ -34,95 +34,126 @@ def assign_hedge_action(
     hedge_action: str,
     trigger_direction: str | None = None,
     drawing_lane: str | None = None,
+    assign_body: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     from .hlm_perf_v1 import perf_begin, perf_log, perf_span, perf_bybit_calls
+    from .hlm_setup_lane_v1 import LANE_LIVE
 
-    sym0 = ""
-    trp = session._trp
-    dc_replace = trp["dc_replace"]
-    drawing = _require_hline(session, drawing_id)
-    sym0 = str(drawing.symbol or "").upper()
-    rid = perf_begin(symbol=sym0)
-    t_all = perf_span("hlm.assign.total", drawing_id=drawing_id, hedge_action=hedge_action)
-    t_all.__enter__()
-    registry_id = get_or_create_setup_id(drawing.symbol)
-    meta = dict(drawing.metadata or {})
-    if not meta.get("hlm_pre_style") and not is_hedge_hline_metadata(meta):
-        meta["hlm_pre_style"] = {
-            "color": drawing.style.color,
-            "width": float(drawing.style.width),
-            "line_style": drawing.style.line_style,
-        }
-    from .hlm_live_drawing_ref_v1 import HLM_LIVE_PREVIEW_OWNERSHIP
-    from .hlm_setup_lane_v1 import LANE_LIVE, live_chart_setup_id, sim_chart_setup_id
-
+    assign_body = dict(assign_body or {})
     lane = str(drawing_lane or "sim").strip().lower()
+    live_assign_serialized = False
+    live_assign_sym = ""
+    live_assign_sid = ""
     if lane == LANE_LIVE:
-        stamp_setup = live_chart_setup_id(registry_id)
-        meta = build_hedge_metadata(
-            hedge_setup_id=stamp_setup,
-            hedge_action=hedge_action,
-            trigger_direction=trigger_direction,
-            preserve=meta,
-        )
-        meta["owner"] = HLM_LIVE_PREVIEW_OWNERSHIP
-        meta["ownership"] = HLM_LIVE_PREVIEW_OWNERSHIP
-    else:
-        stamp_setup = sim_chart_setup_id(registry_id)
-        meta = build_hedge_metadata(
-            hedge_setup_id=stamp_setup,
-            hedge_action=hedge_action,
-            trigger_direction=trigger_direction,
-            preserve=meta,
-        )
-    setup_id = registry_id
-    spec = ACTION_DISPLAY[str(hedge_action)]
-    style = replace(drawing.style, color=spec["color"], width=max(2.0, float(drawing.style.width)))
-    updated = dc_replace(drawing, metadata=meta, style=style)
-    session.drawings.update_drawing(updated)
-    session._selected_drawing_id = drawing_id
-    t_persist = perf_span("hlm.assign.persist")
-    t_persist.__enter__()
-    session.persist_drawings()
-    t_persist.__exit__(None, None, None)
-    if hedge_action == "initial_long_tp":
-        sym_u = str(drawing.symbol or "").upper()
-        for other in session.drawings.get_drawings(sym_u, include_hidden=True):
-            if other.drawing_id == drawing_id or other.drawing_type != "hline":
-                continue
-            om = dict(other.metadata or {})
-            if om.get("hedge_action") == "initial_long_tp":
-                clear_hedge_action(session, drawing_id=other.drawing_id)
-        from .hlm_exit_phase_v1 import persist_initial_long_tp
+        from .hlm_live_setup_reset_state_v1 import prepared_local_reset_epoch_guard_active
+        from .hlm_live_store_v1 import live_setup_id_from_hedge
 
-        persist_initial_long_tp(
-            hedge_setup_id=setup_id,
-            symbol=sym_u,
-            price=Decimal(str(drawing.price or "0")),
-        )
-        try:
-            from .hlm_live_initial_long_tp_authority_v1 import apply_authoritative_initial_long_tp_to_preview
-            from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir, live_setup_id_from_hedge
+        peek = session.drawings.get_drawing(drawing_id)
+        if peek is None:
+            raise HlmHedgeValidationError("drawing not found")
+        live_assign_sym = str(peek.symbol or "").upper()
+        registry_peek = get_or_create_setup_id(peek.symbol)
+        live_assign_sid = live_setup_id_from_hedge(registry_peek)
+        live_assign_serialized = prepared_local_reset_epoch_guard_active(live_assign_sym, live_assign_sid)
 
-            sid = live_setup_id_from_hedge(setup_id)
-            prev = load_preview(sym_u, sid, root=resolve_live_preview_dir())
-            if prev:
-                apply_authoritative_initial_long_tp_to_preview(session, prev, symbol=sym_u)
-                from .hlm_live_store_v1 import save_preview
+    def _assign_implementation() -> dict[str, Any]:
+        trp = session._trp
+        dc_replace = trp["dc_replace"]
+        drawing = _require_hline(session, drawing_id)
+        sym0 = str(drawing.symbol or "").upper()
+        rid = perf_begin(symbol=sym0)
+        t_all = perf_span("hlm.assign.total", drawing_id=drawing_id, hedge_action=hedge_action)
+        t_all.__enter__()
+        registry_id = get_or_create_setup_id(drawing.symbol)
+        meta = dict(drawing.metadata or {})
+        if not meta.get("hlm_pre_style") and not is_hedge_hline_metadata(meta):
+            meta["hlm_pre_style"] = {
+                "color": drawing.style.color,
+                "width": float(drawing.style.width),
+                "line_style": drawing.style.line_style,
+            }
+        from .hlm_live_drawing_ref_v1 import HLM_LIVE_PREVIEW_OWNERSHIP
+        from .hlm_setup_lane_v1 import live_chart_setup_id, sim_chart_setup_id
 
-                save_preview(prev, root=resolve_live_preview_dir())
-        except Exception:
-            pass
-    snap = session.snapshot()
-    snap["hlm"] = hlm_status(session, symbol=drawing.symbol)
-    snap["hlm_assign_perf"] = {
-        "request_id": rid,
-        "bybit_rest_calls": perf_bybit_calls(),
-        "symbol": sym0,
-    }
-    t_all.__exit__(None, None, None)
-    perf_log("hlm.assign.total", t0=t_all.t0, request_id=rid, bybit_rest_calls=perf_bybit_calls())
-    return snap
+        if lane == LANE_LIVE:
+            stamp_setup = live_chart_setup_id(registry_id)
+            meta = build_hedge_metadata(
+                hedge_setup_id=stamp_setup,
+                hedge_action=hedge_action,
+                trigger_direction=trigger_direction,
+                preserve=meta,
+            )
+            meta["owner"] = HLM_LIVE_PREVIEW_OWNERSHIP
+            meta["ownership"] = HLM_LIVE_PREVIEW_OWNERSHIP
+        else:
+            stamp_setup = sim_chart_setup_id(registry_id)
+            meta = build_hedge_metadata(
+                hedge_setup_id=stamp_setup,
+                hedge_action=hedge_action,
+                trigger_direction=trigger_direction,
+                preserve=meta,
+            )
+        setup_id = registry_id
+        spec = ACTION_DISPLAY[str(hedge_action)]
+        style = replace(drawing.style, color=spec["color"], width=max(2.0, float(drawing.style.width)))
+        updated = dc_replace(drawing, metadata=meta, style=style)
+        session.drawings.update_drawing(updated)
+        session._selected_drawing_id = drawing_id
+        t_persist = perf_span("hlm.assign.persist")
+        t_persist.__enter__()
+        session.persist_drawings()
+        t_persist.__exit__(None, None, None)
+        if hedge_action == "initial_long_tp":
+            sym_u = str(drawing.symbol or "").upper()
+            for other in session.drawings.get_drawings(sym_u, include_hidden=True):
+                if other.drawing_id == drawing_id or other.drawing_type != "hline":
+                    continue
+                om = dict(other.metadata or {})
+                if om.get("hedge_action") == "initial_long_tp":
+                    clear_hedge_action(session, drawing_id=other.drawing_id)
+            from .hlm_exit_phase_v1 import persist_initial_long_tp
+
+            persist_initial_long_tp(
+                hedge_setup_id=setup_id,
+                symbol=sym_u,
+                price=Decimal(str(drawing.price or "0")),
+            )
+            try:
+                from .hlm_live_initial_long_tp_authority_v1 import apply_authoritative_initial_long_tp_to_preview
+                from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir, live_setup_id_from_hedge
+
+                sid = live_setup_id_from_hedge(setup_id)
+                prev = load_preview(sym_u, sid, root=resolve_live_preview_dir())
+                if prev:
+                    apply_authoritative_initial_long_tp_to_preview(session, prev, symbol=sym_u)
+                    from .hlm_live_store_v1 import save_preview
+
+                    save_preview(prev, root=resolve_live_preview_dir())
+            except Exception:
+                pass
+        snap = session.snapshot()
+        snap["hlm"] = hlm_status(session, symbol=drawing.symbol)
+        snap["hlm_assign_perf"] = {
+            "request_id": rid,
+            "bybit_rest_calls": perf_bybit_calls(),
+            "symbol": sym0,
+        }
+        t_all.__exit__(None, None, None)
+        perf_log("hlm.assign.total", t0=t_all.t0, request_id=rid, bybit_rest_calls=perf_bybit_calls())
+        return snap
+
+    if live_assign_serialized:
+        from .hlm_live_setup_reset_state_v1 import assert_live_setup_reset_epoch
+        from .hlm_live_worker_queue_v1 import serialized_setup
+
+        with serialized_setup(live_assign_sym, live_assign_sid, blocking=True) as lock_acquired:
+            if not lock_acquired:
+                raise HlmHedgeValidationError("hedge assign blocked: setup:serialization_busy")
+            assert_live_setup_reset_epoch(
+                assign_body, symbol=live_assign_sym, live_setup_id=live_assign_sid
+            )
+            return _assign_implementation()
+    return _assign_implementation()
 
 
 def clear_hedge_action(session: Any, *, drawing_id: str) -> dict[str, Any]:
@@ -575,6 +606,9 @@ def hlm_status(session: Any, *, symbol: str) -> dict[str, Any]:
                 session, symbol=sym, session_doc=real_sess, lines=lines
             )
             out = enrich_hlm_status_from_real_session(base, sym, real_sess, lines=lines)
+            from .hlm_live_setup_reset_state_v1 import attach_live_setup_reset_authority
+
+            attach_live_setup_reset_authority(out, symbol=sym, hedge_setup_id=setup_id)
             return apply_real_pending_entry_to_status(out, sym)
     if hlm_dev.sim_mode_enabled():
         from .hlm_manual_sim_lab_v1 import (
@@ -654,8 +688,12 @@ def hlm_status(session: Any, *, symbol: str) -> dict[str, Any]:
             out["simulation_lab"] = False
         out["not_live_filled"] = True
         from .hlm_live_pending_entry_v1 import apply_real_pending_entry_to_status
+        from .hlm_live_setup_reset_state_v1 import attach_live_setup_reset_authority
 
+        attach_live_setup_reset_authority(out, symbol=sym, hedge_setup_id=setup_id)
         return apply_real_pending_entry_to_status(out, sym)
     from .hlm_live_pending_entry_v1 import apply_real_pending_entry_to_status
+    from .hlm_live_setup_reset_state_v1 import attach_live_setup_reset_authority
 
+    attach_live_setup_reset_authority(base, symbol=sym, hedge_setup_id=setup_id)
     return apply_real_pending_entry_to_status(base, sym)

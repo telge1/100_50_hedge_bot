@@ -30,12 +30,14 @@ def record_setup_reset_state(
     *,
     setup_reset_epoch: str,
     preserved_preferences: dict[str, Any] | None = None,
+    reset_complete: bool = True,
 ) -> dict[str, Any]:
     doc = {
         "symbol": symbol.upper(),
         "live_setup_id": live_setup_id,
         "setup_reset_epoch": str(setup_reset_epoch),
         "preserved_preferences": dict(preserved_preferences or {}),
+        "reset_complete": bool(reset_complete),
     }
     path = _state_path(symbol, live_setup_id)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -54,17 +56,81 @@ def load_setup_reset_state(symbol: str, live_setup_id: str) -> dict[str, Any] | 
     return raw if isinstance(raw, dict) else None
 
 
-def assert_chart_assign_reset_epoch(body: dict[str, Any], *, symbol: str, live_setup_id: str) -> None:
-    """Reject chart-assign requests stamped with a superseded RESET epoch."""
+def live_setup_reset_authority_payload(symbol: str, live_setup_id: str) -> dict[str, Any]:
+    sym = symbol.upper()
+    sid = str(live_setup_id or "").strip()
+    st = load_setup_reset_state(sym, sid) if sid else None
+    epoch = str((st or {}).get("setup_reset_epoch") or "").strip() or None
+    if st is None or not epoch:
+        return {
+            "symbol": sym,
+            "live_setup_id": sid,
+            "setup_reset_epoch": None,
+            "reset_complete": False,
+        }
+    complete = bool(st.get("reset_complete", True))
+    return {
+        "symbol": sym,
+        "live_setup_id": sid,
+        "setup_reset_epoch": epoch,
+        "reset_complete": complete,
+    }
+
+
+def attach_live_setup_reset_authority(
+    status: dict[str, Any],
+    *,
+    symbol: str,
+    hedge_setup_id: str | None,
+) -> None:
+    if not symbol or not hedge_setup_id:
+        return
+    from .hlm_live_store_v1 import live_setup_id_from_hedge
+
+    sid = live_setup_id_from_hedge(hedge_setup_id)
+    if not sid:
+        return
+    status["live_setup_reset_authority"] = live_setup_reset_authority_payload(symbol, sid)
+
+
+def prepared_local_reset_epoch_guard_active(symbol: str, live_setup_id: str) -> bool:
+    """True when live prepared-local mutations must match durable RESET epoch."""
+    from .hlm_live_real_store_v1 import load_real_session
+    from .hlm_live_pending_entry_v1 import pending_entry_session_active
+
+    sym = symbol.upper()
+    sid = str(live_setup_id or "").strip()
+    if not sid:
+        return False
+    real_sess = load_real_session(sym, sid)
+    if real_sess and (
+        bool(real_sess.get("real_session_active"))
+        or pending_entry_session_active(real_sess)
+    ):
+        return False
+    st = load_setup_reset_state(sym, sid)
+    if not st or not str(st.get("setup_reset_epoch") or "").strip():
+        return False
+    return True
+
+
+def assert_live_setup_reset_epoch(body: dict[str, Any], *, symbol: str, live_setup_id: str) -> None:
+    """Reject live prepared-local requests stamped with a superseded or incomplete RESET."""
     st = load_setup_reset_state(symbol, live_setup_id)
     if not st or not str(st.get("setup_reset_epoch") or "").strip():
         return
+    if not bool(st.get("reset_complete", True)):
+        raise HlmHedgeValidationError("setup_reset_in_progress")
     server_epoch = str(st["setup_reset_epoch"]).strip()
     client_epoch = str(body.get("setup_reset_epoch") or "").strip()
     if not client_epoch:
         raise HlmHedgeValidationError("setup_reset_epoch required after RESET")
     if client_epoch != server_epoch:
         raise HlmHedgeValidationError("stale setup_reset_epoch")
+
+
+def assert_chart_assign_reset_epoch(body: dict[str, Any], *, symbol: str, live_setup_id: str) -> None:
+    assert_live_setup_reset_epoch(body, symbol=symbol, live_setup_id=live_setup_id)
 
 
 def prepare_body_for_chart_assign_bootstrap(

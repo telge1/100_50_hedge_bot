@@ -121,6 +121,20 @@
     clearLiveNativeAmendOverlayGuard();
   }
 
+  function applyAuthoritativeSetupResetEpoch(data, sym) {
+    const symU = String(sym || focusSymbol() || "").toUpperCase();
+    if (!symU || !data) return;
+    const auth = data.live_setup_reset_authority;
+    if (!auth || String(auth.symbol || "").toUpperCase() !== symU) return;
+    const expectedSid = liveSetupIdFromStatusData(data);
+    if (expectedSid && auth.live_setup_id && String(auth.live_setup_id) !== String(expectedSid)) return;
+    if (!auth.reset_complete || !auth.setup_reset_epoch) return;
+    const incoming = String(auth.setup_reset_epoch);
+    const cur = String(window.__HLM_SETUP_RESET_EPOCH || "");
+    if (cur && incoming < cur) return;
+    window.__HLM_SETUP_RESET_EPOCH = incoming;
+  }
+
   function clearTradingBoxAfterReset(sym) {
     const symU = String(sym || focusSymbol()).toUpperCase();
     ["hlmHedgeOpenPx", "hlmHedgeTpPx", "hlmReHedgePx"].forEach(function (id) {
@@ -1095,6 +1109,7 @@
   async function refresh(sym) {
     const data = await loadStatus(sym);
     if (!data || data.success === false) return;
+    applyAuthoritativeSetupResetEpoch(data, sym);
     renderPanel(data);
     if (data.panel) applyPanelGeometry(data.panel);
   }
@@ -2411,6 +2426,9 @@
     if (!req.drawing_lane) {
       req.drawing_lane = getOperatorUiMode() === "sim" ? "sim" : "live";
     }
+    if (req.drawing_lane === "live" && window.__HLM_SETUP_RESET_EPOCH) {
+      req.setup_reset_epoch = window.__HLM_SETUP_RESET_EPOCH;
+    }
     hlmAssignLog("request", req);
     try {
       const body = await sendJson("/api/research/hlm/hedge/assign", "POST", req);
@@ -3249,7 +3267,9 @@
     if (fingerprint) _lastRealPanelFingerprint = fingerprint;
     const key = String(sym || focusSymbol()).toUpperCase();
     void loadStatus(key).then(function (data) {
-      if (data) renderPanel(data);
+      if (!data) return;
+      applyAuthoritativeSetupResetEpoch(data, key);
+      renderPanel(data);
     });
     void refreshLivePreview(key, { finalize: "light" }).then(function (body) {
       if (body && body.preview) {
@@ -3833,6 +3853,7 @@
       if (livePreviewResponseStale(symU, body)) {
         return body;
       }
+      applyAuthoritativeSetupResetEpoch(body, symU);
       noteAcceptedLivePreviewRevision(symU, body);
       renderLivePreviewState(body);
       return body;
@@ -4328,6 +4349,7 @@
     startPrivateWsReadinessPoll();
     loadStatus(sym).then(function (data) {
       if (!data) return;
+      applyAuthoritativeSetupResetEpoch(data, sym);
       if (data.panel) applyPanelGeometry(data.panel);
       if (data.panel && data.panel.visible) renderPanel(data);
       if (data.manual_sim_lab) renderSimHistory(data.manual_sim_lab);

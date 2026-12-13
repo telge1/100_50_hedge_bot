@@ -1,0 +1,20 @@
+2026-12-13 focused regression (DISARMED dev worktree)
+POOLS_OB_DELTA_BOT_ROOT=/home/telgenbuescher/projects/pools+ob+delta_bot HLM_E2E_NODE=1
+
+pytest research_charts/tests/test_hlm_post_reset_chart_assign_v1.py \
+  research_charts/tests/test_hlm_safe_reset_prepared_local_gate_v1.py \
+  research_charts/tests/test_hlm_overlay_pool_isolation_v1.py -q
+
+Result: 33 passed in 0.42s
+
+Cases covered:
+A. RESET + first assignment (hedge + chart bootstrap) — existing + epoch on hedge
+B. hlm_status authoritative epoch after RESET — test_hlm_status_exposes_authoritative_epoch_after_reset
+C. Hedge open / partial TP / re-hedge sequence — test_post_reset_prepared_local_assignment_roles_in_order
+D. Stale hedge/assign rejected before persist — test_stale_hedge_assign_rejected_before_persist
+E. Concurrent chart assign — test_concurrent_chart_assign_initialization (serialized_setup)
+F. Failed final reset-state record — test_reset_fails_closed_when_final_epoch_record_fails
+G. Safe-reset prepared-local gate + overlay pool isolation — unchanged suites PASS
+
+Pre-existing failures (not regressed by this change, same on e7a07079):
+test_hlm_native_amend_latency_p3a_position_authority_v1.py — 4 parametrized shrink/increase cases (planned hedge qty empty).
