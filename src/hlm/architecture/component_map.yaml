@@ -1,5 +1,5 @@
 # HLM V2 component responsibility map (baseline reference 599d08ef legacy modules)
-version: phase1b1
+version: phase1b2
 functional_reference_commit: 599d08ef8f1f3ced73caf3e1bbf532481d50c840
 
 components:
@@ -64,3 +64,9 @@ components:
     legacy_bridge:
       - dashboard/research_charts/hlm_combined_be_v1.py
     migration_status: phase_1b_1_complete
+  HedgeOpenCalculator:
+    v2_path: src/hlm/strategy/hedge/
+    legacy_bridge:
+      - dashboard/research_charts/hlm_hedge_targets_v1.py
+    migration_status: phase_1b_2_f1_extracted
+    scope: initial_hedge_qty_and_round_qty_only

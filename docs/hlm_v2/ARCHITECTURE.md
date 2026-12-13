@@ -10,6 +10,7 @@
 | `src/hlm/core/state_machine/` | Facades → legacy S0–S10 + coordinator evaluation |
 | `src/hlm/architecture/` | Ownership, dependency rules, baselines, component map |
 | `src/hlm/strategy/break_even/` | Combined dynamic BE calculator (Phase 1b.1) |
+| `src/hlm/strategy/hedge/` | Hedge Open F1 quantity calculator (Phase 1b.2) |
 | `src/hlm/strategy/*/` (other) | Placeholders (Phase 1b+ calculator extraction) |
 | `src/hlm/exchange/`, `execution/`, `persistence/` | Placeholders (explicit migration phases) |
 | `tests/hlm_v2/` | Architecture + equivalence contract tests |

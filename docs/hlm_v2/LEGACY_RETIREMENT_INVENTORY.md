@@ -27,7 +27,8 @@ Living register of legacy modules, bridges, and duplicate candidates. Update in 
 | LEG-006 | `dashboard/research_charts/hlm_live_real_execution_v1.py` | Exchange write egress (authoritative) | Execution chain across live REAL | `src/hlm/execution/` | `planned` | Single write port; no new REST in strategy/SM | Deployment regression bundle (exchange guarded) | — |
 | LEG-007 | `dashboard/research_charts/hlm_live_real_store_v1.py` | `save_real_session` persistence | Live store callers per baseline JSON | `src/hlm/persistence/` | `planned` | Writer inventory unchanged or reduced with intent | `persistence_writers_baseline.json` test | — |
 | LEG-008 | `dashboard/research_charts/hlm_live_preview_sync_v1.py` | Preview sync (session writes) | Chart / preview paths | `src/hlm/preview/` | `planned` | Session writes removed from preview path per phase 5 map | Preview regression subset | — |
-| LEG-009 | `src/hlm/strategy/{entry,hedge,partial_tp,close_rest,rehedge}/` | README placeholders only | None | Future calculators per phase | `planned` | No duplicate `hlm_*.py` bodies alongside placeholders | `test_package_structure.py` | — |
+| LEG-009 | `src/hlm/strategy/{entry,partial_tp,close_rest,rehedge}/` | README placeholders only | None | Future calculators per phase | `planned` | No duplicate `hlm_*.py` bodies alongside placeholders | `test_package_structure.py` | — |
+| LEG-010 | `dashboard/research_charts/hlm_hedge_targets_v1.py` | Legacy import path; F2/F4/G1/snapshot helpers; re-exports F1 + `round_qty` from modular | `hlm_hedge_lifecycle_v1`, `hlm_live_qty_state_v1`, coordinator, many live modules | `src/hlm/strategy/hedge/` (F1); other formulas future phases | `extracted_bridge` | F1 callers use `hlm.strategy.hedge`; F2+ migrated or intentionally left; `PYTHONPATH`/packaging includes `src` | Phase 1b.2 checkpoint; `test_hedge_calculator.py`; P3 + verified hedge create regressions | — |
 
 ## Duplicate implementation candidates
 
@@ -36,6 +37,7 @@ Rows to watch—**must not** reach `retired` on the modular side while a full le
 | ID | Candidate A | Candidate B | Owner decision |
 |----|-------------|-------------|----------------|
 | DUP-001 | `hlm_combined_be_v1.py` (bridge) | `strategy/break_even/calculator.py` | **Resolved:** calculator authoritative; bridge only (LEG-001) |
+| DUP-002 | `hlm_hedge_targets_v1.py` F1 body (removed) | `strategy/hedge/calculator.py` | **Resolved:** F1 + `round_qty` modular; legacy retains F2/F4/G1 only (LEG-010) |
 
 ## How to add a row
 
