@@ -5,7 +5,7 @@
 **Worktree:** `/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev`  
 **Functional reference:** `599d08ef8f1f3ced73caf3e1bbf532481d50c840`  
 **Pre-change base:** `53d2ae09` — tag `recovery-pre-hlm-modular-v2-phase1b2-hedge-open-20261213T210800Z`  
-**Phase 1b.2 commit:** `c235f9cbe571263902e9a40a154cf58ec509c36d`
+**Phase 1b.2 commit:** `8621596b430f60eac6603e98677e5438c6acd452`
 
 ## Scope
 
