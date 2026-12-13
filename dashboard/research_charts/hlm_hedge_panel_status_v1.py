@@ -60,6 +60,72 @@ _PANEL_LABELS: dict[str, str] = {
 }
 
 
+def build_close_rest_trading_box_card(
+    *,
+    session_doc: dict[str, Any] | None,
+    short_qty: Decimal | str | float | int | None = None,
+    symbol: str | None = None,
+) -> dict[str, Any] | None:
+    """Fourth Trading Box row — trigger, qty, German lifecycle label."""
+    from .hlm_live_close_rest_projection_v1 import build_close_rest_visibility
+
+    doc = session_doc or {}
+    sym = str(symbol or doc.get("symbol") or "").upper()
+    vis = build_close_rest_visibility(session_doc=doc, short_qty=short_qty, symbol=sym or None)
+    phase = str(vis.get("phase") or "idle")
+    if phase == "idle" and not vis.get("partial_tp_ready"):
+        return None
+    trig = vis.get("desired_trigger_price") or vis.get("confirmed_trigger_price")
+    qty = vis.get("remaining_short_qty")
+    from .hlm_direction_config_v1 import is_short_primary_doc
+
+    up_dir = not is_short_primary_doc(doc)
+    defer = vis.get("defer_reason")
+    st = str(vis.get("lifecycle_state") or "")
+    status_key = "hidden"
+    if phase == "waiting_partial_tp" or (not vis.get("partial_tp_ready") and phase == "idle"):
+        status_key = "waiting_partial_tp"
+        label = "Wartet auf Partial TP"
+    elif phase == "deferred" or defer == "CLOSE_REST_TRIGGER_ALREADY_CROSSED":
+        status_key = "deferred_crossed"
+        if up_dir:
+            label = "Nicht platziert – Marktpreis bereits über Trigger"
+        else:
+            label = "Nicht platziert – Marktpreis bereits unter Trigger"
+    elif phase == "submitting" or (vis.get("exchange_order_id") and not vis.get("exchange_confirmed_active")):
+        status_key = "submitting"
+        label = "Wird platziert"
+    elif phase == "active" and vis.get("exchange_confirmed_active"):
+        status_key = "active"
+        label = "Aktiv"
+    elif phase == "terminal" and st == "CLOSE_REST_FILLED":
+        status_key = "filled"
+        label = "Gefüllt"
+    elif phase == "terminal" and st == "CLOSE_REST_CANCELLED":
+        status_key = "cancelled"
+        label = "Storniert"
+    elif phase in ("rejected", "unknown") or st in ("CLOSE_REST_REJECTED", "CLOSE_REST_UNKNOWN"):
+        status_key = "error"
+        label = "Fehler"
+    elif phase == "eligible_pending_submit" and trig:
+        status_key = "eligible"
+        label = "Wird platziert"
+    else:
+        label = _PANEL_LABELS.get("close_rest_deferred", "Close Rest")
+    reason = defer or (vis.get("price_evidence") or {}).get("error")
+    return {
+        "visible": phase not in ("idle",) or vis.get("partial_tp_ready"),
+        "trigger_price": trig,
+        "remaining_qty": qty,
+        "status_key": status_key,
+        "status_label_de": label,
+        "defer_reason": reason,
+        "phase": phase,
+        "exchange_confirmed_active": bool(vis.get("exchange_confirmed_active")),
+        "manual_trigger": bool(vis.get("close_rest_manual_trigger")),
+    }
+
+
 def _dec(val: Any) -> Decimal:
     if val is None:
         return Decimal("0")
@@ -255,6 +321,11 @@ def build_hedge_panel_status(
         )
         out["close_rest_visibility"] = cr_vis
         out["exchange_confirmed"]["close_rest_order_ack"] = bool(cr_vis.get("exchange_confirmed_active"))
+        out["close_rest_trading_box"] = build_close_rest_trading_box_card(
+            session_doc=session_doc,
+            short_qty=sq,
+            symbol=str((session_doc or {}).get("symbol") or ""),
+        )
     except Exception:
         pass
     return out

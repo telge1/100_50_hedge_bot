@@ -166,4 +166,22 @@ def prepare_body_for_chart_assign_bootstrap(
         prep["primary_side"] = body.get("primary_side")
     if not prep.get("planned_long_qty"):
         raise HlmHedgeValidationError("planned_long_qty required — prepare first")
+    if not prep.get("close_rest_offset_pct"):
+        raise HlmHedgeValidationError("close_rest_offset_pct required — set in Trading Box")
     return prep
+
+
+def enrich_live_prepare_body_from_reset_preserves(
+    body: dict[str, Any],
+    *,
+    symbol: str,
+    live_setup_id: str,
+) -> dict[str, Any]:
+    """Seed missing trading-box scalars from last RESET preserved_preferences (same path as chart assign)."""
+    st = load_setup_reset_state(symbol, live_setup_id) or {}
+    preserved = dict(st.get("preserved_preferences") or {})
+    out = dict(body)
+    for key in ("planned_long_qty", "close_rest_offset_pct", "entry_type", "limit_price"):
+        if out.get(key) in (None, "") and preserved.get(key) not in (None, ""):
+            out[key] = preserved[key]
+    return out

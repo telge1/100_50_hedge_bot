@@ -79,14 +79,11 @@ def effective_close_rest_offset_raw(strategy: dict[str, Any] | None) -> tuple[st
 def parse_close_rest_offset_percent(raw: str | None, *, apply_legacy_migration: bool = True) -> dict[str, Any]:
     """Parse signed Close Rest %. Formula uses signed_percent directly."""
     if raw is None or str(raw).strip() == "":
-        signed = Decimal(DEFAULT_CLOSE_REST_OFFSET_DISPLAY)
         return {
-            "ok": True,
-            "display": DEFAULT_CLOSE_REST_OFFSET_DISPLAY,
-            "signed_percent": signed,
-            "signed_percent_display": canonical_close_rest_offset_display(signed),
-            "uses_default": True,
-            "semantics": CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2,
+            "ok": False,
+            "error": "close_rest_offset_required",
+            "display": None,
+            "trigger_preview": None,
         }
     display = str(raw).strip().replace(",", ".")
     work = display

@@ -743,7 +743,7 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
             )
             from .hlm_live_close_rest_gate_v1 import CLOSE_REST_AUTO_LINE_REF
             from .hlm_live_real_store_v1 import load_real_session
-            from .hlm_live_service_v1 import live_real_close_rest_amend
+            from .hlm_live_service_v1 import live_real_close_rest_amend, live_real_close_rest_operator_drag
             from .hlm_live_store_v1 import live_setup_id_from_hedge
 
             sid = live_setup_id_from_hedge(setup_id)
@@ -752,37 +752,56 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
             live_ref = str(meta.get("live_line_ref") or CLOSE_REST_AUTO_LINE_REF)
             line = synthetic_close_rest_line(doc, live_ref)
             old_confirmed = confirmed_close_rest_trigger_revert(doc, line, live_ref)
-            preflight = close_rest_amend_preflight(
-                symbol=sym,
-                session=doc,
-                line=line,
-                live_line_ref=live_ref,
-                new_trigger_raw=Decimal(str(price)),
-            )
-            if preflight.get("ok"):
-                mapped = (doc.get("order_map") or {}).get(live_ref) or {}
-                cr_out = live_real_close_rest_amend(
+            mapped = (doc.get("order_map") or {}).get(live_ref) or {}
+            mapped_oid = str(
+                meta.get("order_id") or mapped.get("order_id") or doc.get("hedge_lifecycle_p1hfg", {}).get("close_rest_order_id") or ""
+            ).strip()
+            drag_handler = "live_real_close_rest_operator_drag"
+            if mapped_oid:
+                preflight = close_rest_amend_preflight(
+                    symbol=sym,
+                    session=doc,
+                    line=line,
+                    live_line_ref=live_ref,
+                    new_trigger_raw=Decimal(str(price)),
+                )
+                drag_handler = "live_real_close_rest_amend"
+                if preflight.get("ok"):
+                    cr_out = live_real_close_rest_amend(
+                        {
+                            "symbol": sym,
+                            "live_setup_id": sid,
+                            "trigger_price": str(price),
+                            "price": str(price),
+                            "live_line_ref": live_ref,
+                            "order_id": mapped_oid,
+                            "overlay_id": oid,
+                            "drag_id": oid,
+                            "client_dispatch_mono_ms": body.get("client_dispatch_mono_ms"),
+                        }
+                    )
+                else:
+                    cr_out = {"ok": False, **(preflight or {}), "chart_rollback": True}
+            else:
+                preflight = {"ok": True, "path": "operator_drag_without_order"}
+                cr_out = live_real_close_rest_operator_drag(
                     {
                         "symbol": sym,
                         "live_setup_id": sid,
                         "trigger_price": str(price),
                         "price": str(price),
                         "live_line_ref": live_ref,
-                        "order_id": meta.get("order_id") or mapped.get("order_id"),
                         "overlay_id": oid,
-                        "drag_id": oid,
                         "client_dispatch_mono_ms": body.get("client_dispatch_mono_ms"),
                     }
                 )
-            else:
-                cr_out = {"ok": False, **(preflight or {})}
             audit_drag_release(
                 symbol=sym,
                 hedge_setup_id=setup_id,
                 live_setup_id=sid,
                 overlay_id=oid,
                 overlay_role="hedge_close_rest_real",
-                handler="live_real_close_rest_amend",
+                handler=drag_handler,
                 old_confirmed_price=old_confirmed,
                 requested_price=price,
                 preflight=preflight or {},
@@ -810,10 +829,18 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
         snap = _timed_workspace_snapshot(workspace)
         if cr_out is not None:
             snap = {**snap, "real_close_rest_amend": cr_out}
-            if cr_out.get("revert_price") or not cr_out.get("ok"):
+            if cr_out.get("chart_rollback") or (cr_out.get("revert_price") and not cr_out.get("ok")):
                 snap["chart_rollback"] = bool(cr_out.get("chart_rollback", not cr_out.get("ok")))
                 snap["revert_price"] = cr_out.get("revert_price") or old_confirmed
-        return {"success": bool(cr_out and cr_out.get("ok")), **snap}
+        drag_ok = bool(
+            cr_out
+            and (
+                cr_out.get("ok")
+                or cr_out.get("deferred")
+                or (cr_out.get("manual_trigger") and not cr_out.get("chart_rollback"))
+            )
+        )
+        return {"success": drag_ok, **snap}
 
     if kind == "drag" and exit_kind == "re_hedge_real":
         price = body.get("price")

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from .hlm_hedge_schema_v1 import HlmHedgeValidationError
@@ -47,6 +48,7 @@ def validate_preview_doc(preview: dict[str, Any] | None, *, symbol: str | None =
     from .hlm_live_entry_preparation_v1 import (
         is_entry_only_preview,
         preparation_mode_from_preview,
+        validate_close_rest_operator_config,
         validate_entry_config,
         validate_hedge_config,
         validation_labels,
@@ -60,6 +62,11 @@ def validate_preview_doc(preview: dict[str, Any] | None, *, symbol: str | None =
         apply_direction_metadata_to_preview(preview, primary_side_from_preview(preview))
     entry_valid, entry_reasons = validate_entry_config(preview)
     hedge_valid, hedge_reasons = validate_hedge_config(preview)
+    if not is_entry_only_preview(preview):
+        cr_ok, cr_reasons = validate_close_rest_operator_config(preview)
+        if not cr_ok:
+            hedge_valid = False
+            hedge_reasons = list(hedge_reasons) + list(cr_reasons)
     reasons = list(entry_reasons)
     if not is_entry_only_preview(preview):
         reasons.extend(hedge_reasons)
@@ -187,6 +194,10 @@ def live_prepare(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     root = preview_root()
     sym = str(body.get("symbol") or "").upper()
     sid = resolve_live_setup_id(body, sym)
+    if sym and sid:
+        from .hlm_live_setup_reset_state_v1 import enrich_live_prepare_body_from_reset_preserves
+
+        body = enrich_live_prepare_body_from_reset_preserves(body, symbol=sym, live_setup_id=sid)
     existing = load_preview(sym, sid, root=root) if sym else None
     from .hlm_live_preview_sync_v1 import live_prepare_requires_full_transfer
 
@@ -474,7 +485,7 @@ def live_update(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     if "close_rest_offset_pct" in body:
         raw_off = body.get("close_rest_offset_pct")
         if raw_off is None or str(raw_off).strip() == "":
-            strat.pop("close_rest_offset_pct", None)
+            raise HlmHedgeValidationError("close_rest_offset_pct required — set in Trading Box")
         else:
             from .hlm_live_close_rest_offset_v1 import (
                 CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2,
@@ -616,6 +627,16 @@ def _live_start_impl(body: dict[str, Any]) -> dict[str, Any]:
     sid = resolve_live_setup_id(body, sym)
     preview = load_preview(sym, sid, root=preview_root())
     ws = _workspace_session_or_none()
+    if preview and ws is not None:
+        from .hlm_live_preview_sync_v1 import apply_prepare_strategy_to_preview
+
+        op_fields = {
+            k: body[k]
+            for k in ("planned_long_qty", "close_rest_offset_pct", "entry_type", "limit_price")
+            if body.get(k) not in (None, "")
+        }
+        if op_fields:
+            apply_prepare_strategy_to_preview(preview, op_fields, session=ws)
     if preview and ws is not None:
         from .hlm_live_finalize_v1 import FINALIZE_SYNC
 
@@ -1350,6 +1371,62 @@ def live_real_rehedge_amend(body: dict[str, Any]) -> dict[str, Any]:
             out.setdefault("chart_rollback", True)
             out.setdefault("revert_price", rev)
         return out
+
+
+def live_real_close_rest_operator_drag(body: dict[str, Any]) -> dict[str, Any]:
+    """Drag release without bound exchange order — manual trigger + optional submit."""
+    from .hlm_live_close_rest_gate_v1 import CLOSE_REST_AUTO_LINE_REF
+    from .hlm_live_close_rest_manual_drag_v1 import execute_close_rest_operator_drag_release
+    from .hlm_live_real_session_v1 import HlmLiveRealSession, real_session_active
+    from .hlm_live_real_store_v1 import load_real_session
+    from .hlm_live_store_v1 import load_preview, preview_root
+    from .hlm_setup_registry_v1 import setup_id_for_symbol
+
+    require_live_preview_enabled()
+    sym = str(body.get("symbol") or "").upper()
+    sid = resolve_live_setup_id(body, sym)
+    if not real_session_active(sym, sid):
+        return {"ok": False, "reason": "no_real_session", "actual_exchange_writes": 0}
+    doc = load_real_session(sym, sid) or {}
+    preview = load_preview(sym, sid, root=preview_root())
+    base = setup_id_for_symbol(sym) or ""
+    sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
+
+    def _submit(prep: dict[str, Any]) -> dict[str, Any]:
+        if sess.executor is None:
+            return {"ok": False, "error": "no_executor", "actual_exchange_writes": 0}
+        return sess.executor.submit_prepared_order(prep, symbol=sym, setup_id=base)
+
+    from .hlm_coordinator_action_evidence_v1 import coordinator_exposure_qtys
+
+    acct_long, acct_short = coordinator_exposure_qtys(doc, accounting_long=Decimal("0"), accounting_short=Decimal("0"))
+    accounting = SimpleNamespace(long_qty=acct_long, short_qty=acct_short)
+
+    live_ref = str(body.get("live_line_ref") or CLOSE_REST_AUTO_LINE_REF)
+    mapped = (doc.get("order_map") or {}).get(live_ref) or {}
+    if str(mapped.get("order_id") or doc.get("hedge_lifecycle_p1hfg", {}).get("close_rest_order_id") or "").strip():
+        return {
+            "ok": False,
+            "blocked": True,
+            "reason": "close_rest_use_native_amend_path",
+            "actual_exchange_writes": 0,
+        }
+
+    new_tr = str(body.get("trigger_price") or body.get("price") or "")
+    out = execute_close_rest_operator_drag_release(
+        symbol=sym,
+        live_setup_id=sid,
+        new_trigger_raw=new_tr,
+        session_doc=doc,
+        preview=preview,
+        accounting=accounting,
+        executor=sess.executor,
+        submit_close_rest_fn=_submit,
+    )
+    from .hlm_live_real_store_v1 import save_real_session
+
+    save_real_session(doc, root=sess.exec_root)
+    return out
 
 
 def live_real_close_rest_amend(body: dict[str, Any]) -> dict[str, Any]:

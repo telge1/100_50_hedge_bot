@@ -53,7 +53,21 @@ def build_real_close_rest_overlay(
     coin = symbol.upper().replace("USDT", "")
     sid = setup_id.replace("-live", "") if setup_id.endswith("-live") else setup_id
     amend_on = close_rest_native_amend_enabled()
-    draggable = amend_on and exchange_confirmed and bool(oid) and not deferred
+    st_cr = str(lc.get("close_rest_state") or "")
+    terminal = lc.get("close_rest_done") or st_cr in (
+        "CLOSE_REST_FILLED",
+        "CLOSE_REST_CANCELLED",
+        "CLOSE_REST_REJECTED",
+    )
+    unknown = st_cr == "CLOSE_REST_UNKNOWN"
+    draggable = False
+    if not terminal and not unknown:
+        if deferred or (not oid and phase in ("deferred", "eligible_pending_submit")):
+            draggable = True
+        elif oid and exchange_confirmed and amend_on:
+            draggable = True
+        elif phase == "active" and oid and amend_on:
+            draggable = True
     if deferred:
         label = f"CLOSE REST DEFERRED | {qty} {coin} @ {trig}"
         line_style = "dashed"
@@ -101,6 +115,7 @@ def build_real_close_rest_overlay(
             "order_link_id": mapped.get("order_link_id"),
             "limit_qty": qty,
             "drag_handler": KIND_HEDGE_CLOSE_REST_REAL if draggable else None,
+            "close_rest_operator_draggable": draggable,
         },
         "visible": True,
     }

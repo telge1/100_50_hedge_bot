@@ -30,16 +30,6 @@ def initial_close_rest_trigger(
         strategy=strategy,
     )
     if not calc.get("ok") or not calc.get("trigger_price"):
-        parsed = (
-            parse_close_rest_offset_from_strategy(strategy)
-            if strategy
-            else parse_close_rest_offset_percent(offset_pct_raw)
-        )
-        if not parsed.get("ok"):
-            parsed = parse_close_rest_offset_percent(None)
-        calc = close_rest_trigger_from_hedge_open(
-            symbol=symbol,
-            hedge_open_price=confirmed_hedge_entry_price,
-            offset_raw=parsed.get("display"),
-        )
+        err = calc.get("error") or "close_rest_trigger_unavailable"
+        raise ValueError(str(err))
     return str(calc["trigger_price"])

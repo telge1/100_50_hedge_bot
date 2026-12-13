@@ -30,7 +30,13 @@ def _audit_guards(monkeypatch):
 def test_initial_close_rest_trigger_factor():
     sym = "DOGEUSDT"
     entry = Decimal("0.04308")
-    trig = Decimal(initial_close_rest_trigger(symbol=sym, confirmed_hedge_entry_price=entry))
+    trig = Decimal(
+        initial_close_rest_trigger(
+            symbol=sym,
+            confirmed_hedge_entry_price=entry,
+            offset_pct_raw="-0.3",
+        )
+    )
     expected = entry * CLOSE_REST_ENTRY_FACTOR
     assert trig < entry
     assert abs(trig - expected) < Decimal("0.0001")
@@ -188,6 +194,9 @@ def test_trigger_already_crossed_blocks(monkeypatch):
         },
     }
     acc = SimpleNamespace(long_qty=Decimal("400"), short_qty=Decimal("100"), short_avg=entry)
+    preview = {
+        "strategy": {"close_rest_offset_pct": "-0.3", "close_rest_offset_pct_semantics": "signed_v2"},
+    }
     trig = Decimal(initial_close_rest_trigger(symbol="DOGEUSDT", confirmed_hedge_entry_price=entry, offset_pct_raw="-0.3"))
     out = process_automatic_close_rest_v1(
         symbol="DOGEUSDT",
@@ -198,6 +207,7 @@ def test_trigger_already_crossed_blocks(monkeypatch):
         submit_close_rest_fn=MagicMock(),
         partial_tp_fill_confirmed=True,
         last_price=trig + Decimal("0.001"),
+        preview=preview,
     )
     assert doc["hedge_lifecycle_p1hfg"].get("close_rest_state") == CLOSE_REST_TRIGGER_ALREADY_CROSSED
     assert out.get("reason") == "close_rest_trigger_deferred"
@@ -212,6 +222,7 @@ def test_trigger_already_crossed_blocks(monkeypatch):
         submit_close_rest_fn=MagicMock(),
         partial_tp_fill_confirmed=True,
         last_price=trig + Decimal("0.001"),
+        preview=preview,
     )
     assert again.get("reason") == "close_rest_trigger_deferred"
     assert again.get("actual_exchange_writes") == 0

@@ -257,12 +257,15 @@ def process_automatic_close_rest_v1(
         persist_lifecycle(session_doc, lifecycle)
         return out
 
+    existing_trig = str(lifecycle.get("close_rest_submitted_trigger") or "").strip()
     if lifecycle.get("close_rest_manual_trigger"):
-        trigger_s = str(lifecycle.get("close_rest_submitted_trigger") or "").strip()
+        trigger_s = existing_trig
         if not trigger_s:
             out["reason"] = "close_rest_manual_trigger_missing_price"
             persist_lifecycle(session_doc, lifecycle)
             return out
+    elif existing_trig:
+        trigger_s = existing_trig
     else:
         strat = (preview.get("strategy") or {}) if preview and isinstance(preview.get("strategy"), dict) else {}
         trigger_s = initial_close_rest_trigger(
@@ -345,6 +348,7 @@ def process_automatic_close_rest_v1(
         )
         lifecycle["close_rest_state"] = CLOSE_REST_TRIGGER_ALREADY_CROSSED
         lifecycle["close_rest_done"] = False
+        lifecycle["close_rest_submitted_qty"] = format(qty, "f")
         blockers = lifecycle.setdefault("blockers", [])
         if CLOSE_REST_TRIGGER_ALREADY_CROSSED not in blockers:
             blockers.append(CLOSE_REST_TRIGGER_ALREADY_CROSSED)

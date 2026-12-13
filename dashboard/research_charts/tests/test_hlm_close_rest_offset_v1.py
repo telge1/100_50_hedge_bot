@@ -22,6 +22,7 @@ from research_charts.hlm_live_close_rest_offset_v1 import (
 )
 from research_charts.hlm_live_close_rest_trigger_v1 import initial_close_rest_trigger
 from research_charts.hlm_live_preview_sync_v1 import apply_prepare_strategy_to_preview
+from research_charts.hlm_live_price_snapshot_v1 import LivePriceSnapshot
 
 _DOGE = {"symbol": "DOGEUSDT", "tick_size": "0.00001", "qty_step": "1", "min_order_qty": "1", "price_scale": 5}
 _REF = Decimal("0.04786")
@@ -156,6 +157,71 @@ def test_invalid_input():
     assert bad["ok"] is False
 
 
+def test_missing_offset_not_default():
+    miss = parse_close_rest_offset_percent(None)
+    assert miss["ok"] is False
+    assert miss.get("error") == "close_rest_offset_required"
+
+
+def test_enrich_prepare_body_restores_reset_preserved_close_rest():
+    from research_charts.hlm_live_setup_reset_state_v1 import (
+        enrich_live_prepare_body_from_reset_preserves,
+        record_setup_reset_state,
+    )
+
+    sym = "DOGEUSDT"
+    sid = "hlm-dogeusdt-test-live"
+    record_setup_reset_state(
+        sym,
+        sid,
+        setup_reset_epoch="epoch-test",
+        preserved_preferences={
+            "planned_long_qty": "500",
+            "close_rest_offset_pct": "0.5",
+            "entry_type": "Market",
+        },
+    )
+    out = enrich_live_prepare_body_from_reset_preserves(
+        {"symbol": sym, "planned_long_qty": "500", "entry_type": "Market"},
+        symbol=sym,
+        live_setup_id=sid,
+    )
+    assert out["close_rest_offset_pct"] == "0.5"
+
+
+def test_validate_close_rest_operator_config_required():
+    from research_charts.hlm_live_entry_preparation_v1 import (
+        hedge_auto_placement_allowed,
+        validate_close_rest_operator_config,
+    )
+
+    preview = {
+        "strategy": {"preparation_mode": "full_hedge", "planned_long_qty": "500"},
+        "action_lines": [{"live_line_ref": "x", "sim_drawing_id": "d1"}],
+    }
+    ok, reasons = validate_close_rest_operator_config(preview)
+    assert ok is False
+    assert "close_rest_offset_required" in reasons
+    assert hedge_auto_placement_allowed(preview) is True
+
+
+def test_validate_preview_doc_requires_close_rest_for_start():
+    from research_charts.hlm_live_service_v1 import validate_preview_doc
+
+    preview = {
+        "symbol": "DOGEUSDT",
+        "status": "PREVIEW",
+        "execution_locked": True,
+        "live_armed": False,
+        "strategy": {"preparation_mode": "full_hedge", "planned_long_qty": "500", "entry_type": "Market"},
+        "action_lines": [{"live_line_ref": "x", "sim_drawing_id": "d1"}],
+        "sync_state": {"status": "SYNCED"},
+    }
+    val = validate_preview_doc(preview)
+    assert val.get("hedge_valid") is False
+    assert "close_rest_offset_required" in (val.get("hedge_reasons") or [])
+
+
 def test_preview_persist_offset():
     preview = {
         "symbol": "DOGEUSDT",
@@ -180,9 +246,17 @@ def test_create_uses_preview_offset_above(monkeypatch):
     monkeypatch.setenv("HLM_HEDGE_EXECUTION_ENABLED", "1")
     monkeypatch.setenv("HLM_LIVE_REAL_WRITES", "1")
     monkeypatch.setenv("HLM_LIVE_USER_REAL_ARMED", "1")
+    snap = SimpleNamespace(
+        last_price=Decimal("0.040"),
+        mark_price=Decimal("0.040"),
+        fresh_last_price=lambda: Decimal("0.040"),
+        age_sec=0.0,
+        max_age_sec=30.0,
+        source="test",
+    )
     monkeypatch.setattr(
         "research_charts.hlm_live_close_rest_execution_v1.fetch_live_price_snapshot",
-        lambda _sym: SimpleNamespace(last_price=Decimal("0.040"), mark_price=Decimal("0.040")),
+        lambda _sym: snap,
     )
 
     from research_charts.hlm_live_close_rest_execution_v1 import process_automatic_close_rest_v1
@@ -234,6 +308,20 @@ def test_manual_amend_not_overwritten_by_offset(monkeypatch):
     def _submit(_prep):
         return {"ok": True, "actual_exchange_writes": 1, "confirm": {"conditional_confirmed": True, "order_id": "x"}}
 
+    import time as _time_snap
+
+    snap = LivePriceSnapshot(
+        symbol="DOGEUSDT",
+        last_price=Decimal("0.04200"),
+        mark_price=Decimal("0.04200"),
+        source="test",
+        fetched_at=_time_snap.time(),
+        max_age_sec=30.0,
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_live_close_rest_execution_v1.fetch_live_price_snapshot",
+        lambda _sym: snap,
+    )
     out = process_automatic_close_rest_v1(
         symbol="DOGEUSDT",
         live_setup_id="hlm-doge-live",
@@ -243,6 +331,7 @@ def test_manual_amend_not_overwritten_by_offset(monkeypatch):
         submit_close_rest_fn=_submit,
         partial_tp_fill_confirmed=True,
         preview=preview,
+        last_price=Decimal("0.04200"),
     )
     assert out.get("skipped") is False
     lc = doc["hedge_lifecycle_p1hfg"]

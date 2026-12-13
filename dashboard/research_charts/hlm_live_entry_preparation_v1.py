@@ -74,6 +74,7 @@ def validate_entry_config(preview: dict[str, Any]) -> tuple[bool, list[str]]:
 
 
 def validate_hedge_config(preview: dict[str, Any]) -> tuple[bool, list[str]]:
+    """Hedge line structural validity (action lines) — used by hedge auto-placement ticks."""
     if is_entry_only_preview(preview):
         return (False, ["entry_only_no_hedge_configured"])
     reasons: list[str] = []
@@ -84,6 +85,24 @@ def validate_hedge_config(preview: dict[str, Any]) -> tuple[bool, list[str]]:
         if not line.get("live_line_ref") or not line.get("sim_drawing_id"):
             reasons.append("incomplete_line_ref")
             break
+    return (not reasons, reasons)
+
+
+def validate_close_rest_operator_config(preview: dict[str, Any]) -> tuple[bool, list[str]]:
+    """Trading Box Close Rest % — required for START / sync on full-hedge previews only."""
+    if is_entry_only_preview(preview):
+        return (True, [])
+    reasons: list[str] = []
+    strat = preview.get("strategy") or {}
+    raw_off = strat.get("close_rest_offset_pct")
+    if raw_off in (None, "") or str(raw_off).strip() == "":
+        reasons.append("close_rest_offset_required")
+    else:
+        from .hlm_live_close_rest_offset_v1 import parse_close_rest_offset_from_strategy
+
+        parsed = parse_close_rest_offset_from_strategy(strat if isinstance(strat, dict) else {})
+        if not parsed.get("ok"):
+            reasons.append(str(parsed.get("error") or "invalid_close_rest_offset"))
     return (not reasons, reasons)
 
 
@@ -105,4 +124,6 @@ def validation_labels() -> dict[str, str]:
         "entry_only_no_hedge_configured": "Entry-only — keine Hedge-Aktionslinien",
         "no_action_lines": "Keine Hedge-Aktionslinien",
         "limit_price_required": "Limit-Entry: Preis fehlt",
+        "close_rest_offset_required": "Close Rest % fehlt (Trading Box)",
+        "invalid_close_rest_offset": "Close Rest % ungültig",
     }

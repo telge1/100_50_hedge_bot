@@ -476,7 +476,7 @@
 
   function clearTradingBoxAfterReset(sym) {
     const symU = String(sym || focusSymbol()).toUpperCase();
-    ["hlmHedgeOpenPx", "hlmHedgeTpPx", "hlmReHedgePx"].forEach(function (id) {
+    ["hlmHedgeOpenPx", "hlmHedgeTpPx", "hlmReHedgePx", "hlmCloseRestPx"].forEach(function (id) {
       const el = $(id);
       if (!el) return;
       el.textContent = "—";
@@ -486,7 +486,7 @@
       const el = $(id);
       if (el) el.textContent = "nicht zugewiesen";
     });
-    ["hlmHedgeOpenQty", "hlmHedgeTpQty", "hlmReHedgeQty"].forEach(function (id) {
+    ["hlmHedgeOpenQty", "hlmHedgeTpQty", "hlmReHedgeQty", "hlmCloseRestQty"].forEach(function (id) {
       const el = $(id);
       if (el) el.textContent = "—";
     });
@@ -1479,6 +1479,16 @@
     return String(tq.value || "").trim() === "";
   }
 
+  function readCloseRestOffsetFromTradingBox() {
+    const offIn = $("hlmCloseRestOffsetPct");
+    if (!offIn) return "";
+    return String(offIn.value || "").trim();
+  }
+
+  function isCloseRestOffsetMissing() {
+    return readCloseRestOffsetFromTradingBox() === "";
+  }
+
   function hydrateRealOperatorFieldsFromStrategy(strat) {
     if (!strat) return;
     const te = $("hlmTradeEntryType");
@@ -1910,6 +1920,7 @@
     if (role === "hedge_open_50") return "hlmHedgeOpenPx";
     if (role === "hedge_close_25") return "hlmHedgeTpPx";
     if (role === "re_hedge_50") return "hlmReHedgePx";
+    if (role === "hedge_close_rest") return "hlmCloseRestPx";
     return null;
   }
 
@@ -1955,7 +1966,7 @@
   }
 
   function clearLiveDragDatasetFlags() {
-    ["hlmHedgeOpenPx", "hlmHedgeTpPx", "hlmReHedgePx"].forEach(function (id) {
+    ["hlmHedgeOpenPx", "hlmHedgeTpPx", "hlmReHedgePx", "hlmCloseRestPx"].forEach(function (id) {
       const el = $(id);
       if (el) delete el.dataset.hlmLiveDrag;
     });
@@ -2165,9 +2176,9 @@
       force_refresh: structural,
     };
     if (String(ot).toLowerCase() === "limit" && px) payload.limit_price = px;
-    const offIn = $("hlmCloseRestOffsetPct");
-    if (offIn) {
-      payload.close_rest_offset_pct = String(offIn.value || "-0.3").trim();
+    const offTrim = readCloseRestOffsetFromTradingBox();
+    if (offTrim) {
+      payload.close_rest_offset_pct = offTrim;
     }
     return payload;
   }
@@ -2257,8 +2268,11 @@
     const symU = String(sym || focusSymbol()).toUpperCase();
     const openPx = readHedgeOpenPxFromTradingBox();
     if (!openPx) return null;
-    const offIn = $("hlmCloseRestOffsetPct");
-    const offset = offIn ? String(offIn.value || "-0.3").trim() : "-0.3";
+    const offset = readCloseRestOffsetFromTradingBox();
+    if (!offset) {
+      paintCloseRestTriggerPreview({ ok: false, error: "close_rest_offset_required" }, symU);
+      return null;
+    }
     if (_hlmCloseRestTriggerInflight) return _hlmCloseRestTriggerInflight;
     const req = sendJson("/api/research/hlm/live/close_rest/trigger_preview", "POST", {
       symbol: symU,
@@ -2331,6 +2345,35 @@
     if (u === "UNKNOWN") return "unbekannt";
     if (u === "REJECTED") return "abgelehnt";
     return u;
+  }
+
+  function paintCloseRestTradingBoxCard(panel) {
+    const card = $("hlmCloseRestCard");
+    const pxEl = $("hlmCloseRestPx");
+    const qtyEl = $("hlmCloseRestQty");
+    const stEl = $("hlmCloseRestSt");
+    const box = panel && panel.close_rest_trading_box;
+    if (!card || !pxEl || !stEl) return;
+    if (!box || box.visible === false) {
+      card.hidden = true;
+      return;
+    }
+    card.hidden = false;
+    const sym = focusSymbol();
+    pxEl.textContent =
+      box.trigger_price != null && String(box.trigger_price).trim() !== ""
+        ? fmtPrice(box.trigger_price, sym)
+        : "—";
+    if (qtyEl) {
+      qtyEl.textContent =
+        box.remaining_qty != null && String(box.remaining_qty).trim() !== "" ? String(box.remaining_qty) : "—";
+    }
+    stEl.textContent = box.status_label_de || "—";
+    if (box.defer_reason && String(box.defer_reason).trim() !== "") {
+      stEl.title = String(box.defer_reason).replace(/_/g, " ");
+    } else {
+      stEl.removeAttribute("title");
+    }
   }
 
   function mergeTradingBoxCardsWithAuthoritativeStatus(prev, sym) {
@@ -2421,8 +2464,6 @@
     if (offIn && !offIn.dataset.userEditing) {
       if (strat.close_rest_offset_pct != null && String(strat.close_rest_offset_pct).trim() !== "") {
         offIn.value = String(strat.close_rest_offset_pct);
-      } else if (!offIn.value) {
-        offIn.value = "-0.3";
       }
     }
     paintCloseRestTriggerPreview(off, sym);
@@ -2648,6 +2689,28 @@
           state: "error",
         });
         return { ok: false, error: "real_trade_qty_missing", validation: blockedVal };
+      }
+      const offTrim = String(prepPayload.close_rest_offset_pct || "").trim();
+      if (!offTrim) {
+        const blockedVal = {
+          valid: false,
+          structural_valid: false,
+          entry_valid: false,
+          hedge_valid: false,
+          ready_for_start: false,
+          hedge_reasons: ["close_rest_offset_required"],
+          display_reasons: ["close_rest_offset_required"],
+        };
+        window.__HLM_LIVE_LAST_VALIDATION = blockedVal;
+        renderLivePreviewState({ validation: blockedVal });
+        applyCanonicalSyncStatus(epoch, "error", "Close Rest % fehlt");
+        hlmTrace("hlm_canonical_sync_terminal", {
+          symbol: symU,
+          epoch: epoch,
+          phase: "close_rest_offset_missing",
+          state: "error",
+        });
+        return { ok: false, error: "close_rest_offset_required", validation: blockedVal };
       }
       const prep = await registerLivePrepareInflight(
         symU,
@@ -3363,6 +3426,11 @@
       paintTradePrepareLongFeedback("Menge fehlt.", true);
       return null;
     }
+    const offTrim = String(payload.close_rest_offset_pct || "").trim();
+    if (!offTrim) {
+      paintTradePrepareLongFeedback("Close Rest % fehlt.", true);
+      return null;
+    }
     let limitPx = resolvedTradeLimitPrice();
     if (String(ot).toLowerCase() === "limit") {
       if (!limitPx) {
@@ -3888,6 +3956,7 @@
     if (hedgeOid) _lastKnownHedgeOrderId = hedgeOid;
     updateRealCancelButtonState(merged);
     const panel = body.hedge_panel_status || {};
+    paintCloseRestTradingBoxCard(panel);
     const hlm = sess.hedge_lifecycle_p1hfg || body.hedge_lifecycle_p1hfg;
     if ($("hlmLiveStatusText") && (panel.primary_label || hlm)) {
       const label = panel.primary_label || "Hedge " + (hlm.hedge_state || "—");
@@ -4329,7 +4398,26 @@
       });
       emitStartButtonState(window.__HLM_LIVE_LAST_VALIDATION, "start_click");
       const sym = focusSymbol();
+      const startOperatorConfig = buildLivePreparePayload(sym, { trade_fields_only: true });
+      const startQty = String(startOperatorConfig.planned_long_qty || "").trim();
+      const startOff = String(startOperatorConfig.close_rest_offset_pct || "").trim();
+      if (!startQty) {
+        pushStartDiag("start_rejected", { reason: "real_trade_qty_missing" });
+        setLiveSyncStatus("error", "REAL Menge fehlt");
+        return;
+      }
+      if (!startOff) {
+        pushStartDiag("start_rejected", { reason: "close_rest_offset_required" });
+        setLiveSyncStatus("error", "Close Rest % fehlt");
+        return;
+      }
       const payload = { symbol: sym, user_confirmed_real_start: false };
+      payload.planned_long_qty = startQty;
+      payload.close_rest_offset_pct = startOff;
+      payload.entry_type = startOperatorConfig.entry_type || "Market";
+      if (startOperatorConfig.limit_price) {
+        payload.limit_price = startOperatorConfig.limit_price;
+      }
       const prev = window.__HLM_LIVE_LAST_PREVIEW;
       const variant = prev && prev.readiness && prev.readiness.variant;
       const strat = (prev && prev.strategy) || {};
@@ -4379,6 +4467,15 @@
       } else if (!window.confirm(confirmMsg)) {
         pushStartDiag("start_rejected", { reason: "primary_confirm_declined" });
         return;
+      }
+      if (prev && entryFieldsDriftFromStrategy((prev.strategy) || {})) {
+        pushStartDiag("start_operator_commit_sync", { reason: "trading_box_drift" });
+        const synced = await runCanonicalLiveSync(sym, "start_operator_commit");
+        if (!synced || synced.ok === false) {
+          pushStartDiag("start_rejected", { reason: "operator_commit_sync_failed" });
+          setLiveSyncStatus("error", "Trading Box konnte nicht gespeichert werden");
+          return;
+        }
       }
       pushStartDiag("confirm_accepted", {
         readiness: prev && prev.readiness,
@@ -4703,11 +4800,11 @@
       });
       el.addEventListener("blur", function () {
         delete el.dataset.userEditing;
-        if (id !== "hlmCloseRestOffsetPct") markEntrySyncPending();
+        markEntrySyncPending();
         scheduleCanonicalLiveSync(focusSymbol(), "entry_blur_" + id);
       });
       el.addEventListener("change", function () {
-        if (id !== "hlmCloseRestOffsetPct") markEntrySyncPending();
+        markEntrySyncPending();
         scheduleCanonicalLiveSync(focusSymbol(), id === "hlmCloseRestOffsetPct" ? "close_rest_offset" : "entry_field");
       });
     });

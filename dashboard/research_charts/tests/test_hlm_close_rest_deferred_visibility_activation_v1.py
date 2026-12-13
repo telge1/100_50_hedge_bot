@@ -16,7 +16,8 @@ from research_charts.hlm_hedge_lifecycle_v1 import (
     TP_FILLED,
     merge_lifecycle,
 )
-from research_charts.hlm_hedge_panel_status_v1 import build_hedge_panel_status
+from research_charts.hlm_hedge_panel_status_v1 import build_close_rest_trading_box_card, build_hedge_panel_status
+from research_charts.hlm_live_close_rest_manual_drag_v1 import execute_close_rest_operator_drag_release
 from research_charts.hlm_live_close_rest_execution_v1 import process_automatic_close_rest_v1
 from research_charts.hlm_live_close_rest_gate_v1 import CLOSE_REST_AUTO_LINE_REF
 from research_charts.hlm_live_close_rest_overlay_v1 import build_real_close_rest_overlay
@@ -380,3 +381,117 @@ def test_case_k_active_oid_exchange_confirmed_projection(env):
     ov = build_real_close_rest_overlay(symbol=_SYM, setup_id=_LIVE, session=session)
     assert ov["metadata"]["execution_status"] == "ACTIVE"
     assert ov["style"]["line_style"] == "solid"
+
+
+def test_case_f_manual_drag_persists_trigger_worker_does_not_recalc(env):
+    session = _session()
+    preview = session.pop("_preview")
+    acc = _pa_short_125(session)
+    submits: list = []
+    submit = _submit_capture(submits)
+    process_automatic_close_rest_v1(
+        symbol=_SYM,
+        live_setup_id=_LIVE,
+        session_doc=session,
+        accounting=acc,
+        executor=None,
+        submit_close_rest_fn=submit,
+        partial_tp_fill_confirmed=True,
+        last_price=Decimal("0.04811"),
+        preview=preview,
+    )
+    manual_trig = "0.04790"
+    out = execute_close_rest_operator_drag_release(
+        symbol=_SYM,
+        live_setup_id=_LIVE,
+        new_trigger_raw=manual_trig,
+        session_doc=session,
+        preview=preview,
+        accounting=acc,
+        executor=None,
+        submit_close_rest_fn=submit,
+    )
+    assert session["hedge_lifecycle_p1hfg"].get("close_rest_manual_trigger") is True
+    assert session["hedge_lifecycle_p1hfg"].get("close_rest_submitted_trigger") == manual_trig
+    for _ in range(3):
+        process_automatic_close_rest_v1(
+            symbol=_SYM,
+            live_setup_id=_LIVE,
+            session_doc=session,
+            accounting=acc,
+            executor=None,
+            submit_close_rest_fn=submit,
+            partial_tp_fill_confirmed=True,
+            last_price=Decimal("0.04811"),
+            preview=preview,
+        )
+    assert session["hedge_lifecycle_p1hfg"].get("close_rest_submitted_trigger") == manual_trig
+    assert session["hedge_lifecycle_p1hfg"].get("close_rest_submitted_trigger") != "0.04783"
+
+
+def test_case_g_trading_box_card_deferred(env):
+    session = _session()
+    preview = session.pop("_preview")
+    acc = _pa_short_125(session)
+    process_automatic_close_rest_v1(
+        symbol=_SYM,
+        live_setup_id=_LIVE,
+        session_doc=session,
+        accounting=acc,
+        executor=None,
+        submit_close_rest_fn=MagicMock(),
+        partial_tp_fill_confirmed=True,
+        last_price=Decimal("0.04811"),
+        preview=preview,
+    )
+    panel = build_hedge_panel_status(session_doc=session, long_qty=acc.long_qty, short_qty=acc.short_qty)
+    box = panel.get("close_rest_trading_box") or build_close_rest_trading_box_card(
+        session_doc=session, short_qty=acc.short_qty, symbol=_SYM
+    )
+    assert box is not None
+    assert box.get("visible") is True
+    assert "über Trigger" in box.get("status_label_de", "") or "unter Trigger" in box.get("status_label_de", "")
+    assert box.get("trigger_price") == "0.04783"
+    assert box.get("remaining_qty") == "125"
+
+
+def test_case_h_deferred_drag_to_valid_submits_one(env, monkeypatch):
+    session = _session()
+    preview = session.pop("_preview")
+    acc = _pa_short_125(session)
+    submits: list = []
+    submit = _submit_capture(submits)
+    process_automatic_close_rest_v1(
+        symbol=_SYM,
+        live_setup_id=_LIVE,
+        session_doc=session,
+        accounting=acc,
+        executor=None,
+        submit_close_rest_fn=submit,
+        partial_tp_fill_confirmed=True,
+        last_price=Decimal("0.04811"),
+        preview=preview,
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_live_close_rest_execution_v1.fetch_live_price_snapshot",
+        lambda _sym: LivePriceSnapshot(
+            symbol=_SYM,
+            last_price=Decimal("0.04780"),
+            mark_price=Decimal("0.04780"),
+            source="test",
+            fetched_at=__import__("time").time(),
+            max_age_sec=30.0,
+        ),
+    )
+    out = execute_close_rest_operator_drag_release(
+        symbol=_SYM,
+        live_setup_id=_LIVE,
+        new_trigger_raw="0.04785",
+        session_doc=session,
+        preview=preview,
+        accounting=acc,
+        executor=None,
+        submit_close_rest_fn=submit,
+    )
+    assert out.get("ok") or out.get("actual_exchange_writes") == 1
+    assert len(submits) == 1

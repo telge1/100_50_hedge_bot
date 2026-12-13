@@ -1,0 +1,8 @@
+60 passed in 2.20s
+research_charts/tests/test_hlm_close_rest_deferred_visibility_activation_v1.py
+research_charts/tests/test_hlm_close_rest_offset_v1.py
+research_charts/tests/test_hlm_automatic_close_rest_v1.py
+research_charts/tests/test_hlm_direct_line_commit_p1_v1.py
+research_charts/tests/test_hlm_direct_line_commit_p1b_v1.py
+research_charts/tests/test_hlm_direct_line_commit_p1c_v1.py
+research_charts/tests/test_hlm_exit_order_coordination_v1.py::test_g_cancelled_close_rest_allows_rehedge_amend
