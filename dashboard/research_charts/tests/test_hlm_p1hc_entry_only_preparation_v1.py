@@ -105,17 +105,54 @@ def test_entry_only_start_requires_hedge_confirm(p1hc_env):
     assert blocked.get("actual_exchange_writes", 0) == 0
 
 
-def test_full_hedge_with_lines_still_requires_hedge(p1hc_env):
+def _live_hedge_hline(ws, *, hedge_action: str, price: float, trigger_direction: str = "down"):
+    """REAL prepare collects LIVE-lane hedge hlines only (see ``live_chart_setup_id`` filter)."""
+    d = ws._trp["make_hline"](symbol="DOGEUSDT", price=float(price), created_on_timeframe="5m")
+    ws.drawings.add_drawing(d)
+    ws.persist_drawings()
+    assign_hedge_action(
+        ws,
+        drawing_id=d.drawing_id,
+        hedge_action=hedge_action,
+        trigger_direction=trigger_direction,
+        drawing_lane="live",
+    )
+    ws.persist_drawings()
+    return d
+
+
+def test_full_hedge_sim_lane_lines_classified_entry_only(p1hc_env):
+    """Chart hlines without LIVE lane metadata are invisible to ``prepare_live_preview``."""
     ws = p1hc_env["ws"]
     d = ws._trp["make_hline"](symbol="DOGEUSDT", price=0.0527, created_on_timeframe="5m")
     ws.drawings.add_drawing(d)
     ws.persist_drawings()
     assign_hedge_action(ws, drawing_id=d.drawing_id, hedge_action="hedge_open_50")
     ws.persist_drawings()
+    prep = live_prepare(ws, {"symbol": "DOGEUSDT", "planned_long_qty": "400"})
+    assert prep["preview"]["strategy"]["preparation_mode"] == "entry_only"
+    assert prep["preview"]["action_lines"] == []
+
+
+def test_full_hedge_with_lines_still_requires_hedge(p1hc_env):
+    ws = p1hc_env["ws"]
+    _live_hedge_hline(ws, hedge_action="hedge_open_50", price=0.0527)
     live_prepare(ws, {"symbol": "DOGEUSDT", "planned_long_qty": "400"})
     v = validate_preview_doc(live_validate({"symbol": "DOGEUSDT"}, session=ws)["preview"])
     assert v["preparation_mode"] == "full_hedge"
     assert v["hedge_valid"] is True
+    assert v["entry_only"] is False
+
+
+def test_full_hedge_private_auth_missing_does_not_change_mode(p1hc_env_readiness_mock_only):
+    """Preparation mode is structural; private-read gate affects readiness only."""
+    ws = p1hc_env_readiness_mock_only["ws"]
+    _live_hedge_hline(ws, hedge_action="hedge_open_50", price=0.0527)
+    live_prepare(ws, {"symbol": "DOGEUSDT", "planned_long_qty": "400", "entry_type": "Limit", "limit_price": "0.05537"})
+    v = validate_preview_doc(live_validate({"symbol": "DOGEUSDT"}, session=ws)["preview"])
+    assert v["preparation_mode"] == "full_hedge"
+    assert v["ready_for_start"] is False
+    assert "PRIVATE_READ_BLOCKED" in (v.get("exchange_blockers") or [])
 
 
 @pytest.fixture

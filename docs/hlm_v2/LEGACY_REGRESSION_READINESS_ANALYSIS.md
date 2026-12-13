@@ -45,7 +45,59 @@
 | P1HC-01/02 + safety tests | **PASS** |
 | P5 isolated same-tick | **PASS** |
 
-**Open legacy inventory:** **9** failures (P3-01–04, PTP-01–04, P1HC-FH-01) — see `KNOWN_LEGACY_REGRESSION_BASELINE.md`.
+**Open legacy inventory:** **8** failures (P3-01–04, PTP-01–04) — see `KNOWN_LEGACY_REGRESSION_BASELINE.md`.
+
+---
+
+## Phase 1g.3 — P1HC full-hedge preparation (LEG-REG-P1HC-FH-01 resolved)
+
+**Scope:** Test fixture only — **no** production `resolve_preparation_mode` or lane filter changes.
+
+### Reproduced failure (@ `11dbdce2`)
+
+| Field | Value |
+|-------|--------|
+| Test | `test_full_hedge_with_lines_still_requires_hedge` |
+| Setup | Chart hline + `assign_hedge_action(..., hedge_open_50)` **without** `drawing_lane` |
+| Expected | `preparation_mode == full_hedge` |
+| Actual | `entry_only`; `action_lines == []` |
+| @ `599d08ef` | Same test body (SIM-lane assign) — same misclassification if run against current prepare path |
+
+### Authoritative classification
+
+| Function | Role |
+|----------|------|
+| `resolve_preparation_mode` (`hlm_live_entry_preparation_v1.py`) | `PREP_AUTO` + `chart_hedge_line_count > 0` → `full_hedge`; else `entry_only` |
+| `preparation_mode_from_preview` | Reads persisted `strategy.preparation_mode` on preview |
+| `prepare_live_preview` (`hlm_live_transfer_v1.py`) | `collect_sim_hlines(..., active_setup_id=live_chart_setup_id(base))` → count |
+
+### Input trace (root cause)
+
+1. `assign_hedge_action` defaults `drawing_lane="sim"` → metadata `hedge_setup_id` **without** `-live`, owner SIM.
+2. REAL prepare filters with **`live_chart_setup_id(registry)`** (`…-live`).
+3. `hedge_line_visible_for_active_setup` → SIM lane **hidden** for LIVE active id (`hlm_setup_lane_v1.py`).
+4. `chart_hedge_line_count == 0` → `resolve_preparation_mode` → **`entry_only`** (correct runtime behavior).
+
+**Classification:** **Incomplete test fixture** — visual hedge line present but not in LIVE collect path.
+
+### Correction
+
+- `_live_hedge_hline` helper: `drawing_lane="live"` + `trigger_direction` (matches `test_hlm_separation_p0_real_prepare_independent_v1._hline`).
+- Negative: `test_full_hedge_sim_lane_lines_classified_entry_only` documents SIM-lane filter.
+- Safety: `test_full_hedge_private_auth_missing_does_not_change_mode` — `full_hedge` with `PRIVATE_READ_BLOCKED`, no START.
+
+### Position Authority — future migration requirements (documentation only)
+
+From Phase **1g.2** (`_CONFIRMED_STORE` in `hlm_position_authority_v1.py`): modular V2 / Phase 2 Position Authority work must explicitly verify:
+
+- Per-test and per-session **process store isolation** (no cross-test stale leg qty).
+- **Trade-generation**-scoped keys and invalidation on generation rollover.
+- Stale snapshot handling vs REST/WS hints (no silent short-leg shrink).
+- **Explicit state ownership** (single writer; no duplicate import-bindings bypassing mocks).
+- Concurrent session behavior under `mutate_real_session`.
+- Cache lifecycle: clear on session end, generation change, and pytest teardown.
+
+No Position Authority code changes in Phase 1g.3.
 
 ---
 
@@ -79,10 +131,6 @@
 ### Safety
 
 Unauthorized hedge / partial-TP / re-hedge blocking tests unchanged. Coordinator enforcement remains **on** in P5 module. No exchange writes.
-
-### Newly documented pre-existing defect (not fixed)
-
-**LEG-REG-P1HC-FH-01** — `test_full_hedge_with_lines_still_requires_hedge`: `preparation_mode` stays `entry_only` @ `6215b6a0` (chart line not picked up by prepare path). Inventoried; not in Phase 1g.2 scope.
 
 ---
 
