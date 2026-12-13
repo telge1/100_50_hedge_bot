@@ -253,12 +253,21 @@ def test_frontend_lifecycle_source_contract():
 def test_cache_delivery_bumped_for_reset_setup_fix():
     html = TEMPLATE.read_text(encoding="utf-8")
     js = _RESEARCH_JS.read_text(encoding="utf-8")
-    token = "hlm-prepared-preview-mutation-barrier-20261213"
-    assert token in html
-    assert f"research_charts.js?v={token}" in html
-    assert f"hlm_hedge_manager_v1.js?v={token}" in html
-    assert f'const ASSET_V = "{token}"' in js
+    hlm_token = "hlm-stale-revision-render-guard-20261213"
+    rc_token = "hlm-close-rest-drag-epoch-fix-20261213"
+    assert f"research_charts.js?v={rc_token}" in html
+    assert f"hlm_hedge_manager_v1.js?v={hlm_token}" in html
+    assert f'const ASSET_V = "{rc_token}"' in js
     assert "mergeHlmPreparedDrawingOverlayAuthority" in js
+
+
+def test_render_live_preview_state_rejects_stale_before_paint():
+    text = HLM_JS.read_text(encoding="utf-8")
+    start = text.index("function renderLivePreviewState")
+    chunk = text[start : start + 1200]
+    assert "revisionAccepted" in chunk
+    assert "if (!revisionAccepted)" in chunk
+    assert chunk.index("if (!revisionAccepted)") < chunk.index("sec.hidden = false")
 
 
 def test_gate_still_blocks_reset(reset_lifecycle_env, monkeypatch):

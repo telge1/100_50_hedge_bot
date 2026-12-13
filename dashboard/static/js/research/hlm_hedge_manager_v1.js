@@ -4224,10 +4224,13 @@
     }
     if (payload && payload.preview && opts.skip_revision_accept !== true) {
       const symU = String((payload.preview && payload.preview.symbol) || focusSymbol() || "").toUpperCase();
-      applyAcceptedLivePreviewRevision(symU, payload, {
+      const revisionAccepted = applyAcceptedLivePreviewRevision(symU, payload, {
         source: opts.revision_source || "render_live_preview_state",
         silent: opts.silent_revision_accept === true,
       });
+      if (!revisionAccepted) {
+        return;
+      }
     }
     sec.hidden = false;
     if (payload && payload.close_rest_offset) {

@@ -30,10 +30,12 @@ NODE_TEST = REPO / "dashboard/tests/test_hlm_prepared_preview_revision_authority
 NODE_ASYNC_TEST = REPO / "dashboard/tests/test_hlm_prepared_local_mutation_barrier_async_v1.js"
 NODE_NATIVE_AMEND = REPO / "dashboard/tests/test_hlm_native_amend_overlay_authority_v1.js"
 NODE_PREPARED_OVERLAY = REPO / "dashboard/tests/test_hlm_prepared_drawing_overlay_authority_v1.js"
+NODE_STALE_RENDER_GUARD = REPO / "dashboard/tests/test_hlm_render_live_preview_stale_revision_guard_v1.js"
 NODE_BIN = Path("/home/telgenbuescher/.nvm/versions/node/v22.12.0/bin/node")
 _CANON = "hlm-dogeusdt-baee881d"
 _SID = f"{_CANON}-live"
-_CACHE = "hlm-prepared-preview-mutation-barrier-20261213"
+_HLM_CACHE = "hlm-stale-revision-render-guard-20261213"
+_RC_CACHE = "hlm-close-rest-drag-epoch-fix-20261213"
 
 _DOGE = {
     "symbol": "DOGEUSDT",
@@ -172,10 +174,9 @@ def test_production_handler_source_contracts():
 def test_cache_delivery_bumped():
     html = TEMPLATE.read_text(encoding="utf-8")
     js = RC_JS.read_text(encoding="utf-8")
-    assert _CACHE in html
-    assert f'research_charts.js?v={_CACHE}"' in html
-    assert f'hlm_hedge_manager_v1.js?v={_CACHE}"' in html
-    assert f'const ASSET_V = "{_CACHE}"' in js
+    assert f'research_charts.js?v={_RC_CACHE}"' in html
+    assert f'hlm_hedge_manager_v1.js?v={_HLM_CACHE}"' in html
+    assert f'const ASSET_V = "{_RC_CACHE}"' in js
 
 
 def _lifecycle_accept(sym_u: str, body: dict, state: dict, source: str) -> bool:
@@ -267,6 +268,11 @@ def test_node_prepared_and_native_amend_authority_executes():
     for script in (NODE_PREPARED_OVERLAY, NODE_NATIVE_AMEND):
         proc = _run_node(script)
         assert proc.returncode == 0, script.name + ": " + proc.stdout + proc.stderr
+
+
+def test_node_stale_revision_render_guard_executes():
+    proc = _run_node(NODE_STALE_RENDER_GUARD)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
 
 
 def test_backend_chart_assign_advances_revision_before_delayed_sync(revision_env):
