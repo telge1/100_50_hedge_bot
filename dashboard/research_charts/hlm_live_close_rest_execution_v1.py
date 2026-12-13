@@ -18,7 +18,17 @@ from .hlm_hedge_lifecycle_v1 import (
     merge_lifecycle,
     persist_lifecycle,
 )
-from .hlm_hedge_targets_v1 import initial_hedge_qty, round_qty
+import sys
+from pathlib import Path
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_SRC = _REPO_ROOT / "src"
+if _SRC.is_dir():
+    _src = str(_SRC)
+    if _src not in sys.path:
+        sys.path.insert(0, _src)
+
+from hlm.strategy.close_rest import CloseRestQtyInput, assess_close_rest_qty_eligibility, compute_close_rest_order_qty
 from .hlm_live_close_rest_bind_v1 import bind_close_rest_after_create
 from .hlm_live_close_rest_gate_v1 import CLOSE_REST_AUTO_LINE_REF, close_rest_execution_enabled
 from .hlm_live_close_rest_prepare_v1 import prepare_automatic_close_rest
@@ -143,36 +153,23 @@ def process_automatic_close_rest_v1(
 
     sym = symbol.upper()
     step = qty_step(sym)
-    if short_primary:
-        if short_qty <= 0:
-            out["reason"] = "no_confirmed_short_primary"
-            persist_lifecycle(session_doc, lifecycle)
-            return out
-        if long_qty <= 0:
-            out["reason"] = "no_remaining_long_hedge"
-            persist_lifecycle(session_doc, lifecycle)
-            return out
-        half = initial_hedge_qty(short_qty, step=step)
-        if long_qty >= half:
-            out["reason"] = "close_rest_requires_partial_tp_first"
-            persist_lifecycle(session_doc, lifecycle)
-            return out
-    else:
-        if long_qty <= 0 or short_qty <= 0:
-            if _close_rest_deferred_state(lifecycle):
-                _abort_close_rest_deferred(
-                    session_doc=session_doc,
-                    lifecycle=lifecycle,
-                    reason="hedge_leg_flat",
-                )
-            out["reason"] = "no_remaining_short_leg"
-            persist_lifecycle(session_doc, lifecycle)
-            return out
-        half = initial_hedge_qty(long_qty, step=step)
-        if short_qty >= half:
-            out["reason"] = "close_rest_requires_partial_tp_first"
-            persist_lifecycle(session_doc, lifecycle)
-            return out
+    qty_inp = CloseRestQtyInput(
+        long_qty=long_qty,
+        short_qty=short_qty,
+        short_primary=short_primary,
+        qty_step=step,
+    )
+    elig = assess_close_rest_qty_eligibility(qty_inp)
+    if not elig.get("ok"):
+        if elig.get("error") == "no_remaining_short_leg" and _close_rest_deferred_state(lifecycle):
+            _abort_close_rest_deferred(
+                session_doc=session_doc,
+                lifecycle=lifecycle,
+                reason="hedge_leg_flat",
+            )
+        out["reason"] = elig.get("error")
+        persist_lifecycle(session_doc, lifecycle)
+        return out
 
     omap = dict(session_doc.get("order_map") or {})
     if omap.get(CLOSE_REST_AUTO_LINE_REF, {}).get("order_id"):
@@ -205,12 +202,12 @@ def process_automatic_close_rest_v1(
         persist_lifecycle(session_doc, lifecycle)
         return out
 
-    close_leg_qty = long_qty if short_primary else short_qty
-    qty = round_qty(close_leg_qty, step=step)
-    if qty <= 0:
-        out["reason"] = "close_rest_qty_below_step"
+    qty_plan = compute_close_rest_order_qty(qty_inp)
+    if not qty_plan.get("ok"):
+        out["reason"] = qty_plan.get("error") or "close_rest_qty_below_step"
         persist_lifecycle(session_doc, lifecycle)
         return out
+    qty = qty_plan["qty"]
 
     if lifecycle.get("close_rest_manual_trigger"):
         trigger_s = str(lifecycle.get("close_rest_submitted_trigger") or "").strip()

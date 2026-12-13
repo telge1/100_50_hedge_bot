@@ -1,5 +1,5 @@
 # HLM V2 component responsibility map (baseline reference 599d08ef legacy modules)
-version: phase1b4_rehedge
+version: phase1b5_close_rest
 functional_reference_commit: 599d08ef8f1f3ced73caf3e1bbf532481d50c840
 
 components:
@@ -89,3 +89,10 @@ components:
       - dashboard/research_charts/hlm_live_rehedge_qty_v1.py
     migration_status: phase_1b_4_f4_extracted
     scope: re_hedge_target_qty_and_dynamic_open_qty_math
+  CloseRestCalculator:
+    v2_path: src/hlm/strategy/close_rest/
+    legacy_bridge:
+      - dashboard/research_charts/hlm_live_close_rest_offset_v1.py
+      - dashboard/research_charts/hlm_live_close_rest_execution_v1.py
+    migration_status: phase_1b_5_baseline_extracted
+    scope: offset_parse_trigger_qty_math_only_599d08ef

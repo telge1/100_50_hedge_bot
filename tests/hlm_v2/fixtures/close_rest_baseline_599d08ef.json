@@ -1,0 +1,53 @@
+{
+  "functional_reference": "599d08ef8f1f3ced73caf3e1bbf532481d50c840",
+  "trigger_matrix": [
+    {
+      "offset": "-0.5",
+      "expected": "0.04762",
+      "actual": "0.04762"
+    },
+    {
+      "offset": "-0.3",
+      "expected": "0.04772",
+      "actual": "0.04772"
+    },
+    {
+      "offset": "0",
+      "expected": "0.04786",
+      "actual": "0.04786"
+    },
+    {
+      "offset": "0.3",
+      "expected": "0.04800",
+      "actual": "0.04800"
+    },
+    {
+      "offset": "0.5",
+      "expected": "0.04810",
+      "actual": "0.04810"
+    },
+    {
+      "offset": "+0.5",
+      "expected": "0.04810",
+      "actual": "0.04810"
+    },
+    {
+      "offset": "0,3",
+      "expected": "0.04800",
+      "actual": "0.04800"
+    }
+  ],
+  "legacy_migrate_0_3": [
+    "-0.3",
+    "signed_v2",
+    true
+  ],
+  "parse_0_3_unsigned": {
+    "ok": true,
+    "display": "0.3",
+    "signed_percent": "0.3",
+    "signed_percent_display": "0.3",
+    "uses_default": false,
+    "semantics": "signed_v2"
+  }
+}

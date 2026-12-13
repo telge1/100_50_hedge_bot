@@ -8,6 +8,7 @@
 | `hlm_hedge_targets_v1.py` (F1 + `round_qty` only) | `src/hlm/strategy/hedge/` | **1b.2 done** | F4/G1 formulas remain in legacy file until later phases |
 | `hlm_hedge_targets_v1.py` (F2 `partial_close_25_qty`) | `src/hlm/strategy/partial_tp/` | **1b.3 done** | G1 remains in legacy bridge |
 | `hlm_hedge_targets_v1.py` (F4 `re_hedge_target_qty`) + `hlm_live_rehedge_qty_v1.py` (dynamic open/amend math) | `src/hlm/strategy/rehedge/` | **1b.4 done** | Pending TP / open-order aggregation stays in live wrapper |
+| `hlm_live_close_rest_offset_v1.py` + qty portion of `hlm_live_close_rest_execution_v1.py` | `src/hlm/strategy/close_rest/` | **1b.5 done** | Baseline `599d08ef` math only; lifecycle/execution gates unchanged |
 | `hlm_live_real_execution_v1.py` | `src/hlm/execution/` | 2 | Single write egress |
 | `hlm_live_real_store_v1.py` | `src/hlm/persistence/` | 3 | Sole `save_real_session` |
 | `hlm_live_preview_sync_v1.py` | `src/hlm/preview/` | 5 | Remove session writes |
