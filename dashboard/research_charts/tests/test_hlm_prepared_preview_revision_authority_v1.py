@@ -148,6 +148,13 @@ def _chart_assign(env, reset_out: dict, drawing_id: str, hedge_action: str) -> d
     return real_chart_assign(env["ws"], body, preview_root=env["preview_root"])
 
 
+def _live_drag(env, reset_out: dict, body: dict) -> dict:
+    """Prepared-local live_drag after RESET — must carry durable setup_reset_epoch (production contract)."""
+    drag_body = dict(body)
+    drag_body.setdefault("setup_reset_epoch", reset_out["setup_reset_epoch"])
+    return live_drag(env["ws"], drag_body)
+
+
 def test_production_handler_source_contracts():
     hlm = HLM_JS.read_text(encoding="utf-8")
     rc = RC_JS.read_text(encoding="utf-8")
@@ -157,18 +164,19 @@ def test_production_handler_source_contracts():
     assert "awaitPendingChartAssignRevision" in hlm
     assert "getAcceptedPreviewRevision" in hlm
     assert "applyAcceptedLivePreviewRevision: applyAcceptedLivePreviewRevision" in hlm
-    assert "awaitPreparedLocalPreviewMutationBarrier(sym)" in rc
     assert "awaitPreparedLocalPreviewMutationBarrier" in hlm
+    assert "runPreparedLocalPreviewMutation" in hlm
     assert "flushScheduledCanonicalLiveSync" in hlm
     assert "registerLivePrepareInflight" in hlm
-    assert "getAcceptedPreviewRevision(sym)" in rc
+    assert "dispatchHlmLivePreviewDrag" in rc
+    assert "hlmLivePreviewDragFreezeSetupResetEpoch" in rc
+    assert "hlmLivePreviewDragPostWithRecovery" in rc
+    assert "runPreparedLocalPreviewMutation" in rc
+    assert "getAcceptedPreviewRevision" in rc
     assert "__e2eSyncLivePreviewFromApi" not in rc
     chart_chunk = hlm.split("executeAssignRequest")[1].split("async function handleAssign")[0]
     assert "applyAcceptedLivePreviewRevision(symU, chartBody" in chart_chunk
     assert "noteAcceptedLivePreviewRevision(symU, chartBody" not in chart_chunk
-    assert "const acceptedRevision" in rc
-    assert "revision: acceptedRevision" in rc
-    assert "await window.HlmHedgeManager.awaitPendingChartAssignRevision(sym)" in rc
 
 
 def test_cache_delivery_bumped():
@@ -286,8 +294,9 @@ def test_backend_chart_assign_advances_revision_before_delayed_sync(revision_env
     assert rev_after_assign >= 1
     stored = load_preview("DOGEUSDT", _SID, root=revision_env["preview_root"])
     assert int(stored["revision"]) == rev_after_assign
-    drag_ok = live_drag(
-        revision_env["ws"],
+    drag_ok = _live_drag(
+        revision_env,
+        reset_out,
         {
             "symbol": "DOGEUSDT",
             "sim_drawing_id": d.drawing_id,
@@ -336,8 +345,9 @@ def test_backend_rapid_drags_same_line(revision_env):
     rev = int(out["preview"]["revision"])
     prices = [0.04845, 0.04850, 0.04855]
     for px in prices:
-        body = live_drag(
-            revision_env["ws"],
+        body = _live_drag(
+            revision_env,
+            reset_out,
             {
                 "symbol": "DOGEUSDT",
                 "sim_drawing_id": d.drawing_id,
@@ -360,8 +370,9 @@ def test_backend_consecutive_drags_different_roles(revision_env):
     rev = int(out_open["preview"]["revision"])
     out_re = _chart_assign(revision_env, reset_out, d_re.drawing_id, "re_hedge_50")
     rev = int(out_re["preview"]["revision"])
-    d1 = live_drag(
-        revision_env["ws"],
+    d1 = _live_drag(
+        revision_env,
+        reset_out,
         {
             "symbol": "DOGEUSDT",
             "sim_drawing_id": d_open.drawing_id,
@@ -371,8 +382,9 @@ def test_backend_consecutive_drags_different_roles(revision_env):
         },
     )
     rev = int(d1["preview"]["revision"])
-    d2 = live_drag(
-        revision_env["ws"],
+    d2 = _live_drag(
+        revision_env,
+        reset_out,
         {
             "symbol": "DOGEUSDT",
             "sim_drawing_id": d_re.drawing_id,
