@@ -35,7 +35,57 @@ def _live_exchange_gate_reads_allowed() -> bool:
     return os.environ.get("HLM_TEST_ALLOW_REAL_BYBIT_NETWORK", "").strip() == "1"
 
 
-def assess_safe_reset_flat_gate(*, symbol: str) -> dict[str, Any]:
+def _live_execution_locked_for_reset() -> bool:
+    """Non-raising mirror of assert_live_execution_locked for gate profiling."""
+    try:
+        assert_live_execution_locked()
+        return True
+    except Exception:
+        return False
+
+
+def _worker_status_path() -> Path:
+    return Path(__file__).resolve().parent / "user_data" / "hlm_worker" / "status.json"
+
+
+def _load_worker_status_snapshot() -> tuple[dict[str, Any], list[str]]:
+    worker: dict[str, Any] = {}
+    blockers: list[str] = []
+    worker_path = _worker_status_path()
+    if worker_path.is_file():
+        try:
+            worker = json.loads(worker_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            blockers.append("worker:status_unreadable")
+    else:
+        blockers.append("worker:status_missing")
+    return worker, blockers
+
+
+def _append_drawing_exchange_binding_blockers(
+    *,
+    workspace_session: Any,
+    symbol: str,
+    flat_gate_for_binding: dict[str, Any],
+) -> list[str]:
+    from .hlm_hedge_schema_v1 import is_hedge_hline_metadata
+    from .hlm_hedge_service_v1 import has_unresolved_exchange_hedge_binding
+
+    sym = symbol.upper()
+    out: list[str] = []
+    for drawing in list(workspace_session.drawings.get_drawings(sym, include_hidden=True)):
+        if drawing.drawing_type != "hline":
+            continue
+        meta = dict(drawing.metadata or {})
+        if not is_hedge_hline_metadata(meta):
+            continue
+        if has_unresolved_exchange_hedge_binding(meta, flat_gate=flat_gate_for_binding):
+            out.append("drawing:unresolved_exchange_binding")
+            break
+    return out
+
+
+def assess_safe_reset_flat_gate(*, symbol: str, workspace_session: Any | None = None) -> dict[str, Any]:
     """Fresh exchange + session gate; fails closed on missing or stale private read."""
     from .hlm_bybit_readonly_v1 import HlmPrivateReadBlocked, fetch_open_orders, fetch_positions, private_read_status
     from .hlm_live_pending_entry_v1 import pending_entry_session_active
@@ -113,22 +163,12 @@ def assess_safe_reset_flat_gate(*, symbol: str) -> dict[str, Any]:
     if doc and str(doc.get("flat_reconcile_status") or "").upper() == "UNKNOWN":
         blockers.append("session:unknown_flat_reconcile")
 
-    worker_path = Path(__file__).resolve().parent / "user_data" / "hlm_worker" / "status.json"
-    worker: dict[str, Any] = {}
-    if worker_path.is_file():
-        try:
-            worker = json.loads(worker_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            blockers.append("worker:status_unreadable")
-    else:
-        blockers.append("worker:status_missing")
-    ws = worker.get("ws") or {}
-    if not worker.get("worker_online"):
-        blockers.append("worker:offline")
-    if not ws.get("connected") or not ws.get("authenticated"):
-        blockers.append("worker:ws_not_ready")
-    if worker.get("last_execution_fault"):
-        blockers.append("worker:execution_fault")
+    from .hlm_flat_accounting_recovery_v1 import session_accounting_recovery_pending
+
+    if doc and session_accounting_recovery_pending(doc):
+        blockers.append("session:accounting_recovery_pending")
+    if doc and doc.get("opening_writes_blocked"):
+        blockers.append("session:opening_writes_blocked")
 
     preview = load_preview(sym, sid, root=resolve_live_preview_dir())
     if preview:
@@ -137,6 +177,63 @@ def assess_safe_reset_flat_gate(*, symbol: str) -> dict[str, Any]:
             if st in ("REPLACING", "ACTIVE", "PENDING", "SUBMITTING"):
                 blockers.append("preview:in_flight_action_line")
                 break
+
+    binding_gate = {
+        "ok": False,
+        "real_session_active": real_active,
+        "open_orders_count": int(order_count or 0),
+    }
+    exchange_flat_proven = (
+        positions_ok
+        and orders_ok
+        and int(order_count or 0) == 0
+        and not real_active
+        and not pending
+        and "exchange:long_not_flat" not in blockers
+        and "exchange:short_not_flat" not in blockers
+    )
+    if exchange_flat_proven:
+        binding_gate["ok"] = True
+    if workspace_session is not None:
+        blockers.extend(
+            _append_drawing_exchange_binding_blockers(
+                workspace_session=workspace_session,
+                symbol=sym,
+                flat_gate_for_binding=binding_gate,
+            )
+        )
+
+    worker, worker_blockers = _load_worker_status_snapshot()
+    blockers.extend(worker_blockers)
+    ws = worker.get("ws") or {}
+    ws_ready = bool(ws.get("connected") and ws.get("authenticated"))
+    if not worker.get("worker_online"):
+        blockers.append("worker:offline")
+    if worker.get("last_execution_fault"):
+        blockers.append("worker:execution_fault")
+
+    from .hlm_live_p6_real_gate_v1 import real_execution_armed
+    from .hlm_worker_guard_v1 import order_execution_disabled_flag
+
+    pre_ws_blockers = list(blockers)
+    prepared_local_eligible = (
+        not pre_ws_blockers
+        and exchange_flat_proven
+        and not (doc and str(doc.get("flat_reconcile_status") or "").upper() == "UNKNOWN")
+        and not worker.get("last_execution_fault")
+        and bool(worker.get("worker_online"))
+        and not real_execution_armed()
+        and order_execution_disabled_flag()
+        and _live_execution_locked_for_reset()
+    )
+    if not ws_ready and not prepared_local_eligible:
+        blockers.append("worker:ws_not_ready")
+
+    gate_profile = (
+        "prepared_local"
+        if prepared_local_eligible and not ws_ready
+        else "exchange_lifecycle"
+    )
 
     ok = not blockers
     return {
@@ -149,6 +246,9 @@ def assess_safe_reset_flat_gate(*, symbol: str) -> dict[str, Any]:
         "real_session_active": real_active,
         "pending_entry_session_active": pending,
         "blockers": blockers,
+        "gate_profile": gate_profile,
+        "ws_ready": ws_ready,
+        "prepared_local_eligible": prepared_local_eligible,
         "actual_exchange_writes": 0,
     }
 
@@ -241,12 +341,6 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     if not sym:
         raise HlmHedgeValidationError("symbol required")
 
-    t0 = time.monotonic()
-    gate = assess_safe_reset_flat_gate(symbol=sym)
-    t_gate = time.monotonic()
-    if not gate.get("ok"):
-        raise HlmHedgeValidationError("safe reset blocked: " + ",".join(gate.get("blockers") or ["unknown"]))
-
     from .hlm_live_gate_v1 import require_live_preview_enabled
 
     require_live_preview_enabled()
@@ -255,131 +349,145 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
 
     setup = setup_id_for_symbol(sym) or f"hlm-{sym.lower()}"
     sid = resolve_live_setup_id(body, sym)
-    preview = load_preview(sym, sid, root=resolve_live_preview_dir())
-    preview_revision_before = int((preview or {}).get("revision") or 0)
-    preserved = _extract_preserved_preferences(preview, body)
-    stamp = _utc_stamp()
-    correlation_id = str(body.get("correlation_id") or f"hlm-safe-reset-{uuid.uuid4().hex[:12]}")
 
-    backup_dir = _backup_symbol_state(symbol=sym, stamp=stamp)
-    t_backup = time.monotonic()
+    from .hlm_live_worker_queue_v1 import serialized_setup
 
-    from .hlm_hedge_service_v1 import (
-        purge_safe_reset_setup_hlines_for_reset,
-        should_purge_safe_reset_setup_hline,
-    )
+    t0 = time.monotonic()
+    with serialized_setup(sym, sid, blocking=True) as lock_acquired:
+        if not lock_acquired:
+            raise HlmHedgeValidationError("safe reset blocked: setup:serialization_busy")
+        gate = assess_safe_reset_flat_gate(symbol=sym, workspace_session=session)
+        t_gate = time.monotonic()
+        if not gate.get("ok"):
+            raise HlmHedgeValidationError("safe reset blocked: " + ",".join(gate.get("blockers") or ["unknown"]))
 
-    discarded_preview_id = str((preview or {}).get("preview_id") or "").strip() or None
+        preview = load_preview(sym, sid, root=resolve_live_preview_dir())
+        preview_revision_before = int((preview or {}).get("revision") or 0)
+        preserved = _extract_preserved_preferences(preview, body)
+        stamp = _utc_stamp()
+        correlation_id = str(body.get("correlation_id") or f"hlm-safe-reset-{uuid.uuid4().hex[:12]}")
 
-    # Collect setup-owned HLM hedge hlines (SIM + LIVE preview, incl. initial_long_tp).
-    to_purge: list[str] = []
-    for drawing in list(session.drawings.get_drawings(sym, include_hidden=True)):
-        if drawing.drawing_type != "hline":
-            continue
-        meta = dict(drawing.metadata or {})
-        if not is_hedge_hline_metadata(meta):
-            continue
-        if should_purge_safe_reset_setup_hline(
-            meta, hedge_setup_id=setup, symbol=sym, live_setup_id=sid, flat_gate=gate
-        ):
-            to_purge.append(drawing.drawing_id)
+        backup_dir = _backup_symbol_state(symbol=sym, stamp=stamp)
+        t_backup = time.monotonic()
 
-    archive_path = _archive_drawing_records(session, symbol=sym, drawing_ids=to_purge, stamp=stamp)
-    purged = purge_safe_reset_setup_hlines_for_reset(
-        session, symbol=sym, hedge_setup_id=setup, live_setup_id=sid, flat_gate=gate
-    )
-    t_purge = time.monotonic()
-
-    preview_deleted = delete_preview(sym, sid, root=resolve_live_preview_dir())
-
-    from .hlm_manual_sim_lab_v1 import ensure_bundle, reset_bundle
-
-    reset_bundle(symbol=sym, hedge_setup_id=setup, mark_idle=False)
-    # Drop stale lab JSON for other setup ids on symbol (same as sim_reset orphan cleanup) without purge_sim_lab extreme?
-    from .hlm_manual_sim_lab_v1 import purge_sim_lab_artifacts_for_symbol
-
-    removed_lab = purge_sim_lab_artifacts_for_symbol(sym)
-    reset_bundle(symbol=sym, hedge_setup_id=setup, mark_idle=True)
-    ensure_bundle(symbol=sym, hedge_setup_id=setup)
-
-    from .hlm_exit_phase_v1 import clear_initial_long_tp_exit_state
-
-    clear_initial_long_tp_exit_state(hedge_setup_id=setup, symbol=sym)
-
-    prefs_path = _archive_dir() / f"{sym}_{stamp}_preserved_preferences.json"
-    prefs_path.write_text(json.dumps(preserved, indent=2), encoding="utf-8")
-
-    from .hlm_hedge_service_v1 import hlm_status
-    from .hlm_manual_sim_service_v1 import sim_status_payload
-
-    snap = session.snapshot()
-    snap["hlm"] = hlm_status(session, symbol=sym)
-    try:
-        snap["sim_lab"] = sim_status_payload(sym)
-    except Exception:
-        pass
-    t_done = time.monotonic()
-    setup_reset_epoch = stamp
-    remaining_hlm = len(
-        [
-            d
-            for d in (session.drawings.get_drawings(sym, include_hidden=True) or [])
-            if d.drawing_type == "hline" and is_hedge_hline_metadata(dict(d.metadata or {}))
-        ]
-    )
-    phase_timings_ms = {
-        "flat_gate_ms": round((t_gate - t0) * 1000.0, 2),
-        "backup_ms": round((t_backup - t_gate) * 1000.0, 2),
-        "drawing_purge_ms": round((t_purge - t_backup) * 1000.0, 2),
-        "total_ms": round((t_done - t0) * 1000.0, 2),
-    }
-    try:
-        from .hlm_execution_trace_v1 import trace_emit
-
-        trace_emit(
-            stage="reset_setup",
-            event_type="safe_reset_setup_completed",
-            symbol=sym,
-            live_setup_id=sid,
-            correlation_id=correlation_id,
-            payload={
-                "correlation_id": correlation_id,
-                "flat_gate_ok": True,
-                "preview_revision_before": preview_revision_before,
-                "setup_reset_epoch": setup_reset_epoch,
-                "removed_drawing_ids": purged.get("removed_drawing_ids"),
-                "purge_decisions": purged.get("purge_decisions"),
-                "remaining_hlm_owned_hlines": remaining_hlm,
-                "phase_timings_ms": phase_timings_ms,
-                "chart_reload_recommended": False,
-            },
+        from .hlm_hedge_service_v1 import (
+            purge_safe_reset_setup_hlines_for_reset,
+            should_purge_safe_reset_setup_hline,
         )
-    except Exception:
-        pass
 
-    return {
-        "ok": True,
-        "symbol": sym,
-        "hedge_setup_id": setup,
-        "live_setup_id": sid,
-        "correlation_id": correlation_id,
-        "backup_dir": str(backup_dir),
-        "hedge_hline_archive": str(archive_path),
-        "preview_discarded": preview_deleted,
-        "discarded_preview_id": discarded_preview_id,
-        "preview_revision_before": preview_revision_before,
-        "setup_reset_epoch": setup_reset_epoch,
-        "removed_sim_hedge_lines": purged.get("removed_count"),
-        "removed_drawing_ids": purged.get("removed_drawing_ids"),
-        "purge_decisions": purged.get("purge_decisions"),
-        "remaining_hlm_owned_hlines": remaining_hlm,
-        "removed_sim_lab_artifacts": removed_lab,
-        "preserved_preferences": preserved,
-        "flat_gate": gate,
-        "phase_timings_ms": phase_timings_ms,
-        "chart_reload_recommended": False,
-        "hlm_overlay_resync_required": True,
-        "exchange_writes": 0,
-        "actual_exchange_writes": 0,
-        "snapshot": snap,
-    }
+        discarded_preview_id = str((preview or {}).get("preview_id") or "").strip() or None
+
+        # Collect setup-owned HLM hedge hlines (SIM + LIVE preview, incl. initial_long_tp).
+        to_purge: list[str] = []
+        for drawing in list(session.drawings.get_drawings(sym, include_hidden=True)):
+            if drawing.drawing_type != "hline":
+                continue
+            meta = dict(drawing.metadata or {})
+            if not is_hedge_hline_metadata(meta):
+                continue
+            if should_purge_safe_reset_setup_hline(
+                meta, hedge_setup_id=setup, symbol=sym, live_setup_id=sid, flat_gate=gate
+            ):
+                to_purge.append(drawing.drawing_id)
+
+        archive_path = _archive_drawing_records(session, symbol=sym, drawing_ids=to_purge, stamp=stamp)
+        purged = purge_safe_reset_setup_hlines_for_reset(
+            session, symbol=sym, hedge_setup_id=setup, live_setup_id=sid, flat_gate=gate
+        )
+        t_purge = time.monotonic()
+
+        preview_deleted = delete_preview(sym, sid, root=resolve_live_preview_dir())
+
+        from .hlm_manual_sim_lab_v1 import ensure_bundle, reset_bundle
+
+        reset_bundle(symbol=sym, hedge_setup_id=setup, mark_idle=False)
+        # Drop stale lab JSON for other setup ids on symbol (same as sim_reset orphan cleanup) without purge_sim_lab extreme?
+        from .hlm_manual_sim_lab_v1 import purge_sim_lab_artifacts_for_symbol
+
+        removed_lab = purge_sim_lab_artifacts_for_symbol(sym)
+        reset_bundle(symbol=sym, hedge_setup_id=setup, mark_idle=True)
+        ensure_bundle(symbol=sym, hedge_setup_id=setup)
+
+        from .hlm_exit_phase_v1 import clear_initial_long_tp_exit_state
+
+        clear_initial_long_tp_exit_state(hedge_setup_id=setup, symbol=sym)
+
+        prefs_path = _archive_dir() / f"{sym}_{stamp}_preserved_preferences.json"
+        prefs_path.write_text(json.dumps(preserved, indent=2), encoding="utf-8")
+
+        from .hlm_hedge_service_v1 import hlm_status
+        from .hlm_manual_sim_service_v1 import sim_status_payload
+
+        snap = session.snapshot()
+        snap["hlm"] = hlm_status(session, symbol=sym)
+        try:
+            snap["sim_lab"] = sim_status_payload(sym)
+        except Exception:
+            pass
+        t_done = time.monotonic()
+        setup_reset_epoch = stamp
+        remaining_hlm = len(
+            [
+                d
+                for d in (session.drawings.get_drawings(sym, include_hidden=True) or [])
+                if d.drawing_type == "hline" and is_hedge_hline_metadata(dict(d.metadata or {}))
+            ]
+        )
+        phase_timings_ms = {
+            "flat_gate_ms": round((t_gate - t0) * 1000.0, 2),
+            "backup_ms": round((t_backup - t_gate) * 1000.0, 2),
+            "drawing_purge_ms": round((t_purge - t_backup) * 1000.0, 2),
+            "total_ms": round((t_done - t0) * 1000.0, 2),
+        }
+        try:
+            from .hlm_execution_trace_v1 import trace_emit
+
+            trace_emit(
+                stage="reset_setup",
+                event_type="safe_reset_setup_completed",
+                symbol=sym,
+                live_setup_id=sid,
+                correlation_id=correlation_id,
+                payload={
+                    "correlation_id": correlation_id,
+                    "flat_gate_ok": True,
+                    "gate_profile": gate.get("gate_profile"),
+                    "preview_revision_before": preview_revision_before,
+                    "setup_reset_epoch": setup_reset_epoch,
+                    "removed_drawing_ids": purged.get("removed_drawing_ids"),
+                    "purge_decisions": purged.get("purge_decisions"),
+                    "remaining_hlm_owned_hlines": remaining_hlm,
+                    "phase_timings_ms": phase_timings_ms,
+                    "chart_reload_recommended": False,
+                },
+            )
+        except Exception:
+            pass
+
+        return {
+            "ok": True,
+            "symbol": sym,
+            "hedge_setup_id": setup,
+            "live_setup_id": sid,
+            "correlation_id": correlation_id,
+            "backup_dir": str(backup_dir),
+            "hedge_hline_archive": str(archive_path),
+            "preview_discarded": preview_deleted,
+            "discarded_preview_id": discarded_preview_id,
+            "preview_revision_before": preview_revision_before,
+            "setup_reset_epoch": setup_reset_epoch,
+            "removed_sim_hedge_lines": purged.get("removed_count"),
+            "removed_drawing_ids": purged.get("removed_drawing_ids"),
+            "purge_decisions": purged.get("purge_decisions"),
+            "remaining_hlm_owned_hlines": remaining_hlm,
+            "removed_sim_lab_artifacts": removed_lab,
+            "preserved_preferences": preserved,
+            "flat_gate": gate,
+            "gate_profile": gate.get("gate_profile"),
+            "phase_timings_ms": phase_timings_ms,
+            "chart_reload_recommended": False,
+            "hlm_overlay_resync_required": True,
+            "exchange_writes": 0,
+            "actual_exchange_writes": 0,
+            "snapshot": snap,
+        }
