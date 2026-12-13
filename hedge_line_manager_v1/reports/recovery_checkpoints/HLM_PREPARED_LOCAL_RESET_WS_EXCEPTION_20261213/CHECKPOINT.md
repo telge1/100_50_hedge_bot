@@ -34,4 +34,6 @@ Unchanged blobs (git hash-object match):
 
 ## Candidate
 
-Set **IMMUTABLE_CANDIDATE_SHA** after commit.
+**Immutable functional candidate:** `e2c48a42` (full: `e2c48a42…` — see `IMMUTABLE_CANDIDATE_SHA.txt`)
+
+Runtime deploy surface vs `e8bdcbcd`: `dashboard/research_charts/hlm_safe_reset_setup_v1.py` only (see `deploy_runtime.sha256`, `deploy_runtime_delta_files_vs_e8bdcbcd.txt`).
