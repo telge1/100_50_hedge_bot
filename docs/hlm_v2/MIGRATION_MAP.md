@@ -1,0 +1,12 @@
+# Legacy → target migration map (controlled)
+
+| Legacy path | Target path | Phase | Runtime impact |
+|-------------|-------------|-------|----------------|
+| `hlm_central_state_snapshot_v1.py` | `src/hlm/core/state_machine/` (extract + bridge) | 1b–2 | None until import switch |
+| `hlm_trade_coordinator_v1.py` | `src/hlm/core/trading_manager/` | 2 | Coordinator enforcement |
+| `hlm_combined_be_v1.py` | `src/hlm/strategy/break_even/` | 1b | Pure calculator protocol |
+| `hlm_live_real_execution_v1.py` | `src/hlm/execution/` | 2 | Single write egress |
+| `hlm_live_real_store_v1.py` | `src/hlm/persistence/` | 3 | Sole `save_real_session` |
+| `hlm_live_preview_sync_v1.py` | `src/hlm/preview/` | 5 | Remove session writes |
+
+No duplicate permanent implementations — bridges are deleted after cutover per phase.

@@ -8,11 +8,17 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 CANONICAL_BRANCH = "feature/hlm-unified-direction-integration-v1"
 CANONICAL_WORKTREE = Path(
     "/home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev"
 ).resolve()
+
+# Operator-authorized modular V2 lineage (Phase 1a+); separate from integration worktree.
+MODULAR_V2_WORKTREE = Path("/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev").resolve()
+MODULAR_V2_BRANCH = "feature/hlm-modular-v2-v1"
+MODULAR_V2_FUNCTIONAL_BASE = "599d08ef8f1f3ced73caf3e1bbf532481d50c840"
 
 # Integration lineage: commits must be on the approved canonical integration history
 # (anchored baseline), not merely on an arbitrarily rewritten branch tip.
@@ -96,7 +102,38 @@ def override_active() -> tuple[bool, str]:
     return True, reason
 
 
+def modular_v2_lineage_authorized(repo_root: Path) -> tuple[bool, dict[str, Any]]:
+    id_ = git_identity(repo_root)
+    detail: dict[str, Any] = {"identity": id_, "functional_base": MODULAR_V2_FUNCTIONAL_BASE}
+    if Path(id_["worktree_path"]).resolve() != MODULAR_V2_WORKTREE:
+        return False, {**detail, "reason": "worktree_not_modular_v2"}
+    if id_["branch"] != MODULAR_V2_BRANCH:
+        return False, {**detail, "reason": "branch_not_modular_v2"}
+    head = id_["head"]
+    on_base = (
+        _run_git(repo_root, "merge-base", "--is-ancestor", MODULAR_V2_FUNCTIONAL_BASE, head).returncode == 0
+    )
+    if head != MODULAR_V2_FUNCTIONAL_BASE and not on_base:
+        return False, {**detail, "reason": "head_not_descendant_of_functional_base"}
+    return True, {**detail, "authorized": True}
+
+
 def evaluate_development(repo_root: Path) -> dict:
+    v2_ok, v2_detail = modular_v2_lineage_authorized(repo_root)
+    if v2_ok:
+        id_ = git_identity(repo_root)
+        return {
+            "ok": True,
+            "blockers": [],
+            "identity": id_,
+            "lineage": v2_detail,
+            "expected": {
+                "modular_v2_worktree": str(MODULAR_V2_WORKTREE),
+                "modular_v2_branch": MODULAR_V2_BRANCH,
+                "functional_base": MODULAR_V2_FUNCTIONAL_BASE,
+            },
+        }
+
     id_ = git_identity(repo_root)
     blockers: list[str] = []
     if id_["worktree_path"] != str(CANONICAL_WORKTREE):

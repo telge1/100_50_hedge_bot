@@ -125,3 +125,28 @@ The operator personally verified REAL execution on **2026-12-10** (~19:27 UTC), 
 - **One isolated functional commit** per future correction; regression-validate against baseline tests + affected REAL chain.
 - **Experimental work** stays separate until independently verified.
 - Documentation may advance on `HEAD`; the frozen tag stays on **`0bc51292`**.
+
+## HLM Modular Trading Architecture V2 (operator-authorized lineage)
+
+| Role | Path / ref |
+|------|------------|
+| **V2 development branch** | `feature/hlm-modular-v2-v1` |
+| **V2 development worktree** | `/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev` |
+| **Functional trading reference** | `599d08ef8f1f3ced73caf3e1bbf532481d50c840` |
+| **Workspace** | `hlm-modular-v2.code-workspace` (absolute path to V2 worktree) |
+
+V2 modular work is **not** developed on `feature/hlm-unified-direction-integration-v1` or post-`599d08ef` integration-only commits unless explicitly merged by the operator.
+
+**Canonical integration preflight** (`hlm_canonical_development_preflight_v1.py dev`) is expected to **fail** on the V2 worktree (branch/worktree mismatch). That is correct — do **not** use `HLM_CANONICAL_DEVELOPMENT_OVERRIDE` to silence it. Use the V2 worktree for Phase 1b+ modular implementation.
+
+Before V2 commits touching `dashboard/research_charts/hlm_*`: ensure changes are limited to approved migration phases; run `tests/hlm_v2/` and documented legacy regressions.
+
+Physical package layout is mandatory: see `src/hlm/**/README.md`, `docs/hlm_v2/TARGET_DIRECTORY_TREE.md`, and `tests/hlm_v2/test_package_structure.py`.
+
+Regenerate legacy architecture metrics (59d08ef runtime modules only):
+
+```bash
+python3 hedge_line_manager_v1/tools/hlm_v2_regenerate_architecture_metrics_v1.py
+```
+
+Cursor: `.cursor/rules/hlm-modular-v2-architecture.mdc`.

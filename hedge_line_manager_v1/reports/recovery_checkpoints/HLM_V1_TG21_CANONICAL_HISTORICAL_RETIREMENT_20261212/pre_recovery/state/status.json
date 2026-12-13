@@ -1,0 +1,469 @@
+{
+  "worker_online": true,
+  "pid": null,
+  "started_at": null,
+  "heartbeat_at": "2026-12-12T14:32:04Z",
+  "order_execution_disabled": true,
+  "ws": {
+    "connected": true,
+    "authenticated": true,
+    "subscriptions": {
+      "execution.fast.linear": true,
+      "execution.linear": true,
+      "position.linear": true,
+      "order.linear": true
+    },
+    "last_event_at": "2026-12-12T13:36:32Z",
+    "reconnect_count": 0,
+    "queue_depth": 2,
+    "connection_epoch": 1,
+    "last_ping_at": "2026-12-12T09:18:21Z",
+    "last_pong_at": "2026-12-12T14:31:51Z"
+  },
+  "streams": {
+    "fast_execution": "online",
+    "full_execution": "online",
+    "position": "online",
+    "order": "online"
+  },
+  "last_reconciliation_at": null,
+  "setup_state": {
+    "hlm-dogeusdt-baee881d-live": {
+      "execution_fault": null,
+      "hlm_execution_status": "OK"
+    },
+    "hlm-dogeusdt-t-live": {
+      "execution_fault": null,
+      "hlm_execution_status": "OK"
+    },
+    "DOGEUSDT": {
+      "setup_id": "hlm-dogeusdt-baee881d",
+      "quarantine_count": 0
+    }
+  },
+  "accounting_state": {
+    "DOGEUSDT": {
+      "ledger": {
+        "hedge_setup_id": "hlm-dogeusdt-baee881d",
+        "symbol": "DOGEUSDT",
+        "original_main_position_qty": "500",
+        "long_qty": "500",
+        "long_avg": "0.04786",
+        "short_qty": "125",
+        "short_avg": "0.0478",
+        "realized_gross_pnl": "0.00250000",
+        "fees_paid": "0.02301888",
+        "funding_net": "0",
+        "fill_count": 3,
+        "ledger_revision": "cabdbdac934bc949",
+        "data_source": "WORKER",
+        "accounting_status": "ok"
+      },
+      "combined_be": {
+        "price": "0.04797870",
+        "calculation_status": "ok",
+        "accounting_status": "ok",
+        "calculation_revision": "77aec06cc3ca7ec6c6a8",
+        "calculated_at": "2026-12-12T13:35:20Z",
+        "fees_paid": "0.02301888",
+        "fees_exit_at_be": "0.01649268",
+        "realized_gross_pnl": "0.00250000",
+        "funding_net": "0",
+        "net_pnl_at_be": "0.00000094",
+        "net_pnl_at_mark": null,
+        "reason": null
+      },
+      "exit_prepare_internal": {
+        "symbol": "DOGEUSDT",
+        "setup_id": "hlm-dogeusdt-baee881d",
+        "order_execution_disabled": true,
+        "exchange_verification": "EXCHANGE_VERIFICATION_PENDING",
+        "combined_be": {
+          "price": "0.04797870",
+          "calculation_status": "ok",
+          "accounting_status": "ok",
+          "calculation_revision": "77aec06cc3ca7ec6c6a8",
+          "calculated_at": "2026-12-12T13:35:20Z",
+          "fees_paid": "0.02301888",
+          "fees_exit_at_be": "0.01649268",
+          "realized_gross_pnl": "0.00250000",
+          "funding_net": "0",
+          "net_pnl_at_be": "0.00000094",
+          "net_pnl_at_mark": null,
+          "reason": null
+        },
+        "approved_decisions": {
+          "DL-006": {
+            "decision_id": "DL-006",
+            "prepare_only": true,
+            "order_execution_disabled": true,
+            "status": "NOT_ARMED",
+            "reason": "no_mark_price"
+          },
+          "DL-007": {
+            "ok": true,
+            "decision_id": "DL-007",
+            "center_be_tradeable": "0.04798",
+            "mathematical_be": "0.04797870",
+            "tick_size": "0.00001",
+            "long_tp_price": "0.04799",
+            "short_sl_price": "0.04797"
+          }
+        },
+        "status": "PREPARED",
+        "tradeable_be_price": "0.04798",
+        "long_tp_price": "0.04799",
+        "short_sl_price": "0.04797",
+        "legs": {
+          "long_tp": {
+            "action": "cancel_and_replace",
+            "prepare_only": true,
+            "cancel_plan": {
+              "ok": false,
+              "blocked": true,
+              "action": "cancel",
+              "endpoint": "POST /v5/position/trading-stop",
+              "prepare_body": {
+                "orderId": ""
+              },
+              "note": "REST ACK alone is not confirmation; WS/order reconcile required for live.",
+              "exchange_verification": "EXCHANGE_VERIFICATION_PENDING"
+            },
+            "status": "BLOCKED",
+            "context": {
+              "leg": "long_tp",
+              "symbol": "DOGEUSDT",
+              "setup_id": "hlm-dogeusdt-baee881d",
+              "target_price": "0.04811862",
+              "existing_order_id": null,
+              "order_link_id": null,
+              "order_status": null,
+              "ws_confirmed": false,
+              "cancel_ack_only": false,
+              "fill_during_cancel": false,
+              "foreign_order": false,
+              "phase": "6_reconcile_fills",
+              "blocked_reason": "ambiguous_order_status",
+              "steps": [
+                "1_validate_target",
+                "2_check_position",
+                "3_resolve_order_id",
+                "4_cancel_targeted",
+                "5_await_terminal_status",
+                "6_reconcile_fills"
+              ]
+            },
+            "ok": true,
+            "leg": "long_tp",
+            "endpoint": "POST /v5/position/trading-stop",
+            "order_link_id": "h:bb600d70:bf9b5055",
+            "canonical_om_ref": "BybitOrderManager.set_tp_long_order (Partial mode in OM \u2014 EXCHANGE_VERIFICATION_PENDING for Full)",
+            "body": {
+              "category": "linear",
+              "symbol": "DOGEUSDT",
+              "positionIdx": 1,
+              "tpslMode": "Full",
+              "takeProfit": "0.04798",
+              "tpOrderType": "Market",
+              "tpTriggerBy": "LastPrice"
+            },
+            "exchange_verification": "EXCHANGE_VERIFICATION_PENDING",
+            "do_not_set_stop_loss": true
+          },
+          "short_sl": {
+            "ok": true,
+            "leg": "short_sl",
+            "error": "short_size_zero",
+            "skip": true,
+            "prepare_only": true,
+            "action": "cancel_and_replace",
+            "cancel_plan": {
+              "ok": false,
+              "blocked": true,
+              "action": "cancel",
+              "endpoint": "POST /v5/position/trading-stop",
+              "prepare_body": {
+                "orderId": ""
+              },
+              "note": "REST ACK alone is not confirmation; WS/order reconcile required for live.",
+              "exchange_verification": "EXCHANGE_VERIFICATION_PENDING"
+            },
+            "status": "BLOCKED",
+            "context": {
+              "leg": "short_sl",
+              "symbol": "DOGEUSDT",
+              "setup_id": "hlm-dogeusdt-baee881d",
+              "target_price": "0.04811862",
+              "existing_order_id": null,
+              "order_link_id": null,
+              "order_status": null,
+              "ws_confirmed": false,
+              "cancel_ack_only": false,
+              "fill_during_cancel": false,
+              "foreign_order": false,
+              "phase": "6_reconcile_fills",
+              "blocked_reason": "ambiguous_order_status",
+              "steps": [
+                "1_validate_target",
+                "2_check_position",
+                "3_resolve_order_id",
+                "4_cancel_targeted",
+                "5_await_terminal_status",
+                "6_reconcile_fills"
+              ]
+            },
+            "endpoint": "POST /v5/position/trading-stop",
+            "order_link_id": "h:bb600d70:41c368ca",
+            "canonical_om_ref": "BybitOrderManager.set_sl_short_order",
+            "body": {
+              "category": "linear",
+              "symbol": "DOGEUSDT",
+              "positionIdx": 2,
+              "tpslMode": "Full",
+              "stopLoss": "0.04798",
+              "slOrderType": "Market",
+              "slTriggerBy": "LastPrice"
+            },
+            "exchange_verification": "EXCHANGE_VERIFICATION_PENDING",
+            "do_not_set_short_tp": true
+          }
+        },
+        "reason": "be_unavailable"
+      }
+    }
+  },
+  "quarantine_count": 0,
+  "verification": {
+    "ws_connection": "WS_CONNECTION_VERIFIED",
+    "ws_subscription": "WS_SUBSCRIPTION_VERIFIED",
+    "local_event_processing": "LOCAL_EVENT_PROCESSING_VERIFIED",
+    "live_fill_processing": "AUTONOMOUS_OBSERVE_RECONCILE_V1",
+    "auth_ret_msg": "Params Error"
+  },
+  "autonomous_worker": {
+    "running": true,
+    "started_at": "2026-12-12T14:24:08Z",
+    "observe_only": true,
+    "mode": "dashboard_singleton",
+    "stopped_at": "2026-12-12T14:24:08Z",
+    "ws_connected": false,
+    "last_reconcile_at": "2026-12-12T14:32:04Z",
+    "pending_sessions": 0,
+    "active_sessions": 1,
+    "queue_depth": 0,
+    "wake_queue_depth": 0,
+    "quarantine_count": 0,
+    "execution_armed": false,
+    "last_execution_wake_count": 0,
+    "last_ws_recv_at": "2026-12-12T13:36:32Z",
+    "private_ws_start_requested": true,
+    "private_ws_start_reason": "active_session_recovery",
+    "last_ingestion_wake_count": 0
+  },
+  "ws_execution_telemetry": {
+    "counters": {
+      "ws_messages_received": 37,
+      "parser_rejected": 30,
+      "worker_wake_events": 34,
+      "reconcile_deferred": 189163,
+      "reconcile_deferred:setup_lock_busy": 189163,
+      "execution_fast_messages_received": 1,
+      "execution_messages_received": 5,
+      "parsed_executions": 29,
+      "parsed_fast_executions": 1,
+      "matched_hlm_entries": 1,
+      "worker_wake_ws_hint": 1,
+      "duplicate_executions": 5,
+      "promotion_events": 1,
+      "promotion_via:ws_hint": 1,
+      "unmatched_executions": 4,
+      "unmatched_reason:not_entry_buy_side": 2,
+      "unmatched_reason:missing_order_link_id": 2,
+      "promotion_via:rest_fallback": 1
+    },
+    "reject_samples": [
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "order.linear",
+        "order_id": ""
+      },
+      {
+        "reason": "unknown_topic_or_shape",
+        "topic": "position.linear",
+        "order_id": ""
+      }
+    ]
+  },
+  "last_execution_fault": null,
+  "hlm_execution_status": "OK",
+  "private_ws_readiness": {
+    "account_environment": "mainnet",
+    "connection_epoch": 1,
+    "connected": true,
+    "authenticated": true,
+    "position_subscribed": true,
+    "order_subscribed": true,
+    "execution_fast_subscribed": false,
+    "execution_full_subscribed": true,
+    "heartbeat_ok": true,
+    "exchange_synced": true,
+    "sync_conflict": false,
+    "message_queue_overflow_unresolved": false,
+    "message_queue_overflow_generation": 0,
+    "last_message_queue_overflow": null,
+    "overall": "READY",
+    "last_ping_at": "2026-12-12T14:31:51Z",
+    "last_pong_at": "2026-12-12T14:31:51Z",
+    "last_disconnect_reason": "connecting",
+    "last_sync_at": "2026-12-12T14:24:11Z",
+    "last_sync_symbols": [
+      "DOGEUSDT"
+    ],
+    "ensure_requested_at": "2026-12-12T13:31:39Z",
+    "ensure_reason": "panel_open",
+    "heartbeat_evidence_epoch": 1,
+    "heartbeat_connection_instance_id": "hlm-ws-inst-2d78abe8a32f4b6f",
+    "bybit_conn_id": "dccg5da5n3qtvd1vu340-560iy",
+    "heartbeat_pong_deadline_mono": null
+  }
+}

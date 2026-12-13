@@ -38,6 +38,8 @@ config/config.yaml
 # Data / Backtests
 # =========================
 data/
+!src/hlm/architecture/data/
+!src/hlm/architecture/data/**
 *.csv
 *.parquet
 

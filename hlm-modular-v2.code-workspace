@@ -1,0 +1,31 @@
+{
+  "folders": [
+    {
+      "path": "/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev",
+      "name": "HLM Modular V2 (feature/hlm-modular-v2-v1 @ 599d08ef)"
+    }
+  ],
+  "settings": {
+    "python.defaultInterpreterPath": "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/.venv/bin/python",
+    "python.analysis.extraPaths": [
+      "${workspaceFolder}/src",
+      "${workspaceFolder}/dashboard"
+    ],
+    "python.testing.pytestEnabled": true,
+    "python.testing.pytestArgs": [
+      "tests/hlm_v2",
+      "dashboard/research_charts/tests"
+    ],
+    "files.exclude": {
+      "**/__pycache__": true,
+      "**/.pytest_cache": true
+    },
+    "search.exclude": {
+      "**/__pycache__": true,
+      "**/node_modules": true,
+      "hedge_line_manager_v1/reports/recovery_checkpoints/**": true,
+      "dashboard/research_charts/user_data/**": true,
+      "**/*.jsonl": true
+    }
+  }
+}

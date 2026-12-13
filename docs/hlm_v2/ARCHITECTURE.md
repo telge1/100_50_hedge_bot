@@ -1,0 +1,30 @@
+# HLM Modular V2 — architecture index
+
+## Package layout (Phase 1a foundation)
+
+| Path | Role |
+|------|------|
+| `src/hlm/core/models/` | Immutable session views, snapshot dataclasses |
+| `src/hlm/core/commands/` | Typed commands + exchange-write classification |
+| `src/hlm/core/events/` | Normalized event TypedDicts |
+| `src/hlm/core/state_machine/` | Facades → legacy S0–S10 + coordinator evaluation |
+| `src/hlm/architecture/` | Ownership, dependency rules, baselines, component map |
+| `src/hlm/strategy/*/` | Placeholders (Phase 1b+ calculator extraction) |
+| `src/hlm/exchange/`, `execution/`, `persistence/` | Placeholders (explicit migration phases) |
+| `tests/hlm_v2/` | Architecture + equivalence contract tests |
+
+## Component docs
+
+- [State Machine](components/state_machine.md)
+- [Trading Manager](components/trading_manager.md)
+- [Execution](components/execution.md)
+- [Persistence](components/persistence.md)
+
+## Binding policies
+
+- Cursor: `.cursor/rules/hlm-modular-v2-architecture.mdc` (additive; does not weaken canonical guards)
+- Legacy policy: `AGENTS.md`, `hlm-canonical-development-worktree.mdc`
+
+## Workspace
+
+Open `hlm-modular-v2.code-workspace` for filtered navigation (archives excluded from search, not from disk).
