@@ -1,9 +1,9 @@
 {
   "generator": "hlm.architecture.import_graph",
   "metrics": {
-    "module_count": 62,
-    "internal_edges": 91,
-    "cross_component_edges": 10,
+    "module_count": 66,
+    "internal_edges": 100,
+    "cross_component_edges": 11,
     "module_cycles": [],
     "component_cycles": [],
     "legacy_edges": 6,

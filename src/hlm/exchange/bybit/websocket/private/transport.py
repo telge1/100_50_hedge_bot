@@ -8,7 +8,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from .models import DEFAULT_CORE_TOPICS
+from .models import V2_HLM_SUBSCRIPTION_TOPICS
 
 
 class PrivateWsAuthSigner(Protocol):
@@ -99,10 +99,10 @@ def extract_ack_topics(msg: dict[str, Any], *, requested: tuple[str, ...]) -> tu
 def required_topics_satisfied(*, requested: tuple[str, ...], acknowledged: tuple[str, ...]) -> bool:
     req = set(requested)
     ack = set(acknowledged)
-    for core in DEFAULT_CORE_TOPICS:
+    for core in V2_HLM_SUBSCRIPTION_TOPICS:
         if core in req and core not in ack:
             return False
-    return True
+    return all(t in ack for t in req) if req else True
 
 
 @dataclass

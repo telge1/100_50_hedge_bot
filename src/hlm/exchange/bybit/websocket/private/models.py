@@ -12,11 +12,21 @@ REQUIRED_ORDER_TOPIC = "order.linear"
 EXEC_FULL_TOPIC = "execution.linear"
 EXEC_FAST_TOPIC = "execution.fast.linear"
 
-DEFAULT_CORE_TOPICS: tuple[str, ...] = (
+# Binding V2 profile (operator decision): position + order only; execution/wallet via REST.
+V2_HLM_SUBSCRIPTION_TOPICS: tuple[str, ...] = (
+    REQUIRED_POSITION_TOPIC,
+    REQUIRED_ORDER_TOPIC,
+)
+
+# Legacy production worker default (`hlm_worker_ws_v1.hlm_ws_topics`) — unchanged in production.
+LEGACY_PRODUCTION_WS_TOPICS: tuple[str, ...] = (
     REQUIRED_POSITION_TOPIC,
     REQUIRED_ORDER_TOPIC,
     EXEC_FULL_TOPIC,
 )
+
+# V2 lifecycle handshake and normalization gate use the minimal profile.
+DEFAULT_CORE_TOPICS: tuple[str, ...] = V2_HLM_SUBSCRIPTION_TOPICS
 
 
 class ConnectionState(str, Enum):

@@ -1,10 +1,13 @@
-"""Read-only Bybit private WebSocket transport and lifecycle (Phase 2b.1)."""
+"""Read-only Bybit private WebSocket transport, lifecycle, and event normalization."""
 
+from .event_normalize import NormalizationOutcome, PrivateWsNormalizedMessage, normalize_private_ws_message
 from .lifecycle import PrivateWebSocketLifecycle
 from .models import (
     DEFAULT_CORE_TOPICS,
     EXEC_FAST_TOPIC,
     EXEC_FULL_TOPIC,
+    LEGACY_PRODUCTION_WS_TOPICS,
+    V2_HLM_SUBSCRIPTION_TOPICS,
     ConnectionIdentity,
     ConnectionState,
     HandshakeResult,
@@ -15,6 +18,8 @@ from .models import (
     REQUIRED_ORDER_TOPIC,
     REQUIRED_POSITION_TOPIC,
 )
+from .order_events import NormalizedOrderRow, normalize_order_row
+from .position_events import NormalizedPositionRow, normalize_position_row
 from .transport import (
     FakePrivateWebSocketConnection,
     FakePrivateWebSocketTransport,
@@ -35,6 +40,15 @@ __all__ = [
     "DEFAULT_CORE_TOPICS",
     "EXEC_FAST_TOPIC",
     "EXEC_FULL_TOPIC",
+    "LEGACY_PRODUCTION_WS_TOPICS",
+    "V2_HLM_SUBSCRIPTION_TOPICS",
+    "NormalizationOutcome",
+    "NormalizedOrderRow",
+    "NormalizedPositionRow",
+    "PrivateWsNormalizedMessage",
+    "normalize_order_row",
+    "normalize_position_row",
+    "normalize_private_ws_message",
     "FakePrivateWebSocketConnection",
     "FakePrivateWebSocketTransport",
     "HandshakeResult",

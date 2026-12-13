@@ -13,16 +13,18 @@
 
 **Not HLM trading WS:** chart pool publishers, orderbook collectors, public market WS.
 
-## V2 modular authority (Phase 2b.1 — dev only)
+## V2 modular authority (Phase 2b.2 — dev only)
 
 | Responsibility | Path |
 |----------------|------|
-| Injectable transport boundary | `src/hlm/exchange/bybit/websocket/private/transport.py` |
-| Connection lifecycle + generation | `src/hlm/exchange/bybit/websocket/private/lifecycle.py` |
-| Typed contracts | `src/hlm/exchange/bybit/websocket/private/models.py` |
+| **Subscription profile** | `V2_HLM_SUBSCRIPTION_TOPICS` → `position.linear`, `order.linear` only |
+| Transport + lifecycle | `transport.py`, `lifecycle.py`, `models.py` |
+| Position/order normalization | `position_events.py`, `order_events.py`, `event_normalize.py` |
 | Structured logs | `ComponentId.WEBSOCKET_PRIVATE` → `websocket_private.log` |
 
-No production cutover flag in this phase. Legacy worker remains the permanent connection owner until a later isolated bridge phase.
+Legacy production profile (`hlm_worker_ws_v1`) still includes `execution.linear` (+ optional fast). **Not modified.**
+
+No production cutover. Execution-fill wake remains on legacy execution WS until REST-backed migration.
 
 ## REST coupling (read-only)
 
