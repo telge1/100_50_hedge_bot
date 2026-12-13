@@ -1,28 +1,72 @@
-# HLM Modular V2 — legacy regression readiness analysis (Phase 1f)
+# HLM Modular V2 — legacy regression readiness analysis
 
 **Worktree:** `/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev`  
 **Branch:** `feature/hlm-modular-v2-v1`  
-**Analysis HEAD:** `db84fba52c1a068750592159749545843bfae01d`  
-**Foundation:** `HLM_MODULAR_V2_PHASE1_FOUNDATION_CONDITIONALLY_ACCEPTED` (`936138ca`, tag typo documented in `PHASE_1_FINAL_ACCEPTANCE.md`)  
 **Functional reference:** `599d08ef8f1f3ced73caf3e1bbf532481d50c840`  
-**Mode:** Diagnostic only — no fixes applied in this phase.
+**Foundation:** `HLM_MODULAR_V2_PHASE1_FOUNDATION_CONDITIONALLY_ACCEPTED` (`936138ca`)
 
 ---
 
-## 1. Executive verdict
+## Phase 1g.1 — P1HC mock readiness correction (LEG-REG-P1HC-01/02 resolved)
 
-The **eleven documented legacy failures** are **reproduced on current HEAD** with **no new failures** beyond the existing inventory. They **do not invalidate** Phase 1 modular calculator equivalence or the **62-test mandatory bundle** (all pass).
+**Scope:** Test fixture / fake exchange boundary only — **no** production START authorization or `PRIVATE_READ_BLOCKED` changes.
+
+### Root cause (confirmed @ `a77312ca`)
+
+| Step | Finding |
+|------|---------|
+| Repro | `ready_for_start` false; `exchange_blockers: ["PRIVATE_READ_BLOCKED"]`; `private_authenticated: false` after `live_validate` despite `HLM_LIVE_READINESS_MOCK=1` |
+| Mechanism | `HLM_LIVE_READINESS_MOCK` feeds **`build_readiness`** mock snapshot (`hlm_live_readiness_v1._mock_mode()`). **`live_validate`** FULL finalize calls **`attach_preflight_summary` → `build_real_preflight` → `private_read_status()`**, which requires `HLM_PRIVATE_READ_ENABLED=1` and credentials — independent of readiness mock. |
+| After private-read stub | Validate-time **`MIN_NOTIONAL_OR_QTY_RULES`** appeared when `fetch_exchange_bundle` / public mark price drifted; fixed with **deterministic exchange bundle + reference price** in pytest boundary. |
+
+### Correction
+
+| Layer | Change |
+|-------|--------|
+| `hlm_p1hc_readiness_fixture_v1.py` | `explicit_private_read_success` / `explicit_private_read_failure`; `patch_p1hc_stable_preflight_boundary` (no network) |
+| `test_hlm_p1hc_entry_only_preparation_v1.py` | Positive fixture stubs `private_read_status`; new negative tests: mock-flag-only (no bypass), explicit auth failure |
+| Production | **Unchanged** — missing/failed private read remains fail-closed |
+
+### Safety matrix (verified)
+
+| Environment | Private authentication | Result |
+|-------------|------------------------|--------|
+| P1HC mock test + explicit success stub | Simulated success | `ready_for_start` true when other gates pass |
+| P1HC mock test + explicit failure stub | Simulated failure | `PRIVATE_READ_BLOCKED`, START blocked |
+| P1HC mock test, readiness mock only | Missing | `PRIVATE_READ_BLOCKED` — **no** implicit bypass |
+| Production code path | N/A | Still requires real `private_read_status()` gate |
+
+### Gates @ Phase 1g.1 commit
+
+| Gate | Result |
+|------|--------|
+| `tests/hlm_v2/` | **155 passed** |
+| Mandatory legacy bundle | **62 passed** |
+| P1HC-01/02 + safety tests | **PASS** |
+| P5 isolated same-tick | **PASS** |
+
+**Open legacy inventory:** **9** failures (P5-01, P3-01–04, PTP-01–04) — see `KNOWN_LEGACY_REGRESSION_BASELINE.md`.
+
+---
+
+## Phase 1f — diagnostic snapshot (`a77312ca`)
+
+**Mode:** Diagnostic only.
+
+## 1. Executive verdict (Phase 1f)
+
+The **eleven documented legacy failures** were **reproduced on HEAD `a77312ca`** with **no new failures** beyond the inventory. They **did not invalidate** Phase 1 modular calculator equivalence or the **62-test mandatory bundle** (all pass).
 
 | Bucket | Failures | Dominant classification |
 |--------|----------|-------------------------|
-| P1HC entry-only | 2 | **Test / environment mismatch** on readiness preflight (fail-closed blocks START) |
+| P1HC entry-only | 2 | **Test / environment mismatch** on readiness preflight — **resolved Phase 1g.1** |
 | P5 full module | 1 | **Test isolation defect** (same test passes isolated) |
 | P3 LIVE-P3 | 4 | **Test fixture / obsolete expectations** + empty preview prepare path |
 | Partial TP reuse | 4 | **Obsolete test expectations** (3) + **fixture vs tightened gate** (1) |
 
-**None** of the eleven are proven **new V2 calculator regressions**. **P1HC** is the highest **production-integration readiness** concern for entry-only REAL START. **P5-01** is a **CI hygiene** concern, not a proven coordinator logic defect on the binding isolated gate.
+**None** of the eleven were proven **new V2 calculator regressions**.
 
-Foundation verdict remains **`HLM_MODULAR_V2_PHASE1_FOUNDATION_CONDITIONALLY_ACCEPTED`**. This analysis does **not** promote it to unconditional acceptance.
+Foundation verdict remains **`HLM_MODULAR_V2_PHASE1_FOUNDATION_CONDITIONALLY_ACCEPTED`** (nine legacy failures remain).
 
 ---
 
@@ -39,7 +83,11 @@ Foundation verdict remains **`HLM_MODULAR_V2_PHASE1_FOUNDATION_CONDITIONALLY_ACC
 
 ## 3. Per-failure evidence
 
-### LEG-REG-P1HC-01 / P1HC-02 — entry-only `ready_for_start`
+### LEG-REG-P1HC-01 / P1HC-02 — entry-only `ready_for_start` — **RESOLVED (Phase 1g.1)**
+
+See **Phase 1g.1** section above for correction and safety tests. Historical Phase 1f evidence retained below.
+
+### LEG-REG-P1HC-01 / P1HC-02 — historical Phase 1f evidence
 
 | Field | Value |
 |-------|--------|

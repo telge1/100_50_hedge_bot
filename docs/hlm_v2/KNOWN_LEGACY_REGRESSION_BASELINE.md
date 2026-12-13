@@ -3,15 +3,22 @@
 Tracked failures that are **not** introduced by modular calculator extractions. New V2 work must not add failures beyond this inventory without updating evidence.
 
 **Functional reference:** `599d08ef8f1f3ced73caf3e1bbf532481d50c840`  
-**Last verified V2 HEAD:** `85666c7f` (Phase 1b.7 G1; Phase 1b.6 functional `7b0aeaa0`)
+**Last verified V2 HEAD:** Phase 1g.1 P1HC correction (see git log on `feature/hlm-modular-v2-v1`)  
+**Prior baseline HEAD:** `85666c7f` (Phase 1b.7 G1)
 
 ## Summary
 
 | Count | Suite | Pass | Fail | Same on `599d08ef`? |
 |-------|-------|------|------|---------------------|
-| 8 | See rows below | — | 8 | **Yes** (all eight) |
+| 8 | P3 + PTP (see rows below) | — | 8 | **Yes** (all eight) |
 | 1 | P5 enforcement full module (LEG-REG-P5-01) | 6 | 1 | **Yes** (pre-1b.4; isolated PASS) |
-| 2 | P1HC entry-only (LEG-REG-P1HC-01) | 0 | 2 | **Suspected pre-existing** — not calculator/test-order flake |
+## Resolved (Phase 1g.1)
+
+| ID | Resolution |
+|----|------------|
+| LEG-REG-P1HC-01 / LEG-REG-P1HC-02 | **Fixed** — explicit test-boundary stubs for `private_read_status` + deterministic validate-time exchange bundle; fail-closed production path unchanged. See `LEGACY_REGRESSION_READINESS_ANALYSIS.md` § Phase 1g.1. |
+
+**Open failure count:** **9** (was 11 before P1HC correction).
 
 ## Inventory
 
@@ -26,9 +33,6 @@ Tracked failures that are **not** introduced by modular calculator extractions. 
 | LEG-REG-PTP-03 | `test_hlm_partial_tp_reuse_v1.py::test_reuse_rejects_no_short` | `no_remaining_hedge_leg` vs `no_remaining_short` | Same |
 | LEG-REG-PTP-04 | `test_hlm_partial_tp_reuse_v1.py::test_manual_reuse_eligible_helper` | Eligibility false | Same |
 | LEG-REG-P5-01 | `test_hlm_trade_coordinator_p5_enforcement_v1.py::test_isolated_tick_partial_tp_then_rehedge_same_tick` | `tp_submit.called` is False when entire module file is collected/run | **Repro on `8ee84106` with no 1b.4 file changes** (`git stash`); **PASS** when test is run in isolation |
-| LEG-REG-P1HC-01 | `test_hlm_p1hc_entry_only_preparation_v1.py::test_entry_only_without_hedge_lines_ready[200]` | `validate_preview_doc(...)["ready_for_start"]` is False after `live_validate` | **Repro on `3da64da1` and `82a3135d`** before Phase 1b.6 file changes; fails **in isolation** (not P5-style collection order) |
-| LEG-REG-P1HC-02 | `test_hlm_p1hc_entry_only_preparation_v1.py::test_entry_only_without_hedge_lines_ready[400]` | Same as P1HC-01 | Same evidence |
-
 ## Passing gates within failing modules (calculator / F2 not implicated)
 
 | Test | Status |
@@ -51,16 +55,18 @@ PYTHONPATH="$ROOT/src:$ROOT/dashboard:$ROOT" python -m pytest \
 # PASS (binding gate)
 ```
 
-### P1HC entry-only `ready_for_start` (LEG-REG-P1HC-01/02)
+### P1HC entry-only (resolved @ Phase 1g.1)
 
 ```bash
 cd dashboard
 PYTHONPATH="$ROOT/src:$ROOT/dashboard:$ROOT" python -m pytest \
-  research_charts/tests/test_hlm_p1hc_entry_only_preparation_v1.py::test_entry_only_without_hedge_lines_ready -q
-# 2 failed — assertion on ready_for_start; earlier assertions in test pass (entry_valid, sync)
+  research_charts/tests/test_hlm_p1hc_entry_only_preparation_v1.py::test_entry_only_without_hedge_lines_ready \
+  research_charts/tests/test_hlm_p1hc_entry_only_preparation_v1.py::test_readiness_mock_flag_does_not_bypass_private_auth \
+  research_charts/tests/test_hlm_p1hc_entry_only_preparation_v1.py::test_explicit_private_read_failure_blocks_start -q
+# PASS — positive scenarios use explicit private-read stub; negative scenarios assert PRIVATE_READ_BLOCKED
 ```
 
-**Classification:** Pre-existing on current V2 line before entry calculator extraction; **not** attributed to modular entry/G1 math. Distinct from LEG-REG-P5-01 (full-module collection only).
+**Note:** `test_full_hedge_with_lines_still_requires_hedge` still fails on pre-1g.1 HEAD (setup lane / chart filter; **not** part of LEG-REG-P1HC-01/02).
 
 ## Reproduce (P3 / partial TP reuse)
 
