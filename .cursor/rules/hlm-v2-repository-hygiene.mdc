@@ -1,0 +1,21 @@
+# HLM V2 repository hygiene (mandatory)
+
+## Scope
+
+Applies to all commits on `feature/hlm-modular-v2-v1` in `/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev`.
+
+## Rules
+
+1. Read [docs/hlm_v2/REPOSITORY_HYGIENE.md](../../docs/hlm_v2/REPOSITORY_HYGIENE.md) before staging recovery artifacts or logs.
+2. Never `git add .` — stage explicit paths only.
+3. Do not commit `post_recovery/`, `*.log`, `*.jsonl`, live session JSON outside allowlisted checkpoint paths, or `.env*` secrets.
+4. Deterministic fixtures belong under `tests/hlm_v2/fixtures/` — not copied legacy trees.
+5. Pre-commit runs **canonical guard** then **hygiene staged check** — do not weaken either.
+6. No destructive cleanup (`git clean`, branch/worktree removal, history rewrite) without explicit operator authorization.
+7. Preserve tracked TG21/TG23 `pre_recovery` evidence used by V2 tests; external-archive untracked `post_recovery` only.
+
+## Verification
+
+After hygiene hook changes: `pytest tests/hlm_v2/test_repository_hygiene_protection.py` and full V2 suite.
+
+Phase 2 runtime migration remains separate — hygiene does not authorize production deploy.

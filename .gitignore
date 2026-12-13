@@ -156,3 +156,10 @@ dashboard/wall_decision_v1/screenshots/
 dashboard/wall_decision_v1/screenshots_real_mp_3012/
 dashboard/logs/wall_decision_shadow/
 .worktrees/
+
+# HLM recovery post-capture dumps (external archive — docs/hlm_v2/REPOSITORY_HYGIENE.md)
+hedge_line_manager_v1/reports/recovery_checkpoints/**/post_recovery/
+
+# Accidental root-level HLM session exports (deterministic fixtures live under tests/hlm_v2/fixtures/)
+/*_live_real_exec.json
+tmp_debug_multi/

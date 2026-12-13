@@ -2,7 +2,7 @@
 
 Permanent policy to prevent obsolete files, duplicate implementations, and unowned compatibility layers from accumulating in the V2 lineage.
 
-**Related:** [LEGACY_RETIREMENT_POLICY.md](LEGACY_RETIREMENT_POLICY.md), [LEGACY_RETIREMENT_INVENTORY.md](LEGACY_RETIREMENT_INVENTORY.md), [KNOWN_LEGACY_REGRESSION_BASELINE.md](KNOWN_LEGACY_REGRESSION_BASELINE.md), [OBSERVABILITY.md](OBSERVABILITY.md), `src/hlm/architecture/DEPENDENCY_RULES.md`.
+**Related:** [REPOSITORY_HYGIENE.md](REPOSITORY_HYGIENE.md), [GIT_WORKFLOW.md](GIT_WORKFLOW.md), [LEGACY_RETIREMENT_POLICY.md](LEGACY_RETIREMENT_POLICY.md), [LEGACY_RETIREMENT_INVENTORY.md](LEGACY_RETIREMENT_INVENTORY.md), [KNOWN_LEGACY_REGRESSION_BASELINE.md](KNOWN_LEGACY_REGRESSION_BASELINE.md), [OBSERVABILITY.md](OBSERVABILITY.md), `src/hlm/architecture/DEPENDENCY_RULES.md`.
 
 ## Mandatory principles
 
@@ -38,6 +38,7 @@ Static and contract checks are **investigation candidates**, not automatic delet
 
 | Check | Mechanism |
 |-------|-----------|
+| Staged path / secret hygiene | `hlm_repository_hygiene_staged_v1.py` + `tests/hlm_v2/test_repository_hygiene_protection.py` |
 | `src/hlm` dependency direction | `hlm.architecture.dependencies.validate_src_hlm_dependencies` — `tests/hlm_v2/test_architecture_contracts.py` |
 | Legacy mutual-import regression | `scan_legacy_mutual_imports` vs `legacy_mutual_imports_baseline.json` |
 | Persistence writer inventory | `persistence_writers_baseline.json` stability test |

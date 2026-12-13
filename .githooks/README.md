@@ -16,6 +16,12 @@ Or run:
 
 ## `pre-commit`
 
+### Repository hygiene (all staged paths)
+
+`hedge_line_manager_v1/tools/hlm_repository_hygiene_staged_v1.py` rejects commits that stage forbidden runtime paths, logs, `post_recovery/` trees, oversized blobs, or likely secrets. See `docs/hlm_v2/REPOSITORY_HYGIENE.md`.
+
+### Canonical development (HLM staged paths)
+
 When staged paths touch HLM development areas (`dashboard/research_charts/hlm_*`, `hedge_line_manager_v1/`, `research/hlm_real/`, …), the commit is rejected unless:
 
 - Current worktree path is `/home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev`

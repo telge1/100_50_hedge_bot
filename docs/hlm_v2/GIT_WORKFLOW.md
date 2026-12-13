@@ -1,0 +1,59 @@
+# HLM Modular V2 — Git workflow
+
+Binding workflow for the V2 lineage worktree. Does not replace [AGENTS.md](../../AGENTS.md) canonical integration rules.
+
+## Worktree and branch
+
+| Role | Path | Branch |
+|------|------|--------|
+| V2 development | `/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev` | `feature/hlm-modular-v2-v1` |
+| Integration (legacy HLM) | `/home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev` | `feature/hlm-unified-direction-integration-v1` |
+
+Preflight before HLM edits:
+
+```bash
+python3 hedge_line_manager_v1/tools/hlm_canonical_development_preflight_v1.py dev --root "$(pwd)"
+```
+
+On the V2 worktree this **PASS**es for `feature/hlm-modular-v2-v1` without override.
+
+## Local hooks
+
+```bash
+./hedge_line_manager_v1/tools/hlm_install_local_git_hooks_v1.sh
+```
+
+`pre-commit` order:
+
+1. **Canonical development guard** (`hlm_canonical_development_preflight_v1.py staged`) when HLM paths are staged.
+2. **Repository hygiene** (`hlm_repository_hygiene_staged_v1.py`) on all staged paths.
+
+Do not change global `git config` or shared hooks without operator approval.
+
+## Commit discipline
+
+- One functional scope per commit; recovery tag after verified gates.
+- Stage explicitly — **never** `git add .` on this monorepo.
+- No `--no-verify` except audited operator bypass (canonical override does not skip hygiene).
+- Push recovery tags to `origin` after verification commits.
+
+## Recovery tags
+
+| Type | Pattern |
+|------|---------|
+| Pre-change | `recovery-pre-hlm-modular-v2-<phase>-<UTC>` |
+| Dev-verified | `recovery-hlm-modular-v2-<phase>-dev-verified-<UTC>` |
+
+Verify remote: `git ls-remote origin refs/tags/<tag>`.
+
+## Branch policy
+
+- V2 feature work stays on `feature/hlm-modular-v2-v1`.
+- Do not merge integration-only commits into V2 without operator merge plan.
+- Historical branches (e.g. `hlm-real-chart-sync-long-exit-cleanup`) are read-only unless authorized.
+
+## What not to do
+
+- `git clean -fdx`, `git reset --hard`, `git push --force` without explicit operator request.
+- Commit runtime session JSON, logs, or `post_recovery/` trees.
+- Byte-deploy or production restart from the V2 worktree unless explicitly tasked.
