@@ -1,22 +1,27 @@
-# Workspace inventory (Phase 1a)
+# Workspace inventory (Phase 1a+ organization)
 
-| Area | Location | Notes |
-|------|----------|--------|
-| Production / runtime HLM Python | `dashboard/research_charts/hlm_*.py` | Authoritative :3000 bytecode path (not moved in 1a) |
-| V2 foundation | `src/hlm/` | New modular boundaries |
-| Dashboard API | `dashboard/research_charts/api.py` | Route orchestration |
-| Frontend chart | `dashboard/static/js/research/`, `templates/` | Non-authoritative UI |
-| Unit/integration tests | `dashboard/research_charts/tests/test_hlm_*.py` | ~250 files |
-| Architecture tests | `tests/hlm_v2/` | V2 contracts |
-| Test harnesses | `dashboard/research_charts/scripts/hlm_*harness*` | Non-production |
-| Tools / deploy | `hedge_line_manager_v1/tools/` | Preflight, E2E |
-| Docs | `docs/hlm_v2/`, `AGENTS.md`, `DASHBOARD_RESTART.md` | |
-| Checkpoints | `hedge_line_manager_v1/reports/recovery_checkpoints/` | Historical; do not delete |
-| Runtime user_data | `dashboard/research_charts/user_data/` | Live TG25; untouched |
-| Secrets | `.env`, systemd drop-ins (not in repo) | Excluded from workspace search |
-| Clutter | `node_modules/`, `.integration_goto_nav_*`, `__pycache__` | Search excluded |
+Canonical layout map: **[WORKSPACE_ORGANIZATION.md](WORKSPACE_ORGANIZATION.md)**.
 
-## Misplacement notes (no mass moves in 1a)
+| Area | Location | Explorer root (workspace file) |
+|------|----------|--------------------------------|
+| V2 modular source | `src/hlm/` | HLM V2 · src/hlm |
+| Production / runtime HLM Python | `dashboard/research_charts/hlm_*.py` | Dashboard & HLM runtime |
+| Dashboard API | `dashboard/research_charts/api.py` | Dashboard & HLM runtime |
+| Frontend chart | `dashboard/static/`, `dashboard/templates/` | Dashboard & HLM runtime |
+| Unit/integration tests | `dashboard/research_charts/tests/test_hlm_*.py` | Dashboard & HLM runtime |
+| Architecture tests | `tests/hlm_v2/` | Tests |
+| Shared order layer | `order_engine/` | Legacy runtime · order_engine |
+| Root shared modules | `core/`, `models/` | Historical & unrelated (on disk; import-critical) |
+| Tools / deploy | `hedge_line_manager_v1/tools/` | Tools |
+| Docs | `docs/hlm_v2/`, `AGENTS.md` | Docs / Repo essentials |
+| V2 report index | `reports/hlm_v2/` | Reports |
+| Checkpoints | `hedge_line_manager_v1/reports/recovery_checkpoints/` | HLM recovery checkpoints |
+| Pool runtime (frozen) | `dashboard/pool_order_plan_v1/`, `research/pool_recovery_*` | Dashboard / Historical |
+| Runtime user_data | `dashboard/research_charts/user_data/` | Excluded from search; untouched |
+| Secrets | `.env`, systemd drop-ins | Not in repo |
 
-- HLM modules live under `dashboard/research_charts/` for historical Flask import paths — **migration phased**.
-- V2 `src/hlm/` is the target home for extracted logic; bridges remain until imports are rewired.
+## Misplacement notes (no mass moves until migration phase)
+
+- HLM modules remain under `dashboard/research_charts/` for Flask `research_charts` import paths.
+- `hedge_line_manager_v1/tools/` is still the physical tools path; workspace labels it **Tools**.
+- Large research trees stay at `research/`, `results/` — visible under **Historical & unrelated** only.

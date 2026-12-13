@@ -1,28 +1,146 @@
 {
   "folders": [
     {
-      "path": "/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev",
-      "name": "HLM Modular V2 (feature/hlm-modular-v2-v1 @ 599d08ef)"
+      "path": "src/hlm",
+      "name": "HLM V2 · src/hlm"
+    },
+    {
+      "path": "dashboard",
+      "name": "Dashboard & HLM runtime"
+    },
+    {
+      "path": "tests",
+      "name": "Tests"
+    },
+    {
+      "path": "config",
+      "name": "Config"
+    },
+    {
+      "path": "hedge_line_manager_v1/tools",
+      "name": "Tools"
+    },
+    {
+      "path": "docs",
+      "name": "Docs"
+    },
+    {
+      "path": "reports",
+      "name": "Reports"
+    },
+    {
+      "path": "hedge_line_manager_v1/reports",
+      "name": "HLM recovery checkpoints"
+    },
+    {
+      "path": ".cursor/rules",
+      "name": "Cursor rules"
+    },
+    {
+      "path": "order_engine",
+      "name": "Legacy runtime · order_engine"
+    },
+    {
+      "path": ".",
+      "name": "Repo essentials",
+      "settings": {
+        "files.exclude": {
+          "src": true,
+          "dashboard": true,
+          "tests": true,
+          "config": true,
+          "docs": true,
+          "reports": true,
+          ".cursor": true,
+          "hedge_line_manager_v1": true,
+          "order_engine": true,
+          "research": true,
+          "results": true,
+          "live_bots": true,
+          "legacy_backup": true,
+          "fixed_cycle_hedge_bot": true,
+          "ob_microstructure_breakout_bot": true,
+          "_archive_removed_from_main_bot": true,
+          "deploy": true,
+          "scripts": true,
+          "run": true,
+          "systemd": true,
+          "tmp_debug_multi": true,
+          "core": true,
+          "models": true,
+          ".git": true,
+          ".githooks": true,
+          ".pytest_cache": true
+        }
+      }
+    },
+    {
+      "path": ".",
+      "name": "Historical & unrelated",
+      "settings": {
+        "files.exclude": {
+          "src": true,
+          "dashboard": true,
+          "tests": true,
+          "config": true,
+          "docs": true,
+          "reports": true,
+          ".cursor": true,
+          "hedge_line_manager_v1": true,
+          "order_engine": true,
+          ".git": true,
+          ".githooks": true,
+          ".pytest_cache": true,
+          "AGENTS.md": true,
+          "DASHBOARD_RESTART.md": true,
+          "PRODUCTION_RECOVERY_20261203.md": true,
+          "RECOVERY_RESTORE_20261203.md": true,
+          "requirements.txt": true,
+          "hlm-modular-v2.code-workspace": true,
+          ".gitignore": true,
+          ".cursorignore": true,
+          "bot_control.sh": true,
+          "start_fixed_cycle.sh": true
+        }
+      }
     }
   ],
   "settings": {
     "python.defaultInterpreterPath": "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/.venv/bin/python",
     "python.analysis.extraPaths": [
-      "${workspaceFolder}/src",
-      "${workspaceFolder}/dashboard"
+      "/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev/src",
+      "/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev",
+      "/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev/dashboard"
     ],
     "python.testing.pytestEnabled": true,
+    "python.testing.cwd": "/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev",
     "python.testing.pytestArgs": [
       "tests/hlm_v2",
       "dashboard/research_charts/tests"
     ],
     "files.exclude": {
       "**/__pycache__": true,
-      "**/.pytest_cache": true
+      "**/.pytest_cache": true,
+      "**/.git": true
+    },
+    "files.watcherExclude": {
+      "**/results/**": true,
+      "**/research/**": true,
+      "**/legacy_backup/**": true,
+      "**/hedge_line_manager_v1/reports/recovery_checkpoints/**": true,
+      "**/dashboard/research_charts/user_data/**": true
     },
     "search.exclude": {
       "**/__pycache__": true,
       "**/node_modules": true,
+      "research/**": true,
+      "results/**": true,
+      "legacy_backup/**": true,
+      "live_bots/**": true,
+      "fixed_cycle_hedge_bot/**": true,
+      "ob_microstructure_breakout_bot/**": true,
+      "_archive_removed_from_main_bot/**": true,
+      "tmp_debug_multi/**": true,
       "hedge_line_manager_v1/reports/recovery_checkpoints/**": true,
       "dashboard/research_charts/user_data/**": true,
       "**/*.jsonl": true

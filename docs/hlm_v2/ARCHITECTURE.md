@@ -27,4 +27,4 @@
 
 ## Workspace
 
-Open `hlm-modular-v2.code-workspace` for filtered navigation (archives excluded from search, not from disk).
+Open `hlm-modular-v2.code-workspace` (multi-root). Prominent roots: `src/hlm`, `dashboard`, `tests`, `config`, Tools (`hedge_line_manager_v1/tools`), `docs`, `reports`, `.cursor/rules`. Historical trees stay on disk under **Historical & unrelated**. Full map: [WORKSPACE_ORGANIZATION.md](WORKSPACE_ORGANIZATION.md). Layout contract: `tests/hlm_v2/test_workspace_layout.py`.

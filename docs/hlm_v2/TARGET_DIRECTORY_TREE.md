@@ -34,5 +34,12 @@ hedge_line_manager_v1/tools/
 hedge_line_manager_v1/reports/recovery_checkpoints/
 
 .cursor/rules/
-hlm-modular-v2.code-workspace
+hlm-modular-v2.code-workspace        # multi-root Explorer (see WORKSPACE_ORGANIZATION.md)
+
+legacy/                            # future: order_engine + root core/models (not created yet)
+archive/                           # future: research/, results/, retired bots (not created yet)
+```
+
+Normal development view is **not** the full git tree — open `hlm-modular-v2.code-workspace`.
+
 ```

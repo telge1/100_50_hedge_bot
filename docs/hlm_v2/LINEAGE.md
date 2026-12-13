@@ -15,11 +15,11 @@
 | Branch | `feature/hlm-modular-v2-v1` |
 | Base commit | `599d08ef` (no post-baseline trading runtime deltas) |
 
-Open **`hlm-modular-v2.code-workspace`** — folder path is absolute to this worktree.
+Open **`hlm-modular-v2.code-workspace`** (multi-root). Use the absolute path to this worktree when opening over Remote SSH. Explorer layout is documented in `docs/hlm_v2/WORKSPACE_ORGANIZATION.md`.
 
-## Canonical integration preflight
+## Canonical development preflight
 
-`hlm_canonical_development_preflight_v1.py dev` targets **`feature/hlm-unified-direction-integration-v1`** only. Running it on this worktree reports `BRANCH_MISMATCH` / `WORKTREE_PATH_MISMATCH` — **expected**. Do not override guards.
+`hlm_canonical_development_preflight_v1.py dev` accepts **either** the integration worktree (`feature/hlm-unified-direction-integration-v1`) **or** this V2 worktree (`feature/hlm-modular-v2-v1` @ `hlm-modular-v2-dev`) with functional base `599d08ef`. Integration-only edits to `dashboard/research_charts/hlm_*` still belong on the integration branch unless explicitly migrated per `MIGRATION_MAP.md`.
 
 ## Architecture metrics
 
