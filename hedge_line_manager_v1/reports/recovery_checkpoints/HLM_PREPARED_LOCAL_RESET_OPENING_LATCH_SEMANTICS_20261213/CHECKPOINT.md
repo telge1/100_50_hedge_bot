@@ -12,7 +12,7 @@
 
 RESET gate only: `opening_writes_blocked` non-blocking for **prepared_local** when terminal idle lifecycle + `position_authority` confirmed flat + fresh REST flat (does not clear or mutate session latch).
 
-**Immutable candidate:** set in `IMMUTABLE_CANDIDATE_SHA.txt` after commit.
+**Immutable functional candidate:** `b01f3144259cdeb9867f691337c560e12d786fb8`
 
 ## Incident profile before/after (tg24 isolated fixture)
 
