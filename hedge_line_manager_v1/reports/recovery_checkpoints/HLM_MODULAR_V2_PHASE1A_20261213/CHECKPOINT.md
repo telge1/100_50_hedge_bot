@@ -1,7 +1,8 @@
 # HLM Modular V2 — Phase 1a foundation (clean lineage @ 599d08ef)
 
 **Status:** Phase 1a complete — **V2 worktree only**  
-**Branch:** `feature/hlm-modular-v2-v1`  
+**Phase 1a commit:** `759bfd02c9094f2ac251811e4a0585b4e68313c1`  
+**Branch:** `feature/hlm-modular-v2-v1` (pushed to `origin`)  
 **Base:** `599d08ef8f1f3ced73caf3e1bbf532481d50c840`  
 **Worktree:** `/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev`  
 **Workspace:** `hlm-modular-v2.code-workspace`
@@ -24,6 +25,9 @@
 | `599d08ef` + Phase 1a (this worktree) | PASS |
 | `d24780d5` integration | PASS |
 
-## Recovery tag
+## Recovery tags
 
-`recovery-pre-hlm-modular-v2-phase1a-599d08ef-20261213T193500Z` → commit after Phase 1a lineage commit on `feature/hlm-modular-v2-v1`.
+| Tag | Points to |
+|-----|-----------|
+| `recovery-pre-hlm-modular-v2-phase1a-599d08ef-20261213T193500Z` | `599d08ef` (pre–Phase 1a functional base) |
+| Phase 1a deliverable | `759bfd02` on `feature/hlm-modular-v2-v1` |
