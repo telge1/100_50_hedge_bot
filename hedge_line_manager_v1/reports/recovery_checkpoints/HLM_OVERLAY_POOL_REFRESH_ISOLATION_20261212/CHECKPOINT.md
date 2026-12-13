@@ -16,6 +16,13 @@
 - HLM callers migrated; generic `refreshOverlaysVisible()` unchanged (all visible panes, full EO hook).
 - **Not modified:** `pd1_exact_origin_density_research_v1.js`, pool APIs, concurrency, cache/planner.
 
+## Functional candidate
+
+**Immutable SHA:** `e8bdcbcda1546f4af1678d079fa83e9b77270f3f`  
+**Runtime byte manifest:** `deploy_runtime.sha256` (two JS paths vs `5cde9a7b` five-file deploy)  
+**Lightweight verification:** `VERIFICATION_LIGHTWEIGHT_20261213.md`  
+**Post-verification recovery tag:** `recovery-hlm-overlay-pool-isolation-lightweight-verified-20261213T0740Z`
+
 ## Production
 
-No deploy, restart, or config change in this checkpoint scope.
+No deploy, restart, or config change in this checkpoint scope unless operator authorizes DISARMED byte-deploy of the two-file manifest.
