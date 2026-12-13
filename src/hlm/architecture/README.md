@@ -19,4 +19,8 @@ legacy runtime in this layer.
 `tests/hlm_v2/*`.
 
 ## Migration status
-Phase 1a live.
+Phase 1a+; hygiene and retirement policy in `docs/hlm_v2/CODE_HYGIENE.md` and `LEGACY_RETIREMENT_INVENTORY.md`.
+
+## Hygiene hooks
+- `validate_src_hlm_dependencies` — modular import direction
+- `src/hlm/architecture/data/*_baseline.json` — legacy graph and persistence writers (regenerate via `hlm_v2_regenerate_architecture_metrics_v1.py` only with documented intent)

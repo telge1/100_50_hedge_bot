@@ -149,4 +149,12 @@ Regenerate legacy architecture metrics (59d08ef runtime modules only):
 python3 hedge_line_manager_v1/tools/hlm_v2_regenerate_architecture_metrics_v1.py
 ```
 
-Cursor: `.cursor/rules/hlm-modular-v2-architecture.mdc`.
+Cursor: `.cursor/rules/hlm-modular-v2-architecture.mdc`, `.cursor/rules/hlm-v2-code-hygiene.mdc`.
+
+### V2 code hygiene and legacy retirement (binding)
+
+- **Policy:** [docs/hlm_v2/CODE_HYGIENE.md](docs/hlm_v2/CODE_HYGIENE.md), [docs/hlm_v2/LEGACY_RETIREMENT_POLICY.md](docs/hlm_v2/LEGACY_RETIREMENT_POLICY.md)
+- **Inventory:** [docs/hlm_v2/LEGACY_RETIREMENT_INVENTORY.md](docs/hlm_v2/LEGACY_RETIREMENT_INVENTORY.md) — update when adding bridges or retiring legacy paths
+- One authoritative implementation per trading function; compatibility wrappers must have retirement criteria; no permanent duplicate legacy + modular bodies
+- Static hygiene findings are investigation-only until callers, routes, workers, and deployment scripts are verified
+- Legacy removal is incremental per approved migration phases—do not delete runtime `hlm_*.py`, pool modules, recovery archives, or tests without explicit operator authorization

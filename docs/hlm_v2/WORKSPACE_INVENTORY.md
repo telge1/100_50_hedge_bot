@@ -14,6 +14,7 @@ Canonical layout map: **[WORKSPACE_ORGANIZATION.md](WORKSPACE_ORGANIZATION.md)**
 | Root shared modules | `core/`, `models/` | Historical & unrelated (on disk; import-critical) |
 | Tools / deploy | `hedge_line_manager_v1/tools/` | Tools |
 | Docs | `docs/hlm_v2/`, `AGENTS.md` | Docs / Repo essentials |
+| Hygiene / retirement policy | `docs/hlm_v2/CODE_HYGIENE.md`, `LEGACY_RETIREMENT_*.md`, `.cursor/rules/hlm-v2-code-hygiene.mdc` | Docs / `.cursor/rules` |
 | V2 report index | `reports/hlm_v2/` | Reports |
 | Checkpoints | `hedge_line_manager_v1/reports/recovery_checkpoints/` | HLM recovery checkpoints |
 | Pool runtime (frozen) | `dashboard/pool_order_plan_v1/`, `research/pool_recovery_*` | Dashboard / Historical |

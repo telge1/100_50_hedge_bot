@@ -22,8 +22,9 @@
 
 ## Binding policies
 
-- Cursor: `.cursor/rules/hlm-modular-v2-architecture.mdc` (additive; does not weaken canonical guards)
-- Legacy policy: `AGENTS.md`, `hlm-canonical-development-worktree.mdc`
+- Cursor: `.cursor/rules/hlm-modular-v2-architecture.mdc`, `.cursor/rules/hlm-v2-code-hygiene.mdc` (additive; does not weaken canonical guards)
+- Code hygiene and legacy retirement: [CODE_HYGIENE.md](CODE_HYGIENE.md), [LEGACY_RETIREMENT_POLICY.md](LEGACY_RETIREMENT_POLICY.md), [LEGACY_RETIREMENT_INVENTORY.md](LEGACY_RETIREMENT_INVENTORY.md)
+- Legacy integration policy: `AGENTS.md`, `hlm-canonical-development-worktree.mdc`
 
 ## Workspace
 
