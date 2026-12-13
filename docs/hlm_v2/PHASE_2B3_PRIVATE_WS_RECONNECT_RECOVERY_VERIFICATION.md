@@ -1,11 +1,13 @@
 # Phase 2b.3 — Private WebSocket reconnect, resubscribe and REST recovery verification
 
+**Checkpoint (2b.3):** `c78f24cd0041e5e3ea727450878a2cb9da65787c`  
+**Recovery tag:** `recovery-hlm-modular-v2-phase2b3-private-ws-reconnect-recovery-20261213T222244Z`  
 **Prior checkpoint:** `9d1b05f6cc516af482ce3f7e827832ddbf69e536` (2b.2)  
 **Functional reference:** `599d08ef8f1f3ced73caf3e1bbf532481d50c840`
 
 ## Verdict
 
-`HLM_MODULAR_V2_PHASE2B3_PRIVATE_WS_RECONNECT_RECOVERY_DEV_VERIFIED` (when this commit and recovery tag are pushed).
+`HLM_MODULAR_V2_PHASE2B3_PRIVATE_WS_RECONNECT_RECOVERY_DEV_VERIFIED`
 
 ## Operator principle (binding)
 
@@ -54,8 +56,8 @@ Production still subscribes to `execution.linear` (and optional fast execution).
 | `max_delay_sec` | 60.0 | Aligns with legacy cap (`min(5*n, 60)`) |
 | `multiplier` | 2.0 | Bounded exponential |
 | `min_delay_sec` | 0.5 | Floor under jitter |
-| `jitter_fraction` | 0.1 | Configurable; injectable jitter in tests |
-| `handshake_timeout_sec` | 30.0 | Auth + subscribe bounded wait |
+| `jitter_fraction` | 0.0 (off) | Set >0 for production jitter; injectable in tests |
+| `handshake_timeout_sec` | 15.0 | Auth + subscribe bounded wait |
 | `max_attempts` | `None` | Unbounded until shutdown (tests set finite) |
 
 ### Resubscription contract
