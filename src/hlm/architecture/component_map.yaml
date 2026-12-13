@@ -1,5 +1,5 @@
 # HLM V2 component responsibility map (baseline reference 599d08ef legacy modules)
-version: phase1a
+version: phase1b1
 functional_reference_commit: 599d08ef8f1f3ced73caf3e1bbf532481d50c840
 
 components:
@@ -59,3 +59,8 @@ components:
     legacy_primary:
       - dashboard/research_charts/hlm_exchange_write_guard_v1.py
       - dashboard/research_charts/hlm_live_p6_real_gate_v1.py
+  DynamicBreakEvenCalculator:
+    v2_path: src/hlm/strategy/break_even/
+    legacy_bridge:
+      - dashboard/research_charts/hlm_combined_be_v1.py
+    migration_status: phase_1b_1_complete
