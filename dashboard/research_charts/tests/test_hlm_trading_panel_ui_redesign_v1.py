@@ -40,9 +40,21 @@ def test_long_short_card_semantic_classes():
     assert "hlm-hedge-rehedge-card" in src
 
 
+def test_hedge_line_cards_two_by_two_grid_order():
+    src = HTML.read_text(encoding="utf-8")
+    section = src.split('class="hlm-section hlm-hedge-order-cards"', 1)[1].split("</section>", 1)[0]
+    assert "hlm-hedge-order-card-wide" not in section
+    assert section.index("hlm-hedge-open-card") < section.index("hlm-hedge-tp-card")
+    assert section.index("hlm-hedge-tp-card") < section.index("hlm-hedge-rehedge-card")
+    assert section.index("hlm-hedge-rehedge-card") < section.index("hlm-hedge-close-rest-card")
+    css = CSS.read_text(encoding="utf-8")
+    assert "hlm-hedge-close-rest-card" in css
+    assert "grid-template-columns: repeat(2, minmax(0, 1fr))" in css
+
+
 def test_cache_delivery_bumped_for_panel_redesign():
     html = HTML.read_text(encoding="utf-8")
-    assert "hlm-pnl-direction-visual-polish-20261211" in html
+    assert "hlm-trading-box-cards-2x2-20261213" in html
     assert "hlm-close-rest-drag-epoch-fix-20261213" in html
     assert "hlm-stale-revision-render-guard-20261213" in html
 

@@ -6,7 +6,7 @@
     <title>Research Charts - Multi-Symbol Hedge Bot</title>
     {% set dp = dash_prefix or '' %}
     <link rel="stylesheet" href="{{ dp }}/static/css/style.css">
-    <link rel="stylesheet" href="{{ dp }}/static/css/research.css?v=hlm-pnl-direction-visual-polish-20261211">
+    <link rel="stylesheet" href="{{ dp }}/static/css/research.css?v=hlm-trading-box-cards-2x2-20261213">
 </head>
 <body>
     <script>window.DASH_URL_PREFIX = {{ (dash_prefix or '')|tojson }};</script>
@@ -361,7 +361,7 @@
                                 <span>Status</span><span id="hlmHedgeTpSt">—</span>
                             </div>
                         </div>
-                        <div class="hlm-hedge-order-card hlm-hedge-rehedge-card hlm-hedge-order-card-wide">
+                        <div class="hlm-hedge-order-card hlm-hedge-rehedge-card">
                             <span class="hlm-hedge-order-label">Re-Hedge 25%</span>
                             <div id="hlmReHedgePx" class="hlm-hedge-order-price">—</div>
                             <div class="hlm-hedge-order-meta">
