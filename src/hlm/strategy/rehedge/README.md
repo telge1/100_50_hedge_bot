@@ -50,7 +50,7 @@ Use `ComponentId.STRATEGY_REHEDGE` at invocation in approved phases — not insi
 
 ## Tests
 
-`tests/hlm_v2/test_rehedge_calculator.py`, `dashboard/research_charts/tests/test_hlm_dynamic_rehedge_v1.py`
+`tests/hlm_v2/test_rehedge_calculator.py`, `tests/hlm_v2/test_independent_baseline_equivalence.py`, fixtures `rehedge_f4_baseline_599d08ef.json` / `rehedge_dynamic_baseline_599d08ef.json` (see `tests/hlm_v2/fixtures/BASELINE_FIXTURES.md`), `dashboard/research_charts/tests/test_hlm_dynamic_rehedge_v1.py`
 
 ## Migration status
 

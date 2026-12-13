@@ -1,0 +1,150 @@
+{
+  "schema_version": 1,
+  "functional_reference": "599d08ef8f1f3ced73caf3e1bbf532481d50c840",
+  "oracle": "tests/hlm_v2/baseline_oracle (subprocess, no src/hlm)",
+  "reproduction": "python3 tests/hlm_v2/tools/generate_independent_fixtures_599d08ef.py",
+  "decimal_rule": "outputs serialized as format(Decimal, 'f') strings",
+  "source_module": "dashboard/research_charts/hlm_live_rehedge_qty_v1.py",
+  "cases": [
+    {
+      "label": "initial_long_400",
+      "function": "initial_rehedge_qty",
+      "kwargs": {
+        "symbol": "DOGEUSDT",
+        "long_qty": {
+          "__decimal__": true,
+          "value": "400"
+        },
+        "short_qty": {
+          "__decimal__": true,
+          "value": "200"
+        },
+        "lifecycle": {
+          "tp_state": "TP_ACTIVE",
+          "tp_ack": true,
+          "tp_submitted_qty": "100"
+        },
+        "session_doc": {
+          "order_map": {}
+        },
+        "primary_side": "long"
+      },
+      "expected": {
+        "ok": true,
+        "qty": {
+          "__decimal__": true,
+          "value": "100"
+        },
+        "target": {
+          "__decimal__": true,
+          "value": "200"
+        },
+        "pending_partial_tp": {
+          "__decimal__": true,
+          "value": "100"
+        },
+        "rule": "max(0,0.5*long-(short-pending_partial_tp))",
+        "projected_short": {
+          "__decimal__": true,
+          "value": "100"
+        }
+      }
+    },
+    {
+      "label": "initial_satisfied",
+      "function": "initial_rehedge_qty",
+      "kwargs": {
+        "symbol": "DOGEUSDT",
+        "long_qty": {
+          "__decimal__": true,
+          "value": "400"
+        },
+        "short_qty": {
+          "__decimal__": true,
+          "value": "200"
+        },
+        "lifecycle": {},
+        "session_doc": {
+          "order_map": {}
+        },
+        "primary_side": "long"
+      },
+      "expected": {
+        "ok": false,
+        "qty": {
+          "__decimal__": true,
+          "value": "0"
+        },
+        "error": "rehedge_target_satisfied",
+        "target": {
+          "__decimal__": true,
+          "value": "200"
+        },
+        "projected_short": {
+          "__decimal__": true,
+          "value": "200"
+        },
+        "rule": "max(0,0.5*long-(short-pending_partial_tp))"
+      }
+    },
+    {
+      "label": "required_after_close_rest_exclude",
+      "function": "required_rehedge_qty",
+      "kwargs": {
+        "symbol": "DOGEUSDT",
+        "long_qty": {
+          "__decimal__": true,
+          "value": "400"
+        },
+        "short_qty": {
+          "__decimal__": true,
+          "value": "0"
+        },
+        "order_map": {
+          "rh1": {
+            "hedge_action": "re_hedge_50",
+            "order_id": "rh-oid",
+            "rehedge_qty": "100"
+          }
+        },
+        "open_orders": [
+          {
+            "orderId": "rh-oid",
+            "side": "Sell",
+            "qty": "100",
+            "reduceOnly": false,
+            "orderStatus": "New"
+          }
+        ],
+        "exclude_rehedge_order_id": "rh-oid",
+        "primary_side": "long"
+      },
+      "expected": {
+        "ok": true,
+        "qty": {
+          "__decimal__": true,
+          "value": "200"
+        },
+        "target": {
+          "__decimal__": true,
+          "value": "200"
+        },
+        "covered": {
+          "__decimal__": true,
+          "value": "0"
+        },
+        "pending_other_open": {
+          "__decimal__": true,
+          "value": "0"
+        },
+        "rule": "max(0,0.5*long-short-pending_open_excl_self)"
+      },
+      "modular_input": {
+        "pending_other_open": {
+          "__decimal__": true,
+          "value": "0"
+        }
+      }
+    }
+  ]
+}

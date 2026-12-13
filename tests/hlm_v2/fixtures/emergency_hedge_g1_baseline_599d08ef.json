@@ -1,25 +1,35 @@
 {
+  "schema_version": 1,
   "functional_reference": "599d08ef8f1f3ced73caf3e1bbf532481d50c840",
+  "oracle": "tests/hlm_v2/baseline_oracle (subprocess, no src/hlm)",
+  "reproduction": "python3 tests/hlm_v2/tools/generate_independent_fixtures_599d08ef.py",
+  "decimal_rule": "outputs serialized as format(Decimal, 'f') strings",
+  "source_module": "dashboard/research_charts/hlm_hedge_targets_v1.py",
+  "source_function": "emergency_hedge_qty",
   "cases": [
     {
+      "label": "gap_60",
       "long": "100",
       "short": "40",
       "step": null,
       "expected": "60.00000000"
     },
     {
+      "label": "locked",
       "long": "100",
       "short": "100",
       "step": null,
       "expected": "0"
     },
     {
+      "label": "over_hedged",
       "long": "100",
       "short": "110",
       "step": null,
       "expected": "0"
     },
     {
+      "label": "step_round",
       "long": "49.9",
       "short": "10",
       "step": "10",

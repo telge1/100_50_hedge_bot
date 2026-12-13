@@ -1,5 +1,9 @@
 {
+  "schema_version": 1,
   "functional_reference": "599d08ef8f1f3ced73caf3e1bbf532481d50c840",
+  "source_module": "dashboard/research_charts/hlm_live_close_rest_offset_v1.py",
+  "oracle": "Captured at Phase 1b.5 from 599d08ef-era behavior; regenerate via close_rest offset subprocess oracle",
+  "reproduction": "tests/hlm_v2/test_close_rest_calculator.py + git show 599d08ef:…/hlm_live_close_rest_offset_v1.py",
   "trigger_matrix": [
     {
       "offset": "-0.5",

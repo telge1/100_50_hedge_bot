@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "functional_reference": "599d08ef8f1f3ced73caf3e1bbf532481d50c840",
+  "oracle": "tests/hlm_v2/baseline_oracle (subprocess, no src/hlm)",
+  "reproduction": "python3 tests/hlm_v2/tools/generate_independent_fixtures_599d08ef.py",
+  "decimal_rule": "outputs serialized as format(Decimal, 'f') strings",
+  "source_module": "dashboard/research_charts/hlm_combined_be_v1.py",
+  "source_functions": [
+    "combined_be_price",
+    "net_pnl_at_price"
+  ],
+  "cases": [
+    {
+      "q_l": "10000",
+      "q_s": "5000",
+      "p_l": "0.060000",
+      "p_s": "0.058000",
+      "r_gross": "0",
+      "f_paid": "4.95",
+      "funding_net": "0",
+      "label": "combined_ok",
+      "expected_price": "0.06309411",
+      "expected_error": null,
+      "expected_net_pnl_at_be": "0.00002359"
+    },
+    {
+      "q_l": "0",
+      "q_s": "0",
+      "p_l": null,
+      "p_s": null,
+      "r_gross": "0",
+      "f_paid": "0",
+      "funding_net": "0",
+      "label": "no_positions",
+      "expected_price": null,
+      "expected_error": "no_open_positions"
+    },
+    {
+      "q_l": "1",
+      "q_s": "0",
+      "p_l": null,
+      "p_s": null,
+      "r_gross": "0",
+      "f_paid": "0",
+      "funding_net": "0",
+      "label": "missing_long_avg",
+      "expected_price": null,
+      "expected_error": "missing_long_avg"
+    },
+    {
+      "q_l": "1",
+      "q_s": "1",
+      "p_l": "1",
+      "p_s": "1",
+      "r_gross": "0",
+      "f_paid": "0",
+      "funding_net": "0",
+      "label": "near_zero_den",
+      "expected_price": null,
+      "expected_error": "non_positive_be"
+    }
+  ]
+}

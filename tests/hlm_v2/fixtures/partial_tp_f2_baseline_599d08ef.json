@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "functional_reference": "599d08ef8f1f3ced73caf3e1bbf532481d50c840",
+  "oracle": "tests/hlm_v2/baseline_oracle (subprocess, no src/hlm)",
+  "reproduction": "python3 tests/hlm_v2/tools/generate_independent_fixtures_599d08ef.py",
+  "decimal_rule": "outputs serialized as format(Decimal, 'f') strings",
+  "source_module": "dashboard/research_charts/hlm_hedge_targets_v1.py",
+  "source_function": "partial_close_25_qty",
+  "cases": [
+    {
+      "label": "q0_25pct",
+      "original_long_qty": "10000",
+      "step": null,
+      "expected": "2500.00000000"
+    },
+    {
+      "label": "f2_not_hedge_qty",
+      "original_long_qty": "400",
+      "step": "1",
+      "expected": "100"
+    },
+    {
+      "label": "step_boundary",
+      "original_long_qty": "1000",
+      "step": "10",
+      "expected": "250"
+    },
+    {
+      "label": "zero",
+      "original_long_qty": "0",
+      "step": "1",
+      "expected": "0"
+    }
+  ]
+}

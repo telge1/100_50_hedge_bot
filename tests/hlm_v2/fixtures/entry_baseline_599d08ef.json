@@ -1,5 +1,9 @@
 {
+  "schema_version": 1,
   "functional_reference": "599d08ef8f1f3ced73caf3e1bbf532481d50c840",
+  "source_module": "dashboard/research_charts/hlm_live_qty_state_v1.py",
+  "oracle": "Vectors aligned with 599d08ef entry branches; see test_entry_calculator baseline self-check",
+  "reproduction": "git show 599d08ef:…/hlm_live_qty_state_v1.py + tests/hlm_v2/test_entry_calculator.py",
   "long_open_cases": [
     {
       "label": "planned_a",

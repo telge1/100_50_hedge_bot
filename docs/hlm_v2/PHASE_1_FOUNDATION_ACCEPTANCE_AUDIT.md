@@ -414,3 +414,11 @@ This document is the sole intended commit for Phase 1d. **STOP** — await expli
 | Nested `research_charts` in bridges | Unenforced at runtime | **Enforced** with explicit `LEGACY_BRIDGE_EXCEPTIONS` (LEG-003 / LEG-004) |
 | Calculator / layer / cycle rules | Manual tests only | **Automated** — `RULE_CALCULATOR_PURITY`, `RULE_LAYER_UPWARD`, `RULE_*_CYCLE` |
 | Metrics | Legacy mutual-import baseline only | **`v2_import_graph_snapshot.json`** (additive; `architecture_metrics_baseline.json` unchanged) |
+
+## Appendix C — Phase 1e.3 independent calculator equivalence (EQ-01)
+
+| Finding | Phase 1d | Phase 1e.3 |
+|---------|----------|------------|
+| EQ-01 independent `599d08ef` fixtures | Missing for BE/F1/F2/F4 | **Closed** — oracle subprocess + JSON fixtures; `test_independent_baseline_equivalence.py` |
+| Wrapper-only equivalence | Primary | **Demoted** — legacy bridge tests supplementary |
+| Close Rest / Entry / G1 fixtures | Partial / manual | **Schema + oracle reproduction** (G1/F1/F2/F4/BE/dynamic regenerated) |
