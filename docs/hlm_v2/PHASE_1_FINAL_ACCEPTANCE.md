@@ -2,7 +2,8 @@
 
 **Worktree:** `/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev`  
 **Branch:** `feature/hlm-modular-v2-v1`  
-**Acceptance HEAD:** `747a3f4db40434ac33449d290838ba24e17c5276`  
+**Acceptance baseline (pre-1e.5):** `747a3f4db40434ac33449d290838ba24e17c5276`  
+**Acceptance documentation commit:** `936138caf04e0f0dec5b977d957e0b217d390671`  
 **Functional reference:** `599d08ef8f1f3ced73caf3e1bbf532481d50c840`  
 **Acceptance run UTC:** 2026-12-13 (local +3)  
 **Verifier:** Integrated automated gates + documented inventory (not personally REAL verified)
@@ -67,6 +68,7 @@ Phase 1 **foundation scope** (modular strategy calculators, observability infras
 |-----|-----------|------|
 | `recovery-pre-hlm-modular-v2-phase1e4-repository-hygiene-20261213T210500Z` | `5f97f431` | Pre-tag suffix **210500Z** |
 | `recovery-hlm-modular-v2-phase1e4-repository-hygiene-dev-verified-20261213T210225Z` | `747a3f4d` | Dev tag suffix **210225Z** (earlier wall clock than pre-tag name) |
+| `recovery-hlm-modular-v2-phase1-foundation-accepted-dev-verified-20261213T210557ZZ` | `936138ca` | **Typo:** double `Z` suffix from `date -u …Z` + literal `Z` in tag template |
 | `recovery-pre-hlm-modular-v2-phase1e3-independent-calculator-equivalence-20261213T205814Z` | `55a292e2` | Pre @ 1e.2 HEAD |
 | `recovery-hlm-modular-v2-phase1e3-...-dev-verified-20261213T205814Z` | `5f97f431` | Aligned pair |
 
@@ -254,5 +256,5 @@ Per-component gates: `tests/hlm_v2/`, mandatory 62-test bundle, P5 isolated, arc
 
 Phase 1 foundation acceptance complete. **Await explicit operator approval before Phase 2 implementation.**
 
-**Acceptance documentation commit:** _(recorded by tag below after 1e.5 commit)_  
-**Foundation acceptance tag:** _(see recovery tag on acceptance commit)_
+**Foundation acceptance tag:** `recovery-hlm-modular-v2-phase1-foundation-accepted-dev-verified-20261213T210557ZZ` → `936138ca`  
+**Pre-tag (1e.5):** `recovery-pre-hlm-modular-v2-phase1e5-final-foundation-acceptance-20261213T211200Z` → `747a3f4d`

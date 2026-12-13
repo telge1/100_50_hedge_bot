@@ -3,7 +3,7 @@
 **Verdict:** `HLM_MODULAR_V2_PHASE1_FOUNDATION_CONDITIONALLY_ACCEPTED`  
 **Pre-change base:** `747a3f4d` (Phase 1e.4 hygiene)  
 **Pre-tag:** `recovery-pre-hlm-modular-v2-phase1e5-final-foundation-acceptance-20261213T211200Z`  
-**Acceptance commit:** _(see dev-verified tag)_
+**Acceptance commit:** **Acceptance commit:** `936138ca`
 
 ## Evidence
 
