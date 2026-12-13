@@ -1,11 +1,13 @@
 # Phase 2b.4 — Private WebSocket continuous runtime verification
 
+**Checkpoint (2b.4):** `bf121605d8d94778027bcd8f3c7d5fee8dd58135`  
+**Recovery tag:** `recovery-hlm-modular-v2-phase2b4-private-ws-continuous-runtime-20261213T224512Z`  
 **Prior checkpoint:** `c78f24cd0041e5e3ea727450878a2cb9da65787c` (2b.3)  
 **Functional reference:** `599d08ef8f1f3ced73caf3e1bbf532481d50c840`
 
 ## Verdict
 
-`HLM_MODULAR_V2_PHASE2B4_PRIVATE_WS_CONTINUOUS_RUNTIME_DEV_VERIFIED` (when this commit and recovery tag are pushed).
+`HLM_MODULAR_V2_PHASE2B4_PRIVATE_WS_CONTINUOUS_RUNTIME_DEV_VERIFIED`
 
 ## Task ownership
 
