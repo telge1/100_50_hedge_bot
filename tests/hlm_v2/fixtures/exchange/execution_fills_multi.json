@@ -1,0 +1,41 @@
+{
+  "ok": true,
+  "list": [
+    {
+      "execId": "exec-001",
+      "orderId": "ord-partial-1",
+      "orderLinkId": "h:setup:partial-tp",
+      "symbol": "DOGEUSDT",
+      "side": "Buy",
+      "positionIdx": 2,
+      "execPrice": "0.100",
+      "execQty": "25",
+      "execValue": "2.5",
+      "execFee": "0.001",
+      "feeCurrency": "USDT",
+      "execTime": "1700000001500",
+      "execType": "Trade",
+      "isMaker": false,
+      "cumExecQty": "25"
+    },
+    {
+      "execId": "exec-002",
+      "orderId": "ord-partial-1",
+      "orderLinkId": "h:setup:partial-tp",
+      "symbol": "DOGEUSDT",
+      "side": "Buy",
+      "positionIdx": 2,
+      "execPrice": "0.101",
+      "execQty": "15",
+      "execValue": "1.515",
+      "execFee": "0.0005",
+      "feeCurrency": "BTC",
+      "execTime": "1700000001600",
+      "execType": "Trade",
+      "isMaker": true,
+      "cumExecQty": "40"
+    }
+  ],
+  "nextPageCursor": null,
+  "pagination_complete": true
+}

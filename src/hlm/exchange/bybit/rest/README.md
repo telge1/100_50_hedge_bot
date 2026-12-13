@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Read-only REST snapshot port for instrument metadata, positions, open orders, and wallet/margin reads (Phase 2a.1–2a.3). No order writes, signing, or live network in CI tests.
+Read-only REST snapshot port for instruments, positions, open orders, wallet, order history and execution history (Phase 2a.1–2a.4). No order writes, signing, or live network in CI tests.
 
 ## Owned state
 
@@ -10,7 +10,7 @@ None — stateless normalization and transport orchestration. Instrument cache r
 
 ## Public interface
 
-- `BybitRestSnapshotPort` — `read_instrument_meta`, `read_positions`, `read_open_orders`, `read_wallet`, `read_reference_price`, `read_exchange_snapshot`
+- `BybitRestSnapshotPort` — instrument, positions, open orders, wallet, **order history**, **execution history**, reference price, exchange snapshot bundle
 - `ReadonlyBybitRestTransport` / `FakeBybitRestTransport` — injectable read-only transport
 - `PrivateReadAuthProbe` — explicit private-read gate (fail-closed)
 - Typed results: `InstrumentReadResult`, `PositionsReadResult`, `OpenOrdersReadResult`, `WalletReadResult`, `ReadonlyExchangeSnapshot`

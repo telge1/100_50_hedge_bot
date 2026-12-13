@@ -37,6 +37,12 @@ class ReadonlyBybitRestTransport(Protocol):
     def fetch_wallet_balance(self, account_type: str) -> TransportEnvelope:
         """Private ``/v5/account/wallet-balance`` — auth gated by port."""
 
+    def fetch_order_history(self, scope_key: str) -> TransportEnvelope:
+        """Private ``/v5/order/history`` — scope_key indexes fake transport map."""
+
+    def fetch_execution_list(self, scope_key: str) -> TransportEnvelope:
+        """Private ``/v5/execution/list`` — scope_key indexes fake transport map."""
+
 
 @dataclass
 class FakeBybitRestTransport:
@@ -47,6 +53,8 @@ class FakeBybitRestTransport:
     positions: dict[str, TransportEnvelope] = field(default_factory=dict)
     open_orders: dict[str, TransportEnvelope] = field(default_factory=dict)
     wallet: dict[str, TransportEnvelope] = field(default_factory=dict)
+    order_history: dict[str, TransportEnvelope] = field(default_factory=dict)
+    execution_list: dict[str, TransportEnvelope] = field(default_factory=dict)
 
     def fetch_linear_instruments_info(self, symbol: str) -> TransportEnvelope:
         sym = symbol.strip().upper()
@@ -77,3 +85,15 @@ class FakeBybitRestTransport:
         if key not in self.wallet:
             return TransportEnvelope(ok=False, message="wallet_not_configured", source="fake_transport")
         return self.wallet[key]
+
+    def fetch_order_history(self, scope_key: str) -> TransportEnvelope:
+        key = scope_key.strip()
+        if key not in self.order_history:
+            return TransportEnvelope(ok=False, message="order_history_not_configured", source="fake_transport")
+        return self.order_history[key]
+
+    def fetch_execution_list(self, scope_key: str) -> TransportEnvelope:
+        key = scope_key.strip()
+        if key not in self.execution_list:
+            return TransportEnvelope(ok=False, message="execution_list_not_configured", source="fake_transport")
+        return self.execution_list[key]

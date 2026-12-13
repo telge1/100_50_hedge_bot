@@ -14,19 +14,27 @@ from .models import (
     PositionLegSnapshot,
     PositionsReadResult,
     WalletReadResult,
+    ExecutionHistoryReadResult,
+    ExecutionSnapshot,
+    HistoricalOrderSnapshot,
+    HistoryQueryScope,
+    OrderHistoryReadResult,
     PrivateAuthOutcome,
     PrivateReadAuthStatus,
     ReadonlyExchangeSnapshot,
 )
 from .normalize import (
+    dedupe_execution_rows,
     merge_open_order_items,
+    normalize_execution_row,
+    normalize_historical_order_row,
     normalize_instrument_from_list_item,
     normalize_open_order_info,
     normalize_position_row,
     normalize_wallet_api_result,
     wallet_available_usdt_from_legacy_wallet,
 )
-from .port import BybitRestSnapshotPort
+from .port import BybitRestSnapshotPort, history_scope_key
 from .transport import FakeBybitRestTransport, ReadonlyBybitRestTransport, TransportEnvelope
 
 __all__ = [
@@ -43,7 +51,14 @@ __all__ = [
     "MonetaryFieldState",
     "PositionLegSnapshot",
     "WalletReadResult",
+    "ExecutionHistoryReadResult",
+    "ExecutionSnapshot",
+    "HistoricalOrderSnapshot",
+    "HistoryQueryScope",
+    "OrderHistoryReadResult",
     "PositionsReadResult",
+    "dedupe_execution_rows",
+    "history_scope_key",
     "PrivateAuthOutcome",
     "PrivateReadAuthProbe",
     "PrivateReadAuthStatus",
@@ -53,6 +68,8 @@ __all__ = [
     "auth_status_from_legacy_dict",
     "merge_open_order_items",
     "normalize_instrument_from_list_item",
+    "normalize_execution_row",
+    "normalize_historical_order_row",
     "normalize_open_order_info",
     "normalize_position_row",
     "normalize_wallet_api_result",

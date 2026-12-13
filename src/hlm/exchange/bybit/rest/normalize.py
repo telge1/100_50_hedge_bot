@@ -9,6 +9,8 @@ from typing import Any
 from .models import (
     AccountWalletSnapshot,
     CoinWalletSnapshot,
+    ExecutionSnapshot,
+    HistoricalOrderSnapshot,
     InstrumentMeta,
     MonetaryAmount,
     MonetaryFieldState,
@@ -250,6 +252,102 @@ def wallet_available_usdt_from_legacy_wallet(wallet: dict[str, Any] | None) -> s
     except Exception:
         return None
     return None
+
+
+def _optional_decimal(raw: Any) -> Decimal | None:
+    if raw in (None, ""):
+        return None
+    try:
+        return Decimal(str(raw))
+    except Exception:
+        return None
+
+
+def normalize_historical_order_row(row: dict[str, Any]) -> HistoricalOrderSnapshot | None:
+    if not isinstance(row, dict):
+        return None
+    sym = str(row.get("symbol") or "").upper()
+    oid = str(row.get("orderId") or "").strip()
+    if not sym or not oid:
+        return None
+    return HistoricalOrderSnapshot(
+        symbol=sym,
+        order_id=oid,
+        order_link_id=str(row.get("orderLinkId") or ""),
+        side=str(row.get("side") or ""),
+        position_idx=int(row.get("positionIdx") or 0),
+        order_status=str(row.get("orderStatus") or ""),
+        order_type=str(row.get("orderType") or ""),
+        qty=str(row.get("qty") or ""),
+        cum_exec_qty=str(row.get("cumExecQty") or ""),
+        leaves_qty=str(row.get("leavesQty") or ""),
+        avg_price=str(row.get("avgPrice")) if row.get("avgPrice") not in (None, "") else None,
+        created_time_ms=row.get("createdTime"),
+        updated_time_ms=row.get("updatedTime"),
+        raw=dict(row),
+    )
+
+
+def normalize_execution_row(row: dict[str, Any]) -> ExecutionSnapshot | None:
+    if not isinstance(row, dict):
+        return None
+    sym = str(row.get("symbol") or "").upper()
+    oid = str(row.get("orderId") or "").strip()
+    eid = str(row.get("execId") or row.get("exec_id") or "").strip()
+    if not sym or not eid:
+        return None
+    pos = row.get("positionIdx")
+    position_idx = int(pos) if pos not in (None, "") else None
+    is_maker_raw = row.get("isMaker")
+    is_maker = bool(is_maker_raw) if is_maker_raw is not None else None
+    return ExecutionSnapshot(
+        symbol=sym,
+        order_id=oid,
+        order_link_id=str(row.get("orderLinkId") or ""),
+        execution_id=eid,
+        side=str(row.get("side") or ""),
+        position_idx=position_idx,
+        exec_price=_optional_decimal(row.get("execPrice") or row.get("price")),
+        exec_qty=_optional_decimal(row.get("execQty") or row.get("qty")),
+        exec_value=_optional_decimal(row.get("execValue")),
+        exec_fee=_optional_decimal(row.get("execFee") or row.get("fee")),
+        fee_currency=str(row.get("feeCurrency") or row.get("fee_currency") or "") or None,
+        exec_time_ms=row.get("execTime") or row.get("exec_time"),
+        exec_type=str(row.get("execType") or "") or None,
+        is_maker=is_maker,
+        order_status=str(row.get("orderStatus") or "") or None,
+        cum_exec_qty=_optional_decimal(row.get("cumExecQty")),
+        raw=dict(row),
+    )
+
+
+def dedupe_execution_rows(
+    rows: list[dict[str, Any]],
+    *,
+    symbol: str,
+    order_id: str | None = None,
+) -> tuple[list[dict[str, Any]], int]:
+    """Mirror ``hlm_live_close_rest_hedge_fill_ref_v1.dedupe_execution_rows``."""
+    sym = symbol.upper()
+    oid = str(order_id or "").strip()
+    seen: set[str] = set()
+    out: list[dict[str, Any]] = []
+    suppressed = 0
+    for row in rows:
+        row_sym = str(row.get("symbol") or sym).upper()
+        row_oid = str(row.get("orderId") or "")
+        if row_sym != sym:
+            continue
+        if oid and row_oid != oid:
+            continue
+        eid = str(row.get("execId") or row.get("exec_id") or "").strip()
+        if eid:
+            if eid in seen:
+                suppressed += 1
+                continue
+            seen.add(eid)
+        out.append(row)
+    return out, suppressed
 
 
 def wallet_total_available_for_readiness(wallet: dict[str, Any] | None) -> Decimal | None:

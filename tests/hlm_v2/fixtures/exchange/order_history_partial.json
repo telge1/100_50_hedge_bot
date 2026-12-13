@@ -1,0 +1,23 @@
+{
+  "ok": true,
+  "result": {
+    "list": [
+      {
+        "orderId": "ord-partial-1",
+        "orderLinkId": "h:setup:partial-tp",
+        "symbol": "DOGEUSDT",
+        "side": "Buy",
+        "positionIdx": 2,
+        "orderStatus": "PartiallyFilled",
+        "orderType": "Market",
+        "qty": "100",
+        "cumExecQty": "40",
+        "leavesQty": "60",
+        "avgPrice": "0.101",
+        "createdTime": "1700000001000",
+        "updatedTime": "1700000002000"
+      }
+    ]
+  },
+  "pagination_complete": true
+}

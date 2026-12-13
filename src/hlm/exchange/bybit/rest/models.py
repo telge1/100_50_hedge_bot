@@ -337,6 +337,123 @@ class WalletReadResult:
 
 
 @dataclass(frozen=True, slots=True)
+class HistoryQueryScope:
+    """Bounded private history query (no trading side effects)."""
+
+    symbol: str
+    order_id: str | None = None
+    order_link_id: str | None = None
+    limit: int = 10
+    start_time_ms: int | None = None
+    cursor: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class HistoricalOrderSnapshot:
+    symbol: str
+    order_id: str
+    order_link_id: str
+    side: str
+    position_idx: int
+    order_status: str
+    order_type: str
+    qty: str
+    cum_exec_qty: str
+    leaves_qty: str
+    avg_price: str | None
+    created_time_ms: Any | None
+    updated_time_ms: Any | None
+    raw: dict[str, Any]
+
+    def to_legacy_row(self) -> dict[str, Any]:
+        return dict(self.raw)
+
+
+@dataclass(frozen=True, slots=True)
+class OrderHistoryReadResult:
+    outcome: ExchangeReadOutcome
+    symbol: str
+    scope: HistoryQueryScope
+    orders: tuple[HistoricalOrderSnapshot, ...] = ()
+    ret_code: int | None = None
+    message: str | None = None
+    fetched_at_monotonic: float | None = None
+    snapshot_complete: bool = False
+    next_page_cursor: str | None = None
+    raw_orders: tuple[dict[str, Any], ...] = ()
+
+    @property
+    def ok(self) -> bool:
+        return self.outcome == ExchangeReadOutcome.SUCCESS and self.snapshot_complete
+
+    @property
+    def confirmed_empty_in_scope(self) -> bool:
+        return self.ok and not self.orders
+
+    def to_legacy_dict(self) -> dict[str, Any]:
+        sym = self.symbol.strip().upper()
+        if not self.ok:
+            return {
+                "ok": False,
+                "symbol": sym,
+                "orders": [],
+                "order_writes_disabled": True,
+                "reason": self.message or self.outcome.value,
+                "retCode": self.ret_code,
+                "retMsg": self.message,
+            }
+        rows = list(self.raw_orders) if self.raw_orders else [o.to_legacy_row() for o in self.orders]
+        return {"ok": True, "symbol": sym, "orders": rows, "order_writes_disabled": True}
+
+
+@dataclass(frozen=True, slots=True)
+class ExecutionSnapshot:
+    symbol: str
+    order_id: str
+    order_link_id: str
+    execution_id: str
+    side: str
+    position_idx: int | None
+    exec_price: Decimal | None
+    exec_qty: Decimal | None
+    exec_value: Decimal | None
+    exec_fee: Decimal | None
+    fee_currency: str | None
+    exec_time_ms: Any | None
+    exec_type: str | None
+    is_maker: bool | None
+    order_status: str | None
+    cum_exec_qty: Decimal | None
+    raw: dict[str, Any]
+
+    def to_legacy_row(self) -> dict[str, Any]:
+        return dict(self.raw)
+
+
+@dataclass(frozen=True, slots=True)
+class ExecutionHistoryReadResult:
+    outcome: ExchangeReadOutcome
+    symbol: str
+    scope: HistoryQueryScope
+    executions: tuple[ExecutionSnapshot, ...] = ()
+    ret_code: int | None = None
+    message: str | None = None
+    fetched_at_monotonic: float | None = None
+    snapshot_complete: bool = False
+    next_page_cursor: str | None = None
+    duplicate_suppressed: int = 0
+    raw_row_count: int = 0
+
+    @property
+    def ok(self) -> bool:
+        return self.outcome == ExchangeReadOutcome.SUCCESS and self.snapshot_complete
+
+    @property
+    def confirmed_empty_in_scope(self) -> bool:
+        return self.ok and not self.executions
+
+
+@dataclass(frozen=True, slots=True)
 class ReadonlyExchangeSnapshot:
     """Instrument + positions bundle (subset of legacy exchange bundle)."""
 

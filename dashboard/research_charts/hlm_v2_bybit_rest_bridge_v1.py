@@ -7,6 +7,7 @@ from typing import Any
 
 from hlm.exchange.bybit.rest import (
     BybitRestSnapshotPort,
+    HistoryQueryScope,
     PrivateReadAuthProbe,
     PrivateReadAuthStatus,
     ReadonlyBybitRestTransport,
@@ -65,6 +66,17 @@ def wallet_dict_via_v2(
 ) -> dict[str, Any]:
     port = BybitRestSnapshotPort(transport)
     result = port.read_wallet(auth, account_type=account_type)
+    return result.to_legacy_dict()
+
+
+def order_history_dict_via_v2(
+    *,
+    transport: ReadonlyBybitRestTransport,
+    auth: PrivateReadAuthProbe,
+    scope: HistoryQueryScope,
+) -> dict[str, Any]:
+    port = BybitRestSnapshotPort(transport)
+    result = port.read_order_history(auth, scope)
     return result.to_legacy_dict()
 
 

@@ -11,6 +11,8 @@
 | Wallet balance fetch | `hlm_bybit_readonly_v1.fetch_wallet_balance` |
 | Available USDT (preflight) | `hlm_live_preflight_v1._wallet_available_usdt` |
 | Readiness margin input | `hlm_live_readiness_v1` (`totalAvailableBalance` on account row) |
+| Order history | `hlm_bybit_readonly_v1.fetch_order_history_readonly` |
+| Execution list | OM `fetch_execution_list_result`; dedupe `hlm_live_close_rest_hedge_fill_ref_v1.dedupe_execution_rows` |
 | Strict positions read contract | `hlm_positions_read_v1` |
 
 ## Modular port (`src/hlm/exchange/bybit/rest/`)
@@ -23,6 +25,7 @@
 | Orchestration + observability | `port.py` (`BybitRestSnapshotPort`) |
 | Open-order merge + normalize | `normalize.py` (`merge_open_order_items`) |
 | Wallet normalize + legacy oracle copies | `normalize.py` (`normalize_wallet_api_result`, `wallet_available_usdt_from_legacy_wallet`) |
+| Order / execution history | `normalize.py` + `port.read_order_history` / `read_execution_history` |
 | Dev bridge (opt-in) | `hlm_v2_bybit_rest_bridge_v1.py` |
 
 ## Dependency direction

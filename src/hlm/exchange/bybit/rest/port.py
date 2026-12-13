@@ -11,14 +11,20 @@ from hlm.observability import ComponentId, log_decision
 from .auth import PrivateReadAuthProbe
 from .models import (
     ExchangeReadOutcome,
+    ExecutionHistoryReadResult,
+    HistoryQueryScope,
     InstrumentReadResult,
     OpenOrdersReadResult,
+    OrderHistoryReadResult,
     PositionsReadResult,
     ReadonlyExchangeSnapshot,
     WalletReadResult,
 )
 from .normalize import (
+    dedupe_execution_rows,
     merge_open_order_items,
+    normalize_execution_row,
+    normalize_historical_order_row,
     normalize_instrument_from_public_api_payload,
     normalize_wallet_api_result,
     split_position_rows,
@@ -28,6 +34,19 @@ from .transport import ReadonlyBybitRestTransport, TransportEnvelope
 
 def _mono() -> float:
     return time.monotonic()
+
+
+def history_scope_key(scope: HistoryQueryScope) -> str:
+    sym = scope.symbol.strip().upper()
+    if scope.order_id:
+        base = f"{sym}:oid:{scope.order_id}"
+    elif scope.order_link_id:
+        base = f"{sym}:link:{scope.order_link_id}"
+    else:
+        base = f"{sym}:all"
+    if scope.cursor:
+        return f"{base}:cur:{scope.cursor}"
+    return base
 
 
 class BybitRestSnapshotPort:
@@ -220,6 +239,97 @@ class BybitRestSnapshotPort:
                 ),
             },
             duration_ms=duration_ms,
+        )
+        return parsed
+
+    def read_order_history(
+        self,
+        auth: PrivateReadAuthProbe,
+        scope: HistoryQueryScope,
+    ) -> OrderHistoryReadResult:
+        sym = scope.symbol.strip().upper()
+        start = _mono()
+        status = auth.probe()
+        if not status.allows_private_read:
+            log_decision(
+                ComponentId.REST_ADAPTER,
+                event_name="rest_read_order_history",
+                message="order history read blocked",
+                decision="reject",
+                rejection_reason=status.outcome.value,
+                inputs={"symbol": sym, "request_type": "order_history"},
+                result={"auth_outcome": status.outcome.value},
+                duration_ms=(_mono() - start) * 1000.0,
+            )
+            return OrderHistoryReadResult(
+                outcome=ExchangeReadOutcome.AUTH_BLOCKED,
+                symbol=sym,
+                scope=scope,
+                message=status.reason or status.outcome.value,
+                fetched_at_monotonic=start,
+                snapshot_complete=False,
+            )
+        env = self._transport.fetch_order_history(history_scope_key(scope))
+        parsed = _parse_order_history_envelope(env, scope=scope, fetched_at=start)
+        log_decision(
+            ComponentId.REST_ADAPTER,
+            event_name="rest_read_order_history",
+            message="order history read completed",
+            decision="accept" if parsed.ok else "reject",
+            rejection_reason=None if parsed.ok else parsed.outcome.value,
+            inputs={"symbol": sym, "request_type": "order_history"},
+            result={
+                "outcome": parsed.outcome.value,
+                "record_count": len(parsed.orders),
+                "snapshot_complete": parsed.snapshot_complete,
+            },
+            duration_ms=(_mono() - start) * 1000.0,
+        )
+        return parsed
+
+    def read_execution_history(
+        self,
+        auth: PrivateReadAuthProbe,
+        scope: HistoryQueryScope,
+    ) -> ExecutionHistoryReadResult:
+        sym = scope.symbol.strip().upper()
+        start = _mono()
+        status = auth.probe()
+        if not status.allows_private_read:
+            log_decision(
+                ComponentId.REST_ADAPTER,
+                event_name="rest_read_execution_history",
+                message="execution history read blocked",
+                decision="reject",
+                rejection_reason=status.outcome.value,
+                inputs={"symbol": sym, "request_type": "execution_list"},
+                result={"auth_outcome": status.outcome.value},
+                duration_ms=(_mono() - start) * 1000.0,
+            )
+            return ExecutionHistoryReadResult(
+                outcome=ExchangeReadOutcome.AUTH_BLOCKED,
+                symbol=sym,
+                scope=scope,
+                message=status.reason or status.outcome.value,
+                fetched_at_monotonic=start,
+                snapshot_complete=False,
+            )
+        env = self._transport.fetch_execution_list(history_scope_key(scope))
+        parsed = _parse_execution_history_envelope(env, scope=scope, fetched_at=start)
+        log_decision(
+            ComponentId.REST_ADAPTER,
+            event_name="rest_read_execution_history",
+            message="execution history read completed",
+            decision="accept" if parsed.ok else "reject",
+            rejection_reason=None if parsed.ok else parsed.outcome.value,
+            inputs={"symbol": sym, "request_type": "execution_list"},
+            result={
+                "outcome": parsed.outcome.value,
+                "record_count": len(parsed.executions),
+                "snapshot_complete": parsed.snapshot_complete,
+                "duplicate_suppressed": parsed.duplicate_suppressed,
+            },
+            duration_ms=(_mono() - start) * 1000.0,
         )
         return parsed
 
@@ -507,4 +617,163 @@ def _parse_wallet_envelope(
         source=env.source or "bybit_wallet_balance",
         snapshot_complete=True,
         raw_result=result,
+    )
+
+
+def _parse_order_history_envelope(
+    env: TransportEnvelope,
+    *,
+    scope: HistoryQueryScope,
+    fetched_at: float,
+) -> OrderHistoryReadResult:
+    sym = scope.symbol.strip().upper()
+    if not env.ok:
+        outcome = ExchangeReadOutcome.EXCHANGE_ERROR if env.ret_code not in (None, 0) else ExchangeReadOutcome.UNAVAILABLE
+        return OrderHistoryReadResult(
+            outcome=outcome,
+            symbol=sym,
+            scope=scope,
+            ret_code=env.ret_code,
+            message=env.message,
+            fetched_at_monotonic=fetched_at,
+            snapshot_complete=False,
+        )
+    payload = env.payload
+    if not isinstance(payload, dict):
+        return OrderHistoryReadResult(
+            outcome=ExchangeReadOutcome.INVALID_PAYLOAD,
+            symbol=sym,
+            scope=scope,
+            message="order_history_payload_invalid",
+            fetched_at_monotonic=fetched_at,
+            snapshot_complete=False,
+        )
+    if payload.get("ok") is False:
+        return OrderHistoryReadResult(
+            outcome=ExchangeReadOutcome.EXCHANGE_ERROR,
+            symbol=sym,
+            scope=scope,
+            ret_code=int(payload.get("retCode") or -1),
+            message=str(payload.get("retMsg") or "order_history_failed"),
+            fetched_at_monotonic=fetched_at,
+            snapshot_complete=False,
+        )
+    rows: list[Any] = []
+    if isinstance(payload.get("orders"), list):
+        rows = list(payload["orders"])
+    else:
+        result = payload.get("result") if isinstance(payload.get("result"), dict) else payload
+        if isinstance(result, dict):
+            rows = list(result.get("list") or [])
+    cursor = None
+    if isinstance(payload.get("result"), dict):
+        cursor = payload["result"].get("nextPageCursor") or payload["result"].get("cursor")
+    pagination_complete = payload.get("pagination_complete")
+    if pagination_complete is None:
+        pagination_complete = not bool(cursor)
+    if not pagination_complete:
+        return OrderHistoryReadResult(
+            outcome=ExchangeReadOutcome.INCOMPLETE_PAGINATION,
+            symbol=sym,
+            scope=scope,
+            message="order_history_pagination_incomplete",
+            fetched_at_monotonic=fetched_at,
+            snapshot_complete=False,
+            next_page_cursor=str(cursor) if cursor else None,
+        )
+    raw_rows: list[dict[str, Any]] = [r for r in rows if isinstance(r, dict)]
+    orders = tuple(norm for r in raw_rows if (norm := normalize_historical_order_row(r)) is not None)
+    if raw_rows and not orders:
+        return OrderHistoryReadResult(
+            outcome=ExchangeReadOutcome.INVALID_PAYLOAD,
+            symbol=sym,
+            scope=scope,
+            message="order_history_rows_unparseable",
+            fetched_at_monotonic=fetched_at,
+            snapshot_complete=False,
+        )
+    return OrderHistoryReadResult(
+        outcome=ExchangeReadOutcome.SUCCESS,
+        symbol=sym,
+        scope=scope,
+        orders=orders,
+        fetched_at_monotonic=fetched_at,
+        snapshot_complete=True,
+        next_page_cursor=str(cursor) if cursor else None,
+        raw_orders=tuple(raw_rows),
+    )
+
+
+def _parse_execution_history_envelope(
+    env: TransportEnvelope,
+    *,
+    scope: HistoryQueryScope,
+    fetched_at: float,
+) -> ExecutionHistoryReadResult:
+    sym = scope.symbol.strip().upper()
+    if not env.ok:
+        outcome = ExchangeReadOutcome.EXCHANGE_ERROR if env.ret_code not in (None, 0) else ExchangeReadOutcome.UNAVAILABLE
+        return ExecutionHistoryReadResult(
+            outcome=outcome,
+            symbol=sym,
+            scope=scope,
+            message=env.message,
+            fetched_at_monotonic=fetched_at,
+            snapshot_complete=False,
+        )
+    payload = env.payload
+    if not isinstance(payload, dict) or not payload.get("ok"):
+        return ExecutionHistoryReadResult(
+            outcome=ExchangeReadOutcome.EXCHANGE_ERROR if isinstance(payload, dict) else ExchangeReadOutcome.INVALID_PAYLOAD,
+            symbol=sym,
+            scope=scope,
+            message=str((payload or {}).get("retMsg") or "execution_list_failed") if isinstance(payload, dict) else "execution_payload_invalid",
+            fetched_at_monotonic=fetched_at,
+            snapshot_complete=False,
+        )
+    rows_in = list(payload.get("list") or [])
+    raw_row_count = len(rows_in)
+    deduped, dupes = dedupe_execution_rows(
+        [r for r in rows_in if isinstance(r, dict)],
+        symbol=sym,
+        order_id=scope.order_id,
+    )
+    cursor = payload.get("nextPageCursor") or payload.get("cursor")
+    pagination_complete = payload.get("pagination_complete")
+    if pagination_complete is None:
+        pagination_complete = not bool(cursor)
+    if not pagination_complete:
+        return ExecutionHistoryReadResult(
+            outcome=ExchangeReadOutcome.INCOMPLETE_PAGINATION,
+            symbol=sym,
+            scope=scope,
+            message="execution_history_pagination_incomplete",
+            fetched_at_monotonic=fetched_at,
+            snapshot_complete=False,
+            next_page_cursor=str(cursor) if cursor else None,
+            duplicate_suppressed=dupes,
+            raw_row_count=raw_row_count,
+        )
+    executions = tuple(norm for r in deduped if (norm := normalize_execution_row(r)) is not None)
+    if deduped and not executions:
+        return ExecutionHistoryReadResult(
+            outcome=ExchangeReadOutcome.INVALID_PAYLOAD,
+            symbol=sym,
+            scope=scope,
+            message="execution_rows_unparseable",
+            fetched_at_monotonic=fetched_at,
+            snapshot_complete=False,
+            duplicate_suppressed=dupes,
+            raw_row_count=raw_row_count,
+        )
+    return ExecutionHistoryReadResult(
+        outcome=ExchangeReadOutcome.SUCCESS,
+        symbol=sym,
+        scope=scope,
+        executions=executions,
+        fetched_at_monotonic=fetched_at,
+        snapshot_complete=True,
+        next_page_cursor=str(cursor) if cursor else None,
+        duplicate_suppressed=dupes,
+        raw_row_count=raw_row_count,
     )
