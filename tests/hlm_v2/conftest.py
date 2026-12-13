@@ -18,3 +18,7 @@ def repo_root() -> Path:
 
 def fixture_session_path(name: str) -> Path:
     return _REPO / "tests" / "hlm_v2" / "fixtures" / name
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "slow: optional high-volume observability benchmarks")

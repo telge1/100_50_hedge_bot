@@ -23,7 +23,14 @@ stdlib (`logging`, `contextvars`, `queue`, `json`).
 `tests/hlm_v2/test_observability.py`
 
 ## Migration status
-Phase 1c foundation — wire per-component during approved migration phases; no mass legacy rewrite.
+Phase 1c foundation; **Phase 1e.1** lifecycle hardening (single `QueueListener`, idempotent shutdown, bounded queue drop accounting, sentinel-safe shutdown).
+
+## Lifecycle guarantees (1e.1)
+- `configure_observability(force=True)` stops the prior listener and closes file handlers before replacing.
+- `shutdown_observability()` is idempotent and drains the queue briefly before stop.
+- `atexit` shutdown hook registered once per process.
+- Diagnostic overflow uses `dropped_event_count()`; shutdown sentinel uses bounded blocking `put` (not dropped via `put_nowait`).
+- `listener_thread_count()` for tests/diagnostics only.
 
 ## Log destinations
 

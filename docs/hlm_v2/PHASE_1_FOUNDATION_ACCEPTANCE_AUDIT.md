@@ -390,5 +390,18 @@ Phase 2 (runtime / coordinator / execution port migration) may start only when *
 
 This document is the sole intended commit for Phase 1d. **STOP** — await explicit operator approval before any corrective implementation or Phase 2 work.
 
-**Audit documentation commit:** _(to be recorded after commit)_  
-**Remaining blockers for Phase 2:** §12 P0–P1 items; equivalence gaps §4.3.
+**Audit documentation commit:** `c371fbdd` (pushed to `origin/feature/hlm-modular-v2-v1`).
+
+**Remaining blockers for Phase 2:** §12 P1+ (equivalence, AST architecture); observability P0 addressed in **Phase 1e.1** (`85666c7f` baseline → 1e.1 functional commit).
+
+---
+
+## Appendix A — Phase 1e.1 observability hardening status (post-audit)
+
+| Finding | Phase 1d | Phase 1e.1 |
+|---------|----------|------------|
+| OBS-01 listener leak on `force=True` | Reproduced | **Corrected** — `_stop_listener_unlocked()` before reconfigure; `test_repeated_force_reconfigure_single_listener_thread` |
+| OBS-02 `atexit` accumulation | Reproduced | **Corrected** — `_register_atexit_once()`; `test_atexit_does_not_accumulate_on_reconfigure` |
+| OBS-03 handler / FD lifecycle | Suspected | **Corrected** — explicit handler `flush`/`close`; `test_handler_closure_drops_fd_growth` |
+| OBS-H1 sentinel on full queue | Hypothesis | **Addressed** — `_BoundedQueue` delegate + `_admit_shutdown_sentinel` (bounded blocking put) |
+| Canonical execution audit | Preserved | `execution_trace.py` unchanged — no duplicate JSONL |

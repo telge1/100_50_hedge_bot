@@ -39,6 +39,8 @@ See `src/hlm/observability/README.md` (`ComponentId` → filename). Generated fi
 - Rotating files per component
 - Emit failures logged to `GLOBAL_ERROR` without raising into trading paths
 
+Phase **1e.1** (2026-12-13): lifecycle hardening — one active listener, no `atexit` accumulation, handler/FD cleanup on reconfigure, queue drain before stop, shutdown sentinel admitted under load (bounded). See `tests/hlm_v2/test_observability_lifecycle.py`. Rough enqueue reference (isolated run): median ~12µs @ 500 events; ~86k events/s @ 10k burst (producer-side, files on).
+
 ## Component integration checklist (binding)
 
 On each migration phase:
