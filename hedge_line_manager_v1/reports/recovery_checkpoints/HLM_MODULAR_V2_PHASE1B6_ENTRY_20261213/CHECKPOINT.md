@@ -3,7 +3,7 @@
 **Status:** Development verified (not personally REAL verified)  
 **Pre-change base:** `3da64da1` (Close Rest `e80bbe7a`)  
 **Pre-tag:** `recovery-pre-hlm-modular-v2-phase1b6-entry-20261213T230000Z`  
-**Phase 1b.6 commit:** _(after commit)_
+**Phase 1b.6 commit:** `7b0aeaa0`
 
 ## Extracted (baseline `599d08ef`)
 
