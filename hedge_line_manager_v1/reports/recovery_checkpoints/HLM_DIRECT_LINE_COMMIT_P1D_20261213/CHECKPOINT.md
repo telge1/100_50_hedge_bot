@@ -4,6 +4,12 @@
 
 **`HLM_DIRECT_LINE_COMMIT_P1D_DEV_VERIFIED`**
 
+## Candidate
+
+**`e6e32f6ee31651f9710e9990316299bdabe7f054`**
+
+Tag: `HLM_DIRECT_LINE_COMMIT_P1D_DEV_VERIFIED_20261213`
+
 ## Parent
 
 | Role | Ref |
