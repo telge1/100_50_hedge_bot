@@ -253,7 +253,7 @@ def test_frontend_lifecycle_source_contract():
 def test_cache_delivery_bumped_for_reset_setup_fix():
     html = TEMPLATE.read_text(encoding="utf-8")
     js = _RESEARCH_JS.read_text(encoding="utf-8")
-    token = "hlm-safe-reset-prestart-drawing-authority-20261212"
+    token = "hlm-prepared-preview-revision-authority-20261213"
     assert token in html
     assert f"research_charts.js?v={token}" in html
     assert f"hlm_hedge_manager_v1.js?v={token}" in html

@@ -1,0 +1,9 @@
+2026-12-13T09:48Z (worktree feature/hlm-unified-direction-integration-v1, pre-candidate)
+
+pytest dashboard/research_charts/tests/test_hlm_prepared_preview_revision_authority_v1.py  → 10 passed
+pytest dashboard/research_charts/tests/test_hlm_safe_reset_revision_lifecycle_v1.py
+     dashboard/research_charts/tests/test_hlm_native_amend_overlay_rebound_v1.py
+     dashboard/research_charts/tests/test_hlm_post_reset_chart_assign_v1.py
+     dashboard/research_charts/tests/test_chart_price_scale_order_drag_protection_v1.py  → 34 passed, 2 skipped
+
+Combined focused regression: 44 passed, 2 skipped
