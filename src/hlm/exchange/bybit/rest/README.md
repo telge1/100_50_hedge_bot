@@ -38,4 +38,4 @@ Opt-in bridge: `dashboard/research_charts/hlm_v2_bybit_rest_bridge_v1.py` (`HLM_
 
 ## Migration status
 
-**Phase 2a.6 — `callers_migrating`:** Central `compose_exchange_snapshot`; legacy bundle bridge mapping. See Phase 2a.1–2a.6 docs, LEG-019.
+**Phase 2a.7 — `callers_migrating`:** `fetch_exchange_bundle` isolated cutover via `HLM_V2_BYBIT_REST_PORT` + dashboard legacy transport. See Phase 2a.7 doc, LEG-019.

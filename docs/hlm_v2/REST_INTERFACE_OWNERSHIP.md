@@ -6,7 +6,9 @@
 |---------|--------|
 | HTTP / OM signing / credentials | `hlm_bybit_readonly_v1`, pools OM |
 | Public instrument fetch + cache | `hlm_instrument_precision_v1` |
-| Coalesced multi-read bundle | `hlm_live_exchange_bundle_v1` |
+| Coalesced multi-read bundle | `hlm_live_exchange_bundle_v1` — OFF: per-section coalesce; ON: `exchange_bundle_v2:{sym}` |
+| Legacy→V2 transport (dashboard) | `hlm_v2_bybit_legacy_read_transport_v1` |
+| Bundle cutover (flag) | `hlm_v2_exchange_bundle_cutover_v1` |
 | Open orders fetch + normalize | `hlm_bybit_readonly_v1.fetch_open_orders` |
 | Wallet balance fetch | `hlm_bybit_readonly_v1.fetch_wallet_balance` |
 | Available USDT (preflight) | `hlm_live_preflight_v1._wallet_available_usdt` |

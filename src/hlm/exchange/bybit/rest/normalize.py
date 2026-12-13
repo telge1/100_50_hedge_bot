@@ -37,6 +37,15 @@ def normalize_position_row(raw: dict[str, Any]) -> PositionLegSnapshot:
     )
 
 
+def _position_row_parseable(raw: dict[str, Any]) -> bool:
+    try:
+        Decimal(str(raw.get("size") or "0"))
+    except Exception:
+        return False
+    sym = str(raw.get("symbol") or "").strip()
+    return bool(sym)
+
+
 def split_position_rows(
     rows: list[Any],
     *,
@@ -54,6 +63,56 @@ def split_position_rows(
         elif idx == 2:
             short_rows.append(norm)
     return tuple(long_rows), tuple(short_rows)
+
+
+def split_position_rows_with_integrity(
+    rows: list[Any],
+    *,
+    symbol: str,
+) -> tuple[tuple[PositionLegSnapshot, ...], tuple[PositionLegSnapshot, ...], int]:
+    """Return leg tuples and count of rows that could not be parsed (fail-closed)."""
+    sym = symbol.strip().upper()
+    invalid = 0
+    long_rows: list[PositionLegSnapshot] = []
+    short_rows: list[PositionLegSnapshot] = []
+    for row in rows or []:
+        info = row.get("info") if isinstance(row, dict) and row.get("info") else row
+        if not isinstance(info, dict):
+            invalid += 1
+            continue
+        if not _position_row_parseable(info):
+            invalid += 1
+            continue
+        norm = normalize_position_row(info if info.get("symbol") else {**info, "symbol": sym})
+        idx = norm.position_idx
+        if idx == 1:
+            long_rows.append(norm)
+        elif idx == 2:
+            short_rows.append(norm)
+    return tuple(long_rows), tuple(short_rows), invalid
+
+
+def count_historical_order_id_conflicts(rows: list[dict[str, Any]]) -> int:
+    fingerprints: dict[str, tuple[str, ...]] = {}
+    conflicts = 0
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        oid = str(row.get("orderId") or "").strip()
+        if not oid:
+            continue
+        fp = (
+            str(row.get("orderStatus") or ""),
+            str(row.get("updatedTime") or ""),
+            str(row.get("qty") or ""),
+            str(row.get("cumExecQty") or ""),
+        )
+        prev = fingerprints.get(oid)
+        if prev is not None and prev != fp:
+            conflicts += 1
+        else:
+            fingerprints[oid] = fp
+    return conflicts
 
 
 def normalize_instrument_from_list_item(item: dict[str, Any], *, symbol: str) -> InstrumentMeta | None:

@@ -25,6 +25,7 @@ from .models import (
 )
 from .normalize import (
     classify_execution_rows,
+    count_historical_order_id_conflicts,
     count_open_order_id_conflicts,
     merge_open_order_items,
     normalize_execution_row,
@@ -32,6 +33,7 @@ from .normalize import (
     normalize_instrument_from_public_api_payload,
     normalize_wallet_api_result,
     split_position_rows,
+    split_position_rows_with_integrity,
 )
 from .pagination import (
     DEFAULT_MAX_PAGES,
@@ -477,7 +479,20 @@ def _parse_positions_envelope(
             data_validity="valid",
         )
     if isinstance(payload, list):
-        long_legs, short_legs = split_position_rows(payload, symbol=sym)
+        long_legs, short_legs, invalid = split_position_rows_with_integrity(payload, symbol=sym)
+        if invalid > 0:
+            outcome = ExchangeReadOutcome.INCOMPLETE_DATA if (long_legs or short_legs) else ExchangeReadOutcome.INVALID_PAYLOAD
+            return PositionsReadResult(
+                outcome=outcome,
+                symbol=sym,
+                long_legs=long_legs,
+                short_legs=short_legs,
+                fetched_at_monotonic=fetched_at,
+                source=env.source or "bybit_position_list",
+                transport_status="success",
+                data_validity="partial_invalid" if long_legs or short_legs else "invalid_shape",
+                message="positions_rows_partially_invalid",
+            )
         return PositionsReadResult(
             outcome=ExchangeReadOutcome.SUCCESS,
             symbol=sym,
@@ -699,6 +714,16 @@ def _read_order_history_paginated(
             stats=stats,
         )
     raw_rows = [r for r in agg.rows if isinstance(r, dict)]
+    if count_historical_order_id_conflicts(raw_rows) > 0:
+        return OrderHistoryReadResult(
+            outcome=ExchangeReadOutcome.DATA_CONFLICT,
+            symbol=sym,
+            scope=scope,
+            message="order_history_order_id_conflicting_facts",
+            fetched_at_monotonic=fetched_at,
+            snapshot_complete=False,
+            stats=stats,
+        )
     orders, invalid = _parse_rows_with_integrity(raw_rows, normalize_historical_order_row)
     stats = replace(stats, normalized_row_count=len(orders), invalid_record_count=invalid)
     if raw_rows and not orders:
