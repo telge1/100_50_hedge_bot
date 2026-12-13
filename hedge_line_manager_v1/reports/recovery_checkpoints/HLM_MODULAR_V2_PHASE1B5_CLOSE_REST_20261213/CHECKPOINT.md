@@ -4,7 +4,7 @@
 **Branch:** `feature/hlm-modular-v2-v1`  
 **Pre-change base:** `e096b40b` (Re-Hedge `e0b8df58`)  
 **Pre-tag:** `recovery-pre-hlm-modular-v2-phase1b5-close-rest-20261213T223000Z`  
-**Phase 1b.5 commit:** _(after commit)_
+**Phase 1b.5 commit:** `e80bbe7a`
 
 ## Baseline
 
