@@ -106,6 +106,20 @@ def required_topics_satisfied(*, requested: tuple[str, ...], acknowledged: tuple
 
 
 @dataclass
+class FakeTransportConnectionStats:
+    connects: int = 0
+    closes: int = 0
+
+
+FAKE_TRANSPORT_CONNECTION_STATS = FakeTransportConnectionStats()
+
+
+def reset_fake_transport_connection_stats() -> None:
+    FAKE_TRANSPORT_CONNECTION_STATS.connects = 0
+    FAKE_TRANSPORT_CONNECTION_STATS.closes = 0
+
+
+@dataclass
 class FakePrivateWebSocketConnection:
     """Scripted inbound queue for deterministic lifecycle tests."""
 
@@ -113,6 +127,8 @@ class FakePrivateWebSocketConnection:
     sent: list[dict[str, Any]] = field(default_factory=list)
     recv_delay_sec: float = 0.0
     fail_recv_after: int | None = None
+    recv_exception_after: int | None = None
+    empty_recv_sleep_sec: float = 0.0
     _recv_count: int = 0
     _closed: bool = False
 
@@ -129,11 +145,18 @@ class FakePrivateWebSocketConnection:
         if self.recv_delay_sec > 0:
             await asyncio.sleep(self.recv_delay_sec)
         if not self.inbound:
-            raise asyncio.TimeoutError("fake_inbound_empty")
+            if self.empty_recv_sleep_sec > 0:
+                await asyncio.sleep(self.empty_recv_sleep_sec)
+            if not self.inbound:
+                raise asyncio.TimeoutError("fake_inbound_empty")
         self._recv_count += 1
+        if self.recv_exception_after is not None and self._recv_count >= self.recv_exception_after:
+            raise RuntimeError("fake_recv_exception")
         return self.inbound.popleft()
 
     async def close(self) -> None:
+        if not self._closed:
+            FAKE_TRANSPORT_CONNECTION_STATS.closes += 1
         self._closed = True
 
 
@@ -147,4 +170,6 @@ class FakePrivateWebSocketTransport:
             raise RuntimeError(self.connect_error)
         if self.connection is None:
             self.connection = FakePrivateWebSocketConnection()
+        if not self.connection._closed:
+            FAKE_TRANSPORT_CONNECTION_STATS.connects += 1
         return self.connection

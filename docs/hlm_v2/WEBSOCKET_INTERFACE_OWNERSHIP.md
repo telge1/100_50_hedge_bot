@@ -20,7 +20,7 @@
 | **Subscription profile** | `V2_HLM_SUBSCRIPTION_TOPICS` → `position.linear`, `order.linear` only |
 | Transport + lifecycle | `transport.py`, `lifecycle.py`, `models.py` |
 | Position/order normalization | `position_events.py`, `order_events.py`, `event_normalize.py` |
-| Reconnect + REST recovery | `reconnect_orchestrator.py`, `recovery_boundary.py` |
+| Reconnect + REST recovery + continuous runtime | `reconnect_orchestrator.py`, `recovery_boundary.py`, `notification_boundary.py` |
 | Structured logs | `ComponentId.WEBSOCKET_PRIVATE` → `websocket_private.log` |
 
 **WS notifications ≠ authoritative exchange state.** REST recovery hook confirms positions/open orders after subscribe (fake port in CI).

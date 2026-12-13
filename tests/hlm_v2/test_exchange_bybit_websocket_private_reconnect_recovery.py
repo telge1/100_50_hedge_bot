@@ -175,10 +175,15 @@ def test_repeated_cycles_no_duplicate_worker_tasks() -> None:
     asyncio.run(_run())
 
 
+async def _yield_sleep(_delay: float) -> None:
+    await __import__("asyncio").sleep(0)
+
+
 def test_shutdown_during_backoff() -> None:
     async def _run() -> None:
         orch = PrivateWsReconnectOrchestrator(
             backoff=ReconnectBackoffConfig(initial_delay_sec=5.0, max_attempts=5),
+            async_sleep=_yield_sleep,
         )
         task = asyncio.create_task(
             orch.run_reconnect_loop(

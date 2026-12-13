@@ -53,9 +53,15 @@ No global singleton; no import-time connection.
 - WS events: notification only (`authoritative_exchange_evidence=False`)
 - Pending buffer during recovery; overflow invalidates completeness
 
+## Continuous runtime (2b.4)
+
+- After recovery: one receive loop + lifecycle heartbeat (20s default)
+- `PrivateWsNotificationPort` — read-only delivery for future worker bridge
+- Injectable `async_sleep` for tests only; production uses `asyncio.sleep`
+
 ## Migration status
 
-Phase **2b.3** — reconnect/recovery boundary dev-verified. No worker integration. Production unchanged.
+Phase **2b.4** — continuous runtime dev-verified. No worker integration. Production unchanged.
 
 ## REST relationship
 

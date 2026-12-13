@@ -3,7 +3,7 @@
 | Legacy path | Target path | Phase | Runtime impact |
 |-------------|-------------|-------|----------------|
 | `hlm_live_exchange_bundle_v1` + readonly/OM reads | V2 REST + dashboard transport | **2a.8 REST dev accepted** | `HLM_V2_BYBIT_REST_PORT`; production enable blocked until shared readiness + OM cursor transport |
-| `hlm_worker_ws_v1` + `hlm_private_ws_service_v1` | `src/hlm/exchange/bybit/websocket/private/` | **2b.3 reconnect+REST recovery dev verified** | WS notify + fresh REST; no worker integration |
+| `hlm_worker_ws_v1` + `hlm_private_ws_service_v1` | `src/hlm/exchange/bybit/websocket/private/` | **2b.4 continuous runtime dev verified** | Receive+heartbeat post-recovery; no worker bridge |
 | `hlm_central_state_snapshot_v1.py` | `src/hlm/core/state_machine/` (extract + bridge) | 1b–2 | None until import switch |
 | `hlm_trade_coordinator_v1.py` | `src/hlm/core/trading_manager/` | 2 | Coordinator enforcement |
 | `hlm_combined_be_v1.py` | `src/hlm/strategy/break_even/` | **1b.1 done** | Legacy bridge imports modular calculator |

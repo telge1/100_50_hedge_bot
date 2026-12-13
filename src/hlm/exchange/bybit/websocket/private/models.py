@@ -62,6 +62,7 @@ class RecoveryPhase(str, Enum):
     RECOVERY_REQUIRED = "recovery_required"
     RECOVERY_IN_PROGRESS = "recovery_in_progress"
     RECOVERY_COMPLETE = "recovery_complete"
+    RUNNING = "running"
     RECOVERY_FAILED = "recovery_failed"
     SHUTDOWN = "shutdown"
 

@@ -8,7 +8,7 @@ import json
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any, Awaitable, Callable
 
 from hlm.observability import ComponentId, log_decision
 
@@ -91,9 +91,11 @@ class PrivateWebSocketLifecycle:
         timing: PrivateWsTimingConfig | None = None,
         monotonic: Callable[[], float] | None = None,
         connection_instance_id: str | None = None,
+        async_sleep: Callable[[float], Awaitable[None]] | None = None,
     ) -> None:
         self._timing = timing or PrivateWsTimingConfig()
         self._mono = monotonic or _mono
+        self._async_sleep = async_sleep
         self._instance_id = connection_instance_id or f"pv2-{uuid.uuid4().hex[:12]}"
         self._generation = 0
         self._state = ConnectionState.DISCONNECTED
@@ -116,6 +118,14 @@ class PrivateWebSocketLifecycle:
     @property
     def state(self) -> ConnectionState:
         return self._state
+
+    @property
+    def recv_timeout_sec(self) -> float:
+        return self._timing.recv_timeout_sec
+
+    @property
+    def ping_response_deadline_sec(self) -> float:
+        return self._timing.ping_response_deadline_sec
 
     def snapshot(self) -> PrivateWsLifecycleSnapshot:
         return PrivateWsLifecycleSnapshot(
@@ -453,8 +463,9 @@ class PrivateWebSocketLifecycle:
 
         async def _loop() -> None:
             try:
+                sleep_fn = self._async_sleep or asyncio.sleep
                 while self._generation == epoch and self._state == ConnectionState.SUBSCRIBED:
-                    await asyncio.sleep(interval_sec)
+                    await sleep_fn(interval_sec)
                     if self._generation != epoch:
                         return
                     await self.send_heartbeat_ping(epoch=epoch)

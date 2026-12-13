@@ -7,6 +7,13 @@ from .reconnect_orchestrator import (
     PrivateWsReconnectOrchestrator,
     compute_backoff_delay,
 )
+from .notification_boundary import (
+    CollectingNotificationPort,
+    PrivateWsNotification,
+    PrivateWsNotificationPort,
+    notification_from_normalized,
+    new_notification_correlation_id,
+)
 from .recovery_boundary import (
     FakeRestRecoveryPort,
     RecoveryPendingBuffer,
@@ -38,8 +45,10 @@ from .models import (
 from .order_events import NormalizedOrderRow, normalize_order_row
 from .position_events import NormalizedPositionRow, normalize_position_row
 from .transport import (
+    FAKE_TRANSPORT_CONNECTION_STATS,
     FakePrivateWebSocketConnection,
     FakePrivateWebSocketTransport,
+    reset_fake_transport_connection_stats,
     PrivateWsAuthSigner,
     PrivateWebSocketConnection,
     PrivateWebSocketTransport,
@@ -66,7 +75,11 @@ __all__ = [
     "normalize_order_row",
     "normalize_position_row",
     "normalize_private_ws_message",
+    "CollectingNotificationPort",
+    "FAKE_TRANSPORT_CONNECTION_STATS",
     "FakeRestRecoveryPort",
+    "PrivateWsNotification",
+    "PrivateWsNotificationPort",
     "OrchestratorDiagnostics",
     "PrivateWsReconnectOrchestrator",
     "RecoveryPendingBuffer",
@@ -78,7 +91,10 @@ __all__ = [
     "RestRecoveryScope",
     "WsNotificationEnvelope",
     "compute_backoff_delay",
+    "new_notification_correlation_id",
     "new_recovery_correlation_id",
+    "notification_from_normalized",
+    "reset_fake_transport_connection_stats",
     "FakePrivateWebSocketConnection",
     "FakePrivateWebSocketTransport",
     "HandshakeResult",
