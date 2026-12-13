@@ -1,0 +1,4 @@
+# Static deploy — prepared-local drag RESET epoch fix @ 82f5c51561e5f0132b8d782cffe0aff20ab5e79c
+6c804d2ac0d616cc26b7bb0e0db65d81f2600cc417ef2ac37b96881dd3c44b0e  dashboard/static/js/research/research_charts.js
+3b0ca822649dd88df57399460f4059c0d51da7bec44f7fe5eab1205acf2107b2  dashboard/static/js/research/hlm_hedge_manager_v1.js
+b755fe8c58c04d3c38661bcc80050f2a1de07107ebcb807328e948e87c5b7560  dashboard/templates/research_charts.html
