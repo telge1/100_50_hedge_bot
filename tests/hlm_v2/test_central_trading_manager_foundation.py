@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import time
+from decimal import Decimal
 
 import pytest
 
+from hlm.core.direction import InvalidPrimaryDirection
 from hlm.core.direction.profile import LONG_PRIMARY_PROFILE, SHORT_PRIMARY_PROFILE, profile_for_side
 from hlm.core.models.session import TradingSessionView
 from hlm.core.models.trading_state_view import CentralTradingStateView
@@ -382,3 +384,20 @@ def test_short_profile_no_close_rest_unresolved_note(tm: CentralTradingManagerEv
     view = _view(primary_side="short", main_state=S3_SHORT_CONFIRMED)
     out = _decide(doc, view, preview=_preview(primary_side="short"))
     assert out.unresolved_notes == ()
+
+
+def test_invalid_explicit_primary_side_raises_before_coordinator_allows_entry() -> None:
+    doc = _session(primary_side="bogus", open_orders_snapshot_ok=True)
+    preview = _preview()
+    with pytest.raises(InvalidPrimaryDirection):
+        evaluate_trade_coordinator(
+            session_doc=doc,
+            symbol=_SYM,
+            live_setup_id=_LIVE,
+            accounting_long=Decimal("0"),
+            accounting_short=Decimal("0"),
+            open_orders=[],
+            open_orders_snapshot_ok=True,
+            preview=preview,
+            source_path="test_invalid_primary_side",
+        )

@@ -4,17 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from hlm.core.direction.profile import require_primary_side
+
 _DEFAULT_PRIMARY_SIDE = "long"
-_VALID_SIDES = frozenset({"long", "short"})
-
-
-def _normalize_primary_side(raw: Any) -> str:
-    if raw is None or str(raw).strip() == "":
-        return _DEFAULT_PRIMARY_SIDE
-    side = str(raw).strip().lower()
-    if side in _VALID_SIDES:
-        return side
-    return _DEFAULT_PRIMARY_SIDE
 
 
 def primary_side_from_session_doc(doc: dict[str, Any] | None) -> str:
@@ -31,4 +23,4 @@ def primary_side_from_session_doc(doc: dict[str, Any] | None) -> str:
         if bias == "SHORT":
             return "short"
         return _DEFAULT_PRIMARY_SIDE
-    return _normalize_primary_side(raw)
+    return require_primary_side(raw).value

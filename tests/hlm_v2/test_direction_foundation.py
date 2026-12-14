@@ -112,6 +112,63 @@ def test_mirrors_legacy_d24780d5_profiles_and_triggers() -> None:
         assert leg_close(leg) == planned_close_rest_trigger_direction(v2_prof)
 
 
+@pytest.mark.parametrize(
+    "doc,expected",
+    [
+        (None, "long"),
+        ({}, "long"),
+        ({"primary_side": "long"}, "long"),
+        ({"primary_side": "SHORT"}, "short"),
+        ({"strategy": {"primary_side": "short"}}, "short"),
+        ({"primary_side": "", "strategy": {"primary_side": "long"}}, "long"),
+        ({"bias": "LONG"}, "long"),
+        ({"bias": "SHORT"}, "short"),
+        ({"primary_side": "", "bias": "SHORT"}, "short"),
+    ],
+)
+def test_session_primary_side_matches_legacy_preview(doc: dict | None, expected: str) -> None:
+    from hlm.core.state_machine.session_primary_side import primary_side_from_session_doc
+    from research_charts.hlm_direction_config_v1 import primary_side_from_preview
+
+    assert primary_side_from_preview(doc) == expected
+    assert primary_side_from_session_doc(doc) == expected
+
+
+@pytest.mark.parametrize(
+    "doc",
+    [
+        {"primary_side": "bogus"},
+        {"strategy": {"primary_side": "sideways"}},
+        {"primary_side": "", "strategy": {"primary_side": "nope"}},
+    ],
+)
+def test_session_primary_side_invalid_explicit_raises(doc: dict) -> None:
+    from hlm.core.state_machine.session_primary_side import primary_side_from_session_doc
+    from research_charts.hlm_direction_config_v1 import primary_side_from_preview
+    from research_charts.hlm_hedge_schema_v1 import HlmHedgeValidationError
+
+    with pytest.raises(HlmHedgeValidationError):
+        primary_side_from_preview(doc)
+    with pytest.raises(InvalidPrimaryDirection) as exc:
+        primary_side_from_session_doc(doc)
+    assert exc.value.code == "PRIMARY_DIRECTION_INVALID"
+
+
+def test_derive_main_state_invalid_primary_side_raises() -> None:
+    from hlm.core.state_machine.snapshot_derive import derive_hlm_main_state
+
+    doc = {
+        "symbol": "DOGEUSDT",
+        "live_setup_id": "parity-live",
+        "real_session_active": True,
+        "primary_side": "bogus",
+        "accounting": {"long_qty": "0", "short_qty": "100"},
+        "position_authority": {"long_state": "CONFIRMED_FLAT", "short_state": "CONFIRMED_ACTIVE"},
+    }
+    with pytest.raises(InvalidPrimaryDirection):
+        derive_hlm_main_state(doc)
+
+
 def test_mirrors_legacy_ws_physical_indexes() -> None:
     from research_charts.hlm_direction_ws_contract_v1 import (
         LONG_PRIMARY_WS,
