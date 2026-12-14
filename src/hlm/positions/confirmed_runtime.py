@@ -102,7 +102,9 @@ def ingest_rest_reconcile(
         now=now,
     )
     if str(public.get("freshness") or "") == "fresh" and public.get("reason") is None:
-        confirmed_store_set_bundle(key, dict(public), ts=now)
+        publish_body = dict(public)
+        confirmed_store_set_bundle(key, publish_body, ts=now)
+        public = bundle_to_public(publish_body)
     emit_position_authority_trace(bundle=public, previous=prev_bundle, incoming=reconcile)
     _emit_observability(scope, public, previous=prev_bundle, incoming=reconcile)
     return public
@@ -137,8 +139,9 @@ def ingest_position_hints(
         max_ws_age_sec=max_ws_age_sec,
         now=now,
     )
-    confirmed_store_set_bundle(key, internal, ts=now)
-    public = bundle_to_public(internal)
+    publish_body = dict(internal)
+    confirmed_store_set_bundle(key, publish_body, ts=now)
+    public = bundle_to_public(publish_body)
     emit_position_authority_trace(bundle=public, previous=prev_bundle, incoming={"hints": True})
     _emit_observability(
         scope,

@@ -132,6 +132,45 @@ def dependent_position_writes_blocked(session_doc: dict[str, Any] | None) -> boo
     return False
 
 
+def durable_pa_persist_failure_blocks_worker_economics(
+    session_doc: dict[str, Any] | None,
+    *,
+    trade_generation: Any = None,
+) -> bool:
+    """Scoped durable PA-persist failure only (not generic reconciliation stale)."""
+    from .worker_dependent_evidence import PA_PERSIST_FAILURE_REASON
+
+    doc = session_doc or {}
+    gen = trade_generation if trade_generation is not None else doc.get("trade_generation")
+    snap = doc.get("confirmed_position_snapshot")
+    if not isinstance(snap, dict):
+        return False
+    blockers = list(snap.get("reconciliation_blockers") or [])
+    if PA_PERSIST_FAILURE_REASON not in blockers:
+        return False
+    snap_gen = snap.get("trade_generation")
+    if gen is not None:
+        if snap_gen is None:
+            return False
+        if str(gen) != str(snap_gen):
+            return False
+    status = str(snap.get("status") or "")
+    if status == STATUS_CONFIRMED:
+        return True
+    return status in (STATUS_PENDING, STATUS_STALE, STATUS_MISMATCH)
+
+
+def worker_position_economics_blocked(
+    session_doc: dict[str, Any] | None,
+    *,
+    pa_persist_failed_this_tick: bool = False,
+    pa_economics_latched: bool = False,
+) -> bool:
+    if pa_persist_failed_this_tick or pa_economics_latched:
+        return True
+    return durable_pa_persist_failure_blocks_worker_economics(session_doc)
+
+
 def confirmed_snapshot(session_doc: dict[str, Any] | None) -> dict[str, Any] | None:
     snap = (session_doc or {}).get("confirmed_position_snapshot")
     if not isinstance(snap, dict):

@@ -62,6 +62,7 @@ class WorkerSetupState:
     position_short: dict[str, Any] = field(default_factory=dict)
     quarantine: list[dict[str, Any]] = field(default_factory=list)
     recorded_trade_generation: int | None = None
+    pa_persist_economics_latched_generation: int | str | None = None
 
     def dedupe_store(self) -> PersistedExecDedupe:
         if self.dedupe is None:
@@ -839,6 +840,8 @@ class HlmWorkerEngine:
             out.append(
                 {
                     "symbol": sym,
+                    "live_setup_id": live_sid,
+                    "trade_generation": authority_bundle.get("trade_generation") if isinstance(authority_bundle, dict) else trade_gen,
                     "positionIdx": idx,
                     "reconciled": persist_ok,
                     "position_authority": authority_bundle if persist_ok else None,

@@ -8,6 +8,7 @@ from typing import Any
 
 _STORE_LOCK = threading.Lock()
 _CONFIRMED_STORE: dict[str, dict[str, Any]] = {}
+_NEXT_OBSERVATION_SEQ = 0
 
 
 def confirmed_store_get(key: str) -> dict[str, Any] | None:
@@ -29,14 +30,18 @@ def confirmed_store_get_bundle(key: str) -> dict[str, Any] | None:
 
 
 def confirmed_store_set_bundle(key: str, bundle: dict[str, Any], *, ts: float | None = None) -> int:
-    """Publish bundle; returns monotonic ``observation_seq`` for this scope key."""
+    """Publish ``bundle`` in-place; returns process-lifetime monotone ``observation_seq``.
+
+    The returned token is bound to this publication only — callers must not reread the store
+    to recover identity (concurrent publishers may advance the key afterward).
+    """
+    global _NEXT_OBSERVATION_SEQ
     with _STORE_LOCK:
-        prev = _CONFIRMED_STORE.get(key)
-        prev_seq = int((prev or {}).get("observation_seq") or 0)
-        seq = prev_seq + 1
+        _NEXT_OBSERVATION_SEQ += 1
+        seq = _NEXT_OBSERVATION_SEQ
         stamp = ts if ts is not None else time.time()
+        bundle["observation_seq"] = seq
         stored = dict(bundle)
-        stored["observation_seq"] = seq
         _CONFIRMED_STORE[key] = {
             "bundle": stored,
             "ts": stamp,
@@ -63,6 +68,7 @@ def confirmed_store_invalidate_observation(key: str, observation_seq: int) -> bo
 def confirmed_store_clear() -> None:
     with _STORE_LOCK:
         _CONFIRMED_STORE.clear()
+        # observation_seq counter is intentionally not reset.
 
 
 def confirmed_store_remove(key: str) -> None:
