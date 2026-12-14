@@ -1,5 +1,6 @@
 """Dynamic combined break-even calculator (I/O-free)."""
 
+from .accounting_input import break_even_input_from_accounting
 from .calculator import (
     calculation_revision,
     combined_be_price,
@@ -15,6 +16,7 @@ from .models import (
 
 __all__ = [
     "DEFAULT_FEE_CLOSE",
+    "break_even_input_from_accounting",
     "BreakEvenAccountingInput",
     "CombinedBreakEvenResult",
     "HlmCombinedBeResult",

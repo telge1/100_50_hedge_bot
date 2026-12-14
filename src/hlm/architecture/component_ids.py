@@ -16,6 +16,8 @@ def module_dotted_name(rel_path: str) -> str:
 def component_id(rel_path: str) -> str:
     """Collapse module path to a component node for cycle detection."""
     rel = rel_path.replace("\\", "/")
+    if rel.startswith("core/fee_policy"):
+        return "core.models"
     if rel.startswith("core/models/"):
         return "core.models"
     if rel.startswith("core/commands/"):
@@ -28,7 +30,7 @@ def component_id(rel_path: str) -> str:
         return "core.state_machine"
     if rel.startswith("core/trading_manager/"):
         return "core.trading_manager"
-    if rel.startswith("strategy/break_even/"):
+    if rel.startswith("strategy/break_even"):
         return "strategy.break_even"
     if rel.startswith("strategy/hedge/"):
         return "strategy.hedge"
@@ -44,6 +46,8 @@ def component_id(rel_path: str) -> str:
         return "observability"
     if rel.startswith("positions/"):
         return "positions"
+    if rel.startswith("accounting/"):
+        return "accounting"
     if rel.startswith("exchange/"):
         return "exchange.bybit.rest"
     if rel.startswith("architecture/"):

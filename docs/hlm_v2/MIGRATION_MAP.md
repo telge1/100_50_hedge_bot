@@ -16,6 +16,7 @@
 | `hlm_exchange_write_guard_v1` + `hlm_live_p6_real_gate_v1` + coordinator + ownership | `src/hlm/safety/` (`evaluate_central_execution_safety`) | **3a.3 central safety dev verified** | Legacy guards still authoritative; V2 evaluates injected snapshots only |
 | `hlm_live_order_terminal_v1` + entry terminal + post-fill + flat reconcile | `src/hlm/reconciliation/` (`CentralReconciliationEvaluator` + isolated harness integration) | **3b.4 central reconciliation integration dev verified** | Evidence-only; targeted REST history in harness; legacy terminal polling + worker authoritative |
 | `hlm_position_authority_v1.py` + integration + contract | `src/hlm/positions/` + `reconciliation/position_authority_bridge.py` | **3b.2 WS REST → PA isolated integration dev verified** | Production `_CONFIRMED_STORE` unchanged; harness-only cutover |
+| `hlm_setup_ledger_v1.py` + worker accounting replay | `src/hlm/accounting/` + `core/fee_policy.py` | **3c.1 central accounting foundation dev verified** | Legacy bridge; conservative fee policy; no persistence cutover |
 | `hlm_live_real_execution_v1.py` | `src/hlm/execution/` + `src/hlm/safety/` | **Phase 3a execution dev accepted** (`PHASE_3A_EXECUTION_DEVELOPMENT_ACCEPTANCE.md`) | Executor cutover later; fingerprint + dedup guard + order-id ownership |
 | `hlm_live_real_store_v1.py` | `src/hlm/persistence/` | 3 | Sole `save_real_session` |
 | `hlm_live_preview_sync_v1.py` | `src/hlm/preview/` | 5 | Remove session writes |

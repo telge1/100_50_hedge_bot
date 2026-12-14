@@ -45,6 +45,7 @@ Living register of legacy modules, bridges, and duplicate candidates. Update in 
 | LEG-023 | Strategy qty bridges (`hlm_live_qty_state_v1`, hedge_targets) | Entry/hedge/rehedge/close REST dispatch; G1 `emergency_hedge_qty` bridge | live modules | `src/hlm/strategy/*` + `core/direction` | `callers_migrating` | Calculator parity; `resolve_main_open_qty`, `for_primary_side`, `emergency_hedge_gap_qty` | `test_strategy_direction_parity.py`, G1 baseline oracle | live wrapper + direction-aware G1 dispatch |
 | LEG-026 | `hlm_position_authority_v1.py` (+ integration, contract) | Confirmed REST position facts + `_CONFIRMED_STORE` | reconcile paths, hedge probes, flat reconcile | `src/hlm/positions/` + `position_authority_bridge` (isolated) | `callers_migrating` | 3b.1 REST core; 3b.2 isolated WS REST ingest | `PHASE_3B2_*`, `test_position_authority_ws_rest_integration.py` | production worker + integration cutover |
 | LEG-027 | `hlm_live_order_terminal_v1` + entry/post-fill/flat reconcile | Terminal + post-fill reconcile (authoritative) | executor, worker, session | `src/hlm/reconciliation/evaluate.py` + `integrated_reconcile_bridge.py` | `callers_migrating` | 3b.4 harness integration (isolated) | `PHASE_3B4_CENTRAL_RECONCILIATION_INTEGRATION_VERIFICATION.md`, `test_central_reconciliation_ws_rest_integration.py` | production worker wiring |
+| LEG-028 | `hlm_setup_ledger_v1.py` | Worker/sim fill ledger, fees, realized gross | `hlm_worker_engine_v1`, TG20/TG21 | `src/hlm/accounting/` + `hlm_setup_ledger_v1` bridge | `extracted_bridge` | 3c.1 modular body + `FEE_POLICY.md` | `PHASE_3C1_*`, `test_central_accounting_foundation.py`, `test_fee_policy.py` | worker import cutover; persistence 3c.2 |
 
 ## Duplicate implementation candidates
 
@@ -61,6 +62,7 @@ Rows to watch—**must not** reach `retired` on the modular side while a full le
 | DUP-006 | entry qty/limit bodies in qty_state + prepare | `strategy/entry/calculator.py` | **Resolved:** LEG-016–018 |
 | DUP-008 | `hlm_position_authority_v1` REST ingest body | `positions/rest_apply.py` + `reconcile_normalize.py` | **Open:** modular authoritative for new code only until cutover (LEG-026); legacy store remains production |
 | DUP-009 | Legacy order terminal classify / dedup loops | `reconciliation/order_state.py` + `execution_identity.py` | **Open:** state labels shared; legacy polling remains production (LEG-027) |
+| DUP-010 | `hlm_setup_ledger_v1` (bridge) | `accounting/ledger.py` | **Resolved:** ledger authoritative; bridge re-exports (LEG-028) |
 
 ## How to add a row
 

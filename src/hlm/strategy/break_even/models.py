@@ -6,7 +6,9 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-DEFAULT_FEE_CLOSE = Decimal("0.00055")
+from hlm.core.fee_policy import CONSERVATIVE_TAKER_FEE_RATE
+
+DEFAULT_FEE_CLOSE = CONSERVATIVE_TAKER_FEE_RATE
 
 
 @dataclass(frozen=True, slots=True)

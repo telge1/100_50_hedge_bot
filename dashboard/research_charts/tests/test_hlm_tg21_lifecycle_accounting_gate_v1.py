@@ -519,7 +519,8 @@ def test_phase_c_dynamic_be_after_partial_tp_fill():
     bodies = (prep.get("sync_plan") or {}).get("trading_stop_bodies") or []
     long_body = next((b for b in bodies if int(b.get("positionIdx", 0)) == 1), None)
     short_body = next((b for b in bodies if int(b.get("positionIdx", 0)) == 2), None)
-    assert abs(Decimal(str(be_px)) - Decimal("0.04798747")) < Decimal("0.0000001")
+    # Conservative ledger fees (fill 3 exchange fee overstated vs qty×price×0.00055) — see docs/hlm_v2/FEE_POLICY.md
+    assert abs(Decimal(str(be_px)) - Decimal("0.04797870")) < Decimal("0.0000001")
     if long_body and short_body:
         assert long_body.get("takeProfit")
         assert short_body.get("stopLoss")

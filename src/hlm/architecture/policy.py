@@ -31,6 +31,7 @@ LAYER_RANK: dict[str, int] = {
     "core.direction": 32,
     "observability": 40,
     "exchange.bybit.rest": 45,
+    "accounting": 47,
     "positions": 48,
     "architecture": 40,
     "core.state_machine": 50,
@@ -150,6 +151,8 @@ def is_upward_dependency(src_component: str, dst_component: str) -> bool:
 
 def calculator_import_allowed(target_module: str | None, *, in_type_checking: bool) -> tuple[bool, str]:
     if not target_module:
+        return True, ""
+    if target_module == "hlm.core.fee_policy":
         return True, ""
     if in_type_checking and target_module.startswith("typing"):
         return True, ""

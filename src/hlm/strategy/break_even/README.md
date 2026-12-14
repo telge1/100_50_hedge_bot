@@ -10,7 +10,7 @@ None.
 - `BreakEvenAccountingInput` — fill-driven accounting snapshot (status, quantities, avgs, realized gross, fees, funding, ledger revision).
 - `CombinedBreakEvenResult` / `HlmCombinedBeResult` — price, statuses, revision, fee breakout, net P&L at BE and mark.
 - `combined_be_price`, `net_pnl_at_price`, `compute_combined_break_even`, `calculation_revision`.
-- `DEFAULT_FEE_CLOSE` (`0.00055`).
+- `DEFAULT_FEE_CLOSE` — same as `hlm.core.fee_policy.CONSERVATIVE_TAKER_FEE_RATE` (`0.00055`).
 
 ## Allowed dependencies
 stdlib only (`decimal`, `dataclasses`, `hashlib`).
