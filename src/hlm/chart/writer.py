@@ -13,7 +13,9 @@ from .contracts import is_operator_editable_hedge_action
 from .exchange_projection import project_trigger_to_exchange
 from .identity import new_live_line_ref
 from .models import ChartSessionScope
+from .order_price_sync import apply_operator_prices_to_line, mark_pending_cancel
 from .revision import check_preview_revision, collect_scope_alignment_blockers
+from .revision_policy import external_revision_blocker
 
 _OWNERSHIP_SIM = "HLM_LIVE_PREVIEW"
 _LIFECYCLE_KEY = "hedge_lifecycle_p1hfg"
@@ -52,9 +54,10 @@ def _apply_line_prices(
     *,
     trigger_raw: str,
     trigger_exchange: str,
-) -> None:
-    row["trigger_price_raw"] = trigger_raw
-    row["trigger_price_exchange"] = trigger_exchange
+) -> int:
+    return apply_operator_prices_to_line(
+        row, operator_raw=trigger_raw, exchange_requested=trigger_exchange
+    )
 
 
 class CentralChartLineManagerWriter:
@@ -79,6 +82,13 @@ class CentralChartLineManagerWriter:
         side_block = _primary_side_blocker(command.scope, preview)
         if side_block:
             blockers.append(side_block)
+        ext_rev = external_revision_blocker(
+            kind=command.kind,
+            expected_preview_revision=command.expected_preview_revision,
+            internal_projection=command.internal_projection,
+        )
+        if ext_rev:
+            blockers.append(ext_rev)
         rev_ok, rev_reason = check_preview_revision(
             expected_revision=command.expected_preview_revision,
             preview=preview,
@@ -189,9 +199,15 @@ class CentralChartLineManagerWriter:
             return ChartLineWriteOutcome(ok=False, blockers=("operator_price_and_precision_required",), command_kind=command.kind)
         raw = str(command.operator_trigger_raw).strip()
         ex = project_trigger_to_exchange(trigger_price_raw=raw, precision=command.precision)
-        _apply_line_prices(row, trigger_raw=raw, trigger_exchange=ex)
+        edit_seq = _apply_line_prices(row, trigger_raw=raw, trigger_exchange=ex)
         rev = _bump_preview_revision(preview)
-        return ChartLineWriteOutcome(ok=True, preview_revision=rev, live_line_ref=ref, command_kind=command.kind)
+        return ChartLineWriteOutcome(
+            ok=True,
+            preview_revision=rev,
+            live_line_ref=ref,
+            command_kind=command.kind,
+            details={"operator_edit_seq": edit_seq},
+        )
 
     def _update_calculated(
         self,
@@ -239,7 +255,13 @@ class CentralChartLineManagerWriter:
                 "price_authority": "calculator",
             }
             preview.setdefault("action_lines", []).append(row)
-        _apply_line_prices(row, trigger_raw=raw, trigger_exchange=ex)
+        row["exchange_requested_price"] = ex
+        row["operator_requested_price"] = raw
+        if hedge_action != HEDGE_ACTION_HEDGE_CLOSE_REST:
+            _apply_line_prices(row, trigger_raw=raw, trigger_exchange=ex)
+        else:
+            row["trigger_price_raw"] = raw
+            row["trigger_price_exchange"] = ex
         if hedge_action == HEDGE_ACTION_HEDGE_CLOSE_REST:
             lc = dict(session_doc.get(_LIFECYCLE_KEY) or {})
             lc["close_rest_submitted_trigger"] = ex
@@ -264,12 +286,30 @@ class CentralChartLineManagerWriter:
         session_doc: dict[str, Any],
     ) -> ChartLineWriteOutcome:
         ref = str(command.live_line_ref or "").strip()
-        lines = list(preview.get("action_lines") or [])
-        kept = [r for r in lines if str(r.get("live_line_ref") or "") != ref]
-        if len(kept) == len(lines):
+        row = _find_line(preview, ref)
+        if row is None:
             return ChartLineWriteOutcome(ok=False, blockers=("line_not_found",), command_kind=command.kind, live_line_ref=ref)
-        preview["action_lines"] = kept
         omap = dict(session_doc.get("order_map") or {})
+        binding = dict(omap.get(ref) or {})
+        order_id = str(binding.get("order_id") or "").strip()
+        if order_id:
+            mark_pending_cancel(binding, live_line_ref=ref)
+            omap[ref] = binding
+            session_doc["order_map"] = omap
+            session_doc.setdefault("chart_line_pending_removals", {})[ref] = {
+                "order_id": order_id,
+                "hedge_action": str(row.get("hedge_action") or ""),
+            }
+            return ChartLineWriteOutcome(
+                ok=True,
+                live_line_ref=ref,
+                command_kind=command.kind,
+                requires_exchange_cancel=True,
+                bound_order_id=order_id,
+                details={"line_retained_until_cancel_terminal": True},
+            )
+        lines = [r for r in preview.get("action_lines") or [] if str(r.get("live_line_ref") or "") != ref]
+        preview["action_lines"] = lines
         omap.pop(ref, None)
         session_doc["order_map"] = omap
         rev = _bump_preview_revision(preview)
@@ -289,6 +329,11 @@ class CentralChartLineManagerWriter:
         }
         if command.order_link_id:
             omap[ref]["order_link_id"] = command.order_link_id
+        if command.metadata.get("confirmed_exchange_price"):
+            omap[ref]["confirmed_exchange_price"] = command.metadata["confirmed_exchange_price"]
+        pending_seq = command.metadata.get("pending_operator_edit_seq")
+        if pending_seq is not None:
+            omap[ref]["pending_operator_edit_seq"] = pending_seq
         session_doc["order_map"] = omap
         if command.hedge_action == HEDGE_ACTION_HEDGE_CLOSE_REST:
             lc = dict(session_doc.get(_LIFECYCLE_KEY) or {})

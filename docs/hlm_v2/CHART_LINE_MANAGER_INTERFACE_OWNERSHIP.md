@@ -18,6 +18,8 @@
 | `CentralChartLineManagerWriter` + `ChartLineWriteCommand` | Sole V2 write vocabulary (isolated harness) |
 | `close_rest_trigger_from_executed_hedge` | Close Rest line bind — modular calculator only |
 | `IntegratedChartLineHarness` | Chart projection + `IntegratedTradingExecutionPipeline` tick |
+| `ChartLineExecutionSynchronizer` | Operator edit / remove ↔ Safety + Execution (harness) |
+| `CentralChartLineManagerReset` | RESET SETUP chart-line contract + gates (orchestration bridge later) |
 
 ## Canonical price authority
 

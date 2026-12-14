@@ -9,6 +9,7 @@ from hlm.core.direction.profile import DirectionProfile
 from hlm.core.models.session import TradingSessionView
 from hlm.core.models.trading_state_view import CentralTradingStateView
 from hlm.core.trading_manager import CentralTradingManagerEvaluator, TradingDecisionRequest
+from hlm.core.trading_manager.intents import TradingActionIntent
 from .trading_calculator_enrich import CalculatorEnrichment, enrich_intent
 from hlm.observability import ComponentId, log_decision
 from hlm.safety import CentralSafetyPolicy, ExecutionAuthorizationCredential
@@ -441,6 +442,176 @@ class IntegratedTradingExecutionPipeline:
         if last is None:
             return None, None, "dynamic_be_no_trading_stop_legs"
         return last, "trading_stop", None
+
+    def dispatch_chart_line_amend(
+        self,
+        *,
+        amend_action: str,
+        operation_key: str,
+        order_id: str,
+        order_link_id: str,
+        live_line_ref: str,
+        state_view: CentralTradingStateView,
+        profile: DirectionProfile,
+        session_doc: Mapping[str, Any],
+        preview: Mapping[str, Any] | None,
+    ) -> IntegratedExecutionAttempt:
+        intent = TradingActionIntent(
+            action=amend_action,
+            action_id=f"chart-amend-{live_line_ref}",
+            reason="chart_line_operator_edit",
+            strategy_family="chart",
+            operation_key=operation_key,
+        )
+        enrichment = enrich_intent(intent, profile=profile, session_doc=dict(session_doc), preview=preview)
+        if operation_key in self.prior_executed_operation_keys:
+            return IntegratedExecutionAttempt(
+                operation_key=operation_key,
+                action=amend_action,
+                enrichment=enrichment,
+                transport_kind=None,
+                skipped_reason="duplicate_logical_operation",
+            )
+        if operation_key in self.pending_ambiguous_operation_keys:
+            return IntegratedExecutionAttempt(
+                operation_key=operation_key,
+                action=amend_action,
+                enrichment=enrichment,
+                transport_kind=None,
+                skipped_reason=AUTH_AMBIGUOUS_BLOCKS_RESUBMIT,
+            )
+        ctx = self.authorization_context
+        port = self.execution_port
+        if ctx is None or port is None:
+            return IntegratedExecutionAttempt(
+                operation_key=operation_key,
+                action=amend_action,
+                enrichment=enrichment,
+                transport_kind=None,
+                skipped_reason="execution_port_not_configured",
+            )
+        if amend_action == "INITIAL_LONG_TP_TRADING_STOP":
+            long_tp = enrichment.trigger_price or enrichment.limit_price
+            if not long_tp and preview is not None:
+                for row in preview.get("action_lines") or []:
+                    if str(row.get("live_line_ref") or "") == live_line_ref:
+                        long_tp = str(row.get("trigger_price_exchange") or row.get("trigger_price_raw") or "").strip() or None
+                        break
+            if not long_tp:
+                return IntegratedExecutionAttempt(
+                    operation_key=operation_key,
+                    action=amend_action,
+                    enrichment=enrichment,
+                    transport_kind=None,
+                    skipped_reason="initial_long_tp_price_missing",
+                )
+            ident = OperationIdentity.new(
+                setup_id=state_view.live_setup_id,
+                trade_generation=int(state_view.trade_generation)
+                if str(state_view.trade_generation).isdigit()
+                else None,
+                order_link_id=order_link_id,
+                correlation_id=f"{state_view.correlation_id}:{operation_key}",
+            )
+            from hlm.safety.request_builders import safety_request_from_trading_stop
+
+            req = TradingStopRequest(
+                symbol=state_view.symbol.upper(),
+                position_idx=1,
+                identity=ident,
+                direction_profile=profile,
+                take_profit=long_tp,
+            )
+            cred = credential_for_safety_request(ctx, safety_request_from_trading_stop(req))
+            result = port.set_trading_stop(req, credential=cred)
+            return IntegratedExecutionAttempt(
+                operation_key=operation_key,
+                action=amend_action,
+                enrichment=enrichment,
+                transport_kind="trading_stop",
+                result=result,
+            )
+        # Chart-driven amend uses explicit exchange order id (not legacy omap aliases).
+        session_with_oid = dict(session_doc)
+        lc = dict(session_with_oid.get("hedge_lifecycle_p1hfg") or {})
+        omap = dict(session_with_oid.get("order_map") or {})
+        omap[live_line_ref] = {**(omap.get(live_line_ref) or {}), "order_id": order_id}
+        if amend_action in ("REHEDGE_QTY_AMEND", "ORDER_TRIGGER_AMEND"):
+            lc["rehedge_order_id" if amend_action == "REHEDGE_QTY_AMEND" else "hedge_order_id"] = order_id
+        if amend_action == "CLOSE_REST_QTY_AMEND":
+            lc["close_rest_order_id"] = order_id
+        session_with_oid["hedge_lifecycle_p1hfg"] = lc
+        session_with_oid["order_map"] = omap
+        if amend_action == "ENTRY_LIMIT_AMEND":
+            omap["live-entry"] = {"order_id": order_id, "live_line_ref": live_line_ref}
+            omap["primary_entry"] = omap["live-entry"]
+            session_with_oid["order_map"] = omap
+        result, kind, skip = self._dispatch_intent(
+            amend_action,
+            operation_key=operation_key,
+            enrichment=enrichment,
+            profile=profile,
+            session_doc=session_with_oid,
+            state_view=state_view,
+            ctx=ctx,
+            port=port,
+        )
+        attempt = IntegratedExecutionAttempt(
+            operation_key=operation_key,
+            action=amend_action,
+            enrichment=enrichment,
+            transport_kind=kind,
+            result=result,
+            skipped_reason=skip,
+        )
+        if result is not None and result.phase == ExecutionOutcomePhase.ACK_AMBIGUOUS:
+            pending = set(self.pending_ambiguous_operation_keys)
+            pending.add(operation_key)
+            self.pending_ambiguous_operation_keys = frozenset(pending)
+        elif result is not None and (result.exchange_acknowledged or result.dry_run):
+            executed = set(self.prior_executed_operation_keys)
+            executed.add(operation_key)
+            self.prior_executed_operation_keys = frozenset(executed)
+        return attempt
+
+    def dispatch_chart_line_cancel(
+        self,
+        *,
+        cancel_action: str,
+        operation_key: str,
+        order_id: str,
+        order_link_id: str,
+        state_view: CentralTradingStateView,
+        profile: DirectionProfile,
+        enrichment: CalculatorEnrichment,
+    ) -> IntegratedExecutionAttempt:
+        ctx = self.authorization_context
+        port = self.execution_port
+        if ctx is None or port is None or not order_id:
+            return IntegratedExecutionAttempt(
+                operation_key=operation_key,
+                action=cancel_action,
+                enrichment=enrichment,
+                transport_kind=None,
+                skipped_reason="execution_port_not_configured",
+            )
+        sym = state_view.symbol.upper()
+        ident = OperationIdentity.new(
+            setup_id=state_view.live_setup_id,
+            trade_generation=int(state_view.trade_generation) if str(state_view.trade_generation).isdigit() else None,
+            order_link_id=order_link_id,
+            correlation_id=f"{state_view.correlation_id}:{operation_key}",
+        )
+        req = build_cancel(profile, symbol=sym, order_id=order_id, identity=ident, order_link_id=order_link_id)
+        cred = credential_for_safety_request(ctx, safety_request_from_cancel(req))
+        result = port.cancel_order(req, credential=cred)
+        return IntegratedExecutionAttempt(
+            operation_key=operation_key,
+            action=cancel_action,
+            enrichment=enrichment,
+            transport_kind="cancel",
+            result=result,
+        )
 
     @staticmethod
     def _cancel_order_id(action: str, session_doc: Mapping[str, Any]) -> str | None:

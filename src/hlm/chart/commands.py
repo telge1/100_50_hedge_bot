@@ -41,6 +41,7 @@ class ChartLineWriteCommand:
     generation: int | None = None
     lifecycle_patch: Mapping[str, Any] = field(default_factory=dict)
     metadata: Mapping[str, Any] = field(default_factory=dict)
+    internal_projection: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,3 +52,5 @@ class ChartLineWriteOutcome:
     live_line_ref: str | None = None
     command_kind: ChartLineWriteKind | None = None
     details: Mapping[str, Any] = field(default_factory=dict)
+    requires_exchange_cancel: bool = False
+    bound_order_id: str | None = None

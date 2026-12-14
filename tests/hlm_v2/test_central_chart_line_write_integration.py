@@ -167,6 +167,24 @@ def test_stable_ref_on_operator_price_update():
     assert row["trigger_price_exchange"] == "0.11000"
 
 
+def test_external_mutation_requires_expected_revision():
+    preview = {"symbol": _SYM, "live_setup_id": _LIVE, "revision": 1, "action_lines": []}
+    out = CentralChartLineManagerWriter().apply(
+        ChartLineWriteCommand(
+            kind=ChartLineWriteKind.CREATE_LINE,
+            scope=_scope(),
+            hedge_action=HEDGE_ACTION_HEDGE_OPEN_50,
+            operator_trigger_raw="0.1",
+            trigger_direction="down",
+            precision=_DOGE_PREC,
+        ),
+        preview=preview,
+        session_doc={},
+    )
+    assert not out.ok
+    assert "preview_revision_required_for_external_mutation" in out.blockers
+
+
 def test_stale_revision_rejected_on_write():
     preview = {"symbol": _SYM, "live_setup_id": _LIVE, "revision": 2, "action_lines": []}
     out = CentralChartLineManagerWriter().apply(
@@ -251,6 +269,7 @@ def test_bind_order_stable_across_preview_revision_bump():
         ChartLineWriteCommand(
             kind=ChartLineWriteKind.UPDATE_OPERATOR_PRICE,
             scope=_scope(),
+            expected_preview_revision=2,
             live_line_ref="ll-bind",
             operator_trigger_raw="0.21",
             precision=_DOGE_PREC,
