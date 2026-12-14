@@ -4,7 +4,8 @@
 **Direction profile:** `src/hlm/core/direction/` @ `d4efadaa`  
 **Reference scenario:** Q0=500, hedge=250, partial/re-hedge/close-rest=125
 
-**Checkpoint commit:** (see recovery tag on branch `feature/hlm-modular-v2-v1`)
+**Checkpoint commit:** `f830affb8f828c2cc689c9e6af2339ac2b975c89`  
+**Recovery tag:** `recovery-hlm-modular-v2-long-short-strategy-parity-20261214T073234Z`
 
 ## Verdict
 
