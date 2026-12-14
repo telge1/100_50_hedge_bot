@@ -1,4 +1,4 @@
-"""Central state derivation — delegates to verified legacy snapshot logic."""
+"""Central state derivation — modular snapshot body (Phase 5b.1)."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ class CentralStateDerivationEvaluator:
     """Derive S0–S10 + substates; no order execution or competing runtime."""
 
     def derive(self, request: StateDerivationRequest) -> CentralStateDerivationOutcome:
-        from .legacy_bridge import build_central_state_snapshot
+        from .snapshot_derive import build_central_state_snapshot
 
         doc = materialize_session_document(request)
         blockers = collect_evidence_blockers(request)
@@ -65,7 +65,7 @@ class CentralStateDerivationEvaluator:
         )
 
     def merge_lifecycle(self, request: StateDerivationRequest) -> dict[str, Any]:
-        from .legacy_bridge import merge_lifecycle
+        from .lifecycle_merge import merge_lifecycle
 
         doc = materialize_session_document(request)
         return merge_lifecycle(doc)

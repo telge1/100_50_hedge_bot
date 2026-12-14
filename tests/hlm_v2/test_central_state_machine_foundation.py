@@ -30,8 +30,7 @@ from hlm.core.state_machine.constants import (
     S9_EXIT_RECONCILIATION,
 )
 from hlm.positions.constants import CONFIRMED_ACTIVE, CONFIRMED_FLAT, STALE
-from research_charts.hlm_central_state_snapshot_v1 import derive_hlm_main_state
-from research_charts.hlm_hedge_lifecycle_v1 import (
+from hlm.core.state_machine.lifecycle_merge import (
     CLOSE_REST_ACTIVE,
     CLOSE_REST_FILLED,
     HEDGE_FILLED,
@@ -41,6 +40,7 @@ from research_charts.hlm_hedge_lifecycle_v1 import (
     TP_FILLED,
     merge_lifecycle,
 )
+from hlm.core.state_machine.snapshot_derive import derive_hlm_main_state
 
 
 @pytest.fixture

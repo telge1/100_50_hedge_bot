@@ -49,7 +49,8 @@ def test_negative_nested_legacy_import() -> None:
 
 def test_positive_approved_legacy_bridge_pattern() -> None:
     violations, _ = _analyze_as(
-        "core/state_machine/facade.py", "positive/bridge_legacy_facade_pattern.py"
+        "core/trading_manager/coordinator_facade.py",
+        "positive/bridge_legacy_facade_pattern.py",
     )
     assert violations == []
 

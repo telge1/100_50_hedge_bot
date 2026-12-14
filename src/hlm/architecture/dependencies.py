@@ -30,12 +30,7 @@ FORBIDDEN_HLM_IMPORTS_IN_SRC: tuple[re.Pattern[str], ...] = (
     re.compile(r"^hlm_autonomous_worker_v1$"),
 )
 
-ALLOWED_LEGACY_MODULES_STATE_MACHINE: frozenset[str] = frozenset(
-    {
-        "hlm_central_state_snapshot_v1",
-        "hlm_hedge_lifecycle_v1",
-    }
-)
+ALLOWED_LEGACY_MODULES_STATE_MACHINE: frozenset[str] = frozenset()
 
 ALLOWED_LEGACY_MODULES_COORDINATOR: frozenset[str] = frozenset(
     {

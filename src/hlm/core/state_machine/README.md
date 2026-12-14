@@ -1,7 +1,7 @@
 # State machine
 
 ## Purpose
-S0–S10 derivation facade over verified legacy snapshot code.
+S0–S10 derivation and P1HF-G lifecycle merge (authoritative V2 implementation).
 
 ## Owned state
 Derived snapshot fields (not session persistence).
@@ -9,15 +9,19 @@ Derived snapshot fields (not session persistence).
 ## Public interface
 `CentralStateDerivationEvaluator`, `StateDerivationRequest`, `TradingStateMachineFacade`.
 
+## Key modules
+- `snapshot_derive.py` — `build_central_state_snapshot`, `derive_hlm_main_state`, S10 eligibility
+- `lifecycle_merge.py` — `merge_lifecycle`, lifecycle substates
+- `pending_entry_gate.py`, `session_primary_side.py` — small session-shape helpers
+
 ## Allowed dependencies
-`legacy_bridge.py` → `hlm_central_state_snapshot_v1`, `hlm_hedge_lifecycle_v1` (LEG-003 only).
-`hlm.core.models`, `hlm.observability`, `hlm.positions.constants` (evidence freshness strings).
+`hlm.core.models`, `hlm.observability`, `hlm.positions.constants`, `hlm.strategy.hedge.calculator`.
 
 ## Forbidden dependencies
-execution, persistence, preview writes.
+`research_charts`, execution, persistence, preview writes.
 
 ## Tests
 `tests/hlm_v2/test_state_machine_equivalence.py`, `tests/hlm_v2/test_central_state_machine_foundation.py`.
 
 ## Migration status
-Phase 3d.1: typed boundary + evidence guards; legacy derive body unchanged in `dashboard/research_charts/`.
+Phase 5b.1: physical migration complete; LEG-003 retired. Production import paths under `dashboard/research_charts/` re-export from this package (worker runtime cutover pending).

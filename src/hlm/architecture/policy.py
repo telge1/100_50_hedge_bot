@@ -54,30 +54,6 @@ FORBIDDEN_LEGACY_MODULE_NAMES: frozenset[str] = frozenset(
 
 LEGACY_BRIDGE_EXCEPTIONS: tuple[LegacyBridgeException, ...] = (
     LegacyBridgeException(
-        importer_rel="core/state_machine/facade.py",
-        legacy_module="hlm_central_state_snapshot_v1",
-        inventory_ref="LEG-003",
-        reason="S0-S10 snapshot derivation bridge",
-    ),
-    LegacyBridgeException(
-        importer_rel="core/state_machine/facade.py",
-        legacy_module="hlm_hedge_lifecycle_v1",
-        inventory_ref="LEG-003",
-        reason="Lifecycle merge bridge",
-    ),
-    LegacyBridgeException(
-        importer_rel="core/state_machine/legacy_bridge.py",
-        legacy_module="hlm_central_state_snapshot_v1",
-        inventory_ref="LEG-003",
-        reason="Central snapshot derivation (single bridge)",
-    ),
-    LegacyBridgeException(
-        importer_rel="core/state_machine/legacy_bridge.py",
-        legacy_module="hlm_hedge_lifecycle_v1",
-        inventory_ref="LEG-003",
-        reason="Lifecycle merge (single bridge)",
-    ),
-    LegacyBridgeException(
         importer_rel="core/trading_manager/coordinator_facade.py",
         legacy_module="hlm_trade_coordinator_v1",
         inventory_ref="LEG-004",

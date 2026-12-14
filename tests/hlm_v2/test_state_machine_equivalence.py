@@ -10,12 +10,9 @@ import pytest
 
 from hlm.core.models.session import TradingSessionView
 from hlm.core.state_machine.facade import TradingStateMachineFacade
-from research_charts.hlm_central_state_snapshot_v1 import (
-    ALL_MAIN_STATES,
-    build_central_state_snapshot,
-    derive_hlm_main_state,
-)
-from research_charts.hlm_hedge_lifecycle_v1 import merge_lifecycle
+from hlm.core.state_machine.constants import ALL_MAIN_STATES
+from hlm.core.state_machine.lifecycle_merge import merge_lifecycle
+from hlm.core.state_machine.snapshot_derive import build_central_state_snapshot, derive_hlm_main_state
 
 
 _REPO = Path(__file__).resolve().parents[2]

@@ -48,10 +48,11 @@ class TradingStateMachineFacade:
         *,
         open_orders: list[dict[str, Any]] | None = None,
     ) -> tuple[bool, list[str]]:
-        from .legacy_bridge import (
+        from .lifecycle_merge import merge_lifecycle
+        from .snapshot_derive import (
             build_central_state_snapshot,
+            classify_flat_evidence,
             evaluate_s10_completed_eligibility,
-            merge_lifecycle,
         )
 
         doc = session.legacy_mutable_copy()
