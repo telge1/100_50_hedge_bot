@@ -31,6 +31,7 @@ LAYER_RANK: dict[str, int] = {
     "core.direction": 32,
     "observability": 40,
     "exchange.bybit.rest": 45,
+    "positions": 48,
     "architecture": 40,
     "core.state_machine": 50,
     "safety": 52,

@@ -22,6 +22,8 @@ def component_id(rel_path: str) -> str:
         return "core.commands"
     if rel.startswith("core/events/"):
         return "core.events"
+    if rel.startswith("core/direction/"):
+        return "core.direction"
     if rel.startswith("core/state_machine/"):
         return "core.state_machine"
     if rel.startswith("core/trading_manager/"):
@@ -40,6 +42,8 @@ def component_id(rel_path: str) -> str:
         return "strategy.entry"
     if rel.startswith("observability/"):
         return "observability"
+    if rel.startswith("positions/"):
+        return "positions"
     if rel.startswith("exchange/"):
         return "exchange.bybit.rest"
     if rel.startswith("architecture/"):

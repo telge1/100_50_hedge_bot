@@ -43,6 +43,7 @@ Living register of legacy modules, bridges, and duplicate candidates. Update in 
 | LEG-024 | `hlm_instrument_precision_v1` public ticker + chart pool price streams | Last/mark reference, pool publishers | bundle, preflight, charts | `websocket/public` `RestTickerPublicMarketPriceAdapter` | `extracted_bridge` | Phase 2 exchange **dev accepted**; prod freshness policy open | `PHASE_2B7`, `PHASE_2_EXCHANGE_DEVELOPMENT_ACCEPTANCE.md` | consumer cutover; no pool WS duplication |
 | LEG-022 | `hlm_direction_config_v1` + `hlm_direction_ws_contract_v1` | Profiles, triggers, WS idx mapping | prepare, coordinator, worker gates | `src/hlm/core/direction/` | `extracted_bridge` | Pure profile extracted; session/REAL gates remain legacy | `test_direction_foundation.py` | consumer cutover; no bridge delete until callers migrated |
 | LEG-023 | Strategy qty bridges (`hlm_live_qty_state_v1`, hedge_targets) | Entry/hedge/rehedge/close REST dispatch; G1 `emergency_hedge_qty` bridge | live modules | `src/hlm/strategy/*` + `core/direction` | `callers_migrating` | Calculator parity; `resolve_main_open_qty`, `for_primary_side`, `emergency_hedge_gap_qty` | `test_strategy_direction_parity.py`, G1 baseline oracle | live wrapper + direction-aware G1 dispatch |
+| LEG-026 | `hlm_position_authority_v1.py` (+ integration, contract) | Confirmed REST position facts + `_CONFIRMED_STORE` | reconcile paths, hedge probes, flat reconcile | `src/hlm/positions/` (`CentralPositionAuthority`) | `callers_migrating` | Phase 3b.1 REST core extracted; hint ingest + store cutover later | `POSITION_INTERFACE_OWNERSHIP.md`, `test_position_authority_*.py` | integration adapter; retire duplicate normalize import |
 
 ## Duplicate implementation candidates
 
@@ -57,6 +58,7 @@ Rows to watch—**must not** reach `retired` on the modular side while a full le
 | DUP-004 | `hlm_hedge_targets_v1.py` F4 body (removed) | `strategy/rehedge/calculator.py` | **Resolved:** F4 + dynamic qty math modular (LEG-012/013) |
 | DUP-005 | `hlm_live_close_rest_offset_v1.py` calc bodies (removed) | `strategy/close_rest/calculator.py` | **Resolved:** baseline math modular (LEG-014/015) |
 | DUP-006 | entry qty/limit bodies in qty_state + prepare | `strategy/entry/calculator.py` | **Resolved:** LEG-016–018 |
+| DUP-008 | `hlm_position_authority_v1` REST ingest body | `positions/rest_apply.py` + `reconcile_normalize.py` | **Open:** modular authoritative for new code only until cutover (LEG-026); legacy store remains production |
 
 ## How to add a row
 
