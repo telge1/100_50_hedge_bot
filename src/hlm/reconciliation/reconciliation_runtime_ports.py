@@ -98,6 +98,45 @@ def reconciliation_runtime_ports_ready() -> bool:
     )
 
 
+def _require_extra(name: str) -> Any:
+    fn = _PORTS.extras.get(name)
+    if fn is None:
+        raise RuntimeError(f"reconciliation_runtime_port_missing:{name}")
+    return fn
+
+
+def matching_setup_open_orders(*args: Any, **kwargs: Any) -> Any:
+    return _require_extra("matching_setup_open_orders")(*args, **kwargs)
+
+
+def save_preview(*args: Any, **kwargs: Any) -> Any:
+    return _require_extra("save_preview")(*args, **kwargs)
+
+
+def load_preview(*args: Any, **kwargs: Any) -> Any:
+    return _require_extra("load_preview")(*args, **kwargs)
+
+
+def resolve_live_preview_dir(*args: Any, **kwargs: Any) -> Any:
+    return _require_extra("resolve_live_preview_dir")(*args, **kwargs)
+
+
+def prefetch_exchange_snapshot(*args: Any, **kwargs: Any) -> Any:
+    return _require_extra("prefetch_exchange_snapshot")(*args, **kwargs)
+
+
+def append_audit_event(*args: Any, **kwargs: Any) -> Any:
+    return _require_extra("append_audit_event")(*args, **kwargs)
+
+
+def write_guard_symbol(*args: Any, **kwargs: Any) -> Any:
+    return _require_extra("write_guard_symbol")(*args, **kwargs)
+
+
+def pending_entry_session_active(*args: Any, **kwargs: Any) -> Any:
+    return _require_extra("pending_entry_session_active")(*args, **kwargs)
+
+
 __all__ = [
     "FindLimitOrder",
     "RECONCILIATION_PORT_MISSING_ACCOUNTING_GATE",
@@ -107,7 +146,15 @@ __all__ = [
     "RECONCILIATION_PORT_MISSING_ACCOUNTING_STATE",
     "RECONCILIATION_PORT_MISSING_WS_NORMALIZE",
     "ReconciliationRuntimePorts",
+    "append_audit_event",
     "install_reconciliation_runtime_ports",
+    "load_preview",
+    "matching_setup_open_orders",
+    "pending_entry_session_active",
+    "prefetch_exchange_snapshot",
     "reconciliation_runtime_ports",
     "reconciliation_runtime_ports_ready",
+    "resolve_live_preview_dir",
+    "save_preview",
+    "write_guard_symbol",
 ]
