@@ -13,6 +13,7 @@ from hlm.observability import ComponentId, log_decision
 from .atomic_io import atomic_write_json, read_json
 from .real_session_runtime_ports import (
     REAL_SESSION_PORT_MISSING_ASSERT_WRITE,
+    REAL_SESSION_PORT_MISSING_ENRICH,
     real_session_runtime_ports,
 )
 from .session_patch import merge_session_doc_patch
@@ -66,8 +67,9 @@ def load_real_session(symbol: str, live_setup_id: str, *, root: Path | None = No
     doc = _read_session_file(path)
     if doc:
         enrich = real_session_runtime_ports().enrich_session_direction_metadata
-        if enrich is not None:
-            enrich(doc)
+        if enrich is None:
+            raise RuntimeError(REAL_SESSION_PORT_MISSING_ENRICH)
+        enrich(doc)
     return doc
 
 

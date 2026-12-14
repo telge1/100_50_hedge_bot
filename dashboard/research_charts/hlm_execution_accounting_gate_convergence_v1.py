@@ -12,13 +12,10 @@ from hlm.accounting.gate_convergence import (
 from hlm.persistence.session_patch import SESSION_PATCH_UNSET
 
 
-def _accounting_deficits_hook():
-    try:
-        from .hlm_flat_accounting_recovery_v1 import accounting_deficits_for_session
+def _accounting_deficits_for_session():
+    from .hlm_flat_accounting_recovery_v1 import accounting_deficits_for_session
 
-        return accounting_deficits_for_session
-    except Exception:
-        return None
+    return accounting_deficits_for_session
 
 
 def accounting_gate_blockers(
@@ -31,7 +28,7 @@ def accounting_gate_blockers(
         session_doc,
         worker_state=worker_state,
         symbol=symbol,
-        accounting_deficits_for_session=_accounting_deficits_hook(),
+        accounting_deficits_for_session=_accounting_deficits_for_session(),
     )
 
 
@@ -45,7 +42,7 @@ def reconcile_execution_accounting_recovery_gate(
         session_doc,
         worker_state=worker_state,
         symbol=symbol,
-        accounting_deficits_for_session=_accounting_deficits_hook(),
+        accounting_deficits_for_session=_accounting_deficits_for_session(),
     )
 
 

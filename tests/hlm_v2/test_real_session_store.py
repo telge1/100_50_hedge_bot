@@ -7,7 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from hlm.persistence.real_session_runtime_ports import install_real_session_runtime_ports
+from hlm.persistence.real_session_runtime_ports import (
+    REAL_SESSION_PORT_MISSING_ENRICH,
+    install_real_session_runtime_ports,
+)
 from hlm.persistence.real_session_store import (
     load_real_session,
     mutate_real_session,
@@ -58,6 +61,16 @@ def test_persist_patch_merge_and_unset(session_env: Path) -> None:
     assert doc["order_map"] == {"a": {"order_id": "1"}, "b": {"order_id": "2"}}
     assert "flag" not in doc
     assert int(doc["state_revision"]) >= 2
+
+
+def test_load_requires_direction_enrich_port(session_env: Path) -> None:
+    sym, sid = "DOGEUSDT", "hlm-doge-live"
+    save_real_session({"symbol": sym, "live_setup_id": sid}, root=session_env)
+    from hlm.persistence.real_session_runtime_ports import real_session_runtime_ports
+
+    real_session_runtime_ports().enrich_session_direction_metadata = None
+    with pytest.raises(RuntimeError, match=REAL_SESSION_PORT_MISSING_ENRICH):
+        load_real_session(sym, sid, root=session_env)
 
 
 def test_mutate_increments_revision(session_env: Path) -> None:

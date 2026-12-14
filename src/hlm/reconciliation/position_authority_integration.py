@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import copy
 import time as _time
 from decimal import Decimal
 from typing import Any
 
 from hlm.positions.confirmed_runtime import ingest_position_hints, ingest_rest_reconcile
+from hlm.positions.confirmed_store import confirmed_store_remove
+from hlm.positions.models import EvidenceScope
 from hlm.positions.reconcile_normalize import normalize_reconcile_positions_bundle
 
 from .reconciliation_port_guard import (
@@ -354,6 +357,16 @@ def persist_authoritative_position_authority(
     bundle: dict[str, Any] | None,
     accounting: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
+    sym = symbol.upper()
+    session_snapshot = copy.deepcopy(session_doc) if session_doc is not None else None
+    trade_generation = None
+    if session_doc is not None:
+        trade_generation = session_doc.get("trade_generation")
+    if trade_generation is None:
+        trade_generation = resolve_trade_generation_for_live_setup(symbol=sym, live_setup_id=live_setup_id)
+    scope = EvidenceScope(symbol=sym, live_setup_id=live_setup_id, trade_generation=trade_generation)
+    scope_key = scope.store_key()
+
     if session_doc is not None:
         applied = apply_authoritative_position_authority_to_session(
             session_doc, bundle, accounting=accounting
@@ -366,18 +379,22 @@ def persist_authoritative_position_authority(
     require_persist_real_session_port()
     try:
         reconciliation_runtime_ports().persist_real_session_patch(  # type: ignore[misc]
-            symbol.upper(),
+            sym,
             live_setup_id,
             patch,
         )
     except Exception as exc:
+        if session_doc is not None and session_snapshot is not None:
+            session_doc.clear()
+            session_doc.update(copy.deepcopy(session_snapshot))
+        confirmed_store_remove(scope_key)
         log_decision(
             ComponentId.RECONCILIATION,
             event_name="position_authority_session_persist_failed",
             message="PA session patch persist failed",
             decision="block",
             inputs={
-                "symbol": symbol.upper(),
+                "symbol": sym,
                 "live_setup_id": live_setup_id,
                 "error": str(exc),
             },

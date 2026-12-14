@@ -36,3 +36,8 @@ def confirmed_store_set_bundle(key: str, bundle: dict[str, Any], *, ts: float | 
 def confirmed_store_clear() -> None:
     with _STORE_LOCK:
         _CONFIRMED_STORE.clear()
+
+
+def confirmed_store_remove(key: str) -> None:
+    with _STORE_LOCK:
+        _CONFIRMED_STORE.pop(key, None)

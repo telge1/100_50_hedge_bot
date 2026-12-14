@@ -44,13 +44,16 @@ def accounting_gate_blockers(
         blockers.append("accounting_position_discrepancy")
     blockers.extend(f"execution_accounting_pending:{k}" for k in _pending_accounting_keys(session_doc))
     blockers.extend(f"exchange_fill_pending_accounting:{k}" for k in _unaccounted_exchange_fills(session_doc))
-    if worker_state is not None and symbol and accounting_deficits_for_session is not None:
-        try:
-            for row in accounting_deficits_for_session(session_doc, worker_state, symbol=symbol):
-                if row.get("needs_recovery"):
-                    blockers.append(f"owned_order_deficit:{row.get('order_id') or row.get('reason')}")
-        except Exception:
-            pass
+    if worker_state is not None and symbol:
+        if accounting_deficits_for_session is None:
+            blockers.append("owned_order_deficit:accounting_deficits_for_session_unavailable")
+        else:
+            try:
+                for row in accounting_deficits_for_session(session_doc, worker_state, symbol=symbol):
+                    if row.get("needs_recovery"):
+                        blockers.append(f"owned_order_deficit:{row.get('order_id') or row.get('reason')}")
+            except Exception as exc:
+                blockers.append(f"owned_order_deficit:accounting_deficits_hook_error:{type(exc).__name__}")
     return blockers
 
 
