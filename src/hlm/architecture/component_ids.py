@@ -48,6 +48,8 @@ def component_id(rel_path: str) -> str:
         return "positions"
     if rel.startswith("accounting/"):
         return "accounting"
+    if rel.startswith("persistence/"):
+        return "persistence"
     if rel.startswith("exchange/"):
         return "exchange.bybit.rest"
     if rel.startswith("architecture/"):

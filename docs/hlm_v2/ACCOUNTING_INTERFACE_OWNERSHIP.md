@@ -19,7 +19,7 @@ No new persistent ledger in V2 foundation.
 | Conservative fee rate | `core/fee_policy.py` |
 | Fill / state models | `accounting/models.py` |
 | Idempotent replay | `accounting/ledger.py` |
-| BE input adapter | `accounting/be_adapter.py` |
+| BE input mapping | `strategy/break_even/accounting_input.py` |
 | Execution action fee eligibility | `accounting/fee_policy.py` |
 | Legacy bridge | `research_charts/hlm_setup_ledger_v1.py` |
 
@@ -31,12 +31,16 @@ No new persistent ledger in V2 foundation.
 | Reconciliation `ExecutionIdentityRegistry` | Dedup evidence only — does not mutate `fees_paid` |
 | Position authority | Qty hints — not accounting ledger |
 
-## Phase 3c.2 persistence (identified, not implemented)
+## Phase 3c.2 persistence (isolated port)
 
-- Worker RAM accounting + fill list reconstruction via `replay_ledger`
-- TG21 gate / `execution_accounting_pending` flags in session
-- `hlm_flat_accounting_recovery_v1` flat snapshots
-- No V2 `src/hlm/persistence` accounting store yet
+| Role | Path |
+|------|------|
+| Atomic ledger + dedupe document | `persistence/document.py` |
+| Restart recovery | `persistence/recovery.py` |
+| Durable exec ids | `persistence/durable_dedupe.py` |
+| Ownership | [PERSISTENCE_INTERFACE_OWNERSHIP.md](PERSISTENCE_INTERFACE_OWNERSHIP.md) |
+
+Production worker/session stores remain authoritative until operator cutover.
 
 ## Fee semantics
 

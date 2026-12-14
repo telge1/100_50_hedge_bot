@@ -33,6 +33,7 @@ LAYER_RANK: dict[str, int] = {
     "exchange.bybit.rest": 45,
     "accounting": 47,
     "positions": 48,
+    "persistence": 53,
     "architecture": 40,
     "core.state_machine": 50,
     "safety": 52,
