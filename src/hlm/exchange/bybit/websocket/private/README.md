@@ -59,9 +59,14 @@ No global singleton; no import-time connection.
 - `PrivateWsNotificationPort` — read-only delivery for future worker bridge
 - Injectable `async_sleep` for tests only; production uses `asyncio.sleep`
 
+## WS-triggered REST confirmation (2b.5)
+
+- `PrivateWsNotification` carries `symbols` + `confirmation_scopes` from normalized rows.
+- Per-event confirmation: `src/hlm/reconciliation/ws_rest_confirmation.py` (not wired into orchestrator yet).
+
 ## Migration status
 
-Phase **2b.4** — continuous runtime dev-verified. No worker integration. Production unchanged.
+Phase **2b.5** — confirmation coordinator dev-verified. Orchestrator still delivers via `PrivateWsNotificationPort` only. Production unchanged.
 
 ## REST relationship
 

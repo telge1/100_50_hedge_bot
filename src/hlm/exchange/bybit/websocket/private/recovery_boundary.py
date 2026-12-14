@@ -44,6 +44,11 @@ class RestRecoveryResult:
     incomplete_sections: tuple[str, ...] = ()
     section_status: tuple[tuple[str, str], ...] = ()
     trading_authorized: bool = False
+    requested_at_mono: float | None = None
+    completed_at_mono: float | None = None
+    """Per-scope latest exchange update time (ms) observed in REST payload — freshness vs WS."""
+    section_observation_exchange_ms: tuple[tuple[str, int], ...] = ()
+    conflicting_sections: tuple[str, ...] = ()
 
 
 class RestRecoveryPort(Protocol):

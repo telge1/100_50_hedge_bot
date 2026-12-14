@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from .event_normalize import NormalizationOutcome, PrivateWsNormalizedMessage
+from .recovery_boundary import RestRecoveryScope
 
 
 def new_notification_correlation_id() -> str:
@@ -29,6 +30,8 @@ class PrivateWsNotification:
     authoritative_exchange_evidence: bool = False
     was_recovery_buffered: bool = False
     buffer_overflow_at_delivery: bool = False
+    symbols: tuple[str, ...] = ()
+    confirmation_scopes: frozenset[RestRecoveryScope] = frozenset()
 
 
 class PrivateWsNotificationPort(Protocol):
@@ -47,6 +50,25 @@ class CollectingNotificationPort:
         if self.reject_after is not None and len(self.notifications) >= self.reject_after:
             raise RuntimeError("notification_port_reject")
         self.notifications.append(notification)
+
+
+def confirmation_scopes_for_topic(topic: str | None) -> frozenset[RestRecoveryScope]:
+    if topic == "position.linear":
+        return frozenset({RestRecoveryScope.POSITIONS})
+    if topic == "order.linear":
+        return frozenset({RestRecoveryScope.POSITIONS, RestRecoveryScope.OPEN_ORDERS})
+    return frozenset()
+
+
+def _symbols_from_normalized(normalized: PrivateWsNormalizedMessage) -> tuple[str, ...]:
+    found: set[str] = set()
+    for row in normalized.position_rows:
+        if row.symbol:
+            found.add(row.symbol.upper())
+    for row in normalized.order_rows:
+        if row.symbol:
+            found.add(row.symbol.upper())
+    return tuple(sorted(found))
 
 
 def notification_from_normalized(
@@ -69,4 +91,6 @@ def notification_from_normalized(
         authoritative_exchange_evidence=False,
         was_recovery_buffered=was_recovery_buffered,
         buffer_overflow_at_delivery=buffer_overflow,
+        symbols=_symbols_from_normalized(normalized),
+        confirmation_scopes=confirmation_scopes_for_topic(normalized.topic),
     )

@@ -7,7 +7,10 @@ Flat reconcile, retirement, post-fill.
 None.
 
 ## Public interface
-TBD.
+
+- `WsRestConfirmationCoordinator` — targeted REST confirmation from `PrivateWsNotification`
+- `WsRestConfirmationNotificationPort` — `PrivateWsNotificationPort` adapter (evidence only)
+- `WsRestConfirmationEvidence` / `WsRestConfirmationStatus`
 
 ## Allowed dependencies
 positions, accounting.
@@ -19,4 +22,5 @@ execution.
 flat reconcile + retirement tests.
 
 ## Migration status
-Placeholder.
+
+Phase **2b.5** — WS-triggered REST confirmation dev-verified. No worker integration.

@@ -25,6 +25,8 @@
 
 **WS notifications ≠ authoritative exchange state.** REST recovery hook confirms positions/open orders after subscribe (fake port in CI).
 
+Phase **2b.5:** `WsRestConfirmationCoordinator` (`src/hlm/reconciliation/`) performs targeted per-notification REST confirmation via injectable `RestRecoveryPort` — evidence only, no PA/accounting mutation. Not wired to worker.
+
 Legacy production profile (`hlm_worker_ws_v1`) still includes `execution.linear` (+ optional fast). **Not modified.**
 
 No worker bridge. Execution-fill wake remains on legacy execution WS until REST-backed migration.

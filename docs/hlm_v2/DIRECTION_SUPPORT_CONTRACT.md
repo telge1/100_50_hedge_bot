@@ -51,6 +51,8 @@ State transitions (S0–S10) must not assume long-primary entry naming only:
 
 V2 state machine **currently delegates** to legacy `hlm_central_state_snapshot_v1` — mirroring is enforced in legacy + tests until extraction is direction-aware.
 
+WS→REST confirmation (2b.5) binds `primary_side` on `WsRestConfirmationSession` and logs `DirectionProfile` positionIdx — same LONG/SHORT session authority as calculators.
+
 ## Exchange read/write mapping
 
 - **Positions:** REST and private WS normalize `positionIdx` 1/2 → long/short legs (`src/hlm/exchange/bybit/`).
