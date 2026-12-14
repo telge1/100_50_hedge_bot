@@ -45,8 +45,7 @@ def test_v2_dashboard_browser_paint_step_e2e():
     assert '"pass":true' in proc.stdout.replace(" ", "")
 
 
-@pytest.mark.timeout(300)
-@pytest.mark.skip(reason="full workflow — run only after paint step is green")
+@pytest.mark.timeout(120)
 def test_v2_dashboard_browser_integration_e2e():
     if not MJS.is_file() or not HARNESS.is_file():
         pytest.skip("v2 dashboard e2e assets missing")

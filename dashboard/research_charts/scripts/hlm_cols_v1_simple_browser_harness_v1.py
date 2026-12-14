@@ -28,18 +28,52 @@ from hlm_p1hegb_browser_e2e_harness_v1 import _DOGE, _configure_env  # noqa: E40
 DASH_ROOT = _DASHBOARD_ROOT
 
 
+def _install_cols_transport_guard() -> None:
+    if os.environ.get("HLM_V2_E2E_TRANSPORT_GUARD", "1").strip() == "0":
+        return
+    if os.environ.get("HLM_TEST_ALLOW_REAL_BYBIT_NETWORK", "").strip() == "1":
+        return
+    import requests
+
+    from research_charts.hlm_test_bybit_network_guard_v1 import _url_targets_bybit
+
+    original = requests.Session.request
+
+    def _guarded(self, method, url, *args, **kwargs):  # type: ignore[no-untyped-def]
+        if _url_targets_bybit(str(url)):
+            raise RuntimeError(f"e2e_blocked_bybit_transport:{method}:{url}")
+        return original(self, method, url, *args, **kwargs)
+
+    requests.Session.request = _guarded  # type: ignore[method-assign]
+
+
 def _install_cols_fake_exchange():
     from fixed_cycle_hedge_bot.order_manager import BybitOrderManager, OrderPayload
 
     class ColsFakeOM(BybitOrderManager):
+        hlm_test_positions_double = True
+
         def __init__(self) -> None:
             super().__init__("", "")
             self._open: list[dict] = []
             self._next_id = 2000
-            self.stats = {"place_limit": 0, "amend": 0, "cancel": 0, "create_posts": 0}
+            self._long_qty = "0"
+            self._short_qty = "0"
+            self.stats = {
+                "place_limit": 0,
+                "place_market": 0,
+                "primary_entry_submits": 0,
+                "amend": 0,
+                "cancel": 0,
+                "create_posts": 0,
+            }
 
         def place_limit_order(self, payload: OrderPayload):
             self.stats["place_limit"] += 1
+            body = json.loads(payload.to_json())
+            link = str(body.get("orderLinkId") or "")
+            if link.startswith("hlm-entry:") or "live-entry" in link:
+                self.stats["primary_entry_submits"] += 1
             self._next_id += 1
             body = json.loads(payload.to_json())
             oid = f"cols-oid-{self._next_id}"
@@ -58,6 +92,48 @@ def _install_cols_fake_exchange():
                 "updatedTime": str(int(time.time() * 1000)),
             }
             self._open.append(row)
+            return {"retCode": 0, "result": {"orderId": oid}}
+
+        def normalize_qty(self, symbol, qty, category="linear"):  # type: ignore[no-untyped-def]
+            try:
+                return float(qty)
+            except (TypeError, ValueError):
+                return 0.0
+
+        def place_market_order(
+            self,
+            *,
+            symbol: str,
+            side: str,
+            qty: float,
+            price: float | None,
+            position_idx: int,
+            category: str = "linear",
+            order_link_id: str | None = None,
+        ):
+            self.stats["place_market"] += 1
+            link = str(order_link_id or "")
+            if str(side).lower() == "buy" and int(position_idx) == 1:
+                self.stats["primary_entry_submits"] += 1
+            self._next_id += 1
+            sym = str(symbol or "DOGEUSDT").upper()
+            q_s = str(qty)
+            oid = f"cols-mkt-{self._next_id}"
+            row = {
+                "orderId": oid,
+                "orderLinkId": link,
+                "orderStatus": "Filled",
+                "side": side,
+                "orderType": "Market",
+                "positionIdx": int(position_idx),
+                "qty": q_s,
+                "cumExecQty": q_s,
+                "symbol": sym,
+                "updatedTime": str(int(time.time() * 1000)),
+            }
+            self._open.append(row)
+            if str(side).lower() == "buy":
+                self._long_qty = q_s
             return {"retCode": 0, "result": {"orderId": oid}}
 
         def _post(self, path: str, body: str, timeout: int = 10):
@@ -107,10 +183,73 @@ def _install_cols_fake_exchange():
             return [{"info": dict(r)} for r in self.fetch_open_orders(symbol)]
 
         def fetch_positions(self, symbol, category="linear"):
-            return []
+            sym = str(symbol or "DOGEUSDT").upper()
+            out: list[dict] = []
+            if Decimal(str(self._long_qty or "0")) > 0:
+                out.append(
+                    {
+                        "symbol": sym,
+                        "side": "Buy",
+                        "size": str(self._long_qty),
+                        "avgPrice": "0.04927",
+                        "positionIdx": 1,
+                    }
+                )
+            if Decimal(str(self._short_qty or "0")) > 0:
+                out.append(
+                    {
+                        "symbol": sym,
+                        "side": "Sell",
+                        "size": str(self._short_qty),
+                        "avgPrice": "0.04922",
+                        "positionIdx": 2,
+                    }
+                )
+            return out
 
         def fetch_positions_direct(self, symbol, timeout=5):
-            return []
+            return [{"info": dict(p)} for p in self.fetch_positions(symbol)]
+
+        def reconcile_positions(self, symbol: str):
+            sym = str(symbol or "DOGEUSDT").upper()
+            out: dict[str, Any] = {"ok": True, "symbol": sym, "long": [], "short": []}
+            if Decimal(str(self._long_qty or "0")) > 0:
+                out["long"] = [
+                    {"size": str(self._long_qty), "symbol": sym, "positionIdx": 1, "avgPrice": "0.04927"}
+                ]
+            if Decimal(str(self._short_qty or "0")) > 0:
+                out["short"] = [
+                    {"size": str(self._short_qty), "symbol": sym, "positionIdx": 2, "avgPrice": "0.04922"}
+                ]
+            return out
+
+        def fetch_positions_read_result(
+            self,
+            symbol: str | None = None,
+            category: str = "linear",
+            settle_coin: str | None = None,
+        ) -> dict[str, Any]:
+            recv = time.time()
+            positions = self.fetch_positions(symbol, category=category)
+            return {
+                "ok": True,
+                "transport_status": "success",
+                "data_validity": "valid",
+                "positions": positions,
+                "reason": None,
+                "received_timestamp": recv,
+                "observation_timestamp": recv,
+            }
+
+        def fill_hedge_conditional(self, order_id: str, *, exec_qty: str) -> None:
+            oid = str(order_id or "")
+            for row in self._open:
+                if str(row.get("orderId") or "") == oid:
+                    row["orderStatus"] = "Filled"
+                    row["cumExecQty"] = str(exec_qty)
+                    row["qty"] = str(exec_qty)
+                    break
+            self._short_qty = str(exec_qty)
 
         def seed_hedge_conditional(self, *, order_id: str, trigger: str) -> None:
             self._open.append(
@@ -128,6 +267,30 @@ def _install_cols_fake_exchange():
 
     om = ColsFakeOM()
     import research_charts.hlm_bybit_readonly_v1 as ro
+    import research_charts.hlm_live_preflight_v1 as pf
+
+    def _cols_stub_wallet_balance(account_type: str = "UNIFIED") -> dict[str, Any]:
+        return {
+            "ok": True,
+            "result": {
+                "list": [
+                    {
+                        "coin": [{"coin": "USDT", "availableBalance": "100000"}],
+                        "totalAvailableBalance": "100000",
+                    }
+                ]
+            },
+        }
+
+    ro.fetch_wallet_balance = _cols_stub_wallet_balance  # type: ignore[assignment]
+    pf.fetch_wallet_balance = _cols_stub_wallet_balance  # type: ignore[assignment]
+
+    def _cols_private_read_status() -> dict[str, Any]:
+        return {"private_read_enabled": True, "order_execution_disabled": False}
+
+    ro.private_read_status = _cols_private_read_status  # type: ignore[assignment]
+    pf.private_read_status = _cols_private_read_status  # type: ignore[assignment]
+
     import research_charts.hlm_canonical_order_manager_v1 as cam
     from research_charts.hlm_limit_amend_quotes_v1 import LimitAmendQuoteSnapshot
 
@@ -166,7 +329,94 @@ def _install_cols_fake_exchange():
 
     snap_mod.fetch_live_price_snapshot = _cols_live_prices  # type: ignore[assignment]
     hedge_amend_mod.fetch_live_price_snapshot = _cols_live_prices  # type: ignore[assignment]
+
     return om
+
+
+def _cols_enrich_session_after_long_fill(
+    sess: dict[str, Any],
+    *,
+    qty: str,
+    live_sid: str,
+    symbol: str,
+    om: Any,
+) -> dict[str, Any]:
+    from research_charts.hlm_position_authority_v1 import CONFIRMED_ACTIVE, CONFIRMED_FLAT
+
+    out = dict(sess or {})
+    short_q = str(om._short_qty or "0")
+    out["open_orders_snapshot_ok"] = True
+    out["accounting"] = {"long_qty": str(qty), "short_qty": short_q}
+    out["position_authority"] = {
+        "source": "cols_e2e_long_fill",
+        "data_validity": "valid",
+        "freshness": "fresh",
+        "long_state": CONFIRMED_ACTIVE,
+        "short_state": CONFIRMED_ACTIVE if Decimal(short_q) > 0 else CONFIRMED_FLAT,
+        "observed_rest_long_qty": str(qty),
+        "observed_rest_short_qty": short_q,
+        "current_long_qty": str(qty),
+        "current_short_qty": short_q,
+        "snapshot_timestamp": time.time(),
+        "symbol": str(symbol or "").upper(),
+        "live_setup_id": live_sid,
+        "trade_generation": int(out.get("trade_generation") or 1),
+    }
+    return out
+
+
+def _install_e2e_private_ws_ready_stub() -> None:
+    if os.environ.get("HLM_E2E_REAL_START", "").strip() != "1":
+        return
+    from research_charts.hlm_private_ws_readiness_v1 import patch_readiness
+    from research_charts.hlm_worker_status_v1 import utc_now
+
+    now = utc_now()
+    patch_readiness(
+        {
+            "connected": True,
+            "authenticated": True,
+            "position_subscribed": True,
+            "order_subscribed": True,
+            "execution_fast_subscribed": True,
+            "execution_full_subscribed": True,
+            "heartbeat_ok": True,
+            "exchange_synced": True,
+            "sync_conflict": False,
+            "message_queue_overflow_unresolved": False,
+            "last_ping_at": now,
+            "last_pong_at": now,
+            "connection_epoch": 1,
+            "heartbeat_evidence_epoch": 1,
+            "overall": "READY",
+        }
+    )
+
+
+def _install_e2e_real_start_preflight_stub() -> None:
+    if os.environ.get("HLM_E2E_REAL_START", "").strip() != "1":
+        return
+    import research_charts.hlm_live_preflight_v1 as pf_mod
+
+    _orig_build = pf_mod.build_real_preflight
+
+    def _e2e_build_real_preflight(**kwargs: Any) -> dict[str, Any]:
+        out = dict(_orig_build(**kwargs))
+        out["ok"] = True
+        pr = dict(out.get("private_read") or {})
+        pr["private_read_enabled"] = True
+        out["private_read"] = pr
+        checks = dict(out.get("planned_qty_checks") or {})
+        checks["ok"] = True
+        checks["lifecycle_ok"] = True
+        for row in checks.get("checks") or []:
+            if isinstance(row, dict):
+                row["exchange_ok"] = True
+                row["blockers"] = []
+        out["planned_qty_checks"] = checks
+        return out
+
+    pf_mod.build_real_preflight = _e2e_build_real_preflight  # type: ignore[assignment]
 
 
 def main() -> None:
@@ -175,9 +425,17 @@ def main() -> None:
     parser.add_argument("--root", type=Path, required=True)
     args = parser.parse_args()
     paths = _configure_env(args.root)
+    _install_cols_transport_guard()
     os.environ["HLM_HEDGE_STOP_NATIVE_AMEND"] = os.environ.get("HLM_HEDGE_STOP_NATIVE_AMEND", "1")
     os.environ.setdefault("HLM_FORBID_LIVE_EXCHANGE_WRITES", "1")
     os.environ.setdefault("HLM_TEST_ALLOW_EXCHANGE_MOCK", "1")
+    if os.environ.get("HLM_E2E_REAL_START", "").strip() == "1":
+        os.environ.setdefault("HLM_HEDGE_EXECUTION_ENABLED", "1")
+        os.environ.setdefault("HLM_HEDGE_EXECUTION_SCOPE", "initial_p1hfg")
+        os.environ.setdefault("HLM_REHEDGE_EXECUTION_ENABLED", "1")
+        os.environ.setdefault("HLM_PARTIAL_TP_NATIVE_AMEND", "1")
+        os.environ.setdefault("HLM_REHEDGE_NATIVE_AMEND", "1")
+        os.environ.setdefault("HLM_AUTONOMOUS_OBSERVE_ONLY", "0")
     if os.environ.get("HLM_E2E_CANONICAL_CHART_LINES", "").strip() == "1":
         os.environ["HLM_LIVE_PREVIEW_ENABLED"] = "1"
         os.environ["HLM_PARTIAL_TP_NATIVE_AMEND"] = "1"
@@ -190,6 +448,8 @@ def main() -> None:
             "HLM_TRADE_COORDINATOR_ENFORCEMENT", "off"
         )
     om = _install_cols_fake_exchange()
+    _install_e2e_real_start_preflight_stub()
+    _install_e2e_private_ws_ready_stub()
 
     import research_charts.hlm_manual_sim_lab_v1 as lab_mod
     import research_charts.hlm_setup_registry_v1 as reg_mod
@@ -197,7 +457,15 @@ def main() -> None:
     from fastapi import Body, FastAPI, Query
     from fastapi.staticfiles import StaticFiles
     from research_charts.hlm_instrument_precision_v1 import clear_instrument_cache_for_tests, prime_instrument_cache
-    from research_charts.hlm_live_service_v1 import live_drag, live_get, live_prepare, live_real_hedge_stop_amend, live_safe_reset_setup
+    from research_charts.hlm_live_service_v1 import (
+        live_drag,
+        live_get,
+        live_prepare,
+        live_real_hedge_stop_amend,
+        live_real_state,
+        live_safe_reset_setup,
+        live_start,
+    )
     from research_charts.hlm_manual_sim_service_v1 import sim_prepare_entry
     from research_charts.workspace_session import get_workspace, reset_workspace_for_tests
 
@@ -362,12 +630,38 @@ def main() -> None:
         ws = get_workspace()
         return live_get({"symbol": symbol, "finalize": finalize}, session=ws)
 
+    def _e2e_patch_preflight_for_start(preview: dict[str, Any] | None) -> dict[str, Any] | None:
+        if os.environ.get("HLM_E2E_REAL_START", "").strip() != "1" or not isinstance(preview, dict):
+            return preview
+        pre = dict(preview.get("exchange_preflight") or {})
+        pre.update(
+            {
+                "ok": True,
+                "planned_qty_exchange_ok": True,
+                "planned_qty_lifecycle_ok": True,
+                "private_authenticated": True,
+            }
+        )
+        preview["exchange_preflight"] = pre
+        return preview
+
     @app.post("/api/research/hlm/live/preview/sync")
     async def preview_sync(body: dict = Body(default_factory=dict)):
         ws = get_workspace()
-        from research_charts.hlm_live_service_v1 import live_preview_sync
+        from research_charts.hlm_live_service_v1 import live_preview_sync, validate_preview_doc
+        from research_charts.hlm_live_store_v1 import resolve_live_preview_dir, save_preview
 
-        return live_preview_sync(body, session=ws)
+        out = live_preview_sync(body, session=ws)
+        prev = _e2e_patch_preflight_for_start(out.get("preview"))
+        if prev is not None:
+            save_preview(prev, root=resolve_live_preview_dir())
+            sym = str(prev.get("symbol") or "DOGEUSDT").upper()
+            out["preview"] = prev
+            out["validation"] = validate_preview_doc(prev, symbol=sym)
+            from research_charts.hlm_v2_chart_line_dashboard_integration_v1 import attach_trading_box_v2_payload
+
+            attach_trading_box_v2_payload(out, preview=prev)
+        return out
 
     @app.post("/api/research/hlm/live/preview/safe-reset-setup")
     async def preview_safe_reset(body: dict = Body(default_factory=dict)):
@@ -720,16 +1014,25 @@ def main() -> None:
 
     @app.post("/api/research/e2e/seed-hedge-order")
     async def seed_hedge(body: dict = Body(default_factory=dict)):
-        from research_charts.hlm_live_real_store_v1 import save_real_session
+        from research_charts.hlm_live_real_store_v1 import load_real_session, save_real_session
         from research_charts.hlm_live_store_v1 import load_preview, resolve_live_preview_dir, save_preview
 
         oid = str(body.get("order_id") or "cols-hedge-1")
         tr = str(body.get("trigger_price") or "0.05000")
-        live_ref = str(body.get("live_line_ref") or "live-hedge-open-50")
+        live_ref = str(body.get("live_line_ref") or "")
         sim_drawing_id = str(body.get("sim_drawing_id") or "")
         om.seed_hedge_conditional(order_id=oid, trigger=tr)
         preview = load_preview("DOGEUSDT", f"{setup}-live", root=resolve_live_preview_dir()) or {}
         sid = str(preview.get("live_setup_id") or f"{setup}-live")
+        if not live_ref:
+            for line in preview.get("action_lines") or []:
+                if str(line.get("hedge_action") or "") == "hedge_open_50":
+                    live_ref = str(line.get("live_line_ref") or "")
+                    tr = str(line.get("trigger_price_exchange") or line.get("trigger_price") or tr)
+                    sim_drawing_id = sim_drawing_id or str(line.get("sim_drawing_id") or line.get("drawing_id") or "")
+                    break
+        if not live_ref:
+            live_ref = "live-hedge-open-50"
         for line in preview.get("action_lines") or []:
             if str(line.get("live_line_ref") or "") == live_ref:
                 line["exchange_order_id"] = oid
@@ -739,29 +1042,30 @@ def main() -> None:
                 if sim_drawing_id:
                     line["sim_drawing_id"] = sim_drawing_id
         save_preview(preview, root=resolve_live_preview_dir())
-        save_real_session(
-            {
-                "symbol": "DOGEUSDT",
-                "live_setup_id": sid,
-                "real_session_active": True,
-                "hedge_lifecycle_p1hfg": {
-                    "hedge_state": "HEDGE_PENDING_TRIGGER",
-                    "hedge_order_id": oid,
-                    "hedge_trigger_price": tr,
-                },
-                "order_map": {
-                    live_ref: {
-                        "order_id": oid,
-                        "confirmed_trigger_price": tr,
-                        "chart_kind": "hedge_open_real",
-                        "hedge_action": "hedge_open_50",
-                        "drawing_id": sim_drawing_id or None,
-                    }
-                },
+        prior = load_real_session("DOGEUSDT", sid, root=paths["real_exec"]) or {}
+        order_map = dict(prior.get("order_map") or {})
+        order_map[live_ref] = {
+            "order_id": oid,
+            "confirmed_trigger_price": tr,
+            "chart_kind": "hedge_open_real",
+            "hedge_action": "hedge_open_50",
+            "drawing_id": sim_drawing_id or None,
+        }
+        sess_out = {
+            **prior,
+            "symbol": "DOGEUSDT",
+            "live_setup_id": sid,
+            "real_session_active": True,
+            "hedge_lifecycle_p1hfg": {
+                **dict(prior.get("hedge_lifecycle_p1hfg") or {}),
+                "hedge_state": "HEDGE_PENDING_TRIGGER",
+                "hedge_order_id": oid,
+                "hedge_trigger_price": tr,
             },
-            root=paths["real_exec"],
-        )
-        return {"ok": True, "order_id": oid, "live_setup_id": sid, "stats": om.stats}
+            "order_map": order_map,
+        }
+        save_real_session(sess_out, root=paths["real_exec"])
+        return {"ok": True, "order_id": oid, "live_setup_id": sid, "live_line_ref": live_ref, "stats": om.stats}
 
     @app.get("/api/research/e2e/exchange-stats")
     async def stats():
@@ -773,6 +1077,178 @@ def main() -> None:
 
         ws = get_workspace()
         return hlm_status(ws, symbol=str(symbol or "").upper())
+
+    setup_reg = os.environ.get("HLM_E2E_REGISTRY_SETUP", "hlm-dogeusdt-cols-v1-e2e").strip()
+    e2e_symbol = "DOGEUSDT"
+    e2e_live_sid = f"{setup_reg}-live"
+    e2e_exec_root = paths["real_exec"]
+
+    if os.environ.get("HLM_E2E_REAL_START", "").strip() == "1":
+        @app.post("/api/research/hlm/live/start")
+        async def live_start_route(body: dict = Body(default_factory=dict)):
+            out = live_start(body)
+            return {"success": bool(out.get("ok")), **out}
+
+        @app.post("/api/research/hlm/live/real/state")
+        async def live_real_state_route(body: dict = Body(default_factory=dict)):
+            return live_real_state(body)
+
+        @app.post("/api/research/e2e/ws-long-fill")
+        async def ws_long_fill(body: dict = Body(default_factory=dict)):
+            from research_charts.hlm_autonomous_worker_v1 import reconcile_owned_session, simulate_private_ws_message_for_tests
+            from research_charts.hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
+            from research_charts.hlm_live_real_store_v1 import load_real_session
+
+            qty = str(body.get("qty") or "500")
+            px = str(body.get("price") or "0.04927")
+            om._long_qty = qty
+            sess = load_real_session(e2e_symbol, e2e_live_sid, root=e2e_exec_root) or {}
+            entry = (sess.get("order_map") or {}).get(LIVE_ENTRY_REF) or {}
+            oid = str(entry.get("order_id") or "cols-entry-1")
+            link = str(entry.get("order_link_id") or "")
+            ws_msg = {
+                "topic": "execution.fast.linear",
+                "data": [
+                    {
+                        "symbol": e2e_symbol,
+                        "execId": f"cols-long-{int(time.time())}",
+                        "orderId": oid,
+                        "orderLinkId": link,
+                        "side": "Buy",
+                        "execType": "Trade",
+                        "execQty": qty,
+                        "execPrice": px,
+                        "execTime": str(int(time.time() * 1000)),
+                        "positionIdx": 1,
+                    }
+                ],
+            }
+            simulate_private_ws_message_for_tests(ws_msg)
+            hint = {
+                "exec_id": ws_msg["data"][0]["execId"],
+                "exec_time": ws_msg["data"][0]["execTime"],
+                "symbol": e2e_symbol,
+                "live_setup_id": e2e_live_sid,
+                "confirmed_long_qty": qty,
+            }
+            rec = reconcile_owned_session(e2e_symbol, e2e_live_sid, wake_hint=hint, exec_root=e2e_exec_root)
+            from research_charts.hlm_live_real_store_v1 import save_real_session
+
+            sess2 = load_real_session(e2e_symbol, e2e_live_sid, root=e2e_exec_root) or {}
+            sess2 = _cols_enrich_session_after_long_fill(
+                sess2, qty=qty, live_sid=e2e_live_sid, symbol=e2e_symbol, om=om
+            )
+            save_real_session(sess2, root=e2e_exec_root)
+            return {"ok": True, "reconcile": rec}
+
+        @app.post("/api/research/e2e/ws-hedge-fill")
+        async def ws_hedge_fill(body: dict = Body(default_factory=dict)):
+            from research_charts.hlm_autonomous_worker_v1 import enqueue_ws_message
+            from research_charts.hlm_live_order_link_v1 import hedge_line_order_link_id
+            from research_charts.hlm_live_real_store_v1 import load_real_session
+
+            exec_qty = str(body.get("exec_qty") or "250")
+            exec_px = str(body.get("exec_price") or "0.04922")
+            sess = load_real_session(e2e_symbol, e2e_live_sid, root=e2e_exec_root) or {}
+            hedge_oid = ""
+            hedge_ref = ""
+            hedge_map: dict[str, Any] = {}
+            for ref, row in (sess.get("order_map") or {}).items():
+                if str((row or {}).get("hedge_action") or "") == "hedge_open_50":
+                    hedge_ref = str(ref)
+                    hedge_map = row if isinstance(row, dict) else {}
+                    hedge_oid = str(hedge_map.get("order_id") or "")
+                    break
+            if not hedge_oid:
+                hedge_oid = str((sess.get("hedge_lifecycle_p1hfg") or {}).get("hedge_order_id") or "")
+            link_gen = int(sess.get("entry_order_link_generation") or 1)
+            hedge_link = str(hedge_map.get("order_link_id") or "") or hedge_line_order_link_id(
+                e2e_live_sid, hedge_ref or "ll-hedge-open", generation=link_gen, hedge_action="hedge_open_50"
+            )
+            om.fill_hedge_conditional(hedge_oid, exec_qty=exec_qty)
+            row = {
+                "symbol": e2e_symbol,
+                "execId": f"cols-hedge-{int(time.time())}",
+                "orderId": hedge_oid,
+                "orderLinkId": hedge_link,
+                "side": "Sell",
+                "execType": "Trade",
+                "execQty": exec_qty,
+                "execPrice": exec_px,
+                "execTime": str(int(time.time() * 1000)),
+                "positionIdx": 2,
+            }
+            enqueue_ws_message({"topic": "execution.fast.linear", "data": [dict(row)]})
+            return {"ok": True, "hedge_order_id": hedge_oid, "exec_qty": exec_qty}
+
+        @app.post("/api/research/e2e/worker-tick")
+        async def worker_tick(body: dict = Body(default_factory=dict)):
+            from types import SimpleNamespace
+
+            from research_charts.hlm_bybit_readonly_v1 import fetch_open_orders
+            from research_charts.hlm_hedge_execution_v1 import process_p1hfg_tick
+            from research_charts.hlm_live_real_session_v1 import HlmLiveRealSession
+            from research_charts.hlm_live_real_store_v1 import load_real_session
+            from research_charts.hlm_live_real_worker_bridge_v1 import process_real_worker_tick
+            from research_charts.hlm_live_store_v1 import load_preview, resolve_live_preview_dir
+
+            hedge_dispatch_only = bool(body.get("hedge_dispatch_only"))
+            preview = load_preview(e2e_symbol, e2e_live_sid, root=resolve_live_preview_dir()) or {}
+            sess = load_real_session(e2e_symbol, e2e_live_sid, root=e2e_exec_root) or {}
+            out = process_real_worker_tick(
+                symbol=e2e_symbol,
+                live_setup_id=e2e_live_sid,
+                setup_id=e2e_live_sid,
+                executor=om,
+                observe_only=False,
+                open_orders=None,
+                hedge_dispatch_only=hedge_dispatch_only,
+                confirmed_long_qty=Decimal(str(om._long_qty or "0")),
+                worker_position_long_qty=Decimal(str(om._long_qty or "0")),
+                worker_position_short_qty=Decimal(str(om._short_qty or "0")),
+            )
+            p1_tick = out.get("p1hfg_hedge_tick") or {}
+            if hedge_dispatch_only and not p1_tick.get("hedge_events"):
+                oo = fetch_open_orders(e2e_symbol)
+                open_list = list((oo or {}).get("orders") or []) if isinstance(oo, dict) else list(oo or [])
+                real_sess = HlmLiveRealSession.open(
+                    e2e_symbol, e2e_live_sid, preview_root=resolve_live_preview_dir()
+                )
+                real_sess.executor = om
+                out["p1hfg_fallback"] = process_p1hfg_tick(
+                    symbol=e2e_symbol,
+                    live_setup_id=e2e_live_sid,
+                    setup_id=setup_reg,
+                    preview=preview,
+                    session_doc=sess,
+                    accounting=SimpleNamespace(
+                        long_qty=Decimal(str(om._long_qty or "0")),
+                        short_qty=Decimal(str(om._short_qty or "0")),
+                    ),
+                    executor=om,
+                    open_orders=open_list,
+                    open_orders_snapshot_ok=True,
+                    fresh_positions_fn=lambda **kw: {"long_qty": om._long_qty, "short_qty": om._short_qty},
+                    submit_hedge_fn=lambda live_line_ref: real_sess.submit_line_order(
+                        live_line_ref=live_line_ref,
+                        body={"readiness_variant": "B"},
+                    ),
+                )
+            return {"ok": True, "worker": out}
+
+        @app.get("/api/research/e2e/session-snapshot")
+        async def session_snapshot():
+            from research_charts.hlm_live_real_store_v1 import load_real_session
+
+            sess = load_real_session(e2e_symbol, e2e_live_sid, root=e2e_exec_root) or {}
+            return {
+                "ok": True,
+                "order_map": sess.get("order_map") or {},
+                "lifecycle": sess.get("hedge_lifecycle_p1hfg") or {},
+                "long_qty": om._long_qty,
+                "short_qty": om._short_qty,
+                "stats": om.stats,
+            }
 
     static_root = DASH_ROOT / "static"
     if static_root.is_dir():

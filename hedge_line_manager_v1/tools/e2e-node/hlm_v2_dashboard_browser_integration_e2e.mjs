@@ -226,7 +226,7 @@ async function main() {
       throw new Error("live_get_missing_trading_box_v2");
     }
     await page.evaluate(
-      (body) => window.HlmHedgeManager.renderLivePreviewState(body, { skip_revision_accept: true }),
+      (body) => window.HlmHedgeManager.renderLivePreviewState(body),
       previewR.body
     );
 
