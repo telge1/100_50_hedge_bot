@@ -6,6 +6,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
+from hlm.core.direction.profile import DirectionProfile, profile_for_side
 from hlm.exchange.bybit.rest.snapshot_recovery_port import SnapshotComposeRestRecoveryPort
 from hlm.exchange.bybit.rest.transport import ReadonlyBybitRestTransport
 from hlm.exchange.bybit.websocket.private import (
@@ -17,6 +18,13 @@ from hlm.exchange.bybit.websocket.private import (
 from hlm.observability import ComponentId, log_decision
 from hlm.positions import CentralPositionAuthority, EvidenceScope
 
+from .evaluate import CentralReconciliationEvaluator
+from .integrated_reconcile_bridge import (
+    IntegratedReconciliationOutcome,
+    ReconciliationIntegrationPlan,
+    integrate_central_reconciliation_after_evidence,
+    reconciliation_scope_from_harness,
+)
 from .position_authority_bridge import (
     IsolatedPositionConsumerView,
     PositionAuthorityIngestResult,
@@ -33,6 +41,7 @@ from .ws_rest_confirmation import (
 AsyncSleep = Callable[[float], Awaitable[None]]
 TransportFactory = Callable[[], Any]
 AuthSignerFactory = Callable[[], Any]
+ReconciliationPlanFactory = Callable[[WsRestConfirmationEvidence], ReconciliationIntegrationPlan | None]
 
 
 def isolated_private_ws_worker_enabled() -> bool:
@@ -48,6 +57,9 @@ class IsolatedPrivateWsRestWorkerReceipt:
     notifications_delivered: int = 0
     rest_recovery_calls: int = 0
     rest_compose_calls: int = 0
+    reconciliation_outcomes: list[IntegratedReconciliationOutcome] = field(default_factory=list)
+    supplemental_order_history_reads: int = 0
+    supplemental_execution_history_reads: int = 0
 
 
 @dataclass
@@ -65,6 +77,9 @@ class IsolatedPrivateWsRestWorkerHarness:
     trade_generation: int | str = 1
     account_scope: str = "default"
     position_authority: CentralPositionAuthority | None = None
+    reconciliation_evaluator: CentralReconciliationEvaluator | None = None
+    reconciliation_plan: ReconciliationPlanFactory | None = None
+    direction_profile: DirectionProfile | None = None
     receipt: IsolatedPrivateWsRestWorkerReceipt = field(default_factory=IsolatedPrivateWsRestWorkerReceipt)
     _orchestrator: PrivateWsReconnectOrchestrator | None = field(default=None, init=False)
     _recovery_port: SnapshotComposeRestRecoveryPort | None = field(default=None, init=False)
@@ -101,6 +116,7 @@ class IsolatedPrivateWsRestWorkerHarness:
         )
         async def _after_evidence(ev: WsRestConfirmationEvidence) -> None:
             await self._maybe_ingest_position_authority(ev, connection_generation=generation)
+            await self._maybe_integrate_central_reconciliation(ev, connection_generation=generation)
 
         return WsRestConfirmationNotificationPort(
             coordinator=coord,
@@ -138,6 +154,54 @@ class IsolatedPrivateWsRestWorkerHarness:
         self.receipt.position_ingests.append(result)
         if result.consumer_view is not None:
             self.receipt.consumer_snapshots.append(result.consumer_view)
+
+    def reconciliation_scope(self, *, symbol: str):
+        return reconciliation_scope_from_harness(
+            symbol=symbol,
+            live_setup_id=self.live_setup_id,
+            trade_generation=self.trade_generation,
+            account_scope=self.account_scope,
+        )
+
+    async def _maybe_integrate_central_reconciliation(
+        self,
+        evidence: WsRestConfirmationEvidence,
+        *,
+        connection_generation: int,
+    ) -> None:
+        if self.reconciliation_evaluator is None or self.reconciliation_plan is None or not self.symbols:
+            return
+        plan = self.reconciliation_plan(evidence)
+        if plan is None:
+            return
+        sym = self.symbols[0]
+        scope = self.reconciliation_scope(symbol=sym)
+        profile = self.direction_profile or profile_for_side(self.primary_side)
+        position_bundle = None
+        view = self.latest_consumer_snapshot(symbol=sym)
+        if view is not None:
+            position_bundle = {
+                "source": "isolated_position_consumer",
+                "long_state": view.long_state,
+                "short_state": view.short_state,
+                "freshness": view.freshness,
+            }
+        assert self._recovery_port is not None
+        outcome = await integrate_central_reconciliation_after_evidence(
+            evidence=evidence,
+            recovery_port=self._recovery_port,
+            transport=self.transport,
+            scope=scope,
+            profile=profile,
+            evaluator=self.reconciliation_evaluator,
+            plan=plan,
+            active_connection_generation=connection_generation,
+            expected_trade_generation=self.trade_generation,
+            position_bundle=position_bundle,
+        )
+        self.receipt.reconciliation_outcomes.append(outcome)
+        self.receipt.supplemental_order_history_reads += outcome.supplemental_reads.order_history
+        self.receipt.supplemental_execution_history_reads += outcome.supplemental_reads.execution_history
 
     def latest_consumer_snapshot(self, *, symbol: str | None = None) -> IsolatedPositionConsumerView | None:
         sym = (symbol or (self.symbols[0] if self.symbols else "")).upper()

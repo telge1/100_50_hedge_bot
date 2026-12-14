@@ -54,6 +54,9 @@ class ExecutionIdentityRegistry:
         dup, conflict = self.register(scope, key)
         qty = str(row.exec_qty) if row.exec_qty is not None else None
         price = str(row.exec_price) if row.exec_price is not None else None
+        fee = str(row.exec_fee) if row.exec_fee is not None else None
+        fee_ccy = str(row.fee_currency) if row.fee_currency else None
+        exec_ts = str(row.exec_time_ms) if row.exec_time_ms is not None else None
         reason = None
         if conflict:
             reason = "execution_identity_conflict"
@@ -69,5 +72,8 @@ class ExecutionIdentityRegistry:
             exec_qty=qty,
             exec_price=price,
             order_status_hint=row.order_status,
+            exec_fee=fee,
+            fee_currency=fee_ccy,
+            exec_time_ms=exec_ts,
             reason=reason,
         )

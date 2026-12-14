@@ -16,6 +16,13 @@ from hlm.positions.defensive import current_evidence_usable
 
 from .ws_rest_confirmation import WsRestConfirmationEvidence, WsRestConfirmationStatus
 
+__all__ = [
+    "IsolatedPositionConsumerView",
+    "PositionAuthorityIngestResult",
+    "find_compose_snapshot_for_evidence",
+    "ingest_ws_rest_confirmation_evidence",
+]
+
 
 @dataclass(frozen=True, slots=True)
 class IsolatedPositionConsumerView:
@@ -52,7 +59,7 @@ def _positions_observation_ms(evidence: WsRestConfirmationEvidence) -> int | Non
     return evidence.ws_exchange_time_ms
 
 
-def _find_snapshot_for_evidence(
+def find_compose_snapshot_for_evidence(
     recovery_port: SnapshotComposeRestRecoveryPort,
     evidence: WsRestConfirmationEvidence,
 ) -> ComposedExchangeSnapshot | None:
@@ -110,7 +117,7 @@ def ingest_ws_rest_confirmation_evidence(
         )
         return PositionAuthorityIngestResult(False, None, None, skip_reason=f"status_{evidence.status.value}")
 
-    snap = _find_snapshot_for_evidence(recovery_port, evidence) if recovery_port is not None else None
+    snap = find_compose_snapshot_for_evidence(recovery_port, evidence) if recovery_port is not None else None
     positions: PositionsReadResult | None = snap.positions if snap is not None else None
 
     obs_ms = _positions_observation_ms(evidence)

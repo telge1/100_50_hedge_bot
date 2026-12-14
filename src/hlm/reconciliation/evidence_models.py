@@ -33,7 +33,21 @@ class ExecutionReconciliationEvidence:
     exec_qty: str | None
     exec_price: str | None
     order_status_hint: str | None
+    exec_fee: str | None = None
+    fee_currency: str | None = None
+    exec_time_ms: str | None = None
     reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class OperationAmbiguityEvidence:
+    """Unresolved create/amend/cancel — evidence only; resubmit never authorized here."""
+
+    scope: ReconciliationScope
+    operation_kind: str
+    key: OrderCorrelationKey
+    unresolved: bool
+    reason: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +68,7 @@ class CentralReconciliationEvidence:
     scope: ReconciliationScope
     orders: tuple[OrderReconciliationEvidence, ...] = ()
     executions: tuple[ExecutionReconciliationEvidence, ...] = ()
+    operation_ambiguities: tuple[OperationAmbiguityEvidence, ...] = ()
     position: PositionReconciliationEvidence | None = None
     rest_complete: bool = True
     blockers: tuple[str, ...] = ()

@@ -1,4 +1,4 @@
-# Central reconciliation interface ownership (Phase 3b.3)
+# Central reconciliation interface ownership (Phase 3b.4)
 
 ## Production authority (unchanged)
 
@@ -25,6 +25,7 @@ No competing position store, order ledger, or reconciliation worker in V2 founda
 | Typed evidence bundles | `reconciliation/evidence_models.py` |
 | Central evaluator (read-only) | `reconciliation/evaluate.py` |
 | WS REST → PA bridge (3b.2) | `reconciliation/position_authority_bridge.py` |
+| WS REST → central reconcile (3b.4) | `reconciliation/integrated_reconcile_bridge.py` + harness hook in `isolated_private_ws_worker.py` |
 | Observability | `ComponentId.RECONCILIATION` + `ComponentId.POSITION_AUTHORITY` |
 | Legacy registry | `reconciliation/legacy_responsibilities.py` |
 
@@ -36,6 +37,8 @@ No competing position store, order ledger, or reconciliation worker in V2 founda
 | Position qty delta | **Not** fill proof without order/execution evidence |
 | Pagination | Incomplete `OpenOrdersReadResult` / history → `rest_complete=False` blockers |
 | Duplicates | `ExecutionIdentityRegistry` flags `duplicate_execution_id` / conflicts |
+| Registry lifetime | In-process only; restart/replay limits documented in `PHASE_3B4_CENTRAL_RECONCILIATION_INTEGRATION_VERIFICATION.md` |
+| Ambiguous ops | `OperationAmbiguityEvidence` → `operation_ambiguous_no_resubmit`; never auto-resubmit |
 | Output | `CentralReconciliationEvidence` only — no accounting, SM, TM, or new authorization |
 
 ## Direction
