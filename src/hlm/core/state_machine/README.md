@@ -13,6 +13,7 @@ Derived snapshot fields (not session persistence).
 - `snapshot_derive.py` — `build_central_state_snapshot`, `derive_hlm_main_state`, S10 eligibility
 - `lifecycle_merge.py` — `merge_lifecycle`, lifecycle substates
 - `pending_entry_gate.py`, `session_primary_side.py` — small session-shape helpers
+- `long_exit_evidence.py` — generation-scoped long exit fill store (`get_long_exit_evidence` for S9)
 
 ## Allowed dependencies
 `hlm.core.models`, `hlm.observability`, `hlm.positions.constants`, `hlm.strategy.hedge.calculator`.

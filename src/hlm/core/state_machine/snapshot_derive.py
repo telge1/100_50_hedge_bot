@@ -419,6 +419,19 @@ def _exit_reconciliation_active(session_doc: dict[str, Any], flat: dict[str, Any
         return True
     if str(session_doc.get("entry_submit_status") or "") == "ENTRY_POSITION_FLAT_RECONCILED":
         return True
+    try:
+        from .long_exit_evidence import get_long_exit_evidence
+
+        ev = get_long_exit_evidence(
+            symbol=str(session_doc.get("symbol") or ""),
+            live_setup_id=str(session_doc.get("live_setup_id") or ""),
+            trade_generation=session_doc.get("trade_generation"),
+        )
+        if ev and ev.get("full_exit_confirmed"):
+            if not flat.get("all_positions_confirmed_flat"):
+                return True
+    except Exception:
+        pass
     long_q = _dec(flat.get("long_qty"))
     short_q = _dec(flat.get("short_qty"))
     primary_side = primary_side_from_session_doc(session_doc)

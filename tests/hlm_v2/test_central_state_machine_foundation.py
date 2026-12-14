@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+from decimal import Decimal
 
 import pytest
 
@@ -39,6 +40,11 @@ from hlm.core.state_machine.lifecycle_merge import (
     TP_ACTIVE,
     TP_FILLED,
     merge_lifecycle,
+)
+from hlm.core.state_machine.long_exit_evidence import (
+    clear_long_exit_evidence_store,
+    record_ws_long_entry_fill,
+    record_ws_long_exit_fill,
 )
 from hlm.core.state_machine.snapshot_derive import derive_hlm_main_state
 
@@ -253,6 +259,86 @@ def test_exit_reconciliation_not_completed_while_short_remains(evaluator: Centra
     )
     assert _derive(evaluator, doc) == S9_EXIT_RECONCILIATION
     assert _derive(evaluator, doc) != S10_COMPLETED
+
+
+@pytest.fixture(autouse=True)
+def _clear_long_exit_evidence_between_tests():
+    clear_long_exit_evidence_store()
+    yield
+    clear_long_exit_evidence_store()
+
+
+def test_long_exit_evidence_full_exit_triggers_s9_before_all_flat(
+    evaluator: CentralStateDerivationEvaluator,
+) -> None:
+    """Parity with baseline ``599d08ef``: generation-scoped full long exit → S9 while short remains."""
+    sid = "sm-exit-ev-parity"
+    gen = 7
+    record_ws_long_entry_fill(
+        symbol="DOGEUSDT",
+        live_setup_id=sid,
+        trade_generation=gen,
+        exec_id="entry-e1",
+        entry_qty=Decimal("500"),
+    )
+    record_ws_long_exit_fill(
+        symbol="DOGEUSDT",
+        live_setup_id=sid,
+        trade_generation=gen,
+        exec_id="exit-e1",
+        exit_qty=Decimal("500"),
+        long_qty_before=Decimal("500"),
+    )
+    doc = _long_base(
+        live_setup_id=sid,
+        trade_generation=gen,
+        accounting={"long_qty": "500", "short_qty": "50"},
+        position_authority={
+            "long_state": CONFIRMED_ACTIVE,
+            "short_state": CONFIRMED_ACTIVE,
+            "observed_rest_long_qty": "500",
+            "observed_rest_short_qty": "50",
+        },
+    )
+    legacy = derive_hlm_main_state(copy.deepcopy(doc))["main_state"]
+    modular = _derive(evaluator, doc)
+    assert legacy == modular == S9_EXIT_RECONCILIATION
+
+
+def test_long_exit_evidence_short_primary_matches_legacy_derivation(
+    evaluator: CentralStateDerivationEvaluator,
+) -> None:
+    sid = "sm-exit-ev-short"
+    gen = 2
+    record_ws_long_entry_fill(
+        symbol="DOGEUSDT",
+        live_setup_id=sid,
+        trade_generation=gen,
+        exec_id="entry-s1",
+        entry_qty=Decimal("400"),
+    )
+    record_ws_long_exit_fill(
+        symbol="DOGEUSDT",
+        live_setup_id=sid,
+        trade_generation=gen,
+        exec_id="exit-s1",
+        exit_qty=Decimal("400"),
+        long_qty_before=Decimal("400"),
+    )
+    doc = _short_base(
+        live_setup_id=sid,
+        trade_generation=gen,
+        accounting={"long_qty": "200", "short_qty": "400"},
+        position_authority={
+            "long_state": CONFIRMED_ACTIVE,
+            "short_state": CONFIRMED_ACTIVE,
+            "observed_rest_long_qty": "200",
+            "observed_rest_short_qty": "400",
+        },
+    )
+    legacy = derive_hlm_main_state(copy.deepcopy(doc))["main_state"]
+    modular = _derive(evaluator, doc)
+    assert legacy == modular
 
 
 def test_emergency_gap_semantics_long_primary_unchanged(evaluator: CentralStateDerivationEvaluator) -> None:
