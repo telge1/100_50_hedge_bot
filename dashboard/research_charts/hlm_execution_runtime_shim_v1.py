@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-from hlm.execution.canonical_order_manager_bridge import (
-    audit_order_manager_capabilities,
-    load_canonical_order_manager,
-)
+from hlm.execution.canonical_order_manager_bridge import audit_order_manager_capabilities
 from hlm.execution.execution_runtime_ports import install_execution_runtime_ports
 
 
@@ -42,10 +39,10 @@ def _wire_execution_runtime_ports() -> None:
         primary_side_from_preview,
     )
 
-    def _executor_load_order_manager():
-        from . import hlm_live_real_execution_v1 as real_exec
+    def _runtime_load_canonical_order_manager(*, require_credentials: bool = True):
+        from . import hlm_canonical_order_manager_v1 as com
 
-        return real_exec._load_order_manager()
+        return com.load_canonical_order_manager(require_credentials=require_credentials)
 
     def _executor_wait_for_order_terminal(
         order_manager,
@@ -66,7 +63,6 @@ def _wire_execution_runtime_ports() -> None:
         )
 
     install_execution_runtime_ports(
-        executor_load_order_manager=_executor_load_order_manager,
         executor_wait_for_order_terminal=_executor_wait_for_order_terminal,
         sanitize_exchange_error=sanitize_exchange_error,
         plan_open_hedge_cancels=plan_open_hedge_cancels,
@@ -76,7 +72,7 @@ def _wire_execution_runtime_ports() -> None:
         direction_profile_for_side=direction_profile_for_side,
         default_primary_side=DEFAULT_PRIMARY_SIDE,
         primary_side_from_preview=primary_side_from_preview,
-        load_canonical_order_manager=load_canonical_order_manager,
+        load_canonical_order_manager=_runtime_load_canonical_order_manager,
         audit_order_manager_capabilities=audit_order_manager_capabilities,
         maybe_wrap_order_manager_for_trace=maybe_wrap_order_manager_for_trace,
         manual_box_credentials_import_scope=hlm_dev.manual_box_credentials_import_scope,

@@ -9,7 +9,6 @@ from hlm.execution.real_executor_helpers import (
     canonical_place_unavailable_detail,
     is_gtc_limit_entry_body,
     is_hedge_conditional_body,
-    load_order_manager_for_executor,
     submit_out_from_central_result,
     wait_for_order_terminal,
 )
@@ -20,9 +19,29 @@ from .hlm_execution_runtime_shim_v1 import _wire_execution_runtime_ports
 
 _wire_execution_runtime_ports()
 
-# Monkeypatch / legacy test aliases (pre-5b.7 names).
-_load_order_manager = load_order_manager_for_executor
-_wait_for_order_terminal = wait_for_order_terminal
+
+def _load_order_manager():
+    """Canonical BybitOrderManager + Manual Long Box credentials (599d08ef parity)."""
+    return load_canonical_order_manager(require_credentials=True)
+
+
+def _wait_for_order_terminal(
+    order_manager,
+    *,
+    symbol: str,
+    order_id: str | None,
+    order_link_id: str | None,
+    timeout: float = 8.0,
+):
+    return resolve_order_terminal(
+        order_manager,
+        symbol=symbol.upper(),
+        order_id=order_id,
+        order_link_id=order_link_id,
+        timeout=timeout,
+    )
+
+
 _blocked_by_exchange_write_guard = blocked_by_exchange_write_guard
 _submit_out_from_central_result = submit_out_from_central_result
 _canonical_place_unavailable_detail = canonical_place_unavailable_detail

@@ -14,9 +14,7 @@ from .real_executor_ports import _extra, audit_order_manager_capabilities, optio
 
 
 def load_order_manager_for_executor():
-    hook = optional_extra("executor_load_order_manager")
-    if hook is not None:
-        return hook()
+    """Canonical OM for REAL executor paths (credential scope via runtime ports)."""
     return _extra("load_canonical_order_manager")(require_credentials=True)
 
 
