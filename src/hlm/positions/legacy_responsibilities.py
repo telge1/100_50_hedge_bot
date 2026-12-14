@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-CONFIRMED_STORE_LEGACY = "hlm_position_authority_v1._CONFIRMED_STORE"
+CONFIRMED_STORE_LEGACY = "hlm.positions.confirmed_store"
 INTEGRATION_WIRES = "hlm_position_authority_integration_v1"
 CONTRACT_PROBES = "hlm_position_authority_contract_v1"
 NORMALIZE_RECONCILE = "hlm_reconcile_positions_normalize_v1"

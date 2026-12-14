@@ -63,7 +63,8 @@ def test_parity_long_500_short_250(env: CentralPositionAuthority) -> None:
         trade_generation=1,
         reconcile=rec,
     )
-    modular = env.ingest_rest_reconcile(scope=scope, reconcile=rec)
+    modular = env.read_bundle(scope)
+    assert modular is not None
     assert _norm_bundle(legacy) == _norm_bundle(modular)
 
 
@@ -76,7 +77,6 @@ def test_parity_rest_failure_after_confirm(env: CentralPositionAuthority) -> Non
         trade_generation=1,
         reconcile=rec_ok,
     )
-    env.ingest_rest_reconcile(scope=scope, reconcile=rec_ok)
     rec_fail = {
         "ok": False,
         "reason": "http_error",
@@ -91,3 +91,17 @@ def test_parity_rest_failure_after_confirm(env: CentralPositionAuthority) -> Non
     )
     modular = env.ingest_rest_reconcile(scope=scope, reconcile=rec_fail)
     assert _norm_bundle(legacy) == _norm_bundle(modular)
+
+
+def test_legacy_and_modular_share_confirmed_store(env: CentralPositionAuthority) -> None:
+    scope = EvidenceScope(symbol="DOGEUSDT", live_setup_id="hlm-doge-test-live", trade_generation=1)
+    rec = _ok_rec_list(_row(1, "500"), _row(2, "250"))
+    ingest_rest_reconcile(
+        symbol="DOGEUSDT",
+        live_setup_id="hlm-doge-test-live",
+        trade_generation=1,
+        reconcile=rec,
+    )
+    shared = env.read_bundle(scope)
+    assert shared is not None
+    assert _norm_bundle(shared)["current_long_qty"] == Decimal("500")

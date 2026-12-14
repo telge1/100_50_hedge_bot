@@ -1,6 +1,12 @@
 """Central position authority foundation (Phase 3b.1)."""
 
 from .authority import CentralPositionAuthority
+from .confirmed_runtime import (
+    clear_position_authority_store,
+    ingest_position_hints,
+    ingest_rest_reconcile,
+    read_position_authority_bundle,
+)
 from .constants import (
     CONFIRMED_ACTIVE,
     CONFIRMED_FLAT,
@@ -35,6 +41,10 @@ __all__ = [
     "CONFLICTING",
     "CONTRACT_PROBES",
     "CentralPositionAuthority",
+    "clear_position_authority_store",
+    "ingest_position_hints",
+    "ingest_rest_reconcile",
+    "read_position_authority_bundle",
     "EvidenceScope",
     "INTEGRATION_WIRES",
     "PositionAuthoritySnapshot",

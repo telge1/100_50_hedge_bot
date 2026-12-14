@@ -82,7 +82,7 @@ def timestamps_from_reconcile(
     return obs_ts, recv_ts
 
 
-def _attach_accounting_observation(
+def attach_accounting_observation(
     bundle: dict[str, Any],
     *,
     accounting: dict[str, Any] | None,
@@ -293,5 +293,5 @@ def apply_rest_reconcile_ingest(
         "long_exit_authoritative": False,
         "short_exit_authoritative": False,
     }
-    _attach_accounting_observation(bundle, accounting=accounting)
+    attach_accounting_observation(bundle, accounting=accounting)
     return bundle_to_public(bundle)

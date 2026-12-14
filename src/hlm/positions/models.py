@@ -21,8 +21,11 @@ class EvidenceScope:
 
     def store_key(self) -> str:
         gen = self.trade_generation if self.trade_generation is not None else "0"
+        base = f"{self.normalized_symbol()}:{self.live_setup_id}:{gen}"
         acct = self.account_scope or "default"
-        return f"{self.normalized_symbol()}:{self.live_setup_id}:{gen}:{acct}"
+        if acct == "default":
+            return base
+        return f"{base}:{acct}"
 
     def assert_binding(self, *, symbol: str, trade_generation: int | str | None) -> None:
         if symbol.strip().upper() != self.normalized_symbol():
