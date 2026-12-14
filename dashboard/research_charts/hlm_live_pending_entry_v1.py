@@ -395,6 +395,7 @@ def reconcile_pending_entry_session(
     interactive_amend: bool = False,
     priority_ws_fill: bool = False,
     background_periodic: bool = False,
+    priority_entry_qty_probe: Decimal | None = None,
 ) -> dict[str, Any]:
     """Read-only exchange poll; may persist session/preview when fill promotes session."""
     from .hlm_live_order_terminal_v1 import resolve_order_terminal, _norm_status
@@ -413,29 +414,53 @@ def reconcile_pending_entry_session(
         out["skipped"] = "no_pending_entry"
         return out
 
+    primary_side = str(doc.get("primary_side") or (preview or {}).get("primary_side") or "long").lower()
+
     om = executor._om_or_load() if hasattr(executor, "_om_or_load") else executor
 
     long_qty = Decimal("0")
+    short_qty = Decimal("0")
     positions_reconcile_rec: dict[str, Any] | None = None
     try:
         rec = executor.reconcile_positions(symbol=sym)
         positions_reconcile_rec = rec
         positions = rec.get("positions")
-        rows: list[dict[str, Any]] = []
         if isinstance(positions, dict) and positions.get("ok"):
-            rows = list(positions.get("long") or [])
+            for row in list(positions.get("long") or []):
+                q = Decimal(str(row.get("size") or row.get("qty") or "0"))
+                if q > 0:
+                    long_qty = q
+                    break
+            for row in list(positions.get("short") or []):
+                q = Decimal(str(row.get("size") or row.get("qty") or "0"))
+                if q > 0:
+                    short_qty = q
+                    break
         elif isinstance(positions, list):
-            rows = [r for r in positions if int(r.get("positionIdx") or 0) == 1]
-        for row in rows:
-            long_qty = Decimal(str(row.get("size") or row.get("qty") or "0"))
-            if long_qty > 0:
-                break
+            for row in positions:
+                idx = int(row.get("positionIdx") or 0)
+                q = Decimal(str(row.get("size") or row.get("qty") or "0"))
+                if idx == 1 and q > 0:
+                    long_qty = q
+                elif idx == 2 and q > 0:
+                    short_qty = q
     except Exception as exc:
         out["position_probe_error"] = str(exc)[:120]
+    if (
+        priority_ws_fill
+        and priority_entry_qty_probe is not None
+        and priority_entry_qty_probe > 0
+    ):
+        if primary_side == "short":
+            short_qty = max(short_qty, priority_entry_qty_probe)
+        else:
+            long_qty = max(long_qty, priority_entry_qty_probe)
     out["long_qty_probe"] = format(long_qty, "f")
+    out["short_qty_probe"] = format(short_qty, "f")
+    entry_qty = short_qty if primary_side == "short" else long_qty
 
     open_for_bind: list[dict[str, Any]] = list(open_orders or [])
-    skip_open_fetch = priority_ws_fill and long_qty > 0
+    skip_open_fetch = priority_ws_fill and entry_qty > 0
     if not open_for_bind and not skip_open_fetch:
         try:
             from .hlm_entry_amend_timing_v1 import current_timing
@@ -454,7 +479,7 @@ def reconcile_pending_entry_session(
     )
 
     mapped = (doc.get("order_map") or {}).get(LIVE_ENTRY_REF) or {}
-    if priority_ws_fill and long_qty > 0:
+    if priority_ws_fill and entry_qty > 0:
         terminal = {
             "terminal_confirmed": True,
             "status": "Filled",
@@ -495,7 +520,7 @@ def reconcile_pending_entry_session(
         }
 
     new_status: EntrySubmitStatus | None = doc.get("entry_submit_status")
-    if long_qty > 0:
+    if entry_qty > 0:
         new_status = "ORDER_CONFIRMED"
     elif terminal.get("terminal_confirmed"):
         st = _norm_status(str(terminal.get("status") or ""))
@@ -555,7 +580,7 @@ def reconcile_pending_entry_session(
 
     entry_type = str((preview or {}).get("strategy", {}).get("entry_type") or "Limit")
     session_live = entry_allows_live_session(new_status, adopt=False, entry_type=entry_type)
-    if long_qty > 0:
+    if entry_qty > 0:
         omap = dict(doc.get("order_map") or {})
         if omap.pop(LIVE_ENTRY_REF, None) is not None:
             doc["order_map"] = omap
@@ -572,21 +597,43 @@ def reconcile_pending_entry_session(
         from .hlm_live_real_worker_bridge_v1 import get_engine
 
         get_engine(symbol=sym, setup_id=live_setup_id)
+    elif session_live and entry_qty > 0 and out.get("pending_before"):
+        if doc.get("pending_entry_session_active"):
+            doc["pending_entry_session_active"] = False
+        out["promoted_to_real_session"] = True
+        if preview is not None and not preview.get("real_session_active"):
+            init_real_exit_state_from_preview(preview)
+            preview["real_session_active"] = True
+            if preview_root is not None and persist_preview:
+                save_preview(preview, root=preview_root)
     else:
         doc["pending_entry_session_active"] = pending_entry_session_active(doc)
 
     if new_status == "ORDER_CONFIRMED":
-        from .hlm_trade_coordinator_v1 import finalize_main_long_open_pending_intent_on_entry_confirmed
+        if primary_side == "short":
+            from .hlm_trade_coordinator_v1 import finalize_main_short_open_pending_intent_on_entry_confirmed
 
-        fin_pi = finalize_main_long_open_pending_intent_on_entry_confirmed(
-            session_doc=doc,
-            symbol=sym,
-            live_setup_id=live_setup_id,
-            entry_order_id=str(mapped.get("order_id") or "") or None,
-            entry_order_link_id=str(mapped.get("order_link_id") or "") or None,
-        )
+            fin_pi = finalize_main_short_open_pending_intent_on_entry_confirmed(
+                session_doc=doc,
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                entry_order_id=str(mapped.get("order_id") or "") or None,
+                entry_order_link_id=str(mapped.get("order_link_id") or "") or None,
+            )
+            pi_key = "main_short_open_pending_intent"
+        else:
+            from .hlm_trade_coordinator_v1 import finalize_main_long_open_pending_intent_on_entry_confirmed
+
+            fin_pi = finalize_main_long_open_pending_intent_on_entry_confirmed(
+                session_doc=doc,
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                entry_order_id=str(mapped.get("order_id") or "") or None,
+                entry_order_link_id=str(mapped.get("order_link_id") or "") or None,
+            )
+            pi_key = "main_long_open_pending_intent"
         if fin_pi is not None:
-            out["main_long_open_pending_intent"] = {
+            out[pi_key] = {
                 "status": fin_pi.get("status"),
                 "outcome": fin_pi.get("outcome"),
                 "action_id": fin_pi.get("action_id"),

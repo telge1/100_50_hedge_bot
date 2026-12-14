@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from hlm.positions.constants import CONFIRMED_FLAT
+
 from hlm.core.state_machine.constants import ALL_MAIN_STATES
 from hlm.core.state_machine.constants import (
     S0_IDLE,
@@ -46,6 +48,7 @@ from hlm.core.state_machine.snapshot_derive import (
 __all__ = [
     "ALL_MAIN_STATES",
     "ALL_POSITIONS_CONFIRMED_FLAT",
+    "CONFIRMED_FLAT",
     "LONG_CONFIRMED_FLAT",
     "PENDING_INTENT_SCHEMA",
     "SCHEMA_VERSION",

@@ -555,13 +555,24 @@ def reconcile_owned_session(
                         preview = _refreshed["preview"]
 
                     promoted_long_qty = Decimal("0")
+                    is_short = (
+                        str(doc.get("primary_side") or (preview or {}).get("primary_side") or "long").lower()
+                        == "short"
+                    )
                     if priority_ws and wake_hint:
-                        probe = wake_hint.get("confirmed_long_qty") or wake_hint.get("long_qty_probe")
+                        probe = (
+                            wake_hint.get("confirmed_short_qty") or wake_hint.get("short_qty_probe")
+                            if is_short
+                            else (wake_hint.get("confirmed_long_qty") or wake_hint.get("long_qty_probe"))
+                        )
                         if probe is not None:
                             try:
                                 promoted_long_qty = Decimal(str(probe))
                             except Exception:
                                 promoted_long_qty = Decimal("0")
+                    priority_entry_qty_probe: Decimal | None = None
+                    if priority_ws and wake_hint and promoted_long_qty > 0:
+                        priority_entry_qty_probe = promoted_long_qty
                     if pending_entry_session_active(doc):
                         rest_calls_inside_setup_lock += 1
                         timing.mark_wall("rest_confirmation_start")
@@ -575,6 +586,7 @@ def reconcile_owned_session(
                             persist_preview=True,
                             priority_ws_fill=priority_ws,
                             background_periodic=background_periodic and not priority_ws,
+                            priority_entry_qty_probe=priority_entry_qty_probe,
                         )
                         timing.mark_wall("rest_confirmation_end")
                         out["pending_entry_reconcile"] = rec
@@ -587,7 +599,10 @@ def reconcile_owned_session(
                             via = "ws_hint" if wake_hint and wake_hint.get("exec_id") else "rest_fallback"
                             record_promotion(via=via)
                         try:
-                            promoted_long_qty = Decimal(str(rec.get("long_qty_probe") or "0"))
+                            if is_short:
+                                promoted_long_qty = Decimal(str(rec.get("short_qty_probe") or "0"))
+                            else:
+                                promoted_long_qty = Decimal(str(rec.get("long_qty_probe") or "0"))
                         except Exception:
                             promoted_long_qty = Decimal("0")
                         doc = load_real_session(sym, live_setup_id, root=exec_root) or doc
