@@ -20,8 +20,7 @@ No worker / integration cutover, state machine, trading manager, accounting, cha
 | Gate | Result |
 |------|--------|
 | `tests/hlm_v2/` | **388 passed** (+14 position authority) |
-| Legacy 49-case (5 modules, `src` on `PYTHONPATH`) | **49 passed** |
-| Legacy 62 bundle (4 modules + P6E gate, with / without `src`) | **18 passed** each |
+| Legacy gates (corrected — see `hlm_v2_mandatory_legacy_regression_gates_v1.sh`) | Phase 3b.1 used wrong selection (18); **3b.2 restores 62+62+49** |
 | `test_position_authority_legacy_parity.py` | **2 passed** |
 
 Environment: `POOLS_OB_DELTA_BOT_ROOT=/home/telgenbuescher/projects/pools+ob+delta_bot`; `PYTHONPATH` per `KNOWN_LEGACY_REGRESSION_BASELINE.md`.

@@ -5,6 +5,11 @@ from .isolated_private_ws_worker import (
     IsolatedPrivateWsRestWorkerReceipt,
     isolated_private_ws_worker_enabled,
 )
+from .position_authority_bridge import (
+    IsolatedPositionConsumerView,
+    PositionAuthorityIngestResult,
+    ingest_ws_rest_confirmation_evidence,
+)
 from .ws_rest_confirmation import (
     WsRestConfirmationCoordinator,
     WsRestConfirmationEvidence,
@@ -15,8 +20,11 @@ from .ws_rest_confirmation import (
 )
 
 __all__ = [
+    "IsolatedPositionConsumerView",
     "IsolatedPrivateWsRestWorkerHarness",
     "IsolatedPrivateWsRestWorkerReceipt",
+    "PositionAuthorityIngestResult",
+    "ingest_ws_rest_confirmation_evidence",
     "WsRestConfirmationCoordinator",
     "WsRestConfirmationEvidence",
     "WsRestConfirmationNotificationPort",

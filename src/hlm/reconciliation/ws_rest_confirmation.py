@@ -6,7 +6,7 @@ import asyncio
 import time
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Awaitable, Callable
+from typing import Any, Awaitable, Callable
 
 from hlm.core.direction import profile_for_primary_side, require_primary_side
 from hlm.exchange.bybit.websocket.private.event_normalize import NormalizationOutcome
@@ -430,15 +430,22 @@ class WsRestConfirmationNotificationPort:
         *,
         downstream: PrivateWsNotificationPort | None = None,
         evidence_sink: list[WsRestConfirmationEvidence] | None = None,
+        after_evidence: Any | None = None,
     ) -> None:
         self._coordinator = coordinator
         self._downstream = downstream
         self._evidence_sink = evidence_sink
+        self._after_evidence = after_evidence
 
     async def deliver(self, notification: PrivateWsNotification) -> None:
         ev = await self._coordinator.confirm_notification(notification)
         if self._evidence_sink is not None:
             self._evidence_sink.append(ev)
+        hook = self._after_evidence
+        if hook is not None:
+            outcome = hook(ev)
+            if outcome is not None and hasattr(outcome, "__await__"):
+                await outcome
         if self._downstream is not None:
             await self._downstream.deliver(notification)
 

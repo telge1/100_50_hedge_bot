@@ -33,7 +33,14 @@
 | Component diagnostics | `ComponentId.POSITION_AUTHORITY` via `log_decision` |
 | Legacy registry (reference) | `src/hlm/positions/legacy_responsibilities.py` |
 
-No runtime consumer cutover in Phase 3b.1. Modular store is test/dev only.
+No production worker cutover. Phase **3b.2** wires isolated harness only:
+
+| Path | Role |
+|------|------|
+| `reconciliation/position_authority_bridge.py` | CONFIRMED `WsRestConfirmationEvidence` → authority ingest |
+| `IsolatedPrivateWsRestWorkerHarness.position_authority` | Opt-in central store in fake WS/REST harness |
+| `IsolatedPositionConsumerView` | Defensive snapshot for isolated consumers |
+| `SnapshotComposeRestRecoveryPort.compose_snapshots` | Correlation-bound composed positions (no extra REST) |
 
 ## Intentional safety notes vs frozen baseline
 

@@ -15,7 +15,14 @@ from hlm.exchange.bybit.websocket.private.recovery_boundary import (
 
 from .auth import PrivateReadAuthProbe
 from .confirmation_semantics import evaluate_semantic_confirmation
-from .models import ExchangeReadOutcome, ExchangeSnapshotRequest, PrivateAuthOutcome, PrivateReadAuthStatus, SnapshotSection
+from .models import (
+    ComposedExchangeSnapshot,
+    ExchangeReadOutcome,
+    ExchangeSnapshotRequest,
+    PrivateAuthOutcome,
+    PrivateReadAuthStatus,
+    SnapshotSection,
+)
 from .port import BybitRestSnapshotPort
 from .snapshot_compose import compose_exchange_snapshot
 from .transport import ReadonlyBybitRestTransport
@@ -45,6 +52,8 @@ def _observation_ms_from_compose(snap: object) -> tuple[tuple[str, int], ...]:
     if not isinstance(snap, ComposedExchangeSnapshot):
         return ()
     obs: list[tuple[str, int]] = []
+    if snap.positions and snap.positions.ok:
+        obs.append((RestRecoveryScope.POSITIONS.value, int(snap.completed_monotonic * 1000)))
     if snap.open_orders and snap.open_orders.ok:
         max_ms = 0
         for order in snap.open_orders.orders:
@@ -73,6 +82,7 @@ class SnapshotComposeRestRecoveryPort:
     transport: ReadonlyBybitRestTransport
     auth: PrivateReadAuthProbe = field(default_factory=_StaticAuthProbe)
     calls: list[RestRecoveryRequest] = field(default_factory=list)
+    compose_snapshots: list[tuple[RestRecoveryRequest, ComposedExchangeSnapshot]] = field(default_factory=list)
     stale_cache_generations: set[int] = field(default_factory=set)
 
     async def run_recovery(self, request: RestRecoveryRequest) -> RestRecoveryResult:
@@ -123,6 +133,7 @@ class SnapshotComposeRestRecoveryPort:
             )
             snap = compose_exchange_snapshot(port, req, self.auth, correlation_id=request.correlation_id)
             compose_count += 1
+            self.compose_snapshots.append((request, snap))
             observation_parts.extend(_observation_ms_from_compose(snap))
             if not snap.required_data_complete:
                 all_ok = False

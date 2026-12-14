@@ -24,3 +24,5 @@ flat reconcile + retirement tests.
 ## Migration status
 
 Phase **2b.6** — isolated worker harness (`IsolatedPrivateWsRestWorkerHarness`, default OFF) wired to compose-backed `RestRecoveryPort`.
+
+Phase **3b.2** — optional `CentralPositionAuthority` on harness; `position_authority_bridge` ingests CONFIRMED evidence via `compose_snapshots` correlation (fake exchange only).

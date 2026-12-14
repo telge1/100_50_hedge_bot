@@ -15,7 +15,13 @@ from hlm.exchange.bybit.websocket.private import (
     V2_HLM_SUBSCRIPTION_TOPICS,
 )
 from hlm.observability import ComponentId, log_decision
+from hlm.positions import CentralPositionAuthority, EvidenceScope
 
+from .position_authority_bridge import (
+    IsolatedPositionConsumerView,
+    PositionAuthorityIngestResult,
+    ingest_ws_rest_confirmation_evidence,
+)
 from .ws_rest_confirmation import (
     WsRestConfirmationCoordinator,
     WsRestConfirmationEvidence,
@@ -37,6 +43,8 @@ def isolated_private_ws_worker_enabled() -> bool:
 @dataclass
 class IsolatedPrivateWsRestWorkerReceipt:
     evidence: list[WsRestConfirmationEvidence] = field(default_factory=list)
+    position_ingests: list[PositionAuthorityIngestResult] = field(default_factory=list)
+    consumer_snapshots: list[IsolatedPositionConsumerView] = field(default_factory=list)
     notifications_delivered: int = 0
     rest_recovery_calls: int = 0
     rest_compose_calls: int = 0
@@ -53,6 +61,10 @@ class IsolatedPrivateWsRestWorkerHarness:
     enabled: bool = False
     policy: WsRestConfirmationPolicy = field(default_factory=WsRestConfirmationPolicy)
     async_sleep: AsyncSleep | None = None
+    live_setup_id: str = "isolated-hlm-live"
+    trade_generation: int | str = 1
+    account_scope: str = "default"
+    position_authority: CentralPositionAuthority | None = None
     receipt: IsolatedPrivateWsRestWorkerReceipt = field(default_factory=IsolatedPrivateWsRestWorkerReceipt)
     _orchestrator: PrivateWsReconnectOrchestrator | None = field(default=None, init=False)
     _recovery_port: SnapshotComposeRestRecoveryPort | None = field(default=None, init=False)
@@ -87,7 +99,52 @@ class IsolatedPrivateWsRestWorkerHarness:
             policy=self.policy,
             async_sleep=self.async_sleep,
         )
-        return WsRestConfirmationNotificationPort(coordinator=coord, evidence_sink=self.receipt.evidence)
+        async def _after_evidence(ev: WsRestConfirmationEvidence) -> None:
+            await self._maybe_ingest_position_authority(ev, connection_generation=generation)
+
+        return WsRestConfirmationNotificationPort(
+            coordinator=coord,
+            evidence_sink=self.receipt.evidence,
+            after_evidence=_after_evidence,
+        )
+
+    def evidence_scope(self, *, symbol: str) -> EvidenceScope:
+        return EvidenceScope(
+            symbol=symbol,
+            live_setup_id=self.live_setup_id,
+            trade_generation=self.trade_generation,
+            account_scope=self.account_scope,
+        )
+
+    async def _maybe_ingest_position_authority(
+        self,
+        evidence: WsRestConfirmationEvidence,
+        *,
+        connection_generation: int,
+    ) -> None:
+        if self.position_authority is None or not self.symbols:
+            return
+        sym = self.symbols[0]
+        scope = self.evidence_scope(symbol=sym)
+        assert self._recovery_port is not None
+        result = ingest_ws_rest_confirmation_evidence(
+            authority=self.position_authority,
+            scope=scope,
+            evidence=evidence,
+            recovery_port=self._recovery_port,
+            active_connection_generation=connection_generation,
+            primary_side=self.primary_side,
+        )
+        self.receipt.position_ingests.append(result)
+        if result.consumer_view is not None:
+            self.receipt.consumer_snapshots.append(result.consumer_view)
+
+    def latest_consumer_snapshot(self, *, symbol: str | None = None) -> IsolatedPositionConsumerView | None:
+        sym = (symbol or (self.symbols[0] if self.symbols else "")).upper()
+        for view in reversed(self.receipt.consumer_snapshots):
+            if view.symbol == sym:
+                return view
+        return None
 
     async def run_until_disconnect(
         self,

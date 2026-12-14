@@ -50,6 +50,14 @@ Tracked failures that are **not** introduced by modular calculator extractions. 
 
 **V2 worktree note:** Run dashboard legacy gates with `POOLS_OB_DELTA_BOT_ROOT=/home/telgenbuescher/projects/pools+ob+delta_bot` on `PYTHONPATH`. The default `bt_d12_latest_backtester` sibling lookup resolves to `git_worktrees/pools+ob+delta_bot` (missing), not an implementation regression.
 
+### Mandatory 62 + 62 + 49 (Phase 3a.4 invocation)
+
+```bash
+./hedge_line_manager_v1/tools/hlm_v2_mandatory_legacy_regression_gates_v1.sh
+```
+
+Expect **111** (62 MODS + 49 GATE49 with `src`), then **62** (MODS without `src`), then **49** explicit.
+
 ### P5 coordinator module (resolved @ Phase 1g.2)
 
 ```bash
