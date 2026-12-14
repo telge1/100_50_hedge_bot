@@ -31,6 +31,7 @@ from .legacy_responsibilities import (
 )
 from .models import EvidenceScope, PositionAuthoritySnapshot, RoleQuantities
 from .reconcile_normalize import normalize_reconcile_positions_bundle
+from .reconcile_probe import probe_long_qty_from_reconcile, probe_quantities_from_reconcile
 from .roles import role_quantities_from_bundle
 from .v2_evidence import reconcile_dict_from_positions_read
 
@@ -58,6 +59,8 @@ __all__ = [
     "is_rest_confirmed_flat",
     "leg_trust_for_exit",
     "normalize_reconcile_positions_bundle",
+    "probe_long_qty_from_reconcile",
+    "probe_quantities_from_reconcile",
     "reconcile_dict_from_positions_read",
     "role_quantities_from_bundle",
     "safe_leg_qty",

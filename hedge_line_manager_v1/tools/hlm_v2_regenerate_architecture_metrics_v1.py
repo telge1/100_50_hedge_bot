@@ -44,6 +44,15 @@ def _grep_paths(pattern: str) -> list[str]:
     return sorted(out)
 
 
+def _save_real_session_callers() -> list[str]:
+    """Call sites plus legacy store bridge (re-export only, no ``save_real_session(`` token)."""
+    callers = _grep_paths("save_real_session(")
+    store_bridge = (RC / "hlm_live_real_store_v1.py").relative_to(REPO).as_posix()
+    if store_bridge not in callers:
+        callers.append(store_bridge)
+    return sorted(callers)
+
+
 def main() -> int:
     payload = {
         "functional_reference_commit": "599d08ef8f1f3ced73caf3e1bbf532481d50c840",
@@ -51,7 +60,7 @@ def main() -> int:
         "internal_dependency_edges": _edge_count(),
         "mutual_import_pairs": _mutual_pairs(),
         "mutual_import_pair_count": len(_mutual_pairs()),
-        "save_real_session_callers": _grep_paths("save_real_session("),
+        "save_real_session_callers": _save_real_session_callers(),
         "save_preview_callers": _grep_paths("save_preview("),
         "hlm_live_real_execution_references": _grep_paths("hlm_live_real_execution_v1"),
     }
