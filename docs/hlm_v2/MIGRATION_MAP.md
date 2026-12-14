@@ -14,7 +14,7 @@
 | `hlm_live_close_rest_offset_v1.py` + qty portion of `hlm_live_close_rest_execution_v1.py` | `src/hlm/strategy/close_rest/` | **1b.5 done** | Baseline `599d08ef` math only; lifecycle/execution gates unchanged |
 | `hlm_live_qty_state_v1` (entry branches) + entry validation/limit in prepare | `src/hlm/strategy/entry/` | **1b.6 done** | Operator qty + tick limit; execution/prepare gates unchanged |
 | `hlm_exchange_write_guard_v1` + `hlm_live_p6_real_gate_v1` + coordinator + ownership | `src/hlm/safety/` (`evaluate_central_execution_safety`) | **3a.3 central safety dev verified** | Legacy guards still authoritative; V2 evaluates injected snapshots only |
-| `hlm_live_real_execution_v1.py` | `src/hlm/execution/` + `src/hlm/safety/` | **3a.3** | Executor cutover later; credential + session binding on port |
+| `hlm_live_real_execution_v1.py` | `src/hlm/execution/` + `src/hlm/safety/` | **Phase 3a execution dev accepted** (`PHASE_3A_EXECUTION_DEVELOPMENT_ACCEPTANCE.md`) | Executor cutover later; fingerprint + dedup guard + order-id ownership |
 | `hlm_live_real_store_v1.py` | `src/hlm/persistence/` | 3 | Sole `save_real_session` |
 | `hlm_live_preview_sync_v1.py` | `src/hlm/preview/` | 5 | Remove session writes |
 | `hlm_direction_config_v1.py` (+ WS contract) | `src/hlm/core/direction/` | **direction foundation dev verified** | Pure profiles/triggers; legacy consumers unchanged |

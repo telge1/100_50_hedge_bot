@@ -17,8 +17,10 @@ V2 **does not** replace these modules — it evaluates injected snapshots at the
 | Component | Role |
 |-----------|------|
 | `ExecutionAuthorizationCredential` | One operation, one credential — no cross-operation reuse |
-| `evaluate_central_execution_safety` | Session, ownership, context, coordinator, evidence |
-| `CentralSafetyPolicy` | Default: session required; link ownership when link present |
+| `evaluate_central_execution_safety` | Session, link + **order-id** ownership, fingerprint, stale snapshot, coordinator, evidence |
+| `immutable_fingerprint` / `fingerprint.py` | Binds credential to exact request parameters |
+| `InFlightOperationGuard` (execution port) | In-process duplicate / concurrent transport block |
+| `CentralSafetyPolicy` | Default: session required; link ownership when link present; order-id ownership on amend/cancel without link |
 | `classify_operation_risk` | Risk-increasing vs reducing (cancel, reduce-only) |
 | `resubmit_rejection_for_prior_outcome` | No auto-resubmit after `ACK_AMBIGUOUS` |
 | `bypass_inventory.py` | Remaining legacy bypass paths + cutover notes |

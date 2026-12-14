@@ -24,6 +24,7 @@ class AuthorizationContext:
     exchange_writes_allowed: bool
     real_execution_armed: bool
     short_primary_real_permitted: bool = False
+    authorized_trade_generation: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +59,7 @@ class ExecutionAuthorizationCredential:
     operation_kind: str
     setup_id: str
     trade_generation: int
+    immutable_fingerprint: str
     coordinator_action: str | None = None
 
     @staticmethod
@@ -71,6 +73,7 @@ class ExecutionAuthorizationCredential:
         operation_kind: str,
         setup_id: str,
         trade_generation: int,
+        immutable_fingerprint: str,
         coordinator_action: str | None = None,
     ) -> ExecutionAuthorizationCredential:
         return ExecutionAuthorizationCredential(
@@ -82,6 +85,7 @@ class ExecutionAuthorizationCredential:
             operation_kind=operation_kind,
             setup_id=setup_id,
             trade_generation=trade_generation,
+            immutable_fingerprint=immutable_fingerprint,
             coordinator_action=coordinator_action,
         )
 
@@ -92,6 +96,7 @@ class CentralSafetyPolicy:
 
     session_binding_required: bool = True
     ownership_check_required_when_link_present: bool = True
+    ownership_by_order_id_for_amend_cancel: bool = True
     exchange_evidence_required_for_risk_increasing: bool = True
 
 
@@ -105,6 +110,8 @@ class ExecutionSafetyRequest:
     setup_id: str | None
     trade_generation: int | None
     order_link_id: str | None
+    target_order_id: str | None = None
+    immutable_fingerprint: str = ""
     reduce_only: bool = False
     coordinator: CoordinatorAuthorizationSnapshot | None = None
     exchange_evidence_confirmed: bool = False

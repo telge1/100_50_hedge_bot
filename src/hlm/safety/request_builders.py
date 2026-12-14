@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .fingerprint import fingerprint_amend, fingerprint_cancel, fingerprint_create
 from .models import ExecutionSafetyRequest
 
 if TYPE_CHECKING:
@@ -12,6 +13,19 @@ if TYPE_CHECKING:
 
 def safety_request_from_create(request: CreateOrderRequest) -> ExecutionSafetyRequest:
     ident = request.identity
+    link = ident.order_link_id or request.order_link_id
+    fp = fingerprint_create(
+        symbol=request.symbol,
+        side=request.side,
+        position_idx=request.position_idx,
+        qty=request.qty,
+        order_type=request.order_type.value,
+        reduce_only=request.reduce_only,
+        price=request.price,
+        trigger_price=request.trigger_price,
+        trigger_direction=request.trigger_direction,
+        order_link_id=link,
+    )
     return ExecutionSafetyRequest(
         operation_kind="create",
         symbol=request.symbol,
@@ -20,14 +34,22 @@ def safety_request_from_create(request: CreateOrderRequest) -> ExecutionSafetyRe
         correlation_id=ident.correlation_id,
         setup_id=ident.setup_id,
         trade_generation=ident.trade_generation,
-        order_link_id=ident.order_link_id or request.order_link_id,
+        order_link_id=link,
         reduce_only=request.reduce_only,
         exchange_evidence_confirmed=request.exchange_evidence_confirmed,
+        immutable_fingerprint=fp,
     )
 
 
 def safety_request_from_amend(request: AmendOrderRequest) -> ExecutionSafetyRequest:
     ident = request.identity
+    link = ident.order_link_id or request.order_link_id
+    fp = fingerprint_amend(
+        symbol=request.symbol,
+        order_id=request.order_id,
+        price=request.price,
+        trigger_price=request.trigger_price,
+    )
     return ExecutionSafetyRequest(
         operation_kind="amend",
         symbol=request.symbol,
@@ -36,12 +58,16 @@ def safety_request_from_amend(request: AmendOrderRequest) -> ExecutionSafetyRequ
         correlation_id=ident.correlation_id,
         setup_id=ident.setup_id,
         trade_generation=ident.trade_generation,
-        order_link_id=ident.order_link_id or request.order_link_id,
+        order_link_id=link,
+        target_order_id=request.order_id,
+        immutable_fingerprint=fp,
     )
 
 
 def safety_request_from_cancel(request: CancelOrderRequest) -> ExecutionSafetyRequest:
     ident = request.identity
+    link = ident.order_link_id or request.order_link_id
+    fp = fingerprint_cancel(symbol=request.symbol, order_id=request.order_id)
     return ExecutionSafetyRequest(
         operation_kind="cancel",
         symbol=request.symbol,
@@ -50,5 +76,7 @@ def safety_request_from_cancel(request: CancelOrderRequest) -> ExecutionSafetyRe
         correlation_id=ident.correlation_id,
         setup_id=ident.setup_id,
         trade_generation=ident.trade_generation,
-        order_link_id=ident.order_link_id or request.order_link_id,
+        order_link_id=link,
+        target_order_id=request.order_id,
+        immutable_fingerprint=fp,
     )

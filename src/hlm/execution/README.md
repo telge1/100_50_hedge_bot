@@ -42,10 +42,14 @@ See `legacy_responsibilities.py` and `docs/hlm_v2/EXECUTION_INTERFACE_OWNERSHIP.
 
 Optional `ExecutionSessionBinding` + `order_link_belongs_to_setup` on `CentralExecutionPort` (does not replace legacy guards at cutover).
 
+## Submission guard (Phase 3a.4)
+
+`InFlightOperationGuard` on `CentralExecutionPort` — blocks duplicate/concurrent transport per `operation_id` (in-process; complements legacy idempotency).
+
 ## Migration status
 
-3a.1 foundation + 3a.2 canonical OM integration dev verified. No runtime cutover.
+Phase 3a execution development accepted — see `PHASE_3A_EXECUTION_DEVELOPMENT_ACCEPTANCE.md`. No runtime cutover.
 
 ## Tests
 
-`tests/hlm_v2/test_execution_central_foundation.py`, `tests/hlm_v2/test_execution_canonical_ops_integration.py`
+`test_execution_central_foundation.py`, `test_execution_canonical_ops_integration.py`, `test_execution_safety_finalization.py`

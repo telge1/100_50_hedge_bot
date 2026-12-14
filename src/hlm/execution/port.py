@@ -16,6 +16,8 @@ from hlm.safety.request_builders import (
     safety_request_from_create,
 )
 
+from hlm.safety.evaluate import OrderIdOwnershipCheck
+from .submission_guard import InFlightOperationGuard
 from .session import ExecutionSessionBinding, OrderLinkOwnershipCheck
 from .models import (
     AmendOrderRequest,
@@ -76,11 +78,15 @@ class CentralExecutionPort:
         session: ExecutionSessionBinding | None = None,
         order_link_belongs_to_setup: OrderLinkOwnershipCheck | None = None,
         safety_policy: CentralSafetyPolicy | None = None,
+        submission_guard: InFlightOperationGuard | None = None,
+        order_id_belongs_to_setup: OrderIdOwnershipCheck | None = None,
     ) -> None:
         self._transport = transport
         self._session = session
         self._order_link_belongs = order_link_belongs_to_setup
+        self._order_id_belongs = order_id_belongs_to_setup
         self._safety_policy = safety_policy or CentralSafetyPolicy()
+        self._submission_guard = submission_guard if submission_guard is not None else InFlightOperationGuard()
 
     def create_order(
         self,
@@ -184,6 +190,7 @@ class CentralExecutionPort:
             policy=self._safety_policy,
             session=self._session,
             order_link_belongs_to_setup=self._order_link_belongs,
+            order_id_belongs_to_setup=self._order_id_belongs,
         )
         log_decision(
             ComponentId.ORDER_EXECUTION,
@@ -206,6 +213,9 @@ class CentralExecutionPort:
                 inputs={"correlation_id": identity.correlation_id},
             )
             return _map_transport_response(kind=kind, response=_dummy_rejected(), identity=identity, auth_rejection=rejection)
+        dup = self._submission_guard.try_begin(identity.operation_id)
+        if dup:
+            return _map_transport_response(kind=kind, response=_dummy_rejected(), identity=identity, auth_rejection=dup)
         try:
             raw = invoke()
         except Exception as exc:  # transport failure — no exchange call completed
@@ -217,7 +227,7 @@ class CentralExecutionPort:
                 rejection_reason=type(exc).__name__,
                 inputs={"correlation_id": identity.correlation_id},
             )
-            return ExecutionOperationResult(
+            result = ExecutionOperationResult(
                 kind=kind,
                 phase=ExecutionOutcomePhase.TRANSPORT_REJECTED,
                 identity=identity,
@@ -227,7 +237,10 @@ class CentralExecutionPort:
                 order_link_id=identity.order_link_id,
                 ret_msg=str(exc),
             )
+            self._submission_guard.complete(identity.operation_id, result)
+            return result
         result = _map_transport_response(kind=kind, response=raw, identity=identity)
+        self._submission_guard.complete(identity.operation_id, result)
         log_decision(
             ComponentId.ORDER_EXECUTION,
             event_name=f"execution_{kind.value}",

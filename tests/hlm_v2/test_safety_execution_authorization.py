@@ -27,12 +27,14 @@ from hlm.safety import (
     AuthorizationContext,
     CentralSafetyPolicy,
     CoordinatorAuthorizationSnapshot,
-    ExecutionAuthorizationCredential,
-    ExecutionSafetyRequest,
     ExecutionSessionBinding,
     evaluate_central_execution_safety,
     resubmit_rejection_for_prior_outcome,
 )
+from hlm.safety.request_builders import safety_request_from_cancel, safety_request_from_create
+from dataclasses import replace
+
+from tests.hlm_v2.execution_cred_helper import credential_for_amend, credential_for_cancel, credential_for_create
 from order_engine.operations_v1 import CentralOrderOperations
 
 from research_charts.hlm_canonical_order_manager_v1 import load_canonical_order_manager_stub
@@ -50,26 +52,6 @@ def _ctx(*, short: bool = False) -> AuthorizationContext:
 
 def _ident(setup: str = "setup-a", gen: int = 4) -> OperationIdentity:
     return OperationIdentity.new(setup_id=setup, trade_generation=gen, order_link_id="h:setupa:g4")
-
-
-def _cred(
-    profile,
-    ident: OperationIdentity,
-    *,
-    kind: str,
-    symbol: str,
-    short: bool = False,
-) -> ExecutionAuthorizationCredential:
-    return ExecutionAuthorizationCredential.for_operation(
-        _ctx(short=short),
-        operation_id=ident.operation_id,
-        correlation_id=ident.correlation_id,
-        symbol=symbol,
-        profile=profile,
-        operation_kind=kind,
-        setup_id=ident.setup_id or "",
-        trade_generation=ident.trade_generation or 0,
-    )
 
 
 @dataclass
@@ -107,8 +89,7 @@ def test_missing_session_binding_rejects_zero_transport() -> None:
         order_link_id=ident.order_link_id,
         exchange_evidence_confirmed=True,
     )
-    cred = _cred(LONG_PRIMARY_PROFILE, ident, kind="create", symbol="DOGEUSDT")
-    result = port.create_order(req, credential=cred)
+    result = port.create_order(req, credential=credential_for_create(_ctx(), req))
     assert result.authorization_rejection == AUTH_SESSION_BINDING_REQUIRED
     assert transport.calls == 0
 
@@ -135,8 +116,7 @@ def test_mirrored_authorized_flow_with_session(side) -> None:
         identity=ident,
         exchange_evidence_confirmed=True,
     )
-    cred = _cred(profile, ident, kind="create", symbol="DOGEUSDT", short=side == PrimarySide.SHORT)
-    result = port.create_order(req, credential=cred)
+    result = port.create_order(req, credential=credential_for_create(_ctx(short=side == PrimarySide.SHORT), req))
     assert transport.calls == 1
     assert result.dry_run
 
@@ -157,28 +137,31 @@ def test_short_primary_blocked_zero_transport() -> None:
         identity=ident,
         exchange_evidence_confirmed=True,
     )
-    cred = _cred(SHORT_PRIMARY_PROFILE, ident, kind="create", symbol="X", short=False)
-    result = port.create_order(req, credential=cred)
+    result = port.create_order(req, credential=credential_for_create(_ctx(short=False), req))
     assert result.authorization_rejection == AUTH_SHORT_PRIMARY_BLOCKED
     assert transport.calls == 0
 
 
 def test_credential_binding_mismatch() -> None:
     ident = _ident()
-    req = ExecutionSafetyRequest(
-        operation_kind="create",
+    create_req = build_primary_market_open(
+        LONG_PRIMARY_PROFILE,
         symbol="DOGEUSDT",
-        profile=LONG_PRIMARY_PROFILE,
-        operation_id=ident.operation_id,
-        correlation_id=ident.correlation_id,
-        setup_id=ident.setup_id,
-        trade_generation=ident.trade_generation,
-        order_link_id=ident.order_link_id,
+        qty="1",
+        identity=ident,
         exchange_evidence_confirmed=True,
     )
-    wrong = _cred(LONG_PRIMARY_PROFILE, ident, kind="amend", symbol="DOGEUSDT")
+    sreq = safety_request_from_create(create_req)
+    amend_req = AmendOrderRequest(
+        symbol="DOGEUSDT",
+        order_id="oid-1",
+        identity=ident,
+        direction_profile=LONG_PRIMARY_PROFILE,
+        trigger_price="0.1",
+    )
+    wrong = credential_for_amend(_ctx(), amend_req)
     err = evaluate_central_execution_safety(
-        req,
+        sreq,
         wrong,
         policy=CentralSafetyPolicy(session_binding_required=False),
         session=None,
@@ -188,43 +171,33 @@ def test_credential_binding_mismatch() -> None:
 
 def test_exchange_evidence_required_for_risk_increasing() -> None:
     ident = _ident()
-    req = ExecutionSafetyRequest(
-        operation_kind="create",
-        symbol="X",
-        profile=LONG_PRIMARY_PROFILE,
-        operation_id=ident.operation_id,
-        correlation_id=ident.correlation_id,
-        setup_id=ident.setup_id,
-        trade_generation=ident.trade_generation,
-        order_link_id=None,
-        exchange_evidence_confirmed=False,
-    )
-    cred = _cred(LONG_PRIMARY_PROFILE, ident, kind="create", symbol="X")
+    create_req = build_primary_market_open(LONG_PRIMARY_PROFILE, symbol="X", qty="1", identity=ident)
+    sreq = safety_request_from_create(create_req)
+    cred = credential_for_create(_ctx(), create_req)
     err = evaluate_central_execution_safety(
-        req,
+        sreq,
         cred,
-        policy=CentralSafetyPolicy(session_binding_required=False),
+        policy=CentralSafetyPolicy(
+            session_binding_required=False,
+            ownership_check_required_when_link_present=False,
+        ),
         session=None,
     )
     assert err == AUTH_EXCHANGE_EVIDENCE_REQUIRED
 
 
 def test_coordinator_denial() -> None:
+    from hlm.execution import build_cancel
+
     ident = _ident()
-    req = ExecutionSafetyRequest(
-        operation_kind="cancel",
-        symbol="X",
-        profile=LONG_PRIMARY_PROFILE,
-        operation_id=ident.operation_id,
-        correlation_id=ident.correlation_id,
-        setup_id=ident.setup_id,
-        trade_generation=ident.trade_generation,
-        order_link_id=None,
+    cancel_req = build_cancel(LONG_PRIMARY_PROFILE, symbol="X", order_id="oid-x", identity=ident)
+    sreq = replace(
+        safety_request_from_cancel(cancel_req),
         coordinator=CoordinatorAuthorizationSnapshot(authorized=False, reason="coordinator_action_not_allowed"),
     )
-    cred = _cred(LONG_PRIMARY_PROFILE, ident, kind="cancel", symbol="X")
+    cred = credential_for_cancel(_ctx(), cancel_req)
     err = evaluate_central_execution_safety(
-        req,
+        sreq,
         cred,
         policy=CentralSafetyPolicy(session_binding_required=False, exchange_evidence_required_for_risk_increasing=False),
         session=None,

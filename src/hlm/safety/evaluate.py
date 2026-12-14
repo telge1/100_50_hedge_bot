@@ -19,6 +19,7 @@ from .rejection_codes import (
     AUTH_CREDENTIAL_BINDING_MISMATCH,
     AUTH_EXCHANGE_EVIDENCE_REQUIRED,
     AUTH_EXCHANGE_WRITES,
+    AUTH_FOREIGN_ORDER_ID,
     AUTH_FOREIGN_ORDER_LINK,
     AUTH_OWNERSHIP_CHECK_REQUIRED,
     AUTH_REAL_NOT_ARMED,
@@ -26,11 +27,14 @@ from .rejection_codes import (
     AUTH_SESSION_EVIDENCE_MISSING,
     AUTH_SETUP_MISMATCH,
     AUTH_SHORT_PRIMARY_BLOCKED,
+    AUTH_STALE_AUTHORIZATION_SNAPSHOT,
     AUTH_STALE_TRADE_GENERATION,
 )
 from .risk import classify_operation_risk
 
 OrderLinkOwnershipCheck = Callable[[str, str], bool]
+OrderIdOwnershipCheck = Callable[[str, str], bool]
+"""(setup_id, order_id) → owned by setup when link id unavailable."""
 
 
 def validate_credential_binding(
@@ -51,11 +55,17 @@ def validate_credential_binding(
         return AUTH_CREDENTIAL_BINDING_MISMATCH
     if credential.trade_generation != request.trade_generation:
         return AUTH_CREDENTIAL_BINDING_MISMATCH
+    if credential.immutable_fingerprint != request.immutable_fingerprint:
+        return AUTH_CREDENTIAL_BINDING_MISMATCH
     return None
 
 
-def _validate_legacy_context(profile: DirectionProfile, credential: ExecutionAuthorizationCredential) -> str | None:
+def _validate_legacy_context(
+    request: ExecutionSafetyRequest,
+    credential: ExecutionAuthorizationCredential,
+) -> str | None:
     ctx = credential.context
+    profile = request.profile
     if not ctx.coordinator_trading_authorized:
         return AUTH_COORDINATOR
     if not ctx.exchange_writes_allowed:
@@ -64,6 +74,12 @@ def _validate_legacy_context(profile: DirectionProfile, credential: ExecutionAut
         return AUTH_REAL_NOT_ARMED
     if profile.is_short_primary() and not ctx.short_primary_real_permitted:
         return AUTH_SHORT_PRIMARY_BLOCKED
+    if (
+        ctx.authorized_trade_generation is not None
+        and request.trade_generation is not None
+        and request.trade_generation != ctx.authorized_trade_generation
+    ):
+        return AUTH_STALE_AUTHORIZATION_SNAPSHOT
     return None
 
 
@@ -82,13 +98,14 @@ def evaluate_central_execution_safety(
     policy: CentralSafetyPolicy,
     session: ExecutionSessionBinding | None,
     order_link_belongs_to_setup: OrderLinkOwnershipCheck | None = None,
+    order_id_belongs_to_setup: OrderIdOwnershipCheck | None = None,
 ) -> str | None:
     """Return rejection code or None when all central safety checks pass."""
     binding_err = validate_credential_binding(credential, request)
     if binding_err:
         return binding_err
 
-    ctx_err = _validate_legacy_context(request.profile, credential)
+    ctx_err = _validate_legacy_context(request, credential)
     if ctx_err:
         return ctx_err
 
@@ -106,11 +123,23 @@ def evaluate_central_execution_safety(
         if request.trade_generation != session.active_trade_generation:
             return AUTH_STALE_TRADE_GENERATION
 
+    setup = request.setup_id or ""
     if request.order_link_id and policy.ownership_check_required_when_link_present:
         if order_link_belongs_to_setup is None:
             return AUTH_OWNERSHIP_CHECK_REQUIRED
-        if not order_link_belongs_to_setup(request.setup_id or "", request.order_link_id):
+        if not order_link_belongs_to_setup(setup, request.order_link_id):
             return AUTH_FOREIGN_ORDER_LINK
+
+    if (
+        policy.ownership_by_order_id_for_amend_cancel
+        and request.operation_kind in ("amend", "cancel")
+        and request.target_order_id
+        and not request.order_link_id
+    ):
+        if order_id_belongs_to_setup is None:
+            return AUTH_OWNERSHIP_CHECK_REQUIRED
+        if not order_id_belongs_to_setup(setup, request.target_order_id):
+            return AUTH_FOREIGN_ORDER_ID
 
     risk = classify_operation_risk(request)
     if (

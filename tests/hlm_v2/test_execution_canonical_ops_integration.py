@@ -27,9 +27,10 @@ from hlm.safety import (
     AUTH_SHORT_PRIMARY_BLOCKED,
     AuthorizationContext,
     CentralSafetyPolicy,
-    ExecutionAuthorizationCredential,
     ExecutionSessionBinding,
 )
+
+from tests.hlm_v2.execution_cred_helper import credential_for_amend, credential_for_cancel, credential_for_create
 from hlm.execution.canonical_ops_routing import create_request_to_legacy_prep
 from order_engine.operations_v1 import CentralOrderOperations
 
@@ -59,20 +60,16 @@ def _session() -> ExecutionSessionBinding:
     return ExecutionSessionBinding(active_setup_id="setup-a", active_trade_generation=3)
 
 
-def _credential(profile, ident: OperationIdentity, *, kind: str, symbol: str, short: bool = False) -> ExecutionAuthorizationCredential:
-    return ExecutionAuthorizationCredential.for_operation(
-        _authorized(short=short),
-        operation_id=ident.operation_id,
-        correlation_id=ident.correlation_id,
-        symbol=symbol,
-        profile=profile,
-        operation_kind=kind,
-        setup_id=ident.setup_id or "",
-        trade_generation=ident.trade_generation or 0,
-    )
+def _order_id_owned(_setup: str, order_id: str) -> bool:
+    return order_id in {"stable-order-id", "order-stable-1", "ex-oid-99", "existing-order-id"}
 
 
-def _port(ops: CentralOrderOperations | None = None, *, strict_ownership: bool = False) -> CentralExecutionPort:
+def _port(
+    ops: CentralOrderOperations | None = None,
+    *,
+    strict_ownership: bool = False,
+    order_id_belongs=None,
+) -> CentralExecutionPort:
     policy = CentralSafetyPolicy(
         session_binding_required=True,
         ownership_check_required_when_link_present=strict_ownership,
@@ -83,6 +80,7 @@ def _port(ops: CentralOrderOperations | None = None, *, strict_ownership: bool =
         transport,
         session=_session(),
         order_link_belongs_to_setup=order_belongs_to_setup if strict_ownership else None,
+        order_id_belongs_to_setup=order_id_belongs if order_id_belongs is not None else _order_id_owned,
         safety_policy=policy,
     )
 
@@ -192,56 +190,46 @@ def test_payload_equivalence_partial_hedge_close() -> None:
 def test_integrated_mirrored_flows_dry_run(side) -> None:
     profile = profile_for_primary_side(side)
     port = _port()
-    ident = _ident()
     short = side == PrimarySide.SHORT
+    auth = _authorized(short=short)
 
-    create = port.create_order(
-        build_primary_market_open(
-            profile,
-            symbol="DOGEUSDT",
-            qty="10",
-            identity=ident,
-            order_link_id=ident.order_link_id,
-            exchange_evidence_confirmed=True,
-        ),
-        credential=_credential(profile, ident, kind="create", symbol="DOGEUSDT", short=short),
+    create_req = build_primary_market_open(
+        profile,
+        symbol="DOGEUSDT",
+        qty="10",
+        identity=_ident(),
+        exchange_evidence_confirmed=True,
     )
+    create = port.create_order(create_req, credential=credential_for_create(auth, create_req))
     assert create.phase == ExecutionOutcomePhase.ACK_ACCEPTED
     assert create.dry_run
     assert not create.exchange_acknowledged
 
-    hedge = port.create_order(
-        build_hedge_stop_market_open(
-            profile,
-            symbol="DOGEUSDT",
-            qty="5",
-            trigger_price="0.1",
-            identity=ident,
-            order_link_id=ident.order_link_id,
-            exchange_evidence_confirmed=True,
-        ),
-        credential=_credential(profile, ident, kind="create", symbol="DOGEUSDT", short=short),
+    hedge_req = build_hedge_stop_market_open(
+        profile,
+        symbol="DOGEUSDT",
+        qty="5",
+        trigger_price="0.1",
+        identity=_ident(),
+        exchange_evidence_confirmed=True,
     )
+    hedge = port.create_order(hedge_req, credential=credential_for_create(auth, hedge_req))
     assert hedge.dry_run
 
-    amend = port.amend_order(
-        build_rehedge_trigger_amend(
-            profile,
-            symbol="DOGEUSDT",
-            order_id="order-stable-1",
-            trigger_price="0.09",
-            identity=ident,
-        ),
-        credential=_credential(profile, ident, kind="amend", symbol="DOGEUSDT", short=short),
+    amend_req = build_rehedge_trigger_amend(
+        profile,
+        symbol="DOGEUSDT",
+        order_id="order-stable-1",
+        trigger_price="0.09",
+        identity=_ident(),
     )
+    amend = port.amend_order(amend_req, credential=credential_for_amend(auth, amend_req))
     assert amend.dry_run
     body = amend.endpoint
     assert "/v5/order/amend" in body or amend.canonical_function
 
-    cancel = port.cancel_order(
-        build_cancel(profile, symbol="DOGEUSDT", order_id="order-stable-1", identity=ident),
-        credential=_credential(profile, ident, kind="cancel", symbol="DOGEUSDT", short=short),
-    )
+    cancel_req = build_cancel(profile, symbol="DOGEUSDT", order_id="order-stable-1", identity=_ident())
+    cancel = port.cancel_order(cancel_req, credential=credential_for_cancel(auth, cancel_req))
     assert cancel.dry_run
 
 
@@ -256,7 +244,7 @@ def test_amend_preserves_order_id_never_create() -> None:
         trigger_price="0.08",
         identity=ident,
     )
-    result = port.amend_order(req, credential=_credential(LONG_PRIMARY_PROFILE, ident, kind="amend", symbol="DOGEUSDT"))
+    result = port.amend_order(req, credential=credential_for_amend(_authorized(), req))
     assert result.order_id == "ex-oid-99"
     assert len(fake.posts) == 1
     path, payload_json = fake.posts[0]
@@ -276,7 +264,7 @@ def test_amend_missing_order_id_pre_submission_reject() -> None:
         trigger_price="0.08",
         identity=ident,
     )
-    result = port.amend_order(req, credential=_credential(LONG_PRIMARY_PROFILE, ident, kind="amend", symbol="DOGEUSDT"))
+    result = port.amend_order(req, credential=credential_for_amend(_authorized(), req))
     assert result.phase == ExecutionOutcomePhase.TRANSPORT_REJECTED
     assert not result.exchange_acknowledged
 
@@ -290,14 +278,14 @@ def test_fake_exchange_rejection_and_ambiguous() -> None:
         LONG_PRIMARY_PROFILE, symbol="DOGEUSDT", qty="1", identity=ident, exchange_evidence_confirmed=True
     )
     reject_res = _port(reject_ops).create_order(
-        req_ev, credential=_credential(LONG_PRIMARY_PROFILE, ident, kind="create", symbol="DOGEUSDT")
+        req_ev, credential=credential_for_create(_authorized(), req_ev)
     )
     assert reject_res.phase == ExecutionOutcomePhase.EXCHANGE_REJECTED
     assert not reject_res.exchange_acknowledged
 
     ambig_ops = CentralOrderOperations(FakeBybitOrderManager("ambiguous"), dry_run=False)
     ambig_res = _port(ambig_ops).create_order(
-        req_ev, credential=_credential(LONG_PRIMARY_PROFILE, ident, kind="create", symbol="DOGEUSDT")
+        req_ev, credential=credential_for_create(_authorized(), req_ev)
     )
     assert ambig_res.phase == ExecutionOutcomePhase.ACK_AMBIGUOUS
     assert not ambig_res.exchange_acknowledged
@@ -309,7 +297,10 @@ def test_session_binding_blocks_transport() -> None:
     req = build_primary_market_open(LONG_PRIMARY_PROFILE, symbol="X", qty="1", identity=stale_gen)
     result = port.create_order(
         build_primary_market_open(LONG_PRIMARY_PROFILE, symbol="X", qty="1", identity=stale_gen, exchange_evidence_confirmed=True),
-        credential=_credential(LONG_PRIMARY_PROFILE, stale_gen, kind="create", symbol="X"),
+        credential=credential_for_create(
+            _authorized(),
+            build_primary_market_open(LONG_PRIMARY_PROFILE, symbol="X", qty="1", identity=stale_gen, exchange_evidence_confirmed=True),
+        ),
     )
     assert result.authorization_rejection == AUTH_STALE_TRADE_GENERATION
 
@@ -318,7 +309,12 @@ def test_session_binding_blocks_transport() -> None:
         build_primary_market_open(
             LONG_PRIMARY_PROFILE, symbol="X", qty="1", identity=wrong_setup, exchange_evidence_confirmed=True
         ),
-        credential=_credential(LONG_PRIMARY_PROFILE, wrong_setup, kind="create", symbol="X"),
+        credential=credential_for_create(
+            _authorized(),
+            build_primary_market_open(
+                LONG_PRIMARY_PROFILE, symbol="X", qty="1", identity=wrong_setup, exchange_evidence_confirmed=True
+            ),
+        ),
     )
     assert result2.authorization_rejection == AUTH_SETUP_MISMATCH
 
@@ -335,7 +331,17 @@ def test_order_link_ownership_blocks_transport() -> None:
             order_link_id=foreign.order_link_id,
             exchange_evidence_confirmed=True,
         ),
-        credential=_credential(LONG_PRIMARY_PROFILE, foreign, kind="create", symbol="X"),
+        credential=credential_for_create(
+            _authorized(),
+            build_primary_market_open(
+                LONG_PRIMARY_PROFILE,
+                symbol="X",
+                qty="1",
+                identity=foreign,
+                order_link_id=foreign.order_link_id,
+                exchange_evidence_confirmed=True,
+            ),
+        ),
     )
     assert result.phase == ExecutionOutcomePhase.AUTHORIZATION_REJECTED
     assert result.authorization_rejection == AUTH_FOREIGN_ORDER_LINK
@@ -348,6 +354,11 @@ def test_short_primary_still_blocked_at_v2_auth() -> None:
         build_primary_market_open(
             SHORT_PRIMARY_PROFILE, symbol="X", qty="1", identity=ident, exchange_evidence_confirmed=True
         ),
-        credential=_credential(SHORT_PRIMARY_PROFILE, ident, kind="create", symbol="X", short=False),
+        credential=credential_for_create(
+            _authorized(short=False),
+            build_primary_market_open(
+                SHORT_PRIMARY_PROFILE, symbol="X", qty="1", identity=ident, exchange_evidence_confirmed=True
+            ),
+        ),
     )
     assert result.authorization_rejection == AUTH_SHORT_PRIMARY_BLOCKED
