@@ -39,10 +39,11 @@ def _emit_observability(
     *,
     previous: dict[str, Any] | None,
     incoming: Any,
+    event_name: str = "position_authority_rest_ingest",
 ) -> None:
     log_decision(
         ComponentId.POSITION_AUTHORITY,
-        event_name="position_authority_rest_ingest",
+        event_name=event_name,
         message="Position evidence evaluated",
         decision=str(public_bundle.get("long_state") or "unknown"),
         inputs={
@@ -139,7 +140,13 @@ def ingest_position_hints(
     confirmed_store_set_bundle(key, internal, ts=now)
     public = bundle_to_public(internal)
     emit_position_authority_trace(bundle=public, previous=prev_bundle, incoming={"hints": True})
-    _emit_observability(scope, public, previous=prev_bundle, incoming={"hints": True})
+    _emit_observability(
+        scope,
+        public,
+        previous=prev_bundle,
+        incoming={"hints": True},
+        event_name="position_authority_hint_ingest",
+    )
     return public
 
 

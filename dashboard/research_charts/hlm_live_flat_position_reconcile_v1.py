@@ -14,6 +14,16 @@ from .hlm_live_entry_dedup_v1 import matching_setup_open_orders
 from .hlm_live_entry_terminal_reconcile_v1 import fetch_entry_history_row
 from .hlm_live_pending_entry_v1 import pending_entry_session_active
 from .hlm_live_real_audit_v1 import append_audit_event
+from hlm.reconciliation.flat_position_authority_gate import (
+    ingest_position_authority_from_bundles as _ingest_position_authority_from_bundles,
+    positions_bundle_from_exchange_quantities,
+    reconcile_position_authority_for_clean_start_gate,
+    resolve_position_authority_for_session as _resolve_position_authority,
+)
+
+from .hlm_reconciliation_runtime_shim_v1 import _wire_reconciliation_runtime_ports
+
+_wire_reconciliation_runtime_ports()
 
 FLAT_RECONCILE_STATUS = "ENTRY_POSITION_FLAT_RECONCILED"
 FLAT_OUTCOME = "position_flat_externally"
@@ -77,76 +87,6 @@ def _session_trade_generation(session: dict[str, Any]) -> int:
         return int(session.get("trade_generation") or 0)
     except (TypeError, ValueError):
         return 0
-
-
-def _position_authority_generation_aligned(session: dict[str, Any], pa: dict[str, Any] | None) -> bool:
-    if not pa:
-        return False
-    try:
-        pa_gen = int(pa.get("trade_generation"))
-    except (TypeError, ValueError):
-        return False
-    return pa_gen == _session_trade_generation(session)
-
-
-def _resolve_position_authority(session: dict[str, Any], *, symbol: str, live_setup_id: str) -> dict[str, Any] | None:
-    pa = session.get("position_authority")
-    if isinstance(pa, dict) and pa and _position_authority_generation_aligned(session, pa):
-        return pa
-    from .hlm_position_authority_v1 import read_position_authority_bundle
-
-    return read_position_authority_bundle(
-        symbol=symbol,
-        live_setup_id=live_setup_id,
-        trade_generation=session.get("trade_generation"),
-    )
-
-
-def positions_bundle_from_exchange_quantities(
-    *,
-    symbol: str,
-    long_qty: Decimal,
-    short_qty: Decimal,
-    ok: bool = True,
-) -> dict[str, Any]:
-    """Synthetic positions bundle for REST-confirmed quantities (explicit zeros are valid)."""
-    sym = symbol.upper()
-    if not ok:
-        return {"ok": False, "symbol": sym, "long": [], "short": []}
-    return {
-        "ok": True,
-        "symbol": sym,
-        "long": [{"symbol": sym, "size": format(long_qty, "f"), "side": "Buy"}] if long_qty > 0 else [],
-        "short": [{"symbol": sym, "size": format(short_qty, "f"), "side": "Sell"}] if short_qty > 0 else [],
-    }
-
-
-def reconcile_position_authority_for_clean_start_gate(
-    session: dict[str, Any],
-    *,
-    symbol: str,
-    live_setup_id: str,
-    long_qty: Decimal,
-    short_qty: Decimal,
-    worker_accounting: dict[str, Any] | None = None,
-    positions_read_ok: bool = True,
-) -> dict[str, Any] | None:
-    """Ingest fresh REST preflight into generation-scoped Position Authority before flat eligibility."""
-    bundle = positions_bundle_from_exchange_quantities(
-        symbol=symbol,
-        long_qty=long_qty,
-        short_qty=short_qty,
-        ok=positions_read_ok,
-    )
-    if not bundle.get("ok"):
-        return _resolve_position_authority(session, symbol=symbol, live_setup_id=live_setup_id)
-    return _ingest_position_authority_from_bundles(
-        session,
-        symbol=symbol,
-        live_setup_id=live_setup_id,
-        positions_bundle=bundle,
-        worker_accounting=worker_accounting,
-    )
 
 
 def _authority_evidence_present(pa: dict[str, Any] | None) -> bool:
@@ -718,41 +658,6 @@ def _worker_accounting_dict(worker_state: Any | None) -> dict[str, Any] | None:
         "long_qty": format(getattr(acct, "long_qty", Decimal("0")), "f"),
         "short_qty": format(getattr(acct, "short_qty", Decimal("0")), "f"),
     }
-
-
-def _ingest_position_authority_from_bundles(
-    session: dict[str, Any],
-    *,
-    symbol: str,
-    live_setup_id: str,
-    positions_bundle: dict[str, Any] | None,
-    worker_accounting: dict[str, Any] | None,
-) -> dict[str, Any] | None:
-    if not positions_bundle or not positions_bundle.get("ok"):
-        return _resolve_position_authority(session, symbol=symbol, live_setup_id=live_setup_id)
-    from .hlm_position_authority_integration_v1 import update_position_authority_from_reconcile
-
-    reconcile = {
-        "ok": bool(positions_bundle.get("ok")),
-        "positions": {
-            "long": list(positions_bundle.get("long") or []),
-            "short": list(positions_bundle.get("short") or []),
-        },
-        "positions_read": {"ok": True, "transport_status": "ok", "data_validity": "valid"},
-    }
-    _norm, bundle = update_position_authority_from_reconcile(
-        symbol=symbol,
-        live_setup_id=live_setup_id,
-        trade_generation=session.get("trade_generation"),
-        reconcile=reconcile,
-        accounting=worker_accounting,
-    )
-    from .hlm_position_authority_integration_v1 import apply_authoritative_position_authority_to_session
-
-    apply_authoritative_position_authority_to_session(
-        session, bundle, accounting=worker_accounting
-    )
-    return bundle
 
 
 def reconcile_flat_position_lifecycle_session(
