@@ -30,6 +30,7 @@ TERMINAL_AND_CONFIRM_MODULES = (
     "hlm.execution.order_confirm.entry_amend.confirm_entry_limit_amend",
     "hlm.execution.order_confirm.hedge_trigger_amend.confirm_hedge_conditional_trigger_amend",
     "hlm.execution.order_confirm.rehedge_qty_amend.confirm_hedge_conditional_qty_amend",
+    "hlm.execution.long_exit_recovery.recover_long_exit_evidence_for_hlm_executor",
 )
 """REST reconciliation after transport ack — fills and terminal state live here, not in V2 port ack."""
 

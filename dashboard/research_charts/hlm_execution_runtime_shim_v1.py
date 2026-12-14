@@ -33,7 +33,8 @@ def _wire_execution_runtime_ports() -> None:
     from .hlm_instrument_precision_v1 import round_trade_price
     from .hlm_live_exchange_snapshot_v1 import qty_step
     from .hlm_live_start_timing_v1 import current_start_timing
-    from .hlm_long_exit_rest_recovery_v1 import recover_long_exit_evidence_for_hlm_executor
+    from .hlm_long_exit_evidence_v1 import get_long_exit_evidence, ingest_rest_execution_rows
+    from hlm.execution.long_exit_recovery import recover_long_exit_evidence_for_hlm_executor
     from .hlm_direction_config_v1 import (
         DEFAULT_PRIMARY_SIDE,
         direction_profile_for_side,
@@ -96,6 +97,8 @@ def _wire_execution_runtime_ports() -> None:
         trace_order_pipeline_stage=trace_order_pipeline_stage,
         trace_order_confirmation_result=trace_order_confirmation_result,
         trace_reconcile_positions_outcome=trace_reconcile_positions_outcome,
+        get_long_exit_evidence=get_long_exit_evidence,
+        ingest_rest_execution_rows=ingest_rest_execution_rows,
         recover_long_exit_evidence_for_hlm_executor=recover_long_exit_evidence_for_hlm_executor,
         build_e1_full_long_tp_trading_stop=build_e1_full_long_tp_trading_stop,
         build_e2_full_short_sl_trading_stop=build_e2_full_short_sl_trading_stop,

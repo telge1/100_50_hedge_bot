@@ -97,6 +97,14 @@ def trace_order_confirmation_result(**kwargs: Any) -> None:
         pass
 
 
+def get_long_exit_evidence(**kwargs: Any) -> Any:
+    return _require_extra("get_long_exit_evidence")(**kwargs)
+
+
+def ingest_rest_execution_rows(**kwargs: Any) -> Any:
+    return _require_extra("ingest_rest_execution_rows")(**kwargs)
+
+
 __all__ = [
     "EXECUTION_PORT_MISSING_LIVE_ENTRY_REF",
     "EXECUTION_PORT_MISSING_PLAN_OPEN_HEDGE",
@@ -107,6 +115,8 @@ __all__ = [
     "install_execution_runtime_ports",
     "current_entry_amend_timing",
     "current_start_timing",
+    "get_long_exit_evidence",
+    "ingest_rest_execution_rows",
     "qty_step",
     "round_trade_price",
     "trace_order_confirmation_result",

@@ -23,6 +23,7 @@ from .real_executor_helpers import (
     trace_optional,
     wait_for_order_terminal,
 )
+from hlm.execution.long_exit_recovery import recover_long_exit_evidence_for_hlm_executor
 from hlm.execution.order_confirm import (
     confirm_entry_limit_amend,
     confirm_hedge_conditional_qty_amend,
@@ -531,7 +532,7 @@ class HlmLiveRealExecutor:
         session_doc: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """REST execution/order history recovery for missed WS long exit (read-only)."""
-        return _extra('recover_long_exit_evidence_for_hlm_executor')(
+        return recover_long_exit_evidence_for_hlm_executor(
             self,
             symbol=symbol.upper(),
             live_setup_id=live_setup_id,
