@@ -73,6 +73,11 @@ def _patch_verified_exchange(monkeypatch, om: _HedgeDispatchFakeOM):
         "research_charts.hlm_live_flat_position_reconcile_v1.maybe_flat_reconcile_at_worker_tick",
         lambda **kw: None,
     )
+    # Autonomous worker binds flat lifecycle directly (Workstream C).
+    monkeypatch.setattr(
+        "hlm.reconciliation.flat_position_lifecycle.needs_flat_position_lifecycle_reconcile",
+        lambda _d: False,
+    )
     import time
 
     from research_charts.hlm_live_price_snapshot_v1 import LivePriceSnapshot

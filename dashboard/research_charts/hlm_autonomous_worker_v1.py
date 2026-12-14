@@ -23,7 +23,20 @@ from .hlm_autonomous_worker_config_v1 import (
 from .hlm_live_pending_entry_v1 import pending_entry_session_active
 from .hlm_live_real_audit_v1 import append_audit_event
 from .hlm_live_real_session_v1 import real_session_active
-from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
+from hlm.persistence.real_session_store import load_real_session, resolve_real_exec_dir
+from hlm.positions.reconcile_probe import probe_long_qty_from_reconcile
+from hlm.reconciliation.flat_position_lifecycle import (
+    can_skip_flat_reconcile_on_priority_confirmed_long,
+    needs_flat_position_lifecycle_reconcile,
+    reconcile_flat_position_lifecycle_session,
+)
+from hlm.reconciliation.position_authority_integration import (
+    attach_position_authority,
+    update_position_authority_from_hints,
+    update_position_authority_from_reconcile,
+    ws_position_hint_from_probe,
+)
+
 from .hlm_live_ws_entry_fill_v1 import analyze_ws_message_for_sessions
 from .hlm_live_worker_queue_v1 import serialized_setup
 from .hlm_worker_status_v1 import save_worker_status, utc_now
@@ -341,11 +354,12 @@ def reconcile_owned_session(
     exec_root: Any = None,
 ) -> dict[str, Any]:
     """REST/session reconcile for one owned session (no browser)."""
+    from .hlm_execution_runtime_shim_v1 import _wire_execution_runtime_ports
+    from .hlm_reconciliation_runtime_shim_v1 import _wire_reconciliation_runtime_ports
+
+    _wire_execution_runtime_ports()
+    _wire_reconciliation_runtime_ports()
     from .hlm_autonomous_worker_config_v1 import autonomous_observe_only as observe_only
-    from .hlm_live_flat_position_reconcile_v1 import (
-        needs_flat_position_lifecycle_reconcile,
-        reconcile_flat_position_lifecycle_session,
-    )
     from .hlm_live_pending_entry_v1 import reconcile_pending_entry_session
     from .hlm_live_real_session_v1 import HlmLiveRealSession
     from .hlm_live_real_worker_bridge_v1 import process_real_worker_tick
@@ -587,7 +601,6 @@ def reconcile_owned_session(
                         preview = _refreshed["preview"]
 
                     skip_heavy_lifecycle = priority_ws and pending_entry_session_active(doc) is False and promoted_long_qty > 0
-                    from .hlm_live_flat_position_reconcile_v1 import can_skip_flat_reconcile_on_priority_confirmed_long
 
                     skip_flat_on_priority_long = can_skip_flat_reconcile_on_priority_confirmed_long(
                         priority_ws_fill=priority_ws,
@@ -659,7 +672,6 @@ def reconcile_owned_session(
                             rest_calls_inside_setup_lock += 1
                             rec = executor.reconcile_positions(symbol=sym)
                             periodic_positions_reconcile = rec
-                            from .hlm_reconcile_positions_probe_v1 import probe_long_qty_from_reconcile
 
                             if rec.get("ok"):
                                 probed = probe_long_qty_from_reconcile(rec, symbol=sym)
@@ -670,13 +682,6 @@ def reconcile_owned_session(
                         except Exception as exc:
                             out["position_probe_error"] = str(exc)[:120]
                     if periodic_positions_reconcile is not None or (priority_ws and promoted_long_qty > 0):
-                        from .hlm_position_authority_integration_v1 import (
-                            attach_position_authority,
-                            update_position_authority_from_hints,
-                            update_position_authority_from_reconcile,
-                            ws_position_hint_from_probe,
-                        )
-
                         if periodic_positions_reconcile is not None:
                             _, auth_bundle = update_position_authority_from_reconcile(
                                 symbol=sym,
@@ -714,8 +719,6 @@ def reconcile_owned_session(
                         preview = _refreshed["preview"]
                         _pos = (_refreshed.get("meta") or {}).get("position_refresh") or {}
                         if _pos.get("ok"):
-                            from .hlm_reconcile_positions_probe_v1 import probe_long_qty_from_reconcile
-
                             _probed = probe_long_qty_from_reconcile(_pos, symbol=sym)
                             long_qty = _probed if _probed > 0 else Decimal("0")
                         else:
