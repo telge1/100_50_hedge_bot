@@ -1,6 +1,6 @@
 """Remaining legacy execution bypass paths and migration requirements (reference only)."""
 
-LEGACY_EXECUTOR_DIRECT = "hlm_live_real_execution_v1"
+LEGACY_EXECUTOR_DIRECT = "hlm.execution.real_executor"
 """Cutover: wrap submit/amend/cancel with ExecutionAuthorizationCredential + evaluate_central_execution_safety."""
 
 CENTRAL_OPS_BRIDGE = "hlm_central_order_ops_bridge_v1.dispatch_prepared_order"

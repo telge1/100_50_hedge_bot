@@ -11,7 +11,7 @@ from __future__ import annotations
 ORDER_LINK_OWNERSHIP = "hlm.execution.order_ownership"
 """Setup-scoped orderLinkId validation (foreign link block, compact digest tags)."""
 
-REAL_EXECUTOR = "hlm_live_real_execution_v1"
+REAL_EXECUTOR = "hlm.execution.real_executor.HlmLiveRealExecutor"
 """Authoritative submit/amend/cancel; post-ack confirm + terminal wait."""
 
 CENTRAL_OPS_BRIDGE = "hlm.execution.canonical_order_ops_bridge"
