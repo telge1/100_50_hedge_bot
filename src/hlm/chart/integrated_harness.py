@@ -42,12 +42,13 @@ class IntegratedChartLineHarness:
         cmd = ChartLineWriteCommand(
             kind=ChartLineWriteKind.UPDATE_CALCULATED_LINE,
             scope=scope,
-            expected_preview_revision=expected_preview_revision,
+            expected_preview_revision=None,
             hedge_action=HEDGE_ACTION_HEDGE_CLOSE_REST,
             trigger_direction=cr_spec.trigger_direction,
             hedge_executed_price=hedge_executed_price,
             close_rest_signed_offset_pct=signed_offset_pct,
             precision=precision,
+            internal_projection=True,
         )
         out = self.line_writer.apply(cmd, preview=preview, session_doc=session_doc)
         calc = close_rest_trigger_from_executed_hedge(

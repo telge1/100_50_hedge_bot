@@ -20,6 +20,8 @@
 | `IntegratedChartLineHarness` | Chart projection + `IntegratedTradingExecutionPipeline` tick |
 | `ChartLineExecutionSynchronizer` | Operator edit / remove ↔ Safety + Execution (harness) |
 | `CentralChartLineManagerReset` | RESET SETUP chart-line contract + gates (orchestration bridge later) |
+| `AutomaticChartLifecycleSynchronizer` | Confirmed fills → internal projections + qty amend orchestration |
+| `HarnessExchangeOrderBook` | Harness fake exchange order state vs chart projection |
 
 ## Canonical price authority
 

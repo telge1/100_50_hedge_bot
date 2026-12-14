@@ -443,6 +443,33 @@ class IntegratedTradingExecutionPipeline:
             return None, None, "dynamic_be_no_trading_stop_legs"
         return last, "trading_stop", None
 
+    def dispatch_chart_line_amend_with_enrichment(
+        self,
+        *,
+        amend_action: str,
+        operation_key: str,
+        order_id: str,
+        order_link_id: str,
+        live_line_ref: str,
+        state_view: CentralTradingStateView,
+        profile: DirectionProfile,
+        session_doc: Mapping[str, Any],
+        preview: Mapping[str, Any] | None,
+        enrichment: CalculatorEnrichment,
+    ) -> IntegratedExecutionAttempt:
+        return self._dispatch_chart_line_amend_core(
+            amend_action=amend_action,
+            operation_key=operation_key,
+            order_id=order_id,
+            order_link_id=order_link_id,
+            live_line_ref=live_line_ref,
+            state_view=state_view,
+            profile=profile,
+            session_doc=session_doc,
+            preview=preview,
+            enrichment=enrichment,
+        )
+
     def dispatch_chart_line_amend(
         self,
         *,
@@ -464,6 +491,33 @@ class IntegratedTradingExecutionPipeline:
             operation_key=operation_key,
         )
         enrichment = enrich_intent(intent, profile=profile, session_doc=dict(session_doc), preview=preview)
+        return self._dispatch_chart_line_amend_core(
+            amend_action=amend_action,
+            operation_key=operation_key,
+            order_id=order_id,
+            order_link_id=order_link_id,
+            live_line_ref=live_line_ref,
+            state_view=state_view,
+            profile=profile,
+            session_doc=session_doc,
+            preview=preview,
+            enrichment=enrichment,
+        )
+
+    def _dispatch_chart_line_amend_core(
+        self,
+        *,
+        amend_action: str,
+        operation_key: str,
+        order_id: str,
+        order_link_id: str,
+        live_line_ref: str,
+        state_view: CentralTradingStateView,
+        profile: DirectionProfile,
+        session_doc: Mapping[str, Any],
+        preview: Mapping[str, Any] | None,
+        enrichment: CalculatorEnrichment,
+    ) -> IntegratedExecutionAttempt:
         if operation_key in self.prior_executed_operation_keys:
             return IntegratedExecutionAttempt(
                 operation_key=operation_key,

@@ -6,7 +6,10 @@ from .constants import ChartLineKind, HEDGE_ACTION_HEDGE_CLOSE_REST, HEDGE_ACTIO
 from .contracts import mirrored_line_contracts
 from .exchange_projection import ChartPricePrecision
 from .foundation import CentralChartLineManagerFoundation, ChartLineFoundationRequest
+from .exchange_state import HarnessExchangeOrderBook
 from .execution_sync import ChartLineExecutionSynchronizer
+from .lifecycle_events import ConfirmedFillEvent, ConfirmedFillKind
+from .lifecycle_sync import AutomaticChartLifecycleSynchronizer, LifecycleSyncOutcome
 from .integrated_harness import IntegratedChartLineHarness
 from .reset import CentralChartLineManagerReset, ChartResetRequest, ChartResetOutcome
 from .models import ChartLineFoundationOutcome, ChartLineRecord, ChartSessionScope, OrderMapBinding
@@ -27,7 +30,12 @@ __all__ = [
     "ChartSessionScope",
     "HEDGE_ACTION_HEDGE_CLOSE_REST",
     "HEDGE_ACTION_HEDGE_OPEN_50",
+    "AutomaticChartLifecycleSynchronizer",
     "ChartLineExecutionSynchronizer",
+    "ConfirmedFillEvent",
+    "ConfirmedFillKind",
+    "HarnessExchangeOrderBook",
+    "LifecycleSyncOutcome",
     "CentralChartLineManagerReset",
     "ChartResetOutcome",
     "ChartResetRequest",

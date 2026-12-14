@@ -34,4 +34,4 @@ None at the V2 foundation layer (legacy preview / session documents remain autho
 
 ## Migration status
 
-Phase 4a.2 harness write integration dev verified — production writers (`hlm_live_real_chart_sync_v1`, preview sync) unchanged; isolated harness must use ``CentralChartLineManagerWriter``.
+Phase 4a.4 automatic lifecycle dev verified — ``AutomaticChartLifecycleSynchronizer`` + ``ConfirmedFillEvent`` (harness). Production writers and worker fill ingress unchanged until cutover.

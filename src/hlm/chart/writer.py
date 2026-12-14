@@ -82,19 +82,20 @@ class CentralChartLineManagerWriter:
         side_block = _primary_side_blocker(command.scope, preview)
         if side_block:
             blockers.append(side_block)
-        ext_rev = external_revision_blocker(
-            kind=command.kind,
-            expected_preview_revision=command.expected_preview_revision,
-            internal_projection=command.internal_projection,
-        )
-        if ext_rev:
-            blockers.append(ext_rev)
-        rev_ok, rev_reason = check_preview_revision(
-            expected_revision=command.expected_preview_revision,
-            preview=preview,
-        )
-        if not rev_ok and rev_reason:
-            blockers.append(rev_reason)
+        if not command.internal_projection:
+            ext_rev = external_revision_blocker(
+                kind=command.kind,
+                expected_preview_revision=command.expected_preview_revision,
+                internal_projection=command.internal_projection,
+            )
+            if ext_rev:
+                blockers.append(ext_rev)
+            rev_ok, rev_reason = check_preview_revision(
+                expected_revision=command.expected_preview_revision,
+                preview=preview,
+            )
+            if not rev_ok and rev_reason:
+                blockers.append(rev_reason)
         if blockers:
             outcome = ChartLineWriteOutcome(
                 ok=False,
