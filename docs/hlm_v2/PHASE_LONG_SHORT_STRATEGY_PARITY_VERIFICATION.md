@@ -4,8 +4,9 @@
 **Direction profile:** `src/hlm/core/direction/` @ `d4efadaa`  
 **Reference scenario:** Q0=500, hedge=250, partial/re-hedge/close-rest=125
 
-**Checkpoint commit:** `f830affb8f828c2cc689c9e6af2339ac2b975c89`  
-**Recovery tag:** `recovery-hlm-modular-v2-long-short-strategy-parity-20261214T073234Z`
+**Parity implementation:** `f830affb8f828c2cc689c9e6af2339ac2b975c89`  
+**Finalization commit:** `bc8d96335b7ba7b2f6ee6163f14d7ad0283c4f90`  
+**Recovery tag:** `recovery-hlm-modular-v2-long-short-strategy-parity-final-20261214T073601Z`
 
 ## Verdict
 
@@ -59,6 +60,11 @@ Production/dashboard systemd sets both variables (see `DASHBOARD_RESTART.md`).
 - `tests/hlm_v2/test_strategy_direction_parity.py` — mirrored reference scenario
 - Existing baseline oracles unchanged (`test_independent_baseline_equivalence`, close rest 599d08ef fixtures)
 
-## Gates
+## Gates (finalization @ `bc8d9633`)
 
-- Full `tests/hlm_v2/` + mandatory legacy bundles at checkpoint commit.
+| Gate | Result |
+|------|--------|
+| `tests/hlm_v2/` | **305 passed** |
+| Legacy mandatory 62 (+ `src` on `PYTHONPATH`) | **62 passed** |
+| Legacy mandatory 62 (no `src`) | **62 passed** |
+| Legacy P3+P1HC+P5+PTP+TG21+worker | **49 passed** |
