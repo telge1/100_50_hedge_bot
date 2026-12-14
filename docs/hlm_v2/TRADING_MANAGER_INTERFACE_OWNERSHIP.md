@@ -31,7 +31,7 @@ Strategy numerics remain in `src/hlm/strategy/*` via existing legacy bridges; 3e
 ## Non-goals
 
 - No production worker / REAL exchange cutover
-- No Chart Line Manager
+- Chart lines: see `CHART_LINE_MANAGER_INTERFACE_OWNERSHIP.md` (4a.1 read foundation; TM does not own preview rows)
 ## Tests
 
 `tests/hlm_v2/test_central_trading_manager_foundation.py`
