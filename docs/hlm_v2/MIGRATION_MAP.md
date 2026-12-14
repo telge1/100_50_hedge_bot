@@ -5,7 +5,7 @@
 | `hlm_live_exchange_bundle_v1` + readonly/OM reads | V2 REST + dashboard transport | **Phase 2 exchange dev accepted** (`PHASE_2_EXCHANGE_DEVELOPMENT_ACCEPTANCE.md`) | `HLM_V2_BYBIT_REST_PORT`; production blocked — see acceptance doc P1–P3 |
 | `hlm_worker_ws_v1` + `hlm_private_ws_service_v1` | `websocket/private/` + `reconciliation/` + `rest/snapshot_recovery_port.py` | **Phase 2 exchange dev accepted** | Harness default OFF; `execution.linear` still legacy (P4–P5) |
 | `hlm_instrument_precision_v1` last price + chart pool WS | `websocket/public/` + REST ticker adapter | **Phase 2 exchange dev accepted** | No new WS; freshness policy P6 |
-| `hlm_central_state_snapshot_v1.py` | `src/hlm/core/state_machine/` (extract + bridge) | 1b–2 | None until import switch |
+| `hlm_central_state_snapshot_v1.py` | `src/hlm/core/state_machine/` (`CentralStateDerivationEvaluator` + `legacy_bridge`) | **3d.1 central state machine foundation dev verified** | Derivation-only; worker dual-write unchanged |
 | `hlm_trade_coordinator_v1.py` | `src/hlm/core/trading_manager/` | 2 | Coordinator enforcement |
 | `hlm_combined_be_v1.py` | `src/hlm/strategy/break_even/` | **1b.1 done** | Legacy bridge imports modular calculator |
 | `hlm_hedge_targets_v1.py` (F1 + `round_qty` + G1) | `src/hlm/strategy/hedge/` | **1b.2 + 1b.7 done** | Snapshot/ratio/lock helpers remain in legacy bridge |
@@ -23,7 +23,7 @@
 | `hlm_live_real_store_v1.py` | `src/hlm/persistence/` | 3 | Sole `save_real_session` |
 | `hlm_live_preview_sync_v1.py` | `src/hlm/preview/` | 5 | Remove session writes |
 | `hlm_direction_config_v1.py` (+ WS contract) | `src/hlm/core/direction/` | **direction foundation dev verified** | Pure profiles/triggers; legacy consumers unchanged |
-| `hlm_central_state_snapshot_v1` (S0–S10, direction-aware) | `src/hlm/core/state_machine/` | 2+ | Mirrored LONG/SHORT before cutover |
+| `hlm_central_state_snapshot_v1` (S0–S10, direction-aware) | `src/hlm/core/state_machine/` | **3d.1** | Mirrored LONG/SHORT unit scenarios; body still legacy |
 | `hlm_trade_coordinator_v1` (direction gates) | `src/hlm/core/trading_manager/` | 2+ | `short_primary_*` allowlists |
 | Short-primary mock suites (`test_hlm_short_primary_s*`) | V2 mirrored unit tests per strategy module | **strategy parity final accepted** | `emergency_hedge_gap_qty`, `test_strategy_direction_parity.py`, legacy gates require `POOLS_OB_DELTA_BOT_ROOT` on V2 worktree |
 
