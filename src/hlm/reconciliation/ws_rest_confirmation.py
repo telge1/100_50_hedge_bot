@@ -63,6 +63,9 @@ class WsRestConfirmationEvidence:
     section_observation_exchange_ms: tuple[tuple[str, int], ...]
     rejection_reason: str | None = None
     trading_authorized: bool = False
+    semantic_ok: bool | None = None
+    semantic_rejection: str | None = None
+    rest_compose_call_count: int = 0
 
 
 @dataclass
@@ -74,12 +77,6 @@ class _CoalesceState:
     received_at_mono: float = 0.0
 
 
-def _max_observation_ms(result: RestRecoveryResult) -> int | None:
-    if not result.section_observation_exchange_ms:
-        return None
-    return max(ms for _, ms in result.section_observation_exchange_ms)
-
-
 def _fresh_enough(
     *,
     ws_exchange_time_ms: int | None,
@@ -87,10 +84,14 @@ def _fresh_enough(
 ) -> bool:
     if not result.evidence_fresh or result.stale_cache_rejected:
         return False
-    obs = _max_observation_ms(result)
-    if ws_exchange_time_ms is None or obs is None:
+    if ws_exchange_time_ms is None:
         return result.ok and result.complete
-    return obs >= ws_exchange_time_ms
+    if not result.section_observation_exchange_ms:
+        return False
+    for _, obs_ms in result.section_observation_exchange_ms:
+        if obs_ms < ws_exchange_time_ms:
+            return False
+    return result.ok and result.complete
 
 
 class WsRestConfirmationCoordinator:
@@ -202,6 +203,7 @@ class WsRestConfirmationCoordinator:
                 scopes=scopes,
                 force_fresh=True,
                 triggered_by=f"ws_notification:{notification.topic or 'unknown'}",
+                semantic=notification.semantic_hint,
             )
             result = await self._recovery_port.run_recovery(req)
             last_result = result
@@ -248,6 +250,21 @@ class WsRestConfirmationCoordinator:
                     result=result,
                     rest_request_count=attempts,
                     reason="rest_conflicting_sections",
+                )
+                self._log_evidence(ev, duration_sec=duration)
+                return ev
+
+            if result.semantic_ok is False:
+                ev = self._evidence(
+                    status=WsRestConfirmationStatus.REJECTED,
+                    notification=notification,
+                    confirmation_corr=confirmation_corr,
+                    symbols=symbols,
+                    scopes=scopes,
+                    ws_ms=ws_ms,
+                    result=result,
+                    rest_request_count=attempts,
+                    reason=result.semantic_rejection or "semantic_mismatch",
                 )
                 self._log_evidence(ev, duration_sec=duration)
                 return ev
@@ -371,6 +388,9 @@ class WsRestConfirmationCoordinator:
             section_observation_exchange_ms=result.section_observation_exchange_ms if result else (),
             rejection_reason=reason,
             trading_authorized=bool(result and result.trading_authorized),
+            semantic_ok=result.semantic_ok if result else None,
+            semantic_rejection=result.semantic_rejection if result else None,
+            rest_compose_call_count=result.compose_call_count if result else 0,
         )
 
     def _log_evidence(self, ev: WsRestConfirmationEvidence, *, duration_sec: float) -> None:

@@ -25,7 +25,9 @@
 
 **WS notifications ≠ authoritative exchange state.** REST recovery hook confirms positions/open orders after subscribe (fake port in CI).
 
-Phase **2b.5:** `WsRestConfirmationCoordinator` (`src/hlm/reconciliation/`) performs targeted per-notification REST confirmation via injectable `RestRecoveryPort` — evidence only, no PA/accounting mutation. Not wired to worker.
+Phase **2b.5:** `WsRestConfirmationCoordinator` performs targeted per-notification REST confirmation via injectable `RestRecoveryPort` — evidence only.
+
+Phase **2b.6:** `IsolatedPrivateWsRestWorkerHarness` + `SnapshotComposeRestRecoveryPort` (real `compose_exchange_snapshot`, fake transport only). Opt-in `HLM_V2_ISOLATED_PRIVATE_WS_WORKER`. Production worker unchanged.
 
 Legacy production profile (`hlm_worker_ws_v1`) still includes `execution.linear` (+ optional fast). **Not modified.**
 

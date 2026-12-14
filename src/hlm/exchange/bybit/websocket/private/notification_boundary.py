@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from .event_normalize import NormalizationOutcome, PrivateWsNormalizedMessage
-from .recovery_boundary import RestRecoveryScope
+from .recovery_boundary import RestConfirmationSemanticHint, RestRecoveryScope
 
 
 def new_notification_correlation_id() -> str:
@@ -32,6 +32,7 @@ class PrivateWsNotification:
     buffer_overflow_at_delivery: bool = False
     symbols: tuple[str, ...] = ()
     confirmation_scopes: frozenset[RestRecoveryScope] = frozenset()
+    semantic_hint: RestConfirmationSemanticHint | None = None
 
 
 class PrivateWsNotificationPort(Protocol):
@@ -58,6 +59,29 @@ def confirmation_scopes_for_topic(topic: str | None) -> frozenset[RestRecoverySc
     if topic == "order.linear":
         return frozenset({RestRecoveryScope.POSITIONS, RestRecoveryScope.OPEN_ORDERS})
     return frozenset()
+
+
+def semantic_hint_from_normalized(normalized: PrivateWsNormalizedMessage) -> RestConfirmationSemanticHint | None:
+    if normalized.order_rows:
+        row = normalized.order_rows[0]
+        kind = "order_fill" if row.order_status == "Filled" else "order_partial" if row.order_status == "PartiallyFilled" else "order_update"
+        return RestConfirmationSemanticHint(
+            symbol=row.symbol,
+            kind=kind,
+            order_id=row.order_id,
+            min_cum_exec_qty=str(row.cum_exec_qty.value) if row.cum_exec_qty.present else None,
+            expected_order_status=row.order_status,
+            position_idx=row.position_idx,
+        )
+    if normalized.position_rows:
+        row = normalized.position_rows[0]
+        return RestConfirmationSemanticHint(
+            symbol=row.symbol,
+            kind="position_change",
+            position_idx=row.position_idx,
+            min_position_size=str(row.size),
+        )
+    return None
 
 
 def _symbols_from_normalized(normalized: PrivateWsNormalizedMessage) -> tuple[str, ...]:
@@ -93,4 +117,5 @@ def notification_from_normalized(
         buffer_overflow_at_delivery=buffer_overflow,
         symbols=_symbols_from_normalized(normalized),
         confirmation_scopes=confirmation_scopes_for_topic(normalized.topic),
+        semantic_hint=semantic_hint_from_normalized(normalized),
     )

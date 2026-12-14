@@ -23,4 +23,4 @@ flat reconcile + retirement tests.
 
 ## Migration status
 
-Phase **2b.5** — WS-triggered REST confirmation dev-verified. No worker integration.
+Phase **2b.6** — isolated worker harness (`IsolatedPrivateWsRestWorkerHarness`, default OFF) wired to compose-backed `RestRecoveryPort`.

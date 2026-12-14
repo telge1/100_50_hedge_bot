@@ -21,6 +21,19 @@ class RestRecoveryScope(str, Enum):
 
 
 @dataclass(frozen=True, slots=True)
+class RestConfirmationSemanticHint:
+    """Optional WS-derived facts REST must corroborate (not timestamps alone)."""
+
+    symbol: str
+    kind: str
+    order_id: str | None = None
+    min_cum_exec_qty: str | None = None
+    expected_order_status: str | None = None
+    position_idx: int | None = None
+    min_position_size: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class RestRecoveryRequest:
     """Targeted REST confirmation — must not reuse stale cached exchange snapshots."""
 
@@ -31,6 +44,7 @@ class RestRecoveryRequest:
     scopes: frozenset[RestRecoveryScope]
     force_fresh: bool = True
     triggered_by: str = "reconnect_subscribed"
+    semantic: RestConfirmationSemanticHint | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +63,9 @@ class RestRecoveryResult:
     """Per-scope latest exchange update time (ms) observed in REST payload — freshness vs WS."""
     section_observation_exchange_ms: tuple[tuple[str, int], ...] = ()
     conflicting_sections: tuple[str, ...] = ()
+    semantic_ok: bool | None = None
+    semantic_rejection: str | None = None
+    compose_call_count: int = 0
 
 
 class RestRecoveryPort(Protocol):

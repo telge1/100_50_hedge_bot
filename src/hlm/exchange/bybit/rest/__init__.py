@@ -52,6 +52,7 @@ from .normalize import (
 )
 from .port import BybitRestSnapshotPort, history_scope_key
 from .snapshot_compose import compose_exchange_snapshot, legacy_bundle_dict_from_composed
+from .snapshot_recovery_port import SnapshotComposeRestRecoveryPort
 from .snapshot_legacy import composed_snapshot_to_legacy_bundle_dict, consumer_safe_bundle_read_error
 from .transport import FakeBybitRestTransport, ReadonlyBybitRestTransport, TransportEnvelope
 
@@ -97,6 +98,7 @@ __all__ = [
     "SectionPresence",
     "SnapshotSection",
     "compose_exchange_snapshot",
+    "SnapshotComposeRestRecoveryPort",
     "composed_snapshot_to_legacy_bundle_dict",
     "consumer_safe_bundle_read_error",
     "legacy_bundle_dict_from_composed",
