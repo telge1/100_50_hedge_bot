@@ -54,6 +54,9 @@ No Position Authority, accounting mutation, or order authorization.
 - Production `RestRecoveryPort` must bypass preview coalesce (`hlm_bybit_read_coalesce_v1`).
 - Orchestrator not default-wired in harness worker loop tests use notification port directly + optional full loop.
 
+**Commit:** `6ec05850598ac9c043e3f95a27222aff628c4800`  
+**Recovery tag:** `recovery-hlm-modular-v2-phase2b6-private-ws-rest-worker-integration-20261214T074715Z`
+
 ## Regression gates (@ checkpoint)
 
 | Gate | Result |
