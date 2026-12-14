@@ -19,7 +19,19 @@ def _resolve_find_limit_order() -> Any:
         return None
 
 
+def _wire_reconcile_normalize_trace_port() -> None:
+    try:
+        from hlm.positions.normalize_trace_port import install_reconcile_normalize_trace_port
+
+        from .hlm_execution_trace_v1 import trace_positions_normalize_step
+
+        install_reconcile_normalize_trace_port(trace_positions_normalize_step=trace_positions_normalize_step)
+    except Exception:
+        pass
+
+
 def _wire_reconciliation_runtime_ports() -> None:
+    _wire_reconcile_normalize_trace_port()
     from .hlm_execution_accounting_gate_convergence_v1 import (
         SESSION_PATCH_UNSET,
         reconcile_execution_accounting_recovery_gate,
@@ -43,4 +55,4 @@ def _wire_reconciliation_runtime_ports() -> None:
     )
 
 
-__all__ = ["_wire_reconciliation_runtime_ports"]
+__all__ = ["_wire_reconcile_normalize_trace_port", "_wire_reconciliation_runtime_ports"]

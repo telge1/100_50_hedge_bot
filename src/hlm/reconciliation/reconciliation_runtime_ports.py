@@ -17,6 +17,7 @@ RECONCILIATION_PORT_MISSING_ACCOUNTING_GATE = (
 RECONCILIATION_PORT_MISSING_TRANSIENT_HINT = (
     "reconciliation_runtime_port_missing:transient_hint_accounting_mismatch"
 )
+RECONCILIATION_PORT_MISSING_ACCOUNTING_STATE = "reconciliation_runtime_port_missing:accounting_state_type"
 
 LoadRealSession = Callable[..., dict[str, Any] | None]
 PersistRealSessionPatch = Callable[..., Any]
@@ -103,6 +104,7 @@ __all__ = [
     "RECONCILIATION_PORT_MISSING_PERSIST",
     "RECONCILIATION_PORT_MISSING_SESSION_PATCH_UNSET",
     "RECONCILIATION_PORT_MISSING_TRANSIENT_HINT",
+    "RECONCILIATION_PORT_MISSING_ACCOUNTING_STATE",
     "RECONCILIATION_PORT_MISSING_WS_NORMALIZE",
     "ReconciliationRuntimePorts",
     "install_reconciliation_runtime_ports",

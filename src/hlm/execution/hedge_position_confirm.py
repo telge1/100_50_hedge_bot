@@ -12,19 +12,23 @@ from hlm.reconciliation.position_authority_integration import (
     update_position_authority_from_reconcile,
 )
 
+from .execution_port_guard import (
+    ExecutionRuntimePortMissingError,
+    require_hedge_position_confirm_ports,
+)
 from .execution_runtime_ports import execution_runtime_ports
 
 
 def _live_entry_ref() -> str:
-    ref = execution_runtime_ports().live_entry_ref
-    return ref if ref else "live-entry"
+    require_hedge_position_confirm_ports()
+    return str(execution_runtime_ports().live_entry_ref)
 
 
 def _plan_open_hedge_cancels(**kwargs: Any) -> dict[str, Any]:
-    ports = execution_runtime_ports()
-    if ports.plan_open_hedge_cancels is None:
-        return {"pending_count": 1}
-    return ports.plan_open_hedge_cancels(**kwargs)
+    require_hedge_position_confirm_ports()
+    plan_fn = execution_runtime_ports().plan_open_hedge_cancels
+    assert plan_fn is not None
+    return plan_fn(**kwargs)
 
 CONFIRMED_LONG_ACTIVE = "CONFIRMED_LONG_ACTIVE"
 CONFIRMED_LONG_FLAT = "CONFIRMED_LONG_FLAT"
@@ -124,6 +128,17 @@ def resolve_long_position_for_hedge_tick(
     Classify long position for hedge worker / cancel decisions.
     Reuses REST reconcile normalize (fail-closed) and session fill proof.
     """
+    try:
+        require_hedge_position_confirm_ports()
+    except ExecutionRuntimePortMissingError as exc:
+        return {
+            "state": POSITION_READ_FAILED,
+            "long_qty": _dec(accounting_long),
+            "short_qty": _dec(accounting_short),
+            "sources": ["accounting"],
+            "allow_hedge_open_cancel": False,
+            "cancel_block_reason": exc.code,
+        }
     long_qty = _dec(accounting_long)
     short_qty = _dec(accounting_short)
     sources: list[str] = ["accounting"]
@@ -307,6 +322,19 @@ def resolve_short_position_for_hedge_tick(
     executor: Any | None,
 ) -> dict[str, Any]:
     """Classify short primary position for hedge worker (mirror of long resolver)."""
+    try:
+        require_hedge_position_confirm_ports()
+    except ExecutionRuntimePortMissingError as exc:
+        return {
+            "state": POSITION_READ_FAILED,
+            "long_qty": _dec(accounting_long),
+            "short_qty": _dec(accounting_short),
+            "sources": ["accounting"],
+            "allow_hedge_open_cancel": False,
+            "cancel_block_reason": exc.code,
+            "primary_side": "short",
+            "authorized_for_hedge_execution": False,
+        }
     long_qty = _dec(accounting_long)
     short_qty = _dec(accounting_short)
     sources: list[str] = ["accounting"]

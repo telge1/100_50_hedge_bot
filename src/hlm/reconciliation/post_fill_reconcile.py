@@ -12,6 +12,7 @@ from .position_authority_integration import (
     apply_authoritative_position_authority_to_session,
     update_position_authority_from_reconcile,
 )
+from .reconciliation_port_guard import require_productive_reconciliation_ports
 from .reconciliation_runtime_ports import reconciliation_runtime_ports
 
 SCHEMA_VERSION = "hlm_confirmed_position_snapshot_v1"
@@ -403,6 +404,7 @@ def reconcile_after_worker_fills(
     if ledger is None:
         out["reason"] = "no_ledger"
         return out
+    require_productive_reconciliation_ports()
     sym = symbol.upper()
     retry_pending = False
     batch: list[str] = []

@@ -33,7 +33,19 @@ def _wire_position_trace_port() -> None:
     )
 
 
+def _wire_reconcile_normalize_trace_port() -> None:
+    try:
+        from hlm.positions.normalize_trace_port import install_reconcile_normalize_trace_port
+
+        from .hlm_execution_trace_v1 import trace_positions_normalize_step
+
+        install_reconcile_normalize_trace_port(trace_positions_normalize_step=trace_positions_normalize_step)
+    except Exception:
+        pass
+
+
 _wire_position_trace_port()
+_wire_reconcile_normalize_trace_port()
 
 __all__ = [
     "CONFIRMED_ACTIVE",

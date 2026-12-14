@@ -9,6 +9,15 @@ from typing import Any
 from hlm.positions.confirmed_runtime import ingest_position_hints, ingest_rest_reconcile
 from hlm.positions.reconcile_normalize import normalize_reconcile_positions_bundle
 
+from .reconciliation_port_guard import (
+    ReconciliationRuntimePortMissingError,
+    require_persist_real_session_port,
+    require_productive_reconciliation_ports,
+    require_session_apply_ports,
+    require_session_patch_unset_port,
+    require_ws_position_normalize_port,
+)
+from .reconciliation_runtime_ports import RECONCILIATION_PORT_MISSING_TRANSIENT_HINT
 from .reconciliation_runtime_ports import reconciliation_runtime_ports
 
 
@@ -97,10 +106,10 @@ def ws_position_hint_from_normalized_row(
     received_timestamp: float | None = None,
     connection_epoch: int | None = None,
 ) -> dict[str, Any]:
+    require_ws_position_normalize_port()
     ports = reconciliation_runtime_ports()
     normalize_ws_position_row = ports.normalize_ws_position_row
-    if normalize_ws_position_row is None:
-        return {}
+    assert normalize_ws_position_row is not None
 
     if normalized.get("ok") and normalized.get("row"):
         row = normalized["row"]
@@ -174,6 +183,7 @@ def update_position_authority_from_reconcile(
     ws_position_hint: dict[str, Any] | None = None,
     ws_execution_hint: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    require_productive_reconciliation_ports()
     sym = symbol.upper()
     norm = normalize_reconcile_positions_bundle(reconcile, symbol=sym)
     bundle = ingest_rest_reconcile(
@@ -219,9 +229,11 @@ def _session_discrepancy_from_bundle(
     accounting: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     ports = reconciliation_runtime_ports()
-    if ports.transient_hint_accounting_mismatch is not None:
-        if ports.transient_hint_accounting_mismatch(bundle, accounting=accounting):
-            return None
+    transient = ports.transient_hint_accounting_mismatch
+    if transient is None:
+        raise ReconciliationRuntimePortMissingError(RECONCILIATION_PORT_MISSING_TRANSIENT_HINT)
+    if transient(bundle, accounting=accounting):
+        return None
 
     conflicts = list(bundle.get("conflicts") or [])
     acct_long = (accounting or {}).get("long_qty")
@@ -280,6 +292,7 @@ def apply_authoritative_position_authority_to_session(
     freshness = str(bundle.get("freshness") or "")
     if freshness not in ("fresh", "hint_only"):
         return None
+    require_session_apply_ports()
     public = dict(bundle)
     session_doc["position_authority"] = public
     snap = session_doc.get("confirmed_position_snapshot")
@@ -299,8 +312,9 @@ def apply_authoritative_position_authority_to_session(
         session_doc["execution_accounting_recovery_recommended"] = True
     else:
         session_doc.pop("accounting_position_discrepancy", None)
-        if ports.reconcile_execution_accounting_recovery_gate is not None:
-            ports.reconcile_execution_accounting_recovery_gate(session_doc)
+        gate = ports.reconcile_execution_accounting_recovery_gate
+        assert gate is not None
+        gate(session_doc)
     return public
 
 
@@ -314,6 +328,7 @@ def session_patch_from_position_authority(
         return patch
     if str(bundle.get("freshness") or "") not in ("fresh", "hint_only"):
         return patch
+    require_session_apply_ports()
     ports = reconciliation_runtime_ports()
     session_patch_unset = ports.session_patch_unset
     patch["position_authority"] = dict(bundle)
@@ -321,7 +336,8 @@ def session_patch_from_position_authority(
     if discrepancy:
         patch["accounting_position_discrepancy"] = discrepancy
         patch["execution_accounting_recovery_recommended"] = True
-    elif session_patch_unset is not None:
+    else:
+        require_session_patch_unset_port()
         patch["accounting_position_discrepancy"] = session_patch_unset
         patch["execution_accounting_recovery_recommended"] = session_patch_unset
     return patch
@@ -344,10 +360,13 @@ def persist_authoritative_position_authority(
     patch = session_patch_from_position_authority(bundle, accounting=accounting)
     if not patch:
         return applied
-    ports = reconciliation_runtime_ports()
-    if ports.persist_real_session_patch is not None:
-        try:
-            ports.persist_real_session_patch(symbol.upper(), live_setup_id, patch)
-        except Exception:
-            pass
+    require_persist_real_session_port()
+    try:
+        reconciliation_runtime_ports().persist_real_session_patch(  # type: ignore[misc]
+            symbol.upper(),
+            live_setup_id,
+            patch,
+        )
+    except Exception:
+        pass
     return applied

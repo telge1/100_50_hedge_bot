@@ -9,6 +9,7 @@ from order_engine.result import ExchangeCallResult
 
 from hlm.safety.real_execution_gate import real_execution_armed
 
+from .exchange_error_sanitize import sanitize_exchange_error as sanitize_exchange_error_v2
 from .execution_runtime_ports import execution_runtime_ports
 
 
@@ -208,7 +209,8 @@ def exchange_error_from_result(result: ExchangeCallResult) -> dict[str, Any] | N
         "retMsg": result.ret_msg,
         "error": result.error,
     }
-    sanitize = execution_runtime_ports().sanitize_exchange_error
-    if sanitize is not None:
-        return sanitize(err) or {"message": result.error or result.ret_msg or "exchange_failed"}
-    return {"message": result.error or result.ret_msg or "exchange_failed"}
+    sanitize = execution_runtime_ports().sanitize_exchange_error or sanitize_exchange_error_v2
+    shaped = sanitize(err)
+    if shaped:
+        return shaped
+    return {"message": str(result.error or result.ret_msg or "exchange_failed")[:200]}

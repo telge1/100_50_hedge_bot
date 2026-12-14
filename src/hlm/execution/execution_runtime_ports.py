@@ -5,6 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+EXECUTION_PORT_MISSING_PLAN_OPEN_HEDGE = "execution_runtime_port_missing:plan_open_hedge_cancels"
+EXECUTION_PORT_MISSING_LIVE_ENTRY_REF = "execution_runtime_port_missing:live_entry_ref"
+EXECUTION_PORT_MISSING_SANITIZE_EXCHANGE_ERROR = "execution_runtime_port_missing:sanitize_exchange_error"
+
 SanitizeExchangeError = Callable[[dict[str, Any]], dict[str, Any] | None]
 PlanOpenHedgeCancels = Callable[..., dict[str, Any]]
 TracePositionCancelAssessment = Callable[..., None]
@@ -46,8 +50,21 @@ def install_execution_runtime_ports(
     _PORTS.extras.update(extras)
 
 
+def execution_runtime_ports_ready() -> bool:
+    p = _PORTS
+    return (
+        p.plan_open_hedge_cancels is not None
+        and p.live_entry_ref is not None
+        and p.sanitize_exchange_error is not None
+    )
+
+
 __all__ = [
+    "EXECUTION_PORT_MISSING_LIVE_ENTRY_REF",
+    "EXECUTION_PORT_MISSING_PLAN_OPEN_HEDGE",
+    "EXECUTION_PORT_MISSING_SANITIZE_EXCHANGE_ERROR",
     "ExecutionRuntimePorts",
     "execution_runtime_ports",
+    "execution_runtime_ports_ready",
     "install_execution_runtime_ports",
 ]

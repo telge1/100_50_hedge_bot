@@ -3,6 +3,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 _REPO = Path(__file__).resolve().parents[2]
 _SRC = _REPO / "src"
 _DASH = _REPO / "dashboard"
@@ -22,3 +24,13 @@ def fixture_session_path(name: str) -> Path:
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "slow: optional high-volume observability benchmarks")
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _wire_hlm_v2_dashboard_runtime_ports() -> None:
+    """Ensure reconciliation/execution ports and normalize trace for V2 tests."""
+    from research_charts.hlm_execution_runtime_shim_v1 import _wire_execution_runtime_ports
+    from research_charts.hlm_reconciliation_runtime_shim_v1 import _wire_reconciliation_runtime_ports
+
+    _wire_reconciliation_runtime_ports()
+    _wire_execution_runtime_ports()
