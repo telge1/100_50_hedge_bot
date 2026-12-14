@@ -21,15 +21,17 @@ def _wire_execution_runtime_ports() -> None:
     from .hlm_exit_trading_stop_v1 import build_e1_full_long_tp_trading_stop, build_e2_full_short_sl_trading_stop
     from .hlm_hedge_open_cancel_v1 import plan_open_hedge_cancels
     from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
-    from .hlm_live_entry_amend_confirm_v1 import confirm_entry_limit_amend
-    from .hlm_live_entry_create_confirm_v1 import confirm_entry_limit_create
-    from .hlm_live_entry_submit_v1 import sanitize_exchange_error
-    from .hlm_live_hedge_conditional_confirm_v1 import (
-        _is_hedge_stop_market_body,
+    from hlm.execution.order_confirm import (
+        confirm_entry_limit_amend,
+        confirm_entry_limit_create,
+        confirm_hedge_conditional_qty_amend,
+        confirm_hedge_conditional_trigger_amend,
         confirm_hedge_stop_market_create,
     )
-    from .hlm_live_hedge_trigger_amend_confirm_v1 import confirm_hedge_conditional_trigger_amend
-    from .hlm_live_rehedge_confirm_v1 import confirm_hedge_conditional_qty_amend
+    from hlm.execution.order_confirm.hedge_create import _is_hedge_stop_market_body
+    from .hlm_live_entry_submit_v1 import sanitize_exchange_error
+    from .hlm_instrument_precision_v1 import round_trade_price
+    from .hlm_live_exchange_snapshot_v1 import qty_step
     from .hlm_live_start_timing_v1 import current_start_timing
     from .hlm_long_exit_rest_recovery_v1 import recover_long_exit_evidence_for_hlm_executor
     from .hlm_direction_config_v1 import (
@@ -80,6 +82,8 @@ def _wire_execution_runtime_ports() -> None:
             "research.manual_long_box_live_sync_v1.order_settings.config",
             fromlist=["load_settings"],
         ).load_settings(),
+        round_trade_price=round_trade_price,
+        qty_step=qty_step,
         is_hedge_stop_market_body=_is_hedge_stop_market_body,
         confirm_entry_limit_create=confirm_entry_limit_create,
         confirm_hedge_stop_market_create=confirm_hedge_stop_market_create,

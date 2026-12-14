@@ -23,6 +23,11 @@ from .real_executor_helpers import (
     trace_optional,
     wait_for_order_terminal,
 )
+from hlm.execution.order_confirm import (
+    confirm_entry_limit_amend,
+    confirm_hedge_conditional_qty_amend,
+    confirm_hedge_conditional_trigger_amend,
+)
 from .real_executor_ports import (
     _extra,
     audit_order_manager_capabilities,
@@ -280,7 +285,7 @@ class HlmLiveRealExecutor:
         elif not result.exchange_success:
             out["exchange_error"] = err or {"message": "exchange_amend_failed"}
         if result.exchange_success:
-            confirm = _extra("confirm_entry_limit_amend")(
+            confirm = confirm_entry_limit_amend(
                 om,
                 symbol=symbol,
                 order_id=oid,
@@ -361,7 +366,7 @@ class HlmLiveRealExecutor:
                 out["reason"] = "order_not_exists_or_terminal"
                 out["chart_rollback"] = True
             return out
-        confirm = _extra('confirm_hedge_conditional_trigger_amend')(
+        confirm = confirm_hedge_conditional_trigger_amend(
             om,
             symbol=symbol,
             order_id=oid,
@@ -423,7 +428,7 @@ class HlmLiveRealExecutor:
             if str(result.ret_msg or "").lower().find("unknown") >= 0:
                 out["exchange_status_unknown"] = True
             return out
-        confirm = _extra('confirm_hedge_conditional_qty_amend')(
+        confirm = confirm_hedge_conditional_qty_amend(
             om,
             symbol=symbol,
             order_id=oid,

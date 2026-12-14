@@ -24,11 +24,12 @@ EXECUTION_TRACE = "hlm_execution_trace_v1"
 """Canonical JSONL audit when HLM_EXECUTION_TRACE_MODE is enabled."""
 
 TERMINAL_AND_CONFIRM_MODULES = (
-    "hlm_live_order_terminal_v1.resolve_order_terminal",
-    "hlm_live_entry_create_confirm_v1.confirm_entry_limit_create",
-    "hlm_live_hedge_conditional_confirm_v1.confirm_hedge_stop_market_create",
-    "hlm_live_entry_amend_confirm_v1.confirm_entry_limit_amend",
-    "hlm_live_hedge_trigger_amend_confirm_v1.confirm_hedge_conditional_trigger_amend",
+    "hlm.reconciliation.order_terminal_polling.resolve_order_terminal",
+    "hlm.execution.order_confirm.entry_create.confirm_entry_limit_create",
+    "hlm.execution.order_confirm.hedge_create.confirm_hedge_stop_market_create",
+    "hlm.execution.order_confirm.entry_amend.confirm_entry_limit_amend",
+    "hlm.execution.order_confirm.hedge_trigger_amend.confirm_hedge_conditional_trigger_amend",
+    "hlm.execution.order_confirm.rehedge_qty_amend.confirm_hedge_conditional_qty_amend",
 )
 """REST reconciliation after transport ack — fills and terminal state live here, not in V2 port ack."""
 

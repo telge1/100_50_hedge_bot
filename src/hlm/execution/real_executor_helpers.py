@@ -8,8 +8,13 @@ from hlm.safety.exchange_write_guard import HlmExchangeWriteForbidden, assert_hl
 from order_engine.result import ExchangeCallResult
 
 from .canonical_order_ops_bridge import exchange_error_from_result
-from .execution_runtime_ports import execution_runtime_ports
+from hlm.execution.order_confirm.hedge_create import (
+    _is_hedge_stop_market_body,
+    confirm_hedge_stop_market_create,
+)
+from hlm.execution.order_confirm.entry_create import confirm_entry_limit_create
 from hlm.reconciliation.order_terminal_polling import resolve_order_terminal
+from .execution_runtime_ports import execution_runtime_ports
 from .real_executor_ports import _extra, audit_order_manager_capabilities, optional_extra
 
 
@@ -19,7 +24,7 @@ def load_order_manager_for_executor():
 
 
 def is_hedge_conditional_body(body: dict[str, Any] | None) -> bool:
-    return bool(_extra("is_hedge_stop_market_body")(body))
+    return bool(_is_hedge_stop_market_body(body))
 
 
 def is_gtc_limit_entry_body(body: dict[str, Any] | None) -> bool:
@@ -53,7 +58,7 @@ def submit_out_from_central_result(
         if is_gtc_limit_entry_body(req_body):
             if timing:
                 timing.mark("order_confirm_begin")
-            confirm = _extra("confirm_entry_limit_create")(
+            confirm = confirm_entry_limit_create(
                 om,
                 symbol=symbol,
                 order_id=str(oid) if oid else None,
@@ -68,7 +73,7 @@ def submit_out_from_central_result(
         elif is_hedge_conditional_body(req_body):
             if timing:
                 timing.mark("conditional_confirm_begin")
-            confirm = _extra("confirm_hedge_stop_market_create")(
+            confirm = confirm_hedge_stop_market_create(
                 om,
                 symbol=symbol,
                 order_id=str(oid) if oid else None,
