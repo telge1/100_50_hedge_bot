@@ -8,13 +8,13 @@ from __future__ import annotations
 
 # Documented owner modules (dashboard/research_charts) — reference only, no imports.
 
-ORDER_LINK_OWNERSHIP = "hlm_order_ownership_v1"
+ORDER_LINK_OWNERSHIP = "hlm.execution.order_ownership"
 """Setup-scoped orderLinkId validation (foreign link block, compact digest tags)."""
 
 REAL_EXECUTOR = "hlm_live_real_execution_v1"
 """Authoritative submit/amend/cancel; post-ack confirm + terminal wait."""
 
-CENTRAL_OPS_BRIDGE = "hlm_central_order_ops_bridge_v1"
+CENTRAL_OPS_BRIDGE = "hlm.execution.canonical_order_ops_bridge"
 """Maps prepare bodies → order_engine.CentralOrderOperations (same as Order Lab)."""
 
 CANONICAL_ORDER_MANAGER = "hlm_canonical_order_manager_v1"

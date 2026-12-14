@@ -8,6 +8,16 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+RECONCILIATION_PORT_MISSING_PERSIST = "reconciliation_runtime_port_missing:persist_real_session_patch"
+RECONCILIATION_PORT_MISSING_SESSION_PATCH_UNSET = "reconciliation_runtime_port_missing:session_patch_unset"
+RECONCILIATION_PORT_MISSING_WS_NORMALIZE = "reconciliation_runtime_port_missing:normalize_ws_position_row"
+RECONCILIATION_PORT_MISSING_ACCOUNTING_GATE = (
+    "reconciliation_runtime_port_missing:reconcile_execution_accounting_recovery_gate"
+)
+RECONCILIATION_PORT_MISSING_TRANSIENT_HINT = (
+    "reconciliation_runtime_port_missing:transient_hint_accounting_mismatch"
+)
+
 LoadRealSession = Callable[..., dict[str, Any] | None]
 PersistRealSessionPatch = Callable[..., Any]
 NormalizeWsPositionRow = Callable[..., dict[str, Any]]
@@ -73,9 +83,29 @@ def install_reconciliation_runtime_ports(
     _PORTS.extras.update(extras)
 
 
+def reconciliation_runtime_ports_ready() -> bool:
+    p = _PORTS
+    return all(
+        (
+            p.load_real_session is not None,
+            p.persist_real_session_patch is not None,
+            p.normalize_ws_position_row is not None,
+            p.transient_hint_accounting_mismatch is not None,
+            p.reconcile_execution_accounting_recovery_gate is not None,
+            p.session_patch_unset is not None,
+        )
+    )
+
+
 __all__ = [
     "FindLimitOrder",
+    "RECONCILIATION_PORT_MISSING_ACCOUNTING_GATE",
+    "RECONCILIATION_PORT_MISSING_PERSIST",
+    "RECONCILIATION_PORT_MISSING_SESSION_PATCH_UNSET",
+    "RECONCILIATION_PORT_MISSING_TRANSIENT_HINT",
+    "RECONCILIATION_PORT_MISSING_WS_NORMALIZE",
     "ReconciliationRuntimePorts",
     "install_reconciliation_runtime_ports",
     "reconciliation_runtime_ports",
+    "reconciliation_runtime_ports_ready",
 ]

@@ -5,6 +5,8 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from .normalize_trace_port import emit_reconcile_normalize_trace
+
 
 def _norm_row(row: dict[str, Any]) -> dict[str, Any]:
     info = row.get("info") if isinstance(row.get("info"), dict) else row
@@ -107,15 +109,19 @@ def normalize_reconcile_positions_bundle(
         "reason": None,
     }
 
+    def _finish(result: dict[str, Any]) -> dict[str, Any]:
+        emit_reconcile_normalize_trace(symbol=sym, raw_bundle=rec, normalized=result)
+        return result
+
     if not rec or not isinstance(rec, dict):
         out["reason"] = "reconcile_missing"
-        return out
+        return _finish(out)
     if not rec.get("ok"):
         out["reason"] = str(rec.get("reason") or "reconcile_not_ok")
-        return out
+        return _finish(out)
     if rec.get("positions") is None:
         out["reason"] = str(rec.get("reason") or "positions_missing_after_read_failure")
-        return out
+        return _finish(out)
 
     positions = rec.get("positions")
     long_rows_in: list[dict[str, Any]] = []
@@ -124,33 +130,33 @@ def normalize_reconcile_positions_bundle(
     if isinstance(positions, dict):
         if positions.get("ok") is False:
             out["reason"] = "positions_bundle_not_ok"
-            return out
+            return _finish(out)
         for leg_key, dest in (("long", long_rows_in), ("short", short_rows_in)):
             if leg_key not in positions:
                 out["reason"] = f"{leg_key}_missing"
-                return out
+                return _finish(out)
             leg_val = positions.get(leg_key)
             if leg_val is None:
                 out["reason"] = f"{leg_key}_null"
-                return out
+                return _finish(out)
             if not isinstance(leg_val, list):
                 out["reason"] = f"{leg_key}_not_list"
-                return out
+                return _finish(out)
             for row in leg_val:
                 if not isinstance(row, dict):
                     out["reason"] = f"{leg_key}_row_invalid"
-                    return out
+                    return _finish(out)
                 dest.append(row)
     elif isinstance(positions, list):
         matched_rows = 0
         for row in positions:
             if not isinstance(row, dict):
                 out["reason"] = "positions_list_row_invalid"
-                return out
+                return _finish(out)
             idx = _row_position_idx(row)
             if idx is None:
                 out["reason"] = "position_idx_invalid"
-                return out
+                return _finish(out)
             rsym = _row_symbol(row, default=sym)
             if rsym and rsym != sym:
                 continue
@@ -162,23 +168,23 @@ def normalize_reconcile_positions_bundle(
                 short_rows_in.append(norm_row)
         if positions and matched_rows == 0:
             out["reason"] = "wrong_symbol_rows"
-            return out
+            return _finish(out)
     else:
         out["reason"] = "positions_shape_unknown"
-        return out
+        return _finish(out)
 
     long_rows, long_qty, long_err = _validate_rows(long_rows_in, sym=sym, expected_idx=1)
     if long_err:
         out["reason"] = long_err
-        return out
+        return _finish(out)
     short_rows, short_qty, short_err = _validate_rows(short_rows_in, sym=sym, expected_idx=2)
     if short_err:
         out["reason"] = short_err
-        return out
+        return _finish(out)
 
     out["ok"] = True
     out["long_qty"] = long_qty
     out["short_qty"] = short_qty
     out["long_rows"] = long_rows
     out["short_rows"] = short_rows
-    return out
+    return _finish(out)

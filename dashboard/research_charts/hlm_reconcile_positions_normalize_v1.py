@@ -12,14 +12,15 @@ def normalize_reconcile_positions_bundle(
     *,
     symbol: str,
 ) -> dict[str, Any]:
-    result = _normalize_v2(rec, symbol=symbol)
+    from hlm.positions.normalize_trace_port import install_reconcile_normalize_trace_port
+
     try:
         from .hlm_execution_trace_v1 import trace_positions_normalize_step
 
-        trace_positions_normalize_step(symbol=symbol.strip().upper(), raw_bundle=rec, normalized=result)
+        install_reconcile_normalize_trace_port(trace_positions_normalize_step=trace_positions_normalize_step)
     except Exception:
         pass
-    return result
+    return _normalize_v2(rec, symbol=symbol)
 
 
 __all__ = ["normalize_reconcile_positions_bundle"]
