@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 from research_charts.hlm_live_real_audit_v1 import resolve_audit_dir
-from research_charts.hlm_live_real_store_v1 import resolve_real_exec_dir
 from research_charts.hlm_live_store_v1 import resolve_live_preview_dir
 
 
@@ -145,6 +144,8 @@ def apply_hlm_test_isolation(monkeypatch: Any, root: Path) -> dict[str, Path]:
 
 def verify_isolation_dirs_under(root: Path) -> bool:
     """Sanity check resolved dirs stay under isolation root."""
+    from research_charts.hlm_live_real_store_v1 import resolve_real_exec_dir
+
     root = root.resolve()
     for resolver in (resolve_real_exec_dir, resolve_live_preview_dir, resolve_audit_dir):
         p = resolver().resolve()

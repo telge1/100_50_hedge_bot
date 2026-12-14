@@ -17,6 +17,9 @@ from .reconciliation_port_guard import (
     require_session_patch_unset_port,
     require_ws_position_normalize_port,
 )
+from hlm.persistence.session_revision import RealSessionPersistError
+from hlm.observability import ComponentId, log_decision
+
 from .reconciliation_runtime_ports import RECONCILIATION_PORT_MISSING_TRANSIENT_HINT
 from .reconciliation_runtime_ports import reconciliation_runtime_ports
 
@@ -367,6 +370,17 @@ def persist_authoritative_position_authority(
             live_setup_id,
             patch,
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        log_decision(
+            ComponentId.RECONCILIATION,
+            event_name="position_authority_session_persist_failed",
+            message="PA session patch persist failed",
+            decision="block",
+            inputs={
+                "symbol": symbol.upper(),
+                "live_setup_id": live_setup_id,
+                "error": str(exc),
+            },
+        )
+        raise RealSessionPersistError(str(exc)) from exc
     return applied

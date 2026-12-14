@@ -11,10 +11,16 @@ from .actions import (
     RE_HEDGE_50,
 )
 from .constants import DEFAULT_TAKER_FEE_RATE, POSITION_IDX_LONG, POSITION_IDX_SHORT
+from .gate_convergence import (
+    accounting_gate_blockers,
+    reconcile_execution_accounting_recovery_gate,
+    transient_hint_accounting_mismatch,
+)
 from .ledger import apply_fill, fee_on_notional, ledger_revision, replay_ledger, replay_ledger_prefix, resolve_fill_fee
 from .models import AccountingFill, AccountingState
 
 __all__ = [
+    "accounting_gate_blockers",
     "AccountingFill",
     "AccountingState",
     "DEFAULT_TAKER_FEE_RATE",
@@ -33,5 +39,7 @@ __all__ = [
     "ledger_revision",
     "replay_ledger",
     "replay_ledger_prefix",
+    "reconcile_execution_accounting_recovery_gate",
     "resolve_fill_fee",
+    "transient_hint_accounting_mismatch",
 ]

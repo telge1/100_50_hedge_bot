@@ -38,7 +38,7 @@ def _wire_reconciliation_runtime_ports() -> None:
         transient_hint_accounting_mismatch,
     )
     from .hlm_execution_trace_v1 import trace_emit
-    from .hlm_live_real_store_v1 import load_real_session, persist_real_session_patch
+    from .hlm_live_real_store_v1 import load_real_session, persist_real_session_patch  # wires persistence ports
     from .hlm_setup_ledger_v1 import HlmAccountingState
     from .hlm_ws_position_normalize_v1 import normalize_ws_position_row
 
