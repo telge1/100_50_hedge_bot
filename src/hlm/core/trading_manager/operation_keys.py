@@ -9,6 +9,8 @@ _PREVIEW_ACTION_BY_COORD: dict[str, str] = {
     "HEDGE_CLOSE_25": "hedge_close_25",
     "RE_HEDGE_50": "re_hedge_50",
     "HEDGE_CLOSE_REST": "hedge_close_rest",
+    "REHEDGE_QTY_AMEND": "re_hedge_50",
+    "CLOSE_REST_QTY_AMEND": "hedge_close_rest",
 }
 
 

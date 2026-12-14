@@ -99,6 +99,12 @@ def _preview(*, primary_side: str = "long") -> dict:
                 "trigger_direction": hedge_dir,
                 "trigger_price_exchange": "0.1040",
             },
+            {
+                "hedge_action": "hedge_close_rest",
+                "live_line_ref": "close-rest",
+                "trigger_direction": "up" if primary_side == "long" else "down",
+                "trigger_price_exchange": "0.1030",
+            },
         ],
     }
 
@@ -353,7 +359,7 @@ def test_repeated_snapshot_dedupes_intents(tm: CentralTradingManagerEvaluator) -
     assert second.newly_emitted_operation_keys == ()
 
 
-def test_short_profile_carries_unresolved_note(tm: CentralTradingManagerEvaluator) -> None:
+def test_short_profile_no_close_rest_unresolved_note(tm: CentralTradingManagerEvaluator) -> None:
     doc = _session(
         primary_side="short",
         accounting={"long_qty": "0", "short_qty": "500"},
@@ -370,4 +376,4 @@ def test_short_profile_carries_unresolved_note(tm: CentralTradingManagerEvaluato
     )
     view = _view(primary_side="short", main_state=S3_SHORT_CONFIRMED)
     out = _decide(doc, view, preview=_preview(primary_side="short"))
-    assert out.unresolved_notes
+    assert out.unresolved_notes == ()

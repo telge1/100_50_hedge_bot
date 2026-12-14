@@ -124,6 +124,7 @@ def dispatch_amend_via_canonical_ops(
         symbol=request.symbol.upper(),
         order_id=str(request.order_id),
         price=request.price,
+        qty=request.qty,
         trigger_price=request.trigger_price,
     )
 

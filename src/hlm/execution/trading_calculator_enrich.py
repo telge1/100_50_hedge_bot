@@ -17,11 +17,6 @@ from hlm.strategy.rehedge import RequiredRehedgeQtyInput, compute_required_rehed
 from hlm.core.trading_manager.intents import TradingActionIntent
 from hlm.core.trading_manager.operation_keys import preview_line_for_coordinator_action
 
-_SHORT_CLOSE_REST_AUTO_BLOCK = (
-    "SHORT_PRIMARY_CLOSE_REST_AUTOMATIC_PLACEMENT_UNRESOLVED: coordinator may allow "
-    "HEDGE_CLOSE_REST but V2 isolated path blocks until direction parity is verified."
-)
-
 _QTY_STEP = Decimal("1")
 
 
@@ -122,19 +117,13 @@ def enrich_intent(
         )
 
     if action == "HEDGE_CLOSE_REST":
-        if profile.is_short_primary():
-            return CalculatorEnrichment(
-                calculator_refs=("assess_close_rest_qty_eligibility",),
-                execution_blocked=True,
-                block_reason=_SHORT_CLOSE_REST_AUTO_BLOCK,
-            )
         refs.append("compute_close_rest_order_qty")
         out = compute_close_rest_order_qty(
             CloseRestQtyInput(
                 long_qty=long_q,
                 short_qty=short_q,
                 qty_step=_QTY_STEP,
-                short_primary=False,
+                short_primary=profile.is_short_primary(),
             )
         )
         if not out.get("ok"):
@@ -153,6 +142,7 @@ def enrich_intent(
 
     if action == "CLOSE_REST_QTY_AMEND":
         refs.append("compute_close_rest_order_qty")
+        amend_tp, amend_link = _trigger_from_preview(preview, action)
         out = compute_close_rest_order_qty(
             CloseRestQtyInput(
                 long_qty=long_q,
@@ -170,11 +160,14 @@ def enrich_intent(
         return CalculatorEnrichment(
             calculator_refs=tuple(refs),
             qty=format(out["qty"], "f"),
+            trigger_price=amend_tp,
+            order_link_id=amend_link,
             details=dict(out),
         )
 
     if action == "REHEDGE_QTY_AMEND":
         refs.append("compute_required_rehedge_qty")
+        amend_tp, amend_link = _trigger_from_preview(preview, action)
         out = compute_required_rehedge_qty(
             RequiredRehedgeQtyInput(
                 primary_side=profile.primary_position_side,
@@ -194,6 +187,8 @@ def enrich_intent(
         return CalculatorEnrichment(
             calculator_refs=tuple(refs),
             qty=format(out["qty"], "f"),
+            trigger_price=amend_tp,
+            order_link_id=amend_link,
             details={k: str(v) for k, v in out.items() if k != "qty"},
         )
 

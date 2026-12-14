@@ -41,9 +41,9 @@ _CREATE_ACTIONS = frozenset(
         "HEDGE_CLOSE_REST",
     }
 )
-_AMEND_ACTIONS = frozenset({"REHEDGE_QTY_AMEND"})
+_AMEND_ACTIONS = frozenset({"REHEDGE_QTY_AMEND", "CLOSE_REST_QTY_AMEND"})
 _CANCEL_ACTIONS = frozenset({"CLOSE_REST_CANCEL", "OPENING_HEDGE_CANCEL"})
-_SYNC_ONLY = frozenset({"DYNAMIC_BE_EXIT_SYNC", "ORDER_TRIGGER_AMEND", "ENTRY_LIMIT_AMEND", "CLOSE_REST_QTY_AMEND"})
+_SYNC_ONLY = frozenset({"DYNAMIC_BE_EXIT_SYNC", "ORDER_TRIGGER_AMEND", "ENTRY_LIMIT_AMEND"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,10 +189,12 @@ class IntegratedTradingExecutionPipeline:
             inputs={"attempts": len(attempts)},
             result={"executed_keys": len(executed)},
         )
+        executed_frozen = frozenset(executed)
+        self.prior_executed_operation_keys = executed_frozen
         return IntegratedTradingExecutionOutcome(
             decision_primary=decision.primary_action,
             attempts=tuple(attempts),
-            executed_operation_keys=frozenset(executed),
+            executed_operation_keys=executed_frozen,
             calculator_invocations=tuple(calc_refs),
         )
 
@@ -226,14 +228,21 @@ class IntegratedTradingExecutionPipeline:
 
         if action in _AMEND_ACTIONS:
             lc = dict(session_doc.get("hedge_lifecycle_p1hfg") or {})
-            oid = str(lc.get("rehedge_order_id") or "")
-            if not oid:
-                return None, None, "rehedge_amend_missing_order_id"
+            if action == "REHEDGE_QTY_AMEND":
+                oid = str(lc.get("rehedge_order_id") or "")
+                if not oid:
+                    return None, None, "rehedge_amend_missing_order_id"
+            else:
+                oid = str(lc.get("close_rest_order_id") or "")
+                if not oid:
+                    return None, None, "close_rest_amend_missing_order_id"
+            preserved_trig = enrichment.trigger_price
             req = build_rehedge_trigger_amend(
                 profile,
                 symbol=sym,
                 order_id=oid,
-                trigger_price=trig,
+                trigger_price=preserved_trig,
+                qty=qty if qty != "0" else None,
                 identity=ident,
                 order_link_id=enrichment.order_link_id,
             )

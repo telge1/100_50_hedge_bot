@@ -29,10 +29,10 @@ class InFlightOperationGuard:
         return None
 
     def complete(self, operation_id: str, result: ExecutionOperationResult) -> None:
-        del result
         with self._lock:
             self._in_flight.discard(operation_id)
-            self._transport_completed.add(operation_id)
+            if result.exchange_acknowledged or result.dry_run:
+                self._transport_completed.add(operation_id)
 
     def reset(self) -> None:
         with self._lock:

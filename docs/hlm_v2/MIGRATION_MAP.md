@@ -6,7 +6,7 @@
 | `hlm_worker_ws_v1` + `hlm_private_ws_service_v1` | `websocket/private/` + `reconciliation/` + `rest/snapshot_recovery_port.py` | **Phase 2 exchange dev accepted** | Harness default OFF; `execution.linear` still legacy (P4–P5) |
 | `hlm_instrument_precision_v1` last price + chart pool WS | `websocket/public/` + REST ticker adapter | **Phase 2 exchange dev accepted** | No new WS; freshness policy P6 |
 | `hlm_central_state_snapshot_v1.py` | `src/hlm/core/state_machine/` + `reconciliation/integrated_central_state.py` | **3d.2 central state machine integration dev verified** | Isolated harness snapshot; production dual-write unchanged |
-| `hlm_trade_coordinator_v1.py` | `src/hlm/core/trading_manager/` + `execution/integrated_trading_pipeline.py` | **3e.2 trading manager integration dev verified** | Calculators + safety + dry-run port in harness only |
+| `hlm_trade_coordinator_v1.py` | `src/hlm/core/trading_manager/` + `execution/integrated_trading_pipeline.py` + isolated worker hook | **3e.3 trading manager finalization accepted** | Qty amend, SHORT close rest mirrored, harness pipeline |
 | `hlm_combined_be_v1.py` | `src/hlm/strategy/break_even/` | **1b.1 done** | Legacy bridge imports modular calculator |
 | `hlm_hedge_targets_v1.py` (F1 + `round_qty` + G1) | `src/hlm/strategy/hedge/` | **1b.2 + 1b.7 done** | Snapshot/ratio/lock helpers remain in legacy bridge |
 | `hlm_hedge_targets_v1.py` (F2 `partial_close_25_qty`) | `src/hlm/strategy/partial_tp/` | **1b.3 done** | Re-export bridge only |

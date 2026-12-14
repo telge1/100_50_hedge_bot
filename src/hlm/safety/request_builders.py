@@ -48,6 +48,7 @@ def safety_request_from_amend(request: AmendOrderRequest) -> ExecutionSafetyRequ
         symbol=request.symbol,
         order_id=request.order_id,
         price=request.price,
+        qty=request.qty,
         trigger_price=request.trigger_price,
     )
     return ExecutionSafetyRequest(

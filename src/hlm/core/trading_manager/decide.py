@@ -14,10 +14,6 @@ from .operation_keys import execution_target_ref, logical_operation_key
 
 WAIT = "WAIT"
 
-_SHORT_CLOSE_REST_UNRESOLVED = (
-    "SHORT primary Close Rest automatic placement vs long-primary parity remains legacy-coordinator "
-    "owned; V2 does not invent alternate close-rest trigger rules in 3e.1."
-)
 
 
 
@@ -43,9 +39,6 @@ class CentralTradingManagerEvaluator:
         intents: list[TradingActionIntent] = []
         coord_main = view.main_state
         unresolved: list[str] = []
-
-        if request.direction_profile.primary_position_side == "short":
-            unresolved.append(_SHORT_CLOSE_REST_UNRESOLVED)
 
         if not view.decision_evidence_ready:
             log_decision(

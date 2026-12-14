@@ -127,29 +127,30 @@ def test_stale_evidence_zero_transport() -> None:
     assert out.attempts == ()
 
 
-def test_short_close_rest_create_blocked_with_explicit_reason() -> None:
-    from hlm.core.state_machine.constants import S3_SHORT_CONFIRMED
+def test_short_close_rest_uses_mirrored_close_rest_calculator_when_eligible() -> None:
+    from research_charts.hlm_hedge_lifecycle_v1 import HEDGE_FILLED, REHEDGE_ACTIVE, TP_FILLED
 
     doc = _session(
         primary_side="short",
-        accounting={"long_qty": "0", "short_qty": "500"},
+        accounting={"long_qty": "125", "short_qty": "500"},
         position_authority={
             "source": "rest_position_snapshot",
             "data_validity": "valid",
             "freshness": "fresh",
-            "long_state": CONFIRMED_FLAT,
+            "long_state": CONFIRMED_ACTIVE,
             "short_state": CONFIRMED_ACTIVE,
-            "observed_rest_long_qty": "0",
+            "observed_rest_long_qty": "125",
             "observed_rest_short_qty": "500",
             "snapshot_timestamp": time.time(),
         },
         hedge_close_25_fill_confirmed=True,
         hedge_lifecycle_p1hfg={
             "schema": "p1hfg_v1",
-            "hedge_state": "HEDGE_FILLED",
+            "hedge_state": HEDGE_FILLED,
             "hedge_cum_filled_qty": "250",
-            "tp_state": "TP_FILLED",
+            "tp_state": TP_FILLED,
             "first_tp_done": True,
+            "rehedge_state": REHEDGE_ACTIVE,
         },
     )
     view = _view(primary_side="short", main_state=S8_HEDGE_CYCLE_ACTIVE)
@@ -160,10 +161,10 @@ def test_short_close_rest_create_blocked_with_explicit_reason() -> None:
         profile=profile_for_side("short"),
         preview=_preview(primary_side="short"),
     )
-    blocked = [a for a in out.attempts if a.action == "HEDGE_CLOSE_REST"]
-    if blocked:
-        assert blocked[0].enrichment.execution_blocked
-        assert "SHORT_PRIMARY_CLOSE_REST" in (blocked[0].enrichment.block_reason or "")
+    close_rest = [a for a in out.attempts if a.action == "HEDGE_CLOSE_REST"]
+    if close_rest and not close_rest[0].enrichment.execution_blocked:
+        assert close_rest[0].enrichment.qty == "125"
+        assert "compute_close_rest_order_qty" in out.calculator_invocations
 
 
 def test_partial_tp_calculator_on_s5() -> None:
@@ -224,7 +225,7 @@ def test_rehedge_qty_amend_enriches_f4_without_duplicate_create() -> None:
     assert "compute_required_rehedge_qty" in out.calculator_invocations
     amend_or_sync = [a for a in out.attempts if a.action == "REHEDGE_QTY_AMEND"]
     assert amend_or_sync
-    assert amend_or_sync[0].transport_kind in (None, "sync", "amend")
+    assert amend_or_sync[0].transport_kind == "amend"
 
 
 def test_short_real_blocked_on_primary_open() -> None:

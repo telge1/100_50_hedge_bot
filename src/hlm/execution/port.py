@@ -125,6 +125,7 @@ class CentralExecutionPort:
                 "symbol": request.symbol,
                 "order_id": request.order_id,
                 "has_price": request.price is not None,
+                "has_qty": request.qty is not None,
                 "has_trigger": request.trigger_price is not None,
             },
         )

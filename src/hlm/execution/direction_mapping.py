@@ -107,7 +107,8 @@ def build_rehedge_trigger_amend(
     *,
     symbol: str,
     order_id: str,
-    trigger_price: str,
+    trigger_price: str | None = None,
+    qty: str | None = None,
     identity: OperationIdentity,
     order_link_id: str | None = None,
 ) -> AmendOrderRequest:
@@ -116,6 +117,7 @@ def build_rehedge_trigger_amend(
         order_id=order_id,
         identity=identity,
         direction_profile=profile,
+        qty=qty,
         trigger_price=trigger_price,
         order_link_id=order_link_id,
     )

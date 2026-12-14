@@ -86,6 +86,7 @@ class AmendOrderRequest:
     identity: OperationIdentity
     direction_profile: DirectionProfile
     price: str | None = None
+    qty: str | None = None
     trigger_price: str | None = None
     order_link_id: str | None = None
 

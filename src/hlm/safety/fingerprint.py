@@ -47,6 +47,7 @@ def fingerprint_amend(
     symbol: str,
     order_id: str,
     price: str | None = None,
+    qty: str | None = None,
     trigger_price: str | None = None,
 ) -> str:
     return _digest(
@@ -55,6 +56,7 @@ def fingerprint_amend(
             "symbol": symbol.upper(),
             "order_id": order_id,
             "price": price,
+            "qty": qty,
             "trigger_price": trigger_price,
         }
     )

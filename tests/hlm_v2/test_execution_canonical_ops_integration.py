@@ -233,6 +233,26 @@ def test_integrated_mirrored_flows_dry_run(side) -> None:
     assert cancel.dry_run
 
 
+def test_amend_qty_in_canonical_payload() -> None:
+    fake = FakeBybitOrderManager("success")
+    port = _port(CentralOrderOperations(fake, dry_run=False))
+    ident = _ident()
+    req = build_rehedge_trigger_amend(
+        LONG_PRIMARY_PROFILE,
+        symbol="DOGEUSDT",
+        order_id="stable-order-id",
+        trigger_price="0.08",
+        qty="250",
+        identity=ident,
+    )
+    port.amend_order(req, credential=credential_for_amend(_authorized(), req))
+    assert len(fake.posts) == 1
+    payload = json.loads(fake.posts[0][1])
+    assert payload["orderId"] == "stable-order-id"
+    assert payload["qty"] == "250"
+    assert payload["triggerPrice"] == "0.08"
+
+
 def test_amend_preserves_order_id_never_create() -> None:
     fake = FakeBybitOrderManager("success")
     port = _port(CentralOrderOperations(fake, dry_run=False))

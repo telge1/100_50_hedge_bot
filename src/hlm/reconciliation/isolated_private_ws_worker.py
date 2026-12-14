@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Mapping
 
 from hlm.core.direction.profile import DirectionProfile, profile_for_side
+from hlm.core.models.session import TradingSessionView
+
+if TYPE_CHECKING:
+    from hlm.execution.integrated_trading_pipeline import IntegratedTradingExecutionOutcome, IntegratedTradingExecutionPipeline
 from hlm.exchange.bybit.rest.snapshot_recovery_port import SnapshotComposeRestRecoveryPort
 from hlm.exchange.bybit.rest.transport import ReadonlyBybitRestTransport
 from hlm.exchange.bybit.websocket.private import (
@@ -72,6 +76,7 @@ class IsolatedPrivateWsRestWorkerReceipt:
     supplemental_order_history_reads: int = 0
     supplemental_execution_history_reads: int = 0
     integrated_state_snapshots: list[IntegratedCentralStateSnapshot] = field(default_factory=list)
+    trading_execution_outcomes: list[Any] = field(default_factory=list)
 
 
 @dataclass
@@ -95,6 +100,8 @@ class IsolatedPrivateWsRestWorkerHarness:
     central_state_composer: IntegratedCentralStateComposer | None = None
     integrated_state_context: IntegratedStateContextFactory | None = None
     accounting_recovery_factory: AccountingRecoveryFactory | None = None
+    trading_execution_pipeline: Any | None = None
+    trading_preview: Mapping[str, Any] | None = None
     receipt: IsolatedPrivateWsRestWorkerReceipt = field(default_factory=IsolatedPrivateWsRestWorkerReceipt)
     _orchestrator: PrivateWsReconnectOrchestrator | None = field(default=None, init=False)
     _recovery_port: SnapshotComposeRestRecoveryPort | None = field(default=None, init=False)
@@ -262,6 +269,33 @@ class IsolatedPrivateWsRestWorkerHarness:
             )
         )
         self.receipt.integrated_state_snapshots.append(snap)
+        self._maybe_run_trading_execution_pipeline(session_doc=session_doc, snapshot=snap)
+
+    def _maybe_run_trading_execution_pipeline(
+        self,
+        *,
+        session_doc: dict[str, Any],
+        snapshot: IntegratedCentralStateSnapshot,
+    ) -> None:
+        pipe = self.trading_execution_pipeline
+        if pipe is None:
+            return
+        from hlm.execution.integrated_trading_pipeline import IntegratedTradingExecutionPipeline
+
+        if not isinstance(pipe, IntegratedTradingExecutionPipeline):
+            return
+        profile = self.direction_profile or profile_for_side(self.primary_side)
+        view = snapshot.to_trading_state_view()
+        if not view.decision_evidence_ready:
+            return
+        outcome = pipe.run_tick(
+            state_view=view,
+            session=TradingSessionView.from_mapping(session_doc),
+            profile=profile,
+            preview=self.trading_preview,
+        )
+        self.receipt.trading_execution_outcomes.append(outcome)
+        pipe.prior_executed_operation_keys = outcome.executed_operation_keys
 
     def latest_consumer_snapshot(self, *, symbol: str | None = None) -> IsolatedPositionConsumerView | None:
         sym = (symbol or (self.symbols[0] if self.symbols else "")).upper()
