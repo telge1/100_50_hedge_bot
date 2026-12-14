@@ -1,0 +1,38 @@
+"""
+Authoritative legacy responsibilities for idempotency, ownership, and post-ack recovery.
+
+Phase 3a.1 does **not** introduce a competing execution ledger. Future adapters delegate here.
+"""
+
+from __future__ import annotations
+
+# Documented owner modules (dashboard/research_charts) — reference only, no imports.
+
+ORDER_LINK_OWNERSHIP = "hlm_order_ownership_v1"
+"""Setup-scoped orderLinkId validation (foreign link block, compact digest tags)."""
+
+REAL_EXECUTOR = "hlm_live_real_execution_v1"
+"""Authoritative submit/amend/cancel; post-ack confirm + terminal wait."""
+
+CENTRAL_OPS_BRIDGE = "hlm_central_order_ops_bridge_v1"
+"""Maps prepare bodies → order_engine.CentralOrderOperations (same as Order Lab)."""
+
+CANONICAL_ORDER_MANAGER = "hlm_canonical_order_manager_v1"
+"""Loads pools BybitOrderManager — sole OM factory for REAL."""
+
+EXECUTION_TRACE = "hlm_execution_trace_v1"
+"""Canonical JSONL audit when HLM_EXECUTION_TRACE_MODE is enabled."""
+
+TERMINAL_AND_CONFIRM_MODULES = (
+    "hlm_live_order_terminal_v1.resolve_order_terminal",
+    "hlm_live_entry_create_confirm_v1.confirm_entry_limit_create",
+    "hlm_live_hedge_conditional_confirm_v1.confirm_hedge_stop_market_create",
+    "hlm_live_entry_amend_confirm_v1.confirm_entry_limit_amend",
+    "hlm_live_hedge_trigger_amend_confirm_v1.confirm_hedge_conditional_trigger_amend",
+)
+"""REST reconciliation after transport ack — fills and terminal state live here, not in V2 port ack."""
+
+IDEMPOTENCY_NOTE = (
+    "Duplicate submit prevention remains coordinator + order_map + setup-scoped link IDs; "
+    "ambiguous transport responses use legacy terminal/confirm polling, not a second ledger."
+)

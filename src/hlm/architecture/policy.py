@@ -28,11 +28,13 @@ LAYER_RANK: dict[str, int] = {
     "strategy.rehedge": 30,
     "strategy.close_rest": 30,
     "strategy.entry": 30,
+    "core.direction": 32,
     "observability": 40,
     "exchange.bybit.rest": 45,
     "architecture": 40,
     "core.state_machine": 50,
     "core.trading_manager": 55,
+    "execution": 56,
     "hlm.root": 5,
     "hlm.other": 100,
 }
