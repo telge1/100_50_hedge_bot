@@ -200,4 +200,10 @@ def target_component_for_import(target_module: str | None) -> str | None:
         rel_path = f"{suffix}/__init__.py"
     else:
         rel_path = suffix.replace(".", "/") + ".py"
-    return component_id(rel_path)
+    cid = component_id(rel_path)
+    if cid == "hlm.other":
+        pkg_init = suffix.replace(".", "/") + "/__init__.py"
+        alt = component_id(pkg_init)
+        if alt != "hlm.other":
+            return alt
+    return cid

@@ -24,12 +24,17 @@
 
 Strategy numerics remain in `src/hlm/strategy/*` via existing legacy bridges; 3e.1 maps intent `strategy_family` labels only (F0–F4, close_rest, G1, dynamic_be).
 
-## Non-goals (3e.1)
+## Execution integration (3e.2)
 
-- No `execution_authorization_eligible` True
-- No order dispatch, preview mutation, or filesystem session writes
-- No competing trading engine
+`hlm.execution.IntegratedTradingExecutionPipeline` + `trading_calculator_enrich.py` — all isolated creates/amends/cancels via `CentralExecutionPort` + `evaluate_central_execution_safety`.
+
+## Non-goals
+
+- No production worker / REAL exchange cutover
+- No Chart Line Manager
+- SHORT automatic Close Rest create blocked until parity verified
 
 ## Tests
 
 `tests/hlm_v2/test_central_trading_manager_foundation.py`
+`tests/hlm_v2/test_central_trading_manager_integration.py`

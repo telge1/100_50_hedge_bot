@@ -10,6 +10,7 @@ from hlm.observability import ComponentId, log_decision
 from .action_families import strategy_family_for_action
 from .intents import TradingActionIntent, TradingDecisionOutcome, TradingDecisionRequest
 from .legacy_coordinator_bridge import evaluate_trade_coordinator_legacy
+from .operation_keys import execution_target_ref, logical_operation_key
 
 WAIT = "WAIT"
 
@@ -19,9 +20,6 @@ _SHORT_CLOSE_REST_UNRESOLVED = (
 )
 
 
-def _operation_key(*, revision: int, correlation_id: str, action: str) -> str:
-    """Stable per revision/correlation — coordinator ``action_id`` may change between evaluations."""
-    return f"rev{revision}:{correlation_id}:{action}"
 
 
 def _decimal_qty(raw: Any) -> Decimal | None:
@@ -77,6 +75,7 @@ class CentralTradingManagerEvaluator:
             )
 
         doc = request.session.legacy_mutable_copy()
+        live = view.live_setup_id
         doc["primary_side"] = request.direction_profile.primary_position_side
         acct = dict(doc.get("accounting") or {})
         long_d = _decimal_qty(acct.get("long_qty"))
@@ -105,10 +104,16 @@ class CentralTradingManagerEvaluator:
             action = str(row.get("action") or "")
             action_id = str(row.get("action_id") or action)
             reason = str(row.get("reason") or "")
-            op_key = _operation_key(
-                revision=view.state_revision,
-                correlation_id=corr,
+            target = execution_target_ref(
                 action=action,
+                preview=request.preview,
+                session_doc=doc,
+            )
+            op_key = logical_operation_key(
+                live_setup_id=live,
+                trade_generation=view.trade_generation,
+                action=action,
+                target_ref=target,
             )
             if op_key in request.prior_operation_keys:
                 continue

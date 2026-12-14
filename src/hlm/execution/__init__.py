@@ -43,6 +43,7 @@ from .models import (
     OrderType,
     TransportExchangeResponse,
 )
+from .integrated_trading_pipeline import IntegratedTradingExecutionPipeline
 from .port import CentralExecutionPort
 from .transport import ExecutionTransportPort
 
@@ -62,6 +63,7 @@ __all__ = [
     "ExecutionOperationResult",
     "ExecutionOutcomePhase",
     "ExecutionTransportPort",
+    "IntegratedTradingExecutionPipeline",
     "IDEMPOTENCY_NOTE",
     "OPERATION_KIND",
     "OperationIdentity",

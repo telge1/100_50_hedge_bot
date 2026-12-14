@@ -1,0 +1,307 @@
+"""Isolated harness: trading manager intents → calculators → safety → execution port."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Mapping
+
+from hlm.core.direction.profile import DirectionProfile
+from hlm.core.models.session import TradingSessionView
+from hlm.core.models.trading_state_view import CentralTradingStateView
+from hlm.core.trading_manager import CentralTradingManagerEvaluator, TradingDecisionRequest
+from .trading_calculator_enrich import CalculatorEnrichment, enrich_intent
+from hlm.observability import ComponentId, log_decision
+from hlm.safety import CentralSafetyPolicy, ExecutionAuthorizationCredential
+from hlm.safety.credential_factory import credential_for_safety_request
+from hlm.safety.models import AuthorizationContext
+from hlm.safety.request_builders import (
+    safety_request_from_amend,
+    safety_request_from_cancel,
+    safety_request_from_create,
+)
+
+from .direction_mapping import (
+    build_cancel,
+    build_hedge_reduce_only_close,
+    build_hedge_stop_market_open,
+    build_primary_market_open,
+    build_rehedge_trigger_amend,
+)
+from .models import AmendOrderRequest, CancelOrderRequest, CreateOrderRequest, ExecutionOperationResult, OperationIdentity
+from .port import CentralExecutionPort
+from .session import ExecutionSessionBinding
+
+_CREATE_ACTIONS = frozenset(
+    {
+        "MAIN_LONG_OPEN",
+        "MAIN_SHORT_OPEN",
+        "HEDGE_OPEN_50",
+        "HEDGE_CLOSE_25",
+        "RE_HEDGE_50",
+        "HEDGE_CLOSE_REST",
+    }
+)
+_AMEND_ACTIONS = frozenset({"REHEDGE_QTY_AMEND"})
+_CANCEL_ACTIONS = frozenset({"CLOSE_REST_CANCEL", "OPENING_HEDGE_CANCEL"})
+_SYNC_ONLY = frozenset({"DYNAMIC_BE_EXIT_SYNC", "ORDER_TRIGGER_AMEND", "ENTRY_LIMIT_AMEND", "CLOSE_REST_QTY_AMEND"})
+
+
+@dataclass(frozen=True, slots=True)
+class IntegratedExecutionAttempt:
+    operation_key: str
+    action: str
+    enrichment: CalculatorEnrichment
+    transport_kind: str | None
+    result: ExecutionOperationResult | None = None
+    skipped_reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class IntegratedTradingExecutionOutcome:
+    decision_primary: str
+    attempts: tuple[IntegratedExecutionAttempt, ...]
+    executed_operation_keys: frozenset[str] = frozenset()
+    calculator_invocations: tuple[str, ...] = ()
+
+
+@dataclass
+class IntegratedTradingExecutionPipeline:
+    """Fake-exchange harness only — all creates/amends/cancels via ``CentralExecutionPort``."""
+
+    trading_manager: CentralTradingManagerEvaluator = field(default_factory=CentralTradingManagerEvaluator)
+    execution_port: CentralExecutionPort | None = None
+    authorization_context: AuthorizationContext | None = None
+    session_binding: ExecutionSessionBinding | None = None
+    prior_executed_operation_keys: frozenset[str] = frozenset()
+
+    def run_tick(
+        self,
+        *,
+        state_view: CentralTradingStateView,
+        session: TradingSessionView,
+        profile: DirectionProfile,
+        preview: Mapping[str, Any] | None = None,
+        open_orders: list[dict[str, Any]] | None = None,
+    ) -> IntegratedTradingExecutionOutcome:
+        if not state_view.decision_evidence_ready:
+            return IntegratedTradingExecutionOutcome(
+                decision_primary="WAIT",
+                attempts=(),
+                executed_operation_keys=self.prior_executed_operation_keys,
+            )
+        decision = self.trading_manager.decide(
+            TradingDecisionRequest(
+                state_view=state_view,
+                session=session,
+                direction_profile=profile,
+                preview=preview,
+                open_orders=open_orders,
+                prior_operation_keys=self.prior_executed_operation_keys,
+            )
+        )
+        session_doc = session.legacy_mutable_copy()
+        attempts: list[IntegratedExecutionAttempt] = []
+        calc_refs: list[str] = []
+        executed = set(self.prior_executed_operation_keys)
+
+        for intent in decision.intents:
+            enrichment = enrich_intent(
+                intent,
+                profile=profile,
+                session_doc=session_doc,
+                preview=preview,
+            )
+            calc_refs.extend(enrichment.calculator_refs)
+            if enrichment.execution_blocked:
+                attempts.append(
+                    IntegratedExecutionAttempt(
+                        operation_key=intent.operation_key,
+                        action=intent.action,
+                        enrichment=enrichment,
+                        transport_kind=None,
+                        skipped_reason=enrichment.block_reason,
+                    )
+                )
+                continue
+            if intent.operation_key in executed:
+                attempts.append(
+                    IntegratedExecutionAttempt(
+                        operation_key=intent.operation_key,
+                        action=intent.action,
+                        enrichment=enrichment,
+                        transport_kind=None,
+                        skipped_reason="duplicate_logical_operation",
+                    )
+                )
+                continue
+            if intent.action in _SYNC_ONLY:
+                attempts.append(
+                    IntegratedExecutionAttempt(
+                        operation_key=intent.operation_key,
+                        action=intent.action,
+                        enrichment=enrichment,
+                        transport_kind="sync",
+                        skipped_reason="sync_or_amend_qty_legacy_surface",
+                    )
+                )
+                continue
+            port = self.execution_port
+            ctx = self.authorization_context
+            if port is None or ctx is None:
+                attempts.append(
+                    IntegratedExecutionAttempt(
+                        operation_key=intent.operation_key,
+                        action=intent.action,
+                        enrichment=enrichment,
+                        transport_kind=None,
+                        skipped_reason="execution_port_not_configured",
+                    )
+                )
+                continue
+            result, kind, skip = self._dispatch_intent(
+                intent.action,
+                enrichment=enrichment,
+                profile=profile,
+                session_doc=session_doc,
+                state_view=state_view,
+                ctx=ctx,
+                port=port,
+            )
+            attempts.append(
+                IntegratedExecutionAttempt(
+                    operation_key=intent.operation_key,
+                    action=intent.action,
+                    enrichment=enrichment,
+                    transport_kind=kind,
+                    result=result,
+                    skipped_reason=skip,
+                )
+            )
+            if result is not None and not result.authorization_rejection:
+                if result.exchange_acknowledged or result.dry_run:
+                    executed.add(intent.operation_key)
+
+        log_decision(
+            ComponentId.TRADING_MANAGER,
+            event_name="integrated_trading_pipeline_tick",
+            message="Integrated trading pipeline completed",
+            decision=decision.primary_action,
+            inputs={"attempts": len(attempts)},
+            result={"executed_keys": len(executed)},
+        )
+        return IntegratedTradingExecutionOutcome(
+            decision_primary=decision.primary_action,
+            attempts=tuple(attempts),
+            executed_operation_keys=frozenset(executed),
+            calculator_invocations=tuple(calc_refs),
+        )
+
+    def _dispatch_intent(
+        self,
+        action: str,
+        *,
+        enrichment: CalculatorEnrichment,
+        profile: DirectionProfile,
+        session_doc: Mapping[str, Any],
+        state_view: CentralTradingStateView,
+        ctx: AuthorizationContext,
+        port: CentralExecutionPort,
+    ) -> tuple[ExecutionOperationResult | None, str | None, str | None]:
+        sym = state_view.symbol.upper()
+        ident = OperationIdentity.new(
+            setup_id=state_view.live_setup_id,
+            trade_generation=int(state_view.trade_generation) if str(state_view.trade_generation).isdigit() else None,
+            order_link_id=enrichment.order_link_id,
+            correlation_id=state_view.correlation_id,
+        )
+        qty = enrichment.qty or "0"
+        trig = enrichment.trigger_price or "0"
+
+        if action in _CREATE_ACTIONS:
+            req = self._build_create(action, profile, sym, qty, trig, ident, enrichment)
+            if req is None:
+                return None, None, "unsupported_create_action"
+            cred = credential_for_safety_request(ctx, safety_request_from_create(req))
+            return port.create_order(req, credential=cred), "create", None
+
+        if action in _AMEND_ACTIONS:
+            lc = dict(session_doc.get("hedge_lifecycle_p1hfg") or {})
+            oid = str(lc.get("rehedge_order_id") or "")
+            if not oid:
+                return None, None, "rehedge_amend_missing_order_id"
+            req = build_rehedge_trigger_amend(
+                profile,
+                symbol=sym,
+                order_id=oid,
+                trigger_price=trig,
+                identity=ident,
+                order_link_id=enrichment.order_link_id,
+            )
+            cred = credential_for_safety_request(ctx, safety_request_from_amend(req))
+            return port.amend_order(req, credential=cred), "amend", None
+
+        if action in _CANCEL_ACTIONS:
+            oid = self._cancel_order_id(action, session_doc)
+            req = build_cancel(profile, symbol=sym, order_id=oid, identity=ident, order_link_id=enrichment.order_link_id)
+            cred = credential_for_safety_request(ctx, safety_request_from_cancel(req))
+            return port.cancel_order(req, credential=cred), "cancel", None
+
+        return None, None, "no_transport_mapping"
+
+    def _build_create(
+        self,
+        action: str,
+        profile: DirectionProfile,
+        sym: str,
+        qty: str,
+        trig: str,
+        ident: OperationIdentity,
+        enrichment: CalculatorEnrichment,
+    ) -> CreateOrderRequest | None:
+        link = enrichment.order_link_id
+        if action in ("MAIN_LONG_OPEN", "MAIN_SHORT_OPEN"):
+            return build_primary_market_open(
+                profile,
+                symbol=sym,
+                qty=qty,
+                identity=ident,
+                order_link_id=link,
+                exchange_evidence_confirmed=True,
+            )
+        if action == "HEDGE_OPEN_50":
+            return build_hedge_stop_market_open(
+                profile,
+                symbol=sym,
+                qty=qty,
+                trigger_price=trig,
+                identity=ident,
+                order_link_id=link,
+                exchange_evidence_confirmed=True,
+            )
+        if action in ("HEDGE_CLOSE_25", "HEDGE_CLOSE_REST"):
+            return build_hedge_reduce_only_close(
+                profile,
+                symbol=sym,
+                qty=qty,
+                trigger_price=trig,
+                identity=ident,
+                order_link_id=link,
+            )
+        if action == "RE_HEDGE_50":
+            return build_hedge_stop_market_open(
+                profile,
+                symbol=sym,
+                qty=qty,
+                trigger_price=trig,
+                identity=ident,
+                order_link_id=link,
+                exchange_evidence_confirmed=True,
+            )
+        return None
+
+    @staticmethod
+    def _cancel_order_id(action: str, session_doc: Mapping[str, Any]) -> str | None:
+        lc = dict(session_doc.get("hedge_lifecycle_p1hfg") or {})
+        if action == "CLOSE_REST_CANCEL":
+            return str(lc.get("close_rest_order_id") or "") or None
+        return None

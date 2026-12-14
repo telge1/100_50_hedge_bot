@@ -342,11 +342,13 @@ def test_evidence_not_ready_emits_no_intents(tm: CentralTradingManagerEvaluator)
 
 def test_repeated_snapshot_dedupes_intents(tm: CentralTradingManagerEvaluator) -> None:
     doc = _session(hlm_main_state=S3_LONG_CONFIRMED)
-    view = _view(main_state=S3_LONG_CONFIRMED, correlation_id="corr-dedupe")
-    first = _decide(doc, view, preview=_preview())
+    preview = _preview()
+    view = _view(main_state=S3_LONG_CONFIRMED, correlation_id="corr-dedupe-a")
+    first = _decide(doc, view, preview=preview)
     assert first.intents
     prior = frozenset(i.operation_key for i in first.intents)
-    second = _decide(doc, view, preview=_preview(), prior=prior)
+    view2 = _view(main_state=S3_LONG_CONFIRMED, correlation_id="corr-dedupe-b")
+    second = _decide(doc, view2, preview=preview, prior=prior)
     assert second.intents == ()
     assert second.newly_emitted_operation_keys == ()
 
