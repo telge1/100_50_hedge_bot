@@ -729,7 +729,7 @@ class HlmWorkerEngine:
             update_position_authority_from_hints,
             ws_position_hint_from_normalized_row,
         )
-        from .hlm_ws_position_normalize_v1 import normalize_ws_position_row
+        from hlm.exchange.bybit.websocket.private.position_events import normalize_ws_position_row
 
         setups = self.active_setups()
         rows = message.get("data") or []

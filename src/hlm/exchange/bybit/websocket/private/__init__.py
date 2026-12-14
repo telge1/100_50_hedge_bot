@@ -42,8 +42,21 @@ from .models import (
     REQUIRED_ORDER_TOPIC,
     REQUIRED_POSITION_TOPIC,
 )
-from .order_events import NormalizedOrderRow, normalize_order_row
-from .position_events import NormalizedPositionRow, normalize_position_row
+from .order_events import (
+    ACTIVE_ORDER_STATUSES,
+    TERMINAL_ORDER_STATUSES,
+    NormalizedOrderRow,
+    normalize_order_row,
+    normalize_ws_order_row,
+)
+from .position_events import (
+    PHYSICAL_LONG_IDX,
+    PHYSICAL_SHORT_IDX,
+    NormalizedPositionRow,
+    canonical_avg_entry_from_row,
+    normalize_position_row,
+    normalize_ws_position_row,
+)
 from .transport import (
     FAKE_TRANSPORT_CONNECTION_STATS,
     FakePrivateWebSocketConnection,
@@ -68,12 +81,19 @@ __all__ = [
     "EXEC_FULL_TOPIC",
     "LEGACY_PRODUCTION_WS_TOPICS",
     "V2_HLM_SUBSCRIPTION_TOPICS",
+    "ACTIVE_ORDER_STATUSES",
+    "TERMINAL_ORDER_STATUSES",
+    "PHYSICAL_LONG_IDX",
+    "PHYSICAL_SHORT_IDX",
     "NormalizationOutcome",
     "NormalizedOrderRow",
     "NormalizedPositionRow",
     "PrivateWsNormalizedMessage",
+    "canonical_avg_entry_from_row",
     "normalize_order_row",
     "normalize_position_row",
+    "normalize_ws_order_row",
+    "normalize_ws_position_row",
     "normalize_private_ws_message",
     "CollectingNotificationPort",
     "FAKE_TRANSPORT_CONNECTION_STATS",
