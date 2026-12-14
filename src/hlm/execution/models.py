@@ -8,6 +8,7 @@ from typing import Any
 from uuid import uuid4
 
 from hlm.core.direction.profile import DirectionProfile
+from hlm.safety.models import AuthorizationContext
 
 
 class OrderType(str, Enum):
@@ -60,16 +61,6 @@ class OperationIdentity:
 
 
 @dataclass(frozen=True, slots=True)
-class AuthorizationContext:
-    """Mirrors legacy guards — must be constructed explicitly (no implicit arm)."""
-
-    coordinator_trading_authorized: bool
-    exchange_writes_allowed: bool
-    real_execution_armed: bool
-    short_primary_real_permitted: bool = False
-
-
-@dataclass(frozen=True, slots=True)
 class CreateOrderRequest:
     symbol: str
     side: str
@@ -85,6 +76,7 @@ class CreateOrderRequest:
     trigger_by: str = "LastPrice"
     order_id: str | None = None
     order_link_id: str | None = None
+    exchange_evidence_confirmed: bool = False
 
 
 @dataclass(frozen=True, slots=True)

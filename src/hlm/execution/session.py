@@ -1,28 +1,18 @@
-"""Session / operation binding guards (fail-closed before transport)."""
+"""Session binding — canonical definitions live in ``hlm.safety``."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Callable
 
+from hlm.safety.evaluate import OrderLinkOwnershipCheck
+from hlm.safety.models import ExecutionSessionBinding
+from hlm.safety.rejection_codes import (
+    AUTH_FOREIGN_ORDER_LINK,
+    AUTH_SETUP_MISMATCH,
+    AUTH_STALE_TRADE_GENERATION,
+)
+
 from .models import OperationIdentity
-
-
-AUTH_STALE_TRADE_GENERATION = "stale_trade_generation"
-AUTH_SETUP_MISMATCH = "setup_id_mismatch"
-AUTH_FOREIGN_ORDER_LINK = "foreign_order_link_id"
-
-
-@dataclass(frozen=True, slots=True)
-class ExecutionSessionBinding:
-    """Active worker/session authority — must match OperationIdentity when enforced."""
-
-    active_setup_id: str
-    active_trade_generation: int
-
-
-OrderLinkOwnershipCheck = Callable[[str, str], bool]
-"""(setup_id, order_link_id) → belongs to setup."""
 
 
 def validate_operation_session(
@@ -52,3 +42,14 @@ def validate_order_link_ownership(
     if not belongs_to_setup(setup, link):
         return AUTH_FOREIGN_ORDER_LINK
     return None
+
+
+__all__ = [
+    "AUTH_FOREIGN_ORDER_LINK",
+    "AUTH_SETUP_MISMATCH",
+    "AUTH_STALE_TRADE_GENERATION",
+    "ExecutionSessionBinding",
+    "OrderLinkOwnershipCheck",
+    "validate_operation_session",
+    "validate_order_link_ownership",
+]

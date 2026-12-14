@@ -1,23 +1,21 @@
-"""Fail-closed execution authorization (no transport without valid context)."""
+"""Legacy-compatible re-exports — canonical evaluation in ``hlm.safety``."""
 
 from __future__ import annotations
 
 from hlm.core.direction.profile import DirectionProfile
-
-from .models import AuthorizationContext
-
-
-AUTH_COORDINATOR = "coordinator_trading_not_authorized"
-AUTH_EXCHANGE_WRITES = "exchange_writes_forbidden"
-AUTH_REAL_NOT_ARMED = "real_execution_not_armed"
-AUTH_SHORT_PRIMARY_BLOCKED = "short_primary_real_blocked"
+from hlm.safety.models import AuthorizationContext
+from hlm.safety.rejection_codes import (
+    AUTH_COORDINATOR,
+    AUTH_EXCHANGE_WRITES,
+    AUTH_REAL_NOT_ARMED,
+    AUTH_SHORT_PRIMARY_BLOCKED,
+)
 
 
 def validate_execution_authorization(
     ctx: AuthorizationContext,
     profile: DirectionProfile,
 ) -> str | None:
-    """Return rejection code or None when all guards pass."""
     if not ctx.coordinator_trading_authorized:
         return AUTH_COORDINATOR
     if not ctx.exchange_writes_allowed:

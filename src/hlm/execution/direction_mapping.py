@@ -33,6 +33,7 @@ def build_primary_market_open(
     qty: str,
     identity: OperationIdentity,
     order_link_id: str | None = None,
+    exchange_evidence_confirmed: bool = False,
 ) -> CreateOrderRequest:
     return CreateOrderRequest(
         symbol=symbol.upper(),
@@ -44,6 +45,7 @@ def build_primary_market_open(
         direction_profile=profile,
         reduce_only=False,
         order_link_id=order_link_id,
+        exchange_evidence_confirmed=exchange_evidence_confirmed,
     )
 
 
@@ -56,6 +58,7 @@ def build_hedge_stop_market_open(
     identity: OperationIdentity,
     order_link_id: str | None = None,
     trigger_direction: int | None = None,
+    exchange_evidence_confirmed: bool = False,
 ) -> CreateOrderRequest:
     trig = trigger_direction if trigger_direction is not None else bybit_trigger_direction_int(profile)
     return CreateOrderRequest(
@@ -70,6 +73,7 @@ def build_hedge_stop_market_open(
         trigger_price=trigger_price,
         trigger_direction=trig,
         order_link_id=order_link_id,
+        exchange_evidence_confirmed=exchange_evidence_confirmed,
     )
 
 

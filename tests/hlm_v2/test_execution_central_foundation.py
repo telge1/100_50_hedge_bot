@@ -12,7 +12,6 @@ from hlm.execution import (
     AUTH_REAL_NOT_ARMED,
     AUTH_SHORT_PRIMARY_BLOCKED,
     AmendOrderRequest,
-    AuthorizationContext,
     CancelOrderRequest,
     CentralExecutionPort,
     CreateOrderRequest,
@@ -26,6 +25,13 @@ from hlm.execution import (
     build_primary_market_open,
 )
 from hlm.execution.authorization import AUTH_COORDINATOR
+from hlm.safety import AuthorizationContext, CentralSafetyPolicy, ExecutionAuthorizationCredential
+
+_LOOSE_POLICY = CentralSafetyPolicy(
+    session_binding_required=False,
+    ownership_check_required_when_link_present=False,
+    exchange_evidence_required_for_risk_increasing=False,
+)
 
 
 def _authorized(*, short_primary: bool = False) -> AuthorizationContext:
@@ -39,6 +45,31 @@ def _authorized(*, short_primary: bool = False) -> AuthorizationContext:
 
 def _identity() -> OperationIdentity:
     return OperationIdentity.new(setup_id="setup-test", trade_generation=1, order_link_id="h:abc:g1")
+
+
+def _port(transport: ScriptingFakeTransport) -> CentralExecutionPort:
+    return CentralExecutionPort(transport, safety_policy=_LOOSE_POLICY)
+
+
+def _credential(
+    profile,
+    ident: OperationIdentity,
+    *,
+    kind: str,
+    symbol: str,
+    ctx: AuthorizationContext | None = None,
+) -> ExecutionAuthorizationCredential:
+    context = ctx or _authorized(short_primary=profile.is_short_primary())
+    return ExecutionAuthorizationCredential.for_operation(
+        context,
+        operation_id=ident.operation_id,
+        correlation_id=ident.correlation_id,
+        symbol=symbol,
+        profile=profile,
+        operation_kind=kind,
+        setup_id=ident.setup_id or "",
+        trade_generation=ident.trade_generation or 0,
+    )
 
 
 @dataclass
@@ -94,8 +125,11 @@ def test_primary_market_open_both_directions(side, expected_idx, expected_open_s
     assert req.position_idx == expected_idx
     assert req.side == expected_open_side
     transport = ScriptingFakeTransport(create_response=_ack(order_id="p-open"))
-    port = CentralExecutionPort(transport)
-    result = port.create_order(req, authorization=_authorized(short_primary=side == PrimarySide.SHORT))
+    port = _port(transport)
+    result = port.create_order(
+        req,
+        credential=_credential(profile, ident, kind="create", symbol="DOGEUSDT", ctx=_authorized(short_primary=side == PrimarySide.SHORT)),
+    )
     assert result.ok
     assert result.exchange_acknowledged
     assert not result.fill_confirmed
@@ -119,9 +153,9 @@ def test_hedge_stop_market_open(side) -> None:
     assert req.trigger_price == "0.12"
     assert req.trigger_direction in (1, 2)
     transport = ScriptingFakeTransport(create_response=_ack(order_id="h-hedge"))
-    port = CentralExecutionPort(transport)
+    port = _port(transport)
     auth = _authorized(short_primary=side == PrimarySide.SHORT)
-    result = port.create_order(req, authorization=auth)
+    result = port.create_order(req, credential=_credential(profile, ident, kind="create", symbol="DOGEUSDT", ctx=auth))
     assert result.ok
     assert transport.create_calls[0].reduce_only is False
 
@@ -139,7 +173,9 @@ def test_hedge_reduce_only_close_long_primary() -> None:
     assert req.side == "Buy"
     assert req.position_idx == 2
     transport = ScriptingFakeTransport(create_response=_ack())
-    result = CentralExecutionPort(transport).create_order(req, authorization=_authorized())
+    result = _port(transport).create_order(
+        req, credential=_credential(LONG_PRIMARY_PROFILE, ident, kind="create", symbol="DOGEUSDT")
+    )
     assert result.ok
 
 
@@ -163,7 +199,10 @@ def test_amend_existing_order_identity(side) -> None:
             canonical_function="fake.amend",
         )
     )
-    result = CentralExecutionPort(transport).amend_order(req, authorization=_authorized(short_primary=side == PrimarySide.SHORT))
+    result = _port(transport).amend_order(
+        req,
+        credential=_credential(profile, ident, kind="amend", symbol="DOGEUSDT", ctx=_authorized(short_primary=side == PrimarySide.SHORT)),
+    )
     assert result.ok
     assert transport.amend_calls[0].order_id == "existing-order-id"
 
@@ -186,7 +225,9 @@ def test_cancel_order() -> None:
             canonical_function="fake.cancel",
         )
     )
-    result = CentralExecutionPort(transport).cancel_order(req, authorization=_authorized())
+    result = _port(transport).cancel_order(
+        req, credential=_credential(LONG_PRIMARY_PROFILE, ident, kind="cancel", symbol="DOGEUSDT")
+    )
     assert result.ok
     assert not result.fill_confirmed
 
@@ -195,13 +236,19 @@ def test_rejected_authorization_blocks_transport() -> None:
     ident = _identity()
     req = build_primary_market_open(LONG_PRIMARY_PROFILE, symbol="X", qty="1", identity=ident)
     transport = ScriptingFakeTransport(create_response=_ack())
-    port = CentralExecutionPort(transport)
+    port = _port(transport)
     result = port.create_order(
         req,
-        authorization=AuthorizationContext(
-            coordinator_trading_authorized=False,
-            exchange_writes_allowed=True,
-            real_execution_armed=True,
+        credential=_credential(
+            LONG_PRIMARY_PROFILE,
+            ident,
+            kind="create",
+            symbol="X",
+            ctx=AuthorizationContext(
+                coordinator_trading_authorized=False,
+                exchange_writes_allowed=True,
+                real_execution_armed=True,
+            ),
         ),
     )
     assert result.phase == ExecutionOutcomePhase.AUTHORIZATION_REJECTED
@@ -213,7 +260,10 @@ def test_short_primary_real_blocked() -> None:
     ident = _identity()
     req = build_primary_market_open(SHORT_PRIMARY_PROFILE, symbol="X", qty="1", identity=ident)
     transport = ScriptingFakeTransport(create_response=_ack())
-    result = CentralExecutionPort(transport).create_order(req, authorization=_authorized(short_primary=False))
+    result = _port(transport).create_order(
+        req,
+        credential=_credential(SHORT_PRIMARY_PROFILE, ident, kind="create", symbol="X", ctx=_authorized(short_primary=False)),
+    )
     assert result.authorization_rejection == AUTH_SHORT_PRIMARY_BLOCKED
     assert not transport.create_calls
 
@@ -227,7 +277,9 @@ def test_real_not_armed_rejected() -> None:
         exchange_writes_allowed=True,
         real_execution_armed=False,
     )
-    result = CentralExecutionPort(transport).create_order(req, authorization=auth)
+    result = _port(transport).create_order(
+        req, credential=_credential(LONG_PRIMARY_PROFILE, ident, kind="create", symbol="X", ctx=auth)
+    )
     assert result.authorization_rejection == AUTH_REAL_NOT_ARMED
 
 
@@ -241,7 +293,9 @@ def test_exchange_error_not_acknowledged() -> None:
             ret_msg="insufficient balance",
         )
     )
-    result = CentralExecutionPort(transport).create_order(req, authorization=_authorized())
+    result = _port(transport).create_order(
+        req, credential=_credential(LONG_PRIMARY_PROFILE, ident, kind="create", symbol="X")
+    )
     assert not result.ok
     assert not result.exchange_acknowledged
     assert result.ret_code == 10001
@@ -257,7 +311,9 @@ def test_ambiguous_outcome_not_ok() -> None:
             ret_msg="timeout",
         )
     )
-    result = CentralExecutionPort(transport).create_order(req, authorization=_authorized())
+    result = _port(transport).create_order(
+        req, credential=_credential(LONG_PRIMARY_PROFILE, ident, kind="create", symbol="X")
+    )
     assert result.phase == ExecutionOutcomePhase.ACK_AMBIGUOUS
     assert not result.exchange_acknowledged
 
@@ -266,6 +322,8 @@ def test_transport_exception_fail_closed() -> None:
     ident = _identity()
     req = build_primary_market_open(LONG_PRIMARY_PROFILE, symbol="X", qty="1", identity=ident)
     transport = ScriptingFakeTransport(create_response=_ack(), raise_on_create=RuntimeError("network down"))
-    result = CentralExecutionPort(transport).create_order(req, authorization=_authorized())
+    result = _port(transport).create_order(
+        req, credential=_credential(LONG_PRIMARY_PROFILE, ident, kind="create", symbol="X")
+    )
     assert result.phase == ExecutionOutcomePhase.TRANSPORT_REJECTED
     assert not result.exchange_acknowledged

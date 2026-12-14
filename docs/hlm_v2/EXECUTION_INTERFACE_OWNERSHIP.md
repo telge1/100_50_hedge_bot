@@ -23,7 +23,11 @@
 - Hedge/entry execution wrappers (`hlm_hedge_execution_v1`, `hlm_live_rehedge_execution_v1`, close-rest execution) that call executor methods.
 - Dry-run when `real_execution_armed()` is false (`central_ops_for_order_manager`).
 
-## V2 modular authority (foundation only)
+## V2 safety boundary (Phase 3a.3)
+
+Central authorization: `src/hlm/safety/` — see `SAFETY_INTERFACE_OWNERSHIP.md`. `CentralExecutionPort` requires `ExecutionAuthorizationCredential` and evaluates safety before `CanonicalOrderOperationsTransport`.
+
+## V2 modular authority (foundation + adapter)
 
 | Responsibility | Path |
 |----------------|------|

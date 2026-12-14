@@ -5,16 +5,20 @@ from __future__ import annotations
 from hlm.observability import ComponentId, log_decision, observability_context_scope
 from hlm.observability.models import ObservabilityContext
 
-from .authorization import validate_execution_authorization
-from .session import (
-    ExecutionSessionBinding,
-    OrderLinkOwnershipCheck,
-    validate_operation_session,
-    validate_order_link_ownership,
+from hlm.safety import (
+    CentralSafetyPolicy,
+    evaluate_central_execution_safety,
+    ExecutionAuthorizationCredential,
 )
+from hlm.safety.request_builders import (
+    safety_request_from_amend,
+    safety_request_from_cancel,
+    safety_request_from_create,
+)
+
+from .session import ExecutionSessionBinding, OrderLinkOwnershipCheck
 from .models import (
     AmendOrderRequest,
-    AuthorizationContext,
     CancelOrderRequest,
     CreateOrderRequest,
     ExecutionOperationResult,
@@ -71,21 +75,23 @@ class CentralExecutionPort:
         *,
         session: ExecutionSessionBinding | None = None,
         order_link_belongs_to_setup: OrderLinkOwnershipCheck | None = None,
+        safety_policy: CentralSafetyPolicy | None = None,
     ) -> None:
         self._transport = transport
         self._session = session
         self._order_link_belongs = order_link_belongs_to_setup
+        self._safety_policy = safety_policy or CentralSafetyPolicy()
 
     def create_order(
         self,
         request: CreateOrderRequest,
         *,
-        authorization: AuthorizationContext,
+        credential: ExecutionAuthorizationCredential,
     ) -> ExecutionOperationResult:
         return self._execute(
             OperationKind.CREATE,
-            authorization=authorization,
-            profile=request.direction_profile,
+            safety_request=safety_request_from_create(request),
+            credential=credential,
             identity=request.identity,
             invoke=lambda: self._transport.create_order(request),
             payload_summary={
@@ -101,12 +107,12 @@ class CentralExecutionPort:
         self,
         request: AmendOrderRequest,
         *,
-        authorization: AuthorizationContext,
+        credential: ExecutionAuthorizationCredential,
     ) -> ExecutionOperationResult:
         return self._execute(
             OperationKind.AMEND,
-            authorization=authorization,
-            profile=request.direction_profile,
+            safety_request=safety_request_from_amend(request),
+            credential=credential,
             identity=request.identity,
             invoke=lambda: self._transport.amend_order(request),
             payload_summary={
@@ -121,12 +127,12 @@ class CentralExecutionPort:
         self,
         request: CancelOrderRequest,
         *,
-        authorization: AuthorizationContext,
+        credential: ExecutionAuthorizationCredential,
     ) -> ExecutionOperationResult:
         return self._execute(
             OperationKind.CANCEL,
-            authorization=authorization,
-            profile=request.direction_profile,
+            safety_request=safety_request_from_cancel(request),
+            credential=credential,
             identity=request.identity,
             invoke=lambda: self._transport.cancel_order(request),
             payload_summary={
@@ -140,8 +146,8 @@ class CentralExecutionPort:
         self,
         kind: OperationKind,
         *,
-        authorization: AuthorizationContext,
-        profile,
+        safety_request,
+        credential: ExecutionAuthorizationCredential,
         identity,
         invoke,
         payload_summary: dict,
@@ -155,8 +161,8 @@ class CentralExecutionPort:
         with observability_context_scope(ctx):
             return self._execute_scoped(
                 kind,
-                authorization=authorization,
-                profile=profile,
+                safety_request=safety_request,
+                credential=credential,
                 identity=identity,
                 invoke=invoke,
                 payload_summary=payload_summary,
@@ -166,30 +172,28 @@ class CentralExecutionPort:
         self,
         kind: OperationKind,
         *,
-        authorization: AuthorizationContext,
-        profile,
+        safety_request,
+        credential: ExecutionAuthorizationCredential,
         identity,
         invoke,
         payload_summary: dict,
     ) -> ExecutionOperationResult:
-        session_rejection = None
-        if self._session is not None:
-            session_rejection = validate_operation_session(identity, self._session)
-        if session_rejection is None and self._order_link_belongs is not None:
-            session_rejection = validate_order_link_ownership(
-                identity,
-                belongs_to_setup=self._order_link_belongs,
-            )
-        rejection = session_rejection or validate_execution_authorization(authorization, profile)
+        rejection = evaluate_central_execution_safety(
+            safety_request,
+            credential,
+            policy=self._safety_policy,
+            session=self._session,
+            order_link_belongs_to_setup=self._order_link_belongs,
+        )
         log_decision(
             ComponentId.ORDER_EXECUTION,
             event_name="execution_authorization",
-            message="central execution authorization gate",
+            message="central safety authorization gate",
             decision="rejected" if rejection else "allowed",
             rejection_reason=rejection,
             inputs={
                 "kind": kind.value,
-                "profile": profile.name,
+                "profile": safety_request.profile.name,
                 **payload_summary,
             },
         )
