@@ -23,11 +23,34 @@ __all__ = [
     "legacy_preview_line_writes_suppressed",
     "stamp_close_rest_signed_v2_on_strategy",
     "attach_trading_box_v2_payload",
+    "attach_operator_panel_v2_payload",
+    "finalize_hlm_status_dashboard_v2",
     "try_v2_operator_action_line_drag",
     "merge_v2_reset_metadata",
     "maybe_chart_lifecycle_from_worker_results",
     "reject_stale_preview_rehydrate",
 ]
+
+
+def attach_operator_panel_v2_payload(out: dict[str, Any]) -> None:
+    """Passthrough authoritative hlm_status fields — no UI-side recalculation."""
+    if not dashboard_chart_api_integration_enabled():
+        return
+    out["operator_panel_v2"] = {
+        "authority": "hlm_status",
+        "mode": out.get("mode"),
+        "position": out.get("position"),
+        "pnl": out.get("pnl"),
+        "exit_levels": out.get("exit_levels"),
+        "hedge_lifecycle_p1hfg": out.get("hedge_lifecycle_p1hfg"),
+        "hedge_panel_status": out.get("hedge_panel_status"),
+        "combined_be": out.get("combined_be"),
+    }
+
+
+def finalize_hlm_status_dashboard_v2(out: dict[str, Any]) -> dict[str, Any]:
+    attach_operator_panel_v2_payload(out)
+    return out
 
 
 def attach_trading_box_v2_payload(out: dict[str, Any], *, preview: Mapping[str, Any] | None, session_doc: Mapping[str, Any] | None = None) -> None:

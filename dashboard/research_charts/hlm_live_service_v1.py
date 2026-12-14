@@ -351,7 +351,7 @@ def live_get(body: dict[str, Any], session: Any | None = None) -> dict[str, Any]
     validation = validate_preview_doc(preview, symbol=sym)
     from .hlm_live_close_rest_offset_v1 import close_rest_offset_status_for_preview
 
-    return {
+    payload = {
         "ok": True,
         "symbol": sym,
         "live_setup_id": sid,
@@ -364,6 +364,10 @@ def live_get(body: dict[str, Any], session: Any | None = None) -> dict[str, Any]
         "dynamic_exit_rules": DYNAMIC_EXIT_RULES,
         "close_rest_offset": close_rest_offset_status_for_preview(preview, session=ws),
     }
+    from .hlm_v2_chart_line_dashboard_integration_v1 import attach_trading_box_v2_payload
+
+    attach_trading_box_v2_payload(payload, preview=preview)
+    return payload
 
 
 def live_close_rest_trigger_preview(body: dict[str, Any]) -> dict[str, Any]:
@@ -903,6 +907,9 @@ def _live_real_state_light(sym: str, sid: str, *, pending_bind: bool = False) ->
                 out["stale_real_drawing_repair"] = repair_light
         except Exception:
             pass
+    from .hlm_v2_chart_line_dashboard_integration_v1 import attach_trading_box_v2_payload
+
+    attach_trading_box_v2_payload(out, preview=preview_for_bind, session_doc=doc)
     return out
 
 

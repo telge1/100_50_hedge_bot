@@ -94,6 +94,24 @@ def test_trading_box_v2_four_cards_from_read_model():
     assert cards["hedge_open_50"]["remaining_qty"] == "200"
 
 
+def test_live_get_payload_includes_trading_box_v2_when_preview(monkeypatch):
+    """live_get attach is exercised via integration module (service wires attach on GET)."""
+    from dashboard.research_charts.hlm_v2_chart_line_dashboard_integration_v1 import attach_trading_box_v2_payload
+
+    preview = {
+        "symbol": "DOGEUSDT",
+        "live_setup_id": "live-x",
+        "revision": 1,
+        "primary_side": "long",
+        "strategy": {"planned_long_qty": "100"},
+        "action_lines": [],
+    }
+    payload: dict = {"ok": True, "preview": preview}
+    attach_trading_box_v2_payload(payload, preview=preview)
+    assert "trading_box_v2" in payload
+    assert payload["trading_box_v2"]["read_model"] == "chart_lines_from_preview"
+
+
 def test_operator_drag_single_writer_path():
     preview = {
         "symbol": "DOGEUSDT",

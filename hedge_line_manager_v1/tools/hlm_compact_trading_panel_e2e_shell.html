@@ -81,10 +81,34 @@
             <div class="hlm-hedge-order-card hlm-hedge-open-card">
               <span class="hlm-hedge-order-label">Hedge Open 50%</span>
               <div id="hlmHedgeOpenPx" class="hlm-hedge-order-price">—</div>
+              <div class="hlm-hedge-order-meta">
+                <span>Menge</span><span id="hlmHedgeOpenQty">—</span>
+                <span>Status</span><span id="hlmHedgeOpenSt">—</span>
+              </div>
             </div>
             <div class="hlm-hedge-order-card hlm-hedge-tp-card">
               <span class="hlm-hedge-order-label">Hedge TP 25%</span>
               <div id="hlmHedgeTpPx" class="hlm-hedge-order-price">—</div>
+              <div class="hlm-hedge-order-meta">
+                <span>Menge</span><span id="hlmHedgeTpQty">—</span>
+                <span>Status</span><span id="hlmHedgeTpSt">—</span>
+              </div>
+            </div>
+            <div class="hlm-hedge-order-card hlm-hedge-rehedge-card">
+              <span class="hlm-hedge-order-label">Re-Hedge 25%</span>
+              <div id="hlmReHedgePx" class="hlm-hedge-order-price">—</div>
+              <div class="hlm-hedge-order-meta">
+                <span>Menge</span><span id="hlmReHedgeQty">—</span>
+                <span>Status</span><span id="hlmReHedgeSt">—</span>
+              </div>
+            </div>
+            <div class="hlm-hedge-order-card hlm-hedge-close-rest-card" id="hlmCloseRestCard" hidden>
+              <span class="hlm-hedge-order-label">CLOSE REST 25%</span>
+              <div id="hlmCloseRestPx" class="hlm-hedge-order-price">—</div>
+              <div class="hlm-hedge-order-meta">
+                <span>Menge</span><span id="hlmCloseRestQty">—</span>
+                <span>Status</span><span id="hlmCloseRestSt">—</span>
+              </div>
             </div>
           </section>
           <section class="hlm-section hlm-trade-result-section">
@@ -94,6 +118,7 @@
               <span>Netto P&amp;L (Mark)</span><span id="hlmTotalPnl" class="hlm-pnl-val">—</span>
             </div>
           </section>
+          <section id="hlmLivePreviewSection" class="hlm-section" hidden aria-hidden="true"></section>
           <section class="hlm-section hlm-trade-ops-section">
             <span id="hlmSyncStatus" class="hlm-sync-status hlm-sync-ok">Synchronisiert</span>
             <span id="hlmTradingStatus" class="hlm-trading-status-chip">Vorbereitung</span>
@@ -112,9 +137,11 @@
     </div>
     <script>
       window.__RESEARCH_HLM_LIVE_PREVIEW_ENABLED = true;
+      window.__HLM_V2_CHART_LINE_DASHBOARD_INTEGRATION = true;
+      window.__HLM_E2E_SUPPRESS_HLM_INIT = true;
       window.__researchHlmFocusSymbol = function () { return "DOGEUSDT"; };
     </script>
-    <script src="/static/js/research/hlm_hedge_manager_v1.js?v=hlm-baseline-prepare-transfer-v1"></script>
+    <script src="/static/js/research/hlm_hedge_manager_v1.js?v=hlm-v2-dashboard-browser-integration-20261214"></script>
     <script>
       /* hlm_hedge_manager_v1.js auto-inits; avoid double init() */
     </script>

@@ -158,10 +158,45 @@ def build_trading_box_v2(
         by_action[HEDGE_ACTION_HEDGE_CLOSE_REST] = cr_panel
     elif cr_panel and HEDGE_ACTION_HEDGE_CLOSE_REST in by_action:
         by_action[HEDGE_ACTION_HEDGE_CLOSE_REST].update({k: v for k, v in cr_panel.items() if v is not None})
+    if preview and HEDGE_ACTION_HEDGE_CLOSE_REST not in by_action:
+        projected = _close_rest_card_from_signed_v2_preview(preview, by_action, qty_fallback)
+        if projected:
+            by_action[HEDGE_ACTION_HEDGE_CLOSE_REST] = projected
     return {
         "cards": by_action,
         "preview_revision": preview.get("revision") if preview else None,
         "read_model": "chart_lines_from_preview",
+    }
+
+
+def _close_rest_card_from_signed_v2_preview(
+    preview: Mapping[str, Any],
+    by_action: dict[str, Any],
+    qty_fallback: dict[str, str | None],
+) -> dict[str, Any] | None:
+    from hlm.chart.close_rest_binding import close_rest_trigger_from_executed_hedge
+
+    open_card = by_action.get(HEDGE_ACTION_HEDGE_OPEN_50)
+    hedge_px = open_card.get("trigger_price") if open_card else None
+    if hedge_px is None or str(hedge_px).strip() == "":
+        return None
+    off = signed_close_rest_offset_for_preview(preview)
+    if not off:
+        return None
+    prec = ChartPricePrecision(tick_size=Decimal("0.00001"), price_decimal_places=5)
+    calc = close_rest_trigger_from_executed_hedge(
+        hedge_executed_price=str(hedge_px),
+        signed_offset_pct=off,
+        precision=prec,
+    )
+    if not calc.get("ok"):
+        return None
+    return {
+        "visible": True,
+        "hedge_action": HEDGE_ACTION_HEDGE_CLOSE_REST,
+        "trigger_price": calc["trigger_price_exchange"],
+        "remaining_qty": qty_fallback.get("close_rest"),
+        "status": "vorbereitet",
     }
 
 

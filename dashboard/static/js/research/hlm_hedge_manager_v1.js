@@ -52,12 +52,21 @@
     return prev && prev.revision != null ? prev.revision : null;
   }
 
+  function v2ChartDashboardIntegrationEnabled() {
+    const f = window.__HLM_V2_CHART_LINE_DASHBOARD_INTEGRATION;
+    return f === true || f === 1 || f === "1";
+  }
+
   function livePreviewResponseStale(symU, body) {
     const prev = previewDocFromResponse(body);
     const rev = previewRevisionFromResponse(body);
     const pid = prev && prev.preview_id;
     const discarded = _hlmPreviewDiscardedId[symU];
     if (pid && discarded && pid === discarded) return true;
+    const v2Wm = window.__HLM_V2_CLIENT_REVISION_WATERMARK;
+    if (v2ChartDashboardIntegrationEnabled() && v2Wm != null && rev != null && Number(rev) < Number(v2Wm)) {
+      return true;
+    }
     const knownPid = _hlmPreviewIdentity[symU];
     const knownRev = _hlmPreviewRevision[symU];
     const activePid = (window.__HLM_LIVE_LAST_PREVIEW || {}).preview_id;
@@ -994,6 +1003,7 @@
       hedge_lifecycle_p1hfg: data.hedge_lifecycle_p1hfg || null,
       exit_levels: data.exit_levels || null,
     };
+    applyOperatorPanelV2Extensions(data);
     if (data.initial_long_tp_chart && (data.real_session_active || modeLabel === "REAL_ACTIVE")) {
       applyInitialLongTpChartBindingFromRealState(
         {
@@ -1998,6 +2008,107 @@
     paintCloseRestTriggerPreview(off, sym);
   }
 
+  const TB_V2_DOM = {
+    hedge_open_50: { px: "hlmHedgeOpenPx", qty: "hlmHedgeOpenQty", st: "hlmHedgeOpenSt" },
+    hedge_close_25: { px: "hlmHedgeTpPx", qty: "hlmHedgeTpQty", st: "hlmHedgeTpSt" },
+    re_hedge_50: { px: "hlmReHedgePx", qty: "hlmReHedgeQty", st: "hlmReHedgeSt" },
+    hedge_close_rest: {
+      px: "hlmCloseRestPx",
+      qty: "hlmCloseRestQty",
+      st: "hlmCloseRestSt",
+      card: "hlmCloseRestCard",
+    },
+  };
+
+  function tradingBoxV2DragSkipMap() {
+    const skip = {};
+    if (!isLiveDragUiLockActive() || !_hlmDragLive.role) return skip;
+    const role = String(_hlmDragLive.role || "");
+    if (role === "hedge_open_50") skip.hedge_open_50 = true;
+    if (role === "hedge_close_25") skip.hedge_close_25 = true;
+    if (role === "re_hedge_50") skip.re_hedge_50 = true;
+    if (role === "hedge_close_rest") skip.hedge_close_rest = true;
+    if (role === "long_limit") skip.long_limit = true;
+    return skip;
+  }
+
+  function paintTradingBoxV2(tbv2, opts) {
+    if (!tbv2 || !tbv2.cards) return;
+    opts = opts || {};
+    const skip = opts.skip || {};
+    const sym = String(opts.symbol || focusSymbol() || "").toUpperCase();
+    window.__HLM_LAST_TRADING_BOX_V2 = tbv2;
+    Object.keys(TB_V2_DOM).forEach(function (action) {
+      if (skip[action]) return;
+      const map = TB_V2_DOM[action];
+      const card = tbv2.cards[action];
+      if (map.card) {
+        const wrap = $(map.card);
+        if (wrap) wrap.hidden = !(card && card.visible !== false);
+      }
+      if (!card || card.visible === false) return;
+      const pxEl = $(map.px);
+      if (pxEl && card.trigger_price != null && String(card.trigger_price).trim() !== "") {
+        pxEl.textContent = fmtPrice(card.trigger_price, sym);
+        pxEl.removeAttribute("title");
+      }
+      const qtyEl = $(map.qty);
+      if (qtyEl && card.remaining_qty != null && String(card.remaining_qty).trim() !== "") {
+        qtyEl.textContent = String(card.remaining_qty);
+      }
+      const stEl = $(map.st);
+      if (stEl) {
+        stEl.textContent =
+          card.status != null && String(card.status).trim() !== "" ? String(card.status) : "—";
+        if (card.defer_reason && String(card.defer_reason).trim() !== "") {
+          stEl.title = String(card.defer_reason).replace(/_/g, " ");
+        } else {
+          stEl.removeAttribute("title");
+        }
+      }
+    });
+  }
+
+  function applyTradingBoxV2FromPayload(payload) {
+    if (!v2ChartDashboardIntegrationEnabled() || !payload) return;
+    const tb = payload.trading_box_v2;
+    if (!tb) return;
+    paintTradingBoxV2(tb, { skip: tradingBoxV2DragSkipMap(), symbol: payload.symbol || focusSymbol() });
+  }
+
+  function applyOperatorPanelV2Extensions(data) {
+    if (!v2ChartDashboardIntegrationEnabled() || !data) return;
+    const op = data.operator_panel_v2;
+    if (!op) return;
+    const hps = op.hedge_panel_status || data.hedge_panel_status;
+    if (hps && hps.close_rest_trading_box) {
+      paintCloseRestTradingBoxCard(hps);
+    }
+    const ts = $("hlmTradingStatus");
+    if (ts && hps && hps.primary_label && window.__HLM_REAL_SESSION_ACTIVE) {
+      ts.textContent = hps.primary_label;
+    }
+    const beEl = $("hlmBreakEven");
+    const bev = (op.pnl && op.pnl.break_even) || (op.combined_be && op.combined_be.price);
+    if (beEl && bev != null && bev !== "" && !window.__HLM_PENDING_ENTRY_SESSION) {
+      beEl.textContent = fmtBePrice(bev, focusSymbol());
+      beEl.classList.remove("hlm-pnl-pos", "hlm-pnl-neg");
+      beEl.classList.add("hlm-be-val");
+    }
+  }
+
+  function noteV2ChartResetWatermark(sym, body) {
+    if (!v2ChartDashboardIntegrationEnabled() || !body) return;
+    const cr = body.chart_reset_v2;
+    if (!cr || cr.client_revision_watermark == null) return;
+    const symU = String(sym || focusSymbol() || "").toUpperCase();
+    const wm = Number(cr.client_revision_watermark);
+    if (!Number.isFinite(wm)) return;
+    _hlmPreviewRevision[symU] = wm;
+    window.__HLM_V2_CLIENT_REVISION_WATERMARK = wm;
+    window.__HLM_LIVE_PREVIEW_REVISION = wm;
+  }
+
   function paintCloseRestTradingBoxCard(panel) {
     const card = $("hlmCloseRestCard");
     const pxEl = $("hlmCloseRestPx");
@@ -2152,7 +2263,14 @@
     st("hlmHedgeTpSt", tpL);
     st("hlmReHedgeSt", reL);
     if (crL) st("hlmCloseRestSt", crL);
-    mergeTradingBoxCardsWithAuthoritativeStatus(prev, sym);
+    if (v2ChartDashboardIntegrationEnabled() && window.__HLM_LAST_TRADING_BOX_V2) {
+      paintTradingBoxV2(window.__HLM_LAST_TRADING_BOX_V2, {
+        skip: tradingBoxV2DragSkipMap(),
+        symbol: sym,
+      });
+    } else {
+      mergeTradingBoxCardsWithAuthoritativeStatus(prev, sym);
+    }
     if (
       isLiveDragUiLockActive() &&
       _hlmDragLive.displayPrice != null &&
@@ -3423,7 +3541,8 @@
     if (hedgeOid) _lastKnownHedgeOrderId = hedgeOid;
     updateRealCancelButtonState(merged);
     const panel = body.hedge_panel_status || {};
-    paintCloseRestTradingBoxCard(panel);
+    applyTradingBoxV2FromPayload(body);
+    if (!body.trading_box_v2) paintCloseRestTradingBoxCard(panel);
     const hlm = sess.hedge_lifecycle_p1hfg || body.hedge_lifecycle_p1hfg;
     if ($("hlmLiveStatusText") && (panel.primary_label || hlm)) {
       const label = panel.primary_label || "Hedge " + (hlm.hedge_state || "—");
@@ -3468,6 +3587,7 @@
     if (body && body.ok) {
       const fpBefore = _lastRealOrderMapFingerprint;
       applyRealSessionClientFlags(body);
+      applyTradingBoxV2FromPayload(body);
       const fp = realSessionLifecycleFingerprint(body);
       const sessionLive = body.real_session_active === true || body.pending_entry_session_active === true;
       const fpChanged = fp !== fpBefore;
@@ -3790,6 +3910,7 @@
     if (mockExecutionEnabled()) refreshMockState(focusSymbol());
     confirmLiveDragPriceDisplay(prev, val);
     renderTradingBoxFromPreview(prev, val);
+    applyTradingBoxV2FromPayload(payload);
     applyCloseRestOffsetUi(payload);
     if (prev && prev.strategy && !entryFieldsDriftFromStrategy(prev.strategy)) {
       clearEntrySyncPending();
@@ -4111,6 +4232,7 @@
           reportHlmFailure("RESET SETUP", body, body.http_status);
           return;
         }
+        noteV2ChartResetWatermark(sym, body);
         const prefs = body.preserved_preferences || {};
         if (prefs.planned_long_qty && $("hlmTradeQty")) $("hlmTradeQty").value = prefs.planned_long_qty;
         if (prefs.entry_type && $("hlmTradeEntryType")) $("hlmTradeEntryType").value = prefs.entry_type;
@@ -4386,9 +4508,11 @@
 
   window.HlmSimLab = { simulateLineFill: simulateLineFill };
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init);
-  } else {
-    init();
+  if (!window.__HLM_E2E_SUPPRESS_HLM_INIT) {
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", init);
+    } else {
+      init();
+    }
   }
 })();
