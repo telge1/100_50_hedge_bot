@@ -17,7 +17,7 @@ from .real_session_runtime_ports import (
     real_session_runtime_ports,
 )
 from .session_patch import merge_session_doc_patch
-from .session_revision import HlmSessionRevisionStaleError
+from .session_revision import HlmSessionRevisionStaleError, RealSessionPersistError
 
 DATA_SOURCE = "HLM_LIVE_REAL"
 
@@ -170,16 +170,28 @@ def mutate_real_session(
     return doc
 
 
+def _session_generation_matches(doc: dict[str, Any], expected_trade_generation: Any) -> bool:
+    if expected_trade_generation is None:
+        return True
+    disk_gen = doc.get("trade_generation")
+    if disk_gen is None:
+        return False
+    return str(disk_gen) == str(expected_trade_generation)
+
+
 def persist_real_session_patch(
     symbol: str,
     live_setup_id: str,
     patch: dict[str, Any],
     *,
     root: Path | None = None,
+    expected_trade_generation: int | str | None = None,
 ) -> dict[str, Any]:
     """Serialized read-modify-write for competing production writers."""
 
     def mutator(doc: dict[str, Any]) -> None:
+        if not _session_generation_matches(doc, expected_trade_generation):
+            raise RealSessionPersistError("position_authority_trade_generation_mismatch")
         merge_session_doc_patch(doc, patch)
 
     try:

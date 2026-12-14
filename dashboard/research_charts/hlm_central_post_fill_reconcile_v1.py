@@ -13,8 +13,10 @@ from hlm.reconciliation.post_fill_reconcile import (
     collect_newly_applied_execution_ids,
     confirmed_snapshot,
     dependent_position_writes_blocked,
+    durable_pa_persist_failure_blocks_worker_economics,
     fresh_positions_from_confirmed_snapshot,
     reconcile_after_worker_fills,
+    worker_position_economics_blocked,
 )
 
 from .hlm_reconciliation_runtime_shim_v1 import _wire_reconciliation_runtime_ports
@@ -32,6 +34,8 @@ __all__ = [
     "collect_newly_applied_execution_ids",
     "confirmed_snapshot",
     "dependent_position_writes_blocked",
+    "durable_pa_persist_failure_blocks_worker_economics",
+    "worker_position_economics_blocked",
     "fresh_positions_from_confirmed_snapshot",
     "reconcile_after_worker_fills",
 ]

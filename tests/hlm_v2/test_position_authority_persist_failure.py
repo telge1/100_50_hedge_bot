@@ -173,3 +173,43 @@ def test_persist_failure_does_not_clobber_newer_disk_revision(monkeypatch: pytes
     assert session["state_revision"] == 5
     assert session.get("writer") == "concurrent"
     assert session["position_authority"]["current_long_qty"] == "100"
+
+
+def test_persist_failure_malformed_disk_revision_still_marks_stale(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from research_charts.hlm_reconciliation_runtime_shim_v1 import _wire_reconciliation_runtime_ports
+
+    _wire_reconciliation_runtime_ports()
+    sym, sid = "DOGEUSDT", "hlm-doge-bad-rev-live"
+    bundle = {
+        "freshness": "fresh",
+        "current_long_qty": "1",
+        "observation_seq": 3,
+        "trade_generation": 1,
+    }
+    session = {
+        "symbol": sym,
+        "live_setup_id": sid,
+        "trade_generation": 1,
+        "state_revision": 2,
+        "position_authority": {"freshness": "fresh"},
+        "confirmed_position_snapshot": {"status": "confirmed"},
+    }
+    ports = reconciliation_runtime_ports()
+    monkeypatch.setattr(
+        ports,
+        "load_real_session",
+        lambda _s, _sid: {"state_revision": "not-a-number", "trade_generation": 1},
+    )
+    monkeypatch.setattr(ports, "persist_real_session_patch", lambda *_a, **_k: (_ for _ in ()).throw(OSError("fail")))
+
+    with pytest.raises(RealSessionPersistError):
+        persist_authoritative_position_authority(
+            symbol=sym,
+            live_setup_id=sid,
+            session_doc=session,
+            bundle=bundle,
+        )
+
+    assert session["confirmed_position_snapshot"]["status"] == STATUS_STALE

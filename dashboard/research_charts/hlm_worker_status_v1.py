@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import fcntl
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -68,8 +70,9 @@ def default_status() -> dict[str, Any]:
     }
 
 
-def load_worker_status() -> dict[str, Any]:
-    path = status_path()
+
+
+def _read_status_file(path: Path) -> dict[str, Any]:
     if not path.is_file():
         out = default_status()
         out["success"] = True
@@ -83,25 +86,40 @@ def load_worker_status() -> dict[str, Any]:
     return data
 
 
+def _deep_merge_status(a: dict, b: dict) -> dict:
+    out = dict(a)
+    for k, v in b.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _deep_merge_status(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
 def save_worker_status(patch: dict[str, Any]) -> dict[str, Any]:
     path = status_path()
     from .hlm_test_isolation_v1 import assert_hlm_state_write_allowed
 
     assert_hlm_state_write_allowed(path)
-    cur = load_worker_status()
-    cur.pop("success", None)
+    lock_file = lock_path()
+    lock_file.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock_file, "a", encoding="utf-8") as lock_handle:
+        fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
+        try:
+            cur = _read_status_file(path)
+            cur.pop("success", None)
+            merged = _deep_merge_status(cur, patch)
+            merged["heartbeat_at"] = patch.get("heartbeat_at") or utc_now()
+            merged["order_execution_disabled"] = order_execution_disabled_flag()
+            payload = json.dumps(merged, indent=2) + "\n"
+            tmp = path.with_suffix(path.suffix + ".tmp")
+            tmp.write_text(payload, encoding="utf-8")
+            os.replace(tmp, path)
+            return merged
+        finally:
+            fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
 
-    def _deep_merge(a: dict, b: dict) -> dict:
-        out = dict(a)
-        for k, v in b.items():
-            if isinstance(v, dict) and isinstance(out.get(k), dict):
-                out[k] = _deep_merge(out[k], v)
-            else:
-                out[k] = v
-        return out
 
-    merged = _deep_merge(cur, patch)
-    merged["heartbeat_at"] = patch.get("heartbeat_at") or utc_now()
-    merged["order_execution_disabled"] = order_execution_disabled_flag()
-    path.write_text(json.dumps(merged, indent=2), encoding="utf-8")
-    return merged
+def load_worker_status() -> dict[str, Any]:
+    path = status_path()
+    return _read_status_file(path)

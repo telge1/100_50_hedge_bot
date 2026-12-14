@@ -132,6 +132,52 @@ def dependent_position_writes_blocked(session_doc: dict[str, Any] | None) -> boo
     return False
 
 
+def durable_pa_persist_failure_blocks_worker_economics(
+    session_doc: dict[str, Any] | None,
+    *,
+    trade_generation: Any = None,
+    unresolved_pa_persist_fault: bool = False,
+) -> bool:
+    """Scoped durable PA-persist failure only (not generic reconciliation stale)."""
+    from .worker_dependent_evidence import PA_PERSIST_FAILURE_REASON
+
+    if unresolved_pa_persist_fault:
+        return True
+    doc = session_doc or {}
+    gen = trade_generation if trade_generation is not None else doc.get("trade_generation")
+    snap = doc.get("confirmed_position_snapshot")
+    if not isinstance(snap, dict):
+        return False
+    blockers = list(snap.get("reconciliation_blockers") or [])
+    if PA_PERSIST_FAILURE_REASON not in blockers:
+        return False
+    snap_gen = snap.get("trade_generation")
+    if gen is not None:
+        if snap_gen is None:
+            return False
+        if str(gen) != str(snap_gen):
+            return False
+    status = str(snap.get("status") or "")
+    if status == STATUS_CONFIRMED:
+        return True
+    return status in (STATUS_PENDING, STATUS_STALE, STATUS_MISMATCH)
+
+
+def worker_position_economics_blocked(
+    session_doc: dict[str, Any] | None,
+    *,
+    pa_persist_failed_this_tick: bool = False,
+    pa_economics_latched: bool = False,
+    unresolved_pa_persist_fault: bool = False,
+) -> bool:
+    if pa_persist_failed_this_tick or pa_economics_latched or unresolved_pa_persist_fault:
+        return True
+    return durable_pa_persist_failure_blocks_worker_economics(
+        session_doc,
+        unresolved_pa_persist_fault=unresolved_pa_persist_fault,
+    )
+
+
 def confirmed_snapshot(session_doc: dict[str, Any] | None) -> dict[str, Any] | None:
     snap = (session_doc or {}).get("confirmed_position_snapshot")
     if not isinstance(snap, dict):
@@ -341,6 +387,14 @@ def _publish_confirmed(
         short_avg=short_avg,
         ledger_revision=ledger.ledger_revision,
     )
+    prev_snap = session_doc.get("confirmed_position_snapshot")
+    prev_seq = 0
+    if isinstance(prev_snap, dict):
+        try:
+            prev_seq = int(prev_snap.get("rest_confirmation_seq") or 0)
+        except (TypeError, ValueError):
+            prev_seq = 0
+    rest_confirmation_seq = prev_seq + 1
     snap = {
         "schema": SCHEMA_VERSION,
         "status": STATUS_CONFIRMED,
@@ -362,6 +416,7 @@ def _publish_confirmed(
         "rest_freshness": rest_meta,
         "position_authority": authority_bundle,
         "confirmed_at": time.time(),
+        "rest_confirmation_seq": rest_confirmation_seq,
     }
     session_doc["confirmed_position_snapshot"] = snap
     session_doc["position_authority"] = authority_bundle
@@ -396,6 +451,7 @@ def reconcile_after_worker_fills(
     executor: Any | None,
     ws_position_hint: dict[str, Any] | None = None,
     max_attempts: int = _DEFAULT_MAX_ATTEMPTS,
+    block_snapshot_current: bool = False,
 ) -> dict[str, Any]:
     """
     Mandatory REST reconcile after newly applied fills. Persists confirmed_position_snapshot on session_doc.
@@ -439,11 +495,20 @@ def reconcile_after_worker_fills(
             isinstance(snap, dict)
             and snap.get("status") == STATUS_CONFIRMED
             and snap.get("ledger_revision") == ledger.ledger_revision
+            and not block_snapshot_current
         ):
             out["skipped"] = True
             out["reason"] = "snapshot_current"
             out["confirmed_position_snapshot"] = snap
             return out
+        elif block_snapshot_current:
+            batch = []
+            out = {
+                "ok": True,
+                "skipped": False,
+                "reason": "fresh_rest_required",
+                "actual_exchange_writes": 0,
+            }
         else:
             return out
     if executor is None or not hasattr(executor, "reconcile_positions"):

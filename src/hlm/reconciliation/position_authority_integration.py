@@ -324,6 +324,12 @@ def apply_authoritative_position_authority_to_session(
     return public
 
 
+def _position_authority_for_session_patch(bundle: dict[str, Any]) -> dict[str, Any]:
+    public = dict(bundle)
+    public.pop("observation_seq", None)
+    return public
+
+
 def session_patch_from_position_authority(
     bundle: dict[str, Any] | None,
     *,
@@ -337,7 +343,7 @@ def session_patch_from_position_authority(
     require_session_apply_ports()
     ports = reconciliation_runtime_ports()
     session_patch_unset = ports.session_patch_unset
-    patch["position_authority"] = dict(bundle)
+    patch["position_authority"] = _position_authority_for_session_patch(bundle)
     discrepancy = _session_discrepancy_from_bundle(bundle, accounting=accounting)
     if discrepancy:
         patch["accounting_position_discrepancy"] = discrepancy
@@ -349,7 +355,33 @@ def session_patch_from_position_authority(
     return patch
 
 
-from .worker_dependent_evidence import block_worker_dependent_position_evidence  # noqa: F401
+from .worker_dependent_evidence import (  # noqa: F401
+    block_worker_dependent_position_evidence,
+    merge_pa_persist_failure_block_onto_disk_doc,
+)
+
+def _safe_state_revision(doc: dict[str, Any] | None) -> int:
+    if not isinstance(doc, dict):
+        return 0
+    raw = doc.get("state_revision")
+    try:
+        return int(raw) if raw is not None else 0
+    except (TypeError, ValueError):
+        return 0
+
+
+def _disk_revision_trusted(doc: dict[str, Any] | None) -> bool:
+    if not isinstance(doc, dict):
+        return False
+    raw = doc.get("state_revision")
+    if raw is None:
+        return True
+    try:
+        int(raw)
+        return True
+    except (TypeError, ValueError):
+        return False
+
 
 def _revert_session_after_failed_pa_persist(
     session_doc: dict[str, Any],
@@ -358,13 +390,17 @@ def _revert_session_after_failed_pa_persist(
     disk_doc: dict[str, Any] | None,
     disk_readable: bool,
 ) -> None:
-    snap_rev = int(session_snapshot.get("state_revision") or 0)
-    disk_rev = int((disk_doc or {}).get("state_revision") or 0) if isinstance(disk_doc, dict) else 0
-    if disk_readable and disk_rev > snap_rev and isinstance(disk_doc, dict):
+    snap_rev = _safe_state_revision(session_snapshot)
+    disk_trusted = disk_readable and _disk_revision_trusted(disk_doc)
+    disk_rev = _safe_state_revision(disk_doc if isinstance(disk_doc, dict) else None)
+    if disk_trusted and disk_rev > snap_rev and isinstance(disk_doc, dict):
         session_doc.clear()
         session_doc.update(copy.deepcopy(disk_doc))
         return
-    if not disk_readable:
+    if not disk_readable or not disk_trusted:
+        block_worker_dependent_position_evidence(session_doc)
+        return
+    if disk_rev < snap_rev:
         block_worker_dependent_position_evidence(session_doc)
         return
     session_doc.clear()
@@ -386,7 +422,14 @@ def persist_authoritative_position_authority(
         trade_generation = session_doc.get("trade_generation")
     if trade_generation is None:
         trade_generation = resolve_trade_generation_for_live_setup(symbol=sym, live_setup_id=live_setup_id)
-    scope = EvidenceScope(symbol=sym, live_setup_id=live_setup_id, trade_generation=trade_generation)
+    bundle_gen = trade_generation
+    if isinstance(bundle, dict) and bundle.get("trade_generation") is not None:
+        bundle_gen = bundle.get("trade_generation")
+    if session_doc is not None and isinstance(bundle, dict) and bundle.get("trade_generation") is not None:
+        sess_gen = session_doc.get("trade_generation")
+        if sess_gen is not None and str(sess_gen) != str(bundle.get("trade_generation")):
+            raise RealSessionPersistError("position_authority_trade_generation_mismatch")
+    scope = EvidenceScope(symbol=sym, live_setup_id=live_setup_id, trade_generation=bundle_gen)
     scope_key = scope.store_key()
 
     if session_doc is not None:
@@ -398,12 +441,16 @@ def persist_authoritative_position_authority(
     patch = session_patch_from_position_authority(bundle, accounting=accounting)
     if not patch:
         return applied
+    expected_gen: int | str | None = None
+    if isinstance(bundle, dict) and bundle.get("trade_generation") is not None:
+        expected_gen = bundle.get("trade_generation")
     require_persist_real_session_port()
     try:
         reconciliation_runtime_ports().persist_real_session_patch(  # type: ignore[misc]
             sym,
             live_setup_id,
             patch,
+            expected_trade_generation=expected_gen,
         )
     except Exception as exc:
         disk_doc: dict[str, Any] | None = None

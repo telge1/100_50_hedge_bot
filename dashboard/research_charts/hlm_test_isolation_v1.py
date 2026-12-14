@@ -124,6 +124,11 @@ def apply_hlm_test_isolation(monkeypatch: Any, root: Path) -> dict[str, Path]:
     monkeypatch.setenv("HLM_TRADE_COORDINATOR_ENFORCEMENT", "0")
 
     patch_workspace_user_data_paths(monkeypatch, ud)
+    worker_ud = ud / "hlm_worker"
+    worker_ud.mkdir(parents=True, exist_ok=True)
+    import research_charts.hlm_worker_status_v1 as worker_status_mod
+
+    monkeypatch.setattr(worker_status_mod, "worker_data_dir", lambda: worker_ud)
     patch_hlm_registry_and_sim_lab(monkeypatch, sim)
     recovery = sim / "hlm_recovery"
     recovery.mkdir(parents=True, exist_ok=True)
