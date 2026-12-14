@@ -22,6 +22,11 @@ STATUS_STALE = "stale"
 STATUS_MISMATCH = "mismatch_blocked"
 
 _DEFAULT_MAX_ATTEMPTS = 3
+_POST_FILL_REST_RETRY_DELAY_SEC: float = 1.0
+
+
+def _sleep_retry_delay(delay: float = _POST_FILL_REST_RETRY_DELAY_SEC) -> None:
+    time.sleep(delay)
 
 
 def _trace(event_type: str, payload: dict[str, Any], *, symbol: str | None = None) -> None:
@@ -536,6 +541,8 @@ def reconcile_after_worker_fills(
         except Exception as exc:
             last_reason = f"reconcile_exception:{exc.__class__.__name__}"
             _trace("post_fill_rest_reconcile_failed", {"attempt": attempts, "reason": last_reason}, symbol=sym)
+            if attempts < max_attempts:
+                _sleep_retry_delay()
             continue
 
         norm, authority_bundle = update_position_authority_from_reconcile(
@@ -562,6 +569,8 @@ def reconcile_after_worker_fills(
                 {"attempt": attempts, "reason": last_reason, "norm": norm},
                 symbol=sym,
             )
+            if attempts < max_attempts:
+                _sleep_retry_delay()
             continue
 
         conflicts = list(authority_bundle.get("conflicts") or [])
@@ -597,6 +606,7 @@ def reconcile_after_worker_fills(
                     {"attempt": attempts, "reason": last_reason},
                     symbol=sym,
                 )
+                _sleep_retry_delay()
                 continue
             blockers = [last_reason]
             session_doc["confirmed_position_snapshot"] = {
