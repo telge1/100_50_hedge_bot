@@ -23,7 +23,7 @@
 | `hlm_live_real_store_v1.py` | `src/hlm/persistence/` | 3 | Sole `save_real_session` |
 | `hlm_live_preview_sync_v1.py` | `src/hlm/preview/` | 5 | Remove session writes |
 | `hlm_live_preview_line_lifecycle_v1` + `hlm_live_preview_strategy_editable_v1` | `src/hlm/chart/` (read contracts) + future preview port | **4a.1 foundation dev verified** | Legacy still writes `action_lines`; V2 read-only compose |
-| `hlm_live_real_chart_sync_v1` + `hlm_live_real_chart_order_adapter_v1` | `src/hlm/chart/` | **4a.1 foundation** → dispatch phase later | Chart sync + `order_map` unchanged; no pool/canvas cutover |
+| `hlm_live_real_chart_sync_v1` + `hlm_live_real_chart_order_adapter_v1` | `src/hlm/chart/` | **4a.2 harness write integration dev verified** | `CentralChartLineManagerWriter` + `IntegratedChartLineHarness`; production sync unchanged |
 | `hlm_direction_config_v1.py` (+ WS contract) | `src/hlm/core/direction/` | **direction foundation dev verified** | Pure profiles/triggers; legacy consumers unchanged |
 | `hlm_central_state_snapshot_v1` (S0–S10, direction-aware) | `src/hlm/core/state_machine/` | **3d.1** | Mirrored LONG/SHORT unit scenarios; body still legacy |
 | `hlm_trade_coordinator_v1` (direction gates) | `src/hlm/core/trading_manager/` | 2+ | `short_primary_*` allowlists |

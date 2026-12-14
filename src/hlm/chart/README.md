@@ -2,7 +2,7 @@
 
 ## Purpose
 
-One central typed read model for LONG and SHORT primary chart lines. Operator-selected prices remain authoritative; exchange-normalized fields are projections only. Foundation phase — no browser sync or order dispatch.
+One central chart line manager for LONG and SHORT primary. Phase 4a.2 adds harness-only writes via ``CentralChartLineManagerWriter``; production preview/session stores remain legacy-owned until cutover.
 
 ## Owned state
 
@@ -13,6 +13,9 @@ None at the V2 foundation layer (legacy preview / session documents remain autho
 | Module | Role |
 |--------|------|
 | `CentralChartLineManagerFoundation` | Compose lines + `order_map` bindings from preview/session |
+| `CentralChartLineManagerWriter` | Sole harness mutation path (create/update/remove/bind) |
+| `IntegratedChartLineHarness` | Chart writes + optional `IntegratedTradingExecutionPipeline` tick |
+| `close_rest_trigger_from_executed_hedge` | Signed offset binding via ``hlm.strategy.close_rest`` |
 | `mirrored_line_contracts` | LONG/SHORT trigger-direction contracts |
 | `chart_lines_from_preview` | Read-only `action_lines` projection |
 
@@ -27,7 +30,8 @@ None at the V2 foundation layer (legacy preview / session documents remain autho
 ## Tests
 
 `tests/hlm_v2/test_central_chart_line_manager_foundation.py`
+`tests/hlm_v2/test_central_chart_line_write_integration.py`
 
 ## Migration status
 
-Phase 4a.1 foundation dev verified — legacy writers (`hlm_live_real_chart_sync_v1`, preview sync, `order_map`) unchanged.
+Phase 4a.2 harness write integration dev verified — production writers (`hlm_live_real_chart_sync_v1`, preview sync) unchanged; isolated harness must use ``CentralChartLineManagerWriter``.
