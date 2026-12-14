@@ -81,6 +81,10 @@ class RecordingTransport:
         self.cancel_calls += 1
         return self.create_order(request)
 
+    def set_trading_stop(self, request):
+        self.trading_stop_calls = getattr(self, "trading_stop_calls", 0) + 1
+        return self.amend_order(request)
+
 
 def _auth_ctx(*, tg: int = 1) -> AuthorizationContext:
     return AuthorizationContext(
@@ -262,6 +266,14 @@ def test_ambiguous_ack_does_not_mark_executed() -> None:
                 order_id=None,
             )
 
+        def set_trading_stop(self, request):
+            self.create_calls += 1
+            return TransportExchangeResponse(
+                phase=ExecutionOutcomePhase.ACK_AMBIGUOUS,
+                ret_code=1,
+                dry_run=False,
+            )
+
     doc = _session()
     view = _view(main_state=S3_LONG_CONFIRMED)
     transport = AmbiguousCreateTransport()
@@ -279,7 +291,7 @@ def test_ambiguous_ack_does_not_mark_executed() -> None:
         profile=LONG_PRIMARY_PROFILE,
         preview=_preview(),
     )
-    assert transport.create_calls > first_creates
+    assert transport.create_calls == first_creates
 
 
 def test_stale_evidence_zero_transport() -> None:

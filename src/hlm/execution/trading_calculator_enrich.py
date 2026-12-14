@@ -25,6 +25,7 @@ class CalculatorEnrichment:
     calculator_refs: tuple[str, ...]
     qty: str | None = None
     trigger_price: str | None = None
+    limit_price: str | None = None
     order_link_id: str | None = None
     dynamic_be_price: str | None = None
     execution_blocked: bool = False
@@ -203,8 +204,38 @@ def enrich_intent(
             )
         return CalculatorEnrichment(calculator_refs=tuple(refs), qty=format(gap, "f"), details={"family": "G1"})
 
+    if action == "ORDER_TRIGGER_AMEND":
+        amend_tp, amend_link = _trigger_from_preview(preview, action)
+        return CalculatorEnrichment(
+            calculator_refs=("preview_trigger_only",),
+            trigger_price=amend_tp,
+            order_link_id=amend_link,
+        )
+
+    if action == "ENTRY_LIMIT_AMEND":
+        line = preview_line_for_coordinator_action(preview, action)
+        px = None
+        link = None
+        if line is not None:
+            px = str(line.get("limit_price_exchange") or line.get("trigger_price_exchange") or "").strip() or None
+            link = str(line.get("live_line_ref") or "").strip() or None
+        return CalculatorEnrichment(
+            calculator_refs=("preview_limit_only",),
+            limit_price=px,
+            order_link_id=link,
+        )
+
     if action == "DYNAMIC_BE_EXIT_SYNC":
         refs.extend(["break_even_input_from_accounting", "compute_combined_break_even"])
+        exit_levels = dict(session_doc.get("exit_levels") or {})
+        long_tp = str(exit_levels.get("long_tp_price") or "").strip() or None
+        short_sl = str(exit_levels.get("short_sl_price") or "").strip() or None
+        if not long_tp or not short_sl:
+            return CalculatorEnrichment(
+                calculator_refs=tuple(refs),
+                execution_blocked=True,
+                block_reason="dynamic_be_exit_levels_required_for_transport",
+            )
 
         class _Snap:
             accounting_status = str(acct.get("accounting_status") or "OK")
@@ -223,7 +254,12 @@ def enrich_intent(
         return CalculatorEnrichment(
             calculator_refs=tuple(refs),
             dynamic_be_price=format(be_px, "f") if be_px is not None else None,
-            details={"fees_paid": str(acct.get("fees_paid") or ""), "be_status": be.calculation_status},
+            details={
+                "fees_paid": str(acct.get("fees_paid") or ""),
+                "be_status": be.calculation_status,
+                "long_tp_price": long_tp,
+                "short_sl_price": short_sl,
+            },
         )
 
     return CalculatorEnrichment(calculator_refs=(), block_reason="no_calculator_mapping")

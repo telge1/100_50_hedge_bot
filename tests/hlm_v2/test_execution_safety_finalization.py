@@ -57,6 +57,9 @@ class SeqTransport:
     def cancel_order(self, request):
         return self.create_order(request)
 
+    def set_trading_stop(self, request):
+        return self.create_order(request)
+
 
 def test_duplicate_credential_second_submit_zero_transport() -> None:
     transport = SeqTransport()

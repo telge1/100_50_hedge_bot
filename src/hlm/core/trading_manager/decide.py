@@ -10,7 +10,7 @@ from hlm.observability import ComponentId, log_decision
 from .action_families import strategy_family_for_action
 from .intents import TradingActionIntent, TradingDecisionOutcome, TradingDecisionRequest
 from .legacy_coordinator_bridge import evaluate_trade_coordinator_legacy
-from .operation_keys import execution_target_ref, logical_operation_key
+from .operation_keys import execution_target_ref, hedge_cycle_generation, logical_operation_key
 
 WAIT = "WAIT"
 
@@ -107,6 +107,7 @@ class CentralTradingManagerEvaluator:
                 trade_generation=view.trade_generation,
                 action=action,
                 target_ref=target,
+                hedge_cycle_gen=hedge_cycle_generation(doc),
             )
             if op_key in request.prior_operation_keys:
                 continue

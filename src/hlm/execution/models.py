@@ -20,6 +20,7 @@ class OperationKind(str, Enum):
     CREATE = "create"
     AMEND = "amend"
     CANCEL = "cancel"
+    TRADING_STOP = "trading_stop"
 
 
 class ExecutionOutcomePhase(str, Enum):
@@ -51,8 +52,9 @@ class OperationIdentity:
         correlation_id: str | None = None,
     ) -> OperationIdentity:
         cid = correlation_id or uuid4().hex
+        digest = __import__("hashlib").sha256(cid.encode("utf-8")).hexdigest()[:16]
         return OperationIdentity(
-            operation_id=f"cex-{cid[:16]}",
+            operation_id=f"cex-{digest}",
             correlation_id=cid,
             setup_id=setup_id,
             trade_generation=trade_generation,
@@ -89,6 +91,16 @@ class AmendOrderRequest:
     qty: str | None = None
     trigger_price: str | None = None
     order_link_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TradingStopRequest:
+    symbol: str
+    position_idx: int
+    identity: OperationIdentity
+    direction_profile: DirectionProfile
+    take_profit: str | None = None
+    stop_loss: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

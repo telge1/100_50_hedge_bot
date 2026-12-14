@@ -105,6 +105,11 @@ def _preview(*, primary_side: str = "long") -> dict:
                 "trigger_direction": "up" if primary_side == "long" else "down",
                 "trigger_price_exchange": "0.1030",
             },
+            {
+                "hedge_action": "primary_entry",
+                "live_line_ref": "live-entry",
+                "limit_price_exchange": "0.1000",
+            },
         ],
     }
 

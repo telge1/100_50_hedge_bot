@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from .fingerprint import fingerprint_amend, fingerprint_cancel, fingerprint_create
+from .fingerprint import fingerprint_amend, fingerprint_cancel, fingerprint_create, fingerprint_trading_stop
 from .models import ExecutionSafetyRequest
 
 if TYPE_CHECKING:
-    from hlm.execution.models import AmendOrderRequest, CancelOrderRequest, CreateOrderRequest
+    from hlm.execution.models import AmendOrderRequest, CancelOrderRequest, CreateOrderRequest, TradingStopRequest
 
 
 def safety_request_from_create(request: CreateOrderRequest) -> ExecutionSafetyRequest:
@@ -61,6 +61,27 @@ def safety_request_from_amend(request: AmendOrderRequest) -> ExecutionSafetyRequ
         trade_generation=ident.trade_generation,
         order_link_id=link,
         target_order_id=request.order_id,
+        immutable_fingerprint=fp,
+    )
+
+
+def safety_request_from_trading_stop(request: TradingStopRequest) -> ExecutionSafetyRequest:
+    ident = request.identity
+    fp = fingerprint_trading_stop(
+        symbol=request.symbol,
+        position_idx=request.position_idx,
+        take_profit=request.take_profit,
+        stop_loss=request.stop_loss,
+    )
+    return ExecutionSafetyRequest(
+        operation_kind="trading_stop",
+        symbol=request.symbol,
+        profile=request.direction_profile,
+        operation_id=ident.operation_id,
+        correlation_id=ident.correlation_id,
+        setup_id=ident.setup_id,
+        trade_generation=ident.trade_generation,
+        order_link_id=ident.order_link_id,
         immutable_fingerprint=fp,
     )
 

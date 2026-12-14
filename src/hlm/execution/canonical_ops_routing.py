@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from .models import AmendOrderRequest, CancelOrderRequest, CreateOrderRequest, OrderType
+from .models import AmendOrderRequest, CancelOrderRequest, CreateOrderRequest, OrderType, TradingStopRequest
 
 if TYPE_CHECKING:
     from order_engine.operations_v1 import CentralOrderOperations
@@ -126,6 +126,18 @@ def dispatch_amend_via_canonical_ops(
         price=request.price,
         qty=request.qty,
         trigger_price=request.trigger_price,
+    )
+
+
+def dispatch_trading_stop_via_canonical_ops(
+    ops: CentralOrderOperations,
+    request: TradingStopRequest,
+) -> ExchangeCallResult:
+    return ops.set_full_tp_sl(
+        symbol=request.symbol.upper(),
+        position_idx=int(request.position_idx),
+        take_profit=request.take_profit,
+        stop_loss=request.stop_loss,
     )
 
 

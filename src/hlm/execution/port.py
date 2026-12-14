@@ -26,6 +26,7 @@ from .models import (
     ExecutionOperationResult,
     ExecutionOutcomePhase,
     OperationKind,
+    TradingStopRequest,
     TransportExchangeResponse,
 )
 from .transport import ExecutionTransportPort
@@ -146,6 +147,28 @@ class CentralExecutionPort:
                 "symbol": request.symbol,
                 "order_id": request.order_id,
                 "order_link_id": request.order_link_id,
+            },
+        )
+
+    def set_trading_stop(
+        self,
+        request: TradingStopRequest,
+        *,
+        credential: ExecutionAuthorizationCredential,
+    ) -> ExecutionOperationResult:
+        from hlm.safety.request_builders import safety_request_from_trading_stop
+
+        return self._execute(
+            OperationKind.TRADING_STOP,
+            safety_request=safety_request_from_trading_stop(request),
+            credential=credential,
+            identity=request.identity,
+            invoke=lambda: self._transport.set_trading_stop(request),
+            payload_summary={
+                "symbol": request.symbol,
+                "position_idx": request.position_idx,
+                "has_tp": request.take_profit is not None,
+                "has_sl": request.stop_loss is not None,
             },
         )
 

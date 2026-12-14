@@ -62,5 +62,23 @@ def fingerprint_amend(
     )
 
 
+def fingerprint_trading_stop(
+    *,
+    symbol: str,
+    position_idx: int,
+    take_profit: str | None = None,
+    stop_loss: str | None = None,
+) -> str:
+    return _digest(
+        {
+            "kind": "trading_stop",
+            "symbol": symbol.upper(),
+            "position_idx": position_idx,
+            "take_profit": take_profit,
+            "stop_loss": stop_loss,
+        }
+    )
+
+
 def fingerprint_cancel(*, symbol: str, order_id: str | None) -> str:
     return _digest({"kind": "cancel", "symbol": symbol.upper(), "order_id": order_id or ""})

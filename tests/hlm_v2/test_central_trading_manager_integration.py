@@ -46,6 +46,9 @@ class DryRunTransport:
         self.cancel_calls += 1
         return self.create_order(request)
 
+    def set_trading_stop(self, request):
+        return self.create_order(request)
+
 
 def _auth_ctx(*, short_real: bool = False, tg: int = 1) -> AuthorizationContext:
     return AuthorizationContext(

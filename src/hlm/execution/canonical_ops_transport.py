@@ -8,6 +8,7 @@ from .canonical_ops_routing import (
     dispatch_amend_via_canonical_ops,
     dispatch_cancel_via_canonical_ops,
     dispatch_create_via_canonical_ops,
+    dispatch_trading_stop_via_canonical_ops,
 )
 from .exchange_result_mapping import map_exchange_call_result
 from .models import (
@@ -15,6 +16,7 @@ from .models import (
     CancelOrderRequest,
     CreateOrderRequest,
     ExecutionOutcomePhase,
+    TradingStopRequest,
     TransportExchangeResponse,
 )
 from .transport import ExecutionTransportPort
@@ -52,6 +54,16 @@ class CanonicalOrderOperationsTransport(ExecutionTransportPort):
                 phase=ExecutionOutcomePhase.TRANSPORT_REJECTED,
                 ret_msg=raw.ret_msg,
                 endpoint=raw.endpoint,
+            )
+        return map_exchange_call_result(raw)
+
+    def set_trading_stop(self, request: TradingStopRequest) -> TransportExchangeResponse:
+        try:
+            raw = dispatch_trading_stop_via_canonical_ops(self._ops, request)
+        except Exception as exc:
+            return TransportExchangeResponse(
+                phase=ExecutionOutcomePhase.TRANSPORT_REJECTED,
+                ret_msg=str(exc),
             )
         return map_exchange_call_result(raw)
 

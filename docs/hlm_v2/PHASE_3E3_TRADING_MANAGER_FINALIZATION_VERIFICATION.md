@@ -15,7 +15,7 @@
 ## Dedupe / ambiguous ack
 
 - Logical keys stable across correlation ID; pipeline persists `prior_executed_operation_keys` per tick
-- `InFlightOperationGuard` completes only on acknowledged or dry-run transport (ambiguous ack allows resubmit)
+- ~~Ambiguous ack allows resubmit~~ superseded by **3e.4** ambiguous-ack safety gate
 - TM-layer dedupe via `prior_operation_keys`
 
 ## Isolated worker harness

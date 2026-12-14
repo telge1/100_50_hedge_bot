@@ -21,15 +21,25 @@ from hlm.safety.request_builders import (
 )
 
 from .direction_mapping import (
+    build_amend_price,
     build_cancel,
     build_hedge_reduce_only_close,
     build_hedge_stop_market_open,
     build_primary_market_open,
     build_rehedge_trigger_amend,
 )
-from .models import AmendOrderRequest, CancelOrderRequest, CreateOrderRequest, ExecutionOperationResult, OperationIdentity
+from .models import (
+    AmendOrderRequest,
+    CancelOrderRequest,
+    CreateOrderRequest,
+    ExecutionOperationResult,
+    ExecutionOutcomePhase,
+    OperationIdentity,
+    TradingStopRequest,
+)
 from .port import CentralExecutionPort
 from .session import ExecutionSessionBinding
+from hlm.safety.rejection_codes import AUTH_AMBIGUOUS_BLOCKS_RESUBMIT
 
 _CREATE_ACTIONS = frozenset(
     {
@@ -41,9 +51,11 @@ _CREATE_ACTIONS = frozenset(
         "HEDGE_CLOSE_REST",
     }
 )
-_AMEND_ACTIONS = frozenset({"REHEDGE_QTY_AMEND", "CLOSE_REST_QTY_AMEND"})
+_AMEND_ACTIONS = frozenset(
+    {"REHEDGE_QTY_AMEND", "CLOSE_REST_QTY_AMEND", "ORDER_TRIGGER_AMEND", "ENTRY_LIMIT_AMEND"}
+)
 _CANCEL_ACTIONS = frozenset({"CLOSE_REST_CANCEL", "OPENING_HEDGE_CANCEL"})
-_SYNC_ONLY = frozenset({"DYNAMIC_BE_EXIT_SYNC", "ORDER_TRIGGER_AMEND", "ENTRY_LIMIT_AMEND"})
+_TRADING_STOP_ACTIONS = frozenset({"DYNAMIC_BE_EXIT_SYNC"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +85,14 @@ class IntegratedTradingExecutionPipeline:
     authorization_context: AuthorizationContext | None = None
     session_binding: ExecutionSessionBinding | None = None
     prior_executed_operation_keys: frozenset[str] = frozenset()
+    pending_ambiguous_operation_keys: frozenset[str] = frozenset()
+
+    def authorize_operations_after_reconciliation(self, operation_keys: frozenset[str]) -> None:
+        """REST reconciliation confirmed outcome — close ambiguous state without resubmit."""
+        pending = set(self.pending_ambiguous_operation_keys) - set(operation_keys)
+        executed = set(self.prior_executed_operation_keys) | set(operation_keys)
+        self.pending_ambiguous_operation_keys = frozenset(pending)
+        self.prior_executed_operation_keys = frozenset(executed)
 
     def run_tick(
         self,
@@ -96,7 +116,8 @@ class IntegratedTradingExecutionPipeline:
                 direction_profile=profile,
                 preview=preview,
                 open_orders=open_orders,
-                prior_operation_keys=self.prior_executed_operation_keys,
+                prior_operation_keys=self.prior_executed_operation_keys
+                | self.pending_ambiguous_operation_keys,
             )
         )
         session_doc = session.legacy_mutable_copy()
@@ -134,14 +155,14 @@ class IntegratedTradingExecutionPipeline:
                     )
                 )
                 continue
-            if intent.action in _SYNC_ONLY:
+            if intent.operation_key in self.pending_ambiguous_operation_keys:
                 attempts.append(
                     IntegratedExecutionAttempt(
                         operation_key=intent.operation_key,
                         action=intent.action,
                         enrichment=enrichment,
-                        transport_kind="sync",
-                        skipped_reason="sync_or_amend_qty_legacy_surface",
+                        transport_kind=None,
+                        skipped_reason=AUTH_AMBIGUOUS_BLOCKS_RESUBMIT,
                     )
                 )
                 continue
@@ -160,6 +181,7 @@ class IntegratedTradingExecutionPipeline:
                 continue
             result, kind, skip = self._dispatch_intent(
                 intent.action,
+                operation_key=intent.operation_key,
                 enrichment=enrichment,
                 profile=profile,
                 session_doc=session_doc,
@@ -178,8 +200,16 @@ class IntegratedTradingExecutionPipeline:
                 )
             )
             if result is not None and not result.authorization_rejection:
-                if result.exchange_acknowledged or result.dry_run:
+                if result.phase == ExecutionOutcomePhase.ACK_AMBIGUOUS:
+                    pending_ambiguous = set(self.pending_ambiguous_operation_keys)
+                    pending_ambiguous.add(intent.operation_key)
+                    self.pending_ambiguous_operation_keys = frozenset(pending_ambiguous)
+                elif result.exchange_acknowledged or result.dry_run:
                     executed.add(intent.operation_key)
+                    if intent.operation_key in self.pending_ambiguous_operation_keys:
+                        pending_ambiguous = set(self.pending_ambiguous_operation_keys)
+                        pending_ambiguous.discard(intent.operation_key)
+                        self.pending_ambiguous_operation_keys = frozenset(pending_ambiguous)
 
         log_decision(
             ComponentId.TRADING_MANAGER,
@@ -202,6 +232,7 @@ class IntegratedTradingExecutionPipeline:
         self,
         action: str,
         *,
+        operation_key: str,
         enrichment: CalculatorEnrichment,
         profile: DirectionProfile,
         session_doc: Mapping[str, Any],
@@ -214,7 +245,7 @@ class IntegratedTradingExecutionPipeline:
             setup_id=state_view.live_setup_id,
             trade_generation=int(state_view.trade_generation) if str(state_view.trade_generation).isdigit() else None,
             order_link_id=enrichment.order_link_id,
-            correlation_id=state_view.correlation_id,
+            correlation_id=f"{state_view.correlation_id}:{operation_key}",
         )
         qty = enrichment.qty or "0"
         trig = enrichment.trigger_price or "0"
@@ -228,26 +259,72 @@ class IntegratedTradingExecutionPipeline:
 
         if action in _AMEND_ACTIONS:
             lc = dict(session_doc.get("hedge_lifecycle_p1hfg") or {})
+            omap = dict(session_doc.get("order_map") or {})
             if action == "REHEDGE_QTY_AMEND":
                 oid = str(lc.get("rehedge_order_id") or "")
                 if not oid:
                     return None, None, "rehedge_amend_missing_order_id"
-            else:
+                req = build_rehedge_trigger_amend(
+                    profile,
+                    symbol=sym,
+                    order_id=oid,
+                    trigger_price=enrichment.trigger_price,
+                    qty=qty if qty != "0" else None,
+                    identity=ident,
+                    order_link_id=enrichment.order_link_id,
+                )
+            elif action == "CLOSE_REST_QTY_AMEND":
                 oid = str(lc.get("close_rest_order_id") or "")
                 if not oid:
                     return None, None, "close_rest_amend_missing_order_id"
-            preserved_trig = enrichment.trigger_price
-            req = build_rehedge_trigger_amend(
-                profile,
-                symbol=sym,
-                order_id=oid,
-                trigger_price=preserved_trig,
-                qty=qty if qty != "0" else None,
-                identity=ident,
-                order_link_id=enrichment.order_link_id,
-            )
+                req = build_rehedge_trigger_amend(
+                    profile,
+                    symbol=sym,
+                    order_id=oid,
+                    trigger_price=enrichment.trigger_price,
+                    qty=qty if qty != "0" else None,
+                    identity=ident,
+                    order_link_id=enrichment.order_link_id,
+                )
+            elif action == "ORDER_TRIGGER_AMEND":
+                hedge = dict(omap.get("hedge-50") or {})
+                oid = str(hedge.get("order_id") or lc.get("hedge_order_id") or "")
+                if not oid:
+                    return None, None, "order_trigger_amend_missing_order_id"
+                req = build_rehedge_trigger_amend(
+                    profile,
+                    symbol=sym,
+                    order_id=oid,
+                    trigger_price=enrichment.trigger_price,
+                    identity=ident,
+                    order_link_id=enrichment.order_link_id,
+                )
+            else:
+                entry = dict(omap.get("live-entry") or omap.get("primary_entry") or {})
+                oid = str(entry.get("order_id") or "")
+                if not oid or not enrichment.limit_price:
+                    return None, None, "entry_limit_amend_missing_order_or_price"
+                req = build_amend_price(
+                    profile,
+                    symbol=sym,
+                    order_id=oid,
+                    price=enrichment.limit_price,
+                    identity=ident,
+                    order_link_id=enrichment.order_link_id,
+                )
             cred = credential_for_safety_request(ctx, safety_request_from_amend(req))
             return port.amend_order(req, credential=cred), "amend", None
+
+        if action in _TRADING_STOP_ACTIONS:
+            return self._dispatch_dynamic_be_trading_stops(
+                enrichment=enrichment,
+                profile=profile,
+                session_doc=session_doc,
+                state_view=state_view,
+                ctx=ctx,
+                port=port,
+                ident=ident,
+            )
 
         if action in _CANCEL_ACTIONS:
             oid = self._cancel_order_id(action, session_doc)
@@ -307,6 +384,63 @@ class IntegratedTradingExecutionPipeline:
                 exchange_evidence_confirmed=True,
             )
         return None
+
+    def _dispatch_dynamic_be_trading_stops(
+        self,
+        *,
+        enrichment: CalculatorEnrichment,
+        profile: DirectionProfile,
+        session_doc: Mapping[str, Any],
+        state_view: CentralTradingStateView,
+        ctx: AuthorizationContext,
+        port: CentralExecutionPort,
+        ident: OperationIdentity,
+    ) -> tuple[ExecutionOperationResult | None, str | None, str | None]:
+        sym = state_view.symbol.upper()
+        details = enrichment.details or {}
+        long_tp = str(details.get("long_tp_price") or "")
+        short_sl = str(details.get("short_sl_price") or "")
+        acct = dict(session_doc.get("accounting") or {})
+        long_q = float(acct.get("long_qty") or 0)
+        short_q = float(acct.get("short_qty") or 0)
+        last: ExecutionOperationResult | None = None
+        from hlm.safety.request_builders import safety_request_from_trading_stop
+
+        if long_q > 0 and long_tp:
+            long_ident = OperationIdentity.new(
+                setup_id=ident.setup_id,
+                trade_generation=ident.trade_generation,
+                order_link_id=ident.order_link_id,
+                correlation_id=f"{ident.correlation_id}:be-long-tp",
+            )
+            req = TradingStopRequest(
+                symbol=sym,
+                position_idx=1,
+                identity=long_ident,
+                direction_profile=profile,
+                take_profit=long_tp,
+            )
+            cred = credential_for_safety_request(ctx, safety_request_from_trading_stop(req))
+            last = port.set_trading_stop(req, credential=cred)
+        if short_q > 0 and short_sl:
+            short_ident = OperationIdentity.new(
+                setup_id=ident.setup_id,
+                trade_generation=ident.trade_generation,
+                order_link_id=ident.order_link_id,
+                correlation_id=f"{ident.correlation_id}:be-short-sl",
+            )
+            req = TradingStopRequest(
+                symbol=sym,
+                position_idx=profile.hedge_position_idx,
+                identity=short_ident,
+                direction_profile=profile,
+                stop_loss=short_sl,
+            )
+            cred = credential_for_safety_request(ctx, safety_request_from_trading_stop(req))
+            last = port.set_trading_stop(req, credential=cred)
+        if last is None:
+            return None, None, "dynamic_be_no_trading_stop_legs"
+        return last, "trading_stop", None
 
     @staticmethod
     def _cancel_order_id(action: str, session_doc: Mapping[str, Any]) -> str | None:

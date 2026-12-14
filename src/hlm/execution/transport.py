@@ -8,6 +8,7 @@ from .models import (
     AmendOrderRequest,
     CancelOrderRequest,
     CreateOrderRequest,
+    TradingStopRequest,
     TransportExchangeResponse,
 )
 
@@ -18,3 +19,5 @@ class ExecutionTransportPort(Protocol):
     def amend_order(self, request: AmendOrderRequest) -> TransportExchangeResponse: ...
 
     def cancel_order(self, request: CancelOrderRequest) -> TransportExchangeResponse: ...
+
+    def set_trading_stop(self, request: TradingStopRequest) -> TransportExchangeResponse: ...
