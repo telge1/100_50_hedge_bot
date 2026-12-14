@@ -30,6 +30,12 @@ from .position_authority_bridge import (
     PositionAuthorityIngestResult,
     ingest_ws_rest_confirmation_evidence,
 )
+from .integrated_central_state import (
+    IntegratedCentralStateComposeRequest,
+    IntegratedCentralStateComposer,
+    IntegratedCentralStateScope,
+    IntegratedCentralStateSnapshot,
+)
 from .ws_rest_confirmation import (
     WsRestConfirmationCoordinator,
     WsRestConfirmationEvidence,
@@ -42,6 +48,11 @@ AsyncSleep = Callable[[float], Awaitable[None]]
 TransportFactory = Callable[[], Any]
 AuthSignerFactory = Callable[[], Any]
 ReconciliationPlanFactory = Callable[[WsRestConfirmationEvidence], ReconciliationIntegrationPlan | None]
+IntegratedStateContextFactory = Callable[
+    [WsRestConfirmationEvidence],
+    tuple[dict[str, Any], int] | None,
+]
+AccountingRecoveryFactory = Callable[[WsRestConfirmationEvidence], Any | None]
 
 
 def isolated_private_ws_worker_enabled() -> bool:
@@ -60,6 +71,7 @@ class IsolatedPrivateWsRestWorkerReceipt:
     reconciliation_outcomes: list[IntegratedReconciliationOutcome] = field(default_factory=list)
     supplemental_order_history_reads: int = 0
     supplemental_execution_history_reads: int = 0
+    integrated_state_snapshots: list[IntegratedCentralStateSnapshot] = field(default_factory=list)
 
 
 @dataclass
@@ -80,6 +92,9 @@ class IsolatedPrivateWsRestWorkerHarness:
     reconciliation_evaluator: CentralReconciliationEvaluator | None = None
     reconciliation_plan: ReconciliationPlanFactory | None = None
     direction_profile: DirectionProfile | None = None
+    central_state_composer: IntegratedCentralStateComposer | None = None
+    integrated_state_context: IntegratedStateContextFactory | None = None
+    accounting_recovery_factory: AccountingRecoveryFactory | None = None
     receipt: IsolatedPrivateWsRestWorkerReceipt = field(default_factory=IsolatedPrivateWsRestWorkerReceipt)
     _orchestrator: PrivateWsReconnectOrchestrator | None = field(default=None, init=False)
     _recovery_port: SnapshotComposeRestRecoveryPort | None = field(default=None, init=False)
@@ -117,6 +132,7 @@ class IsolatedPrivateWsRestWorkerHarness:
         async def _after_evidence(ev: WsRestConfirmationEvidence) -> None:
             await self._maybe_ingest_position_authority(ev, connection_generation=generation)
             await self._maybe_integrate_central_reconciliation(ev, connection_generation=generation)
+            self._maybe_compose_integrated_central_state(ev, connection_generation=generation)
 
         return WsRestConfirmationNotificationPort(
             coordinator=coord,
@@ -202,6 +218,50 @@ class IsolatedPrivateWsRestWorkerHarness:
         self.receipt.reconciliation_outcomes.append(outcome)
         self.receipt.supplemental_order_history_reads += outcome.supplemental_reads.order_history
         self.receipt.supplemental_execution_history_reads += outcome.supplemental_reads.execution_history
+
+    def _maybe_compose_integrated_central_state(
+        self,
+        evidence: WsRestConfirmationEvidence,
+        *,
+        connection_generation: int,
+    ) -> None:
+        if self.central_state_composer is None or self.integrated_state_context is None or not self.symbols:
+            return
+        ctx = self.integrated_state_context(evidence)
+        if ctx is None:
+            return
+        session_doc, state_revision = ctx
+        sym = self.symbols[0]
+        corr = evidence.confirmation_correlation_id or evidence.notification_correlation_id
+        scope = IntegratedCentralStateScope(
+            symbol=sym,
+            live_setup_id=self.live_setup_id,
+            trade_generation=self.trade_generation,
+            account_scope=self.account_scope,
+            primary_side=self.primary_side,
+            state_revision=int(state_revision),
+            correlation_id=str(corr),
+        )
+        recon_ev = None
+        if self.receipt.reconciliation_outcomes:
+            last = self.receipt.reconciliation_outcomes[-1]
+            if not last.skipped:
+                recon_ev = last.evidence
+        recovery = None
+        if self.accounting_recovery_factory is not None:
+            recovery = self.accounting_recovery_factory(evidence)
+        snap = self.central_state_composer.compose(
+            IntegratedCentralStateComposeRequest(
+                scope=scope,
+                session_doc=session_doc,
+                position_view=self.latest_consumer_snapshot(symbol=sym),
+                reconciliation_evidence=recon_ev,
+                accounting_recovery=recovery,
+                connection_generation=connection_generation,
+                direction_profile=self.direction_profile,
+            )
+        )
+        self.receipt.integrated_state_snapshots.append(snap)
 
     def latest_consumer_snapshot(self, *, symbol: str | None = None) -> IsolatedPositionConsumerView | None:
         sym = (symbol or (self.symbols[0] if self.symbols else "")).upper()

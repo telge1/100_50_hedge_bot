@@ -30,6 +30,7 @@ Derive S0–S10 main state, order substates, flat evidence, and S10 eligibility 
 
 - `tests/hlm_v2/test_state_machine_equivalence.py`
 - `tests/hlm_v2/test_central_state_machine_foundation.py`
+- `tests/hlm_v2/test_central_state_machine_integration.py` (isolated worker harness)
 - Legacy: `test_hlm_trade_coordinator_p5_enforcement_v1.py`, `test_hlm_tg21_lifecycle_accounting_gate_v1.py`
 
 ## Docs

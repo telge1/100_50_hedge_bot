@@ -20,8 +20,9 @@
 
 ## Consumers (today)
 
+- `IsolatedPrivateWsRestWorkerHarness` + `IntegratedCentralStateComposer` (3d.2, opt-in)
 - V2 unit/integration tests
-- Future trading manager wiring (not in 3d.1)
+- Future trading manager wiring (not in 3d.2)
 
 ## Non-goals
 
