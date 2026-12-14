@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .components import ComponentId
 from .config import ObservabilityConfig, load_observability_config
+from .retention import schedule_diagnostic_log_retention
 from .formatting import StructuredJsonFormatter
 from .queue_stats import record_dropped_events
 from .routing import logger_name
@@ -92,12 +93,19 @@ class _BoundedQueue:
             raise queue.Full("shutdown sentinel not admitted within timeout") from exc
 
 
-def _file_handler(path: Path, cfg: ObservabilityConfig, level: int) -> logging.Handler:
+def _file_handler(
+    path: Path,
+    cfg: ObservabilityConfig,
+    level: int,
+    *,
+    component: ComponentId,
+) -> logging.Handler:
     path.parent.mkdir(parents=True, exist_ok=True)
+    max_bytes, backup_count = cfg.rotation_for(component)
     handler: logging.Handler = logging.handlers.RotatingFileHandler(
         path,
-        maxBytes=cfg.rotation_max_bytes,
-        backupCount=cfg.rotation_backup_count,
+        maxBytes=max_bytes,
+        backupCount=backup_count,
         encoding="utf-8",
     )
     handler.setFormatter(StructuredJsonFormatter())
@@ -190,7 +198,7 @@ def configure_observability(cfg: ObservabilityConfig | None = None, *, force: bo
                 for component in ComponentId:
                     lvl = _level_for(component, resolved)
                     path = resolved.log_path_for(component)
-                    fh = _file_handler(path, resolved, lvl)
+                    fh = _file_handler(path, resolved, lvl, component=component)
                     fh.addFilter(_ComponentLogFilter(component))
                     comp_logger = logging.getLogger(logger_name(component))
                     comp_logger.handlers.clear()
@@ -208,6 +216,12 @@ def configure_observability(cfg: ObservabilityConfig | None = None, *, force: bo
             new_listener.start()
             _listener = new_listener
             _register_atexit_once()
+            if resolved.enable_files:
+                schedule_diagnostic_log_retention(
+                    resolved.log_root,
+                    max_age_days=resolved.retention_days,
+                    enabled=resolved.retention_enabled,
+                )
             _configured = True
             return resolved
         except Exception:

@@ -1,0 +1,220 @@
+diff --git a/dashboard/research_charts/hlm_hedge_execution_v1.py b/dashboard/research_charts/hlm_hedge_execution_v1.py
+index e0308c8c..44ecc93d 100644
+--- a/dashboard/research_charts/hlm_hedge_execution_v1.py
++++ b/dashboard/research_charts/hlm_hedge_execution_v1.py
+@@ -610,6 +610,11 @@ def process_p1hfg_tick(
+     hedge_leg_qty = long_qty if short_primary else short_qty
+     primary_qty_for_target = short_qty if short_primary else long_qty
+ 
++    hedge_open_retry = hedge_state == HEDGE_REJECTED and hedge_leg_qty > 0
++    if hedge_state in (HEDGE_PREPARED, HEDGE_SUBMITTING) or hedge_open_retry:
++        if hedge_open_retry:
++            lifecycle["hedge_state"] = HEDGE_PREPARED
++            hedge_state = HEDGE_PREPARED
+     if hedge_state in (HEDGE_PREPARED, HEDGE_SUBMITTING) and open_line and not hedge_mapped:
+         if snapshot_failed:
+             lifecycle["opening_writes_blocked"] = True
+diff --git a/dashboard/research_charts/hlm_live_real_session_v1.py b/dashboard/research_charts/hlm_live_real_session_v1.py
+index 6a4abade..78e77573 100644
+--- a/dashboard/research_charts/hlm_live_real_session_v1.py
++++ b/dashboard/research_charts/hlm_live_real_session_v1.py
+@@ -615,6 +615,68 @@ class HlmLiveRealSession:
+ 
+                 if not autonomous_observe_only():
+                     from .hlm_autonomous_worker_v1 import dispatch_priority_hedge_after_confirmed_long
++                    from .hlm_central_post_fill_reconcile_v1 import SCHEMA_VERSION, STATUS_CONFIRMED
++                    from .hlm_hedge_lifecycle_v1 import HEDGE_PREPARED, HEDGE_REJECTED
++                    from .hlm_position_authority_integration_v1 import (
++                        accounting_hint_from_values,
++                        apply_authoritative_position_authority_to_session,
++                        update_position_authority_from_reconcile,
++                        ws_position_hint_from_probe,
++                    )
++
++                    post_rec = self.executor.reconcile_positions(symbol=self.symbol)
++                    post_entry_snap = self.reconcile_exchange_snapshot()
++                    rebuild_order_preparation(
++                        self.preview,
++                        body=self._rebuild_body(
++                            {
++                                "readiness_variant": "B",
++                                "exchange_snapshot": post_entry_snap.to_dict(),
++                            }
++                        ),
++                    )
++                    save_preview(self.preview, root=self.preview_root)
++                    hedge_doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
++                    if post_rec.get("ok") and post_entry_snap.long_qty > 0:
++                        acct_hint = accounting_hint_from_values(
++                            long_qty=post_entry_snap.long_qty,
++                            short_qty=post_entry_snap.short_qty,
++                        )
++                        _norm, auth_bundle = update_position_authority_from_reconcile(
++                            symbol=self.symbol,
++                            live_setup_id=self.live_setup_id,
++                            trade_generation=hedge_doc.get("trade_generation"),
++                            reconcile=post_rec,
++                            ws_position_hint=ws_position_hint_from_probe(
++                                long_qty=post_entry_snap.long_qty,
++                                source="market_entry_order_confirmed",
++                            ),
++                        )
++                        apply_authoritative_position_authority_to_session(
++                            hedge_doc,
++                            auth_bundle,
++                            accounting=acct_hint,
++                        )
++                        hedge_doc["confirmed_position_snapshot"] = {
++                            "schema": SCHEMA_VERSION,
++                            "status": STATUS_CONFIRMED,
++                            "symbol": self.symbol,
++                            "live_setup_id": self.live_setup_id,
++                            "long_qty": format(post_entry_snap.long_qty, "f"),
++                            "short_qty": format(post_entry_snap.short_qty, "f"),
++                            "trade_generation": hedge_doc.get("trade_generation"),
++                        }
++                        hedge_doc["opening_writes_blocked"] = False
++                    lifecycle = dict(hedge_doc.get("hedge_lifecycle_p1hfg") or {})
++                    hedge_mapped = any(
++                        str((row or {}).get("hedge_action") or "") == "hedge_open_50"
++                        for row in (hedge_doc.get("order_map") or {}).values()
++                    )
++                    if str(lifecycle.get("hedge_state") or "") == HEDGE_REJECTED and not hedge_mapped and post_entry_snap.long_qty > 0:
++                        lifecycle["hedge_state"] = HEDGE_PREPARED
++                        lifecycle.pop("blockers", None)
++                        hedge_doc["hedge_lifecycle_p1hfg"] = lifecycle
++                    save_real_session(hedge_doc, root=self.exec_root)
+ 
+                     ent_oid = str((self._order_map.get(LIVE_ENTRY_REF) or {}).get("order_id") or "")
+                     priority_hedge_reconcile = dispatch_priority_hedge_after_confirmed_long(
+diff --git a/dashboard/research_charts/scripts/hlm_cols_v1_simple_browser_harness_v1.py b/dashboard/research_charts/scripts/hlm_cols_v1_simple_browser_harness_v1.py
+index 427c5604..7a12a942 100644
+--- a/dashboard/research_charts/scripts/hlm_cols_v1_simple_browser_harness_v1.py
++++ b/dashboard/research_charts/scripts/hlm_cols_v1_simple_browser_harness_v1.py
+@@ -1132,13 +1132,6 @@ def main() -> None:
+                 "confirmed_long_qty": qty,
+             }
+             rec = reconcile_owned_session(e2e_symbol, e2e_live_sid, wake_hint=hint, exec_root=e2e_exec_root)
+-            from research_charts.hlm_live_real_store_v1 import save_real_session
+-
+-            sess2 = load_real_session(e2e_symbol, e2e_live_sid, root=e2e_exec_root) or {}
+-            sess2 = _cols_enrich_session_after_long_fill(
+-                sess2, qty=qty, live_sid=e2e_live_sid, symbol=e2e_symbol, om=om
+-            )
+-            save_real_session(sess2, root=e2e_exec_root)
+             return {"ok": True, "reconcile": rec}
+ 
+         @app.post("/api/research/e2e/ws-hedge-fill")
+@@ -1183,23 +1176,16 @@ def main() -> None:
+ 
+         @app.post("/api/research/e2e/worker-tick")
+         async def worker_tick(body: dict = Body(default_factory=dict)):
+-            from types import SimpleNamespace
+-
+-            from research_charts.hlm_bybit_readonly_v1 import fetch_open_orders
+-            from research_charts.hlm_hedge_execution_v1 import process_p1hfg_tick
+-            from research_charts.hlm_live_real_session_v1 import HlmLiveRealSession
+-            from research_charts.hlm_live_real_store_v1 import load_real_session
++            from research_charts.hlm_live_real_execution_v1 import HlmLiveRealExecutor
+             from research_charts.hlm_live_real_worker_bridge_v1 import process_real_worker_tick
+-            from research_charts.hlm_live_store_v1 import load_preview, resolve_live_preview_dir
+ 
+             hedge_dispatch_only = bool(body.get("hedge_dispatch_only"))
+-            preview = load_preview(e2e_symbol, e2e_live_sid, root=resolve_live_preview_dir()) or {}
+-            sess = load_real_session(e2e_symbol, e2e_live_sid, root=e2e_exec_root) or {}
++            ex = HlmLiveRealExecutor(order_manager=om)
+             out = process_real_worker_tick(
+                 symbol=e2e_symbol,
+                 live_setup_id=e2e_live_sid,
+                 setup_id=e2e_live_sid,
+-                executor=om,
++                executor=ex,
+                 observe_only=False,
+                 open_orders=None,
+                 hedge_dispatch_only=hedge_dispatch_only,
+@@ -1207,33 +1193,6 @@ def main() -> None:
+                 worker_position_long_qty=Decimal(str(om._long_qty or "0")),
+                 worker_position_short_qty=Decimal(str(om._short_qty or "0")),
+             )
+-            p1_tick = out.get("p1hfg_hedge_tick") or {}
+-            if hedge_dispatch_only and not p1_tick.get("hedge_events"):
+-                oo = fetch_open_orders(e2e_symbol)
+-                open_list = list((oo or {}).get("orders") or []) if isinstance(oo, dict) else list(oo or [])
+-                real_sess = HlmLiveRealSession.open(
+-                    e2e_symbol, e2e_live_sid, preview_root=resolve_live_preview_dir()
+-                )
+-                real_sess.executor = om
+-                out["p1hfg_fallback"] = process_p1hfg_tick(
+-                    symbol=e2e_symbol,
+-                    live_setup_id=e2e_live_sid,
+-                    setup_id=setup_reg,
+-                    preview=preview,
+-                    session_doc=sess,
+-                    accounting=SimpleNamespace(
+-                        long_qty=Decimal(str(om._long_qty or "0")),
+-                        short_qty=Decimal(str(om._short_qty or "0")),
+-                    ),
+-                    executor=om,
+-                    open_orders=open_list,
+-                    open_orders_snapshot_ok=True,
+-                    fresh_positions_fn=lambda **kw: {"long_qty": om._long_qty, "short_qty": om._short_qty},
+-                    submit_hedge_fn=lambda live_line_ref: real_sess.submit_line_order(
+-                        live_line_ref=live_line_ref,
+-                        body={"readiness_variant": "B"},
+-                    ),
+-                )
+             return {"ok": True, "worker": out}
+ 
+         @app.get("/api/research/e2e/session-snapshot")
+@@ -1245,6 +1204,8 @@ def main() -> None:
+                 "ok": True,
+                 "order_map": sess.get("order_map") or {},
+                 "lifecycle": sess.get("hedge_lifecycle_p1hfg") or {},
++                "real_session_active": bool(sess.get("real_session_active")),
++                "entry_submit_status": sess.get("entry_submit_status"),
+                 "long_qty": om._long_qty,
+                 "short_qty": om._short_qty,
+                 "stats": om.stats,
+diff --git a/hedge_line_manager_v1/tools/e2e-node/hlm_v2_dashboard_browser_start_long_e2e.mjs b/hedge_line_manager_v1/tools/e2e-node/hlm_v2_dashboard_browser_start_long_e2e.mjs
+index 4cb91953..a23c6af4 100644
+--- a/hedge_line_manager_v1/tools/e2e-node/hlm_v2_dashboard_browser_start_long_e2e.mjs
++++ b/hedge_line_manager_v1/tools/e2e-node/hlm_v2_dashboard_browser_start_long_e2e.mjs
+@@ -186,19 +186,27 @@ async function main() {
+     const snapAfterStart = (await api(base, "GET", "/api/research/e2e/session-snapshot", null)).body;
+     if (!snapAfterStart?.order_map) throw new Error("no_session_after_start");
+ 
+-    await api(base, "POST", "/api/research/e2e/ws-long-fill", { qty: "500", price: "0.04927" });
+-    const hedgeReady = (s) =>
+-      Object.values(s.order_map || {}).some((v) => v && v.hedge_action === "hedge_open_50" && v.order_id);
++    const hedgeReady = (s) => {
++      const lc = s?.lifecycle || {};
++      if (lc.hedge_order_id) return true;
++      return Object.values(s.order_map || {}).some(
++        (v) =>
++          v &&
++          String(v.hedge_action || v.logical_action || "") === "hedge_open_50" &&
++          v.order_id
++      );
++    };
++
++    const create0 = Number(stats1.create_posts || 0);
+     try {
+-      await workerUntil(base, hedgeReady, 5);
+-    } catch (_workerHedge) {
+-      await api(base, "POST", "/api/research/e2e/seed-hedge-order", {
+-        trigger_price: "0.0495",
+-        order_id: "cols-hedge-e2e",
+-      });
+-      const snapH = (await api(base, "GET", "/api/research/e2e/session-snapshot", null)).body;
+-      if (!hedgeReady(snapH)) throw new Error("hedge_open_seed_failed");
++      await workerUntil(base, hedgeReady, 4);
++    } catch (_afterStart) {
++      await api(base, "POST", "/api/research/e2e/ws-long-fill", { qty: "500", price: "0.04927" });
++      await workerUntil(base, hedgeReady, 6);
+     }
++    const statsHedge = (await api(base, "GET", "/api/research/e2e/exchange-stats", null)).body?.stats || {};
++    const hedgeCreates = Number(statsHedge.create_posts || 0) - create0;
++    if (hedgeCreates !== 1) throw new Error(`hedge_create_posts_expected_1:${hedgeCreates}`);
+     await api(base, "POST", "/api/research/e2e/ws-hedge-fill", { exec_qty: "250" });
+     await workerUntil(base, (s) => Number(s.short_qty || "0") >= 250, 8);
+ 

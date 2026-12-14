@@ -9,9 +9,17 @@ from pathlib import Path
 
 from .components import ComponentId
 
-_DEFAULT_ROTATE_BYTES = 16 * 1024 * 1024
-_DEFAULT_BACKUP_COUNT = 8
+_MAIN_ROTATE_BYTES = 20 * 1024 * 1024
+_MAIN_ROTATE_BACKUPS = 5
+_ERROR_ROTATE_BYTES = 10 * 1024 * 1024
+_ERROR_ROTATE_BACKUPS = 5
+_COMPONENT_ROTATE_BYTES = 10 * 1024 * 1024
+_COMPONENT_ROTATE_BACKUPS = 3
+_DEFAULT_RETENTION_DAYS = 14
 _DEFAULT_QUEUE_MAX = 4096
+# Legacy single-tier override (tests / operator shorthand).
+_DEFAULT_ROTATE_BYTES = _COMPONENT_ROTATE_BYTES
+_DEFAULT_BACKUP_COUNT = _COMPONENT_ROTATE_BACKUPS
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,10 +31,22 @@ class ObservabilityConfig:
     rotation_backup_count: int
     queue_maxsize: int
     enable_files: bool
+    retention_days: int
+    retention_enabled: bool
+    rotation_tier_override: bool
 
     def log_path_for(self, component: ComponentId) -> Path:
         mapping = _COMPONENT_FILES.get(component, f"{component.value}.log")
         return self.log_root / mapping
+
+    def rotation_for(self, component: ComponentId) -> tuple[int, int]:
+        if self.rotation_tier_override:
+            return self.rotation_max_bytes, self.rotation_backup_count
+        if component == ComponentId.GLOBAL:
+            return _MAIN_ROTATE_BYTES, _MAIN_ROTATE_BACKUPS
+        if component == ComponentId.GLOBAL_ERROR:
+            return _ERROR_ROTATE_BYTES, _ERROR_ROTATE_BACKUPS
+        return _COMPONENT_ROTATE_BYTES, _COMPONENT_ROTATE_BACKUPS
 
 
 _COMPONENT_FILES: dict[ComponentId, str] = {
@@ -63,6 +83,10 @@ def default_log_root() -> Path:
     return Path(tempfile.gettempdir()) / "hlm_v2_observability"
 
 
+def diagnostic_log_basenames() -> frozenset[str]:
+    return frozenset(_COMPONENT_FILES.values())
+
+
 def load_observability_config() -> ObservabilityConfig:
     levels_raw = os.environ.get("HLM_OBSERVABILITY_COMPONENT_LEVELS", "")
     component_levels: dict[str, str] = {}
@@ -72,6 +96,12 @@ def load_observability_config() -> ObservabilityConfig:
                 k, v = part.split("=", 1)
                 component_levels[k.strip()] = v.strip().upper()
     enable = os.environ.get("HLM_OBSERVABILITY_ENABLE_FILES", "1").strip() not in ("0", "false", "False")
+    tier_override = "HLM_OBSERVABILITY_ROTATE_BYTES" in os.environ or "HLM_OBSERVABILITY_ROTATE_BACKUPS" in os.environ
+    retention_enabled = os.environ.get("HLM_OBSERVABILITY_RETENTION_ENABLE", "1").strip() not in (
+        "0",
+        "false",
+        "False",
+    )
     return ObservabilityConfig(
         log_root=default_log_root(),
         default_level=os.environ.get("HLM_OBSERVABILITY_LEVEL", "INFO").strip().upper() or "INFO",
@@ -80,4 +110,7 @@ def load_observability_config() -> ObservabilityConfig:
         rotation_backup_count=int(os.environ.get("HLM_OBSERVABILITY_ROTATE_BACKUPS", str(_DEFAULT_BACKUP_COUNT))),
         queue_maxsize=int(os.environ.get("HLM_OBSERVABILITY_QUEUE_MAX", str(_DEFAULT_QUEUE_MAX))),
         enable_files=enable,
+        retention_days=int(os.environ.get("HLM_OBSERVABILITY_RETENTION_DAYS", str(_DEFAULT_RETENTION_DAYS))),
+        retention_enabled=retention_enabled,
+        rotation_tier_override=tier_override,
     )
