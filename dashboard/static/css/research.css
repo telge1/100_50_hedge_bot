@@ -1615,37 +1615,64 @@ body.research-multi-manual .trp-exact-origin-focus-pane {
 }
 .hlm-hedge-order-cards {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
+    align-items: stretch;
+}
+@media (max-width: 480px) {
+    .hlm-hedge-order-cards {
+        grid-template-columns: 1fr;
+    }
 }
 .hlm-hedge-order-card {
     border-radius: 8px;
     padding: 8px 10px;
     border: 1px solid #2a3348;
+    min-height: 0;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 .hlm-hedge-order-card-wide {
     grid-column: 1 / -1;
 }
 .hlm-hedge-open-card {
-    border-color: rgba(248, 113, 113, 0.45);
-    background: rgba(127, 29, 29, 0.28);
+    border-color: rgba(248, 113, 113, 0.55);
+    background: linear-gradient(165deg, rgba(127, 29, 29, 0.42) 0%, rgba(69, 10, 10, 0.32) 100%);
 }
 .hlm-hedge-open-card .hlm-hedge-order-label {
     color: #fecaca;
 }
+.hlm-hedge-open-card .hlm-hedge-order-price {
+    color: #fef2f2;
+}
 .hlm-hedge-tp-card {
-    border-color: rgba(251, 146, 60, 0.45);
-    background: rgba(124, 45, 18, 0.28);
+    border-color: rgba(251, 146, 60, 0.55);
+    background: linear-gradient(165deg, rgba(154, 52, 18, 0.4) 0%, rgba(67, 20, 7, 0.3) 100%);
 }
 .hlm-hedge-tp-card .hlm-hedge-order-label {
     color: #fed7aa;
 }
+.hlm-hedge-tp-card .hlm-hedge-order-price {
+    color: #fff7ed;
+}
 .hlm-hedge-rehedge-card {
-    border-color: rgba(167, 139, 250, 0.45);
-    background: rgba(76, 29, 149, 0.22);
+    border-color: rgba(129, 140, 248, 0.55);
+    background: linear-gradient(165deg, rgba(67, 56, 202, 0.35) 0%, rgba(46, 16, 101, 0.32) 100%);
 }
 .hlm-hedge-rehedge-card .hlm-hedge-order-label {
-    color: #ddd6fe;
+    color: #c7d2fe;
+}
+.hlm-hedge-rehedge-card .hlm-hedge-order-price {
+    color: #eef2ff;
+}
+.hlm-hedge-close-rest-card {
+    border-color: rgba(74, 222, 128, 0.55);
+    background: linear-gradient(165deg, rgba(21, 128, 61, 0.38) 0%, rgba(5, 46, 22, 0.32) 100%);
+}
+.hlm-hedge-close-rest-card .hlm-hedge-order-label {
+    color: #bbf7d0;
+}
+.hlm-hedge-close-rest-card .hlm-hedge-order-price {
+    color: #ecfdf5;
 }
 .hlm-hedge-order-label {
     display: block;

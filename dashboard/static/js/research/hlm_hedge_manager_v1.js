@@ -82,6 +82,57 @@
     }
   }
 
+  function applyAcceptedLivePreviewRevision(symU, body, opts) {
+    opts = opts || {};
+    const symKey = String(
+      symU || (previewDocFromResponse(body) || {}).symbol || focusSymbol() || ""
+    ).toUpperCase();
+    if (!symKey || !body) return false;
+    const prev = previewDocFromResponse(body);
+    if (prev && prev.preview_id && _hlmPreviewDiscardedId[symKey] === prev.preview_id) {
+      if (!opts.silent) {
+        hlmTrace("hlm_preview_revision_accept_skipped", {
+          symbol: symKey,
+          reason: "discarded_preview_id",
+          preview_id: prev.preview_id,
+          source: opts.source || "unknown",
+        });
+      }
+      return false;
+    }
+    if (livePreviewResponseStale(symKey, body)) {
+      if (!opts.silent) {
+        hlmTrace("hlm_preview_revision_accept_skipped", {
+          symbol: symKey,
+          reason: "stale_response",
+          revision: previewRevisionFromResponse(body),
+          watermark: _hlmPreviewRevision[symKey],
+          source: opts.source || "unknown",
+        });
+      }
+      return false;
+    }
+    noteAcceptedLivePreviewRevision(symKey, body);
+    const rev = previewRevisionFromResponse(body);
+    if (rev != null) {
+      window.__HLM_LIVE_PREVIEW_REVISION = rev;
+    }
+    if (prev) {
+      window.__HLM_LIVE_PREVIEW_ACTIVE = true;
+      window.__HLM_LIVE_LAST_PREVIEW = prev;
+    }
+    if (!opts.silent) {
+      hlmTrace("hlm_preview_revision_accepted", {
+        symbol: symKey,
+        revision: rev,
+        preview_id: prev && prev.preview_id,
+        setup_reset_epoch: window.__HLM_SETUP_RESET_EPOCH || null,
+        source: opts.source || "unknown",
+      });
+    }
+    return true;
+  }
+
   function invalidateLivePreviewClientState(sym, opts) {
     opts = opts || {};
     const symU = String(sym || focusSymbol()).toUpperCase();
@@ -112,20 +163,22 @@
 
   function clearTradingBoxAfterReset(sym) {
     const symU = String(sym || focusSymbol()).toUpperCase();
-    ["hlmHedgeOpenPx", "hlmHedgeTpPx", "hlmReHedgePx"].forEach(function (id) {
+    ["hlmHedgeOpenPx", "hlmHedgeTpPx", "hlmReHedgePx", "hlmCloseRestPx"].forEach(function (id) {
       const el = $(id);
       if (!el) return;
       el.textContent = "—";
       el.removeAttribute("title");
     });
-    ["hlmHedgeOpenSt", "hlmHedgeTpSt"].forEach(function (id) {
+    ["hlmHedgeOpenSt", "hlmHedgeTpSt", "hlmReHedgeSt", "hlmCloseRestSt"].forEach(function (id) {
       const el = $(id);
       if (el) el.textContent = "nicht zugewiesen";
     });
-    ["hlmHedgeOpenQty", "hlmHedgeTpQty", "hlmReHedgeQty"].forEach(function (id) {
+    ["hlmHedgeOpenQty", "hlmHedgeTpQty", "hlmReHedgeQty", "hlmCloseRestQty"].forEach(function (id) {
       const el = $(id);
       if (el) el.textContent = "—";
     });
+    const crCard = $("hlmCloseRestCard");
+    if (crCard) crCard.hidden = true;
     const crPrev = $("hlmCloseRestTriggerPreview");
     const crSigned = $("hlmCloseRestSignedPctPreview");
     const crErr = $("hlmCloseRestOffsetError");
@@ -1433,6 +1486,7 @@
     if (role === "hedge_open_50") return "hlmHedgeOpenPx";
     if (role === "hedge_close_25") return "hlmHedgeTpPx";
     if (role === "re_hedge_50") return "hlmReHedgePx";
+    if (role === "hedge_close_rest") return "hlmCloseRestPx";
     return null;
   }
 
@@ -1478,7 +1532,7 @@
   }
 
   function clearLiveDragDatasetFlags() {
-    ["hlmHedgeOpenPx", "hlmHedgeTpPx", "hlmReHedgePx"].forEach(function (id) {
+    ["hlmHedgeOpenPx", "hlmHedgeTpPx", "hlmReHedgePx", "hlmCloseRestPx"].forEach(function (id) {
       const el = $(id);
       if (el) delete el.dataset.hlmLiveDrag;
     });
@@ -1548,6 +1602,7 @@
     if (action === "hedge_open_50") return "hedge_open_50";
     if (action === "re_hedge_50") return "re_hedge_50";
     if (action === "hedge_close_25") return "hedge_close_25";
+    if (action === "hedge_close_rest") return "hedge_close_rest";
     return null;
   }
 
@@ -1673,11 +1728,17 @@
       force_refresh: structural,
     };
     if (String(ot).toLowerCase() === "limit" && px) payload.limit_price = px;
-    const offIn = $("hlmCloseRestOffsetPct");
-    if (offIn) {
-      payload.close_rest_offset_pct = String(offIn.value || "-0.3").trim();
+    const offTrim = readCloseRestOffsetFromTradingBox();
+    if (offTrim) {
+      payload.close_rest_offset_pct = offTrim;
     }
     return payload;
+  }
+
+  function readCloseRestOffsetFromTradingBox() {
+    const offIn = $("hlmCloseRestOffsetPct");
+    if (!offIn) return "";
+    return String(offIn.value || "").trim();
   }
 
   function closeRestOffsetFromPayload(payload) {
@@ -1765,8 +1826,11 @@
     const symU = String(sym || focusSymbol()).toUpperCase();
     const openPx = readHedgeOpenPxFromTradingBox();
     if (!openPx) return null;
-    const offIn = $("hlmCloseRestOffsetPct");
-    const offset = offIn ? String(offIn.value || "-0.3").trim() : "-0.3";
+    const offset = readCloseRestOffsetFromTradingBox();
+    if (!offset) {
+      paintCloseRestTriggerPreview({ ok: false, error: "close_rest_offset_required" }, symU);
+      return null;
+    }
     if (_hlmCloseRestTriggerInflight) return _hlmCloseRestTriggerInflight;
     const req = sendJson("/api/research/hlm/live/close_rest/trigger_preview", "POST", {
       symbol: symU,
@@ -1929,11 +1993,37 @@
     if (offIn && !offIn.dataset.userEditing) {
       if (strat.close_rest_offset_pct != null && String(strat.close_rest_offset_pct).trim() !== "") {
         offIn.value = String(strat.close_rest_offset_pct);
-      } else if (!offIn.value) {
-        offIn.value = "-0.3";
       }
     }
     paintCloseRestTriggerPreview(off, sym);
+  }
+
+  function paintCloseRestTradingBoxCard(panel) {
+    const card = $("hlmCloseRestCard");
+    const pxEl = $("hlmCloseRestPx");
+    const qtyEl = $("hlmCloseRestQty");
+    const stEl = $("hlmCloseRestSt");
+    const box = panel && panel.close_rest_trading_box;
+    if (!card || !pxEl || !stEl) return;
+    if (!box || box.visible === false) {
+      return;
+    }
+    card.hidden = false;
+    const sym = focusSymbol();
+    pxEl.textContent =
+      box.trigger_price != null && String(box.trigger_price).trim() !== ""
+        ? fmtPrice(box.trigger_price, sym)
+        : "—";
+    if (qtyEl) {
+      qtyEl.textContent =
+        box.remaining_qty != null && String(box.remaining_qty).trim() !== "" ? String(box.remaining_qty) : "—";
+    }
+    stEl.textContent = box.status_label_de || "—";
+    if (box.defer_reason && String(box.defer_reason).trim() !== "") {
+      stEl.title = String(box.defer_reason).replace(/_/g, " ");
+    } else {
+      stEl.removeAttribute("title");
+    }
   }
 
   function renderTradingBoxFromPreview(prev, val) {
@@ -1944,6 +2034,7 @@
     const skipOpen = isLiveDragUiLockActive() && _hlmDragLive.role === "hedge_open_50";
     const skipTp = isLiveDragUiLockActive() && _hlmDragLive.role === "hedge_close_25";
     const skipReHedge = isLiveDragUiLockActive() && _hlmDragLive.role === "re_hedge_50";
+    const skipCloseRest = isLiveDragUiLockActive() && _hlmDragLive.role === "hedge_close_rest";
     const skipLimit = isLiveDragUiLockActive() && _hlmDragLive.role === "long_limit";
     const ot = String(strat.entry_type || "Market");
     const te = $("hlmTradeEntryType");
@@ -1993,6 +2084,9 @@
     const reL = lines.find(function (l) {
       return l && l.hedge_action === "re_hedge_50";
     });
+    const crL = lines.find(function (l) {
+      return l && l.hedge_action === "hedge_close_rest";
+    });
     const pxEl = function (id, line) {
       const el = $(id);
       if (!el) return;
@@ -2024,6 +2118,21 @@
     const rqEl = $("hlmReHedgeQty");
     if (rqEl) rqEl.textContent = reL ? fmtQ(0.25) : "—";
     if (!skipReHedge) pxEl("hlmReHedgePx", reL);
+    const crCard = $("hlmCloseRestCard");
+    if (crL && crCard) {
+      crCard.hidden = false;
+      if (!skipCloseRest) pxEl("hlmCloseRestPx", crL);
+      const crQty = $("hlmCloseRestQty");
+      if (crQty) {
+        const planned =
+          crL.planned_qty != null
+            ? String(crL.planned_qty)
+            : crL.qty != null
+              ? String(crL.qty)
+              : fmtQ(0.25);
+        crQty.textContent = planned;
+      }
+    }
     const st = function (id, line) {
       const el = $(id);
       if (!el) return;
@@ -2042,6 +2151,7 @@
     st("hlmHedgeOpenSt", openL);
     st("hlmHedgeTpSt", tpL);
     st("hlmReHedgeSt", reL);
+    if (crL) st("hlmCloseRestSt", crL);
     mergeTradingBoxCardsWithAuthoritativeStatus(prev, sym);
     if (
       isLiveDragUiLockActive() &&
@@ -3313,6 +3423,7 @@
     if (hedgeOid) _lastKnownHedgeOrderId = hedgeOid;
     updateRealCancelButtonState(merged);
     const panel = body.hedge_panel_status || {};
+    paintCloseRestTradingBoxCard(panel);
     const hlm = sess.hedge_lifecycle_p1hfg || body.hedge_lifecycle_p1hfg;
     if ($("hlmLiveStatusText") && (panel.primary_label || hlm)) {
       const label = panel.primary_label || "Hedge " + (hlm.hedge_state || "—");
@@ -3569,11 +3680,22 @@
     });
   }
 
-  function renderLivePreviewState(payload) {
+  function renderLivePreviewState(payload, opts) {
+    opts = opts || {};
     const sec = $("hlmLivePreviewSection");
     if (!sec || !livePreviewEnabled()) {
       if (sec) sec.hidden = true;
       return;
+    }
+    if (payload && payload.preview && opts.skip_revision_accept !== true) {
+      const symU = String((payload.preview && payload.preview.symbol) || focusSymbol() || "").toUpperCase();
+      const revisionAccepted = applyAcceptedLivePreviewRevision(symU, payload, {
+        source: opts.revision_source || "render_live_preview_state",
+        silent: opts.silent_revision_accept === true,
+      });
+      if (!revisionAccepted) {
+        return;
+      }
     }
     sec.hidden = false;
     if (payload && payload.close_rest_offset) {

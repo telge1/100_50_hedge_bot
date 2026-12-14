@@ -6,7 +6,7 @@
     <title>Research Charts - Multi-Symbol Hedge Bot</title>
     {% set dp = dash_prefix or '' %}
     <link rel="stylesheet" href="{{ dp }}/static/css/style.css">
-    <link rel="stylesheet" href="{{ dp }}/static/css/research.css?v=hlm-pnl-direction-visual-polish-20261211">
+    <link rel="stylesheet" href="{{ dp }}/static/css/research.css?v=hlm-trading-box-cards-2x2-20261213">
 </head>
 <body>
     <script>window.DASH_URL_PREFIX = {{ (dash_prefix or '')|tojson }};</script>
@@ -361,12 +361,20 @@
                                 <span>Status</span><span id="hlmHedgeTpSt">—</span>
                             </div>
                         </div>
-                        <div class="hlm-hedge-order-card hlm-hedge-rehedge-card hlm-hedge-order-card-wide">
+                        <div class="hlm-hedge-order-card hlm-hedge-rehedge-card">
                             <span class="hlm-hedge-order-label">Re-Hedge 25%</span>
                             <div id="hlmReHedgePx" class="hlm-hedge-order-price">—</div>
                             <div class="hlm-hedge-order-meta">
                                 <span>Menge</span><span id="hlmReHedgeQty">—</span>
                                 <span>Status</span><span id="hlmReHedgeSt">—</span>
+                            </div>
+                        </div>
+                        <div class="hlm-hedge-order-card hlm-hedge-close-rest-card" id="hlmCloseRestCard" hidden>
+                            <span class="hlm-hedge-order-label">CLOSE REST 25%</span>
+                            <div id="hlmCloseRestPx" class="hlm-hedge-order-price">—</div>
+                            <div class="hlm-hedge-order-meta">
+                                <span>Menge</span><span id="hlmCloseRestQty">—</span>
+                                <span>Status</span><span id="hlmCloseRestSt">—</span>
                             </div>
                         </div>
                     </section>
@@ -1065,7 +1073,7 @@
     <script src="{{ dp }}/static/js/research/price_alert_chart.js?v=mc-alert-p2-v1"></script>
     <script src="{{ dp }}/static/js/research/research_charts.js?v=hlm-p5b-chart-panel-presubmit-serialized-20261211"></script>
     <script src="{{ dp }}/static/js/research/hlm_execution_trace_client_v1.js?v=hlm-e2e-exec-trace-20261207"></script>
-    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-p6-ws5-canonical-projection-20261211"></script>
+    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-v2-trading-box-2x2-bindings-20261214"></script>
     <script src="{{ dp }}/static/js/dashboard.js"></script>
 </body>
 </html>
