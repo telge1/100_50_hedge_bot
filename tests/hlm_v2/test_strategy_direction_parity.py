@@ -17,7 +17,7 @@ from hlm.core.direction import (
 from hlm.strategy.break_even import BreakEvenAccountingInput, compute_combined_break_even
 from hlm.strategy.close_rest import CloseRestQtyInput, compute_close_rest_order_qty
 from hlm.strategy.entry import EntryQtyResolveInput, resolve_main_open_qty
-from hlm.strategy.hedge import emergency_hedge_qty, primary_hedge_open_qty
+from hlm.strategy.hedge import emergency_hedge_gap_qty, emergency_hedge_qty, primary_hedge_open_qty
 from hlm.strategy.partial_tp import partial_close_primary_q0_qty
 from hlm.strategy.rehedge import InitialRehedgeQtyInput, compute_initial_rehedge_qty, re_hedge_target_qty
 
@@ -116,15 +116,22 @@ def test_trigger_mappings_mirrored_via_profile() -> None:
     assert planned_close_rest_trigger_direction(SHORT_PRIMARY_PROFILE) == "down"
 
 
-def test_emergency_hedge_physical_long_short_gap_long_primary_reference() -> None:
-    """G1 uses physical long/short — reference long-primary imbalance 500 vs 250."""
+def test_emergency_hedge_long_primary_reference_via_bridge() -> None:
+    """LONG-primary bridge: physical long=500, short=250 → gap 250."""
     assert emergency_hedge_qty(Decimal("500"), Decimal("250"), step=_STEP) == Decimal("250")
 
 
-def test_emergency_hedge_short_primary_physical_legs_unresolved() -> None:
-    """Same physical legs (250 long, 500 short) — legacy G1 returns 0; short-primary gap semantics TBD."""
-    gap = emergency_hedge_qty(Decimal("250"), Decimal("500"), step=_STEP)
-    assert gap == Decimal("0")
+def test_emergency_hedge_gap_mirrored_primary_roles() -> None:
+    assert emergency_hedge_gap_qty(_Q0, _HEDGE, step=_STEP) == Decimal("250")
+
+
+def test_emergency_hedge_gap_equal_and_over_hedged() -> None:
+    assert emergency_hedge_gap_qty(_Q0, _Q0, step=_STEP) == Decimal("0")
+    assert emergency_hedge_gap_qty(_HEDGE, _Q0, step=_STEP) == Decimal("0")
+
+
+def test_emergency_hedge_gap_step_rounding_matches_baseline() -> None:
+    assert emergency_hedge_gap_qty(Decimal("49.9"), Decimal("10"), step=Decimal("10")) == Decimal("30")
 
 
 def test_break_even_direction_neutral_on_physical_legs() -> None:

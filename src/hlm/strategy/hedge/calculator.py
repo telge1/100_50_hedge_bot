@@ -7,6 +7,7 @@ from decimal import ROUND_DOWN, Decimal
 from .models import (
     DEFAULT_HEDGE_OPEN_FRACTION,
     DEFAULT_QTY_QUANTIZE,
+    EmergencyHedgeGapInput,
     EmergencyHedgeQtyInput,
     HedgeOpenQuantityInput,
 )
@@ -43,18 +44,32 @@ def compute_hedge_open_qty(inp: HedgeOpenQuantityInput) -> Decimal:
     return initial_hedge_qty(inp.confirmed_original_qty, step=inp.qty_step)
 
 
+def emergency_hedge_gap_qty(
+    primary_qty: Decimal,
+    hedge_qty: Decimal,
+    *,
+    step: Decimal | None = None,
+) -> Decimal:
+    """G1 — max(0, primary − hedge) toward balanced primary/hedge, rounded down to qty step."""
+    gap = _to_decimal(primary_qty) - _to_decimal(hedge_qty)
+    if gap <= 0:
+        return Decimal("0")
+    return round_qty(gap, step=step)
+
+
 def emergency_hedge_qty(
     current_long_qty: Decimal,
     current_short_qty: Decimal,
     *,
     step: Decimal | None = None,
 ) -> Decimal:
-    """G1 — max(0, long − short) toward 100:100, rounded down to qty step."""
-    gap = _to_decimal(current_long_qty) - _to_decimal(current_short_qty)
-    if gap <= 0:
-        return Decimal("0")
-    return round_qty(gap, step=step)
+    """G1 LONG-primary legacy bridge — primary=long leg, hedge=short leg (unchanged contract)."""
+    return emergency_hedge_gap_qty(current_long_qty, current_short_qty, step=step)
 
 
 def compute_emergency_hedge_qty(inp: EmergencyHedgeQtyInput) -> Decimal:
     return emergency_hedge_qty(inp.current_long_qty, inp.current_short_qty, step=inp.qty_step)
+
+
+def compute_emergency_hedge_gap_qty(inp: EmergencyHedgeGapInput) -> Decimal:
+    return emergency_hedge_gap_qty(inp.primary_qty, inp.hedge_qty, step=inp.qty_step)

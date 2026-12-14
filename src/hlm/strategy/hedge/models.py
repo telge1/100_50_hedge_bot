@@ -24,3 +24,12 @@ class EmergencyHedgeQtyInput:
     current_long_qty: Decimal
     current_short_qty: Decimal
     qty_step: Decimal | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class EmergencyHedgeGapInput:
+    """Primary vs hedge leg quantities for direction-neutral G1 gap sizing."""
+
+    primary_qty: Decimal
+    hedge_qty: Decimal
+    qty_step: Decimal | None = None

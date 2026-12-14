@@ -65,7 +65,7 @@ V2 state machine **currently delegates** to legacy `hlm_central_state_snapshot_v
 
 ## Strategy calculator parity (dev verified)
 
-Shared formulas use **primary Q0** and **hedge leg qty** (not duplicate calculators). See `PHASE_LONG_SHORT_STRATEGY_PARITY_VERIFICATION.md` and `test_strategy_direction_parity.py`.
+Shared formulas use **primary Q0** and **hedge leg qty** (not duplicate calculators). G1 gap: `emergency_hedge_gap_qty(primary, hedge)`; legacy bridge `emergency_hedge_qty(long, short)` preserves LONG-primary runtime. See `PHASE_LONG_SHORT_STRATEGY_PARITY_VERIFICATION.md` and `test_strategy_direction_parity.py`.
 
 ## Mandatory mirrored test rule (future phases)
 

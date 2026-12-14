@@ -11,10 +11,13 @@ import pytest
 
 from hlm.strategy.hedge import (
     DEFAULT_HEDGE_OPEN_FRACTION,
+    EmergencyHedgeGapInput,
     EmergencyHedgeQtyInput,
     HedgeOpenQuantityInput,
+    compute_emergency_hedge_gap_qty,
     compute_emergency_hedge_qty,
     compute_hedge_open_qty,
+    emergency_hedge_gap_qty,
     emergency_hedge_qty,
     initial_hedge_qty,
     round_qty,
@@ -94,6 +97,18 @@ def test_g1_input_immutability():
     before = copy.deepcopy(inp)
     compute_emergency_hedge_qty(inp)
     assert inp == before
+
+
+def test_g1_gap_short_primary_mirrors_long_primary():
+    q0, hedge = Decimal("500"), Decimal("250")
+    assert emergency_hedge_gap_qty(q0, hedge, step=Decimal("1")) == Decimal("250")
+    bridge = emergency_hedge_qty(q0, hedge, step=Decimal("1"))
+    assert bridge == emergency_hedge_gap_qty(q0, hedge, step=Decimal("1"))
+
+
+def test_g1_gap_input_wrapper():
+    inp = EmergencyHedgeGapInput(primary_qty=Decimal("100"), hedge_qty=Decimal("40"))
+    assert compute_emergency_hedge_gap_qty(inp) == Decimal("60")
 
 
 def test_hedge_package_has_no_prohibited_imports():

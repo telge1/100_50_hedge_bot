@@ -3,7 +3,8 @@
 ## Purpose
 
 - **F1** `initial_hedge_qty` — 50% of Q0, `round_qty` (ROUND_DOWN).
-- **G1** `emergency_hedge_qty` — `max(0, long − short)` toward 100:100, same rounding.
+- **G1** `emergency_hedge_gap_qty` — `max(0, primary − hedge)` toward balanced legs, same rounding.
+- **G1 bridge** `emergency_hedge_qty(long, short)` — LONG-primary alias (`primary=long`, `hedge=short`).
 
 Calculation does **not** arm or execute emergency orders.
 

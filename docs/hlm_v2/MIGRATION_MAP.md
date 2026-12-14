@@ -18,6 +18,6 @@
 | `hlm_direction_config_v1.py` (+ WS contract) | `src/hlm/core/direction/` | **direction foundation dev verified** | Pure profiles/triggers; legacy consumers unchanged |
 | `hlm_central_state_snapshot_v1` (S0–S10, direction-aware) | `src/hlm/core/state_machine/` | 2+ | Mirrored LONG/SHORT before cutover |
 | `hlm_trade_coordinator_v1` (direction gates) | `src/hlm/core/trading_manager/` | 2+ | `short_primary_*` allowlists |
-| Short-primary mock suites (`test_hlm_short_primary_s*`) | V2 mirrored unit tests per strategy module | **strategy parity dev verified** | `test_strategy_direction_parity.py` + direction foundation |
+| Short-primary mock suites (`test_hlm_short_primary_s*`) | V2 mirrored unit tests per strategy module | **strategy parity final accepted** | `emergency_hedge_gap_qty`, `test_strategy_direction_parity.py`, legacy gates require `POOLS_OB_DELTA_BOT_ROOT` on V2 worktree |
 
 No duplicate permanent implementations — bridges are deleted after cutover per phase.
