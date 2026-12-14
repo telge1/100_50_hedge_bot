@@ -30,9 +30,15 @@
 
 `tests/hlm_v2/test_reconciliation_ws_rest_confirmation.py` — 12 cases (LONG/SHORT mirror, hedge fill, duplicates, partial fill + lag, stale cache, incomplete REST, generation mismatch, conflicts, notification port).
 
-## Regression gates
+## Regression gates (@ `ec86b297`)
 
-Recorded at checkpoint commit (full V2 + mandatory legacy 62+62+49 with `POOLS_OB_DELTA_BOT_ROOT`).
+| Gate | Result |
+|------|--------|
+| `tests/hlm_v2/` | **317 passed** |
+| Legacy 62 (+ `src`) + 49 | **111 passed** |
+| Legacy 62 (no `src`) | **62 passed** |
+
+**Recovery tag:** `recovery-hlm-modular-v2-phase2b5-ws-rest-confirmation-20261214T074139Z`
 
 ## Remaining blockers
 
