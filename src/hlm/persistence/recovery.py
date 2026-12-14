@@ -151,9 +151,24 @@ def apply_fill_durable(
     """Return (applied_to_state, newly_marked_durable)."""
     eid = str(fill.execution_id or "").strip()
     if dedupe.seen(eid):
+        log_decision(
+            ComponentId.ACCOUNTING,
+            event_name="apply_fill_durable",
+            message="durable fill apply skipped (execution id already durable)",
+            decision="duplicate",
+            inputs={"execution_id": eid},
+        )
         return False, False
     seen = replay_seen if replay_seen is not None else set(dedupe.to_sorted_list())
     applied = apply_fill(state, fill, seen=seen)
     if applied:
         dedupe.mark(eid)
+    log_decision(
+        ComponentId.ACCOUNTING,
+        event_name="apply_fill_durable",
+        message="durable fill apply at persistence boundary",
+        decision="applied" if applied else "skipped",
+        inputs={"execution_id": eid},
+        result={"marked_durable": applied},
+    )
     return applied, applied

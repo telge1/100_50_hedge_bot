@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Callable
 
 from hlm.core.direction.profile import DirectionProfile
+from hlm.observability import ComponentId, log_decision
 
 from .models import (
     CentralSafetyPolicy,
@@ -101,52 +102,65 @@ def evaluate_central_execution_safety(
     order_id_belongs_to_setup: OrderIdOwnershipCheck | None = None,
 ) -> str | None:
     """Return rejection code or None when all central safety checks pass."""
-    binding_err = validate_credential_binding(credential, request)
-    if binding_err:
-        return binding_err
+    rejection: str | None = validate_credential_binding(credential, request)
+    if rejection is None:
+        rejection = _validate_legacy_context(request, credential)
+    if rejection is None:
+        rejection = _validate_coordinator_snapshot(request.coordinator)
 
-    ctx_err = _validate_legacy_context(request, credential)
-    if ctx_err:
-        return ctx_err
-
-    coord_err = _validate_coordinator_snapshot(request.coordinator)
-    if coord_err:
-        return coord_err
-
-    if policy.session_binding_required:
+    if rejection is None and policy.session_binding_required:
         if session is None:
-            return AUTH_SESSION_BINDING_REQUIRED
-        if not request.setup_id or request.trade_generation is None:
-            return AUTH_SESSION_EVIDENCE_MISSING
-        if request.setup_id != session.active_setup_id:
-            return AUTH_SETUP_MISMATCH
-        if request.trade_generation != session.active_trade_generation:
-            return AUTH_STALE_TRADE_GENERATION
+            rejection = AUTH_SESSION_BINDING_REQUIRED
+        elif not request.setup_id or request.trade_generation is None:
+            rejection = AUTH_SESSION_EVIDENCE_MISSING
+        elif request.setup_id != session.active_setup_id:
+            rejection = AUTH_SETUP_MISMATCH
+        elif request.trade_generation != session.active_trade_generation:
+            rejection = AUTH_STALE_TRADE_GENERATION
 
     setup = request.setup_id or ""
-    if request.order_link_id and policy.ownership_check_required_when_link_present:
+    if rejection is None and request.order_link_id and policy.ownership_check_required_when_link_present:
         if order_link_belongs_to_setup is None:
-            return AUTH_OWNERSHIP_CHECK_REQUIRED
-        if not order_link_belongs_to_setup(setup, request.order_link_id):
-            return AUTH_FOREIGN_ORDER_LINK
+            rejection = AUTH_OWNERSHIP_CHECK_REQUIRED
+        elif not order_link_belongs_to_setup(setup, request.order_link_id):
+            rejection = AUTH_FOREIGN_ORDER_LINK
 
     if (
-        policy.ownership_by_order_id_for_amend_cancel
+        rejection is None
+        and policy.ownership_by_order_id_for_amend_cancel
         and request.operation_kind in ("amend", "cancel")
         and request.target_order_id
         and not request.order_link_id
     ):
         if order_id_belongs_to_setup is None:
-            return AUTH_OWNERSHIP_CHECK_REQUIRED
-        if not order_id_belongs_to_setup(setup, request.target_order_id):
-            return AUTH_FOREIGN_ORDER_ID
+            rejection = AUTH_OWNERSHIP_CHECK_REQUIRED
+        elif not order_id_belongs_to_setup(setup, request.target_order_id):
+            rejection = AUTH_FOREIGN_ORDER_ID
 
-    risk = classify_operation_risk(request)
-    if (
-        policy.exchange_evidence_required_for_risk_increasing
-        and risk.value == "risk_increasing"
-        and not request.exchange_evidence_confirmed
-    ):
-        return AUTH_EXCHANGE_EVIDENCE_REQUIRED
+    if rejection is None:
+        risk = classify_operation_risk(request)
+        if (
+            policy.exchange_evidence_required_for_risk_increasing
+            and risk.value == "risk_increasing"
+            and not request.exchange_evidence_confirmed
+        ):
+            rejection = AUTH_EXCHANGE_EVIDENCE_REQUIRED
 
-    return None
+    log_decision(
+        ComponentId.SAFETY,
+        event_name="central_execution_safety",
+        message="central execution safety evaluation",
+        decision="rejected" if rejection else "allowed",
+        rejection_reason=rejection,
+        inputs={
+            "operation_kind": request.operation_kind,
+            "setup_id": request.setup_id,
+            "trade_generation": request.trade_generation,
+            "correlation_id": request.correlation_id,
+            "operation_id": request.operation_id,
+            "symbol": request.symbol,
+            "has_order_link_id": bool(request.order_link_id),
+            "has_target_order_id": bool(request.target_order_id),
+        },
+    )
+    return rejection

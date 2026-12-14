@@ -12,7 +12,10 @@ from pathlib import Path
 
 from .components import ComponentId
 from .config import ObservabilityConfig, load_observability_config
-from .retention import schedule_diagnostic_log_retention
+from .retention import (
+    start_diagnostic_log_retention_scheduler,
+    stop_diagnostic_log_retention_scheduler,
+)
 from .formatting import StructuredJsonFormatter
 from .queue_stats import record_dropped_events
 from .routing import logger_name
@@ -180,6 +183,7 @@ def configure_observability(cfg: ObservabilityConfig | None = None, *, force: bo
             return load_observability_config()
 
         _stop_listener_unlocked()
+        stop_diagnostic_log_retention_scheduler()
 
         resolved = cfg or load_observability_config()
         root = logging.getLogger("hlm")
@@ -217,10 +221,11 @@ def configure_observability(cfg: ObservabilityConfig | None = None, *, force: bo
             _listener = new_listener
             _register_atexit_once()
             if resolved.enable_files:
-                schedule_diagnostic_log_retention(
+                start_diagnostic_log_retention_scheduler(
                     resolved.log_root,
                     max_age_days=resolved.retention_days,
                     enabled=resolved.retention_enabled,
+                    interval_sec=resolved.retention_interval_sec,
                 )
             _configured = True
             return resolved
@@ -240,6 +245,7 @@ def configure_observability(cfg: ObservabilityConfig | None = None, *, force: bo
 def shutdown_observability() -> None:
     global _configured
     with _lock:
+        stop_diagnostic_log_retention_scheduler()
         _stop_listener_unlocked()
         logging.getLogger("hlm").handlers.clear()
         _configured = False

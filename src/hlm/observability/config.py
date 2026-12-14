@@ -16,6 +16,7 @@ _ERROR_ROTATE_BACKUPS = 5
 _COMPONENT_ROTATE_BYTES = 10 * 1024 * 1024
 _COMPONENT_ROTATE_BACKUPS = 3
 _DEFAULT_RETENTION_DAYS = 14
+_DEFAULT_RETENTION_INTERVAL_SEC = 6 * 3600
 _DEFAULT_QUEUE_MAX = 4096
 # Legacy single-tier override (tests / operator shorthand).
 _DEFAULT_ROTATE_BYTES = _COMPONENT_ROTATE_BYTES
@@ -33,6 +34,7 @@ class ObservabilityConfig:
     enable_files: bool
     retention_days: int
     retention_enabled: bool
+    retention_interval_sec: float
     rotation_tier_override: bool
 
     def log_path_for(self, component: ComponentId) -> Path:
@@ -112,5 +114,8 @@ def load_observability_config() -> ObservabilityConfig:
         enable_files=enable,
         retention_days=int(os.environ.get("HLM_OBSERVABILITY_RETENTION_DAYS", str(_DEFAULT_RETENTION_DAYS))),
         retention_enabled=retention_enabled,
+        retention_interval_sec=float(
+            os.environ.get("HLM_OBSERVABILITY_RETENTION_INTERVAL_SEC", str(_DEFAULT_RETENTION_INTERVAL_SEC))
+        ),
         rotation_tier_override=tier_override,
     )
