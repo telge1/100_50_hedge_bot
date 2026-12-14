@@ -1071,6 +1071,112 @@ def main() -> None:
     async def stats():
         return {"ok": True, "stats": om.stats, "open": om._open}
 
+    _operator_preset_state = {
+        "preset": os.environ.get("HLM_E2E_OPERATOR_PRESET", "long").strip().lower() or "long"
+    }
+
+    def _operator_preset_config(name: str) -> dict[str, Any]:
+        key = (name or "long").strip().lower()
+        if key == "short":
+            return {
+                "preset": "short",
+                "registry_setup": "hlm-dogeusdt-operator-dev-short",
+                "primary_side": "short",
+                "limit_price": "0.08000",
+                "planned_long_qty": "400",
+            }
+        return {
+            "preset": "long",
+            "registry_setup": "hlm-dogeusdt-operator-dev-long",
+            "primary_side": "long",
+            "limit_price": "0.05589",
+            "planned_long_qty": "400",
+        }
+
+    def _apply_operator_preset_reset(preset_name: str) -> dict[str, Any]:
+        cfg = _operator_preset_config(preset_name)
+        os.environ["HLM_E2E_REGISTRY_SETUP"] = cfg["registry_setup"]
+        os.environ["HLM_E2E_OPERATOR_PRESET"] = cfg["preset"]
+        _operator_preset_state["preset"] = cfg["preset"]
+        reg_path.write_text(json.dumps({"DOGEUSDT": cfg["registry_setup"]}), encoding="utf-8")
+        for fname in ("drawings.json", "indicator_settings.json", "research_overlay_flags.json"):
+            p = ud / fname
+            if p.is_file():
+                p.unlink()
+        for bucket in (paths["preview"], paths["real_exec"], ud / "sim_lab"):
+            if bucket.is_dir():
+                for fp in bucket.rglob("*"):
+                    if fp.is_file():
+                        fp.unlink()
+        reset_workspace_for_tests()
+        om._long_qty = "0"
+        om._short_qty = "0"
+        om._open.clear()
+        for stat_key in list(om.stats.keys()):
+            om.stats[stat_key] = 0
+        preview_drag_http_log.clear()
+        drag_events.clear()
+        drag_handler_results.clear()
+        drag_trace.clear()
+        from research_charts.hlm_live_store_v1 import resolve_live_preview_dir, save_preview
+
+        live_sid = f"{cfg['registry_setup']}-live"
+        seed_preview = {
+            "symbol": "DOGEUSDT",
+            "live_setup_id": live_sid,
+            "primary_side": cfg["primary_side"],
+            "strategy": {
+                "planned_long_qty": cfg["planned_long_qty"],
+                "entry_type": "Limit",
+                "limit_price": cfg["limit_price"],
+                "preparation_mode": "full_hedge",
+                "max_hedge_pct": 50,
+                "primary_side": cfg["primary_side"],
+            },
+            "action_lines": [],
+            "revision": 1,
+        }
+        save_preview(seed_preview, root=resolve_live_preview_dir())
+        return cfg
+
+    @app.get("/api/research/e2e/status")
+    async def e2e_operator_status():
+        setup = os.environ.get("HLM_E2E_REGISTRY_SETUP", "").strip()
+        cfg = _operator_preset_config(_operator_preset_state.get("preset") or "long")
+        return {
+            "ok": True,
+            "preset": _operator_preset_state.get("preset") or cfg["preset"],
+            "registry_setup": setup or cfg["registry_setup"],
+            "primary_side": cfg["primary_side"],
+            "isolation_root": str(paths["root"]),
+            "transport_guard": os.environ.get("HLM_V2_E2E_TRANSPORT_GUARD", "1"),
+            "operator_workflow": os.environ.get("HLM_E2E_OPERATOR_WORKFLOW", ""),
+            "compact_panel": os.environ.get("HLM_E2E_COMPACT_PANEL", ""),
+            "exchange_stats": om.stats,
+        }
+
+    @app.post("/api/research/e2e/reset")
+    async def e2e_operator_reset(body: dict = Body(default_factory=dict)):
+        preset = str(body.get("preset") or body.get("scenario") or _operator_preset_state.get("preset") or "long")
+        applied = _apply_operator_preset_reset(preset)
+        return {"ok": True, "applied": applied}
+
+    @app.get("/api/research/e2e/transport-guard-probe")
+    async def e2e_transport_guard_probe():
+        import requests
+
+        url = "https://api.bybit.com/v5/market/time"
+        try:
+            requests.get(url, timeout=2)
+            return {"ok": False, "blocked": False, "reason": "bybit_request_not_blocked"}
+        except RuntimeError as exc:
+            msg = str(exc)
+            if "e2e_blocked_bybit_transport" in msg:
+                return {"ok": True, "blocked": True, "reason": msg}
+            raise
+        except Exception as exc:
+            return {"ok": True, "blocked": True, "reason": str(exc)[:200]}
+
     @app.get("/api/research/hlm/status")
     async def hlm_status_route(symbol: str = Query(...)):
         from research_charts.hlm_hedge_service_v1 import hlm_status
