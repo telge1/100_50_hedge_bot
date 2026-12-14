@@ -349,6 +349,22 @@ def session_patch_from_position_authority(
     return patch
 
 
+def _revert_session_after_failed_pa_persist(
+    session_doc: dict[str, Any],
+    session_snapshot: dict[str, Any],
+    *,
+    disk_doc: dict[str, Any] | None,
+) -> None:
+    snap_rev = int(session_snapshot.get("state_revision") or 0)
+    disk_rev = int((disk_doc or {}).get("state_revision") or 0) if isinstance(disk_doc, dict) else 0
+    if disk_rev > snap_rev and isinstance(disk_doc, dict):
+        session_doc.clear()
+        session_doc.update(copy.deepcopy(disk_doc))
+        return
+    session_doc.clear()
+    session_doc.update(copy.deepcopy(session_snapshot))
+
+
 def persist_authoritative_position_authority(
     *,
     symbol: str,
@@ -384,9 +400,20 @@ def persist_authoritative_position_authority(
             patch,
         )
     except Exception as exc:
+        disk_doc: dict[str, Any] | None = None
+        load = reconciliation_runtime_ports().load_real_session
+        if load is not None:
+            try:
+                loaded = load(sym, live_setup_id)
+                disk_doc = loaded if isinstance(loaded, dict) else None
+            except Exception:
+                disk_doc = None
         if session_doc is not None and session_snapshot is not None:
-            session_doc.clear()
-            session_doc.update(copy.deepcopy(session_snapshot))
+            _revert_session_after_failed_pa_persist(
+                session_doc,
+                session_snapshot,
+                disk_doc=disk_doc,
+            )
         confirmed_store_remove(scope_key)
         log_decision(
             ComponentId.RECONCILIATION,

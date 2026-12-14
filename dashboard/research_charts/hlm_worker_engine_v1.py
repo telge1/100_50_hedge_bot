@@ -809,6 +809,8 @@ class HlmWorkerEngine:
                 accounting=acct_hint,
                 ws_position_hint=hint,
             )
+            persist_ok = True
+            persist_error: str | None = None
             try:
                 from .hlm_position_authority_integration_v1 import persist_authoritative_position_authority
 
@@ -819,14 +821,23 @@ class HlmWorkerEngine:
                     bundle=authority_bundle,
                     accounting=acct_hint,
                 )
-            except Exception:
-                pass
+            except Exception as exc:
+                from hlm.persistence.session_revision import RealSessionPersistError
+
+                if isinstance(exc, RealSessionPersistError):
+                    persist_ok = False
+                    persist_error = str(exc)
+                    authority_bundle = None
+                else:
+                    raise
             out.append(
                 {
                     "symbol": sym,
                     "positionIdx": idx,
-                    "reconciled": True,
-                    "position_authority": authority_bundle,
+                    "reconciled": persist_ok,
+                    "position_authority": authority_bundle if persist_ok else None,
+                    "position_authority_persist_failed": not persist_ok,
+                    "position_authority_persist_error": persist_error,
                     "data_row_index": row_index,
                 }
             )

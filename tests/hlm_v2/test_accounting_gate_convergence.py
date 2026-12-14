@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from hlm.accounting.gate_convergence import accounting_gate_blockers
+from hlm.accounting.gate_convergence import (
+    accounting_gate_blockers,
+    canonical_accounting_economics_blocked,
+)
+from hlm.core.trading_manager.coordinator_action_evidence import canonical_accounting_blocks_economics
 
 
 def test_owned_order_deficit_requires_hook_when_worker_state_present() -> None:
@@ -34,3 +38,17 @@ def test_owned_order_deficit_surfaces_recovery_rows() -> None:
         accounting_deficits_for_session=deficits,
     )
     assert blockers == ["owned_order_deficit:oid-1"]
+
+
+def test_session_projected_owned_deficit_blocks_coordinator_economics() -> None:
+    session = {
+        "symbol": "DOGEUSDT",
+        "trade_generation": 2,
+        "accounting_recovery_pending": {
+            "remaining_deficits": [{"needs_recovery": True, "order_id": "ord-x"}],
+        },
+    }
+    blocked, reason = canonical_accounting_blocks_economics(session)
+    assert blocked is True
+    assert reason == "owned_order_deficit:ord-x"
+    assert canonical_accounting_economics_blocked(session) == (True, reason)

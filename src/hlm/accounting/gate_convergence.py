@@ -32,6 +32,37 @@ def _unaccounted_exchange_fills(session_doc: dict[str, Any]) -> list[str]:
     return out
 
 
+def session_owned_order_deficit_blockers(session_doc: dict[str, Any]) -> list[str]:
+    """Owned-order deficits projected onto session (no worker_state required)."""
+    blockers: list[str] = []
+    arp = session_doc.get("accounting_recovery_pending")
+    if isinstance(arp, dict):
+        for row in arp.get("remaining_deficits") or []:
+            if isinstance(row, dict) and row.get("needs_recovery"):
+                blockers.append(f"owned_order_deficit:{row.get('order_id') or row.get('reason')}")
+    return blockers
+
+
+def canonical_accounting_economics_blocked(session_doc: dict[str, Any]) -> tuple[bool, str]:
+    """Coordinator economics gate — session canonical accounting only (single authority)."""
+    if session_doc.get("execution_accounting_recovery_recommended"):
+        return True, "execution_accounting_recovery_recommended"
+    pending = session_doc.get("execution_accounting_pending") or {}
+    if isinstance(pending, dict) and any(pending.values()):
+        keys = [k for k, v in pending.items() if v]
+        return True, "execution_accounting_pending:" + ",".join(keys[:4])
+    disc = session_doc.get("accounting_position_discrepancy") or {}
+    if isinstance(disc, dict) and disc.get("conflicts"):
+        return True, "accounting_position_discrepancy"
+    sym = str(session_doc.get("symbol") or "").upper() or None
+    for blocker in accounting_gate_blockers(session_doc, symbol=sym):
+        if blocker.startswith(("exchange_fill_pending_accounting:", "owned_order_deficit:")):
+            return True, blocker
+    for blocker in session_owned_order_deficit_blockers(session_doc):
+        return True, blocker
+    return False, ""
+
+
 def accounting_gate_blockers(
     session_doc: dict[str, Any],
     *,
@@ -120,6 +151,8 @@ def transient_hint_accounting_mismatch(
 
 __all__ = [
     "accounting_gate_blockers",
+    "canonical_accounting_economics_blocked",
     "reconcile_execution_accounting_recovery_gate",
+    "session_owned_order_deficit_blockers",
     "transient_hint_accounting_mismatch",
 ]

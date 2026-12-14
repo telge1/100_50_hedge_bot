@@ -13,7 +13,9 @@ from .actions import (
 from .constants import DEFAULT_TAKER_FEE_RATE, POSITION_IDX_LONG, POSITION_IDX_SHORT
 from .gate_convergence import (
     accounting_gate_blockers,
+    canonical_accounting_economics_blocked,
     reconcile_execution_accounting_recovery_gate,
+    session_owned_order_deficit_blockers,
     transient_hint_accounting_mismatch,
 )
 from .ledger import apply_fill, fee_on_notional, ledger_revision, replay_ledger, replay_ledger_prefix, resolve_fill_fee
@@ -21,6 +23,8 @@ from .models import AccountingFill, AccountingState
 
 __all__ = [
     "accounting_gate_blockers",
+    "canonical_accounting_economics_blocked",
+    "session_owned_order_deficit_blockers",
     "AccountingFill",
     "AccountingState",
     "DEFAULT_TAKER_FEE_RATE",

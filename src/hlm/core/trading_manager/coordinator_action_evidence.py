@@ -5,6 +5,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
+from hlm.accounting.gate_convergence import canonical_accounting_economics_blocked
 from hlm.core.state_machine.lifecycle_merge import merge_lifecycle
 from hlm.core.state_machine.snapshot_derive import (
     partial_tp_accounting_complete,
@@ -47,16 +48,7 @@ def coordinator_exposure_qtys(
 
 
 def canonical_accounting_blocks_economics(session_doc: dict[str, Any]) -> tuple[bool, str]:
-    if session_doc.get("execution_accounting_recovery_recommended"):
-        return True, "execution_accounting_recovery_recommended"
-    pending = session_doc.get("execution_accounting_pending") or {}
-    if isinstance(pending, dict) and any(pending.values()):
-        keys = [k for k, v in pending.items() if v]
-        return True, "execution_accounting_pending:" + ",".join(keys[:4])
-    disc = session_doc.get("accounting_position_discrepancy") or {}
-    if isinstance(disc, dict) and disc.get("conflicts"):
-        return True, "accounting_position_discrepancy"
-    return False, ""
+    return canonical_accounting_economics_blocked(session_doc)
 
 
 _ECONOMICS_ACTIONS = frozenset(
