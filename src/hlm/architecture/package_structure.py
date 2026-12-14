@@ -12,6 +12,7 @@ REQUIRED_COMPONENT_DIRS: tuple[str, ...] = (
     "core/events",
     "core/state_machine",
     "core/trading_manager",
+    "core/direction",
     "strategy/entry",
     "strategy/hedge",
     "strategy/partial_tp",

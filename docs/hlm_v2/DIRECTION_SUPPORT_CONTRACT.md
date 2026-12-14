@@ -78,7 +78,7 @@ Legacy mirrors: `dashboard/research_charts/tests/test_hlm_short_primary_s*.py`, 
 
 | Abstraction | Location | Reuse in V2 |
 |-------------|----------|-------------|
-| `DirectionProfile` | `hlm_direction_config_v1` | Import from dashboard until `src/hlm/core/direction/` extracted |
+| `DirectionProfile` | `src/hlm/core/direction/` (authoritative pure); legacy `hlm_direction_config_v1` for runtime until cutover |
 | Qty resolution | `hlm_live_qty_state_v1` + V2 `strategy/entry`, `strategy/rehedge` | Extend with `primary_side`; do not fork formulas |
 | Trigger helpers | `hlm_direction_config_v1` | Prepare/execution wrappers |
 | WS position leg | `position_events.PHYSICAL_*_IDX` | Already shared |

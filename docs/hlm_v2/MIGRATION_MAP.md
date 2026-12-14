@@ -15,7 +15,7 @@
 | `hlm_live_real_execution_v1.py` | `src/hlm/execution/` | 2 | Single write egress |
 | `hlm_live_real_store_v1.py` | `src/hlm/persistence/` | 3 | Sole `save_real_session` |
 | `hlm_live_preview_sync_v1.py` | `src/hlm/preview/` | 5 | Remove session writes |
-| `hlm_direction_config_v1.py` (+ WS contract) | `src/hlm/core/direction/` (planned) | **direction audit** | Profiles/triggers reusable; SHORT REAL blocked; see `DIRECTION_SUPPORT_CONTRACT.md` |
+| `hlm_direction_config_v1.py` (+ WS contract) | `src/hlm/core/direction/` | **direction foundation dev verified** | Pure profiles/triggers; legacy consumers unchanged |
 | `hlm_central_state_snapshot_v1` (S0–S10, direction-aware) | `src/hlm/core/state_machine/` | 2+ | Mirrored LONG/SHORT before cutover |
 | `hlm_trade_coordinator_v1` (direction gates) | `src/hlm/core/trading_manager/` | 2+ | `short_primary_*` allowlists |
 | Short-primary mock suites (`test_hlm_short_primary_s*`) | V2 mirrored unit tests per strategy module | direction+ | Mandatory paired LONG/SHORT per `DIRECTION_SUPPORT_CONTRACT.md` |
