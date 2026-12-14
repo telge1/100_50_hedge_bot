@@ -111,10 +111,6 @@
       "hlm_live_real_session_v1"
     ],
     [
-      "hlm_live_pending_entry_v1",
-      "hlm_trade_coordinator_v1"
-    ],
-    [
       "hlm_live_preview_drag_v1",
       "hlm_live_service_v1"
     ],
@@ -171,5 +167,5 @@
       "hlm_private_ws_service_v1"
     ]
   ],
-  "mutual_import_pair_count": 42
+  "mutual_import_pair_count": 41
 }

@@ -47,9 +47,9 @@ def test_negative_nested_legacy_import() -> None:
     assert any(v.rule_id == "RULE_LEGACY_NOT_ALLOWED" for v in violations)
 
 
-def test_positive_approved_legacy_bridge_pattern() -> None:
+def test_positive_coordinator_evaluate_without_legacy_bridge() -> None:
     violations, _ = _analyze_as(
-        "core/trading_manager/coordinator_facade.py",
+        "core/trading_manager/decide.py",
         "positive/bridge_legacy_facade_pattern.py",
     )
     assert violations == []

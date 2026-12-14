@@ -1,7 +1,7 @@
 {
   "functional_reference_commit": "599d08ef8f1f3ced73caf3e1bbf532481d50c840",
   "hlm_module_count": 260,
-  "internal_dependency_edges": 1916,
+  "internal_dependency_edges": 1898,
   "mutual_import_pairs": [
     [
       "hlm_autonomous_worker_v1",
@@ -112,10 +112,6 @@
       "hlm_live_real_session_v1"
     ],
     [
-      "hlm_live_pending_entry_v1",
-      "hlm_trade_coordinator_v1"
-    ],
-    [
       "hlm_live_preview_drag_v1",
       "hlm_live_service_v1"
     ],
@@ -172,7 +168,7 @@
       "hlm_private_ws_service_v1"
     ]
   ],
-  "mutual_import_pair_count": 42,
+  "mutual_import_pair_count": 41,
   "save_real_session_callers": [
     "dashboard/research_charts/hlm_flat_accounting_recovery_v1.py",
     "dashboard/research_charts/hlm_historical_session_retirement_v1.py",

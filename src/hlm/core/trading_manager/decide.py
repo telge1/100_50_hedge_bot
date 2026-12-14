@@ -9,7 +9,7 @@ from hlm.observability import ComponentId, log_decision
 
 from .action_families import strategy_family_for_action
 from .intents import TradingActionIntent, TradingDecisionOutcome, TradingDecisionRequest
-from .legacy_coordinator_bridge import evaluate_trade_coordinator_legacy
+from .coordinator_evaluate import evaluate_trade_coordinator
 from .operation_keys import execution_target_ref, hedge_cycle_generation, logical_operation_key
 
 WAIT = "WAIT"
@@ -75,7 +75,8 @@ class CentralTradingManagerEvaluator:
         short_d = _decimal_qty(acct.get("short_qty"))
         preview = dict(request.preview) if request.preview is not None else None
 
-        coord = evaluate_trade_coordinator_legacy(
+        coord = dict(
+            evaluate_trade_coordinator(
             session_doc=doc,
             symbol=view.symbol,
             live_setup_id=view.live_setup_id,
@@ -85,6 +86,8 @@ class CentralTradingManagerEvaluator:
             open_orders_snapshot_ok=request.open_orders_book_ok,
             preview=preview,
             source_path=request.source_path,
+            )
+            or {}
         )
         coord_main = str(coord.get("main_state") or view.main_state)
         primary = str(coord.get("primary_next_action") or WAIT)

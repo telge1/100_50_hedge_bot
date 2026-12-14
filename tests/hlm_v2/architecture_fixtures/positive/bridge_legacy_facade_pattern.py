@@ -1,6 +1,7 @@
-"""Approved LEG-004 coordinator bridge import pattern (fixture)."""
+"""V2 trading manager coordinator import (no legacy bridge)."""
+
 
 def load_coordinator():
-    from research_charts.hlm_trade_coordinator_v1 import evaluate_trade_coordinator  # noqa: F401
+    from hlm.core.trading_manager.coordinator_evaluate import evaluate_trade_coordinator  # noqa: F401
 
     return evaluate_trade_coordinator

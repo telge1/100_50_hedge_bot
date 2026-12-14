@@ -1,28 +1,15 @@
 {
   "generator": "hlm.architecture.import_graph",
   "metrics": {
-    "module_count": 186,
-    "internal_edges": 511,
-    "cross_component_edges": 126,
+    "module_count": 194,
+    "internal_edges": 532,
+    "cross_component_edges": 138,
     "module_cycles": [],
     "component_cycles": [],
-    "legacy_edges": 1,
-    "approved_legacy_exceptions": 1,
+    "legacy_edges": 0,
+    "approved_legacy_exceptions": 0,
     "unresolved_dynamic_imports": 0,
     "policy_violations": 0,
-    "legacy_bridge_exceptions": [
-      {
-        "importer": "core/trading_manager/coordinator_facade.py",
-        "legacy_module": "hlm_trade_coordinator_v1",
-        "inventory_ref": "LEG-004",
-        "reason": "Coordinator evaluation bridge"
-      },
-      {
-        "importer": "core/trading_manager/legacy_coordinator_bridge.py",
-        "legacy_module": "hlm_trade_coordinator_v1",
-        "inventory_ref": "LEG-004",
-        "reason": "Coordinator evaluation (single bridge)"
-      }
-    ]
+    "legacy_bridge_exceptions": []
   }
 }

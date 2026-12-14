@@ -20,12 +20,13 @@ class TradeCoordinatorFacade:
         book_ok: bool = True,
         **kwargs: Any,
     ) -> dict[str, Any]:
-        from .legacy_coordinator_bridge import evaluate_trade_coordinator_legacy
+        from .coordinator_evaluate import evaluate_trade_coordinator
 
         doc = session.legacy_mutable_copy()
         sym = str(doc.get("symbol") or "").upper()
         live = str(doc.get("live_setup_id") or "")
-        return evaluate_trade_coordinator_legacy(
+        return dict(
+            evaluate_trade_coordinator(
             session_doc=doc,
             symbol=sym,
             live_setup_id=live,
@@ -33,4 +34,6 @@ class TradeCoordinatorFacade:
             open_orders_snapshot_ok=book_ok,
             preview=preview,
             source_path=str(kwargs.get("source_path") or "coordinator_facade"),
+            )
+            or {}
         )

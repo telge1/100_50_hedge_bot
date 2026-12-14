@@ -52,20 +52,7 @@ FORBIDDEN_LEGACY_MODULE_NAMES: frozenset[str] = frozenset(
     }
 )
 
-LEGACY_BRIDGE_EXCEPTIONS: tuple[LegacyBridgeException, ...] = (
-    LegacyBridgeException(
-        importer_rel="core/trading_manager/coordinator_facade.py",
-        legacy_module="hlm_trade_coordinator_v1",
-        inventory_ref="LEG-004",
-        reason="Coordinator evaluation bridge",
-    ),
-    LegacyBridgeException(
-        importer_rel="core/trading_manager/legacy_coordinator_bridge.py",
-        legacy_module="hlm_trade_coordinator_v1",
-        inventory_ref="LEG-004",
-        reason="Coordinator evaluation (single bridge)",
-    ),
-)
+LEGACY_BRIDGE_EXCEPTIONS: tuple[LegacyBridgeException, ...] = ()
 
 # Approved cross-strategy numerics (Phase 1b–1.7).
 APPROVED_STRATEGY_CALCULATOR_TARGETS: frozenset[str] = frozenset(

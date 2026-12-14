@@ -28,7 +28,7 @@ from research_charts.hlm_hedge_lifecycle_v1 import (
     TP_ACTIVE,
     TP_FILLED,
 )
-from research_charts.hlm_trade_coordinator_v1 import (
+from hlm.core.trading_manager.coordinator_evaluate import (
     ACTION_CLOSE_REST_CANCEL,
     ACTION_CLOSE_REST_QTY_AMEND,
     ACTION_DYNAMIC_BE_EXIT_SYNC,

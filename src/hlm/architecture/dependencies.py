@@ -32,11 +32,7 @@ FORBIDDEN_HLM_IMPORTS_IN_SRC: tuple[re.Pattern[str], ...] = (
 
 ALLOWED_LEGACY_MODULES_STATE_MACHINE: frozenset[str] = frozenset()
 
-ALLOWED_LEGACY_MODULES_COORDINATOR: frozenset[str] = frozenset(
-    {
-        "hlm_trade_coordinator_v1",
-    }
-)
+ALLOWED_LEGACY_MODULES_COORDINATOR: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
