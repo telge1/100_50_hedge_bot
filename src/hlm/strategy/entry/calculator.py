@@ -54,6 +54,21 @@ def resolve_main_long_open_qty(inp: EntryQtyResolveInput) -> dict[str, Any]:
     return {"ok": True, "qty": qty, "rule": "planned_q0"}
 
 
+def resolve_main_open_qty(inp: EntryQtyResolveInput) -> dict[str, Any]:
+    """Dispatch main open qty — explicit ``primary_side`` must be ``long`` or ``short``."""
+    side = str(inp.primary_side or "").strip().lower()
+    if side not in ("long", "short"):
+        return {
+            "ok": False,
+            "qty": Decimal("0"),
+            "rule": "main_open",
+            "error": "invalid_primary_side",
+        }
+    if side == "long":
+        return resolve_main_long_open_qty(inp)
+    return resolve_main_short_open_qty(inp)
+
+
 def resolve_main_short_open_qty(inp: EntryQtyResolveInput) -> dict[str, Any]:
     side = str(inp.primary_side or "long").strip().lower()
     if side != "short":

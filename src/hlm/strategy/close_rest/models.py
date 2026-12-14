@@ -28,3 +28,22 @@ class CloseRestQtyInput:
     short_qty: Decimal
     short_primary: bool = False
     qty_step: Decimal | None = None
+
+    @classmethod
+    def for_primary_side(
+        cls,
+        *,
+        long_qty: Decimal,
+        short_qty: Decimal,
+        primary_side: str,
+        qty_step: Decimal | None = None,
+    ) -> CloseRestQtyInput:
+        side = str(primary_side or "").strip().lower()
+        if side not in ("long", "short"):
+            raise ValueError(f"invalid_primary_side:{primary_side!r}")
+        return cls(
+            long_qty=long_qty,
+            short_qty=short_qty,
+            short_primary=side == "short",
+            qty_step=qty_step,
+        )

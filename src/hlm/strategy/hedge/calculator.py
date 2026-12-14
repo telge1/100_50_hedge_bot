@@ -28,9 +28,14 @@ def round_qty(qty: Decimal, *, step: Decimal | None) -> Decimal:
 
 
 def initial_hedge_qty(original_long_qty: Decimal, *, step: Decimal | None = None) -> Decimal:
-    """F1 — 50 % of Q0 (confirmed primary reference qty)."""
+    """F1 — 50 % of primary Q0 (parameter name legacy; value is primary reference qty)."""
     q = _to_decimal(original_long_qty) * DEFAULT_HEDGE_OPEN_FRACTION
     return round_qty(q, step=step)
+
+
+def primary_hedge_open_qty(primary_q0: Decimal, *, step: Decimal | None = None) -> Decimal:
+    """F1 alias — same shared formula for LONG or SHORT primary."""
+    return initial_hedge_qty(primary_q0, step=step)
 
 
 def compute_hedge_open_qty(inp: HedgeOpenQuantityInput) -> Decimal:

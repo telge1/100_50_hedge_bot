@@ -63,6 +63,10 @@ V2 state machine **currently delegates** to legacy `hlm_central_state_snapshot_v
 - `SHORT_PRIMARY_POSITION_AUTHORITY_UNSUPPORTED` in position authority contract.
 - **SHORT REAL remains blocked** — audit does not change this.
 
+## Strategy calculator parity (dev verified)
+
+Shared formulas use **primary Q0** and **hedge leg qty** (not duplicate calculators). See `PHASE_LONG_SHORT_STRATEGY_PARITY_VERIFICATION.md` and `test_strategy_direction_parity.py`.
+
 ## Mandatory mirrored test rule (future phases)
 
 Every trading-related V2 slice that touches entry, hedge, partial TP, re-hedge, close rest, BE, coordinator, preview, or chart semantics **must** include:

@@ -5,6 +5,7 @@ from .calculator import (
     format_entry_order_qty,
     normalize_entry_type,
     resolve_main_long_open_qty,
+    resolve_main_open_qty,
     resolve_main_short_open_qty,
     validate_entry_strategy_fields,
 )
@@ -18,6 +19,7 @@ __all__ = [
     "format_entry_order_qty",
     "normalize_entry_type",
     "resolve_main_long_open_qty",
+    "resolve_main_open_qty",
     "resolve_main_short_open_qty",
     "validate_entry_strategy_fields",
 ]

@@ -5,6 +5,7 @@ from .calculator import (
     compute_hedge_open_qty,
     emergency_hedge_qty,
     initial_hedge_qty,
+    primary_hedge_open_qty,
     round_qty,
 )
 from .models import (
@@ -23,5 +24,6 @@ __all__ = [
     "compute_hedge_open_qty",
     "emergency_hedge_qty",
     "initial_hedge_qty",
+    "primary_hedge_open_qty",
     "round_qty",
 ]

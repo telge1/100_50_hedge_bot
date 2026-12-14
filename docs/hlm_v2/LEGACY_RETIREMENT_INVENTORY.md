@@ -40,6 +40,7 @@ Living register of legacy modules, bridges, and duplicate candidates. Update in 
 | LEG-020 | `hlm_worker_ws_v1` + `hlm_private_ws_service_v1` + readiness | Private WS owner, reconnect, REST resync, **execution topics** | autonomous worker, REAL chain | `exchange/bybit/websocket/private` | `callers_migrating` | 2b.4: continuous receive+heartbeat + notification port (isolated) | `PHASE_2B1`–`2B4` | worker bridge; REST confirm |
 | LEG-021 | `hlm_ws_position_normalize_v1` + `hlm_ws_order_normalize_v1` | WS row parsers | worker engine, authority | V2 `position_events` / `order_events` | `callers_migrating` | Overlap equivalence tested; legacy authoritative in production | `PHASE_2B2` | switch worker imports |
 | LEG-022 | `hlm_direction_config_v1` + `hlm_direction_ws_contract_v1` | Profiles, triggers, WS idx mapping | prepare, coordinator, worker gates | `src/hlm/core/direction/` | `extracted_bridge` | Pure profile extracted; session/REAL gates remain legacy | `test_direction_foundation.py` | consumer cutover; no bridge delete until callers migrated |
+| LEG-023 | Strategy qty bridges (`hlm_live_qty_state_v1`, hedge_targets) | Entry/hedge/rehedge/close REST dispatch | live modules | `src/hlm/strategy/*` + `core/direction` | `callers_migrating` | Calculator parity; `resolve_main_open_qty`, `for_primary_side` | `test_strategy_direction_parity.py` | live wrapper cutover |
 
 ## Duplicate implementation candidates
 

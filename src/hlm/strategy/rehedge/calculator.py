@@ -22,7 +22,7 @@ def re_hedge_target_qty(
     *,
     step: Decimal | None = None,
 ) -> Decimal:
-    """F4 — max(0, 0.5*Q0 - short), round down to qty step when positive."""
+    """F4 — max(0, 0.5*primary_Q0 - hedge_leg_qty) for either primary bias."""
     target = _Q("0.5") * _to_decimal(original_long_qty) - _to_decimal(current_short_qty)
     if target <= 0:
         return Decimal("0")

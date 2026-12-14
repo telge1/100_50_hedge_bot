@@ -16,9 +16,14 @@ def _to_decimal(x: Decimal | str | float | int) -> Decimal:
 
 
 def partial_close_25_qty(original_long_qty: Decimal, *, step: Decimal | None = None) -> Decimal:
-    """F2 — 25 percentage points of Q0 (not 25 % of short)."""
+    """F2 — 25 percentage points of primary Q0 (legacy param name ``original_long_qty``)."""
     q = _to_decimal(original_long_qty) * DEFAULT_PARTIAL_TP_Q0_FRACTION
     return round_qty(q, step=step)
+
+
+def partial_close_primary_q0_qty(primary_q0: Decimal, *, step: Decimal | None = None) -> Decimal:
+    """F2 alias — shared formula for LONG or SHORT primary."""
+    return partial_close_25_qty(primary_q0, step=step)
 
 
 def compute_partial_tp_qty(inp: PartialTpQuantityInput) -> Decimal:
