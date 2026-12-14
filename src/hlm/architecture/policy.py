@@ -82,6 +82,12 @@ LEGACY_BRIDGE_EXCEPTIONS: tuple[LegacyBridgeException, ...] = (
         inventory_ref="LEG-004",
         reason="Coordinator evaluation bridge",
     ),
+    LegacyBridgeException(
+        importer_rel="core/trading_manager/legacy_coordinator_bridge.py",
+        legacy_module="hlm_trade_coordinator_v1",
+        inventory_ref="LEG-004",
+        reason="Coordinator evaluation (single bridge)",
+    ),
 )
 
 # Approved cross-strategy numerics (Phase 1b–1.7).

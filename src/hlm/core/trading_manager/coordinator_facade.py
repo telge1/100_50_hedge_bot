@@ -20,17 +20,17 @@ class TradeCoordinatorFacade:
         book_ok: bool = True,
         **kwargs: Any,
     ) -> dict[str, Any]:
-        from research_charts.hlm_trade_coordinator_v1 import evaluate_trade_coordinator
+        from .legacy_coordinator_bridge import evaluate_trade_coordinator_legacy
 
         doc = session.legacy_mutable_copy()
-        return dict(
-            evaluate_trade_coordinator(
-                doc,
-                preview=preview,
-                exchange_snapshot=exchange_snapshot,
-                open_orders=open_orders,
-                book_ok=book_ok,
-                **kwargs,
-            )
-            or {}
+        sym = str(doc.get("symbol") or "").upper()
+        live = str(doc.get("live_setup_id") or "")
+        return evaluate_trade_coordinator_legacy(
+            session_doc=doc,
+            symbol=sym,
+            live_setup_id=live,
+            open_orders=open_orders,
+            open_orders_snapshot_ok=book_ok,
+            preview=preview,
+            source_path=str(kwargs.get("source_path") or "coordinator_facade"),
         )

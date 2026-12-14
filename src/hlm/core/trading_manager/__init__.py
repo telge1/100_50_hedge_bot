@@ -1,3 +1,13 @@
-from hlm.core.trading_manager.coordinator_facade import TradeCoordinatorFacade
+"""Central trading manager — typed decision intents (no execution)."""
 
-__all__ = ["TradeCoordinatorFacade"]
+from .coordinator_facade import TradeCoordinatorFacade
+from .decide import CentralTradingManagerEvaluator
+from .intents import TradingActionIntent, TradingDecisionOutcome, TradingDecisionRequest
+
+__all__ = [
+    "CentralTradingManagerEvaluator",
+    "TradeCoordinatorFacade",
+    "TradingActionIntent",
+    "TradingDecisionOutcome",
+    "TradingDecisionRequest",
+]

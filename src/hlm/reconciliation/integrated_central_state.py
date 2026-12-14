@@ -10,6 +10,7 @@ from typing import Any
 from hlm.accounting import AccountingState
 from hlm.core.direction.profile import DirectionProfile, profile_for_side
 from hlm.core.models.session import TradingSessionView
+from hlm.core.models.trading_state_view import CentralTradingStateView
 from hlm.core.state_machine import (
     AccountingDerivationInput,
     CentralStateDerivationEvaluator,
@@ -66,6 +67,24 @@ class IntegratedCentralStateSnapshot:
     @property
     def lifecycle_advancement_confirmed(self) -> bool:
         return self.lifecycle_confirmation_eligible
+
+    def to_trading_state_view(self) -> CentralTradingStateView:
+        return trading_state_view_from_integrated(self)
+
+
+def trading_state_view_from_integrated(snap: IntegratedCentralStateSnapshot) -> CentralTradingStateView:
+    return CentralTradingStateView(
+        symbol=snap.scope.symbol,
+        live_setup_id=snap.scope.live_setup_id,
+        trade_generation=snap.scope.trade_generation,
+        primary_side=snap.scope.primary_side,
+        main_state=snap.main_state,
+        state_revision=int(snap.scope.state_revision),
+        correlation_id=str(snap.scope.correlation_id),
+        lifecycle_confirmation_eligible=snap.lifecycle_confirmation_eligible,
+        evidence_blockers=snap.evidence_blockers,
+        scope_alignment_blockers=snap.scope_alignment_blockers,
+    )
 
 
 def _norm_symbol(raw: str | None) -> str:
