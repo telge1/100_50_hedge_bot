@@ -103,6 +103,7 @@ def _preview_drag_update_price_unlocked(
     preview_root,
     presubmit_serialized: bool,
 ) -> dict[str, Any]:
+    v2_drag: dict[str, Any] | None = None
     sym = str(preview.get("symbol") or "").upper()
     req_sym = str(body.get("symbol") or sym).upper()
     if req_sym != sym:
@@ -238,8 +239,33 @@ def _preview_drag_update_price_unlocked(
     else:
         assert line is not None
         old_dec = Decimal(str(line.get("trigger_price_exchange") or line.get("trigger_price_raw") or "0"))
-        line["trigger_price_raw"] = format(px_raw, "f")
-        line["trigger_price_exchange"] = format(px_ex, "f")
+        from .hlm_v2_chart_line_dashboard_integration_v1 import (
+            legacy_preview_line_writes_suppressed,
+            try_v2_operator_action_line_drag,
+        )
+
+        v2_drag = try_v2_operator_action_line_drag(
+            preview=preview,
+            line=line,
+            body=body,
+            sym=sym,
+            real_active=real_active,
+            presubmit_serialized=presubmit_serialized,
+        )
+        if v2_drag is not None:
+            if not v2_drag.get("ok"):
+                return {
+                    "ok": False,
+                    "symbol": sym,
+                    "error": "v2_chart_line_drag_blocked",
+                    "blockers": v2_drag.get("blockers"),
+                    "chart_rollback": True,
+                    "revert_price": old_px,
+                    "actual_exchange_writes": 0,
+                }
+        elif not legacy_preview_line_writes_suppressed():
+            line["trigger_price_raw"] = format(px_raw, "f")
+            line["trigger_price_exchange"] = format(px_ex, "f")
         if real_session_active(sym, sid):
             line["exchange_status"] = EXECUTION_STATUS_REPLACING
         else:
@@ -262,7 +288,8 @@ def _preview_drag_update_price_unlocked(
     preview["last_drag_at"] = _utc()
     preview["execution_locked"] = True
     preview["exchange_writes"] = 0
-    preview["revision"] = int(preview.get("revision") or 0) + 1
+    if not (v2_drag and v2_drag.get("ok")):
+        preview["revision"] = int(preview.get("revision") or 0) + 1
 
     from .hlm_live_preview_sync_v1 import apply_sync_state, assess_preview_sync, rebuild_body_from_exchange_ref
     from .hlm_live_finalize_v1 import FINALIZE_SYNC, finalize_preview_from_session
@@ -310,6 +337,11 @@ def _preview_drag_update_price_unlocked(
         "close_rest_offset": close_rest_offset_status_for_preview(preview, session=session),
         "sim_drawing_id": sim_id,
     }
+    if v2_drag and v2_drag.get("ok"):
+        out["chart_line_writer_v2"] = v2_drag
+    from .hlm_v2_chart_line_dashboard_integration_v1 import attach_trading_box_v2_payload
+
+    attach_trading_box_v2_payload(out, preview=preview)
     if presubmit_serialized:
         out["authoritative_presubmit_preview_only"] = True
     try:

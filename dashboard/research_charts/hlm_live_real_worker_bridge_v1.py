@@ -1163,6 +1163,19 @@ def process_real_worker_tick(
         if pa:
             ws_position_authority = pa
             break
+    chart_lifecycle_v2 = None
+    if preview_doc is not None and results:
+        from .hlm_live_store_v1 import resolve_live_preview_dir, save_preview
+        from .hlm_v2_chart_line_dashboard_integration_v1 import maybe_chart_lifecycle_from_worker_results
+
+        chart_lifecycle_v2 = maybe_chart_lifecycle_from_worker_results(
+            preview=preview_doc,
+            session_doc=sess_doc,
+            worker_results=results,
+            sym=sym,
+        )
+        if chart_lifecycle_v2:
+            save_preview(preview_doc, root=resolve_live_preview_dir())
     tick_out: dict[str, Any] = {
         "ok": True,
         "observe_only": bool(observe_only),
@@ -1182,6 +1195,8 @@ def process_real_worker_tick(
     }
     if yield_state.get("cooperative_yield"):
         tick_out["cooperative_yield"] = dict(yield_state["cooperative_yield"])
+    if chart_lifecycle_v2:
+        tick_out["chart_lifecycle_v2"] = chart_lifecycle_v2
     return tick_out
 
 

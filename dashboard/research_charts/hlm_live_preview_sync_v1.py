@@ -642,6 +642,13 @@ def apply_prepare_strategy_to_preview(
             changed = True
     if not changed:
         return False
+    from .hlm_v2_chart_line_dashboard_integration_v1 import (
+        dashboard_chart_api_integration_enabled,
+        stamp_close_rest_signed_v2_on_strategy,
+    )
+
+    if dashboard_chart_api_integration_enabled():
+        stamp_close_rest_signed_v2_on_strategy(strat)
     preview["strategy"] = strat
     preview["revision"] = int(preview.get("revision") or 0) + 1
     preview["exchange_writes"] = 0

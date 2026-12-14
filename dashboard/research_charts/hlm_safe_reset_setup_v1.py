@@ -311,7 +311,7 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     except Exception:
         pass
 
-    return {
+    response = {
         "ok": True,
         "symbol": sym,
         "hedge_setup_id": setup,
@@ -330,3 +330,14 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
         "actual_exchange_writes": 0,
         "snapshot": snap,
     }
+    from .hlm_v2_chart_line_dashboard_integration_v1 import merge_v2_reset_metadata
+
+    merge_v2_reset_metadata(
+        response,
+        preview=preview,
+        session_doc=None,
+        body={**body, "live_setup_id": sid},
+        gate_ok=bool(gate.get("ok")),
+        gate_blockers=tuple(gate.get("blockers") or ()),
+    )
+    return response

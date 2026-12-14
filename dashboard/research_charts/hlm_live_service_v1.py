@@ -171,7 +171,7 @@ def _live_prepare_out(
     from .hlm_live_close_rest_offset_v1 import close_rest_offset_status_for_preview
 
     validation = validate_preview_doc(preview)
-    return {
+    out = {
         "ok": True,
         "idempotent": idempotent,
         "preview": preview,
@@ -179,6 +179,10 @@ def _live_prepare_out(
         "ready_for_start": validation.get("ready_for_start"),
         "close_rest_offset": close_rest_offset_status_for_preview(preview, session=session),
     }
+    from .hlm_v2_chart_line_dashboard_integration_v1 import attach_trading_box_v2_payload
+
+    attach_trading_box_v2_payload(out, preview=preview)
+    return out
 
 
 def live_prepare(session: Any, body: dict[str, Any]) -> dict[str, Any]:
@@ -435,7 +439,7 @@ def live_preview_sync(body: dict[str, Any], session: Any | None = None) -> dict[
     validation = validate_preview_doc(preview, symbol=sym) if preview else validate_preview_doc(None)
     from .hlm_live_close_rest_offset_v1 import close_rest_offset_status_for_preview
 
-    return {
+    payload = {
         "ok": bool(out.get("ok")),
         "symbol": sym,
         "live_setup_id": sid,
@@ -446,6 +450,10 @@ def live_preview_sync(body: dict[str, Any], session: Any | None = None) -> dict[
         "error": out.get("error"),
         "close_rest_offset": close_rest_offset_status_for_preview(preview, session=ws),
     }
+    from .hlm_v2_chart_line_dashboard_integration_v1 import attach_trading_box_v2_payload
+
+    attach_trading_box_v2_payload(payload, preview=preview)
+    return payload
 
 
 def live_update(session: Any, body: dict[str, Any]) -> dict[str, Any]:
