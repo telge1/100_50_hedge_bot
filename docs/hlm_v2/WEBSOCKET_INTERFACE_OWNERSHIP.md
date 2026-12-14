@@ -13,6 +13,8 @@
 
 **Not HLM trading WS:** chart pool publishers, orderbook collectors, public market WS.
 
+Phase **2b.7:** HLM trading public **prices** use `src/hlm/exchange/bybit/websocket/public/` (`PublicMarketPricePort`) backed by existing REST ticker transport — no duplicate public WS. Pool/chart streams unchanged.
+
 ## V2 modular authority (Phase 2b.2 — dev only)
 
 | Responsibility | Path |

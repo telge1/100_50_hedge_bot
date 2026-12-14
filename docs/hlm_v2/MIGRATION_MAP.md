@@ -4,6 +4,7 @@
 |-------------|-------------|-------|----------------|
 | `hlm_live_exchange_bundle_v1` + readonly/OM reads | V2 REST + dashboard transport | **2a.8 REST dev accepted** | `HLM_V2_BYBIT_REST_PORT`; production enable blocked until shared readiness + OM cursor transport |
 | `hlm_worker_ws_v1` + `hlm_private_ws_service_v1` | `websocket/private/` + `reconciliation/` + `rest/snapshot_recovery_port.py` | **2b.6 isolated worker integration dev verified** | Harness default OFF; `execution.linear` still legacy |
+| `hlm_instrument_precision_v1` last price + chart pool WS | `websocket/public/` + REST ticker adapter | **2b.7 public market price interface dev verified** | No new WS; pool publishers untouched |
 | `hlm_central_state_snapshot_v1.py` | `src/hlm/core/state_machine/` (extract + bridge) | 1b–2 | None until import switch |
 | `hlm_trade_coordinator_v1.py` | `src/hlm/core/trading_manager/` | 2 | Coordinator enforcement |
 | `hlm_combined_be_v1.py` | `src/hlm/strategy/break_even/` | **1b.1 done** | Legacy bridge imports modular calculator |
