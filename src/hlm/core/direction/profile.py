@@ -85,7 +85,10 @@ def require_primary_side(raw: Any) -> PrimarySide:
     if not text:
         raise InvalidPrimaryDirection(PRIMARY_DIRECTION_INVALID, "blank")
     if text not in _VALID_SIDE_STRINGS:
-        raise InvalidPrimaryDirection(PRIMARY_DIRECTION_INVALID, text)
+        raise InvalidPrimaryDirection(
+            PRIMARY_DIRECTION_INVALID,
+            message=f"{PRIMARY_DIRECTION_INVALID}:{text!r}",
+        )
     return PrimarySide(text)
 
 

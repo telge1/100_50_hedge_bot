@@ -4,6 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
+try:
+    from hlm.core.direction.models import HlmHedgeValidationError
+except ImportError:  # legacy-only PYTHONPATH (no ``src``)
+    class HlmHedgeValidationError(ValueError):
+        pass
+
 HEDGE_SCHEMA_VERSION = 1
 
 HEDGE_ACTIONS = frozenset(
@@ -68,10 +74,6 @@ EXECUTION_STATUSES_LINE_LIST = frozenset(
         "REARMED",
     }
 )
-
-
-class HlmHedgeValidationError(ValueError):
-    pass
 
 
 def default_trigger_direction(action: str, explicit: str | None) -> str:

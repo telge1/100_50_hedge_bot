@@ -3,6 +3,7 @@
 from .models import (
     DIRECTION_DOWN,
     DIRECTION_UP,
+    HlmHedgeValidationError,
     PRIMARY_DIRECTION_CONFLICT,
     PRIMARY_DIRECTION_INVALID,
     PHYSICAL_LONG_POSITION_IDX,
@@ -29,6 +30,7 @@ __all__ = [
     "DIRECTION_DOWN",
     "DIRECTION_UP",
     "DirectionProfile",
+    "HlmHedgeValidationError",
     "InvalidPrimaryDirection",
     "LONG_PRIMARY_PROFILE",
     "PRIMARY_DIRECTION_CONFLICT",

@@ -24,9 +24,18 @@ class PrimarySide(str, Enum):
     SHORT = "short"
 
 
-class InvalidPrimaryDirection(ValueError):
+class HlmHedgeValidationError(ValueError):
+    """Canonical validation failure (compatible with legacy ``hlm_hedge_schema_v1`` handlers)."""
+
+
+class InvalidPrimaryDirection(HlmHedgeValidationError):
     """Explicit direction required or value not in ``PrimarySide``."""
 
-    def __init__(self, code: str, detail: str = "") -> None:
+    def __init__(self, code: str, detail: str = "", *, message: str | None = None) -> None:
         self.code = code
-        super().__init__(f"{code}:{detail}" if detail else code)
+        if message is not None:
+            super().__init__(message)
+        elif detail:
+            super().__init__(f"{code}:{detail}")
+        else:
+            super().__init__(code)

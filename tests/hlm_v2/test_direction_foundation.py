@@ -7,6 +7,7 @@ import pytest
 from hlm.core.direction import (
     DIRECTION_DOWN,
     DIRECTION_UP,
+    HlmHedgeValidationError,
     LONG_PRIMARY_PROFILE,
     SHORT_PRIMARY_PROFILE,
     InvalidPrimaryDirection,
@@ -40,6 +41,16 @@ def test_short_primary_profile_fields() -> None:
     assert p.hedge_open_side == "Buy"
     assert p.primary_close_side == "Buy"
     assert p.hedge_close_side == "Sell"
+
+
+def test_require_primary_side_invalid_message_matches_legacy_normalize() -> None:
+    from research_charts.hlm_direction_config_v1 import normalize_primary_side
+
+    with pytest.raises(HlmHedgeValidationError) as leg_exc:
+        normalize_primary_side("sideways")
+    with pytest.raises(InvalidPrimaryDirection) as v2_exc:
+        require_primary_side("sideways")
+    assert str(leg_exc.value) == str(v2_exc.value)
 
 
 def test_require_primary_side_rejects_invalid() -> None:
@@ -145,13 +156,17 @@ def test_session_primary_side_matches_legacy_preview(doc: dict | None, expected:
 def test_session_primary_side_invalid_explicit_raises(doc: dict) -> None:
     from hlm.core.state_machine.session_primary_side import primary_side_from_session_doc
     from research_charts.hlm_direction_config_v1 import primary_side_from_preview
-    from research_charts.hlm_hedge_schema_v1 import HlmHedgeValidationError
+    from research_charts.hlm_hedge_schema_v1 import HlmHedgeValidationError as LegacyHlmHedgeValidationError
 
-    with pytest.raises(HlmHedgeValidationError):
+    with pytest.raises(LegacyHlmHedgeValidationError) as leg_exc:
         primary_side_from_preview(doc)
-    with pytest.raises(InvalidPrimaryDirection) as exc:
+    with pytest.raises(HlmHedgeValidationError) as v2_exc:
         primary_side_from_session_doc(doc)
-    assert exc.value.code == "PRIMARY_DIRECTION_INVALID"
+    assert isinstance(v2_exc.value, InvalidPrimaryDirection)
+    assert isinstance(v2_exc.value, LegacyHlmHedgeValidationError)
+    assert isinstance(leg_exc.value, LegacyHlmHedgeValidationError)
+    assert v2_exc.value.code == "PRIMARY_DIRECTION_INVALID"
+    assert str(leg_exc.value) == str(v2_exc.value)
 
 
 def test_derive_main_state_invalid_primary_side_raises() -> None:
@@ -165,7 +180,7 @@ def test_derive_main_state_invalid_primary_side_raises() -> None:
         "accounting": {"long_qty": "0", "short_qty": "100"},
         "position_authority": {"long_state": "CONFIRMED_FLAT", "short_state": "CONFIRMED_ACTIVE"},
     }
-    with pytest.raises(InvalidPrimaryDirection):
+    with pytest.raises(HlmHedgeValidationError):
         derive_hlm_main_state(doc)
 
 

@@ -7,7 +7,7 @@ from decimal import Decimal
 
 import pytest
 
-from hlm.core.direction import InvalidPrimaryDirection
+from hlm.core.direction import HlmHedgeValidationError
 from hlm.core.direction.profile import LONG_PRIMARY_PROFILE, SHORT_PRIMARY_PROFILE, profile_for_side
 from hlm.core.models.session import TradingSessionView
 from hlm.core.models.trading_state_view import CentralTradingStateView
@@ -389,7 +389,7 @@ def test_short_profile_no_close_rest_unresolved_note(tm: CentralTradingManagerEv
 def test_invalid_explicit_primary_side_raises_before_coordinator_allows_entry() -> None:
     doc = _session(primary_side="bogus", open_orders_snapshot_ok=True)
     preview = _preview()
-    with pytest.raises(InvalidPrimaryDirection):
+    with pytest.raises(HlmHedgeValidationError):
         evaluate_trade_coordinator(
             session_doc=doc,
             symbol=_SYM,
