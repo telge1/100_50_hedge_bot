@@ -6,6 +6,9 @@
 
 `HLM_MODULAR_V2_PHASE2B7_PUBLIC_MARKET_PRICE_INTERFACE_DEV_VERIFIED`
 
+**Commit:** `7aa694aba2a18872c2ab02402fab8edf7727ddef`  
+**Recovery tag:** `recovery-hlm-modular-v2-phase2b7-public-market-price-interface-20261214T075100Z`
+
 ## Existing price authority (reused)
 
 | Role | Owner | Notes |
