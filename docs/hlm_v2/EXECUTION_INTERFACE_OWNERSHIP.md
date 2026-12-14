@@ -32,10 +32,14 @@
 | Direction leg builders | `src/hlm/execution/direction_mapping.py` |
 | Port | `src/hlm/execution/port.py` (`CentralExecutionPort`) |
 | Transport protocol | `src/hlm/execution/transport.py` |
+| Canonical OM adapter | `src/hlm/execution/canonical_ops_transport.py` → `CentralOrderOperations` |
+| Legacy routing parity | `canonical_ops_routing.py` ≡ `dispatch_prepared_order` |
+| Result semantics | `exchange_result_mapping.py` (ack / reject / ambiguous) |
+| Session / link guards (V2 layer) | `session.py` + optional `CentralExecutionPort` hooks |
 | Component diagnostics | `ComponentId.ORDER_EXECUTION`, `EXECUTION_TRACE_BRIDGE` |
 | Legacy responsibility registry | `src/hlm/execution/legacy_responsibilities.py` (reference constants, no I/O) |
 
-No `ExecutionTransportPort` production adapter in 3a.1 — future slice wraps `CentralOrderOperations` without a second OM.
+Production still uses legacy executor → bridge → `CentralOrderOperations`. V2 adapter is dev/test wired only (stub OM, dry-run, or fake OM).
 
 ## Idempotency and ambiguous responses
 

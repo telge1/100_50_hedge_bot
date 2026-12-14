@@ -6,6 +6,12 @@ from hlm.observability import ComponentId, log_decision, observability_context_s
 from hlm.observability.models import ObservabilityContext
 
 from .authorization import validate_execution_authorization
+from .session import (
+    ExecutionSessionBinding,
+    OrderLinkOwnershipCheck,
+    validate_operation_session,
+    validate_order_link_ownership,
+)
 from .models import (
     AmendOrderRequest,
     AuthorizationContext,
@@ -38,7 +44,7 @@ def _map_transport_response(
             authorization_rejection=auth_rejection,
         )
     ack = response.phase == ExecutionOutcomePhase.ACK_ACCEPTED and (response.ret_code == 0 or response.ret_code is None)
-    if response.phase == ExecutionOutcomePhase.ACK_AMBIGUOUS:
+    if response.dry_run or response.phase == ExecutionOutcomePhase.ACK_AMBIGUOUS:
         ack = False
     return ExecutionOperationResult(
         kind=kind,
@@ -59,8 +65,16 @@ def _map_transport_response(
 class CentralExecutionPort:
     """Single typed write interface for LONG and SHORT primary profiles."""
 
-    def __init__(self, transport: ExecutionTransportPort) -> None:
+    def __init__(
+        self,
+        transport: ExecutionTransportPort,
+        *,
+        session: ExecutionSessionBinding | None = None,
+        order_link_belongs_to_setup: OrderLinkOwnershipCheck | None = None,
+    ) -> None:
         self._transport = transport
+        self._session = session
+        self._order_link_belongs = order_link_belongs_to_setup
 
     def create_order(
         self,
@@ -158,7 +172,15 @@ class CentralExecutionPort:
         invoke,
         payload_summary: dict,
     ) -> ExecutionOperationResult:
-        rejection = validate_execution_authorization(authorization, profile)
+        session_rejection = None
+        if self._session is not None:
+            session_rejection = validate_operation_session(identity, self._session)
+        if session_rejection is None and self._order_link_belongs is not None:
+            session_rejection = validate_order_link_ownership(
+                identity,
+                belongs_to_setup=self._order_link_belongs,
+            )
+        rejection = session_rejection or validate_execution_authorization(authorization, profile)
         log_decision(
             ComponentId.ORDER_EXECUTION,
             event_name="execution_authorization",

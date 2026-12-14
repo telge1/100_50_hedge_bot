@@ -7,13 +7,21 @@ from .authorization import (
     AUTH_SHORT_PRIMARY_BLOCKED,
     validate_execution_authorization,
 )
+from .canonical_ops_transport import CanonicalOrderOperationsTransport
 from .direction_mapping import (
     build_amend_price,
     build_cancel,
     build_hedge_reduce_only_close,
     build_hedge_stop_market_open,
     build_primary_market_open,
+    build_rehedge_trigger_amend,
     bybit_trigger_direction_int,
+)
+from .session import (
+    AUTH_FOREIGN_ORDER_LINK,
+    AUTH_SETUP_MISMATCH,
+    AUTH_STALE_TRADE_GENERATION,
+    ExecutionSessionBinding,
 )
 from .legacy_responsibilities import (
     CANONICAL_ORDER_MANAGER,
@@ -66,7 +74,13 @@ __all__ = [
     "build_cancel",
     "build_hedge_reduce_only_close",
     "build_hedge_stop_market_open",
+    "AUTH_FOREIGN_ORDER_LINK",
+    "AUTH_SETUP_MISMATCH",
+    "AUTH_STALE_TRADE_GENERATION",
+    "CanonicalOrderOperationsTransport",
+    "ExecutionSessionBinding",
     "build_primary_market_open",
+    "build_rehedge_trigger_amend",
     "bybit_trigger_direction_int",
     "validate_execution_authorization",
 ]

@@ -98,6 +98,25 @@ def build_hedge_reduce_only_close(
     )
 
 
+def build_rehedge_trigger_amend(
+    profile: DirectionProfile,
+    *,
+    symbol: str,
+    order_id: str,
+    trigger_price: str,
+    identity: OperationIdentity,
+    order_link_id: str | None = None,
+) -> AmendOrderRequest:
+    return AmendOrderRequest(
+        symbol=symbol.upper(),
+        order_id=order_id,
+        identity=identity,
+        direction_profile=profile,
+        trigger_price=trigger_price,
+        order_link_id=order_link_id,
+    )
+
+
 def build_amend_price(
     profile: DirectionProfile,
     *,

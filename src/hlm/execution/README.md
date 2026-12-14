@@ -36,10 +36,16 @@ See `legacy_responsibilities.py` and `docs/hlm_v2/EXECUTION_INTERFACE_OWNERSHIP.
 - Executor: `hlm_live_real_execution_v1`
 - Audit: `hlm_execution_trace_v1` when `HLM_EXECUTION_TRACE_MODE` enabled
 
+## Canonical OM adapter (Phase 3a.2)
+
+`CanonicalOrderOperationsTransport` → `order_engine.CentralOrderOperations` (stub or fake `BybitOrderManager`). Routing parity: `canonical_ops_routing.py` / legacy `dispatch_prepared_order`. No second OM.
+
+Optional `ExecutionSessionBinding` + `order_link_belongs_to_setup` on `CentralExecutionPort` (does not replace legacy guards at cutover).
+
 ## Migration status
 
-Foundation dev verified (`PHASE_3A1_CENTRAL_EXECUTION_FOUNDATION_VERIFICATION.md`). No runtime cutover.
+3a.1 foundation + 3a.2 canonical OM integration dev verified. No runtime cutover.
 
 ## Tests
 
-`tests/hlm_v2/test_execution_central_foundation.py`
+`tests/hlm_v2/test_execution_central_foundation.py`, `tests/hlm_v2/test_execution_canonical_ops_integration.py`
