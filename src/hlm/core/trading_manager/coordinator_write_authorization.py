@@ -15,7 +15,11 @@ from .coordinator_evaluate import (
     trade_coordinator_enforcement_enabled,
 )
 from .coordinator_pending_intent import stage_pending_intent_for_write
-from .coordinator_runtime_ports import coordinator_runtime_ports
+from .coordinator_runtime_ports import (
+    COORDINATOR_PORT_MISSING_MUTATE,
+    coordinator_runtime_ports,
+    mutate_real_session_port_ready,
+)
 
 
 def _trace_coordinator_gate(**kwargs: Any) -> None:
@@ -107,6 +111,27 @@ def require_coordinator_write_authorization(
     action_id = str(row.get("action_id") or _new_action_id(action))
     pending: dict[str, Any] | None = None
     if stage_pending:
+        if not mutate_real_session_port_ready():
+            reason = COORDINATOR_PORT_MISSING_MUTATE
+            _trace_coordinator_gate(
+                authorized=False,
+                enforcement="on",
+                requested_action=action,
+                reason=reason,
+                symbol=sym_u,
+                live_setup_id=sid_s,
+                session_doc=session_doc,
+                action_id=action_id,
+                source_path=source_path,
+                main_state=coord.get("main_state"),
+            )
+            return {
+                "authorized": False,
+                "enforcement": "on",
+                "action": action,
+                "reason": reason,
+                "coordinator": coord,
+            }
         try:
             pending = stage_pending_intent_for_write(
                 session_doc=session_doc,

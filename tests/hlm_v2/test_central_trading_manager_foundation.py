@@ -386,6 +386,73 @@ def test_short_profile_no_close_rest_unresolved_note(tm: CentralTradingManagerEv
     assert out.unresolved_notes == ()
 
 
+def test_short_primary_blocked_actions_match_legacy_direction_config() -> None:
+    from hlm.core.trading_manager.coordinator_direction import (
+        short_primary_unsupported_coordinator_action as v2_unsupported,
+    )
+    from research_charts.hlm_direction_config_v1 import short_primary_unsupported_coordinator_action as legacy_unsupported
+
+    sample = (
+        "ENTRY_LIMIT_AMEND",
+        "OPENING_HEDGE_CANCEL",
+        "DYNAMIC_BE_EXIT_SYNC",
+        "INITIAL_LONG_TP_SYNC",
+        "HEDGE_OPEN_50",
+    )
+    for action in sample:
+        assert v2_unsupported(action) == legacy_unsupported(action)
+
+
+def test_short_primary_entry_limit_amend_blocked_at_enforcement_gate(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HLM_TRADE_COORDINATOR_ENFORCEMENT", "1")
+    from research_charts.hlm_trade_coordinator_v1 import (
+        ACTION_ENTRY_LIMIT_AMEND,
+        require_coordinator_write_authorization,
+    )
+
+    doc = _session(primary_side="short", open_orders_snapshot_ok=True)
+    out = require_coordinator_write_authorization(
+        session_doc=doc,
+        symbol=_SYM,
+        live_setup_id=_LIVE,
+        action=ACTION_ENTRY_LIMIT_AMEND,
+        preview=_preview(primary_side="short"),
+    )
+    assert out.get("authorized") is False
+    assert out.get("reason") == "SHORT_PRIMARY_UNSUPPORTED_PHASE"
+
+
+def test_require_authorization_fail_closed_without_mutate_port(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HLM_TRADE_COORDINATOR_ENFORCEMENT", "1")
+    from hlm.core.trading_manager import coordinator_runtime_ports as crp_mod
+    from hlm.core.trading_manager.coordinator_runtime_ports import COORDINATOR_PORT_MISSING_MUTATE, CoordinatorRuntimePorts
+    from hlm.core.trading_manager.coordinator_write_authorization import require_coordinator_write_authorization
+
+    saved = crp_mod._PORTS
+    crp_mod._PORTS = CoordinatorRuntimePorts()
+    try:
+        doc = _session(hlm_main_state=S3_LONG_CONFIRMED, open_orders_snapshot_ok=True)
+        preview = _preview()
+        out = require_coordinator_write_authorization(
+            session_doc=doc,
+            symbol=_SYM,
+            live_setup_id=_LIVE,
+            action=ACTION_HEDGE_OPEN_50,
+            accounting_long=Decimal("500"),
+            accounting_short=Decimal("0"),
+            open_orders=[],
+            open_orders_snapshot_ok=True,
+            preview=preview,
+        )
+        assert out.get("authorized") is False
+        assert out.get("reason") == COORDINATOR_PORT_MISSING_MUTATE
+    finally:
+        crp_mod._PORTS = saved
+        from research_charts.hlm_trade_coordinator_v1 import _wire_coordinator_runtime_ports
+
+        _wire_coordinator_runtime_ports()
+
+
 def test_invalid_explicit_primary_side_raises_before_coordinator_allows_entry() -> None:
     doc = _session(primary_side="bogus", open_orders_snapshot_ok=True)
     preview = _preview()

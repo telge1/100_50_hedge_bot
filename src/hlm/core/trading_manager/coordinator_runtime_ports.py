@@ -1,10 +1,13 @@
 """Injectable coordinator runtime hooks (persistence, trace, order identity).
 
-Legacy dashboard wires these at import time; modular tests use in-memory session docs
-when ports are unset (enforcement-off paths only).
+Production and enforcement-on paths require wired ports (dashboard shim on import).
 """
 
 from __future__ import annotations
+
+COORDINATOR_PORT_MISSING_MUTATE = "coordinator_runtime_port_missing:mutate_real_session"
+COORDINATOR_PORT_MISSING_PERSIST = "coordinator_runtime_port_missing:persist_real_session_patch"
+COORDINATOR_PORT_MISSING_ENTRY_LINK = "coordinator_runtime_port_missing:entry_order_link_identity"
 
 from dataclasses import dataclass, field
 from typing import Any, Callable
@@ -36,6 +39,21 @@ _PORTS = CoordinatorRuntimePorts()
 
 def coordinator_runtime_ports() -> CoordinatorRuntimePorts:
     return _PORTS
+
+
+def mutate_real_session_port_ready(ports: CoordinatorRuntimePorts | None = None) -> bool:
+    p = ports if ports is not None else _PORTS
+    return p.mutate_real_session is not None
+
+
+def persist_real_session_patch_port_ready(ports: CoordinatorRuntimePorts | None = None) -> bool:
+    p = ports if ports is not None else _PORTS
+    return p.persist_real_session_patch is not None
+
+
+def entry_order_link_identity_ports_ready(ports: CoordinatorRuntimePorts | None = None) -> bool:
+    p = ports if ports is not None else _PORTS
+    return p.resolve_entry_order_link_generation is not None and p.setup_order_link_id is not None
 
 
 def install_coordinator_runtime_ports(

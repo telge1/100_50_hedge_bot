@@ -26,7 +26,13 @@ from .coordinator_evaluate import (
     _AMEND_WRITE_ACTIONS,
     trade_coordinator_enforcement_enabled,
 )
-from .coordinator_runtime_ports import coordinator_runtime_ports
+from .coordinator_runtime_ports import (
+    COORDINATOR_PORT_MISSING_ENTRY_LINK,
+    COORDINATOR_PORT_MISSING_MUTATE,
+    COORDINATOR_PORT_MISSING_PERSIST,
+    coordinator_runtime_ports,
+    entry_order_link_identity_ports_ready,
+)
 
 
 def _trace_pending_intent(**kwargs: Any) -> None:
@@ -105,26 +111,26 @@ def stage_pending_intent_for_write(
         _assert_no_conflicting_pending(doc, action=action, action_id=action_id)
         doc["pending_intent"] = dict(pi)
 
-    if mutate is not None:
-        try:
-            updated = mutate(sym, sid, mutator, base_doc=session_doc)
-            session_doc.clear()
-            session_doc.update(updated)
-        except HlmPendingIntentConflictError:
-            raise
-        except Exception as exc:
-            if stale_type is not None and isinstance(exc, stale_type):
-                if enforcement:
-                    raise HlmPendingIntentPersistError(str(exc)) from exc
-                session_doc["pending_intent"] = pi
-            elif enforcement:
+    if mutate is None:
+        raise HlmPendingIntentPersistError(COORDINATOR_PORT_MISSING_MUTATE)
+
+    try:
+        updated = mutate(sym, sid, mutator, base_doc=session_doc)
+        session_doc.clear()
+        session_doc.update(updated)
+    except HlmPendingIntentConflictError:
+        raise
+    except Exception as exc:
+        if stale_type is not None and isinstance(exc, stale_type):
+            if enforcement:
                 raise HlmPendingIntentPersistError(str(exc)) from exc
-            else:
-                session_doc["pending_intent"] = pi
+            session_doc["pending_intent"] = pi
+        elif enforcement:
+            raise HlmPendingIntentPersistError(str(exc)) from exc
         else:
             session_doc["pending_intent"] = pi
     else:
-        mutator(session_doc)
+        session_doc["pending_intent"] = pi
 
     _trace_pending_intent(
         transition="reserved",
@@ -213,7 +219,27 @@ def finalize_pending_intent_from_submit_out(
     pi["finished_at"] = time.time()
     persist_ok = True
     persist = coordinator_runtime_ports().persist_real_session_patch
-    if persist is not None:
+    if persist is None:
+        persist_ok = False
+        port_reason = COORDINATOR_PORT_MISSING_PERSIST
+        _trace_pending_intent(
+            transition="finalized",
+            symbol=symbol.upper(),
+            live_setup_id=live_setup_id,
+            action=action,
+            action_id=str(pi.get("action_id") or action_id or ""),
+            from_status=prior_status,
+            to_status=str(pi.get("status") or ""),
+            outcome=str(pi.get("outcome") or ""),
+            persist_ok=False,
+            reason=port_reason,
+            order_id=str(pi.get("order_id") or "") or None,
+            order_link_id=str(pi.get("order_link_id") or "") or None,
+            trade_generation=session_doc.get("trade_generation"),
+        )
+        if trade_coordinator_enforcement_enabled():
+            raise HlmPendingIntentPersistError(port_reason)
+    else:
         try:
             persist(symbol.upper(), live_setup_id, {"pending_intent": pi})
         except Exception as exc:
@@ -289,15 +315,17 @@ def finalize_pending_intent_on_fill_confirmed(
     )
 
 
+def _require_entry_link_identity_ports() -> None:
+    if not entry_order_link_identity_ports_ready():
+        raise HlmPendingIntentPersistError(COORDINATOR_PORT_MISSING_ENTRY_LINK)
+
+
 def _entry_link_matches(session_doc: dict[str, Any], live_setup_id: str, entry_order_link_id: str) -> bool:
+    _require_entry_link_identity_ports()
     ports = coordinator_runtime_ports()
-    resolve_gen = ports.resolve_entry_order_link_generation
-    setup_link = ports.setup_order_link_id
-    if resolve_gen is None or setup_link is None:
-        return False
     setup = str(live_setup_id or "").replace("-live", "")
-    gen = resolve_gen(session_doc)
-    expected = setup_link(setup, "live-entry", generation=gen)
+    gen = ports.resolve_entry_order_link_generation(session_doc)  # type: ignore[misc]
+    expected = ports.setup_order_link_id(setup, "live-entry", generation=gen)  # type: ignore[misc]
     return str(entry_order_link_id) == str(expected)
 
 
@@ -312,8 +340,9 @@ def finalize_main_long_open_pending_intent_on_entry_confirmed(
     pi = normalize_pending_intent(session_doc.get("pending_intent"))
     if not pi or str(pi.get("action") or "") != ACTION_MAIN_LONG_OPEN:
         return None
-    if entry_order_link_id and not _entry_link_matches(session_doc, live_setup_id, entry_order_link_id):
-        return pi
+    if entry_order_link_id:
+        if not _entry_link_matches(session_doc, live_setup_id, entry_order_link_id):
+            return pi
     return finalize_pending_intent_on_fill_confirmed(
         session_doc=session_doc,
         symbol=symbol,
@@ -335,8 +364,9 @@ def finalize_main_short_open_pending_intent_on_entry_confirmed(
     pi = normalize_pending_intent(session_doc.get("pending_intent"))
     if not pi or str(pi.get("action") or "") != ACTION_MAIN_SHORT_OPEN:
         return None
-    if entry_order_link_id and not _entry_link_matches(session_doc, live_setup_id, entry_order_link_id):
-        return pi
+    if entry_order_link_id:
+        if not _entry_link_matches(session_doc, live_setup_id, entry_order_link_id):
+            return pi
     return finalize_pending_intent_on_fill_confirmed(
         session_doc=session_doc,
         symbol=symbol,
