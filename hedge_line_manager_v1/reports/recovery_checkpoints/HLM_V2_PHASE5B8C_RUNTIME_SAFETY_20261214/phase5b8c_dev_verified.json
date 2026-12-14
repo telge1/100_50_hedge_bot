@@ -1,0 +1,22 @@
+{
+  "phase": "5b.8c",
+  "baseline_parent_head": "7ee71cb85bad857135479c1c43c864cd70066b06",
+  "pre_migration_reference": "9131dcdb",
+  "functional_baseline": "599d08ef",
+  "mandatory_legacy_gates": {
+    "command": "./hedge_line_manager_v1/tools/hlm_v2_mandatory_legacy_regression_gates_v1.sh",
+    "exit_status": 0,
+    "summary": "111 passed; 62 passed; 49 passed; HLM_V2_MANDATORY_LEGACY_REGRESSION_GATES_PASS"
+  },
+  "focused_regression": {
+    "command": "PYTHONPATH=src:dashboard python3 -m pytest tests/hlm_v2/test_confirmed_store_observation.py tests/hlm_v2/test_worker_dependent_pa_persist_block.py tests/hlm_v2/test_position_authority_persist_failure.py tests/hlm_v2/test_accounting_gate_convergence.py tests/hlm_v2/test_architecture_import_graph.py -q",
+    "exit_status": 0,
+    "summary": "10 focused + 14 architecture import graph passed"
+  },
+  "corrections": [
+    "confirmed_store observation_seq conditional invalidation",
+    "worker tick fail-closed on PA persist (engine revert + bridge block)",
+    "economics gate parity (no exchange_fill_pending in coordinator gate)",
+    "session rollback invalidates when disk revision unreadable"
+  ]
+}

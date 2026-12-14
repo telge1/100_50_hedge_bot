@@ -54,10 +54,6 @@ def canonical_accounting_economics_blocked(session_doc: dict[str, Any]) -> tuple
     disc = session_doc.get("accounting_position_discrepancy") or {}
     if isinstance(disc, dict) and disc.get("conflicts"):
         return True, "accounting_position_discrepancy"
-    sym = str(session_doc.get("symbol") or "").upper() or None
-    for blocker in accounting_gate_blockers(session_doc, symbol=sym):
-        if blocker.startswith(("exchange_fill_pending_accounting:", "owned_order_deficit:")):
-            return True, blocker
     for blocker in session_owned_order_deficit_blockers(session_doc):
         return True, blocker
     return False, ""

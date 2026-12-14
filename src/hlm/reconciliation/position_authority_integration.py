@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import Any
 
 from hlm.positions.confirmed_runtime import ingest_position_hints, ingest_rest_reconcile
-from hlm.positions.confirmed_store import confirmed_store_remove
+from hlm.positions.confirmed_store import confirmed_store_invalidate_observation
 from hlm.positions.models import EvidenceScope
 from hlm.positions.reconcile_normalize import normalize_reconcile_positions_bundle
 
@@ -349,17 +349,23 @@ def session_patch_from_position_authority(
     return patch
 
 
+from .worker_dependent_evidence import block_worker_dependent_position_evidence  # noqa: F401
+
 def _revert_session_after_failed_pa_persist(
     session_doc: dict[str, Any],
     session_snapshot: dict[str, Any],
     *,
     disk_doc: dict[str, Any] | None,
+    disk_readable: bool,
 ) -> None:
     snap_rev = int(session_snapshot.get("state_revision") or 0)
     disk_rev = int((disk_doc or {}).get("state_revision") or 0) if isinstance(disk_doc, dict) else 0
-    if disk_rev > snap_rev and isinstance(disk_doc, dict):
+    if disk_readable and disk_rev > snap_rev and isinstance(disk_doc, dict):
         session_doc.clear()
         session_doc.update(copy.deepcopy(disk_doc))
+        return
+    if not disk_readable:
+        block_worker_dependent_position_evidence(session_doc)
         return
     session_doc.clear()
     session_doc.update(copy.deepcopy(session_snapshot))
@@ -401,20 +407,32 @@ def persist_authoritative_position_authority(
         )
     except Exception as exc:
         disk_doc: dict[str, Any] | None = None
+        disk_readable = False
         load = reconciliation_runtime_ports().load_real_session
         if load is not None:
             try:
                 loaded = load(sym, live_setup_id)
                 disk_doc = loaded if isinstance(loaded, dict) else None
+                disk_readable = isinstance(disk_doc, dict)
             except Exception:
                 disk_doc = None
+                disk_readable = False
+        obs_seq = 0
+        if isinstance(bundle, dict):
+            try:
+                obs_seq = int(bundle.get("observation_seq") or 0)
+            except (TypeError, ValueError):
+                obs_seq = 0
+        confirmed_store_invalidate_observation(scope_key, obs_seq)
         if session_doc is not None and session_snapshot is not None:
             _revert_session_after_failed_pa_persist(
                 session_doc,
                 session_snapshot,
                 disk_doc=disk_doc,
+                disk_readable=disk_readable,
             )
-        confirmed_store_remove(scope_key)
+        elif session_doc is not None:
+            block_worker_dependent_position_evidence(session_doc)
         log_decision(
             ComponentId.RECONCILIATION,
             event_name="position_authority_session_persist_failed",

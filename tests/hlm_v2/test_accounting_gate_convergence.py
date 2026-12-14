@@ -40,6 +40,19 @@ def test_owned_order_deficit_surfaces_recovery_rows() -> None:
     assert blockers == ["owned_order_deficit:oid-1"]
 
 
+def test_exchange_fill_pending_not_coordinator_economics_blocker() -> None:
+    session = {
+        "symbol": "DOGEUSDT",
+        "trade_generation": 2,
+        "exchange_lifecycle_confirmations": {
+            "k1": {"exchange_fill_confirmed": True, "accounting_complete": False, "trade_generation": 2},
+        },
+    }
+    blocked, reason = canonical_accounting_blocks_economics(session)
+    assert blocked is False
+    assert reason == ""
+
+
 def test_session_projected_owned_deficit_blocks_coordinator_economics() -> None:
     session = {
         "symbol": "DOGEUSDT",

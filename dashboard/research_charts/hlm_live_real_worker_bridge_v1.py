@@ -235,6 +235,28 @@ def process_real_worker_tick(
         except HlmSessionRevisionStaleError:
             pass
     flat_late = None
+    position_authority_persist_failed = any(r.get("position_authority_persist_failed") for r in results)
+    if position_authority_persist_failed:
+        from .hlm_position_authority_integration_v1 import block_worker_dependent_position_evidence
+        from .hlm_worker_execution_fault_v1 import record_worker_execution_fault
+
+        block_worker_dependent_position_evidence(sess_doc)
+        err = next(
+            (str(r.get("position_authority_persist_error") or "") for r in results if r.get("position_authority_persist_failed")),
+            "position_authority_session_persist_failed",
+        )
+        record_worker_execution_fault(
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            stage="position_authority_persist",
+            error_type="RealSessionPersistError",
+            message=err,
+        )
+        try:
+            persist_real_session_patch(sym, live_setup_id, sess_doc)
+        except HlmSessionRevisionStaleError:
+            pass
+
     if not ws_ingest_only:
         from .hlm_live_flat_position_reconcile_v1 import maybe_flat_reconcile_at_worker_tick
 
@@ -404,7 +426,11 @@ def process_real_worker_tick(
             pass
         return ingest_out
     position_snapshot = engine._position_snapshot(st)  # type: ignore[attr-defined]
-    be = compute_combined_be(accounting, position_snapshot, calculated_at="real") if accounting else None
+    be = (
+        compute_combined_be(accounting, position_snapshot, calculated_at="real")
+        if accounting and not position_authority_persist_failed
+        else None
+    )
     close_25 = False
     close_rest_fill = False
     if st.fills:
@@ -527,7 +553,9 @@ def process_real_worker_tick(
         return None
     from .hlm_live_gate_v1 import mock_execution_enabled
 
-    if mock_execution_enabled():
+    if position_authority_persist_failed:
+        allow_dependent = False
+    elif mock_execution_enabled():
         allow_dependent = True
     else:
         allow_dependent = entry_allows_dependent_orders(

@@ -781,6 +781,8 @@ class HlmWorkerEngine:
                 "side": nrow.get("side"),
                 "seq": nrow.get("seq"),
             }
+            prev_long = dict(st.position_long) if isinstance(st.position_long, dict) else None
+            prev_short = dict(st.position_short) if isinstance(st.position_short, dict) else None
             if idx == 1:
                 st.position_long = bucket
             elif idx == 2:
@@ -828,6 +830,10 @@ class HlmWorkerEngine:
                     persist_ok = False
                     persist_error = str(exc)
                     authority_bundle = None
+                    if idx == 1:
+                        st.position_long = prev_long if prev_long is not None else {}
+                    elif idx == 2:
+                        st.position_short = prev_short if prev_short is not None else {}
                 else:
                     raise
             out.append(
