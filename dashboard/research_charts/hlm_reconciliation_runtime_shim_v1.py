@@ -53,6 +53,16 @@ def _wire_reconciliation_runtime_ports() -> None:
 
         _guard(**kwargs)
 
+    def _clear_obsolete_real_entry_fill_fields(session: dict) -> None:
+        from .hlm_live_entry_fill_authority_v1 import clear_obsolete_real_entry_fill_fields as _fn
+
+        _fn(session)
+
+    def _reconcile_historical_session_retirement_lazy(**kwargs: Any) -> Any:
+        from .hlm_historical_session_retirement_v1 import reconcile_historical_session_retirement
+
+        return reconcile_historical_session_retirement(**kwargs)
+
     install_reconciliation_runtime_ports(
         load_real_session=load_real_session,
         persist_real_session_patch=persist_real_session_patch,
@@ -71,6 +81,58 @@ def _wire_reconciliation_runtime_ports() -> None:
         append_audit_event=append_audit_event,
         write_guard_symbol=_write_guard_symbol,
         pending_entry_session_active=pending_entry_session_active,
+        get_order_observation=__import__(
+            "research_charts.hlm_order_authority_v1", fromlist=["get_order_observation"]
+        ).get_order_observation,
+        observation_lifecycle_evidence=__import__(
+            "research_charts.hlm_order_authority_v1", fromlist=["observation_lifecycle_evidence"]
+        ).observation_lifecycle_evidence,
+        emit_flat_reconcile_decision=__import__(
+            "research_charts.hlm_execution_trace_obs_v1", fromlist=["emit_flat_reconcile_decision"]
+        ).emit_flat_reconcile_decision,
+        accounting_deficits_for_session=__import__(
+            "research_charts.hlm_flat_accounting_recovery_v1", fromlist=["accounting_deficits_for_session"]
+        ).accounting_deficits_for_session,
+        apply_exchange_flat_accounting_pending=__import__(
+            "research_charts.hlm_flat_accounting_recovery_v1", fromlist=["apply_exchange_flat_accounting_pending"]
+        ).apply_exchange_flat_accounting_pending,
+        try_recover_session_accounting_deficits=__import__(
+            "research_charts.hlm_flat_accounting_recovery_v1", fromlist=["try_recover_session_accounting_deficits"]
+        ).try_recover_session_accounting_deficits,
+        flat_accounting_recovery_pending_status=__import__(
+            "research_charts.hlm_flat_accounting_recovery_v1",
+            fromlist=["FLAT_ACCOUNTING_RECOVERY_PENDING_STATUS"],
+        ).FLAT_ACCOUNTING_RECOVERY_PENDING_STATUS,
+        clear_obsolete_real_entry_fill_fields=_clear_obsolete_real_entry_fill_fields,
+        execution_status_draft=__import__(
+            "research_charts.hlm_hedge_schema_v1", fromlist=["EXECUTION_STATUS_DRAFT"]
+        ).EXECUTION_STATUS_DRAFT,
+        apply_central_state_snapshot_dual_write=__import__(
+            "research_charts.hlm_central_state_snapshot_v1",
+            fromlist=["apply_central_state_snapshot_dual_write"],
+        ).apply_central_state_snapshot_dual_write,
+        retire_worker_trade_for_completed_session=__import__(
+            "research_charts.hlm_worker_engine_v1",
+            fromlist=["retire_worker_trade_for_completed_session"],
+        ).retire_worker_trade_for_completed_session,
+        hlm_worker_engine_type=__import__(
+            "research_charts.hlm_worker_engine_v1", fromlist=["HlmWorkerEngine"]
+        ).HlmWorkerEngine,
+        release_stale_real_hedge_drawings_for_preview=__import__(
+            "research_charts.hlm_live_drawing_ownership_release_v1",
+            fromlist=["release_stale_real_hedge_drawings_for_preview"],
+        ).release_stale_real_hedge_drawings_for_preview,
+        resolve_order_manager_for_accounting_recovery=__import__(
+            "research_charts.hlm_worker_execution_accounting_recovery_v1",
+            fromlist=["resolve_order_manager_for_accounting_recovery"],
+        ).resolve_order_manager_for_accounting_recovery,
+        load_canonical_order_manager=__import__(
+            "research_charts.hlm_canonical_order_manager_v1", fromlist=["load_canonical_order_manager"]
+        ).load_canonical_order_manager,
+        reconcile_historical_session_retirement=_reconcile_historical_session_retirement_lazy,
+        get_workspace=__import__(
+            "research_charts.workspace_session", fromlist=["get_workspace"]
+        ).get_workspace,
     )
 
 

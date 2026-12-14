@@ -137,6 +137,102 @@ def pending_entry_session_active(*args: Any, **kwargs: Any) -> Any:
     return _require_extra("pending_entry_session_active")(*args, **kwargs)
 
 
+def get_order_observation(*args: Any, **kwargs: Any) -> Any:
+    return _require_extra("get_order_observation")(*args, **kwargs)
+
+
+def observation_lifecycle_evidence(*args: Any, **kwargs: Any) -> Any:
+    return _require_extra("observation_lifecycle_evidence")(*args, **kwargs)
+
+
+def emit_flat_reconcile_decision(*args: Any, **kwargs: Any) -> Any:
+    fn = _PORTS.extras.get("emit_flat_reconcile_decision")
+    if not callable(fn):
+        return None
+    try:
+        return fn(*args, **kwargs)
+    except Exception:
+        return None
+
+
+def accounting_deficits_for_session(*args: Any, **kwargs: Any) -> Any:
+    return _require_extra("accounting_deficits_for_session")(*args, **kwargs)
+
+
+def apply_exchange_flat_accounting_pending(*args: Any, **kwargs: Any) -> Any:
+    return _require_extra("apply_exchange_flat_accounting_pending")(*args, **kwargs)
+
+
+def try_recover_session_accounting_deficits(*args: Any, **kwargs: Any) -> Any:
+    return _require_extra("try_recover_session_accounting_deficits")(*args, **kwargs)
+
+
+def clear_obsolete_real_entry_fill_fields(*args: Any, **kwargs: Any) -> Any:
+    return _require_extra("clear_obsolete_real_entry_fill_fields")(*args, **kwargs)
+
+
+def apply_central_state_snapshot_dual_write(*args: Any, **kwargs: Any) -> Any:
+    fn = _PORTS.extras.get("apply_central_state_snapshot_dual_write")
+    if not callable(fn):
+        return None
+    try:
+        return fn(*args, **kwargs)
+    except Exception:
+        return None
+
+
+def retire_worker_trade_for_completed_session(*args: Any, **kwargs: Any) -> Any:
+    fn = _PORTS.extras.get("retire_worker_trade_for_completed_session")
+    if not callable(fn):
+        return None
+    try:
+        return fn(*args, **kwargs)
+    except Exception:
+        return None
+
+
+def release_stale_real_hedge_drawings_for_preview(*args: Any, **kwargs: Any) -> Any:
+    return _require_extra("release_stale_real_hedge_drawings_for_preview")(*args, **kwargs)
+
+
+def resolve_order_manager_for_accounting_recovery(*args: Any, **kwargs: Any) -> Any:
+    return _require_extra("resolve_order_manager_for_accounting_recovery")(*args, **kwargs)
+
+
+def load_canonical_order_manager(*args: Any, **kwargs: Any) -> Any:
+    return _require_extra("load_canonical_order_manager")(*args, **kwargs)
+
+
+def reconcile_historical_session_retirement(*args: Any, **kwargs: Any) -> Any:
+    return _require_extra("reconcile_historical_session_retirement")(*args, **kwargs)
+
+
+def get_workspace(*args: Any, **kwargs: Any) -> Any:
+    return _require_extra("get_workspace")(*args, **kwargs)
+
+
+def hlm_worker_engine_type() -> type[Any]:
+    return _require_extra("hlm_worker_engine_type")  # type: ignore[return-value]
+
+
+def flat_accounting_recovery_pending_status() -> str:
+    val = _PORTS.extras.get("flat_accounting_recovery_pending_status")
+    if isinstance(val, str):
+        return val
+    if callable(val):
+        return str(val())
+    return "FLAT_EXCHANGE_FLAT_ACCOUNTING_RECOVERY_PENDING"
+
+
+def execution_status_draft() -> str:
+    val = _PORTS.extras.get("execution_status_draft")
+    if isinstance(val, str):
+        return val
+    if callable(val):
+        return str(val())
+    return "draft"
+
+
 __all__ = [
     "FindLimitOrder",
     "RECONCILIATION_PORT_MISSING_ACCOUNTING_GATE",
@@ -146,11 +242,28 @@ __all__ = [
     "RECONCILIATION_PORT_MISSING_ACCOUNTING_STATE",
     "RECONCILIATION_PORT_MISSING_WS_NORMALIZE",
     "ReconciliationRuntimePorts",
+    "accounting_deficits_for_session",
     "append_audit_event",
+    "apply_central_state_snapshot_dual_write",
+    "apply_exchange_flat_accounting_pending",
+    "clear_obsolete_real_entry_fill_fields",
+    "emit_flat_reconcile_decision",
+    "execution_status_draft",
+    "flat_accounting_recovery_pending_status",
+    "get_order_observation",
+    "get_workspace",
+    "hlm_worker_engine_type",
     "install_reconciliation_runtime_ports",
+    "load_canonical_order_manager",
     "load_preview",
     "matching_setup_open_orders",
+    "observation_lifecycle_evidence",
     "pending_entry_session_active",
+    "reconcile_historical_session_retirement",
+    "release_stale_real_hedge_drawings_for_preview",
+    "resolve_order_manager_for_accounting_recovery",
+    "retire_worker_trade_for_completed_session",
+    "try_recover_session_accounting_deficits",
     "prefetch_exchange_snapshot",
     "reconciliation_runtime_ports",
     "reconciliation_runtime_ports_ready",
