@@ -44,6 +44,7 @@ Living register of legacy modules, bridges, and duplicate candidates. Update in 
 | LEG-022 | `hlm_direction_config_v1` + `hlm_direction_ws_contract_v1` | Profiles, triggers, WS idx mapping | prepare, coordinator, worker gates | `src/hlm/core/direction/` | `extracted_bridge` | Pure profile extracted; session/REAL gates remain legacy | `test_direction_foundation.py` | consumer cutover; no bridge delete until callers migrated |
 | LEG-023 | Strategy qty bridges (`hlm_live_qty_state_v1`, hedge_targets) | Entry/hedge/rehedge/close REST dispatch; G1 `emergency_hedge_qty` bridge | live modules | `src/hlm/strategy/*` + `core/direction` | `callers_migrating` | Calculator parity; `resolve_main_open_qty`, `for_primary_side`, `emergency_hedge_gap_qty` | `test_strategy_direction_parity.py`, G1 baseline oracle | live wrapper + direction-aware G1 dispatch |
 | LEG-026 | `hlm_position_authority_v1.py` (+ integration, contract) | Confirmed REST position facts + `_CONFIRMED_STORE` | reconcile paths, hedge probes, flat reconcile | `src/hlm/positions/` + `position_authority_bridge` (isolated) | `callers_migrating` | 3b.1 REST core; 3b.2 isolated WS REST ingest | `PHASE_3B2_*`, `test_position_authority_ws_rest_integration.py` | production worker + integration cutover |
+| LEG-027 | `hlm_live_order_terminal_v1` + entry/post-fill/flat reconcile | Terminal + post-fill reconcile (authoritative) | executor, worker, session | `src/hlm/reconciliation/evaluate.py` | `callers_migrating` | 3b.3 central evidence foundation | `RECONCILIATION_INTERFACE_OWNERSHIP.md`, `test_central_reconciliation_foundation.py` | worker boundary wiring |
 
 ## Duplicate implementation candidates
 
@@ -59,6 +60,7 @@ Rows to watch—**must not** reach `retired` on the modular side while a full le
 | DUP-005 | `hlm_live_close_rest_offset_v1.py` calc bodies (removed) | `strategy/close_rest/calculator.py` | **Resolved:** baseline math modular (LEG-014/015) |
 | DUP-006 | entry qty/limit bodies in qty_state + prepare | `strategy/entry/calculator.py` | **Resolved:** LEG-016–018 |
 | DUP-008 | `hlm_position_authority_v1` REST ingest body | `positions/rest_apply.py` + `reconcile_normalize.py` | **Open:** modular authoritative for new code only until cutover (LEG-026); legacy store remains production |
+| DUP-009 | Legacy order terminal classify / dedup loops | `reconciliation/order_state.py` + `execution_identity.py` | **Open:** state labels shared; legacy polling remains production (LEG-027) |
 
 ## How to add a row
 
