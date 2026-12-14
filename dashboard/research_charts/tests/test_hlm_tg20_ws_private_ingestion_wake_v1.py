@@ -55,6 +55,10 @@ def env(tmp_path, monkeypatch):
     MESSAGE_QUEUE.clear()
     _WAKE_QUEUE.clear()
     reset_ingestion_wake_state_for_tests()
+    monkeypatch.setattr(
+        "hlm.reconciliation.post_fill_reconcile._sleep_retry_delay",
+        lambda delay=1.0: None,
+    )
     yield iso
     stop_autonomous_worker()
 
@@ -298,6 +302,10 @@ def test_periodic_background_reconcile_still_operational(env, monkeypatch):
     )
     monkeypatch.setattr(
         "research_charts.hlm_live_flat_position_reconcile_v1.needs_flat_position_lifecycle_reconcile",
+        lambda _doc: False,
+    )
+    monkeypatch.setattr(
+        "hlm.reconciliation.flat_position_lifecycle.needs_flat_position_lifecycle_reconcile",
         lambda _doc: False,
     )
     out = reconcile_owned_session(_SYM, _LIVE, wake_hint=None)

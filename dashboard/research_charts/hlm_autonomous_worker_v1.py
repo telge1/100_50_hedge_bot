@@ -36,10 +36,22 @@ from hlm.reconciliation.position_authority_integration import (
     update_position_authority_from_reconcile,
     ws_position_hint_from_probe,
 )
+from hlm.exchange.bybit.websocket.private.entry_fill_match import analyze_ws_message_for_sessions
+from hlm.exchange.bybit.websocket.private.wake_scheduling import (
+    finish_ingestion_wake_cycle,
+    is_ws_lifecycle_followup_wake,
+    is_ws_private_ingestion_wake,
+    mark_ingestion_wake_consumed,
+    note_ingestion_wake_lock_busy,
+    schedule_lifecycle_followup_wake,
+    schedule_private_ws_ingestion_wakes_for_message,
+)
 
-from .hlm_live_ws_entry_fill_v1 import analyze_ws_message_for_sessions
+from .hlm_private_websocket_runtime_shim_v1 import _wire_private_websocket_runtime_ports
 from .hlm_live_worker_queue_v1 import serialized_setup
 from .hlm_worker_status_v1 import save_worker_status, utc_now
+
+_wire_private_websocket_runtime_ports()
 
 logger = logging.getLogger(__name__)
 
@@ -193,7 +205,6 @@ def _wake_pending_for(symbol: str, live_setup_id: str) -> bool:
 def _on_ws_message(msg: dict[str, Any]) -> None:
     global _WS_CONNECTED
     from .hlm_ws_execution_telemetry_v1 import record_worker_wake, snapshot as ws_telemetry_snapshot
-    from .hlm_ws_private_ingestion_wake_v1 import schedule_private_ws_ingestion_wakes_for_message
 
     recv_mono = time.monotonic()
     _WS_CONNECTED = True
@@ -365,15 +376,6 @@ def reconcile_owned_session(
     from .hlm_live_real_worker_bridge_v1 import process_real_worker_tick
     from .hlm_setup_cooperative_yield_v1 import CooperativeYieldAbort
     from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir
-
-    from .hlm_ws_private_ingestion_wake_v1 import (
-        finish_ingestion_wake_cycle,
-        is_ws_lifecycle_followup_wake,
-        is_ws_private_ingestion_wake,
-        mark_ingestion_wake_consumed,
-        note_ingestion_wake_lock_busy,
-        schedule_lifecycle_followup_wake,
-    )
 
     sym = symbol.upper()
     ingest_wake = is_ws_private_ingestion_wake(wake_hint)
