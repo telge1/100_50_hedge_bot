@@ -727,3 +727,174 @@ def test_clean_start_retires_stale_ledger_and_advances_generation(resilience_env
     engine._load_fills(st)
     assert st.recorded_trade_generation == 26
     assert not st.fills
+
+
+def test_pre_entry_sync_persists_advanced_trade_generation_to_session(resilience_env, monkeypatch) -> None:
+    """Worker retire/advance must durable-write session trade_generation before REAL entry."""
+    from research_charts.hlm_live_real_store_v1 import load_real_session, save_real_session
+    from research_charts.hlm_worker_engine_v1 import (
+        HlmWorkerEngine,
+        reconcile_stale_worker_accounting_before_new_entry,
+    )
+
+    paths = resilience_env
+    worker_dir = paths["ud"] / "hlm_worker"
+    worker_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr("research_charts.hlm_worker_status_v1.worker_data_dir", lambda: worker_dir)
+    monkeypatch.setattr("research_charts.hlm_worker_engine_v1.save_worker_status", lambda *a, **k: None)
+
+    ledger_path = worker_dir / f"ledger_{_BASE}.json"
+    ledger_path.write_text(
+        json.dumps(
+            {
+                "setup_id": _BASE,
+                "symbol": _SYM,
+                "trade_generation": 25,
+                "fills": [
+                    {
+                        "execution_id": "exec-hist-25",
+                        "order_link_id": f"{_BASE}|live-entry|tg25",
+                        "action": "MAIN_LONG_OPEN",
+                        "side": "Buy",
+                        "positionIdx": 1,
+                        "qty": "500",
+                        "fill_price": "0.12",
+                        "timestamp": "2026-12-15T15:00:00Z",
+                        "data_source": "WORKER",
+                    }
+                ],
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    flat = _session(trade_generation=1, real_session_active=False, entry_submit_status="ENTRY_POSITION_FLAT_RECONCILED")
+    save_real_session(flat, root=paths["real_exec"])
+
+    recon = reconcile_stale_worker_accounting_before_new_entry(
+        flat,
+        symbol=_SYM,
+        live_setup_id=_SID,
+        long_qty=Decimal("0"),
+        short_qty=Decimal("0"),
+        open_orders=[],
+        executor=_executor_qty_sequence(["0"]),
+    )
+    assert recon.get("ok") is True
+    assert recon.get("trade_generation") == 26
+
+    on_disk = load_real_session(_SYM, _SID, root=paths["real_exec"]) or {}
+    assert int(on_disk.get("trade_generation") or 0) == 26
+
+    engine = HlmWorkerEngine()
+    engine._require_full = True
+    st = engine.ensure_setup(_SYM, _BASE)
+    assert st.recorded_trade_generation == 26
+    assert st.accounting.long_qty == Decimal("0")
+
+
+def test_session_trade_generation_lag_healed_before_current_fill_applies(resilience_env, monkeypatch) -> None:
+    """Reproduce stale_trade_generation when worker advanced but session doc lagged on disk."""
+    from research_charts.hlm_live_real_store_v1 import load_real_session, save_real_session
+    from research_charts.hlm_order_ownership_v1 import setup_order_link_id
+    from research_charts.hlm_worker_engine_v1 import HlmWorkerEngine
+
+    paths = resilience_env
+    worker_dir = paths["ud"] / "hlm_worker"
+    worker_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr("research_charts.hlm_worker_status_v1.worker_data_dir", lambda: worker_dir)
+    monkeypatch.setattr("research_charts.hlm_worker_engine_v1.save_worker_status", lambda *a, **k: None)
+
+    worker_dir.joinpath(f"ledger_{_BASE}.json").write_text(
+        json.dumps(
+            {
+                "setup_id": _BASE,
+                "symbol": _SYM,
+                "trade_generation": 26,
+                "fills": [],
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    lagged = _session(
+        trade_generation=1,
+        real_session_active=True,
+        entry_submit_status="ORDER_CONFIRMED",
+        entry_order_link_generation=50,
+    )
+    lagged["order_map"] = {"live-entry": {"order_id": "entry-oid", "order_link_id": setup_order_link_id(_BASE, "live-entry", generation=50)}}
+    save_real_session(lagged, root=paths["real_exec"])
+
+    entry_link = setup_order_link_id(_BASE, "live-entry", generation=50)
+    engine = HlmWorkerEngine()
+    engine._require_full = True
+    rows = engine.ingest_ws_message(
+        {
+            "topic": "execution.linear",
+            "data": [
+                {
+                    "symbol": _SYM,
+                    "execId": "exec-entry-26",
+                    "orderId": "entry-oid",
+                    "orderLinkId": entry_link,
+                    "side": "Buy",
+                    "execQty": "500",
+                    "execPrice": "0.12",
+                    "execType": "Trade",
+                    "execTime": "1700000000001",
+                    "positionIdx": 1,
+                    "execFee": "0.01",
+                    "feeCurrency": "USDT",
+                }
+            ],
+        }
+    )
+    assert rows[0].get("applied") == "applied"
+    healed = load_real_session(_SYM, _SID, root=paths["real_exec"]) or {}
+    assert int(healed.get("trade_generation") or 0) == 26
+    st = engine.ensure_setup(_SYM, _BASE)
+    assert st.accounting.long_qty == Decimal("500")
+
+
+def test_prior_trade_generation_fill_still_rejected_after_aligned_sync(resilience_env, monkeypatch) -> None:
+    from research_charts.hlm_live_real_store_v1 import save_real_session
+    from research_charts.hlm_order_ownership_v1 import setup_order_link_id
+    from research_charts.hlm_worker_engine_v1 import HlmWorkerEngine
+
+    paths = resilience_env
+    worker_dir = paths["ud"] / "hlm_worker"
+    worker_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr("research_charts.hlm_worker_status_v1.worker_data_dir", lambda: worker_dir)
+    worker_dir.joinpath(f"ledger_{_BASE}.json").write_text(
+        json.dumps({"setup_id": _BASE, "symbol": _SYM, "trade_generation": 26, "fills": []}),
+        encoding="utf-8",
+    )
+    sess = _session(trade_generation=26, real_session_active=True, entry_submit_status="ORDER_CONFIRMED")
+    save_real_session(sess, root=paths["real_exec"])
+
+    stale_link = setup_order_link_id(_BASE, "live-entry", generation=25)
+    engine = HlmWorkerEngine()
+    engine._require_full = True
+    rows = engine.ingest_ws_message(
+        {
+            "topic": "execution.linear",
+            "data": [
+                {
+                    "symbol": _SYM,
+                    "execId": "exec-stale-25",
+                    "orderId": "old-entry",
+                    "orderLinkId": stale_link,
+                    "side": "Buy",
+                    "execQty": "500",
+                    "execPrice": "0.12",
+                    "execType": "Trade",
+                    "execTime": "1700000000002",
+                    "positionIdx": 1,
+                }
+            ],
+        }
+    )
+    assert rows[0].get("applied") == "stale_entry_link_generation"

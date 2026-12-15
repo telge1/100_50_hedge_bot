@@ -432,7 +432,13 @@ class HlmWorkerEngine:
         oid = str(merged.order_id or "").strip()
         sess_trade_gen = int(session_doc.get("trade_generation") or 1)
         if st.recorded_trade_generation is not None and st.recorded_trade_generation != sess_trade_gen:
-            return "stale_trade_generation"
+            sess_trade_gen = _maybe_heal_session_trade_generation_lag(st, session_doc)
+            if st.recorded_trade_generation is not None and st.recorded_trade_generation != sess_trade_gen:
+                self._load_fills(st)
+                if st.recorded_trade_generation is not None and st.recorded_trade_generation != sess_trade_gen:
+                    sess_trade_gen = _maybe_heal_session_trade_generation_lag(st, session_doc)
+                if st.recorded_trade_generation is not None and st.recorded_trade_generation != sess_trade_gen:
+                    return "stale_trade_generation"
         hedge_exit_actions = {HEDGE_OPEN_50, HEDGE_CLOSE_25, RE_HEDGE_50, HEDGE_CLOSE_REST}
         if link:
             sess_link_gen = int(session_doc.get("entry_order_link_generation") or 1)
@@ -1088,6 +1094,69 @@ def _worker_ledger_matches_disk(engine: HlmWorkerEngine, st: WorkerSetupState) -
     return disk_gen == st.recorded_trade_generation
 
 
+def persist_monotonic_session_trade_generation(
+    session_doc: dict[str, Any],
+    trade_generation: int,
+    *,
+    root: Path | None = None,
+) -> dict[str, Any]:
+    """Write monotonic trade_generation to durable session; fail closed on persist errors."""
+    sym = str(session_doc.get("symbol") or "").upper()
+    live_sid = str(session_doc.get("live_setup_id") or "")
+    if not sym or not live_sid:
+        return {"ok": False, "reason": "session_incomplete"}
+    target = int(trade_generation)
+    mem_prior = int(session_doc.get("trade_generation") or 0)
+    try:
+        from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir, save_real_session
+
+        root = root or resolve_real_exec_dir()
+        disk = load_real_session(sym, live_sid, root=root)
+        if not disk:
+            new_gen = max(mem_prior, target)
+            session_doc["trade_generation"] = new_gen
+            return {"ok": True, "trade_generation": new_gen, "deferred_full_persist": True}
+        disk_prior = int(disk.get("trade_generation") or 0)
+        new_gen = max(disk_prior, target, mem_prior)
+        if new_gen < disk_prior:
+            return {
+                "ok": False,
+                "reason": "trade_generation_regression_blocked",
+                "disk_trade_generation": disk_prior,
+                "requested": target,
+            }
+        if new_gen == disk_prior and mem_prior <= disk_prior:
+            session_doc["trade_generation"] = disk_prior
+            return {"ok": True, "skipped": True, "trade_generation": disk_prior}
+        disk["trade_generation"] = new_gen
+        save_real_session(disk, root=root)
+        session_doc["trade_generation"] = new_gen
+        return {"ok": True, "trade_generation": new_gen}
+    except Exception as exc:
+        session_doc["trade_generation"] = mem_prior or session_doc.get("trade_generation")
+        return {"ok": False, "reason": "session_trade_generation_persist_failed", "detail": str(exc)}
+
+
+def _maybe_heal_session_trade_generation_lag(
+    st: WorkerSetupState,
+    session_doc: dict[str, Any],
+) -> int:
+    """When worker ledger generation advanced but session doc lagged, promote session monotonically."""
+    expected = int(session_doc.get("trade_generation") or 1)
+    ledger_gen = st.recorded_trade_generation
+    if ledger_gen is None or ledger_gen <= expected:
+        return expected
+    if _worker_ledger_has_stale_positions(st) or st.fills:
+        return expected
+    acct = st.accounting
+    if acct is not None and (acct.long_qty > 0 or acct.short_qty > 0):
+        return expected
+    healed = persist_monotonic_session_trade_generation(session_doc, int(ledger_gen))
+    if healed.get("ok"):
+        return int(healed.get("trade_generation") or ledger_gen)
+    return expected
+
+
 def _session_ready_for_pre_entry_ledger_retire(session_doc: dict[str, Any]) -> bool:
     from .hlm_live_flat_position_reconcile_v1 import FLAT_RECONCILE_STATUS
     from .hlm_live_pending_entry_v1 import pending_entry_session_active
@@ -1176,7 +1245,14 @@ def synchronize_worker_trade_generation_for_new_entry(
         target_gen = expected
         if ledger_gen is not None and target_gen <= ledger_gen:
             target_gen = ledger_gen + 1
-        session_doc["trade_generation"] = target_gen
+        persist = persist_monotonic_session_trade_generation(session_doc, target_gen)
+        if not persist.get("ok"):
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": persist.get("reason") or "session_trade_generation_persist_failed",
+            }
+        target_gen = int(persist.get("trade_generation") or target_gen)
         if isinstance(caller_session, dict) and caller_session is not session_doc:
             caller_session["trade_generation"] = target_gen
         retired = engine.retire_setup_trade_state(
@@ -1288,6 +1364,14 @@ def ensure_worker_accounting_matches_session(
     """Retire stale ledger when session trade_generation advanced after flat reconcile."""
     expected = int(session_doc.get("trade_generation") or 1)
     ledger_gen = st.recorded_trade_generation
+    if ledger_gen is not None and ledger_gen > expected:
+        if not _worker_ledger_has_stale_positions(st) and not st.fills:
+            acct = st.accounting
+            if acct is None or (acct.long_qty <= 0 and acct.short_qty <= 0):
+                healed = persist_monotonic_session_trade_generation(session_doc, int(ledger_gen))
+                if healed.get("ok"):
+                    return None
+        return None
     if ledger_gen == expected:
         if (
             _worker_ledger_has_stale_positions(st)

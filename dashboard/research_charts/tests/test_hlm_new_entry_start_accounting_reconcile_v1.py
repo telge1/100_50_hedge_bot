@@ -222,10 +222,10 @@ def test_flat_session_stale_ledger_cleared_before_entry_and_hedges(stale_ledger_
     st2 = engine2.ensure_setup(_SYM, _BASE)
     assert st2.accounting.long_qty == Decimal("0")
     assert st2.accounting.short_qty == Decimal("0")
-    assert st2.recorded_trade_generation == 1
+    assert st2.recorded_trade_generation == 2
 
     entry_new = setup_order_link_id(_BASE, "live-entry", generation=2)
-    save_real_session(_active_session(entry_gen=2, trade_gen=1), root=iso["real_exec"])
+    save_real_session(_active_session(entry_gen=2, trade_gen=2), root=iso["real_exec"])
     om._long = "500"
     _ingest_pair(engine2, "new-long", link=entry_new, side="Buy", qty="500", idx=1)
     st3 = engine2.ensure_setup(_SYM, _BASE)

@@ -291,7 +291,10 @@ def complete_pre_start_trade_lifecycle(
     if raw_gen is None and session_doc:
         raw_gen = session_doc.get("trade_generation")
     gen = int(raw_gen or 0)
-    preview["trade_generation"] = gen + 1
+    bumped = gen + 1
+    preview["trade_generation"] = bumped
+    if session_doc is not None:
+        session_doc["trade_generation"] = max(int(session_doc.get("trade_generation") or 0), bumped)
     changed = False
     cleaned: list[dict[str, Any]] = []
     for raw in list(preview.get("action_lines") or []):

@@ -383,6 +383,21 @@ class HlmLiveRealSession:
                         reconciliation=acct_recon,
                         actual_exchange_writes=0,
                     )
+                recon_tg = acct_recon.get("trade_generation")
+                if recon_tg is not None and int(exec_doc.get("trade_generation") or 0) != int(recon_tg):
+                    exec_doc["trade_generation"] = int(recon_tg)
+                    save_real_session(exec_doc, root=self.exec_root)
+                    if int(self.preview.get("trade_generation") or 0) < int(recon_tg):
+                        self.preview["trade_generation"] = int(recon_tg)
+                        save_preview(self.preview, root=self.preview_root)
+                elif acct_recon.get("reason") == "session_trade_generation_persist_failed":
+                    return {
+                        "ok": False,
+                        "blocked": True,
+                        "reason": acct_recon.get("reason"),
+                        "actual_exchange_writes": 0,
+                        "worker_accounting_reconcile": acct_recon,
+                    }
                 lim = strat.get("limit_price")
                 prep = prepare_main_long_open(
                     symbol=self.symbol,
