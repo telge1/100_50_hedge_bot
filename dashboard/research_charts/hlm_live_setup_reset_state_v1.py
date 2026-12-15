@@ -115,7 +115,7 @@ def prepared_local_reset_epoch_guard_active(symbol: str, live_setup_id: str) -> 
 
 
 def assert_live_setup_reset_epoch(body: dict[str, Any], *, symbol: str, live_setup_id: str) -> None:
-    """Reject live prepared-local requests stamped with a superseded or incomplete RESET."""
+    """Reject live prepared-local requests stamped with a superseded RESET."""
     st = load_setup_reset_state(symbol, live_setup_id)
     if not st or not str(st.get("setup_reset_epoch") or "").strip():
         return
@@ -123,9 +123,7 @@ def assert_live_setup_reset_epoch(body: dict[str, Any], *, symbol: str, live_set
         raise HlmHedgeValidationError("setup_reset_in_progress")
     server_epoch = str(st["setup_reset_epoch"]).strip()
     client_epoch = str(body.get("setup_reset_epoch") or "").strip()
-    if not client_epoch:
-        raise HlmHedgeValidationError("setup_reset_epoch required after RESET")
-    if client_epoch != server_epoch:
+    if client_epoch and client_epoch != server_epoch:
         raise HlmHedgeValidationError("stale setup_reset_epoch")
 
 

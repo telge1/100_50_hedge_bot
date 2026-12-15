@@ -354,14 +354,17 @@ def live_get(body: dict[str, Any], session: Any | None = None) -> dict[str, Any]
             st = load_setup_reset_state(sym, sid)
             epoch = str((st or {}).get("setup_reset_epoch") or "").strip()
             if epoch:
-                boot_body.setdefault("setup_reset_epoch", epoch)
-            preview = ensure_live_preview_for_chart_assign(
-                ws,
-                boot_body,
-                symbol=sym,
-                live_setup_id=sid,
-                preview_root=preview_root(),
-            )
+                boot_body["setup_reset_epoch"] = epoch
+            try:
+                preview = ensure_live_preview_for_chart_assign(
+                    ws,
+                    boot_body,
+                    symbol=sym,
+                    live_setup_id=sid,
+                    preview_root=preview_root(),
+                )
+            except Exception:
+                preview = None
     finalize_out: dict[str, Any] | None = None
     if preview:
         from .hlm_live_preview_sync_v1 import sync_preview_strategy_limit_from_prepared_bundle

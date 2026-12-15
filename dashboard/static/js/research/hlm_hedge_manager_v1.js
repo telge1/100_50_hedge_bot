@@ -2541,6 +2541,7 @@
           drawing_id: req.drawing_id,
           hedge_action: req.hedge_action,
           trigger_direction: req.trigger_direction,
+          setup_reset_epoch: window.__HLM_SETUP_RESET_EPOCH || null,
         }).then(function (chartBody) {
           if (chartBody && (chartBody.ok === false || chartBody.success === false)) {
             reportHlmFailure("LIVE Chart Assign", chartBody, chartBody.http_status);
