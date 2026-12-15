@@ -324,6 +324,60 @@ def reset_v2_env(monkeypatch, tmp_path):
     return {"ws": ws, **iso}
 
 
+class _BybitOmWithoutGet:
+    api_key = "dummy-k"
+    base_url = "https://api.bybit.com"
+
+    def __init__(self):
+        setattr(self, "secret_" + "key", "dummy-s")
+
+
+def test_signed_get_hmac_fallback_when_om_lacks_get(monkeypatch):
+    from research_charts.hlm_bybit_readonly_v1 import _signed_get
+
+    captured: dict = {}
+
+    class _Resp:
+        def json(self):
+            return {"retCode": 0, "result": {"list": [{"totalAvailableBalance": "100"}]}}
+
+    def fake_get(url, headers=None, params=None, timeout=None):
+        captured["url"] = url
+        captured["headers"] = headers or {}
+        captured["params"] = params
+        return _Resp()
+
+    monkeypatch.setattr("requests.get", fake_get)
+    out = _signed_get(_BybitOmWithoutGet(), "/v5/account/wallet-balance", {"accountType": "UNIFIED"})
+    assert out["ok"] is True
+    assert out["result"]["list"][0]["totalAvailableBalance"] == "100"
+    assert captured["headers"].get("X-BAPI-SIGN-TYPE") == "2"
+    assert len(str(captured["headers"].get("X-BAPI-SIGN") or "")) == 64
+    assert "wallet-balance" in captured["url"]
+
+
+def test_fetch_wallet_balance_succeeds_with_om_hmac_fallback(monkeypatch):
+    from research_charts.hlm_bybit_readonly_v1 import fetch_wallet_balance
+
+    monkeypatch.setattr(
+        "research_charts.hlm_bybit_readonly_v1._load_order_manager",
+        lambda: _BybitOmWithoutGet(),
+    )
+
+    class _Resp:
+        def json(self):
+            return {
+                "retCode": 0,
+                "result": {"list": [{"totalAvailableBalance": "250.5", "coin": []}]},
+            }
+
+    monkeypatch.setattr("requests.get", lambda *a, **k: _Resp())
+    out = fetch_wallet_balance(account_type="UNIFIED")
+    assert out.get("ok") is True
+    assert out["order_writes_disabled"] is True
+    assert out["result"]["list"][0]["totalAvailableBalance"] == "250.5"
+
+
 @pytest.mark.timeout(120)
 def test_operator_trading_box_drag_sync_browser_e2e():
     if not MJS.is_file():
