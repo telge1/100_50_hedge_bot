@@ -37,7 +37,6 @@ def assess_safe_reset_flat_gate(*, symbol: str) -> dict[str, Any]:
     """Fresh exchange + session gate; fails closed on missing or stale private read."""
     from .hlm_bybit_readonly_v1 import HlmPrivateReadBlocked, fetch_open_orders, fetch_positions, private_read_status
     from .hlm_live_pending_entry_v1 import pending_entry_session_active
-    from .hlm_live_real_session_v1 import real_session_active
     from .hlm_live_real_store_v1 import load_real_session
 
     sym = symbol.upper()
@@ -101,31 +100,39 @@ def assess_safe_reset_flat_gate(*, symbol: str) -> dict[str, Any]:
     if orders_ok and int(order_count or 0) != 0:
         blockers.append("exchange:open_orders_present")
 
+    exchange_confirmed_flat = False
+    if positions_ok and orders_ok:
+        try:
+            exchange_confirmed_flat = (
+                Decimal(str(long_s or "0")) == 0
+                and Decimal(str(short_s or "0")) == 0
+                and int(order_count or 0) == 0
+            )
+        except Exception:
+            exchange_confirmed_flat = False
+
     doc = load_real_session(sym, sid)
     real_active = bool(doc and doc.get("real_session_active"))
     pending = pending_entry_session_active(doc) if doc else False
-    if real_active:
+    if real_active and not exchange_confirmed_flat:
         blockers.append("session:real_session_active")
     if pending:
         blockers.append("session:pending_entry_active")
     if doc and str(doc.get("flat_reconcile_status") or "").upper() == "UNKNOWN":
         blockers.append("session:unknown_flat_reconcile")
 
-    worker_path = Path(__file__).resolve().parent / "user_data" / "hlm_worker" / "status.json"
-    worker: dict[str, Any] = {}
-    if worker_path.is_file():
-        try:
-            worker = json.loads(worker_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            blockers.append("worker:status_unreadable")
-    else:
+    from .hlm_worker_status_v1 import load_worker_status
+
+    worker: dict[str, Any] = load_worker_status()
+    if not worker:
         blockers.append("worker:status_missing")
     ws = worker.get("ws") or {}
     if not worker.get("worker_online"):
         blockers.append("worker:offline")
     if not ws.get("connected") or not ws.get("authenticated"):
         blockers.append("worker:ws_not_ready")
-    if worker.get("last_execution_fault"):
+    setup_fault = ((worker.get("setup_state") or {}).get(sid) or {}).get("execution_fault")
+    if setup_fault:
         blockers.append("worker:execution_fault")
 
     preview = load_preview(sym, sid, root=resolve_live_preview_dir())
@@ -248,9 +255,27 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     require_live_preview_enabled()
 
     from .hlm_live_service_v1 import resolve_live_setup_id
+    from .hlm_live_real_store_v1 import load_real_session, save_real_session
+    from .hlm_worker_execution_fault_v1 import clear_worker_execution_fault
 
     setup = setup_id_for_symbol(sym) or f"hlm-{sym.lower()}"
     sid = resolve_live_setup_id(body, sym)
+
+    try:
+        long_flat = Decimal(str(gate.get("long_size") or "0")) == 0
+        short_flat = Decimal(str(gate.get("short_size") or "0")) == 0
+        orders_flat = int(gate.get("open_orders_count") or 0) == 0
+        exchange_flat = long_flat and short_flat and orders_flat
+    except Exception:
+        exchange_flat = False
+    if exchange_flat:
+        session_doc = load_real_session(sym, sid)
+        if session_doc and session_doc.get("real_session_active"):
+            session_doc["real_session_active"] = False
+            session_doc["entry_submit_status"] = "ENTRY_POSITION_FLAT_RECONCILED"
+            session_doc["order_map"] = {}
+            save_real_session(session_doc)
+        clear_worker_execution_fault(live_setup_id=sid)
     preview = load_preview(sym, sid, root=resolve_live_preview_dir())
     preserved = _extract_preserved_preferences(preview, body)
     stamp = _utc_stamp()

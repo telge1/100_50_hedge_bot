@@ -141,6 +141,8 @@ step_deploy_v2_packages() {
   mkdir -p "${PROD_ROOT}/src" "${PROD_ROOT}/dashboard"
   rsync -a --checksum "${V2_WORKTREE}/src/hlm/" "${PROD_ROOT}/src/hlm/"
   rsync -a --checksum "${V2_WORKTREE}/dashboard/research_charts/" "${PROD_ROOT}/dashboard/research_charts/"
+  rsync -a --checksum "${V2_WORKTREE}/dashboard/static/" "${PROD_ROOT}/dashboard/static/"
+  rsync -a --checksum "${V2_WORKTREE}/dashboard/templates/" "${PROD_ROOT}/dashboard/templates/"
   if [[ -d "${V2_WORKTREE}/order_engine" ]]; then
     if [[ ! -d "${PROD_ROOT}/order_engine" ]]; then
       rsync -a --checksum "${V2_WORKTREE}/order_engine/" "${PROD_ROOT}/order_engine/"
@@ -153,11 +155,11 @@ step_deploy_v2_packages() {
   local manifest="${DEPLOY_MANIFEST_DIR}/hlm_v2_cutover_deploy_${SYMBOL}_$(date -u +%Y%m%dT%H%M%SZ).sha256"
   (
     cd "$PROD_ROOT"
-    find src/hlm dashboard/research_charts -type f -print0 2>/dev/null
-    if [[ -d order_engine ]]; then
-      find order_engine -type f -print0
-    fi
-  ) | sort -z | xargs -0 sha256sum >"$manifest"
+    find src/hlm dashboard/research_charts dashboard/static dashboard/templates \
+      -path "*/__pycache__*" -prune -o \
+      -path "*/user_data*" -prune -o \
+      -type f -print0 | sort -z | xargs -0 sha256sum
+  ) >"$manifest"
   log "deploy manifest: ${manifest}"
 }
 
@@ -172,6 +174,7 @@ Environment=HLM_V2_BYBIT_REST_PORT=1
 Environment=HLM_LIVE_REAL_WRITES=0
 Environment=HLM_LIVE_USER_REAL_ARMED=0
 Environment=HLM_AUTONOMOUS_OBSERVE_ONLY=1
+Environment=HLM_LIVE_REAL_EXEC_DATA_DIR=/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data/hlm_live_real_exec_v1
 EOF
 }
 
