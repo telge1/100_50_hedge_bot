@@ -188,6 +188,7 @@ def _close_rest_card_from_signed_v2_preview(
         hedge_executed_price=str(hedge_px),
         signed_offset_pct=off,
         precision=prec,
+        strategy=dict(preview.get("strategy") or {}),
     )
     if not calc.get("ok"):
         return None

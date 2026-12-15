@@ -352,6 +352,16 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     prefs_path = _archive_dir() / f"{sym}_{stamp}_preserved_preferences.json"
     prefs_path.write_text(json.dumps(preserved, indent=2), encoding="utf-8")
 
+    from .hlm_live_setup_reset_state_v1 import record_setup_reset_state
+
+    record_setup_reset_state(
+        sym,
+        sid,
+        setup_reset_epoch=stamp,
+        preserved_preferences=preserved,
+        reset_complete=True,
+    )
+
     from .hlm_hedge_service_v1 import hlm_status
     from .hlm_manual_sim_service_v1 import sim_status_payload
 

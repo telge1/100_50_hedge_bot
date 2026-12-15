@@ -336,6 +336,32 @@ def live_get(body: dict[str, Any], session: Any | None = None) -> dict[str, Any]
     mode = parse_finalize_mode(str(body.get("finalize") or body.get("finalize_mode") or ""), default=FINALIZE_LIGHT)
     preview = load_preview(sym, sid, root=preview_root())
     ws = session if session is not None else _workspace_session_or_none()
+    if not preview and ws is not None:
+        from .hlm_hedge_schema_v1 import is_hedge_hline_metadata
+        from .hlm_live_setup_reset_state_v1 import load_setup_reset_state
+
+        has_hedge_hlines = False
+        for drawing in ws.drawings.get_drawings(sym, include_hidden=True):
+            if drawing.drawing_type != "hline":
+                continue
+            if is_hedge_hline_metadata(dict(drawing.metadata or {})):
+                has_hedge_hlines = True
+                break
+        if has_hedge_hlines:
+            from .hlm_live_real_chart_sync_v1 import ensure_live_preview_for_chart_assign
+
+            boot_body = dict(body)
+            st = load_setup_reset_state(sym, sid)
+            epoch = str((st or {}).get("setup_reset_epoch") or "").strip()
+            if epoch:
+                boot_body.setdefault("setup_reset_epoch", epoch)
+            preview = ensure_live_preview_for_chart_assign(
+                ws,
+                boot_body,
+                symbol=sym,
+                live_setup_id=sid,
+                preview_root=preview_root(),
+            )
     finalize_out: dict[str, Any] | None = None
     if preview:
         from .hlm_live_preview_sync_v1 import sync_preview_strategy_limit_from_prepared_bundle
