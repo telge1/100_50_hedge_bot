@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from datetime import datetime, timezone
@@ -400,37 +401,8 @@ def prepare_automatic_clean_start_for_real_trade(
         symbol=symbol,
         session_doc=sess,
     )
-    try:
-        from .hlm_exit_phase_v1 import reset_exit_state_for_automatic_clean_start
-
-        base_setup = live_setup_id.replace("-live", "")
-        reset_exit_state_for_automatic_clean_start(
-            hedge_setup_id=base_setup,
-            symbol=symbol,
-            strategy=dict(preview.get("strategy") or {}),
-        )
-    except Exception:
-        pass
     preview.pop("dynamic_exits_armed", None)
     _align_trade_generation(sess, preview)
-    if not adopt_existing_long and executor is not None:
-        from .hlm_worker_engine_v1 import synchronize_worker_trade_generation_for_new_entry
-
-        worker_sync = synchronize_worker_trade_generation_for_new_entry(
-            sess,
-            symbol=symbol,
-            live_setup_id=live_setup_id,
-            executor=executor,
-        )
-        if worker_sync.get("blocked") or not worker_sync.get("ok", True):
-            return {
-                **worker_sync,
-                "stage": "clean_start_worker_sync",
-                "applied": False,
-            }
-        if worker_sync.get("trade_generation"):
-            sess["trade_generation"] = int(worker_sync["trade_generation"])
-            preview["trade_generation"] = int(worker_sync["trade_generation"])
     return {
         "ok": True,
         "blocked": False,
@@ -472,10 +444,158 @@ _ACTIVE_ORDER_STATUSES = frozenset(
     }
 )
 
+_TERMINAL_ORDER_STATUSES = frozenset(
+    {
+        "Filled",
+        "Cancelled",
+        "Canceled",
+        "Rejected",
+        "Deactivated",
+        "Inactive",
+    }
+)
 
-def _disk_order_map_blocks_clean_start(omap: dict[str, Any]) -> bool:
-    """Block only when bindings look live/non-terminal (post-preflight execution), not stale retirement."""
+_CLEAN_START_WORKER_SYNC_UNRESOLVED_KEY = "clean_start_worker_sync_unresolved"
+
+
+def _order_map_fingerprint(omap: dict[str, Any] | None) -> str:
+    if not isinstance(omap, dict) or not omap:
+        return ""
+    rows: list[str] = []
+    for ref in sorted(omap.keys(), key=str):
+        row = omap.get(ref)
+        if not isinstance(row, dict):
+            rows.append(f"{ref}:!")
+            continue
+        oid = str(row.get("order_id") or row.get("exchange_order_id") or "")
+        link = str(row.get("order_link_id") or "")
+        ex_st = str(row.get("exchange_status") or row.get("status") or "")
+        rows.append(f"{ref}:{oid}:{link}:{ex_st}")
+    digest = hashlib.sha256("|".join(rows).encode()).hexdigest()
+    return digest[:32]
+
+
+def _position_authority_observation_fingerprint(pa: dict[str, Any] | None) -> str:
+    if not isinstance(pa, dict) or not pa:
+        return ""
+    parts = [
+        str(pa.get("trade_generation") or ""),
+        str(pa.get("current_long_qty") or ""),
+        str(pa.get("current_short_qty") or ""),
+        str(pa.get("long_state") or ""),
+        str(pa.get("short_state") or ""),
+        ",".join(sorted(str(c) for c in (pa.get("conflicts") or []))),
+        str(pa.get("confirmation_seq") or pa.get("observation_seq") or ""),
+    ]
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()[:32]
+
+
+def capture_clean_start_disk_observation_anchor(
+    session: dict[str, Any] | None,
+    *,
+    preflight_long_qty: Decimal,
+    preflight_short_qty: Decimal,
+) -> dict[str, Any]:
+    """Snapshot execution-relevant disk identity immediately after REST preflight."""
+    from hlm.reconciliation.worker_dependent_evidence import safe_rest_confirmation_seq
+
+    doc = session if isinstance(session, dict) else {}
+    snap = doc.get("confirmed_position_snapshot") if isinstance(doc.get("confirmed_position_snapshot"), dict) else {}
+    pa = doc.get("position_authority") if isinstance(doc.get("position_authority"), dict) else {}
+    return {
+        "schema": "hlm_clean_start_preflight_anchor_v1",
+        "state_revision": int(doc.get("state_revision") or 0),
+        "trade_generation": int(doc.get("trade_generation") or 0),
+        "preflight_long_qty": format(preflight_long_qty, "f"),
+        "preflight_short_qty": format(preflight_short_qty, "f"),
+        "order_map_fingerprint": _order_map_fingerprint(dict(doc.get("order_map") or {})),
+        "rest_confirmation_seq": int(safe_rest_confirmation_seq(doc)),
+        "snapshot_position_revision": str(snap.get("position_revision") or ""),
+        "snapshot_ledger_revision": str(snap.get("ledger_revision") or ""),
+        "snapshot_trade_generation": snap.get("trade_generation"),
+        "snapshot_long_qty": str(snap.get("long_qty") or ""),
+        "snapshot_short_qty": str(snap.get("short_qty") or ""),
+        "snapshot_status": str(snap.get("status") or ""),
+        "pending_execution_ids_count": len(list(snap.get("pending_execution_ids") or [])),
+        "logical_order_identities_present": bool(doc.get("logical_order_identities")),
+        "execution_accounting_pending": bool(doc.get("execution_accounting_pending")),
+        "position_authority_fingerprint": _position_authority_observation_fingerprint(pa),
+    }
+
+
+def clean_start_worker_sync_unresolved(session: dict[str, Any] | None) -> bool:
+    row = (session or {}).get(_CLEAN_START_WORKER_SYNC_UNRESOLVED_KEY)
+    return isinstance(row, dict) and bool(row.get("reason"))
+
+
+def clean_start_worker_sync_unresolved_detail(session: dict[str, Any] | None) -> dict[str, Any]:
+    row = (session or {}).get(_CLEAN_START_WORKER_SYNC_UNRESOLVED_KEY)
+    return dict(row) if isinstance(row, dict) else {}
+
+
+def mark_clean_start_worker_sync_unresolved(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    reason: str,
+    trade_generation: int | None = None,
+    root: Path | None = None,
+) -> dict[str, Any]:
+    from .hlm_live_real_store_v1 import mutate_real_session, resolve_real_exec_dir
+
+    sym = symbol.upper()
+    sid = str(live_setup_id or "")
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def mutator(doc: dict[str, Any]) -> None:
+        doc[_CLEAN_START_WORKER_SYNC_UNRESOLVED_KEY] = {
+            "schema": "hlm_clean_start_worker_sync_unresolved_v1",
+            "reason": str(reason or "worker_sync_failed"),
+            "marked_at": stamp,
+            "trade_generation": trade_generation if trade_generation is not None else doc.get("trade_generation"),
+        }
+
+    root = root or resolve_real_exec_dir()
+    return mutate_real_session(sym, sid, mutator, root=root)
+
+
+def clear_clean_start_worker_sync_unresolved(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    root: Path | None = None,
+) -> dict[str, Any]:
+    from .hlm_live_real_store_v1 import mutate_real_session, resolve_real_exec_dir
+
+    sym = symbol.upper()
+    sid = str(live_setup_id or "")
+
+    def mutator(doc: dict[str, Any]) -> None:
+        doc.pop(_CLEAN_START_WORKER_SYNC_UNRESOLVED_KEY, None)
+
+    root = root or resolve_real_exec_dir()
+    return mutate_real_session(sym, sid, mutator, root=root)
+
+
+def _disk_order_map_blocks_clean_start(
+    omap: dict[str, Any],
+    *,
+    anchor: dict[str, Any] | None = None,
+) -> bool:
+    """Block when bindings are live, malformed, or changed since preflight."""
     if not omap:
+        return False
+    anchor_fp = str((anchor or {}).get("order_map_fingerprint") or "")
+    current_fp = _order_map_fingerprint(omap)
+    if anchor_fp and current_fp == anchor_fp:
+        for row in omap.values():
+            if not isinstance(row, dict):
+                return True
+            ex_st = str(row.get("exchange_status") or row.get("status") or "")
+            if ex_st in _ACTIVE_ORDER_STATUSES:
+                return True
+            if not ex_st and (row.get("order_id") or row.get("order_link_id")):
+                return True
         return False
     for row in omap.values():
         if not isinstance(row, dict):
@@ -483,11 +603,24 @@ def _disk_order_map_blocks_clean_start(omap: dict[str, Any]) -> bool:
         ex_st = str(row.get("exchange_status") or row.get("status") or "")
         if ex_st in _ACTIVE_ORDER_STATUSES:
             return True
+        has_id = bool(row.get("order_id") or row.get("order_link_id"))
+        if has_id and ex_st not in _TERMINAL_ORDER_STATUSES:
+            return True
+        if has_id and not ex_st:
+            return True
+    if anchor_fp and current_fp != anchor_fp:
+        return True
     return False
 
 
-def _disk_confirmed_snapshot_blocks_clean_start(snap: dict[str, Any], *, disk_tg: int) -> bool:
-    """True when snapshot represents unresolved or newly created execution (not retireable history)."""
+def _disk_confirmed_snapshot_blocks_clean_start(
+    snap: dict[str, Any],
+    *,
+    disk_tg: int,
+    anchor: dict[str, Any] | None = None,
+    preflight_flat: bool = True,
+) -> bool:
+    """True when snapshot represents unresolved or newly observed execution."""
     status = str(snap.get("status") or "")
     if status in ("pending_rest", "pending", "mismatch_blocked"):
         return True
@@ -497,6 +630,23 @@ def _disk_confirmed_snapshot_blocks_clean_start(snap: dict[str, Any], *, disk_tg
     pending_ids = list(snap.get("pending_execution_ids") or [])
     if pending_ids:
         return True
+    anchor_ref = anchor or {}
+    from hlm.reconciliation.worker_dependent_evidence import safe_rest_confirmation_seq
+
+    if anchor_ref:
+        anchor_seq = int(anchor_ref.get("rest_confirmation_seq") or 0)
+        disk_doc = {"confirmed_position_snapshot": snap}
+        if safe_rest_confirmation_seq(disk_doc) > anchor_seq:
+            return True
+        if str(snap.get("position_revision") or "") != str(anchor_ref.get("snapshot_position_revision") or ""):
+            if snap.get("position_revision") or anchor_ref.get("snapshot_position_revision"):
+                return True
+        if str(snap.get("ledger_revision") or "") != str(anchor_ref.get("snapshot_ledger_revision") or ""):
+            if snap.get("ledger_revision") or anchor_ref.get("snapshot_ledger_revision"):
+                return True
+        anchor_pending = int(anchor_ref.get("pending_execution_ids_count") or 0)
+        if len(pending_ids) > anchor_pending:
+            return True
     if status == "confirmed":
         snap_tg = snap.get("trade_generation")
         snap_gen = disk_tg
@@ -507,14 +657,26 @@ def _disk_confirmed_snapshot_blocks_clean_start(snap: dict[str, Any], *, disk_tg
                 return True
         if snap_gen > disk_tg:
             return True
-        # Confirmed qty on disk at or below session TG is retireable once REST preflight is flat.
+        if preflight_flat and (_dec_qty(snap.get("long_qty")) > 0 or _dec_qty(snap.get("short_qty")) > 0):
+            return True
+        if anchor_ref and (
+            str(snap.get("long_qty") or "") != str(anchor_ref.get("snapshot_long_qty") or "")
+            or str(snap.get("short_qty") or "") != str(anchor_ref.get("snapshot_short_qty") or "")
+        ):
+            if snap.get("long_qty") is not None or snap.get("short_qty") is not None:
+                return True
         return False
     if status and status not in ("confirmed",):
         return True
     return False
 
 
-def _disk_position_authority_blocks_clean_start(pa: dict[str, Any], doc: dict[str, Any]) -> bool:
+def _disk_position_authority_blocks_clean_start(
+    pa: dict[str, Any],
+    doc: dict[str, Any],
+    *,
+    anchor: dict[str, Any] | None = None,
+) -> bool:
     from .hlm_position_authority_v1 import CONFIRMED_FLAT
 
     disk_tg = int(doc.get("trade_generation") or 0)
@@ -539,25 +701,57 @@ def _disk_position_authority_blocks_clean_start(pa: dict[str, Any], doc: dict[st
         return True
     if short_state and short_state != CONFIRMED_FLAT:
         return True
+    anchor_ref = anchor or {}
+    anchor_pa = str(anchor_ref.get("position_authority_fingerprint") or "")
+    if anchor_pa:
+        current_pa = _position_authority_observation_fingerprint(pa)
+        if current_pa != anchor_pa:
+            return True
     return False
 
 
-def _disk_clean_start_concurrency_block_reason(doc: dict[str, Any]) -> str | None:
+def _disk_clean_start_concurrency_block_reason(
+    doc: dict[str, Any],
+    *,
+    anchor: dict[str, Any] | None = None,
+) -> str | None:
     """Execution-relevant disk drift after preflight; flat status string alone is never sufficient."""
+    anchor_ref = anchor or {}
+    preflight_flat = _dec_qty(anchor_ref.get("preflight_long_qty")) <= 0 and _dec_qty(
+        anchor_ref.get("preflight_short_qty")
+    ) <= 0
     omap = doc.get("order_map")
-    if isinstance(omap, dict) and _disk_order_map_blocks_clean_start(omap):
+    if isinstance(omap, dict) and _disk_order_map_blocks_clean_start(omap, anchor=anchor_ref):
         return "concurrent_active_execution_on_disk"
 
     snap = doc.get("confirmed_position_snapshot")
     if isinstance(snap, dict) and snap:
-        if _disk_confirmed_snapshot_blocks_clean_start(snap, disk_tg=int(doc.get("trade_generation") or 0)):
+        if _disk_confirmed_snapshot_blocks_clean_start(
+            snap,
+            disk_tg=int(doc.get("trade_generation") or 0),
+            anchor=anchor_ref,
+            preflight_flat=preflight_flat,
+        ):
             return "concurrent_pending_reconciliation_snapshot"
 
     pa = doc.get("position_authority")
-    if isinstance(pa, dict) and pa and _disk_position_authority_blocks_clean_start(pa, doc):
+    if isinstance(pa, dict) and pa and _disk_position_authority_blocks_clean_start(pa, doc, anchor=anchor_ref):
         return "concurrent_position_authority_conflict"
 
-    if doc.get("logical_order_identities") or doc.get("execution_accounting_pending"):
+    from hlm.reconciliation.worker_dependent_evidence import safe_rest_confirmation_seq
+
+    if anchor_ref:
+        if int(safe_rest_confirmation_seq(doc)) > int(anchor_ref.get("rest_confirmation_seq") or 0):
+            return "concurrent_execution_observation_advanced"
+        if int(doc.get("state_revision") or 0) < int(anchor_ref.get("state_revision") or 0):
+            return "concurrent_active_execution_on_disk"
+    identities_now = bool(doc.get("logical_order_identities"))
+    pending_acct = bool(doc.get("execution_accounting_pending"))
+    if identities_now and not anchor_ref.get("logical_order_identities_present"):
+        return "concurrent_active_execution_on_disk"
+    if pending_acct and not anchor_ref.get("execution_accounting_pending"):
+        return "concurrent_active_execution_on_disk"
+    if (identities_now or pending_acct) and not anchor_ref:
         return "concurrent_active_execution_on_disk"
 
     lc = dict(doc.get("hedge_lifecycle_p1hfg") or {})
@@ -579,6 +773,7 @@ def _validate_disk_for_clean_start_persist(
     symbol: str,
     live_setup_id: str,
     proposed_trade_generation: int,
+    preflight_anchor: dict[str, Any] | None = None,
 ) -> None:
     """Fail closed when on-disk state is not safe to apply automatic clean-start bindings."""
     from hlm.persistence.session_revision import RealSessionPersistError
@@ -596,7 +791,7 @@ def _validate_disk_for_clean_start_persist(
         raise RealSessionPersistError("entry_coordination_inflight")
     if doc.get("real_session_active") or pending_entry_session_active(doc):
         raise RealSessionPersistError("concurrent_session_activation")
-    concurrency = _disk_clean_start_concurrency_block_reason(doc)
+    concurrency = _disk_clean_start_concurrency_block_reason(doc, anchor=preflight_anchor)
     if concurrency:
         raise RealSessionPersistError(concurrency)
 
@@ -636,6 +831,7 @@ def persist_automatic_clean_start_session(
     live_setup_id: str | None = None,
     cleared_fields: list[str] | None = None,
     root: Path | None = None,
+    preflight_anchor: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Merge clean-start patch onto authoritative on-disk doc (revision-safe, no stale overwrite)."""
     from hlm.persistence.session_patch import SESSION_PATCH_UNSET, merge_session_doc_patch
@@ -657,8 +853,10 @@ def persist_automatic_clean_start_session(
             symbol=sym,
             live_setup_id=live_sid,
             proposed_trade_generation=proposed_tg,
+            preflight_anchor=preflight_anchor,
         )
         merge_session_doc_patch(doc, patch)
+        doc.pop(_CLEAN_START_WORKER_SYNC_UNRESOLVED_KEY, None)
         disk_tg = int(doc.get("trade_generation") or 0)
         patch_tg = int(cleaned_session.get("trade_generation") or disk_tg or 0)
         doc["trade_generation"] = max(disk_tg, patch_tg, proposed_tg)

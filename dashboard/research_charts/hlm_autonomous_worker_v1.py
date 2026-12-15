@@ -149,23 +149,63 @@ def worker_running() -> bool:
     return _STARTED and not _STOP.is_set()
 
 
+def _worker_shutdown_join_budget_sec() -> float:
+    raw = os.getenv("HLM_WORKER_SHUTDOWN_JOIN_SEC", "5")
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        val = 5.0
+    return max(0.1, min(val, 60.0))
+
+
 def stop_autonomous_worker() -> None:
     _STOP.set()
-    save_worker_status(
-        {
-            "autonomous_worker": {
-                "running": False,
-                "stopped_at": utc_now(),
-                "observe_only": autonomous_observe_only(),
-            }
-        }
-    )
     try:
-        from .hlm_observability_runtime_bootstrap_v1 import shutdown_dashboard_observability
-
-        shutdown_dashboard_observability()
+        save_worker_status(
+            {
+                "autonomous_worker": {
+                    "running": False,
+                    "stopped_at": utc_now(),
+                    "observe_only": autonomous_observe_only(),
+                }
+            }
+        )
     except Exception:
-        pass
+        logger.warning("autonomous worker status persist failed during stop", exc_info=True)
+    try:
+        current = threading.current_thread()
+        deadline = time.monotonic() + _worker_shutdown_join_budget_sec()
+        for label, th_ref in (
+            ("hlm-autonomous-ws", _WS_THREAD),
+            ("hlm-autonomous-reconcile", _RECONCILE_THREAD),
+        ):
+            th = th_ref
+            if th is None or not th.is_alive():
+                continue
+            if th is current:
+                logger.warning("autonomous worker stop skipped self-join on %s", label)
+                continue
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                logger.warning(
+                    "autonomous worker thread %s still alive after shutdown join budget exhausted",
+                    label,
+                )
+                continue
+            th.join(timeout=remaining)
+            if th.is_alive():
+                logger.warning(
+                    "autonomous worker thread %s still alive after %.2fs join timeout",
+                    label,
+                    max(remaining, 0.0),
+                )
+    finally:
+        try:
+            from .hlm_observability_runtime_bootstrap_v1 import shutdown_dashboard_observability
+
+            shutdown_dashboard_observability()
+        except Exception:
+            logger.warning("HLM observability shutdown failed after worker stop", exc_info=True)
 
 
 def schedule_order_lifecycle_wake(hint: dict[str, Any]) -> None:

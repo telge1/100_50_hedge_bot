@@ -351,7 +351,32 @@ def test_production_tg25_clean_start_entry_hedge_partial_tp_integrated(tg25_inte
         executor=om,
     )
     assert clean.get("applied") is True, clean
-    assert int(clean["session"]["trade_generation"]) == 26
+    from research_charts.hlm_live_real_clean_start_v1 import (
+        capture_clean_start_disk_observation_anchor,
+        persist_automatic_clean_start_session,
+    )
+    from research_charts.hlm_worker_engine_v1 import synchronize_worker_trade_generation_for_new_entry
+
+    anchor = capture_clean_start_disk_observation_anchor(
+        flat,
+        preflight_long_qty=Decimal("0"),
+        preflight_short_qty=Decimal("0"),
+    )
+    prior = persist_automatic_clean_start_session(
+        dict(clean["session"]),
+        symbol=_SYM,
+        live_setup_id=sid,
+        cleared_fields=list(clean.get("cleared_fields") or []),
+        root=paths["real_exec"],
+        preflight_anchor=anchor,
+    )
+    sync = synchronize_worker_trade_generation_for_new_entry(
+        prior,
+        symbol=_SYM,
+        live_setup_id=sid,
+        executor=om,
+    )
+    assert sync.get("ok"), sync
     sess = load_real_session(_SYM, sid, root=paths["real_exec"]) or {}
     assert int(sess.get("trade_generation") or 0) == 26
 

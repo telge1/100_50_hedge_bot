@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from decimal import Decimal
 from typing import Any
 
@@ -264,28 +265,86 @@ class HlmLiveRealSession:
                         actual_exchange_writes=0,
                     )
             adopt = _user_confirmed_adopt(body)
-            from .hlm_live_real_clean_start_v1 import prepare_automatic_clean_start_for_real_trade
-
-            clean = prepare_automatic_clean_start_for_real_trade(
-                prior,
-                self.preview,
-                symbol=self.symbol,
-                live_setup_id=self.live_setup_id,
-                long_qty=snap.long_qty,
-                short_qty=snap.short_qty,
-                open_orders=open_rows,
-                adopt_existing_long=adopt,
-                chart_session=(body or {}).get("chart_session"),
-                executor=self.executor,
+            from .hlm_live_real_clean_start_v1 import (
+                capture_clean_start_disk_observation_anchor,
+                clean_start_worker_sync_unresolved,
+                clear_clean_start_worker_sync_unresolved,
+                mark_clean_start_worker_sync_unresolved,
+                persist_automatic_clean_start_session,
+                prepare_automatic_clean_start_for_real_trade,
             )
+            from hlm.persistence.session_revision import RealSessionPersistError
+
+            preflight_anchor = capture_clean_start_disk_observation_anchor(
+                prior,
+                preflight_long_qty=snap.long_qty,
+                preflight_short_qty=snap.short_qty,
+            )
+
+            skip_clean_start_apply = False
+            if clean_start_worker_sync_unresolved(prior) and not adopt and self.executor is not None:
+                from .hlm_worker_engine_v1 import synchronize_worker_trade_generation_for_new_entry
+
+                retry_sync = synchronize_worker_trade_generation_for_new_entry(
+                    prior,
+                    symbol=self.symbol,
+                    live_setup_id=self.live_setup_id,
+                    executor=self.executor,
+                    authoritative_session_generation=int(prior.get("trade_generation") or 0),
+                )
+                if retry_sync.get("blocked") or not retry_sync.get("ok", True):
+                    reason = str(retry_sync.get("reason") or "clean_start_worker_sync_unresolved")
+                    self._audit(
+                        "start_blocked",
+                        reason=reason,
+                        stage="clean_start_worker_sync",
+                        clean_start=True,
+                        actual_exchange_writes=0,
+                    )
+                    return {
+                        "ok": False,
+                        "blocked": True,
+                        "stage": "clean_start_worker_sync",
+                        "reason": reason,
+                        "clean_start_worker_sync_unresolved": True,
+                        "actual_exchange_writes": 0,
+                        "exchange_snapshot": snap.to_dict(),
+                    }
+                prior = clear_clean_start_worker_sync_unresolved(
+                    symbol=self.symbol,
+                    live_setup_id=self.live_setup_id,
+                    root=self.exec_root,
+                )
+                self._order_map = dict(prior.get("order_map") or {})
+                if retry_sync.get("trade_generation"):
+                    tg = int(retry_sync["trade_generation"])
+                    prior["trade_generation"] = tg
+                    self.preview["trade_generation"] = tg
+                skip_clean_start_apply = True
+
+            if skip_clean_start_apply:
+                clean = {"ok": True, "applied": False, "skipped": "worker_sync_recovery_only"}
+            else:
+                clean = prepare_automatic_clean_start_for_real_trade(
+                    prior,
+                    self.preview,
+                    symbol=self.symbol,
+                    live_setup_id=self.live_setup_id,
+                    long_qty=snap.long_qty,
+                    short_qty=snap.short_qty,
+                    open_orders=open_rows,
+                    adopt_existing_long=adopt,
+                    chart_session=(body or {}).get("chart_session"),
+                    executor=self.executor,
+                )
             if clean.get("blocked") or not clean.get("ok", True):
                 payload = start_block_audit_payload(clean)
                 self._audit("start_blocked", **payload, clean_start=True)
                 return {**clean, "exchange_snapshot": snap.to_dict(), "actual_exchange_writes": 0}
             if clean.get("applied") and clean.get("session"):
                 cleaned = dict(clean["session"])
-                from .hlm_live_real_clean_start_v1 import persist_automatic_clean_start_session
-                from hlm.persistence.session_revision import RealSessionPersistError
+                loaded_preview = load_preview(self.symbol, self.live_setup_id, root=self.preview_root)
+                preview_before_clean = copy.deepcopy(loaded_preview) if loaded_preview is not None else None
 
                 try:
                     prior = persist_automatic_clean_start_session(
@@ -294,9 +353,14 @@ class HlmLiveRealSession:
                         live_setup_id=self.live_setup_id,
                         cleared_fields=list(clean.get("cleared_fields") or []),
                         root=self.exec_root,
+                        preflight_anchor=preflight_anchor,
                     )
                 except RealSessionPersistError as exc:
                     reason = str(exc).replace(" ", "_") or "clean_start_persist_blocked"
+                    reloaded = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
+                    self._order_map = dict(reloaded.get("order_map") or {})
+                    if preview_before_clean is not None:
+                        self.preview = preview_before_clean
                     self._audit(
                         "start_blocked",
                         reason=reason,
@@ -312,6 +376,10 @@ class HlmLiveRealSession:
                         "exchange_snapshot": snap.to_dict(),
                     }
                 except HlmSessionRevisionStaleError as exc:
+                    reloaded = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
+                    self._order_map = dict(reloaded.get("order_map") or {})
+                    if preview_before_clean is not None:
+                        self.preview = preview_before_clean
                     self._audit(
                         "start_blocked",
                         reason="session_revision_stale",
@@ -327,6 +395,64 @@ class HlmLiveRealSession:
                         "exchange_snapshot": snap.to_dict(),
                     }
                 self._order_map = dict(prior.get("order_map") or {})
+                if not adopt and self.executor is not None:
+                    from .hlm_worker_engine_v1 import synchronize_worker_trade_generation_for_new_entry
+
+                    worker_sync = synchronize_worker_trade_generation_for_new_entry(
+                        prior,
+                        symbol=self.symbol,
+                        live_setup_id=self.live_setup_id,
+                        executor=self.executor,
+                    )
+                    if worker_sync.get("blocked") or not worker_sync.get("ok", True):
+                        reason = str(worker_sync.get("reason") or "worker_generation_sync_failed")
+                        prior = mark_clean_start_worker_sync_unresolved(
+                            symbol=self.symbol,
+                            live_setup_id=self.live_setup_id,
+                            reason=reason,
+                            trade_generation=int(prior.get("trade_generation") or 0),
+                            root=self.exec_root,
+                        )
+                        self._order_map = dict(prior.get("order_map") or {})
+                        self._audit(
+                            "start_blocked",
+                            reason=reason,
+                            stage="clean_start_worker_sync",
+                            clean_start=True,
+                            actual_exchange_writes=0,
+                        )
+                        return {
+                            "ok": False,
+                            "blocked": True,
+                            "stage": "clean_start_worker_sync",
+                            "reason": reason,
+                            "clean_start_worker_sync_unresolved": True,
+                            "trade_generation": prior.get("trade_generation"),
+                            "actual_exchange_writes": 0,
+                            "exchange_snapshot": snap.to_dict(),
+                        }
+                    if worker_sync.get("trade_generation"):
+                        prior = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or prior
+                        tg = int(worker_sync["trade_generation"])
+                        prior["trade_generation"] = tg
+                        cleaned["trade_generation"] = tg
+                        self.preview["trade_generation"] = tg
+                    prior = clear_clean_start_worker_sync_unresolved(
+                        symbol=self.symbol,
+                        live_setup_id=self.live_setup_id,
+                        root=self.exec_root,
+                    )
+                    self._order_map = dict(prior.get("order_map") or {})
+                try:
+                    from .hlm_exit_phase_v1 import reset_exit_state_for_automatic_clean_start
+
+                    reset_exit_state_for_automatic_clean_start(
+                        hedge_setup_id=self.base_setup_id,
+                        symbol=self.symbol,
+                        strategy=dict(self.preview.get("strategy") or {}),
+                    )
+                except Exception:
+                    pass
                 save_preview(self.preview, root=self.preview_root)
                 self._audit(
                     "real_clean_start_applied",

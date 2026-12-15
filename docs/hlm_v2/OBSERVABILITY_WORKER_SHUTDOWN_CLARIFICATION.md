@@ -13,7 +13,7 @@
 | **Worker threads in disabled-worker test** | `HLM_AUTONOMOUS_WORKER_ENABLED=0` → no WS/reconcile threads; not a join/timing issue for that test. |
 | **Router / env order** | `api.build_router()` runs at `app.include_router` import time, **after** systemd env is applied and **before** uvicorn startup handlers. |
 
-## Recommendation (separate minimal plan if operator requires)
+## Implemented (post-`89cbde68` targeted correction)
 
-1. **Optional robustness:** move `shutdown_dashboard_observability()` into `finally` inside `stop_autonomous_worker()` so observability still flushes if status persist fails (not required for pytest once isolation is wired).
-2. **Optional:** `join(timeout=…)` worker threads before observability shutdown when worker was started — separate from clean-start concurrency scope.
+1. `stop_autonomous_worker()` — status persist in `try`; bounded joins (`HLM_WORKER_SHUTDOWN_JOIN_SEC`); observability `shutdown` in `finally`.
+2. Regression: `tests/hlm_v2/test_dashboard_observability_worker_shutdown_v1.py`.

@@ -1229,6 +1229,7 @@ def synchronize_worker_trade_generation_for_new_entry(
     symbol: str,
     live_setup_id: str,
     executor: Any | None = None,
+    authoritative_session_generation: int | None = None,
 ) -> dict[str, Any]:
     """Align worker recorded_trade_generation with session; empty ledger still requires sync."""
     caller_session = session_doc
@@ -1261,6 +1262,8 @@ def synchronize_worker_trade_generation_for_new_entry(
         return {"ok": False, "blocked": True, "reason": "worker_ledger_state_divergent"}
 
     expected = int(session_doc.get("trade_generation") or 1)
+    if authoritative_session_generation is not None:
+        expected = int(authoritative_session_generation)
     ledger_gen = st.recorded_trade_generation
     has_stale = _worker_ledger_has_stale_positions(st)
 
@@ -1268,7 +1271,11 @@ def synchronize_worker_trade_generation_for_new_entry(
         if not worker_accounting_safe_to_retire(session_doc, executor=executor, symbol=sym):
             return {"ok": False, "blocked": True, "reason": "retire_not_safe"}
         target_gen = expected
-        if ledger_gen is not None and target_gen <= ledger_gen:
+        if (
+            authoritative_session_generation is None
+            and ledger_gen is not None
+            and target_gen <= ledger_gen
+        ):
             target_gen = ledger_gen + 1
         persist = persist_monotonic_session_trade_generation(session_doc, target_gen)
         if not persist.get("ok"):

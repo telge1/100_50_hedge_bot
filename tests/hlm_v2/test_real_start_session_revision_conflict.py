@@ -132,8 +132,21 @@ def start_revision_env(tmp_path, monkeypatch, request):
         "pending_entry_session_active": False,
         "primary_side": "long" if direction == "long_primary" else "short",
         "operator_annotation": "preserve_concurrent_field",
-        "order_map": {LIVE_ENTRY_REF: {"order_id": "stale-oid", "order_link_id": "stale-link"}},
-        "confirmed_position_snapshot": {"long_qty": "500", "status": "confirmed"},
+        "order_map": {
+            LIVE_ENTRY_REF: {
+                "order_id": "stale-oid",
+                "order_link_id": "stale-link",
+                "exchange_status": "Filled",
+            }
+        },
+        "confirmed_position_snapshot": {
+            "schema": "hlm_confirmed_position_snapshot_v1",
+            "status": "confirmed",
+            "trade_generation": _SESSION_TG,
+            "long_qty": "0",
+            "short_qty": "0",
+            "rest_confirmation_seq": 1,
+        },
     }
     save_real_session(flat, root=paths["real_exec"])
 
@@ -234,9 +247,7 @@ def test_persist_monotonic_failure_blocks_start(monkeypatch, start_revision_env)
     )
     out = _run_execute_start(env)
     assert out.get("blocked") is True
-    assert out.get("stage") == "clean_start_worker_sync" or out.get("reason") in (
-        "session_trade_generation_persist_failed",
-        "worker_accounting_reconcile_blocked",
-    )
+    assert out.get("stage") == "clean_start_worker_sync"
+    assert out.get("clean_start_worker_sync_unresolved") is True
     entry_posts = [p for p, _ in env["om"].posts if p.endswith("/order/create")]
     assert not entry_posts

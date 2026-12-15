@@ -1329,8 +1329,32 @@ def test_scenario_e_blocks_start_when_worker_sync_fails(tg14_env, monkeypatch):
         open_orders=[],
         executor=om,
     )
-    assert clean.get("blocked") is True
-    assert clean.get("stage") == "clean_start_worker_sync"
+    assert clean.get("ok") is True and clean.get("applied") is True
+    from research_charts.hlm_live_real_clean_start_v1 import (
+        capture_clean_start_disk_observation_anchor,
+        persist_automatic_clean_start_session,
+    )
+
+    anchor = capture_clean_start_disk_observation_anchor(
+        _flat_session(trade_generation=13),
+        preflight_long_qty=Decimal("0"),
+        preflight_short_qty=Decimal("0"),
+    )
+    prior = persist_automatic_clean_start_session(
+        dict(clean["session"]),
+        symbol=_SYM,
+        live_setup_id=_SID,
+        cleared_fields=list(clean.get("cleared_fields") or []),
+        root=paths["real_exec"],
+        preflight_anchor=anchor,
+    )
+    sync = synchronize_worker_trade_generation_for_new_entry(
+        prior,
+        symbol=_SYM,
+        live_setup_id=_SID,
+        executor=om,
+    )
+    assert sync.get("blocked") is True
     assert len([p for p, b in om.posts if "/order/create" in p]) == 0
 
     blocked = reconcile_stale_worker_accounting_before_new_entry(
