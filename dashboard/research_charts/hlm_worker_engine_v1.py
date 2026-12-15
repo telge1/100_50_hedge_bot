@@ -1147,6 +1147,8 @@ def persist_monotonic_session_trade_generation(
         )
         new_gen = int(updated.get("trade_generation") or target)
         session_doc["trade_generation"] = new_gen
+        if updated.get("state_revision") is not None:
+            session_doc["state_revision"] = int(updated["state_revision"])
         if new_gen == mem_prior and path.is_file():
             disk_prior = int((load_real_session(sym, live_sid, root=root) or {}).get("trade_generation") or 0)
             if new_gen == disk_prior == mem_prior:

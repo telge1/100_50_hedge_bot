@@ -18,7 +18,12 @@ from .hlm_live_order_prepare_v1 import (
 from .hlm_live_p6_real_gate_v1 import real_execution_armed
 from .hlm_live_real_audit_v1 import append_audit_event
 from .hlm_live_real_execution_v1 import HlmLiveRealExecutor
-from .hlm_live_real_store_v1 import load_real_session, persist_real_session_patch, save_real_session
+from .hlm_live_real_store_v1 import (
+    HlmSessionRevisionStaleError,
+    load_real_session,
+    persist_real_session_patch,
+    save_real_session,
+)
 from .hlm_live_store_v1 import load_preview, save_preview
 from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF, run_deferred_submissions
 from .hlm_live_entry_submit_v1 import (
@@ -278,9 +283,33 @@ class HlmLiveRealSession:
                 self._audit("start_blocked", **payload, clean_start=True)
                 return {**clean, "exchange_snapshot": snap.to_dict(), "actual_exchange_writes": 0}
             if clean.get("applied") and clean.get("session"):
-                prior = dict(clean["session"])
-                self._order_map = dict(prior.get("order_map") or {})
-                save_real_session(prior, root=self.exec_root)
+                cleaned = dict(clean["session"])
+                self._order_map = dict(cleaned.get("order_map") or {})
+                from .hlm_live_real_clean_start_v1 import persist_automatic_clean_start_session
+
+                try:
+                    prior = persist_automatic_clean_start_session(
+                        cleaned,
+                        symbol=self.symbol,
+                        live_setup_id=self.live_setup_id,
+                        cleared_fields=list(clean.get("cleared_fields") or []),
+                        root=self.exec_root,
+                    )
+                except HlmSessionRevisionStaleError as exc:
+                    self._audit(
+                        "start_blocked",
+                        reason="session_revision_stale",
+                        detail=str(exc),
+                        clean_start=True,
+                        actual_exchange_writes=0,
+                    )
+                    return {
+                        "ok": False,
+                        "blocked": True,
+                        "reason": "session_revision_stale",
+                        "actual_exchange_writes": 0,
+                        "exchange_snapshot": snap.to_dict(),
+                    }
                 save_preview(self.preview, root=self.preview_root)
                 self._audit(
                     "real_clean_start_applied",
@@ -385,8 +414,21 @@ class HlmLiveRealSession:
                     )
                 recon_tg = acct_recon.get("trade_generation")
                 if recon_tg is not None and int(exec_doc.get("trade_generation") or 0) != int(recon_tg):
-                    exec_doc["trade_generation"] = int(recon_tg)
-                    save_real_session(exec_doc, root=self.exec_root)
+                    try:
+                        exec_doc = persist_real_session_patch(
+                            self.symbol,
+                            self.live_setup_id,
+                            {"trade_generation": int(recon_tg)},
+                            root=self.exec_root,
+                        )
+                    except HlmSessionRevisionStaleError:
+                        return {
+                            "ok": False,
+                            "blocked": True,
+                            "reason": "session_revision_stale",
+                            "actual_exchange_writes": 0,
+                            "worker_accounting_reconcile": acct_recon,
+                        }
                     if int(self.preview.get("trade_generation") or 0) < int(recon_tg):
                         self.preview["trade_generation"] = int(recon_tg)
                         save_preview(self.preview, root=self.preview_root)

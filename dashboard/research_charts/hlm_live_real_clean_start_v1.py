@@ -374,6 +374,8 @@ def prepare_automatic_clean_start_for_real_trade(
         return {**gate, "applied": False}
 
     sess = dict(session)
+    sess.setdefault("symbol", str(symbol).upper())
+    sess.setdefault("live_setup_id", str(live_setup_id))
     archive_path: str | None = None
     tg = int(sess.get("trade_generation") or 0)
     should_archive = tg >= 1 or session_has_stale_active_execution_bindings(sess)
@@ -440,3 +442,30 @@ def prepare_automatic_clean_start_for_real_trade(
         "trade_generation": sess.get("trade_generation"),
         "exchange_snapshot": gate.get("exchange_snapshot"),
     }
+
+
+def persist_automatic_clean_start_session(
+    cleaned_session: dict[str, Any],
+    *,
+    symbol: str | None = None,
+    live_setup_id: str | None = None,
+    cleared_fields: list[str] | None = None,
+    root: Path | None = None,
+) -> dict[str, Any]:
+    """Merge clean-start session onto authoritative on-disk doc (revision-safe, no stale overwrite)."""
+    from .hlm_live_real_store_v1 import merge_session_doc_patch, mutate_real_session, resolve_real_exec_dir
+
+    sym = str(cleaned_session.get("symbol") or symbol or "").upper()
+    live_sid = str(cleaned_session.get("live_setup_id") or live_setup_id or "")
+    if not sym or not live_sid:
+        raise ValueError("clean_start_session_incomplete")
+    cleaned_session.setdefault("symbol", sym)
+    cleaned_session.setdefault("live_setup_id", live_sid)
+    root = root or resolve_real_exec_dir()
+
+    def mutator(doc: dict[str, Any]) -> None:
+        for key in cleared_fields or []:
+            doc.pop(key, None)
+        merge_session_doc_patch(doc, cleaned_session)
+
+    return mutate_real_session(sym, live_sid, mutator, root=root)
