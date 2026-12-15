@@ -200,6 +200,28 @@ def _backup_symbol_state(*, symbol: str, stamp: str) -> Path:
     return dest
 
 
+def _purge_symbol_preview_files(*, symbol: str, backup_dir: Path) -> list[str]:
+    """Remove all LIVE preview JSON files for one symbol (backup first)."""
+    sym = symbol.upper()
+    preview_dir = resolve_live_preview_dir()
+    removed: list[str] = []
+    if not preview_dir.is_dir():
+        return removed
+    for path in sorted(preview_dir.glob(f"{sym}_*_preview.json")):
+        if not path.is_file():
+            continue
+        try:
+            shutil.copy2(path, backup_dir / path.name)
+        except OSError:
+            pass
+        try:
+            path.unlink()
+            removed.append(path.name)
+        except OSError:
+            continue
+    return removed
+
+
 def _archive_drawing_records(session: Any, *, symbol: str, drawing_ids: list[str], stamp: str) -> Path:
     sym = symbol.upper()
     rows: list[dict[str, Any]] = []
@@ -307,7 +329,10 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
         session, symbol=sym, hedge_setup_id=setup, live_setup_id=sid
     )
 
-    preview_deleted = delete_preview(sym, sid, root=resolve_live_preview_dir())
+    removed_preview_files: list[str] = []
+    if exchange_flat:
+        removed_preview_files = _purge_symbol_preview_files(symbol=sym, backup_dir=backup_dir)
+    preview_deleted = bool(removed_preview_files) or delete_preview(sym, sid, root=resolve_live_preview_dir())
 
     from .hlm_manual_sim_lab_v1 import ensure_bundle, reset_bundle
 

@@ -175,6 +175,7 @@ Environment=HLM_LIVE_REAL_WRITES=0
 Environment=HLM_LIVE_USER_REAL_ARMED=0
 Environment=HLM_AUTONOMOUS_OBSERVE_ONLY=1
 Environment=HLM_LIVE_REAL_EXEC_DATA_DIR=/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data/hlm_live_real_exec_v1
+Environment=HLM_V2_CHART_LINE_DASHBOARD_INTEGRATION=1
 EOF
 }
 

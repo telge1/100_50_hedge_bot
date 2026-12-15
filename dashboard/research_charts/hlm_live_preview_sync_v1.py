@@ -279,6 +279,13 @@ def build_action_lines_from_chart(
                 continue
             out.append(dict(prior))
             present_sim.add(sid)
+    if not active_real:
+        by_action: dict[str, dict[str, Any]] = {}
+        for row in out:
+            act = str(row.get("hedge_action") or "")
+            if act:
+                by_action[act] = row
+        out = list(by_action.values())
     out.sort(key=lambda r: (str(r.get("hedge_action") or ""), str(r.get("sim_drawing_id") or "")))
     return merge_confirmed_exchange_metadata_on_action_lines(
         out,

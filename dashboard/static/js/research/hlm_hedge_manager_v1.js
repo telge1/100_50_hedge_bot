@@ -2044,7 +2044,15 @@
       const card = tbv2.cards[action];
       if (map.card) {
         const wrap = $(map.card);
-        if (wrap) wrap.hidden = !(card && card.visible !== false);
+        if (wrap) {
+          const show =
+            card &&
+            card.visible !== false &&
+            (card.trigger_price != null && String(card.trigger_price).trim() !== "" ||
+              card.projected === true ||
+              (card.status != null && String(card.status).trim() !== ""));
+          wrap.hidden = !show;
+        }
       }
       if (!card || card.visible === false) return;
       const pxEl = $(map.px);
@@ -2181,23 +2189,21 @@
       offIn.value = String(strat.close_rest_offset_pct);
     }
     const lines = prev.action_lines || [];
-    const openL = lines.find(function (l) {
-      return l && l.hedge_action === "hedge_open_50";
-    });
-    const tpL = lines.find(function (l) {
-      return l && l.hedge_action === "hedge_close_25";
-    });
+    function findLastLine(action) {
+      for (let i = lines.length - 1; i >= 0; i--) {
+        if (lines[i] && lines[i].hedge_action === action) return lines[i];
+      }
+      return null;
+    }
+    const openL = findLastLine("hedge_open_50");
+    const tpL = findLastLine("hedge_close_25");
     const q0 = Number(strat.planned_long_qty || 0);
     const fmtQ = function (frac) {
       if (!Number.isFinite(q0) || q0 <= 0) return "—";
       return String(Math.floor(q0 * frac));
     };
-    const reL = lines.find(function (l) {
-      return l && l.hedge_action === "re_hedge_50";
-    });
-    const crL = lines.find(function (l) {
-      return l && l.hedge_action === "hedge_close_rest";
-    });
+    const reL = findLastLine("re_hedge_50");
+    const crL = findLastLine("hedge_close_rest");
     const pxEl = function (id, line) {
       const el = $(id);
       if (!el) return;
@@ -2230,8 +2236,9 @@
     if (rqEl) rqEl.textContent = reL ? fmtQ(0.25) : "—";
     if (!skipReHedge) pxEl("hlmReHedgePx", reL);
     const crCard = $("hlmCloseRestCard");
-    if (crL && crCard) {
+    if (crCard && (crL || (strat.close_rest_offset_pct != null && String(strat.close_rest_offset_pct).trim() !== ""))) {
       crCard.hidden = false;
+    if (crL) {
       if (!skipCloseRest) pxEl("hlmCloseRestPx", crL);
       const crQty = $("hlmCloseRestQty");
       if (crQty) {
@@ -2243,6 +2250,7 @@
               : fmtQ(0.25);
         crQty.textContent = planned;
       }
+    }
     }
     const st = function (id, line) {
       const el = $(id);

@@ -142,6 +142,7 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
     from . import hlm_dev_runtime_v1 as hlm_dev
     from .hlm_live_gate_v1 import live_preview_enabled
     from .hlm_live_p6_real_gate_v1 import real_execution_armed
+    from .hlm_v2_chart_line_dashboard_integration_v1 import dashboard_chart_api_integration_enabled
 
     if hlm_dev.sim_mode_enabled():
         hlm_dev.warm_canonical_hlm_imports()
@@ -166,6 +167,7 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
                     "hlm_live_preview_enabled": live_preview_enabled(),
                     "hlm_live_mock_execution_enabled": False,
                     "hlm_live_real_start_allowed": real_execution_armed(),
+                    "hlm_v2_chart_line_dashboard_integration": dashboard_chart_api_integration_enabled(),
                 },
             )
         )
