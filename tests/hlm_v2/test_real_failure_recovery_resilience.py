@@ -670,3 +670,60 @@ def test_shutdown_and_stop_behavior_leaves_clean_state(resilience_env, monkeypat
     )
     assert retired.get("ok") is True
     assert st.accounting is None or st.accounting.long_qty == Decimal("0")
+
+
+def test_clean_start_retires_stale_ledger_and_advances_generation(resilience_env, monkeypatch) -> None:
+    """Flat exchange + stale ledger (gen 25, fills) must retire and bump session to gen 26."""
+    from research_charts.hlm_worker_engine_v1 import HlmWorkerEngine, synchronize_worker_trade_generation_for_new_entry
+
+    paths = resilience_env
+    worker_dir = paths["ud"] / "hlm_worker"
+    worker_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr("research_charts.hlm_worker_status_v1.worker_data_dir", lambda: worker_dir)
+    monkeypatch.setattr("research_charts.hlm_worker_engine_v1.save_worker_status", lambda *a, **k: None)
+
+    ledger_path = worker_dir / f"ledger_{_BASE}.json"
+    ledger_path.write_text(
+        json.dumps(
+            {
+                "setup_id": _BASE,
+                "symbol": _SYM,
+                "trade_generation": 25,
+                "fills": [
+                    {
+                        "execution_id": "exec-tg25-hist",
+                        "order_link_id": f"{_BASE}|live-entry|tg25",
+                        "action": "MAIN_LONG_OPEN",
+                        "side": "Buy",
+                        "positionIdx": 1,
+                        "qty": "400",
+                        "fill_price": "0.12",
+                        "timestamp": "2026-12-15T15:00:00Z",
+                        "data_source": "WORKER",
+                    }
+                ],
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    sess = _session(trade_generation=1, real_session_active=False, entry_submit_status="")
+    executor = _executor_qty_sequence(["0"], short_qty="0")
+    sync = synchronize_worker_trade_generation_for_new_entry(
+        sess,
+        symbol=_SYM,
+        live_setup_id=_SID,
+        executor=executor,
+    )
+    assert sync.get("ok") is True
+    assert sync.get("retired") is True
+    assert sync.get("trade_generation") == 26
+    assert sess["trade_generation"] == 26
+
+    engine = HlmWorkerEngine()
+    engine._require_full = True
+    st = engine.ensure_setup(_SYM, _BASE)
+    engine._load_fills(st)
+    assert st.recorded_trade_generation == 26
+    assert not st.fills

@@ -1137,6 +1137,7 @@ def synchronize_worker_trade_generation_for_new_entry(
     executor: Any | None = None,
 ) -> dict[str, Any]:
     """Align worker recorded_trade_generation with session; empty ledger still requires sync."""
+    caller_session = session_doc
     merged = _merge_pre_entry_session_identity(
         session_doc,
         symbol=symbol,
@@ -1169,29 +1170,21 @@ def synchronize_worker_trade_generation_for_new_entry(
     ledger_gen = st.recorded_trade_generation
     has_stale = _worker_ledger_has_stale_positions(st)
 
-    if has_stale:
+    if has_stale or (ledger_gen is not None and ledger_gen != expected):
         if not worker_accounting_safe_to_retire(session_doc, executor=executor, symbol=sym):
             return {"ok": False, "blocked": True, "reason": "retire_not_safe"}
-        if ledger_gen is not None and ledger_gen != expected:
-            return {"ok": False, "blocked": True, "reason": "trade_generation_mismatch_unresolved"}
+        target_gen = expected
+        if ledger_gen is not None and target_gen <= ledger_gen:
+            target_gen = ledger_gen + 1
+        session_doc["trade_generation"] = target_gen
+        if isinstance(caller_session, dict) and caller_session is not session_doc:
+            caller_session["trade_generation"] = target_gen
         retired = engine.retire_setup_trade_state(
             st,
-            trade_generation=expected,
-            reason="pre_entry_stale_ledger_retire",
+            trade_generation=target_gen,
+            reason="pre_entry_stale_ledger_retire" if has_stale else "pre_entry_generation_sync",
         )
-        return {"ok": True, "retired": True, **retired}
-
-    if ledger_gen != expected:
-        if not worker_accounting_safe_to_retire(session_doc, executor=executor, symbol=sym):
-            return {"ok": False, "blocked": True, "reason": "trade_generation_mismatch_unresolved"}
-        if st.fills:
-            return {"ok": False, "blocked": True, "reason": "worker_fills_without_positions"}
-        retired = engine.retire_setup_trade_state(
-            st,
-            trade_generation=expected,
-            reason="pre_entry_generation_sync",
-        )
-        return {"ok": True, "retired": True, **retired}
+        return {"ok": True, "retired": True, "trade_generation": target_gen, **retired}
 
     if ledger_gen is None and not st.fills:
         st.recorded_trade_generation = expected

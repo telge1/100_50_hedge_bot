@@ -426,6 +426,9 @@ def prepare_automatic_clean_start_for_real_trade(
                 "stage": "clean_start_worker_sync",
                 "applied": False,
             }
+        if worker_sync.get("trade_generation"):
+            sess["trade_generation"] = int(worker_sync["trade_generation"])
+            preview["trade_generation"] = int(worker_sync["trade_generation"])
     return {
         "ok": True,
         "blocked": False,
