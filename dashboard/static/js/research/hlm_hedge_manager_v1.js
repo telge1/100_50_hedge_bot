@@ -187,7 +187,7 @@
       if (el) el.textContent = "—";
     });
     const crCard = $("hlmCloseRestCard");
-    if (crCard) crCard.hidden = true;
+    if (crCard) crCard.hidden = false;
     const crPrev = $("hlmCloseRestTriggerPreview");
     const crSigned = $("hlmCloseRestSignedPctPreview");
     const crErr = $("hlmCloseRestOffsetError");
@@ -2044,15 +2044,7 @@
       const card = tbv2.cards[action];
       if (map.card) {
         const wrap = $(map.card);
-        if (wrap) {
-          const show =
-            card &&
-            card.visible !== false &&
-            (card.trigger_price != null && String(card.trigger_price).trim() !== "" ||
-              card.projected === true ||
-              (card.status != null && String(card.status).trim() !== ""));
-          wrap.hidden = !show;
-        }
+        if (wrap) wrap.hidden = false;
       }
       if (!card || card.visible === false) return;
       const pxEl = $(map.px);
@@ -2124,10 +2116,10 @@
     const stEl = $("hlmCloseRestSt");
     const box = panel && panel.close_rest_trading_box;
     if (!card || !pxEl || !stEl) return;
+    card.hidden = false;
     if (!box || box.visible === false) {
       return;
     }
-    card.hidden = false;
     const sym = focusSymbol();
     pxEl.textContent =
       box.trigger_price != null && String(box.trigger_price).trim() !== ""
@@ -2236,8 +2228,7 @@
     if (rqEl) rqEl.textContent = reL ? fmtQ(0.25) : "—";
     if (!skipReHedge) pxEl("hlmReHedgePx", reL);
     const crCard = $("hlmCloseRestCard");
-    if (crCard && (crL || (strat.close_rest_offset_pct != null && String(strat.close_rest_offset_pct).trim() !== ""))) {
-      crCard.hidden = false;
+    if (crCard) crCard.hidden = false;
     if (crL) {
       if (!skipCloseRest) pxEl("hlmCloseRestPx", crL);
       const crQty = $("hlmCloseRestQty");
@@ -2250,7 +2241,6 @@
               : fmtQ(0.25);
         crQty.textContent = planned;
       }
-    }
     }
     const st = function (id, line) {
       const el = $(id);
@@ -2270,7 +2260,7 @@
     st("hlmHedgeOpenSt", openL);
     st("hlmHedgeTpSt", tpL);
     st("hlmReHedgeSt", reL);
-    if (crL) st("hlmCloseRestSt", crL);
+    st("hlmCloseRestSt", crL);
     if (v2ChartDashboardIntegrationEnabled() && window.__HLM_LAST_TRADING_BOX_V2) {
       paintTradingBoxV2(window.__HLM_LAST_TRADING_BOX_V2, {
         skip: tradingBoxV2DragSkipMap(),

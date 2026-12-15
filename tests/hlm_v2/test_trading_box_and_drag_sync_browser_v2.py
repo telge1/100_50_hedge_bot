@@ -13,6 +13,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 DASH_TEMPLATES = REPO / "dashboard" / "templates"
+HLM_JS = REPO / "dashboard" / "static" / "js" / "research" / "hlm_hedge_manager_v1.js"
 MJS = REPO / "hedge_line_manager_v1/tools/e2e-node/hlm_v2_dashboard_browser_integration_e2e.mjs"
 E2E_NODE = REPO / "hedge_line_manager_v1/tools/e2e-node/node_modules"
 
@@ -23,6 +24,22 @@ _DOGE_INST = {
     "min_order_qty": "1",
     "price_scale": 5,
 }
+
+
+def test_close_rest_card_markup_always_visible_in_template():
+    html = (DASH_TEMPLATES / "research_charts.html").read_text(encoding="utf-8")
+    line = next(ln for ln in html.splitlines() if 'id="hlmCloseRestCard"' in ln)
+    assert "hidden" not in line
+    assert "hlm-hedge-close-rest-card" in line
+
+
+def test_clear_trading_box_after_reset_keeps_close_rest_card_visible():
+    src = HLM_JS.read_text(encoding="utf-8")
+    block = src.split("function clearTradingBoxAfterReset", 1)[1].split("\n  function ", 1)[0]
+    assert "crCard.hidden = false" in block
+    assert "crCard.hidden = true" not in block
+    assert '"hlmCloseRestPx"' in block
+    assert "nicht zugewiesen" in block
 
 
 def test_research_charts_html_renders_v2_integration_flag_true(monkeypatch):
@@ -281,6 +298,10 @@ def test_safe_reset_removes_all_symbol_preview_files(reset_v2_env, monkeypatch, 
     remaining = list(preview_root.glob("DOGEUSDT_*_preview.json"))
     assert remaining == []
     assert preview_path("DOGEUSDT", sid, root=resolve_live_preview_dir()).is_file() is False
+    assert out.get("preserved_preferences", {}).get("planned_long_qty") == "500"
+    js = HLM_JS.read_text(encoding="utf-8")
+    assert "function clearTradingBoxAfterReset" in js
+    assert 'paintTradingBoxV2' in js and "wrap.hidden = false" in js
 
 
 @pytest.fixture
