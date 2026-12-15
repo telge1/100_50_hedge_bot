@@ -430,15 +430,6 @@ class HlmWorkerEngine:
         live_sid = st.setup_id if str(st.setup_id).endswith("-live") else f"{st.setup_id}-live"
         session_doc = load_real_session(st.symbol, live_sid) or {}
         oid = str(merged.order_id or "").strip()
-        sess_trade_gen = int(session_doc.get("trade_generation") or 1)
-        if st.recorded_trade_generation is not None and st.recorded_trade_generation != sess_trade_gen:
-            sess_trade_gen = _maybe_heal_session_trade_generation_lag(st, session_doc)
-            if st.recorded_trade_generation is not None and st.recorded_trade_generation != sess_trade_gen:
-                self._load_fills(st)
-                if st.recorded_trade_generation is not None and st.recorded_trade_generation != sess_trade_gen:
-                    sess_trade_gen = _maybe_heal_session_trade_generation_lag(st, session_doc)
-                if st.recorded_trade_generation is not None and st.recorded_trade_generation != sess_trade_gen:
-                    return "stale_trade_generation"
         hedge_exit_actions = {HEDGE_OPEN_50, HEDGE_CLOSE_25, RE_HEDGE_50, HEDGE_CLOSE_REST}
         if link:
             sess_link_gen = int(session_doc.get("entry_order_link_generation") or 1)
@@ -549,6 +540,17 @@ class HlmWorkerEngine:
                 extra={"accounting_applied": False},
             )
             return "duplicate"
+        sess_trade_gen = int(session_doc.get("trade_generation") or 1)
+        if st.recorded_trade_generation is not None and st.recorded_trade_generation != sess_trade_gen:
+            self._load_fills(st)
+            session_doc = load_real_session(st.symbol, live_sid) or session_doc
+            sess_trade_gen = int(session_doc.get("trade_generation") or 1)
+            if st.recorded_trade_generation is not None and st.recorded_trade_generation != sess_trade_gen:
+                sess_trade_gen = _maybe_heal_session_trade_generation_lag(st, session_doc)
+                session_doc = load_real_session(st.symbol, live_sid) or session_doc
+                sess_trade_gen = int(session_doc.get("trade_generation") or sess_trade_gen)
+            if st.recorded_trade_generation is not None and st.recorded_trade_generation != sess_trade_gen:
+                return "stale_trade_generation"
         seen = dedupe.merge_book_seen()
         for fill in st.fills:
             eid = str(fill.execution_id or "").strip()
@@ -1108,32 +1110,53 @@ def persist_monotonic_session_trade_generation(
     target = int(trade_generation)
     mem_prior = int(session_doc.get("trade_generation") or 0)
     try:
-        from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir, save_real_session
+        from hlm.persistence.session_revision import RealSessionPersistError
+
+        from .hlm_live_real_store_v1 import (
+            load_real_session,
+            mutate_real_session,
+            resolve_real_exec_dir,
+            session_path,
+        )
 
         root = root or resolve_real_exec_dir()
-        disk = load_real_session(sym, live_sid, root=root)
-        if not disk:
-            new_gen = max(mem_prior, target)
-            session_doc["trade_generation"] = new_gen
-            return {"ok": True, "trade_generation": new_gen, "deferred_full_persist": True}
-        disk_prior = int(disk.get("trade_generation") or 0)
-        new_gen = max(disk_prior, target, mem_prior)
-        if new_gen < disk_prior:
-            return {
-                "ok": False,
-                "reason": "trade_generation_regression_blocked",
-                "disk_trade_generation": disk_prior,
-                "requested": target,
-            }
-        if new_gen == disk_prior and mem_prior <= disk_prior:
-            session_doc["trade_generation"] = disk_prior
-            return {"ok": True, "skipped": True, "trade_generation": disk_prior}
-        disk["trade_generation"] = new_gen
-        save_real_session(disk, root=root)
+        path = session_path(sym, live_sid, root=root)
+        if path.is_file():
+            try:
+                probe = load_real_session(sym, live_sid, root=root)
+            except Exception as exc:
+                return {"ok": False, "reason": "session_unreadable_or_corrupt", "detail": str(exc)}
+            if probe is None:
+                return {"ok": False, "reason": "session_unreadable_or_corrupt"}
+        elif not isinstance(session_doc, dict) or not session_doc:
+            return {"ok": False, "reason": "session_missing_on_disk"}
+
+        def mutator(doc: dict[str, Any]) -> None:
+            disk_prior = int(doc.get("trade_generation") or 0)
+            new_gen = max(disk_prior, target, mem_prior)
+            if new_gen < disk_prior:
+                raise RealSessionPersistError("trade_generation_regression_blocked")
+            doc["trade_generation"] = new_gen
+
+        updated = mutate_real_session(
+            sym,
+            live_sid,
+            mutator,
+            root=root,
+            base_doc=dict(session_doc),
+        )
+        new_gen = int(updated.get("trade_generation") or target)
         session_doc["trade_generation"] = new_gen
+        if new_gen == mem_prior and path.is_file():
+            disk_prior = int((load_real_session(sym, live_sid, root=root) or {}).get("trade_generation") or 0)
+            if new_gen == disk_prior == mem_prior:
+                return {"ok": True, "skipped": True, "trade_generation": new_gen}
         return {"ok": True, "trade_generation": new_gen}
+    except RealSessionPersistError as exc:
+        session_doc["trade_generation"] = mem_prior if mem_prior else session_doc.get("trade_generation")
+        return {"ok": False, "reason": str(exc).replace(" ", "_") or "trade_generation_persist_blocked"}
     except Exception as exc:
-        session_doc["trade_generation"] = mem_prior or session_doc.get("trade_generation")
+        session_doc["trade_generation"] = mem_prior if mem_prior else session_doc.get("trade_generation")
         return {"ok": False, "reason": "session_trade_generation_persist_failed", "detail": str(exc)}
 
 

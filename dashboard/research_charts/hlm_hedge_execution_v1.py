@@ -395,7 +395,7 @@ def process_p1hfg_tick(
         lifecycle.setdefault("blockers", []).append("SHORT_WITHOUT_LONG")
         lifecycle["opening_writes_blocked"] = True
     cancel_out = None
-    if long_qty <= 0:
+    if not short_primary and long_qty <= 0:
         cancel_plan = plan_open_hedge_cancels(
             session_doc=session_doc,
             open_orders=book_rows,

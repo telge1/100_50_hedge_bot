@@ -102,8 +102,13 @@ def canonical_action_from_session_row(
     *,
     live_line_ref: str,
     row: dict[str, Any],
+    session_doc: dict[str, Any] | None = None,
 ) -> str | None:
     if live_line_ref == LIVE_ENTRY_REF:
+        from .hlm_direction_config_v1 import explicit_session_primary_side
+
+        if explicit_session_primary_side(session_doc) == "short":
+            return MAIN_SHORT_OPEN
         return MAIN_LONG_OPEN
     ha = str(row.get("hedge_action") or "").strip().lower()
     if ha:
@@ -201,7 +206,11 @@ def find_session_order_id_bindings(
             if not isinstance(mapped, dict):
                 continue
             if str(mapped.get("order_id") or "").strip() == oid:
-                action = canonical_action_from_session_row(live_line_ref=str(ref), row=mapped)
+                action = canonical_action_from_session_row(
+                    live_line_ref=str(ref),
+                    row=mapped,
+                    session_doc=session_doc,
+                )
                 if action:
                     out.append(
                         {
@@ -230,11 +239,20 @@ def find_session_order_id_bindings(
     return out
 
 
+def _entry_action_for_session(session_doc: dict[str, Any] | None, action: str) -> str:
+    from .hlm_direction_config_v1 import explicit_session_primary_side
+
+    if action == MAIN_LONG_OPEN and explicit_session_primary_side(session_doc) == "short":
+        return MAIN_SHORT_OPEN
+    return action
+
+
 def _validate_execution_semantics(
     *,
     action: str,
     position_idx: int | None,
     side: str,
+    primary_side: str = "long",
 ) -> str | None:
     """Return quarantine reason when optional WS fields contradict the owned action."""
     if position_idx is None:
@@ -247,9 +265,9 @@ def _validate_execution_semantics(
     elif action == MAIN_SHORT_OPEN:
         expected = (2, "Sell")
     elif action in (HEDGE_OPEN_50, RE_HEDGE_50):
-        expected = (2, "Sell")
+        expected = (1, "Buy") if str(primary_side or "long").lower() == "short" else (2, "Sell")
     elif action in (HEDGE_CLOSE_25, HEDGE_CLOSE_REST, HEDGE_FINAL_CLOSE):
-        expected = (2, "Buy")
+        expected = (1, "Sell") if str(primary_side or "long").lower() == "short" else (2, "Buy")
     elif action == MAIN_LONG_CLOSE:
         expected = (1, "Sell")
     if expected is None:
@@ -363,8 +381,15 @@ def _classify_by_session_order_id(
                     }
             elif link_owner.get("reason") in ("setup_mismatch", "unknown_tag"):
                 return link_owner
-    action = str(binding["action"])
-    sem_err = _validate_execution_semantics(action=action, position_idx=position_idx, side=side)
+    action = _entry_action_for_session(session_doc, str(binding["action"]))
+    from .hlm_direction_config_v1 import established_session_primary_side
+
+    sem_err = _validate_execution_semantics(
+        action=action,
+        position_idx=position_idx,
+        side=side,
+        primary_side=established_session_primary_side(session_doc),
+    )
     if sem_err:
         return {
             "ownership": "quarantine",
@@ -404,6 +429,11 @@ def classify_event_ownership(
     if sid and setup:
         link_owner = _classify_by_parseable_order_link(order_link_id=link, symbol=sym, setup=setup)
         if link_owner.get("ownership") == "accepted":
+            if session_doc is not None:
+                link_owner = {
+                    **link_owner,
+                    "action": _entry_action_for_session(session_doc, str(link_owner.get("action") or "")),
+                }
             if oid and session_doc is not None:
                 bindings = find_session_order_id_bindings(session_doc, oid)
                 if len(bindings) == 1:
@@ -427,10 +457,13 @@ def classify_event_ownership(
                             "order_id": oid,
                             "order_link_id": link,
                         }
+            from .hlm_direction_config_v1 import established_session_primary_side
+
             sem_err = _validate_execution_semantics(
                 action=str(link_owner["action"]),
                 position_idx=position_idx,
                 side=str(side or ""),
+                primary_side=established_session_primary_side(session_doc),
             )
             if sem_err:
                 return {

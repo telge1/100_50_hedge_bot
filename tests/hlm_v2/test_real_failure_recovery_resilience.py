@@ -898,3 +898,114 @@ def test_prior_trade_generation_fill_still_rejected_after_aligned_sync(resilienc
         }
     )
     assert rows[0].get("applied") == "stale_entry_link_generation"
+
+
+def test_stale_entry_link_does_not_promote_lagged_session_trade_generation(resilience_env, monkeypatch) -> None:
+    from research_charts.hlm_live_real_store_v1 import load_real_session, save_real_session
+    from research_charts.hlm_order_ownership_v1 import setup_order_link_id
+    from research_charts.hlm_worker_engine_v1 import HlmWorkerEngine
+
+    paths = resilience_env
+    worker_dir = paths["ud"] / "hlm_worker"
+    worker_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr("research_charts.hlm_worker_status_v1.worker_data_dir", lambda: worker_dir)
+    worker_dir.joinpath(f"ledger_{_BASE}.json").write_text(
+        json.dumps({"setup_id": _BASE, "symbol": _SYM, "trade_generation": 26, "fills": []}),
+        encoding="utf-8",
+    )
+    lagged = _session(trade_generation=1, real_session_active=True, entry_submit_status="ORDER_CONFIRMED")
+    lagged["entry_order_link_generation"] = 50
+    save_real_session(lagged, root=paths["real_exec"])
+    stale_link = setup_order_link_id(_BASE, "live-entry", generation=25)
+    engine = HlmWorkerEngine()
+    engine._require_full = True
+    rows = engine.ingest_ws_message(
+        {
+            "topic": "execution.linear",
+            "data": [
+                {
+                    "symbol": _SYM,
+                    "execId": "exec-stale-no-heal",
+                    "orderId": "old-entry",
+                    "orderLinkId": stale_link,
+                    "side": "Buy",
+                    "execQty": "500",
+                    "execPrice": "0.12",
+                    "execType": "Trade",
+                    "execTime": "1700000000003",
+                    "positionIdx": 1,
+                }
+            ],
+        }
+    )
+    assert rows[0].get("applied") == "stale_entry_link_generation"
+    on_disk = load_real_session(_SYM, _SID, root=paths["real_exec"]) or {}
+    assert int(on_disk.get("trade_generation") or 0) == 1
+
+
+def test_pre_entry_sync_does_not_retire_when_session_persist_fails(resilience_env, monkeypatch) -> None:
+    from research_charts.hlm_live_real_store_v1 import save_real_session
+    from research_charts.hlm_worker_engine_v1 import HlmWorkerEngine, reconcile_stale_worker_accounting_before_new_entry
+
+    paths = resilience_env
+    worker_dir = paths["ud"] / "hlm_worker"
+    worker_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr("research_charts.hlm_worker_status_v1.worker_data_dir", lambda: worker_dir)
+    ledger_path = worker_dir / f"ledger_{_BASE}.json"
+    ledger_path.write_text(
+        json.dumps(
+            {
+                "setup_id": _BASE,
+                "symbol": _SYM,
+                "trade_generation": 25,
+                "fills": [{"execution_id": "x", "action": "MAIN_LONG_OPEN", "side": "Buy", "positionIdx": 1, "qty": "1", "fill_price": "1", "order_link_id": "l", "timestamp": "t", "data_source": "WORKER"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    flat = _session(trade_generation=1, real_session_active=False, entry_submit_status="ENTRY_POSITION_FLAT_RECONCILED")
+    save_real_session(flat, root=paths["real_exec"])
+    monkeypatch.setattr(
+        "research_charts.hlm_worker_engine_v1.persist_monotonic_session_trade_generation",
+        lambda *a, **k: {"ok": False, "reason": "session_trade_generation_persist_failed"},
+    )
+    recon = reconcile_stale_worker_accounting_before_new_entry(
+        flat,
+        symbol=_SYM,
+        live_setup_id=_SID,
+        long_qty=Decimal("0"),
+        short_qty=Decimal("0"),
+        open_orders=[],
+        executor=_executor_qty_sequence(["0"]),
+    )
+    assert recon.get("blocked") is True
+    engine = HlmWorkerEngine()
+    st = engine.ensure_setup(_SYM, _BASE)
+    assert st.recorded_trade_generation == 25
+
+
+def test_monotonic_trade_generation_persist_survives_concurrent_updates(resilience_env) -> None:
+    import threading
+
+    from research_charts.hlm_live_real_store_v1 import load_real_session, save_real_session
+    from research_charts.hlm_worker_engine_v1 import persist_monotonic_session_trade_generation
+
+    paths = resilience_env
+    base_doc = _session(trade_generation=1, real_session_active=False, entry_submit_status="ENTRY_POSITION_FLAT_RECONCILED")
+    save_real_session(base_doc, root=paths["real_exec"])
+    errors: list[str] = []
+
+    def _bump(gen: int) -> None:
+        doc = dict(base_doc)
+        out = persist_monotonic_session_trade_generation(doc, gen, root=paths["real_exec"])
+        if not out.get("ok"):
+            errors.append(str(out.get("reason")))
+
+    threads = [threading.Thread(target=_bump, args=(g,)) for g in (26, 27, 28)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors
+    final = load_real_session(_SYM, _SID, root=paths["real_exec"]) or {}
+    assert int(final.get("trade_generation") or 0) == 28

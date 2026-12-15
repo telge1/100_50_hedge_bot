@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -8,6 +9,7 @@ import pytest
 _REPO = Path(__file__).resolve().parents[2]
 _SRC = _REPO / "src"
 _DASH = _REPO / "dashboard"
+_DEFAULT_POOLS = Path("/home/telgenbuescher/projects/pools+ob+delta_bot")
 for p in (_SRC, _DASH, _REPO):
     s = str(p)
     if s not in sys.path:
@@ -24,6 +26,8 @@ def fixture_session_path(name: str) -> Path:
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "slow: optional high-volume observability benchmarks")
+    if _DEFAULT_POOLS.is_dir():
+        os.environ.setdefault("POOLS_OB_DELTA_BOT_ROOT", str(_DEFAULT_POOLS))
 
 
 @pytest.fixture(scope="session", autouse=True)

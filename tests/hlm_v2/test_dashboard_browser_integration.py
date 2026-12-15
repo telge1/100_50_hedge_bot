@@ -28,6 +28,8 @@ def test_v2_dashboard_browser_paint_step_e2e():
     env = os.environ.copy()
     env["HLM_AUDIT_READ_ONLY"] = "1"
     env["HLM_FORBID_LIVE_EXCHANGE_WRITES"] = "1"
+    pools = os.environ.get("POOLS_OB_DELTA_BOT_ROOT") or "/home/telgenbuescher/projects/pools+ob+delta_bot"
+    env["POOLS_OB_DELTA_BOT_ROOT"] = pools
     env["HLM_V2_DASHBOARD_E2E_PORT"] = os.environ.get("HLM_V2_DASHBOARD_E2E_PORT", "3225")
     e2e_cwd = REPO / "hedge_line_manager_v1/tools/e2e-node"
     proc = subprocess.run(
@@ -55,6 +57,8 @@ def test_v2_dashboard_browser_integration_e2e():
     env["NODE_PATH"] = str(E2E_NODE) + os.pathsep + env.get("NODE_PATH", "")
     env["HLM_AUDIT_READ_ONLY"] = "1"
     env["HLM_FORBID_LIVE_EXCHANGE_WRITES"] = "1"
+    pools = os.environ.get("POOLS_OB_DELTA_BOT_ROOT") or "/home/telgenbuescher/projects/pools+ob+delta_bot"
+    env["POOLS_OB_DELTA_BOT_ROOT"] = pools
     env["HLM_V2_DASHBOARD_E2E_PORT"] = os.environ.get("HLM_V2_DASHBOARD_E2E_PORT", "3224")
     e2e_cwd = REPO / "hedge_line_manager_v1/tools/e2e-node"
     proc = subprocess.run(

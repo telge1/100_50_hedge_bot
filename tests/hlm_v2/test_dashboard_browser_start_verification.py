@@ -27,6 +27,8 @@ def _run_node(mjs: Path, *, env_extra: dict[str, str] | None = None, timeout: in
         env.update(env_extra)
     env["HLM_AUDIT_READ_ONLY"] = "1"
     env["HLM_FORBID_LIVE_EXCHANGE_WRITES"] = "1"
+    pools = os.environ.get("POOLS_OB_DELTA_BOT_ROOT") or "/home/telgenbuescher/projects/pools+ob+delta_bot"
+    env["POOLS_OB_DELTA_BOT_ROOT"] = pools
     return subprocess.run(
         ["node", str(mjs)],
         cwd=str(E2E_NODE),
