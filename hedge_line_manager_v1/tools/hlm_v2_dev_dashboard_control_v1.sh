@@ -60,6 +60,10 @@ export_operator_env() {
   export HLM_HEDGE_EXECUTION_SCOPE=initial_p1hfg
   export HLM_AUTONOMOUS_OBSERVE_ONLY=0
   export HLM_V2_CHART_LINE_DASHBOARD_INTEGRATION=1
+  export HLM_OBSERVABILITY_LOG_ROOT="${HLM_OBSERVABILITY_LOG_ROOT:-$REPO_ROOT/dashboard/research_charts/user_data/hlm_observability_v1}"
+  export HLM_OBSERVABILITY_ENABLE_FILES=1
+  export HLM_OBSERVABILITY_RETENTION_ENABLE=1
+  export HLM_OBSERVABILITY_RETENTION_DAYS=14
   export HLM_E2E_OPERATOR_PRESET="${HLM_E2E_OPERATOR_PRESET:-long}"
   if [[ "$HLM_E2E_OPERATOR_PRESET" == "short" ]]; then
     export HLM_E2E_REGISTRY_SETUP=hlm-dogeusdt-operator-dev-short

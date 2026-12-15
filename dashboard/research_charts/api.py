@@ -139,6 +139,9 @@ def _bt_d12_latest_workspace_response(
 
 
 def build_router(*, require_auth: Callable, render_template: Callable) -> APIRouter:
+    from .hlm_observability_runtime_bootstrap_v1 import ensure_dashboard_observability_configured
+
+    ensure_dashboard_observability_configured()
     from . import hlm_dev_runtime_v1 as hlm_dev
     from .hlm_live_gate_v1 import live_preview_enabled
     from .hlm_live_p6_real_gate_v1 import real_execution_armed

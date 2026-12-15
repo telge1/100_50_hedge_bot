@@ -160,6 +160,12 @@ def stop_autonomous_worker() -> None:
             }
         }
     )
+    try:
+        from .hlm_observability_runtime_bootstrap_v1 import shutdown_dashboard_observability
+
+        shutdown_dashboard_observability()
+    except Exception:
+        pass
 
 
 def schedule_order_lifecycle_wake(hint: dict[str, Any]) -> None:
@@ -951,6 +957,12 @@ def _reconcile_loop() -> None:
 def start_autonomous_worker_background() -> bool:
     """Idempotent in-process start (dashboard startup)."""
     global _STARTED, _WS_THREAD, _RECONCILE_THREAD
+    try:
+        from .hlm_observability_runtime_bootstrap_v1 import ensure_dashboard_observability_configured
+
+        ensure_dashboard_observability_configured()
+    except Exception:
+        pass
     if not autonomous_worker_enabled():
         logger.info("HLM autonomous worker disabled (HLM_AUTONOMOUS_WORKER_ENABLED=0)")
         return False
