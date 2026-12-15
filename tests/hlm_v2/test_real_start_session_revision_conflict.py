@@ -30,6 +30,13 @@ _LEDGER_TG = 25
 
 
 @pytest.fixture(autouse=True)
+def _revision_persistence_ports():
+    from research_charts.hlm_persistence_runtime_shim_v1 import _wire_persistence_runtime_ports
+
+    _wire_persistence_runtime_ports()
+
+
+@pytest.fixture(autouse=True)
 def _revision_case_isolation(monkeypatch):
     monkeypatch.delenv("HLM_FORBID_LIVE_EXCHANGE_WRITES", raising=False)
     monkeypatch.setenv("HLM_LIVE_REAL_WRITES", "1")

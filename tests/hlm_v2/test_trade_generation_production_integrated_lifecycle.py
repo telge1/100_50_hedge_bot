@@ -23,6 +23,7 @@ from research_charts.hlm_central_post_fill_reconcile_v1 import (
     accounting_for_order_functions,
     reconcile_after_worker_fills,
 )
+from hlm.reconciliation.post_fill_reconcile import dependent_position_writes_blocked
 from research_charts.hlm_order_ownership_v1 import setup_order_link_id
 from research_charts.hlm_setup_actions_v1 import MAIN_LONG_OPEN, MAIN_SHORT_OPEN
 from research_charts.hlm_worker_engine_v1 import HlmWorkerEngine
@@ -87,16 +88,35 @@ _DIRECTIONS = (
 )
 
 
+@pytest.fixture(autouse=True)
+def _tg25_module_isolation():
+    from hlm.positions.confirmed_runtime import clear_position_authority_store
+    from research_charts.hlm_persistence_runtime_shim_v1 import _wire_persistence_runtime_ports
+
+    clear_position_authority_store()
+    _wire_persistence_runtime_ports()
+    yield
+    clear_position_authority_store()
+
+
 @pytest.fixture(params=_DIRECTIONS, ids=[d.label for d in _DIRECTIONS])
 def tg25_integrated_env(tmp_path, monkeypatch, request):
+    from hlm.observability import configure_observability, shutdown_observability
     from hlm.positions.confirmed_runtime import clear_position_authority_store
     from research_charts.hlm_execution_runtime_shim_v1 import _wire_execution_runtime_ports
+    from research_charts.hlm_persistence_runtime_shim_v1 import _wire_persistence_runtime_ports
     from research_charts.hlm_reconciliation_runtime_shim_v1 import _wire_reconciliation_runtime_ports
     from research_charts.hlm_test_isolation_v1 import apply_hlm_test_isolation
 
     direction: _DirectionCase = request.param
+    log_root = tmp_path / f"tg25-{direction.label}" / "observability_logs"
+    monkeypatch.setenv("HLM_OBSERVABILITY_LOG_ROOT", str(log_root))
+    monkeypatch.setenv("HLM_OBSERVABILITY_ENABLE_FILES", "1")
+    shutdown_observability()
+    configure_observability(force=True)
     paths = apply_hlm_test_isolation(monkeypatch, tmp_path / f"tg25-{direction.label}")
     clear_position_authority_store()
+    _wire_persistence_runtime_ports()
     _wire_reconciliation_runtime_ports()
     _wire_execution_runtime_ports()
     from research_charts.hlm_instrument_precision_v1 import clear_instrument_cache_for_tests, prime_instrument_cache
@@ -133,7 +153,7 @@ def tg25_integrated_env(tmp_path, monkeypatch, request):
 
     monkeypatch.setattr("research_charts.hlm_worker_engine_v1.registry_snapshot", _registry_snapshot)
     monkeypatch.setattr("research_charts.hlm_setup_registry_v1.registry_snapshot", _registry_snapshot)
-    yield paths, worker_dir, direction
+    yield paths, worker_dir, direction, log_root
 
 
 def _preview_for_direction(direction: _DirectionCase, *, trade_generation: int) -> dict:
@@ -237,6 +257,32 @@ def _ingest_execution_linear(
     return [str(r.get("applied") or r.get("status")) for r in rows]
 
 
+def _sync_mock_exchange_from_book(
+    om: _Tg14OM,
+    book: dict[str, str],
+    direction: _DirectionCase,
+    *,
+    entry_avg: str | None = None,
+    hedge_avg: str | None = None,
+) -> None:
+    om._long = Decimal(book["long_qty"])
+    om._short = Decimal(book["short_qty"])
+    if direction.primary_side == "long":
+        om._long_avg = entry_avg or "0"
+        om._short_avg = hedge_avg or "0"
+    else:
+        om._short_avg = entry_avg or "0"
+        om._long_avg = hedge_avg or "0"
+
+
+def _assert_reconcile_confirmed(recon: dict, *, sess: dict) -> None:
+    assert recon.get("ok") is True, recon
+    snap = dict(sess.get("confirmed_position_snapshot") or {})
+    assert snap.get("status") == STATUS_CONFIRMED, snap
+    assert not snap.get("reconciliation_blockers"), snap
+    assert not dependent_position_writes_blocked(sess), snap
+
+
 def _exchange_book(direction: _DirectionCase, *, hedge_filled: bool = False) -> dict[str, str]:
     if direction.primary_side == "long":
         return {
@@ -250,7 +296,7 @@ def _exchange_book(direction: _DirectionCase, *, hedge_filled: bool = False) -> 
 
 
 def test_production_tg25_clean_start_entry_hedge_partial_tp_integrated(tg25_integrated_env) -> None:
-    paths, worker_dir, direction = tg25_integrated_env
+    paths, worker_dir, direction, _log_root = tg25_integrated_env
     sid = f"{direction.base}-live"
     om = _Tg14OM()
     ex = HlmLiveRealExecutor(order_manager=om)
@@ -346,7 +392,9 @@ def test_production_tg25_clean_start_entry_hedge_partial_tp_integrated(tg25_inte
         assert st_entry.accounting.short_qty == Decimal(_PRIMARY_QTY)
 
     sess = load_real_session(_SYM, sid, root=paths["real_exec"]) or dict(sess)
-    reconcile_after_worker_fills(
+    book = _exchange_book(direction)
+    _sync_mock_exchange_from_book(om, book, direction, entry_avg=_ENTRY_FILL)
+    entry_recon = reconcile_after_worker_fills(
         symbol=_SYM,
         live_setup_id=sid,
         session_doc=sess,
@@ -354,18 +402,15 @@ def test_production_tg25_clean_start_entry_hedge_partial_tp_integrated(tg25_inte
         applied_execution_ids=["prod-entry"],
         executor=om,
     )
+    save_real_session(sess, root=paths["real_exec"])
     sess = load_real_session(_SYM, sid, root=paths["real_exec"]) or dict(sess)
-    sess["confirmed_position_snapshot"] = _confirmed_snapshot(direction, trade_generation=26)
-    sess["position_authority"] = _position_authority(direction, trade_generation=26)
+    _assert_reconcile_confirmed(entry_recon, sess=sess)
     sess["hedge_lifecycle_p1hfg"] = {
         "schema": "p1hfg_v1",
         "hedge_state": "HEDGE_PREPARED",
         "hedge_cum_filled_qty": "0",
         "blockers": [],
     }
-    book = _exchange_book(direction)
-    om._long = Decimal(book["long_qty"])
-    om._short = Decimal(book["short_qty"])
     save_real_session(sess, root=paths["real_exec"])
     preview["exchange_snapshot_ref"] = {
         **(preview.get("exchange_snapshot_ref") or {}),
@@ -459,11 +504,25 @@ def test_production_tg25_clean_start_entry_hedge_partial_tp_integrated(tg25_inte
 
     sess = load_real_session(_SYM, sid, root=paths["real_exec"]) or sess
     book_filled = _exchange_book(direction, hedge_filled=True)
-    sess["confirmed_position_snapshot"].update(book_filled)
-    if direction.primary_side == "long":
-        sess["confirmed_position_snapshot"]["short_avg"] = _HEDGE_FILL
-    else:
-        sess["confirmed_position_snapshot"]["long_avg"] = _HEDGE_FILL
+    _sync_mock_exchange_from_book(
+        om,
+        book_filled,
+        direction,
+        entry_avg=_ENTRY_FILL,
+        hedge_avg=_HEDGE_FILL,
+    )
+    hedge_recon = reconcile_after_worker_fills(
+        symbol=_SYM,
+        live_setup_id=sid,
+        session_doc=sess,
+        ledger=st_post.accounting,
+        applied_execution_ids=["prod-hedge"],
+        executor=om,
+    )
+    save_real_session(sess, root=paths["real_exec"])
+    sess = load_real_session(_SYM, sid, root=paths["real_exec"]) or dict(sess)
+    _assert_reconcile_confirmed(hedge_recon, sess=sess)
+    lc = dict(sess.get("hedge_lifecycle_p1hfg") or {})
     lc["hedge_state"] = "HEDGE_FILLED"
     lc["hedge_cum_filled_qty"] = _HEDGE_QTY
     sess["hedge_lifecycle_p1hfg"] = lc
@@ -471,25 +530,84 @@ def test_production_tg25_clean_start_entry_hedge_partial_tp_integrated(tg25_inte
     state_after_hedge = derive_hlm_main_state(sess, open_orders=om.fetch_open_orders(_SYM))
     assert state_after_hedge.get("main_state") == S5_HEDGE_CONFIRMED
 
-    om._long = Decimal(book_filled["long_qty"])
-    om._short = Decimal(book_filled["short_qty"])
+    from hlm.observability.context import ObservabilityContext, observability_context_scope
     posts_before = len(om.posts)
-    p1_tp = process_p1hfg_tick(
-        symbol=_SYM,
-        live_setup_id=sid,
-        setup_id=direction.base,
-        preview=preview,
-        session_doc=sess,
-        accounting=accounting_for_order_functions(sess, st_post.accounting),
-        executor=om,
-        open_orders=om.fetch_open_orders(_SYM),
-        open_orders_snapshot_ok=True,
-        fresh_positions_fn=lambda **kw: book_filled,
-        submit_hedge_fn=lambda **kw: {"ok": True, "actual_exchange_writes": 0},
-        submit_tp_fn=lambda **kw: ex.submit_trading_stop_prep(kw["prep"], symbol=_SYM, setup_id=direction.base),
-    )
+    with observability_context_scope(
+        ObservabilityContext(
+            correlation_id=f"tg25-partial-tp-{direction.label}",
+            symbol=_SYM,
+            live_setup_id=sid,
+            trade_generation=int(sess.get("trade_generation") or 0),
+        )
+    ):
+        p1_tp = process_p1hfg_tick(
+            symbol=_SYM,
+            live_setup_id=sid,
+            setup_id=direction.base,
+            preview=preview,
+            session_doc=sess,
+            accounting=accounting_for_order_functions(sess, st_post.accounting),
+            executor=om,
+            open_orders=om.fetch_open_orders(_SYM),
+            open_orders_snapshot_ok=True,
+            fresh_positions_fn=lambda **kw: book_filled,
+            submit_hedge_fn=lambda **kw: {"ok": True, "actual_exchange_writes": 0},
+            submit_tp_fn=lambda **kw: ex.submit_trading_stop_prep(kw["prep"], symbol=_SYM, setup_id=direction.base),
+        )
     partial_posts = [
         b for p, b in om.posts[posts_before:] if "/position/trading-stop" in p and b.get("tpslMode") == "Partial"
     ]
     assert partial_posts, p1_tp
     assert state_after_hedge.get("main_state") != S4_HEDGE_PENDING
+
+
+def test_post_fill_reconcile_blocks_mismatch_then_resolves_with_aligned_rest(
+    tg25_integrated_env,
+) -> None:
+    """Mismatched mock REST blocks dependent writes; aligned REST clears via canonical reconcile."""
+    _paths, _worker_dir, direction, _log_root = tg25_integrated_env
+    sid = f"{direction.base}-live"
+    om = _Tg14OM()
+    engine = HlmWorkerEngine()
+    engine._require_full = True
+    st = engine.ensure_setup(_SYM, direction.base)
+    st.recorded_trade_generation = 26
+
+    sess = {
+        "symbol": _SYM,
+        "live_setup_id": sid,
+        "trade_generation": 26,
+        "primary_side": direction.primary_side,
+        "real_session_active": True,
+    }
+    book = _exchange_book(direction)
+    if direction.primary_side == "long":
+        st.accounting.long_qty = Decimal(_PRIMARY_QTY)
+    else:
+        st.accounting.short_qty = Decimal(_PRIMARY_QTY)
+
+    om._long = Decimal("0")
+    om._short = Decimal("0")
+    bad = reconcile_after_worker_fills(
+        symbol=_SYM,
+        live_setup_id=sid,
+        session_doc=sess,
+        ledger=st.accounting,
+        applied_execution_ids=["mismatch-probe"],
+        executor=om,
+        max_attempts=1,
+    )
+    assert bad.get("ok") is False
+    assert dependent_position_writes_blocked(sess)
+
+    _sync_mock_exchange_from_book(om, book, direction, entry_avg=_ENTRY_FILL)
+    good = reconcile_after_worker_fills(
+        symbol=_SYM,
+        live_setup_id=sid,
+        session_doc=sess,
+        ledger=st.accounting,
+        applied_execution_ids=["mismatch-resolve"],
+        executor=om,
+        max_attempts=1,
+    )
+    _assert_reconcile_confirmed(good, sess=sess)

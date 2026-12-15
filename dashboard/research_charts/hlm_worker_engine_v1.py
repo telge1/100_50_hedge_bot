@@ -1146,14 +1146,14 @@ def persist_monotonic_session_trade_generation(
             base_doc=dict(session_doc),
         )
         new_gen = int(updated.get("trade_generation") or target)
-        session_doc["trade_generation"] = new_gen
-        if updated.get("state_revision") is not None:
-            session_doc["state_revision"] = int(updated["state_revision"])
+        if isinstance(session_doc, dict):
+            session_doc.clear()
+            session_doc.update(updated)
         if new_gen == mem_prior and path.is_file():
             disk_prior = int((load_real_session(sym, live_sid, root=root) or {}).get("trade_generation") or 0)
             if new_gen == disk_prior == mem_prior:
-                return {"ok": True, "skipped": True, "trade_generation": new_gen}
-        return {"ok": True, "trade_generation": new_gen}
+                return {"ok": True, "skipped": True, "trade_generation": new_gen, "session": updated}
+        return {"ok": True, "trade_generation": new_gen, "session": updated}
     except RealSessionPersistError as exc:
         session_doc["trade_generation"] = mem_prior if mem_prior else session_doc.get("trade_generation")
         return {"ok": False, "reason": str(exc).replace(" ", "_") or "trade_generation_persist_blocked"}
@@ -1278,8 +1278,10 @@ def synchronize_worker_trade_generation_for_new_entry(
                 "reason": persist.get("reason") or "session_trade_generation_persist_failed",
             }
         target_gen = int(persist.get("trade_generation") or target_gen)
-        if isinstance(caller_session, dict) and caller_session is not session_doc:
-            caller_session["trade_generation"] = target_gen
+        authoritative = persist.get("session")
+        if isinstance(caller_session, dict) and isinstance(authoritative, dict):
+            caller_session.clear()
+            caller_session.update(authoritative)
         retired = engine.retire_setup_trade_state(
             st,
             trade_generation=target_gen,

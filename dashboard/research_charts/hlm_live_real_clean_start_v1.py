@@ -444,6 +444,70 @@ def prepare_automatic_clean_start_for_real_trade(
     }
 
 
+def _disk_flat_reconciled_for_clean_start(doc: dict[str, Any]) -> bool:
+    from .hlm_historical_session_retirement_v1 import HISTORICAL_INCOMPLETE_ACCOUNTING_STATUS
+    from .hlm_live_flat_position_reconcile_v1 import FLAT_RECONCILE_STATUS
+
+    status = str(doc.get("entry_submit_status") or "")
+    return status in (FLAT_RECONCILE_STATUS, HISTORICAL_INCOMPLETE_ACCOUNTING_STATUS)
+
+
+def _validate_disk_for_clean_start_persist(
+    doc: dict[str, Any],
+    *,
+    symbol: str,
+    live_setup_id: str,
+    proposed_trade_generation: int,
+) -> None:
+    """Fail closed when on-disk state is not safe to apply automatic clean-start bindings."""
+    from hlm.persistence.session_revision import RealSessionPersistError
+
+    from .hlm_live_pending_entry_v1 import pending_entry_session_active
+
+    sym = symbol.upper()
+    sid = str(live_setup_id or "")
+    if str(doc.get("symbol") or "").upper() != sym or str(doc.get("live_setup_id") or "") != sid:
+        raise RealSessionPersistError("clean_start_identity_mismatch")
+    disk_tg = int(doc.get("trade_generation") or 0)
+    if int(proposed_trade_generation) < disk_tg:
+        raise RealSessionPersistError("trade_generation_regression_blocked")
+    if doc.get("entry_submit_inflight") or doc.get("entry_amend_inflight"):
+        raise RealSessionPersistError("entry_coordination_inflight")
+    if doc.get("real_session_active") or pending_entry_session_active(doc):
+        raise RealSessionPersistError("concurrent_session_activation")
+    if not _disk_flat_reconciled_for_clean_start(doc):
+        if doc.get("order_map") or doc.get("confirmed_position_snapshot") or doc.get("position_authority"):
+            raise RealSessionPersistError("concurrent_active_execution_on_disk")
+
+
+def _build_automatic_clean_start_patch(
+    cleaned_session: dict[str, Any],
+    cleared_fields: list[str] | None,
+) -> dict[str, Any]:
+    """Whitelist clean-start fields only; unrelated disk fields are preserved."""
+    from hlm.persistence.session_patch import SESSION_PATCH_UNSET
+
+    patch: dict[str, Any] = {}
+    for key in cleared_fields or []:
+        patch[key] = SESSION_PATCH_UNSET
+    for key in (
+        "trade_generation",
+        "entry_submit_status",
+        "entry_terminal_outcome",
+        "real_session_active",
+        "pending_entry_session_active",
+        "hedge_lifecycle_p1hfg",
+        "dynamic_exits_armed",
+        "setup_completed",
+        "primary_side",
+    ):
+        if key in cleaned_session:
+            patch[key] = cleaned_session[key]
+    if "exit_legs" in cleaned_session:
+        patch["exit_legs"] = dict(cleaned_session.get("exit_legs") or {})
+    return patch
+
+
 def persist_automatic_clean_start_session(
     cleaned_session: dict[str, Any],
     *,
@@ -452,20 +516,32 @@ def persist_automatic_clean_start_session(
     cleared_fields: list[str] | None = None,
     root: Path | None = None,
 ) -> dict[str, Any]:
-    """Merge clean-start session onto authoritative on-disk doc (revision-safe, no stale overwrite)."""
-    from .hlm_live_real_store_v1 import merge_session_doc_patch, mutate_real_session, resolve_real_exec_dir
+    """Merge clean-start patch onto authoritative on-disk doc (revision-safe, no stale overwrite)."""
+    from hlm.persistence.session_patch import SESSION_PATCH_UNSET, merge_session_doc_patch
+
+    from .hlm_live_real_store_v1 import mutate_real_session, resolve_real_exec_dir
 
     sym = str(cleaned_session.get("symbol") or symbol or "").upper()
     live_sid = str(cleaned_session.get("live_setup_id") or live_setup_id or "")
     if not sym or not live_sid:
         raise ValueError("clean_start_session_incomplete")
-    cleaned_session.setdefault("symbol", sym)
-    cleaned_session.setdefault("live_setup_id", live_sid)
+    proposed_tg = int(cleaned_session.get("trade_generation") or 0)
+    cleared = list(cleared_fields or [])
+    patch = _build_automatic_clean_start_patch(cleaned_session, cleared)
     root = root or resolve_real_exec_dir()
 
     def mutator(doc: dict[str, Any]) -> None:
-        for key in cleared_fields or []:
-            doc.pop(key, None)
-        merge_session_doc_patch(doc, cleaned_session)
+        _validate_disk_for_clean_start_persist(
+            doc,
+            symbol=sym,
+            live_setup_id=live_sid,
+            proposed_trade_generation=proposed_tg,
+        )
+        merge_session_doc_patch(doc, patch)
+        disk_tg = int(doc.get("trade_generation") or 0)
+        patch_tg = int(cleaned_session.get("trade_generation") or disk_tg or 0)
+        doc["trade_generation"] = max(disk_tg, patch_tg, proposed_tg)
+        if "order_map" in cleared:
+            doc["order_map"] = {}
 
     return mutate_real_session(sym, live_sid, mutator, root=root)

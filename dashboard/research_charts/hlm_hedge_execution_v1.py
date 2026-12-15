@@ -234,7 +234,15 @@ def process_p1hfg_tick(
 
     if isinstance(accounting, HlmAccountingState):
         accounting = accounting_for_order_functions(session_doc, accounting)
-    position_reconcile_blocked = False if priority_entry_hedge_dispatch else dependent_position_writes_blocked(session_doc)
+    position_reconcile_blocked = (
+        False
+        if priority_entry_hedge_dispatch
+        else dependent_position_writes_blocked(
+            session_doc,
+            caller="process_p1hfg_tick",
+            blocked_action="hedge_partial_tp_and_close_rest",
+        )
+    )
     if position_reconcile_blocked:
         lifecycle["opening_writes_blocked"] = True
         lifecycle.setdefault("blockers", []).append("POSITION_RECONCILE_PENDING")

@@ -284,8 +284,8 @@ class HlmLiveRealSession:
                 return {**clean, "exchange_snapshot": snap.to_dict(), "actual_exchange_writes": 0}
             if clean.get("applied") and clean.get("session"):
                 cleaned = dict(clean["session"])
-                self._order_map = dict(cleaned.get("order_map") or {})
                 from .hlm_live_real_clean_start_v1 import persist_automatic_clean_start_session
+                from hlm.persistence.session_revision import RealSessionPersistError
 
                 try:
                     prior = persist_automatic_clean_start_session(
@@ -295,6 +295,22 @@ class HlmLiveRealSession:
                         cleared_fields=list(clean.get("cleared_fields") or []),
                         root=self.exec_root,
                     )
+                except RealSessionPersistError as exc:
+                    reason = str(exc).replace(" ", "_") or "clean_start_persist_blocked"
+                    self._audit(
+                        "start_blocked",
+                        reason=reason,
+                        detail=str(exc),
+                        clean_start=True,
+                        actual_exchange_writes=0,
+                    )
+                    return {
+                        "ok": False,
+                        "blocked": True,
+                        "reason": reason,
+                        "actual_exchange_writes": 0,
+                        "exchange_snapshot": snap.to_dict(),
+                    }
                 except HlmSessionRevisionStaleError as exc:
                     self._audit(
                         "start_blocked",
@@ -310,6 +326,7 @@ class HlmLiveRealSession:
                         "actual_exchange_writes": 0,
                         "exchange_snapshot": snap.to_dict(),
                     }
+                self._order_map = dict(prior.get("order_map") or {})
                 save_preview(self.preview, root=self.preview_root)
                 self._audit(
                     "real_clean_start_applied",

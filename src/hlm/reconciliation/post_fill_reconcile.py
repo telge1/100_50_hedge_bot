@@ -125,16 +125,66 @@ def _invalidate_snapshot(
     )
 
 
-def dependent_position_writes_blocked(session_doc: dict[str, Any] | None) -> bool:
-    snap = (session_doc or {}).get("confirmed_position_snapshot")
+def dependent_position_writes_blocked(
+    session_doc: dict[str, Any] | None,
+    *,
+    caller: str | None = None,
+    blocked_action: str | None = None,
+) -> bool:
+    doc = session_doc or {}
+    snap = doc.get("confirmed_position_snapshot")
     if not isinstance(snap, dict):
         return False
     st = str(snap.get("status") or "")
+    blocked = False
+    decision_reason = "position_reconciliation_clear"
     if st == STATUS_CONFIRMED:
-        return bool(snap.get("reconciliation_blockers"))
-    if st in (STATUS_PENDING, STATUS_STALE, STATUS_MISMATCH):
-        return True
-    return False
+        blocked = bool(snap.get("reconciliation_blockers"))
+        decision_reason = "confirmed_with_reconciliation_blockers" if blocked else decision_reason
+    elif st in (STATUS_PENDING, STATUS_STALE, STATUS_MISMATCH):
+        blocked = True
+        decision_reason = f"snapshot_status_{st}"
+    if not blocked:
+        return False
+    try:
+        from datetime import datetime, timezone
+
+        from hlm.observability import ComponentId, log_decision
+        from hlm.observability.context import get_observability_context
+
+        sym = str(doc.get("symbol") or "").upper()
+        live_sid = str(doc.get("live_setup_id") or "")
+        setup_id = live_sid.replace("-live", "") if live_sid.endswith("-live") else live_sid
+        pa = doc.get("position_authority") if isinstance(doc.get("position_authority"), dict) else {}
+        blockers = list(snap.get("reconciliation_blockers") or [])
+        ctx = get_observability_context()
+        log_decision(
+            ComponentId.RECONCILIATION,
+            event_name="dependent_position_writes_blocked",
+            message="Dependent position writes blocked pending reconciliation",
+            decision="block",
+            rejection_reason="position_reconciliation_pending",
+            inputs={
+                "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+                "symbol": sym or None,
+                "live_setup_id": live_sid or None,
+                "setup_id": setup_id or None,
+                "primary_side": doc.get("primary_side"),
+                "trade_generation": doc.get("trade_generation"),
+                "state_revision": doc.get("state_revision"),
+                "snapshot_status": st,
+                "reconciliation_blockers": blockers,
+                "snapshot_trade_generation": snap.get("trade_generation"),
+                "observation_sequence": pa.get("observation_seq") or pa.get("confirmation_seq"),
+                "correlation_id": getattr(ctx, "correlation_id", None),
+                "caller": caller,
+                "blocked_action": blocked_action,
+                "decision_reason": decision_reason,
+            },
+        )
+    except Exception:
+        pass
+    return True
 
 
 def durable_pa_persist_failure_blocks_worker_economics(
@@ -608,6 +658,37 @@ def reconcile_after_worker_fills(
                 )
                 _sleep_retry_delay()
                 continue
+            try:
+                from hlm.observability import ComponentId, log_decision
+
+                setup_id = str(live_setup_id or "").replace("-live", "")
+                log_decision(
+                    ComponentId.RECONCILIATION,
+                    event_name="post_fill_rest_ledger_mismatch",
+                    message="Post-fill REST reconciliation qty or authority mismatch",
+                    decision="block",
+                    rejection_reason=last_reason,
+                    inputs={
+                        "rest_long": format(rest_long, "f"),
+                        "rest_short": format(rest_short, "f"),
+                        "ledger_long": format(ledger_long, "f"),
+                        "ledger_short": format(ledger_short, "f"),
+                        "accounting_long": accounting_hint.get("long_qty")
+                        if isinstance(accounting_hint, dict)
+                        else None,
+                        "accounting_short": accounting_hint.get("short_qty")
+                        if isinstance(accounting_hint, dict)
+                        else None,
+                        "trade_generation": trade_generation,
+                        "live_setup_id": live_setup_id,
+                        "setup_id": setup_id or None,
+                        "primary_side": session_doc.get("primary_side"),
+                        "mismatch_reason": last_reason,
+                        "authority_conflicts": conflicts,
+                    },
+                )
+            except Exception:
+                pass
             blockers = [last_reason]
             session_doc["confirmed_position_snapshot"] = {
                 **(session_doc.get("confirmed_position_snapshot") or {}),

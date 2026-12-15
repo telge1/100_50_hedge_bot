@@ -68,9 +68,27 @@ def test_load_requires_direction_enrich_port(session_env: Path) -> None:
     save_real_session({"symbol": sym, "live_setup_id": sid}, root=session_env)
     from hlm.persistence.real_session_runtime_ports import real_session_runtime_ports
 
-    real_session_runtime_ports().enrich_session_direction_metadata = None
-    with pytest.raises(RuntimeError, match=REAL_SESSION_PORT_MISSING_ENRICH):
-        load_real_session(sym, sid, root=session_env)
+    ports = real_session_runtime_ports()
+    prior_enrich = ports.enrich_session_direction_metadata
+    try:
+        ports.enrich_session_direction_metadata = None
+        with pytest.raises(RuntimeError, match=REAL_SESSION_PORT_MISSING_ENRICH):
+            load_real_session(sym, sid, root=session_env)
+    finally:
+        ports.enrich_session_direction_metadata = prior_enrich
+
+
+def test_merge_empty_order_map_does_not_clear_existing_keys(session_env: Path) -> None:
+    """Document semantics: shallow merge preserves keys; clean-start uses wholesale order_map reset."""
+    sym, sid = "DOGEUSDT", "hlm-merge-omap-live"
+    save_real_session(
+        {"symbol": sym, "live_setup_id": sid, "order_map": {"a": {"order_id": "1"}, "b": {"order_id": "2"}}},
+        root=session_env,
+    )
+    persist_real_session_patch(sym, sid, {"order_map": {}}, root=session_env)
+    doc = load_real_session(sym, sid, root=session_env)
+    assert doc is not None
+    assert doc["order_map"] == {"a": {"order_id": "1"}, "b": {"order_id": "2"}}
 
 
 def test_mutate_increments_revision(session_env: Path) -> None:
