@@ -21,7 +21,13 @@ for p in (_SRC, _DASH, _REPO, _POOLS):
 
 @pytest.fixture
 def observability_app_env(tmp_path, monkeypatch):
-    log_root = tmp_path / "dashboard_obs"
+    """Mirror production paths: router build configures obs; shutdown runs via stop_autonomous_worker."""
+    from research_charts.hlm_test_isolation_v1 import apply_hlm_test_isolation
+
+    iso_root = tmp_path / "dash_obs_isolation"
+    apply_hlm_test_isolation(monkeypatch, iso_root)
+    log_root = iso_root / "observability_files"
+    log_root.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HLM_OBSERVABILITY_LOG_ROOT", str(log_root))
     monkeypatch.setenv("HLM_OBSERVABILITY_ENABLE_FILES", "1")
     monkeypatch.setenv("HLM_AUTONOMOUS_WORKER_ENABLED", "0")

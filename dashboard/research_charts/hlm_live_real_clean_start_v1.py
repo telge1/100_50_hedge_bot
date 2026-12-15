@@ -452,6 +452,127 @@ def _disk_flat_reconciled_for_clean_start(doc: dict[str, Any]) -> bool:
     return status in (FLAT_RECONCILE_STATUS, HISTORICAL_INCOMPLETE_ACCOUNTING_STATUS)
 
 
+def _dec_qty(val: Any) -> Decimal:
+    if val is None:
+        return Decimal("0")
+    try:
+        return Decimal(str(val))
+    except Exception:
+        return Decimal("0")
+
+
+_ACTIVE_ORDER_STATUSES = frozenset(
+    {
+        "New",
+        "Created",
+        "Untriggered",
+        "PartiallyFilled",
+        "PartiallyFilledCanceled",
+        "Active",
+    }
+)
+
+
+def _disk_order_map_blocks_clean_start(omap: dict[str, Any]) -> bool:
+    """Block only when bindings look live/non-terminal (post-preflight execution), not stale retirement."""
+    if not omap:
+        return False
+    for row in omap.values():
+        if not isinstance(row, dict):
+            return True
+        ex_st = str(row.get("exchange_status") or row.get("status") or "")
+        if ex_st in _ACTIVE_ORDER_STATUSES:
+            return True
+    return False
+
+
+def _disk_confirmed_snapshot_blocks_clean_start(snap: dict[str, Any], *, disk_tg: int) -> bool:
+    """True when snapshot represents unresolved or newly created execution (not retireable history)."""
+    status = str(snap.get("status") or "")
+    if status in ("pending_rest", "pending", "mismatch_blocked"):
+        return True
+    if status == "stale":
+        if list(snap.get("reconciliation_blockers") or []) or list(snap.get("pending_execution_ids") or []):
+            return True
+    pending_ids = list(snap.get("pending_execution_ids") or [])
+    if pending_ids:
+        return True
+    if status == "confirmed":
+        snap_tg = snap.get("trade_generation")
+        snap_gen = disk_tg
+        if snap_tg is not None:
+            try:
+                snap_gen = int(snap_tg)
+            except (TypeError, ValueError):
+                return True
+        if snap_gen > disk_tg:
+            return True
+        # Confirmed qty on disk at or below session TG is retireable once REST preflight is flat.
+        return False
+    if status and status not in ("confirmed",):
+        return True
+    return False
+
+
+def _disk_position_authority_blocks_clean_start(pa: dict[str, Any], doc: dict[str, Any]) -> bool:
+    from .hlm_position_authority_v1 import CONFIRMED_FLAT
+
+    disk_tg = int(doc.get("trade_generation") or 0)
+    pa_gen = pa.get("trade_generation")
+    pa_tg = disk_tg
+    if pa_gen is not None:
+        try:
+            pa_tg = int(pa_gen)
+        except (TypeError, ValueError):
+            return True
+    if pa_tg < disk_tg:
+        return False
+    if pa_tg > disk_tg:
+        return True
+    if list(pa.get("conflicts") or []):
+        return True
+    if _dec_qty(pa.get("current_long_qty")) > 0 or _dec_qty(pa.get("current_short_qty")) > 0:
+        return True
+    long_state = str(pa.get("long_state") or "")
+    short_state = str(pa.get("short_state") or "")
+    if long_state and long_state != CONFIRMED_FLAT:
+        return True
+    if short_state and short_state != CONFIRMED_FLAT:
+        return True
+    return False
+
+
+def _disk_clean_start_concurrency_block_reason(doc: dict[str, Any]) -> str | None:
+    """Execution-relevant disk drift after preflight; flat status string alone is never sufficient."""
+    omap = doc.get("order_map")
+    if isinstance(omap, dict) and _disk_order_map_blocks_clean_start(omap):
+        return "concurrent_active_execution_on_disk"
+
+    snap = doc.get("confirmed_position_snapshot")
+    if isinstance(snap, dict) and snap:
+        if _disk_confirmed_snapshot_blocks_clean_start(snap, disk_tg=int(doc.get("trade_generation") or 0)):
+            return "concurrent_pending_reconciliation_snapshot"
+
+    pa = doc.get("position_authority")
+    if isinstance(pa, dict) and pa and _disk_position_authority_blocks_clean_start(pa, doc):
+        return "concurrent_position_authority_conflict"
+
+    if doc.get("logical_order_identities") or doc.get("execution_accounting_pending"):
+        return "concurrent_active_execution_on_disk"
+
+    lc = dict(doc.get("hedge_lifecycle_p1hfg") or {})
+    hs = str(lc.get("hedge_state") or "")
+    if hs in ("HEDGE_SUBMITTING", "HEDGE_PENDING_TRIGGER", "HEDGE_PARTIALLY_FILLED", "HEDGE_OPEN"):
+        return "concurrent_active_execution_on_disk"
+    if hs == "HEDGE_REJECTED" and (lc.get("hedge_order_id") or lc.get("hedge_cum_filled_qty")):
+        return "concurrent_active_execution_on_disk"
+
+    if not _disk_flat_reconciled_for_clean_start(doc):
+        if session_has_stale_active_execution_bindings(doc):
+            return "concurrent_active_execution_on_disk"
+    return None
+
+
 def _validate_disk_for_clean_start_persist(
     doc: dict[str, Any],
     *,
@@ -475,9 +596,9 @@ def _validate_disk_for_clean_start_persist(
         raise RealSessionPersistError("entry_coordination_inflight")
     if doc.get("real_session_active") or pending_entry_session_active(doc):
         raise RealSessionPersistError("concurrent_session_activation")
-    if not _disk_flat_reconciled_for_clean_start(doc):
-        if doc.get("order_map") or doc.get("confirmed_position_snapshot") or doc.get("position_authority"):
-            raise RealSessionPersistError("concurrent_active_execution_on_disk")
+    concurrency = _disk_clean_start_concurrency_block_reason(doc)
+    if concurrency:
+        raise RealSessionPersistError(concurrency)
 
 
 def _build_automatic_clean_start_patch(

@@ -1,4 +1,8 @@
-# Clean-start persist — concurrent disk bindings (CORRECTION REQUIRED)
+# Clean-start persist — concurrent disk bindings
+
+**Status:** Implemented in `hlm_live_real_clean_start_v1` (`_disk_clean_start_concurrency_block_reason`) on `37adb8cb`+.
+
+# Clean-start persist — concurrent disk bindings (historical RCA)
 
 **Found during:** observability activation QA (`91baf7c4`+), test `test_qa_flat_reconciled_disk_persist_gap_when_concurrent_bindings_present`
 
