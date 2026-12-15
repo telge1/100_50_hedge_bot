@@ -158,9 +158,9 @@ def process_real_worker_tick(
     base = setup_id.replace("-live", "")
     worker_pa_economic_writes_blocked = False
     sess_doc = load_real_session(sym, live_setup_id) or {}
-    from .hlm_live_real_clean_start_v1 import clean_start_worker_sync_unresolved
+    from .hlm_live_real_clean_start_v1 import worker_sync_marker_blocks_dependent
 
-    if clean_start_worker_sync_unresolved(sess_doc):
+    if worker_sync_marker_blocks_dependent(sess_doc, symbol=sym, live_setup_id=live_setup_id):
         return {
             "ok": False,
             "blocked": True,

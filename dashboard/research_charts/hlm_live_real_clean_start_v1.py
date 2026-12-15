@@ -433,6 +433,47 @@ def _dec_qty(val: Any) -> Decimal:
         return Decimal("0")
 
 
+def _safe_qty_for_clean_start(val: Any) -> Decimal | None:
+    """Return None when qty is missing/malformed; block clean-start retirement on None if field present."""
+    if val is None:
+        return Decimal("0")
+    try:
+        qty = Decimal(str(val))
+    except Exception:
+        return None
+    if not qty.is_finite() or qty < 0:
+        return None
+    return qty
+
+
+def _stable_json_fingerprint(obj: Any) -> str:
+    if obj is None or obj == {} or obj == []:
+        return ""
+    try:
+        blob = json.dumps(obj, sort_keys=True, default=str)
+    except (TypeError, ValueError):
+        return "!"
+    return hashlib.sha256(blob.encode()).hexdigest()[:32]
+
+
+def _pending_execution_ids_fingerprint(snap: dict[str, Any] | None) -> str:
+    if not isinstance(snap, dict):
+        return ""
+    ids = [str(x) for x in (snap.get("pending_execution_ids") or []) if str(x).strip()]
+    if not ids:
+        return ""
+    return hashlib.sha256("|".join(sorted(ids)).encode()).hexdigest()[:32]
+
+
+def _anchor_recovery_id(anchor: dict[str, Any]) -> str:
+    return hashlib.sha256(json.dumps(anchor, sort_keys=True, default=str).encode()).hexdigest()[:24]
+
+
+_WORKER_SYNC_MARKER_SCHEMA_V2 = "hlm_clean_start_worker_sync_v2"
+_WORKER_SYNC_PHASE_PENDING = "pending"
+_WORKER_SYNC_PHASE_FAILED = "failed"
+
+
 _ACTIVE_ORDER_STATUSES = frozenset(
     {
         "New",
@@ -502,13 +543,14 @@ def capture_clean_start_disk_observation_anchor(
     doc = session if isinstance(session, dict) else {}
     snap = doc.get("confirmed_position_snapshot") if isinstance(doc.get("confirmed_position_snapshot"), dict) else {}
     pa = doc.get("position_authority") if isinstance(doc.get("position_authority"), dict) else {}
-    return {
+    omap = dict(doc.get("order_map") or {})
+    anchor: dict[str, Any] = {
         "schema": "hlm_clean_start_preflight_anchor_v1",
         "state_revision": int(doc.get("state_revision") or 0),
         "trade_generation": int(doc.get("trade_generation") or 0),
         "preflight_long_qty": format(preflight_long_qty, "f"),
         "preflight_short_qty": format(preflight_short_qty, "f"),
-        "order_map_fingerprint": _order_map_fingerprint(dict(doc.get("order_map") or {})),
+        "order_map_fingerprint": _order_map_fingerprint(omap),
         "rest_confirmation_seq": int(safe_rest_confirmation_seq(doc)),
         "snapshot_position_revision": str(snap.get("position_revision") or ""),
         "snapshot_ledger_revision": str(snap.get("ledger_revision") or ""),
@@ -516,21 +558,144 @@ def capture_clean_start_disk_observation_anchor(
         "snapshot_long_qty": str(snap.get("long_qty") or ""),
         "snapshot_short_qty": str(snap.get("short_qty") or ""),
         "snapshot_status": str(snap.get("status") or ""),
+        "confirmed_position_snapshot_present": bool(snap),
+        "pending_execution_ids_fingerprint": _pending_execution_ids_fingerprint(snap),
         "pending_execution_ids_count": len(list(snap.get("pending_execution_ids") or [])),
+        "logical_order_identities_fingerprint": _stable_json_fingerprint(doc.get("logical_order_identities")),
         "logical_order_identities_present": bool(doc.get("logical_order_identities")),
+        "execution_accounting_pending_fingerprint": _stable_json_fingerprint(
+            doc.get("execution_accounting_pending")
+        ),
         "execution_accounting_pending": bool(doc.get("execution_accounting_pending")),
+        "position_authority_present": bool(pa),
         "position_authority_fingerprint": _position_authority_observation_fingerprint(pa),
+    }
+    anchor["recovery_id"] = _anchor_recovery_id(anchor)
+    return anchor
+
+
+def validate_disk_against_execution_baseline(
+    doc: dict[str, Any],
+    baseline: dict[str, Any] | None,
+) -> str | None:
+    """Fail-closed drift versus durable baseline captured at clean-start commit."""
+    if not isinstance(baseline, dict) or not baseline:
+        return "execution_baseline_missing"
+    return _disk_clean_start_concurrency_block_reason(doc, anchor=baseline)
+
+
+def _build_worker_sync_marker_pending(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    doc: dict[str, Any],
+    execution_baseline: dict[str, Any],
+) -> dict[str, Any]:
+    baseline = dict(execution_baseline)
+    baseline["recovery_id"] = _anchor_recovery_id(baseline)
+    return {
+        "schema": _WORKER_SYNC_MARKER_SCHEMA_V2,
+        "phase": _WORKER_SYNC_PHASE_PENDING,
+        "symbol": symbol.upper(),
+        "live_setup_id": str(live_setup_id),
+        "trade_generation": int(doc.get("trade_generation") or 0),
+        "state_revision": int(doc.get("state_revision") or 0),
+        "recovery_id": baseline["recovery_id"],
+        "execution_baseline": baseline,
+        "marked_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
 
 
+def parse_worker_sync_marker(
+    session: dict[str, Any] | None,
+    *,
+    symbol: str | None = None,
+    live_setup_id: str | None = None,
+) -> dict[str, Any] | None:
+    """Return marker dict or {'malformed': True, 'reason': ...} when invalid."""
+    raw = (session or {}).get(_CLEAN_START_WORKER_SYNC_UNRESOLVED_KEY)
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        return {"malformed": True, "reason": "worker_sync_marker_not_object"}
+    schema = str(raw.get("schema") or "")
+    if schema == "hlm_clean_start_worker_sync_unresolved_v1":
+        return {
+            "schema": schema,
+            "phase": _WORKER_SYNC_PHASE_FAILED,
+            "symbol": str((session or {}).get("symbol") or symbol or "").upper(),
+            "live_setup_id": str((session or {}).get("live_setup_id") or live_setup_id or ""),
+            "trade_generation": (session or {}).get("trade_generation"),
+            "state_revision": (session or {}).get("state_revision"),
+            "reason": raw.get("reason"),
+            "execution_baseline": {},
+        }
+    if schema != _WORKER_SYNC_MARKER_SCHEMA_V2:
+        return {"malformed": True, "reason": "worker_sync_marker_unknown_schema"}
+    phase = str(raw.get("phase") or "")
+    if phase not in (_WORKER_SYNC_PHASE_PENDING, _WORKER_SYNC_PHASE_FAILED):
+        return {"malformed": True, "reason": "worker_sync_marker_unknown_phase"}
+    sym = str(raw.get("symbol") or "").upper()
+    sid = str(raw.get("live_setup_id") or "")
+    canon_sym = str(symbol or (session or {}).get("symbol") or "").upper()
+    canon_sid = str(live_setup_id or (session or {}).get("live_setup_id") or "")
+    if not sym or not sid or (canon_sym and sym != canon_sym) or (canon_sid and sid != canon_sid):
+        return {"malformed": True, "reason": "worker_sync_marker_identity_mismatch"}
+    return raw
+
+
+def worker_sync_marker_blocks_dependent(
+    session: dict[str, Any] | None,
+    *,
+    symbol: str | None = None,
+    live_setup_id: str | None = None,
+) -> bool:
+    marker = parse_worker_sync_marker(session, symbol=symbol, live_setup_id=live_setup_id)
+    if marker is None:
+        return False
+    if marker.get("malformed"):
+        return True
+    return str(marker.get("phase") or "") in (_WORKER_SYNC_PHASE_PENDING, _WORKER_SYNC_PHASE_FAILED)
+
+
 def clean_start_worker_sync_unresolved(session: dict[str, Any] | None) -> bool:
-    row = (session or {}).get(_CLEAN_START_WORKER_SYNC_UNRESOLVED_KEY)
-    return isinstance(row, dict) and bool(row.get("reason"))
+    return worker_sync_marker_blocks_dependent(session)
 
 
 def clean_start_worker_sync_unresolved_detail(session: dict[str, Any] | None) -> dict[str, Any]:
-    row = (session or {}).get(_CLEAN_START_WORKER_SYNC_UNRESOLVED_KEY)
-    return dict(row) if isinstance(row, dict) else {}
+    marker = parse_worker_sync_marker(session)
+    return dict(marker) if isinstance(marker, dict) else {}
+
+
+def transition_worker_sync_marker_to_failed(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    reason: str,
+    root: Path | None = None,
+) -> dict[str, Any]:
+    from hlm.persistence.session_revision import RealSessionPersistError
+
+    from .hlm_live_real_store_v1 import mutate_real_session, resolve_real_exec_dir
+
+    sym = symbol.upper()
+    sid = str(live_setup_id or "")
+
+    def mutator(doc: dict[str, Any]) -> None:
+        row = doc.get(_CLEAN_START_WORKER_SYNC_UNRESOLVED_KEY)
+        if not isinstance(row, dict):
+            raise RealSessionPersistError("worker_sync_marker_missing")
+        marker = parse_worker_sync_marker(doc, symbol=sym, live_setup_id=sid)
+        if marker is None or marker.get("malformed"):
+            raise RealSessionPersistError("worker_sync_marker_malformed")
+        row = dict(row)
+        row["phase"] = _WORKER_SYNC_PHASE_FAILED
+        row["reason"] = str(reason or "worker_sync_failed")
+        row["failed_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        doc[_CLEAN_START_WORKER_SYNC_UNRESOLVED_KEY] = row
+
+    root = root or resolve_real_exec_dir()
+    return mutate_real_session(sym, sid, mutator, root=root)
 
 
 def mark_clean_start_worker_sync_unresolved(
@@ -541,40 +706,84 @@ def mark_clean_start_worker_sync_unresolved(
     trade_generation: int | None = None,
     root: Path | None = None,
 ) -> dict[str, Any]:
-    from .hlm_live_real_store_v1 import mutate_real_session, resolve_real_exec_dir
+    """Backward-compatible alias: pending marker should already exist; transition to failed."""
+    del trade_generation
+    try:
+        return transition_worker_sync_marker_to_failed(
+            symbol=symbol,
+            live_setup_id=live_setup_id,
+            reason=reason,
+            root=root,
+        )
+    except Exception:
+        from .hlm_live_real_store_v1 import mutate_real_session, resolve_real_exec_dir
 
-    sym = symbol.upper()
-    sid = str(live_setup_id or "")
-    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        sym = symbol.upper()
+        sid = str(live_setup_id or "")
+        stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    def mutator(doc: dict[str, Any]) -> None:
-        doc[_CLEAN_START_WORKER_SYNC_UNRESOLVED_KEY] = {
-            "schema": "hlm_clean_start_worker_sync_unresolved_v1",
-            "reason": str(reason or "worker_sync_failed"),
-            "marked_at": stamp,
-            "trade_generation": trade_generation if trade_generation is not None else doc.get("trade_generation"),
-        }
+        def mutator(doc: dict[str, Any]) -> None:
+            doc[_CLEAN_START_WORKER_SYNC_UNRESOLVED_KEY] = {
+                "schema": _WORKER_SYNC_MARKER_SCHEMA_V2,
+                "phase": _WORKER_SYNC_PHASE_FAILED,
+                "symbol": sym,
+                "live_setup_id": sid,
+                "reason": str(reason or "worker_sync_failed"),
+                "marked_at": stamp,
+                "trade_generation": doc.get("trade_generation"),
+                "state_revision": doc.get("state_revision"),
+                "execution_baseline": {},
+            }
 
-    root = root or resolve_real_exec_dir()
-    return mutate_real_session(sym, sid, mutator, root=root)
+        root = root or resolve_real_exec_dir()
+        return mutate_real_session(sym, sid, mutator, root=root)
 
 
 def clear_clean_start_worker_sync_unresolved(
     *,
     symbol: str,
     live_setup_id: str,
+    recovery_id: str,
+    state_revision: int,
+    trade_generation: int,
     root: Path | None = None,
 ) -> dict[str, Any]:
+    from hlm.persistence.session_revision import RealSessionPersistError
+
     from .hlm_live_real_store_v1 import mutate_real_session, resolve_real_exec_dir
 
     sym = symbol.upper()
     sid = str(live_setup_id or "")
+    expected_rid = str(recovery_id or "")
+    expected_rev = int(state_revision)
+    expected_tg = int(trade_generation)
 
     def mutator(doc: dict[str, Any]) -> None:
+        marker = parse_worker_sync_marker(doc, symbol=sym, live_setup_id=sid)
+        if marker is None or marker.get("malformed"):
+            raise RealSessionPersistError("worker_sync_marker_malformed")
+        if str(marker.get("recovery_id") or "") != expected_rid:
+            raise RealSessionPersistError("worker_sync_marker_stale_recovery_id")
+        if int(doc.get("state_revision") or 0) != expected_rev:
+            raise RealSessionPersistError("worker_sync_marker_stale_state_revision")
+        if int(doc.get("trade_generation") or 0) != expected_tg:
+            raise RealSessionPersistError("worker_sync_marker_stale_trade_generation")
         doc.pop(_CLEAN_START_WORKER_SYNC_UNRESOLVED_KEY, None)
 
     root = root or resolve_real_exec_dir()
     return mutate_real_session(sym, sid, mutator, root=root)
+
+
+def _order_map_row_blocks_clean_start(row: Any) -> bool:
+    if not isinstance(row, dict):
+        return True
+    ex_st = str(row.get("exchange_status") or row.get("status") or "")
+    has_id = bool(row.get("order_id") or row.get("order_link_id") or row.get("exchange_order_id"))
+    if ex_st in _ACTIVE_ORDER_STATUSES:
+        return True
+    if has_id and ex_st not in _TERMINAL_ORDER_STATUSES:
+        return True
+    return False
 
 
 def _disk_order_map_blocks_clean_start(
@@ -583,33 +792,15 @@ def _disk_order_map_blocks_clean_start(
     anchor: dict[str, Any] | None = None,
 ) -> bool:
     """Block when bindings are live, malformed, or changed since preflight."""
-    if not omap:
-        return False
     anchor_fp = str((anchor or {}).get("order_map_fingerprint") or "")
-    current_fp = _order_map_fingerprint(omap)
-    if anchor_fp and current_fp == anchor_fp:
-        for row in omap.values():
-            if not isinstance(row, dict):
-                return True
-            ex_st = str(row.get("exchange_status") or row.get("status") or "")
-            if ex_st in _ACTIVE_ORDER_STATUSES:
-                return True
-            if not ex_st and (row.get("order_id") or row.get("order_link_id")):
-                return True
+    current_fp = _order_map_fingerprint(omap if isinstance(omap, dict) else {})
+    if anchor_fp != current_fp:
+        return True
+    if not isinstance(omap, dict) or not omap:
         return False
     for row in omap.values():
-        if not isinstance(row, dict):
+        if _order_map_row_blocks_clean_start(row):
             return True
-        ex_st = str(row.get("exchange_status") or row.get("status") or "")
-        if ex_st in _ACTIVE_ORDER_STATUSES:
-            return True
-        has_id = bool(row.get("order_id") or row.get("order_link_id"))
-        if has_id and ex_st not in _TERMINAL_ORDER_STATUSES:
-            return True
-        if has_id and not ex_st:
-            return True
-    if anchor_fp and current_fp != anchor_fp:
-        return True
     return False
 
 
@@ -644,9 +835,20 @@ def _disk_confirmed_snapshot_blocks_clean_start(
         if str(snap.get("ledger_revision") or "") != str(anchor_ref.get("snapshot_ledger_revision") or ""):
             if snap.get("ledger_revision") or anchor_ref.get("snapshot_ledger_revision"):
                 return True
-        anchor_pending = int(anchor_ref.get("pending_execution_ids_count") or 0)
-        if len(pending_ids) > anchor_pending:
+        anchor_pending_fp = str(anchor_ref.get("pending_execution_ids_fingerprint") or "")
+        current_pending_fp = _pending_execution_ids_fingerprint(snap)
+        if anchor_pending_fp != current_pending_fp:
             return True
+        if bool(anchor_ref.get("confirmed_position_snapshot_present")) != bool(snap):
+            return True
+    if not snap and anchor_ref and anchor_ref.get("confirmed_position_snapshot_present"):
+        return True
+    long_raw = snap.get("long_qty")
+    short_raw = snap.get("short_qty")
+    long_q = _safe_qty_for_clean_start(long_raw) if long_raw is not None else Decimal("0")
+    short_q = _safe_qty_for_clean_start(short_raw) if short_raw is not None else Decimal("0")
+    if (long_raw is not None and long_q is None) or (short_raw is not None and short_q is None):
+        return True
     if status == "confirmed":
         snap_tg = snap.get("trade_generation")
         snap_gen = disk_tg
@@ -657,14 +859,13 @@ def _disk_confirmed_snapshot_blocks_clean_start(
                 return True
         if snap_gen > disk_tg:
             return True
-        if preflight_flat and (_dec_qty(snap.get("long_qty")) > 0 or _dec_qty(snap.get("short_qty")) > 0):
+        if preflight_flat and ((long_q or Decimal("0")) > 0 or (short_q or Decimal("0")) > 0):
             return True
         if anchor_ref and (
             str(snap.get("long_qty") or "") != str(anchor_ref.get("snapshot_long_qty") or "")
             or str(snap.get("short_qty") or "") != str(anchor_ref.get("snapshot_short_qty") or "")
         ):
-            if snap.get("long_qty") is not None or snap.get("short_qty") is not None:
-                return True
+            return True
         return False
     if status and status not in ("confirmed",):
         return True
@@ -687,13 +888,27 @@ def _disk_position_authority_blocks_clean_start(
             pa_tg = int(pa_gen)
         except (TypeError, ValueError):
             return True
-    if pa_tg < disk_tg:
-        return False
+    anchor_ref = anchor or {}
+    anchor_pa_present = bool(anchor_ref.get("position_authority_present"))
+    current_pa_fp = _position_authority_observation_fingerprint(pa)
+    anchor_pa_fp = str(anchor_ref.get("position_authority_fingerprint") or "")
+    if anchor_pa_present != bool(pa):
+        return True
+    if anchor_pa_fp != current_pa_fp:
+        return True
+    long_raw = pa.get("current_long_qty")
+    short_raw = pa.get("current_short_qty")
+    long_q = _safe_qty_for_clean_start(long_raw) if long_raw is not None else Decimal("0")
+    short_q = _safe_qty_for_clean_start(short_raw) if short_raw is not None else Decimal("0")
+    if (long_raw is not None and long_q is None) or (short_raw is not None and short_q is None):
+        return True
     if pa_tg > disk_tg:
         return True
+    if pa_tg < disk_tg:
+        return anchor_pa_fp != current_pa_fp
     if list(pa.get("conflicts") or []):
         return True
-    if _dec_qty(pa.get("current_long_qty")) > 0 or _dec_qty(pa.get("current_short_qty")) > 0:
+    if (long_q or Decimal("0")) > 0 or (short_q or Decimal("0")) > 0:
         return True
     long_state = str(pa.get("long_state") or "")
     short_state = str(pa.get("short_state") or "")
@@ -701,12 +916,6 @@ def _disk_position_authority_blocks_clean_start(
         return True
     if short_state and short_state != CONFIRMED_FLAT:
         return True
-    anchor_ref = anchor or {}
-    anchor_pa = str(anchor_ref.get("position_authority_fingerprint") or "")
-    if anchor_pa:
-        current_pa = _position_authority_observation_fingerprint(pa)
-        if current_pa != anchor_pa:
-            return True
     return False
 
 
@@ -745,13 +954,16 @@ def _disk_clean_start_concurrency_block_reason(
             return "concurrent_execution_observation_advanced"
         if int(doc.get("state_revision") or 0) < int(anchor_ref.get("state_revision") or 0):
             return "concurrent_active_execution_on_disk"
-    identities_now = bool(doc.get("logical_order_identities"))
-    pending_acct = bool(doc.get("execution_accounting_pending"))
-    if identities_now and not anchor_ref.get("logical_order_identities_present"):
-        return "concurrent_active_execution_on_disk"
-    if pending_acct and not anchor_ref.get("execution_accounting_pending"):
-        return "concurrent_active_execution_on_disk"
-    if (identities_now or pending_acct) and not anchor_ref:
+    id_fp = _stable_json_fingerprint(doc.get("logical_order_identities"))
+    acct_fp = _stable_json_fingerprint(doc.get("execution_accounting_pending"))
+    anchor_id_fp = str(anchor_ref.get("logical_order_identities_fingerprint") or "")
+    anchor_acct_fp = str(anchor_ref.get("execution_accounting_pending_fingerprint") or "")
+    if anchor_ref:
+        if anchor_id_fp != id_fp:
+            return "concurrent_active_execution_on_disk"
+        if anchor_acct_fp != acct_fp:
+            return "concurrent_active_execution_on_disk"
+    elif id_fp or acct_fp:
         return "concurrent_active_execution_on_disk"
 
     lc = dict(doc.get("hedge_lifecycle_p1hfg") or {})
@@ -793,6 +1005,18 @@ def _validate_disk_for_clean_start_persist(
         raise RealSessionPersistError("concurrent_session_activation")
     concurrency = _disk_clean_start_concurrency_block_reason(doc, anchor=preflight_anchor)
     if concurrency:
+        try:
+            from .hlm_live_real_clean_start_obs_v1 import obs_concurrent_execution_evidence
+
+            obs_concurrent_execution_evidence(
+                reason=concurrency,
+                symbol=sym,
+                live_setup_id=sid,
+                trade_generation=doc.get("trade_generation"),
+                state_revision=doc.get("state_revision"),
+            )
+        except Exception:
+            pass
         raise RealSessionPersistError(concurrency)
 
 
@@ -832,6 +1056,7 @@ def persist_automatic_clean_start_session(
     cleared_fields: list[str] | None = None,
     root: Path | None = None,
     preflight_anchor: dict[str, Any] | None = None,
+    worker_sync_pending_commit: bool = False,
 ) -> dict[str, Any]:
     """Merge clean-start patch onto authoritative on-disk doc (revision-safe, no stale overwrite)."""
     from hlm.persistence.session_patch import SESSION_PATCH_UNSET, merge_session_doc_patch
@@ -856,11 +1081,68 @@ def persist_automatic_clean_start_session(
             preflight_anchor=preflight_anchor,
         )
         merge_session_doc_patch(doc, patch)
-        doc.pop(_CLEAN_START_WORKER_SYNC_UNRESOLVED_KEY, None)
         disk_tg = int(doc.get("trade_generation") or 0)
         patch_tg = int(cleaned_session.get("trade_generation") or disk_tg or 0)
         doc["trade_generation"] = max(disk_tg, patch_tg, proposed_tg)
         if "order_map" in cleared:
             doc["order_map"] = {}
+        if worker_sync_pending_commit and isinstance(preflight_anchor, dict):
+            doc[_CLEAN_START_WORKER_SYNC_UNRESOLVED_KEY] = _build_worker_sync_marker_pending(
+                symbol=sym,
+                live_setup_id=live_sid,
+                doc=doc,
+                execution_baseline=dict(preflight_anchor),
+            )
 
-    return mutate_real_session(sym, live_sid, mutator, root=root)
+    from .hlm_live_real_clean_start_obs_v1 import obs_clean_start_persist, obs_recovery_marker_created
+
+    try:
+        updated = mutate_real_session(sym, live_sid, mutator, root=root)
+    except Exception as exc:
+        obs_clean_start_persist(
+            "block",
+            symbol=sym,
+            live_setup_id=live_sid,
+            reason=str(exc).replace(" ", "_"),
+        )
+        raise
+    obs_clean_start_persist(
+        "accept",
+        symbol=sym,
+        live_setup_id=live_sid,
+        trade_generation=updated.get("trade_generation"),
+        state_revision=updated.get("state_revision"),
+    )
+    if worker_sync_pending_commit:
+        marker = parse_worker_sync_marker(updated, symbol=sym, live_setup_id=live_sid)
+        if marker and not marker.get("malformed"):
+            obs_recovery_marker_created(
+                symbol=sym,
+                live_setup_id=live_sid,
+                trade_generation=marker.get("trade_generation"),
+                state_revision=marker.get("state_revision"),
+                recovery_id=marker.get("recovery_id"),
+            )
+    return updated
+
+
+def verify_worker_generation_after_sync(
+    *,
+    symbol: str,
+    base_setup_id: str,
+    expected_trade_generation: int,
+) -> dict[str, Any]:
+    from .hlm_worker_engine_v1 import HlmWorkerEngine
+
+    sym = symbol.upper()
+    base = str(base_setup_id or "").replace("-live", "")
+    engine = HlmWorkerEngine()
+    engine._require_full = True
+    st = engine.ensure_setup(sym, base)
+    expected = int(expected_trade_generation)
+    ledger_tg = st.recorded_trade_generation
+    if ledger_tg is not None and int(ledger_tg) != expected:
+        return {"ok": False, "reason": "worker_generation_mismatch", "expected": expected, "ledger": ledger_tg}
+    if st.fills:
+        return {"ok": False, "reason": "worker_ledger_not_retired", "fill_count": len(st.fills)}
+    return {"ok": True, "trade_generation": expected}

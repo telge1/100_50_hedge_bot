@@ -1347,6 +1347,7 @@ def test_scenario_e_blocks_start_when_worker_sync_fails(tg14_env, monkeypatch):
         cleared_fields=list(clean.get("cleared_fields") or []),
         root=paths["real_exec"],
         preflight_anchor=anchor,
+        worker_sync_pending_commit=True,
     )
     sync = synchronize_worker_trade_generation_for_new_entry(
         prior,

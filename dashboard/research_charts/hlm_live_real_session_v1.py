@@ -267,24 +267,181 @@ class HlmLiveRealSession:
             adopt = _user_confirmed_adopt(body)
             from .hlm_live_real_clean_start_v1 import (
                 capture_clean_start_disk_observation_anchor,
-                clean_start_worker_sync_unresolved,
                 clear_clean_start_worker_sync_unresolved,
-                mark_clean_start_worker_sync_unresolved,
+                parse_worker_sync_marker,
                 persist_automatic_clean_start_session,
                 prepare_automatic_clean_start_for_real_trade,
+                transition_worker_sync_marker_to_failed,
+                validate_disk_against_execution_baseline,
+                verify_worker_generation_after_sync,
+                worker_sync_marker_blocks_dependent,
+            )
+            from .hlm_live_real_clean_start_obs_v1 import (
+                obs_baseline_revalidation,
+                obs_entry_dispatch,
+                obs_ledger_retirement,
+                obs_preflight_anchor_captured,
+                obs_preview_exit_init,
+                obs_recovery_marker_cleared,
+                obs_recovery_resumed,
+                obs_worker_sync_finished,
+                obs_worker_sync_started,
             )
             from hlm.persistence.session_revision import RealSessionPersistError
+
+            correlation_id = str((body or {}).get("correlation_id") or "")
+
+            def _obs_ledger_from_worker_sync(sync: dict[str, Any]) -> None:
+                fields = {
+                    "symbol": self.symbol,
+                    "live_setup_id": self.live_setup_id,
+                    "trade_generation": sync.get("trade_generation") or prior.get("trade_generation"),
+                    "correlation_id": correlation_id,
+                    "reason": sync.get("reason"),
+                }
+                if sync.get("blocked") and str(sync.get("reason") or "") == "retire_not_safe":
+                    obs_ledger_retirement("block", **fields)
+                elif sync.get("retired"):
+                    obs_ledger_retirement("accept", retired=True, **fields)
+                elif sync.get("ok") and sync.get("skipped"):
+                    obs_ledger_retirement("accept", skipped=True, **fields)
 
             preflight_anchor = capture_clean_start_disk_observation_anchor(
                 prior,
                 preflight_long_qty=snap.long_qty,
                 preflight_short_qty=snap.short_qty,
             )
+            obs_preflight_anchor_captured(
+                symbol=self.symbol,
+                live_setup_id=self.live_setup_id,
+                trade_generation=preflight_anchor.get("trade_generation"),
+                state_revision=preflight_anchor.get("state_revision"),
+                recovery_id=preflight_anchor.get("recovery_id"),
+                correlation_id=correlation_id,
+                primary_side=(prior.get("primary_side") or self.preview.get("primary_side")),
+            )
 
+            worker_sync_required = not adopt and self.executor is not None
             skip_clean_start_apply = False
-            if clean_start_worker_sync_unresolved(prior) and not adopt and self.executor is not None:
+
+            def _apply_exit_and_preview() -> None:
+                from .hlm_exit_phase_v1 import reset_exit_state_for_automatic_clean_start
+
+                try:
+                    reset_exit_state_for_automatic_clean_start(
+                        hedge_setup_id=self.base_setup_id,
+                        symbol=self.symbol,
+                        strategy=dict(self.preview.get("strategy") or {}),
+                    )
+                except Exception:
+                    pass
+                save_preview(self.preview, root=self.preview_root)
+                obs_preview_exit_init(
+                    "accept",
+                    symbol=self.symbol,
+                    live_setup_id=self.live_setup_id,
+                    correlation_id=correlation_id,
+                )
+
+            def _clear_marker_if_verified(marker_row: dict[str, Any]) -> dict[str, Any]:
+                disk = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
+                verify = verify_worker_generation_after_sync(
+                    symbol=self.symbol,
+                    base_setup_id=self.base_setup_id,
+                    expected_trade_generation=int(disk.get("trade_generation") or 0),
+                )
+                if not verify.get("ok"):
+                    transition_worker_sync_marker_to_failed(
+                        symbol=self.symbol,
+                        live_setup_id=self.live_setup_id,
+                        reason=str(verify.get("reason") or "worker_verify_failed"),
+                        root=self.exec_root,
+                    )
+                    obs_worker_sync_finished(
+                        "block",
+                        symbol=self.symbol,
+                        live_setup_id=self.live_setup_id,
+                        reason=verify.get("reason"),
+                        correlation_id=correlation_id,
+                    )
+                    return disk
+                cleared = clear_clean_start_worker_sync_unresolved(
+                    symbol=self.symbol,
+                    live_setup_id=self.live_setup_id,
+                    recovery_id=str(marker_row.get("recovery_id") or ""),
+                    state_revision=int(disk.get("state_revision") or 0),
+                    trade_generation=int(disk.get("trade_generation") or 0),
+                    root=self.exec_root,
+                )
+                obs_recovery_marker_cleared(
+                    symbol=self.symbol,
+                    live_setup_id=self.live_setup_id,
+                    trade_generation=cleared.get("trade_generation"),
+                    state_revision=cleared.get("state_revision"),
+                    recovery_id=marker_row.get("recovery_id"),
+                    correlation_id=correlation_id,
+                )
+                return cleared
+
+            if worker_sync_required and worker_sync_marker_blocks_dependent(
+                prior, symbol=self.symbol, live_setup_id=self.live_setup_id
+            ):
+                marker = parse_worker_sync_marker(prior, symbol=self.symbol, live_setup_id=self.live_setup_id)
+                if marker is None or marker.get("malformed"):
+                    obs_entry_dispatch(
+                        "block",
+                        symbol=self.symbol,
+                        live_setup_id=self.live_setup_id,
+                        reason="worker_sync_marker_malformed",
+                        correlation_id=correlation_id,
+                    )
+                    return {
+                        "ok": False,
+                        "blocked": True,
+                        "reason": "worker_sync_marker_malformed",
+                        "actual_exchange_writes": 0,
+                        "exchange_snapshot": snap.to_dict(),
+                    }
+                baseline = dict(marker.get("execution_baseline") or {})
+                obs_recovery_resumed(
+                    symbol=self.symbol,
+                    live_setup_id=self.live_setup_id,
+                    recovery_id=marker.get("recovery_id"),
+                    trade_generation=marker.get("trade_generation"),
+                    correlation_id=correlation_id,
+                )
+                drift = validate_disk_against_execution_baseline(prior, baseline)
+                obs_baseline_revalidation(
+                    "block" if drift else "allow",
+                    symbol=self.symbol,
+                    live_setup_id=self.live_setup_id,
+                    reason=drift,
+                    correlation_id=correlation_id,
+                )
+                if drift:
+                    transition_worker_sync_marker_to_failed(
+                        symbol=self.symbol,
+                        live_setup_id=self.live_setup_id,
+                        reason=drift,
+                        root=self.exec_root,
+                    )
+                    return {
+                        "ok": False,
+                        "blocked": True,
+                        "stage": "clean_start_worker_sync",
+                        "reason": drift,
+                        "clean_start_worker_sync_unresolved": True,
+                        "actual_exchange_writes": 0,
+                        "exchange_snapshot": snap.to_dict(),
+                    }
                 from .hlm_worker_engine_v1 import synchronize_worker_trade_generation_for_new_entry
 
+                obs_worker_sync_started(
+                    symbol=self.symbol,
+                    live_setup_id=self.live_setup_id,
+                    trade_generation=prior.get("trade_generation"),
+                    correlation_id=correlation_id,
+                )
                 retry_sync = synchronize_worker_trade_generation_for_new_entry(
                     prior,
                     symbol=self.symbol,
@@ -294,13 +451,14 @@ class HlmLiveRealSession:
                 )
                 if retry_sync.get("blocked") or not retry_sync.get("ok", True):
                     reason = str(retry_sync.get("reason") or "clean_start_worker_sync_unresolved")
-                    self._audit(
-                        "start_blocked",
+                    _obs_ledger_from_worker_sync(retry_sync)
+                    transition_worker_sync_marker_to_failed(
+                        symbol=self.symbol,
+                        live_setup_id=self.live_setup_id,
                         reason=reason,
-                        stage="clean_start_worker_sync",
-                        clean_start=True,
-                        actual_exchange_writes=0,
+                        root=self.exec_root,
                     )
+                    obs_worker_sync_finished("block", symbol=self.symbol, live_setup_id=self.live_setup_id, reason=reason)
                     return {
                         "ok": False,
                         "blocked": True,
@@ -310,16 +468,25 @@ class HlmLiveRealSession:
                         "actual_exchange_writes": 0,
                         "exchange_snapshot": snap.to_dict(),
                     }
-                prior = clear_clean_start_worker_sync_unresolved(
-                    symbol=self.symbol,
-                    live_setup_id=self.live_setup_id,
-                    root=self.exec_root,
-                )
-                self._order_map = dict(prior.get("order_map") or {})
+                _obs_ledger_from_worker_sync(retry_sync)
+                obs_worker_sync_finished("accept", symbol=self.symbol, live_setup_id=self.live_setup_id)
                 if retry_sync.get("trade_generation"):
                     tg = int(retry_sync["trade_generation"])
                     prior["trade_generation"] = tg
                     self.preview["trade_generation"] = tg
+                _apply_exit_and_preview()
+                prior = _clear_marker_if_verified(marker)
+                if worker_sync_marker_blocks_dependent(prior, symbol=self.symbol, live_setup_id=self.live_setup_id):
+                    return {
+                        "ok": False,
+                        "blocked": True,
+                        "stage": "clean_start_worker_sync",
+                        "reason": "worker_sync_verify_failed",
+                        "clean_start_worker_sync_unresolved": True,
+                        "actual_exchange_writes": 0,
+                        "exchange_snapshot": snap.to_dict(),
+                    }
+                self._order_map = dict(prior.get("order_map") or {})
                 skip_clean_start_apply = True
 
             if skip_clean_start_apply:
@@ -354,7 +521,9 @@ class HlmLiveRealSession:
                         cleared_fields=list(clean.get("cleared_fields") or []),
                         root=self.exec_root,
                         preflight_anchor=preflight_anchor,
+                        worker_sync_pending_commit=worker_sync_required,
                     )
+                    prior = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or prior
                 except RealSessionPersistError as exc:
                     reason = str(exc).replace(" ", "_") or "clean_start_persist_blocked"
                     reloaded = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
@@ -395,9 +564,16 @@ class HlmLiveRealSession:
                         "exchange_snapshot": snap.to_dict(),
                     }
                 self._order_map = dict(prior.get("order_map") or {})
-                if not adopt and self.executor is not None:
+                if worker_sync_required:
                     from .hlm_worker_engine_v1 import synchronize_worker_trade_generation_for_new_entry
 
+                    marker = parse_worker_sync_marker(prior, symbol=self.symbol, live_setup_id=self.live_setup_id)
+                    obs_worker_sync_started(
+                        symbol=self.symbol,
+                        live_setup_id=self.live_setup_id,
+                        trade_generation=prior.get("trade_generation"),
+                        correlation_id=correlation_id,
+                    )
                     worker_sync = synchronize_worker_trade_generation_for_new_entry(
                         prior,
                         symbol=self.symbol,
@@ -406,14 +582,22 @@ class HlmLiveRealSession:
                     )
                     if worker_sync.get("blocked") or not worker_sync.get("ok", True):
                         reason = str(worker_sync.get("reason") or "worker_generation_sync_failed")
-                        prior = mark_clean_start_worker_sync_unresolved(
+                        _obs_ledger_from_worker_sync(worker_sync)
+                        transition_worker_sync_marker_to_failed(
                             symbol=self.symbol,
                             live_setup_id=self.live_setup_id,
                             reason=reason,
-                            trade_generation=int(prior.get("trade_generation") or 0),
                             root=self.exec_root,
                         )
+                        prior = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or prior
                         self._order_map = dict(prior.get("order_map") or {})
+                        obs_worker_sync_finished(
+                            "block",
+                            symbol=self.symbol,
+                            live_setup_id=self.live_setup_id,
+                            reason=reason,
+                            correlation_id=correlation_id,
+                        )
                         self._audit(
                             "start_blocked",
                             reason=reason,
@@ -431,29 +615,29 @@ class HlmLiveRealSession:
                             "actual_exchange_writes": 0,
                             "exchange_snapshot": snap.to_dict(),
                         }
+                    _obs_ledger_from_worker_sync(worker_sync)
+                    obs_worker_sync_finished("accept", symbol=self.symbol, live_setup_id=self.live_setup_id)
                     if worker_sync.get("trade_generation"):
-                        prior = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or prior
                         tg = int(worker_sync["trade_generation"])
                         prior["trade_generation"] = tg
                         cleaned["trade_generation"] = tg
                         self.preview["trade_generation"] = tg
-                    prior = clear_clean_start_worker_sync_unresolved(
-                        symbol=self.symbol,
-                        live_setup_id=self.live_setup_id,
-                        root=self.exec_root,
-                    )
+                    _apply_exit_and_preview()
+                    if marker and not marker.get("malformed"):
+                        prior = _clear_marker_if_verified(marker)
                     self._order_map = dict(prior.get("order_map") or {})
-                try:
-                    from .hlm_exit_phase_v1 import reset_exit_state_for_automatic_clean_start
-
-                    reset_exit_state_for_automatic_clean_start(
-                        hedge_setup_id=self.base_setup_id,
-                        symbol=self.symbol,
-                        strategy=dict(self.preview.get("strategy") or {}),
-                    )
-                except Exception:
-                    pass
-                save_preview(self.preview, root=self.preview_root)
+                    if worker_sync_marker_blocks_dependent(prior, symbol=self.symbol, live_setup_id=self.live_setup_id):
+                        return {
+                            "ok": False,
+                            "blocked": True,
+                            "stage": "clean_start_worker_sync",
+                            "reason": "worker_sync_verify_failed",
+                            "clean_start_worker_sync_unresolved": True,
+                            "actual_exchange_writes": 0,
+                            "exchange_snapshot": snap.to_dict(),
+                        }
+                elif clean.get("applied"):
+                    _apply_exit_and_preview()
                 self._audit(
                     "real_clean_start_applied",
                     archive_path=clean.get("archive_path"),

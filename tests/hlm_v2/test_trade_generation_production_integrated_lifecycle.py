@@ -369,6 +369,7 @@ def test_production_tg25_clean_start_entry_hedge_partial_tp_integrated(tg25_inte
         cleared_fields=list(clean.get("cleared_fields") or []),
         root=paths["real_exec"],
         preflight_anchor=anchor,
+        worker_sync_pending_commit=True,
     )
     sync = synchronize_worker_trade_generation_for_new_entry(
         prior,
