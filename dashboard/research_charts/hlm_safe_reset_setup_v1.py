@@ -127,10 +127,11 @@ def assess_safe_reset_flat_gate(*, symbol: str) -> dict[str, Any]:
     if not worker:
         blockers.append("worker:status_missing")
     ws = worker.get("ws") or {}
-    if not worker.get("worker_online"):
-        blockers.append("worker:offline")
-    if not ws.get("connected") or not ws.get("authenticated"):
-        blockers.append("worker:ws_not_ready")
+    if not exchange_confirmed_flat:
+        if not worker.get("worker_online"):
+            blockers.append("worker:offline")
+        if not ws.get("connected") or not ws.get("authenticated"):
+            blockers.append("worker:ws_not_ready")
     setup_fault = ((worker.get("setup_state") or {}).get(sid) or {}).get("execution_fault")
     if setup_fault:
         blockers.append("worker:execution_fault")
