@@ -17,16 +17,16 @@ _DEC15_JS_REFERENCE = {
 
 _P1_AUTHORIZED = {
     REPO / "dashboard/static/js/research/research_charts.js": (
-        "87ddcb030fab1328ed1b233ccb95fcc9f3b6eef0c34e6b4e82dbc9bfb43e04d9"
+        "7afd678d6708eb420d76155fa2e09ed654b0f5114f4c486f696a4f59fd748c08"
     ),
     REPO / "dashboard/static/js/research/hlm_hedge_manager_v1.js": (
-        "3f40661cf81ea5e6bb70e651e091190500ed6296d58d85c3bb67a9018f17d69f"
+        "8d90fe147e26fc5d821cd810275bfc5d40aeb7e5d7ee79cd54ee6ca990c0ba09"
     ),
     REPO / "dashboard/static/js/research/hlm_safe_reset_client_v1.js": (
-        "d62064cde2dca262a89f9b26784f4eca323a18d7d1d9fde4e421d2b24a9c071e"
+        "a9a7ec498f8c43bb32002fe1e6dca39ca7709f262fe4246b8778e1735766cfb8"
     ),
     REPO / "dashboard/templates/research_charts.html": (
-        "b6361a0bb3393650ced37c510cbc99de423082b1c4946ec9b5544aea70f48c8a"
+        "9050db28f2971fd88ea16b3374ce7481ca43239bfc02fa7d92a5b920b59d38a5"
     ),
     REPO / "dashboard/research_charts/hlm_safe_reset_setup_v1.py": (
         "39865ad6576db41c9a7ac9fedd3bbae87903c615cd244b74991a95d5984734a1"
@@ -54,3 +54,16 @@ def test_p1_dec15_js_reference_preserved_in_checkpoint_doc():
 def test_p1_reset_perf_authorized_fingerprint(path: Path, expected: str):
     assert path.is_file(), f"missing {path}"
     assert _sha256(path) == expected
+
+
+def test_p1_reset_correction_drops_unsafe_deferred_reload_export():
+    rc = (REPO / "dashboard/static/js/research/research_charts.js").read_text(encoding="utf-8")
+    assert "__researchScheduleDeferredReloadVisible" not in rc
+    assert "__researchRefreshOverlaysForSymbol" in rc
+    client = (REPO / "dashboard/static/js/research/hlm_safe_reset_client_v1.js").read_text(
+        encoding="utf-8"
+    )
+    assert "body.ok !== true" in client
+    assert "scheduleDeferredReload" not in client
+    html = (REPO / "dashboard/templates/research_charts.html").read_text(encoding="utf-8")
+    assert "research_charts.js?v=hlm-v2-p1-reset-correction-20261216" in html

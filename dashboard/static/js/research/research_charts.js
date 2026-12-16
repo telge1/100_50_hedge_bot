@@ -3475,44 +3475,84 @@
     return state._drawClearGen[s];
   }
 
+  function paneHasOverlayId(pane, drawingId) {
+    const did = String(drawingId || "");
+    return (pane.pendingOverlays || []).some(function (o) {
+      if (!o) return false;
+      const oid = String(o.id || "");
+      return oid === did || oid === did + ":line";
+    });
+  }
+
   function purgeResearchChartDrawingsLocal(sym, drawingIds) {
     const symU = String(sym || "").toUpperCase();
     const ids = Array.isArray(drawingIds) ? drawingIds : [];
-    if (!symU || !ids.length) return;
-    const wanted = {};
-    ids.forEach(function (id) {
-      if (id != null && String(id).trim() !== "") wanted[String(id)] = true;
-    });
+    const empty = {
+      ok: true,
+      api_available: false,
+      removed_ids: [],
+      failed_ids: [],
+      pane_count: 0,
+    };
+    if (!symU || !ids.length) return empty;
+    const wanted = ids
+      .filter(function (id) {
+        return id != null && String(id).trim() !== "";
+      })
+      .map(function (id) {
+        return String(id);
+      });
+    if (!wanted.length) return empty;
     const panes = panesForSymbol(symU);
+    const chartsWithApi = [];
     for (let i = 0; i < panes.length; i++) {
       const chart = api(panes[i]);
-      if (!chart || !chart.removeOverlay) continue;
-      Object.keys(wanted).forEach(function (did) {
+      if (chart && typeof chart.removeOverlay === "function") {
+        chartsWithApi.push({ pane: panes[i], chart: chart });
+      }
+    }
+    if (!chartsWithApi.length) {
+      return {
+        ok: false,
+        api_available: false,
+        removed_ids: [],
+        failed_ids: wanted.slice(),
+        pane_count: panes.length,
+      };
+    }
+    const removed = [];
+    const failed = [];
+    wanted.forEach(function (did) {
+      let stillPresent = false;
+      chartsWithApi.forEach(function (row) {
+        const had = paneHasOverlayId(row.pane, did);
         try {
-          chart.removeOverlay(did);
+          row.chart.removeOverlay(did);
         } catch (e1) {
           /* ignore */
         }
         try {
-          chart.removeOverlay(did + ":line");
+          row.chart.removeOverlay(did + ":line");
         } catch (e2) {
           /* ignore */
         }
+        if (had && paneHasOverlayId(row.pane, did)) {
+          stillPresent = true;
+        }
       });
-    }
+      if (stillPresent) failed.push(did);
+      else removed.push(did);
+    });
     bumpSymbolClearGeneration(symU);
     bustInflightOverlayGetsForSymbol(symU);
-  }
-
-  function scheduleDeferredReloadVisible(sym, clearGen) {
-    const symU = String(sym || "").toUpperCase();
-    if (!symU || typeof reloadVisible !== "function") return false;
-    const genAtSchedule = clearGen != null ? clearGen : symbolClearGeneration(symU);
-    setTimeout(function () {
-      if (symbolClearGeneration(symU) !== genAtSchedule) return;
-      void reloadVisible();
-    }, 0);
-    return true;
+    return {
+      ok: failed.length === 0,
+      api_available: true,
+      removed_ids: removed,
+      failed_ids: failed,
+      pane_count: panes.length,
+      clear_generation: symbolClearGeneration(symU),
+    };
   }
 
   function bustInflightOverlayGetsForSymbol(symbol) {
@@ -13368,12 +13408,7 @@
     if (body.clusters) renderLegend((state.workspace || {}).liquidity, body.clusters);
   }
 
-  async function refreshOverlaysVisible(sym) {
-    const symU = sym != null && String(sym).trim() !== "" ? String(sym).toUpperCase() : "";
-    if (symU) {
-      await refreshOverlaysForSymbol(symU);
-      return;
-    }
+  async function refreshOverlaysVisible() {
     await mapLimit(visibleIds(), PANE_HTTP_LIMIT, loadOverlays);
   }
 
@@ -16935,7 +16970,7 @@
 
   window.__researchApplyWorkspace = applyWorkspace;
   window.__researchPurgeChartDrawingsLocal = purgeResearchChartDrawingsLocal;
-  window.__researchScheduleDeferredReloadVisible = scheduleDeferredReloadVisible;
+  window.__researchRefreshOverlaysForSymbol = refreshOverlaysForSymbol;
   window.__researchSymbolClearGeneration = symbolClearGeneration;
   window.__researchApplyOptimisticHlmAssign = applyOptimisticHlmAssign;
   window.__researchRefreshOverlays = refreshOverlaysVisible;

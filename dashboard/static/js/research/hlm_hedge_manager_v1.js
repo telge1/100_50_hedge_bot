@@ -4274,13 +4274,24 @@
           invalidatePreviewClient: function (symU, opts) {
             invalidateLivePreviewClientState(symU, opts || {});
           },
+          expectedLiveSetupId: function (symU) {
+            const snap = window.__HLM_LAST_STATUS_SNAPSHOT;
+            if (!snap || String(snap.symbol || "").toUpperCase() !== symU) return "";
+            return String(snap.live_setup_id || "").trim();
+          },
+          expectedHedgeSetupId: function (symU) {
+            const snap = window.__HLM_LAST_STATUS_SNAPSHOT;
+            if (!snap || String(snap.symbol || "").toUpperCase() !== symU) return "";
+            return String(snap.hedge_setup_id || "").trim();
+          },
           clearTradingBox: function (symU) {
             clearTradingBoxAfterReset(symU);
           },
           purgeDrawingsLocal: function (symU, ids) {
             if (typeof window.__researchPurgeChartDrawingsLocal === "function") {
-              window.__researchPurgeChartDrawingsLocal(symU, ids);
+              return window.__researchPurgeChartDrawingsLocal(symU, ids);
             }
+            return null;
           },
           applyWorkspaceSnapshot: async function (snap) {
             if (typeof window.__researchApplyWorkspaceSnapshot === "function") {
@@ -4311,9 +4322,9 @@
               ? window.__researchSymbolClearGeneration(symU)
               : null;
           },
-          refreshOverlays: function (symU) {
-            if (typeof window.__researchRefreshOverlays === "function") {
-              return window.__researchRefreshOverlays(symU);
+          refreshOverlaysForSymbol: function (symU) {
+            if (typeof window.__researchRefreshOverlaysForSymbol === "function") {
+              return window.__researchRefreshOverlaysForSymbol(symU);
             }
             return Promise.resolve();
           },
@@ -4322,12 +4333,6 @@
               return window.__researchReloadVisible();
             }
             return Promise.resolve();
-          },
-          scheduleDeferredReload: function (symU, clearGen) {
-            if (typeof window.__researchScheduleDeferredReloadVisible === "function") {
-              return window.__researchScheduleDeferredReloadVisible(symU, clearGen);
-            }
-            return false;
           },
           refreshLivePreviewLight: function (symU) {
             void refreshLivePreview(symU, { finalize: "light" });
