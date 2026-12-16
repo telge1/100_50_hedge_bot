@@ -10,6 +10,8 @@ export HLM_FORBID_LIVE_EXCHANGE_WRITES=1
 export HLM_TEST_ALLOW_EXCHANGE_MOCK=1
 export HLM_TRADE_COORDINATOR_ENFORCEMENT=1
 export HLM_AUDIT_READ_ONLY=1
+# Keep REAL session writes under pytest tmp_path, not production runtime dirs.
+unset HLM_LIVE_REAL_EXEC_DATA_DIR
 
 MODS=(
   research_charts/tests/test_hlm_prepare_entry_qty_sync_v1.py

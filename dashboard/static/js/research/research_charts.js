@@ -3643,25 +3643,87 @@
 
   var _hlmOverlayCatchupTimerBySym = {};
 
-  function nextHlmOverlayRequestSequence(sym) {
-    const s = String(sym || "").toUpperCase();
+  function hlmOverlayPaneSequenceScope(paneId, sym, timeframe) {
+    const L = hlmLiveChartSyncLogic();
+    if (L && L.overlayPaneSequenceScope) {
+      return L.overlayPaneSequenceScope(paneId, sym, timeframe);
+    }
+    return (
+      String(sym || "").toUpperCase() +
+      "|" +
+      String(paneId || "") +
+      "|" +
+      String(timeframe || "")
+    );
+  }
+
+  function nextHlmOverlayRequestSequence(paneScope) {
+    const key = String(paneScope || "");
     if (!state._hlmOverlayRequestSeq) state._hlmOverlayRequestSeq = {};
-    state._hlmOverlayRequestSeq[s] = (state._hlmOverlayRequestSeq[s] || 0) + 1;
+    state._hlmOverlayRequestSeq[key] = (state._hlmOverlayRequestSeq[key] || 0) + 1;
     if (!state._hlmOverlayLatestDispatchedSeq) state._hlmOverlayLatestDispatchedSeq = {};
-    state._hlmOverlayLatestDispatchedSeq[s] = state._hlmOverlayRequestSeq[s];
-    return state._hlmOverlayRequestSeq[s];
+    state._hlmOverlayLatestDispatchedSeq[key] = state._hlmOverlayRequestSeq[key];
+    return state._hlmOverlayRequestSeq[key];
   }
 
-  function hlmOverlayLastAppliedSequence(sym) {
-    const s = String(sym || "").toUpperCase();
+  function hlmOverlayLastAppliedSequence(paneScope) {
+    const key = String(paneScope || "");
     if (!state._hlmOverlayLastAppliedSeq) return 0;
-    return state._hlmOverlayLastAppliedSeq[s] || 0;
+    return state._hlmOverlayLastAppliedSeq[key] || 0;
   }
 
-  function markHlmOverlayLastAppliedSequence(sym, seq) {
-    const s = String(sym || "").toUpperCase();
+  function markHlmOverlayLastAppliedSequence(paneScope, seq) {
+    const key = String(paneScope || "");
     if (!state._hlmOverlayLastAppliedSeq) state._hlmOverlayLastAppliedSeq = {};
-    state._hlmOverlayLastAppliedSeq[s] = seq;
+    state._hlmOverlayLastAppliedSeq[key] = seq;
+  }
+
+  function hlmDecideOverlayResponseApplyFallback(opts) {
+    opts = opts || {};
+    const fetchGen = opts.fetch_generation;
+    const currentGen = opts.current_fetch_generation;
+    if (fetchGen != null && currentGen != null && fetchGen !== currentGen) {
+      return { apply: false, reason: "stale_fetch_generation", schedule_catchup: true };
+    }
+    const symClear = opts.symbol_clear_generation;
+    const currentSymClear = opts.current_symbol_clear_generation;
+    if (symClear != null && currentSymClear != null && symClear !== currentSymClear) {
+      return { apply: false, reason: "stale_symbol_clear_generation" };
+    }
+    const reqSeq = opts.request_sequence;
+    const lastApplied = opts.last_applied_sequence || 0;
+    if (reqSeq != null && reqSeq < lastApplied) {
+      return { apply: false, reason: "stale_request_sequence" };
+    }
+    return { apply: true, next_applied_sequence: reqSeq != null ? reqSeq : lastApplied };
+  }
+
+  function hlmShouldAcceptChartAssignFallback(chartBody, ctx, clientState) {
+    ctx = ctx || {};
+    clientState = clientState || {};
+    if (!chartBody || chartBody.ok === false) {
+      return { accept: false, reason: "response_not_ok" };
+    }
+    const sym = String(
+      ((chartBody.preview && chartBody.preview.symbol) || ctx.symbol || "")
+    ).toUpperCase();
+    if (typeof clientState.livePreviewResponseStale === "function") {
+      if (clientState.livePreviewResponseStale(sym, chartBody)) {
+        return { accept: false, reason: "stale_preview_revision_or_identity" };
+      }
+    }
+    const prev = chartBody.preview || null;
+    const respEpoch = (prev && prev.setup_reset_epoch) || chartBody.setup_reset_epoch || null;
+    const reqEpoch = ctx.setup_reset_epoch != null ? String(ctx.setup_reset_epoch) : null;
+    const clientEpoch =
+      clientState.setup_reset_epoch != null ? String(clientState.setup_reset_epoch) : null;
+    if (reqEpoch && respEpoch && reqEpoch !== String(respEpoch)) {
+      return { accept: false, reason: "setup_reset_epoch_request_mismatch" };
+    }
+    if (clientEpoch && respEpoch && clientEpoch !== String(respEpoch)) {
+      return { accept: false, reason: "setup_reset_epoch_client_mismatch" };
+    }
+    return { accept: true };
   }
 
   function queueHlmOverlayCatchupRefresh(sym) {
@@ -13443,7 +13505,8 @@
     const sym = paneSymbol(pane);
     if (!sym) return;
     const fetchGen = hlmOverlayFetchGeneration(sym);
-    const requestSeq = nextHlmOverlayRequestSequence(sym);
+    const paneSeqScope = hlmOverlayPaneSequenceScope(paneId, sym, pane.tf);
+    const requestSeq = nextHlmOverlayRequestSequence(paneSeqScope);
     const symbolClearAtDispatch = symbolClearGeneration(sym);
     meta.symbolClearGen = meta.symbolClearGen != null ? meta.symbolClearGen : symbolClearAtDispatch;
     hlmOverlayDeliveryTrace("hlm_overlay_refresh_dispatched", {
@@ -13451,6 +13514,7 @@
       pane_id: paneId,
       fetch_generation: fetchGen,
       request_sequence: requestSeq,
+      pane_sequence_scope: paneSeqScope,
       source_action: meta.sourceAction || "overlays",
     });
     const body = await getJson(
@@ -13463,18 +13527,22 @@
       }, meta)
     );
     const overlayApplyDecision = (function () {
-      const L = hlmLiveChartSyncLogic();
-      if (!L || !L.decideOverlayResponseApply) return { apply: true, next_applied_sequence: requestSeq };
-      return L.decideOverlayResponseApply({
+      const decideOpts = {
         fetch_generation: fetchGen,
         current_fetch_generation: hlmOverlayFetchGeneration(sym),
         symbol_clear_generation: meta.symbolClearGen,
         current_symbol_clear_generation: symbolClearGeneration(sym),
         request_sequence: requestSeq,
-        last_applied_sequence: hlmOverlayLastAppliedSequence(sym),
+        last_applied_sequence: hlmOverlayLastAppliedSequence(paneSeqScope),
         latest_dispatched_sequence:
-          (state._hlmOverlayLatestDispatchedSeq && state._hlmOverlayLatestDispatchedSeq[sym]) || requestSeq,
-      });
+          (state._hlmOverlayLatestDispatchedSeq && state._hlmOverlayLatestDispatchedSeq[paneSeqScope]) ||
+          requestSeq,
+      };
+      const L = hlmLiveChartSyncLogic();
+      if (L && L.decideOverlayResponseApply) {
+        return L.decideOverlayResponseApply(decideOpts);
+      }
+      return hlmDecideOverlayResponseApplyFallback(decideOpts);
     })();
     if (!overlayApplyDecision.apply) {
       hlmOverlayDeliveryTrace("hlm_overlay_refresh_failed", {
@@ -13510,7 +13578,7 @@
     nextOverlays = mergeHlmNativeAmendOverlayAuthority(nextOverlays, sym, pane.pendingOverlays || []);
     syncOverlays(pane, nextOverlays);
     if (overlayApplyDecision.next_applied_sequence != null) {
-      markHlmOverlayLastAppliedSequence(sym, overlayApplyDecision.next_applied_sequence);
+      markHlmOverlayLastAppliedSequence(paneSeqScope, overlayApplyDecision.next_applied_sequence);
     }
     const hlmKinds = {};
     (nextOverlays || []).forEach(function (ov) {
@@ -17133,7 +17201,7 @@
     const acceptVerdict =
       L && L.shouldAcceptChartAssignResponse
         ? L.shouldAcceptChartAssignResponse(chartBody, ctx, clientState)
-        : { accept: true };
+        : hlmShouldAcceptChartAssignFallback(chartBody, ctx, clientState);
     if (!acceptVerdict.accept) {
       hlmOverlayDeliveryTrace("hlm_live_chart_assign_sync_rejected", {
         symbol: sym,

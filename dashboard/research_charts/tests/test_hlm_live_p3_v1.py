@@ -50,8 +50,14 @@ def p3_env_base(monkeypatch, tmp_path):
 
     ud = tmp_path / "ud"
     preview = tmp_path / "live_preview"
+    pools = tmp_path / "pools"
     ud.mkdir(parents=True)
     preview.mkdir(parents=True)
+    pools.mkdir(parents=True)
+    monkeypatch.setenv("HLM_DEV_POOLS_ROOT", str(pools))
+    monkeypatch.delenv("HLM_LIVE_MOCK_EXECUTION", raising=False)
+    monkeypatch.delenv("HLM_LIVE_V1_POLICY", raising=False)
+    monkeypatch.setenv("HLM_LIVE_MOCK_EXECUTION", "0")
     monkeypatch.setenv("HLM_LIVE_PREVIEW_ENABLED", "1")
     monkeypatch.setenv("HLM_DEV_MODE", "1")
     monkeypatch.setenv("HLM_DEV_USER_DATA_DIR", str(ud))

@@ -98,6 +98,28 @@ def merge_drawing_assign_into_preview(
         chart_sync = align_workspace_drawing_to_preview_line(
             workspace, preview, drawing_id=drawing_id, symbol=sym
         )
+        from .hlm_live_chart_sync_obs_v1 import obs_preview_chart_assignment, obs_preview_price_rebind
+
+        obs_preview_chart_assignment(
+            decision="ok",
+            symbol=sym,
+            hedge_action=hedge_action or str(existing.get("hedge_action") or ""),
+            drawing_id=drawing_id,
+            price_exchange=str(existing.get("trigger_price_exchange") or existing.get("trigger_price_raw") or ""),
+            preview_id=str(preview.get("preview_id") or ""),
+            preview_revision=int(preview.get("revision") or 0),
+            setup_reset_epoch=str(preview.get("setup_reset_epoch") or ""),
+            idempotent=True,
+        )
+        if chart_sync.get("ok"):
+            obs_preview_price_rebind(
+                decision="ok",
+                symbol=sym,
+                drawing_id=drawing_id,
+                old_price_exchange=chart_sync.get("previous_drawing_exchange"),
+                new_price_exchange=str(chart_sync.get("authoritative_preview_exchange") or ""),
+                preview_revision=int(preview.get("revision") or 0),
+            )
         return {
             "ok": True,
             "preview": preview,

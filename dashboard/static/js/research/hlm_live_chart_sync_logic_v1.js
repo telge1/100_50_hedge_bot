@@ -114,6 +114,16 @@
   /**
    * Same-generation overlay responses: only apply the latest dispatched sequence.
    */
+  function overlayPaneSequenceScope(paneId, sym, timeframe) {
+    return (
+      String(sym || "").toUpperCase() +
+      "|" +
+      String(paneId || "") +
+      "|" +
+      String(timeframe || "")
+    );
+  }
+
   function decideOverlayResponseApply(opts) {
     opts = opts || {};
     var fetchGen = opts.fetch_generation;
@@ -147,6 +157,7 @@
     createLivePreviewDragSession: createLivePreviewDragSession,
     assessStaleNoMoveDragRelease: assessStaleNoMoveDragRelease,
     shouldAcceptChartAssignResponse: shouldAcceptChartAssignResponse,
+    overlayPaneSequenceScope: overlayPaneSequenceScope,
     decideOverlayResponseApply: decideOverlayResponseApply,
     revisionFromAssignBody: revisionFromAssignBody,
     previewDocFromAssignBody: previewDocFromAssignBody,

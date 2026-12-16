@@ -30,6 +30,12 @@ _DOGE = {
 }
 
 
+@pytest.fixture(autouse=True)
+def _prime_instrument_meta():
+    clear_instrument_cache_for_tests()
+    prime_instrument_cache(_SYM, _DOGE)
+
+
 @pytest.fixture
 def chart_sync_env(monkeypatch, tmp_path):
     import research_charts.hlm_manual_sim_lab_v1 as lab_mod

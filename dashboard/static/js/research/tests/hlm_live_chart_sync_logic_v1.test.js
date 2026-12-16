@@ -94,6 +94,29 @@ describe("hlm_live_chart_sync_logic_v1", function () {
     assert.equal(verdict.accept, false);
   });
 
+  it("scopes overlay sequences per pane so panes do not suppress each other", function () {
+    const paneA = logic.overlayPaneSequenceScope("pane-0", "DOGEUSDT", "5m");
+    const paneB = logic.overlayPaneSequenceScope("pane-1", "DOGEUSDT", "15m");
+    const seqA1 = 1;
+    const seqB1 = 1;
+    const paneBFirst = logic.decideOverlayResponseApply({
+      fetch_generation: 2,
+      current_fetch_generation: 2,
+      request_sequence: seqB1,
+      last_applied_sequence: 0,
+      latest_dispatched_sequence: 1,
+    });
+    assert.equal(paneBFirst.apply, true);
+    const paneASlower = logic.decideOverlayResponseApply({
+      fetch_generation: 2,
+      current_fetch_generation: 2,
+      request_sequence: seqA1,
+      last_applied_sequence: 0,
+      latest_dispatched_sequence: 1,
+    });
+    assert.equal(paneASlower.apply, true);
+  });
+
   it("applies overlay only for latest in-flight sequence same generation", function () {
     const older = logic.decideOverlayResponseApply({
       fetch_generation: 3,

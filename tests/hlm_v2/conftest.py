@@ -30,6 +30,12 @@ def pytest_configure(config):
         os.environ.setdefault("POOLS_OB_DELTA_BOT_ROOT", str(_DEFAULT_POOLS))
 
 
+@pytest.fixture(autouse=True)
+def _isolate_real_exec_data_dir(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Prevent reconciliation shims from pinning REAL session writes to production paths."""
+    monkeypatch.delenv("HLM_LIVE_REAL_EXEC_DATA_DIR", raising=False)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _wire_hlm_v2_dashboard_runtime_ports() -> None:
     """Ensure reconciliation/execution ports and normalize trace for V2 tests."""
