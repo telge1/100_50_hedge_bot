@@ -1222,9 +1222,14 @@ def _live_real_state_full(
 
 def live_real_chart_assign(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     from .hlm_live_real_chart_sync_v1 import real_chart_assign
+    from .hlm_live_sync_coordinator_v1 import exchange_sync_status
 
     require_live_preview_enabled()
-    return real_chart_assign(session, body, preview_root=preview_root())
+    sym = str(body.get("symbol") or "").upper()
+    out = real_chart_assign(session, body, preview_root=preview_root())
+    if sym:
+        out["exchange_sync"] = exchange_sync_status(sym)
+    return out
 
 
 def live_real_entry_amend(body: dict[str, Any]) -> dict[str, Any]:

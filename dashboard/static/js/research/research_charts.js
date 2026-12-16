@@ -11991,12 +11991,29 @@
         if (cr && cr.ok) {
           hlmFinishExitDragSyncUi(dragBody);
         }
-        if (
-          window.HlmHedgeManager &&
-          window.HlmHedgeManager.scheduleCanonicalLiveSync &&
-          !(cr && cr.ok)
-        ) {
-          window.HlmHedgeManager.scheduleCanonicalLiveSync(sym, "preview_drag");
+        if (!(cr && cr.ok)) {
+          var dragSched = window.HlmP1PreviewSyncLogic
+            ? window.HlmP1PreviewSyncLogic.decidePostDragClientScheduling(dragBody, {
+                realCancelReplaceOk: !!(cr && cr.ok),
+              })
+            : { mode: "canonical_full" };
+          if (
+            dragSched.mode === "light_refresh" &&
+            window.HlmHedgeManager &&
+            window.HlmHedgeManager.renderLivePreviewState &&
+            dragBody.preview
+          ) {
+            window.HlmHedgeManager.renderLivePreviewState({
+              preview: dragBody.preview,
+              validation: dragBody.validation || {},
+              close_rest_offset: dragBody.close_rest_offset,
+            });
+            if (window.HlmHedgeManager.refreshLivePreview) {
+              void window.HlmHedgeManager.refreshLivePreview(sym, { finalize: "light" });
+            }
+          } else if (window.HlmHedgeManager && window.HlmHedgeManager.scheduleCanonicalLiveSync) {
+            window.HlmHedgeManager.scheduleCanonicalLiveSync(sym, "preview_drag");
+          }
         }
         hlmChartDragTraceRelease(livePreviewDragTraceKey, {
           handler: "live_preview_drag",

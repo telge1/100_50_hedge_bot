@@ -18,6 +18,76 @@ from .hlm_live_store_v1 import _utc, load_preview, save_preview
 
 _REAL_PRESUBMIT_ACTIONS = frozenset({"re_hedge_50", "hedge_close_25"})
 
+EXCHANGE_FOLLOWUP_LIGHT_REFRESH = "light_refresh"
+EXCHANGE_FOLLOWUP_CANONICAL_FULL = "canonical_full"
+
+
+def assess_drag_exchange_followup(
+    *,
+    preview: dict[str, Any],
+    session: Any,
+    sym: str,
+    sid: str,
+    finalize_mode: str,
+    target_kind: str,
+    presubmit_serialized: bool,
+) -> str:
+    """Fail-closed: only explicit light_refresh authorizes client geometry-only follow-up."""
+    from hlm.preview import SYNC_SYNCED
+
+    from .hlm_live_finalize_v1 import FINALIZE_SYNC
+    from .hlm_live_pending_entry_v1 import pending_entry_session_active
+    from .hlm_live_preview_sync_v1 import assess_preview_sync
+    from .hlm_live_real_session_v1 import real_session_active
+    from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
+    from .hlm_live_real_start_state_v1 import assess_pre_start_configuration_sync, pre_start_configuration_active
+    from .hlm_live_service_v1 import validate_preview_doc
+    from .hlm_live_sync_coordinator_v1 import exchange_sync_status
+
+    sym_u = sym.upper()
+    if real_session_active(sym_u, sid):
+        return EXCHANGE_FOLLOWUP_CANONICAL_FULL
+    exec_doc = load_real_session(sym_u, sid, root=resolve_real_exec_dir()) or {}
+    if pending_entry_session_active(exec_doc):
+        return EXCHANGE_FOLLOWUP_CANONICAL_FULL
+    if presubmit_serialized:
+        return EXCHANGE_FOLLOWUP_CANONICAL_FULL
+    if finalize_mode != FINALIZE_SYNC:
+        return EXCHANGE_FOLLOWUP_CANONICAL_FULL
+    if target_kind != "action_line":
+        return EXCHANGE_FOLLOWUP_CANONICAL_FULL
+
+    sync_st = str((preview.get("sync_state") or {}).get("status") or "")
+    if sync_st != SYNC_SYNCED:
+        return EXCHANGE_FOLLOWUP_CANONICAL_FULL
+
+    assess = assess_preview_sync(session, preview, symbol=sym_u)
+    if assess.get("status") != SYNC_SYNCED:
+        return EXCHANGE_FOLLOWUP_CANONICAL_FULL
+
+    if pre_start_configuration_active(preview, symbol=sym_u):
+        pre = assess_pre_start_configuration_sync(session, preview, symbol=sym_u)
+        if pre.get("status") != SYNC_SYNCED:
+            return EXCHANGE_FOLLOWUP_CANONICAL_FULL
+
+    slot = exchange_sync_status(sym_u)
+    if slot.get("status") == "error":
+        return EXCHANGE_FOLLOWUP_CANONICAL_FULL
+
+    validation = validate_preview_doc(preview, symbol=sym_u)
+    for key in ("entry_reasons", "display_reasons"):
+        reasons = validation.get(key) or []
+        for r in reasons:
+            rs = str(r)
+            if "real_trade_qty_missing" in rs or "invalid_planned_long_qty" in rs:
+                return EXCHANGE_FOLLOWUP_CANONICAL_FULL
+
+    live_sid = str(preview.get("live_setup_id") or "").strip()
+    if live_sid and live_sid != str(sid).strip():
+        return EXCHANGE_FOLLOWUP_CANONICAL_FULL
+
+    return EXCHANGE_FOLLOWUP_LIGHT_REFRESH
+
 
 def _requires_presubmit_serialized_setup(preview: dict[str, Any], body: dict[str, Any]) -> bool:
     sym = str(preview.get("symbol") or "").upper()
@@ -339,9 +409,11 @@ def _preview_drag_update_price_unlocked(
 
     rb = dict(body or {})
     rb.update(rebuild_body_from_exchange_ref(preview))
+    finalize_mode_used = FINALIZE_SYNC
     if real_session_active(sym, sid):
         from .hlm_live_finalize_v1 import FINALIZE_FULL
 
+        finalize_mode_used = FINALIZE_FULL
         finalize_preview_from_session(session, preview, rb, FINALIZE_FULL, use_exchange_cache=False)
     else:
         finalize_preview_from_session(session, preview, rb, FINALIZE_SYNC)
@@ -379,6 +451,16 @@ def _preview_drag_update_price_unlocked(
         "chart_line_unified": preview["chart_line_unified"],
         "close_rest_offset": close_rest_offset_status_for_preview(preview, session=session),
         "sim_drawing_id": sim_id,
+        "exchange_followup": assess_drag_exchange_followup(
+            preview=preview,
+            session=session,
+            sym=sym,
+            sid=sid,
+            finalize_mode=finalize_mode_used,
+            target_kind=kind,
+            presubmit_serialized=presubmit_serialized,
+        ),
+        "finalize_mode": finalize_mode_used,
     }
     if v2_drag and v2_drag.get("ok"):
         out["chart_line_writer_v2"] = v2_drag

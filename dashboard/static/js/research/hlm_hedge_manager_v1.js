@@ -39,6 +39,12 @@
   var _hlmPreviewRevision = {};
   var _hlmPreviewIdentity = {};
   var _hlmPreviewDiscardedId = {};
+  var _hlmPostAssignExchangeRefreshTimer = null;
+  var _hlmPostAssignExchangeCancelToken = null;
+
+  function p1PreviewSyncLogic() {
+    return window.HlmP1PreviewSyncLogic || null;
+  }
 
   function previewDocFromResponse(body) {
     if (!body) return null;
@@ -156,6 +162,7 @@
     _hlmPreviewDebounceTimer = null;
     clearTimeout(_hlmCanonicalSyncTimer);
     _hlmCanonicalSyncTimer = null;
+    clearPostAssignExchangeStatusOnce();
     _hlmCanonicalSyncEpoch += 1;
     _hlmPreviewInflight = null;
     _hlmPreviewInflightSym = "";
@@ -1315,6 +1322,49 @@
     const val = opts.validation || window.__HLM_LIVE_LAST_VALIDATION;
     const syncUi = syncStatusFromPreview(prev, val);
     setLiveSyncStatus(syncUi.state, syncUi.detail);
+  }
+
+  function clearPostAssignExchangeStatusOnce() {
+    if (_hlmPostAssignExchangeRefreshTimer) {
+      clearTimeout(_hlmPostAssignExchangeRefreshTimer);
+      _hlmPostAssignExchangeRefreshTimer = null;
+    }
+    _hlmPostAssignExchangeCancelToken = null;
+  }
+
+  function schedulePostAssignExchangeStatusOnce(symU) {
+    var logic = p1PreviewSyncLogic();
+    clearPostAssignExchangeStatusOnce();
+    if (!logic || !symU) return;
+    var plan = logic.planPostAssignExchangeStatusRefresh({
+      symbol: symU,
+      epoch: _hlmCanonicalSyncEpoch,
+    });
+    _hlmPostAssignExchangeCancelToken = plan.cancelToken;
+    _hlmPostAssignExchangeRefreshTimer = setTimeout(function () {
+      if (_hlmPostAssignExchangeCancelToken !== plan.cancelToken) return;
+      if (String(focusSymbol()).toUpperCase() !== String(symU).toUpperCase()) return;
+      void refreshLivePreview(symU, { finalize: "light" });
+    }, plan.delayMs);
+  }
+
+  function applyCoordinatorExchangeSyncFromLiveGet(body, symU) {
+    var logic = p1PreviewSyncLogic();
+    if (!logic || !body) return;
+    var ctx = {
+      symbol: symU,
+      live_setup_id: body.live_setup_id,
+      livePreviewResponseStale: livePreviewResponseStale,
+    };
+    if (!logic.shouldApplyLiveGetExchangeSyncStatus(body, ctx)) return;
+    if (!body.exchange_sync) return;
+    if (_hlmCanonicalSyncInflight != null) return;
+    var ui = logic.exchangeSyncUiFromCoordinatorSlot(
+      body.exchange_sync,
+      body.preview,
+      body.validation
+    );
+    setLiveSyncStatus(ui.state, ui.detail);
   }
 
   function applyCanonicalSyncStatus(epoch, state, detail) {
@@ -2550,9 +2600,27 @@
               hedge_action: req.hedge_action,
             });
           }
+          if (chartBody) {
+            applyCoordinatorExchangeSyncFromLiveGet(
+              {
+                ok: true,
+                symbol: symU,
+                live_setup_id: chartBody.preview && chartBody.preview.live_setup_id,
+                exchange_sync: chartBody.exchange_sync,
+                preview: chartBody.preview,
+                validation: chartBody.validation,
+              },
+              symU
+            );
+          }
         });
         void refreshLivePreview(symU, { finalize: "light" });
-        schedulePreviewExchangeSync(symU, "assign");
+        var p1Logic = p1PreviewSyncLogic();
+        if (!p1Logic || p1Logic.shouldScheduleCanonicalExchangeSyncAfterAssign()) {
+          schedulePreviewExchangeSync(symU, "assign");
+        } else {
+          schedulePostAssignExchangeStatusOnce(symU);
+        }
         if (window.__HLM_REAL_SESSION_ACTIVE) void refreshRealState(symU);
       }
       return body;
@@ -3956,6 +4024,7 @@
       }
       noteAcceptedLivePreviewRevision(symU, body);
       renderLivePreviewState(body);
+      applyCoordinatorExchangeSyncFromLiveGet(body, symU);
       return body;
     });
     _hlmPreviewInflightSym = symU;
@@ -4486,6 +4555,7 @@
     handleClear: handleClear,
     onFocusSymbolChange: onFocusSymbolChange,
     renderLivePreviewState: renderLivePreviewState,
+    refreshLivePreview: refreshLivePreview,
     refreshRealState: refreshRealState,
     refreshRealStateLight: refreshRealStateLight,
     ensureRealPoll: ensureRealPoll,
