@@ -9,8 +9,10 @@ Client-side ordered preview mutation tail (`enqueuePreviewMutation`) for LIVE pr
 | Role | Ref |
 |------|-----|
 | Pre-change tag | `recovery-pre-hlm-v2-preview-mutation-lifecycle-20261216T202739Z` → `a246d43c` |
-| Post-change tag | (filled after commit) |
+| Post-change commit | `7a152dd1` |
+| Post-change tag | `recovery-hlm-v2-preview-mutation-lifecycle-dev-20261216T203500Z` |
 | Branch | `feature/hlm-modular-v2-v1` |
+| JS fingerprints | `research_charts.js` `e583768f…`; `hlm_hedge_manager_v1.js` `1afd08b0…` |
 
 ## Files
 
