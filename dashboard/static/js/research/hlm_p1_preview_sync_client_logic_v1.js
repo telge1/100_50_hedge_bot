@@ -12,7 +12,7 @@
   "use strict";
 
   var EXCHANGE_FOLLOWUP_LIGHT = "light_refresh";
-  var POST_ASSIGN_STATUS_REFRESH_MS = 3200;
+  var POST_ASSIGN_STATUS_DELAYS_MS = [3200, 6500, 10000];
 
   function dragExchangeFollowupAuthorizesLightRefresh(dragBody) {
     return !!(dragBody && dragBody.exchange_followup === EXCHANGE_FOLLOWUP_LIGHT);
@@ -20,6 +20,10 @@
 
   function shouldScheduleCanonicalExchangeSyncAfterAssign() {
     return false;
+  }
+
+  function shouldScheduleCanonicalExchangeSyncAfterChartAssignFailure() {
+    return true;
   }
 
   /**
@@ -40,12 +44,53 @@
     return String(sym || "").toUpperCase();
   }
 
+  function captureLifecycleIdentity(input) {
+    input = input || {};
+    return {
+      symbol: normalizeSym(input.symbol),
+      epoch: input.epoch != null ? input.epoch : null,
+      preview_id: input.preview_id != null ? String(input.preview_id) : null,
+      revision:
+        input.revision != null && !Number.isNaN(Number(input.revision)) ? Number(input.revision) : null,
+      live_setup_id: input.live_setup_id != null ? String(input.live_setup_id) : null,
+      setup_reset_epoch: input.setup_reset_epoch != null ? String(input.setup_reset_epoch) : null,
+    };
+  }
+
+  function responseMatchesCapturedLifecycle(body, captured) {
+    if (!body || !captured) return false;
+    var prev = body.preview || {};
+    var respSym = normalizeSym(body.symbol || prev.symbol);
+    if (captured.symbol && respSym && captured.symbol !== respSym) return false;
+    if (captured.live_setup_id && body.live_setup_id && captured.live_setup_id !== body.live_setup_id) {
+      return false;
+    }
+    if (captured.live_setup_id && prev.live_setup_id && captured.live_setup_id !== prev.live_setup_id) {
+      return false;
+    }
+    if (captured.preview_id && prev.preview_id && captured.preview_id !== prev.preview_id) {
+      return false;
+    }
+    if (captured.revision != null && prev.revision != null && Number(prev.revision) < captured.revision) {
+      return false;
+    }
+    if (
+      captured.setup_reset_epoch &&
+      prev.setup_reset_epoch != null &&
+      String(prev.setup_reset_epoch) !== captured.setup_reset_epoch
+    ) {
+      return false;
+    }
+    return true;
+  }
+
   /**
    * Reject coordinator / live_get status when response belongs to another lifecycle.
    */
   function shouldApplyLiveGetExchangeSyncStatus(body, context) {
     context = context || {};
     if (!body || body.ok === false || body.success === false) return false;
+    if (context.lifecycle && !responseMatchesCapturedLifecycle(body, context.lifecycle)) return false;
     var symU = normalizeSym(context.symbol);
     var respSym = normalizeSym(body.symbol || (body.preview && body.preview.symbol));
     if (symU && respSym && symU !== respSym) return false;
@@ -54,9 +99,6 @@
     }
     if (typeof context.livePreviewResponseStale === "function") {
       if (context.livePreviewResponseStale(symU, body)) return false;
-    }
-    if (context.setup_reset_epoch != null && body.preview && body.preview.setup_reset_epoch != null) {
-      if (String(body.preview.setup_reset_epoch) !== String(context.setup_reset_epoch)) return false;
     }
     return true;
   }
@@ -114,23 +156,32 @@
     return { state: "ok", detail: "" };
   }
 
-  function planPostAssignExchangeStatusRefresh(context) {
+  function planPostAssignBoundedExchangeStatusRefreshes(context) {
     context = context || {};
     return {
-      delayMs: POST_ASSIGN_STATUS_REFRESH_MS,
-      cancelToken: String(context.symbol || "").toUpperCase() + "|" + String(context.epoch != null ? context.epoch : ""),
+      cancelToken:
+        String(context.symbol || "").toUpperCase() +
+        "|" +
+        String(context.epoch != null ? context.epoch : "") +
+        "|" +
+        String((context.lifecycle && context.lifecycle.preview_id) || ""),
+      delaysMs: POST_ASSIGN_STATUS_DELAYS_MS.slice(),
     };
   }
 
   return {
     EXCHANGE_FOLLOWUP_LIGHT: EXCHANGE_FOLLOWUP_LIGHT,
-    POST_ASSIGN_STATUS_REFRESH_MS: POST_ASSIGN_STATUS_REFRESH_MS,
+    POST_ASSIGN_STATUS_DELAYS_MS: POST_ASSIGN_STATUS_DELAYS_MS,
     dragExchangeFollowupAuthorizesLightRefresh: dragExchangeFollowupAuthorizesLightRefresh,
     shouldScheduleCanonicalExchangeSyncAfterAssign: shouldScheduleCanonicalExchangeSyncAfterAssign,
+    shouldScheduleCanonicalExchangeSyncAfterChartAssignFailure:
+      shouldScheduleCanonicalExchangeSyncAfterChartAssignFailure,
     decidePostDragClientScheduling: decidePostDragClientScheduling,
+    captureLifecycleIdentity: captureLifecycleIdentity,
+    responseMatchesCapturedLifecycle: responseMatchesCapturedLifecycle,
     shouldApplyLiveGetExchangeSyncStatus: shouldApplyLiveGetExchangeSyncStatus,
     exchangeSyncUiFromCoordinatorSlot: exchangeSyncUiFromCoordinatorSlot,
-    planPostAssignExchangeStatusRefresh: planPostAssignExchangeStatusRefresh,
+    planPostAssignBoundedExchangeStatusRefreshes: planPostAssignBoundedExchangeStatusRefreshes,
     syncStatusFromPreviewMinimal: syncStatusFromPreviewMinimal,
   };
 });

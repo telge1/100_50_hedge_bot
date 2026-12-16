@@ -78,16 +78,45 @@ describe("hlm_p1_preview_sync_client_logic_v1", function () {
     assert.equal(okButInvalid.state, "error");
   });
 
+  it("schedules canonical recovery only on chart assign failure", function () {
+    assert.equal(logic.shouldScheduleCanonicalExchangeSyncAfterAssign(), false);
+    assert.equal(logic.shouldScheduleCanonicalExchangeSyncAfterChartAssignFailure(), true);
+  });
+
+  it("bounded post-assign follow-up includes delays beyond 3200ms", function () {
+    const plan = logic.planPostAssignBoundedExchangeStatusRefreshes({
+      symbol: "DOGEUSDT",
+      epoch: 3,
+      lifecycle: { preview_id: "p1" },
+    });
+    assert.ok(plan.delaysMs.length >= 3);
+    assert.ok(plan.delaysMs[0] >= 3200);
+    assert.ok(plan.delaysMs[plan.delaysMs.length - 1] > 3200);
+  });
+
+  it("rejects coordinator status when lifecycle identity disagrees", function () {
+    const captured = logic.captureLifecycleIdentity({
+      symbol: "DOGEUSDT",
+      preview_id: "p-expected",
+      revision: 5,
+      live_setup_id: "sid-a",
+    });
+    const body = {
+      ok: true,
+      symbol: "DOGEUSDT",
+      live_setup_id: "sid-a",
+      exchange_sync: { status: "ok" },
+      preview: { preview_id: "p-stale", revision: 4, live_setup_id: "sid-a" },
+    };
+    const ctx = { symbol: "DOGEUSDT", lifecycle: captured, livePreviewResponseStale: staleCheck };
+    assert.equal(logic.shouldApplyLiveGetExchangeSyncStatus(body, ctx), false);
+  });
+
   it("contrasts assign scheduling regression vs P1 productive path", function () {
     const regressionCalls = ["prepare_and_preview_sync_full"];
-    const p1Calls = ["refresh_light"];
-    if (!logic.shouldScheduleCanonicalExchangeSyncAfterAssign()) {
-      p1Calls.push("post_assign_status_once");
-    } else {
-      p1Calls.push("prepare_and_preview_sync_full");
-    }
+    const p1Calls = ["chart_assign_ok", "refresh_light", "bounded_status_follow_up"];
+    assert.equal(logic.shouldScheduleCanonicalExchangeSyncAfterAssign(), false);
     assert.deepEqual(regressionCalls, ["prepare_and_preview_sync_full"]);
-    assert.deepEqual(p1Calls, ["refresh_light", "post_assign_status_once"]);
     assert.notDeepEqual(p1Calls, regressionCalls);
   });
 });

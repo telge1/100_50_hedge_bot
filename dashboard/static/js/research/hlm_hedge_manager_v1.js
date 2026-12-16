@@ -39,7 +39,7 @@
   var _hlmPreviewRevision = {};
   var _hlmPreviewIdentity = {};
   var _hlmPreviewDiscardedId = {};
-  var _hlmPostAssignExchangeRefreshTimer = null;
+  var _hlmPostAssignExchangeRefreshTimers = [];
   var _hlmPostAssignExchangeCancelToken = null;
 
   function p1PreviewSyncLogic() {
@@ -1324,37 +1324,62 @@
     setLiveSyncStatus(syncUi.state, syncUi.detail);
   }
 
-  function clearPostAssignExchangeStatusOnce() {
-    if (_hlmPostAssignExchangeRefreshTimer) {
-      clearTimeout(_hlmPostAssignExchangeRefreshTimer);
-      _hlmPostAssignExchangeRefreshTimer = null;
+  function capturePreviewLifecycleIdentity(symU) {
+    var logic = p1PreviewSyncLogic();
+    var last = window.__HLM_LIVE_LAST_PREVIEW || {};
+    if (!logic) {
+      return { symbol: String(symU || "").toUpperCase(), epoch: _hlmCanonicalSyncEpoch };
     }
+    return logic.captureLifecycleIdentity({
+      symbol: symU,
+      epoch: _hlmCanonicalSyncEpoch,
+      preview_id: _hlmPreviewIdentity[String(symU || "").toUpperCase()],
+      revision: _hlmPreviewRevision[String(symU || "").toUpperCase()],
+      live_setup_id: last.live_setup_id,
+      setup_reset_epoch: window.__HLM_SETUP_RESET_EPOCH || null,
+    });
+  }
+
+  function clearPostAssignExchangeStatusOnce() {
+    _hlmPostAssignExchangeRefreshTimers.forEach(function (t) {
+      clearTimeout(t);
+    });
+    _hlmPostAssignExchangeRefreshTimers = [];
     _hlmPostAssignExchangeCancelToken = null;
   }
 
-  function schedulePostAssignExchangeStatusOnce(symU) {
+  function schedulePostAssignBoundedExchangeStatusRefreshes(symU, lifecycle) {
     var logic = p1PreviewSyncLogic();
     clearPostAssignExchangeStatusOnce();
     if (!logic || !symU) return;
-    var plan = logic.planPostAssignExchangeStatusRefresh({
+    var plan = logic.planPostAssignBoundedExchangeStatusRefreshes({
       symbol: symU,
       epoch: _hlmCanonicalSyncEpoch,
+      lifecycle: lifecycle,
     });
     _hlmPostAssignExchangeCancelToken = plan.cancelToken;
-    _hlmPostAssignExchangeRefreshTimer = setTimeout(function () {
-      if (_hlmPostAssignExchangeCancelToken !== plan.cancelToken) return;
-      if (String(focusSymbol()).toUpperCase() !== String(symU).toUpperCase()) return;
-      void refreshLivePreview(symU, { finalize: "light" });
-    }, plan.delayMs);
+    plan.delaysMs.forEach(function (delayMs) {
+      var timer = setTimeout(function () {
+        if (_hlmPostAssignExchangeCancelToken !== plan.cancelToken) return;
+        if (String(focusSymbol()).toUpperCase() !== String(symU).toUpperCase()) return;
+        if (lifecycle && lifecycle.epoch != null && lifecycle.epoch !== _hlmCanonicalSyncEpoch) return;
+        void refreshLivePreview(symU, { finalize: "light" }).then(function (body) {
+          applyCoordinatorExchangeSyncFromLiveGet(body, symU, { lifecycle: lifecycle });
+        });
+      }, delayMs);
+      _hlmPostAssignExchangeRefreshTimers.push(timer);
+    });
   }
 
-  function applyCoordinatorExchangeSyncFromLiveGet(body, symU) {
+  function applyCoordinatorExchangeSyncFromLiveGet(body, symU, opts) {
+    opts = opts || {};
     var logic = p1PreviewSyncLogic();
     if (!logic || !body) return;
     var ctx = {
       symbol: symU,
       live_setup_id: body.live_setup_id,
       livePreviewResponseStale: livePreviewResponseStale,
+      lifecycle: opts.lifecycle,
     };
     if (!logic.shouldApplyLiveGetExchangeSyncStatus(body, ctx)) return;
     if (!body.exchange_sync) return;
@@ -2582,6 +2607,8 @@
       if (panel && !panel.hidden) void refresh(sym);
       if (livePreviewEnabled()) {
         const symU = String(sym || focusSymbol()).toUpperCase();
+        var lifecycleAtChartAssign = capturePreviewLifecycleIdentity(symU);
+        var p1Logic = p1PreviewSyncLogic();
         void sendJson("/api/research/hlm/live/real/chart/assign", "POST", {
           symbol: symU,
           drawing_id: req.drawing_id,
@@ -2591,6 +2618,9 @@
         }).then(function (chartBody) {
           if (chartBody && (chartBody.ok === false || chartBody.success === false)) {
             reportHlmFailure("LIVE Chart Assign", chartBody, chartBody.http_status);
+            if (!p1Logic || p1Logic.shouldScheduleCanonicalExchangeSyncAfterChartAssignFailure()) {
+              schedulePreviewExchangeSync(symU, "assign_chart_failed");
+            }
             return;
           }
           if (chartBody && typeof window.__researchApplyLiveChartAssignSync === "function") {
@@ -2600,6 +2630,11 @@
               hedge_action: req.hedge_action,
             });
           }
+          void refreshLivePreview(symU, { finalize: "light" }).then(function (lightBody) {
+            applyCoordinatorExchangeSyncFromLiveGet(lightBody, symU, {
+              lifecycle: lifecycleAtChartAssign,
+            });
+          });
           if (chartBody) {
             applyCoordinatorExchangeSyncFromLiveGet(
               {
@@ -2610,17 +2645,16 @@
                 preview: chartBody.preview,
                 validation: chartBody.validation,
               },
-              symU
+              symU,
+              { lifecycle: lifecycleAtChartAssign }
             );
           }
+          if (!p1Logic || p1Logic.shouldScheduleCanonicalExchangeSyncAfterAssign()) {
+            schedulePreviewExchangeSync(symU, "assign");
+          } else {
+            schedulePostAssignBoundedExchangeStatusRefreshes(symU, lifecycleAtChartAssign);
+          }
         });
-        void refreshLivePreview(symU, { finalize: "light" });
-        var p1Logic = p1PreviewSyncLogic();
-        if (!p1Logic || p1Logic.shouldScheduleCanonicalExchangeSyncAfterAssign()) {
-          schedulePreviewExchangeSync(symU, "assign");
-        } else {
-          schedulePostAssignExchangeStatusOnce(symU);
-        }
         if (window.__HLM_REAL_SESSION_ACTIVE) void refreshRealState(symU);
       }
       return body;
@@ -4024,7 +4058,9 @@
       }
       noteAcceptedLivePreviewRevision(symU, body);
       renderLivePreviewState(body);
-      applyCoordinatorExchangeSyncFromLiveGet(body, symU);
+      applyCoordinatorExchangeSyncFromLiveGet(body, symU, {
+        lifecycle: capturePreviewLifecycleIdentity(symU),
+      });
       return body;
     });
     _hlmPreviewInflightSym = symU;

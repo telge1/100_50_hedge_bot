@@ -21,6 +21,48 @@ _REAL_PRESUBMIT_ACTIONS = frozenset({"re_hedge_50", "hedge_close_25"})
 EXCHANGE_FOLLOWUP_LIGHT_REFRESH = "light_refresh"
 EXCHANGE_FOLLOWUP_CANONICAL_FULL = "canonical_full"
 
+_TRANSIENT_EXCHANGE_BLOCKERS = frozenset({"PREVIEW_EXCHANGE_SYNC_RUNNING"})
+_DISARMED_GEOMETRY_BLOCKER_EXCLUSIONS = frozenset(
+    {
+        "REAL_EXECUTION_NOT_ARMED",
+        "LIVE_NOT_ARMED",
+        "PREVIEW_NOT_LIVE_ARMED",
+    }
+)
+
+
+def effective_disarmed_for_preview_geometry(
+    *,
+    sym: str,
+    sid: str,
+    preview: dict[str, Any],
+) -> bool:
+    """Prepared-local DISARMED: no REAL/pending session and no armed REAL execution path."""
+    from .hlm_live_p6_real_gate_v1 import real_execution_armed
+    from .hlm_live_pending_entry_v1 import pending_entry_session_active
+    from .hlm_live_real_session_v1 import real_session_active
+    from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
+
+    sym_u = sym.upper()
+    live_sid = str(preview.get("live_setup_id") or sid or "").strip()
+    if not live_sid or live_sid != str(sid).strip():
+        return False
+    if str(preview.get("symbol") or "").upper() not in ("", sym_u):
+        if str(preview.get("symbol") or "").upper() != sym_u:
+            return False
+    if not str(preview.get("preview_id") or "").strip():
+        return False
+    if real_session_active(sym_u, live_sid):
+        return False
+    exec_doc = load_real_session(sym_u, live_sid, root=resolve_real_exec_dir()) or {}
+    if pending_entry_session_active(exec_doc):
+        return False
+    if bool(exec_doc.get("real_session_active")):
+        return False
+    if real_execution_armed() and bool(preview.get("live_armed")):
+        return False
+    return True
+
 
 def assess_drag_exchange_followup(
     *,
@@ -36,19 +78,13 @@ def assess_drag_exchange_followup(
     from hlm.preview import SYNC_SYNCED
 
     from .hlm_live_finalize_v1 import FINALIZE_SYNC
-    from .hlm_live_pending_entry_v1 import pending_entry_session_active
     from .hlm_live_preview_sync_v1 import assess_preview_sync
-    from .hlm_live_real_session_v1 import real_session_active
-    from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
     from .hlm_live_real_start_state_v1 import assess_pre_start_configuration_sync, pre_start_configuration_active
     from .hlm_live_service_v1 import validate_preview_doc
     from .hlm_live_sync_coordinator_v1 import exchange_sync_status
 
     sym_u = sym.upper()
-    if real_session_active(sym_u, sid):
-        return EXCHANGE_FOLLOWUP_CANONICAL_FULL
-    exec_doc = load_real_session(sym_u, sid, root=resolve_real_exec_dir()) or {}
-    if pending_entry_session_active(exec_doc):
+    if not effective_disarmed_for_preview_geometry(sym=sym_u, sid=sid, preview=preview):
         return EXCHANGE_FOLLOWUP_CANONICAL_FULL
     if presubmit_serialized:
         return EXCHANGE_FOLLOWUP_CANONICAL_FULL
@@ -75,6 +111,8 @@ def assess_drag_exchange_followup(
         return EXCHANGE_FOLLOWUP_CANONICAL_FULL
 
     validation = validate_preview_doc(preview, symbol=sym_u)
+    if not validation.get("entry_valid"):
+        return EXCHANGE_FOLLOWUP_CANONICAL_FULL
     for key in ("entry_reasons", "display_reasons"):
         reasons = validation.get(key) or []
         for r in reasons:
@@ -82,9 +120,15 @@ def assess_drag_exchange_followup(
             if "real_trade_qty_missing" in rs or "invalid_planned_long_qty" in rs:
                 return EXCHANGE_FOLLOWUP_CANONICAL_FULL
 
-    live_sid = str(preview.get("live_setup_id") or "").strip()
-    if live_sid and live_sid != str(sid).strip():
-        return EXCHANGE_FOLLOWUP_CANONICAL_FULL
+    disarmed_geom = effective_disarmed_for_preview_geometry(sym=sym_u, sid=sid, preview=preview)
+
+    for blk_key in ("exchange_blockers", "policy_blockers", "real_arm_blockers", "safety_blockers"):
+        blockers = [str(b) for b in (validation.get(blk_key) or preview.get(blk_key) or [])]
+        persistent = [b for b in blockers if b and b not in _TRANSIENT_EXCHANGE_BLOCKERS]
+        if disarmed_geom:
+            persistent = [b for b in persistent if b not in _DISARMED_GEOMETRY_BLOCKER_EXCLUSIONS]
+        if persistent:
+            return EXCHANGE_FOLLOWUP_CANONICAL_FULL
 
     return EXCHANGE_FOLLOWUP_LIGHT_REFRESH
 
