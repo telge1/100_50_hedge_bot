@@ -1,4 +1,8 @@
-"""Byte fingerprints for Dec 15 chart baseline restore (manifest-verified)."""
+"""Byte fingerprints for Dec 15 chart baseline restore (manifest-verified).
+
+JS chart bundles may gain authorized P1-only deltas; see test_p1_reset_perf_fingerprints_v1.py.
+`hlm_live_preview_drag_v1.py` must remain on the Dec 15 drag baseline unless explicitly authorized.
+"""
 
 from __future__ import annotations
 
@@ -9,17 +13,23 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 
-_EXPECTED = {
+_DEC15_DRAG_BASELINE = {
+    REPO / "dashboard/research_charts/hlm_live_preview_drag_v1.py": (
+        "f9e3f8916bd711896f93272998d8938991496642d266a417774727badc82b0e7"
+    ),
+}
+
+# Frozen reference (pre-P1 RESET perf); not asserted on JS after authorized P1 deltas.
+_DEC15_CHART_JS_REFERENCE = {
     REPO / "dashboard/static/js/research/research_charts.js": (
         "3b3e0248ed71487350918974465f9fc3719044860ba2ce9ee1deed1b7ca438e1"
     ),
     REPO / "dashboard/static/js/research/hlm_hedge_manager_v1.js": (
         "2bd9eb4d5beb0b0b4ec7aa696120ef8486c782badcea5ca1329776798c0f0c2b"
     ),
-    REPO / "dashboard/research_charts/hlm_live_preview_drag_v1.py": (
-        "f9e3f8916bd711896f93272998d8938991496642d266a417774727badc82b0e7"
-    ),
 }
+
+_EXPECTED = {**_DEC15_DRAG_BASELINE}
 
 
 def _sha256(path: Path) -> str:

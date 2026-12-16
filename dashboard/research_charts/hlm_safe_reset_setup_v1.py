@@ -5,10 +5,13 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import time
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+
+from .hlm_perf_v1 import perf_begin, perf_log
 
 from .hlm_hedge_schema_v1 import HlmHedgeValidationError, is_hedge_hline_metadata
 from .hlm_live_gate_v1 import assert_live_execution_locked
@@ -256,6 +259,24 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     Reset prepared HLM state for one symbol: archive+remove SIM hedge hlines, discard preview,
     idle SIM lab, preserve operator qty/entry/offset (not trigger prices).
     """
+    t_total = time.perf_counter()
+    sym = str(body.get("symbol") or "").upper()
+    rid_in = str(body.get("request_id") or "").strip()
+    request_id = perf_begin(symbol=sym or None, request_id=rid_in or None)
+    try:
+        return _safe_reset_setup_impl(session, body, sym=sym, request_id=request_id, t_total=t_total)
+    finally:
+        perf_log("hlm.reset.total", t0=t_total, request_id=request_id, symbol=sym or None)
+
+
+def _safe_reset_setup_impl(
+    session: Any,
+    body: dict[str, Any],
+    *,
+    sym: str,
+    request_id: str,
+    t_total: float,
+) -> dict[str, Any]:
     assert_live_execution_locked()
     raw_confirm = body.get("confirm") if body.get("confirm") is not None else body.get("confirmed")
     if isinstance(raw_confirm, bool):
@@ -265,11 +286,12 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     if not confirmed:
         raise HlmHedgeValidationError("safe reset requires confirm=true")
 
-    sym = str(body.get("symbol") or "").upper()
     if not sym:
         raise HlmHedgeValidationError("symbol required")
 
+    t_gate = time.perf_counter()
     gate = assess_safe_reset_flat_gate(symbol=sym)
+    perf_log("hlm.reset.flat_gate", t0=t_gate, request_id=request_id, symbol=sym, gate_ok=bool(gate.get("ok")))
     if not gate.get("ok"):
         raise HlmHedgeValidationError("safe reset blocked: " + ",".join(gate.get("blockers") or ["unknown"]))
 
@@ -303,7 +325,9 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     preserved = _extract_preserved_preferences(preview, body)
     stamp = _utc_stamp()
 
+    t_backup = time.perf_counter()
     backup_dir = _backup_symbol_state(symbol=sym, stamp=stamp)
+    perf_log("hlm.reset.archive_backup", t0=t_backup, request_id=request_id, symbol=sym)
 
     from .hlm_hedge_service_v1 import (
         purge_safe_reset_setup_hlines_for_reset,
@@ -325,15 +349,31 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
         ):
             to_purge.append(drawing.drawing_id)
 
+    t_purge = time.perf_counter()
     archive_path = _archive_drawing_records(session, symbol=sym, drawing_ids=to_purge, stamp=stamp)
     purged = purge_safe_reset_setup_hlines_for_reset(
         session, symbol=sym, hedge_setup_id=setup, live_setup_id=sid
     )
+    perf_log(
+        "hlm.reset.drawing_purge",
+        t0=t_purge,
+        request_id=request_id,
+        symbol=sym,
+        removed_count=purged.get("removed_count"),
+    )
 
+    t_prev = time.perf_counter()
     removed_preview_files: list[str] = []
     if exchange_flat:
         removed_preview_files = _purge_symbol_preview_files(symbol=sym, backup_dir=backup_dir)
     preview_deleted = bool(removed_preview_files) or delete_preview(sym, sid, root=resolve_live_preview_dir())
+    perf_log(
+        "hlm.reset.preview_discard",
+        t0=t_prev,
+        request_id=request_id,
+        symbol=sym,
+        preview_discarded=preview_deleted,
+    )
 
     from .hlm_manual_sim_lab_v1 import ensure_bundle, reset_bundle
 
@@ -354,6 +394,7 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
 
     from .hlm_live_setup_reset_state_v1 import record_setup_reset_state
 
+    t_epoch = time.perf_counter()
     record_setup_reset_state(
         sym,
         sid,
@@ -361,16 +402,19 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
         preserved_preferences=preserved,
         reset_complete=True,
     )
+    perf_log("hlm.reset.epoch_persist", t0=t_epoch, request_id=request_id, symbol=sym, setup_reset_epoch=stamp)
 
     from .hlm_hedge_service_v1 import hlm_status
     from .hlm_manual_sim_service_v1 import sim_status_payload
 
+    t_snap = time.perf_counter()
     snap = session.snapshot()
     snap["hlm"] = hlm_status(session, symbol=sym)
     try:
         snap["sim_lab"] = sim_status_payload(sym)
     except Exception:
         pass
+    perf_log("hlm.reset.snapshot_build", t0=t_snap, request_id=request_id, symbol=sym)
 
     from .hlm_live_setup_reset_state_v1 import live_setup_reset_authority_payload
 
@@ -404,5 +448,16 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
         body={**body, "live_setup_id": sid},
         gate_ok=bool(gate.get("ok")),
         gate_blockers=tuple(gate.get("blockers") or ()),
+    )
+    try:
+        snap_bytes = len(json.dumps(response, default=str).encode("utf-8"))
+    except Exception:
+        snap_bytes = 0
+    perf_log(
+        "hlm.reset.response",
+        request_id=request_id,
+        symbol=sym,
+        snapshot_bytes=snap_bytes,
+        removed_drawing_count=len(purged.get("removed_drawing_ids") or []),
     )
     return response

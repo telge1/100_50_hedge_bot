@@ -4208,6 +4208,12 @@
     if (safeReset) {
       safeReset.addEventListener("click", async function () {
         const sym = focusSymbol();
+        const runFlow =
+          typeof HlmSafeResetClientV1 !== "undefined" && HlmSafeResetClientV1.runSafeResetClickFlow;
+        if (!runFlow) {
+          reportHlmFailure("RESET SETUP", { message: "safe reset client unavailable" });
+          return;
+        }
         const msg =
           "RESET SETUP — bereinigt HLM Prepared-Daten für " +
           sym +
@@ -4218,53 +4224,121 @@
           "• Long-Menge, Entry-Typ und Close-Rest-Offset bleiben in der Trading-Box\n" +
           "• Keine alten Triggerpreise\n\n" +
           "Nur bei bestätigtem Exchange-Flat. Fortfahren?";
-        if (!window.confirm(msg)) return;
-        const payload = {
-          symbol: sym,
-          confirm: true,
-          planned_long_qty: $("hlmTradeQty") && $("hlmTradeQty").value,
-          entry_type: $("hlmTradeEntryType") && $("hlmTradeEntryType").value,
-          close_rest_offset_pct: $("hlmCloseRestOffsetPct") && $("hlmCloseRestOffsetPct").value,
-        };
-        const body = await sendJson("/api/research/hlm/live/preview/safe-reset-setup", "POST", payload);
-        if (body.ok === false) {
-          reportHlmFailure("RESET SETUP", body, body.http_status);
-          return;
-        }
-        noteV2ChartResetWatermark(sym, body);
-        const prefs = body.preserved_preferences || {};
-        if (prefs.planned_long_qty && $("hlmTradeQty")) $("hlmTradeQty").value = prefs.planned_long_qty;
-        if (prefs.entry_type && $("hlmTradeEntryType")) $("hlmTradeEntryType").value = prefs.entry_type;
-        if (prefs.close_rest_offset_pct && $("hlmCloseRestOffsetPct")) {
-          $("hlmCloseRestOffsetPct").value = prefs.close_rest_offset_pct;
-        }
-        if ($("hlmTradeLimitPrice")) $("hlmTradeLimitPrice").value = "";
-        invalidateLivePreviewClientState(sym, {
-          discarded_preview_id: body.discarded_preview_id || null,
+        const result = await runFlow(sym, {
+          now: function () {
+            return typeof performance !== "undefined" ? performance.now() : Date.now();
+          },
+          trace: function (name, payload) {
+            hlmTrace(name, payload || {});
+          },
+          confirmOperator: function () {
+            return window.confirm(msg);
+          },
+          buildPayload: function (symU) {
+            return {
+              symbol: symU,
+              confirm: true,
+              planned_long_qty: $("hlmTradeQty") && $("hlmTradeQty").value,
+              entry_type: $("hlmTradeEntryType") && $("hlmTradeEntryType").value,
+              close_rest_offset_pct: $("hlmCloseRestOffsetPct") && $("hlmCloseRestOffsetPct").value,
+            };
+          },
+          postReset: function (payload) {
+            return sendJson("/api/research/hlm/live/preview/safe-reset-setup", "POST", payload);
+          },
+          reportFailure: function (body) {
+            reportHlmFailure("RESET SETUP", body, body && body.http_status);
+          },
+          setSetupResetEpoch: function (symU, epoch, liveSetupId) {
+            if (symU === String(focusSymbol() || "").toUpperCase()) {
+              window.__HLM_SETUP_RESET_EPOCH = epoch;
+            }
+            window.__HLM_LAST_RESET_AUTHORITY = {
+              symbol: symU,
+              setup_reset_epoch: epoch,
+              live_setup_id: liveSetupId,
+            };
+          },
+          noteResetWatermark: function (symU, body) {
+            noteV2ChartResetWatermark(symU, body);
+          },
+          applyPreservedPreferences: function (prefs) {
+            prefs = prefs || {};
+            if (prefs.planned_long_qty && $("hlmTradeQty")) $("hlmTradeQty").value = prefs.planned_long_qty;
+            if (prefs.entry_type && $("hlmTradeEntryType")) $("hlmTradeEntryType").value = prefs.entry_type;
+            if (prefs.close_rest_offset_pct && $("hlmCloseRestOffsetPct")) {
+              $("hlmCloseRestOffsetPct").value = prefs.close_rest_offset_pct;
+            }
+            if ($("hlmTradeLimitPrice")) $("hlmTradeLimitPrice").value = "";
+          },
+          invalidatePreviewClient: function (symU, opts) {
+            invalidateLivePreviewClientState(symU, opts || {});
+          },
+          clearTradingBox: function (symU) {
+            clearTradingBoxAfterReset(symU);
+          },
+          purgeDrawingsLocal: function (symU, ids) {
+            if (typeof window.__researchPurgeChartDrawingsLocal === "function") {
+              window.__researchPurgeChartDrawingsLocal(symU, ids);
+            }
+          },
+          applyWorkspaceSnapshot: async function (snap) {
+            if (typeof window.__researchApplyWorkspaceSnapshot === "function") {
+              await window.__researchApplyWorkspaceSnapshot(snap);
+            } else if (typeof window.__researchApplyWorkspace === "function") {
+              window.__researchApplyWorkspace(snap);
+            }
+          },
+          applyWorkspace: function (snap) {
+            if (typeof window.__researchApplyWorkspace === "function") {
+              window.__researchApplyWorkspace(snap);
+            }
+          },
+          refreshStatus: function (symU) {
+            return refresh(symU);
+          },
+          renderPanel: function (hlm) {
+            renderPanel(hlm);
+          },
+          renderSimHistory: function (lab) {
+            renderSimHistory(lab);
+          },
+          renderLivePreviewState: function () {
+            renderLivePreviewState({ validation: window.__HLM_LIVE_LAST_VALIDATION });
+          },
+          symbolClearGeneration: function (symU) {
+            return typeof window.__researchSymbolClearGeneration === "function"
+              ? window.__researchSymbolClearGeneration(symU)
+              : null;
+          },
+          refreshOverlays: function (symU) {
+            if (typeof window.__researchRefreshOverlays === "function") {
+              return window.__researchRefreshOverlays(symU);
+            }
+            return Promise.resolve();
+          },
+          reloadVisible: function () {
+            if (window.__researchReloadVisible) {
+              return window.__researchReloadVisible();
+            }
+            return Promise.resolve();
+          },
+          scheduleDeferredReload: function (symU, clearGen) {
+            if (typeof window.__researchScheduleDeferredReloadVisible === "function") {
+              return window.__researchScheduleDeferredReloadVisible(symU, clearGen);
+            }
+            return false;
+          },
+          refreshLivePreviewLight: function (symU) {
+            void refreshLivePreview(symU, { finalize: "light" });
+          },
         });
-        clearTradingBoxAfterReset(sym);
-        if (body.snapshot && typeof window.__researchApplyWorkspaceSnapshot === "function") {
-          window.__researchApplyWorkspaceSnapshot(body.snapshot);
-        }
-        if (body.snapshot && body.snapshot.hlm) {
-          renderPanel(body.snapshot.hlm);
-          if (body.snapshot.sim_lab) renderSimHistory(body.snapshot.sim_lab);
-        } else {
-          await refresh(sym);
-        }
-        renderLivePreviewState({ validation: window.__HLM_LIVE_LAST_VALIDATION });
-        if (body.chart_reload_recommended === true && window.__researchReloadVisible) {
-          await window.__researchReloadVisible();
-        } else if (typeof window.__researchRefreshOverlays === "function") {
-          await window.__researchRefreshOverlays(sym);
-        }
-        if (window.__researchSetStatus) {
+        if (result && result.ok && window.__researchSetStatus) {
           window.__researchSetStatus(
             "RESET SETUP OK — neue Linien zeichnen und zuweisen",
             "ok"
           );
         }
-        await refreshLivePreview(sym, { finalize: "light" });
       });
     }
     if (prep) {
