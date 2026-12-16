@@ -4294,8 +4294,6 @@
     return coerceRealHedgeDragToExitOverlay(data);
   }
 
-  var _hlmLivePreviewDragChainByKey = {};
-
   function hlmLivePreviewPreDragConfirmPrice(hedgeAction, dragMeta) {
     const action = String(hedgeAction || "");
     if (!action) return null;
@@ -4463,22 +4461,7 @@
     });
   }
 
-  async function hlmLivePreviewDragRecoverStaleRevision(sym, errBody, dragMeta) {
-    if (errBody && errBody.preview_revision != null) {
-      hlmTraceChartsPreviewRevisionWrite(
-        sym,
-        {
-          source_function: "hlmLivePreviewDragRecoverStaleRevision",
-          incoming_revision: errBody.preview_revision,
-          acceptance_result: "stale_recovery_error_body_global",
-          preview_id: errBody.preview_id || null,
-          live_setup_id: errBody.live_setup_id || null,
-        },
-        function () {
-          window.__HLM_LIVE_PREVIEW_REVISION = errBody.preview_revision;
-        }
-      );
-    }
+  async function hlmLivePreviewDragRecoverStaleRevision(sym, errBody, dragMeta, ctx) {
     const serverPx = errBody && errBody.revert_price;
     const rollbackDid =
       (errBody && errBody.sim_drawing_id) ||
@@ -4487,67 +4470,84 @@
     if (serverPx != null && serverPx !== "" && rollbackDid) {
       await rollbackHedgePreviewDragChart(sym, serverPx, rollbackDid);
     }
+    const symU = String(sym || "").toUpperCase();
+    const lc = window.__HLM_PREVIEW_CLIENT_LIFECYCLE;
+    let snap = null;
     try {
-      const snap = await sendJson(
-        "/api/research/hlm/live/preview?symbol=" + encodeURIComponent(String(sym || "").toUpperCase()),
-        "GET",
-        null
-      );
-      if (snap && snap.preview && window.HlmHedgeManager && window.HlmHedgeManager.renderLivePreviewState) {
-        hlmTraceChartsPreviewRevisionWrite(
-          sym,
-          {
-            source_function: "hlmLivePreviewDragRecoverStaleRevision",
-            incoming_revision: snap.preview.revision,
-            acceptance_result: "stale_recovery_get_snapshot_global",
-            preview_id: snap.preview.preview_id || null,
-            live_setup_id: snap.preview.live_setup_id || null,
-          },
-          function () {
-            window.__HLM_LIVE_PREVIEW_REVISION = snap.preview.revision;
-          }
+      if (lc && lc.refreshLivePreviewHttp) {
+        snap = await lc.refreshLivePreviewHttp(symU, { finalize: "light" });
+      } else {
+        snap = await sendJson(
+          "/api/research/hlm/live/preview?symbol=" + encodeURIComponent(symU),
+          "GET",
+          null
         );
-        window.HlmHedgeManager.renderLivePreviewState({
-          preview: snap.preview,
-          validation: snap.validation || window.__HLM_LIVE_LAST_VALIDATION || { valid: false },
-          close_rest_offset: snap.close_rest_offset,
-        });
+      }
+      if (snap && snap.preview && ctx && ctx.renderAccepted) {
+        ctx.renderAccepted(
+          {
+            preview: snap.preview,
+            validation: snap.validation || window.__HLM_LIVE_LAST_VALIDATION || { valid: false },
+            close_rest_offset: snap.close_rest_offset,
+          },
+          { revision_source: "stale_recovery" }
+        );
+      } else if (
+        snap &&
+        snap.preview &&
+        window.HlmHedgeManager &&
+        window.HlmHedgeManager.renderLivePreviewState &&
+        lc &&
+        lc.livePreviewPresentationPayloadSafe &&
+        lc.livePreviewPresentationPayloadSafe(symU, snap)
+      ) {
+        window.HlmHedgeManager.renderLivePreviewState(
+          {
+            preview: snap.preview,
+            validation: snap.validation || window.__HLM_LIVE_LAST_VALIDATION || { valid: false },
+            close_rest_offset: snap.close_rest_offset,
+          },
+          { skip_revision_accept: true, revision_source: "stale_recovery_fallback" }
+        );
       }
     } catch (e) {
-      /* fallback overlay refresh below */
+      /* recovery GET failed — do not advance revision */
     }
     if (typeof refreshOverlaysVisible === "function") {
       await refreshOverlaysVisible(sym);
     }
+    return { recovered: !!(snap && snap.preview), snap: snap };
   }
 
   function dispatchHlmLivePreviewDrag(sym, payload) {
-    const key =
-      String(sym || "").toUpperCase() +
-      "|" +
-      String(payload.sim_drawing_id || payload.live_line_ref || payload.overlay_id || "");
-    const prev = _hlmLivePreviewDragChainByKey[key] || Promise.resolve();
-    const next = prev
-      .catch(function () {
-        return null;
-      })
-      .then(function () {
+    const lc = window.__HLM_PREVIEW_CLIENT_LIFECYCLE;
+    const symU = String(sym || (payload && payload.symbol) || "").toUpperCase();
+    if (!lc || !lc.enqueuePreviewMutation) {
+      const reqPayload = Object.assign({}, payload, {
+        revision: lc && lc.getRevisionWatermark ? lc.getRevisionWatermark(symU) : payload.revision,
+      });
+      return sendJson("/api/research/hlm/live/preview/drag", "POST", reqPayload);
+    }
+    const cmdSnap = lc.capturePreviewMutationCommandSnapshot(symU);
+    return lc.enqueuePreviewMutation(
+      symU,
+      async function (ctx) {
+        const reqPayload = Object.assign({}, payload, {
+          revision: ctx.readRevision(),
+        });
         const tr = window.HlmExecutionTrace;
         if (tr && tr.isActive && tr.isActive() && tr.emit) {
-          const symU = String(sym || payload.symbol || "").toUpperCase();
-          const prevDoc = window.__HLM_LIVE_PREVIEW_REVISION;
-          const lc = window.__HLM_PREVIEW_CLIENT_LIFECYCLE;
           const watermark =
-            lc && lc.getRevisionWatermark ? lc.getRevisionWatermark(symU) : "unavailable";
+            lc.getRevisionWatermark ? lc.getRevisionWatermark(symU) : "unavailable";
           const lastPreview = window.__HLM_LIVE_LAST_PREVIEW || {};
           tr.emit("chart", "hlm_preview_drag_payload", {
             symbol: symU,
-            drawing_id: payload.sim_drawing_id || payload.live_line_ref || null,
-            overlay_id: payload.overlay_id || null,
-            action_line_role: payload.hedge_action || null,
-            trigger_price: payload.trigger_price,
-            payload_revision: payload.revision,
-            global_revision: prevDoc,
+            drawing_id: reqPayload.sim_drawing_id || reqPayload.live_line_ref || null,
+            overlay_id: reqPayload.overlay_id || null,
+            action_line_role: reqPayload.hedge_action || null,
+            trigger_price: reqPayload.trigger_price,
+            payload_revision: reqPayload.revision,
+            global_revision: window.__HLM_LIVE_PREVIEW_REVISION,
             internal_watermark: watermark != null ? watermark : "unavailable",
             preview_id: lastPreview.preview_id || null,
             live_setup_id: lastPreview.live_setup_id || null,
@@ -4557,14 +4557,79 @@
               typeof performance !== "undefined" && performance.now ? performance.now() : null,
           });
         }
-        return sendJson("/api/research/hlm/live/preview/drag", "POST", payload);
-      });
-    _hlmLivePreviewDragChainByKey[key] = next.finally(function () {
-      if (_hlmLivePreviewDragChainByKey[key] === next) {
-        delete _hlmLivePreviewDragChainByKey[key];
+        try {
+          const dragBody = await sendJson(
+            "/api/research/hlm/live/preview/drag",
+            "POST",
+            reqPayload
+          );
+          if (dragBody && dragBody.ok && dragBody.preview) {
+            ctx.renderAccepted(
+              {
+                preview: dragBody.preview,
+                validation: dragBody.validation || { valid: false },
+                close_rest_offset: dragBody.close_rest_offset,
+              },
+              { revision_source: "live_preview_drag" }
+            );
+            return { ok: true, dragBody: dragBody, body: dragBody };
+          }
+          if (
+            dragBody &&
+            dragBody.chart_rollback &&
+            hlmLivePreviewDragRejectIsStaleRevision(dragBody, dragBody.message)
+          ) {
+            const rec = await hlmLivePreviewDragRecoverStaleRevision(
+              sym,
+              dragBody,
+              {
+                drawing_id: reqPayload.sim_drawing_id,
+                sim_drawing_id: reqPayload.sim_drawing_id,
+              },
+              ctx
+            );
+            return { stale_recovered: true, dragBody: dragBody, recovery: rec };
+          }
+          return { ok: false, dragBody: dragBody, body: dragBody };
+        } catch (dragErr) {
+          const body = dragErr && dragErr.body ? dragErr.body : {};
+          if (hlmLivePreviewDragRejectIsStaleRevision(body, dragErr && dragErr.message)) {
+            const rec = await hlmLivePreviewDragRecoverStaleRevision(
+              sym,
+              body,
+              {
+                drawing_id: reqPayload.sim_drawing_id,
+                sim_drawing_id: reqPayload.sim_drawing_id,
+              },
+              ctx
+            );
+            return { stale_recovered: true, err: dragErr, recovery: rec };
+          }
+          throw dragErr;
+        }
+      },
+      cmdSnap,
+      { requirePreviewId: true }
+    ).then(function (result) {
+      if (result && result.aborted) {
+        const err = new Error("preview mutation identity aborted");
+        err.code = "preview_mutation_aborted";
+        err.body = result;
+        throw err;
       }
+      if (result && result.stale_recovered) {
+        const out = result.dragBody || { ok: false };
+        out.stale_already_recovered = true;
+        return out;
+      }
+      if (result && result.dragBody) {
+        return result.dragBody;
+      }
+      if (result && result.body) {
+        return result.body;
+      }
+      return result;
     });
-    return next;
   }
 
   async function rollbackHedgePreviewDragChart(sym, revertPrice, drawingId) {
@@ -12014,7 +12079,7 @@
         });
         const body = dragErr && dragErr.body ? dragErr.body : {};
         if (hlmLivePreviewDragRejectIsStaleRevision(body, dragErr && dragErr.message)) {
-          await hlmLivePreviewDragRecoverStaleRevision(sym, body, dragMeta);
+          await hlmLivePreviewDragRecoverStaleRevision(sym, body, dragMeta, null);
           if (window.HlmHedgeManager && window.HlmHedgeManager.confirmLiveDragPriceDisplay) {
             window.HlmHedgeManager.confirmLiveDragPriceDisplay(
               window.__HLM_LIVE_LAST_PREVIEW,
@@ -12047,29 +12112,6 @@
         return;
       }
       if (dragBody && dragBody.ok) {
-        const incomingRev =
-          dragBody.preview && dragBody.preview.revision != null ? dragBody.preview.revision : null;
-        const assignDragSuccessRevision = function () {
-          window.__HLM_LIVE_PREVIEW_REVISION =
-            dragBody.preview && dragBody.preview.revision
-              ? dragBody.preview.revision
-              : window.__HLM_LIVE_PREVIEW_REVISION;
-        };
-        if (incomingRev != null) {
-          hlmTraceChartsPreviewRevisionWrite(
-            sym,
-            {
-              source_function: "handleDrawingEvent_live_preview_drag_success",
-              incoming_revision: incomingRev,
-              preview_id: dragBody.preview.preview_id || null,
-              live_setup_id: dragBody.preview.live_setup_id || null,
-              acceptance_result: "drag_success_global_assign_before_render",
-            },
-            assignDragSuccessRevision
-          );
-        } else {
-          assignDragSuccessRevision();
-        }
         const openLine = (dragBody.preview && dragBody.preview.action_lines || []).find(function (l) {
           return l && l.hedge_action === "hedge_open_50";
         });
@@ -12083,11 +12125,14 @@
           await refreshOverlaysVisible(sym);
         }
         if (window.HlmHedgeManager && window.HlmHedgeManager.renderLivePreviewState) {
-          window.HlmHedgeManager.renderLivePreviewState({
-            preview: dragBody.preview,
-            validation: dragBody.validation || { valid: false },
-            close_rest_offset: dragBody.close_rest_offset,
-          });
+          window.HlmHedgeManager.renderLivePreviewState(
+            {
+              preview: dragBody.preview,
+              validation: dragBody.validation || { valid: false },
+              close_rest_offset: dragBody.close_rest_offset,
+            },
+            { skip_revision_accept: true, revision_source: "live_preview_drag_success" }
+          );
         }
         if (
           dragMeta.hedge_action === "hedge_open_50" &&
@@ -12150,12 +12195,23 @@
         });
         return;
       }
+      if (dragBody && dragBody.stale_already_recovered) {
+        if (window.HlmHedgeManager && window.HlmHedgeManager.confirmLiveDragPriceDisplay) {
+          window.HlmHedgeManager.confirmLiveDragPriceDisplay(
+            window.__HLM_LIVE_LAST_PREVIEW,
+            window.__HLM_LIVE_LAST_VALIDATION
+          );
+        }
+        setStatus("LIVE Preview: Drag bereits übernommen — Ansicht aktualisiert", "info");
+        return;
+      }
       if (
         dragBody &&
+        !dragBody.stale_already_recovered &&
         dragBody.chart_rollback &&
         hlmLivePreviewDragRejectIsStaleRevision(dragBody, dragBody.message)
       ) {
-        await hlmLivePreviewDragRecoverStaleRevision(sym, dragBody, dragMeta);
+        await hlmLivePreviewDragRecoverStaleRevision(sym, dragBody, dragMeta, null);
         if (window.HlmHedgeManager && window.HlmHedgeManager.confirmLiveDragPriceDisplay) {
           window.HlmHedgeManager.confirmLiveDragPriceDisplay(
             window.__HLM_LIVE_LAST_PREVIEW,
