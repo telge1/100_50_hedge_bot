@@ -20,6 +20,13 @@
     return Math.abs(x - y) <= scale * 1e-6 + 1e-12;
   }
 
+  var _dragSessionNonceSeq = 0;
+
+  function allocateDragSessionNonce() {
+    _dragSessionNonceSeq += 1;
+    return _dragSessionNonceSeq;
+  }
+
   function createLivePreviewDragSession(input) {
     input = input || {};
     var visible = input.original_visible_chart_price;
@@ -28,17 +35,117 @@
     if (auth != null && !pricesNearlyEqual(visible, auth)) {
       corrected = Number(auth);
     }
+    var baseline = input.movement_baseline_price != null ? input.movement_baseline_price : corrected;
     return {
       pointer_session_key: String(input.pointer_session_key || ""),
+      session_nonce: input.session_nonce != null ? Number(input.session_nonce) : allocateDragSessionNonce(),
+      status: "active",
       original_visible_chart_price: visible,
       authoritative_preview_price: auth,
       corrected_chart_price: corrected,
+      movement_baseline_price: baseline,
+      operator_pointer_moved: false,
       preview_revision: input.preview_revision,
       setup_reset_epoch: input.setup_reset_epoch != null ? String(input.setup_reset_epoch) : null,
       hedge_action: input.hedge_action || null,
       drawing_id: input.drawing_id || null,
       primary_side: input.primary_side || null,
     };
+  }
+
+  /**
+   * Record operator pointer movement from chart drag_move (not programmatic patches).
+   */
+  function noteOperatorDragMoveOnSession(session, movePrice, tickEqualFn) {
+    if (!session || session.status !== "active") return session;
+    if (movePrice == null || session.movement_baseline_price == null) return session;
+    var eq = typeof tickEqualFn === "function" ? tickEqualFn : pricesNearlyEqual;
+    if (!eq(movePrice, session.movement_baseline_price)) {
+      session.operator_pointer_moved = true;
+    }
+    return session;
+  }
+
+  function operatorMovementDetected(session, releasePrice, tickEqualFn) {
+    if (!session) return false;
+    if (session.operator_pointer_moved === true) return true;
+    if (releasePrice == null || session.movement_baseline_price == null) return false;
+    var eq = typeof tickEqualFn === "function" ? tickEqualFn : pricesNearlyEqual;
+    return !eq(releasePrice, session.movement_baseline_price);
+  }
+
+  function sessionsMatchForRelease(session, ctx) {
+    ctx = ctx || {};
+    if (!session || session.status !== "active") {
+      return { ok: false, reason: "session_missing_or_inactive" };
+    }
+    if (ctx.pointer_session_key && String(session.pointer_session_key) !== String(ctx.pointer_session_key)) {
+      return { ok: false, reason: "pointer_session_key_mismatch" };
+    }
+    if (ctx.preview_revision != null && session.preview_revision != null) {
+      if (Number(session.preview_revision) !== Number(ctx.preview_revision)) {
+        return { ok: false, reason: "preview_revision_mismatch" };
+      }
+    }
+    if (ctx.setup_reset_epoch != null && session.setup_reset_epoch != null) {
+      if (String(session.setup_reset_epoch) !== String(ctx.setup_reset_epoch)) {
+        return { ok: false, reason: "setup_reset_epoch_mismatch" };
+      }
+    }
+    if (ctx.drawing_id != null && session.drawing_id != null) {
+      if (String(session.drawing_id) !== String(ctx.drawing_id)) {
+        return { ok: false, reason: "drawing_id_mismatch" };
+      }
+    }
+    return { ok: true };
+  }
+
+  /**
+   * DISARMED preview drag: require valid session + real operator movement (tick-aware).
+   */
+  function assessDisarmedPreviewDragDispatch(opts) {
+    opts = opts || {};
+    var session = opts.session;
+    var match = sessionsMatchForRelease(session, opts);
+    if (!match.ok) return { dispatch: false, reason: match.reason };
+    if (session.status === "consumed") {
+      return { dispatch: false, reason: "session_already_consumed" };
+    }
+  if (!operatorMovementDetected(session, opts.release_price, opts.tick_equal_fn)) {
+      return {
+        dispatch: false,
+        reason: "no_operator_movement",
+        revert_price:
+          session.authoritative_preview_price != null
+            ? String(session.authoritative_preview_price)
+            : null,
+      };
+    }
+    return { dispatch: true, session_nonce: session.session_nonce };
+  }
+
+  function consumeDragSessionForDispatch(store, traceKey) {
+    if (!store || !traceKey) {
+      return { ok: false, reason: "missing_store_or_key" };
+    }
+    var session = store[traceKey];
+    if (!session || session.status !== "active") {
+      return { ok: false, reason: "session_missing_or_inactive" };
+    }
+    var nonce = session.session_nonce;
+    session.status = "consumed";
+    return { ok: true, session: session, session_nonce: nonce };
+  }
+
+  function clearDragSessionIfMatching(store, traceKey, sessionNonce) {
+    if (!store || !traceKey) return false;
+    var session = store[traceKey];
+    if (!session) return false;
+    if (sessionNonce != null && Number(session.session_nonce) !== Number(sessionNonce)) {
+      return false;
+    }
+    delete store[traceKey];
+    return true;
   }
 
   /**
@@ -154,7 +261,14 @@
 
   return {
     pricesNearlyEqual: pricesNearlyEqual,
+    allocateDragSessionNonce: allocateDragSessionNonce,
     createLivePreviewDragSession: createLivePreviewDragSession,
+    noteOperatorDragMoveOnSession: noteOperatorDragMoveOnSession,
+    operatorMovementDetected: operatorMovementDetected,
+    assessDisarmedPreviewDragDispatch: assessDisarmedPreviewDragDispatch,
+    consumeDragSessionForDispatch: consumeDragSessionForDispatch,
+    clearDragSessionIfMatching: clearDragSessionIfMatching,
+    sessionsMatchForRelease: sessionsMatchForRelease,
     assessStaleNoMoveDragRelease: assessStaleNoMoveDragRelease,
     shouldAcceptChartAssignResponse: shouldAcceptChartAssignResponse,
     overlayPaneSequenceScope: overlayPaneSequenceScope,

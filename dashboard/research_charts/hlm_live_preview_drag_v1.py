@@ -176,6 +176,64 @@ def _reassert_presubmit_eligibility(
     assert_preview_strategy_editable_for_drag(sess_doc, preview, hedge_action=hedge_action)
 
 
+def _disarmed_idempotent_drag_noop_response(
+    *,
+    session: Any,
+    preview: dict[str, Any],
+    body: dict[str, Any],
+    sym: str,
+    sid: str,
+    sim_id: str,
+    line: dict[str, Any],
+    target: dict[str, Any],
+    finalize_mode: str,
+) -> dict[str, Any]:
+    import copy
+
+    from .hlm_live_close_rest_offset_v1 import close_rest_offset_status_for_preview
+    from .hlm_live_finalize_v1 import FINALIZE_SYNC
+    from .hlm_live_service_v1 import validate_preview_doc
+    from .hlm_hedge_service_v1 import hlm_status
+
+    kind = str(target.get("kind") or "action_line")
+    assess_preview = copy.deepcopy(preview)
+    validation = validate_preview_doc(assess_preview, symbol=sym)
+    finalize_mode_used = finalize_mode or FINALIZE_SYNC
+    out: dict[str, Any] = {
+        "ok": True,
+        "idempotent": True,
+        "idempotent_reason": "disarmed_unchanged_authoritative_price",
+        "preview": preview,
+        "validation": validation,
+        "updated_line": line,
+        "cancel_replace_plan": {"ok": True, "skipped": True, "reason": "idempotent_noop"},
+        "exchange_writes": 0,
+        "actual_exchange_writes": 0,
+        "sim_drawing_id": sim_id,
+        "finalize_mode": finalize_mode_used,
+        "exchange_followup": assess_drag_exchange_followup(
+            preview=assess_preview,
+            session=session,
+            sym=sym,
+            sid=sid,
+            finalize_mode=finalize_mode_used,
+            target_kind=kind,
+            presubmit_serialized=False,
+        ),
+        "close_rest_offset": close_rest_offset_status_for_preview(preview, session=session),
+    }
+    from .hlm_v2_chart_line_dashboard_integration_v1 import attach_trading_box_v2_payload
+
+    attach_trading_box_v2_payload(out, preview=preview)
+    try:
+        ws_snap = session.snapshot()
+        ws_snap["hlm"] = hlm_status(session, symbol=sym)
+        out["workspace"] = ws_snap
+    except Exception:
+        pass
+    return out
+
+
 def preview_drag_update_price(
     session: Any,
     preview: dict[str, Any],
@@ -235,6 +293,13 @@ def _preview_drag_update_price_unlocked(
     from .hlm_live_real_session_v1 import real_session_active
 
     real_active = bool(real_session_active(sym, sid))
+    from .hlm_live_setup_reset_state_v1 import (
+        assert_preview_drag_reset_epoch,
+        prepared_local_reset_epoch_guard_active,
+    )
+
+    if prepared_local_reset_epoch_guard_active(sym, sid):
+        assert_preview_drag_reset_epoch(body, symbol=sym, live_setup_id=sid)
     if presubmit_serialized:
         if hedge_action not in _REAL_PRESUBMIT_ACTIONS:
             raise HlmHedgeValidationError("preview_strategy_serialization_scope")
@@ -328,6 +393,29 @@ def _preview_drag_update_price_unlocked(
             "chart_rollback": True,
             "actual_exchange_writes": 0,
         }
+
+    if (
+        kind != "initial_long_tp"
+        and line is not None
+        and not presubmit_serialized
+        and not real_active
+        and effective_disarmed_for_preview_geometry(sym=sym, sid=sid, preview=preview)
+    ):
+        auth_tick = round_trade_price(sym, Decimal(str(old_px or "0")))
+        if px_ex == auth_tick:
+            from .hlm_live_finalize_v1 import FINALIZE_SYNC as _FINALIZE_SYNC
+
+            return _disarmed_idempotent_drag_noop_response(
+                session=session,
+                preview=preview,
+                body=body,
+                sym=sym,
+                sid=sid,
+                sim_id=sim_id,
+                line=line,
+                target=target,
+                finalize_mode=_FINALIZE_SYNC,
+            )
 
     cr_plan: dict[str, Any]
 

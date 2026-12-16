@@ -264,6 +264,9 @@ def prepare_live_preview(
     }
     apply_direction_metadata_to_preview(doc, primary_side)
     doc["direction_validation_errors"] = list(dir_errors) + preview_direction_consistent(doc)
+    from .hlm_live_setup_reset_state_v1 import stamp_setup_reset_epoch_on_preview
+
+    stamp_setup_reset_epoch_on_preview(doc, symbol=sym, live_setup_id=live_setup_id)
 
     from .hlm_live_order_prepare_v1 import rebuild_order_preparation
     from .hlm_live_preview_sync_v1 import rebuild_body_from_exchange_ref

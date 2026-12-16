@@ -180,6 +180,23 @@ def prepare_body_for_chart_assign_bootstrap(
     return prep
 
 
+def stamp_setup_reset_epoch_on_preview(
+    preview: dict[str, Any],
+    *,
+    symbol: str,
+    live_setup_id: str,
+) -> None:
+    """Attach durable RESET epoch to preview docs for client/server lifecycle guards."""
+    sym = symbol.upper()
+    sid = str(live_setup_id or "").strip()
+    if not sid:
+        return
+    st = load_setup_reset_state(sym, sid)
+    epoch = str((st or {}).get("setup_reset_epoch") or "").strip()
+    if epoch:
+        preview["setup_reset_epoch"] = epoch
+
+
 def enrich_live_prepare_body_from_reset_preserves(
     body: dict[str, Any],
     *,

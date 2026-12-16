@@ -139,6 +139,34 @@ describe("hlm_live_chart_sync_logic_v1", function () {
     assert.equal(newer.next_applied_sequence, 4);
   });
 
+  it("DISARMED dispatch requires operator movement vs movement baseline (tick)", function () {
+    const key = "DOGEUSDT|d-2";
+    const session = logic.createLivePreviewDragSession({
+      pointer_session_key: key,
+      original_visible_chart_price: 0.04345,
+      authoritative_preview_price: "0.04331",
+      preview_revision: 3,
+    });
+    const noPointerMove = logic.assessDisarmedPreviewDragDispatch({
+      session: session,
+      pointer_session_key: key,
+      preview_revision: 3,
+      release_price: session.movement_baseline_price,
+      tick_equal_fn: logic.pricesNearlyEqual,
+    });
+    assert.equal(noPointerMove.dispatch, false);
+    assert.equal(noPointerMove.reason, "no_operator_movement");
+    logic.noteOperatorDragMoveOnSession(session, 0.0435, logic.pricesNearlyEqual);
+    const moved = logic.assessDisarmedPreviewDragDispatch({
+      session: session,
+      pointer_session_key: key,
+      preview_revision: 3,
+      release_price: 0.0435,
+      tick_equal_fn: logic.pricesNearlyEqual,
+    });
+    assert.equal(moved.dispatch, true);
+  });
+
   it("rejects overlay when fetch generation bumped during reset", function () {
     const v = logic.decideOverlayResponseApply({
       fetch_generation: 2,

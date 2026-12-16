@@ -4430,8 +4430,21 @@
     return Math.abs(x - y) <= scale * 1e-6 + 1e-12;
   }
 
-  function clearLivePreviewDragSession(traceKey) {
-    if (!traceKey || !state._hlmLivePreviewDragStart) return;
+  function hlmTickEqual(sym, a, b) {
+    const ra = roundPriceToTick(a, sym);
+    const rb = roundPriceToTick(b, sym);
+    if (ra === rb) return true;
+    return hlmPricesNearlyEqual(ra, rb);
+  }
+
+  function clearLivePreviewDragSession(traceKey, sessionNonce) {
+    if (!traceKey) return;
+    const L = hlmLiveChartSyncLogic();
+    if (L && L.clearDragSessionIfMatching && state._hlmLivePreviewDragStart) {
+      L.clearDragSessionIfMatching(state._hlmLivePreviewDragStart, traceKey, sessionNonce);
+      return;
+    }
+    if (!state._hlmLivePreviewDragStart) return;
     delete state._hlmLivePreviewDragStart[traceKey];
   }
 
@@ -11525,8 +11538,27 @@
       if (role && window.HlmHedgeManager && window.HlmHedgeManager.updateLiveDragPriceDisplay) {
         window.HlmHedgeManager.updateLiveDragPriceDisplay(data.symbol, role, data.price);
       }
+      const dragMoveTraceKey = hlmChartDragTraceKey(data);
+      if (
+        state._hlmLivePreviewDragStart &&
+        state._hlmLivePreviewDragStart[dragMoveTraceKey] &&
+        window.__RESEARCH_HLM_LIVE_PREVIEW_ENABLED === true &&
+        window.__HLM_LIVE_PREVIEW_ACTIVE === true
+      ) {
+        const Lmove = hlmLiveChartSyncLogic();
+        const symMove = data.symbol || (pane && paneSymbol(pane));
+        if (Lmove && Lmove.noteOperatorDragMoveOnSession) {
+          Lmove.noteOperatorDragMoveOnSession(
+            state._hlmLivePreviewDragStart[dragMoveTraceKey],
+            data.price,
+            function (x, y) {
+              return hlmTickEqual(symMove, x, y);
+            }
+          );
+        }
+      }
       if (hlmChartDragRelevant(data) && window.HlmExecutionTrace) {
-        window.HlmExecutionTrace.dragMove(hlmChartDragTraceKey(data), data.price);
+        window.HlmExecutionTrace.dragMove(dragMoveTraceKey, data.price);
       }
       return;
     }
@@ -11872,8 +11904,88 @@
           authoritative_preview_price: preDragConfirm,
           pointer_session_key: livePreviewDragTraceKey,
         });
-        clearLivePreviewDragSession(livePreviewDragTraceKey);
+        clearLivePreviewDragSession(
+          livePreviewDragTraceKey,
+          dragStartRec && dragStartRec.session_nonce
+        );
         return;
+      }
+      const disarmedPreviewDrag =
+        livePreviewDrag &&
+        !initialTpPreviewExchangeDrag &&
+        !rehedgePreSubmitDrag &&
+        !partialTpPreSubmitDrag &&
+        !hasRealHedgeOrderBound();
+      let dispatchSessionNonce = null;
+      const Ldrag = hlmLiveChartSyncLogic();
+      if (disarmedPreviewDrag) {
+        const assess =
+          Ldrag && Ldrag.assessDisarmedPreviewDragDispatch
+            ? Ldrag.assessDisarmedPreviewDragDispatch({
+                session: dragStartRec,
+                pointer_session_key: livePreviewDragTraceKey,
+                preview_revision: window.__HLM_LIVE_PREVIEW_REVISION,
+                setup_reset_epoch: window.__HLM_SETUP_RESET_EPOCH || null,
+                drawing_id: rollbackDid,
+                release_price: data.price,
+                tick_equal_fn: function (x, y) {
+                  return hlmTickEqual(sym, x, y);
+                },
+              })
+            : { dispatch: false, reason: "sync_logic_missing" };
+        if (!assess.dispatch) {
+          const revPx = assess.revert_price || preDragConfirm;
+          if (revPx != null) {
+            await rollbackHedgePreviewDragChart(sym, revPx, rollbackDid);
+          }
+          const blockMsg =
+            assess.reason === "no_operator_movement"
+              ? "LIVE Preview: keine Preisänderung — Drag verworfen"
+              : "LIVE Preview: Drag-Session ungültig — " + (assess.reason || "abgelehnt");
+          if (window.HlmHedgeManager && window.HlmHedgeManager.rejectLiveDragPriceDisplay) {
+            window.HlmHedgeManager.rejectLiveDragPriceDisplay(blockMsg, revPx, sym);
+          } else {
+            setStatus(blockMsg, "info");
+          }
+          hlmChartDragTraceRelease(livePreviewDragTraceKey, {
+            handler: "live_preview_drag",
+            blocked: assess.reason || "disarmed_drag_blocked",
+            pointer_session_key: livePreviewDragTraceKey,
+          });
+          clearLivePreviewDragSession(
+            livePreviewDragTraceKey,
+            dragStartRec && dragStartRec.session_nonce
+          );
+          return;
+        }
+      } else if (!dragStartRec) {
+        setStatus("LIVE Preview Drag abgelehnt — fehlende Drag-Session", "error");
+        hlmChartDragTraceRelease(livePreviewDragTraceKey, {
+          handler: "live_preview_drag",
+          blocked: "missing_drag_session",
+          pointer_session_key: livePreviewDragTraceKey,
+        });
+        return;
+      }
+      if (Ldrag && Ldrag.consumeDragSessionForDispatch && state._hlmLivePreviewDragStart) {
+        const consumed = Ldrag.consumeDragSessionForDispatch(
+          state._hlmLivePreviewDragStart,
+          livePreviewDragTraceKey
+        );
+        if (!consumed.ok) {
+          setStatus("LIVE Preview Drag abgelehnt — Session bereits verbraucht", "info");
+          hlmChartDragTraceRelease(livePreviewDragTraceKey, {
+            handler: "live_preview_drag",
+            blocked: consumed.reason || "session_consume_failed",
+            pointer_session_key: livePreviewDragTraceKey,
+          });
+          clearLivePreviewDragSession(
+            livePreviewDragTraceKey,
+            dragStartRec && dragStartRec.session_nonce
+          );
+          return;
+        }
+        dispatchSessionNonce = consumed.session_nonce;
       }
       const livePreviewApiPayload = {
         symbol: sym,
@@ -11886,6 +11998,7 @@
         chart_drag_start_price: originalVisibleForGuard,
         authoritative_preview_price: preDragConfirm || undefined,
         pointer_session_key: livePreviewDragTraceKey,
+        drag_session_nonce: dispatchSessionNonce != null ? dispatchSessionNonce : undefined,
         setup_reset_epoch: (dragStartRec && dragStartRec.setup_reset_epoch) || window.__HLM_SETUP_RESET_EPOCH || undefined,
       };
       maybeBeginHlmLiveDragPending(data);
@@ -11910,7 +12023,7 @@
             api_payload: livePreviewApiPayload,
             api_response: body,
           });
-          clearLivePreviewDragSession(livePreviewDragTraceKey);
+          clearLivePreviewDragSession(livePreviewDragTraceKey, dispatchSessionNonce);
           return;
         }
         if (hlmLivePreviewDragRejectIsStaleRevision(body, dragErr && dragErr.message)) {
@@ -11922,7 +12035,7 @@
             );
           }
           setStatus("LIVE Preview: Drag bereits übernommen — Ansicht aktualisiert", "info");
-          clearLivePreviewDragSession(livePreviewDragTraceKey);
+          clearLivePreviewDragSession(livePreviewDragTraceKey, dispatchSessionNonce);
           return;
         }
         const rev = body.revert_price || preDragConfirm;
@@ -11945,7 +12058,7 @@
         });
         setStatus("LIVE Preview Drag abgelehnt — " + rejectMsg, "error");
         await refreshOverlaysVisible(sym);
-        clearLivePreviewDragSession(livePreviewDragTraceKey);
+        clearLivePreviewDragSession(livePreviewDragTraceKey, dispatchSessionNonce);
         return;
       }
       if (dragBody && dragBody.ok) {
@@ -12025,7 +12138,7 @@
           rollback: false,
           real_cancel_replace: cr || null,
         });
-        clearLivePreviewDragSession(livePreviewDragTraceKey);
+        clearLivePreviewDragSession(livePreviewDragTraceKey, dispatchSessionNonce);
         return;
       }
       if (
@@ -12050,7 +12163,7 @@
           rollback_cause: "stale_revision_recovered",
         });
         setStatus("LIVE Preview: Drag bereits übernommen — Ansicht aktualisiert", "info");
-        clearLivePreviewDragSession(livePreviewDragTraceKey);
+        clearLivePreviewDragSession(livePreviewDragTraceKey, dispatchSessionNonce);
         return;
       }
       const revertPx =
@@ -12073,6 +12186,7 @@
       });
       setStatus("LIVE Preview Drag fehlgeschlagen — " + rejectMsg, "error");
       await refreshOverlaysVisible(sym);
+      clearLivePreviewDragSession(livePreviewDragTraceKey, dispatchSessionNonce);
       return;
     }
     const hlmExitDragTraceKey = isHlmExitDrag ? hlmChartDragTraceKey(data) : null;
