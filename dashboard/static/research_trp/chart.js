@@ -8024,47 +8024,60 @@
     const mode = dragState.mode || "move";
     const payload = rec ? rec.payload : null;
     const overlayId = dragState.overlayId;
-    const diagReleaseRow = payload ? hlmDiagHlineRowFromPayload(payload, overlayId) : null;
-    const hlmTradingRoleAtRelease = payload ? hlmTradingDragRoleFromPayload(payload) : null;
-    const hlmActionLineRelease =
-      hlmTradingRoleAtRelease && _HLM_DIAG_HLINE_ACTIONS[hlmTradingRoleAtRelease];
-    const dragStartGeom = dragState.orig || null;
-    const dragStartPrice =
-      dragStartGeom && dragStartGeom.price != null
-        ? dragStartGeom.price
-        : dragStartGeom && dragStartGeom.end_price != null
-          ? dragStartGeom.end_price
-          : null;
-    const registryPriceAtRelease = hlmDiagObservedRegistryPrice(overlayId);
-    const preRoundMessagePrice =
-      payload && payload.price != null
-        ? payload.price
-        : payload && payload.end_price != null
-          ? payload.end_price
-          : null;
-    if (hlmActionLineRelease || diagReleaseRow) {
-      hlmIframePointerTrace("hlm_iframe_drag_release", {
-        overlay_id: overlayId,
-        drawing_id:
-          (diagReleaseRow && diagReleaseRow.drawing_id) ||
-          (payload && payload.metadata && (payload.metadata.drawing_id || payload.metadata.sim_drawing_id)) ||
-          null,
-        hedge_action: (diagReleaseRow && diagReleaseRow.hedge_action) || hlmTradingRoleAtRelease,
-        action_line_role: hlmTradingRoleAtRelease || (diagReleaseRow && diagReleaseRow.hedge_action),
-        drag_state_overlay_id: overlayId,
-        drag_state_active_before_clear: true,
-        drag_moved: moved,
-        drag_start_price: dragStartPrice,
-        registry_price_observed: registryPriceAtRelease,
-        hlm_diag_row_matched: !!diagReleaseRow,
-        hlm_diag_row_miss_reason: diagReleaseRow
-          ? null
-          : hlmActionLineRelease
-            ? "hlmDiagHlineRowFromPayload_returned_null"
-            : "not_hlm_action_line",
-        drag_message_will_dispatch: !!(moved && payload),
-        drag_message_price_pre_emit: moved && payload ? preRoundMessagePrice : null,
-      });
+    var iframeDiagTraceOn = false;
+    try {
+      const top = window.parent;
+      iframeDiagTraceOn = !!(
+        top &&
+        top.HlmExecutionTrace &&
+        top.HlmExecutionTrace.isActive &&
+        top.HlmExecutionTrace.isActive()
+      );
+    } catch (_iframeTraceGate) {
+      iframeDiagTraceOn = false;
+    }
+    if (iframeDiagTraceOn && payload) {
+      const diagReleaseRow = hlmDiagHlineRowFromPayload(payload, overlayId);
+      const hlmTradingRoleAtRelease = hlmTradingDragRoleFromPayload(payload);
+      const hlmActionLineRelease =
+        hlmTradingRoleAtRelease && _HLM_DIAG_HLINE_ACTIONS[hlmTradingRoleAtRelease];
+      if (hlmActionLineRelease || diagReleaseRow) {
+        const dragStartGeom = dragState.orig || null;
+        const dragStartPrice =
+          dragStartGeom && dragStartGeom.price != null
+            ? dragStartGeom.price
+            : dragStartGeom && dragStartGeom.end_price != null
+              ? dragStartGeom.end_price
+              : null;
+        const preRoundMessagePrice =
+          payload.price != null
+            ? payload.price
+            : payload.end_price != null
+              ? payload.end_price
+              : null;
+        hlmIframePointerTrace("hlm_iframe_drag_release", {
+          overlay_id: overlayId,
+          drawing_id:
+            (diagReleaseRow && diagReleaseRow.drawing_id) ||
+            (payload.metadata && (payload.metadata.drawing_id || payload.metadata.sim_drawing_id)) ||
+            null,
+          hedge_action: (diagReleaseRow && diagReleaseRow.hedge_action) || hlmTradingRoleAtRelease,
+          action_line_role: hlmTradingRoleAtRelease || (diagReleaseRow && diagReleaseRow.hedge_action),
+          drag_state_overlay_id: overlayId,
+          drag_state_active_before_clear: true,
+          drag_moved: moved,
+          drag_start_price: dragStartPrice,
+          registry_price_observed: hlmDiagObservedRegistryPrice(overlayId),
+          hlm_diag_row_matched: !!diagReleaseRow,
+          hlm_diag_row_miss_reason: diagReleaseRow
+            ? null
+            : hlmActionLineRelease
+              ? "hlmDiagHlineRowFromPayload_returned_null"
+              : "not_hlm_action_line",
+          drag_message_will_dispatch: !!(moved && payload),
+          drag_message_price_pre_emit: moved && payload ? preRoundMessagePrice : null,
+        });
+      }
     }
     dragState = null;
     setPanEnabled(interactionMode === "select");
@@ -8146,17 +8159,20 @@
           /* ignore */
         }
       }
-      const postMsgRole = hlmTradingDragRoleFromPayload(payload);
-      if (postMsgRole && _HLM_DIAG_HLINE_ACTIONS[postMsgRole]) {
-        hlmIframePointerTrace("hlm_iframe_drag_post_message", {
-          overlay_id: overlayId,
-          drawing_id:
-            (payload.metadata && (payload.metadata.drawing_id || payload.metadata.sim_drawing_id)) || null,
-          action_line_role: postMsgRole,
-          outgoing_message_type: event.type,
-          outgoing_message_price: event.price,
-          registry_price_at_dispatch: hlmDiagObservedRegistryPrice(overlayId),
-        });
+      if (iframeDiagTraceOn) {
+        const postMsgRole = hlmTradingDragRoleFromPayload(payload);
+        if (postMsgRole && _HLM_DIAG_HLINE_ACTIONS[postMsgRole]) {
+          hlmIframePointerTrace("hlm_iframe_drag_post_message", {
+            overlay_id: overlayId,
+            drawing_id:
+              (payload.metadata && (payload.metadata.drawing_id || payload.metadata.sim_drawing_id)) ||
+              null,
+            action_line_role: postMsgRole,
+            outgoing_message_type: event.type,
+            outgoing_message_price: event.price,
+            registry_price_at_dispatch: hlmDiagObservedRegistryPrice(overlayId),
+          });
+        }
       }
       emitDrawing(event);
     }

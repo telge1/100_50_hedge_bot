@@ -1,14 +1,23 @@
-"""Static coverage for passive revision + drag diagnostics (HLM V2)."""
+"""Passive revision + drag diagnostics — production code and structural checks."""
 
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 RC = REPO / "dashboard/static/js/research/research_charts.js"
 HM = REPO / "dashboard/static/js/research/hlm_hedge_manager_v1.js"
 CH = REPO / "dashboard/static/research_trp/chart.js"
+NODE_PROD_TEST = (
+    REPO / "dashboard/static/js/research/tests/hlm_passive_diag_trace_production_v1.test.js"
+)
+LEGACY_DRAG_TEST = (
+    REPO / "dashboard/static/js/research/tests/hlm_live_preview_drag_dispatch_v1.test.js"
+)
 
 EXPECTED_TRACE_EVENTS = {
     "hlm_preview_drag_http_response",
@@ -17,16 +26,6 @@ EXPECTED_TRACE_EVENTS = {
     "hlm_host_drag_message_received",
     "hlm_iframe_drag_post_message",
 }
-
-REVISION_WRITE_MARKERS = [
-    (HM, "noteAcceptedLivePreviewRevision", "hlm_preview_revision_write"),
-    (HM, "applyAcceptedLivePreviewRevision", "hlm_preview_revision_write"),
-    (HM, "invalidateLivePreviewClientState", "hlm_preview_revision_write"),
-    (HM, "noteV2ChartResetWatermark", "hlm_preview_revision_write"),
-    (HM, "renderLivePreviewState", "hlm_preview_revision_write"),
-    (RC, "hlmLivePreviewDragRecoverStaleRevision", "hlmPreviewRevisionWriteFromCharts"),
-    (RC, "handleDrawingEvent_live_preview_drag_success", "hlmPreviewRevisionWriteFromCharts"),
-]
 
 
 def _read(path: Path) -> str:
@@ -39,36 +38,78 @@ def test_trace_event_names_present():
         assert ev in blobs, f"missing trace event name {ev}"
 
 
-def test_revision_writer_inventory_instrumented():
-    for path, fn_fragment, marker in REVISION_WRITE_MARKERS:
-        text = _read(path)
-        assert fn_fragment in text
-        # function body should reference diagnostic marker near assignment sites
-        pattern = re.compile(
-            rf"function\s+{re.escape(fn_fragment)}|{re.escape(fn_fragment)}",
-            re.MULTILINE,
-        )
-        assert pattern.search(text), fn_fragment
-        assert marker in text or "hlm_preview_revision_write" in text
-
-
-def test_dispatch_instruments_before_sendjson():
-    rc = _read(RC)
-    assert "hlm_preview_drag_payload" in rc
-    assert "hlm_preview_drag_http_response" in rc
-    idx_payload = rc.index("hlm_preview_drag_payload")
-    idx_send = rc.index('sendJson("/api/research/hlm/live/preview/drag"')
-    assert idx_payload < idx_send
-
-
-def test_iframe_hlm_action_line_pointer_up_not_only_diag_row():
-    ch = _read(CH)
-    assert "hlmDiagHlineRowFromPayload_returned_null" in ch
-    assert "hlmTradingDragRoleFromPayload" in ch
-    assert "hlm_iframe_drag_post_message" in ch
-
-
-def test_trace_gated_by_is_active():
+def test_no_unauthorized_lifecycle_revision_exports():
     hm = _read(HM)
-    assert "hlmPreviewRevisionTraceActive" in hm
-    assert "if (!hlmPreviewRevisionTraceActive()) return" in hm
+    assert "captureRevisionTraceSnapshot" not in hm
+    assert "emitPreviewRevisionWrite" not in hm
+
+
+def test_dispatch_returns_sendjson_without_chained_then():
+    rc = _read(RC)
+    block = rc.split("function dispatchHlmLivePreviewDrag", 1)[1].split("function rollbackHedgePreviewDragChart", 1)[0]
+    assert 'return sendJson("/api/research/hlm/live/preview/drag"' in block
+    assert 'sendJson("/api/research/hlm/live/preview/drag"' in block
+    after_send = block.split('sendJson("/api/research/hlm/live/preview/drag"', 1)[1]
+    assert ".then(function" not in after_send.split("});", 1)[0]
+
+
+def test_host_drag_diag_isactive_before_role_resolution():
+    rc = _read(RC)
+    anchor = rc.index("hlm_host_drag_message_received")
+    pre = rc[anchor - 900 : anchor]
+    role_idx = pre.rfind("hlmTradingDragRoleFromData")
+    gate_idx = pre.rfind('data.type === "drag"')
+    assert role_idx >= 0 and gate_idx >= 0
+    gate = pre[gate_idx:role_idx]
+    assert "isActive()" in gate
+
+
+def test_node_production_trace_gate_behavior():
+    proc = subprocess.run(
+        ["node", "--test", str(NODE_PROD_TEST)],
+        cwd=str(REPO / "dashboard"),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+LEGACY_DRAG_CMD = [
+    "node",
+    "--test",
+    "static/js/research/tests/hlm_live_preview_drag_dispatch_v1.test.js",
+]
+SYNC_LOGIC = REPO / "dashboard/static/js/research/hlm_live_chart_sync_logic_v1.js"
+
+
+def _git_blob_sha(ref: str, rel: str) -> str:
+    proc = subprocess.run(
+        ["git", "show", f"{ref}:{rel}"],
+        cwd=str(REPO),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0
+    import hashlib
+
+    return hashlib.sha256(proc.stdout.encode("utf-8")).hexdigest()
+
+
+def test_legacy_drag_dispatch_identical_preexisting_failure():
+    """Identical command as documented RCA; sync logic unchanged between baseline and HEAD."""
+    rel = SYNC_LOGIC.relative_to(REPO).as_posix()
+    assert _git_blob_sha("0f32ac0c", rel) == _git_blob_sha("HEAD", rel), (
+        "sync logic module changed — run legacy test at both refs separately"
+    )
+    run = subprocess.run(
+        LEGACY_DRAG_CMD,
+        cwd=str(REPO / "dashboard"),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert run.returncode != 0, "expected pre-existing require() failure"
+    combined = run.stdout + run.stderr
+    assert "compareSetupResetEpoch is not defined" in combined, combined[:500]

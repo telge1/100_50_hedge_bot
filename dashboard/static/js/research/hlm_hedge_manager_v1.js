@@ -4668,18 +4668,6 @@
     invalidateLivePreviewClientState: invalidateLivePreviewClientState,
     clearTradingBoxAfterReset: clearTradingBoxAfterReset,
     previewRevisionFromResponse: previewRevisionFromResponse,
-    captureRevisionTraceSnapshot: function (sym) {
-      return hlmPreviewRevisionReadGlobals(sym);
-    },
-    emitPreviewRevisionWrite: function (snap, fields) {
-      if (!snap) return;
-      hlmEmitPreviewRevisionWrite(
-        Object.assign({}, snap, fields || {}, {
-          resulting_global_revision: window.__HLM_LIVE_PREVIEW_REVISION,
-          resulting_watermark: hlmPreviewRevisionWatermark(snap.symbol),
-        })
-      );
-    },
     getRevisionWatermark: function (sym) {
       return _hlmPreviewRevision[String(sym || "").toUpperCase()];
     },
