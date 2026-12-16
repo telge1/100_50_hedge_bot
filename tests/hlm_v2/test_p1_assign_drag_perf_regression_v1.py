@@ -2,6 +2,13 @@
 
 from __future__ import annotations
 
+import pytest
+
+pytest.skip(
+    "HLM_V2_CHART_BASELINE_RESTORE_DEC16_DEACTIVATED: P1 client/server assign-drag dedup unloaded from chart baseline",
+    allow_module_level=True,
+)
+
 import sys
 import time
 from decimal import Decimal

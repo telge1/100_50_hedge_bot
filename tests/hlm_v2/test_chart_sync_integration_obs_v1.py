@@ -145,6 +145,9 @@ def _preview_partial_tp(*, drawing_id: str, price: str, sid: str, preview_id: st
     }
 
 
+@pytest.mark.skip(
+    reason="HLM_V2_CHART_BASELINE_RESTORE_DEC16_DEACTIVATED: drag path no longer emits stale_chart_drag_blocked"
+)
 def test_integration_drag_emits_stale_chart_warning_obs(integration_obs_env):
     ws = integration_obs_env["ws"]
     root = integration_obs_env["preview_root"]

@@ -24,3 +24,19 @@
 - Phase A/B/P1 history remains in git; unloaded modules not deleted.
 
 See `TEST_EXCLUSIONS.md` for deselected assertions.
+
+## Backend compatibility (HEAD retained — no chart-contract rollback)
+
+| Module | Decision |
+|--------|----------|
+| `hlm_live_real_chart_sync_v1.py` | **Keep** `align_workspace_drawing_to_preview_line` + passive obs on assign/rebind (compatible with Dec 15 client) |
+| `hlm_live_service_v1.py` | **Keep** `live_get` epoch bootstrap, prepare `setup_reset_epoch` fields, FULL/light validate schedulers |
+| `hlm_live_store_v1.py` | **Keep** `obs_preview_save` on persist |
+| `hlm_live_setup_reset_state_v1.py` | **Keep** epoch helpers; `assert_chart_assign_reset_epoch` only rejects **wrong non-empty** client epoch |
+| `hlm_live_preview_drag_v1.py` | **Restored** to `59a67b0a` — removes Dec 16 stale-geometry block, drag epoch assert, Phase A idempotent path |
+
+No new synchronization mechanism introduced.
+
+## Final fingerprints (post-restore)
+
+Same as baseline table above (byte-identical restore, no passive instrumentation edits to the three core files).

@@ -126,6 +126,9 @@ def test_assign_realigns_stale_workspace_drawing_to_preview(chart_sync_env):
     assert ws.drawings.get_drawing(d.drawing_id).price == pytest.approx(0.04331, rel=0, abs=1e-5)
 
 
+@pytest.mark.skip(
+    reason="HLM_V2_CHART_BASELINE_RESTORE_DEC16_DEACTIVATED: stale-geometry drag block removed with Dec 15 preview_drag"
+)
 @pytest.mark.parametrize("primary_side", ["long", "short"])
 def test_drag_rejects_stale_partial_tp_commit(chart_sync_env, primary_side):
     ws = chart_sync_env["ws"]

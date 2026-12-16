@@ -2,6 +2,13 @@
 
 from __future__ import annotations
 
+import pytest
+
+pytest.skip(
+    "HLM_V2_CHART_BASELINE_RESTORE_DEC16_DEACTIVATED: Phase A idempotent DISARMED drag not in Dec 15 baseline",
+    allow_module_level=True,
+)
+
 import sys
 from pathlib import Path
 
