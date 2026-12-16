@@ -150,6 +150,49 @@ def _preview_drag_update_price_unlocked(
         line = target["line"]
         old_px = line.get("trigger_price_exchange") or line.get("trigger_price_raw")
 
+    if kind != "initial_long_tp" and line is not None:
+        auth_old = line.get("trigger_price_exchange") or line.get("trigger_price_raw")
+        if auth_old is not None:
+            from .hlm_live_chart_preview_stale_geometry_guard_v1 import (
+                assess_stale_chart_drag_commit,
+                workspace_drawing_exchange_price,
+            )
+
+            drag_start_raw = body.get("chart_drag_start_price")
+            drag_start = None
+            if drag_start_raw not in (None, ""):
+                try:
+                    drag_start = Decimal(str(drag_start_raw))
+                except (InvalidOperation, ValueError):
+                    drag_start = None
+            draw_px = workspace_drawing_exchange_price(session, drawing_id=sim_id, symbol=sym)
+            block = assess_stale_chart_drag_commit(
+                symbol=sym,
+                authoritative_preview_exchange=Decimal(str(auth_old)),
+                request_exchange=px_ex,
+                workspace_drawing_exchange=draw_px,
+                chart_drag_start_exchange=drag_start,
+            )
+            if block:
+                from .hlm_live_chart_sync_obs_v1 import obs_stale_chart_drag_blocked
+
+                obs_stale_chart_drag_blocked(
+                    symbol=sym,
+                    hedge_action=hedge_action,
+                    sim_drawing_id=sim_id,
+                    live_line_ref=str(line.get("live_line_ref") or ""),
+                    preview_revision=int(preview.get("revision") or 0),
+                    **block,
+                )
+                return {
+                    "ok": False,
+                    "symbol": sym,
+                    "sim_drawing_id": sim_id,
+                    "chart_rollback": True,
+                    "preview_revision": int(preview.get("revision") or 0),
+                    **block,
+                }
+
     snap = exchange_snapshot_for_preview(preview, body)
     prices = fetch_live_price_snapshot(sym)
     if snap.last_price is not None:

@@ -2535,6 +2535,14 @@
         }).then(function (chartBody) {
           if (chartBody && (chartBody.ok === false || chartBody.success === false)) {
             reportHlmFailure("LIVE Chart Assign", chartBody, chartBody.http_status);
+            return;
+          }
+          if (chartBody && typeof window.__researchApplyLiveChartAssignSync === "function") {
+            window.__researchApplyLiveChartAssignSync(chartBody, {
+              symbol: symU,
+              drawing_id: req.drawing_id,
+              hedge_action: req.hedge_action,
+            });
           }
         });
         void refreshLivePreview(symU, { finalize: "light" });
@@ -3331,7 +3339,6 @@
         caller: meta.caller || "scheduleProductiveOverlayRefresh",
         debounce_ms: 140,
       });
-      if (window.__researchBumpHlmOverlayFetch) window.__researchBumpHlmOverlayFetch(key);
       void window.__researchRefreshOverlays(key);
     }, 140);
   }

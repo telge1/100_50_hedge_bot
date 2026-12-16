@@ -3641,6 +3641,18 @@
     return lane === mode;
   }
 
+  var _hlmOverlayCatchupTimerBySym = {};
+
+  function queueHlmOverlayCatchupRefresh(sym) {
+    const s = String(sym || "").toUpperCase();
+    if (!s || typeof refreshOverlaysForSymbol !== "function") return;
+    if (_hlmOverlayCatchupTimerBySym[s]) clearTimeout(_hlmOverlayCatchupTimerBySym[s]);
+    _hlmOverlayCatchupTimerBySym[s] = setTimeout(function () {
+      _hlmOverlayCatchupTimerBySym[s] = null;
+      void refreshOverlaysForSymbol(s);
+    }, 80);
+  }
+
   function hlmOverlayFetchGeneration(sym) {
     const s = String(sym || "").toUpperCase();
     if (!state._hlmOverlayFetchGen) state._hlmOverlayFetchGen = {};
@@ -4317,6 +4329,37 @@
       }
     });
     return next;
+  }
+
+  function hlmPricesNearlyEqual(a, b) {
+    const x = Number(a);
+    const y = Number(b);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      return String(a) === String(b);
+    }
+    const scale = Math.max(Math.abs(x), Math.abs(y), 1);
+    return Math.abs(x - y) <= scale * 1e-6 + 1e-12;
+  }
+
+  function patchHlmChartDrawingPriceSync(sym, price, drawingId) {
+    if (price == null || price === "") return;
+    const panes = panesForSymbol(sym);
+    for (let i = 0; i < panes.length; i++) {
+      const chart = api(panes[i]);
+      if (!chart || !chart.patchOverlayPrice) continue;
+      const did = drawingId || window.__HLM_REAL_HEDGE_SIM_DRAWING_ID;
+      if (!did) continue;
+      try {
+        chart.patchOverlayPrice(did + ":line", Number(price));
+      } catch (e1) {
+        /* ignore */
+      }
+      try {
+        chart.patchOverlayPrice(did, Number(price));
+      } catch (e2) {
+        /* ignore */
+      }
+    }
   }
 
   async function rollbackHedgePreviewDragChart(sym, revertPrice, drawingId) {
@@ -11401,11 +11444,40 @@
           overlayId: data.overlay_id,
         });
       }
+      const dragTraceKey = hlmChartDragTraceKey(data);
+      const dragMetaStart = (data && data.metadata) || {};
+      let chartDragStartPx = data.price;
+      let authoritativePreviewPx = null;
+      if (
+        window.__RESEARCH_HLM_LIVE_PREVIEW_ENABLED === true &&
+        window.__HLM_LIVE_PREVIEW_ACTIVE === true
+      ) {
+        const haStart = String(dragMetaStart.hedge_action || role || "");
+        authoritativePreviewPx = hlmLivePreviewPreDragConfirmPrice(haStart, {
+          drawing_id: dragMetaStart.drawing_id || dragMetaStart.sim_drawing_id,
+        });
+        if (authoritativePreviewPx && !hlmPricesNearlyEqual(data.price, authoritativePreviewPx)) {
+          patchHlmChartDrawingPriceSync(
+            data.symbol,
+            authoritativePreviewPx,
+            dragMetaStart.drawing_id || dragMetaStart.sim_drawing_id
+          );
+          chartDragStartPx = Number(authoritativePreviewPx);
+          data.price = chartDragStartPx;
+        }
+        if (!state._hlmLivePreviewDragStart) state._hlmLivePreviewDragStart = {};
+        state._hlmLivePreviewDragStart[dragTraceKey] = {
+          chart_drag_start_price: chartDragStartPx,
+          authoritative_preview_price: authoritativePreviewPx,
+        };
+      }
       if (hlmChartDragRelevant(data) && window.HlmExecutionTrace) {
         window.HlmExecutionTrace.dragStart(
-          hlmChartDragTraceKey(data),
+          dragTraceKey,
           hlmChartDragTraceMeta(data, {
             old_price: hlmChartDragExitOldPrice(data) || data.price,
+            authoritative_preview_price: authoritativePreviewPx,
+            chart_drag_start_price: chartDragStartPx,
             drag_role: role,
             routing: hedgeStartCoerce.routing || null,
             coerced_start: Boolean(hedgeStartCoerce.coerced),
@@ -11626,6 +11698,35 @@
       const rollbackDid =
         dragMeta.drawing_id || dragMeta.sim_drawing_id || undefined;
       const livePreviewDragTraceKey = hlmChartDragTraceKey(data);
+      const dragStartRec =
+        state._hlmLivePreviewDragStart && state._hlmLivePreviewDragStart[livePreviewDragTraceKey];
+      const chartDragStartPrice =
+        (dragStartRec && dragStartRec.chart_drag_start_price != null
+          ? dragStartRec.chart_drag_start_price
+          : data.price);
+      if (
+        preDragConfirm &&
+        hlmPricesNearlyEqual(data.price, chartDragStartPrice) &&
+        !hlmPricesNearlyEqual(preDragConfirm, chartDragStartPrice)
+      ) {
+        await rollbackHedgePreviewDragChart(sym, preDragConfirm, rollbackDid);
+        const staleMsg = "LIVE Preview: veraltete Chart-Geometrie — Preis mit Vorschau abgeglichen";
+        if (window.HlmHedgeManager && window.HlmHedgeManager.rejectLiveDragPriceDisplay) {
+          window.HlmHedgeManager.rejectLiveDragPriceDisplay(staleMsg, preDragConfirm, sym);
+        } else {
+          setStatus(staleMsg, "info");
+        }
+        hlmChartDragTraceRelease(livePreviewDragTraceKey, {
+          handler: "live_preview_drag",
+          blocked: "stale_chart_geometry_frontend",
+          old_price: preDragConfirm,
+          new_price: data.price,
+          chart_drag_start_price: chartDragStartPrice,
+          authoritative_preview_price: preDragConfirm,
+        });
+        if (state._hlmLivePreviewDragStart) delete state._hlmLivePreviewDragStart[livePreviewDragTraceKey];
+        return;
+      }
       const livePreviewApiPayload = {
         symbol: sym,
         overlay_id: data.overlay_id,
@@ -11634,6 +11735,8 @@
         live_line_ref: dragMeta.live_line_ref || undefined,
         sim_drawing_id: dragMeta.drawing_id || undefined,
         hedge_action: hedgeAction,
+        chart_drag_start_price: chartDragStartPrice,
+        authoritative_preview_price: preDragConfirm || undefined,
       };
       maybeBeginHlmLiveDragPending(data);
       let dragBody = null;
@@ -11641,6 +11744,25 @@
         dragBody = await dispatchHlmLivePreviewDrag(sym, livePreviewApiPayload);
       } catch (dragErr) {
         const body = dragErr && dragErr.body ? dragErr.body : {};
+        if (body && body.error === "stale_chart_geometry") {
+          const revPx = body.revert_price || preDragConfirm;
+          await rollbackHedgePreviewDragChart(sym, revPx, body.sim_drawing_id || rollbackDid);
+          if (window.HlmHedgeManager && window.HlmHedgeManager.rejectLiveDragPriceDisplay) {
+            window.HlmHedgeManager.rejectLiveDragPriceDisplay(
+              "LIVE Preview: veraltete Chart-Geometrie abgelehnt",
+              revPx,
+              sym
+            );
+          }
+          hlmChartDragTraceRelease(livePreviewDragTraceKey, {
+            handler: "live_preview_drag",
+            blocked: "stale_chart_geometry_backend",
+            api_payload: livePreviewApiPayload,
+            api_response: body,
+          });
+          if (state._hlmLivePreviewDragStart) delete state._hlmLivePreviewDragStart[livePreviewDragTraceKey];
+          return;
+        }
         if (hlmLivePreviewDragRejectIsStaleRevision(body, dragErr && dragErr.message)) {
           await hlmLivePreviewDragRecoverStaleRevision(sym, body, dragMeta);
           if (window.HlmHedgeManager && window.HlmHedgeManager.confirmLiveDragPriceDisplay) {
@@ -13273,6 +13395,7 @@
         current_generation: hlmOverlayFetchGeneration(sym),
         response_applied: false,
       });
+      queueHlmOverlayCatchupRefresh(sym);
       return;
     }
     nextOverlays = mergeHlmEntryOverlayExclusivity(
@@ -16891,6 +17014,40 @@
   window.__researchApplyWorkspace = applyWorkspace;
   window.__researchApplyOptimisticHlmAssign = applyOptimisticHlmAssign;
   window.__researchRefreshOverlays = refreshOverlaysVisible;
+  window.__researchApplyLiveChartAssignSync = function (chartBody, ctx) {
+    ctx = ctx || {};
+    const sym = String(
+      (chartBody && chartBody.preview && chartBody.preview.symbol) || ctx.symbol || ""
+    ).toUpperCase();
+    const px =
+      (chartBody && chartBody.authoritative_trigger_price_exchange) ||
+      (chartBody &&
+        chartBody.line &&
+        (chartBody.line.trigger_price_exchange || chartBody.line.trigger_price_raw)) ||
+      null;
+    const did =
+      (ctx && ctx.drawing_id) ||
+      (chartBody && chartBody.line && chartBody.line.sim_drawing_id) ||
+      null;
+    if (sym && px != null && px !== "") {
+      patchHlmChartDrawingPriceSync(sym, px, did);
+    }
+    if (chartBody && chartBody.preview) {
+      window.__HLM_LIVE_LAST_PREVIEW = chartBody.preview;
+      if (chartBody.preview.revision != null) {
+        window.__HLM_LIVE_PREVIEW_REVISION = chartBody.preview.revision;
+      }
+    }
+    if (typeof window.HlmExecutionTrace !== "undefined" && window.HlmExecutionTrace && window.HlmExecutionTrace.note) {
+      window.HlmExecutionTrace.note("hlm_live_chart_assign_sync", {
+        symbol: sym,
+        drawing_id: did,
+        authoritative_trigger_price_exchange: px,
+        preview_revision: chartBody && chartBody.preview && chartBody.preview.revision,
+        chart_sync: chartBody && chartBody.chart_sync,
+      });
+    }
+  };
   window.__researchAwaitPendingToolSync = awaitPendingToolSync;
   window.__researchAwaitHlmAssignReady = awaitHlmAssignReady;
   window.__researchPrepareHlmAssign = prepareHlmAssign;

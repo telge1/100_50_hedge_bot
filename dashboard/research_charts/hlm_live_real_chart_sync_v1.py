@@ -13,6 +13,37 @@ from .hlm_live_deferred_submit_v1 import plan_deferred_submissions
 from .hlm_live_real_session_v1 import HlmLiveRealSession, real_session_active
 from .hlm_live_store_v1 import load_preview, save_preview
 from .hlm_live_drawing_ref_v1 import drawing_id_from_overlay
+from .hlm_live_preview_sync_v1 import sync_chart_hedge_hline_price
+
+
+def align_workspace_drawing_to_preview_line(
+    workspace: Any,
+    preview: dict[str, Any],
+    *,
+    drawing_id: str,
+    symbol: str,
+) -> dict[str, Any]:
+    """Authoritative preview exchange price → workspace hedge hline (post-assign / rebind)."""
+    line = _line_for_drawing(preview, drawing_id)
+    if not line:
+        return {"ok": False, "skipped": "no_preview_line"}
+    px = round_trade_price(
+        symbol.upper(),
+        Decimal(str(line.get("trigger_price_exchange") or line.get("trigger_price_raw") or "0")),
+    )
+    old_px: str | None = None
+    if drawing_id in workspace.drawings:
+        d0 = workspace.drawings.get_drawing(drawing_id)
+        old_px = format(Decimal(str(d0.price or "0")), "f") if d0.price is not None else None
+    out = sync_chart_hedge_hline_price(
+        workspace,
+        drawing_id=drawing_id,
+        symbol=symbol.upper(),
+        price_exchange=px,
+    )
+    out["authoritative_preview_exchange"] = format(px, "f")
+    out["previous_drawing_exchange"] = old_px
+    return out
 
 
 def ensure_live_preview_for_chart_assign(
@@ -64,7 +95,16 @@ def merge_drawing_assign_into_preview(
         raise HlmHedgeValidationError("no live preview")
     existing = _line_for_drawing(preview, drawing_id)
     if existing:
-        return {"ok": True, "preview": preview, "idempotent": True, "line": existing}
+        chart_sync = align_workspace_drawing_to_preview_line(
+            workspace, preview, drawing_id=drawing_id, symbol=sym
+        )
+        return {
+            "ok": True,
+            "preview": preview,
+            "idempotent": True,
+            "line": existing,
+            "chart_sync": chart_sync,
+        }
     if drawing_id not in workspace.drawings:
         raise HlmHedgeValidationError("drawing not found")
     d = workspace.drawings.get_drawing(drawing_id)
@@ -94,6 +134,33 @@ def merge_drawing_assign_into_preview(
         workspace_getter=_ws,
         reason="chart_assign",
     )
+    chart_sync = align_workspace_drawing_to_preview_line(
+        workspace, preview, drawing_id=drawing_id, symbol=sym
+    )
+    out["chart_sync"] = chart_sync
+    from .hlm_live_chart_sync_obs_v1 import obs_preview_chart_assignment, obs_preview_price_rebind
+
+    line = out.get("line") or {}
+    obs_preview_chart_assignment(
+        decision="ok",
+        symbol=sym,
+        hedge_action=hedge_action,
+        drawing_id=drawing_id,
+        price_exchange=str(line.get("trigger_price_exchange") or ""),
+        preview_id=str(preview.get("preview_id") or ""),
+        preview_revision=int(preview.get("revision") or 0),
+        setup_reset_epoch=str(preview.get("setup_reset_epoch") or ""),
+        idempotent=bool(out.get("idempotent")),
+    )
+    if chart_sync.get("ok"):
+        obs_preview_price_rebind(
+            decision="ok",
+            symbol=sym,
+            drawing_id=drawing_id,
+            old_price_exchange=chart_sync.get("previous_drawing_exchange"),
+            new_price_exchange=str(chart_sync.get("authoritative_preview_exchange") or ""),
+            preview_revision=int(preview.get("revision") or 0),
+        )
     return out
 
 
@@ -116,6 +183,7 @@ def real_chart_assign(
     hedge_action = str(body.get("hedge_action") or "")
     direction = body.get("trigger_direction")
     preview_bootstrapped = False
+    chart_sync: dict[str, Any] = {}
     with serialized_setup(sym, sid, blocking=True) as lock_acquired:
         if not lock_acquired:
             raise HlmHedgeValidationError("chart assign blocked: setup:serialization_busy")
@@ -138,6 +206,7 @@ def real_chart_assign(
             preview_root=preview_root,
         )
         preview = merged.get("preview") or preview
+        chart_sync = merged.get("chart_sync") or {}
     line = merged.get("line") or _line_for_drawing(preview or {}, drawing_id)
     submit = None
     if real_session_active(sym, sid) and line:
@@ -155,12 +224,35 @@ def real_chart_assign(
             submit = sess.submit_line_order(live_line_ref=ref, body=body)
         else:
             submit = {"ok": True, "deferred": True, "reason": "not_yet_eligible", "plan": plan}
+    auth_px = None
+    if line:
+        auth_px = str(line.get("trigger_price_exchange") or line.get("trigger_price_raw") or "")
+    from .hlm_live_chart_sync_obs_v1 import obs_chart_assign
+
+    obs_chart_assign(
+        decision="ok",
+        symbol=sym,
+        live_setup_id=sid,
+        drawing_id=drawing_id,
+        hedge_action=hedge_action or str((line or {}).get("hedge_action") or ""),
+        old_price_exchange=str(chart_sync.get("previous_drawing_exchange") or "") or None,
+        new_price_exchange=auth_px,
+        preview_id=str((preview or {}).get("preview_id") or ""),
+        preview_revision=int((preview or {}).get("revision") or 0),
+        setup_reset_epoch=str(body.get("setup_reset_epoch") or (preview or {}).get("setup_reset_epoch") or ""),
+        live_line_ref=str((line or {}).get("live_line_ref") or ""),
+        writer="real_chart_assign",
+        mutation_reason="chart_assign",
+        chart_sync_ok=bool(chart_sync.get("ok")),
+    )
     return {
         "ok": True,
         "preview": preview,
         "line": line,
         "real_submit": submit,
         "preview_bootstrapped": preview_bootstrapped,
+        "chart_sync": chart_sync,
+        "authoritative_trigger_price_exchange": auth_px,
     }
 
 

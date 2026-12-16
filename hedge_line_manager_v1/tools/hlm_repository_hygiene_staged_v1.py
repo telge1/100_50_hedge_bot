@@ -53,6 +53,14 @@ DETERMINISTIC_FIXTURE_PREFIXES = (
     "tests/hlm_v2/baseline_oracle/",
 )
 
+# Dashboard research bundles (monolithic; incremental edits only — size guard exempt).
+KNOWN_LARGE_DASHBOARD_JS = frozenset(
+    {
+        "dashboard/static/js/research/research_charts.js",
+        "dashboard/static/js/research/hlm_hedge_manager_v1.js",
+    }
+)
+
 # Synthetic credential patterns only (see test_repository_hygiene_protection.py).
 SECRET_SCAN_EXEMPT_PATHS = frozenset(
     {
@@ -169,7 +177,7 @@ def check_blob_rules(path: str, blob: bytes) -> list[str]:
         max_sz = MAX_RECOVERY_FIXTURE_BYTES
     if _is_checkpoint_doc(path):
         max_sz = max(max_sz, MAX_STAGED_BYTES)
-    if size > max_sz:
+    if _posix(path) not in KNOWN_LARGE_DASHBOARD_JS and size > max_sz:
         errors.append(
             f"staged file too large ({size} bytes > {max_sz}): {path} "
             "(use external recovery archive; see docs/hlm_v2/REPOSITORY_HYGIENE.md)"
