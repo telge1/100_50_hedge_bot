@@ -5,6 +5,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 PY="${HLM_REGRESSION_PYTHON:-python3}"
 POOLS="${POOLS_OB_DELTA_BOT_ROOT:-/home/telgenbuescher/projects/pools+ob+delta_bot}"
 export POOLS_OB_DELTA_BOT_ROOT="$POOLS"
+export HLM_DEV_POOLS_ROOT="${HLM_DEV_POOLS_ROOT:-$POOLS}"
 export HLM_FORBID_LIVE_EXCHANGE_WRITES=1
 export HLM_TEST_ALLOW_EXCHANGE_MOCK=1
 export HLM_TRADE_COORDINATOR_ENFORCEMENT=1

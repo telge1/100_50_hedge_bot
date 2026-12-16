@@ -168,6 +168,9 @@
       ready_for_start: false,
       structural_valid: false,
     };
+    if (typeof window.__researchClearLivePreviewDragSessions === "function") {
+      window.__researchClearLivePreviewDragSessions(symU);
+    }
   }
 
   function clearTradingBoxAfterReset(sym) {
@@ -209,6 +212,9 @@
     setLiveSyncStatus("error", "Kein Preview");
     if (typeof window.__researchBumpHlmOverlayFetch === "function") {
       window.__researchBumpHlmOverlayFetch(symU);
+    }
+    if (typeof window.__researchClearLivePreviewDragSessions === "function") {
+      window.__researchClearLivePreviewDragSessions(symU);
     }
   }
 
@@ -4455,6 +4461,7 @@
   window.__HLM_PREVIEW_CLIENT_LIFECYCLE = {
     livePreviewResponseStale: livePreviewResponseStale,
     noteAcceptedLivePreviewRevision: noteAcceptedLivePreviewRevision,
+    applyAcceptedLivePreviewRevision: applyAcceptedLivePreviewRevision,
     invalidateLivePreviewClientState: invalidateLivePreviewClientState,
     clearTradingBoxAfterReset: clearTradingBoxAfterReset,
     previewRevisionFromResponse: previewRevisionFromResponse,

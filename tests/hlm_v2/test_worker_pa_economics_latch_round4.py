@@ -197,7 +197,12 @@ def _wire_worker_tick_mocks(monkeypatch, disk_session: dict, *, persist_pa_fail:
         "research_charts.hlm_hedge_execution_gate_v1.hedge_execution_writes_allowed",
         lambda: True,
     )
-    monkeypatch.setattr("research_charts.hlm_live_store_v1.load_preview", lambda *a, **k: {"action_lines": [], "strategy": {}})
+    from tests.hlm_v2._worker_preview_mock_v1 import worker_tick_preview_loader
+
+    monkeypatch.setattr(
+        "research_charts.hlm_live_store_v1.load_preview",
+        worker_tick_preview_loader(symbol=_SYM, live_setup_id=_SID),
+    )
     return be_calls
 
 

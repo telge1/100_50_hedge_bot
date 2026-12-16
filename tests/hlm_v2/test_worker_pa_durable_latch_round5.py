@@ -289,7 +289,12 @@ def test_worker_tick_durable_block_and_next_tick_rest_not_snapshot_current(
         "research_charts.hlm_hedge_execution_gate_v1.hedge_execution_writes_allowed",
         lambda: True,
     )
-    monkeypatch.setattr("research_charts.hlm_live_store_v1.load_preview", lambda *a, **k: {"action_lines": [], "strategy": {}})
+    from tests.hlm_v2._worker_preview_mock_v1 import worker_tick_preview_loader
+
+    monkeypatch.setattr(
+        "research_charts.hlm_live_store_v1.load_preview",
+        worker_tick_preview_loader(symbol=_SYM, live_setup_id=_SID),
+    )
 
     engine = HlmWorkerEngine()
     st = engine.ensure_setup(_SYM, _BASE)

@@ -137,7 +137,12 @@ def _wire_tick_mocks(monkeypatch, *, disk_session: dict, engine, st, p1hfg_calls
         "research_charts.hlm_hedge_execution_v1.process_p1hfg_tick",
         lambda **kw: (p1hfg_calls.append(1) or {"ok": True}),
     )
-    monkeypatch.setattr("research_charts.hlm_live_store_v1.load_preview", lambda *a, **k: {"action_lines": [], "strategy": {}})
+    from tests.hlm_v2._worker_preview_mock_v1 import worker_tick_preview_loader
+
+    monkeypatch.setattr(
+        "research_charts.hlm_live_store_v1.load_preview",
+        worker_tick_preview_loader(symbol=_SYM, live_setup_id=_SID),
+    )
     monkeypatch.setattr(
         "research_charts.hlm_position_authority_integration_v1.resolve_trade_generation_for_live_setup",
         lambda **kw: 2,
