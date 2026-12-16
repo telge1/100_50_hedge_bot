@@ -279,6 +279,8 @@ class HlmLiveRealSession:
             from .hlm_live_real_clean_start_obs_v1 import (
                 obs_baseline_revalidation,
                 obs_entry_dispatch,
+                obs_exit_reset_finished,
+                obs_exit_reset_started,
                 obs_ledger_retirement,
                 obs_preflight_anchor_captured,
                 obs_preview_exit_init,
@@ -324,24 +326,90 @@ class HlmLiveRealSession:
             worker_sync_required = not adopt and self.executor is not None
             skip_clean_start_apply = False
 
-            def _apply_exit_and_preview() -> None:
+            def _apply_exit_and_preview() -> bool:
                 from .hlm_exit_phase_v1 import reset_exit_state_for_automatic_clean_start
 
+                reset_fields = {
+                    "symbol": self.symbol,
+                    "live_setup_id": self.live_setup_id,
+                    "hedge_setup_id": self.base_setup_id,
+                    "correlation_id": correlation_id,
+                    "trade_generation": self.preview.get("trade_generation"),
+                    "primary_side": (prior.get("primary_side") or self.preview.get("primary_side")),
+                }
+                obs_exit_reset_started(**reset_fields)
                 try:
                     reset_exit_state_for_automatic_clean_start(
                         hedge_setup_id=self.base_setup_id,
                         symbol=self.symbol,
                         strategy=dict(self.preview.get("strategy") or {}),
                     )
-                except Exception:
-                    pass
-                save_preview(self.preview, root=self.preview_root)
+                except Exception as exc:
+                    reason = type(exc).__name__
+                    obs_exit_reset_finished(
+                        "block",
+                        reason=reason,
+                        detail=str(exc),
+                        **reset_fields,
+                    )
+                    obs_preview_exit_init(
+                        "block",
+                        reason="exit_state_reset_failed",
+                        symbol=self.symbol,
+                        live_setup_id=self.live_setup_id,
+                        correlation_id=correlation_id,
+                    )
+                    return False
+                obs_exit_reset_finished("accept", **reset_fields)
+                try:
+                    save_preview(self.preview, root=self.preview_root)
+                except Exception as exc:
+                    obs_preview_exit_init(
+                        "block",
+                        reason="preview_save_failed",
+                        detail=str(exc),
+                        symbol=self.symbol,
+                        live_setup_id=self.live_setup_id,
+                        correlation_id=correlation_id,
+                    )
+                    return False
                 obs_preview_exit_init(
                     "accept",
                     symbol=self.symbol,
                     live_setup_id=self.live_setup_id,
                     correlation_id=correlation_id,
                 )
+                return True
+
+            def _block_exit_preview_init(*, stage: str, reason: str) -> dict[str, Any]:
+                obs_entry_dispatch(
+                    "block",
+                    symbol=self.symbol,
+                    live_setup_id=self.live_setup_id,
+                    reason=reason,
+                    correlation_id=correlation_id,
+                )
+                marker_row = parse_worker_sync_marker(
+                    load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {},
+                    symbol=self.symbol,
+                    live_setup_id=self.live_setup_id,
+                )
+                if marker_row and not marker_row.get("malformed"):
+                    transition_worker_sync_marker_to_failed(
+                        symbol=self.symbol,
+                        live_setup_id=self.live_setup_id,
+                        reason=reason,
+                        root=self.exec_root,
+                    )
+                return {
+                    "ok": False,
+                    "blocked": True,
+                    "stage": stage,
+                    "reason": reason,
+                    "clean_start_worker_sync_unresolved": bool(marker_row and not marker_row.get("malformed")),
+                    "actual_exchange_writes": 0,
+                    "exchange_snapshot": snap.to_dict(),
+                }
 
             def _clear_marker_if_verified(marker_row: dict[str, Any]) -> dict[str, Any]:
                 disk = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
@@ -474,7 +542,11 @@ class HlmLiveRealSession:
                     tg = int(retry_sync["trade_generation"])
                     prior["trade_generation"] = tg
                     self.preview["trade_generation"] = tg
-                _apply_exit_and_preview()
+                if not _apply_exit_and_preview():
+                    return _block_exit_preview_init(
+                        stage="clean_start_exit_preview_init",
+                        reason="exit_preview_init_failed",
+                    )
                 prior = _clear_marker_if_verified(marker)
                 if worker_sync_marker_blocks_dependent(prior, symbol=self.symbol, live_setup_id=self.live_setup_id):
                     return {
@@ -622,7 +694,11 @@ class HlmLiveRealSession:
                         prior["trade_generation"] = tg
                         cleaned["trade_generation"] = tg
                         self.preview["trade_generation"] = tg
-                    _apply_exit_and_preview()
+                    if not _apply_exit_and_preview():
+                        return _block_exit_preview_init(
+                            stage="clean_start_exit_preview_init",
+                            reason="exit_preview_init_failed",
+                        )
                     if marker and not marker.get("malformed"):
                         prior = _clear_marker_if_verified(marker)
                     self._order_map = dict(prior.get("order_map") or {})
@@ -637,7 +713,11 @@ class HlmLiveRealSession:
                             "exchange_snapshot": snap.to_dict(),
                         }
                 elif clean.get("applied"):
-                    _apply_exit_and_preview()
+                    if not _apply_exit_and_preview():
+                        return _block_exit_preview_init(
+                            stage="clean_start_exit_preview_init",
+                            reason="exit_preview_init_failed",
+                        )
                 self._audit(
                     "real_clean_start_applied",
                     archive_path=clean.get("archive_path"),
@@ -645,6 +725,19 @@ class HlmLiveRealSession:
                     cleared_fields=clean.get("cleared_fields"),
                     actual_exchange_writes=0,
                 )
+            if worker_sync_required or clean.get("applied") or skip_clean_start_apply:
+                disk_gate = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
+                if not worker_sync_marker_blocks_dependent(
+                    disk_gate, symbol=self.symbol, live_setup_id=self.live_setup_id
+                ):
+                    obs_entry_dispatch(
+                        "permit",
+                        symbol=self.symbol,
+                        live_setup_id=self.live_setup_id,
+                        trade_generation=disk_gate.get("trade_generation"),
+                        correlation_id=correlation_id,
+                        primary_side=disk_gate.get("primary_side"),
+                    )
             guard = write_guard_symbol(symbol=self.symbol, setup_id=self.base_setup_id, live_armed=True)
             self._audit("real_start_begin", guard=guard, drawing_id=body.get("drawing_id"))
             if adopt:

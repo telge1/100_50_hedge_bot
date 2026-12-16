@@ -72,7 +72,23 @@ def reset_exit_state_for_automatic_clean_start(
     symbol: str,
     strategy: dict[str, Any] | None,
 ) -> bool:
-    """Ensure persisted exit levels cannot arm dynamic BE from a prior trade generation."""
+    """Ensure persisted exit levels cannot arm dynamic BE from a prior trade generation.
+
+    When a reset applies, persisted ``HlmExitLevelState`` fields are set to:
+
+    - ``long_tp_price``: chart initial TP (realign path) or preserved initial/long TP (reset path)
+    - ``short_sl_price``: ``None``
+    - ``applied_revision``: ``None``
+    - ``initial_long_tp_price``: chart initial TP (realign) or preserved (reset)
+    - ``dynamic_exits_armed``: ``False``
+    - ``setup_completed``: ``False``
+    - ``deferred_disabled``: ``False`` (realign) or preserved from prior state (reset)
+
+    ``realign_exit_state_for_automatic_clean_start`` runs when ``strategy.exit_phase == initial`` and
+    ``initial_long_tp_price`` is positive (full state replace). Otherwise an armed/completed row is
+  rewritten or ``delete_exit_state`` clears a stale idle row. Returns ``False`` when nothing required
+    changing (missing state or already unarmed); that is not an error.
+    """
     if realign_exit_state_for_automatic_clean_start(
         hedge_setup_id=hedge_setup_id, symbol=symbol, strategy=strategy
     ):

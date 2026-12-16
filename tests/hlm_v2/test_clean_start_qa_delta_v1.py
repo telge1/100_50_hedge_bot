@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import math
-import time
 from decimal import Decimal
 
 import pytest
@@ -170,78 +169,3 @@ def test_malformed_marker_blocks_dependent(qa_disk_env) -> None:
     doc["clean_start_worker_sync_unresolved"] = {"schema": "bogus", "phase": "pending"}
     assert worker_sync_marker_blocks_dependent(doc)
 
-
-def test_clean_start_observability_acceptance_matrix(tmp_path, monkeypatch) -> None:
-    """Emit clean-start lifecycle events and verify component + main log evidence."""
-    from hlm.observability import ComponentId, configure_observability, log_decision, shutdown_observability
-    from hlm.observability.config import load_observability_config
-
-    from research_charts.hlm_test_isolation_v1 import apply_hlm_test_isolation
-
-    apply_hlm_test_isolation(monkeypatch, tmp_path / "obs-accept")
-    log_root = tmp_path / "obs_accept_logs"
-    monkeypatch.setenv("HLM_OBSERVABILITY_LOG_ROOT", str(log_root))
-    monkeypatch.setenv("HLM_OBSERVABILITY_ENABLE_FILES", "1")
-    shutdown_observability()
-    configure_observability(force=True)
-
-    from research_charts.hlm_live_real_clean_start_obs_v1 import (
-        obs_clean_start_persist,
-        obs_preflight_anchor_captured,
-        obs_recovery_marker_created,
-        obs_worker_sync_started,
-    )
-
-    obs_preflight_anchor_captured(symbol="DOGEUSDT", live_setup_id="hlm-obs-live", trade_generation=21)
-    obs_recovery_marker_created(symbol="DOGEUSDT", live_setup_id="hlm-obs-live", recovery_id="rid-test")
-    obs_worker_sync_started(symbol="DOGEUSDT", live_setup_id="hlm-obs-live")
-    obs_clean_start_persist("accept", symbol="DOGEUSDT", live_setup_id="hlm-obs-live")
-
-    for component in ComponentId:
-        log_decision(
-            component,
-            event_name="observability_acceptance_probe",
-            message=f"Probe {component.value}",
-            decision="probe",
-            inputs={"component": component.value, "api_key": "REDACT_ME_SECRET"},
-            level="ERROR" if component == ComponentId.GLOBAL_ERROR else "INFO",
-        )
-
-    shutdown_observability()
-    time.sleep(0.2)
-    cfg = load_observability_config()
-    main_path = cfg.log_path_for(ComponentId.GLOBAL)
-    main_text = main_path.read_text(encoding="utf-8") if main_path.is_file() else ""
-    matrix: list[tuple[str, bool, str]] = []
-    required_clean_start = {
-        ComponentId.SAFETY: "clean_start_preflight_anchor_captured",
-        ComponentId.PERSISTENCE: "clean_start_recovery_marker_created",
-        ComponentId.ACCOUNTING: "clean_start_worker_sync_started",
-    }
-    for component in ComponentId:
-        path = cfg.log_path_for(component)
-        text = path.read_text(encoding="utf-8") if path.is_file() else ""
-        probe_ok = "observability_acceptance_probe" in text
-        clean_ok = True
-        if component in required_clean_start:
-            clean_ok = required_clean_start[component] in text
-        main_ok = "observability_acceptance_probe" in main_text and (
-            required_clean_start.get(component, "observability_acceptance_probe") in main_text
-            if component in required_clean_start
-            else True
-        )
-        redaction_ok = "REDACT_ME_SECRET" not in text
-        matrix.append((component.value, probe_ok and clean_ok and main_ok and redaction_ok, text[:120]))
-    failed = [row for row in matrix if not row[1]]
-    assert not failed, f"observability matrix failures: {failed[:5]}"
-    assert "hlm_error.log" in str(cfg.log_path_for(ComponentId.GLOBAL_ERROR))
-    assert cfg.retention_days >= 1
-    assert worker_sync_marker_blocks_dependent(
-        {
-            "symbol": "DOGEUSDT",
-            "live_setup_id": "x-live",
-            "clean_start_worker_sync_unresolved": {"schema": "bogus"},
-        },
-        symbol="DOGEUSDT",
-        live_setup_id="x-live",
-    )

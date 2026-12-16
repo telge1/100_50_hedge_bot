@@ -121,6 +121,29 @@ def obs_recovery_resumed(**fields: Any) -> None:
     )
 
 
+def obs_exit_reset_started(**fields: Any) -> None:
+    _emit(
+        ComponentId.PREVIEW,
+        event_name="clean_start_exit_reset_started",
+        decision="start",
+        message="Automatic clean-start exit-state reset started",
+        inputs=fields,
+    )
+
+
+def obs_exit_reset_finished(decision: str, **fields: Any) -> None:
+    level = "ERROR" if decision == "block" else "INFO"
+    _emit(
+        ComponentId.PREVIEW,
+        event_name="clean_start_exit_reset_finished",
+        decision=decision,
+        message="Automatic clean-start exit-state reset finished",
+        rejection_reason=str(fields.get("reason") or "") or None,
+        inputs=fields,
+        level=level,
+    )
+
+
 def obs_preview_exit_init(decision: str, **fields: Any) -> None:
     _emit(
         ComponentId.PREVIEW,
