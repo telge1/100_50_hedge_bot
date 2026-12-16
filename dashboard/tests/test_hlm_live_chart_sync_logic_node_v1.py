@@ -1,12 +1,12 @@
 """Node harness for hlm_live_chart_sync_logic_v1 (non-browser)."""
 
+from __future__ import annotations
+
 import pytest
 
 pytestmark = pytest.mark.skip(
     reason="HLM_V2_CHART_BASELINE_RESTORE_DEC16_DEACTIVATED: chart sync logic unloaded from production template"
 )
-
-from __future__ import annotations
 
 import subprocess
 from pathlib import Path
