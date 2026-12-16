@@ -3058,6 +3058,48 @@
     }
   }
 
+  var _HLM_DIAG_HLINE_ACTIONS = { hedge_open_50: 1, hedge_close_25: 1, re_hedge_50: 1 };
+
+  function hlmDiagHlineRowFromPayload(p, overlayId) {
+    if (!p) return null;
+    const m = p.metadata || {};
+    const ha = m.hedge_action;
+    const did = m.drawing_id || m.sim_drawing_id;
+    const oid = String(overlayId || p.id || "");
+    const relevant =
+      !!_HLM_DIAG_HLINE_ACTIONS[ha] ||
+      (did && String(did).indexOf("d-") === 0) ||
+      oid.indexOf("d-") === 0;
+    if (!relevant) return null;
+    return {
+      overlay_id: overlayId || p.id,
+      drawing_id: did || null,
+      hedge_action: ha || null,
+      hlm_exit_kind: m.hlm_exit_kind || null,
+    };
+  }
+
+  function hlmDiagObservedRegistryPrice(overlayId) {
+    const rec = overlayRegistry.get(overlayId);
+    if (!rec || !rec.payload) return null;
+    const p = rec.payload;
+    if (p.price != null) return p.price;
+    if (p.end_price != null) return p.end_price;
+    return null;
+  }
+
+  function hlmChartPriceIframeDiag(eventType, payload) {
+    try {
+      const top = window.parent;
+      if (!top || !top.HlmExecutionTrace || !top.HlmExecutionTrace.isActive || !top.HlmExecutionTrace.isActive()) {
+        return;
+      }
+      top.HlmExecutionTrace.emit("hlm_chart_price", eventType, payload || {});
+    } catch (err) {
+      /* passive observability */
+    }
+  }
+
   function hlmPointerMeta(p, hit, xy, extra) {
     const m = (p && p.metadata) || {};
     return Object.assign(
@@ -5743,7 +5785,22 @@
 
   function addOverlay(payload) {
     if (!payload || !payload.id) return;
+    const diagRow = hlmDiagHlineRowFromPayload(payload, payload.id);
+    const incomingPrice =
+      payload.price != null ? payload.price : payload.end_price != null ? payload.end_price : null;
     if (dragState && dragState.overlayId === payload.id) {
+      if (diagRow) {
+        hlmChartPriceIframeDiag("hlm_overlay_apply_decision", {
+          overlay_id: payload.id,
+          drawing_id: diagRow.drawing_id,
+          hedge_action: diagRow.hedge_action,
+          incoming_price: incomingPrice,
+          decision: "overlay_update_suppressed",
+          suppression_reason: "active_drag_same_overlay_id",
+          drag_state_overlay_id: dragState.overlayId,
+          registry_price_observed: hlmDiagObservedRegistryPrice(payload.id),
+        });
+      }
       if (window.__HLM_EXIT_DRAG_DEBUG) {
         try {
           console.info("[hlm-exit-drag] skip overlay sync during drag", payload.id);
@@ -5754,6 +5811,15 @@
       return;
     }
     if (isCanvasResearchMarker(payload)) {
+      if (diagRow) {
+        hlmChartPriceIframeDiag("hlm_overlay_apply_decision", {
+          overlay_id: payload.id,
+          drawing_id: diagRow.drawing_id,
+          incoming_price: incomingPrice,
+          decision: "overlay_update_suppressed",
+          suppression_reason: "canvas_research_marker_path",
+        });
+      }
       // Leave DOM registry if this id was previously a drawing.
       if (overlayRegistry.has(payload.id)) {
         removeOverlay(payload.id);
@@ -5786,6 +5852,21 @@
       }
     }
     renderOneOverlay(rec);
+    if (diagRow) {
+      hlmChartPriceIframeDiag("hlm_overlay_apply_decision", {
+        overlay_id: payload.id,
+        drawing_id: diagRow.drawing_id,
+        hedge_action: diagRow.hedge_action,
+        incoming_price: incomingPrice,
+        decision: "overlay_update_applied",
+      });
+      hlmChartPriceIframeDiag("hlm_overlay_registry_state", {
+        overlay_id: payload.id,
+        drawing_id: diagRow.drawing_id,
+        hedge_action: diagRow.hedge_action,
+        registry_price_observed: hlmDiagObservedRegistryPrice(payload.id),
+      });
+    }
     if (isHlmExitOverlay(payload) && !dragState) {
       scheduleFitPriceScaleToCandles(true);
     }
@@ -7943,6 +8024,18 @@
     const mode = dragState.mode || "move";
     const payload = rec ? rec.payload : null;
     const overlayId = dragState.overlayId;
+    const diagReleaseRow = payload ? hlmDiagHlineRowFromPayload(payload, overlayId) : null;
+    if (diagReleaseRow) {
+      hlmIframePointerTrace("hlm_iframe_drag_release", {
+        overlay_id: overlayId,
+        drawing_id: diagReleaseRow.drawing_id,
+        hedge_action: diagReleaseRow.hedge_action,
+        drag_state_overlay_id: overlayId,
+        drag_state_active_before_clear: true,
+        drag_moved: moved,
+        registry_price_observed: hlmDiagObservedRegistryPrice(overlayId),
+      });
+    }
     dragState = null;
     setPanEnabled(interactionMode === "select");
     setChartCursor("crosshair");

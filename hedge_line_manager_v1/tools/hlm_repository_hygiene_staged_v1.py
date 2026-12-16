@@ -58,6 +58,7 @@ KNOWN_LARGE_DASHBOARD_JS = frozenset(
     {
         "dashboard/static/js/research/research_charts.js",
         "dashboard/static/js/research/hlm_hedge_manager_v1.js",
+        "dashboard/static/research_trp/chart.js",
     }
 )
 
