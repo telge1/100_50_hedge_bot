@@ -156,6 +156,15 @@ describe("hlm_live_chart_sync_logic_v1", function () {
     });
     assert.equal(noPointerMove.dispatch, false);
     assert.equal(noPointerMove.reason, "no_operator_movement");
+    const releaseOnly = logic.assessDisarmedPreviewDragDispatch({
+      session: session,
+      pointer_session_key: key,
+      preview_revision: 3,
+      release_price: 0.0435,
+      tick_equal_fn: logic.pricesNearlyEqual,
+    });
+    assert.equal(releaseOnly.dispatch, false);
+    assert.equal(releaseOnly.reason, "no_operator_movement");
     logic.noteOperatorDragMoveOnSession(session, 0.0435, logic.pricesNearlyEqual);
     const moved = logic.assessDisarmedPreviewDragDispatch({
       session: session,
@@ -165,6 +174,17 @@ describe("hlm_live_chart_sync_logic_v1", function () {
       tick_equal_fn: logic.pricesNearlyEqual,
     });
     assert.equal(moved.dispatch, true);
+  });
+
+  it("rejects regressive setup_reset_epoch updates", function () {
+    const reg = logic.shouldAcceptSetupResetEpochUpdate({
+      incoming_epoch: "2026-12-16T120100Z",
+      current_epoch: "2026-12-16T120200Z",
+      incoming_live_setup_id: "hlm-x-live",
+      current_live_setup_id: "hlm-x-live",
+    });
+    assert.equal(reg.accept, false);
+    assert.equal(reg.reason, "stale_setup_reset_epoch");
   });
 
   it("rejects overlay when fetch generation bumped during reset", function () {

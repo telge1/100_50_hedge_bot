@@ -111,7 +111,7 @@
     if (session.status === "consumed") {
       return { dispatch: false, reason: "session_already_consumed" };
     }
-  if (!operatorMovementDetected(session, opts.release_price, opts.tick_equal_fn)) {
+    if (!operatorMovementDetected(session)) {
       return {
         dispatch: false,
         reason: "no_operator_movement",
@@ -265,6 +265,9 @@
     createLivePreviewDragSession: createLivePreviewDragSession,
     noteOperatorDragMoveOnSession: noteOperatorDragMoveOnSession,
     operatorMovementDetected: operatorMovementDetected,
+    compareSetupResetEpoch: compareSetupResetEpoch,
+    shouldAcceptSetupResetEpochUpdate: shouldAcceptSetupResetEpochUpdate,
+    orchestrateLivePreviewDragCommit: orchestrateLivePreviewDragCommit,
     assessDisarmedPreviewDragDispatch: assessDisarmedPreviewDragDispatch,
     consumeDragSessionForDispatch: consumeDragSessionForDispatch,
     clearDragSessionIfMatching: clearDragSessionIfMatching,

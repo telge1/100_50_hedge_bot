@@ -52,6 +52,14 @@ describe("hlm_live_preview_drag_dispatch_v1", function () {
     assert.equal(noMove.dispatch, false);
     assert.equal(noMove.reason, "no_operator_movement");
 
+    const releaseOnly = logic.assessDisarmedPreviewDragDispatch({
+      session: session,
+      pointer_session_key: key,
+      preview_revision: 2,
+      release_price: 0.04345,
+      tick_equal_fn: tickEq,
+    });
+    assert.equal(releaseOnly.dispatch, false);
     logic.noteOperatorDragMoveOnSession(session, 0.04345, tickEq);
     const allow = logic.assessDisarmedPreviewDragDispatch({
       session: session,

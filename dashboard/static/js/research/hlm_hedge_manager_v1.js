@@ -75,6 +75,26 @@
     const sid =
       payload.live_setup_id || auth.live_setup_id || prev.live_setup_id || null;
     if (!epoch) return;
+    const current = _hlmSetupResetEpochBySym[symU] || null;
+    const L = typeof window.HlmLiveChartSyncLogic !== "undefined" ? window.HlmLiveChartSyncLogic : null;
+    const verdict =
+      L && L.shouldAcceptSetupResetEpochUpdate
+        ? L.shouldAcceptSetupResetEpochUpdate({
+            incoming_epoch: epoch,
+            current_epoch: current && current.setup_reset_epoch,
+            incoming_live_setup_id: sid,
+            current_live_setup_id: current && current.live_setup_id,
+          })
+        : { accept: true };
+    if (!verdict.accept) {
+      hlmTrace("hlm_setup_reset_epoch_rejected", {
+        symbol: symU,
+        reason: verdict.reason,
+        incoming_epoch: String(epoch),
+        current_epoch: current && current.setup_reset_epoch,
+      });
+      return;
+    }
     _hlmSetupResetEpochBySym[symU] = {
       setup_reset_epoch: String(epoch),
       live_setup_id: sid != null ? String(sid) : null,
@@ -88,7 +108,7 @@
     const symU = String(sym || focusSymbol() || "").toUpperCase();
     const row = _hlmSetupResetEpochBySym[symU];
     if (row && row.setup_reset_epoch) return row.setup_reset_epoch;
-    return window.__HLM_SETUP_RESET_EPOCH != null ? String(window.__HLM_SETUP_RESET_EPOCH) : null;
+    return null;
   }
 
   function livePreviewResponseStale(symU, body) {
@@ -4612,6 +4632,8 @@
     noteAcceptedLivePreviewRevision: noteAcceptedLivePreviewRevision,
     applyAcceptedLivePreviewRevision: applyAcceptedLivePreviewRevision,
     invalidateLivePreviewClientState: invalidateLivePreviewClientState,
+    syncSetupResetEpochAuthority: syncSetupResetEpochAuthority,
+    clientSetupResetEpochForSymbol: clientSetupResetEpochForSymbol,
     clearTradingBoxAfterReset: clearTradingBoxAfterReset,
     previewRevisionFromResponse: previewRevisionFromResponse,
     getRevisionWatermark: function (sym) {

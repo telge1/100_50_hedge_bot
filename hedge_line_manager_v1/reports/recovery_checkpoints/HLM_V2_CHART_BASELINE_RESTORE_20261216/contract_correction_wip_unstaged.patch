@@ -1,0 +1,290 @@
+diff --git a/dashboard/static/js/research/hlm_hedge_manager_v1.js b/dashboard/static/js/research/hlm_hedge_manager_v1.js
+index aa4416dd..de3d35fc 100644
+--- a/dashboard/static/js/research/hlm_hedge_manager_v1.js
++++ b/dashboard/static/js/research/hlm_hedge_manager_v1.js
+@@ -75,6 +75,26 @@
+     const sid =
+       payload.live_setup_id || auth.live_setup_id || prev.live_setup_id || null;
+     if (!epoch) return;
++    const current = _hlmSetupResetEpochBySym[symU] || null;
++    const L = typeof window.HlmLiveChartSyncLogic !== "undefined" ? window.HlmLiveChartSyncLogic : null;
++    const verdict =
++      L && L.shouldAcceptSetupResetEpochUpdate
++        ? L.shouldAcceptSetupResetEpochUpdate({
++            incoming_epoch: epoch,
++            current_epoch: current && current.setup_reset_epoch,
++            incoming_live_setup_id: sid,
++            current_live_setup_id: current && current.live_setup_id,
++          })
++        : { accept: true };
++    if (!verdict.accept) {
++      hlmTrace("hlm_setup_reset_epoch_rejected", {
++        symbol: symU,
++        reason: verdict.reason,
++        incoming_epoch: String(epoch),
++        current_epoch: current && current.setup_reset_epoch,
++      });
++      return;
++    }
+     _hlmSetupResetEpochBySym[symU] = {
+       setup_reset_epoch: String(epoch),
+       live_setup_id: sid != null ? String(sid) : null,
+@@ -88,7 +108,7 @@
+     const symU = String(sym || focusSymbol() || "").toUpperCase();
+     const row = _hlmSetupResetEpochBySym[symU];
+     if (row && row.setup_reset_epoch) return row.setup_reset_epoch;
+-    return window.__HLM_SETUP_RESET_EPOCH != null ? String(window.__HLM_SETUP_RESET_EPOCH) : null;
++    return null;
+   }
+ 
+   function livePreviewResponseStale(symU, body) {
+@@ -4612,6 +4632,8 @@
+     noteAcceptedLivePreviewRevision: noteAcceptedLivePreviewRevision,
+     applyAcceptedLivePreviewRevision: applyAcceptedLivePreviewRevision,
+     invalidateLivePreviewClientState: invalidateLivePreviewClientState,
++    syncSetupResetEpochAuthority: syncSetupResetEpochAuthority,
++    clientSetupResetEpochForSymbol: clientSetupResetEpochForSymbol,
+     clearTradingBoxAfterReset: clearTradingBoxAfterReset,
+     previewRevisionFromResponse: previewRevisionFromResponse,
+     getRevisionWatermark: function (sym) {
+diff --git a/dashboard/static/js/research/hlm_live_chart_sync_logic_v1.js b/dashboard/static/js/research/hlm_live_chart_sync_logic_v1.js
+index 7e7761d4..495e73f0 100644
+--- a/dashboard/static/js/research/hlm_live_chart_sync_logic_v1.js
++++ b/dashboard/static/js/research/hlm_live_chart_sync_logic_v1.js
+@@ -111,7 +111,7 @@
+     if (session.status === "consumed") {
+       return { dispatch: false, reason: "session_already_consumed" };
+     }
+-  if (!operatorMovementDetected(session, opts.release_price, opts.tick_equal_fn)) {
++    if (!operatorMovementDetected(session)) {
+       return {
+         dispatch: false,
+         reason: "no_operator_movement",
+@@ -265,6 +265,9 @@
+     createLivePreviewDragSession: createLivePreviewDragSession,
+     noteOperatorDragMoveOnSession: noteOperatorDragMoveOnSession,
+     operatorMovementDetected: operatorMovementDetected,
++    compareSetupResetEpoch: compareSetupResetEpoch,
++    shouldAcceptSetupResetEpochUpdate: shouldAcceptSetupResetEpochUpdate,
++    orchestrateLivePreviewDragCommit: orchestrateLivePreviewDragCommit,
+     assessDisarmedPreviewDragDispatch: assessDisarmedPreviewDragDispatch,
+     consumeDragSessionForDispatch: consumeDragSessionForDispatch,
+     clearDragSessionIfMatching: clearDragSessionIfMatching,
+diff --git a/dashboard/static/js/research/research_charts.js b/dashboard/static/js/research/research_charts.js
+index 2fbbbafc..7e400dc4 100644
+--- a/dashboard/static/js/research/research_charts.js
++++ b/dashboard/static/js/research/research_charts.js
+@@ -4466,6 +4466,26 @@
+     return hlmPricesNearlyEqual(ra, rb);
+   }
+ 
++  function hlmClientSetupResetEpoch(sym) {
++    const symU = String(sym || "").toUpperCase();
++    if (
++      window.HlmHedgeManager &&
++      typeof window.HlmHedgeManager.clientSetupResetEpochForSymbol === "function"
++    ) {
++      const ep = window.HlmHedgeManager.clientSetupResetEpochForSymbol(symU);
++      if (ep != null && String(ep).trim() !== "") return String(ep);
++    }
++    const focusU = String(
++      typeof window.__researchHlmFocusSymbol === "function"
++        ? window.__researchHlmFocusSymbol() || ""
++        : ""
++    ).toUpperCase();
++    if (symU && focusU && symU === focusU && window.__HLM_SETUP_RESET_EPOCH) {
++      return String(window.__HLM_SETUP_RESET_EPOCH);
++    }
++    return null;
++  }
++
+   function clearLivePreviewDragSession(traceKey, sessionNonce) {
+     if (!traceKey) return;
+     const L = hlmLiveChartSyncLogic();
+@@ -11629,7 +11649,7 @@
+             original_visible_chart_price: originalVisibleChartPx,
+             authoritative_preview_price: authoritativePreviewPx,
+             preview_revision: window.__HLM_LIVE_PREVIEW_REVISION,
+-            setup_reset_epoch: window.__HLM_SETUP_RESET_EPOCH || null,
++            setup_reset_epoch: hlmClientSetupResetEpoch(data.symbol),
+             hedge_action: haStart,
+             drawing_id: dragMetaStart.drawing_id || dragMetaStart.sim_drawing_id,
+             primary_side:
+@@ -11947,74 +11967,58 @@
+         !hasRealHedgeOrderBound();
+       let dispatchSessionNonce = null;
+       const Ldrag = hlmLiveChartSyncLogic();
+-      if (disarmedPreviewDrag) {
+-        const assess =
+-          Ldrag && Ldrag.assessDisarmedPreviewDragDispatch
+-            ? Ldrag.assessDisarmedPreviewDragDispatch({
++      const epochForDrag =
++        (dragStartRec && dragStartRec.setup_reset_epoch) || hlmClientSetupResetEpoch(sym);
++      const commitPlan =
++        Ldrag && Ldrag.orchestrateLivePreviewDragCommit
++          ? Ldrag.orchestrateLivePreviewDragCommit({
++              disarmed: disarmedPreviewDrag,
++              session_store: state._hlmLivePreviewDragStart,
++              trace_key: livePreviewDragTraceKey,
++              dispatch_assess: {
+                 session: dragStartRec,
+                 pointer_session_key: livePreviewDragTraceKey,
+                 preview_revision: window.__HLM_LIVE_PREVIEW_REVISION,
+-                setup_reset_epoch: window.__HLM_SETUP_RESET_EPOCH || null,
++                setup_reset_epoch: epochForDrag,
+                 drawing_id: rollbackDid,
+                 release_price: data.price,
+                 tick_equal_fn: function (x, y) {
+                   return hlmTickEqual(sym, x, y);
+                 },
+-              })
+-            : { dispatch: false, reason: "sync_logic_missing" };
+-        if (!assess.dispatch) {
+-          const revPx = assess.revert_price || preDragConfirm;
+-          if (revPx != null) {
+-            await rollbackHedgePreviewDragChart(sym, revPx, rollbackDid);
+-          }
+-          const blockMsg =
+-            assess.reason === "no_operator_movement"
+-              ? "LIVE Preview: keine Preisänderung — Drag verworfen"
+-              : "LIVE Preview: Drag-Session ungültig — " + (assess.reason || "abgelehnt");
+-          if (window.HlmHedgeManager && window.HlmHedgeManager.rejectLiveDragPriceDisplay) {
+-            window.HlmHedgeManager.rejectLiveDragPriceDisplay(blockMsg, revPx, sym);
+-          } else {
+-            setStatus(blockMsg, "info");
+-          }
+-          hlmChartDragTraceRelease(livePreviewDragTraceKey, {
+-            handler: "live_preview_drag",
+-            blocked: assess.reason || "disarmed_drag_blocked",
+-            pointer_session_key: livePreviewDragTraceKey,
+-          });
+-          clearLivePreviewDragSession(
+-            livePreviewDragTraceKey,
+-            dragStartRec && dragStartRec.session_nonce
+-          );
+-          return;
++              },
++            })
++          : disarmedPreviewDrag
++            ? { post: false, reason: "sync_logic_missing" }
++            : { post: true };
++      if (!commitPlan.post) {
++        const revPx = commitPlan.revert_price || preDragConfirm;
++        if (revPx != null) {
++          await rollbackHedgePreviewDragChart(sym, revPx, rollbackDid);
++        }
++        const blockMsg =
++          commitPlan.reason === "no_operator_movement"
++            ? "LIVE Preview: keine Preisänderung — Drag verworfen"
++            : "LIVE Preview Drag abgelehnt — " + (commitPlan.reason || "abgelehnt");
++        if (window.HlmHedgeManager && window.HlmHedgeManager.rejectLiveDragPriceDisplay) {
++          window.HlmHedgeManager.rejectLiveDragPriceDisplay(blockMsg, revPx, sym);
++        } else {
++          setStatus(blockMsg, disarmedPreviewDrag ? "info" : "error");
+         }
+-      } else if (!dragStartRec) {
+-        setStatus("LIVE Preview Drag abgelehnt — fehlende Drag-Session", "error");
+         hlmChartDragTraceRelease(livePreviewDragTraceKey, {
+           handler: "live_preview_drag",
+-          blocked: "missing_drag_session",
++          blocked: commitPlan.reason || "live_preview_drag_blocked",
+           pointer_session_key: livePreviewDragTraceKey,
+         });
++        clearLivePreviewDragSession(
++          livePreviewDragTraceKey,
++          dragStartRec && dragStartRec.session_nonce
++        );
+         return;
+       }
+-      if (Ldrag && Ldrag.consumeDragSessionForDispatch && state._hlmLivePreviewDragStart) {
+-        const consumed = Ldrag.consumeDragSessionForDispatch(
+-          state._hlmLivePreviewDragStart,
+-          livePreviewDragTraceKey
+-        );
+-        if (!consumed.ok) {
+-          setStatus("LIVE Preview Drag abgelehnt — Session bereits verbraucht", "info");
+-          hlmChartDragTraceRelease(livePreviewDragTraceKey, {
+-            handler: "live_preview_drag",
+-            blocked: consumed.reason || "session_consume_failed",
+-            pointer_session_key: livePreviewDragTraceKey,
+-          });
+-          clearLivePreviewDragSession(
+-            livePreviewDragTraceKey,
+-            dragStartRec && dragStartRec.session_nonce
+-          );
+-          return;
+-        }
+-        dispatchSessionNonce = consumed.session_nonce;
++      if (commitPlan.disarmed === true) {
++        dispatchSessionNonce = commitPlan.session_nonce;
++      } else if (dragStartRec && dragStartRec.session_nonce != null) {
++        clearLivePreviewDragSession(livePreviewDragTraceKey, dragStartRec.session_nonce);
+       }
+       const livePreviewApiPayload = {
+         symbol: sym,
+@@ -12028,7 +12032,7 @@
+         authoritative_preview_price: preDragConfirm || undefined,
+         pointer_session_key: livePreviewDragTraceKey,
+         drag_session_nonce: dispatchSessionNonce != null ? dispatchSessionNonce : undefined,
+-        setup_reset_epoch: (dragStartRec && dragStartRec.setup_reset_epoch) || window.__HLM_SETUP_RESET_EPOCH || undefined,
++        setup_reset_epoch: epochForDrag || undefined,
+       };
+       maybeBeginHlmLiveDragPending(data);
+       let dragBody = null;
+diff --git a/dashboard/static/js/research/tests/hlm_live_chart_sync_logic_v1.test.js b/dashboard/static/js/research/tests/hlm_live_chart_sync_logic_v1.test.js
+index 324782ca..9ed995cc 100644
+--- a/dashboard/static/js/research/tests/hlm_live_chart_sync_logic_v1.test.js
++++ b/dashboard/static/js/research/tests/hlm_live_chart_sync_logic_v1.test.js
+@@ -156,6 +156,15 @@ describe("hlm_live_chart_sync_logic_v1", function () {
+     });
+     assert.equal(noPointerMove.dispatch, false);
+     assert.equal(noPointerMove.reason, "no_operator_movement");
++    const releaseOnly = logic.assessDisarmedPreviewDragDispatch({
++      session: session,
++      pointer_session_key: key,
++      preview_revision: 3,
++      release_price: 0.0435,
++      tick_equal_fn: logic.pricesNearlyEqual,
++    });
++    assert.equal(releaseOnly.dispatch, false);
++    assert.equal(releaseOnly.reason, "no_operator_movement");
+     logic.noteOperatorDragMoveOnSession(session, 0.0435, logic.pricesNearlyEqual);
+     const moved = logic.assessDisarmedPreviewDragDispatch({
+       session: session,
+@@ -167,6 +176,17 @@ describe("hlm_live_chart_sync_logic_v1", function () {
+     assert.equal(moved.dispatch, true);
+   });
+ 
++  it("rejects regressive setup_reset_epoch updates", function () {
++    const reg = logic.shouldAcceptSetupResetEpochUpdate({
++      incoming_epoch: "2026-12-16T120100Z",
++      current_epoch: "2026-12-16T120200Z",
++      incoming_live_setup_id: "hlm-x-live",
++      current_live_setup_id: "hlm-x-live",
++    });
++    assert.equal(reg.accept, false);
++    assert.equal(reg.reason, "stale_setup_reset_epoch");
++  });
++
+   it("rejects overlay when fetch generation bumped during reset", function () {
+     const v = logic.decideOverlayResponseApply({
+       fetch_generation: 2,
+diff --git a/dashboard/static/js/research/tests/hlm_live_preview_drag_dispatch_v1.test.js b/dashboard/static/js/research/tests/hlm_live_preview_drag_dispatch_v1.test.js
+index 0ed250fb..fa3456df 100644
+--- a/dashboard/static/js/research/tests/hlm_live_preview_drag_dispatch_v1.test.js
++++ b/dashboard/static/js/research/tests/hlm_live_preview_drag_dispatch_v1.test.js
+@@ -52,6 +52,14 @@ describe("hlm_live_preview_drag_dispatch_v1", function () {
+     assert.equal(noMove.dispatch, false);
+     assert.equal(noMove.reason, "no_operator_movement");
+ 
++    const releaseOnly = logic.assessDisarmedPreviewDragDispatch({
++      session: session,
++      pointer_session_key: key,
++      preview_revision: 2,
++      release_price: 0.04345,
++      tick_equal_fn: tickEq,
++    });
++    assert.equal(releaseOnly.dispatch, false);
+     logic.noteOperatorDragMoveOnSession(session, 0.04345, tickEq);
+     const allow = logic.assessDisarmedPreviewDragDispatch({
+       session: session,
