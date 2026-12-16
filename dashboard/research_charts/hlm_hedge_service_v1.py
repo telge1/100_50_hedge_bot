@@ -499,8 +499,10 @@ def hlm_status(session: Any, *, symbol: str) -> dict[str, Any]:
                 session, symbol=sym, session_doc=real_sess, lines=lines
             )
             out = enrich_hlm_status_from_real_session(base, sym, real_sess, lines=lines)
+            from .hlm_live_setup_reset_state_v1 import attach_live_setup_reset_authority
             from .hlm_v2_chart_line_dashboard_integration_v1 import finalize_hlm_status_dashboard_v2
 
+            attach_live_setup_reset_authority(out, symbol=sym, hedge_setup_id=setup_id)
             return finalize_hlm_status_dashboard_v2(apply_real_pending_entry_to_status(out, sym))
     if hlm_dev.sim_mode_enabled():
         from .hlm_manual_sim_lab_v1 import (
@@ -581,10 +583,14 @@ def hlm_status(session: Any, *, symbol: str) -> dict[str, Any]:
         out["not_live_filled"] = True
         from .hlm_live_pending_entry_v1 import apply_real_pending_entry_to_status
 
+        from .hlm_live_setup_reset_state_v1 import attach_live_setup_reset_authority
         from .hlm_v2_chart_line_dashboard_integration_v1 import finalize_hlm_status_dashboard_v2
 
+        attach_live_setup_reset_authority(out, symbol=sym, hedge_setup_id=setup_id)
         return finalize_hlm_status_dashboard_v2(apply_real_pending_entry_to_status(out, sym))
     from .hlm_live_pending_entry_v1 import apply_real_pending_entry_to_status
+    from .hlm_live_setup_reset_state_v1 import attach_live_setup_reset_authority
     from .hlm_v2_chart_line_dashboard_integration_v1 import finalize_hlm_status_dashboard_v2
 
+    attach_live_setup_reset_authority(base, symbol=sym, hedge_setup_id=setup_id)
     return finalize_hlm_status_dashboard_v2(apply_real_pending_entry_to_status(base, sym))

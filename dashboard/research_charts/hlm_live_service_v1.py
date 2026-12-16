@@ -169,6 +169,15 @@ def _live_prepare_out(
     idempotent: bool,
 ) -> dict[str, Any]:
     from .hlm_live_close_rest_offset_v1 import close_rest_offset_status_for_preview
+    from .hlm_live_setup_reset_state_v1 import (
+        live_setup_reset_authority_payload,
+        stamp_setup_reset_epoch_on_preview,
+    )
+
+    sym = str(preview.get("symbol") or "").upper()
+    sid = str(preview.get("live_setup_id") or "")
+    if sym and sid:
+        stamp_setup_reset_epoch_on_preview(preview, symbol=sym, live_setup_id=sid)
 
     validation = validate_preview_doc(preview)
     out = {
@@ -182,6 +191,9 @@ def _live_prepare_out(
     from .hlm_v2_chart_line_dashboard_integration_v1 import attach_trading_box_v2_payload
 
     attach_trading_box_v2_payload(out, preview=preview)
+    if sym and sid:
+        out["setup_reset_epoch"] = preview.get("setup_reset_epoch")
+        out["live_setup_reset_authority"] = live_setup_reset_authority_payload(sym, sid)
     return out
 
 

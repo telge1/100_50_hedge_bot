@@ -39,6 +39,7 @@
   var _hlmPreviewRevision = {};
   var _hlmPreviewIdentity = {};
   var _hlmPreviewDiscardedId = {};
+  var _hlmSetupResetEpochBySym = {};
   var _hlmPostAssignExchangeRefreshTimers = [];
   var _hlmPostAssignExchangeCancelToken = null;
 
@@ -61,6 +62,33 @@
   function v2ChartDashboardIntegrationEnabled() {
     const f = window.__HLM_V2_CHART_LINE_DASHBOARD_INTEGRATION;
     return f === true || f === 1 || f === "1";
+  }
+
+  function syncSetupResetEpochAuthority(sym, payload) {
+    payload = payload || {};
+    const symU = String(sym || payload.symbol || focusSymbol() || "").toUpperCase();
+    if (!symU) return;
+    const prev = payload.preview || {};
+    const auth = payload.live_setup_reset_authority || (payload.hlm && payload.hlm.live_setup_reset_authority) || {};
+    const epoch =
+      payload.setup_reset_epoch || auth.setup_reset_epoch || prev.setup_reset_epoch || null;
+    const sid =
+      payload.live_setup_id || auth.live_setup_id || prev.live_setup_id || null;
+    if (!epoch) return;
+    _hlmSetupResetEpochBySym[symU] = {
+      setup_reset_epoch: String(epoch),
+      live_setup_id: sid != null ? String(sid) : null,
+    };
+    if (symU === String(focusSymbol() || "").toUpperCase()) {
+      window.__HLM_SETUP_RESET_EPOCH = String(epoch);
+    }
+  }
+
+  function clientSetupResetEpochForSymbol(sym) {
+    const symU = String(sym || focusSymbol() || "").toUpperCase();
+    const row = _hlmSetupResetEpochBySym[symU];
+    if (row && row.setup_reset_epoch) return row.setup_reset_epoch;
+    return window.__HLM_SETUP_RESET_EPOCH != null ? String(window.__HLM_SETUP_RESET_EPOCH) : null;
   }
 
   function livePreviewResponseStale(symU, body) {
@@ -135,7 +163,9 @@
     if (prev) {
       window.__HLM_LIVE_PREVIEW_ACTIVE = true;
       window.__HLM_LIVE_LAST_PREVIEW = prev;
+      syncSetupResetEpochAuthority(symKey, { symbol: symKey, preview: prev });
     }
+    syncSetupResetEpochAuthority(symKey, body);
     if (!opts.silent) {
       hlmTrace("hlm_preview_revision_accepted", {
         symbol: symKey,
@@ -771,6 +801,12 @@
   }
 
   function renderPanel(data) {
+    if (data && data.live_setup_reset_authority) {
+      syncSetupResetEpochAuthority(data.symbol || focusSymbol(), {
+        symbol: data.symbol,
+        live_setup_reset_authority: data.live_setup_reset_authority,
+      });
+    }
     const panel = $("hlmManagerPanel");
     if (!panel || !data) return;
     if (typeof window.__researchCacheInstrument === "function") {
@@ -4349,6 +4385,7 @@
           reportHlmFailure("RESET SETUP", body, body.http_status);
           return;
         }
+        syncSetupResetEpochAuthority(sym, body);
         noteV2ChartResetWatermark(sym, body);
         const prefs = body.preserved_preferences || {};
         if (prefs.planned_long_qty && $("hlmTradeQty")) $("hlmTradeQty").value = prefs.planned_long_qty;
@@ -4361,8 +4398,14 @@
           discarded_preview_id: body.discarded_preview_id || null,
         });
         clearTradingBoxAfterReset(sym);
-        if (body.snapshot && typeof window.__researchApplyWorkspaceSnapshot === "function") {
-          window.__researchApplyWorkspaceSnapshot(body.snapshot);
+        const removedIds = Array.isArray(body.removed_drawing_ids) ? body.removed_drawing_ids : [];
+        if (removedIds.length && typeof window.__researchPurgeChartDrawingsLocal === "function") {
+          window.__researchPurgeChartDrawingsLocal(sym, removedIds);
+        }
+        if (body.snapshot && typeof window.__researchApplyWorkspace === "function") {
+          window.__researchApplyWorkspace(body.snapshot);
+        } else if (body.snapshot && typeof window.__researchApplyWorkspaceSnapshot === "function") {
+          await window.__researchApplyWorkspaceSnapshot(body.snapshot);
         }
         if (body.snapshot && body.snapshot.hlm) {
           renderPanel(body.snapshot.hlm);
@@ -4371,10 +4414,11 @@
           await refresh(sym);
         }
         renderLivePreviewState({ validation: window.__HLM_LIVE_LAST_VALIDATION });
+        if (typeof window.__researchRefreshOverlays === "function") {
+          await window.__researchRefreshOverlays(sym);
+        }
         if (body.chart_reload_recommended === true && window.__researchReloadVisible) {
           await window.__researchReloadVisible();
-        } else if (typeof window.__researchRefreshOverlays === "function") {
-          await window.__researchRefreshOverlays(sym);
         }
         if (window.__researchSetStatus) {
           window.__researchSetStatus(

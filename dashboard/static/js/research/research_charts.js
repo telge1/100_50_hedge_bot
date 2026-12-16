@@ -3475,6 +3475,35 @@
     return state._drawClearGen[s];
   }
 
+  function purgeResearchChartDrawingsLocal(sym, drawingIds) {
+    const symU = String(sym || "").toUpperCase();
+    const ids = Array.isArray(drawingIds) ? drawingIds : [];
+    if (!symU || !ids.length) return;
+    const wanted = {};
+    ids.forEach(function (id) {
+      if (id != null && String(id).trim() !== "") wanted[String(id)] = true;
+    });
+    const panes = panesForSymbol(symU);
+    for (let i = 0; i < panes.length; i++) {
+      const chart = api(panes[i]);
+      if (!chart || !chart.removeOverlay) continue;
+      Object.keys(wanted).forEach(function (did) {
+        try {
+          chart.removeOverlay(did);
+        } catch (e1) {
+          /* ignore */
+        }
+        try {
+          chart.removeOverlay(did + ":line");
+        } catch (e2) {
+          /* ignore */
+        }
+      });
+    }
+    bumpSymbolClearGeneration(symU);
+    bustInflightOverlayGetsForSymbol(symU);
+  }
+
   function bustInflightOverlayGetsForSymbol(symbol) {
     const sym = String(symbol || "").toUpperCase();
     const enc = "symbol=" + encodeURIComponent(sym);
@@ -17316,6 +17345,7 @@
   };
 
   window.__researchApplyWorkspace = applyWorkspace;
+  window.__researchPurgeChartDrawingsLocal = purgeResearchChartDrawingsLocal;
   window.__researchApplyOptimisticHlmAssign = applyOptimisticHlmAssign;
   window.__researchRefreshOverlays = refreshOverlaysVisible;
   window.__researchApplyLiveChartAssignSync = function (chartBody, ctx) {

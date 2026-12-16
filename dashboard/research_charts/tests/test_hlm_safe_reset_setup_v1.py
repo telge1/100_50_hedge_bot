@@ -108,6 +108,10 @@ def test_safe_reset_cleans_polluted_state(reset_env, monkeypatch, tmp_path):
         },
     )
     assert out["ok"] is True
+    assert out.get("setup_reset_epoch")
+    assert (
+        out.get("live_setup_reset_authority", {}).get("setup_reset_epoch") == out["setup_reset_epoch"]
+    )
     assert out["preview_discarded"] is True
     assert out["removed_sim_hedge_lines"] >= 3
     assert load_preview("DOGEUSDT", sid, root=reset_env["preview_root"]) is None

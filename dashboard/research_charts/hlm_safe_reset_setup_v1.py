@@ -372,11 +372,15 @@ def safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     except Exception:
         pass
 
+    from .hlm_live_setup_reset_state_v1 import live_setup_reset_authority_payload
+
     response = {
         "ok": True,
         "symbol": sym,
         "hedge_setup_id": setup,
         "live_setup_id": sid,
+        "setup_reset_epoch": stamp,
+        "live_setup_reset_authority": live_setup_reset_authority_payload(sym, sid),
         "backup_dir": str(backup_dir),
         "hedge_hline_archive": str(archive_path),
         "preview_discarded": preview_deleted,
