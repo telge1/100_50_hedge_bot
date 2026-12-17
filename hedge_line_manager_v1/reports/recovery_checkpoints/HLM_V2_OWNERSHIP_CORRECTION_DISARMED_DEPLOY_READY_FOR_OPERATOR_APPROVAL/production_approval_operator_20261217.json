@@ -1,0 +1,11 @@
+{
+  "candidate_sha": "b935c510d08abda68e96502cb530d5087a410a6a",
+  "authorized_sha": "b935c510d08abda68e96502cb530d5087a410a6a",
+  "manifest_sha256": "03716a82cee27d12c5f0db057e82592c534a79bf6620379174d2ff6aca2e5661",
+  "checkpoint_sha256": "a943abc674ba0f2ba08812ea03886b14f6d7f50111e0c38fa2ef7c2098be9434",
+  "scope": "v2_mixed_byte_deploy",
+  "allowlist_id": "MODULAR_V2_MIXED_BYTE_DEPLOY_v1",
+  "classification": "DISARMED_CHART_ONLY",
+  "deployment_tooling_commit": "32bfe0e543f98c681841aa13748e1430ec4ab405",
+  "operator_authorized_utc": "2026-12-17T11:20:00Z"
+}
