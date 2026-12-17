@@ -20,6 +20,9 @@ _TOOLS = Path(__file__).resolve().parent
 if str(_TOOLS) not in sys.path:
     sys.path.insert(0, str(_TOOLS))
 
+from hlm_deploy_flat_preflight_snapshot_v1 import (  # noqa: E402
+    evaluate_disarmed_operational_safety,
+)
 from hlm_canonical_development_preflight_v1 import (  # noqa: E402
     MODULAR_V2_BRANCH,
     MODULAR_V2_CLIENT_BYTE_DEPLOY_ALLOWLIST,
@@ -241,10 +244,6 @@ def validate_production_approval_file(
     return errors
 
 
-def verify_manifest_paths_security(rows: list[tuple[str, str, str]]) -> list[str]:
-    return []
-
-
 def manifest_path_set(rows: list[tuple[str, str, str]]) -> set[str]:
     return {r[1] for r in rows}
 
@@ -290,90 +289,15 @@ def verify_staged_artifact_path(path: Path, staged_root: Path) -> bool:
     return not path.is_symlink()
 
 
-def evaluate_disarmed_operational_safety(runtime_root: Path) -> tuple[bool, list[str], dict]:
-    """DISARMED chart-only operational gates (fail-closed on incomplete evidence)."""
+def _v2_checkpoint_provenance_blockers(checkpoint_kv: dict[str, str]) -> list[str]:
     blockers: list[str] = []
-    detail: dict = {}
-
-    if os.environ.get("HLM_PRIVATE_READ_ENABLED") not in ("1", "true", "TRUE", "yes", "YES"):
-        blockers.append("OPERATIONAL_PRIVATE_READ_NOT_ENABLED")
-        return False, blockers, detail
-
-    worker_path = runtime_root / "dashboard/research_charts/user_data/hlm_worker/status.json"
-    if not worker_path.is_file():
-        blockers.append("OPERATIONAL_WORKER_STATUS_MISSING")
-        return False, blockers, detail
-    try:
-        worker = json.loads(worker_path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        blockers.append("OPERATIONAL_WORKER_STATUS_UNREADABLE")
-        return False, blockers, detail
-
-    ws = worker.get("ws") or {}
-    if not worker.get("worker_online"):
-        blockers.append("OPERATIONAL_WORKER_OFFLINE")
-    if not ws.get("connected"):
-        blockers.append("OPERATIONAL_WS_NOT_CONNECTED")
-    if not ws.get("authenticated"):
-        blockers.append("OPERATIONAL_WS_NOT_AUTHENTICATED")
-    auto = worker.get("autonomous_worker") or {}
-    if auto.get("observe_only") is not True and os.environ.get("HLM_AUTONOMOUS_OBSERVE_ONLY") not in (
-        "1",
-        "true",
-        "TRUE",
-    ):
-        blockers.append("OPERATIONAL_AUTONOMOUS_NOT_OBSERVE_ONLY")
-
-    last_fault = worker.get("last_execution_fault")
-    detail["last_execution_fault_present"] = bool(last_fault)
-
-    dash_path = runtime_root / "dashboard"
-    repo_root = runtime_root
-    for p in (repo_root, dash_path):
-        if str(p) not in sys.path:
-            sys.path.insert(0, str(p))
-
-    try:
-        from decimal import Decimal
-
-        from research_charts.hlm_bybit_readonly_v1 import fetch_open_orders, fetch_positions
-        from research_charts.hlm_live_pending_entry_v1 import pending_entry_session_active
-        from research_charts.hlm_live_real_store_v1 import load_real_session
-
-        sym = "DOGEUSDT"
-        setup = "hlm-dogeusdt-baee881d-live"
-        positions = fetch_positions(sym)
-        orders = fetch_open_orders(sym)
-        long_s = short_s = Decimal("0")
-        if isinstance(positions, dict) and positions.get("ok"):
-            for row in positions.get("long") or []:
-                long_s += Decimal(str(row.get("size") or row.get("qty") or 0))
-            for row in positions.get("short") or []:
-                short_s += Decimal(str(row.get("size") or row.get("qty") or 0))
-        order_count = len((orders or {}).get("orders") or []) if isinstance(orders, dict) and orders.get("ok") else -1
-        if long_s != 0 or short_s != 0:
-            blockers.append("OPERATIONAL_EXCHANGE_NOT_FLAT")
-        if order_count != 0:
-            blockers.append("OPERATIONAL_OPEN_ORDERS_PRESENT")
-        if order_count < 0:
-            blockers.append("OPERATIONAL_ORDER_READ_FAILED")
-        doc = load_real_session(sym, setup)
-        if doc and doc.get("real_session_active"):
-            blockers.append("OPERATIONAL_REAL_SESSION_ACTIVE")
-        if doc and pending_entry_session_active(doc):
-            blockers.append("OPERATIONAL_PENDING_ENTRY_ACTIVE")
-        detail.update(
-            {
-                "long_size": str(long_s),
-                "short_size": str(short_s),
-                "open_orders_count": order_count,
-            }
-        )
-    except Exception as exc:
-        blockers.append(f"OPERATIONAL_EXCHANGE_SESSION_CHECK_FAILED:{type(exc).__name__}")
-
-    ok = len(blockers) == 0
-    return ok, blockers, detail
+    token = (checkpoint_kv.get("deploy_cache_token") or "").strip()
+    recorded = (checkpoint_kv.get("predeploy_production_template_sha256") or "").strip().lower()
+    if not token:
+        blockers.append("CHECKPOINT_DEPLOY_CACHE_TOKEN_MISSING")
+    if not recorded or not re.fullmatch(r"[a-f0-9]{64}", recorded):
+        blockers.append("CHECKPOINT_PREDEPLOY_PRODUCTION_TEMPLATE_SHA256_MISSING")
+    return blockers
 
 
 def verify_served_runtime(
@@ -539,8 +463,9 @@ def evaluate_deployment(cfg: DeployPreflightConfig) -> dict:
         )
 
     if cfg.v2_client_byte_deploy and cfg.deploy_verify_phase == "pre" and rows and not manifest_errors:
-        cache_token = checkpoint_kv.get("deploy_cache_token", "")
-        recorded_prod_tpl = checkpoint_kv.get("predeploy_production_template_sha256", "")
+        blockers.extend(_v2_checkpoint_provenance_blockers(checkpoint_kv))
+        cache_token = (checkpoint_kv.get("deploy_cache_token") or "").strip()
+        recorded_prod_tpl = (checkpoint_kv.get("predeploy_production_template_sha256") or "").strip().lower()
         staged_root = cfg.staged_artifacts_root
         if staged_root is None and cfg.checkpoint_path:
             staged_root = cfg.checkpoint_path.parent / "deploy_artifacts"
@@ -550,7 +475,7 @@ def evaluate_deployment(cfg: DeployPreflightConfig) -> dict:
             runtime_tpl = cfg.runtime_root / "dashboard/templates/research_charts.html"
             if not runtime_tpl.is_file():
                 blockers.append("PREDEPLOY_PRODUCTION_TEMPLATE_MISSING")
-            elif recorded_prod_tpl and sha256_file(runtime_tpl) != recorded_prod_tpl:
+            elif sha256_file(runtime_tpl) != recorded_prod_tpl:
                 blockers.append("PREDEPLOY_PRODUCTION_TEMPLATE_DRIFT")
 
             for digest, rel, _ in rows:
@@ -572,19 +497,22 @@ def evaluate_deployment(cfg: DeployPreflightConfig) -> dict:
 
             html_rel = "dashboard/templates/research_charts.html"
             html_row = next((r for r in rows if r[1] == html_rel), None)
-            if html_row and runtime_tpl.is_file():
+            if html_row:
                 staged_html = resolve_staged_path(staged_root, html_rel)
-                if staged_html.is_file():
+                if not verify_staged_artifact_path(staged_html, staged_root) or not staged_html.is_file():
+                    blockers.append("STAGED_ARTIFACT_MISSING:dashboard/templates/research_charts.html")
+                elif not runtime_tpl.is_file():
+                    blockers.append("PREDEPLOY_PRODUCTION_TEMPLATE_MISSING")
+                else:
                     prod_bytes = runtime_tpl.read_bytes()
                     staged_bytes = staged_html.read_bytes()
                     if sha256_file(staged_html) != html_row[0]:
                         blockers.append("STAGED_HTML_MANIFEST_INCONSISTENT")
-                    if cache_token:
-                        tpl_errs = verify_v2_client_template_cache_substitutions(
-                            prod_bytes, staged_bytes, expected_token=cache_token
-                        )
-                        for e in tpl_errs:
-                            blockers.append(f"V2_CLIENT_TEMPLATE_CACHE_CHANGE_INVALID:{e}")
+                    tpl_errs = verify_v2_client_template_cache_substitutions(
+                        prod_bytes, staged_bytes, expected_token=cache_token
+                    )
+                    for e in tpl_errs:
+                        blockers.append(f"V2_CLIENT_TEMPLATE_CACHE_CHANGE_INVALID:{e}")
 
         op_ok, op_blockers, _op_detail = evaluate_disarmed_operational_safety(cfg.runtime_root)
         if not op_ok:
@@ -601,6 +529,9 @@ def evaluate_deployment(cfg: DeployPreflightConfig) -> dict:
             blockers.append("RUNTIME_MANIFEST_INCONSISTENT")
 
     if cfg.v2_client_byte_deploy and cfg.deploy_verify_phase == "post" and rows and not manifest_errors:
+        blockers.extend(_v2_checkpoint_provenance_blockers(checkpoint_kv))
+        cache_token = (checkpoint_kv.get("deploy_cache_token") or "").strip()
+        recorded_prod_tpl = (checkpoint_kv.get("predeploy_production_template_sha256") or "").strip().lower()
         mismatches = verify_manifest_against_runtime(cfg.runtime_root, rows)
         manifest_detail = {
             "path": str(cfg.manifest_path),
@@ -614,15 +545,13 @@ def evaluate_deployment(cfg: DeployPreflightConfig) -> dict:
         archive = cfg.archived_production_template
         if archive is None and cfg.checkpoint_path:
             archive = cfg.checkpoint_path.parent / "deploy_artifacts" / "predeploy_production_template.html"
-        recorded = checkpoint_kv.get("predeploy_production_template_sha256", "")
         if archive is None or not archive.is_file():
             blockers.append("ARCHIVED_PRODUCTION_TEMPLATE_MISSING")
-        elif recorded and sha256_file(archive) != recorded:
+        elif sha256_file(archive) != recorded_prod_tpl:
             blockers.append("ARCHIVED_PRODUCTION_TEMPLATE_HASH_MISMATCH")
         else:
             runtime_tpl = cfg.runtime_root / "dashboard/templates/research_charts.html"
             if archive.is_file() and runtime_tpl.is_file():
-                cache_token = checkpoint_kv.get("deploy_cache_token", "")
                 tpl_errs = verify_v2_client_template_cache_substitutions(
                     archive.read_bytes(), runtime_tpl.read_bytes(), expected_token=cache_token
                 )
@@ -632,7 +561,6 @@ def evaluate_deployment(cfg: DeployPreflightConfig) -> dict:
         if not cfg.served_base_url:
             blockers.append("SERVED_RUNTIME_VERIFICATION_URL_MISSING")
         else:
-            cache_token = checkpoint_kv.get("deploy_cache_token", "")
             served_errs = verify_served_runtime(
                 served_base_url=cfg.served_base_url,
                 served_html_url=cfg.served_html_url,

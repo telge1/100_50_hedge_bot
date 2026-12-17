@@ -23,6 +23,7 @@ _DEPLOY_PY = _TOOLS / "hlm_canonical_deployment_preflight_v1.py"
 sys.path.insert(0, str(_TOOLS))
 import hlm_canonical_deployment_preflight_v1 as deploy_guard  # noqa: E402
 import hlm_canonical_development_preflight_v1 as dev_guard  # noqa: E402
+import hlm_deploy_flat_preflight_snapshot_v1 as flat_snap  # noqa: E402
 
 EDD9 = "edd9c8ec9d749d00b387d7a84019323d49aaf60e"
 TOKEN = "hlm-v2-preview-mutation-correction-20261217"
@@ -35,6 +36,56 @@ def _run_deploy(argv: list[str]) -> subprocess.CompletedProcess[str]:
         text=True,
         cwd=str(_TOOLS),
     )
+
+
+def _patch_disarmed_operational_boundaries(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """Fixture runtime + boundary mocks for real operational safety (no whole-function mock)."""
+    runtime = tmp_path / "runtime"
+    worker = runtime / "dashboard/research_charts/user_data/hlm_worker/status.json"
+    worker.parent.mkdir(parents=True, exist_ok=True)
+    worker.write_text(
+        json.dumps(
+            {
+                "worker_online": True,
+                "ws": {"connected": True, "authenticated": True},
+                "autonomous_worker": {"observe_only": True},
+                "last_execution_fault": "sticky-test-fault",
+                "active_sessions": 0,
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("HLM_PRIVATE_READ_ENABLED", "1")
+    monkeypatch.setattr(
+        flat_snap,
+        "read_dashboard_service_mainpid_environ",
+        lambda: (
+            4242,
+            {"HLM_LIVE_REAL_WRITES": "0", "HLM_LIVE_USER_REAL_ARMED": "0"},
+            [],
+        ),
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_setup_registry_v1.registry_snapshot",
+        lambda: {"symbol_setups": {"DOGEUSDT": "hlm-dogeusdt-baee881d-live"}},
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_autonomous_session_scan_v1.iter_owned_real_sessions",
+        lambda **_: iter([]),
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_autonomous_session_scan_v1.count_owned_sessions",
+        lambda **_: {"active_sessions": 0, "pending_sessions": 0},
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_bybit_readonly_v1.fetch_positions",
+        lambda _sym: {"ok": True, "long": [], "short": []},
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_bybit_readonly_v1.fetch_open_orders",
+        lambda _sym: {"ok": True, "orders": []},
+    )
+    return runtime
 
 
 def _make_approval(tmp_path: Path, manifest: Path, checkpoint: Path, candidate: str = EDD9) -> Path:
@@ -78,11 +129,10 @@ def test_template_validator_rejects_extra_line_change():
 
 @pytest.mark.skipif(not _V2_WT.is_dir(), reason="V2 worktree missing")
 def test_v2_client_pre_pass_edd9c8ec(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    monkeypatch.setattr(
-        deploy_guard,
-        "evaluate_disarmed_operational_safety",
-        lambda _r: (True, [], {"last_execution_fault_present": True}),
-    )
+    runtime = _patch_disarmed_operational_boundaries(monkeypatch, tmp_path)
+    prod_tpl = runtime / "dashboard/templates/research_charts.html"
+    prod_tpl.parent.mkdir(parents=True, exist_ok=True)
+    prod_tpl.write_bytes((_CK / "deploy_artifacts/predeploy_production_template.html").read_bytes())
     manifest = _CK / "deploy_runtime.sha256"
     checkpoint = _CK / "CHECKPOINT.md"
     approval = _make_approval(tmp_path, manifest, checkpoint)
@@ -93,7 +143,7 @@ def test_v2_client_pre_pass_edd9c8ec(monkeypatch: pytest.MonkeyPatch, tmp_path: 
         authorized_sha=EDD9,
         checkpoint_path=checkpoint,
         manifest_path=manifest,
-        runtime_root=Path("/home/telgenbuescher/projects/spread_recovery_hedge_short_dev"),
+        runtime_root=runtime,
         v2_client_byte_deploy=True,
         deploy_verify_phase="pre",
         production_approval_file=approval,
@@ -273,7 +323,10 @@ def test_post_served_and_runtime_verify(tmp_path: Path, monkeypatch: pytest.Monk
 
 
 def test_staged_js_tamper_blocked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(deploy_guard, "evaluate_disarmed_operational_safety", lambda _r: (True, [], {}))
+    runtime = _patch_disarmed_operational_boundaries(monkeypatch, tmp_path)
+    prod_tpl = runtime / "dashboard/templates/research_charts.html"
+    prod_tpl.parent.mkdir(parents=True, exist_ok=True)
+    prod_tpl.write_bytes((_CK / "deploy_artifacts/predeploy_production_template.html").read_bytes())
     staging = tmp_path / "staged"
     src_root = _CK / "deploy_artifacts"
     for rel in [
@@ -288,36 +341,138 @@ def test_staged_js_tamper_blocked(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     html.write_bytes((src_root / "research_charts.html").read_bytes())
     bad = staging / "dashboard/static/js/research/research_charts.js"
     bad.write_bytes(bad.read_bytes() + b"x")
+    html = staging / "dashboard/templates/research_charts.html"
+    html.parent.mkdir(parents=True, exist_ok=True)
+    html.write_bytes((_CK / "deploy_artifacts/research_charts.html").read_bytes())
     manifest = _CK / "deploy_runtime.sha256"
     checkpoint = _CK / "CHECKPOINT.md"
     approval = _make_approval(tmp_path, manifest, checkpoint)
-    proc = _run_deploy(
-        [
-            "--mode",
-            "production",
-            "--source-root",
-            str(_V2_WT),
-            "--candidate-sha",
-            EDD9,
-            "--authorized-sha",
-            EDD9,
-            "--checkpoint",
-            str(checkpoint),
-            "--manifest-sha256",
-            str(manifest),
-            "--v2-client-byte-deploy",
-            "--deploy-verify-phase",
-            "pre",
-            "--production-approval-file",
-            str(approval),
-            "--staged-artifacts-root",
-            str(staging),
-            "--runtime-root",
-            str(Path("/home/telgenbuescher/projects/spread_recovery_hedge_short_dev")),
-        ]
+    cfg = deploy_guard.DeployPreflightConfig(
+        source_root=_V2_WT,
+        candidate_sha=EDD9,
+        mode="production",
+        authorized_sha=EDD9,
+        checkpoint_path=checkpoint,
+        manifest_path=manifest,
+        runtime_root=runtime,
+        v2_client_byte_deploy=True,
+        deploy_verify_phase="pre",
+        production_approval_file=approval,
+        staged_artifacts_root=staging,
+        archived_production_template=None,
+        served_base_url=None,
+        served_html_url=None,
     )
-    assert proc.returncode == 1
-    assert "STAGED_MANIFEST_INCONSISTENT" in proc.stdout or "STAGED_CANDIDATE_GIT_MISMATCH" in proc.stdout
+    result = deploy_guard.evaluate_deployment(cfg)
+    assert result["ok"] is False
+    blockers = result["blockers"]
+    assert any("STAGED_MANIFEST_INCONSISTENT" in b or "STAGED_CANDIDATE_GIT_MISMATCH" in b for b in blockers)
+
+
+def test_missing_staged_html_blocked(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    runtime = _patch_disarmed_operational_boundaries(monkeypatch, tmp_path)
+    prod_tpl = runtime / "dashboard/templates/research_charts.html"
+    prod_tpl.parent.mkdir(parents=True, exist_ok=True)
+    prod_tpl.write_bytes((_CK / "deploy_artifacts/predeploy_production_template.html").read_bytes())
+    staging = tmp_path / "staged"
+    for rel in [
+        "dashboard/static/js/research/research_charts.js",
+        "dashboard/static/js/research/hlm_hedge_manager_v1.js",
+    ]:
+        src = _CK / "deploy_artifacts" / rel
+        dest = staging / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(src.read_bytes())
+    manifest = _CK / "deploy_runtime.sha256"
+    checkpoint = _CK / "CHECKPOINT.md"
+    approval = _make_approval(tmp_path, manifest, checkpoint)
+    cfg = deploy_guard.DeployPreflightConfig(
+        source_root=_V2_WT,
+        candidate_sha=EDD9,
+        mode="production",
+        authorized_sha=EDD9,
+        checkpoint_path=checkpoint,
+        manifest_path=manifest,
+        runtime_root=runtime,
+        v2_client_byte_deploy=True,
+        deploy_verify_phase="pre",
+        production_approval_file=approval,
+        staged_artifacts_root=staging,
+        archived_production_template=None,
+        served_base_url=None,
+        served_html_url=None,
+    )
+    result = deploy_guard.evaluate_deployment(cfg)
+    assert result["ok"] is False
+    assert any("STAGED_ARTIFACT_MISSING" in b and "research_charts.html" in b for b in result["blockers"])
+
+
+def test_missing_checkpoint_cache_token_blocked(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    runtime = _patch_disarmed_operational_boundaries(monkeypatch, tmp_path)
+    ck = tmp_path / "CHECKPOINT.md"
+    ck.write_text("deploy_candidate_sha: edd9c8ec\n", encoding="utf-8")
+    manifest = _CK / "deploy_runtime.sha256"
+    approval = _make_approval(tmp_path, manifest, ck)
+    cfg = deploy_guard.DeployPreflightConfig(
+        source_root=_V2_WT,
+        candidate_sha=EDD9,
+        mode="production",
+        authorized_sha=EDD9,
+        checkpoint_path=ck,
+        manifest_path=manifest,
+        runtime_root=runtime,
+        v2_client_byte_deploy=True,
+        deploy_verify_phase="pre",
+        production_approval_file=approval,
+        staged_artifacts_root=_CK / "deploy_artifacts",
+        archived_production_template=None,
+        served_base_url=None,
+        served_html_url=None,
+    )
+    result = deploy_guard.evaluate_deployment(cfg)
+    assert "CHECKPOINT_DEPLOY_CACHE_TOKEN_MISSING" in result["blockers"]
+
+
+def test_staged_html_symlink_escape_blocked(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    runtime = _patch_disarmed_operational_boundaries(monkeypatch, tmp_path)
+    prod_tpl = runtime / "dashboard/templates/research_charts.html"
+    prod_tpl.parent.mkdir(parents=True, exist_ok=True)
+    prod_tpl.write_bytes((_CK / "deploy_artifacts/predeploy_production_template.html").read_bytes())
+    staging = tmp_path / "staged"
+    outside = tmp_path / "outside.html"
+    outside.write_bytes((_CK / "deploy_artifacts/research_charts.html").read_bytes())
+    rel_dir = staging / "dashboard/templates"
+    rel_dir.mkdir(parents=True, exist_ok=True)
+    (rel_dir / "research_charts.html").symlink_to(outside)
+    for rel in [
+        "dashboard/static/js/research/research_charts.js",
+        "dashboard/static/js/research/hlm_hedge_manager_v1.js",
+    ]:
+        dest = staging / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes((_CK / "deploy_artifacts" / rel).read_bytes())
+    manifest = _CK / "deploy_runtime.sha256"
+    checkpoint = _CK / "CHECKPOINT.md"
+    approval = _make_approval(tmp_path, manifest, checkpoint)
+    cfg = deploy_guard.DeployPreflightConfig(
+        source_root=_V2_WT,
+        candidate_sha=EDD9,
+        mode="production",
+        authorized_sha=EDD9,
+        checkpoint_path=checkpoint,
+        manifest_path=manifest,
+        runtime_root=runtime,
+        v2_client_byte_deploy=True,
+        deploy_verify_phase="pre",
+        production_approval_file=approval,
+        staged_artifacts_root=staging,
+        archived_production_template=None,
+        served_base_url=None,
+        served_html_url=None,
+    )
+    result = deploy_guard.evaluate_deployment(cfg)
+    assert result["ok"] is False
+    assert any("STAGED_ARTIFACT_MISSING" in b for b in result["blockers"])
 
 
 def test_edd9c8ec_candidate_js_bytes_unchanged():
