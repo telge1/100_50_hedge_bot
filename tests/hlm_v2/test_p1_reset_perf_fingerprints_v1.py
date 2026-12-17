@@ -15,6 +15,15 @@ _DEC15_JS_REFERENCE = {
     "hlm_hedge_manager_v1.js": "2bd9eb4d5beb0b0b4ec7aa696120ef8486c782badcea5ca1329776798c0f0c2b",
 }
 
+# HTML template SHA: authority =
+# hedge_line_manager_v1/reports/recovery_checkpoints/
+# HLM_V2_REAL_TRADING_BASELINE_PARTIALLY_PERSONALLY_VERIFIED_20261217/
+# manifests/deploy_runtime_golden_six.sha256 (personally verified GOLDEN bytes).
+_GOLDEN_HTML_SHA256 = (
+    "72ef70cc863fe6b77a5634f34d003e4ea9fdfe1dbb9cff0793e4ab4da5d6950f"
+)
+_GOLDEN_HLM_SCRIPT_CACHE_TOKEN = "hlm-v2-read-mutation-presentation-ownership-20261217"
+
 _P1_AUTHORIZED = {
     REPO / "dashboard/static/js/research/research_charts.js": (
         "42b4ef43e98b5a6975421caef9e540404051c2deaa7caa39a37437aadb8cff94"
@@ -25,9 +34,7 @@ _P1_AUTHORIZED = {
     REPO / "dashboard/static/js/research/hlm_safe_reset_client_v1.js": (
         "a9a7ec498f8c43bb32002fe1e6dca39ca7709f262fe4246b8778e1735766cfb8"
     ),
-    REPO / "dashboard/templates/research_charts.html": (
-        "9050db28f2971fd88ea16b3374ce7481ca43239bfc02fa7d92a5b920b59d38a5"
-    ),
+    REPO / "dashboard/templates/research_charts.html": _GOLDEN_HTML_SHA256,
     REPO / "dashboard/research_charts/hlm_safe_reset_setup_v1.py": (
         "c57dca11593be17c63f96715b6ba4f3587d931b16500ab45e9fde64b42e07fff"
     ),
@@ -66,4 +73,6 @@ def test_p1_reset_correction_drops_unsafe_deferred_reload_export():
     assert "body.ok !== true" in client
     assert "scheduleDeferredReload" not in client
     html = (REPO / "dashboard/templates/research_charts.html").read_text(encoding="utf-8")
-    assert "research_charts.js?v=hlm-v2-p1-reset-correction-20261216" in html
+    token = _GOLDEN_HLM_SCRIPT_CACHE_TOKEN
+    assert f"research_charts.js?v={token}" in html
+    assert f"hlm_hedge_manager_v1.js?v={token}" in html
