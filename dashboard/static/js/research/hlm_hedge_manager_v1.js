@@ -4348,6 +4348,41 @@
     if (opts._previewMutationInternal) {
       return refreshLivePreviewHttp(sym, opts);
     }
+    if (finalize === "light") {
+      if (_hlmPreviewInflight && _hlmPreviewInflightSym === symU) {
+        return _hlmPreviewInflight;
+      }
+      const req = refreshLivePreviewHttp(symU, opts).then(function (body) {
+        if (!body || body.success === false || body.ok === false) {
+          if (body && body.http_status === 403) return body;
+          return body;
+        }
+        if (livePreviewResponseStale(symU, body)) {
+          return body;
+        }
+        if (
+          !applyAcceptedLivePreviewRevision(symU, body, {
+            source: "refresh_live_preview_light",
+          })
+        ) {
+          return body;
+        }
+        if (livePreviewPresentationPayloadSafe(symU, body)) {
+          renderLivePreviewState(body, {
+            skip_revision_accept: true,
+            revision_source: "refresh_live_preview_light",
+          });
+        }
+        return body;
+      });
+      _hlmPreviewInflightSym = symU;
+      _hlmPreviewInflight = req.finally(function () {
+        if (_hlmPreviewInflight === req) {
+          _hlmPreviewInflight = null;
+        }
+      });
+      return _hlmPreviewInflight;
+    }
     const refreshCmdSnap = capturePreviewMutationCommandSnapshot(symU);
     return enqueuePreviewMutation(
       symU,
@@ -4982,6 +5017,7 @@
     capturePreviewMutationCommandSnapshot: capturePreviewMutationCommandSnapshot,
     enqueuePreviewMutation: enqueuePreviewMutation,
     refreshLivePreviewHttp: refreshLivePreviewHttp,
+    refreshLivePreview: refreshLivePreview,
     previewMutationOutcome: previewMutationOutcome,
     getRevisionWatermark: function (sym) {
       return _hlmPreviewRevision[String(sym || "").toUpperCase()];

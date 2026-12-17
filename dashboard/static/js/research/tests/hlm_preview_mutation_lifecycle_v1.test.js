@@ -34,7 +34,9 @@ function createDeferredFetch(opts) {
   const planned = [];
   const holdDrag = opts.holdDrag === true;
   const holdPrepare = opts.holdPrepare === true;
+  const holdLight = opts.holdLight === true;
   const prepareWaiters = [];
+  const lightWaiters = [];
 
   function planDragResponse(factory) {
     planned.push(factory);
@@ -61,6 +63,11 @@ function createDeferredFetch(opts) {
     }
     if (u.indexOf("/live/preview?") >= 0) {
       const factory = planned.shift();
+      if (holdLight) {
+        return new Promise(function (resolve) {
+          lightWaiters.push({ resolve, url: u, factory: factory || null });
+        });
+      }
       if (factory) return factory(url, opts, log);
       return {
         ok: true,
@@ -119,6 +126,36 @@ function createDeferredFetch(opts) {
     return w;
   }
 
+  function releaseNextLight(response) {
+    const w = lightWaiters.shift();
+    if (!w) throw new Error("no light waiter");
+    let res;
+    if (typeof response === "function") {
+      res = response(w);
+    } else if (response !== undefined) {
+      res = { ok: true, json: async () => response };
+    } else if (w.factory) {
+      res = w.factory(w.url, { method: "GET" }, log);
+    } else {
+      res = {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          preview: {
+            revision: 12,
+            preview_id: "prev-s",
+            symbol: "DOGEUSDT",
+            live_setup_id: "setup-s",
+            action_lines: [],
+          },
+          validation: { valid: true },
+        }),
+      };
+    }
+    w.resolve(res);
+    return w;
+  }
+
   function releaseNextPrepare(response) {
     const w = prepareWaiters.shift();
     if (!w) throw new Error("no prepare waiter");
@@ -143,7 +180,17 @@ function createDeferredFetch(opts) {
     return w;
   }
 
-  return { fetch, log, dragWaiters, prepareWaiters, planDragResponse, releaseNextDrag, releaseNextPrepare };
+  return {
+    fetch,
+    log,
+    dragWaiters,
+    prepareWaiters,
+    lightWaiters,
+    planDragResponse,
+    releaseNextDrag,
+    releaseNextPrepare,
+    releaseNextLight,
+  };
 }
 
 function loadProductionStack(extra, fetchOpts) {
@@ -592,6 +639,134 @@ describe("hlm_preview_mutation_lifecycle_v1", function () {
     assert.ok(events.indexOf("after_ui_timeout") < events.indexOf("canon_done"));
     assert.deepEqual(events.slice(-2), ["canon_done", "tail_job"]);
     assert.equal(sandbox.__HLM_PREVIEW_CLIENT_LIFECYCLE.getRevisionWatermark("DOGEUSDT"), 2);
+  });
+
+  it("M11 concurrent light preview refreshes coalesce to one GET", async function () {
+    const { sandbox, deferred } = loadProductionStack(null, { holdLight: true });
+    seedPreview(sandbox, 5, "prev-c", "setup-c");
+    const lc = sandbox.__HLM_PREVIEW_CLIENT_LIFECYCLE;
+    const burst = [];
+    for (let i = 0; i < 12; i++) {
+      burst.push(lc.refreshLivePreview("DOGEUSDT", { finalize: "light" }));
+    }
+    await waitFor(() => deferred.lightWaiters.length === 1);
+    assert.equal(deferred.lightWaiters.length, 1);
+    assert.equal(
+      deferred.log.filter((e) => e.url.indexOf("/live/preview?") >= 0).length,
+      1
+    );
+    deferred.releaseNextLight({
+      ok: true,
+      preview: {
+        revision: 5,
+        preview_id: "prev-c",
+        symbol: "DOGEUSDT",
+        live_setup_id: "setup-c",
+        action_lines: [],
+      },
+      validation: { valid: true },
+    });
+    await Promise.all(burst);
+    assert.equal(
+      deferred.log.filter((e) => e.url.indexOf("/live/preview?") >= 0).length,
+      1
+    );
+  });
+
+  it("M12 in-flight light GET does not block queued drag POST", async function () {
+    const { sandbox, deferred } = loadProductionStack(null, { holdDrag: true, holdLight: true });
+    seedPreview(sandbox, 4, "prev-d", "setup-d");
+    const lc = sandbox.__HLM_PREVIEW_CLIENT_LIFECYCLE;
+    const dispatch = sandbox.__HLM_TEST_dispatchHlmLivePreviewDrag;
+    const lightP = lc.refreshLivePreview("DOGEUSDT", { finalize: "light" });
+    await waitFor(() => deferred.lightWaiters.length === 1);
+    const dragP = dispatch("DOGEUSDT", {
+      symbol: "DOGEUSDT",
+      hedge_action: "hedge_close_25",
+      sim_drawing_id: "d-tp",
+      trigger_price: 0.0432,
+    });
+    await waitFor(() => deferred.dragWaiters.length === 1);
+    assert.equal(deferred.dragWaiters.length, 1);
+    deferred.releaseNextDrag({
+      ok: true,
+      preview: {
+        revision: 5,
+        preview_id: "prev-d",
+        symbol: "DOGEUSDT",
+        live_setup_id: "setup-d",
+      },
+      validation: { valid: true },
+    });
+    await dragP;
+    deferred.releaseNextLight({
+      ok: true,
+      preview: {
+        revision: 5,
+        preview_id: "prev-d",
+        symbol: "DOGEUSDT",
+        live_setup_id: "setup-d",
+        action_lines: [],
+      },
+      validation: { valid: true },
+    });
+    await lightP;
+    assert.equal(
+      deferred.log.filter((e) => e.url.indexOf("/live/preview/drag") >= 0).length,
+      1
+    );
+  });
+
+  it("M13 delayed stale light GET cannot regress newer accepted revision", async function () {
+    const { sandbox, deferred } = loadProductionStack(null, { holdLight: true });
+    seedPreview(sandbox, 10, "prev-e", "setup-e");
+    const lc = sandbox.__HLM_PREVIEW_CLIENT_LIFECYCLE;
+    const lightP = lc.refreshLivePreview("DOGEUSDT", { finalize: "light" });
+    await waitFor(() => deferred.lightWaiters.length === 1);
+  lc.noteAcceptedLivePreviewRevision("DOGEUSDT", {
+      preview: {
+        revision: 11,
+        preview_id: "prev-e",
+        symbol: "DOGEUSDT",
+        live_setup_id: "setup-e",
+      },
+    });
+    sandbox.__HLM_LIVE_PREVIEW_REVISION = 11;
+    deferred.releaseNextLight({
+      ok: true,
+      preview: {
+        revision: 9,
+        preview_id: "prev-e",
+        symbol: "DOGEUSDT",
+        live_setup_id: "setup-e",
+        action_lines: [],
+      },
+      validation: { valid: true },
+    });
+    await lightP;
+    assert.equal(lc.getRevisionWatermark("DOGEUSDT"), 11);
+    assert.equal(sandbox.__HLM_LIVE_PREVIEW_REVISION, 11);
+  });
+
+  it("M14 drag_move drawing events do not trigger focus-related preview GETs", async function () {
+    const { sandbox, deferred } = loadProductionStack();
+    seedPreview(sandbox, 3, "prev-f", "setup-f");
+    sandbox.__HLM_TEST_ensurePane("pane-0", "DOGEUSDT");
+    const before = deferred.log.filter((e) => e.url.indexOf("/live/preview?") >= 0).length;
+    for (let i = 0; i < 12; i++) {
+      await sandbox.__HLM_TEST_handleDrawingEvent(
+        "pane-0",
+        JSON.stringify({
+          type: "drag_move",
+          symbol: "DOGEUSDT",
+          overlay_id: "d-test:line",
+          price: 0.04531 - i * 0.00001,
+          metadata: { hedge_action: "hedge_open_50", drawing_id: "d-test" },
+        })
+      );
+    }
+    const after = deferred.log.filter((e) => e.url.indexOf("/live/preview?") >= 0).length;
+    assert.equal(after, before);
   });
 
   it("M10 RESET enqueue allowed after failed stale recovery invalidate", async function () {

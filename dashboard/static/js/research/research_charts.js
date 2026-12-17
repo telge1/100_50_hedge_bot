@@ -435,16 +435,28 @@
   function syncFocusSymbolFromPane(pane) {
     if (!pane) return;
     const sym = paneSymbol(pane);
+    const prevSym = String(state.symbol || "").toUpperCase();
+    const prevPane = state.selectedPane;
+    let symChanged = false;
+    let paneChanged = false;
     if (isMultiManualMode()) {
+      paneChanged = pane.id !== prevPane;
       state.selectedPane = pane.id;
       if (sym && sym !== state.symbol) {
+        symChanged = true;
         state.symbol = sym;
         const sel = $("researchSymbol");
         if (sel && sel.value !== sym) sel.value = sym;
       }
       syncExactOriginToolbarFromFocusPane();
+    } else if (sym) {
+      symChanged = String(sym).toUpperCase() !== prevSym;
     }
-    if (window.HlmHedgeManager && window.HlmHedgeManager.onFocusSymbolChange) {
+    if (
+      (symChanged || paneChanged) &&
+      window.HlmHedgeManager &&
+      window.HlmHedgeManager.onFocusSymbolChange
+    ) {
       window.HlmHedgeManager.onFocusSymbolChange(sym);
     }
   }
@@ -4650,6 +4662,22 @@
 
   if (typeof window !== "undefined" && window.__HLM_PREVIEW_MUTATION_LIFECYCLE_TEST) {
     window.__HLM_TEST_dispatchHlmLivePreviewDrag = dispatchHlmLivePreviewDrag;
+    window.__HLM_TEST_handleDrawingEvent = handleDrawingEvent;
+    window.__HLM_TEST_ensurePane = function (paneId, sym) {
+      const symU = String(sym || state.symbol || "").toUpperCase();
+      state.symbol = symU;
+      state.selectedPane = paneId;
+      if (!state.panes[paneId]) {
+        state.panes[paneId] = {
+          id: paneId,
+          tf: "5m",
+          symbol: symU,
+          overlayPayloads: {},
+          pendingOverlays: [],
+        };
+      }
+      return state.panes[paneId];
+    };
   }
 
   async function rollbackHedgePreviewDragChart(sym, revertPrice, drawingId) {
@@ -11761,7 +11789,9 @@
     }
     const pane = state.panes[paneId];
     if (!pane) return;
-    syncFocusSymbolFromPane(pane);
+    if (data.type !== "drag_move") {
+      syncFocusSymbolFromPane(pane);
+    }
     if (data.type === "drag_move") {
       if (!hlmChartInteractionAllowedForOperatorMode(data)) {
         return;
