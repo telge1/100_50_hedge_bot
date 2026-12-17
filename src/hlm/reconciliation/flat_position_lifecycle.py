@@ -664,6 +664,22 @@ def _verify_entry_generation_filled(
     return {"ok": True, "history": hist}
 
 
+def _cancel_owned_setup_orders_before_flat_release(
+    *,
+    executor: Any,
+    session: dict[str, Any],
+    symbol: str,
+    live_setup_id: str,
+) -> dict[str, Any]:
+    from hlm.reconciliation.reconciliation_runtime_ports import reconciliation_runtime_ports
+
+    fn = reconciliation_runtime_ports().extras.get("cancel_all_setup_orders_real")
+    if not callable(fn):
+        return {"ok": False, "skipped": "cancel_port_missing", "actual_exchange_writes": 0}
+    setup_id = str(live_setup_id or "").replace("-live", "")
+    return fn(executor, symbol=symbol.upper(), setup_id=setup_id, live_setup_id=live_setup_id)
+
+
 def _worker_accounting_dict(worker_state: Any | None) -> dict[str, Any] | None:
     if worker_state is None:
         return None
@@ -792,6 +808,34 @@ def reconcile_flat_position_lifecycle_session(
         worker_accounting=acct,
         worker_state=worker_state,
     )
+    if not elig.get("ok") and elig.get("reason") == "open_orders_remain":
+        long_q = Decimal(str(snap.get("long_qty") or "0"))
+        short_q = Decimal(str(snap.get("short_qty") or "0"))
+        if (
+            executor is not None
+            and long_q <= 0
+            and short_q <= 0
+            and _authoritative_exchange_flat_evidence(snap, pa)
+        ):
+            cancel_out = _cancel_owned_setup_orders_before_flat_release(
+                executor=executor,
+                session=session,
+                symbol=sym,
+                live_setup_id=live_setup_id,
+            )
+            out["owned_order_cancel"] = cancel_out
+            out["actual_exchange_writes"] = int(out.get("actual_exchange_writes") or 0) + int(
+                cancel_out.get("actual_exchange_writes") or 0
+            )
+            if cancel_out.get("ok"):
+                snap = prefetch_exchange_snapshot(sym, live_setup_id, session)
+                out["exchange_snapshot"] = snap
+                elig = assess_flat_release_eligibility(
+                    session=session,
+                    exchange_snapshot=snap,
+                    position_authority=pa,
+                    worker_accounting=acct,
+                )
     if not elig.get("ok"):
         out["ok"] = False
         out["blocked"] = bool(elig.get("blocked"))

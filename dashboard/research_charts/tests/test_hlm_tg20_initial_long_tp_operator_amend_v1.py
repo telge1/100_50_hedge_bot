@@ -203,6 +203,17 @@ def test_e_duplicate_release_does_not_conflicting_write(init_env):
     assert len(om.trading_stop_posts) == 0
 
 
+def test_f_b_dynamic_exits_armed_initial_phase_still_allows_operator(init_env):
+    ledger = _ledger()
+    session = _session(ledger, dynamic_exits_armed=True)
+    preview = {**_preview(), "strategy": {"initial_long_tp_price": _TP1, "exit_phase": "initial"}}
+    persist_initial_long_tp(hedge_setup_id=_SETUP, symbol=_SYM, price=Decimal(_TP1))
+    om = InitialTpTransportOM()
+    out = _operator_amend(session=session, preview=preview, price=_TP1, om=om)
+    assert out.get("ok")
+    assert len(om.trading_stop_posts) == 1
+
+
 def test_f_dynamic_be_blocks_initial_tp_operator(init_env):
     ledger = _ledger(short="250")
     session = _session(ledger, dynamic_exits_armed=True)
