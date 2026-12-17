@@ -13,7 +13,7 @@ DISARMED five-file byte-deploy. **GOLDEN six** chart baseline unchanged. No prod
 | Commit | `9c002488e0ccd50edad650355b6d0b83d6872dc7` |
 | Branch | `recovery/hlm-v2-cr-rh-coord-correction-20261217` |
 | Functional fix commit | `9c002488` (trade retirement A–C; prerequisite for TG5 recovery) |
-| E2E verification commit | *(this checkpoint’s test-only commit after `9c002488`)* |
+| E2E verification commit | `7918cca57851cedc7279c989959fb58819f7336b` |
 
 ## Five-file scope
 
