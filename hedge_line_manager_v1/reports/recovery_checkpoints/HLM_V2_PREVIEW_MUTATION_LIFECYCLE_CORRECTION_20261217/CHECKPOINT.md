@@ -6,7 +6,8 @@
 |------|-----|
 | Preserved baseline | `7a152dd1` / `recovery-hlm-v2-preview-mutation-lifecycle-dev-20261216T203500Z` |
 | Pre-correction tag | `recovery-pre-hlm-v2-preview-mutation-correction-20261217T080504Z` → `630d9e89` |
-| Post-correction tag | (set after commit) |
+| Functional correction | `edd9c8ec` |
+| Post-correction tag | `recovery-hlm-v2-preview-mutation-correction-dev-20261217T081200Z` → `edd9c8ec` |
 | Branch | `feature/hlm-modular-v2-v1` |
 
 ## Correction summary
