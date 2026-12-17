@@ -1,6 +1,7 @@
 # HLM V2 TG5 trade retirement — DISARMED controlled deploy
 
-**Status:** `READY_FOR_CONTROLLED_DEPLOYMENT` (offline verification complete; operator deploy not executed)
+**Status:** `HLM_V2_TG5_TRADE_RETIREMENT_DEPLOYED_DISARMED_OPERATOR_TEST_PENDING`  
+**Deploy evidence:** [DEPLOY_EVIDENCE.md](./DEPLOY_EVIDENCE.md) (2026-12-17T15:25Z UTC local)
 
 ## Classification
 

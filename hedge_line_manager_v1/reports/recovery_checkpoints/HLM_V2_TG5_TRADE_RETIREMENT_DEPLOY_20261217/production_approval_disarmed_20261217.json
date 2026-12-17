@@ -6,6 +6,8 @@
   "goldens_preserved": "HLM_V2_GOLDEN_CHART_BASELINE_PERSONALLY_VERIFIED_20261217",
   "manifest_path": "manifests/deploy_runtime_five_candidate_9c002488.sha256",
   "checkpoint": "HLM_V2_TG5_TRADE_RETIREMENT_DEPLOY_20261217/CHECKPOINT.md",
-  "operator_deploy_authorized": false,
-  "notes": "READY_FOR_CONTROLLED_DEPLOYMENT after E2E test verification; production REAL not armed during prep."
+  "operator_deploy_authorized": true,
+  "operator_deploy_executed_utc": "2026-12-17T15:25Z",
+  "production_mainpid_post": "3219467",
+  "notes": "DISARMED five-file deploy executed; await personal operator acceptance. No REAL re-arm."
 }
