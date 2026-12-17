@@ -1,0 +1,37 @@
+diff --git a/dashboard/research_charts/hlm_live_exit_order_coordination_v1.py b/dashboard/research_charts/hlm_live_exit_order_coordination_v1.py
+index 49fd2472..0d316a9e 100644
+--- a/dashboard/research_charts/hlm_live_exit_order_coordination_v1.py
++++ b/dashboard/research_charts/hlm_live_exit_order_coordination_v1.py
+@@ -140,6 +140,7 @@ def _mark_close_rest_cancelled(
+     elif reason == "rehedge_obsolete":
+         lifecycle["close_rest_superseded_by_rehedge"] = True
+         lifecycle.pop("close_rest_superseded_by_partial_tp", None)
++        lifecycle.pop("close_rest_retained_after_partial_tp", None)
+     omap = dict(session_doc.get("order_map") or {})
+     row = dict(omap.get(CLOSE_REST_AUTO_LINE_REF) or {})
+     if row.get("order_id"):
+@@ -531,7 +532,7 @@ def process_exit_order_coordination_v1(
+                 out["actual_exchange_writes"] += int(cr_cancel.get("actual_exchange_writes") or 0)
+                 lifecycle = merge_lifecycle(session_doc)
+         else:
+-            lifecycle = merge_lifecycle(session_doc)
++            persist_lifecycle(session_doc, lifecycle)
+             resize = reconcile_active_close_rest_qty(
+                 symbol=symbol,
+                 session_doc=session_doc,
+diff --git a/dashboard/research_charts/hlm_live_rehedge_coordination_v1.py b/dashboard/research_charts/hlm_live_rehedge_coordination_v1.py
+index 7770c22d..6d3a0d52 100644
+--- a/dashboard/research_charts/hlm_live_rehedge_coordination_v1.py
++++ b/dashboard/research_charts/hlm_live_rehedge_coordination_v1.py
+@@ -322,6 +322,11 @@ def process_rehedge_coordination_tick_v1(
+         )
+         out["close_rest_cancel"] = cr_cancel
+         out["actual_exchange_writes"] += int(cr_cancel.get("actual_exchange_writes") or 0)
++        finalize_pending_intent_from_submit_out(
++            session_doc=session_doc,
++            symbol=symbol.upper(),
++        out["close_rest_cancel"] = cr_cancel
++        out["actual_exchange_writes"] += int(cr_cancel.get("actual_exchange_writes") or 0)
+         finalize_pending_intent_from_submit_out(
+             session_doc=session_doc,
+             symbol=symbol.upper(),
