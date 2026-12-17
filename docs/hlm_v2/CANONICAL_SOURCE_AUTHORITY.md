@@ -219,7 +219,7 @@ Evaluate only during the relevant defect assignment; **do not** auto-merge.
 
 **Prohibited without explicit authorization:** autonomous recovery-branch development; unauthorized cherry-pick, reset, rebase, or baseline replacement; autonomous REAL experiments; production deploy/restart; new fallbacks/sync layers masking unexplained defects.
 
-Preserve legitimate execution safety, order ownership, PA, persistence protections, and production direction restrictions ([Master_Prompt.md](../../src/hlm/Master_Prompt.md) §0A).
+Preserve legitimate execution safety, order ownership, PA, persistence protections, and production direction restrictions ([Master_Prompt.md](../../src/hlm/Master_Prompt.md) — complexity control and functional preservation).
 
 Git hooks and preflight: [GIT_WORKFLOW.md](GIT_WORKFLOW.md). HLM development is **only** on §10 targets below.
 

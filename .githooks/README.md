@@ -54,7 +54,9 @@ V2 client byte-deploy (DISARMED chart-only) adds `--v2-client-byte-deploy`,
 `--archived-production-template`, and post-phase `--served-base-url` / `--served-html-url`.
 Run **pre** before copy; **post** after copy (filesystem + served runtime). See `AGENTS.md`.
 
-## Bypass (auditable, operator-only)
+## Bypass (auditable; separate operator authorization required)
+
+`HLM_CANONICAL_DEVELOPMENT_OVERRIDE`, `HLM_CANONICAL_OVERRIDE_REASON`, inline or exported overrides, and `--no-verify` each require **explicit operator authorization for that specific commit or action** (`src/hlm/Master_Prompt.md` §6). The variables existing in the environment does not authorize bypass. Development agents must **STOP** if either override variable is present without authorization.
 
 ```bash
 HLM_CANONICAL_DEVELOPMENT_OVERRIDE=1 \

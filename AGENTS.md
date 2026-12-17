@@ -72,7 +72,9 @@ Production runtime Git `HEAD` does **not** have to equal the deployed runtime co
 ./hedge_line_manager_v1/tools/hlm_install_local_git_hooks_v1.sh
 ```
 
-HLM-staged commits are allowed only on `feature/hlm-modular-v2-v1` @ `hlm-modular-v2-dev` (see staged path prefixes in `.githooks/README.md`). Override only with operator authorization: `HLM_CANONICAL_DEVELOPMENT_OVERRIDE=1` and `HLM_CANONICAL_OVERRIDE_REASON`. See [.githooks/README.md](.githooks/README.md) for bypass limits (`--no-verify`, local-only hooks).
+HLM-staged commits are allowed only on `feature/hlm-modular-v2-v1` @ `hlm-modular-v2-dev` (see staged path prefixes in `.githooks/README.md`). `HLM_CANONICAL_DEVELOPMENT_OVERRIDE`, `HLM_CANONICAL_OVERRIDE_REASON`, inline or exported overrides, and `--no-verify` require **separate explicit operator authorization** for each use (`src/hlm/Master_Prompt.md` §6). If either override variable is set without authorization, **STOP**. See [.githooks/README.md](.githooks/README.md) for mechanism and limits (local-only hooks).
+
+Binding HLM process protocol: operator-approved [Master_Prompt.md](src/hlm/Master_Prompt.md) in the canonical worktree (read the file header for the current version).
 
 Divergent historical branches (e.g. `hlm-real-chart-sync-long-exit-cleanup`) are for **read-only** inspection unless the operator explicitly authorizes development there.
 

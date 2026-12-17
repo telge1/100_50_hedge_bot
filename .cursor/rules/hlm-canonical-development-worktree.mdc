@@ -46,6 +46,7 @@ Re-run the same preflight immediately before staging HLM paths for commit, deplo
 - Automatic `git checkout`, `reset`, `stash`, `clean`, or branch creation
 - Blind cherry-pick or merge from divergent branches
 - Treating Cursor workspace root `/home/telgenbuescher/projects/spread_recovery_hedge_short_dev` as a development branch
+- Preflight overrides (`HLM_CANONICAL_DEVELOPMENT_OVERRIDE`, `HLM_CANONICAL_OVERRIDE_REASON`), inline or exported overrides, or hook bypass (`--no-verify`) for convenience — each requires **separate explicit operator authorization** for that specific action (`Master_Prompt.md` §6). If either override variable is set without authorization, **STOP**.
 
 ## Technical guard
 
@@ -53,6 +54,6 @@ Re-run the same preflight immediately before staging HLM paths for commit, deplo
 - Deployment: `hedge_line_manager_v1/tools/hlm_canonical_deployment_preflight_v1.py`
 - Local commit hook: `.githooks/pre-commit` (enable via `hedge_line_manager_v1/tools/hlm_install_local_git_hooks_v1.sh`)
 
-Operator override (auditable): `HLM_CANONICAL_DEVELOPMENT_OVERRIDE=1` and non-empty `HLM_CANONICAL_OVERRIDE_REASON`.
+Operator override (auditable, **authorization required per use**): `HLM_CANONICAL_DEVELOPMENT_OVERRIDE=1` and non-empty `HLM_CANONICAL_OVERRIDE_REASON`. Existence of the mechanism does not authorize its use.
 
 Full policy: [AGENTS.md](../../AGENTS.md) (HLM canonical development section).

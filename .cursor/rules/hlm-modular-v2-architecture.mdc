@@ -36,4 +36,4 @@ Follow `hlm-v2-code-hygiene.mdc` and `docs/hlm_v2/LEGACY_RETIREMENT_POLICY.md`. 
 
 ## Preflight
 
-On **this V2 worktree**, canonical integration preflight is expected to fail — use `docs/hlm_v2/LINEAGE.md`. On **integration** worktree, run `hlm_canonical_development_preflight_v1.py dev` before touching legacy `dashboard/research_charts/hlm_*`.
+On **`feature/hlm-modular-v2-v1` @ `/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev`**, run `hlm_canonical_development_preflight_v1.py dev` and require **PASS** before HLM edits (see `docs/hlm_v2/LINEAGE.md` and `docs/hlm_v2/GIT_WORKFLOW.md`). The **`feature/hlm-unified-direction-integration-v1`** worktree is **historical preservation only** — not authorized for new HLM commits.

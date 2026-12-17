@@ -13,6 +13,8 @@ The complete binding protocol is **only** in:
 
 Absolute path (read tool): `/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev/src/hlm/Master_Prompt.md`
 
+Also read and apply the operator-approved Global Master Development Protocol (`/home/telgenbuescher/projects/development-standards/GLOBAL_MASTER_DEVELOPMENT_PROTOCOL.md` on server) per `Master_Prompt.md` §1.
+
 Do **not** rely on summaries, prior chats, or partial copies. Do **not** duplicate the protocol in rules, commits, or replies.
 
 ## Required first action on every assignment
@@ -20,13 +22,13 @@ Do **not** rely on summaries, prior chats, or partial copies. Do **not** duplica
 Unless the operator’s message is **only** acknowledging protocol activation (no development objective):
 
 1. Read **the entire** current `Master_Prompt.md` from line 1 through the end.
-2. Verify the document is complete and readable: title identifies the **Master Operating Protocol**, **Section 0A** is present, and **ACTIVE CONFIGURATION** (Section 0) is present.
-3. At the beginning of the assignment response, **confirm** the loaded protocol **version** (as stated in the file title/header) and the **active operating mode** (and related roles from Section 0, e.g. project manager, implementation agent, implementation approval).
-4. If the file is missing, incomplete, unreadable, or lacks Section 0A / active configuration: **STOP** and report; do not implement.
-5. Apply the active configuration from Section 0 unless the assignment explicitly states a different authorized mode.
-6. If the assignment is investigation-only, RCA, or does not authorize implementation: default **READ_ONLY_ANALYSIS** per Section 0A.
+2. Verify the document is complete and readable: title identifies the **HLM Master Operating Protocol** (current operator-approved version in the header) and **CONTROLLED** operating mode in §2.
+3. At the beginning of the assignment response, **confirm** the loaded HLM protocol **version** (file header), the **Global Master Development Protocol** version (when used), **CONTROLLED** mode, and roles from `Master_Prompt.md` §2.
+4. If the file is missing, incomplete, unreadable, or lacks a clear version header or §2 CONTROLLED mode: **STOP** and report; do not implement.
+5. HLM operating mode is **CONTROLLED** unless the operator explicitly states a different authorized mode in the assignment (otherwise forbidden by `Master_Prompt.md` §2).
+6. If the assignment is investigation-only, RCA, or does not authorize implementation: default **READ_ONLY_ANALYSIS** per `Master_Prompt.md` read-only investigation requirements.
 
-## Non-negotiable principles (Section 0A — detail only in Master_Prompt.md)
+## Non-negotiable principles (detail only in Master_Prompt.md)
 
 - **ROOT CAUSE FIRST** — confirmed causal chain and evidence before corrections.
 - **NO GUARD ACCUMULATION** — no new guards, fallbacks, or sync layers to mask unexplained defects; prefer fix or remove incorrect logic.
@@ -39,10 +41,10 @@ Unless the operator’s message is **only** acknowledging protocol activation (n
 ## Interaction with other project rules
 
 - [AGENTS.md](../../AGENTS.md) and other `.cursor/rules` remain binding for worktree, stability, production, V2 architecture, and hygiene.
-- Domain rules **do not** replace the master protocol for process, RCA, plan-first gates, or Section 0A complexity control.
-- On conflict: **more restrictive safety requirement** wins until the operator explicitly lifts it (Master §2).
+- Domain rules **do not** replace the master protocol for process, RCA, plan-first gates, or complexity control.
+- On conflict: **more restrictive safety requirement** wins until the operator explicitly lifts it (`Master_Prompt.md` §2).
 - Assignment text (read-only, no deploy, no git, operating mode) **overrides** generic autonomy or efficiency wording in the protocol.
 
 ## Activation without implementation
 
-Reading this rule or `Master_Prompt.md` **does not** authorize code, test, config, deploy, production changes, or exchange operations by itself. Await an explicit development objective and, when Section 0 requires it, **operator approval** of the implementation plan before changing anything.
+Reading this rule or `Master_Prompt.md` **does not** authorize code, test, config, deploy, production changes, or exchange operations by itself. Await an explicit development objective and **operator approval** of the implementation plan before changing anything (`Master_Prompt.md` §§9–11).
