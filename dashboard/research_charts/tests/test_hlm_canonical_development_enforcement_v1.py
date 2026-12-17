@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -99,48 +100,104 @@ def test_e_invalid_candidate_ancestry_blocked():
     assert tip_ok is True
 
 
-@pytest.mark.skipif(not _PRODUCTION_RUNTIME.is_dir(), reason="production runtime tree missing")
-def test_f_git_pre_commit_rejects_production_hlm_commit_automatically(tmp_path: Path):
-    branch = subprocess.run(
-        ["git", "-C", str(_PRODUCTION_RUNTIME), "branch", "--show-current"],
-        capture_output=True,
-        text=True,
+def _disposable_git_env() -> dict[str, str]:
+    env = os.environ.copy()
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        env.pop(key, None)
+    return env
+
+
+def _bootstrap_disposable_hook_repo(tmp_path: Path) -> Path:
+    """Fully independent Git repo with real pre-commit hook and preflight (no shared .git)."""
+    repo = tmp_path / "disposable_hook_repo"
+    repo.mkdir()
+    hooks_dir = repo / ".githooks"
+    hooks_dir.mkdir()
+    preflight_dst = repo / "hedge_line_manager_v1" / "tools"
+    preflight_dst.mkdir(parents=True)
+    shutil.copy2(_TOOLS / "hlm_canonical_development_preflight_v1.py", preflight_dst)
+    shutil.copy2(_REPO / ".githooks" / "pre-commit", hooks_dir / "pre-commit")
+    os.chmod(hooks_dir / "pre-commit", 0o755)
+    (repo / "README.md").write_text("disposable canonical enforcement fixture\n", encoding="utf-8")
+    env = _disposable_git_env()
+    subprocess.run(
+        ["git", "init", "-b", "wrong-branch-for-hlm"],
+        cwd=repo,
         check=True,
-    ).stdout.strip()
-    if branch == guard.CANONICAL_BRANCH:
-        pytest.skip("production runtime on canonical branch")
-    hooks_path = subprocess.run(
-        ["git", "-C", str(_PRODUCTION_RUNTIME), "config", "--get", "core.hooksPath"],
         capture_output=True,
         text=True,
-    ).stdout.strip()
-    assert hooks_path == ".githooks"
-    fixture = _PRODUCTION_RUNTIME / "hedge_line_manager_v1/tools/.hlm_hook_enforcement_fixture.py"
-    fixture.parent.mkdir(parents=True, exist_ok=True)
+        env=env,
+    )
+    subprocess.run(
+        ["git", "config", "user.email", "hlm-enforcement-fixture@example.local"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        env=env,
+    )
+    subprocess.run(
+        ["git", "config", "user.name", "HLM Enforcement Fixture"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        env=env,
+    )
+    subprocess.run(
+        ["git", "config", "core.hooksPath", ".githooks"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        env=env,
+    )
+    subprocess.run(
+        ["git", "add", "README.md"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    init_proc = subprocess.run(
+        ["git", "commit", "-m", "disposable hook bootstrap"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert init_proc.returncode == 0, init_proc.stdout + init_proc.stderr
+    return repo
+
+
+def test_f_git_pre_commit_rejects_production_hlm_commit_automatically(tmp_path: Path):
+    repo = _bootstrap_disposable_hook_repo(tmp_path)
+    env = _clean_guard_env()
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        env.pop(key, None)
+    eval_result = guard.evaluate_development(guard.resolved_repo_root(repo))
+    assert eval_result["ok"] is False
+    blockers = set(eval_result.get("blockers") or [])
+    assert "WORKTREE_PATH_MISMATCH" in blockers
+    assert "BRANCH_MISMATCH" in blockers
+    fixture = repo / "hedge_line_manager_v1/tools/.hlm_hook_enforcement_fixture.py"
     fixture.write_text("# hook enforcement fixture\n", encoding="utf-8")
-    try:
-        subprocess.run(
-            ["git", "-C", str(_PRODUCTION_RUNTIME), "add", str(fixture.relative_to(_PRODUCTION_RUNTIME))],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        proc = subprocess.run(
-            ["git", "-C", str(_PRODUCTION_RUNTIME), "commit", "-m", "hlm hook enforcement fixture"],
-            capture_output=True,
-            text=True,
-            env=_clean_guard_env(),
-        )
-        assert proc.returncode != 0, proc.stdout + proc.stderr
-        combined = proc.stdout + proc.stderr
-        assert "HLM commit blocked" in combined or "result: BLOCKED" in combined
-    finally:
-        subprocess.run(
-            ["git", "-C", str(_PRODUCTION_RUNTIME), "reset", "HEAD", str(fixture.relative_to(_PRODUCTION_RUNTIME))],
-            capture_output=True,
-        )
-        if fixture.exists():
-            fixture.unlink()
+    subprocess.run(
+        ["git", "add", str(fixture.relative_to(repo))],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    proc = subprocess.run(
+        ["git", "commit", "-m", "hlm hook enforcement fixture"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert proc.returncode != 0, proc.stdout + proc.stderr
+    combined = proc.stdout + proc.stderr
+    assert "HLM commit blocked" in combined or "result: BLOCKED" in combined
 
 
 @pytest.mark.skipif(not _PRODUCTION_RUNTIME.is_dir(), reason="production runtime tree missing")
