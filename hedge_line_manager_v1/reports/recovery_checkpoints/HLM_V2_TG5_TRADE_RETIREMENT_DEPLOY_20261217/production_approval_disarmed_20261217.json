@@ -1,0 +1,11 @@
+{
+  "candidate_sha": "9c002488e0ccd50edad650355b6d0b83d6872dc7",
+  "authorized_sha": "9c002488e0ccd50edad650355b6d0b83d6872dc7",
+  "classification": "DISARMED_V2_MIXED_FIVE_FILE_BYTE_DEPLOY",
+  "scope": "TG5_trade_retirement_flat_lifecycle_safe_reset",
+  "goldens_preserved": "HLM_V2_GOLDEN_CHART_BASELINE_PERSONALLY_VERIFIED_20261217",
+  "manifest_path": "manifests/deploy_runtime_five_candidate_9c002488.sha256",
+  "checkpoint": "HLM_V2_TG5_TRADE_RETIREMENT_DEPLOY_20261217/CHECKPOINT.md",
+  "operator_deploy_authorized": false,
+  "notes": "READY_FOR_CONTROLLED_DEPLOYMENT after E2E test verification; production REAL not armed during prep."
+}
