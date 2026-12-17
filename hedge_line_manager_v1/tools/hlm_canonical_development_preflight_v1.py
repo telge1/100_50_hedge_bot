@@ -32,6 +32,23 @@ MODULAR_V2_CLIENT_BYTE_DEPLOY_ALLOWLIST: frozenset[str] = frozenset(
     }
 )
 
+MODULAR_V2_MIXED_BYTE_DEPLOY_ALLOWLIST_ID = "MODULAR_V2_MIXED_BYTE_DEPLOY_v1"
+MODULAR_V2_MIXED_BYTE_DEPLOY_SCOPE = "v2_mixed_byte_deploy"
+MODULAR_V2_MIXED_BYTE_DEPLOY_ALLOWLIST: frozenset[str] = frozenset(
+    {
+        "dashboard/research_charts/hlm_live_service_v1.py",
+        "dashboard/research_charts/hlm_live_preview_sync_v1.py",
+        "dashboard/research_charts/hlm_live_setup_reset_state_v1.py",
+        "dashboard/static/js/research/hlm_hedge_manager_v1.js",
+        "dashboard/static/js/research/research_charts.js",
+        "dashboard/templates/research_charts.html",
+    }
+)
+# Immutable functional candidate for the sole authorized six-path mixed byte-deploy.
+MODULAR_V2_MIXED_BYTE_DEPLOY_AUTHORIZED_CANDIDATE_SHA = (
+    "b935c510d08abda68e96502cb530d5087a410a6a"
+)
+
 MODULAR_V2_CLIENT_SCRIPT_RESEARCH_CHARTS = "static/js/research/research_charts.js?v="
 MODULAR_V2_CLIENT_SCRIPT_HEDGE_MANAGER = "static/js/research/hlm_hedge_manager_v1.js?v="
 

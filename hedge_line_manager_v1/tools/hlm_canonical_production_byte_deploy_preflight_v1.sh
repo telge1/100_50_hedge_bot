@@ -8,12 +8,12 @@ if [[ ! -f "${GUARD}" ]]; then
   exit 2
 fi
 if [[ $# -lt 1 ]]; then
-  echo "usage: $0 --candidate-sha <sha> [--authorized-sha …] [--checkpoint …] [--manifest-sha256 …] [--v2-client-byte-deploy] [--deploy-verify-phase pre|post] …" >&2
+  echo "usage: $0 --candidate-sha <sha> [--authorized-sha …] [--checkpoint …] [--manifest-sha256 …] [--v2-client-byte-deploy|--v2-mixed-byte-deploy] [--deploy-verify-phase pre|post] …" >&2
   exit 2
 fi
 SOURCE_ROOT="${HLM_V2_WORKTREE:-/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev}"
 for arg in "$@"; do
-  if [[ "$arg" == "--v2-client-byte-deploy" ]]; then
+  if [[ "$arg" == "--v2-client-byte-deploy" || "$arg" == "--v2-mixed-byte-deploy" ]]; then
     SOURCE_ROOT="${HLM_V2_WORKTREE:-/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev}"
     break
   fi

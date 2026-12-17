@@ -31,6 +31,10 @@ from hlm_canonical_development_preflight_v1 import (  # noqa: E402
     MODULAR_V2_CLIENT_DISARMED_CLASSIFICATION,
     MODULAR_V2_CLIENT_SCRIPT_HEDGE_MANAGER,
     MODULAR_V2_CLIENT_SCRIPT_RESEARCH_CHARTS,
+    MODULAR_V2_MIXED_BYTE_DEPLOY_ALLOWLIST,
+    MODULAR_V2_MIXED_BYTE_DEPLOY_ALLOWLIST_ID,
+    MODULAR_V2_MIXED_BYTE_DEPLOY_AUTHORIZED_CANDIDATE_SHA,
+    MODULAR_V2_MIXED_BYTE_DEPLOY_SCOPE,
     MODULAR_V2_WORKTREE,
     candidate_on_canonical_lineage,
     candidate_on_modular_v2_deploy_lineage,
@@ -202,6 +206,7 @@ class DeployPreflightConfig:
     manifest_path: Path | None
     runtime_root: Path
     v2_client_byte_deploy: bool
+    v2_mixed_byte_deploy: bool
     deploy_verify_phase: str | None
     production_approval_file: Path | None
     staged_artifacts_root: Path | None
@@ -217,6 +222,8 @@ def validate_production_approval_file(
     authorized_sha: str | None,
     manifest_path: Path,
     checkpoint_path: Path,
+    expected_scope: str,
+    expected_allowlist_id: str,
 ) -> list[str]:
     errors: list[str] = []
     try:
@@ -232,9 +239,9 @@ def validate_production_approval_file(
     expected_manifest = sha256_file(manifest_path)
     if str(doc.get("manifest_sha256") or "") != expected_manifest:
         errors.append("production_approval_manifest_sha256_mismatch")
-    if str(doc.get("scope") or "") != MODULAR_V2_CLIENT_BYTE_DEPLOY_SCOPE:
+    if str(doc.get("scope") or "") != expected_scope:
         errors.append("production_approval_scope_mismatch")
-    if str(doc.get("allowlist_id") or "") != MODULAR_V2_CLIENT_BYTE_DEPLOY_ALLOWLIST_ID:
+    if str(doc.get("allowlist_id") or "") != expected_allowlist_id:
         errors.append("production_approval_allowlist_id_mismatch")
     if str(doc.get("classification") or "") != MODULAR_V2_CLIENT_DISARMED_CLASSIFICATION:
         errors.append("production_approval_classification_mismatch")
@@ -289,7 +296,11 @@ def verify_staged_artifact_path(path: Path, staged_root: Path) -> bool:
     return not path.is_symlink()
 
 
-def _v2_checkpoint_provenance_blockers(checkpoint_kv: dict[str, str]) -> list[str]:
+def _v2_checkpoint_provenance_blockers(
+    checkpoint_kv: dict[str, str],
+    *,
+    mixed_deploy: bool = False,
+) -> list[str]:
     blockers: list[str] = []
     token = (checkpoint_kv.get("deploy_cache_token") or "").strip()
     recorded = (checkpoint_kv.get("predeploy_production_template_sha256") or "").strip().lower()
@@ -297,7 +308,53 @@ def _v2_checkpoint_provenance_blockers(checkpoint_kv: dict[str, str]) -> list[st
         blockers.append("CHECKPOINT_DEPLOY_CACHE_TOKEN_MISSING")
     if not recorded or not re.fullmatch(r"[a-f0-9]{64}", recorded):
         blockers.append("CHECKPOINT_PREDEPLOY_PRODUCTION_TEMPLATE_SHA256_MISSING")
+    if mixed_deploy:
+        restart_flag = (checkpoint_kv.get("mixed_deploy_requires_dashboard_restart") or "").strip().lower()
+        if restart_flag not in ("true", "1", "yes"):
+            blockers.append("CHECKPOINT_MIXED_DEPLOY_RESTART_REQUIREMENT_MISSING")
     return blockers
+
+
+def verify_mixed_runtime_python_import_smoke(
+    *,
+    runtime_root: Path,
+    staged_root: Path,
+    py_relpaths: list[str],
+) -> list[str]:
+    """Validate staged Python artifacts parse and include required mixed-runtime symbols."""
+    errors: list[str] = []
+    import ast
+
+    prod_dashboard = runtime_root / "dashboard"
+    if not prod_dashboard.is_dir():
+        return ["MIXED_RUNTIME_PYTHON_SMOKE_SOURCE_MISSING"]
+    for rel in py_relpaths:
+        staged = resolve_staged_path(staged_root, rel)
+        if not staged.is_file():
+            errors.append(f"MIXED_RUNTIME_PYTHON_STAGED_MISSING:{rel}")
+    if errors:
+        return errors
+    for rel in py_relpaths:
+        staged = resolve_staged_path(staged_root, rel)
+        try:
+            ast.parse(staged.read_text(encoding="utf-8"), filename=rel)
+        except (OSError, SyntaxError) as exc:
+            errors.append(f"MIXED_RUNTIME_PYTHON_PARSE_FAILED:{rel}:{exc}")
+    setup = resolve_staged_path(
+        staged_root, "dashboard/research_charts/hlm_live_setup_reset_state_v1.py"
+    )
+    preview = resolve_staged_path(staged_root, "dashboard/research_charts/hlm_live_preview_sync_v1.py")
+    service = resolve_staged_path(staged_root, "dashboard/research_charts/hlm_live_service_v1.py")
+    setup_text = setup.read_text(encoding="utf-8")
+    preview_text = preview.read_text(encoding="utf-8")
+    service_text = service.read_text(encoding="utf-8")
+    if "def stamp_setup_reset_epoch_on_preview" not in setup_text:
+        errors.append("MIXED_RUNTIME_PYTHON_SYMBOL_MISSING:stamp_setup_reset_epoch_on_preview")
+    if "bump_revision" not in preview_text:
+        errors.append("MIXED_RUNTIME_PYTHON_SIGNATURE_HINT_MISSING:bump_revision")
+    if "stamp_setup_reset_epoch_on_preview" not in service_text:
+        errors.append("MIXED_RUNTIME_PYTHON_DEPENDENCY_HINT_MISSING:stamp_setup_reset_epoch_on_preview")
+    return errors
 
 
 def verify_served_runtime(
@@ -352,9 +409,22 @@ def verify_served_runtime(
     return errors
 
 
+def _v2_byte_deploy_profile(cfg: DeployPreflightConfig) -> tuple[str | None, list[str]]:
+    if cfg.v2_client_byte_deploy and cfg.v2_mixed_byte_deploy:
+        return None, ["V2_BYTE_DEPLOY_FLAGS_MUTUALLY_EXCLUSIVE"]
+    if cfg.v2_mixed_byte_deploy:
+        return "mixed", []
+    if cfg.v2_client_byte_deploy:
+        return "client", []
+    return None, []
+
+
 def evaluate_deployment(cfg: DeployPreflightConfig) -> dict:
     blockers: list[str] = []
     production_mode = cfg.mode == "production"
+    v2_profile, profile_blockers = _v2_byte_deploy_profile(cfg)
+    blockers.extend(profile_blockers)
+    v2_active = v2_profile is not None
     dev = evaluate_development(cfg.source_root)
     if not dev.get("ok"):
         blockers.extend(dev.get("blockers") or [])
@@ -379,25 +449,37 @@ def evaluate_deployment(cfg: DeployPreflightConfig) -> dict:
             blockers.extend(manifest_errors)
             path_set = manifest_path_set(rows)
 
-    v2_manifest = (
-        cfg.v2_client_byte_deploy
-        and path_set
-        and path_set <= MODULAR_V2_CLIENT_BYTE_DEPLOY_ALLOWLIST
-        and path_set == MODULAR_V2_CLIENT_BYTE_DEPLOY_ALLOWLIST
-    )
+    v2_manifest_ok = False
+    if v2_profile == "client" and path_set:
+        v2_manifest_ok = (
+            path_set <= MODULAR_V2_CLIENT_BYTE_DEPLOY_ALLOWLIST
+            and path_set == MODULAR_V2_CLIENT_BYTE_DEPLOY_ALLOWLIST
+        )
+    elif v2_profile == "mixed" and path_set:
+        v2_manifest_ok = (
+            path_set <= MODULAR_V2_MIXED_BYTE_DEPLOY_ALLOWLIST
+            and path_set == MODULAR_V2_MIXED_BYTE_DEPLOY_ALLOWLIST
+        )
 
-    if cfg.v2_client_byte_deploy:
-        if not v2_manifest:
-            blockers.append("V2_CLIENT_DEPLOY_MANIFEST_SCOPE_VIOLATION")
+    if v2_active:
+        if not v2_manifest_ok:
+            if v2_profile == "mixed":
+                blockers.append("V2_MIXED_DEPLOY_MANIFEST_SCOPE_VIOLATION")
+            else:
+                blockers.append("V2_CLIENT_DEPLOY_MANIFEST_SCOPE_VIOLATION")
         if cfg.deploy_verify_phase not in ("pre", "post"):
-            blockers.append("V2_CLIENT_DEPLOY_VERIFY_PHASE_REQUIRED")
+            blockers.append("V2_BYTE_DEPLOY_VERIFY_PHASE_REQUIRED")
         if production_mode and cfg.production_approval_file is None:
             blockers.append("PRODUCTION_APPROVAL_MISSING")
         if production_mode and cfg.checkpoint_path is None:
             blockers.append("DEPLOY_CHECKPOINT_NOT_PROVIDED")
-    else:
-        if not integration_ok:
-            blockers.append("CANDIDATE_NOT_ON_CANONICAL_INTEGRATION_LINEAGE")
+        if v2_profile == "mixed":
+            if candidate_sha != MODULAR_V2_MIXED_BYTE_DEPLOY_AUTHORIZED_CANDIDATE_SHA:
+                blockers.append("V2_MIXED_DEPLOY_CANDIDATE_NOT_AUTHORIZED")
+            if production_mode and cfg.authorized_sha != MODULAR_V2_MIXED_BYTE_DEPLOY_AUTHORIZED_CANDIDATE_SHA:
+                blockers.append("V2_MIXED_DEPLOY_AUTHORIZED_SHA_NOT_BOUND")
+    elif not integration_ok:
+        blockers.append("CANDIDATE_NOT_ON_CANONICAL_INTEGRATION_LINEAGE")
 
     if production_mode:
         if not cfg.authorized_sha:
@@ -425,19 +507,14 @@ def evaluate_deployment(cfg: DeployPreflightConfig) -> dict:
             if not mentions:
                 blockers.append("DEPLOY_CHECKPOINT_DOES_NOT_REFERENCE_CANDIDATE")
 
-    if (
-        cfg.v2_client_byte_deploy
-        and v2_manifest
-        and v2_lineage_ok
-        and not integration_ok
-    ):
+    if v2_active and v2_manifest_ok and v2_lineage_ok and not integration_ok:
         pass
-    elif cfg.v2_client_byte_deploy and v2_manifest and not v2_lineage_ok:
+    elif v2_active and v2_manifest_ok and not v2_lineage_ok:
         blockers.append("CANDIDATE_NOT_ON_MODULAR_V2_DEPLOY_LINEAGE")
-    elif not cfg.v2_client_byte_deploy and not integration_ok:
+    elif not v2_active and not integration_ok:
         pass
 
-    if cfg.v2_client_byte_deploy and v2_manifest and v2_lineage_ok:
+    if v2_active and v2_manifest_ok and v2_lineage_ok:
         for b in list(blockers):
             if b == "CANDIDATE_NOT_ON_CANONICAL_INTEGRATION_LINEAGE":
                 blockers.remove(b)
@@ -452,6 +529,15 @@ def evaluate_deployment(cfg: DeployPreflightConfig) -> dict:
         and cfg.manifest_path
         and cfg.manifest_path.is_file()
     ):
+        if v2_profile == "mixed":
+            approval_scope = MODULAR_V2_MIXED_BYTE_DEPLOY_SCOPE
+            approval_allowlist = MODULAR_V2_MIXED_BYTE_DEPLOY_ALLOWLIST_ID
+        elif v2_profile == "client":
+            approval_scope = MODULAR_V2_CLIENT_BYTE_DEPLOY_SCOPE
+            approval_allowlist = MODULAR_V2_CLIENT_BYTE_DEPLOY_ALLOWLIST_ID
+        else:
+            approval_scope = MODULAR_V2_CLIENT_BYTE_DEPLOY_SCOPE
+            approval_allowlist = MODULAR_V2_CLIENT_BYTE_DEPLOY_ALLOWLIST_ID
         blockers.extend(
             validate_production_approval_file(
                 cfg.production_approval_file,
@@ -459,11 +545,18 @@ def evaluate_deployment(cfg: DeployPreflightConfig) -> dict:
                 authorized_sha=cfg.authorized_sha,
                 manifest_path=cfg.manifest_path,
                 checkpoint_path=cfg.checkpoint_path,
+                expected_scope=approval_scope,
+                expected_allowlist_id=approval_allowlist,
             )
         )
 
-    if cfg.v2_client_byte_deploy and cfg.deploy_verify_phase == "pre" and rows and not manifest_errors:
-        blockers.extend(_v2_checkpoint_provenance_blockers(checkpoint_kv))
+    if v2_active and cfg.deploy_verify_phase == "pre" and rows and not manifest_errors:
+        blockers.extend(
+            _v2_checkpoint_provenance_blockers(
+                checkpoint_kv,
+                mixed_deploy=v2_profile == "mixed",
+            )
+        )
         cache_token = (checkpoint_kv.get("deploy_cache_token") or "").strip()
         recorded_prod_tpl = (checkpoint_kv.get("predeploy_production_template_sha256") or "").strip().lower()
         staged_root = cfg.staged_artifacts_root
@@ -479,7 +572,7 @@ def evaluate_deployment(cfg: DeployPreflightConfig) -> dict:
                 blockers.append("PREDEPLOY_PRODUCTION_TEMPLATE_DRIFT")
 
             for digest, rel, _ in rows:
-                if rel.endswith(".js"):
+                if rel.endswith(".js") or rel.endswith(".py"):
                     git_bytes = git_object_bytes(cfg.source_root, candidate_sha, rel)
                     if git_bytes is None:
                         blockers.append(f"CANDIDATE_GIT_OBJECT_MISSING:{rel}")
@@ -494,6 +587,16 @@ def evaluate_deployment(cfg: DeployPreflightConfig) -> dict:
                         blockers.append(f"STAGED_MANIFEST_INCONSISTENT:{rel}")
                     if sha256_file(staged) != sha256_bytes(git_bytes):
                         blockers.append(f"STAGED_CANDIDATE_GIT_MISMATCH:{rel}")
+
+            if v2_profile == "mixed":
+                py_rels = sorted(r for _, r, _ in rows if r.endswith(".py"))
+                blockers.extend(
+                    verify_mixed_runtime_python_import_smoke(
+                        runtime_root=cfg.runtime_root,
+                        staged_root=staged_root,
+                        py_relpaths=py_rels,
+                    )
+                )
 
             html_rel = "dashboard/templates/research_charts.html"
             html_row = next((r for r in rows if r[1] == html_rel), None)
@@ -518,7 +621,7 @@ def evaluate_deployment(cfg: DeployPreflightConfig) -> dict:
         if not op_ok:
             blockers.extend(op_blockers)
 
-    if not cfg.v2_client_byte_deploy and rows and cfg.manifest_path and cfg.manifest_path.is_file():
+    if not v2_active and rows and cfg.manifest_path and cfg.manifest_path.is_file():
         mismatches = verify_manifest_against_runtime(cfg.runtime_root, rows)
         manifest_detail = {
             "path": str(cfg.manifest_path),
@@ -528,8 +631,13 @@ def evaluate_deployment(cfg: DeployPreflightConfig) -> dict:
         if mismatches:
             blockers.append("RUNTIME_MANIFEST_INCONSISTENT")
 
-    if cfg.v2_client_byte_deploy and cfg.deploy_verify_phase == "post" and rows and not manifest_errors:
-        blockers.extend(_v2_checkpoint_provenance_blockers(checkpoint_kv))
+    if v2_active and cfg.deploy_verify_phase == "post" and rows and not manifest_errors:
+        blockers.extend(
+            _v2_checkpoint_provenance_blockers(
+                checkpoint_kv,
+                mixed_deploy=v2_profile == "mixed",
+            )
+        )
         cache_token = (checkpoint_kv.get("deploy_cache_token") or "").strip()
         recorded_prod_tpl = (checkpoint_kv.get("predeploy_production_template_sha256") or "").strip().lower()
         mismatches = verify_manifest_against_runtime(cfg.runtime_root, rows)
@@ -582,6 +690,8 @@ def evaluate_deployment(cfg: DeployPreflightConfig) -> dict:
             "integration": integration_detail,
             "v2_deploy": v2_lineage_detail,
             "v2_client_byte_deploy": cfg.v2_client_byte_deploy,
+            "v2_mixed_byte_deploy": cfg.v2_mixed_byte_deploy,
+            "v2_byte_deploy_profile": v2_profile,
         },
         "checkpoint": checkpoint_detail,
         "manifest": manifest_detail,
@@ -613,10 +723,15 @@ def main(argv: list[str] | None = None) -> int:
         help="Enable narrowly scoped V2 client byte-deploy policy branch",
     )
     parser.add_argument(
+        "--v2-mixed-byte-deploy",
+        action="store_true",
+        help="Enable narrowly scoped V2 mixed (Python+client) byte-deploy for b935c510 only",
+    )
+    parser.add_argument(
         "--deploy-verify-phase",
         choices=("pre", "post"),
         default=None,
-        help="Required with --v2-client-byte-deploy (run pre before copy, post after)",
+        help="Required with --v2-client-byte-deploy or --v2-mixed-byte-deploy (pre|post)",
     )
     parser.add_argument("--production-approval-file", type=Path, default=None)
     parser.add_argument("--staged-artifacts-root", type=Path, default=None)
@@ -644,6 +759,7 @@ def main(argv: list[str] | None = None) -> int:
         manifest_path=args.manifest_sha256,
         runtime_root=args.runtime_root.resolve(),
         v2_client_byte_deploy=bool(args.v2_client_byte_deploy),
+        v2_mixed_byte_deploy=bool(args.v2_mixed_byte_deploy),
         deploy_verify_phase=args.deploy_verify_phase,
         production_approval_file=args.production_approval_file,
         staged_artifacts_root=args.staged_artifacts_root,
@@ -658,7 +774,13 @@ def main(argv: list[str] | None = None) -> int:
     if result.get("authorized_sha"):
         print(f"  authorized SHA: {result['authorized_sha']}")
     if cfg.v2_client_byte_deploy:
-        print(f"  v2_client_byte_deploy: true")
+        print("  v2_client_byte_deploy: true")
+    if cfg.v2_mixed_byte_deploy:
+        print("  v2_mixed_byte_deploy: true")
+        print("  mixed_deploy_requires_dashboard_restart: true")
+    if v2_profile := result.get("lineage", {}).get("v2_byte_deploy_profile"):
+        print(f"  v2_byte_deploy_profile: {v2_profile}")
+    if cfg.v2_client_byte_deploy or cfg.v2_mixed_byte_deploy:
         print(f"  deploy_verify_phase: {cfg.deploy_verify_phase}")
     if result["ok"]:
         print("  deploy preflight: PASS")
