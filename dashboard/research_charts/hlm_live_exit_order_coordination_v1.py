@@ -487,8 +487,16 @@ def process_exit_order_coordination_v1(
 ) -> dict[str, Any]:
     out: dict[str, Any] = {"ok": True, "actual_exchange_writes": 0}
     lifecycle = merge_lifecycle(session_doc)
-    long_qty = _dec(getattr(accounting, "long_qty", None) if accounting else None)
-    short_qty = _dec(getattr(accounting, "short_qty", None) if accounting else None)
+    acct_long = _dec(getattr(accounting, "long_qty", None) if accounting else None)
+    acct_short = _dec(getattr(accounting, "short_qty", None) if accounting else None)
+    from .hlm_coordinator_action_evidence_v1 import coordinator_exposure_qtys
+    from .hlm_direction_config_v1 import is_short_primary_doc
+
+    long_qty, short_qty = coordinator_exposure_qtys(
+        session_doc, accounting_long=acct_long, accounting_short=acct_short
+    )
+    short_primary = is_short_primary_doc({**(session_doc or {}), **(preview or {})})
+    hedge_exposure = long_qty if short_primary else short_qty
 
     amend_fn = submit_rehedge_qty_amend_fn or submit_qty_amend_fn
 
@@ -503,23 +511,38 @@ def process_exit_order_coordination_v1(
             {"filled_order_id": fill_oid or None, "short_qty": format(short_qty, "f")},
             symbol=symbol,
         )
-        cr_plan = plan_close_rest_cancel_for_obsolete_sibling(session_doc=session_doc, lifecycle=lifecycle)
-        if cr_plan.get("pending_count"):
-            _trace(
-                "exit_coord_close_rest_obsolete",
-                {"close_rest_order_id": (cr_plan.get("pending_cancels") or [{}])[0].get("order_id")},
-                symbol=symbol,
-            )
-            cr_cancel = execute_close_rest_cancel_confirmed(
+        if hedge_exposure <= 0:
+            cr_plan = plan_close_rest_cancel_for_obsolete_sibling(session_doc=session_doc, lifecycle=lifecycle)
+            if cr_plan.get("pending_count"):
+                _trace(
+                    "exit_coord_close_rest_obsolete",
+                    {"close_rest_order_id": (cr_plan.get("pending_cancels") or [{}])[0].get("order_id")},
+                    symbol=symbol,
+                )
+                cr_cancel = execute_close_rest_cancel_confirmed(
+                    symbol=symbol,
+                    session_doc=session_doc,
+                    lifecycle=merge_lifecycle(session_doc),
+                    cancel_fn=cancel_close_rest_fn,
+                    plan=cr_plan,
+                    supersede_reason="partial_tp_obsolete",
+                )
+                out["close_rest_cancel"] = cr_cancel
+                out["actual_exchange_writes"] += int(cr_cancel.get("actual_exchange_writes") or 0)
+                lifecycle = merge_lifecycle(session_doc)
+        else:
+            lifecycle = merge_lifecycle(session_doc)
+            resize = reconcile_active_close_rest_qty(
                 symbol=symbol,
                 session_doc=session_doc,
-                lifecycle=merge_lifecycle(session_doc),
-                cancel_fn=cancel_close_rest_fn,
-                plan=cr_plan,
-                supersede_reason="partial_tp_obsolete",
+                lifecycle=lifecycle,
+                short_qty=short_qty,
+                long_qty=long_qty,
+                submit_qty_amend_fn=submit_qty_amend_fn,
+                open_orders=open_orders,
             )
-            out["close_rest_cancel"] = cr_cancel
-            out["actual_exchange_writes"] += int(cr_cancel.get("actual_exchange_writes") or 0)
+            out["close_rest_qty_reconcile"] = resize
+            out["actual_exchange_writes"] += int(resize.get("actual_exchange_writes") or 0)
             lifecycle = merge_lifecycle(session_doc)
 
         try:
