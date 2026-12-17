@@ -151,42 +151,40 @@ def modular_v2_lineage_authorized(repo_root: Path) -> tuple[bool, dict[str, Any]
 
 
 def evaluate_development(repo_root: Path) -> dict:
+    """Active HLM development: modular V2 worktree + branch only (integration is historical)."""
     v2_ok, v2_detail = modular_v2_lineage_authorized(repo_root)
+    id_ = git_identity(repo_root)
+    expected_v2 = {
+        "modular_v2_worktree": str(MODULAR_V2_WORKTREE),
+        "modular_v2_branch": MODULAR_V2_BRANCH,
+        "functional_base": MODULAR_V2_FUNCTIONAL_BASE,
+    }
     if v2_ok:
-        id_ = git_identity(repo_root)
         return {
             "ok": True,
             "blockers": [],
             "identity": id_,
             "lineage": v2_detail,
-            "expected": {
-                "modular_v2_worktree": str(MODULAR_V2_WORKTREE),
-                "modular_v2_branch": MODULAR_V2_BRANCH,
-                "functional_base": MODULAR_V2_FUNCTIONAL_BASE,
-            },
+            "expected": expected_v2,
         }
 
-    id_ = git_identity(repo_root)
     blockers: list[str] = []
-    if id_["worktree_path"] != str(CANONICAL_WORKTREE):
-        blockers.append("WORKTREE_PATH_MISMATCH")
     if id_["detached"] == "1":
         blockers.append("DETACHED_HEAD")
-    if id_["branch"] != CANONICAL_BRANCH:
+    if Path(id_["worktree_path"]).resolve() != MODULAR_V2_WORKTREE:
+        blockers.append("WORKTREE_PATH_MISMATCH")
+    if id_["branch"] != MODULAR_V2_BRANCH:
         blockers.append("BRANCH_MISMATCH")
-    lineage_ok, lineage_detail = candidate_on_canonical_lineage(repo_root, id_["head"])
-    if not lineage_ok:
-        blockers.append("LINEAGE_NOT_CANONICAL_INTEGRATION")
-    ok = not blockers
+    if id_["branch"] == CANONICAL_BRANCH and Path(id_["worktree_path"]).resolve() == CANONICAL_WORKTREE:
+        blockers.append("INTEGRATION_BRANCH_HISTORICAL_PRESERVATION_ONLY")
+    if not blockers:
+        blockers.append("HEAD_NOT_ON_MODULAR_V2_FUNCTIONAL_LINEAGE")
     return {
-        "ok": ok,
+        "ok": False,
         "blockers": blockers,
         "identity": id_,
-        "lineage": lineage_detail,
-        "expected": {
-            "branch": CANONICAL_BRANCH,
-            "worktree_path": str(CANONICAL_WORKTREE),
-        },
+        "lineage": v2_detail,
+        "expected": expected_v2,
     }
 
 
@@ -303,8 +301,12 @@ def format_report(result: dict) -> str:
     lines = ["HLM canonical development preflight"]
     exp = result.get("expected") or {}
     ident = result.get("identity") or {}
-    lines.append(f"  expected branch: {exp.get('branch')}")
-    lines.append(f"  expected worktree: {exp.get('worktree_path')}")
+    if exp.get("modular_v2_branch"):
+        lines.append(f"  expected branch: {exp.get('modular_v2_branch')}")
+        lines.append(f"  expected worktree: {exp.get('modular_v2_worktree')}")
+    else:
+        lines.append(f"  expected branch: {exp.get('branch')}")
+        lines.append(f"  expected worktree: {exp.get('worktree_path')}")
     lines.append(f"  actual branch: {ident.get('branch')!r}")
     lines.append(f"  actual worktree: {ident.get('worktree_path')}")
     lines.append(f"  actual HEAD: {ident.get('head')}")

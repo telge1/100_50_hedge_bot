@@ -6,14 +6,24 @@ alwaysApply: true
 
 # HLM canonical development authority (mandatory)
 
-## Single authorized development target
+## Active development targets
 
-| Field | Value |
-|--------|--------|
-| **Branch** | `feature/hlm-unified-direction-integration-v1` |
-| **Worktree** | `/home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev` |
+| Role | Branch | Worktree |
+|------|--------|----------|
+| **HLM trading + HLM integration** | `feature/hlm-modular-v2-v1` | `/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev` |
+| **Dashboard + general chart UX** | `feature/dashboard-research-charts-v2` | Separate checkout (optional worktree); **not** authorized for `hlm_*` commits |
 
-The production dashboard tree `/home/telgenbuescher/projects/spread_recovery_hedge_short_dev` is **runtime only**, not an authorized HLM development worktree.
+**Single entry:** [docs/hlm_v2/CANONICAL_SOURCE_AUTHORITY.md](../../docs/hlm_v2/CANONICAL_SOURCE_AUTHORITY.md)
+
+The production dashboard tree `/home/telgenbuescher/projects/spread_recovery_hedge_short_dev` is **runtime only**, not an authorized development worktree.
+
+## Historical preservation (read-only)
+
+| Branch | Worktree |
+|--------|----------|
+| `feature/hlm-unified-direction-integration-v1` | `/home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev` |
+
+No active HLM development on the integration branch without explicit operator authorization. Do not cherry-pick experimental integration-only commits onto modular V2 without an approved plan.
 
 Historical branches (e.g. `hlm-real-chart-sync-long-exit-cleanup`) are **read-only** unless the operator explicitly authorizes otherwise.
 
@@ -27,18 +37,15 @@ python3 hedge_line_manager_v1/tools/hlm_canonical_development_preflight_v1.py de
 
 **On non-zero exit: STOP.** Do not modify HLM files, commit, cherry-pick, merge, stash, checkout, reset, or clean to “fix” the mismatch.
 
-Re-run the same preflight immediately before:
-
-- staging HLM paths for commit
-- creating deployment checkpoints or manifests
-- preparing byte-deploy candidates
+Re-run the same preflight immediately before staging HLM paths for commit, deployment checkpoints, or byte-deploy candidates.
 
 ## Prohibited without explicit operator authorization
 
-- HLM development on any other branch or worktree
+- HLM development on any branch or worktree other than `feature/hlm-modular-v2-v1` @ `hlm-modular-v2-dev`
+- Parallel HLM development on the integration branch or recovery experiment branches
 - Automatic `git checkout`, `reset`, `stash`, `clean`, or branch creation
-- Blind cherry-pick or merge from divergent branches (e.g. commits only on `hlm-real-chart-sync-long-exit-cleanup`)
-- Treating Cursor workspace root `/home/telgenbuescher/projects/spread_recovery_hedge_short_dev` as the integration branch
+- Blind cherry-pick or merge from divergent branches
+- Treating Cursor workspace root `/home/telgenbuescher/projects/spread_recovery_hedge_short_dev` as a development branch
 
 ## Technical guard
 

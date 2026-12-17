@@ -22,14 +22,15 @@ Or run:
 
 ### Canonical development (HLM staged paths)
 
-When staged paths touch HLM development areas (`dashboard/research_charts/hlm_*`, `hedge_line_manager_v1/`, `research/hlm_real/`, …), the commit is rejected unless:
+When staged paths match `HLM_STAGED_PATH_PREFIXES` in `hlm_canonical_development_preflight_v1.py` (including `dashboard/research_charts/hlm_*`, `dashboard/static/js/research/hlm_*`, `hedge_line_manager_v1/`, `research/hlm_real/`), the commit is rejected unless:
 
-- Current worktree path is `/home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev`
-- Current branch is `feature/hlm-unified-direction-integration-v1`
-- `HEAD` is not detached
-- `HEAD` is on the canonical integration branch lineage
+- Current worktree path is `/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev`
+- Current branch is `feature/hlm-modular-v2-v1`
+- `HEAD` is not detached and is on the modular V2 functional-base lineage
 
-Non-HLM commits are unaffected.
+Commits that stage **only** non-HLM paths (e.g. `dashboard/templates/research_charts.html`, `dashboard/static/js/research/research_charts.js`, `dashboard/research_charts/api.py`) are **not** subject to the HLM canonical guard.
+
+**Historical:** `feature/hlm-unified-direction-integration-v1` is preservation-only — HLM staged commits there are blocked.
 
 The pre-commit hook invokes the guard from the **canonical development worktree**
 (first), so production/runtime checkouts reject HLM commits even when their Git

@@ -8,16 +8,17 @@ Binding workflow for the V2 lineage worktree. Does not replace [AGENTS.md](../..
 
 | Role | Path | Branch |
 |------|------|--------|
-| V2 development | `/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev` | `feature/hlm-modular-v2-v1` |
-| Integration (legacy HLM) | `/home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev` | `feature/hlm-unified-direction-integration-v1` |
+| HLM development | `/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev` | `feature/hlm-modular-v2-v1` |
+| Dashboard / chart development | separate checkout of `feature/dashboard-research-charts-v2` (optional dedicated worktree later) | `feature/dashboard-research-charts-v2` |
+| Integration (historical) | `/home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev` | `feature/hlm-unified-direction-integration-v1` |
 
-Preflight before HLM edits:
+Preflight before **HLM** edits (HLM worktree only):
 
 ```bash
 python3 hedge_line_manager_v1/tools/hlm_canonical_development_preflight_v1.py dev --root "$(pwd)"
 ```
 
-On the V2 worktree this **PASS**es for `feature/hlm-modular-v2-v1` without override.
+Must **PASS** on `feature/hlm-modular-v2-v1` @ `hlm-modular-v2-dev`. Dashboard-only commits that do not stage HLM guard paths are not subject to the HLM canonical guard (see `.githooks/README.md`).
 
 ## Local hooks
 
@@ -46,15 +47,18 @@ Do not change global `git config` or shared hooks without operator approval.
 | Pre-change | `recovery-pre-hlm-modular-v2-<phase>-<UTC>` |
 | Consolidated source (QA pending) | `recovery-hlm-v2-consolidated-source-qa-pending-<UTC>` |
 | Canonical docs / organization | `recovery-hlm-v2-canonical-project-organization-<UTC>` |
+| Two-branch policy established | `recovery-hlm-v2-two-branch-policy-established-<UTC>` |
+| Dashboard branch established | `recovery-dashboard-research-charts-v2-established-<UTC>` |
 | Dev-verified | `recovery-hlm-modular-v2-<phase>-dev-verified-<UTC>` |
 
 Verify remote: `git ls-remote origin refs/tags/<tag>`.
 
 ## Branch policy
 
-- V2 feature work stays on `feature/hlm-modular-v2-v1`.
-- Do not merge integration-only commits into V2 without operator merge plan.
-- Historical branches (e.g. `hlm-real-chart-sync-long-exit-cleanup`) are read-only unless authorized.
+- HLM trading work stays on `feature/hlm-modular-v2-v1`.
+- Dashboard / general chart work stays on `feature/dashboard-research-charts-v2`.
+- Cross-branch integration only with explicit operator approval.
+- `feature/hlm-unified-direction-integration-v1` and other historical branches are read-only unless authorized.
 
 ## What not to do
 

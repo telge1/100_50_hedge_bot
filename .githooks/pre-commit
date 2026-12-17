@@ -2,7 +2,7 @@
 # HLM canonical development guard (local). Preserve unrelated commits.
 set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
-CANONICAL_WT="${HLM_CANONICAL_WORKTREE:-/home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev}"
+CANONICAL_WT="${HLM_CANONICAL_WORKTREE:-/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev}"
 # Prefer this worktree's guard (supports modular V2 lineage on dedicated worktrees).
 GUARD="${ROOT}/hedge_line_manager_v1/tools/hlm_canonical_development_preflight_v1.py"
 if [[ ! -f "${GUARD}" ]]; then
@@ -14,8 +14,8 @@ fi
 if [[ -f "${GUARD}" ]]; then
   python3 "${GUARD}" staged --root "${ROOT}" || {
     echo ""
-    echo "HLM commit blocked: use canonical worktree ${CANONICAL_WORKTREE_HINT:-/home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev}"
-    echo "  branch: feature/hlm-unified-direction-integration-v1"
+    echo "HLM commit blocked: use canonical worktree ${CANONICAL_WORKTREE_HINT:-/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev}"
+    echo "  branch: feature/hlm-modular-v2-v1"
     echo "  override (operator only): HLM_CANONICAL_DEVELOPMENT_OVERRIDE=1 HLM_CANONICAL_OVERRIDE_REASON='audited reason'"
     exit 1
   }

@@ -22,7 +22,7 @@ Open **`hlm-modular-v2.code-workspace`** (multi-root). Use the absolute path to 
 
 ## Canonical development preflight
 
-`hlm_canonical_development_preflight_v1.py dev` accepts **either** the integration worktree (`feature/hlm-unified-direction-integration-v1`) **or** this V2 worktree (`feature/hlm-modular-v2-v1` @ `hlm-modular-v2-dev`) with functional base `599d08ef`. Integration-only edits to `dashboard/research_charts/hlm_*` still belong on the integration branch unless explicitly migrated per `MIGRATION_MAP.md`.
+Active HLM development: `hlm_canonical_development_preflight_v1.py dev` **PASS** only on `feature/hlm-modular-v2-v1` @ `hlm-modular-v2-dev` (functional base `599d08ef` descendant). `feature/hlm-unified-direction-integration-v1` is **historical preservation** — not authorized for new HLM commits. See [CANONICAL_SOURCE_AUTHORITY.md](CANONICAL_SOURCE_AUTHORITY.md) §10.
 
 ## Architecture metrics
 

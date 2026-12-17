@@ -24,15 +24,21 @@ Full detail: [DASHBOARD_RESTART.md](DASHBOARD_RESTART.md).
 
 Do not set `HLM_LIVE_REAL_WRITES`, `HLM_LIVE_USER_REAL_ARMED`, or mock execution on production :3000 unless the user explicitly arms REAL trading.
 
-## HLM canonical development branch and worktree (binding)
+## HLM and Dashboard development branches (binding)
+
+**Authority:** [docs/hlm_v2/CANONICAL_SOURCE_AUTHORITY.md](docs/hlm_v2/CANONICAL_SOURCE_AUTHORITY.md) (two-branch ownership).
 
 | Role | Path / ref |
 |------|------------|
-| **Only authorized HLM development branch** | `feature/hlm-unified-direction-integration-v1` |
-| **Only authorized HLM development worktree** | `/home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev` |
-| **Production runtime tree (not for HLM dev)** | `/home/telgenbuescher/projects/spread_recovery_hedge_short_dev` |
+| **Active HLM development branch** | `feature/hlm-modular-v2-v1` |
+| **Active HLM development worktree** | `/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev` |
+| **Active Dashboard / chart development branch** | `feature/dashboard-research-charts-v2` |
+| **Production runtime tree (not for dev)** | `/home/telgenbuescher/projects/spread_recovery_hedge_short_dev` |
+| **Historical preservation (read-only)** | `feature/hlm-unified-direction-integration-v1` @ `/home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev` |
 
 Cursor rule: [.cursor/rules/hlm-canonical-development-worktree.mdc](.cursor/rules/hlm-canonical-development-worktree.mdc).
+
+Cross-branch merges touching shared paths (`dashboard/research_charts/api.py`, HLM script tags in `research_charts.html`, etc.) require **explicit operator approval**.
 
 ### Mandatory preflight
 
@@ -66,7 +72,7 @@ Production runtime Git `HEAD` does **not** have to equal the deployed runtime co
 ./hedge_line_manager_v1/tools/hlm_install_local_git_hooks_v1.sh
 ```
 
-HLM-staged commits are blocked off canonical branch/worktree. Override only with operator authorization: `HLM_CANONICAL_DEVELOPMENT_OVERRIDE=1` and `HLM_CANONICAL_OVERRIDE_REASON`. See [.githooks/README.md](.githooks/README.md) for bypass limits (`--no-verify`, local-only hooks).
+HLM-staged commits are allowed only on `feature/hlm-modular-v2-v1` @ `hlm-modular-v2-dev` (see staged path prefixes in `.githooks/README.md`). Override only with operator authorization: `HLM_CANONICAL_DEVELOPMENT_OVERRIDE=1` and `HLM_CANONICAL_OVERRIDE_REASON`. See [.githooks/README.md](.githooks/README.md) for bypass limits (`--no-verify`, local-only hooks).
 
 Divergent historical branches (e.g. `hlm-real-chart-sync-long-exit-cleanup`) are for **read-only** inspection unless the operator explicitly authorizes development there.
 
@@ -145,7 +151,7 @@ Evolving development tip is **`git rev-parse HEAD`** on the V2 branch (advances 
 
 V2 modular work is **not** developed on `feature/hlm-unified-direction-integration-v1` unless explicitly merged by the operator. Use the **V2 worktree** for all post-consolidation HLM V2 changes.
 
-**Development preflight** on the authorized V2 worktree + branch: `hlm_canonical_development_preflight_v1.py dev` — see [docs/hlm_v2/GIT_WORKFLOW.md](docs/hlm_v2/GIT_WORKFLOW.md). Integration-only HLM remains on `hlm-unified-direction-integration-dev` per [hlm-canonical-development-worktree.mdc](.cursor/rules/hlm-canonical-development-worktree.mdc).
+**Development preflight** (`hlm_canonical_development_preflight_v1.py dev`) must **PASS** on the HLM worktree + branch before HLM edits — see [docs/hlm_v2/GIT_WORKFLOW.md](docs/hlm_v2/GIT_WORKFLOW.md). The integration branch is **historical preservation only**.
 
 Before V2 commits touching `dashboard/research_charts/hlm_*`: ensure changes are limited to approved migration phases; run `tests/hlm_v2/` and documented legacy regressions.
 

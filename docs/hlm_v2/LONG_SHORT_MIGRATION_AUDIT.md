@@ -1,8 +1,9 @@
 # LONG / SHORT migration audit (V2 vs unified direction integration)
 
-**Audit date:** 2026-12-14  
-**V2 HEAD:** `1812c5af` (implementation `bf121605` for WS continuous runtime)  
-**Direction integration checkpoint:** `d24780d5` on `feature/hlm-unified-direction-integration-v1`  
+**Audit date:** 2026-12-14 (historical snapshot — body unchanged below).  
+**Active parity work:** `feature/hlm-modular-v2-v1` per [CANONICAL_SOURCE_AUTHORITY.md](CANONICAL_SOURCE_AUTHORITY.md).  
+**V2 HEAD at audit:** `1812c5af` (implementation `bf121605` for WS continuous runtime)  
+**Direction integration checkpoint (historical):** `d24780d5` on `feature/hlm-unified-direction-integration-v1`  
 **Functional baseline:** `599d08ef8f1f3ced73caf3e1bbf532481d50c840` (long-primary functional reference)
 
 ## Executive summary

@@ -1,8 +1,9 @@
 # HLM V2 — LONG / SHORT primary direction contract
 
+**Active development:** `feature/hlm-modular-v2-v1` — see [CANONICAL_SOURCE_AUTHORITY.md](CANONICAL_SOURCE_AUTHORITY.md).  
 **Audit checkpoint:** direction audit on `feature/hlm-modular-v2-v1`  
 **Canonical profile source (legacy, reusable):** `dashboard/research_charts/hlm_direction_config_v1.py`  
-**Authoritative integration reference:** `feature/hlm-unified-direction-integration-v1` @ `d24780d5`
+**Historical integration reference (read-only evidence):** `feature/hlm-unified-direction-integration-v1` @ `d24780d5`
 
 ## Purpose
 

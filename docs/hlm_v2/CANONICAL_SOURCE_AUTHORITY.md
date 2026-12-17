@@ -2,7 +2,7 @@
 
 **Single entry document** for where HLM V2 is developed, what was consolidated, and how to navigate the project. Do not duplicate this authority elsewhere; other docs link here.
 
-**Organization status:** `HLM_V2_CANONICAL_PROJECT_ORGANIZATION_COMPLETE` (documentation).  
+**Organization status:** `HLM_V2_TWO_BRANCH_DEVELOPMENT_ORGANIZATION_VERIFIED` (when policy + preflight checks complete).  
 **Functional status:** `HLM_V2_CONSOLIDATED_SOURCE_QA_PENDING` — not functionally verified until mandatory gates pass.
 
 ---
@@ -221,7 +221,7 @@ Evaluate only during the relevant defect assignment; **do not** auto-merge.
 
 Preserve legitimate execution safety, order ownership, PA, persistence protections, and production direction restrictions ([Master_Prompt.md](../../src/hlm/Master_Prompt.md) §0A).
 
-Git hooks and preflight: [GIT_WORKFLOW.md](GIT_WORKFLOW.md). Integration-only HLM development remains on `feature/hlm-unified-direction-integration-v1` / `hlm-unified-direction-integration-dev` per [AGENTS.md](../../AGENTS.md).
+Git hooks and preflight: [GIT_WORKFLOW.md](GIT_WORKFLOW.md). HLM development is **only** on §10 targets below.
 
 ---
 
@@ -235,4 +235,23 @@ Git hooks and preflight: [GIT_WORKFLOW.md](GIT_WORKFLOW.md). Integration-only HL
 
 ---
 
-*Last updated: Phase 4 canonical project organization (documentation commit on `feature/hlm-modular-v2-v1`). Update this file when canonical checkpoint, classification, or verification summary changes materially.*
+## 10. Two-branch development ownership
+
+| Branch | Scope | Worktree |
+|--------|--------|----------|
+| `feature/hlm-modular-v2-v1` | **Sole active HLM** trading logic, `dashboard/research_charts/hlm_*.py`, `src/hlm/**`, HLM tests, recovery tooling commits that touch HLM paths | `/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev` |
+| `feature/dashboard-research-charts-v2` | Dashboard shell, general chart UX, templates/static (incl. `research_charts.js` when not HLM-owned), pool/MC chart surfaces, non-HLM `api.py` routes | Separate branch checkout (optional dedicated worktree later) |
+
+**Historical preservation (read-only):** `feature/hlm-unified-direction-integration-v1` @ `hlm-unified-direction-integration-dev` — commits only with explicit operator authorization for archival/documentation.
+
+### HLM pre-commit guard paths
+
+Preflight `staged` runs only when staged paths match prefixes in `hlm_canonical_development_preflight_v1.py` (`HLM_STAGED_PATH_PREFIXES`): e.g. `dashboard/research_charts/hlm_*`, `dashboard/static/js/research/hlm_*`, `hedge_line_manager_v1/`, `research/hlm_real/`. Paths such as `dashboard/templates/research_charts.html`, `dashboard/static/js/research/research_charts.js`, and `dashboard/research_charts/api.py` are **not** guarded unless they fall under those prefixes — dashboard-only commits can proceed without HLM worktree authorization when no HLM paths are staged.
+
+### Cross-branch integration
+
+Shared files (operator-approved merge only): `dashboard/research_charts/api.py`, HLM `?v=` lines in `dashboard/templates/research_charts.html`, `research_charts.js` / `hlm_hedge_manager_v1.js` when both sides change, preview-drag / preview-sync touchpoints. No autonomous cherry-picks from integration, TG25, or recovery experiments.
+
+---
+
+*Last updated: two-branch development organization on `feature/hlm-modular-v2-v1`. Update when canonical checkpoint, classification, or verification summary changes materially.*
