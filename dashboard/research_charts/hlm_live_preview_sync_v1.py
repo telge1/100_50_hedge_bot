@@ -429,6 +429,7 @@ def sync_preview_strategy_limit_from_prepared_bundle(
     *,
     symbol: str,
     hedge_setup_id: str | None = None,
+    bump_revision: bool = True,
 ) -> bool:
     """SIM lab pending_entry → preview limit (skipped when REAL operator already set limit)."""
     if not preview:
@@ -459,7 +460,8 @@ def sync_preview_strategy_limit_from_prepared_bundle(
         if pe and pe.get("limit_price"):
             strat["limit_price"] = str(pe["limit_price"])
             preview["strategy"] = strat
-            preview["revision"] = int(preview.get("revision") or 0) + 1
+            if bump_revision:
+                preview["revision"] = int(preview.get("revision") or 0) + 1
             return True
     except Exception:
         return False
@@ -580,6 +582,13 @@ def apply_prepare_strategy_to_preview(
                 else:
                     strat["close_rest_offset_pct"] = str(new_off).strip()
             changed = True
+    preview["strategy"] = strat
+    if sync_preview_strategy_limit_from_prepared_bundle(
+        preview, symbol=sym, bump_revision=False
+    ):
+        changed = True
+        strat = dict(preview.get("strategy") or {})
+        preview["strategy"] = strat
     if not changed:
         return False
     from .hlm_v2_chart_line_dashboard_integration_v1 import (

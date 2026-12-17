@@ -17,10 +17,10 @@ _DEC15_JS_REFERENCE = {
 
 _P1_AUTHORIZED = {
     REPO / "dashboard/static/js/research/research_charts.js": (
-        "e2724786ba4a73f82d405d963359f2978c0937f18c79b10661327a40d9e56b77"
+        "42b4ef43e98b5a6975421caef9e540404051c2deaa7caa39a37437aadb8cff94"
     ),
     REPO / "dashboard/static/js/research/hlm_hedge_manager_v1.js": (
-        "6f19a1fe2b30a7edc4326f0d8c07deed1378fcec93d11abaf29692b70db89a75"
+        "9bd40d1a9cd4545bf805f13540f47c27bf2fbf5ab961be7d2968387683a27f44"
     ),
     REPO / "dashboard/static/js/research/hlm_safe_reset_client_v1.js": (
         "a9a7ec498f8c43bb32002fe1e6dca39ca7709f262fe4246b8778e1735766cfb8"

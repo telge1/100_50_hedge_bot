@@ -3956,10 +3956,10 @@
     if (opts.keep_pending === true) {
       return;
     }
-    hlmFinishExitDragSyncUi(wsBody, errMsg);
+    hlmFinishExitDragSyncUi(wsBody, errMsg, opts.commandRef);
   }
 
-  function hlmHandleRealNativeAmendExitDrag(wsBody, data, pane, amendKey, role) {
+  function hlmHandleRealNativeAmendExitDrag(wsBody, data, pane, amendKey, role, commandRef) {
     const amend = wsBody && wsBody[amendKey];
     if (!amend) return false;
     const sym = data.symbol || (pane && paneSymbol(pane));
@@ -3983,6 +3983,7 @@
     applyWorkspace(wsBody);
     hlmFinishNativeAmendDragUi(wsBody, amend.ok ? null : amend.reason || amend.error, {
       keep_pending: uncertain,
+      commandRef: commandRef,
     });
     void refreshOverlaysVisible(sym).then(function () {
       if (amend.ok) {
@@ -4663,6 +4664,7 @@
   if (typeof window !== "undefined" && window.__HLM_PREVIEW_MUTATION_LIFECYCLE_TEST) {
     window.__HLM_TEST_dispatchHlmLivePreviewDrag = dispatchHlmLivePreviewDrag;
     window.__HLM_TEST_handleDrawingEvent = handleDrawingEvent;
+    window.__HLM_TEST_mergeHlmNativeAmendOverlayAuthority = mergeHlmNativeAmendOverlayAuthority;
     window.__HLM_TEST_ensurePane = function (paneId, sym) {
       const symU = String(sym || state.symbol || "").toUpperCase();
       state.symbol = symU;
@@ -11655,16 +11657,17 @@
     return null;
   }
 
-  function hlmFinishExitDragSyncUi(wsBody, errMsg) {
+  function hlmFinishExitDragSyncUi(wsBody, errMsg, commandRef) {
     if (!window.HlmHedgeManager || !window.HlmHedgeManager.finishHlmExitDragSyncUi) return;
     window.HlmHedgeManager.finishHlmExitDragSyncUi({
       preview: wsBody && wsBody.preview,
       validation: wsBody && wsBody.validation,
       error: errMsg || null,
+      commandRef: commandRef,
     });
   }
 
-  function maybeBeginHlmLiveDragPending(data) {
+  function maybeBeginHlmLiveDragPending(data, commandRef) {
     const role = hlmTradingDragRoleFromData(data);
     if (!role || !window.HlmHedgeManager || !window.HlmHedgeManager.setLiveDragPending) return null;
     const meta = data.metadata || {};
@@ -11672,17 +11675,18 @@
       overlayId: data.overlay_id,
       orderId: meta.order_id || meta.exchange_order_id,
       exitKind: meta.hlm_exit_kind,
+      commandRef: commandRef,
     });
     return role;
   }
 
-  function hlmRejectLiveDrag(sym, errBody, errMsg, revertPrice) {
+  function hlmRejectLiveDrag(sym, errBody, errMsg, revertPrice, commandRef) {
     const msg =
       window.HlmHedgeManager && window.HlmHedgeManager.hlmDragRejectMessage
         ? window.HlmHedgeManager.hlmDragRejectMessage(errBody, errMsg)
         : errMsg || "Linienänderung abgelehnt.";
     if (window.HlmHedgeManager && window.HlmHedgeManager.rejectLiveDragPriceDisplay) {
-      window.HlmHedgeManager.rejectLiveDragPriceDisplay(msg, revertPrice, sym);
+      window.HlmHedgeManager.rejectLiveDragPriceDisplay(msg, revertPrice, sym, commandRef);
     }
     return msg;
   }
@@ -11935,6 +11939,7 @@
       openPositionModal();
       return;
     }
+    let hlmExitDragCommandRef = null;
     const isHlmExitDrag =
       data.type === "drag" && String(data.overlay_id || "").indexOf("hlm-exit:") === 0;
     if (isHlmExitDrag && data.type === "drag") {
@@ -12000,7 +12005,13 @@
       if (exitKind === "hedge_close_rest_real") {
         setStatus("REAL Close Rest Amend …", "info");
       }
-      maybeBeginHlmLiveDragPending(data);
+      hlmExitDragCommandRef = {
+        symbol: data.symbol,
+        overlay_id: data.overlay_id,
+        trigger_price: data.price,
+        kind: "hlm_exit_drag",
+      };
+      maybeBeginHlmLiveDragPending(data, hlmExitDragCommandRef);
     }
     const livePreviewDrag =
       data.type === "drag" &&
@@ -12094,10 +12105,10 @@
         trigger_price: data.price,
         revision: window.__HLM_LIVE_PREVIEW_REVISION,
         live_line_ref: dragMeta.live_line_ref || undefined,
-        sim_drawing_id: dragMeta.drawing_id || undefined,
+        sim_drawing_id: dragMeta.drawing_id || dragMeta.sim_drawing_id || undefined,
         hedge_action: hedgeAction,
       };
-      maybeBeginHlmLiveDragPending(data);
+      maybeBeginHlmLiveDragPending(data, livePreviewApiPayload);
       let dragBody = null;
       let dragMutation = null;
       hlmEmitPreviewDragPayloadConstruction(sym, livePreviewApiPayload);
@@ -12141,7 +12152,13 @@
         } else if (preDragConfirm) {
           await rollbackHedgePreviewDragChart(sym, preDragConfirm, rollbackDrawingId);
         }
-        const rejectMsg = hlmRejectLiveDrag(sym, body, dragErr && dragErr.message, rev);
+        const rejectMsg = hlmRejectLiveDrag(
+          sym,
+          body,
+          dragErr && dragErr.message,
+          rev,
+          livePreviewApiPayload
+        );
         hlmChartDragTraceRelease(livePreviewDragTraceKey, {
           handler: "live_preview_drag",
           old_price: preDragConfirm,
@@ -12161,7 +12178,8 @@
           if (window.HlmHedgeManager && window.HlmHedgeManager.confirmLiveDragPriceDisplay) {
             window.HlmHedgeManager.confirmLiveDragPriceDisplay(
               window.__HLM_LIVE_LAST_PREVIEW,
-              window.__HLM_LIVE_LAST_VALIDATION
+              window.__HLM_LIVE_LAST_VALIDATION,
+              livePreviewApiPayload
             );
           }
           if (typeof refreshOverlaysVisible === "function") {
@@ -12171,6 +12189,13 @@
           return;
         }
         if (dragMutation.recovery_failed) {
+          hlmRejectLiveDrag(
+            sym,
+            dragBody || {},
+            "Revision veraltet — bitte Preview aktualisieren und erneut ziehen",
+            preDragConfirm,
+            livePreviewApiPayload
+          );
           setStatus(
             "LIVE Preview: Revision veraltet — bitte Preview aktualisieren und erneut ziehen",
             "error"
@@ -12182,6 +12207,7 @@
           const rejectMsg =
             (dragBody && (dragBody.reason || dragBody.message || dragBody.error)) ||
             "Mutation nicht übernommen";
+          hlmRejectLiveDrag(sym, dragBody || {}, rejectMsg, preDragConfirm, livePreviewApiPayload);
           setStatus("LIVE Preview Drag abgelehnt — " + rejectMsg, "error");
           await refreshOverlaysVisible(sym);
           return;
@@ -12210,6 +12236,13 @@
             { skip_revision_accept: true, revision_source: "live_preview_drag_success" }
           );
         }
+        if (window.HlmHedgeManager && window.HlmHedgeManager.confirmLiveDragPriceDisplay) {
+          window.HlmHedgeManager.confirmLiveDragPriceDisplay(
+            dragBody.preview,
+            dragBody.validation || { valid: false },
+            livePreviewApiPayload
+          );
+        }
         if (
           dragMeta.hedge_action === "hedge_open_50" &&
           window.HlmHedgeManager &&
@@ -12229,7 +12262,7 @@
           await window.HlmHedgeManager.refreshRealState(sym);
         }
         if (cr && cr.ok) {
-          hlmFinishExitDragSyncUi(dragBody);
+          hlmFinishExitDragSyncUi(dragBody, null, livePreviewApiPayload);
         }
         if (
           window.HlmHedgeManager &&
@@ -12278,7 +12311,13 @@
       if (dragBody && dragBody.chart_rollback && revertPx) {
         await rollbackHedgePreviewDragChart(sym, revertPx, failRollbackDid);
       }
-      const rejectMsg = hlmRejectLiveDrag(sym, dragBody || {}, dragBody && (dragBody.reason || dragBody.message), revertPx);
+      const rejectMsg = hlmRejectLiveDrag(
+        sym,
+        dragBody || {},
+        dragBody && (dragBody.reason || dragBody.message),
+        revertPx,
+        livePreviewApiPayload
+      );
       hlmChartDragTraceRelease(livePreviewDragTraceKey, {
         handler: "live_preview_drag",
         old_price: preDragConfirm,
@@ -12485,7 +12524,7 @@
                 retry
               );
             }
-            hlmFinishExitDragSyncUi(retry);
+            hlmFinishExitDragSyncUi(retry, null, hlmExitDragCommandRef);
             return;
           }
         }
@@ -12493,7 +12532,7 @@
         if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
           await window.HlmHedgeManager.refreshRealState(paneSymbol(pane));
         }
-        hlmFinishExitDragSyncUi(wsBody, "abgebrochen");
+        hlmFinishExitDragSyncUi(wsBody, "abgebrochen", hlmExitDragCommandRef);
         setStatus("REAL Entry Amend abgebrochen — Preis unverändert", "info");
         if (hlmExitDragTraceKey) {
           hlmChartDragTraceRelease(hlmExitDragTraceKey, {
@@ -12539,7 +12578,7 @@
         await window.HlmHedgeManager.refreshRealState(paneSymbol(pane));
       }
       if (!rea.ok) {
-        hlmFinishExitDragSyncUi(wsBody, rea.reason || rea.error || "fehlgeschlagen");
+        hlmFinishExitDragSyncUi(wsBody, rea.reason || rea.error || "fehlgeschlagen", hlmExitDragCommandRef);
       }
       if (hlmExitDragTraceKey) {
         hlmChartDragTraceExitOutcome(
@@ -12555,7 +12594,14 @@
     if (
       isHlmExitDrag &&
       wsBody &&
-      hlmHandleRealNativeAmendExitDrag(wsBody, data, pane, "real_hedge_stop_amend", "hedge_open_50")
+      hlmHandleRealNativeAmendExitDrag(
+        wsBody,
+        data,
+        pane,
+        "real_hedge_stop_amend",
+        "hedge_open_50",
+        hlmExitDragCommandRef
+      )
     ) {
       if (hlmExitDragTraceKey) {
         hlmChartDragTraceExitOutcome(
@@ -12571,7 +12617,14 @@
     if (
       isHlmExitDrag &&
       wsBody &&
-      hlmHandleRealNativeAmendExitDrag(wsBody, data, pane, "real_partial_tp_amend", "hedge_close_25")
+      hlmHandleRealNativeAmendExitDrag(
+        wsBody,
+        data,
+        pane,
+        "real_partial_tp_amend",
+        "hedge_close_25",
+        hlmExitDragCommandRef
+      )
     ) {
       if (hlmExitDragTraceKey) {
         hlmChartDragTraceExitOutcome(
@@ -12587,7 +12640,14 @@
     if (
       isHlmExitDrag &&
       wsBody &&
-      hlmHandleRealNativeAmendExitDrag(wsBody, data, pane, "real_close_rest_amend", "hedge_close_rest")
+      hlmHandleRealNativeAmendExitDrag(
+        wsBody,
+        data,
+        pane,
+        "real_close_rest_amend",
+        "hedge_close_rest",
+        hlmExitDragCommandRef
+      )
     ) {
       if (hlmExitDragTraceKey) {
         hlmChartDragTraceExitOutcome(

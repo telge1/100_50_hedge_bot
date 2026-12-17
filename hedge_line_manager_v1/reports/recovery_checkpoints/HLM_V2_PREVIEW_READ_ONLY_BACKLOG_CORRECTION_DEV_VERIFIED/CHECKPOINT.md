@@ -50,6 +50,10 @@
 
 Backlog correction addresses **mutation tail wait**. **Correction C** (pending drag lifecycle / `confirmLiveDragPriceDisplay`) not applied — overlay revert before drag accept **may still occur** until C is approved.
 
+## Appended correction record (2026-12-17)
+
+The section **Server read-only verification** above is **not** unconditional: `live_get` could call `save_preview` via `sync_preview_strategy_limit_from_prepared_bundle` and via `ensure_live_preview_for_chart_assign` bootstrap. Superseded by `HLM_V2_READ_MUTATION_PRESENTATION_OWNERSHIP_DEV_VERIFIED` (read/mutation/presentation ownership). Commits `d6adf5f9` and `d3331498` remain preserved.
+
 ## Post-change recovery
 
 | Role | Ref |

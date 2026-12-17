@@ -769,6 +769,170 @@ describe("hlm_preview_mutation_lifecycle_v1", function () {
     assert.equal(after, before);
   });
 
+  it("M15 unrelated renderLivePreviewState does not clear pending drag", function () {
+    const { sandbox } = loadProductionStack(null);
+    seedPreview(sandbox, 4, "prev-a", "setup-a");
+    const hm = sandbox.HlmHedgeManager;
+    const cmdA = { symbol: "DOGEUSDT", trigger_price: 0.0431, hedge_action: "hedge_close_25" };
+    hm.setLiveDragPending("DOGEUSDT", "hedge_close_25", 0.0431, { commandRef: cmdA });
+    assert.equal(hm.__HLM_TEST_getDragLive().pending, true);
+    hm.renderLivePreviewState({
+      preview: sandbox.__HLM_LIVE_LAST_PREVIEW,
+      validation: { valid: true },
+    });
+    const st = hm.__HLM_TEST_getDragLive();
+    assert.equal(st.pending, true);
+    assert.equal(st.pendingCommandRef, cmdA);
+  });
+
+  it("M16 older command confirm cannot clear newer pending", function () {
+    const { sandbox } = loadProductionStack(null);
+    const hm = sandbox.HlmHedgeManager;
+    const cmdA = { id: "cmd-a", trigger_price: 0.0431 };
+    const cmdB = { id: "cmd-b", trigger_price: 0.0432 };
+    hm.setLiveDragPending("DOGEUSDT", "hedge_close_25", 0.0431, { commandRef: cmdA });
+    hm.setLiveDragPending("DOGEUSDT", "hedge_close_25", 0.0432, { commandRef: cmdB });
+    hm.confirmLiveDragPriceDisplay(null, null, cmdA);
+    const st = hm.__HLM_TEST_getDragLive();
+    assert.equal(st.pending, true);
+    assert.equal(st.pendingCommandRef, cmdB);
+    hm.confirmLiveDragPriceDisplay(null, null, cmdB);
+    assert.equal(hm.__HLM_TEST_getDragLive().pending, false);
+  });
+
+  it("M17 repeated target prices X Y X only completes matching commandRef", function () {
+    const { sandbox } = loadProductionStack(null);
+    const hm = sandbox.HlmHedgeManager;
+    const price = 0.0433;
+    const cmdA = { seq: 1, trigger_price: price };
+    const cmdB = { seq: 2, trigger_price: 0.0434 };
+    const cmdC = { seq: 3, trigger_price: price };
+    hm.setLiveDragPending("DOGEUSDT", "hedge_open_50", price, { commandRef: cmdA });
+    hm.setLiveDragPending("DOGEUSDT", "hedge_open_50", 0.0434, { commandRef: cmdB });
+    hm.setLiveDragPending("DOGEUSDT", "hedge_open_50", price, { commandRef: cmdC });
+    hm.confirmLiveDragPriceDisplay(null, null, cmdA);
+    assert.equal(hm.__HLM_TEST_getDragLive().pendingCommandRef, cmdC);
+    hm.confirmLiveDragPriceDisplay(null, null, cmdC);
+    assert.equal(hm.__HLM_TEST_getDragLive().pending, false);
+  });
+
+  it("M18 different drawing overlapping pending retains newest owner on stale confirm", function () {
+    const { sandbox } = loadProductionStack(null);
+    const hm = sandbox.HlmHedgeManager;
+    const cmdTp = { drawing: "d-tp", trigger_price: 0.0431 };
+    const cmdHo = { drawing: "d-ho", trigger_price: 0.0451 };
+    hm.setLiveDragPending("DOGEUSDT", "hedge_close_25", 0.0431, {
+      commandRef: cmdTp,
+      overlayId: "d-tp:line",
+    });
+    hm.setLiveDragPending("DOGEUSDT", "hedge_open_50", 0.0451, {
+      commandRef: cmdHo,
+      overlayId: "d-ho:line",
+    });
+    hm.confirmLiveDragPriceDisplay(null, null, cmdTp);
+    const st = hm.__HLM_TEST_getDragLive();
+    assert.equal(st.pending, true);
+    assert.equal(st.pendingCommandRef, cmdHo);
+    assert.equal(st.role, "hedge_open_50");
+  });
+
+  it("M19 reject with wrong commandRef leaves newer pending intact", function () {
+    const { sandbox } = loadProductionStack(null);
+    const hm = sandbox.HlmHedgeManager;
+    const cmdOld = { n: 1 };
+    const cmdNew = { n: 2 };
+    hm.setLiveDragPending("DOGEUSDT", "hedge_close_25", 0.0432, { commandRef: cmdOld });
+    hm.setLiveDragPending("DOGEUSDT", "hedge_close_25", 0.0433, { commandRef: cmdNew });
+    hm.rejectLiveDragPriceDisplay("stale", "0.0430", "DOGEUSDT", cmdOld);
+    const st = hm.__HLM_TEST_getDragLive();
+    assert.equal(st.pending, true);
+    assert.equal(st.pendingCommandRef, cmdNew);
+  });
+
+  it("M20 held light GET concurrent with RESET does not block RESET job", async function () {
+    const { sandbox, deferred } = loadProductionStack(null, { holdLight: true });
+    seedPreview(sandbox, 8, "prev-r", "setup-r");
+    const lc = sandbox.__HLM_PREVIEW_CLIENT_LIFECYCLE;
+    const lightP = lc.refreshLivePreview("DOGEUSDT", { finalize: "light" });
+    await waitFor(() => deferred.lightWaiters.length === 1);
+    let resetRan = false;
+    const resetP = lc.enqueuePreviewMutation(
+      "DOGEUSDT",
+      async function () {
+        resetRan = true;
+        return { ok: true };
+      },
+      lc.capturePreviewMutationCommandSnapshot("DOGEUSDT"),
+      { allowNoPreviewId: true }
+    );
+    await waitFor(() => resetRan === true);
+    deferred.lightWaiters[0].resolve({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        preview: {
+          revision: 8,
+          preview_id: "prev-r",
+          symbol: "DOGEUSDT",
+          live_setup_id: "setup-r",
+          action_lines: [],
+        },
+        validation: { valid: true },
+      }),
+    });
+    await Promise.all([lightP, resetP]);
+  });
+
+  it("M21 active pointer drag before release survives unrelated mutation render", function () {
+    const { sandbox } = loadProductionStack(null);
+    const hm = sandbox.HlmHedgeManager;
+    hm.beginLiveDragPriceDisplay({
+      sym: "DOGEUSDT",
+      role: "hedge_open_50",
+      price: 0.0452,
+      overlayId: "d-active:line",
+    });
+    assert.equal(hm.__HLM_TEST_getDragLive().active, true);
+    assert.equal(hm.__HLM_TEST_getDragLive().pending, false);
+    hm.renderLivePreviewState({
+      preview: {
+        revision: 3,
+        preview_id: "prev-x",
+        symbol: "DOGEUSDT",
+        live_setup_id: "setup-x",
+        action_lines: [],
+      },
+      validation: { valid: true },
+    });
+    const st = hm.__HLM_TEST_getDragLive();
+    assert.equal(st.active, true);
+    assert.equal(st.pending, false);
+  });
+
+  it("M22 overlay native-amend merge applies production guard authority on server overlay price", function () {
+    const { sandbox } = loadProductionStack(null);
+    const mergeFn = sandbox.__HLM_TEST_mergeHlmNativeAmendOverlayAuthority;
+    assert.equal(typeof mergeFn, "function");
+    const cmdHo = { drawing: "d-ho" };
+    sandbox.HlmHedgeManager.setLiveDragPending("DOGEUSDT", "hedge_open_50", 0.04533, {
+      commandRef: cmdHo,
+      overlayId: "d-ho:line",
+    });
+    const serverOverlays = [
+      {
+        id: "hlm-exit:hedge_open",
+        price: 0.04538,
+        metadata: { hedge_action: "hedge_open_50", execution_status: "ACTIVE" },
+      },
+    ];
+    const merged = mergeFn(serverOverlays, "DOGEUSDT", []);
+    const ho = merged.find((o) => o && String(o.id || "").indexOf("hedge_open") >= 0);
+    assert.ok(ho);
+    assert.notEqual(Number(ho.price), 0.04538);
+    assert.equal(sandbox.HlmHedgeManager.__HLM_TEST_getDragLive().pendingCommandRef, cmdHo);
+    assert.equal(sandbox.HlmHedgeManager.__HLM_TEST_getDragLive().pending, true);
+  });
+
   it("M10 RESET enqueue allowed after failed stale recovery invalidate", async function () {
     const { sandbox, deferred } = loadProductionStack();
     seedPreview(sandbox, 10, "prev-s", "setup-s");

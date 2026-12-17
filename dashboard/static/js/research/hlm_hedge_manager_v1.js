@@ -1635,7 +1635,22 @@
     confirmedPrice: null,
     displayPrice: null,
     overlayGuard: null,
+    pendingCommandRef: null,
   };
+
+  function liveDragPendingOwnedBy(commandRef) {
+    if (commandRef == null) return _hlmDragLive.pendingCommandRef == null;
+    return _hlmDragLive.pendingCommandRef === commandRef;
+  }
+
+  function clearLiveDragPresentationOwned(commandRef) {
+    if (!liveDragPendingOwnedBy(commandRef)) return false;
+    _hlmDragLive.active = false;
+    _hlmDragLive.pending = false;
+    _hlmDragLive.pendingCommandRef = null;
+    clearLiveDragDatasetFlags();
+    return true;
+  }
 
   function hlmDragRoleToExitKinds(role) {
     const r = String(role || "");
@@ -1922,29 +1937,31 @@
       _hlmDragLive.displayPrice = price;
       applyLiveDragDisplay(_hlmDragLive.role || role, symU, price);
     }
+    if (meta && meta.commandRef !== undefined) {
+      _hlmDragLive.pendingCommandRef = meta.commandRef;
+    }
     beginNativeAmendOverlayGuard(symU, role, price, meta || {});
     setLiveSyncStatus("busy", "Aktualisierung läuft …");
     refreshLiveDragStartButton(window.__HLM_LIVE_LAST_VALIDATION);
   }
 
-  function confirmLiveDragPriceDisplay(prev, val) {
-    if (_hlmDragLive.role === "hedge_open_50") {
-      scheduleCloseRestTriggerPreviewRefresh(_hlmDragLive.sym || focusSymbol(), "hedge_open_drag_confirm");
+  function confirmLiveDragPriceDisplay(prev, val, commandRef) {
+    const dragRole = _hlmDragLive.role;
+    const dragSym = _hlmDragLive.sym || focusSymbol();
+    if (!clearLiveDragPresentationOwned(commandRef)) return;
+    if (dragRole === "hedge_open_50") {
+      scheduleCloseRestTriggerPreviewRefresh(dragSym, "hedge_open_drag_confirm");
     }
-    _hlmDragLive.active = false;
-    _hlmDragLive.pending = false;
     reconcileLiveSyncUiFromPreview({ preview: prev, validation: val });
     refreshLiveDragStartButton(window.__HLM_LIVE_LAST_VALIDATION);
   }
 
   function finishHlmExitDragSyncUi(opts) {
     opts = opts || {};
+    if (!clearLiveDragPresentationOwned(opts.commandRef)) return;
     if (_hlmDragLive.role === "hedge_open_50" && !opts.error) {
       scheduleCloseRestTriggerPreviewRefresh(_hlmDragLive.sym || focusSymbol(), "hlm_exit_drag_confirm");
     }
-    _hlmDragLive.active = false;
-    _hlmDragLive.pending = false;
-    clearLiveDragDatasetFlags();
     if (opts.error) {
       setLiveSyncStatus("error", String(opts.error).slice(0, 200));
     } else if (opts.preview || opts.validation) {
@@ -1959,15 +1976,14 @@
     refreshLiveDragStartButton(window.__HLM_LIVE_LAST_VALIDATION);
   }
 
-  function rejectLiveDragPriceDisplay(message, revertPrice, sym) {
+  function rejectLiveDragPriceDisplay(message, revertPrice, sym, commandRef) {
+    if (!liveDragPendingOwnedBy(commandRef) && commandRef !== undefined) return;
     const symU = String(sym || _hlmDragLive.sym || focusSymbol() || "").toUpperCase();
     const role = _hlmDragLive.role;
     const back = revertPrice != null && revertPrice !== "" ? revertPrice : _hlmDragLive.confirmedPrice;
     if (role && back != null) applyLiveDragDisplay(role, symU, back);
     showLiveDragRejectInBox(message);
-    _hlmDragLive.active = false;
-    _hlmDragLive.pending = false;
-    clearLiveDragDatasetFlags();
+    clearLiveDragPresentationOwned(commandRef);
     setLiveSyncStatus("error", message || "Linienänderung abgelehnt.");
     refreshLiveDragStartButton(window.__HLM_LIVE_LAST_VALIDATION);
   }
@@ -4314,14 +4330,12 @@
     const mockPanel = $("hlmLiveMockPanel");
     if (mockPanel) mockPanel.hidden = !mockExecutionEnabled();
     if (mockExecutionEnabled()) refreshMockState(focusSymbol());
-    confirmLiveDragPriceDisplay(prev, val);
     renderTradingBoxFromPreview(prev, val);
     applyTradingBoxV2FromPayload(payload);
     applyCloseRestOffsetUi(payload);
     if (prev && prev.strategy && !entryFieldsDriftFromStrategy(prev.strategy)) {
       clearEntrySyncPending();
     }
-    clearLiveDragDatasetFlags();
     const syncUi = syncStatusFromPreview(prev, val);
     setLiveSyncStatus(syncUi.state, syncUi.detail);
     refreshLiveDragStartButton(val);
@@ -5058,6 +5072,9 @@
     finishHlmExitDragSyncUi: finishHlmExitDragSyncUi,
     reconcileLiveSyncUiFromPreview: reconcileLiveSyncUiFromPreview,
     rejectLiveDragPriceDisplay: rejectLiveDragPriceDisplay,
+    __HLM_TEST_getDragLive: function () {
+      return Object.assign({}, _hlmDragLive);
+    },
     hlmDragRejectMessage: hlmDragRejectMessage,
     isLiveDragUiLockActive: isLiveDragUiLockActive,
     getLiveNativeAmendOverlayGuard: getLiveNativeAmendOverlayGuard,
