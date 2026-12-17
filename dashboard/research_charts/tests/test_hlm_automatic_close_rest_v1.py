@@ -157,6 +157,88 @@ def test_partial_tp_fill_creates_one_close_rest(monkeypatch):
         assert doc["order_map"][CLOSE_REST_AUTO_LINE_REF]["order_id"] == "cr-oid-1"
 
 
+def test_close_rest_bind_materializes_real_chart_line(monkeypatch, tmp_path):
+    monkeypatch.setenv("HLM_CLOSE_REST_EXECUTION_ENABLED", "1")
+    monkeypatch.setenv("HLM_HEDGE_EXECUTION_ENABLED", "1")
+    monkeypatch.setenv("HLM_LIVE_REAL_WRITES", "1")
+    monkeypatch.setenv("HLM_LIVE_USER_REAL_ARMED", "1")
+    monkeypatch.setenv("HLM_LIVE_PREVIEW_DATA_DIR", str(tmp_path / "preview"))
+
+    from research_charts.hlm_hedge_schema_v1 import EXECUTION_STATUS_ACTIVE, EXECUTION_STATUS_DRAFT
+    from research_charts.hlm_live_close_rest_bind_v1 import bind_close_rest_after_create
+    from research_charts.hlm_live_real_chart_order_adapter_v1 import KIND_HEDGE_CLOSE_REST_REAL
+    from research_charts.tests.test_hlm_real_automatic_chart_binding_v1 import _Drawing, _workspace
+
+    cr_d = _Drawing(
+        "d-cr",
+        {
+            "hedge_action": "hedge_close_rest",
+            "execution_status": EXECUTION_STATUS_DRAFT,
+            "owner": "HLM_REAL",
+            "hlm_exit_kind": KIND_HEDGE_CLOSE_REST_REAL,
+        },
+        price=0.043,
+    )
+    ws = _workspace(cr_d)
+    live_sid = "hlm-dogeusdt-x-live"
+    preview = {
+        "symbol": "DOGEUSDT",
+        "live_setup_id": live_sid,
+        "action_lines": [
+            {
+                "hedge_action": "hedge_close_rest",
+                "live_line_ref": CLOSE_REST_AUTO_LINE_REF,
+                "sim_drawing_id": "d-cr",
+                "trigger_direction": "up",
+                "trigger_price_exchange": "0.04300",
+            }
+        ],
+        "revision": 1,
+    }
+    session = {
+        "symbol": "DOGEUSDT",
+        "live_setup_id": live_sid,
+        "entry_order_link_generation": 1,
+        "order_map": {},
+        "hedge_lifecycle_p1hfg": {"close_rest_state": CLOSE_REST_ACTIVE},
+    }
+
+    row = {
+        "orderId": "cr-oid-2",
+        "triggerPrice": "0.04300",
+        "side": "Buy",
+        "positionIdx": 2,
+        "reduceOnly": True,
+        "qty": "100",
+    }
+
+    monkeypatch.setattr(
+        "research_charts.hlm_live_close_rest_bind_v1.fetch_open_order_rows",
+        lambda *_a, **_k: [row],
+    )
+    out = bind_close_rest_after_create(
+        session_doc=session,
+        live_line_ref=CLOSE_REST_AUTO_LINE_REF,
+        expected_qty=Decimal("100"),
+        expected_trigger=Decimal("0.04300"),
+        executor=MagicMock(),
+        symbol="DOGEUSDT",
+        open_orders_before=[{"orderId": "before-placeholder"}],
+        preview=preview,
+        trigger_direction="up",
+        workspace=ws,
+    )
+    assert out.get("bound") is True
+    assert out.get("drawing_sync", {}).get("metadata_updated") is True
+    line = next(l for l in preview["action_lines"] if l.get("hedge_action") == "hedge_close_rest")
+    assert line.get("exchange_status") == EXECUTION_STATUS_ACTIVE
+    did = str(line.get("sim_drawing_id") or "")
+    assert did
+    meta = ws.drawings.get_drawing(did).metadata
+    assert meta.get("hlm_exit_kind") == KIND_HEDGE_CLOSE_REST_REAL
+    assert meta.get("hlm_exchange_order_id") == "cr-oid-2"
+
+
 def test_trigger_already_crossed_blocks(monkeypatch):
     monkeypatch.setenv("HLM_CLOSE_REST_EXECUTION_ENABLED", "1")
     monkeypatch.setenv("HLM_HEDGE_EXECUTION_ENABLED", "1")

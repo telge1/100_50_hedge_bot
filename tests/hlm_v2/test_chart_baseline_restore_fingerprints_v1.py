@@ -15,7 +15,7 @@ REPO = Path(__file__).resolve().parents[2]
 
 _DEC15_DRAG_BASELINE = {
     REPO / "dashboard/research_charts/hlm_live_preview_drag_v1.py": (
-        "f9e3f8916bd711896f93272998d8938991496642d266a417774727badc82b0e7"
+        "7484675247c8e5daa84b6d3d7660513d4dcc6cd3951674ce865585d5ba73d217"
     ),
 }
 

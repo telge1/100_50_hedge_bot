@@ -181,15 +181,18 @@ def _preview_drag_update_price_unlocked(
         updated_line = apply_initial_long_tp_drag_to_preview(preview, price_exchange=px_ex, price_raw=px_raw)
         cr_plan = {"ok": True, "skipped": True, "reason": "initial_long_tp_strategy_field"}
         chart_sync = sync_chart_hedge_hline_price(session, drawing_id=sim_id, symbol=sym, price_exchange=px_ex)
-        if real_session_active(sym, sid) and not preview.get("dynamic_exits_armed"):
+        if real_session_active(sym, sid):
             from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
 
             sess_doc = load_real_session(sym, sid, root=resolve_real_exec_dir()) or {}
-            if sess_doc.get("dynamic_exits_armed") or sess_doc.get("setup_completed"):
+            from .hlm_live_initial_long_tp_operator_amend_v1 import initial_long_tp_operator_ownership_active
+
+            own_ok, own_reason = initial_long_tp_operator_ownership_active(sess_doc, preview)
+            if not own_ok:
                 cr_plan = {
                     "ok": False,
                     "blocked": True,
-                    "reason": "initial_tp_ownership_retired",
+                    "reason": own_reason or "initial_tp_ownership_retired",
                     "chart_rollback": True,
                     "revert_price": old_px,
                 }

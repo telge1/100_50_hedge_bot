@@ -823,7 +823,7 @@ def process_p1hfg_tick(
                     executor=executor,
                     symbol=sym,
                 )
-            elif lifecycle.get("tp_ack") or str(lifecycle.get("tp_state") or "") == TP_ACTIVE:
+            elif str(lifecycle.get("tp_state") or "") in (TP_ACTIVE, TP_SUBMITTING):
                 reconcile_partial_tp_chart_bind_if_needed(
                     session_doc=session_doc,
                     preview=preview,

@@ -188,6 +188,75 @@ def test_bind_partial_tp_promotes_drawing_and_demotes_hedge_open(monkeypatch, tm
     assert hedge_line.get("exchange_status") == EXECUTION_STATUS_FILLED
 
 
+def test_tp_filled_does_not_invoke_partial_tp_bind_recovery(monkeypatch):
+    calls: list[str] = []
+
+    def _reconcile(**_kwargs):
+        calls.append("reconcile")
+        return {"ok": True}
+
+    monkeypatch.setattr(
+        "research_charts.hlm_live_partial_tp_bind_v1.reconcile_partial_tp_chart_bind_if_needed",
+        _reconcile,
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_central_state_snapshot_v1.partial_tp_order_bound",
+        lambda *_a, **_k: False,
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_live_partial_tp_bind_v1.sync_bound_partial_tp_trigger_from_exchange",
+        lambda **_k: None,
+    )
+    monkeypatch.setenv("HLM_HEDGE_EXECUTION_ENABLED", "1")
+    monkeypatch.setenv("HLM_LIVE_REAL_WRITES", "1")
+    monkeypatch.setenv("HLM_LIVE_USER_REAL_ARMED", "1")
+
+    from research_charts.hlm_hedge_execution_v1 import process_p1hfg_tick
+    from research_charts.hlm_hedge_lifecycle_v1 import HEDGE_FILLED, TP_FILLED, merge_lifecycle
+
+    preview = {
+        "symbol": "DOGEUSDT",
+        "live_setup_id": "hlm-doge-tp-live",
+        "action_lines": [
+            {
+                "hedge_action": "hedge_close_25",
+                "live_line_ref": "ll-partial",
+                "sim_drawing_id": "d-tp",
+                "trigger_price_exchange": "0.044",
+            }
+        ],
+    }
+    session = {
+        "symbol": "DOGEUSDT",
+        "live_setup_id": "hlm-doge-tp-live",
+        "trade_generation": 8,
+        "real_session_active": True,
+        "hedge_lifecycle_p1hfg": {
+            **merge_lifecycle({}),
+            "hedge_state": HEDGE_FILLED,
+            "first_tp_done": True,
+            "tp_ack": True,
+            "tp_state": TP_FILLED,
+        },
+        "order_map": {},
+    }
+    acc = SimpleNamespace(long_qty=Decimal("400"), short_qty=Decimal("100"))
+    ex = MagicMock()
+
+    process_p1hfg_tick(
+        symbol="DOGEUSDT",
+        live_setup_id="hlm-doge-tp-live",
+        setup_id="hlm-doge-tp",
+        preview=preview,
+        session_doc=session,
+        accounting=acc,
+        executor=ex,
+        submit_hedge_fn=MagicMock(),
+        submit_tp_fn=MagicMock(),
+    )
+    assert calls == []
+
+
 def test_bind_rehedge_promotes_violet_drawing(monkeypatch, tmp_path):
     from research_charts.hlm_live_rehedge_bind_v1 import bind_rehedge_after_create
 

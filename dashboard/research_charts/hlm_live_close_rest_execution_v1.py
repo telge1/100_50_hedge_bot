@@ -93,6 +93,7 @@ def process_automatic_close_rest_v1(
     last_price: Decimal | None = None,
     mark_price: Decimal | None = None,
     preview: dict[str, Any] | None = None,
+    workspace: Any | None = None,
 ) -> dict[str, Any]:
     out: dict[str, Any] = {"ok": True, "skipped": True, "actual_exchange_writes": 0}
     if not close_rest_execution_enabled() or not hedge_execution_writes_allowed():
@@ -355,6 +356,10 @@ def process_automatic_close_rest_v1(
                 executor=executor,
                 symbol=sym,
                 open_orders_before=open_before,
+                preview=preview,
+                trigger_direction=rest_trig_dir,
+                order_link_id=str(prep.get("order_link_id") or ""),
+                workspace=workspace,
             )
             submit_out["close_rest_bind"] = bind_out
     elif submit_out.get("exchange_status_unknown"):

@@ -205,6 +205,68 @@ def test_bundled_snapshot_zero_extra_fetch():
     assert snap.get("long_qty") == 0.0
 
 
+def test_dual_flat_cancels_owned_orders_before_flat_release(monkeypatch):
+    from research_charts.hlm_reconciliation_runtime_shim_v1 import _wire_reconciliation_runtime_ports
+
+    _wire_reconciliation_runtime_ports()
+    cancel_calls: list[str] = []
+
+    def _cancel_setup_orders(_executor, *, symbol: str, setup_id: str, live_setup_id: str) -> dict:
+        cancel_calls.append(setup_id)
+        return {"ok": True, "cancelled": ["cr-1"], "actual_exchange_writes": 1}
+
+    from hlm.reconciliation.reconciliation_runtime_ports import install_reconciliation_runtime_ports
+
+    install_reconciliation_runtime_ports(cancel_all_setup_orders_real=_cancel_setup_orders)
+
+    sess = _session()
+    sess["position_authority"] = {"long_state": "CONFIRMED_FLAT", "short_state": "CONFIRMED_FLAT"}
+    positions = {"ok": True, "long": [{"size": "0", "positionIdx": 1}], "short": [{"size": "0", "positionIdx": 2}]}
+    orders_blocked = {
+        "ok": True,
+        "orders": [{"orderId": "cr-1", "orderLinkId": "h:bb600d70:close-rest:g3"}],
+    }
+    snap_blocked = build_flat_reconcile_snapshot(
+        symbol="DOGEUSDT",
+        live_setup_id="hlm-doge-test-live",
+        session=sess,
+        positions_bundle=positions,
+        open_orders_bundle=orders_blocked,
+    )
+    snap_clear = _flat_snap(open_orders_total=0, entry_open_matches=0)
+
+    monkeypatch.setattr(
+        "hlm.reconciliation.flat_position_lifecycle.prefetch_exchange_snapshot",
+        lambda *_a, **_k: snap_clear,
+    )
+    monkeypatch.setattr(
+        "hlm.reconciliation.flat_position_lifecycle._verify_entry_generation_filled",
+        lambda **_k: {"ok": True, "history": {"orderId": "ex-filled-1"}},
+    )
+    monkeypatch.setattr(
+        "hlm.reconciliation.flat_position_lifecycle._apply_flat_session_release",
+        lambda *a, **k: None,
+    )
+    monkeypatch.setattr(
+        "hlm.reconciliation.flat_position_lifecycle.retire_worker_trade_for_completed_session",
+        lambda **_k: None,
+    )
+
+    out = reconcile_flat_position_lifecycle_session(
+        symbol="DOGEUSDT",
+        live_setup_id="hlm-doge-test-live",
+        session=sess,
+        executor=object(),
+        exchange_snapshot=snap_blocked,
+        positions_bundle=positions,
+        open_orders_bundle=orders_blocked,
+        worker_state=None,
+    )
+    assert cancel_calls == ["hlm-doge-test"]
+    assert (out.get("owned_order_cancel") or {}).get("ok") is True
+    assert out.get("actual_exchange_writes") == 1
+
+
 def test_write_guard_blocks_executor_submit(monkeypatch):
     monkeypatch.setenv("HLM_AUDIT_READ_ONLY", "1")
     from research_charts.hlm_live_real_execution_v1 import HlmLiveRealExecutor

@@ -26,6 +26,26 @@ def _trace(event_type: str, payload: dict[str, Any], *, symbol: str) -> None:
         pass
 
 
+def initial_long_tp_operator_ownership_active(
+    session_doc: dict[str, Any],
+    preview: dict[str, Any] | None,
+) -> tuple[bool, str | None]:
+    """Initial position TP operator amend — not retired by dynamic_exits_armed alone."""
+    if session_doc.get("setup_completed"):
+        return False, "initial_tp_ownership_retired"
+    strat = dict((preview or {}).get("strategy") or {})
+    exit_phase = str(strat.get("exit_phase") or "")
+    if exit_phase == "dynamic":
+        return False, "initial_tp_ownership_retired"
+    if not strat.get("initial_long_tp_price"):
+        return False, "initial_tp_ownership_retired"
+    legs = dict(session_doc.get("exit_legs") or {})
+    long_tp_owner = str((legs.get("long_tp") or {}).get("exit_phase_owner") or "initial")
+    if long_tp_owner and long_tp_owner not in ("initial",):
+        return False, "initial_tp_ownership_retired"
+    return True, None
+
+
 _SKIP_OK_REASONS = frozenset({"initial_tp_revision_current"})
 _BLOCK_SKIP_REASONS = frozenset(
     {
@@ -125,11 +145,12 @@ def execute_initial_long_tp_operator_amend(
                 "actual_exchange_writes": 0,
                 "adapter": "initial_long_tp_operator",
             }
-        if sess_doc.get("dynamic_exits_armed") or sess_doc.get("setup_completed"):
+        own_ok, own_reason = initial_long_tp_operator_ownership_active(sess_doc, preview)
+        if not own_ok:
             return {
                 "ok": False,
                 "blocked": True,
-                "reason": "initial_tp_ownership_retired",
+                "reason": own_reason or "initial_tp_ownership_retired",
                 "chart_rollback": True,
                 "actual_exchange_writes": 0,
                 "adapter": "initial_long_tp_operator",
@@ -182,10 +203,14 @@ def execute_initial_long_tp_operator_amend(
         if timing is not None:
             timing.mark("coordinator_plan_start")
 
+        plan_session = sess_doc
+        if sess_doc.get("dynamic_exits_armed") and initial_long_tp_operator_ownership_active(sess_doc, preview)[0]:
+            plan_session = dict(sess_doc)
+            plan_session.pop("dynamic_exits_armed", None)
         prep = plan_real_initial_long_tp_sync(
             symbol=sym,
             setup_id=base,
-            session_doc=sess_doc,
+            session_doc=plan_session,
             preview=preview,
             ledger=accounting,
             position_snapshot=None,
@@ -252,7 +277,7 @@ def execute_initial_long_tp_operator_amend(
             exit_levels=prep.get("exit_levels"),
             sync_plan=prep.get("sync_plan"),
             composite_exit_revision=prep.get("composite_exit_revision"),
-            session_doc=sess_doc,
+            session_doc=plan_session,
             open_orders=open_snapshot.as_list(),
             open_orders_snapshot_ok=bool(open_snapshot.ok),
             preview=preview,

@@ -133,6 +133,10 @@ def _wire_reconciliation_runtime_ports() -> None:
         get_workspace=__import__(
             "research_charts.workspace_session", fromlist=["get_workspace"]
         ).get_workspace,
+        cancel_all_setup_orders_real=__import__(
+            "research_charts.hlm_live_real_emergency_v1",
+            fromlist=["cancel_all_setup_orders_real"],
+        ).cancel_all_setup_orders_real,
     )
 
 
