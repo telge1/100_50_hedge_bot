@@ -50,6 +50,9 @@
 
 Backlog correction addresses **mutation tail wait**. **Correction C** (pending drag lifecycle / `confirmLiveDragPriceDisplay`) not applied — overlay revert before drag accept **may still occur** until C is approved.
 
-## Post-change tag
+## Post-change recovery
 
-Applied after commit (see commit message for peeled SHA).
+| Role | Ref |
+|------|-----|
+| Commit | `d6adf5f9` |
+| Tag | `HLM_V2_PREVIEW_READ_ONLY_BACKLOG_CORRECTION_DEV_VERIFIED` → `d6adf5f9` |
