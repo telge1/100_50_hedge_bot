@@ -137,9 +137,16 @@ def test_safe_reset_flat_inactive_clears_session_purges_draft_lines(reset_v2_env
         {
             "symbol": "DOGEUSDT",
             "live_setup_id": _LIVE,
+            "trade_generation": 1,
             "real_session_active": True,
-            "order_map": {"stale": "oid"},
-            "entry_submit_status": "SUBMITTED",
+            "order_map": {
+                "live-entry": {
+                    "order_id": "entry-oid",
+                    "order_link_id": "h:test:entry:g1",
+                    "exchange_status": "Filled",
+                }
+            },
+            "entry_submit_status": "ORDER_CONFIRMED",
         }
     )
     save_preview(

@@ -191,6 +191,67 @@ def _leg_authority_blocks_flat(
     return None
 
 
+_ACCOUNTING_ONLY_CONFLICTS = frozenset({"accounting_long_mismatch", "accounting_short_mismatch"})
+
+
+def _conflicts_are_stale_accounting_only(conflicts: list[str]) -> bool:
+    if not conflicts:
+        return False
+    return all(str(c) in _ACCOUNTING_ONLY_CONFLICTS for c in conflicts)
+
+
+def _authoritative_exchange_flat_evidence(
+    exchange_snapshot: dict[str, Any],
+    pa: dict[str, Any] | None,
+) -> bool:
+    """REST/bundled flat book with both PA legs CONFIRMED_FLAT (not qty-alone proof)."""
+    if not exchange_snapshot.get("ok"):
+        return False
+    if exchange_snapshot.get("positions_ok") is False or exchange_snapshot.get("open_orders_ok") is False:
+        return False
+    if exchange_snapshot.get("long_qty") is None or exchange_snapshot.get("short_qty") is None:
+        return False
+    long_q = Decimal(str(exchange_snapshot.get("long_qty") or "0"))
+    short_q = Decimal(str(exchange_snapshot.get("short_qty") or "0"))
+    if long_q > 0 or short_q > 0:
+        return False
+    if not pa:
+        return False
+    if str(pa.get("long_state") or "") != CONFIRMED_FLAT:
+        return False
+    if str(pa.get("short_state") or "") != CONFIRMED_FLAT:
+        return False
+    return True
+
+
+def stale_confirmed_snapshot_qtys(session: dict[str, Any]) -> tuple[Decimal, Decimal] | None:
+    snap = session.get("confirmed_position_snapshot")
+    if not isinstance(snap, dict):
+        return None
+    return (
+        Decimal(str(snap.get("long_qty") or "0")),
+        Decimal(str(snap.get("short_qty") or "0")),
+    )
+
+
+def needs_stale_flat_reconciled_snapshot_cleanup(
+    session: dict[str, Any],
+    *,
+    exchange_snapshot: dict[str, Any],
+) -> bool:
+    """TG5-class: flat-reconciled label with non-zero confirmed snapshot while exchange is flat."""
+    if str(session.get("entry_submit_status") or "") != FLAT_RECONCILE_STATUS:
+        return False
+    stale = stale_confirmed_snapshot_qtys(session)
+    if stale is None or (stale[0] <= 0 and stale[1] <= 0):
+        return False
+    if not exchange_snapshot.get("ok"):
+        return False
+    ex_long = Decimal(str(exchange_snapshot.get("long_qty") or "0"))
+    ex_short = Decimal(str(exchange_snapshot.get("short_qty") or "0"))
+    return ex_long <= 0 and ex_short <= 0
+
+
 def _qty_sizes(positions_bundle: dict[str, Any] | None) -> tuple[Decimal, Decimal]:
     if not positions_bundle or not positions_bundle.get("ok"):
         return Decimal("-1"), Decimal("-1")
@@ -289,12 +350,16 @@ def assess_flat_release_eligibility(
                 return block
         conflicts = list(pa.get("conflicts") or [])
         if conflicts and long_q <= 0 and short_q <= 0:
-            return {
-                "ok": False,
-                "blocked": True,
-                "reason": "position_authority_conflict",
-                "conflicts": conflicts,
-            }
+            defer_accounting = _authoritative_exchange_flat_evidence(exchange_snapshot, pa) and _conflicts_are_stale_accounting_only(
+                conflicts
+            )
+            if not defer_accounting:
+                return {
+                    "ok": False,
+                    "blocked": True,
+                    "reason": "position_authority_conflict",
+                    "conflicts": conflicts,
+                }
 
     acct_long = _qty_decimal((worker_accounting or {}).get("long_qty"))
     acct_short = _qty_decimal((worker_accounting or {}).get("short_qty"))
@@ -302,13 +367,16 @@ def assess_flat_release_eligibility(
         al = acct_long if acct_long is not None else Decimal("0")
         ash = acct_short if acct_short is not None else Decimal("0")
         if (al > 0 or ash > 0) and long_q <= 0 and short_q <= 0:
-            return {
-                "ok": False,
-                "blocked": True,
-                "reason": "worker_ledger_not_flat",
-                "ledger_long_qty": format(al, "f"),
-                "ledger_short_qty": format(ash, "f"),
-            }
+            if not _authoritative_exchange_flat_evidence(
+                exchange_snapshot, pa if _authority_evidence_present(pa) else None
+            ):
+                return {
+                    "ok": False,
+                    "blocked": True,
+                    "reason": "worker_ledger_not_flat",
+                    "ledger_long_qty": format(al, "f"),
+                    "ledger_short_qty": format(ash, "f"),
+                }
         if (long_q > 0 or short_q > 0) and al <= 0 and ash <= 0:
             return {
                 "ok": False,
@@ -548,6 +616,11 @@ def _apply_flat_session_release(
         apply_central_state_snapshot_dual_write(session)
     except Exception:
         pass
+    session.pop("confirmed_position_snapshot", None)
+    session.pop("execution_accounting_pending", None)
+    session.pop("execution_accounting_recovery_recommended", None)
+    session.pop("accounting_position_discrepancy", None)
+    session.pop("exchange_flat_accounting_incomplete", None)
     try:
         retire_worker_trade_for_completed_session(
             session,
@@ -772,8 +845,9 @@ def reconcile_flat_position_lifecycle_session(
 
     remaining_deficits: list[dict[str, Any]] = []
     if worker_state is not None:
-        engine = hlm_worker_engine_type()
-        engine._require_full = True
+        engine_cls = hlm_worker_engine_type()
+        engine_cls._require_full = True
+        engine = engine_cls()
         engine.ensure_setup(sym, live_setup_id.replace("-live", ""))
         if worker_state.recorded_trade_generation is None:
             worker_state.recorded_trade_generation = decision_trade_generation
@@ -997,6 +1071,7 @@ __all__ = [
     "can_skip_flat_reconcile_on_priority_confirmed_long",
     "maybe_flat_reconcile_at_worker_tick",
     "needs_flat_position_lifecycle_reconcile",
+    "needs_stale_flat_reconciled_snapshot_cleanup",
     "reconcile_flat_position_lifecycle_session",
     "recover_flat_real_session_operator",
     "recover_historical_session_retirement_operator",

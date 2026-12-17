@@ -183,6 +183,7 @@ def apply_exchange_flat_accounting_pending(
     session["entry_submit_status"] = FLAT_ACCOUNTING_RECOVERY_PENDING_STATUS
     session["entry_terminal_outcome"] = FLAT_OUTCOME
     session["exchange_flat_accounting_incomplete"] = True
+    session.pop("confirmed_position_snapshot", None)
     if preview is not None:
         from .hlm_hedge_schema_v1 import EXECUTION_STATUS_DRAFT
 
