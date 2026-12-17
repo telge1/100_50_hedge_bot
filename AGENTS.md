@@ -130,16 +130,22 @@ The operator personally verified REAL execution on **2026-12-10** (~19:27 UTC), 
 
 ## HLM Modular Trading Architecture V2 (operator-authorized lineage)
 
+**Single entry (navigation, checkpoint, verification, workflow):** [docs/hlm_v2/CANONICAL_SOURCE_AUTHORITY.md](docs/hlm_v2/CANONICAL_SOURCE_AUTHORITY.md)
+
 | Role | Path / ref |
 |------|------------|
 | **V2 development branch** | `feature/hlm-modular-v2-v1` |
 | **V2 development worktree** | `/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev` |
-| **Functional trading reference** | `599d08ef8f1f3ced73caf3e1bbf532481d50c840` |
+| **Consolidated source checkpoint (fixed)** | `5f932daadff68e86fe0cdda6eb90f54c8cd758f7` (merge; foundation `28cb6961`) |
+| **Functional status** | `HLM_V2_CONSOLIDATED_SOURCE_QA_PENDING` — not functionally verified |
+| **Calculator / parity reference** | `599d08ef8f1f3ced73caf3e1bbf532481d50c840` |
 | **Workspace** | `hlm-modular-v2.code-workspace` (absolute path to V2 worktree) |
 
-V2 modular work is **not** developed on `feature/hlm-unified-direction-integration-v1` or post-`599d08ef` integration-only commits unless explicitly merged by the operator.
+Evolving development tip is **`git rev-parse HEAD`** on the V2 branch (advances after each approved commit); do not treat `5f932daa` as permanent current HEAD.
 
-**Canonical integration preflight** (`hlm_canonical_development_preflight_v1.py dev`) is expected to **fail** on the V2 worktree (branch/worktree mismatch). That is correct — do **not** use `HLM_CANONICAL_DEVELOPMENT_OVERRIDE` to silence it. Use the V2 worktree for Phase 1b+ modular implementation.
+V2 modular work is **not** developed on `feature/hlm-unified-direction-integration-v1` unless explicitly merged by the operator. Use the **V2 worktree** for all post-consolidation HLM V2 changes.
+
+**Development preflight** on the authorized V2 worktree + branch: `hlm_canonical_development_preflight_v1.py dev` — see [docs/hlm_v2/GIT_WORKFLOW.md](docs/hlm_v2/GIT_WORKFLOW.md). Integration-only HLM remains on `hlm-unified-direction-integration-dev` per [hlm-canonical-development-worktree.mdc](.cursor/rules/hlm-canonical-development-worktree.mdc).
 
 Before V2 commits touching `dashboard/research_charts/hlm_*`: ensure changes are limited to approved migration phases; run `tests/hlm_v2/` and documented legacy regressions.
 

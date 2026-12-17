@@ -1,5 +1,7 @@
 # HLM Modular V2 — development lineage
 
+**Current source identity:** [CANONICAL_SOURCE_AUTHORITY.md](CANONICAL_SOURCE_AUTHORITY.md) (evolving `HEAD`, consolidated checkpoint `5f932daa`, functional status).
+
 ## Binding functional reference
 
 | Field | Value |
@@ -13,7 +15,8 @@
 |-------|--------|
 | Worktree | `/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev` |
 | Branch | `feature/hlm-modular-v2-v1` |
-| Base commit | `599d08ef` (no post-baseline trading runtime deltas) |
+| Calculator / parity reference | `599d08ef` (see table above — not the consolidated trading tip) |
+| Consolidated trading checkpoint | `5f932daadff68e86fe0cdda6eb90f54c8cd758f7` (merge of foundation `28cb6961`; fixed historical reference) |
 
 Open **`hlm-modular-v2.code-workspace`** (multi-root). Use the absolute path to this worktree when opening over Remote SSH. Explorer layout is documented in `docs/hlm_v2/WORKSPACE_ORGANIZATION.md`.
 

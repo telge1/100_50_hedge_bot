@@ -1,5 +1,7 @@
 # HLM Modular V2 — architecture index
 
+**Canonical entry:** [CANONICAL_SOURCE_AUTHORITY.md](CANONICAL_SOURCE_AUTHORITY.md) (repository, branch, consolidated checkpoint, verification status, navigation).
+
 ## Package layout (Phase 1a foundation)
 
 | Path | Role |
@@ -20,9 +22,9 @@
 ## Component docs
 
 - [State Machine](components/state_machine.md)
-- [Trading Manager](components/trading_manager.md)
-- [Execution](components/execution.md)
-- [Persistence](components/persistence.md)
+- [Trading Manager](TRADING_MANAGER_INTERFACE_OWNERSHIP.md) — `src/hlm/core/trading_manager/README.md`
+- [Execution](EXECUTION_INTERFACE_OWNERSHIP.md) — `src/hlm/execution/README.md`
+- [Persistence](PERSISTENCE_INTERFACE_OWNERSHIP.md) — `src/hlm/persistence/README.md`
 
 ## Binding policies
 

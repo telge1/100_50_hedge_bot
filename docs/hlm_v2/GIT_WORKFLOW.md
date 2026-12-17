@@ -2,6 +2,8 @@
 
 Binding workflow for the V2 lineage worktree. Does not replace [AGENTS.md](../../AGENTS.md) canonical integration rules.
 
+**Canonical source authority:** [CANONICAL_SOURCE_AUTHORITY.md](CANONICAL_SOURCE_AUTHORITY.md).
+
 ## Worktree and branch
 
 | Role | Path | Branch |
@@ -42,6 +44,8 @@ Do not change global `git config` or shared hooks without operator approval.
 | Type | Pattern |
 |------|---------|
 | Pre-change | `recovery-pre-hlm-modular-v2-<phase>-<UTC>` |
+| Consolidated source (QA pending) | `recovery-hlm-v2-consolidated-source-qa-pending-<UTC>` |
+| Canonical docs / organization | `recovery-hlm-v2-canonical-project-organization-<UTC>` |
 | Dev-verified | `recovery-hlm-modular-v2-<phase>-dev-verified-<UTC>` |
 
 Verify remote: `git ls-remote origin refs/tags/<tag>`.
