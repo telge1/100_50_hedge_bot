@@ -145,10 +145,55 @@ def transient_hint_accounting_mismatch(
     return long_ok and short_ok
 
 
+def authoritative_flat_retired_accounting_conflicts(
+    bundle: dict[str, Any],
+    *,
+    accounting: dict[str, Any] | None,
+    exchange_long_qty: Decimal | int | float | None,
+    exchange_short_qty: Decimal | int | float | None,
+) -> bool:
+    """REST-confirmed flat book; PA flat; worker ledger flat — stale accounting_* conflicts only."""
+    if not bundle:
+        return False
+    try:
+        ex_l = Decimal(str(exchange_long_qty if exchange_long_qty is not None else "0"))
+        ex_s = Decimal(str(exchange_short_qty if exchange_short_qty is not None else "0"))
+    except Exception:
+        return False
+    if ex_l > 0 or ex_s > 0:
+        return False
+    conflicts = list(bundle.get("conflicts") or [])
+    if not conflicts:
+        return False
+    if not all(c in ("accounting_long_mismatch", "accounting_short_mismatch") for c in conflicts):
+        return False
+    long_state = str(bundle.get("long_state") or "")
+    short_state = str(bundle.get("short_state") or "")
+    cur_l = bundle.get("current_long_qty")
+    cur_s = bundle.get("current_short_qty")
+    long_flat = long_state == "CONFIRMED_FLAT" or (
+        cur_l is not None and Decimal(str(cur_l)) <= 0
+    )
+    short_flat = short_state == "CONFIRMED_FLAT" or (
+        cur_s is not None and Decimal(str(cur_s)) <= 0
+    )
+    if not (long_flat and short_flat):
+        return False
+    acct_l = (accounting or {}).get("long_qty")
+    acct_s = (accounting or {}).get("short_qty")
+    if acct_l is None or acct_s is None:
+        return False
+    try:
+        return Decimal(str(acct_l)) <= 0 and Decimal(str(acct_s)) <= 0
+    except Exception:
+        return False
+
+
 __all__ = [
     "accounting_gate_blockers",
     "canonical_accounting_economics_blocked",
     "reconcile_execution_accounting_recovery_gate",
     "session_owned_order_deficit_blockers",
+    "authoritative_flat_retired_accounting_conflicts",
     "transient_hint_accounting_mismatch",
 ]
