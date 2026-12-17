@@ -65,6 +65,67 @@ def _session(**over) -> dict:
     return base
 
 
+def _seed_rehedge_exchange_fill(
+    doc: dict,
+    *,
+    rh_ref: str = "rehedge-50",
+    rh_oid: str = "rh-1",
+) -> None:
+    tg = int(doc.get("trade_generation") or 1)
+    doc.setdefault("exchange_lifecycle_confirmations", {})["re_hedge_50"] = {
+        "exchange_fill_confirmed": True,
+        "trade_generation": tg,
+        "order_id": rh_oid,
+    }
+    omap = dict(doc.get("order_map") or {})
+    row = dict(omap.get(rh_ref) or {})
+    row["hedge_action"] = "re_hedge_50"
+    row["order_id"] = rh_oid
+    row["exchange_status"] = "Filled"
+    omap[rh_ref] = row
+    doc["order_map"] = omap
+
+
+def _s8_close_rest_active_doc(
+    *,
+    long_q: str,
+    short_q: str,
+    short_primary: bool = False,
+    rehedge_state: str = REHEDGE_ACTIVE,
+) -> dict:
+    preview_side = {"primary_side": "short"} if short_primary else {}
+    lifecycle = {
+        "schema": "p1hfg_v1",
+        "hedge_state": HEDGE_FILLED,
+        "hedge_cum_filled_qty": "250",
+        "tp_state": TP_FILLED,
+        "first_tp_done": True,
+        "close_rest_state": CLOSE_REST_ACTIVE,
+        "rehedge_state": rehedge_state,
+        "close_rest_order_id": "cr-1",
+    }
+    return _session(
+        hedge_close_25_fill_confirmed=True,
+        hedge_lifecycle_p1hfg=lifecycle,
+        order_map={
+            "close_rest_auto_v1": {"order_id": "cr-1", "hedge_action": "hedge_close_rest"},
+            "rehedge-50": {"hedge_action": "re_hedge_50"},
+        },
+        accounting={"long_qty": long_q, "short_qty": short_q},
+        position_authority={
+            "source": "rest_position_snapshot",
+            "data_validity": "valid",
+            "freshness": "fresh",
+            "long_state": CONFIRMED_ACTIVE,
+            "short_state": CONFIRMED_ACTIVE,
+            "observed_rest_long_qty": long_q,
+            "observed_rest_short_qty": short_q,
+            "snapshot_timestamp": time.time(),
+        },
+        **preview_side,
+    )
+
+
 def _preview() -> dict:
     return {
         "symbol": "DOGEUSDT",
@@ -181,20 +242,8 @@ def test_s4_denies_second_hedge_open(env):
 
 
 def test_s8_scenario_close_rest_cancel_primary(env):
-    doc = _session(
-        hedge_close_25_fill_confirmed=True,
-        hedge_lifecycle_p1hfg={
-            "schema": "p1hfg_v1",
-            "hedge_state": HEDGE_FILLED,
-            "hedge_cum_filled_qty": "250",
-            "tp_state": TP_FILLED,
-            "first_tp_done": True,
-            "close_rest_state": CLOSE_REST_ACTIVE,
-            "rehedge_state": REHEDGE_ACTIVE,
-            "close_rest_order_id": "cr-1",
-        },
-        order_map={"close_rest_auto_v1": {"order_id": "cr-1", "hedge_action": "hedge_close_rest"}},
-    )
+    doc = _s8_close_rest_active_doc(long_q="500", short_q="250")
+    _seed_rehedge_exchange_fill(doc)
     out = evaluate_trade_coordinator(
         session_doc=doc,
         symbol="DOGEUSDT",
@@ -202,9 +251,55 @@ def test_s8_scenario_close_rest_cancel_primary(env):
         accounting_long=Decimal("500"),
         accounting_short=Decimal("250"),
         open_orders=[],
+        preview=_preview(),
     )
     assert out["main_state"] == S8_HEDGE_CYCLE_ACTIVE
     assert out["primary_next_action"] == ACTION_CLOSE_REST_CANCEL
+
+
+@pytest.mark.parametrize(
+    ("short_primary", "long_q", "short_q", "fill_confirmed", "expect_cancel"),
+    [
+        pytest.param(False, "500", "100", False, False, id="long_no_fill_below_target"),
+        pytest.param(False, "500", "250", False, False, id="long_no_fill_at_target"),
+        pytest.param(False, "500", "100", True, False, id="long_fill_below_target"),
+        pytest.param(False, "500", "250", True, True, id="long_fill_at_target"),
+        pytest.param(True, "100", "400", False, False, id="short_no_fill_below_target"),
+        pytest.param(True, "200", "400", False, False, id="short_no_fill_at_target"),
+        pytest.param(True, "100", "400", True, False, id="short_fill_below_target"),
+        pytest.param(True, "200", "400", True, True, id="short_fill_at_target"),
+    ],
+)
+def test_s8_close_rest_cancel_rehedge_fill_matrix(
+    env,
+    short_primary: bool,
+    long_q: str,
+    short_q: str,
+    fill_confirmed: bool,
+    expect_cancel: bool,
+):
+    doc = _s8_close_rest_active_doc(long_q=long_q, short_q=short_q, short_primary=short_primary)
+    preview = _preview()
+    if short_primary:
+        preview = {**preview, "primary_side": "short"}
+    if fill_confirmed:
+        _seed_rehedge_exchange_fill(doc)
+    out = evaluate_trade_coordinator(
+        session_doc=doc,
+        symbol="DOGEUSDT",
+        live_setup_id="p5-coord-live",
+        accounting_long=Decimal(long_q),
+        accounting_short=Decimal(short_q),
+        open_orders=[],
+        preview=preview,
+    )
+    assert out["main_state"] == S8_HEDGE_CYCLE_ACTIVE
+    if expect_cancel:
+        assert out["primary_next_action"] == ACTION_CLOSE_REST_CANCEL
+    else:
+        assert out["primary_next_action"] != ACTION_CLOSE_REST_CANCEL
+        allowed = {row.get("action") for row in out.get("allowed_actions") or []}
+        assert ACTION_CLOSE_REST_CANCEL not in allowed
 
 
 def test_s8_scenario_rehedge_qty_amend_primary(env):
@@ -344,8 +439,12 @@ def test_coordination_enforcement_close_rest_cancel(env):
             "rehedge_state": REHEDGE_FILLED,
             "close_rest_order_id": "cr-99",
         },
-        order_map={"close_rest_auto_v1": {"order_id": "cr-99", "hedge_action": "hedge_close_rest"}},
+        order_map={
+            "close_rest_auto_v1": {"order_id": "cr-99", "hedge_action": "hedge_close_rest"},
+            "rehedge-50": {"hedge_action": "re_hedge_50", "order_id": "rh-99"},
+        },
     )
+    _seed_rehedge_exchange_fill(session, rh_ref="rehedge-50", rh_oid="rh-99")
     cancel_fn = MagicMock(return_value={"ok": True, "actual_exchange_writes": 0, "terminal_confirmed": True})
     out = process_rehedge_coordination_tick_v1(
         symbol="DOGEUSDT",
