@@ -1,7 +1,7 @@
 # HLM V2 terminal order chart binding — DISARMED production deploy
 
-**Status:** `HLM_V2_TERMINAL_ORDER_BINDING_DEPLOYED_DISARMED_OPERATOR_TEST_PENDING`  
-**Classification:** DISARMED three-file byte-deploy on CR/RH seven-file runtime
+**Status:** `HLM_V2_TERMINAL_ORDER_BINDING_REAL_ARMED_OPERATOR_TEST_PENDING`  
+**Classification:** DISARMED three-file deploy → REAL systemd re-arm (operator RESET accepted 2026-12-17)
 
 ## Candidate authority
 

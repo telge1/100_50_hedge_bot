@@ -60,11 +60,11 @@ Session: `rehedge_order_id` **cleared**, `rehedge_state` **null**. `actual_excha
 
 **Operational note:** One-shot recovery subprocess used `HLM_PRIVATE_READ_ENABLED=0` so `_readonly_history_order_manager` falls back to `load_canonical_order_manager` (order history capable). With `HLM_PRIVATE_READ_ENABLED=1`, `resolve_order_manager_for_accounting_recovery` returns execution-list-only OM and terminal history proof times out — same class of limitation documented for TG20 historical recovery (canonical OM for history reads). UI `live/real/state` path should be re-verified by operator under DISARMED poll.
 
-## Operator pending
+## Operator pending (superseded for RESET / re-arm)
 
-- Personal DISARMED chart acceptance  
-- Personal **RESET** acceptance (not executed)  
-- No REAL re-arm / REAL START  
+- ~~Personal RESET~~ — **accepted** 2026-12-17 (see `production_approval_operator_reset_acceptance_20261217.json`)
+- REAL re-arm — **completed** 2026-12-17T14:46Z (`REAL_ARM_ACTIVATION_EVIDENCE.md`)
+- **Pending:** operator personal **REAL START** only
 
 ## Rollback
 
