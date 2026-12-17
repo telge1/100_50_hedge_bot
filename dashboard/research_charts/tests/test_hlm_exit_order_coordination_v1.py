@@ -12,6 +12,7 @@ from research_charts.hlm_hedge_lifecycle_v1 import (
     CLOSE_REST_ACTIVE,
     CLOSE_REST_CANCELLED,
     CLOSE_REST_FILLED,
+    HEDGE_FILLED,
     REHEDGE_ACTIVE,
     TP_ACTIVE,
     merge_lifecycle,
@@ -154,8 +155,14 @@ def test_b_close_rest_fill_cancels_obsolete_partial_tp(coord_env):
 
 
 def test_c_rehedge_full_cancels_obsolete_partial_tp(coord_env):
-    """C — full 50% hedge restored while Close Rest still active → cancel stale Partial TP."""
+    """C — exchange-confirmed re-hedge fill restored target hedge → cancel stale Partial TP."""
     doc = _session_cr_pt()
+    doc["trade_generation"] = 1
+    doc["exchange_lifecycle_confirmations"] = {
+        "re_hedge_50": {"exchange_fill_confirmed": True, "trade_generation": 1},
+    }
+    doc["order_map"]["rh1"]["exchange_status"] = "Filled"
+    doc["hedge_lifecycle_p1hfg"]["hedge_state"] = HEDGE_FILLED
     doc["hedge_lifecycle_p1hfg"]["close_rest_state"] = CLOSE_REST_ACTIVE
     pt_calls: list[str] = []
 

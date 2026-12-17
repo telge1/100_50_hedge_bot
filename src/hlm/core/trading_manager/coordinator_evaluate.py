@@ -47,6 +47,7 @@ from hlm.core.state_machine.snapshot_derive import (
     partial_tp_ack_without_fill,
     partial_tp_fill_confirmed,
     partial_tp_order_bound,
+    rehedge_exchange_fill_confirmed,
 )
 from hlm.positions.constants import CONFLICTING, READ_FAILED, STALE, UNKNOWN
 from hlm.strategy.hedge.calculator import initial_hedge_qty
@@ -284,6 +285,24 @@ def _allowed_action_entry(coord: dict[str, Any], action: str) -> dict[str, Any] 
     return None
 
 
+def _hedge_leg_at_or_above_target_coordinator(
+    *,
+    long_q: Decimal,
+    short_q: Decimal,
+    short_primary: bool,
+) -> bool:
+    """Same contract as productive ``hedge_leg_at_or_above_target`` (step=None coordinator parity)."""
+    if short_primary:
+        if short_q <= 0:
+            return False
+        target = initial_hedge_qty(short_q, step=None)
+        return long_q >= target
+    if long_q <= 0:
+        return False
+    target = initial_hedge_qty(long_q, step=None)
+    return short_q >= target
+
+
 def _snapshot_open_orders_ok(open_orders: list[dict[str, Any]] | None, snapshot_ok: bool) -> bool:
     if open_orders is None and not snapshot_ok:
         return False
@@ -497,19 +516,28 @@ def evaluate_trade_coordinator(
         cr = str(lifecycle.get("close_rest_state") or "")
         rh = str(lifecycle.get("rehedge_state") or "")
         if _short_primary_coord:
-            target_hedge = initial_hedge_qty(short_q, step=None) if short_q > 0 else Decimal("0")
-            rehedge_full = target_hedge > 0 and long_q >= target_hedge
             close_rest_filled = cr == CLOSE_REST_FILLED or (
                 lifecycle.get("close_rest_done") and long_q <= 0
             )
         else:
-            target_short = initial_hedge_qty(long_q, step=None) if long_q > 0 else Decimal("0")
-            rehedge_full = target_short > 0 and short_q >= target_short
             close_rest_filled = cr == CLOSE_REST_FILLED or (
                 lifecycle.get("close_rest_done") and short_q <= 0
             )
+        rehedge_fill_obsoletes_close_rest = (
+            rehedge_exchange_fill_confirmed(session_doc=session_doc, lifecycle=lifecycle)
+            and _hedge_leg_at_or_above_target_coordinator(
+                long_q=long_q,
+                short_q=short_q,
+                short_primary=_short_primary_coord,
+            )
+        )
         hedge_leg_for_reuse = _hedge_leg_coord_qty
-        if cr == CLOSE_REST_ACTIVE and rehedge_full and rh in (REHEDGE_ACTIVE, REHEDGE_FILLED) and book_ok:
+        if (
+            cr == CLOSE_REST_ACTIVE
+            and rehedge_fill_obsoletes_close_rest
+            and rh in (REHEDGE_ACTIVE, REHEDGE_FILLED)
+            and book_ok
+        ):
             allow(ACTION_CLOSE_REST_CANCEL, "rehedge_fill_obsoletes_close_rest")
             primary = ACTION_CLOSE_REST_CANCEL
             primary_reason = "scenario_a_close_rest_cancel"

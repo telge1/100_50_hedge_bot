@@ -19,49 +19,6 @@ def _resolve_find_limit_order() -> Any:
         return None
 
 
-def _run_long_exit_opening_cleanup_for_flat_session(
-    *,
-    symbol: str,
-    live_setup_id: str,
-    session: dict[str, Any],
-    preview: dict[str, Any] | None,
-    executor: Any,
-    positions_bundle: dict[str, Any] | None,
-    open_orders_bundle: dict[str, Any] | None,
-) -> dict[str, Any] | None:
-    from decimal import Decimal
-
-    from .hlm_hedge_open_cancel_v1 import process_long_exit_order_cleanup_tick
-
-    if not positions_bundle or not open_orders_bundle:
-        return None
-    long_q = Decimal("0")
-    short_q = Decimal("0")
-    for row in positions_bundle.get("long") or []:
-        long_q = Decimal(str(row.get("size") or "0"))
-    for row in positions_bundle.get("short") or []:
-        short_q = Decimal(str(row.get("size") or "0"))
-    if long_q > 0 or short_q > 0:
-        return None
-    orders = list(open_orders_bundle.get("orders") or []) if open_orders_bundle.get("ok") else []
-    setup_id = live_setup_id.replace("-live", "")
-    pa = session.get("position_authority")
-    return process_long_exit_order_cleanup_tick(
-        symbol=symbol,
-        live_setup_id=live_setup_id,
-        setup_id=setup_id,
-        session_doc=session,
-        preview=preview,
-        executor=executor,
-        open_orders=orders,
-        open_orders_snapshot_ok=bool(open_orders_bundle.get("ok")),
-        long_qty=long_q,
-        short_qty=short_q,
-        position_authority=pa if isinstance(pa, dict) else None,
-        allow_exchange_writes=True,
-    )
-
-
 def _wire_reconcile_normalize_trace_port() -> None:
     try:
         from hlm.positions.normalize_trace_port import install_reconcile_normalize_trace_port
@@ -158,11 +115,6 @@ def _wire_reconciliation_runtime_ports() -> None:
             "research_charts.hlm_worker_engine_v1",
             fromlist=["retire_worker_trade_for_completed_session"],
         ).retire_worker_trade_for_completed_session,
-        worker_accounting_safe_to_retire=__import__(
-            "research_charts.hlm_worker_engine_v1",
-            fromlist=["worker_accounting_safe_to_retire"],
-        ).worker_accounting_safe_to_retire,
-        run_long_exit_opening_cleanup_for_flat_session=_run_long_exit_opening_cleanup_for_flat_session,
         hlm_worker_engine_type=__import__(
             "research_charts.hlm_worker_engine_v1", fromlist=["HlmWorkerEngine"]
         ).HlmWorkerEngine,

@@ -274,6 +274,144 @@ def sync_automatic_real_chart_binding(
     return out
 
 
+def _norm_binding_order_id(val: Any) -> str:
+    return str(val or "").strip()
+
+
+def _owned_hedge_binding_order_ids_match(
+    *,
+    session_doc: dict[str, Any] | None,
+    hedge_action: str,
+    order_id: str,
+    line: dict[str, Any],
+    drawing_meta: dict[str, Any],
+) -> bool:
+    """Fail-closed: terminal event must match the currently bound order on all authoritative refs."""
+    oid = _norm_binding_order_id(order_id)
+    if not oid:
+        return False
+    candidates = {_norm_binding_order_id(drawing_meta.get("hlm_exchange_order_id"))}
+    candidates.add(_norm_binding_order_id(line.get("exchange_order_id")))
+    lc = dict((session_doc or {}).get("hedge_lifecycle_p1hfg") or {})
+    if hedge_action == "hedge_close_25":
+        candidates.add(_norm_binding_order_id(lc.get("tp_order_id")))
+    elif hedge_action == "re_hedge_50":
+        candidates.add(_norm_binding_order_id(lc.get("rehedge_order_id")))
+    omap = dict((session_doc or {}).get("order_map") or {})
+    ref = str(line.get("live_line_ref") or "")
+    if ref and isinstance(omap.get(ref), dict):
+        candidates.add(_norm_binding_order_id(omap[ref].get("order_id")))
+    known = {c for c in candidates if c}
+    if not known:
+        return False
+    return oid in known
+
+
+def demote_terminal_owned_hedge_chart_binding(
+    *,
+    session_doc: dict[str, Any] | None,
+    ownership: dict[str, Any] | None,
+    order_id: str,
+    terminal: str,
+    preview: dict[str, Any] | None = None,
+    workspace: Any | None = None,
+) -> dict[str, Any]:
+    """Retire ACTIVE REAL chart binding after exchange-terminal owned fill or cancel."""
+    from .hlm_setup_actions_v1 import HEDGE_CLOSE_25, RE_HEDGE_50
+
+    term = str(terminal or "").strip().lower()
+    if term not in ("filled", "cancelled"):
+        return {"ok": False, "skipped": "unsupported_terminal", "terminal": terminal}
+    action = str((ownership or {}).get("action") or "")
+    hedge_action = {
+        HEDGE_CLOSE_25: "hedge_close_25",
+        RE_HEDGE_50: "re_hedge_50",
+    }.get(action)
+    if not hedge_action:
+        return {"ok": False, "skipped": "not_exit_hedge_action", "action": action}
+    oid = _norm_binding_order_id(order_id or (ownership or {}).get("order_id"))
+    if not oid:
+        return {"ok": False, "skipped": "missing_order_id"}
+
+    prev = preview
+    if prev is None:
+        try:
+            from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir
+
+            sym = str((session_doc or {}).get("symbol") or (ownership or {}).get("symbol") or "").upper()
+            sid = str((session_doc or {}).get("live_setup_id") or (ownership or {}).get("live_setup_id") or "")
+            if sym and sid:
+                prev = load_preview(sym, sid, root=resolve_live_preview_dir())
+        except Exception:
+            prev = None
+    if not prev:
+        return {"ok": False, "skipped": "no_preview"}
+
+    live_ref = str((ownership or {}).get("live_line_ref") or "")
+    hedge_line: dict[str, Any] | None = None
+    for line in prev.get("action_lines") or []:
+        if not isinstance(line, dict):
+            continue
+        if live_ref and str(line.get("live_line_ref") or "") == live_ref:
+            hedge_line = line
+            break
+        if str(line.get("hedge_action") or "") == hedge_action:
+            hedge_line = line
+            break
+    if hedge_line is None:
+        return {"ok": False, "skipped": "no_preview_line", "hedge_action": hedge_action}
+    sim_id = str(hedge_line.get("sim_drawing_id") or "")
+    if not sim_id:
+        return {"ok": False, "skipped": "missing_sim_drawing_id"}
+
+    ws = workspace if workspace is not None else resolve_chart_workspace()
+    drawing_meta: dict[str, Any] = {}
+    if ws is not None:
+        try:
+            d0 = ws.drawings.get_drawing(sim_id)
+            drawing_meta = dict(d0.metadata or {})
+        except Exception:
+            drawing_meta = {}
+    if not _owned_hedge_binding_order_ids_match(
+        session_doc=session_doc,
+        hedge_action=hedge_action,
+        order_id=oid,
+        line=hedge_line,
+        drawing_meta=drawing_meta,
+    ):
+        return {"ok": False, "skipped": "order_id_binding_mismatch", "order_id": oid}
+
+    if term == "filled":
+        exec_status = EXECUTION_STATUS_FILLED
+        demote_key = "hedge_fill_demoted"
+    else:
+        exec_status = "CANCELLED"
+        demote_key = "hedge_cancel_demoted"
+
+    hedge_line["exchange_status"] = exec_status
+    hedge_line["armed"] = False
+    hedge_line[demote_key] = True
+    hedge_line.pop("exchange_order_id", None)
+
+    if ws is None:
+        return {"ok": True, "preview_only": True, "drawing_id": sim_id, "execution_status": exec_status}
+    try:
+        d = ws.drawings.get_drawing(sim_id)
+        meta = dict(d.metadata or {})
+        meta["execution_status"] = exec_status
+        meta["exchange_status"] = exec_status
+        meta["armed"] = False
+        for key in ("hlm_exchange_order_id", "hlm_exchange_trigger_price", "hlm_exchange_order_link_id"):
+            meta.pop(key, None)
+        trp = ws._trp
+        updated = trp["dc_replace"](d, metadata=meta)
+        ws.drawings.update_drawing(updated)
+        ws.persist_drawings()
+        return {"ok": True, "drawing_id": sim_id, "execution_status": exec_status, "hedge_action": hedge_action}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)[:160], "drawing_id": sim_id}
+
+
 def demote_filled_hedge_open_chart_binding(
     *,
     session_doc: dict[str, Any] | None,

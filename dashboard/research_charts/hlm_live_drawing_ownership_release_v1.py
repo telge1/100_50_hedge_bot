@@ -266,6 +266,29 @@ def _resolve_order_terminal_readonly(
     )
 
 
+def _ownership_for_terminal_hedge_line(
+    session: dict[str, Any] | None,
+    line: dict[str, Any],
+    meta: dict[str, Any],
+    order_id: str,
+) -> dict[str, Any] | None:
+    from .hlm_setup_actions_v1 import HEDGE_CLOSE_25, RE_HEDGE_50
+
+    ha = str(meta.get("hedge_action") or line.get("hedge_action") or "")
+    action = {"hedge_close_25": HEDGE_CLOSE_25, "re_hedge_50": RE_HEDGE_50}.get(ha)
+    if not action:
+        return None
+    sess = session or {}
+    return {
+        "ownership": "owned",
+        "action": action,
+        "live_line_ref": str(line.get("live_line_ref") or "") or None,
+        "order_id": order_id,
+        "symbol": sess.get("symbol"),
+        "live_setup_id": sess.get("live_setup_id"),
+    }
+
+
 def release_stale_real_hedge_drawings_for_preview(
     workspace: Any,
     *,
@@ -306,6 +329,27 @@ def release_stale_real_hedge_drawings_for_preview(
             terminal = _resolve_order_terminal_readonly(
                 executor, symbol=sym, order_id=oid or None, order_link_id=link or None
             )
+        if terminal and terminal.get("terminal_confirmed") and session is not None:
+            own = _ownership_for_terminal_hedge_line(session, line, meta, oid)
+            if own:
+                from .hlm_order_exchange_lifecycle_integration_v1 import (
+                    sync_owned_binding_from_order_terminal_proof,
+                )
+
+                terminal_row = dict(terminal)
+                if oid:
+                    terminal_row.setdefault("order_id", oid)
+                if link:
+                    terminal_row.setdefault("order_link_id", link)
+                sync_owned_binding_from_order_terminal_proof(
+                    session,
+                    ownership=own,
+                    order_terminal=terminal_row,
+                    preview=preview,
+                    workspace=workspace,
+                )
+                d = workspace.drawings.get_drawing(did)
+                meta = _drawing_meta(d)
         elig = assess_stale_real_hedge_drawing_release(
             session=session,
             drawing_meta=meta,

@@ -223,6 +223,35 @@ def _empty_hedge_lifecycle() -> dict[str, Any]:
     }
 
 
+def complete_stale_flat_reconciled_session_cleanup(session: dict[str, Any]) -> list[str]:
+    """Finish TG5-class partial retirement without an extra trade_generation increment."""
+    from .hlm_live_flat_position_reconcile_v1 import (
+        FLAT_RECONCILE_STATUS,
+        needs_stale_flat_reconciled_snapshot_cleanup,
+    )
+
+    if str(session.get("entry_submit_status") or "") != FLAT_RECONCILE_STATUS:
+        return []
+    snap = session.get("confirmed_position_snapshot")
+    if not isinstance(snap, dict):
+        return []
+    if not needs_stale_flat_reconciled_snapshot_cleanup(
+        session,
+        exchange_snapshot={
+            "ok": True,
+            "long_qty": 0,
+            "short_qty": 0,
+            "positions_ok": True,
+            "open_orders_ok": True,
+        },
+    ):
+        return []
+    prior_tg = int(session.get("trade_generation") or 1)
+    cleared = clear_active_trade_execution_state(session)
+    session["trade_generation"] = prior_tg
+    return cleared
+
+
 def clear_active_trade_execution_state(session: dict[str, Any]) -> list[str]:
     """Strip trade-specific active bindings; preserve archives and monotonic generations."""
     cleared: list[str] = []

@@ -191,26 +191,6 @@ def retire_worker_trade_for_completed_session(*args: Any, **kwargs: Any) -> Any:
         return None
 
 
-def worker_accounting_safe_to_retire(*args: Any, **kwargs: Any) -> bool:
-    fn = _PORTS.extras.get("worker_accounting_safe_to_retire")
-    if not callable(fn):
-        return False
-    try:
-        return bool(fn(*args, **kwargs))
-    except Exception:
-        return False
-
-
-def run_long_exit_opening_cleanup_for_flat_session(*args: Any, **kwargs: Any) -> Any:
-    fn = _PORTS.extras.get("run_long_exit_opening_cleanup_for_flat_session")
-    if not callable(fn):
-        return None
-    try:
-        return fn(*args, **kwargs)
-    except Exception:
-        return None
-
-
 def release_stale_real_hedge_drawings_for_preview(*args: Any, **kwargs: Any) -> Any:
     return _require_extra("release_stale_real_hedge_drawings_for_preview")(*args, **kwargs)
 
@@ -283,9 +263,7 @@ __all__ = [
     "release_stale_real_hedge_drawings_for_preview",
     "resolve_order_manager_for_accounting_recovery",
     "retire_worker_trade_for_completed_session",
-    "run_long_exit_opening_cleanup_for_flat_session",
     "try_recover_session_accounting_deficits",
-    "worker_accounting_safe_to_retire",
     "prefetch_exchange_snapshot",
     "reconciliation_runtime_ports",
     "reconciliation_runtime_ports_ready",

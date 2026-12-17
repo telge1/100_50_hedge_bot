@@ -162,6 +162,106 @@ def assess_safe_reset_flat_gate(*, symbol: str) -> dict[str, Any]:
     }
 
 
+def _exchange_bundles_from_flat_gate(gate: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    from .hlm_live_flat_position_reconcile_v1 import positions_bundle_from_exchange_quantities
+
+    sym = str(gate.get("symbol") or "").upper()
+    long_q = Decimal(str(gate.get("long_size") or "0"))
+    short_q = Decimal(str(gate.get("short_size") or "0"))
+    positions_bundle = positions_bundle_from_exchange_quantities(
+        symbol=sym,
+        long_qty=long_q,
+        short_qty=short_q,
+        ok=True,
+    )
+    open_orders_bundle = {
+        "ok": True,
+        "orders": [],
+        "symbol": sym,
+    }
+    return positions_bundle, open_orders_bundle
+
+
+def _canonical_session_retirement_at_exchange_flat(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    gate: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Run flat lifecycle / stale cleanup; never fake ENTRY_POSITION_FLAT_RECONCILED."""
+    from .hlm_flat_accounting_recovery_v1 import session_accounting_recovery_pending
+    from .hlm_live_flat_position_reconcile_v1 import (
+        build_flat_reconcile_snapshot,
+        needs_flat_position_lifecycle_reconcile,
+        needs_stale_flat_reconciled_snapshot_cleanup,
+        reconcile_flat_position_lifecycle_session,
+    )
+    from .hlm_live_real_clean_start_v1 import complete_stale_flat_reconciled_session_cleanup
+    from .hlm_live_real_store_v1 import load_real_session, save_real_session
+    from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir, save_preview
+    from .hlm_worker_engine_v1 import HlmWorkerEngine
+
+    sym = symbol.upper()
+    session_doc = load_real_session(sym, live_setup_id)
+    if not session_doc:
+        return None
+    positions_bundle, open_orders_bundle = _exchange_bundles_from_flat_gate(gate)
+    exchange_snapshot = build_flat_reconcile_snapshot(
+        symbol=sym,
+        live_setup_id=live_setup_id,
+        session=session_doc,
+        positions_bundle=positions_bundle,
+        open_orders_bundle=open_orders_bundle,
+    )
+    preview = load_preview(sym, live_setup_id, root=resolve_live_preview_dir())
+    preview_root = resolve_live_preview_dir()
+
+    if needs_flat_position_lifecycle_reconcile(session_doc):
+        engine = HlmWorkerEngine()
+        engine._require_full = True
+        base = live_setup_id.replace("-live", "")
+        worker_state = engine.ensure_setup(sym, base)
+        worker_state.recorded_trade_generation = int(session_doc.get("trade_generation") or 1)
+        out = reconcile_flat_position_lifecycle_session(
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            session=session_doc,
+            executor=None,
+            preview=preview,
+            preview_root=preview_root,
+            persist_preview=preview is not None,
+            exchange_snapshot=exchange_snapshot,
+            positions_bundle=positions_bundle,
+            open_orders_bundle=open_orders_bundle,
+            worker_state=worker_state,
+            operator="hlm_safe_reset_setup",
+        )
+        if preview is not None:
+            save_preview(preview, root=preview_root)
+        save_real_session(session_doc)
+        return out
+
+    if session_accounting_recovery_pending(session_doc):
+        from .hlm_flat_accounting_recovery_v1 import maybe_finalize_flat_accounting_recovery_at_worker_tick
+
+        finalized = maybe_finalize_flat_accounting_recovery_at_worker_tick(
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            executor=None,
+            session_doc=session_doc,
+        )
+        return finalized
+
+    if needs_stale_flat_reconciled_snapshot_cleanup(session_doc, exchange_snapshot=exchange_snapshot):
+        cleared = complete_stale_flat_reconciled_session_cleanup(session_doc)
+        save_real_session(session_doc)
+        if preview is not None:
+            save_preview(preview, root=preview_root)
+        return {"ok": True, "stale_flat_reconciled_cleanup": True, "cleared_fields": cleared}
+
+    return None
+
+
 def _extract_preserved_preferences(preview: dict[str, Any] | None, body: dict[str, Any]) -> dict[str, str]:
     strat = dict((preview or {}).get("strategy") or {})
     out: dict[str, str] = {}
@@ -314,12 +414,7 @@ def _safe_reset_setup_impl(
     except Exception:
         exchange_flat = False
     if exchange_flat:
-        session_doc = load_real_session(sym, sid)
-        if session_doc and session_doc.get("real_session_active"):
-            session_doc["real_session_active"] = False
-            session_doc["entry_submit_status"] = "ENTRY_POSITION_FLAT_RECONCILED"
-            session_doc["order_map"] = {}
-            save_real_session(session_doc)
+        _canonical_session_retirement_at_exchange_flat(symbol=sym, live_setup_id=sid, gate=gate)
         clear_worker_execution_fault(live_setup_id=sid)
     preview = load_preview(sym, sid, root=resolve_live_preview_dir())
     preserved = _extract_preserved_preferences(preview, body)

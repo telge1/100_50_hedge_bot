@@ -260,6 +260,45 @@ def partial_tp_fill_confirmed(*, session_doc: dict[str, Any], lifecycle: dict[st
     return partial_tp_exchange_fill_confirmed(session_doc=session_doc, lifecycle=lifecycle)
 
 
+def rehedge_exchange_fill_confirmed(
+    *,
+    session_doc: dict[str, Any],
+    lifecycle: dict[str, Any],
+) -> bool:
+    """Exchange-confirmed owned re-hedge fill (Order Authority / lifecycle), not ledger or ACK alone."""
+    if not _hedge_cycle_established(lifecycle):
+        return False
+    elc = (session_doc.get("exchange_lifecycle_confirmations") or {}).get("re_hedge_50") or {}
+    if elc.get("exchange_fill_confirmed") and _confirmation_matches_trade_generation(elc, session_doc):
+        return True
+    omap = session_doc.get("order_map") if isinstance(session_doc.get("order_map"), dict) else {}
+    tg = _session_trade_generation(session_doc)
+    for mapped in omap.values():
+        if not isinstance(mapped, dict):
+            continue
+        if str(mapped.get("hedge_action") or "") != "re_hedge_50":
+            continue
+        gen = mapped.get("generation")
+        if gen is not None and tg is not None:
+            try:
+                if int(gen) != tg:
+                    continue
+            except (TypeError, ValueError):
+                pass
+        if str(mapped.get("exchange_status") or "") == "Filled":
+            return True
+        if mapped.get("is_filled") is True:
+            return True
+    oa = session_doc.get("order_authority") if isinstance(session_doc.get("order_authority"), dict) else {}
+    for row in (oa.get("by_order_id") or {}).values():
+        if not isinstance(row, dict):
+            continue
+        action = str(row.get("action") or "")
+        if action in ("RE_HEDGE_50", "re_hedge_50") and row.get("is_filled"):
+            return True
+    return False
+
+
 def partial_tp_ack_without_fill(*, session_doc: dict[str, Any], lifecycle: dict[str, Any]) -> bool:
     if partial_tp_fill_confirmed(session_doc=session_doc, lifecycle=lifecycle):
         return False

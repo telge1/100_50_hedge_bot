@@ -29,7 +29,7 @@ _P1_AUTHORIZED = {
         "9050db28f2971fd88ea16b3374ce7481ca43239bfc02fa7d92a5b920b59d38a5"
     ),
     REPO / "dashboard/research_charts/hlm_safe_reset_setup_v1.py": (
-        "39865ad6576db41c9a7ac9fedd3bbae87903c615cd244b74991a95d5984734a1"
+        "c57dca11593be17c63f96715b6ba4f3587d931b16500ab45e9fde64b42e07fff"
     ),
 }
 

@@ -1,0 +1,11 @@
+{
+  "schema": "hlm_operator_production_approval_v1",
+  "utc": "2026-12-17T14:46:00Z",
+  "operator_statement": "Operator personally confirms RESET and chart functionality work again on DISARMED production :3000 after terminal order binding deploy.",
+  "classification": "PERSONAL_RESET_AND_CHART_ACCEPTANCE",
+  "production_candidate_commit": "f3f0b9ca7089e8824dff8f63bb0a5d9a52f34fec",
+  "deploy_evidence_commit": "627fcf25e95a2598a1c8e886f7f3d68a2b682792",
+  "symbol": "DOGEUSDT",
+  "live_setup_id": "hlm-dogeusdt-baee881d-live",
+  "authorizes": ["REAL_SYSTEMD_REARM_ONLY", "NO_AUTOMATIC_REAL_START"]
+}

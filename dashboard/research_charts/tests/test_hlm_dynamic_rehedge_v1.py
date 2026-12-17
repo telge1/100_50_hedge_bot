@@ -193,8 +193,24 @@ def test_close_rest_fill_triggers_qty_amend(rh_env, monkeypatch):
 
 
 def test_rehedge_fill_cancels_close_rest_plan():
-    doc = {"order_map": {"close_rest_auto_v1": {"order_id": "cr-1", "hedge_action": "hedge_close_rest"}}}
-    lc = {"close_rest_state": CLOSE_REST_ACTIVE, "close_rest_order_id": "cr-1"}
+    doc = {
+        "symbol": "DOGEUSDT",
+        "trade_generation": 1,
+        "order_map": {
+            "close_rest_auto_v1": {"order_id": "cr-1", "hedge_action": "hedge_close_rest"},
+            "rh1": {"order_id": "rh-1", "hedge_action": "re_hedge_50", "exchange_status": "Filled"},
+        },
+        "exchange_lifecycle_confirmations": {
+            "re_hedge_50": {"exchange_fill_confirmed": True, "trade_generation": 1},
+        },
+        "hedge_lifecycle_p1hfg": {"first_tp_done": True, "hedge_state": "HEDGE_FILLED"},
+    }
+    lc = {
+        "close_rest_state": CLOSE_REST_ACTIVE,
+        "close_rest_order_id": "cr-1",
+        "first_tp_done": True,
+        "hedge_state": "HEDGE_FILLED",
+    }
     plan = plan_close_rest_cancel_for_rehedge_fill(
         session_doc=doc,
         lifecycle=lc,
