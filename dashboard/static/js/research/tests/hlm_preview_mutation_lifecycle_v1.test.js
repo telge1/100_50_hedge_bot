@@ -8,288 +8,635 @@ const vm = require("vm");
 
 const RESEARCH_JS = path.resolve(__dirname, "..");
 const HEDGE_MANAGER = path.join(RESEARCH_JS, "hlm_hedge_manager_v1.js");
+const RESEARCH_CHARTS = path.join(RESEARCH_JS, "research_charts.js");
 
-function domStub() {
-  const attrs = { textContent: "", hidden: false, disabled: false, value: "" };
-  return new Proxy(attrs, {
-    get(t, p) {
-      if (p in t) return t[p];
-      if (p === "dataset") return {};
-      if (p === "addEventListener") return function () {};
-      if (p === "removeAttribute") return function () {};
-      return "";
-    },
-    set(t, p, v) {
-      t[p] = v;
-      return true;
-    },
-  });
+function domEl() {
+  const noop = function () {};
+  return {
+    textContent: "",
+    hidden: false,
+    disabled: false,
+    value: "1000",
+    dataset: { hlmRealFormHydrated: "1" },
+    classList: { contains: () => false, add: noop, remove: noop, toggle: noop },
+    addEventListener: noop,
+    removeAttribute: noop,
+    setAttribute: noop,
+    innerHTML: "",
+  };
 }
 
-function makeSandbox() {
-  const pending = [];
-  const fetchHandlers = [];
-  const sandbox = {
-    console,
-    setTimeout,
-    clearTimeout,
-    Date,
-    performance: { now: () => Date.now() },
-    document: {
-      getElementById: () => domStub(),
-      readyState: "complete",
-      addEventListener: function () {},
-    },
-    sessionStorage: {
-      _d: {},
-      getItem(k) {
-        return this._d[k] || null;
-      },
-      setItem(k, v) {
-        this._d[k] = String(v);
-      },
-    },
-    fetch: async function (url, opts) {
-      const h = fetchHandlers.shift();
-      if (!h) {
-        return { ok: true, json: async () => ({ ok: true }) };
+function createDeferredFetch(opts) {
+  opts = opts || {};
+  const log = [];
+  const dragWaiters = [];
+  let seq = 0;
+  const planned = [];
+  const holdDrag = opts.holdDrag === true;
+  const holdPrepare = opts.holdPrepare === true;
+  const prepareWaiters = [];
+
+  function planDragResponse(factory) {
+    planned.push(factory);
+  }
+
+  async function fetch(url, opts) {
+    const method = (opts && opts.method) || "GET";
+    const body = opts && opts.body ? JSON.parse(opts.body) : null;
+    log.push({ url: String(url), method, body, order: seq++ });
+    const u = String(url);
+    if (u.indexOf("/live/preview/drag") >= 0) {
+      const factory = planned.shift();
+      if (!holdDrag && factory) {
+        return factory(url, opts, log);
       }
-      return h(url, opts);
+      return new Promise(function (resolve) {
+        dragWaiters.push({
+          resolve,
+          url: u,
+          body,
+          factory: factory || null,
+        });
+      });
+    }
+    if (u.indexOf("/live/preview?") >= 0) {
+      const factory = planned.shift();
+      if (factory) return factory(url, opts, log);
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          preview: {
+            revision: 12,
+            preview_id: "prev-s",
+            symbol: "DOGEUSDT",
+            live_setup_id: "setup-s",
+            action_lines: [],
+          },
+          validation: { valid: true },
+        }),
+      };
+    }
+    if (u.indexOf("/live/preview/prepare") >= 0) {
+      const factory = planned.shift();
+      if (holdPrepare) {
+        return new Promise(function (resolve) {
+          prepareWaiters.push({ resolve, url: u, factory: factory || null });
+        });
+      }
+      if (factory) return factory(url, opts, log);
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          preview: { revision: 2, preview_id: "prev-a", symbol: "DOGEUSDT", live_setup_id: "setup-a" },
+          validation: { valid: true },
+        }),
+      };
+    }
+    if (u.indexOf("/live/preview/sync") >= 0) {
+      const factory = planned.shift();
+      if (factory) return factory(url, opts, log);
+      return { ok: true, json: async () => ({ ok: false, error: "sync_fail" }) };
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  }
+
+  function releaseNextDrag(response) {
+    const w = dragWaiters.shift();
+    if (!w) throw new Error("no drag waiter");
+    let res;
+    if (typeof response === "function") {
+      res = response(w);
+    } else if (response !== undefined) {
+      res = { ok: true, json: async () => response };
+    } else if (w.factory) {
+      res = w.factory(w.url, { method: "POST", body: JSON.stringify(w.body) }, log);
+    } else {
+      res = { ok: true, json: async () => ({ ok: false }) };
+    }
+    w.resolve(res);
+    return w;
+  }
+
+  function releaseNextPrepare(response) {
+    const w = prepareWaiters.shift();
+    if (!w) throw new Error("no prepare waiter");
+    let res;
+    if (typeof response === "function") {
+      res = response(w);
+    } else if (response !== undefined) {
+      res = { ok: true, json: async () => response };
+    } else if (w.factory) {
+      res = w.factory(w.url, { method: "POST" }, log);
+    } else {
+      res = {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          preview: { revision: 2, preview_id: "prev-a", symbol: "DOGEUSDT", live_setup_id: "setup-a" },
+          validation: { valid: true },
+        }),
+      };
+    }
+    w.resolve(res);
+    return w;
+  }
+
+  return { fetch, log, dragWaiters, prepareWaiters, planDragResponse, releaseNextDrag, releaseNextPrepare };
+}
+
+function loadProductionStack(extra, fetchOpts) {
+  const noop = function () {};
+  const deferred = createDeferredFetch(fetchOpts);
+  const sandbox = Object.assign(
+    {
+      console,
+      setTimeout,
+      clearTimeout,
+      Date,
+      performance: { now: () => Date.now() },
+      localStorage: {
+        _d: {},
+        getItem(k) {
+          return this._d[k] || null;
+        },
+        setItem(k, v) {
+          this._d[k] = String(v);
+        },
+        removeItem(k) {
+          delete this._d[k];
+        },
+      },
+      location: { search: "", href: "http://localhost/" },
+      history: { replaceState: noop },
+      addEventListener: noop,
+      removeEventListener: noop,
+      document: {
+        getElementById: (id) => {
+          if (id === "hlmLivePreviewSection") return { hidden: false };
+          if (id === "hlmLiveSyncStatusDot") return domEl();
+          return domEl();
+        },
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        readyState: "complete",
+        addEventListener: noop,
+        body: { classList: { contains: () => false, add: noop, remove: noop } },
+      },
+      fetch: deferred.fetch,
+      __researchHlmFocusSymbol: () => "DOGEUSDT",
+      __RESEARCH_HLM_LIVE_PREVIEW_ENABLED: true,
+      __HLM_E2E_SUPPRESS_HLM_INIT: true,
+      __HLM_PREVIEW_MUTATION_LIFECYCLE_TEST: true,
+      __HLM_LIVE_PREVIEW_REVISION: null,
+      __HLM_LIVE_LAST_PREVIEW: null,
+      HlmExecutionTrace: {
+        isActive: () => false,
+        emit: noop,
+        wrapSendJson: (fn) => fn,
+      },
     },
-    __researchHlmFocusSymbol: () => "DOGEUSDT",
-    __RESEARCH_HLM_LIVE_PREVIEW_ENABLED: true,
-    __HLM_E2E_SUPPRESS_HLM_INIT: true,
-    __HLM_LIVE_PREVIEW_REVISION: null,
-    __HLM_LIVE_LAST_PREVIEW: null,
-    HlmExecutionTrace: {
-      isActive: () => false,
-      emit: () => {},
-      wrapSendJson: (fn) => fn,
-    },
-    _pushFetch(handler) {
-      fetchHandlers.push(handler);
-    },
-  };
+    extra || {}
+  );
   sandbox.window = sandbox;
   sandbox.globalThis = sandbox;
-  return { sandbox, pending, fetchHandlers };
-}
-
-function loadHm(sandbox) {
-  const code = fs.readFileSync(HEDGE_MANAGER, "utf8");
   vm.createContext(sandbox);
-  vm.runInContext(code, sandbox, { filename: HEDGE_MANAGER });
+  vm.runInContext(fs.readFileSync(HEDGE_MANAGER, "utf8"), sandbox, {
+    filename: HEDGE_MANAGER,
+    timeout: 30000,
+  });
+  vm.runInContext(fs.readFileSync(RESEARCH_CHARTS, "utf8"), sandbox, {
+    filename: RESEARCH_CHARTS,
+    timeout: 120000,
+  });
+  sandbox.panesForSymbol = () => [];
+  sandbox.refreshOverlaysVisible = async () => {};
+  return { sandbox, deferred };
 }
 
-function seedPreview(sandbox, lc, sym, rev, previewId, setupId) {
+function seedPreview(sandbox, rev, previewId, setupId) {
+  const lc = sandbox.__HLM_PREVIEW_CLIENT_LIFECYCLE;
+  const sym = "DOGEUSDT";
   const doc = {
     revision: rev,
     preview_id: previewId,
-    live_setup_id: setupId || "hlm-doge-live",
+    live_setup_id: setupId || "setup-a",
     symbol: sym,
+    action_lines: [
+      {
+        hedge_action: "hedge_close_25",
+        sim_drawing_id: "d-tp",
+        trigger_price_exchange: "0.04300",
+      },
+    ],
   };
   lc.noteAcceptedLivePreviewRevision(sym, { preview: doc });
   sandbox.__HLM_LIVE_LAST_PREVIEW = doc;
   sandbox.__HLM_LIVE_PREVIEW_REVISION = rev;
 }
 
+async function waitFor(condition, timeoutMs) {
+  timeoutMs = timeoutMs || 500;
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    if (condition()) return;
+    await new Promise((r) => setImmediate(r));
+  }
+  throw new Error("waitFor timeout");
+}
+
 describe("hlm_preview_mutation_lifecycle_v1", function () {
-  it("serializes mutations and accepts revision before the next dispatch", async function () {
-    const { sandbox } = makeSandbox();
-    loadHm(sandbox);
-    const lc = sandbox.__HLM_PREVIEW_CLIENT_LIFECYCLE;
-    const sym = "DOGEUSDT";
-    seedPreview(sandbox, lc, sym, 4, "prev-a", "setup-a");
-    const dispatchRevs = [];
-    const seq = [];
-    const job = (name, delayMs, acceptRev) =>
-      lc.enqueuePreviewMutation(sym, async function (ctx) {
-        seq.push(name + "_start");
-        dispatchRevs.push(ctx.readRevision());
-        await new Promise((r) => setTimeout(r, delayMs));
-        if (acceptRev != null) {
-          ctx.finalizeAccept({
-            preview: {
-              revision: acceptRev,
-              preview_id: "prev-a",
-              live_setup_id: "setup-a",
-              symbol: sym,
-            },
-          });
-        }
-        seq.push(name + "_end");
-        return { name: name };
-      });
-    await Promise.all([job("j1", 30, 5), job("j2", 0, 6), job("j3", 0, 7)]);
-    assert.deepEqual(seq, ["j1_start", "j1_end", "j2_start", "j2_end", "j3_start", "j3_end"]);
-    assert.deepEqual(dispatchRevs, [4, 5, 6]);
-    assert.equal(lc.getRevisionWatermark(sym), 7);
-  });
-
-  it("rejects identity-invalid queued command without mutating watermark", async function () {
-    const { sandbox } = makeSandbox();
-    loadHm(sandbox);
-    const lc = sandbox.__HLM_PREVIEW_CLIENT_LIFECYCLE;
-    const sym = "DOGEUSDT";
-    seedPreview(sandbox, lc, sym, 3, "prev-old", "setup-a");
-    const snap = lc.capturePreviewMutationCommandSnapshot(sym);
-    lc.invalidateLivePreviewClientState(sym, { discarded_preview_id: "prev-old" });
-    seedPreview(sandbox, lc, sym, 1, "prev-new", "setup-b");
-    sandbox.__HLM_SETUP_RESET_EPOCH = "epoch-2";
-    const result = await lc.enqueuePreviewMutation(
-      sym,
-      async function () {
-        return { should_not_run: true };
-      },
-      snap,
-      { requirePreviewId: true }
-    );
-    assert.equal(result.aborted, "identity");
-    assert.equal(lc.getRevisionWatermark(sym), 1);
-  });
-
-  it("does not allow old preview_id command when current identity is missing", async function () {
-    const { sandbox } = makeSandbox();
-    loadHm(sandbox);
-    const lc = sandbox.__HLM_PREVIEW_CLIENT_LIFECYCLE;
-    const sym = "DOGEUSDT";
-    const snap = {
-      symbol: sym,
-      preview_id: "prev-gone",
-      live_setup_id: "setup-a",
-      setup_reset_epoch: null,
+  it("M01 queues external drags while first drag HTTP is in flight", async function () {
+    const { sandbox, deferred } = loadProductionStack(null, { holdDrag: true });
+    seedPreview(sandbox, 4, "prev-a", "setup-a");
+    const dispatch = sandbox.__HLM_TEST_dispatchHlmLivePreviewDrag;
+    assert.equal(typeof dispatch, "function");
+    deferred.planDragResponse(() => ({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        preview: {
+          revision: 5,
+          preview_id: "prev-a",
+          symbol: "DOGEUSDT",
+          live_setup_id: "setup-a",
+          action_lines: [],
+        },
+        validation: { valid: true },
+      }),
+    }));
+    deferred.planDragResponse(() => ({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        preview: {
+          revision: 6,
+          preview_id: "prev-a",
+          symbol: "DOGEUSDT",
+          live_setup_id: "setup-a",
+          action_lines: [],
+        },
+        validation: { valid: true },
+      }),
+    }));
+    deferred.planDragResponse(() => ({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        preview: {
+          revision: 7,
+          preview_id: "prev-a",
+          symbol: "DOGEUSDT",
+          live_setup_id: "setup-a",
+          action_lines: [],
+        },
+        validation: { valid: true },
+      }),
+    }));
+    const base = {
+      symbol: "DOGEUSDT",
+      hedge_action: "hedge_close_25",
+      sim_drawing_id: "d-tp",
+      trigger_price: 0.0431,
     };
-    lc.invalidateLivePreviewClientState(sym, { discarded_preview_id: "prev-gone" });
-    const result = await lc.enqueuePreviewMutation(
-      sym,
+    const p1 = dispatch("DOGEUSDT", Object.assign({}, base, { trigger_price: 0.0431 }));
+    await waitFor(() => deferred.dragWaiters.length === 1);
+    assert.equal(deferred.dragWaiters[0].body.revision, 4);
+    const p2 = dispatch("DOGEUSDT", Object.assign({}, base, { trigger_price: 0.0432 }));
+    const p3 = dispatch("DOGEUSDT", Object.assign({}, base, { trigger_price: 0.0433 }));
+    assert.equal(deferred.dragWaiters.length, 1);
+    deferred.releaseNextDrag();
+    await p1;
+    assert.equal(sandbox.__HLM_PREVIEW_CLIENT_LIFECYCLE.getRevisionWatermark("DOGEUSDT"), 5);
+    const waitDragWaiter = () =>
+      new Promise((resolve) => {
+        (function tick() {
+          if (deferred.dragWaiters.length >= 1) resolve();
+          else setImmediate(tick);
+        })();
+      });
+    await waitDragWaiter();
+    assert.equal(deferred.dragWaiters[0].body.revision, 5);
+    deferred.releaseNextDrag();
+    await p2;
+    await waitDragWaiter();
+    assert.equal(deferred.dragWaiters[0].body.revision, 6);
+    deferred.releaseNextDrag();
+    await p3;
+    const r1 = await p1;
+    const r2 = await p2;
+    const r3 = await p3;
+    const results = [r1, r2, r3];
+    assert.equal(results.length, 3);
+    for (const r of results) {
+      assert.equal(r.kind, "live_preview_drag_mutation");
+      assert.equal(r.operator_command_committed, true);
+    }
+    assert.equal(sandbox.__HLM_PREVIEW_CLIENT_LIFECYCLE.getRevisionWatermark("DOGEUSDT"), 7);
+    const dragPosts = deferred.log.filter((e) => e.url.indexOf("/live/preview/drag") >= 0);
+    assert.equal(dragPosts.length, 3);
+  });
+
+  it("M02 rejected drag with successful stale recovery is not operator_command_committed", async function () {
+    const { sandbox, deferred } = loadProductionStack();
+    seedPreview(sandbox, 10, "prev-s", "setup-s");
+    const dispatch = sandbox.__HLM_TEST_dispatchHlmLivePreviewDrag;
+    deferred.planDragResponse(() => ({
+      ok: true,
+      json: async () => ({
+        ok: false,
+        chart_rollback: true,
+        message: "stale preview revision",
+        revert_price: "0.0427",
+        sim_drawing_id: "d-tp",
+      }),
+    }));
+    const r = await dispatch("DOGEUSDT", {
+      symbol: "DOGEUSDT",
+      hedge_action: "hedge_close_25",
+      sim_drawing_id: "d-tp",
+      trigger_price: 0.0435,
+    });
+    assert.equal(r.kind, "live_preview_drag_mutation");
+    assert.equal(r.operator_command_committed, false);
+    assert.equal(r.authority_recovered, true);
+    assert.equal(sandbox.__HLM_PREVIEW_CLIENT_LIFECYCLE.getRevisionWatermark("DOGEUSDT"), 12);
+    const getCalls = deferred.log.filter((e) => e.url.indexOf("/live/preview?") >= 0);
+    assert.equal(getCalls.length, 1);
+  });
+
+  it("M03 failed stale recovery invalidates client authority without discarded preview", async function () {
+    const { sandbox, deferred } = loadProductionStack();
+    seedPreview(sandbox, 10, "prev-s", "setup-s");
+    const lc = sandbox.__HLM_PREVIEW_CLIENT_LIFECYCLE;
+    const dispatch = sandbox.__HLM_TEST_dispatchHlmLivePreviewDrag;
+    deferred.planDragResponse(() => ({
+      ok: true,
+      json: async () => ({
+        ok: false,
+        chart_rollback: true,
+        message: "stale preview revision",
+        revert_price: "0.0427",
+        sim_drawing_id: "d-tp",
+      }),
+    }));
+    const origHttp = lc.refreshLivePreviewHttp;
+    lc.refreshLivePreviewHttp = async function () {
+      throw new Error("get_fail");
+    };
+    const r = await dispatch("DOGEUSDT", {
+      symbol: "DOGEUSDT",
+      hedge_action: "hedge_close_25",
+      sim_drawing_id: "d-tp",
+      trigger_price: 0.0435,
+    });
+    lc.refreshLivePreviewHttp = origHttp;
+    assert.equal(r.recovery_failed, true);
+    assert.equal(lc.getRevisionWatermark("DOGEUSDT"), undefined);
+    assert.equal(lc.getDiscardedPreviewId("DOGEUSDT"), undefined);
+    assert.equal(sandbox.__HLM_LIVE_LAST_PREVIEW, null);
+    const blocked = await lc.enqueuePreviewMutation(
+      "DOGEUSDT",
       async function () {
         return { ran: true };
       },
-      snap,
+      lc.capturePreviewMutationCommandSnapshot("DOGEUSDT"),
       { requirePreviewId: true }
     );
-    assert.equal(result.aborted, "identity");
+    assert.equal(blocked.aborted, "identity");
   });
 
-  it("RESET runs after prior mutation accept and blocks subsequent old snapshot", async function () {
-    const { sandbox } = makeSandbox();
-    loadHm(sandbox);
+  it("M04 refresh re-establishes authority after failed recovery invalidate", async function () {
+    const { sandbox } = loadProductionStack();
     const lc = sandbox.__HLM_PREVIEW_CLIENT_LIFECYCLE;
-    const sym = "DOGEUSDT";
-    seedPreview(sandbox, lc, sym, 8, "prev-r", "setup-r");
-    const oldSnap = lc.capturePreviewMutationCommandSnapshot(sym);
-    const events = [];
-    await lc.enqueuePreviewMutation(sym, async function (ctx) {
-      events.push("mutate_start");
-      ctx.finalizeAccept({
-        preview: { revision: 9, preview_id: "prev-r", live_setup_id: "setup-r", symbol: sym },
-      });
-      events.push("mutate_end");
-    });
+    lc.invalidateLivePreviewClientState("DOGEUSDT", { clear_discarded_preview_id: true });
+    const body = await lc.refreshLivePreviewHttp("DOGEUSDT", { finalize: "light" });
     await lc.enqueuePreviewMutation(
-      sym,
+      "DOGEUSDT",
+      async function (ctx) {
+        ctx.renderAccepted(body, { revision_source: "test_refresh" });
+        return {};
+      },
+      lc.capturePreviewMutationCommandSnapshot("DOGEUSDT"),
+      { allowNoPreviewId: true }
+    );
+    assert.equal(lc.getRevisionWatermark("DOGEUSDT"), 12);
+  });
+
+  it("M05 RESET during in-flight drag runs after drag accept", async function () {
+    const { sandbox, deferred } = loadProductionStack(null, { holdDrag: true });
+    seedPreview(sandbox, 4, "prev-r", "setup-r");
+    const lc = sandbox.__HLM_PREVIEW_CLIENT_LIFECYCLE;
+    const dispatch = sandbox.__HLM_TEST_dispatchHlmLivePreviewDrag;
+    deferred.planDragResponse(() => ({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        preview: {
+          revision: 5,
+          preview_id: "prev-r",
+          symbol: "DOGEUSDT",
+          live_setup_id: "setup-r",
+        },
+        validation: { valid: true },
+      }),
+    }));
+    const dragP = dispatch("DOGEUSDT", {
+      symbol: "DOGEUSDT",
+      hedge_action: "hedge_close_25",
+      sim_drawing_id: "d-tp",
+      trigger_price: 0.0432,
+    });
+    await waitFor(() => deferred.dragWaiters.length === 1);
+    const oldSnap = lc.capturePreviewMutationCommandSnapshot("DOGEUSDT");
+    const resetP = lc.enqueuePreviewMutation(
+      "DOGEUSDT",
       async function () {
-        events.push("reset");
-        lc.invalidateLivePreviewClientState(sym, { discarded_preview_id: "prev-r" });
+        lc.invalidateLivePreviewClientState("DOGEUSDT", { discarded_preview_id: "prev-r" });
         sandbox.__HLM_SETUP_RESET_EPOCH = "epoch-reset";
         return { ok: true };
       },
-      lc.capturePreviewMutationCommandSnapshot(sym),
+      lc.capturePreviewMutationCommandSnapshot("DOGEUSDT"),
       { allowNoPreviewId: true }
     );
+    assert.equal(deferred.dragWaiters.length, 1);
+    deferred.releaseNextDrag();
+    await dragP;
+    await resetP;
     const blocked = await lc.enqueuePreviewMutation(
-      sym,
+      "DOGEUSDT",
       async function () {
-        events.push("old_should_not_run");
-        return {};
+        return { must_not: true };
       },
       oldSnap,
       { requirePreviewId: true }
     );
-    assert.deepEqual(events, ["mutate_start", "mutate_end", "reset"]);
     assert.equal(blocked.aborted, "identity");
-    assert.equal(lc.getRevisionWatermark(sym), undefined);
   });
 
-  it("stale HTTP response is not accepted; recovery GET accepts before tail releases", async function () {
-    const { sandbox } = makeSandbox();
-    loadHm(sandbox);
+  it("M06 renderLivePreviewState skip_revision_accept blocks older preview prices", function () {
+    const { sandbox } = loadProductionStack();
+    seedPreview(sandbox, 20, "prev-p", "setup-p");
+    const hm = sandbox.HlmHedgeManager;
+    const el = domEl();
+    sandbox.document.getElementById = (id) => {
+      if (id === "hlmLivePreviewSection") return { hidden: false };
+      if (id === "hlmHedgeTpPx") return el;
+      return domEl();
+    };
+    const ok = hm.renderLivePreviewState(
+      {
+        preview: {
+          revision: 19,
+          preview_id: "prev-p",
+          symbol: "DOGEUSDT",
+          action_lines: [{ hedge_action: "hedge_close_25", trigger_price_exchange: "0.099" }],
+        },
+        validation: { valid: true },
+      },
+      { skip_revision_accept: true, revision_source: "test_old_payload" }
+    );
+    assert.notEqual(el.textContent, "0.099");
+    hm.renderLivePreviewState(
+      {
+        preview: {
+          revision: 20,
+          preview_id: "prev-p",
+          symbol: "DOGEUSDT",
+          action_lines: [{ hedge_action: "hedge_close_25", trigger_price_exchange: "0.044" }],
+        },
+        validation: { valid: true },
+      },
+      { skip_revision_accept: true, revision_source: "test_new_payload" }
+    );
+    assert.equal(sandbox.__HLM_PREVIEW_CLIENT_LIFECYCLE.getRevisionWatermark("DOGEUSDT"), 20);
+  });
+
+  it("M07 canonical prepare then sync failure accepts prepare preview authority", async function () {
+    const { sandbox, deferred } = loadProductionStack();
+    seedPreview(sandbox, 1, "prev-a", "setup-a");
+    const hm = sandbox.HlmHedgeManager;
+    sandbox.document.getElementById = () => domEl();
+    deferred.planDragResponse();
+    const out = await hm.runCanonicalLiveSync("DOGEUSDT", "test_prep_sync_fail");
+    assert.ok(out);
+    assert.equal(sandbox.__HLM_PREVIEW_CLIENT_LIFECYCLE.getRevisionWatermark("DOGEUSDT"), 2);
+  });
+
+  it("M08 external enqueue during in-flight mutation is queued not nested_enqueue", async function () {
+    const { sandbox } = loadProductionStack();
+    seedPreview(sandbox, 4, "prev-a", "setup-a");
     const lc = sandbox.__HLM_PREVIEW_CLIENT_LIFECYCLE;
-    const sym = "DOGEUSDT";
-    seedPreview(sandbox, lc, sym, 10, "prev-s", "setup-s");
-    sandbox._pushFetch(async () => ({
-      ok: false,
-      json: async () => ({
-        error: "stale",
-        message: "stale preview revision",
-        preview_revision: 10,
-        preview_id: "prev-s",
-      }),
-    }));
-    sandbox._pushFetch(async () => ({
+    const events = [];
+    const p1 = lc.enqueuePreviewMutation("DOGEUSDT", async function () {
+      events.push("j1_start");
+      await new Promise((r) => setTimeout(r, 40));
+      lc.noteAcceptedLivePreviewRevision("DOGEUSDT", {
+        preview: { revision: 5, preview_id: "prev-a", symbol: "DOGEUSDT", live_setup_id: "setup-a" },
+      });
+      events.push("j1_end");
+    });
+    await new Promise((r) => setImmediate(r));
+    const p2 = lc.enqueuePreviewMutation("DOGEUSDT", async function (ctx) {
+      events.push("j2_start");
+      return { read: ctx.readRevision() };
+    });
+    const res = await Promise.all([p1, p2]);
+    assert.deepEqual(events, ["j1_start", "j1_end", "j2_start"]);
+    assert.notEqual(res[1].aborted, "nested_enqueue");
+    assert.equal(res[1].read, 5);
+  });
+
+  it("M09 canonical UI timeout fires while worker still holds tail until prepare completes", async function () {
+    const { sandbox, deferred } = loadProductionStack(
+      { __HLM_TEST_CANONICAL_SYNC_TIMEOUT_MS: 25 },
+      { holdPrepare: true }
+    );
+    seedPreview(sandbox, 1, "prev-a", "setup-a");
+    const hm = sandbox.HlmHedgeManager;
+    const events = [];
+    const lc = sandbox.__HLM_PREVIEW_CLIENT_LIFECYCLE;
+    sandbox.document.getElementById = (id) => {
+      if (id === "hlmTradeQty") return { value: "1000", dataset: {} };
+      return domEl();
+    };
+    const canonP = hm.runCanonicalLiveSync("DOGEUSDT", "test_timeout_hold").then(function (r) {
+      events.push("canon_done");
+      return r;
+    });
+    await waitFor(() => deferred.prepareWaiters.length === 1);
+    events.push("prepare_held");
+    const tailP = lc.enqueuePreviewMutation("DOGEUSDT", async function () {
+      events.push("tail_job");
+      return {};
+    });
+    await new Promise((r) => setTimeout(r, 35));
+    events.push("after_ui_timeout");
+    deferred.planDragResponse(() => ({
       ok: true,
       json: async () => ({
         ok: true,
-        preview: { revision: 11, preview_id: "prev-s", symbol: sym, live_setup_id: "setup-s" },
+        preview: {
+          revision: 2,
+          preview_id: "prev-a",
+          symbol: "DOGEUSDT",
+          live_setup_id: "setup-a",
+        },
         validation: { valid: true },
       }),
     }));
-    let recoveryDone = false;
-    await lc.enqueuePreviewMutation(sym, async function (ctx) {
-      try {
-        await sandbox.fetch("/api/research/hlm/live/preview/drag", {
-          method: "POST",
-          body: JSON.stringify({ revision: ctx.readRevision() }),
-        });
-      } catch (e) {
-        /* simulated stale path uses manual recovery */
-      }
-      const snap = await sandbox.fetch("/api/research/hlm/live/preview?symbol=DOGEUSDT", { method: "GET" });
-      const body = await snap.json();
-      const fin = ctx.finalizeAccept(body);
-      recoveryDone = fin.accepted === true;
-    });
-    assert.equal(recoveryDone, true);
-    assert.equal(lc.getRevisionWatermark(sym), 11);
-    const follow = await lc.enqueuePreviewMutation(sym, async function (ctx) {
-      return { read: ctx.readRevision() };
-    });
-    assert.equal(follow.read, 11);
+    deferred.releaseNextPrepare();
+    await canonP;
+    await tailP;
+    assert.ok(events.indexOf("after_ui_timeout") < events.indexOf("canon_done"));
+    assert.deepEqual(events.slice(-2), ["canon_done", "tail_job"]);
+    assert.equal(sandbox.__HLM_PREVIEW_CLIENT_LIFECYCLE.getRevisionWatermark("DOGEUSDT"), 2);
   });
 
-  it("presentation with skip_revision_accept rejects older revision payload", function () {
-    const { sandbox } = makeSandbox();
-    loadHm(sandbox);
+  it("M10 RESET enqueue allowed after failed stale recovery invalidate", async function () {
+    const { sandbox, deferred } = loadProductionStack();
+    seedPreview(sandbox, 10, "prev-s", "setup-s");
     const lc = sandbox.__HLM_PREVIEW_CLIENT_LIFECYCLE;
-    const sym = "DOGEUSDT";
-    seedPreview(sandbox, lc, sym, 20, "prev-p", "setup-p");
-    assert.equal(
-      lc.livePreviewPresentationPayloadSafe(sym, {
-        preview: { revision: 19, preview_id: "prev-p", symbol: sym },
+    const dispatch = sandbox.__HLM_TEST_dispatchHlmLivePreviewDrag;
+    deferred.planDragResponse(() => ({
+      ok: true,
+      json: async () => ({
+        ok: false,
+        chart_rollback: true,
+        message: "stale preview revision",
+        revert_price: "0.0427",
+        sim_drawing_id: "d-tp",
       }),
-      false
-    );
-    assert.equal(
-      lc.livePreviewPresentationPayloadSafe(sym, {
-        preview: { revision: 20, preview_id: "prev-p", symbol: sym },
-      }),
-      true
-    );
-  });
-
-  it("nested enqueue from inside active mutation returns aborted nested_enqueue", async function () {
-    const { sandbox } = makeSandbox();
-    loadHm(sandbox);
-    const lc = sandbox.__HLM_PREVIEW_CLIENT_LIFECYCLE;
-    const sym = "DOGEUSDT";
-    seedPreview(sandbox, lc, sym, 1, "prev-n", "setup-n");
-    const inner = await lc.enqueuePreviewMutation(sym, async function () {
-      const nested = await lc.enqueuePreviewMutation(sym, async function () {
-        return { inner: true };
-      });
-      return { nested: nested };
+    }));
+    const origHttp = lc.refreshLivePreviewHttp;
+    lc.refreshLivePreviewHttp = async function () {
+      throw new Error("get_fail");
+    };
+    await dispatch("DOGEUSDT", {
+      symbol: "DOGEUSDT",
+      hedge_action: "hedge_close_25",
+      sim_drawing_id: "d-tp",
+      trigger_price: 0.0435,
     });
-    assert.equal(inner.nested.aborted, "nested_enqueue");
+    lc.refreshLivePreviewHttp = origHttp;
+    const resetOut = await lc.enqueuePreviewMutation(
+      "DOGEUSDT",
+      async function (ctx) {
+        ctx.renderAccepted(
+          {
+            preview: null,
+            validation: { valid: true, structural_valid: true },
+          },
+          { revision_source: "test_reset_after_recovery_fail", allowNoPreviewId: true }
+        );
+        return { reset: true };
+      },
+      lc.capturePreviewMutationCommandSnapshot("DOGEUSDT"),
+      { allowNoPreviewId: true }
+    );
+    assert.notEqual(resetOut.aborted, "identity");
+    assert.equal(resetOut.reset, true);
   });
 });
 

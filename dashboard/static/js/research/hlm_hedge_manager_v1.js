@@ -1275,7 +1275,6 @@
   var _hlmCanonicalSyncInflight = null;
   var _hlmCanonicalSyncEpoch = 0;
   var _hlmPreviewMutationTailBySym = {};
-  var _hlmPreviewMutationInnerDepth = 0;
 
   function capturePreviewMutationCommandSnapshot(symU) {
     symU = String(symU || focusSymbol() || "").toUpperCase();
@@ -1359,12 +1358,21 @@
     return { accepted: true, body: body };
   }
 
+  function previewMutationOutcome(fin, fields) {
+    fields = fields || {};
+    const accepted = !!(fin && fin.accepted);
+    return Object.assign(
+      {
+        mutation_accepted: accepted,
+        acceptance: fin || { accepted: false },
+      },
+      fields
+    );
+  }
+
   function enqueuePreviewMutation(symU, run, cmdSnap, identityOpts) {
     symU = String(symU || focusSymbol() || "").toUpperCase();
     if (!symU) return Promise.resolve({ aborted: "no_symbol" });
-    if (_hlmPreviewMutationInnerDepth > 0) {
-      return Promise.resolve({ aborted: "nested_enqueue" });
-    }
     cmdSnap = cmdSnap || capturePreviewMutationCommandSnapshot(symU);
     identityOpts = identityOpts || {};
     const prev = _hlmPreviewMutationTailBySym[symU] || Promise.resolve();
@@ -1376,9 +1384,7 @@
         if (!previewMutationCommandStillValid(symU, cmdSnap, identityOpts)) {
           return { aborted: "identity", cmdSnap: cmdSnap };
         }
-        _hlmPreviewMutationInnerDepth += 1;
-        try {
-          const ctx = {
+        const ctx = {
             symU: symU,
             cmdSnap: cmdSnap,
             identityOpts: identityOpts,
@@ -1410,17 +1416,19 @@
               return fin;
             },
           };
-          return await run(ctx);
-        } finally {
-          _hlmPreviewMutationInnerDepth -= 1;
-        }
+        return await run(ctx);
       });
     _hlmPreviewMutationTailBySym[symU] = job.catch(function () {
       return null;
     });
     return job;
   }
-  var _hlmCanonicalSyncTimeoutMs = 120000;
+  var _hlmCanonicalSyncTimeoutMs =
+    typeof window !== "undefined" &&
+    window.__HLM_PREVIEW_MUTATION_LIFECYCLE_TEST &&
+    window.__HLM_TEST_CANONICAL_SYNC_TIMEOUT_MS != null
+      ? Number(window.__HLM_TEST_CANONICAL_SYNC_TIMEOUT_MS)
+      : 120000;
   var _hlmEntrySyncPending = false;
   var _hlmCanonicalSyncQtyBlocked = false;
 
@@ -2602,7 +2610,6 @@
         });
         const syncUi = syncStatusFromPreview(light && light.preview, light && light.validation);
         applyCanonicalSyncStatus(epoch, syncUi.state || "ok", syncUi.detail);
-        await refreshRealStateLight(symU, { skip_overlay_refresh: false });
         hlmTrace("hlm_canonical_sync_terminal", {
           symbol: symU,
           epoch: epoch,
@@ -2616,6 +2623,7 @@
           render: epoch === _hlmCanonicalSyncEpoch,
           syncUi: syncUi,
           body: light,
+          post_accept_refresh_real_light: true,
         };
       }
       const prepPayload = buildLivePreparePayload(symU, { trade_fields_only: true });
@@ -2675,9 +2683,6 @@
       applyCanonicalSyncStatus(epoch, syncUi.state, syncUi.detail);
       const rev = previewRevisionFromResponse(body);
       hlmAssignPerf("canonical_live_sync", { symbol: symU, revision: rev, reason: reason || "" });
-      if (!window.__HLM_REAL_SESSION_ACTIVE && !window.__HLM_PENDING_ENTRY_SESSION) {
-        void refreshRealStateLight(symU, { skip_overlay_refresh: false });
-      }
       hlmTrace("hlm_canonical_sync_terminal", {
         symbol: symU,
         epoch: epoch,
@@ -2692,6 +2697,7 @@
         render: epoch === _hlmCanonicalSyncEpoch,
         syncUi: syncUi,
         body: body,
+        post_accept_refresh_real_light: true,
       };
     } catch (err) {
       const msg = String(err && (err.message || err)).slice(0, 160);
@@ -2707,79 +2713,111 @@
     }
   }
 
+  function applyCanonicalWorkerMutationAccept(symU, ctx, workerResult, epoch) {
+    if (!ctx || !workerResult) {
+      return previewMutationOutcome(null, { phase: "canonical_no_worker_result" });
+    }
+    if (workerResult.acceptBody) {
+      const fin =
+        workerResult.render !== false && epoch === _hlmCanonicalSyncEpoch
+          ? ctx.renderAccepted(workerResult.acceptBody, {
+              revision_source: workerResult.acceptSource || "canonical_live_sync",
+            })
+          : ctx.finalizeAccept(workerResult.acceptBody, {
+              source: workerResult.acceptSource || "canonical_live_sync",
+            });
+      return previewMutationOutcome(fin, {
+        phase: workerResult.acceptSource || "canonical_live_sync",
+        body: workerResult.body,
+      });
+    }
+    if (
+      workerResult.prepBody &&
+      workerResult.prepBody.preview &&
+      workerResult.render !== false &&
+      epoch === _hlmCanonicalSyncEpoch
+    ) {
+      const fin = ctx.renderAccepted(
+        {
+          preview: workerResult.prepBody.preview,
+          validation: workerResult.prepBody.validation || {},
+          close_rest_offset: workerResult.prepBody.close_rest_offset,
+        },
+        { revision_source: "canonical_sync_prep_fallback" }
+      );
+      return previewMutationOutcome(fin, {
+        phase: "canonical_sync_prep_fallback",
+        body: workerResult.prepBody,
+      });
+    }
+    if (
+      workerResult.acceptBody === null &&
+      workerResult.body &&
+      livePreviewResponseStale(symU, workerResult.body)
+    ) {
+      const syncUi = syncStatusFromPreview(
+        window.__HLM_LIVE_LAST_PREVIEW,
+        window.__HLM_LIVE_LAST_VALIDATION
+      );
+      applyCanonicalSyncStatus(epoch, syncUi.state || "error", syncUi.detail || "Preview veraltet");
+      hlmTrace("hlm_canonical_sync_terminal", {
+        symbol: symU,
+        epoch: epoch,
+        phase: "stale_preview_response_ignored",
+        state: syncUi.state || "error",
+        revision: previewRevisionFromResponse(workerResult.body),
+        preview_id: (previewDocFromResponse(workerResult.body) || {}).preview_id || null,
+      });
+    }
+    return previewMutationOutcome(null, { phase: "canonical_no_accept_body", body: workerResult.body });
+  }
+
   function runCanonicalLiveSync(sym, reason) {
     if (!livePreviewEnabled()) return Promise.resolve(null);
     const symU = String(sym || focusSymbol()).toUpperCase();
     _hlmCanonicalSyncEpoch += 1;
     const epoch = _hlmCanonicalSyncEpoch;
     hlmTrace("hlm_canonical_sync_scheduled", { symbol: symU, reason: reason || "", epoch: epoch });
-  const cmdSnap = capturePreviewMutationCommandSnapshot(symU);
+    const cmdSnap = capturePreviewMutationCommandSnapshot(symU);
     return enqueuePreviewMutation(
       symU,
       async function (ctx) {
-        const req = withCanonicalSyncTimeout(
-          runCanonicalLiveSyncWorker(symU, reason, epoch, ctx),
-          epoch
-        );
-        _hlmCanonicalSyncInflight = req.finally(function () {
-          if (_hlmCanonicalSyncInflight === req) _hlmCanonicalSyncInflight = null;
-        });
-        const workerResult = await _hlmCanonicalSyncInflight;
-        if (workerResult && workerResult.acceptBody && ctx) {
-          if (workerResult.render !== false && epoch === _hlmCanonicalSyncEpoch) {
-            ctx.renderAccepted(workerResult.acceptBody, {
-              revision_source: workerResult.acceptSource || "canonical_live_sync",
-            });
-          } else {
-            ctx.finalizeAccept(workerResult.acceptBody, {
-              source: workerResult.acceptSource || "canonical_live_sync",
-            });
+        let uiTimeoutTimer = null;
+        uiTimeoutTimer = setTimeout(function () {
+          if (epoch === _hlmCanonicalSyncEpoch) {
+            applyCanonicalSyncStatus(epoch, "error", "canonical_live_sync_timeout");
+            hlmTrace("hlm_canonical_sync_timeout", { epoch: epoch, ms: _hlmCanonicalSyncTimeoutMs });
           }
-        } else if (
-          workerResult &&
-          workerResult.prepBody &&
-          workerResult.prepBody.preview &&
-          workerResult.render !== false &&
-          epoch === _hlmCanonicalSyncEpoch &&
-          ctx
-        ) {
-          ctx.renderAccepted(
-            {
-              preview: workerResult.prepBody.preview,
-              validation: workerResult.prepBody.validation || {},
-              close_rest_offset: workerResult.prepBody.close_rest_offset,
-            },
-            { revision_source: "canonical_sync_prep_fallback" }
-          );
-        } else if (
-          workerResult &&
-          workerResult.acceptBody === null &&
-          workerResult.body &&
-          livePreviewResponseStale(symU, workerResult.body)
-        ) {
-          const syncUi = syncStatusFromPreview(
-            window.__HLM_LIVE_LAST_PREVIEW,
-            window.__HLM_LIVE_LAST_VALIDATION
-          );
-          applyCanonicalSyncStatus(epoch, syncUi.state || "error", syncUi.detail || "Preview veraltet");
-          hlmTrace("hlm_canonical_sync_terminal", {
-            symbol: symU,
-            epoch: epoch,
-            phase: "stale_preview_response_ignored",
-            state: syncUi.state || "error",
-            revision: previewRevisionFromResponse(workerResult.body),
-            preview_id: (previewDocFromResponse(workerResult.body) || {}).preview_id || null,
-          });
+        }, _hlmCanonicalSyncTimeoutMs);
+        const workerPromise = runCanonicalLiveSyncWorker(symU, reason, epoch, ctx);
+        _hlmCanonicalSyncInflight = workerPromise.finally(function () {
+          if (_hlmCanonicalSyncInflight === workerPromise) _hlmCanonicalSyncInflight = null;
+        });
+        let workerResult = null;
+        try {
+          workerResult = await _hlmCanonicalSyncInflight;
+        } finally {
+          if (uiTimeoutTimer) clearTimeout(uiTimeoutTimer);
         }
-        return workerResult;
+        const outcome = applyCanonicalWorkerMutationAccept(symU, ctx, workerResult, epoch);
+        return Object.assign({ workerResult: workerResult }, outcome);
       },
       cmdSnap,
       { allowNoPreviewId: true }
-    );
+    ).then(function (result) {
+      const wr = result && result.workerResult;
+      if (wr && wr.post_accept_refresh_real_light) {
+        void refreshRealStateLight(symU, { skip_overlay_refresh: false });
+      }
+      return result && result.workerResult !== undefined ? result : result;
+    });
   }
 
   async function executeAssignRequest(req, opts) {
     opts = opts || {};
+    const assignCmdSnapEarly = livePreviewEnabled()
+      ? capturePreviewMutationCommandSnapshot(String(focusSymbol() || "").toUpperCase())
+      : null;
     const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
     hlmAssignPerf("dropdown_selected", {
       t0: t0,
@@ -2826,7 +2864,10 @@
       if (panel && !panel.hidden) void refresh(sym);
       if (livePreviewEnabled()) {
         const symU = String(sym || focusSymbol()).toUpperCase();
-        const assignCmdSnap = capturePreviewMutationCommandSnapshot(symU);
+        const assignCmdSnap =
+          assignCmdSnapEarly && assignCmdSnapEarly.symbol === symU
+            ? assignCmdSnapEarly
+            : capturePreviewMutationCommandSnapshot(symU);
         await enqueuePreviewMutation(
           symU,
           async function (ctx) {
@@ -2839,20 +2880,19 @@
             });
             if (chartBody && (chartBody.ok === false || chartBody.success === false)) {
               reportHlmFailure("LIVE Chart Assign", chartBody, chartBody.http_status);
-              return { body: chartBody };
+              return previewMutationOutcome(null, { body: chartBody, backend_ok: false });
             }
+            let fin = null;
             if (chartBody && chartBody.preview) {
-              ctx.renderAccepted(chartBody, { revision_source: "chart_assign" });
-              return { body: chartBody };
+              fin = ctx.renderAccepted(chartBody, { revision_source: "chart_assign" });
+            } else {
+              const light = await refreshLivePreviewHttp(symU, { finalize: "light" });
+              if (light && light.preview) {
+                fin = ctx.renderAccepted(light, { revision_source: "chart_assign_refresh" });
+              }
+              return previewMutationOutcome(fin, { body: chartBody || light, backend_ok: true });
             }
-            const light = await refreshLivePreview(symU, {
-              finalize: "light",
-              _previewMutationInternal: true,
-            });
-            if (light && light.preview) {
-              ctx.renderAccepted(light, { revision_source: "chart_assign_refresh" });
-            }
-            return { body: chartBody || light };
+            return previewMutationOutcome(fin, { body: chartBody, backend_ok: true });
           },
           assignCmdSnap,
           { allowNoPreviewId: true }
@@ -2923,6 +2963,9 @@
     } catch (e) {
       return;
     }
+    const clearCmdSnapEarly = livePreviewEnabled()
+      ? capturePreviewMutationCommandSnapshot(String(focusSymbol() || "").toUpperCase())
+      : null;
     const body = await sendJson("/api/research/hlm/hedge/clear", "POST", {
       drawing_id: payload.drawing_id,
     });
@@ -2935,7 +2978,10 @@
     const sym = focusSymbol();
     if (livePreviewEnabled()) {
       const symU = String(sym || focusSymbol()).toUpperCase();
-      const clearCmdSnap = capturePreviewMutationCommandSnapshot(symU);
+      const clearCmdSnap =
+        clearCmdSnapEarly && clearCmdSnapEarly.symbol === symU
+          ? clearCmdSnapEarly
+          : capturePreviewMutationCommandSnapshot(symU);
       await enqueuePreviewMutation(
         symU,
         async function (ctx) {
@@ -2943,18 +2989,16 @@
             symbol: symU,
             drawing_id: payload.drawing_id,
           });
+          let fin = null;
           if (clearBody && clearBody.preview) {
-            ctx.renderAccepted(clearBody, { revision_source: "chart_clear" });
-            return { body: clearBody };
+            fin = ctx.renderAccepted(clearBody, { revision_source: "chart_clear" });
+          } else {
+            const light = await refreshLivePreviewHttp(symU, { finalize: "light" });
+            if (light && light.preview) {
+              fin = ctx.renderAccepted(light, { revision_source: "chart_clear_refresh" });
+            }
           }
-          const light = await refreshLivePreview(symU, {
-            finalize: "light",
-            _previewMutationInternal: true,
-          });
-          if (light && light.preview) {
-            ctx.renderAccepted(light, { revision_source: "chart_clear_refresh" });
-          }
-          return { body: clearBody || light };
+          return previewMutationOutcome(fin, { body: clearBody, backend_ok: true });
         },
         clearCmdSnap,
         { allowNoPreviewId: true }
@@ -4312,12 +4356,13 @@
         if (!body || body.success === false || body.ok === false) {
           return { body: body };
         }
+        let fin = null;
         if (body.preview) {
-          ctx.renderAccepted(body, {
+          fin = ctx.renderAccepted(body, {
             revision_source: "refresh_live_preview_" + finalize,
           });
         }
-        return { body: body };
+        return previewMutationOutcome(fin, { body: body });
       },
       refreshCmdSnap,
       { allowNoPreviewId: true }
@@ -4935,10 +4980,9 @@
     clearTradingBoxAfterReset: clearTradingBoxAfterReset,
     previewRevisionFromResponse: previewRevisionFromResponse,
     capturePreviewMutationCommandSnapshot: capturePreviewMutationCommandSnapshot,
-    previewMutationCommandStillValid: previewMutationCommandStillValid,
-    livePreviewPresentationPayloadSafe: livePreviewPresentationPayloadSafe,
     enqueuePreviewMutation: enqueuePreviewMutation,
     refreshLivePreviewHttp: refreshLivePreviewHttp,
+    previewMutationOutcome: previewMutationOutcome,
     getRevisionWatermark: function (sym) {
       return _hlmPreviewRevision[String(sym || "").toUpperCase()];
     },
