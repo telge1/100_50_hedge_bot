@@ -71,6 +71,69 @@ def mark_hedge_close_25_execution_accounting_complete(session_doc: dict[str, Any
     mark_action_execution_accounting_complete(session_doc, "hedge_close_25")
 
 
+def record_execution_ws_fill_exchange_confirmation(
+    session_doc: dict[str, Any],
+    *,
+    action: str,
+    order_id: str | None = None,
+    order_link_id: str | None = None,
+    live_line_ref: str | None = None,
+    cum_exec_qty: str | None = None,
+) -> dict[str, Any]:
+    """Execution (trade) WS fill → same exchange_lifecycle_confirmations store as order WS."""
+    key = _ACTION_CONFIRMATION_KEY.get(str(action or ""))
+    if not key:
+        return {"ok": False, "skipped": "no_lifecycle_mapping", "action": action}
+    ownership = {"ownership": "owned", "action": action, "live_line_ref": live_line_ref}
+    observation: dict[str, Any] = {
+        "order_id": order_id,
+        "order_link_id": order_link_id,
+        "order_status": "Filled",
+        "is_filled": True,
+        "source": "execution_ws",
+    }
+    if cum_exec_qty is not None:
+        observation["cum_exec_qty"] = cum_exec_qty
+    lc = observation_lifecycle_evidence(observation)
+    _record_exchange_confirmation(
+        session_doc,
+        confirmation_key=key,
+        observation=observation,
+        ownership=ownership,
+        exchange_fill_confirmed=True,
+    )
+    _apply_lifecycle_substates(session_doc=session_doc, action=action, lc=lc)
+    oid = str(order_id or lc.get("order_id") or "").strip()
+    link = str(order_link_id or lc.get("order_link_id") or "").strip()
+    omap = dict(session_doc.get("order_map") or {})
+    hedge_action_row = {
+        HEDGE_OPEN_50: "hedge_open_50",
+        HEDGE_CLOSE_25: "hedge_close_25",
+        HEDGE_CLOSE_REST: "hedge_close_rest",
+        RE_HEDGE_50: "re_hedge_50",
+    }.get(str(action or ""))
+    for ref, mapped in list(omap.items()):
+        if not isinstance(mapped, dict):
+            continue
+        if hedge_action_row and str(mapped.get("hedge_action") or "") != hedge_action_row:
+            continue
+        if oid and str(mapped.get("order_id") or "") != oid and (
+            not link or str(mapped.get("order_link_id") or "") != link
+        ):
+            continue
+        row = dict(mapped)
+        row["exchange_status"] = "Filled"
+        row["is_filled"] = True
+        if oid:
+            row["order_id"] = oid
+        if link:
+            row["order_link_id"] = link
+        omap[ref] = row
+        break
+    session_doc["order_map"] = omap
+    return {"ok": True, "confirmation_key": key, "exchange_fill_confirmed": True}
+
+
 def _record_exchange_confirmation(
     session_doc: dict[str, Any],
     *,
