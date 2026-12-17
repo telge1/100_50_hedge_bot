@@ -20,6 +20,21 @@ MODULAR_V2_WORKTREE = Path("/home/telgenbuescher/git_worktrees/hlm-modular-v2-de
 MODULAR_V2_BRANCH = "feature/hlm-modular-v2-v1"
 MODULAR_V2_FUNCTIONAL_BASE = "599d08ef8f1f3ced73caf3e1bbf532481d50c840"
 
+MODULAR_V2_CLIENT_BYTE_DEPLOY_ALLOWLIST_ID = "MODULAR_V2_CLIENT_BYTE_DEPLOY_v1"
+MODULAR_V2_CLIENT_BYTE_DEPLOY_SCOPE = "v2_client_byte_deploy"
+MODULAR_V2_CLIENT_DISARMED_CLASSIFICATION = "DISARMED_CHART_ONLY"
+
+MODULAR_V2_CLIENT_BYTE_DEPLOY_ALLOWLIST: frozenset[str] = frozenset(
+    {
+        "dashboard/static/js/research/hlm_hedge_manager_v1.js",
+        "dashboard/static/js/research/research_charts.js",
+        "dashboard/templates/research_charts.html",
+    }
+)
+
+MODULAR_V2_CLIENT_SCRIPT_RESEARCH_CHARTS = "static/js/research/research_charts.js?v="
+MODULAR_V2_CLIENT_SCRIPT_HEDGE_MANAGER = "static/js/research/hlm_hedge_manager_v1.js?v="
+
 # Integration lineage: commits must be on the approved canonical integration history
 # (anchored baseline), not merely on an arbitrarily rewritten branch tip.
 CANONICAL_LINEAGE_REF = f"refs/heads/{CANONICAL_BRANCH}"
@@ -207,6 +222,50 @@ def candidate_on_canonical_lineage(repo_root: Path, candidate_sha: str) -> tuple
     elif not on_tip:
         detail["error"] = "candidate_not_reachable_from_canonical_tip"
     return on_lineage, detail
+
+
+def candidate_on_modular_v2_deploy_lineage(repo_root: Path, candidate_sha: str) -> tuple[bool, dict]:
+    """Candidate on V2 branch history with functional-base ancestry."""
+    v2_src_ok, v2_src_detail = modular_v2_lineage_authorized(repo_root)
+    verify = _run_git(repo_root, "cat-file", "-e", f"{candidate_sha}^{{commit}}")
+    if verify.returncode != 0:
+        return False, {
+            "error": "candidate_unknown",
+            "candidate_sha": candidate_sha,
+            "v2_source": v2_src_detail,
+        }
+    ref = f"refs/heads/{MODULAR_V2_BRANCH}"
+    tip_proc = _run_git(repo_root, "rev-parse", "--verify", ref)
+    if tip_proc.returncode != 0:
+        return False, {
+            "error": "v2_branch_ref_missing",
+            "ref": ref,
+            "candidate_sha": candidate_sha,
+        }
+    tip = tip_proc.stdout.strip()
+    on_base = (
+        _run_git(repo_root, "merge-base", "--is-ancestor", MODULAR_V2_FUNCTIONAL_BASE, candidate_sha).returncode
+        == 0
+    )
+    on_tip = _run_git(repo_root, "merge-base", "--is-ancestor", candidate_sha, tip).returncode == 0
+    ok = v2_src_ok and on_base and on_tip
+    detail: dict[str, Any] = {
+        "candidate_sha": candidate_sha,
+        "v2_branch_tip": tip,
+        "functional_base": MODULAR_V2_FUNCTIONAL_BASE,
+        "v2_source_authorized": v2_src_ok,
+        "v2_source": v2_src_detail,
+        "candidate_on_functional_base_lineage": on_base,
+        "is_ancestor_of_v2_tip": on_tip,
+        "on_modular_v2_deploy_lineage": ok,
+    }
+    if not v2_src_ok:
+        detail["error"] = "v2_source_worktree_or_branch_invalid"
+    elif not on_base:
+        detail["error"] = "candidate_not_on_v2_functional_base_lineage"
+    elif not on_tip:
+        detail["error"] = "candidate_not_reachable_from_v2_tip"
+    return ok, detail
 
 
 def staged_hlm_paths(repo_root: Path) -> list[str]:

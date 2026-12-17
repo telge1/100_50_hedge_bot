@@ -1,0 +1,5 @@
+# Production predeploy bytes (2026-12-17) — rollback manifest (current live overlay 0a47734a)
+# Cache token: hlm-v2-revision-drag-passive-diag-20261216
+1b89237142d419d35f24bc3724823720baec8ad9030e9af82a895ed0b1a03f09  dashboard/static/js/research/research_charts.js
+ddbe49a4d310bbc80771be476da7ab86485b597efe0bf5f2806e44d3348f183b  dashboard/static/js/research/hlm_hedge_manager_v1.js
+41f4b0c9b80a7f1ae54f00e208408410e87b24cbdef9dc89f665c74742268961  dashboard/templates/research_charts.html

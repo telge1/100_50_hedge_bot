@@ -1,0 +1,5 @@
+# HLM V2 preview mutation correction edd9c8ec — production runtime byte-deploy manifest
+# Cache token (templates/research_charts.html): hlm-v2-preview-mutation-correction-20261217
+de50045b0e262b5ed81d0b9483b4da27e468e5c09cb510575c82e8678d9d6e84  dashboard/static/js/research/research_charts.js
+ceab516acdb0720a1871f664fe0da6390ebfc5ab7cec80660544ba71dc495a62  dashboard/static/js/research/hlm_hedge_manager_v1.js
+cb491c41f64e9363b2386c43d3291d81eb0f227048f873d38ea15352ddc35c6a  dashboard/templates/research_charts.html

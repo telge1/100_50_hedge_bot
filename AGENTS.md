@@ -56,7 +56,9 @@ Before byte-deploy or deployment regression on a candidate:
 
 Candidate inspection / regression dry-runs: `hlm_canonical_deployment_preflight_v1.py --mode inspect` (authorization optional).
 
-Production runtime Git `HEAD` does **not** have to equal the deployed runtime commit (byte-deploy). Production mode rejects candidates not on the anchored canonical integration **lineage** (baseline `7076c08a`), wrong authorized SHA, missing checkpoint, or inconsistent runtime manifest.
+Production runtime Git `HEAD` does **not** have to equal the deployed runtime commit (byte-deploy). Production mode rejects candidates not on the anchored canonical integration **lineage** (baseline `7076c08a`), wrong authorized SHA, missing checkpoint, or inconsistent runtime manifest — **except** narrowly scoped **V2 client byte-deploy** (see below).
+
+**V2 client byte-deploy** (DISARMED chart-only; `feature/hlm-modular-v2-v1` worktree): use the same `hlm_canonical_deployment_preflight_v1.py` with `--v2-client-byte-deploy`, mandatory `--deploy-verify-phase pre|post`, operator **production approval JSON** (`--production-approval-file`), manifest limited to `dashboard/static/js/research/hlm_hedge_manager_v1.js`, `dashboard/static/js/research/research_charts.js`, and `dashboard/templates/research_charts.html`. JS bytes must match immutable candidate Git objects and staged artifacts; HTML must be production-derived with exactly two approved cache-token line changes. Pre phase verifies candidate/staged/manifest and DISARMED operational gates (exchange flat, no REAL/pending entry, REAL writes/arming disabled, worker WS health; sticky `last_execution_fault` alone does not block this scope). Post phase verifies production filesystem hashes, archived production template provenance, and HTTP-served JS/HTML tokens (`--served-base-url`). Integration lineage rules unchanged for all other manifest scopes. `HLM_CANONICAL_DEVELOPMENT_OVERRIDE` does **not** excuse a blocked production preflight.
 
 ### Local commit protection
 

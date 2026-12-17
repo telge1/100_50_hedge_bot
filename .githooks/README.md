@@ -48,6 +48,11 @@ Production byte-deploy must use:
 Development dry-runs and candidate inspection may use
 `hlm_canonical_deployment_preflight_v1.py --mode inspect` (authorization optional).
 
+V2 client byte-deploy (DISARMED chart-only) adds `--v2-client-byte-deploy`,
+`--deploy-verify-phase pre|post`, `--production-approval-file`, `--staged-artifacts-root`,
+`--archived-production-template`, and post-phase `--served-base-url` / `--served-html-url`.
+Run **pre** before copy; **post** after copy (filesystem + served runtime). See `AGENTS.md`.
+
 ## Bypass (auditable, operator-only)
 
 ```bash
