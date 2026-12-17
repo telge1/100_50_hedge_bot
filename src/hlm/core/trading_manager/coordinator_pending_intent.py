@@ -14,6 +14,7 @@ from hlm.core.state_machine.snapshot_derive import (
 )
 
 from .coordinator_evaluate import (
+    ACTION_CLOSE_REST_CANCEL,
     ACTION_CLOSE_REST_QTY_AMEND,
     ACTION_ENTRY_LIMIT_AMEND,
     ACTION_HEDGE_OPEN_50,
@@ -204,6 +205,20 @@ def finalize_pending_intent_from_submit_out(
         if out.get("ok"):
             pi["status"] = "unknown"
             pi["outcome"] = "amend_unconfirmed"
+        else:
+            pi["status"] = "discarded"
+            pi["outcome"] = "rejected_or_skipped"
+    elif action == ACTION_CLOSE_REST_CANCEL:
+        results = list(out.get("cancel_results") or [])
+        if results and all(r.get("ok") and r.get("terminal_confirmed") for r in results):
+            pi["status"] = "completed"
+            pi["outcome"] = "cancel_confirmed"
+        elif out.get("ok") or (out.get("confirm") or {}).get("conditional_confirmed"):
+            pi["status"] = "acked"
+            pi["outcome"] = "exchange_ack"
+        elif out.get("terminal_confirmed") or out.get("fill_confirmed"):
+            pi["status"] = "completed"
+            pi["outcome"] = "fill_confirmed"
         else:
             pi["status"] = "discarded"
             pi["outcome"] = "rejected_or_skipped"
