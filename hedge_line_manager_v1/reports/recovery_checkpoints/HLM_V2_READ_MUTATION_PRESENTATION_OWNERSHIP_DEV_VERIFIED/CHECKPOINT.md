@@ -41,5 +41,6 @@
 
 | Role | Ref |
 |------|-----|
-| Tag | `HLM_V2_READ_MUTATION_PRESENTATION_OWNERSHIP_DEV_VERIFIED` → (commit after push) |
-| Pre-change tag | `recovery-pre-hlm-v2-read-mutation-presentation-ownership-20261217T` → (pre-commit) |
+| Commit | `b935c510` |
+| Tag | `HLM_V2_READ_MUTATION_PRESENTATION_OWNERSHIP_DEV_VERIFIED` → `b935c510` |
+| Pre-change tag | `recovery-pre-hlm-v2-read-mutation-presentation-ownership-20261217T094500Z` → `d3331498` |
