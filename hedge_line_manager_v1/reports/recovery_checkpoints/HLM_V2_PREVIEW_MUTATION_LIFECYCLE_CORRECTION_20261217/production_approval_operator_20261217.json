@@ -1,0 +1,10 @@
+{
+  "candidate_sha": "edd9c8ec9d749d00b387d7a84019323d49aaf60e",
+  "authorized_sha": "edd9c8ec9d749d00b387d7a84019323d49aaf60e",
+  "manifest_sha256": "3aa1a4716ad514dd8a1925ef0aafa3c1762408e3e94c88f18c58a7f0a3801ec0",
+  "checkpoint_sha256": "54a8cc4b090cc863edd8e27acce19150a6e9febb6aaceb9b90a877f11bcc4af7",
+  "scope": "v2_client_byte_deploy",
+  "allowlist_id": "MODULAR_V2_CLIENT_BYTE_DEPLOY_v1",
+  "classification": "DISARMED_CHART_ONLY",
+  "operator_authorization_note": "Explicit operator authorization 2026-12-17 DISARMED chart-only byte-deploy of edd9c8ec via tooling a8a4fb5e; three-path allowlist only; no restart; fault not cleared."
+}
