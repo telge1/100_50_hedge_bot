@@ -12,6 +12,10 @@ if [[ -f "${GUARD}" ]]; then
     exit 1
   }
 fi
+SCOPE="${ROOT}/hedge_line_manager_v1/tools/hlm_assignment_scope_staged_v1.py"
+if [[ -f "${SCOPE}" ]]; then
+  python3 "${SCOPE}" --root "${ROOT}" || exit 1
+fi
 HYGIENE="${ROOT}/hedge_line_manager_v1/tools/hlm_repository_hygiene_staged_v1.py"
 if [[ -f "${HYGIENE}" ]]; then
   python3 "${HYGIENE}" --root "${ROOT}" || exit 1

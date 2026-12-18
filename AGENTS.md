@@ -55,6 +55,27 @@ python3 hedge_line_manager_v1/tools/hlm_canonical_development_preflight_v1.py de
 
 Binding HLM process protocol: [Master_Prompt.md](src/hlm/Master_Prompt.md) (V5).
 
+### Assignment scope enforcement (mandatory, M6)
+
+HLM development commits (staged paths under functional manifest prefixes / `src/hlm/`) **require** an operator-approved scope file:
+
+- Set `HLM_ASSIGNMENT_SCOPE_FILE` to a v1 scope file (`baseline`, `permit`, optional `require` lines).
+- Enforced by `hedge_line_manager_v1/tools/hlm_assignment_scope_staged_v1.py` via `.githooks/pre-commit` (no agent override).
+- Blocks: missing/invalid scope, unstaged paths outside `permit`, functional manifest drift vs baseline outside `permit`.
+- Hooks detect scope at commit time; they **do not** prevent working-tree edits. Function-level scope remains independent diff review.
+
+### Simplified regression and acceptance (Gate E option B)
+
+- **No** historical regression infrastructure recovery. **No** wrapper regression framework.
+- Each assignment lists **explicit regression commands** (focused `pytest` modules, etc.).
+- Document any unavailable historical gates (e.g. absent `hlm_v2_mandatory_legacy_regression_gates_v1.sh`, `tests/hlm_v2/` tree) as **waived with operator approval** — do **not** claim full Gate E PASS without evidence.
+- **Operator-controlled REAL testing and log analysis** is decisive functional acceptance; automated pytest pass ≠ REAL acceptance.
+- Mandatory: component log verification, independent source diff vs approved plan, recovery tag + push + remote verify, **separate** production activation approval.
+
+### Production source protection (canonical root = production root)
+
+Functional source edits require an operator-approved **safe maintenance window**. Disarming alone is insufficient. Before functional changes (operator-executed where applicable): fresh authenticated exchange safety verification; resolved active/unresolved lifecycles; authorized service stop; confirm affected processes stopped; pre-change recovery checkpoint. **Read-only** component verification does not require stopping production. Deferred exchange/session issues remain unresolved.
+
 ## HLM stability, git backup, and regression protection (mandatory)
 
 Stability and recoverability take priority over new HLM features. Cursor rule: [.cursor/rules/hlm-stability-and-recovery.mdc](.cursor/rules/hlm-stability-and-recovery.mdc).

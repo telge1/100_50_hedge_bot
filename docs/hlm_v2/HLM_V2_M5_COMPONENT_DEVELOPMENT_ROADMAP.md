@@ -28,9 +28,13 @@ Tag `HLM_V2_C01_C02_C03_REAL_PARTIALLY_PERSONALLY_VERIFIED_20261218` @ `b6240277
 
 **First component assignment after M6:** Phase 1 — Public WebSocket, Private WebSocket, and REST — verification-only initially. All other unresolved business decisions in the preserved body remain assigned to their relevant future phases (§E, §J).
 
+### Simplified development workflow (operator-approved 2026-12-18, M6)
+
+Each component package: scope file → implement minimal approved change → assignment-listed regression → component logs → independent diff → checkpoint Git → operator REAL acceptance (decisive) → separate production approval. No historical regression framework recovery. Production functional edits require safe maintenance window (not disarm-only). Assignment scope enforcement is **mandatory** at commit (see `hlm_assignment_scope_staged_v1.py`).
+
 ### Binding clarifications (preservation assignment)
 
-1. Existing mandatory regression gates remain mandatory for applicable development assignments.  
+1. Regression: assignment-specific commands (Gate E option B); document unavailable historical gates; preserved references to monolithic gate scripts are historical where absent on tree.  
 2. Component logging verification is required for **every** component development package.  
 3. Environment flags alone are **insufficient** for technical exchange/production isolation.  
 4. Documented test coverage does **not** imply pass on the current baseline.  

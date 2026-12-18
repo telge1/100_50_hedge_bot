@@ -643,6 +643,14 @@ Do not begin further Chart optimization while required personal acceptance of th
 
 ## 16. Git Checkpoints, Recovery and Baseline Finalization
 
+### 16.0 Assignment scope enforcement (mandatory)
+
+HLM development commits must satisfy assignment scope enforcement via `hedge_line_manager_v1/tools/hlm_assignment_scope_staged_v1.py` (pre-commit). The operator supplies `HLM_ASSIGNMENT_SCOPE_FILE` with `baseline`, `permit`, and optional `require` paths. Missing scope, unauthorized staged paths, or unauthorized functional manifest drift vs baseline blocks the commit. There is **no** implementation-agent override. This guard does not prevent working-tree edits; it is commit-time enforcement plus detection of functional drift. Function-level scope requires independent diff review against the approved plan.
+
+Regression (M4 Gate E, simplified): each assignment names explicit regression commands. Unavailable historical gates must be documented as waived; never claim full regression PASS without executed evidence. Operator REAL acceptance is decisive over automated tests alone.
+
+Production source protection: the canonical root is the production source root. Functional edits require an operator-approved safe maintenance window (exchange safety, lifecycle resolution, authorized service stop, process stop verification, recovery checkpoint). Read-only verification does not require service stop. Cursor must not perform service operations, exchange writes, or production activation.
+
 ### 16.1 Pre-implementation recovery
 
 After plan approval and before implementation, verify that the current canonical state and existing work are recoverable.

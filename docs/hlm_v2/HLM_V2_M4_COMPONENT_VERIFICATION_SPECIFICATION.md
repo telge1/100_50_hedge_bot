@@ -28,9 +28,19 @@ Tag `HLM_V2_C01_C02_C03_REAL_PARTIALLY_PERSONALLY_VERIFIED_20261218` @ `b6240277
 
 **Next component work (after M6):** Phase 1 — Public WebSocket, Private WebSocket, and REST — verification-only initially. Unresolved business decisions (U-01–U-12, BL-19, BL-22, and related items) remain as assigned to their future phases in the preserved specification below.
 
+### Simplified development workflow (operator-approved 2026-12-18, M6)
+
+1. **Assignment scope** — `HLM_ASSIGNMENT_SCOPE_FILE` mandatory for HLM commits (see `hlm_assignment_scope_staged_v1.py`).  
+2. **Regression (Gate E option B)** — assignment-specific commands only; document waived unavailable historical gates; no false full-regression PASS.  
+3. **Logs** — component log verification mandatory per package.  
+4. **Diff** — independent review of final source vs approved plan.  
+5. **REAL** — operator-controlled REAL acceptance decisive; automated tests insufficient alone.  
+6. **Production** — separate operator approval; safe maintenance window for functional edits (see `AGENTS.md`).  
+7. **Checkpoint** — commit, unique recovery tag, push, remote verify.
+
 ### Binding clarifications (preservation assignment)
 
-1. Existing mandatory regression gates (`hlm_v2_mandatory_legacy_regression_gates_v1.sh`, M4 Gates A–I) remain mandatory for applicable development assignments.  
+1. M4 Gates A–I remain mandatory per assignment scope; **Gate E** uses explicit commands (option B) when historical gate scripts or trees are unavailable — document deviations; preserved body references to `hlm_v2_mandatory_legacy_regression_gates_v1.sh` are **historical** where that script is absent on `hlm-v2`.  
 2. Component logging verification is required for **every** component development package, not only assignments that modify logging.  
 3. Environment flags alone are **insufficient** to demonstrate technical exchange and production isolation (M6 enforces).  
 4. Documented test coverage does **not** imply tests passed on the current baseline unless separately evidenced.  
