@@ -53,8 +53,10 @@ Preserve branches, tags, directories, and data. Do not synchronize divergent tre
 | M2.1–M2.9 | `PHASE_M2_*` + index | `e41928ac` |
 | M3 architecture | `HLM_V2_M3_APPROVED_TARGET_ARCHITECTURE.md` | `6fc93e47` |
 | M3.1 BL-01–BL-23 | `PHASE_M3_1_APPROVED_NORMAL_TRADING_BUSINESS_LOGIC_20261218.md` | `218c0187` |
-| M4 verification spec | **Not committed** — see [MISSING_PLANNING_ARTIFACTS.md](MISSING_PLANNING_ARTIFACTS.md) |
-| M5 migration roadmap | **Not committed** — see [MISSING_PLANNING_ARTIFACTS.md](MISSING_PLANNING_ARTIFACTS.md) |
+| M4 verification spec | [HLM_V2_M4_COMPONENT_VERIFICATION_SPECIFICATION.md](HLM_V2_M4_COMPONENT_VERIFICATION_SPECIFICATION.md) |
+| M5 development roadmap | [HLM_V2_M5_COMPONENT_DEVELOPMENT_ROADMAP.md](HLM_V2_M5_COMPONENT_DEVELOPMENT_ROADMAP.md) |
+
+**Functional development baseline (2026-12-18):** normalized **1038-path** inventory on `hlm-v2` @ canonical root (`HLM_V2_SINGLE_SOURCE_BASELINE_20261218`). Historical `BASELINE_DECISION_REQUIRED` (two-tree DEV alignment) is **superseded** — see M4/M5 authority preambles. Immutable recovery reference `b6240277` unchanged.
 
 ---
 
