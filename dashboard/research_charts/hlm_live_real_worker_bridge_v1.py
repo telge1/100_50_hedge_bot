@@ -109,13 +109,15 @@ def _drain_message_queue_for_symbol(
     *,
     symbol: str,
     engine: HlmWorkerEngine,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     """Drain owned-symbol messages only; leave other setups' rows on the deque."""
+    from .hlm_v2_ws_rest_confirmation_bridge_v1 import CONFIRMATION_WS_TOPICS
     from .hlm_ws_private_ingestion_wake_v1 import is_private_ingestion_topic, private_ws_message_symbol
 
     sym = symbol.upper()
     results: list[dict[str, Any]] = []
     deferred: list[dict[str, Any]] = []
+    confirmation_ws: list[dict[str, Any]] = []
     while q:
         msg = q.popleft()
         if not is_private_ingestion_topic(msg):
@@ -125,11 +127,13 @@ def _drain_message_queue_for_symbol(
         if msg_sym and msg_sym != sym:
             deferred.append(msg)
             continue
+        if str(msg.get("topic") or "") in CONFIRMATION_WS_TOPICS:
+            confirmation_ws.append(msg)
         batch = engine.ingest_ws_message(msg)
         results.extend(batch)
     for msg in deferred:
         q.append(msg)
-    return results, deferred
+    return results, deferred, confirmation_ws
 
 
 def process_real_worker_tick(
@@ -246,16 +250,21 @@ def process_real_worker_tick(
 
         block_worker_dependent_position_evidence(sess_doc)
     results: list[dict[str, Any]] = []
+    confirmation_ws_messages: list[dict[str, Any]] = []
     q = _message_queue()
     session_persist_required = False
     if ws_ingest_only:
-        results, _deferred = _drain_message_queue_for_symbol(q, symbol=sym, engine=engine)
+        results, _deferred, confirmation_ws_messages = _drain_message_queue_for_symbol(q, symbol=sym, engine=engine)
         session_persist_required = any(
             r.get("ownership") == "owned" and (r.get("session_patch") or {}).get("ok") for r in results
         )
     else:
+        from .hlm_v2_ws_rest_confirmation_bridge_v1 import CONFIRMATION_WS_TOPICS
+
         while q:
             msg = q.popleft()
+            if str(msg.get("topic") or "") in CONFIRMATION_WS_TOPICS:
+                confirmation_ws_messages.append(msg)
             batch = engine.ingest_ws_message(msg)
             results.extend(batch)
             if any(r.get("ownership") == "owned" and (r.get("session_patch") or {}).get("ok") for r in batch):
@@ -563,6 +572,20 @@ def process_real_worker_tick(
     accounting = accounting_for_order_functions(sess_doc, st.accounting)
     if accounting is None and confirmed_snapshot(sess_doc) is not None:
         accounting = accounting_for_order_functions(sess_doc, None)
+    ws_rest_tick_confirmation = None
+    try:
+        from .hlm_v2_ws_rest_confirmation_bridge_v1 import apply_productive_ws_rest_tick
+
+        ws_rest_tick_confirmation = apply_productive_ws_rest_tick(
+            ws_messages=confirmation_ws_messages,
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            session_doc=sess_doc,
+            executor=executor,
+            accounting=accounting,
+        )
+    except Exception:
+        ws_rest_tick_confirmation = None
     if ws_ingest_only:
         from .hlm_live_real_projection_v1 import build_canonical_real_projection
         from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir
@@ -592,6 +615,18 @@ def process_real_worker_tick(
             "lifecycle_followup": lifecycle_followup,
             "lifecycle_followup_reason": "applied_executions" if applied_exec_ids else "owned_order_lifecycle",
         }
+        if ws_rest_tick_confirmation is not None:
+            ingest_out["ws_rest_tick_confirmation"] = {
+                "enabled": ws_rest_tick_confirmation.enabled,
+                "used_confirmation_path": ws_rest_tick_confirmation.used_confirmation_path,
+                "skip_reason": ws_rest_tick_confirmation.skip_reason,
+                "pa_updated": ws_rest_tick_confirmation.pa_updated,
+                "open_orders_source": (
+                    ws_rest_tick_confirmation.open_orders_snapshot.source
+                    if ws_rest_tick_confirmation.open_orders_snapshot
+                    else None
+                ),
+            }
         if results:
             append_audit_event(
                 symbol=sym,
@@ -772,7 +807,17 @@ def process_real_worker_tick(
         from .hlm_manual_sim_lab_v1 import sim_hedge_close_25_confirmed_in_cycle
 
         if open_snapshot is None:
-            open_snapshot = fetch_worker_open_orders(sym, executor)
+            confirmed_book = (
+                ws_rest_tick_confirmation.open_orders_snapshot
+                if ws_rest_tick_confirmation is not None
+                and ws_rest_tick_confirmation.open_orders_snapshot is not None
+                and ws_rest_tick_confirmation.open_orders_snapshot.ok
+                else None
+            )
+            if confirmed_book is not None:
+                open_snapshot = confirmed_book
+            else:
+                open_snapshot = fetch_worker_open_orders(sym, executor)
         open_rows = open_snapshot.as_list()
         preview_doc = load_preview(sym, live_setup_id, root=resolve_live_preview_dir())
         gate_on = hedge_execution_writes_allowed()
@@ -893,7 +938,11 @@ def process_real_worker_tick(
                     open_orders=open_rows if open_snapshot.ok else None,
                     open_orders_snapshot_ok=open_snapshot.ok,
                     fresh_positions_fn=fresh_positions_fn,
-                    submit_hedge_fn=lambda live_line_ref: sess.submit_line_order(live_line_ref=live_line_ref, body=tick_body),
+                    submit_hedge_fn=lambda live_line_ref: sess.submit_line_order(
+                        live_line_ref=live_line_ref,
+                        body=tick_body,
+                        _strategy_automatic_tick=True,
+                    ),
                     submit_tp_fn=lambda prep: (
                         sess.executor.submit_trading_stop_prep(prep, symbol=sym, setup_id=base)
                         if sess.executor is not None

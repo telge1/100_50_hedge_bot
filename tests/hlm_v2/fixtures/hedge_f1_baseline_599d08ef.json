@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "functional_reference": "599d08ef8f1f3ced73caf3e1bbf532481d50c840",
+  "oracle": "tests/hlm_v2/baseline_oracle (subprocess, no src/hlm)",
+  "reproduction": "python3 tests/hlm_v2/tools/generate_independent_fixtures_599d08ef.py",
+  "decimal_rule": "outputs serialized as format(Decimal, 'f') strings",
+  "source_module": "dashboard/research_charts/hlm_hedge_targets_v1.py",
+  "source_function": "initial_hedge_qty",
+  "cases": [
+    {
+      "label": "q0_no_step",
+      "original_long_qty": "10000",
+      "step": null,
+      "expected": "5000.00000000"
+    },
+    {
+      "label": "half_step_1",
+      "original_long_qty": "5000",
+      "step": "1",
+      "expected": "2500"
+    },
+    {
+      "label": "round_down_boundary",
+      "original_long_qty": "500.9",
+      "step": "1",
+      "expected": "250"
+    },
+    {
+      "label": "step_10",
+      "original_long_qty": "100",
+      "step": "10",
+      "expected": "50"
+    },
+    {
+      "label": "zero_q0",
+      "original_long_qty": "0",
+      "step": "1",
+      "expected": "0"
+    },
+    {
+      "label": "negative_q0",
+      "original_long_qty": "-5",
+      "step": "1",
+      "expected": "0"
+    }
+  ]
+}

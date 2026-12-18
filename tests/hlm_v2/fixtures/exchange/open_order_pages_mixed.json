@@ -1,0 +1,78 @@
+{
+  "pages": [
+    {
+      "order_filter": "Order",
+      "pagination_complete": true,
+      "rows": [
+        {
+          "info": {
+            "orderId": "limit-001",
+            "orderLinkId": "hlm-setup:abc:entry-long",
+            "symbol": "DOGEUSDT",
+            "side": "Buy",
+            "positionIdx": 1,
+            "orderStatus": "New",
+            "orderType": "Limit",
+            "price": "0.10000",
+            "triggerPrice": "",
+            "qty": "100",
+            "cumExecQty": "0",
+            "leavesQty": "100",
+            "updatedTime": "1700000001000",
+            "createTime": "1700000000000",
+            "reduceOnly": false,
+            "stopOrderType": ""
+          }
+        }
+      ]
+    },
+    {
+      "order_filter": "StopOrder",
+      "pagination_complete": true,
+      "rows": [
+        {
+          "info": {
+            "orderId": "hedge-050",
+            "orderLinkId": "h:aaa:bbb",
+            "symbol": "DOGEUSDT",
+            "side": "Sell",
+            "positionIdx": 2,
+            "orderStatus": "Untriggered",
+            "orderType": "Market",
+            "price": "0",
+            "triggerPrice": "0.09500",
+            "qty": "200",
+            "cumExecQty": "0",
+            "leavesQty": "200",
+            "updatedTime": "1700000002000",
+            "createTime": "1700000001500",
+            "reduceOnly": false,
+            "stopOrderType": "Stop",
+            "triggerDirection": 2
+          }
+        },
+        {
+          "info": {
+            "orderId": "ptp-025",
+            "orderLinkId": "h:ccc:ddd",
+            "symbol": "DOGEUSDT",
+            "side": "Buy",
+            "positionIdx": 2,
+            "orderStatus": "Untriggered",
+            "orderType": "Market",
+            "price": "0",
+            "triggerPrice": "0.10500",
+            "qty": "50",
+            "cumExecQty": "25",
+            "leavesQty": "25",
+            "updatedTime": "1700000003000",
+            "createTime": "1700000002500",
+            "reduceOnly": true,
+            "stopOrderType": "Stop",
+            "triggerDirection": 1
+          }
+        }
+      ]
+    }
+  ]
+}

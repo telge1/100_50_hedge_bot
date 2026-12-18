@@ -1571,12 +1571,19 @@ class HlmLiveRealSession:
         save_preview(self.preview, root=self.preview_root)
         return {"ok": True, "preview_only": True, "actual_exchange_writes": 0}
 
-    def submit_line_order(self, *, live_line_ref: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+    def submit_line_order(
+        self,
+        *,
+        live_line_ref: str,
+        body: dict[str, Any] | None = None,
+        _strategy_automatic_tick: bool = False,
+    ) -> dict[str, Any]:
         if not real_execution_armed():
             return {"ok": False, "blocked": True, "reason": "real_execution_locked", "actual_exchange_writes": 0}
         from .hlm_hedge_execution_timing_v1 import HedgeExecutionTiming
 
         body_in = dict(body or {})
+        body_in.pop("strategy_automatic_tick", None)
         line_timing = body_in.pop("_hedge_exec_timing", None)
         if not isinstance(line_timing, HedgeExecutionTiming):
             line_timing = HedgeExecutionTiming()
@@ -1599,7 +1606,11 @@ class HlmLiveRealSession:
                 **self._rebuild_body(body_in),
                 "_session_doc_for_order_links": doc,
             }
-            rebuild_order_preparation(self.preview, body=rebuild_body)
+            rebuild_order_preparation(
+                self.preview,
+                body=rebuild_body,
+                strategy_automatic_tick=_strategy_automatic_tick,
+            )
             _tmark("payload_build_end")
             prep = next(
                 (p for p in self.preview.get("prepared_orders") or [] if p.get("live_line_ref") == live_line_ref and p.get("ok")),

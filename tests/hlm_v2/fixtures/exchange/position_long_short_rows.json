@@ -1,0 +1,28 @@
+[
+  {
+    "symbol": "DOGEUSDT",
+    "positionIdx": 1,
+    "side": "Buy",
+    "size": "400",
+    "avgPrice": "0.10000",
+    "markPrice": "0.10100",
+    "liqPrice": "0.05000",
+    "positionStatus": "Normal",
+    "isReduceOnly": false,
+    "leverage": "10",
+    "seq": 1001
+  },
+  {
+    "symbol": "DOGEUSDT",
+    "positionIdx": 2,
+    "side": "Sell",
+    "size": "200",
+    "avgPrice": "0.10200",
+    "markPrice": "0.10100",
+    "liqPrice": "0.15000",
+    "positionStatus": "Normal",
+    "isReduceOnly": false,
+    "leverage": "10",
+    "seq": 1002
+  }
+]

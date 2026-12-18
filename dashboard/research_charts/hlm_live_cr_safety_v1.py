@@ -1,4 +1,4 @@
-"""HLM REAL hedge line Cancel/Replace — terminal cancel, price guard, no blind replace."""
+"""HLM REAL hedge line Cancel/Replace — terminal cancel, no blind replace."""
 
 from __future__ import annotations
 
@@ -7,28 +7,14 @@ from typing import Any, Callable
 
 from .hlm_hedge_schema_v1 import (
     EXECUTION_STATUS_ACTIVE,
-    EXECUTION_STATUS_ERROR,
     EXECUTION_STATUS_FILLED,
     EXECUTION_STATUS_RECOVERY,
 )
 from .hlm_live_hedge_line_drag_sync_v1 import prepare_hedge_line_cancel_replace
 from .hlm_live_order_prepare_v1 import exchange_snapshot_for_preview, rebuild_order_preparation
 from .hlm_live_order_terminal_v1 import resolve_order_terminal
-from .hlm_live_price_snapshot_v1 import LivePriceSnapshot, fetch_live_price_for_real_cr
+from .hlm_live_price_snapshot_v1 import LivePriceSnapshot
 from .hlm_live_trigger_guard_v1 import trigger_block_for_last_price
-
-
-def _attach_prices_to_body(body: dict[str, Any], prices: LivePriceSnapshot) -> dict[str, Any]:
-    out = dict(body or {})
-    snap = dict(out.get("exchange_snapshot") or {})
-    if prices.last_price is not None:
-        snap["last_price"] = format(prices.last_price, "f")
-    if prices.mark_price is not None:
-        snap["mark_price"] = format(prices.mark_price, "f")
-    snap["price_source"] = prices.source
-    snap["price_age_sec"] = round(prices.age_sec, 3)
-    out["exchange_snapshot"] = snap
-    return out
 
 
 def validate_trigger_for_write(
@@ -38,6 +24,7 @@ def validate_trigger_for_write(
     trigger_by: str,
     prices: LivePriceSnapshot,
 ) -> dict[str, Any] | None:
+    """Legacy LastPrice guard helper (characterization/tests); not used in CR write path."""
     block = trigger_block_for_last_price(
         trigger_price=trigger_price,
         trigger_direction=trigger_direction,
@@ -74,7 +61,7 @@ def run_hedge_line_cancel_replace_safe(
     session_doc: dict[str, Any],
     persist_session: Callable[[dict[str, Any]], None],
 ) -> dict[str, Any]:
-    """Full CR sequence; fails closed on ambiguous cancel or stale LastPrice."""
+    """Full CR sequence; fails closed on ambiguous cancel; replace after terminal cancel."""
     cr = dict(session_doc.get("cr_state") or {})
     if cr.get("in_flight"):
         return {
@@ -91,20 +78,7 @@ def run_hedge_line_cancel_replace_safe(
     except Exception:
         om = None
 
-    prices = fetch_live_price_for_real_cr(symbol, order_manager=om)
-    enriched_body = _attach_prices_to_body(body or {}, prices)
-    direction = str(line.get("trigger_direction") or "down")
-    trig_by = "LastPrice"
-
-    pre_block = validate_trigger_for_write(
-        trigger_price=new_trigger,
-        trigger_direction=direction,
-        trigger_by=trig_by,
-        prices=prices,
-    )
-    if pre_block:
-        line["exchange_status"] = EXECUTION_STATUS_ERROR
-        return {**pre_block, "phase": "pre_cancel_validate", "actual_exchange_writes": 0}
+    enriched_body = dict(body or {})
 
     session_doc["cr_state"] = {
         "in_flight": True,
@@ -217,31 +191,6 @@ def run_hedge_line_cancel_replace_safe(
                 }
 
         positions_after = executor.reconcile_positions(symbol=symbol)
-
-        mid_block = validate_trigger_for_write(
-            trigger_price=new_trigger,
-            trigger_direction=direction,
-            trigger_by=trig_by,
-            prices=fetch_live_price_for_real_cr(symbol, order_manager=om),
-        )
-        if mid_block:
-            line["exchange_status"] = EXECUTION_STATUS_RECOVERY
-            line["no_active_hedge_order"] = True
-            session_doc.pop("cr_state", None)
-            persist_session(session_doc)
-            return {
-                "ok": False,
-                "reason": "cancel_ok_replace_blocked",
-                "cancel_replace_plan": plan,
-                "cancel": cancel_out,
-                "terminal": terminal,
-                "positions_before": positions_before,
-                "positions_after": positions_after,
-                "no_active_hedge_order": True,
-                "actual_exchange_writes": writes,
-                "line": line,
-                **mid_block,
-            }
 
         line["trigger_price_exchange"] = format(new_trigger, "f")
         preview["revision"] = int(preview.get("revision") or 0) + 1

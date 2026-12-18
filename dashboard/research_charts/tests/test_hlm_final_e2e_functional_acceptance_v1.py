@@ -20,6 +20,7 @@ from research_charts.hlm_autonomous_worker_v1 import (
 from research_charts.hlm_central_state_snapshot_v1 import (
     CONFIRMED_FLAT,
     S10_COMPLETED,
+    TERMINAL_PENDING_INTENT_STATUSES,
     apply_central_state_snapshot_dual_write,
     derive_hlm_main_state,
     evaluate_s10_completed_eligibility,
@@ -66,7 +67,6 @@ from research_charts.hlm_live_flat_position_reconcile_v1 import (
 )
 from research_charts.hlm_long_exit_evidence_v1 import get_long_exit_evidence
 from research_charts.hlm_position_authority_integration_v1 import update_position_authority_from_reconcile
-from research_charts.hlm_trade_coordinator_v1 import TERMINAL_PENDING_INTENT_STATUSES
 from research_charts.tests.hlm_hedge_cancel_auth_testkit_v1 import with_positions_read_for_tests
 from research_charts.workspace_session import reset_workspace_for_tests
 
@@ -181,7 +181,17 @@ class _FinalE2EFakeOM(BybitOrderManager):
             return [{"info": dict(r), **dict(r)} for r in self._conditional]
         return [{"info": dict(r), **dict(r)} for r in self.fetch_open_orders(symbol)]
 
+    def _record_position_list_outcome(self) -> None:
+        self.last_get_outcome = {
+            "path": "/v5/position/list",
+            "ok": True,
+            "http_status": 200,
+            "ret_code": 0,
+            "error_kind": None,
+        }
+
     def fetch_positions(self, symbol, category="linear"):
+        self._record_position_list_outcome()
         long_row = {"symbol": symbol.upper(), "positionIdx": 1, "size": self._long_qty, "side": "Buy"}
         short_row = {"symbol": symbol.upper(), "positionIdx": 2, "size": self._short_qty, "side": "Sell"}
         return [
@@ -367,8 +377,8 @@ def _patch_exchange(monkeypatch, om: _FinalE2EFakeOM, *, snap_fn) -> HlmLiveReal
     return ex
 
 
-@pytest.fixture
-def final_e2e_env(tmp_path, monkeypatch):
+def build_final_e2e_env(tmp_path, monkeypatch):
+    """Shared final-E2E harness (used by `final_e2e_env` fixture and nine-step chain tests)."""
     paths = apply_hlm_test_isolation(monkeypatch, tmp_path / "iso")
     worker_dir = paths["ud"] / "hlm_worker"
     worker_dir.mkdir(parents=True, exist_ok=True)
@@ -414,7 +424,15 @@ def final_e2e_env(tmp_path, monkeypatch):
 
     monkeypatch.setattr(ro, "fetch_wallet_balance", _wallet)
     monkeypatch.setattr(pf, "fetch_wallet_balance", _wallet)
-    monkeypatch.setattr(pf, "fetch_linear_last_price_public", lambda _s: Decimal("0.05589"))
+    _e2e_ref_px = lambda _s: Decimal("0.05589")
+    monkeypatch.setattr(
+        "research_charts.hlm_instrument_precision_v1.fetch_linear_last_price_public",
+        _e2e_ref_px,
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_live_price_snapshot_v1.fetch_linear_last_price_public",
+        _e2e_ref_px,
+    )
 
     om = _FinalE2EFakeOM()
 
@@ -464,6 +482,11 @@ def final_e2e_env(tmp_path, monkeypatch):
     paths["executor"] = ex
     paths["ws"] = reset_workspace_for_tests()
     return paths
+
+
+@pytest.fixture
+def final_e2e_env(tmp_path, monkeypatch):
+    return build_final_e2e_env(tmp_path, monkeypatch)
 
 
 def _hline(ws, action: str, price: float, direction: str) -> None:

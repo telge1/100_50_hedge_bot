@@ -12,8 +12,6 @@ from .hlm_live_gate_v1 import assert_live_execution_locked
 from .hlm_live_hedge_line_drag_sync_v1 import prepare_hedge_line_cancel_replace
 from .hlm_hedge_schema_v1 import EXECUTION_STATUS_REPLACING
 from .hlm_live_order_prepare_v1 import exchange_snapshot_for_preview, rebuild_order_preparation
-from .hlm_live_price_snapshot_v1 import fetch_live_price_snapshot
-from .hlm_live_trigger_guard_v1 import trigger_block_for_last_price
 from .hlm_live_store_v1 import _utc, load_preview, save_preview
 
 _REAL_PRESUBMIT_ACTIONS = frozenset({"re_hedge_50", "hedge_close_25"})
@@ -151,26 +149,6 @@ def _preview_drag_update_price_unlocked(
         old_px = line.get("trigger_price_exchange") or line.get("trigger_price_raw")
 
     snap = exchange_snapshot_for_preview(preview, body)
-    prices = fetch_live_price_snapshot(sym)
-    if snap.last_price is not None:
-        prices.last_price = snap.last_price
-    block = trigger_block_for_last_price(
-        trigger_price=px_ex,
-        trigger_direction=direction,
-        trigger_by="LastPrice",
-        prices=prices,
-    )
-    if block:
-        return {
-            "ok": False,
-            **block,
-            "symbol": sym,
-            "live_line_ref": (line or {}).get("live_line_ref"),
-            "sim_drawing_id": sim_id,
-            "revert_price": old_px,
-            "chart_rollback": True,
-            "actual_exchange_writes": 0,
-        }
 
     cr_plan: dict[str, Any]
 

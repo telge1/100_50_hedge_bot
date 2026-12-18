@@ -135,7 +135,7 @@ def test_flat_reconcile_releases_session(monkeypatch, tmp_path):
     ex = MagicMock()
     hist_om = _HistOM("", "")
     monkeypatch.setattr(
-        "research_charts.hlm_live_flat_position_reconcile_v1._readonly_history_order_manager",
+        "hlm.reconciliation.flat_position_lifecycle._readonly_history_order_manager",
         lambda executor=None: hist_om,
     )
 

@@ -67,6 +67,7 @@ def rebuild_order_preparation(
     *,
     body: dict[str, Any] | None = None,
     reuse_readiness: bool = False,
+    strategy_automatic_tick: bool = False,
 ) -> dict[str, Any]:
     assert_live_execution_locked()
     sym = str(preview.get("symbol") or "").upper()
@@ -86,7 +87,13 @@ def rebuild_order_preparation(
     prepared: list[dict[str, Any]] = []
     matrix: list[dict[str, Any]] = []
     for line in preview.get("action_lines") or []:
-        prep = prepare_line_order(line=line, preview=preview, snap=snap, session_doc=session_doc)
+        prep = prepare_line_order(
+            line=line,
+            preview=preview,
+            snap=snap,
+            session_doc=session_doc,
+            strategy_automatic_tick=strategy_automatic_tick,
+        )
         prep["live_line_ref"] = line.get("live_line_ref")
         prep["sim_drawing_id"] = line.get("sim_drawing_id")
         prepared.append(prep)

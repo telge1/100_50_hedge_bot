@@ -14,13 +14,52 @@ from .hlm_bybit_readonly_v1 import (
 )
 from .hlm_hedge_schema_v1 import DIRECTION_DOWN, DIRECTION_UP
 from .hlm_hedge_targets_v1 import initial_hedge_qty, partial_close_25_qty
-from .hlm_instrument_precision_v1 import (
-    fetch_linear_last_price_public,
-    get_instrument_meta,
-)
+from .hlm_instrument_precision_v1 import get_instrument_meta
 from .hlm_live_exchange_snapshot_v1 import fixture_snapshot
 from .hlm_live_qty_state_v1 import resolve_action_qty
 from .hlm_live_v1_policy_v1 import v1_user_policy_enabled
+
+
+def notional_reference_price_from_preview(
+    preview: dict[str, Any] | None,
+    *,
+    configured_actions: set[str] | None = None,
+) -> Decimal | None:
+    """Notional reference from chart/preview triggers only (no public ticker)."""
+    if not preview:
+        return None
+    cfg = configured_actions
+    if cfg is None:
+        from .hlm_live_notional_phase_v1 import configured_hedge_actions_from_preview
+
+        cfg = configured_hedge_actions_from_preview(preview)
+    priority = ("hedge_open_50", "hedge_close_25", "re_hedge_50", "hedge_close_rest")
+    lines = preview.get("action_lines") or []
+    for action in priority:
+        if cfg is not None and action not in cfg:
+            continue
+        for row in lines:
+            if str(row.get("hedge_action") or "") != action:
+                continue
+            raw = row.get("trigger_price_exchange") or row.get("trigger_price_raw")
+            if raw is None:
+                continue
+            try:
+                px = Decimal(str(raw))
+                if px > 0:
+                    return px
+            except Exception:
+                continue
+    strat = preview.get("strategy") or {}
+    limit_raw = strat.get("limit_price")
+    if limit_raw is not None:
+        try:
+            lp = Decimal(str(limit_raw))
+            if lp > 0:
+                return lp
+        except Exception:
+            pass
+    return None
 
 
 def _instrument_rules(meta: dict[str, Any]) -> tuple[Decimal, Decimal, Decimal] | None:
@@ -269,6 +308,7 @@ def analyze_planned_q0_hedge_actions(
 def _min_planned_qty_for_hedge_actions(
     symbol: str,
     *,
+    ref_price: Decimal,
     variant: str = "B",
     start_configured: set[str] | None = None,
 ) -> dict[str, Any]:
@@ -280,8 +320,7 @@ def _min_planned_qty_for_hedge_actions(
     if rules is None:
         return {"ok": False, "error": "invalid_instrument_rules", "symbol": sym, "meta": meta}
     step, min_q, min_notional = rules
-    ref_price = fetch_linear_last_price_public(sym)
-    if ref_price is None or ref_price <= 0:
+    if ref_price <= 0:
         return {"ok": False, "error": "reference_price_missing", "symbol": sym}
 
     default_start = {"hedge_open_50", "hedge_close_25", "hedge_close_rest"}
@@ -313,7 +352,7 @@ def _min_planned_qty_for_hedge_actions(
     return {"ok": False, "error": "could_not_satisfy_min_actions", "ref_price": format(ref_price, "f")}
 
 
-def _min_q0_for_re_hedge_notional(symbol: str, *, variant: str = "B") -> dict[str, Any]:
+def _min_q0_for_re_hedge_notional(symbol: str, *, ref_price: Decimal, variant: str = "B") -> dict[str, Any]:
     """Min Q0 when re_hedge_50 is on the chart (opening notional on incremental short)."""
     sym = symbol.upper()
     meta = get_instrument_meta(sym, allow_fetch=True)
@@ -323,8 +362,7 @@ def _min_q0_for_re_hedge_notional(symbol: str, *, variant: str = "B") -> dict[st
     if rules is None:
         return {"ok": False, "error": "invalid_instrument_rules", "symbol": sym}
     step, min_q, min_notional = rules
-    ref_price = fetch_linear_last_price_public(sym)
-    if ref_price is None or ref_price <= 0:
+    if ref_price <= 0:
         return {"ok": False, "error": "reference_price_missing", "symbol": sym}
     cfg = {"hedge_open_50", "hedge_close_25", "re_hedge_50"}
     q = max(min_q, step)
@@ -379,6 +417,7 @@ def build_real_preflight(
     planned_long_qty: str | None = None,
     exchange_bundle: dict[str, Any] | None = None,
     configured_hedge_actions: set[str] | None = None,
+    preview: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     sym = symbol.upper()
     meta: dict[str, Any] | None = None
@@ -394,7 +433,7 @@ def build_real_preflight(
     if meta is None:
         meta = get_instrument_meta(sym, allow_fetch=exchange_bundle is None)
     if ref_price is None:
-        ref_price = fetch_linear_last_price_public(sym)
+        ref_price = notional_reference_price_from_preview(preview, configured_actions=configured_hedge_actions)
     out: dict[str, Any] = {
         "ok": True,
         "symbol": sym,
@@ -413,9 +452,16 @@ def build_real_preflight(
     if not meta:
         out["blockers"].append("instrument:meta_missing")
     elif ref_price is None:
-        out["blockers"].append("instrument:reference_price_missing")
+        out["min_qty_analysis"] = {
+            "ok": False,
+            "skipped": True,
+            "reason": "notional_reference_unavailable",
+            "symbol": sym,
+        }
     else:
-        out["min_qty_analysis"] = _min_planned_qty_for_hedge_actions(sym, start_configured=configured_hedge_actions)
+        out["min_qty_analysis"] = _min_planned_qty_for_hedge_actions(
+            sym, ref_price=ref_price, start_configured=configured_hedge_actions
+        )
         for q0_s in ("170", "340", "400"):
             try:
                 q0 = Decimal(q0_s)
@@ -482,13 +528,15 @@ def build_real_preflight(
                     meta=meta,
                     configured_actions=configured_hedge_actions,
                 )
-                if configured_hedge_actions and "re_hedge_50" in configured_hedge_actions:
-                    out["re_hedge_min_q0"] = _min_q0_for_re_hedge_notional(sym)
+                if configured_hedge_actions and "re_hedge_50" in configured_hedge_actions and ref_price:
+                    out["re_hedge_min_q0"] = _min_q0_for_re_hedge_notional(sym, ref_price=ref_price)
         except Exception as exc:
             out["blockers"].append(f"planned_qty:{exc}")
+    min_analysis = out.get("min_qty_analysis") or {}
+    min_ok = min_analysis.get("ok") is True or min_analysis.get("skipped") is True
     out["ok"] = (
         not out["blockers"]
-        and out.get("min_qty_analysis", {}).get("ok") is True
+        and min_ok
         and bool((out.get("private_read") or {}).get("private_read_enabled"))
     )
     out["real_readiness"] = {

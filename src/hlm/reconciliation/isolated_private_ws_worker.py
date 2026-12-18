@@ -32,6 +32,7 @@ from .integrated_reconcile_bridge import (
 from .position_authority_bridge import (
     IsolatedPositionConsumerView,
     PositionAuthorityIngestResult,
+    find_compose_snapshot_for_evidence,
     ingest_ws_rest_confirmation_evidence,
 )
 from .integrated_central_state import (
@@ -46,6 +47,7 @@ from .ws_rest_confirmation import (
     WsRestConfirmationNotificationPort,
     WsRestConfirmationPolicy,
     WsRestConfirmationSession,
+    WsRestConfirmationStatus,
 )
 
 AsyncSleep = Callable[[float], Awaitable[None]]
@@ -110,6 +112,8 @@ class IsolatedPrivateWsRestWorkerHarness:
     def __post_init__(self) -> None:
         if not self.enabled:
             self.enabled = isolated_private_ws_worker_enabled()
+        if self.central_state_composer is None:
+            self.central_state_composer = IntegratedCentralStateComposer()
         self._recovery_port = SnapshotComposeRestRecoveryPort(transport=self.transport)
 
     def _build_orchestrator(self) -> PrivateWsReconnectOrchestrator:
@@ -226,18 +230,33 @@ class IsolatedPrivateWsRestWorkerHarness:
         self.receipt.supplemental_order_history_reads += outcome.supplemental_reads.order_history
         self.receipt.supplemental_execution_history_reads += outcome.supplemental_reads.execution_history
 
+    def _confirmed_open_orders_for_state_machine(
+        self,
+        evidence: WsRestConfirmationEvidence,
+    ) -> list[dict[str, Any]] | None:
+        """Confirmed REST open-order rows for SM derive; None when not confirmed."""
+        if evidence.status != WsRestConfirmationStatus.CONFIRMED or self._recovery_port is None:
+            return None
+        snap = find_compose_snapshot_for_evidence(self._recovery_port, evidence)
+        if snap is None or snap.open_orders is None or not snap.open_orders.ok:
+            return None
+        return [order.to_legacy_dict() for order in snap.open_orders.orders]
+
     def _maybe_compose_integrated_central_state(
         self,
         evidence: WsRestConfirmationEvidence,
         *,
         connection_generation: int,
     ) -> None:
-        if self.central_state_composer is None or self.integrated_state_context is None or not self.symbols:
+        if self.integrated_state_context is None or not self.symbols:
             return
         ctx = self.integrated_state_context(evidence)
         if ctx is None:
             return
         session_doc, state_revision = ctx
+        composer = self.central_state_composer
+        if composer is None:
+            return
         sym = self.symbols[0]
         corr = evidence.confirmation_correlation_id or evidence.notification_correlation_id
         scope = IntegratedCentralStateScope(
@@ -257,10 +276,11 @@ class IsolatedPrivateWsRestWorkerHarness:
         recovery = None
         if self.accounting_recovery_factory is not None:
             recovery = self.accounting_recovery_factory(evidence)
-        snap = self.central_state_composer.compose(
+        snap = composer.compose(
             IntegratedCentralStateComposeRequest(
                 scope=scope,
                 session_doc=session_doc,
+                open_orders=self._confirmed_open_orders_for_state_machine(evidence),
                 position_view=self.latest_consumer_snapshot(symbol=sym),
                 reconciliation_evidence=recon_ev,
                 accounting_recovery=recovery,
