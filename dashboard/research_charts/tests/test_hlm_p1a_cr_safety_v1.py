@@ -137,7 +137,7 @@ def test_cr_in_flight_blocks_double_drag():
     ex.cancel_setup_order.assert_not_called()
 
 
-def test_cancel_ok_replace_failed_no_active_hedge(monkeypatch):
+def test_cancel_ok_replace_attempts_submit_when_ticker_unavailable(monkeypatch):
     preview = {
         "symbol": "DOGEUSDT",
         "live_setup_id": "hlm-doge-live",
@@ -168,16 +168,8 @@ def test_cancel_ok_replace_failed_no_active_hedge(monkeypatch):
         },
     }
 
-    fresh = LivePriceSnapshot("DOGEUSDT", Decimal("0.11"), None, "t", time.time())
-    stale = LivePriceSnapshot("DOGEUSDT", Decimal("0.08"), None, "t", time.time() - 120)
-    calls = {"n": 0}
+    submit = MagicMock(return_value={"ok": False, "error": "exchange_reject"})
 
-    def _prices(*a, **k):
-        calls["n"] += 1
-        # Pre-cancel fetch fresh; pre-replace fetch stale (P1B: 2s gate, two fetches per CR).
-        return fresh if calls["n"] < 2 else stale
-
-    monkeypatch.setattr("research_charts.hlm_live_cr_safety_v1.fetch_live_price_for_real_cr", _prices)
     monkeypatch.setattr("research_charts.hlm_live_cr_safety_v1.resolve_order_terminal", lambda *a, **k: ex.cancel_setup_order()["terminal_resolution"])
 
     out = run_hedge_line_cancel_replace_safe(
@@ -199,13 +191,14 @@ def test_cancel_ok_replace_failed_no_active_hedge(monkeypatch):
         executor=ex,
         symbol="DOGEUSDT",
         base_setup_id="hlm-doge",
-        submit_line_fn=MagicMock(return_value={"ok": False}),
+        submit_line_fn=submit,
         session_doc={},
         persist_session=lambda d: None,
     )
+    submit.assert_called_once()
     assert out.get("no_active_hedge_order") is True
     assert out.get("ok") is False
-    assert out.get("reason") == "cancel_ok_replace_blocked"
+    assert out.get("replacement", {}).get("error") == "exchange_reject"
 
 
 def test_norm_status():
