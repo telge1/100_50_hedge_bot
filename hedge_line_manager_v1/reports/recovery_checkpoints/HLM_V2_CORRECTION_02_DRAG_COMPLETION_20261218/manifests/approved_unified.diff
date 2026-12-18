@@ -1,0 +1,14 @@
+--- dashboard/static/js/research/research_charts.js (original)
++++ dashboard/static/js/research/research_charts.js (candidate)
+@@ -3954,6 +3954,11 @@
+   function hlmFinishNativeAmendDragUi(wsBody, errMsg, opts) {
+     opts = opts || {};
+     if (opts.keep_pending === true) {
++      hlmFinishExitDragSyncUi(
++        wsBody,
++        errMsg || "Exchange-Zustand unklar — Reconcile erforderlich",
++        opts.commandRef
++      );
+       return;
+     }
+     hlmFinishExitDragSyncUi(wsBody, errMsg, opts.commandRef);
