@@ -75,3 +75,35 @@ def test_combined_worker_bridge_on_without_public_ticker(monkeypatch: pytest.Mon
     )
     hedge_fn("ll-hedge-open")
     assert submit_calls[-1]["automatic"] is True
+
+
+def test_second_real_start_preview_not_blocked_by_orphan_close_rest() -> None:
+    """After flat archive (139c6245), orphan automatic close_rest must not remain in pre-start lines."""
+    from hlm.reconciliation.flat_position_lifecycle import (
+        FLAT_RECONCILE_STATUS,
+        _archive_obsolete_preview_lines_after_confirmed_flat,
+    )
+    from research_charts.hlm_live_real_start_state_v1 import active_pre_start_action_lines
+
+    preview = {
+        "symbol": "DOGEUSDT",
+        "live_setup_id": "hlm-doge-test-live",
+        "revision": 1,
+        "real_session_active": False,
+        "strategy": {"planned_long_qty": "400", "entry_type": "Limit"},
+        "action_lines": [
+            {"live_line_ref": "close_rest_auto_v1", "hedge_action": "hedge_close_rest"},
+            {"live_line_ref": "L-hedge", "hedge_action": "hedge_open_50", "sim_drawing_id": "d1"},
+        ],
+        "archived_action_lines": [],
+        "sync_state": {"status": "SYNCED", "reasons": []},
+    }
+    session = {
+        "symbol": "DOGEUSDT",
+        "entry_submit_status": FLAT_RECONCILE_STATUS,
+        "real_session_active": False,
+        "pending_entry_session_active": False,
+    }
+    _archive_obsolete_preview_lines_after_confirmed_flat(preview, session)
+    lines = active_pre_start_action_lines(preview, session_doc=None)
+    assert not any(str(ln.get("hedge_action") or "") == "hedge_close_rest" for ln in lines)
