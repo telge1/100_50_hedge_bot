@@ -485,7 +485,10 @@ def build_final_e2e_env(tmp_path, monkeypatch):
 
     monkeypatch.setattr(ro, "fetch_wallet_balance", _wallet)
     monkeypatch.setattr(pf, "fetch_wallet_balance", _wallet)
-    monkeypatch.setattr(pf, "fetch_linear_last_price_public", lambda _s: Decimal("0.05589"))
+    monkeypatch.setattr(
+        "research_charts.hlm_instrument_precision_v1.fetch_linear_last_price_public",
+        lambda _s: Decimal("0.05589"),
+    )
 
     om = _FinalE2EFakeOM()
 
