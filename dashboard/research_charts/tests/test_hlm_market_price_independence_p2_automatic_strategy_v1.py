@@ -34,10 +34,6 @@ def ticker_fail(monkeypatch):
         "research_charts.hlm_live_price_snapshot_v1.fetch_linear_last_price_public",
         _boom,
     )
-    monkeypatch.setattr(
-        "research_charts.hlm_live_conditional_prepare_v1.fetch_live_price_snapshot",
-        _boom,
-    )
     return calls
 
 
@@ -92,21 +88,7 @@ def test_p2_automatic_hedge_prepare_skips_public_ticker(ticker_fail, monkeypatch
     assert out.get("ok") is True
 
 
-def test_p2_manual_hedge_prepare_still_uses_ticker_when_missing_last(monkeypatch):
-    calls = {"n": 0}
-
-    def _fetch(sym: str) -> Decimal | None:
-        calls["n"] += 1
-        return None
-
-    monkeypatch.setattr(
-        "research_charts.hlm_instrument_precision_v1.fetch_linear_last_price_public",
-        _fetch,
-    )
-    monkeypatch.setattr(
-        "research_charts.hlm_live_price_snapshot_v1.fetch_linear_last_price_public",
-        _fetch,
-    )
+def test_p2_manual_hedge_prepare_ok_without_public_ticker(ticker_fail, monkeypatch):
     monkeypatch.setattr(
         "research_charts.hlm_instrument_precision_v1.get_instrument_meta",
         lambda sym, allow_fetch=True: dict(DOGE_INSTRUMENT_META),
@@ -121,9 +103,8 @@ def test_p2_manual_hedge_prepare_still_uses_ticker_when_missing_last(monkeypatch
         session_doc={"trade_generation": 1},
         strategy_automatic_tick=False,
     )
-    assert calls["n"] >= 1
-    assert out.get("blocked") is True
-    assert out.get("error") == "stale_or_missing_last_price"
+    assert ticker_fail["n"] == 0
+    assert out.get("ok") is True
 
 
 def test_p2_dynamic_be_without_mark_price():

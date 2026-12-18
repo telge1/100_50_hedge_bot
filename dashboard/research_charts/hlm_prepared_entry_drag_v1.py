@@ -10,12 +10,10 @@ from .hlm_instrument_precision_v1 import round_trade_price
 from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
 from .hlm_live_gate_v1 import assert_live_execution_locked
 from .hlm_live_pending_entry_v1 import pending_entry_session_active
-from .hlm_live_price_snapshot_v1 import fetch_live_price_snapshot
 from .hlm_live_real_session_v1 import real_session_active
 from .hlm_live_real_store_v1 import load_real_session
 from . import hlm_live_store_v1 as live_store
 from .hlm_live_store_v1 import live_setup_id_from_hedge
-from .hlm_live_trigger_guard_v1 import trigger_block_for_last_price
 from .hlm_manual_sim_lab_v1 import estimate_entry, load_bundle, save_bundle
 from .hlm_manual_sim_status_v1 import should_use_empty_pre_fill
 from .hlm_setup_registry_v1 import setup_id_for_symbol
@@ -58,16 +56,6 @@ def real_operator_prepared_entry_drag(workspace: Any, body: dict[str, Any]) -> d
     strat = dict(preview.get("strategy") or {})
     if str(strat.get("entry_type") or "Market").lower() != "limit":
         return {"success": False, "error": "not_limit_preview"}
-    prices = fetch_live_price_snapshot(sym)
-    block = trigger_block_for_last_price(
-        trigger_price=px_ex,
-        trigger_direction="down",
-        trigger_by="LastPrice",
-        prices=prices,
-    )
-    if block and not body.get("user_confirmed_immediate"):
-        return {"success": False, **block, "confirm_required": True, "exchange_writes": 0}
-
     strat["limit_price"] = format(px_ex, "f")
     strat["limit_price_source"] = "real_operator"
     preview["strategy"] = strat
@@ -174,16 +162,6 @@ def prepared_entry_limit_drag(workspace: Any, body: dict[str, Any]) -> dict[str,
     qty = Decimal(str(pe.get("qty") or "0"))
     if qty <= 0:
         raise HlmHedgeValidationError("invalid prepared qty")
-
-    prices = fetch_live_price_snapshot(sym)
-    block = trigger_block_for_last_price(
-        trigger_price=px_ex,
-        trigger_direction="down",
-        trigger_by="LastPrice",
-        prices=prices,
-    )
-    if block and not body.get("user_confirmed_immediate"):
-        return {"success": False, **block, "confirm_required": True, "exchange_writes": 0}
 
     est = estimate_entry(symbol=sym, qty=qty, price=px_ex)
     pe["limit_price"] = format(px_ex, "f")

@@ -209,8 +209,21 @@ def test_p1_dynamic_be_prepare_pass_without_mark_price():
 # --- Hedge open prepare / preflight / guards ---
 
 
-def test_p1_hedge_open_prepare_market_dependent_when_ticker_missing(monkeypatch, ticker_spy):
+def test_p1_hedge_open_prepare_pass_without_public_ticker(monkeypatch, ticker_spy):
     ticker_spy["last"] = None
+
+    def _ticker_boom(*_a, **_k):
+        ticker_spy["calls"] += 1
+        raise AssertionError("prepare must not fetch public ticker")
+
+    monkeypatch.setattr(
+        "research_charts.hlm_instrument_precision_v1.fetch_linear_last_price_public",
+        _ticker_boom,
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_live_price_snapshot_v1.fetch_linear_last_price_public",
+        _ticker_boom,
+    )
     monkeypatch.setattr(
         "research_charts.hlm_instrument_precision_v1.get_instrument_meta",
         lambda sym, allow_fetch=True: dict(DOGE_INSTRUMENT_META),
@@ -224,9 +237,8 @@ def test_p1_hedge_open_prepare_market_dependent_when_ticker_missing(monkeypatch,
         snap=_snap_b(),
         session_doc={"trade_generation": 1},
     )
-    assert out.get("blocked") is True
-    assert out.get("error") == "stale_or_missing_last_price"
-    assert ticker_spy["calls"] >= 1
+    assert ticker_spy["calls"] == 0
+    assert out.get("ok") is True
 
 
 def test_p1_hedge_open_prepare_pass_with_fresh_ticker(monkeypatch, ticker_spy):
@@ -259,16 +271,25 @@ def test_p1_hedge_open_crossed_pass_when_last_missing_on_orchestrator_snap():
     assert blocked is None
 
 
-def test_p1_real_start_preflight_market_dependent_ticker_down(ticker_spy):
+def test_p1_real_start_preflight_uses_preview_trigger_without_ticker(ticker_spy, monkeypatch):
     ticker_spy["last"] = None
+    monkeypatch.setattr(
+        "research_charts.hlm_live_preflight_v1.private_read_status",
+        lambda: {"private_read_enabled": True},
+    )
     bundle = stable_doge_exchange_bundle()
     bundle = dict(bundle, reference_price=None)
+    preview = _minimal_preview()
     out = build_real_preflight(
         symbol="DOGEUSDT",
         planned_long_qty="400",
         exchange_bundle=bundle,
+        preview=preview,
+        configured_hedge_actions={"hedge_open_50", "hedge_close_25"},
     )
-    assert "instrument:reference_price_missing" in out.get("blockers", [])
+    assert "instrument:reference_price_missing" not in out.get("blockers", [])
+    assert out.get("reference_price") == "0.095"
+    assert ticker_spy["calls"] == 0
 
 
 def test_p1_real_start_preflight_pass_with_bundle_ref(monkeypatch, ticker_spy):
@@ -343,15 +364,18 @@ def test_p1_rehedge_crossed_pass_when_last_unavailable():
 
 
 def test_p1_cr_replace_rejected_after_successful_cancel(monkeypatch):
-    """Submit fails after terminal cancel — no active hedge; stale pre-replace blocks."""
+    """Submit fails after terminal cancel — recovery flags missing active hedge."""
     from research_charts.hlm_live_cr_safety_v1 import run_hedge_line_cancel_replace_safe
 
     preview = _minimal_preview()
     line = preview["action_lines"][0]
     ex = MagicMock()
-    ex._om_or_load.return_value = MagicMock(fetch_last_price=lambda *a, **k: 0.12)
+    ex._om_or_load.return_value = MagicMock()
+    ex.reconcile_positions.return_value = {"ok": True}
     ex.cancel_setup_order.return_value = {
         "ok": True,
+        "cancel_ack": True,
+        "actual_exchange_writes": 1,
         "terminal_resolution": {
             "ok": True,
             "terminal_confirmed": True,
@@ -359,28 +383,17 @@ def test_p1_cr_replace_rejected_after_successful_cancel(monkeypatch):
             "normalized_status": "cancelled",
         },
     }
-    fresh = LivePriceSnapshot("DOGEUSDT", Decimal("0.12"), None, "t", time.time())
-    stale = LivePriceSnapshot(
-        "DOGEUSDT",
-        Decimal("0.12"),
-        None,
-        "t",
-        time.time() - 5,
-        max_age_sec=2.0,
-    )
-    n = {"i": 0}
-
-    def _prices(*a, **k):
-        n["i"] += 1
-        return fresh if n["i"] < 2 else stale
-
-    monkeypatch.setattr(
-        "research_charts.hlm_live_cr_safety_v1.fetch_live_price_for_real_cr",
-        _prices,
-    )
     monkeypatch.setattr(
         "research_charts.hlm_live_cr_safety_v1.resolve_order_terminal",
         lambda *a, **k: ex.cancel_setup_order()["terminal_resolution"],
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_live_cr_safety_v1.prepare_hedge_line_cancel_replace",
+        lambda **k: {"ok": True},
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_live_cr_safety_v1.rebuild_order_preparation",
+        lambda *a, **k: None,
     )
     out = run_hedge_line_cancel_replace_safe(
         preview=preview,
@@ -398,4 +411,5 @@ def test_p1_cr_replace_rejected_after_successful_cancel(monkeypatch):
         session_doc={},
         persist_session=lambda d: None,
     )
-    assert out.get("reason") in ("cancel_ok_replace_blocked", "stale_or_missing_last_price") or out.get("ok") is False
+    assert out.get("ok") is False
+    assert out.get("replacement", {}).get("error") == "exchange_reject" or out.get("reason") == "cancel_ack_failed"

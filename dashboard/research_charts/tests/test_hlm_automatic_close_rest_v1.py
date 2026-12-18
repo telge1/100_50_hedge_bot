@@ -369,10 +369,6 @@ def test_native_close_rest_amend_confirms(monkeypatch, tmp_path):
 
     save_real_session(doc, root=tmp_path)
     line = {"hedge_action": "hedge_close_rest", "trigger_direction": "up", "trigger_price_exchange": "0.04300"}
-    monkeypatch.setattr(
-        "research_charts.hlm_live_close_rest_amend_preflight_v1.fetch_live_price_snapshot",
-        lambda sym: SimpleNamespace(last_price=Decimal("0.04200"), mark_price=None, fresh_last_price=lambda: Decimal("0.04200")),
-    )
     out = execute_close_rest_native_trigger_amend(
         sess,
         live_line_ref=CLOSE_REST_AUTO_LINE_REF,

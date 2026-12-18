@@ -6,10 +6,6 @@ from decimal import Decimal
 from typing import Any
 
 from .hlm_instrument_precision_v1 import round_trade_price
-from .hlm_live_price_snapshot_v1 import fetch_live_price_snapshot
-from .hlm_live_trigger_guard_v1 import trigger_block_for_last_price
-
-
 def hedge_stop_amend_preflight(
     *,
     symbol: str,
@@ -29,15 +25,6 @@ def hedge_stop_amend_preflight(
         px = round_trade_price(sym, new_trigger_raw)
     except Exception:
         return {"ok": False, "blocked": True, "reason": "invalid_trigger_price"}
-    prices = fetch_live_price_snapshot(sym)
-    block = trigger_block_for_last_price(
-        trigger_price=px,
-        trigger_direction=direction,
-        trigger_by="LastPrice",
-        prices=prices,
-    )
-    if block:
-        return {"ok": False, **block}
     old = line.get("trigger_price_exchange") or mapped.get("confirmed_trigger_price")
     return {
         "ok": True,

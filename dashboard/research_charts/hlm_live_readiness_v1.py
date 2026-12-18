@@ -416,6 +416,7 @@ def attach_preflight_summary(preview: dict[str, Any], *, exchange_bundle: dict[s
                 planned_long_qty=q0,
                 exchange_bundle=exchange_bundle,
                 configured_hedge_actions=configured,
+                preview=preview,
             )
         checks = pf.get("planned_qty_checks") or {}
         rh_detail = checks.get("re_hedge_notional_detail")
