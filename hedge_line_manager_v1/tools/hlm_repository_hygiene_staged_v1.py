@@ -62,6 +62,13 @@ KNOWN_LARGE_DASHBOARD_JS = frozenset(
     }
 )
 
+# Operator-approved embedded recovery archives (exact production bytes under source/).
+RECOVERY_RUNTIME_ARCHIVE_PREFIXES = (
+    "hedge_line_manager_v1/reports/recovery_archives/"
+    "HLM_V2_C01_C02_C03_REAL_PARTIALLY_PERSONALLY_VERIFIED_20261218/recovery_runtime_20261218/source/",
+)
+MAX_RECOVERY_RUNTIME_ARCHIVE_BYTES = 1_048_576
+
 # Synthetic credential patterns only (see test_repository_hygiene_protection.py).
 SECRET_SCAN_EXEMPT_PATHS = frozenset(
     {
@@ -176,6 +183,8 @@ def check_blob_rules(path: str, blob: bytes) -> list[str]:
     max_sz = MAX_STAGED_BYTES
     if _is_allowed_recovery_session(path) or _is_deterministic_fixture(path):
         max_sz = MAX_RECOVERY_FIXTURE_BYTES
+    if any(_under_prefix(path, p) for p in RECOVERY_RUNTIME_ARCHIVE_PREFIXES):
+        max_sz = MAX_RECOVERY_RUNTIME_ARCHIVE_BYTES
     if _is_checkpoint_doc(path):
         max_sz = max(max_sz, MAX_STAGED_BYTES)
     if _posix(path) not in KNOWN_LARGE_DASHBOARD_JS and size > max_sz:
