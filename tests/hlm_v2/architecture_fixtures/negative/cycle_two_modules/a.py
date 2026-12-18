@@ -1,0 +1,1 @@
+from hlm.architecture._fixture_b import VALUE

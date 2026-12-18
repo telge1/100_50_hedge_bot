@@ -1,0 +1,1 @@
+from hlm.strategy.entry.calculator import format_entry_order_qty

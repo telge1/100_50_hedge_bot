@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "functional_reference": "599d08ef8f1f3ced73caf3e1bbf532481d50c840",
+  "oracle": "tests/hlm_v2/baseline_oracle (subprocess, no src/hlm)",
+  "reproduction": "python3 tests/hlm_v2/tools/generate_independent_fixtures_599d08ef.py",
+  "decimal_rule": "outputs serialized as format(Decimal, 'f') strings",
+  "source_module": "dashboard/research_charts/hlm_hedge_targets_v1.py",
+  "source_function": "re_hedge_target_qty",
+  "cases": [
+    {
+      "label": "verified_2500",
+      "original_long_qty": "10000",
+      "current_short_qty": "2500",
+      "step": null,
+      "expected": "2500.00000000"
+    },
+    {
+      "label": "satisfied",
+      "original_long_qty": "10000",
+      "current_short_qty": "5000",
+      "step": null,
+      "expected": "0"
+    },
+    {
+      "label": "step_1",
+      "original_long_qty": "8000",
+      "current_short_qty": "4000",
+      "step": "1",
+      "expected": "0"
+    },
+    {
+      "label": "over_short",
+      "original_long_qty": "100",
+      "current_short_qty": "150",
+      "step": "1",
+      "expected": "0"
+    }
+  ]
+}

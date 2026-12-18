@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "functional_reference": "599d08ef8f1f3ced73caf3e1bbf532481d50c840",
+  "source_module": "dashboard/research_charts/hlm_live_qty_state_v1.py",
+  "oracle": "Vectors aligned with 599d08ef entry branches; see test_entry_calculator baseline self-check",
+  "reproduction": "git show 599d08ef:…/hlm_live_qty_state_v1.py + tests/hlm_v2/test_entry_calculator.py",
+  "long_open_cases": [
+    {
+      "label": "planned_a",
+      "planned_q0": "500",
+      "long_qty": "0",
+      "short_qty": "0",
+      "variant": "A",
+      "adopt_existing_long": false,
+      "qty_step": "1",
+      "expected_ok": true,
+      "expected_qty": "500",
+      "expected_error": null
+    },
+    {
+      "label": "round_step",
+      "planned_q0": "500.9",
+      "long_qty": "0",
+      "short_qty": "0",
+      "variant": "A",
+      "adopt_existing_long": false,
+      "qty_step": "1",
+      "expected_ok": true,
+      "expected_qty": "500",
+      "expected_error": null
+    },
+    {
+      "label": "variant_b_existing_block",
+      "planned_q0": "500",
+      "long_qty": "200",
+      "short_qty": "0",
+      "variant": "B",
+      "adopt_existing_long": false,
+      "qty_step": "1",
+      "expected_ok": false,
+      "expected_qty": null,
+      "expected_error": "existing_long_position"
+    },
+    {
+      "label": "variant_b_adopt",
+      "planned_q0": "500",
+      "long_qty": "200",
+      "short_qty": "0",
+      "variant": "B",
+      "adopt_existing_long": true,
+      "qty_step": "1",
+      "expected_ok": true,
+      "expected_qty": "200",
+      "expected_error": null
+    }
+  ],
+  "limit_price_matrix": [
+    {
+      "raw": "0.05275",
+      "expected": "0.05275"
+    },
+    {
+      "raw": "0.05537",
+      "expected": "0.05537"
+    },
+    {
+      "raw": "0.05416",
+      "expected": "0.05416"
+    }
+  ]
+}
