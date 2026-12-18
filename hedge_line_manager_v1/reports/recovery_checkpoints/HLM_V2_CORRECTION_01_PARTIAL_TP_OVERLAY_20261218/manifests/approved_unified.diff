@@ -1,0 +1,16 @@
+--- /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_CORRECTION_01_PARTIAL_TP_OVERLAY_20261218/original/workspace_session.py	2026-12-13 20:33:21.131549865 +0100
++++ /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_CORRECTION_01_PARTIAL_TP_OVERLAY_20261218/candidate/workspace_session.py	2026-12-18 11:07:28.475394582 +0100
+@@ -4508,7 +4508,12 @@
+             safe = append_real_hedge_open_overlay(safe, symbol=str(symbol).upper())
+         except Exception:
+             pass
+-        # Partial TP: append_hlm_exit_overlays already calls append_real_partial_tp_overlay — do not duplicate.
++        try:
++            from .hlm_live_partial_tp_overlay_v1 import append_real_partial_tp_overlay
++
++            safe = append_real_partial_tp_overlay(safe, symbol=str(symbol).upper())
++        except Exception:
++            pass
+         try:
+             from .hlm_live_close_rest_overlay_v1 import append_real_close_rest_overlay
+ 
