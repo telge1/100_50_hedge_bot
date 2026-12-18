@@ -242,7 +242,7 @@ def test_f_long_reduced_recomputes_hedge_target(p1hfh_env):
     assert plan["qty"] == Decimal("35")
 
 
-def test_g_trigger_crossed_no_submit(p1hfh_env, monkeypatch):
+def test_g_automatic_hedge_open_not_blocked_by_snap_last_price(p1hfh_env, monkeypatch):
     monkeypatch.setattr(
         "research_charts.hlm_live_order_prepare_v1.exchange_snapshot_for_preview",
         lambda p, b: LiveExchangeSnapshot(
@@ -267,8 +267,8 @@ def test_g_trigger_crossed_no_submit(p1hfh_env, monkeypatch):
         accounting=MagicMock(long_qty=Decimal("400"), short_qty=Decimal("0")),
         submit_hedge_fn=lambda **kw: {"ok": True, "actual_exchange_writes": 99},
     )
-    assert out["lifecycle"]["hedge_state"] == HEDGE_TRIGGER_ALREADY_CROSSED
-    assert out["actual_exchange_writes"] == 0
+    assert out["lifecycle"]["hedge_state"] != HEDGE_TRIGGER_ALREADY_CROSSED
+    assert out["actual_exchange_writes"] == 99
 
 
 def test_cancel_unknown_no_blind_retry_flag(p1hfh_env):

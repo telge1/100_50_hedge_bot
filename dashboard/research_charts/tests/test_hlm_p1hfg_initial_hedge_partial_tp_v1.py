@@ -89,7 +89,7 @@ def test_no_double_hedge_with_short_and_pending():
     assert plan["qty"] == Decimal("50")
 
 
-def test_trigger_crossed_blocks_submit(p1hfg_env, monkeypatch):
+def test_automatic_hedge_open_submits_without_market_crossed_guard(p1hfg_env, monkeypatch):
     monkeypatch.setattr(
         "research_charts.hlm_live_order_prepare_v1.exchange_snapshot_for_preview",
         lambda preview, body: LiveExchangeSnapshot(
@@ -140,8 +140,8 @@ def test_trigger_crossed_blocks_submit(p1hfg_env, monkeypatch):
         fresh_positions_fn=lambda **kw: {"long_qty": "400", "short_qty": "0"},
         submit_hedge_fn=lambda live_line_ref: {"ok": True, "actual_exchange_writes": 1, "confirm": {"status": "New"}},
     )
-    assert out["lifecycle"]["hedge_state"] == HEDGE_TRIGGER_ALREADY_CROSSED
-    assert out["actual_exchange_writes"] == 0
+    assert out["lifecycle"]["hedge_state"] != HEDGE_TRIGGER_ALREADY_CROSSED
+    assert out["actual_exchange_writes"] == 1
 
 
 def test_full_lifecycle_hedge_then_tp(p1hfg_env, monkeypatch):

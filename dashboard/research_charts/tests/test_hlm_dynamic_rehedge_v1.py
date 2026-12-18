@@ -120,9 +120,15 @@ def test_hedge_fill_partial_tp_creates_rehedge(rh_env, monkeypatch):
         captured.append(prep)
         return {"ok": True, "actual_exchange_writes": 1, "confirm": {"conditional_confirmed": True, "order_id": "rh-new"}}
 
+    ticker_calls = {"n": 0}
+
+    def _ticker_forbidden(*_a, **_k):
+        ticker_calls["n"] += 1
+        raise AssertionError("automatic rehedge must not fetch public ticker")
+
     monkeypatch.setattr(
         "research_charts.hlm_live_price_snapshot_v1.fetch_live_price_snapshot",
-        lambda *a, **k: SimpleNamespace(last_price=Decimal("0.045"), mark_price=Decimal("0.045")),
+        _ticker_forbidden,
     )
     monkeypatch.setattr(
         "research_charts.hlm_live_partial_tp_bind_v1.fetch_open_order_rows",
@@ -151,6 +157,7 @@ def test_hedge_fill_partial_tp_creates_rehedge(rh_env, monkeypatch):
         executor=MagicMock(),
         submit_rehedge_fn=_submit,
     )
+    assert ticker_calls["n"] == 0
     assert out.get("skipped") is False
     assert captured and captured[0]["body"]["qty"] == "100"
     assert doc["hedge_lifecycle_p1hfg"]["rehedge_state"] == REHEDGE_ACTIVE

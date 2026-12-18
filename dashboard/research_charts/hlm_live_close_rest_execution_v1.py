@@ -14,7 +14,6 @@ from .hlm_hedge_lifecycle_v1 import (
     CLOSE_REST_TRIGGER_ALREADY_CROSSED,
     CLOSE_REST_UNKNOWN,
     TP_FILLED,
-    hedge_trigger_crossed_block,
     merge_lifecycle,
     persist_lifecycle,
 )
@@ -35,7 +34,6 @@ from .hlm_live_close_rest_prepare_v1 import prepare_automatic_close_rest
 from .hlm_live_close_rest_trigger_v1 import initial_close_rest_trigger
 from .hlm_live_exchange_snapshot_v1 import qty_step
 from .hlm_live_partial_tp_bind_v1 import fetch_open_order_rows
-from .hlm_live_price_snapshot_v1 import fetch_live_price_snapshot
 from .hlm_hedge_schema_v1 import DIRECTION_DOWN, DIRECTION_UP
 
 
@@ -226,37 +224,7 @@ def process_automatic_close_rest_v1(
         lifecycle["close_rest_submitted_trigger"] = trigger_s
 
     trigger = Decimal(str(trigger_s))
-    prices = fetch_live_price_snapshot(sym)
-    lp = last_price if last_price is not None else prices.last_price
-    mp = mark_price if mark_price is not None else prices.mark_price
     rest_trig_dir = DIRECTION_DOWN if short_primary else DIRECTION_UP
-    crossed = hedge_trigger_crossed_block(
-        trigger_price=trigger,
-        trigger_direction=rest_trig_dir,
-        last_price=lp,
-        mark_price=mp,
-    )
-    if crossed:
-        import time as _time_defer
-
-        lifecycle["close_rest_state"] = CLOSE_REST_TRIGGER_ALREADY_CROSSED
-        lifecycle["close_rest_done"] = False
-        blockers = lifecycle.setdefault("blockers", [])
-        if CLOSE_REST_TRIGGER_ALREADY_CROSSED not in blockers:
-            blockers.append(CLOSE_REST_TRIGGER_ALREADY_CROSSED)
-        session_doc["close_rest_deferred_at_ms"] = int(_time_defer.time() * 1000)
-        persist_lifecycle(session_doc, lifecycle)
-        return {
-            **crossed,
-            "ok": True,
-            "skipped": True,
-            "reason": "close_rest_trigger_deferred",
-            "deferred": True,
-            "actual_exchange_writes": 0,
-            "close_rest_events": [crossed],
-            "trigger_price": format(trigger, "f"),
-            "last_price": format(lp, "f") if lp is not None else None,
-        }
 
     if _close_rest_deferred_state(lifecycle):
         lifecycle.pop("close_rest_state", None)

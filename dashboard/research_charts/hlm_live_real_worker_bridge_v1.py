@@ -938,7 +938,11 @@ def process_real_worker_tick(
                     open_orders=open_rows if open_snapshot.ok else None,
                     open_orders_snapshot_ok=open_snapshot.ok,
                     fresh_positions_fn=fresh_positions_fn,
-                    submit_hedge_fn=lambda live_line_ref: sess.submit_line_order(live_line_ref=live_line_ref, body=tick_body),
+                    submit_hedge_fn=lambda live_line_ref: sess.submit_line_order(
+                        live_line_ref=live_line_ref,
+                        body=tick_body,
+                        _strategy_automatic_tick=True,
+                    ),
                     submit_tp_fn=lambda prep: (
                         sess.executor.submit_trading_stop_prep(prep, symbol=sym, setup_id=base)
                         if sess.executor is not None

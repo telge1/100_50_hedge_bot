@@ -15,12 +15,10 @@ from .hlm_hedge_lifecycle_v1 import (
     REHEDGE_UNKNOWN,
     TP_ACTIVE,
     TP_FILLED,
-    hedge_trigger_crossed_block,
     merge_lifecycle,
     persist_lifecycle,
 )
 from .hlm_hedge_schema_v1 import DIRECTION_DOWN
-from .hlm_live_price_snapshot_v1 import fetch_live_price_snapshot
 from .hlm_live_rehedge_gate_v1 import rehedge_execution_enabled
 from .hlm_live_rehedge_prepare_v1 import prepare_automatic_rehedge
 from .hlm_live_rehedge_qty_v1 import initial_rehedge_qty
@@ -152,19 +150,6 @@ def process_automatic_rehedge_v1(
         trigger_s = str(lifecycle.get("rehedge_submitted_trigger") or rh_line.get("trigger_price_exchange") or "")
     trigger = Decimal(str(trigger_s))
     direction = str(rh_line.get("trigger_direction") or DIRECTION_DOWN)
-    prices = fetch_live_price_snapshot(symbol.upper())
-    lp = last_price if last_price is not None else prices.last_price
-    mp = mark_price if mark_price is not None else prices.mark_price
-    crossed = hedge_trigger_crossed_block(
-        trigger_price=trigger,
-        trigger_direction=direction,
-        last_price=lp,
-        mark_price=mp,
-    )
-    if crossed:
-        lifecycle["rehedge_state"] = REHEDGE_TRIGGER_ALREADY_CROSSED
-        persist_lifecycle(session_doc, lifecycle)
-        return {**crossed, "skipped": False, "actual_exchange_writes": 0, "state": REHEDGE_TRIGGER_ALREADY_CROSSED}
 
     if submit_rehedge_fn is None:
         out["reason"] = "missing_submit_fn"

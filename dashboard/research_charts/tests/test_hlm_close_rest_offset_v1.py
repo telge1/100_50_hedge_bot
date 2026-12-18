@@ -180,11 +180,6 @@ def test_create_uses_preview_offset_above(monkeypatch):
     monkeypatch.setenv("HLM_HEDGE_EXECUTION_ENABLED", "1")
     monkeypatch.setenv("HLM_LIVE_REAL_WRITES", "1")
     monkeypatch.setenv("HLM_LIVE_USER_REAL_ARMED", "1")
-    monkeypatch.setattr(
-        "research_charts.hlm_live_close_rest_execution_v1.fetch_live_price_snapshot",
-        lambda _sym: SimpleNamespace(last_price=Decimal("0.040"), mark_price=Decimal("0.040")),
-    )
-
     from research_charts.hlm_live_close_rest_execution_v1 import process_automatic_close_rest_v1
 
     entry = Decimal("0.04370")
