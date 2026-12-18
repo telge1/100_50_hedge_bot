@@ -1,0 +1,121 @@
+"""E1/E2 — POST /v5/position/trading-stop parameter builder (canonical alignment).
+
+Canonical reference: orders_hlm_dev/.../bybit_order_manager.set_tp_long_order,
+set_sl_short_order — vendor uses tpslMode Partial + tpSize/slSize in places;
+HLM Master-Plan specifies Full + Market. UNVERIFIED until live test.
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Any, Literal
+
+from .hlm_exit_execution_gate_v1 import assert_exit_exchange_writes_forbidden
+from .hlm_instrument_precision_v1 import get_instrument_meta, round_trade_price
+from .hlm_order_ownership_v1 import setup_order_link_id
+
+LegKind = Literal["long_tp", "short_sl"]
+
+DEFAULT_TP_TRIGGER_BY = "LastPrice"
+DEFAULT_SL_TRIGGER_BY = "LastPrice"
+
+
+def _validate_price(symbol: str, price: Decimal) -> tuple[Decimal | None, str | None]:
+    meta = get_instrument_meta(symbol, allow_fetch=False) or get_instrument_meta(symbol)
+    if meta is None:
+        return None, "missing_instrument_meta"
+    try:
+        rounded = round_trade_price(symbol, price)
+    except ValueError as exc:
+        return None, str(exc)
+    if rounded <= 0:
+        return None, "invalid_trigger"
+    return rounded, None
+
+
+def build_e1_full_long_tp_trading_stop(
+    *,
+    symbol: str,
+    setup_id: str,
+    take_profit: Decimal,
+    tp_trigger_by: str = DEFAULT_TP_TRIGGER_BY,
+) -> dict[str, Any]:
+    """E1 — positionIdx=1, Full Long TP Market (no long SL mutation)."""
+    assert_exit_exchange_writes_forbidden()
+    sym = symbol.upper()
+    price, err = _validate_price(sym, take_profit)
+    if err:
+        return {"ok": False, "leg": "long_tp", "error": err, "prepare_only": True}
+    body = {
+        "category": "linear",
+        "symbol": sym,
+        "positionIdx": 1,
+        "tpslMode": "Full",
+        "takeProfit": format(price, "f"),
+        "tpOrderType": "Market",
+        "tpTriggerBy": tp_trigger_by,
+    }
+    return {
+        "ok": True,
+        "leg": "long_tp",
+        "prepare_only": True,
+        "endpoint": "POST /v5/position/trading-stop",
+        "order_link_id": setup_order_link_id(setup_id, "long-tp"),
+        "canonical_om_ref": "BybitOrderManager.set_tp_long_order (Partial mode in OM — EXCHANGE_VERIFICATION_PENDING for Full)",
+        "body": body,
+        "exchange_verification": "EXCHANGE_VERIFICATION_PENDING",
+        "do_not_set_stop_loss": True,
+    }
+
+
+def build_e2_full_short_sl_trading_stop(
+    *,
+    symbol: str,
+    setup_id: str,
+    short_qty: Decimal,
+    stop_loss: Decimal,
+    sl_trigger_by: str = DEFAULT_SL_TRIGGER_BY,
+) -> dict[str, Any]:
+    """E2 — positionIdx=2; skip if short size zero."""
+    assert_exit_exchange_writes_forbidden()
+    sym = symbol.upper()
+    if short_qty <= 0:
+        return {"ok": False, "leg": "short_sl", "error": "short_size_zero", "skip": True, "prepare_only": True}
+    price, err = _validate_price(sym, stop_loss)
+    if err:
+        return {"ok": False, "leg": "short_sl", "error": err, "prepare_only": True}
+    body = {
+        "category": "linear",
+        "symbol": sym,
+        "positionIdx": 2,
+        "tpslMode": "Full",
+        "stopLoss": format(price, "f"),
+        "slOrderType": "Market",
+        "slTriggerBy": sl_trigger_by,
+    }
+    return {
+        "ok": True,
+        "leg": "short_sl",
+        "prepare_only": True,
+        "endpoint": "POST /v5/position/trading-stop",
+        "order_link_id": setup_order_link_id(setup_id, "short-sl"),
+        "canonical_om_ref": "BybitOrderManager.set_sl_short_order",
+        "body": body,
+        "exchange_verification": "EXCHANGE_VERIFICATION_PENDING",
+        "do_not_set_short_tp": True,
+    }
+
+
+def parameter_matrix() -> list[dict[str, Any]]:
+    return [
+        {
+            "phase": "E1",
+            "endpoint": "POST /v5/position/trading-stop",
+            "fields": ["category", "symbol", "positionIdx=1", "tpslMode=Full", "takeProfit", "tpOrderType=Market", "tpTriggerBy"],
+        },
+        {
+            "phase": "E2",
+            "endpoint": "POST /v5/position/trading-stop",
+            "fields": ["category", "symbol", "positionIdx=2", "tpslMode=Full", "stopLoss", "slOrderType=Market", "slTriggerBy"],
+        },
+    ]

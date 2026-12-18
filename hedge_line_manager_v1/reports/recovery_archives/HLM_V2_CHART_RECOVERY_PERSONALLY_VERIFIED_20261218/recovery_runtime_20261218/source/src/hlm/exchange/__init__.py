@@ -1,0 +1,1 @@
+"""Exchange adapters (Bybit REST/WS) — Phase 2+ migration."""

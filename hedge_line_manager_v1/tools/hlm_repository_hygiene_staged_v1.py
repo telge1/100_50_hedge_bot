@@ -62,6 +62,13 @@ KNOWN_LARGE_DASHBOARD_JS = frozenset(
     }
 )
 
+# Operator-approved A5 chart recovery archive (exact production bytes under recovery_runtime).
+RECOVERY_RUNTIME_ARCHIVE_PREFIX = (
+    "hedge_line_manager_v1/reports/recovery_archives/"
+    "HLM_V2_CHART_RECOVERY_PERSONALLY_VERIFIED_20261218/recovery_runtime_20261218/source/"
+)
+MAX_RECOVERY_RUNTIME_ARCHIVE_BYTES = 1_048_576
+
 # Synthetic credential patterns only (see test_repository_hygiene_protection.py).
 SECRET_SCAN_EXEMPT_PATHS = frozenset(
     {
@@ -176,6 +183,8 @@ def check_blob_rules(path: str, blob: bytes) -> list[str]:
     max_sz = MAX_STAGED_BYTES
     if _is_allowed_recovery_session(path) or _is_deterministic_fixture(path):
         max_sz = MAX_RECOVERY_FIXTURE_BYTES
+    if _under_prefix(path, RECOVERY_RUNTIME_ARCHIVE_PREFIX):
+        max_sz = MAX_RECOVERY_RUNTIME_ARCHIVE_BYTES
     if _is_checkpoint_doc(path):
         max_sz = max(max_sz, MAX_STAGED_BYTES)
     if _posix(path) not in KNOWN_LARGE_DASHBOARD_JS and size > max_sz:
