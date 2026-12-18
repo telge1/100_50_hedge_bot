@@ -30,6 +30,90 @@ def _sync_state_revision_from_disk(
         session["state_revision"] = on_disk["state_revision"]
 
 
+def live_entry_mapping_with_rest_confirm(
+    mapped: dict[str, Any],
+    rest_confirm: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Augment live-entry order_map row with REST create-confirm execution evidence."""
+    out = dict(mapped)
+    confirm = dict(rest_confirm or {})
+    if confirm.get("filled_during_create"):
+        out["exchange_status"] = "Filled"
+    else:
+        norm = str(
+            confirm.get("normalized_status") or confirm.get("order_status") or confirm.get("status") or ""
+        ).strip()
+        low = norm.lower()
+        if low == "filled":
+            out["exchange_status"] = "Filled"
+        elif low in ("partiallyfilled", "partially_filled"):
+            out["exchange_status"] = "PartiallyFilled"
+        elif norm:
+            out["exchange_status"] = norm
+    cum = confirm.get("cumExecQty")
+    if cum in (None, ""):
+        cum = confirm.get("cum_exec_qty")
+    if cum not in (None, ""):
+        out["cum_exec_qty"] = str(cum)
+    return out
+
+
+def try_recover_live_entry_executions_after_rest_confirm(
+    *,
+    symbol: str,
+    hedge_setup_id: str,
+    session: dict[str, Any],
+    executor: Any,
+    rest_confirm: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """After REST-confirmed market entry, backfill worker ledger via execution/list recovery."""
+    if str(session.get("entry_submit_status") or "") != "ORDER_CONFIRMED":
+        return {"ok": True, "skipped": "entry_not_order_confirmed"}
+    if not session.get("real_session_active"):
+        return {"ok": True, "skipped": "session_not_live"}
+    mapped = dict((session.get("order_map") or {}).get(LIVE_ENTRY_REF) or {})
+    if not str(mapped.get("order_id") or "").strip():
+        return {"ok": True, "skipped": "no_entry_order_id"}
+    mapped = live_entry_mapping_with_rest_confirm(mapped, rest_confirm)
+    session_work = dict(session)
+    order_map = dict(session_work.get("order_map") or {})
+    order_map[LIVE_ENTRY_REF] = mapped
+    session_work["order_map"] = order_map
+    sym = symbol.upper()
+    sid = str(session_work.get("live_setup_id") or f"{hedge_setup_id}-live")
+    from .hlm_live_real_worker_bridge_v1 import get_engine
+
+    engine = get_engine(symbol=sym, setup_id=sid)
+    st = engine.ensure_setup(sym, hedge_setup_id)
+    tg = session_work.get("trade_generation")
+    if tg is not None:
+        try:
+            st.recorded_trade_generation = int(tg)
+        except (TypeError, ValueError):
+            pass
+    obs = _observation_for_mapped_order(session_work, symbol=sym, ref=LIVE_ENTRY_REF, mapped=mapped)
+    deficit = accounting_deficit_for_owned_order(
+        observation=obs,
+        worker_state=st,
+        session_doc=session_work,
+    )
+    if not deficit.get("needs_recovery"):
+        return {"ok": True, "skipped": "no_accounting_deficit", "deficit": deficit}
+    from .hlm_order_authority_integration_v1 import resolve_order_ownership
+
+    own = resolve_order_ownership(obs, session_doc=session_work)
+    rec = recover_owned_order_executions(
+        engine,
+        st,
+        symbol=sym,
+        session_doc=session_work,
+        observation=obs,
+        executor=executor,
+        ownership=own,
+    )
+    return {"ok": True, "entry_execution_recovery": rec, "deficit_before": deficit}
+
+
 def _observation_for_mapped_order(session: dict[str, Any], *, symbol: str, ref: str, mapped: dict[str, Any]) -> dict[str, Any]:
     oid = str(mapped.get("order_id") or "").strip()
     obs = get_order_observation(symbol=symbol, order_id=oid) if oid else None

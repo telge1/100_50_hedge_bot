@@ -1,0 +1,9 @@
+# HLM assignment scope v1 — Option 1 entry REST execution recovery
+baseline 0b09d9a2674e316d117da648a56bd7b9fe5ee36f
+permit dashboard/research_charts/hlm_flat_accounting_recovery_v1.py
+permit dashboard/research_charts/hlm_live_real_session_v1.py
+permit dashboard/research_charts/hlm_test_isolation_v1.py
+permit dashboard/research_charts/scripts/hlm_p5_fake_exchange_v1.py
+permit dashboard/research_charts/tests/test_hlm_option1_entry_rest_execution_recovery_v1.py
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_OPTION1_ENTRY_REST_EXECUTION_RECOVERY_20261218/CHECKPOINT.md
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_OPTION1_ENTRY_REST_EXECUTION_RECOVERY_20261218/assignment_scope.v1

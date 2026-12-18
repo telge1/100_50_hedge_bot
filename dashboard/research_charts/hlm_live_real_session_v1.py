@@ -780,6 +780,7 @@ class HlmLiveRealSession:
             entry_submit_status = None
             entry_skip = adopt or snap.long_qty > 0 or q0 <= 0
             entry_exchange_error = None
+            entry_rest_confirm: dict[str, Any] | None = None
             exec_doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
             from .hlm_live_entry_terminal_reconcile_v1 import resolve_entry_order_link_generation
 
@@ -933,10 +934,16 @@ class HlmLiveRealSession:
                     )
                     entry_exchange_error = out.get("exchange_error")
                     if writes > 0 and (oid or prep.get("order_link_id")):
-                        self._order_map[LIVE_ENTRY_REF] = {
-                            "order_id": str(oid or ""),
-                            "order_link_id": str(prep.get("order_link_id") or ""),
-                        }
+                        from .hlm_flat_accounting_recovery_v1 import live_entry_mapping_with_rest_confirm
+
+                        entry_rest_confirm = dict(confirm) if isinstance(confirm, dict) else None
+                        self._order_map[LIVE_ENTRY_REF] = live_entry_mapping_with_rest_confirm(
+                            {
+                                "order_id": str(oid or ""),
+                                "order_link_id": str(prep.get("order_link_id") or ""),
+                            },
+                            entry_rest_confirm,
+                        )
                     elif entry_submit_status in ("DEFINITIVELY_REJECTED",) and writes <= 0:
                         prune_failed_entry_mapping(
                             self._order_map,
@@ -1020,6 +1027,34 @@ class HlmLiveRealSession:
                 },
                 root=self.exec_root,
             )
+            entry_execution_recovery: dict[str, Any] | None = None
+            if (
+                session_live
+                and entry_submit_status == "ORDER_CONFIRMED"
+                and str(entry_type_sess).lower() == "market"
+                and not adopt
+            ):
+                from .hlm_flat_accounting_recovery_v1 import try_recover_live_entry_executions_after_rest_confirm
+
+                recover_sess = {
+                    **doc,
+                    "symbol": self.symbol,
+                    "live_setup_id": self.live_setup_id,
+                    "order_map": self._order_map,
+                    "real_session_active": session_live,
+                    "entry_submit_status": entry_submit_status,
+                    "trade_generation": doc.get("trade_generation")
+                    or exec_doc.get("trade_generation")
+                    or self.preview.get("trade_generation"),
+                    "entry_order_link_generation": link_gen,
+                }
+                entry_execution_recovery = try_recover_live_entry_executions_after_rest_confirm(
+                    symbol=self.symbol,
+                    hedge_setup_id=self.base_setup_id,
+                    session=recover_sess,
+                    executor=self.executor,
+                    rest_confirm=entry_rest_confirm,
+                )
             if st:
                 st.mark("session_persistence")
             if pending_live:
@@ -1113,6 +1148,8 @@ class HlmLiveRealSession:
             }
             if priority_hedge_reconcile is not None:
                 out_start["priority_hedge_reconcile"] = priority_hedge_reconcile
+            if entry_execution_recovery is not None:
+                out_start["entry_execution_recovery"] = entry_execution_recovery
             return out_start
 
     def activate_deferred_orders(self, *, body: dict[str, Any] | None = None) -> dict[str, Any]:

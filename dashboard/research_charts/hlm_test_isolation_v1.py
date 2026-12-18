@@ -122,6 +122,8 @@ def apply_hlm_test_isolation(monkeypatch: Any, root: Path) -> dict[str, Path]:
     # Reference mock suites assume coordinator enforcement off (gate default). Production
     # dashboard / systemd shells may export HLM_TRADE_COORDINATOR_ENFORCEMENT=1.
     monkeypatch.setenv("HLM_TRADE_COORDINATOR_ENFORCEMENT", "0")
+    monkeypatch.setenv("HLM_PRIVATE_READ_ENABLED", "0")
+    monkeypatch.setenv("HLM_ALLOW_ACCOUNTING_RECOVERY_TEST_OM", "1")
 
     patch_workspace_user_data_paths(monkeypatch, ud)
     worker_ud = ud / "hlm_worker"
