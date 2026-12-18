@@ -6,6 +6,7 @@
 **Branch:** `feature/hlm-modular-v2-v1`  
 **Base HEAD (audit):** `6fc93e479e94edb46ffb4aecffb2c77ea9ca36ef`  
 **Date:** 2026-12-18  
+**P1.1 addendum:** [P1_1_COMPLETION_REPORT.md](./P1_1_COMPLETION_REPORT.md) — status **`BLOCKED`** (worker lock deadlock; 7/784 `tests/hlm_v2` failures).
 
 ## Protocol
 
