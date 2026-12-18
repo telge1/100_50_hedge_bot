@@ -1,0 +1,11 @@
+--- dashboard/static/js/research/hlm_hedge_manager_v1.js (original)
++++ dashboard/static/js/research/hlm_hedge_manager_v1.js (candidate)
+@@ -4048,7 +4048,7 @@
+             path: "immediate_pending_entry",
+           });
+           await window.__researchRefreshOverlays(key);
+-        } else if (fpChanged) {
++        } else if (sessionLive || fpChanged) {
+           hlmTrace("hlm_overlay_refresh_decision", {
+             caller: "refreshRealState",
+             symbol: key,
