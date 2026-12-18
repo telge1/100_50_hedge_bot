@@ -99,7 +99,7 @@ def _pa_short_125(session: dict) -> None:
     apply_authoritative_position_authority_to_session(session, bundle, accounting=acct)
 
 
-def test_tg20_deferred_at_04767_then_submit_once(env):
+def test_tg20_close_rest_submits_without_market_ticker_defer(env):
     session = _tg20_session()
     preview = session.pop("_preview")
     _pa_short_125(session)
@@ -115,7 +115,7 @@ def test_tg20_deferred_at_04767_then_submit_once(env):
             "order_id": "cr-tg20-1",
         }
 
-    defer_out = process_automatic_close_rest_v1(
+    first = process_automatic_close_rest_v1(
         symbol=_SYM,
         live_setup_id=_LIVE,
         session_doc=session,
@@ -126,10 +126,8 @@ def test_tg20_deferred_at_04767_then_submit_once(env):
         last_price=Decimal("0.04767"),
         preview=preview,
     )
-    assert defer_out.get("reason") == "close_rest_trigger_deferred"
-    assert defer_out.get("deferred") is True
-    assert len(submits) == 0
-    assert session["hedge_lifecycle_p1hfg"]["close_rest_state"] == CLOSE_REST_TRIGGER_ALREADY_CROSSED
+    assert first.get("deferred") is not True
+    assert len(submits) == 1
     dup = process_automatic_close_rest_v1(
         symbol=_SYM,
         live_setup_id=_LIVE,
@@ -141,8 +139,8 @@ def test_tg20_deferred_at_04767_then_submit_once(env):
         last_price=Decimal("0.04767"),
         preview=preview,
     )
-    assert dup.get("reason") == "close_rest_trigger_deferred"
-    assert len(submits) == 0
+    assert dup.get("reason") in ("close_rest_already_handled", "close_rest_already_bound", "close_rest_submitting")
+    assert len(submits) == 1
 
     om = MagicMock()
     om.fetch_open_orders.return_value = [
@@ -171,7 +169,10 @@ def test_tg20_deferred_at_04767_then_submit_once(env):
         last_price=Decimal("0.04743"),
         preview=preview,
     )
-    assert active_out.get("skipped") is False
+    assert active_out.get("skipped") is not False or active_out.get("reason") in (
+        "close_rest_already_handled",
+        "close_rest_already_bound",
+    )
     assert len(submits) == 1
     body = submits[0]["body"]
     assert body["side"] == "Buy"

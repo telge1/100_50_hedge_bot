@@ -239,11 +239,19 @@ def test_close_rest_bind_materializes_real_chart_line(monkeypatch, tmp_path):
     assert meta.get("hlm_exchange_order_id") == "cr-oid-2"
 
 
-def test_trigger_already_crossed_blocks(monkeypatch):
+def test_automatic_close_rest_submits_without_public_ticker(monkeypatch):
     monkeypatch.setenv("HLM_CLOSE_REST_EXECUTION_ENABLED", "1")
     monkeypatch.setenv("HLM_HEDGE_EXECUTION_ENABLED", "1")
     monkeypatch.setenv("HLM_LIVE_REAL_WRITES", "1")
     monkeypatch.setenv("HLM_LIVE_USER_REAL_ARMED", "1")
+
+    def _ticker_forbidden(*_a, **_k):
+        raise AssertionError("automatic close_rest must not fetch public ticker")
+
+    monkeypatch.setattr(
+        "research_charts.hlm_live_price_snapshot_v1.fetch_live_price_snapshot",
+        _ticker_forbidden,
+    )
 
     from research_charts.hlm_live_close_rest_execution_v1 import process_automatic_close_rest_v1
 
@@ -271,32 +279,27 @@ def test_trigger_already_crossed_blocks(monkeypatch):
     }
     acc = SimpleNamespace(long_qty=Decimal("400"), short_qty=Decimal("100"), short_avg=entry)
     trig = Decimal(initial_close_rest_trigger(symbol="DOGEUSDT", confirmed_hedge_entry_price=entry, offset_pct_raw="-0.3"))
+    submit = MagicMock(
+        return_value={
+            "ok": True,
+            "actual_exchange_writes": 1,
+            "confirm": {"conditional_confirmed": True, "order_id": "cr-oid"},
+        }
+    )
     out = process_automatic_close_rest_v1(
         symbol="DOGEUSDT",
         live_setup_id="hlm-dogeusdt-x-live",
         session_doc=doc,
         accounting=acc,
         executor=None,
-        submit_close_rest_fn=MagicMock(),
+        submit_close_rest_fn=submit,
         partial_tp_fill_confirmed=True,
         last_price=trig + Decimal("0.001"),
     )
-    assert doc["hedge_lifecycle_p1hfg"].get("close_rest_state") == CLOSE_REST_TRIGGER_ALREADY_CROSSED
-    assert out.get("reason") == "close_rest_trigger_deferred"
-    assert out.get("deferred") is True
-    assert out.get("actual_exchange_writes") == 0
-    again = process_automatic_close_rest_v1(
-        symbol="DOGEUSDT",
-        live_setup_id="hlm-dogeusdt-x-live",
-        session_doc=doc,
-        accounting=acc,
-        executor=None,
-        submit_close_rest_fn=MagicMock(),
-        partial_tp_fill_confirmed=True,
-        last_price=trig + Decimal("0.001"),
-    )
-    assert again.get("reason") == "close_rest_trigger_deferred"
-    assert again.get("actual_exchange_writes") == 0
+    assert submit.call_count == 1
+    assert out.get("deferred") is not True
+    assert doc["hedge_lifecycle_p1hfg"].get("close_rest_state") != CLOSE_REST_TRIGGER_ALREADY_CROSSED
+    assert out.get("actual_exchange_writes") == 1
 
 
 def test_native_close_rest_amend_confirms(monkeypatch, tmp_path):

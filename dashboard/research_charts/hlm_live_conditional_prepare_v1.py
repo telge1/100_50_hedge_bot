@@ -518,6 +518,7 @@ def prepare_line_order(
     preview: dict[str, Any],
     snap: LiveExchangeSnapshot,
     session_doc: dict[str, Any] | None = None,
+    strategy_automatic_tick: bool = False,
 ) -> dict[str, Any]:
     assert_live_execution_locked()
     action = str(line.get("hedge_action") or "")
@@ -591,21 +592,22 @@ def prepare_line_order(
                     "notional_usdt": format(qty_res.qty * trigger, "f"),
                 },
             }
-        max_age = REAL_CR_LAST_PRICE_MAX_AGE_SEC if real_execution_armed() else PREVIEW_LAST_PRICE_MAX_AGE_SEC
-        prices = fetch_live_price_snapshot(sym, order_manager=None, max_age_sec=max_age)
-        if snap.last_price is not None:
-            prices.last_price = snap.last_price
-        if snap.mark_price is not None:
-            prices.mark_price = snap.mark_price
-        block = trigger_block_for_last_price(
-            trigger_price=trigger,
-            trigger_direction=direction,
-            trigger_by="LastPrice",
-            prices=prices,
-        )
-        if block:
-            kind = "conditional_buy_stop_market" if short_primary else "conditional_sell_stop_market"
-            return {**block, "action": action, "kind": kind}
+        if not strategy_automatic_tick:
+            max_age = REAL_CR_LAST_PRICE_MAX_AGE_SEC if real_execution_armed() else PREVIEW_LAST_PRICE_MAX_AGE_SEC
+            prices = fetch_live_price_snapshot(sym, order_manager=None, max_age_sec=max_age)
+            if snap.last_price is not None:
+                prices.last_price = snap.last_price
+            if snap.mark_price is not None:
+                prices.mark_price = snap.mark_price
+            block = trigger_block_for_last_price(
+                trigger_price=trigger,
+                trigger_direction=direction,
+                trigger_by="LastPrice",
+                prices=prices,
+            )
+            if block:
+                kind = "conditional_buy_stop_market" if short_primary else "conditional_sell_stop_market"
+                return {**block, "action": action, "kind": kind}
         if short_primary:
             return prepare_buy_stop_market_conditional(
                 symbol=sym,
