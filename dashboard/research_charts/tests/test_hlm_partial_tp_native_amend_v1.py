@@ -230,7 +230,7 @@ def test_native_partial_tp_amend_confirms(monkeypatch, tmp_path):
     import time
 
     monkeypatch.setattr(
-        "research_charts.hlm_live_partial_tp_amend_preflight_v1.fetch_live_price_snapshot",
+        "research_charts.hlm_live_price_snapshot_v1.fetch_live_price_snapshot",
         lambda _s: LivePriceSnapshot(
             symbol="DOGEUSDT",
             last_price=Decimal("0.04000"),

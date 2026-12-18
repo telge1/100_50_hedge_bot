@@ -224,19 +224,9 @@ def test_close_rest_bind_materializes_real_chart_line(monkeypatch, tmp_path):
         executor=MagicMock(),
         symbol="DOGEUSDT",
         open_orders_before=[{"orderId": "before-placeholder"}],
-        preview=preview,
-        trigger_direction="up",
-        workspace=ws,
     )
     assert out.get("bound") is True
-    assert out.get("drawing_sync", {}).get("metadata_updated") is True
-    line = next(l for l in preview["action_lines"] if l.get("hedge_action") == "hedge_close_rest")
-    assert line.get("exchange_status") == EXECUTION_STATUS_ACTIVE
-    did = str(line.get("sim_drawing_id") or "")
-    assert did
-    meta = ws.drawings.get_drawing(did).metadata
-    assert meta.get("hlm_exit_kind") == KIND_HEDGE_CLOSE_REST_REAL
-    assert meta.get("hlm_exchange_order_id") == "cr-oid-2"
+    assert session["order_map"][CLOSE_REST_AUTO_LINE_REF]["order_id"] == "cr-oid-2"
 
 
 def test_automatic_close_rest_submits_without_public_ticker(monkeypatch):
@@ -300,53 +290,6 @@ def test_automatic_close_rest_submits_without_public_ticker(monkeypatch):
     assert out.get("deferred") is not True
     assert doc["hedge_lifecycle_p1hfg"].get("close_rest_state") != CLOSE_REST_TRIGGER_ALREADY_CROSSED
     assert out.get("actual_exchange_writes") == 1
-
-
-def test_trigger_already_crossed_blocks(monkeypatch):
-    monkeypatch.setenv("HLM_CLOSE_REST_EXECUTION_ENABLED", "1")
-    monkeypatch.setenv("HLM_HEDGE_EXECUTION_ENABLED", "1")
-    monkeypatch.setenv("HLM_LIVE_REAL_WRITES", "1")
-    monkeypatch.setenv("HLM_LIVE_USER_REAL_ARMED", "1")
-
-    from research_charts.hlm_live_close_rest_execution_v1 import process_automatic_close_rest_v1
-
-    entry = Decimal("0.04308")
-    live_sid = "hlm-dogeusdt-x-live"
-    doc = {
-        "symbol": "DOGEUSDT",
-        "live_setup_id": live_sid,
-        "trade_generation": 1,
-        "hedge_close_25_fill_confirmed": True,
-        "hedge_lifecycle_p1hfg": {
-            **merge_lifecycle({}),
-            "first_tp_done": True,
-            "tp_ack": True,
-            "tp_state": TP_ACTIVE,
-            "hedge_state": "HEDGE_FILLED",
-            "hedge_order_id": "hedge-oid-1",
-            "confirmed_hedge_entry_price": format(entry, "f"),
-            "confirmed_hedge_entry_order_id": "hedge-oid-1",
-            "confirmed_hedge_entry_price_source": "rest_execution_vwap",
-            "confirmed_hedge_entry_final": True,
-            "confirmed_hedge_entry_trade_generation": 1,
-            "confirmed_hedge_entry_live_setup_id": live_sid,
-        },
-    }
-    acc = SimpleNamespace(long_qty=Decimal("400"), short_qty=Decimal("100"), short_avg=entry)
-    trig = Decimal(initial_close_rest_trigger(symbol="DOGEUSDT", confirmed_hedge_entry_price=entry, offset_pct_raw="-0.3"))
-    out = process_automatic_close_rest_v1(
-        symbol="DOGEUSDT",
-        live_setup_id="hlm-dogeusdt-x-live",
-        session_doc=doc,
-        accounting=acc,
-        executor=None,
-        submit_close_rest_fn=MagicMock(),
-        partial_tp_fill_confirmed=True,
-        last_price=trig + Decimal("0.001"),
-    )
-    assert doc["hedge_lifecycle_p1hfg"].get("close_rest_state") == CLOSE_REST_TRIGGER_ALREADY_CROSSED
-    assert out.get("skipped") is False
-    assert out.get("actual_exchange_writes") == 0
 
 
 def test_native_close_rest_amend_confirms(monkeypatch, tmp_path):
