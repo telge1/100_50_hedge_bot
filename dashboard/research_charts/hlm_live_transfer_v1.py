@@ -149,6 +149,21 @@ def prepare_live_preview(
     sim_path = sim_ledger_path(bundle.sim_setup_id, sym)
     sim_sha = _sha256_file(sim_path)
 
+    from .hlm_direction_config_v1 import (
+        apply_direction_metadata_to_preview,
+        direction_change_forbidden,
+        parse_requested_primary_side,
+        preview_direction_consistent,
+    )
+
+    if existing:
+        imm = direction_change_forbidden(existing, body, session_doc=exec_doc)
+        if imm:
+            raise HlmHedgeValidationError(imm)
+    primary_side, dir_errors = parse_requested_primary_side(body, existing=existing)
+    if dir_errors:
+        raise HlmHedgeValidationError(dir_errors[0])
+
     planned_qty = _parse_planned_qty(body, bundle.accounting.original_main_position_qty)
     if bundle.fills:
         pass  # sim history allowed; we do not copy fill content
@@ -215,7 +230,6 @@ def prepare_live_preview(
         "status": "PREVIEW",
         "live_armed": False,
         "execution_locked": True,
-        "bias": "LONG",
         "strategy": {
             "planned_long_qty": format(planned_qty, "f"),
             "entry_type": entry_type,
@@ -248,6 +262,8 @@ def prepare_live_preview(
         },
         "exchange_writes": 0,
     }
+    apply_direction_metadata_to_preview(doc, primary_side)
+    doc["direction_validation_errors"] = list(dir_errors) + preview_direction_consistent(doc)
 
     from .hlm_live_order_prepare_v1 import rebuild_order_preparation
     from .hlm_live_preview_sync_v1 import rebuild_body_from_exchange_ref

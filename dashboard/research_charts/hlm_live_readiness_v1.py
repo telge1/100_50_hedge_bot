@@ -340,6 +340,27 @@ def compute_preview_blockers(preview: dict[str, Any]) -> dict[str, Any]:
         elif blk not in exchange_blockers:
             exchange_blockers.append(blk)
 
+    from .hlm_direction_config_v1 import (
+        PRIMARY_DIRECTION_CONFLICT,
+        PRIMARY_DIRECTION_INVALID,
+        SHORT_PRIMARY_NOT_IMPLEMENTED,
+        preview_direction_consistent,
+        short_primary_start_blockers,
+    )
+
+    for blk in preview_direction_consistent(preview):
+        if blk not in exchange_blockers:
+            exchange_blockers.append(blk)
+    for blk in short_primary_start_blockers(preview):
+        if blk not in exchange_blockers:
+            exchange_blockers.append(blk)
+    for hint in list(preview.get("direction_validation_errors") or []):
+        code = str(hint)
+        if code.startswith(PRIMARY_DIRECTION_INVALID) and code not in exchange_blockers:
+            exchange_blockers.append(PRIMARY_DIRECTION_INVALID)
+        elif code == PRIMARY_DIRECTION_CONFLICT and code not in exchange_blockers:
+            exchange_blockers.append(PRIMARY_DIRECTION_CONFLICT)
+
     safety = list(dict.fromkeys(exchange_blockers + policy_blockers + real_arm_blockers))
     return {
         "safety_blockers": safety,

@@ -56,7 +56,11 @@ def build_real_hedge_open_overlay(
     if not mapped or not live_line_ref:
         return None
 
-    trig = mapped.get("confirmed_trigger_price") or lc.get("hedge_trigger_price")
+    from .hlm_live_real_projection_v1 import project_hedge_order_for_session
+
+    hedge_proj = project_hedge_order_for_session(session, symbol=symbol)
+
+    trig = (hedge_proj or {}).get("confirmed_trigger_price") or mapped.get("confirmed_trigger_price") or lc.get("hedge_trigger_price")
     if trig is None and preview:
         for line in preview.get("action_lines") or []:
             if str(line.get("live_line_ref") or "") == str(live_line_ref):
@@ -72,8 +76,10 @@ def build_real_hedge_open_overlay(
         return None
 
     qty: str | None = None
+    if hedge_proj and hedge_proj.get("pending_order_qty") not in (None, "", "0"):
+        qty = str(hedge_proj["pending_order_qty"])
     cum = lc.get("hedge_cum_filled_qty")
-    if cum not in (None, "", "0"):
+    if cum not in (None, "", "0") and qty is None:
         qty = str(cum)
     if qty is None:
         q = mapped.get("partial_tp_qty") or mapped.get("hedge_qty")
@@ -99,6 +105,12 @@ def build_real_hedge_open_overlay(
         if str(line.get("live_line_ref") or "") == str(live_line_ref):
             exec_st = str(line.get("exchange_status") or "ACTIVE")
             break
+    if hedge_proj and hedge_proj.get("order_status") not in (None, ""):
+        exec_st = str(hedge_proj["order_status"])
+    elif hedge_proj and hedge_proj.get("resolution") == "confirmed":
+        exec_st = "ACTIVE"
+    elif hedge_proj and hedge_proj.get("is_terminal"):
+        exec_st = "FILLED"
 
     draggable = exec_st not in ("REPLACING", "CANCELLING", "ERROR", "FILLED")
     oid = str(mapped.get("order_id") or lc.get("hedge_order_id") or "")
@@ -179,4 +191,21 @@ def append_real_hedge_open_overlay(
     meta.setdefault("locked", False)
     row["metadata"] = meta
     out.append(row)
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_chart_projection
+
+        emit_chart_projection(
+            kind="overlay",
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            payload={
+                "overlay_kind": "hedge_open",
+                "rendered_price": row.get("price"),
+                "order_id": (row.get("metadata") or {}).get("order_id"),
+                "trade_generation": sess.get("trade_generation"),
+                "restore_source": "browser_session_refresh",
+            },
+        )
+    except Exception:
+        pass
     return out

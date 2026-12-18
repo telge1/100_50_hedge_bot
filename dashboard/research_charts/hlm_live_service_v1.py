@@ -54,6 +54,10 @@ def validate_preview_doc(preview: dict[str, Any] | None, *, symbol: str | None =
 
     if not preview:
         return {"valid": False, "reasons": ["no_preview"], "ready_for_start": False}
+    from .hlm_direction_config_v1 import apply_direction_metadata_to_preview, primary_side_from_preview
+
+    if not preview.get("primary_side"):
+        apply_direction_metadata_to_preview(preview, primary_side_from_preview(preview))
     entry_valid, entry_reasons = validate_entry_config(preview)
     hedge_valid, hedge_reasons = validate_hedge_config(preview)
     reasons = list(entry_reasons)
@@ -100,6 +104,10 @@ def validate_preview_doc(preview: dict[str, Any] | None, *, symbol: str | None =
         and real_execution_armed()
     )
     ready_for_start = entry_ready and (hedge_valid or is_entry_only_preview(preview))
+    from .hlm_direction_config_v1 import SHORT_PRIMARY_NOT_IMPLEMENTED, primary_side_from_preview
+
+    if SHORT_PRIMARY_NOT_IMPLEMENTED in exchange_blockers or primary_side_from_preview(preview) == "short":
+        ready_for_start = False
     labels = validation_labels()
     display_reasons = [labels.get(r, r) for r in entry_reasons + ([] if is_entry_only_preview(preview) else hedge_reasons)]
     from .hlm_live_blocker_display_v1 import exchange_blocker_detail_lines
@@ -161,9 +169,18 @@ def _live_prepare_out(
     idempotent: bool,
 ) -> dict[str, Any]:
     from .hlm_live_close_rest_offset_v1 import close_rest_offset_status_for_preview
+    from .hlm_live_setup_reset_state_v1 import (
+        live_setup_reset_authority_payload,
+        stamp_setup_reset_epoch_on_preview,
+    )
+
+    sym = str(preview.get("symbol") or "").upper()
+    sid = str(preview.get("live_setup_id") or "")
+    if sym and sid:
+        stamp_setup_reset_epoch_on_preview(preview, symbol=sym, live_setup_id=sid)
 
     validation = validate_preview_doc(preview)
-    return {
+    out = {
         "ok": True,
         "idempotent": idempotent,
         "preview": preview,
@@ -171,6 +188,13 @@ def _live_prepare_out(
         "ready_for_start": validation.get("ready_for_start"),
         "close_rest_offset": close_rest_offset_status_for_preview(preview, session=session),
     }
+    from .hlm_v2_chart_line_dashboard_integration_v1 import attach_trading_box_v2_payload
+
+    attach_trading_box_v2_payload(out, preview=preview)
+    if sym and sid:
+        out["setup_reset_epoch"] = preview.get("setup_reset_epoch")
+        out["live_setup_reset_authority"] = live_setup_reset_authority_payload(sym, sid)
+    return out
 
 
 def live_prepare(session: Any, body: dict[str, Any]) -> dict[str, Any]:
@@ -185,6 +209,23 @@ def live_prepare(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     force_full = live_prepare_requires_full_transfer(session, existing, body, symbol=sym)
     from .hlm_live_real_sync_isolation_v1 import active_real_sync_locked, preparation_chart_rebind_forbidden
 
+    def _apply_direction_prepare(preview: dict[str, Any]) -> None:
+        from .hlm_direction_config_v1 import (
+            apply_direction_metadata_to_preview,
+            direction_change_forbidden,
+            parse_requested_primary_side,
+        )
+        from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
+
+        exec_doc = load_real_session(sym, sid, root=resolve_real_exec_dir()) or {}
+        imm = direction_change_forbidden(preview, body, session_doc=exec_doc)
+        if imm:
+            raise HlmHedgeValidationError(imm)
+        side, errs = parse_requested_primary_side(body, existing=preview)
+        if errs:
+            raise HlmHedgeValidationError(errs[0])
+        apply_direction_metadata_to_preview(preview, side)
+
     if existing and preparation_chart_rebind_forbidden(existing, symbol=sym):
         if force_full or body.get("force_refresh"):
             out = _live_prepare_out(session, existing, idempotent=True)
@@ -194,6 +235,7 @@ def live_prepare(session: Any, body: dict[str, Any]) -> dict[str, Any]:
         preview = existing
         from .hlm_live_preview_sync_v1 import apply_prepare_strategy_to_preview
 
+        _apply_direction_prepare(preview)
         strategy_changed = apply_prepare_strategy_to_preview(preview, body, session=session)
         if strategy_changed:
             _finalize_preview_from_session(session, preview, body, mode="light")
@@ -208,6 +250,7 @@ def live_prepare(session: Any, body: dict[str, Any]) -> dict[str, Any]:
         )
 
         preview = existing
+        _apply_direction_prepare(preview)
         strategy_changed = apply_prepare_strategy_to_preview(preview, body, session=session)
         lines_changed = rebind_preview_action_lines_from_chart(session, preview, symbol=sym)
         if strategy_changed or lines_changed:
@@ -234,6 +277,56 @@ def live_prepare(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _attach_initial_long_tp_chart_projection(
+    out: dict[str, Any],
+    *,
+    sym: str,
+    sid: str,
+    doc: dict[str, Any] | None,
+    preview_for_bind: dict[str, Any] | None,
+    real_session_active_fn: Any,
+) -> None:
+    from .hlm_live_pending_entry_v1 import pending_entry_session_active
+    from .hlm_live_real_exit_status_v1 import project_initial_long_tp_chart_for_real_state
+
+    if not doc:
+        return
+    if not real_session_active_fn(sym, sid) and not pending_entry_session_active(doc):
+        return
+    ws = _workspace_session_or_none()
+    out["initial_long_tp_chart"] = project_initial_long_tp_chart_for_real_state(
+        doc,
+        symbol=sym,
+        live_setup_id=sid,
+        workspace_session=ws,
+        preview=preview_for_bind,
+    )
+
+
+def _attach_preview_strategy_editable_projection(
+    out: dict[str, Any],
+    *,
+    sym: str,
+    sid: str,
+    doc: dict[str, Any] | None,
+    preview_for_bind: dict[str, Any] | None,
+    real_session_active_fn: Any,
+) -> None:
+    from .hlm_live_pending_entry_v1 import pending_entry_session_active
+    from .hlm_live_preview_strategy_editable_v1 import build_preview_strategy_editable_payload
+
+    if not doc:
+        return
+    if not real_session_active_fn(sym, sid) and not pending_entry_session_active(doc):
+        return
+    out["preview_strategy_editable"] = build_preview_strategy_editable_payload(
+        doc,
+        preview_for_bind,
+        symbol=sym,
+        live_setup_id=sid,
+    )
+
+
 def _workspace_session_or_none() -> Any | None:
     try:
         from .workspace_session import get_workspace
@@ -257,20 +350,13 @@ def live_get(body: dict[str, Any], session: Any | None = None) -> dict[str, Any]
     ws = session if session is not None else _workspace_session_or_none()
     finalize_out: dict[str, Any] | None = None
     if preview:
-        from .hlm_live_preview_sync_v1 import sync_preview_strategy_limit_from_prepared_bundle
-        from .hlm_live_real_sync_isolation_v1 import active_real_sync_locked
-
-        if not active_real_sync_locked(preview, symbol=sym) and sync_preview_strategy_limit_from_prepared_bundle(
-            preview, symbol=sym
-        ):
-            save_preview(preview, root=preview_root())
         finalize_out = _finalize_preview_from_session(ws, preview, body, mode=mode)
         if mode != FINALIZE_LIGHT:
             save_preview(preview, root=preview_root())
     validation = validate_preview_doc(preview, symbol=sym)
     from .hlm_live_close_rest_offset_v1 import close_rest_offset_status_for_preview
 
-    return {
+    payload = {
         "ok": True,
         "symbol": sym,
         "live_setup_id": sid,
@@ -283,6 +369,10 @@ def live_get(body: dict[str, Any], session: Any | None = None) -> dict[str, Any]
         "dynamic_exit_rules": DYNAMIC_EXIT_RULES,
         "close_rest_offset": close_rest_offset_status_for_preview(preview, session=ws),
     }
+    from .hlm_v2_chart_line_dashboard_integration_v1 import attach_trading_box_v2_payload
+
+    attach_trading_box_v2_payload(payload, preview=preview)
+    return payload
 
 
 def live_close_rest_trigger_preview(body: dict[str, Any]) -> dict[str, Any]:
@@ -358,7 +448,7 @@ def live_preview_sync(body: dict[str, Any], session: Any | None = None) -> dict[
     validation = validate_preview_doc(preview, symbol=sym) if preview else validate_preview_doc(None)
     from .hlm_live_close_rest_offset_v1 import close_rest_offset_status_for_preview
 
-    return {
+    payload = {
         "ok": bool(out.get("ok")),
         "symbol": sym,
         "live_setup_id": sid,
@@ -369,6 +459,10 @@ def live_preview_sync(body: dict[str, Any], session: Any | None = None) -> dict[
         "error": out.get("error"),
         "close_rest_offset": close_rest_offset_status_for_preview(preview, session=ws),
     }
+    from .hlm_v2_chart_line_dashboard_integration_v1 import attach_trading_box_v2_payload
+
+    attach_trading_box_v2_payload(payload, preview=preview)
+    return payload
 
 
 def live_update(session: Any, body: dict[str, Any]) -> dict[str, Any]:
@@ -476,6 +570,12 @@ def live_drag(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     if not preview:
         raise HlmHedgeValidationError("no live preview")
     out = preview_drag_update_price(session, preview, body, preview_root=preview_root())
+    if out.get("authoritative_presubmit_preview_only") is True:
+        out.setdefault("actual_exchange_writes", 0)
+        return out
+    if not out.get("ok"):
+        out.setdefault("actual_exchange_writes", 0)
+        return out
     if real_execution_armed() and real_session_active(sym, sid):
         line = out.get("updated_line") or {}
         sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
@@ -552,6 +652,18 @@ def _live_start_impl(body: dict[str, Any]) -> dict[str, Any]:
     validation = validate_preview_doc(preview)
     if st:
         st.mark("preview_validation")
+    from .hlm_direction_config_v1 import SHORT_PRIMARY_NOT_IMPLEMENTED, primary_side_from_preview
+
+    if preview and (
+        primary_side_from_preview(preview) == "short" or SHORT_PRIMARY_NOT_IMPLEMENTED in list(validation.get("exchange_blockers") or [])
+    ):
+        return start_real_blocked_payload(
+            symbol=sym, setup_id=sid, preview_valid=bool(validation.get("structural_valid")), plan=None
+        ) | {
+            "reason": SHORT_PRIMARY_NOT_IMPLEMENTED,
+            "validation": validation,
+            "actual_exchange_writes": 0,
+        }
     if preview and (preview.get("sync_state") or {}).get("status") != "SYNCED":
         validation = {**validation, "ready_for_start": False}
     plan = None
@@ -739,17 +851,24 @@ def _live_real_state_light(sym: str, sid: str, *, pending_bind: bool = False) ->
         try:
             from .hlm_hedge_panel_status_v1 import build_hedge_panel_status
             from .hlm_live_entry_preparation_v1 import hedge_auto_placement_allowed, is_entry_only_preview
-
-            from .hlm_central_post_fill_reconcile_v1 import confirmed_snapshot
+            from .hlm_live_real_projection_v1 import build_canonical_real_projection
             from decimal import Decimal
 
-            _snap = confirmed_snapshot(doc)
-            _lq = Decimal(str(_snap.get("long_qty") or "0")) if _snap else None
-            _sq = Decimal(str(_snap.get("short_qty") or "0")) if _snap else None
-            if _lq is None and (doc.get("position_authority") or {}).get("current_long_qty") is not None:
-                _lq = Decimal(str(doc["position_authority"]["current_long_qty"]))
-            if _sq is None and (doc.get("position_authority") or {}).get("current_short_qty") is not None:
-                _sq = Decimal(str(doc["position_authority"]["current_short_qty"]))
+            _proj = build_canonical_real_projection(doc, symbol=sym, preview=preview_for_bind)
+            out["canonical_projection"] = _proj
+            _lq = _sq = None
+            pl = _proj.get("physical_long") or {}
+            ps = _proj.get("physical_short") or {}
+            if pl.get("quantity") not in (None, "", "—"):
+                try:
+                    _lq = Decimal(str(pl["quantity"]))
+                except Exception:
+                    _lq = None
+            if ps.get("quantity") not in (None, "", "—"):
+                try:
+                    _sq = Decimal(str(ps["quantity"]))
+                except Exception:
+                    _sq = None
             out["hedge_panel_status"] = build_hedge_panel_status(
                 session_doc=doc,
                 long_qty=_lq,
@@ -759,6 +878,22 @@ def _live_real_state_light(sym: str, sid: str, *, pending_bind: bool = False) ->
             )
         except Exception:
             pass
+        _attach_initial_long_tp_chart_projection(
+            out,
+            sym=sym,
+            sid=sid,
+            doc=doc,
+            preview_for_bind=preview_for_bind,
+            real_session_active_fn=real_session_active,
+        )
+        _attach_preview_strategy_editable_projection(
+            out,
+            sym=sym,
+            sid=sid,
+            doc=doc,
+            preview_for_bind=preview_for_bind,
+            real_session_active_fn=real_session_active,
+        )
     ws_light = _workspace_session_or_none()
     if ws_light is not None and doc and not real_session_active(sym, sid):
         from .hlm_live_drawing_ownership_release_v1 import maybe_repair_stale_real_hedge_drawings_light
@@ -777,6 +912,9 @@ def _live_real_state_light(sym: str, sid: str, *, pending_bind: bool = False) ->
                 out["stale_real_drawing_repair"] = repair_light
         except Exception:
             pass
+    from .hlm_v2_chart_line_dashboard_integration_v1 import attach_trading_box_v2_payload
+
+    attach_trading_box_v2_payload(out, preview=preview_for_bind, session_doc=doc)
     return out
 
 
@@ -1005,29 +1143,69 @@ def _live_real_state_full(
         if doc:
             out["session"] = doc
     if out["real_session_active"] and body.get("worker_tick") is not False:
-        tick = process_real_worker_tick(
-            symbol=sym,
-            live_setup_id=sid,
-            setup_id=sid,
-            executor=HlmLiveRealSession.open(sym, sid, preview_root=preview_root()).executor,
-            open_orders=open_rows,
-        )
-        out["worker_tick"] = tick
-        out["combined_be"] = tick.get("combined_be")
-        out["accounting"] = tick.get("accounting")
-        out["actual_exchange_writes"] = int(tick.get("actual_exchange_writes") or 0)
+        from .hlm_live_worker_queue_v1 import serialized_setup
+
+        with serialized_setup(sym, sid, blocking=True) as lock_acquired:
+            if not lock_acquired:
+                out["worker_tick"] = {
+                    "ok": True,
+                    "reconcile_deferred": "setup_lock_busy",
+                    "actual_exchange_writes": 0,
+                }
+                out["worker_tick_deferred"] = True
+            else:
+                tick = process_real_worker_tick(
+                    symbol=sym,
+                    live_setup_id=sid,
+                    setup_id=sid,
+                    executor=HlmLiveRealSession.open(sym, sid, preview_root=preview_root()).executor,
+                    open_orders=open_rows,
+                )
+                out["worker_tick"] = tick
+                out["combined_be"] = tick.get("combined_be")
+                out["accounting"] = tick.get("accounting")
+                out["actual_exchange_writes"] = int(tick.get("actual_exchange_writes") or 0)
     doc_final = load_real_session(sym, sid)
     out["entry_coordination"] = build_entry_coordination_state(doc_final)
     if doc_final and "session" not in out:
         out["session"] = doc_final
+    preview_final = preview_for_bind
+    if preview_final is None:
+        try:
+            from .hlm_live_store_v1 import load_preview as _load_preview_final
+
+            preview_final = _load_preview_final(sym, sid, root=preview_root())
+        except Exception:
+            preview_final = None
+    _attach_initial_long_tp_chart_projection(
+        out,
+        sym=sym,
+        sid=sid,
+        doc=doc_final,
+        preview_for_bind=preview_final,
+        real_session_active_fn=real_session_active,
+    )
+    _attach_preview_strategy_editable_projection(
+        out,
+        sym=sym,
+        sid=sid,
+        doc=doc_final,
+        preview_for_bind=preview_final,
+        real_session_active_fn=real_session_active,
+    )
     return out
 
 
 def live_real_chart_assign(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     from .hlm_live_real_chart_sync_v1 import real_chart_assign
+    from .hlm_live_sync_coordinator_v1 import exchange_sync_status
 
     require_live_preview_enabled()
-    return real_chart_assign(session, body, preview_root=preview_root())
+    sym = str(body.get("symbol") or "").upper()
+    out = real_chart_assign(session, body, preview_root=preview_root())
+    if sym:
+        out["exchange_sync"] = exchange_sync_status(sym)
+    return out
 
 
 def live_real_entry_amend(body: dict[str, Any]) -> dict[str, Any]:

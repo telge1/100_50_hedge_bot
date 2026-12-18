@@ -55,9 +55,16 @@ def process_rehedge_qty_amend_v1(
         out["reason"] = "rehedge_price_amend_inflight"
         return out
 
+    from .hlm_direction_config_v1 import primary_side_from_preview
+
     long_qty = Decimal(str(getattr(accounting, "long_qty", None) if accounting else 0))
     short_qty = Decimal(str(getattr(accounting, "short_qty", None) if accounting else 0))
-    if long_qty <= 0:
+    primary = primary_side_from_preview({**(session_doc or {}), **(preview or {})})
+    if primary == "short":
+        if short_qty <= 0:
+            out["reason"] = "no_short_for_rehedge_qty"
+            return out
+    elif long_qty <= 0:
         out["reason"] = "no_long_for_rehedge_qty"
         return out
 
@@ -79,6 +86,7 @@ def process_rehedge_qty_amend_v1(
         order_map=session_doc.get("order_map") or {},
         open_orders=open_orders,
         exclude_rehedge_order_id=oid,
+        primary_side=primary,
     )
     if not plan.get("ok"):
         out["reason"] = plan.get("error") or "rehedge_qty_not_needed"

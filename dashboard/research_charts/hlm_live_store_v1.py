@@ -64,7 +64,33 @@ def save_preview(doc: dict[str, Any], *, root: Path | None = None) -> Path:
     from .hlm_test_isolation_v1 import assert_hlm_state_write_allowed
 
     assert_hlm_state_write_allowed(path)
-    path.write_text(json.dumps(doc, indent=2, sort_keys=False) + "\n", encoding="utf-8")
+    try:
+        path.write_text(json.dumps(doc, indent=2, sort_keys=False) + "\n", encoding="utf-8")
+    except OSError as exc:
+        from .hlm_live_chart_sync_obs_v1 import obs_preview_save
+
+        obs_preview_save(
+            decision="failed",
+            symbol=sym,
+            live_setup_id=sid,
+            preview_id=str(doc.get("preview_id") or ""),
+            preview_revision=int(doc.get("revision") or 0),
+            line_count=len(doc.get("action_lines") or []),
+            path=str(path),
+            reason=str(exc),
+        )
+        raise
+    from .hlm_live_chart_sync_obs_v1 import obs_preview_save
+
+    obs_preview_save(
+        decision="ok",
+        symbol=sym,
+        live_setup_id=sid,
+        preview_id=str(doc.get("preview_id") or ""),
+        preview_revision=int(doc.get("revision") or 0),
+        line_count=len(doc.get("action_lines") or []),
+        path=str(path),
+    )
     return path
 
 

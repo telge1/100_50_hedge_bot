@@ -46,10 +46,16 @@ def build_real_market_entry_fill_overlay(
         return None
     if lpx <= 0:
         return None
-    qty = strat.get("planned_long_qty") or "0"
+    from .hlm_live_real_projection_v1 import build_canonical_real_projection
+
+    proj = build_canonical_real_projection(session, symbol=symbol, preview=preview)
+    primary = proj.get("primary_entry") or {}
+    qty = primary.get("quantity") if primary.get("resolution") == "confirmed" else None
+    if qty in (None, ""):
+        qty = strat.get("planned_long_qty") or "0"
     sid = setup_id.replace("-live", "")
     coin = _coin_label(symbol)
-    return {
+    row = {
         "id": overlay_id(sid, "long_market_fill_real"),
         "type": "line",
         "kind": "horizontal",
@@ -75,6 +81,24 @@ def build_real_market_entry_fill_overlay(
         },
         "visible": True,
     }
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_chart_projection
+
+        live_sid = setup_id if str(setup_id).endswith("-live") else f"{setup_id}-live"
+        emit_chart_projection(
+            kind="overlay",
+            symbol=symbol.upper(),
+            live_setup_id=live_sid,
+            payload={
+                "overlay_kind": "entry_fill",
+                "rendered_price": row.get("price"),
+                "trade_generation": session.get("trade_generation"),
+                "restore_source": "browser_session_refresh",
+            },
+        )
+    except Exception:
+        pass
+    return row
 
 
 def build_real_limit_entry_overlay(
@@ -264,6 +288,35 @@ def append_real_limit_entry_overlay(
         or not pending_entry_session_active(sess)
     ]
     out.append(row)
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_chart_projection
+
+        emit_chart_projection(
+            kind="overlay",
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            payload={
+                "overlay_kind": "entry_limit",
+                "rendered_price": row.get("price"),
+                "order_id": (row.get("metadata") or {}).get("order_id"),
+                "trade_generation": sess.get("trade_generation"),
+                "restore_source": "browser_session_refresh",
+            },
+        )
+        if market_fill:
+            emit_chart_projection(
+                kind="overlay",
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                payload={
+                    "overlay_kind": "entry_fill",
+                    "rendered_price": market_fill.get("price"),
+                    "trade_generation": sess.get("trade_generation"),
+                    "restore_source": "browser_session_refresh",
+                },
+            )
+    except Exception:
+        pass
     return out
 
 

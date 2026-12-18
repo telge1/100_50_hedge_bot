@@ -46,10 +46,38 @@ def _load_order_manager():
 
 def _signed_get(om, path: str, params: dict[str, str]) -> dict[str, Any]:
     """Delegate to canonical OM signer (urlencode + SIGN-TYPE 2) — not hand-rolled query strings."""
-    try:
-        data = om._get(path, dict(params), timeout=10)
-    except Exception as exc:
-        return {"ok": False, "retCode": -1, "retMsg": str(exc)[:200], "result": {}}
+    if hasattr(om, "_get"):
+        try:
+            data = om._get(path, dict(params), timeout=10)
+        except Exception as exc:
+            return {"ok": False, "retCode": -1, "retMsg": str(exc)[:200], "result": {}}
+    else:
+        import requests
+
+        try:
+            base_url = getattr(om, "base_url", "https://api.bybit.com")
+            recv_window = "20000"
+            query_string = "&".join([f"{k}={v}" for k, v in sorted(params.items())])
+            timestamp = str(int(time.time() * 1000))
+            params_to_sign = timestamp + om.api_key + recv_window + query_string
+            signature = hmac.new(
+                om.secret_key.encode("utf-8"),
+                params_to_sign.encode("utf-8"),
+                hashlib.sha256,
+            ).hexdigest()
+            headers = {
+                "X-BAPI-API-KEY": om.api_key,
+                "X-BAPI-SIGN": signature,
+                "X-BAPI-SIGN-TYPE": "2",
+                "X-BAPI-TIMESTAMP": timestamp,
+                "X-BAPI-RECV-WINDOW": recv_window,
+            }
+            session = getattr(om, "_session", None) or requests
+            resp = session.get(f"{base_url}{path}", headers=headers, params=params, timeout=10)
+            data = resp.json()
+        except Exception as exc:
+            return {"ok": False, "retCode": -1, "retMsg": str(exc)[:200], "result": {}}
+
     if not data or not isinstance(data, dict):
         return {"ok": False, "retCode": -1, "retMsg": "empty_response", "result": {}}
     if data.get("retCode") != 0:

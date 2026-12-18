@@ -123,6 +123,12 @@ def enrich_real_open_pnl_status_fields(
     out = dict(base)
     authority = session.get("position_authority")
     if not isinstance(authority, dict) or not _authority_usable(session=session, authority=authority, symbol=symbol):
+        from .hlm_live_real_projection_v1 import resolve_session_position_authority
+
+        authority = resolve_session_position_authority(session, symbol=symbol)
+        if authority:
+            session["position_authority"] = authority
+    if not isinstance(authority, dict) or not _authority_usable(session=session, authority=authority, symbol=symbol):
         return out
 
     from .hlm_live_entry_fill_authority_v1 import (
@@ -149,6 +155,8 @@ def enrich_real_open_pnl_status_fields(
     pnl = dict(out.get("pnl") or {})
     pnl["long_pnl"] = _fmt_pnl(long_pnl)
     pnl["short_pnl"] = _fmt_pnl(short_pnl)
+    if long_pnl is not None and short_pnl is not None:
+        pnl["combined_open_pnl"] = _fmt_pnl(long_pnl + short_pnl)
     out["pnl"] = pnl
 
     mark = _dec(authority.get("mark_price"))

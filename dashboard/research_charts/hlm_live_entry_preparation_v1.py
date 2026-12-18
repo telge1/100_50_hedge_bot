@@ -42,28 +42,28 @@ def resolve_preparation_mode(
 
 
 def validate_entry_config(preview: dict[str, Any]) -> tuple[bool, list[str]]:
-    reasons: list[str] = []
-    sym = str(preview.get("symbol") or "")
-    if not sym:
-        reasons.append("missing_symbol")
+    import sys
+    from pathlib import Path
+
+    _repo = Path(__file__).resolve().parents[2]
+    _src = _repo / "src"
+    if _src.is_dir():
+        s = str(_src)
+        if s not in sys.path:
+            sys.path.insert(0, s)
+
+    from hlm.strategy.entry import EntryStrategyValidationInput, validate_entry_strategy_fields
+
     strat = preview.get("strategy") or {}
-    try:
-        q = Decimal(str(strat.get("planned_long_qty") or "0"))
-        if q <= 0:
-            reasons.append("invalid_planned_long_qty")
-    except (InvalidOperation, ValueError):
-        reasons.append("invalid_planned_long_qty")
-    entry_type = str(strat.get("entry_type") or "Market").strip()
-    if entry_type.lower() == "limit":
-        lim = strat.get("limit_price")
-        if lim in (None, ""):
-            reasons.append("limit_price_required")
-        else:
-            try:
-                if Decimal(str(lim)) <= 0:
-                    reasons.append("invalid_limit_price")
-            except (InvalidOperation, ValueError):
-                reasons.append("invalid_limit_price")
+    ok_strat, reasons = validate_entry_strategy_fields(
+        EntryStrategyValidationInput(
+            symbol=str(preview.get("symbol") or ""),
+            planned_long_qty_raw=strat.get("planned_long_qty"),
+            entry_type_raw=strat.get("entry_type"),
+            limit_price_raw=strat.get("limit_price"),
+        )
+    )
+    reasons = list(reasons)
     if preview.get("status") != "PREVIEW":
         reasons.append("status_not_preview")
     if not preview.get("execution_locked"):

@@ -1,117 +1,34 @@
-"""Close Rest % offset from Hedge Open — signed parse, legacy migration, tick-rounded trigger."""
+"""Close Rest % offset from Hedge Open — bridge to ``hlm.strategy.close_rest`` (Phase 1b.5)."""
 
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation
+import sys
+from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
-from .hlm_instrument_precision_v1 import format_trade_price, round_trade_price
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_SRC = _REPO_ROOT / "src"
+if _SRC.is_dir():
+    _src = str(_SRC)
+    if _src not in sys.path:
+        sys.path.insert(0, _src)
 
-# New default: 0.3% below hedge reference (signed).
-DEFAULT_CLOSE_REST_OFFSET_DISPLAY = "-0.3"
+from hlm.strategy.close_rest import (  # noqa: E402
+    CLOSE_REST_OFFSET_SEMANTICS_LEGACY,
+    CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2,
+    DEFAULT_CLOSE_REST_OFFSET_DISPLAY,
+    CloseRestTriggerInput,
+    canonical_close_rest_offset_display,
+    compute_close_rest_trigger,
+    effective_close_rest_offset_raw,
+    migrate_close_rest_offset_legacy,
+    parse_close_rest_offset_from_strategy,
+    parse_close_rest_offset_percent,
+)
+from .hlm_instrument_precision_v1 import get_instrument_meta  # noqa: E402
+
 HEDGE_OPEN_ACTION = "hedge_open_50"
-
-CLOSE_REST_OFFSET_SEMANTICS_LEGACY = "unsigned_directional_v1"
-CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2 = "signed_v2"
-
-
-def canonical_close_rest_offset_display(signed_percent: Decimal) -> str:
-    if signed_percent == 0:
-        return "0"
-    return format(signed_percent.normalize() if signed_percent == signed_percent.to_integral() else signed_percent, "f")
-
-
-def migrate_close_rest_offset_legacy(
-    raw: str | None,
-    semantics: str | None,
-) -> tuple[str | None, str, bool]:
-    """
-    Idempotent legacy → signed_v2 display conversion (read-time / explicit save only).
-
-    Legacy unsigned positive X meant below → signed -X.
-    Legacy +X remains positive; legacy -X remains negative.
-    """
-    sem = str(semantics or "").strip() or CLOSE_REST_OFFSET_SEMANTICS_LEGACY
-    if sem == CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2:
-        return raw, sem, False
-    if raw is None or str(raw).strip() == "":
-        return raw, CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2, False
-    display = str(raw).strip().replace(",", ".")
-    work = display
-    if work.startswith("+"):
-        work = work[1:].strip()
-        try:
-            mag = Decimal(work)
-        except (InvalidOperation, ValueError):
-            return display, CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2, True
-        if mag < 0:
-            return display, CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2, True
-        return canonical_close_rest_offset_display(mag), CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2, True
-    if work.startswith("-"):
-        try:
-            signed = Decimal(work)
-        except (InvalidOperation, ValueError):
-            return display, CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2, True
-        return canonical_close_rest_offset_display(signed), CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2, True
-    try:
-        mag = Decimal(work)
-    except (InvalidOperation, ValueError):
-        return display, CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2, True
-    if mag == 0:
-        return "0", CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2, True
-    return canonical_close_rest_offset_display(-mag), CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2, True
-
-
-def effective_close_rest_offset_raw(strategy: dict[str, Any] | None) -> tuple[str | None, dict[str, Any]]:
-    strat = strategy or {}
-    raw = strat.get("close_rest_offset_pct")
-    sem = strat.get("close_rest_offset_pct_semantics")
-    migrated, new_sem, did = migrate_close_rest_offset_legacy(raw, sem if isinstance(sem, str) else None)
-    meta = {
-        "semantics": new_sem,
-        "legacy_migrated": did,
-        "storage_raw": raw,
-        "effective_raw": migrated,
-    }
-    return migrated, meta
-
-
-def parse_close_rest_offset_percent(raw: str | None, *, apply_legacy_migration: bool = True) -> dict[str, Any]:
-    """Parse signed Close Rest %. Formula uses signed_percent directly."""
-    if raw is None or str(raw).strip() == "":
-        signed = Decimal(DEFAULT_CLOSE_REST_OFFSET_DISPLAY)
-        return {
-            "ok": True,
-            "display": DEFAULT_CLOSE_REST_OFFSET_DISPLAY,
-            "signed_percent": signed,
-            "signed_percent_display": canonical_close_rest_offset_display(signed),
-            "uses_default": True,
-            "semantics": CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2,
-        }
-    display = str(raw).strip().replace(",", ".")
-    work = display
-    if work.startswith("+"):
-        work = work[1:].strip()
-    try:
-        signed = Decimal(work)
-    except (InvalidOperation, ValueError):
-        return {"ok": False, "error": "invalid_close_rest_offset", "display": display}
-    return {
-        "ok": True,
-        "display": display,
-        "signed_percent": signed,
-        "signed_percent_display": canonical_close_rest_offset_display(signed),
-        "uses_default": False,
-        "semantics": CLOSE_REST_OFFSET_SEMANTICS_SIGNED_V2,
-    }
-
-
-def parse_close_rest_offset_from_strategy(strategy: dict[str, Any] | None) -> dict[str, Any]:
-    effective_raw, mig = effective_close_rest_offset_raw(strategy)
-    parsed = parse_close_rest_offset_percent(effective_raw, apply_legacy_migration=False)
-    if parsed.get("ok"):
-        parsed["migration"] = mig
-    return parsed
 
 
 def close_rest_trigger_from_hedge_open(
@@ -121,28 +38,28 @@ def close_rest_trigger_from_hedge_open(
     offset_raw: str | None,
     strategy: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    if strategy is not None:
-        parsed = parse_close_rest_offset_from_strategy(strategy)
-    else:
-        parsed = parse_close_rest_offset_percent(offset_raw, apply_legacy_migration=False)
-    if not parsed.get("ok"):
-        return {**parsed, "trigger_price": None}
-    if hedge_open_price <= 0:
-        return {"ok": False, "error": "invalid_hedge_open_price", "trigger_price": None}
-    signed = parsed["signed_percent"]
-    raw_px = hedge_open_price * (Decimal("1") + signed / Decimal("100"))
     sym = symbol.upper()
-    trig = format_trade_price(sym, round_trade_price(sym, raw_px))
-    direction = "below" if signed < 0 else ("above" if signed > 0 else "at")
-    return {
-        "ok": True,
-        "trigger_price": trig,
-        "hedge_open_price": format(hedge_open_price, "f"),
-        "parsed": parsed,
-        "signed_percent": signed,
-        "trigger_direction_exchange": 1,
-        "offset_direction_label": direction,
-    }
+    meta = get_instrument_meta(sym)
+    if not meta:
+        parsed_only = (
+            parse_close_rest_offset_from_strategy(strategy)
+            if strategy is not None
+            else parse_close_rest_offset_percent(offset_raw, apply_legacy_migration=False)
+        )
+        if not parsed_only.get("ok"):
+            return {**parsed_only, "trigger_price": None}
+        return {"ok": False, "error": "instrument_meta_missing", "trigger_price": None}
+    tick = Decimal(str(meta["tick_size"]))
+    dec = int(meta.get("price_scale") if meta.get("price_scale") is not None else 8)
+    return compute_close_rest_trigger(
+        CloseRestTriggerInput(
+            hedge_open_price=hedge_open_price,
+            offset_raw=offset_raw,
+            strategy=strategy,
+            tick_size=tick,
+            price_decimal_places=dec,
+        )
+    )
 
 
 def _hedge_open_from_preview(preview: dict[str, Any]) -> str | None:
@@ -163,6 +80,7 @@ def _hedge_open_from_chart(
     if session is None:
         return None
     from .hlm_live_transfer_v1 import collect_sim_hlines
+    from .hlm_instrument_precision_v1 import round_trade_price
 
     sym = symbol.upper()
     for row in collect_sim_hlines(session, sym, active_setup_id=active_setup_id):
@@ -194,7 +112,6 @@ def close_rest_offset_status(
     hedge_open_price: str | Decimal,
     strategy: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Shared status shape for preview doc or inline hedge-open + offset (UI realtime)."""
     if strategy is not None:
         parsed = parse_close_rest_offset_from_strategy(strategy)
     else:

@@ -18,7 +18,17 @@ from .hlm_hedge_lifecycle_v1 import (
     merge_lifecycle,
     persist_lifecycle,
 )
-from .hlm_hedge_targets_v1 import initial_hedge_qty, round_qty
+import sys
+from pathlib import Path
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_SRC = _REPO_ROOT / "src"
+if _SRC.is_dir():
+    _src = str(_SRC)
+    if _src not in sys.path:
+        sys.path.insert(0, _src)
+
+from hlm.strategy.close_rest import CloseRestQtyInput, assess_close_rest_qty_eligibility, compute_close_rest_order_qty
 from .hlm_live_close_rest_bind_v1 import bind_close_rest_after_create
 from .hlm_live_close_rest_gate_v1 import CLOSE_REST_AUTO_LINE_REF, close_rest_execution_enabled
 from .hlm_live_close_rest_prepare_v1 import prepare_automatic_close_rest
@@ -26,13 +36,41 @@ from .hlm_live_close_rest_trigger_v1 import initial_close_rest_trigger
 from .hlm_live_exchange_snapshot_v1 import qty_step
 from .hlm_live_partial_tp_bind_v1 import fetch_open_order_rows
 from .hlm_live_price_snapshot_v1 import fetch_live_price_snapshot
-from .hlm_hedge_schema_v1 import DIRECTION_UP
+from .hlm_hedge_schema_v1 import DIRECTION_DOWN, DIRECTION_UP
 
 
 def _dec(val: Any) -> Decimal:
     if val is None:
         return Decimal("0")
     return Decimal(str(val))
+
+
+_CLOSE_REST_SUBMISSION_TERMINAL = frozenset(
+    {
+        CLOSE_REST_FILLED,
+        CLOSE_REST_SUBMITTING,
+        CLOSE_REST_ACTIVE,
+        CLOSE_REST_REJECTED,
+    }
+)
+
+
+def _close_rest_deferred_state(lifecycle: dict[str, Any]) -> bool:
+    return str(lifecycle.get("close_rest_state") or "") == CLOSE_REST_TRIGGER_ALREADY_CROSSED
+
+
+def _abort_close_rest_deferred(
+    *,
+    session_doc: dict[str, Any],
+    lifecycle: dict[str, Any],
+    reason: str,
+) -> None:
+    lifecycle.pop("close_rest_state", None)
+    blockers = lifecycle.get("blockers")
+    if isinstance(blockers, list):
+        lifecycle["blockers"] = [b for b in blockers if b != CLOSE_REST_TRIGGER_ALREADY_CROSSED]
+    session_doc.pop("close_rest_deferred_at_ms", None)
+    lifecycle["close_rest_deferred_abort_reason"] = reason
 
 
 def _confirmed_partial_tp_fill(*, session_doc: dict[str, Any], lifecycle: dict[str, Any], partial_tp_fill_confirmed: bool) -> bool:
@@ -62,19 +100,17 @@ def process_automatic_close_rest_v1(
         return out
 
     lifecycle = merge_lifecycle(session_doc)
-    if lifecycle.get("close_rest_done") or str(lifecycle.get("close_rest_state") or "") in (
-        CLOSE_REST_FILLED,
-        CLOSE_REST_SUBMITTING,
-        CLOSE_REST_ACTIVE,
-        CLOSE_REST_REJECTED,
-        CLOSE_REST_TRIGGER_ALREADY_CROSSED,
-    ):
+    close_rest_state = str(lifecycle.get("close_rest_state") or "")
+    if lifecycle.get("close_rest_done") or close_rest_state in _CLOSE_REST_SUBMISSION_TERMINAL:
         out["reason"] = "close_rest_already_handled"
         if str(lifecycle.get("close_rest_state") or "") == CLOSE_REST_ACTIVE and accounting is not None:
-            short_qty = _dec(accounting.short_qty)
-            if short_qty <= 0:
+            from .hlm_direction_config_v1 import is_short_primary_doc as _is_sp
+
+            _sp = _is_sp({**(session_doc or {}), **(preview or {})})
+            hedge_flat = _dec(accounting.long_qty) <= 0 if _sp else _dec(accounting.short_qty) <= 0
+            if hedge_flat:
                 out["close_rest_sibling_reconcile_required"] = True
-                out["hint"] = "short_flat_with_active_close_rest_requires_exit_coordination"
+                out["hint"] = "hedge_flat_with_active_close_rest_requires_exit_coordination"
         return out
 
     if not _confirmed_partial_tp_fill(
@@ -88,18 +124,50 @@ def process_automatic_close_rest_v1(
     if partial_tp_fill_confirmed or session_doc.get("hedge_close_25_fill_confirmed"):
         lifecycle["tp_state"] = TP_FILLED
 
-    long_qty = _dec(getattr(accounting, "long_qty", None) if accounting else None)
-    short_qty = _dec(getattr(accounting, "short_qty", None) if accounting else None)
-    if long_qty <= 0 or short_qty <= 0:
-        out["reason"] = "no_remaining_short_leg"
-        persist_lifecycle(session_doc, lifecycle)
-        return out
+    from .hlm_direction_config_v1 import is_short_primary_doc
+
+    acct_long = _dec(getattr(accounting, "long_qty", None) if accounting else None)
+    acct_short = _dec(getattr(accounting, "short_qty", None) if accounting else None)
+    from .hlm_coordinator_action_evidence_v1 import coordinator_exposure_qtys
+
+    long_qty, short_qty = coordinator_exposure_qtys(
+        session_doc, accounting_long=acct_long, accounting_short=acct_short
+    )
+    short_primary = is_short_primary_doc({**(session_doc or {}), **(preview or {})})
+
+    sess_gen = session_doc.get("trade_generation")
+    hedge_entry_gen = lifecycle.get("confirmed_hedge_entry_trade_generation")
+    if _close_rest_deferred_state(lifecycle) and sess_gen is not None and hedge_entry_gen is not None:
+        try:
+            if int(hedge_entry_gen) != int(sess_gen):
+                _abort_close_rest_deferred(
+                    session_doc=session_doc,
+                    lifecycle=lifecycle,
+                    reason="obsolete_trade_generation",
+                )
+                persist_lifecycle(session_doc, lifecycle)
+                out["reason"] = "close_rest_deferred_obsolete_generation"
+                return out
+        except (TypeError, ValueError):
+            pass
 
     sym = symbol.upper()
     step = qty_step(sym)
-    half = initial_hedge_qty(long_qty, step=step)
-    if short_qty >= half:
-        out["reason"] = "close_rest_requires_partial_tp_first"
+    qty_inp = CloseRestQtyInput(
+        long_qty=long_qty,
+        short_qty=short_qty,
+        short_primary=short_primary,
+        qty_step=step,
+    )
+    elig = assess_close_rest_qty_eligibility(qty_inp)
+    if not elig.get("ok"):
+        if elig.get("error") == "no_remaining_short_leg" and _close_rest_deferred_state(lifecycle):
+            _abort_close_rest_deferred(
+                session_doc=session_doc,
+                lifecycle=lifecycle,
+                reason="hedge_leg_flat",
+            )
+        out["reason"] = elig.get("error")
         persist_lifecycle(session_doc, lifecycle)
         return out
 
@@ -134,11 +202,12 @@ def process_automatic_close_rest_v1(
         persist_lifecycle(session_doc, lifecycle)
         return out
 
-    qty = round_qty(short_qty, step=step)
-    if qty <= 0:
-        out["reason"] = "close_rest_qty_below_step"
+    qty_plan = compute_close_rest_order_qty(qty_inp)
+    if not qty_plan.get("ok"):
+        out["reason"] = qty_plan.get("error") or "close_rest_qty_below_step"
         persist_lifecycle(session_doc, lifecycle)
         return out
+    qty = qty_plan["qty"]
 
     if lifecycle.get("close_rest_manual_trigger"):
         trigger_s = str(lifecycle.get("close_rest_submitted_trigger") or "").strip()
@@ -160,17 +229,41 @@ def process_automatic_close_rest_v1(
     prices = fetch_live_price_snapshot(sym)
     lp = last_price if last_price is not None else prices.last_price
     mp = mark_price if mark_price is not None else prices.mark_price
+    rest_trig_dir = DIRECTION_DOWN if short_primary else DIRECTION_UP
     crossed = hedge_trigger_crossed_block(
         trigger_price=trigger,
-        trigger_direction=DIRECTION_UP,
+        trigger_direction=rest_trig_dir,
         last_price=lp,
         mark_price=mp,
     )
     if crossed:
+        import time as _time_defer
+
         lifecycle["close_rest_state"] = CLOSE_REST_TRIGGER_ALREADY_CROSSED
-        lifecycle.setdefault("blockers", []).append(CLOSE_REST_TRIGGER_ALREADY_CROSSED)
+        lifecycle["close_rest_done"] = False
+        blockers = lifecycle.setdefault("blockers", [])
+        if CLOSE_REST_TRIGGER_ALREADY_CROSSED not in blockers:
+            blockers.append(CLOSE_REST_TRIGGER_ALREADY_CROSSED)
+        session_doc["close_rest_deferred_at_ms"] = int(_time_defer.time() * 1000)
         persist_lifecycle(session_doc, lifecycle)
-        return {**crossed, "skipped": False, "actual_exchange_writes": 0, "close_rest_events": [crossed]}
+        return {
+            **crossed,
+            "ok": True,
+            "skipped": True,
+            "reason": "close_rest_trigger_deferred",
+            "deferred": True,
+            "actual_exchange_writes": 0,
+            "close_rest_events": [crossed],
+            "trigger_price": format(trigger, "f"),
+            "last_price": format(lp, "f") if lp is not None else None,
+        }
+
+    if _close_rest_deferred_state(lifecycle):
+        lifecycle.pop("close_rest_state", None)
+        blockers = lifecycle.get("blockers")
+        if isinstance(blockers, list):
+            lifecycle["blockers"] = [b for b in blockers if b != CLOSE_REST_TRIGGER_ALREADY_CROSSED]
+        session_doc.pop("close_rest_deferred_at_ms", None)
 
     if submit_close_rest_fn is None:
         out["reason"] = "missing_submit_fn"
@@ -178,14 +271,28 @@ def process_automatic_close_rest_v1(
         return out
 
     revision = int(session_doc.get("preview_revision") or session_doc.get("revision") or 1)
-    prep = prepare_automatic_close_rest(
-        symbol=sym,
-        live_setup_id=live_setup_id,
-        live_line_ref=CLOSE_REST_AUTO_LINE_REF,
-        revision=revision,
-        trigger_price=trigger_s,
-        qty=qty,
-    )
+    if short_primary:
+        from .hlm_live_conditional_prepare_v1 import prepare_long_hedge_sell_stop_close
+
+        prep = prepare_long_hedge_sell_stop_close(
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            live_line_ref=CLOSE_REST_AUTO_LINE_REF,
+            revision=revision,
+            hedge_action="hedge_close_rest",
+            trigger_direction=rest_trig_dir,
+            trigger_price=trigger,
+            qty=qty,
+        )
+    else:
+        prep = prepare_automatic_close_rest(
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            live_line_ref=CLOSE_REST_AUTO_LINE_REF,
+            revision=revision,
+            trigger_price=trigger_s,
+            qty=qty,
+        )
     if not prep.get("ok"):
         out["reason"] = prep.get("error") or "close_rest_prepare_failed"
         persist_lifecycle(session_doc, lifecycle)

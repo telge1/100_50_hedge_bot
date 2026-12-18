@@ -100,7 +100,9 @@ def initial_long_tp_worker_writes_authorized(
     if not session_doc.get("real_session_active"):
         return {"authorized": False, "reason": "no_real_session"}
     if session_doc.get("dynamic_exits_armed"):
-        return {"authorized": False, "reason": "dynamic_exits_armed"}
+        out = {"authorized": False, "reason": "dynamic_exits_armed", "eligible": False, "submitted": False}
+        _trace("initial_long_tp_decision", out, symbol=sym)
+        return out
     if not hedge_execution_writes_allowed():
         return {"authorized": False, "reason": "hedge_execution_gate_off"}
     if dependent_position_writes_blocked(session_doc):

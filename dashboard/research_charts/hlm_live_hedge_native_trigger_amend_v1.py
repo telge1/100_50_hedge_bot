@@ -22,7 +22,7 @@ def execute_hedge_native_trigger_amend(
     """One native amend per release; failure → reconcile, never auto CR."""
     from .hlm_live_pending_entry_v1 import pending_entry_session_active
     from .hlm_live_real_session_v1 import real_execution_armed
-    from .hlm_live_worker_queue_v1 import serialized_setup
+    from .hlm_setup_cooperative_yield_v1 import personal_amend_lock
 
     if not real_execution_armed():
         return {"ok": False, "blocked": True, "reason": "real_execution_locked", "actual_exchange_writes": 0}
@@ -62,7 +62,15 @@ def execute_hedge_native_trigger_amend(
     if pending_entry_session_active(doc) and doc.get("hedge_lifecycle_p1hfg"):
         pass
 
-    with serialized_setup(sym, sess.live_setup_id):
+    with personal_amend_lock(sym, sess.live_setup_id, kind="hedge_native_trigger") as _amend_req:
+        if not _amend_req.acquired:
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": _amend_req.blocked_reason,
+                "actual_exchange_writes": 0,
+                "adapter": "native_trigger_amend",
+            }
         doc = load_real_session(sym, sess.live_setup_id, root=sess.exec_root) or doc
         mapped = (doc.get("order_map") or {}).get(ref) or {}
         old_tr = mapped.get("confirmed_trigger_price") or line.get("trigger_price_exchange")

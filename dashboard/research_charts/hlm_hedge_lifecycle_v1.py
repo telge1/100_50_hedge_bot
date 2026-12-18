@@ -5,50 +5,50 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
+from hlm.core.state_machine.lifecycle_merge import (
+    CLOSE_REST_ACTIVE,
+    CLOSE_REST_CANCELLED,
+    CLOSE_REST_FILLED,
+    CLOSE_REST_REJECTED,
+    CLOSE_REST_SUBMITTING,
+    CLOSE_REST_TRIGGER_ALREADY_CROSSED,
+    CLOSE_REST_UNKNOWN,
+    HEDGE_FILLED,
+    HEDGE_PARTIALLY_FILLED,
+    HEDGE_PENDING_TRIGGER,
+    HEDGE_PREPARED,
+    HEDGE_REJECTED,
+    HEDGE_SUBMITTING,
+    HEDGE_TRIGGER_ALREADY_CROSSED,
+    HEDGE_UNKNOWN,
+    REHEDGE_ACTIVE,
+    REHEDGE_FILLED,
+    REHEDGE_QTY_AMEND_CONFIRMED,
+    REHEDGE_QTY_AMEND_SUBMITTING,
+    REHEDGE_QTY_AMEND_UNKNOWN,
+    REHEDGE_REJECTED,
+    REHEDGE_SUBMITTING,
+    REHEDGE_TRIGGER_ALREADY_CROSSED,
+    REHEDGE_UNKNOWN,
+    TERMINAL_CLOSE_REST,
+    TERMINAL_HEDGE,
+    TERMINAL_TP,
+    TP_ACTIVE,
+    TP_FILLED,
+    TP_PARTIALLY_FILLED,
+    TP_PREPARED,
+    TP_REJECTED,
+    TP_SUBMITTING,
+    TP_UNKNOWN,
+    default_lifecycle_doc,
+    merge_lifecycle,
+)
+
 from .hlm_hedge_targets_v1 import initial_hedge_qty, round_qty
 from .hlm_live_exchange_snapshot_v1 import LiveExchangeSnapshot, qty_step
 from .hlm_live_trigger_guard_v1 import trigger_already_crossed
 
-HEDGE_PREPARED = "HEDGE_PREPARED"
-HEDGE_SUBMITTING = "HEDGE_SUBMITTING"
-HEDGE_PENDING_TRIGGER = "HEDGE_PENDING_TRIGGER"
-HEDGE_PARTIALLY_FILLED = "HEDGE_PARTIALLY_FILLED"
-HEDGE_FILLED = "HEDGE_FILLED"
-HEDGE_REJECTED = "HEDGE_REJECTED"
-HEDGE_UNKNOWN = "HEDGE_UNKNOWN"
-HEDGE_TRIGGER_ALREADY_CROSSED = "HEDGE_TRIGGER_ALREADY_CROSSED"
-
-TP_PREPARED = "TP_PREPARED"
-TP_SUBMITTING = "TP_SUBMITTING"
-TP_ACTIVE = "TP_ACTIVE"
-TP_PARTIALLY_FILLED = "TP_PARTIALLY_FILLED"
-TP_FILLED = "TP_FILLED"
-TP_REJECTED = "TP_REJECTED"
-TP_UNKNOWN = "TP_UNKNOWN"
-
-CLOSE_REST_SUBMITTING = "CLOSE_REST_SUBMITTING"
-CLOSE_REST_ACTIVE = "CLOSE_REST_ACTIVE"
-CLOSE_REST_FILLED = "CLOSE_REST_FILLED"
-CLOSE_REST_CANCELLED = "CLOSE_REST_CANCELLED"
-CLOSE_REST_REJECTED = "CLOSE_REST_REJECTED"
-CLOSE_REST_UNKNOWN = "CLOSE_REST_UNKNOWN"
-CLOSE_REST_TRIGGER_ALREADY_CROSSED = "CLOSE_REST_TRIGGER_ALREADY_CROSSED"
-
-REHEDGE_SUBMITTING = "REHEDGE_SUBMITTING"
-REHEDGE_ACTIVE = "REHEDGE_ACTIVE"
-REHEDGE_FILLED = "REHEDGE_FILLED"
-REHEDGE_REJECTED = "REHEDGE_REJECTED"
-REHEDGE_UNKNOWN = "REHEDGE_UNKNOWN"
-REHEDGE_TRIGGER_ALREADY_CROSSED = "REHEDGE_TRIGGER_ALREADY_CROSSED"
-REHEDGE_QTY_AMEND_SUBMITTING = "REHEDGE_QTY_AMEND_SUBMITTING"
-REHEDGE_QTY_AMEND_CONFIRMED = "REHEDGE_QTY_AMEND_CONFIRMED"
-REHEDGE_QTY_AMEND_UNKNOWN = "REHEDGE_QTY_AMEND_UNKNOWN"
-
-TERMINAL_HEDGE = frozenset({HEDGE_FILLED, HEDGE_REJECTED, HEDGE_TRIGGER_ALREADY_CROSSED})
-TERMINAL_TP = frozenset({TP_FILLED, TP_REJECTED})
-TERMINAL_CLOSE_REST = frozenset(
-    {CLOSE_REST_FILLED, CLOSE_REST_CANCELLED, CLOSE_REST_REJECTED, CLOSE_REST_TRIGGER_ALREADY_CROSSED}
-)
+# CLOSE_REST_TRIGGER_ALREADY_CROSSED: deferred (re-evaluated each tick), not terminal submission.
 
 
 def first_hedge_partial_tp_qty(filled_hedge_qty: Decimal, *, step: Decimal | None) -> Decimal:
@@ -58,17 +58,23 @@ def first_hedge_partial_tp_qty(filled_hedge_qty: Decimal, *, step: Decimal | Non
     return round_qty(filled_hedge_qty * Decimal("0.5"), step=step)
 
 
-def _pending_hedge_open_qty(snap: LiveExchangeSnapshot, *, order_map: dict[str, Any]) -> Decimal:
+def _pending_hedge_open_qty_for_side(
+    snap: LiveExchangeSnapshot,
+    *,
+    order_map: dict[str, Any],
+    hedge_open_side: str,
+) -> Decimal:
     pending = Decimal("0")
     mapped_ids = {str(v.get("order_id") or "") for v in (order_map or {}).values() if isinstance(v, dict)}
     mapped_links = {str(v.get("order_link_id") or "") for v in (order_map or {}).values() if isinstance(v, dict)}
+    want_side = str(hedge_open_side or "Sell")
     for row in snap.open_orders or []:
         oid = str(row.get("orderId") or row.get("order_id") or "")
         link = str(row.get("orderLinkId") or row.get("order_link_id") or "")
         if oid and oid not in mapped_ids and link not in mapped_links:
             continue
         side = str(row.get("side") or "")
-        if side != "Sell":
+        if side != want_side:
             continue
         if row.get("reduceOnly") in (True, "true", "True", 1):
             continue
@@ -79,6 +85,10 @@ def _pending_hedge_open_qty(snap: LiveExchangeSnapshot, *, order_map: dict[str, 
     return pending
 
 
+def _pending_hedge_open_qty(snap: LiveExchangeSnapshot, *, order_map: dict[str, Any]) -> Decimal:
+    return _pending_hedge_open_qty_for_side(snap, order_map=order_map, hedge_open_side="Sell")
+
+
 def net_initial_hedge_open_qty(
     *,
     long_qty: Decimal,
@@ -86,21 +96,43 @@ def net_initial_hedge_open_qty(
     snap: LiveExchangeSnapshot | None = None,
     order_map: dict[str, Any] | None = None,
     step: Decimal | None = None,
+    primary_side: str = "long",
 ) -> dict[str, Any]:
-    """Target 50% of confirmed long minus filled short and pending hedge opening orders."""
-    if long_qty <= 0:
-        return {
-            "ok": False,
-            "qty": Decimal("0"),
-            "error": "no_confirmed_long",
-            "target": Decimal("0"),
-            "covered": Decimal("0"),
-        }
+    """Target 50% of confirmed primary minus filled hedge leg and pending hedge opening orders."""
+    side = str(primary_side or "long").strip().lower()
     st = step or (qty_step(snap.symbol) if snap else None)
-    target = initial_hedge_qty(long_qty, step=st)
-    pending = _pending_hedge_open_qty(snap, order_map=order_map or {}) if snap else Decimal("0")
-    covered = short_qty + pending
-    need = target - covered
+    if side == "short":
+        if short_qty <= 0:
+            return {
+                "ok": False,
+                "qty": Decimal("0"),
+                "error": "no_confirmed_short",
+                "target": Decimal("0"),
+                "covered": Decimal("0"),
+            }
+        target = initial_hedge_qty(short_qty, step=st)
+        pending = (
+            _pending_hedge_open_qty_for_side(snap, order_map=order_map or {}, hedge_open_side="Buy")
+            if snap
+            else Decimal("0")
+        )
+        covered = long_qty + pending
+        need = target - covered
+        rule = "0.5*confirmed_short-long-pending_open"
+    else:
+        if long_qty <= 0:
+            return {
+                "ok": False,
+                "qty": Decimal("0"),
+                "error": "no_confirmed_long",
+                "target": Decimal("0"),
+                "covered": Decimal("0"),
+            }
+        target = initial_hedge_qty(long_qty, step=st)
+        pending = _pending_hedge_open_qty(snap, order_map=order_map or {}) if snap else Decimal("0")
+        covered = short_qty + pending
+        need = target - covered
+        rule = "0.5*confirmed_long-short-pending_open"
     if need <= 0:
         return {
             "ok": False,
@@ -123,7 +155,7 @@ def net_initial_hedge_open_qty(
     return {
         "ok": True,
         "qty": need,
-        "rule": "0.5*confirmed_long-short-pending_open",
+        "rule": rule,
         "target": target,
         "covered": covered,
         "pending_open": pending,
@@ -152,67 +184,6 @@ def hedge_trigger_crossed_block(
             "safety": "no automatic market fallback",
         }
     return None
-
-
-def default_lifecycle_doc() -> dict[str, Any]:
-    return {
-        "schema": "p1hfg_v1",
-        "hedge_state": HEDGE_PREPARED,
-        "tp_state": None,
-        "hedge_cum_filled_qty": "0",
-        "tp_submitted_qty": None,
-        "first_tp_done": False,
-        "close_rest_state": None,
-        "close_rest_done": False,
-        "rehedge_state": None,
-        "rehedge_qty_amend_state": None,
-        "rehedge_cycle_gen": 0,
-        "blockers": [],
-        "timing": {},
-    }
-
-
-def merge_lifecycle(session_doc: dict[str, Any] | None) -> dict[str, Any]:
-    base = default_lifecycle_doc()
-    cur = (session_doc or {}).get("hedge_lifecycle_p1hfg")
-    if isinstance(cur, dict):
-        base.update(
-            {
-                k: v
-                for k, v in cur.items()
-                if k in base
-                or k
-                in (
-                    "hedge_order_id",
-                    "tp_ack",
-                    "critical",
-                    "close_rest_order_id",
-                    "confirmed_hedge_entry_price",
-                    "confirmed_hedge_entry_order_id",
-                    "confirmed_hedge_entry_price_source",
-                    "confirmed_hedge_entry_trade_generation",
-                    "confirmed_hedge_entry_live_setup_id",
-                    "confirmed_hedge_entry_exec_qty",
-                    "confirmed_hedge_entry_final",
-                    "close_rest_manual_trigger",
-                    "close_rest_submitted_trigger",
-                    "rehedge_order_id",
-                    "rehedge_submitted_qty",
-                    "rehedge_submitted_trigger",
-                    "rehedge_manual_trigger",
-                    "rehedge_qty_amend_state",
-                    "rehedge_cycle_gen",
-                    "last_filled_tp_order_id",
-                    "close_rest_superseded_by_partial_tp",
-                    "close_rest_superseded_by_rehedge",
-                    "close_rest_cancel_pending",
-                    "partial_tp_clear_pending",
-                    "exit_coord_blockers",
-                    "opening_writes_blocked",
-                )
-            }
-        )
-    return base
 
 
 def persist_lifecycle(session_doc: dict[str, Any], lifecycle: dict[str, Any]) -> None:

@@ -59,13 +59,40 @@ def clear_obsolete_real_entry_fill_fields(session: dict[str, Any]) -> bool:
 def authoritative_long_entry_fill_price(session: dict[str, Any]) -> str | None:
     """
     Current-generation long entry average for REAL market-entry overlay.
-    Prefers confirmed REST snapshot, then order_map bound to this trade_generation.
+    Prefers Position Authority, then confirmed REST snapshot, then order_map.
     """
+    from .hlm_live_real_projection_v1 import resolve_session_position_authority
+
+    pa = resolve_session_position_authority(session, symbol=str(session.get("symbol") or ""))
+    if pa:
+        avg = pa.get("long_avg_price")
+        qty = pa.get("current_long_qty")
+        try:
+            if avg not in (None, "") and Decimal(str(qty or "0")) > 0:
+                return str(avg)
+        except Exception:
+            pass
     snap = confirmed_snapshot(session)
     tg = _trade_generation(session)
     if snap:
         snap_tg = snap.get("trade_generation")
         if snap_tg is not None and tg is not None and int(snap_tg) != tg:
+            try:
+                from .hlm_execution_trace_obs_v1 import emit_chart_projection
+
+                emit_chart_projection(
+                    kind="stale_generation",
+                    symbol=str(session.get("symbol") or "") or None,
+                    live_setup_id=str(session.get("live_setup_id") or "") or None,
+                    payload={
+                        "source": "confirmed_snapshot",
+                        "session_trade_generation": tg,
+                        "snapshot_trade_generation": snap_tg,
+                        "overlay": "long_entry_fill",
+                    },
+                )
+            except Exception:
+                pass
             snap = None
         if snap and _dec(snap.get("long_qty")) > 0:
             long_avg = snap.get("long_avg")
@@ -94,6 +121,22 @@ def authoritative_short_entry_fill_price(session: dict[str, Any]) -> str | None:
         return None
     snap_tg = snap.get("trade_generation")
     if snap_tg is not None and tg is not None and int(snap_tg) != tg:
+        try:
+            from .hlm_execution_trace_obs_v1 import emit_chart_projection
+
+            emit_chart_projection(
+                kind="stale_generation",
+                symbol=str(session.get("symbol") or "") or None,
+                live_setup_id=str(session.get("live_setup_id") or "") or None,
+                payload={
+                    "source": "confirmed_snapshot",
+                    "session_trade_generation": tg,
+                    "snapshot_trade_generation": snap_tg,
+                    "overlay": "short_entry_fill",
+                },
+            )
+        except Exception:
+            pass
         return None
     if _dec(snap.get("short_qty")) <= 0:
         return None

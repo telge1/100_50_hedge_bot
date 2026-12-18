@@ -499,7 +499,9 @@ def hlm_status(session: Any, *, symbol: str) -> dict[str, Any]:
                 session, symbol=sym, session_doc=real_sess, lines=lines
             )
             out = enrich_hlm_status_from_real_session(base, sym, real_sess, lines=lines)
-            return apply_real_pending_entry_to_status(out, sym)
+            from .hlm_v2_chart_line_dashboard_integration_v1 import finalize_hlm_status_dashboard_v2
+
+            return finalize_hlm_status_dashboard_v2(apply_real_pending_entry_to_status(out, sym))
     if hlm_dev.sim_mode_enabled():
         from .hlm_manual_sim_lab_v1 import (
             build_lab_status,
@@ -579,7 +581,10 @@ def hlm_status(session: Any, *, symbol: str) -> dict[str, Any]:
         out["not_live_filled"] = True
         from .hlm_live_pending_entry_v1 import apply_real_pending_entry_to_status
 
-        return apply_real_pending_entry_to_status(out, sym)
-    from .hlm_live_pending_entry_v1 import apply_real_pending_entry_to_status
+        from .hlm_v2_chart_line_dashboard_integration_v1 import finalize_hlm_status_dashboard_v2
 
-    return apply_real_pending_entry_to_status(base, sym)
+        return finalize_hlm_status_dashboard_v2(apply_real_pending_entry_to_status(out, sym))
+    from .hlm_live_pending_entry_v1 import apply_real_pending_entry_to_status
+    from .hlm_v2_chart_line_dashboard_integration_v1 import finalize_hlm_status_dashboard_v2
+
+    return finalize_hlm_status_dashboard_v2(apply_real_pending_entry_to_status(base, sym))

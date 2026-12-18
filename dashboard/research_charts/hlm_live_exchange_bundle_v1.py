@@ -12,6 +12,12 @@ from .hlm_instrument_precision_v1 import fetch_linear_last_price_public, get_ins
 
 def fetch_exchange_bundle(symbol: str, *, use_cache: bool = True) -> dict[str, Any]:
     sym = symbol.upper()
+    from .hlm_v2_bybit_rest_bridge_v1 import v2_rest_port_enabled
+
+    if v2_rest_port_enabled():
+        from .hlm_v2_exchange_bundle_cutover_v1 import fetch_exchange_bundle_v2
+
+        return fetch_exchange_bundle_v2(sym, use_cache=use_cache)
 
     def _positions() -> dict[str, Any]:
         return fetch_positions(sym)
@@ -55,4 +61,5 @@ def fetch_exchange_bundle(symbol: str, *, use_cache: bool = True) -> dict[str, A
         "reference_price": ref_price,
         "read_error": read_error,
         "cache_eligible": use_cache,
+        "exchange_bundle_path": "legacy_coalesced",
     }

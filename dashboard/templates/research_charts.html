@@ -6,7 +6,7 @@
     <title>Research Charts - Multi-Symbol Hedge Bot</title>
     {% set dp = dash_prefix or '' %}
     <link rel="stylesheet" href="{{ dp }}/static/css/style.css">
-    <link rel="stylesheet" href="{{ dp }}/static/css/research.css?v=hlm-pnl-direction-visual-polish-20261211">
+    <link rel="stylesheet" href="{{ dp }}/static/css/research.css?v=hlm-trading-box-cards-2x2-20261213">
 </head>
 <body>
     <script>window.DASH_URL_PREFIX = {{ (dash_prefix or '')|tojson }};</script>
@@ -14,6 +14,7 @@
     <script>window.__RESEARCH_HLM_LIVE_PREVIEW_ENABLED = {{ (hlm_live_preview_enabled or false)|tojson }};</script>
     <script>window.__RESEARCH_HLM_MOCK_EXECUTION_ENABLED = {{ (hlm_live_mock_execution_enabled or false)|tojson }};</script>
     <script>window.__RESEARCH_HLM_REAL_START_ALLOWED = {{ (hlm_live_real_start_allowed or false)|tojson }};</script>
+    <script>window.__HLM_V2_CHART_LINE_DASHBOARD_INTEGRATION = {{ (hlm_v2_chart_line_dashboard_integration or false)|tojson }};</script>
     {% if dash_prefix %}
     <script src="{{ dp }}/static/js/research/dash_path_shim_v1.js?v=hlm-recovery02-v1"></script>
     {% endif %}
@@ -260,6 +261,16 @@
                         <span id="hlmPanelMode" class="hlm-badge">DRAFT</span>
                         <span id="hlmTradingStatus" class="hlm-trading-status-chip">Vorbereitung</span>
                     </div>
+                    <div id="hlmPrivateWsReadiness" class="hlm-private-ws-readiness" aria-live="polite" title="Backend private WebSocket readiness">
+                        <span class="hlm-ws-chip" data-ws-key="connection">Conn —</span>
+                        <span class="hlm-ws-chip" data-ws-key="auth">Auth —</span>
+                        <span class="hlm-ws-chip" data-ws-key="position">Pos —</span>
+                        <span class="hlm-ws-chip" data-ws-key="order">Ord —</span>
+                        <span class="hlm-ws-chip" data-ws-key="heartbeat">HB —</span>
+                        <span class="hlm-ws-chip" data-ws-key="sync">Sync —</span>
+                        <span class="hlm-ws-chip hlm-ws-chip-overall" data-ws-key="overall">WS —</span>
+                        <span class="hlm-ws-chip hlm-ws-chip-exec" data-ws-key="exec" hidden>Exec —</span>
+                    </div>
                     <div class="hlm-operator-tabs" role="tablist" aria-label="HLM Betriebsmodus">
                         <button type="button" class="hlm-operator-tab hlm-operator-tab-active" id="hlmTabBtnReal" data-hlm-ui-mode="real" role="tab" aria-selected="true">REAL TRADING</button>
                         <button type="button" class="hlm-operator-tab" id="hlmTabBtnSim" data-hlm-ui-mode="sim" role="tab" aria-selected="false">SIMULATOR</button>
@@ -351,12 +362,20 @@
                                 <span>Status</span><span id="hlmHedgeTpSt">—</span>
                             </div>
                         </div>
-                        <div class="hlm-hedge-order-card hlm-hedge-rehedge-card hlm-hedge-order-card-wide">
+                        <div class="hlm-hedge-order-card hlm-hedge-rehedge-card">
                             <span class="hlm-hedge-order-label">Re-Hedge 25%</span>
                             <div id="hlmReHedgePx" class="hlm-hedge-order-price">—</div>
                             <div class="hlm-hedge-order-meta">
                                 <span>Menge</span><span id="hlmReHedgeQty">—</span>
-                                <span>Status</span><span class="hlm-muted">geplant</span>
+                                <span>Status</span><span id="hlmReHedgeSt">—</span>
+                            </div>
+                        </div>
+                        <div class="hlm-hedge-order-card hlm-hedge-close-rest-card" id="hlmCloseRestCard">
+                            <span class="hlm-hedge-order-label">CLOSE REST 25%</span>
+                            <div id="hlmCloseRestPx" class="hlm-hedge-order-price">—</div>
+                            <div class="hlm-hedge-order-meta">
+                                <span>Menge</span><span id="hlmCloseRestQty">—</span>
+                                <span>Status</span><span id="hlmCloseRestSt">—</span>
                             </div>
                         </div>
                     </section>
@@ -1053,9 +1072,10 @@
     <script src="{{ dp }}/static/js/research/mc_load_diag_v1.js?v=mc-load-p4i-v1"></script>
     <script src="{{ dp }}/static/js/research/research_orderbook_guard_v1.js?v=ob-guard-v1"></script>
     <script src="{{ dp }}/static/js/research/price_alert_chart.js?v=mc-alert-p2-v1"></script>
-    <script src="{{ dp }}/static/js/research/research_charts.js?v=hlm-reset-setup-lifecycle-delivery-20261210"></script>
+    <script src="{{ dp }}/static/js/research/research_charts.js?v=hlm-v2-read-mutation-presentation-ownership-20261217"></script>
     <script src="{{ dp }}/static/js/research/hlm_execution_trace_client_v1.js?v=hlm-e2e-exec-trace-20261207"></script>
-    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-direction-cumulative-pnl-ui-20261211"></script>
+    <script src="{{ dp }}/static/js/research/hlm_safe_reset_client_v1.js?v=hlm-v2-p1-reset-correction-20261216"></script>
+    <script src="{{ dp }}/static/js/research/hlm_hedge_manager_v1.js?v=hlm-v2-read-mutation-presentation-ownership-20261217"></script>
     <script src="{{ dp }}/static/js/dashboard.js"></script>
 </body>
 </html>

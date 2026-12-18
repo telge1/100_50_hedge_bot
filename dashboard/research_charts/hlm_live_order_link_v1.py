@@ -25,6 +25,7 @@ def hedge_line_order_link_id(
 ) -> str:
     _WS_TAG = {
         "main_long_open": "main-long-open",
+        "main_short_open": "main-short-open",
         "hedge_open_50": "hedge-open-50",
         "hedge_close_25": "hedge-close-25",
         "hedge_close_rest": "hedge-close-rest",
@@ -35,7 +36,10 @@ def hedge_line_order_link_id(
 
     sid = live_setup_id.replace("-live", "")
     if live_line_ref == "live-entry":
-        tag = "live-entry"
+        if hedge_action == "main_short_open":
+            tag = "main-short-open"
+        else:
+            tag = "live-entry"
     elif hedge_action and hedge_action in _WS_TAG:
         tag = _WS_TAG[hedge_action]
     elif hedge_action:

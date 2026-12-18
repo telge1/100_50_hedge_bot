@@ -4,11 +4,18 @@ from __future__ import annotations
 
 from typing import Any
 
+try:
+    from hlm.core.direction.models import HlmHedgeValidationError
+except ImportError:  # legacy-only PYTHONPATH (no ``src``)
+    class HlmHedgeValidationError(ValueError):
+        pass
+
 HEDGE_SCHEMA_VERSION = 1
 
 HEDGE_ACTIONS = frozenset(
     {
         "main_long_open",
+        "main_short_open",
         "hedge_open_50",
         "hedge_close_25",
         "hedge_close_rest",
@@ -38,6 +45,7 @@ DEFAULT_DIRECTION_BY_ACTION: dict[str, str] = {
 
 ACTION_DISPLAY: dict[str, dict[str, str]] = {
     "main_long_open": {"label": "LONG ENTRY", "color": "#2e7d32"},
+    "main_short_open": {"label": "SHORT ENTRY", "color": "#c62828"},
     "hedge_open_50": {"label": "HEDGE OPEN 50%", "color": "#e53935"},
     "hedge_close_25": {"label": "HEDGE CLOSE 25%", "color": "#ff9800"},
     "hedge_close_rest": {"label": "HEDGE CLOSE REST", "color": "#43a047"},
@@ -66,10 +74,6 @@ EXECUTION_STATUSES_LINE_LIST = frozenset(
         "REARMED",
     }
 )
-
-
-class HlmHedgeValidationError(ValueError):
-    pass
 
 
 def default_trigger_direction(action: str, explicit: str | None) -> str:

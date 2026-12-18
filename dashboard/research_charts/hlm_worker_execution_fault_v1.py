@@ -6,6 +6,59 @@ from typing import Any
 
 from .hlm_worker_status_v1 import load_worker_status, save_worker_status, utc_now
 
+PA_PERSIST_FAULT_STAGES = frozenset(
+    {
+        "position_authority_persist",
+        "position_authority_persist_durable_block",
+    }
+)
+
+
+def _pa_persist_fault_applies(
+    fault: dict[str, Any] | None,
+    *,
+    live_setup_id: str,
+    trade_generation: Any = None,
+) -> bool:
+    if not isinstance(fault, dict):
+        return False
+    if str(fault.get("live_setup_id") or "") != str(live_setup_id):
+        return False
+    if str(fault.get("stage") or "") not in PA_PERSIST_FAULT_STAGES:
+        return False
+    if trade_generation is None:
+        return True
+    fault_gen = fault.get("trade_generation")
+    if fault_gen is None:
+        return False
+    return str(fault_gen) == str(trade_generation)
+
+
+def unresolved_pa_persist_fault_for_setup(
+    *,
+    live_setup_id: str,
+    trade_generation: Any = None,
+) -> dict[str, Any] | None:
+    """Active PA persist fault from worker status (survives process restart)."""
+    cur = load_worker_status()
+    sid = str(live_setup_id)
+    setup_row = (cur.get("setup_state") or {}).get(sid) or {}
+    setup_fault = setup_row.get("execution_fault") if isinstance(setup_row, dict) else None
+    if _pa_persist_fault_applies(
+        setup_fault if isinstance(setup_fault, dict) else None,
+        live_setup_id=sid,
+        trade_generation=trade_generation,
+    ):
+        return dict(setup_fault)  # type: ignore[arg-type]
+    last = cur.get("last_execution_fault")
+    if _pa_persist_fault_applies(
+        last if isinstance(last, dict) else None,
+        live_setup_id=sid,
+        trade_generation=trade_generation,
+    ):
+        return dict(last)  # type: ignore[arg-type]
+    return None
+
 
 def record_worker_execution_fault(
     *,
