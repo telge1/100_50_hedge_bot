@@ -24,6 +24,37 @@ Full detail: [DASHBOARD_RESTART.md](DASHBOARD_RESTART.md).
 
 Do not set `HLM_LIVE_REAL_WRITES`, `HLM_LIVE_USER_REAL_ARMED`, or mock execution on production :3000 unless the user explicitly arms REAL trading.
 
+## HLM and Dashboard development branches (binding)
+
+**Authority:** [docs/hlm_v2/CANONICAL_SOURCE_AUTHORITY.md](docs/hlm_v2/CANONICAL_SOURCE_AUTHORITY.md) · [HLM_README.md](HLM_README.md)
+
+| Role | Path / ref |
+|------|------------|
+| **Active HLM development branch** | `hlm-v2` |
+| **Active HLM source root** | `/home/telgenbuescher/projects/spread_recovery_hedge_short_dev` |
+| **Active Dashboard / chart development branch** | `feature/dashboard-research-charts-v2` |
+| **Historical modular worktree (read-only)** | `/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev` · `feature/hlm-modular-v2-v1` |
+| **Historical integration worktree (read-only)** | `/home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev` |
+| **Rebuild dev listener (historical)** | `/home/telgenbuescher/projects/spread_hlm_rebuild_dev` (:3001) |
+
+No additional persistent HLM development worktree. Do not synchronize divergent source trees.
+
+Cursor rule: [.cursor/rules/hlm-canonical-development-worktree.mdc](.cursor/rules/hlm-canonical-development-worktree.mdc).
+
+### Mandatory preflight
+
+Before **any** HLM file modification, commit, or deployment preparation:
+
+```bash
+python3 hedge_line_manager_v1/tools/hlm_canonical_development_preflight_v1.py dev --root "$(pwd)"
+```
+
+**Exit non-zero → STOP.**
+
+**Immutable functional recovery reference (unchanged):** tag `HLM_V2_C01_C02_C03_REAL_PARTIALLY_PERSONALLY_VERIFIED_20261218` → `b624027770272e868d131dd722fd29a9e4d2ddb8`.
+
+Binding HLM process protocol: [Master_Prompt.md](src/hlm/Master_Prompt.md) (V5).
+
 ## HLM stability, git backup, and regression protection (mandatory)
 
 Stability and recoverability take priority over new HLM features. Cursor rule: [.cursor/rules/hlm-stability-and-recovery.mdc](.cursor/rules/hlm-stability-and-recovery.mdc).

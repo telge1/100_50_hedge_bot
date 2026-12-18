@@ -1,0 +1,39 @@
+---
+description: HLM Modular V2 architecture boundaries (additive to canonical HLM rules)
+globs:
+  - src/hlm/**
+  - tests/hlm_v2/**
+  - docs/hlm_v2/**
+---
+
+# HLM Modular V2 (Phase 1a+)
+
+## Binding reference
+
+- Functional trading reference: commit `599d08ef` (see `docs/hlm_v2/LINEAGE.md`)
+- Canonical branch/worktree guards remain mandatory (`hlm-canonical-development-worktree.mdc`)
+
+## Rules
+
+1. **State Machine** — S0–S10 derivation only in `src/hlm/core/state_machine/` bridges to legacy snapshot modules until extraction phases; no second SM.
+2. **Trading Manager** — orchestration only in future `core/trading_manager/`; no strategy math.
+3. **Execution** — all exchange writes via future `src/hlm/execution/` port delegating to `HlmLiveRealExecutor`; no new REST call sites in strategy or SM.
+4. **Calculators** — `src/hlm/strategy/**` must stay I/O-free (no `save_*`, no `research_charts` OM).
+5. **State ownership** — respect `src/hlm/architecture/ownership.py`; do not add writers to authoritative fields from preview/chart paths.
+6. **Tests** — run `tests/hlm_v2/` on every V2 change; do not disable architecture tests. AST enforcement: `test_architecture_import_graph.py` + `validate_src_hlm_dependencies`.
+7. **Migration** — no mass relocation of `dashboard/research_charts/hlm_*.py` without an approved phase in `docs/hlm_v2/MIGRATION_MAP.md`.
+8. **Pool / production** — no pool module changes; no production wiring in Phase 1a–1b foundation work.
+
+## Physical directory structure (mandatory)
+
+All component paths under `src/hlm/` listed in `src/hlm/architecture/package_structure.py` must exist on disk with `README.md` sections enforced by `tests/hlm_v2/test_package_structure.py`.
+
+Do not add placeholder `.py` implementations to empty component folders. Migration phases move legacy code; do not maintain duplicate trading logic.
+
+## Code hygiene and legacy retirement
+
+Follow `hlm-v2-code-hygiene.mdc` and `docs/hlm_v2/LEGACY_RETIREMENT_POLICY.md`. Maintain [LEGACY_RETIREMENT_INVENTORY.md](../../docs/hlm_v2/LEGACY_RETIREMENT_INVENTORY.md) when introducing or removing bridges.
+
+## Preflight
+
+On **`feature/hlm-modular-v2-v1` @ `/home/telgenbuescher/projects/spread_recovery_hedge_short_dev`**, run `hlm_canonical_development_preflight_v1.py dev` and require **PASS** before HLM edits (see `docs/hlm_v2/LINEAGE.md` and `docs/hlm_v2/GIT_WORKFLOW.md`). The **`feature/hlm-unified-direction-integration-v1`** worktree is **historical preservation only** — not authorized for new HLM commits.

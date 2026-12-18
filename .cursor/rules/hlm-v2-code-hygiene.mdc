@@ -1,0 +1,41 @@
+---
+description: HLM V2 code hygiene and legacy retirement (no duplicate implementations)
+globs:
+  - src/hlm/**
+  - tests/hlm_v2/**
+  - docs/hlm_v2/**
+  - dashboard/research_charts/hlm_*.py
+---
+
+# HLM V2 code hygiene and legacy retirement
+
+Binding policy for the **hlm-modular-v2-dev** worktree (`feature/hlm-modular-v2-v1`). Does not weaken canonical development, stability, or pool freeze rules.
+
+## Read first
+
+- [CODE_HYGIENE.md](../../docs/hlm_v2/CODE_HYGIENE.md)
+- [LEGACY_RETIREMENT_POLICY.md](../../docs/hlm_v2/LEGACY_RETIREMENT_POLICY.md)
+- [LEGACY_RETIREMENT_INVENTORY.md](../../docs/hlm_v2/LEGACY_RETIREMENT_INVENTORY.md)
+
+## Agent rules
+
+1. **One authority** — Do not add a second implementation of trading logic (formulas, SM transitions, execution). Extract to `src/hlm/`, bridge legacy thinly, record in inventory.
+2. **Document responsibility** — New or moved modules need `README.md` (component dirs) or an inventory row (legacy bridges).
+3. **Migration lifecycle** — Complete all 10 steps in the retirement policy before marking a component “done.”
+4. **Wrappers** — Compatibility wrappers require retirement criteria in the inventory; no open-ended shims.
+5. **No silent cleanup** — Static findings (unused imports, orphan files) are investigation only; confirm routes, workers, dynamic imports, and deployment scripts before delete.
+6. **Metrics honesty** — Regenerate architecture baselines only with documented intent; never shrink tests or baselines to hide complexity.
+7. **Deletion scope** — Do not delete legacy runtime files, pool modules, recovery archives, or tests unless the current operator task explicitly authorizes removal per inventory prerequisites.
+8. **Archives** — Historical artifacts stay under recovery checkpoints / `reports/`; not in import paths.
+
+## Required checks on V2 changes touching migration surfaces
+
+- `python3 hedge_line_manager_v1/tools/hlm_canonical_development_preflight_v1.py dev` (V2 worktree must PASS)
+- `python3 -m pytest tests/hlm_v2/ -q`
+- Update [LEGACY_RETIREMENT_INVENTORY.md](../../docs/hlm_v2/LEGACY_RETIREMENT_INVENTORY.md) when adding/changing bridges or retiring legacy paths
+- Legacy `hlm_*` regressions listed in the active phase checkpoint when behavior could change
+
+## Complements
+
+- [hlm-modular-v2-architecture.mdc](hlm-modular-v2-architecture.mdc) — layer boundaries
+- [hlm-canonical-development-worktree.mdc](hlm-canonical-development-worktree.mdc) — branch/worktree authority
