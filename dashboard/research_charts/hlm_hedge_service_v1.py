@@ -219,13 +219,22 @@ def has_unresolved_exchange_hedge_binding(meta: dict[str, Any]) -> bool:
 
 
 def should_purge_safe_reset_setup_hline(
-    meta: dict[str, Any], *, hedge_setup_id: str, symbol: str, live_setup_id: str
+    meta: dict[str, Any],
+    *,
+    hedge_setup_id: str,
+    symbol: str,
+    live_setup_id: str,
+    rest_exchange_confirmed_flat: bool = False,
 ) -> bool:
-    """Explicit RESET SETUP: archive symbol-scoped HLM hedge hlines (SIM + LIVE preview), not exchange-bound."""
+    """Explicit RESET SETUP: archive symbol-scoped HLM hedge hlines (SIM + LIVE preview).
+
+    When ``rest_exchange_confirmed_flat`` is true (flat gate already proved 0/0 + 0 orders),
+    stale ACTIVE exchange metadata on drawings does not block purge.
+    """
     del hedge_setup_id, symbol, live_setup_id
     if not is_hedge_hline_metadata(meta):
         return False
-    if has_unresolved_exchange_hedge_binding(meta):
+    if not rest_exchange_confirmed_flat and has_unresolved_exchange_hedge_binding(meta):
         return False
     action = str(meta.get("hedge_action") or "").strip()
     if action and action not in _SAFE_RESET_SETUP_ACTIONS:
@@ -234,7 +243,12 @@ def should_purge_safe_reset_setup_hline(
 
 
 def purge_safe_reset_setup_hlines_for_reset(
-    session: Any, *, symbol: str, hedge_setup_id: str, live_setup_id: str
+    session: Any,
+    *,
+    symbol: str,
+    hedge_setup_id: str,
+    live_setup_id: str,
+    rest_exchange_confirmed_flat: bool = False,
 ) -> dict[str, Any]:
     """Remove persisted setup-owned HLM hedge hlines for explicit flat-gated RESET SETUP."""
     sym = str(symbol or "").upper()
@@ -244,7 +258,11 @@ def purge_safe_reset_setup_hlines_for_reset(
             continue
         meta = dict(drawing.metadata or {})
         if not should_purge_safe_reset_setup_hline(
-            meta, hedge_setup_id=hedge_setup_id, symbol=sym, live_setup_id=live_setup_id
+            meta,
+            hedge_setup_id=hedge_setup_id,
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            rest_exchange_confirmed_flat=rest_exchange_confirmed_flat,
         ):
             continue
         did = drawing.drawing_id

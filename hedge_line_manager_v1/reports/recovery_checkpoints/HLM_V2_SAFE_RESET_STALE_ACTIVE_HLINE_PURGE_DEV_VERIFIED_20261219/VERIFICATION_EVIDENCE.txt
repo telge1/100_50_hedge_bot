@@ -1,0 +1,25 @@
+HLM_V2_SAFE_RESET_STALE_ACTIVE_HLINE_PURGE — dev verification
+Date: 2026-12-19
+Branch: hlm-v2
+Baseline HEAD: 65cec80a8ee8200b56132b8f923c0635b9b0b30d
+Operating mode: CONTROLLED
+Deployment: none
+
+Preflight (dev):
+  python3 hedge_line_manager_v1/tools/hlm_canonical_development_preflight_v1.py dev --root "$(pwd)"
+  result: PASS
+
+Pytest (cwd=dashboard, ../.venv/bin/python -m pytest):
+  research_charts/tests/test_hlm_safe_reset_stale_active_hline_purge_v1.py
+  research_charts/tests/test_hlm_safe_reset_revision_lifecycle_v1.py::test_unresolved_exchange_binding_blocks_safe_reset_purge
+  research_charts/tests/test_hlm_safe_reset_revision_lifecycle_v1.py::test_sim_reset_purge_unchanged_for_live_preview_owner
+  ../tests/hlm_v2/test_safe_reset_setup_v2.py
+
+Output:
+...........                                                              [100%]
+11 passed in 0.71s
+
+Independent diff scope:
+  dashboard/research_charts/hlm_hedge_service_v1.py — rest_exchange_confirmed_flat flag on purge helpers only
+  dashboard/research_charts/hlm_safe_reset_setup_v1.py — pass exchange_flat into purge when flat gate passed
+  dashboard/research_charts/tests/test_hlm_safe_reset_stale_active_hline_purge_v1.py — new focused tests

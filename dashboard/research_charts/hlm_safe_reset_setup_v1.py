@@ -440,14 +440,22 @@ def _safe_reset_setup_impl(
         if not is_hedge_hline_metadata(meta):
             continue
         if should_purge_safe_reset_setup_hline(
-            meta, hedge_setup_id=setup, symbol=sym, live_setup_id=sid
+            meta,
+            hedge_setup_id=setup,
+            symbol=sym,
+            live_setup_id=sid,
+            rest_exchange_confirmed_flat=exchange_flat,
         ):
             to_purge.append(drawing.drawing_id)
 
     t_purge = time.perf_counter()
     archive_path = _archive_drawing_records(session, symbol=sym, drawing_ids=to_purge, stamp=stamp)
     purged = purge_safe_reset_setup_hlines_for_reset(
-        session, symbol=sym, hedge_setup_id=setup, live_setup_id=sid
+        session,
+        symbol=sym,
+        hedge_setup_id=setup,
+        live_setup_id=sid,
+        rest_exchange_confirmed_flat=exchange_flat,
     )
     perf_log(
         "hlm.reset.drawing_purge",
