@@ -133,6 +133,18 @@ def merge_drawing_assign_into_preview(
     meta = dict(d.metadata or {})
     if not is_hedge_hline_metadata(meta):
         raise HlmHedgeValidationError("not_hlm_line")
+    from .hlm_hedge_service_v1 import assign_hedge_action
+
+    ha = hedge_action or str(meta.get("hedge_action") or "")
+    assign_hedge_action(
+        workspace,
+        drawing_id=drawing_id,
+        hedge_action=ha,
+        trigger_direction=str(trigger_direction or meta.get("trigger_direction") or "down"),
+        drawing_lane="live",
+    )
+    d = workspace.drawings.get_drawing(drawing_id)
+    meta = dict(d.metadata or {})
     px = round_trade_price(sym, Decimal(str(d.price or meta.get("price") or "0")))
     out = add_preview_line_from_chart(
         preview,

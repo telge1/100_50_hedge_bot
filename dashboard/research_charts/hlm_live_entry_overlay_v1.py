@@ -70,6 +70,8 @@ def build_real_market_entry_fill_overlay(
             "hedge_action": "main_long_open",
             "hedge_setup_id": sid,
             "live_line_ref": LIVE_ENTRY_REF,
+            "representation": "position_reference",
+            "position_qty": str(qty),
             "locked": True,
             "draggable": False,
             "limit_price": str(px),

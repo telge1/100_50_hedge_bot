@@ -1,0 +1,12 @@
+Run UTC: 2026-12-19 (local dev integrated subset)
+
+Pre-fix repro (stash restoration diffs on 2817d3f1):
+  test_tg20_sim_lane_assign_chart_assign_persists_full_hedge_preview FAILED (no_preview_line)
+
+Post-fix:
+  pytest dashboard/research_charts/tests/test_hlm_tg20_baseline_restoration_v1.py  → 3 passed
+  pytest test_hlm_ui2_terminal_order_chart_retirement_v1.py  → 14 passed
+  pytest test_hlm_p1d_unified_line_lifecycle_v1.py::test_chart_assign_without_mock_execution  → passed
+  pytest test_hlm_safe_reset_stale_active_hline_purge_v1.py  → passed
+
+Note: test_hlm_p1hc_entry_only_preparation_v1.py::test_full_hedge_with_lines_still_requires_hedge fails on 2817d3f1 without changes (sim-lane-only assign; unrelated).

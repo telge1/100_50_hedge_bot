@@ -281,10 +281,6 @@ def sim_hline_suppressed_for_canonical_real(
         if session and initial_long_tp_drawing_retired(session):
             return True
     if action == "hedge_close_25":
-        from .hlm_live_terminal_order_chart_v1 import partial_tp_order_display_active
-
-        if session and not partial_tp_order_display_active(session):
-            return True
         tp_bind = real_partial_tp_binding(session, preview)
         if tp_bind:
             if str(tp_bind.get("sim_drawing_id") or "") == did:
@@ -294,10 +290,6 @@ def sim_hline_suppressed_for_canonical_real(
             if tp_oid and ex_oid == tp_oid:
                 return True
     if action == "re_hedge_50":
-        from .hlm_live_terminal_order_chart_v1 import rehedge_order_display_active
-
-        if session and not rehedge_order_display_active(session):
-            return True
         rh_bind = real_rehedge_binding(session, preview)
         if not rh_bind:
             return False

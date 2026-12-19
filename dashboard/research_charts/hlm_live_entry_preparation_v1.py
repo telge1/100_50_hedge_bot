@@ -73,6 +73,9 @@ def validate_entry_config(preview: dict[str, Any]) -> tuple[bool, list[str]]:
     return (not reasons, reasons)
 
 
+_FULL_HEDGE_REQUIRED_ACTIONS = frozenset({"hedge_open_50", "hedge_close_25", "re_hedge_50"})
+
+
 def validate_hedge_config(preview: dict[str, Any]) -> tuple[bool, list[str]]:
     if is_entry_only_preview(preview):
         return (False, ["entry_only_no_hedge_configured"])
@@ -84,6 +87,11 @@ def validate_hedge_config(preview: dict[str, Any]) -> tuple[bool, list[str]]:
         if not line.get("live_line_ref") or not line.get("sim_drawing_id"):
             reasons.append("incomplete_line_ref")
             break
+    if not reasons and preparation_mode_from_preview(preview) == PREP_FULL_HEDGE:
+        present = {str(ln.get("hedge_action") or "") for ln in lines}
+        missing = sorted(_FULL_HEDGE_REQUIRED_ACTIONS - present)
+        if missing:
+            reasons.append("full_hedge_incomplete_strategy")
     return (not reasons, reasons)
 
 
