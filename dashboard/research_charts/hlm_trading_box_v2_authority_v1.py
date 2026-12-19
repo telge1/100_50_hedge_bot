@@ -140,13 +140,13 @@ def _pick_order_map_row(session: Mapping[str, Any], hedge_action: str) -> tuple[
             gen = int(gen_raw) if gen_raw is not None else trade_gen
         except (TypeError, ValueError):
             gen = trade_gen
+        if gen != trade_gen:
+            continue
         candidates.append((gen, str(ref), row))
     if not candidates:
         return None
-    at_or_below = [c for c in candidates if c[0] <= trade_gen]
-    pool = at_or_below if at_or_below else candidates
-    pool.sort(key=lambda c: (-c[0], c[1]))
-    _, ref, row = pool[0]
+    candidates.sort(key=lambda c: c[1])
+    _, ref, row = candidates[0]
     return ref, row
 
 

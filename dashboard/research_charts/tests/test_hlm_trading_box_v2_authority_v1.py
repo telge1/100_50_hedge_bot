@@ -106,6 +106,78 @@ def test_filled_lifecycle_never_active():
     assert box["cards"]["hedge_close_25"]["status_phase"] == "filled"
 
 
+def test_prior_generation_only_preserves_planned_preview():
+    session = {
+        "real_session_active": True,
+        "trade_generation": 4,
+        "order_map": {
+            "old": {
+                "hedge_action": "hedge_open_50",
+                "order_id": "old-oid",
+                "generation": 2,
+                "confirmed_trigger_price": "0.04000",
+                "execution_status": "ACTIVE",
+                "qty": "999",
+            },
+        },
+        "hedge_lifecycle_p1hfg": {},
+    }
+    box = build_trading_box_v2_authoritative(_preview(), session_doc=session)
+    card = box["cards"]["hedge_open_50"]
+    assert card["status"] == "vorbereitet"
+    assert card["status_phase"] == "planned"
+    assert card["trigger_price"] == "0.04950"
+    assert card["remaining_qty"] == "200"
+    assert "exchange_order_id" not in card
+
+
+def test_future_generation_only_not_bound():
+    session = {
+        "real_session_active": True,
+        "trade_generation": 4,
+        "order_map": {
+            "future": {
+                "hedge_action": "hedge_open_50",
+                "order_id": "future-oid",
+                "generation": 5,
+                "confirmed_trigger_price": "0.06000",
+                "execution_status": "ACTIVE",
+                "qty": "111",
+            },
+        },
+        "hedge_lifecycle_p1hfg": {},
+    }
+    box = build_trading_box_v2_authoritative(_preview(), session_doc=session)
+    card = box["cards"]["hedge_open_50"]
+    assert card["status"] == "vorbereitet"
+    assert card["trigger_price"] == "0.04950"
+    assert "exchange_order_id" not in card
+
+
+def test_legacy_order_map_row_without_generation_binds_current():
+    session = {
+        "real_session_active": True,
+        "trade_generation": 4,
+        "order_map": {
+            "legacy": {
+                "hedge_action": "hedge_open_50",
+                "order_id": "legacy-oid",
+                "confirmed_trigger_price": "0.04888",
+                "execution_status": "ACTIVE",
+                "qty": "201",
+            },
+        },
+        "hedge_lifecycle_p1hfg": {},
+    }
+    box = build_trading_box_v2_authoritative(_preview(), session_doc=session)
+    card = box["cards"]["hedge_open_50"]
+    assert card["exchange_order_id"] == "legacy-oid"
+    assert card["trigger_price"] == "0.04888"
+    assert card["remaining_qty"] == "201"
+    assert card["status"] == "aktiv"
+    assert card["status_phase"] == "active"
+
+
 def test_order_map_prefers_current_trade_generation():
     session = {
         "real_session_active": True,

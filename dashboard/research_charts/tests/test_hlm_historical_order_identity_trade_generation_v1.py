@@ -86,6 +86,29 @@ def test_ws_fill_rejected_when_order_link_generation_behind_session(hist_env, mo
     assert rows[0].get("applied") == "stale_entry_link_generation"
 
 
+def test_trading_box_prior_only_row_does_not_activate(hist_env) -> None:
+    session = {
+        "real_session_active": True,
+        "trade_generation": 4,
+        "order_map": {
+            "legacy": {
+                "hedge_action": "hedge_open_50",
+                "order_id": "old-oid",
+                "generation": 2,
+                "confirmed_trigger_price": "0.04000",
+                "execution_status": "ACTIVE",
+                "qty": "50",
+            },
+        },
+        "hedge_lifecycle_p1hfg": {},
+    }
+    box = build_trading_box_v2_authoritative(_preview(), session_doc=session)
+    card = box["cards"]["hedge_open_50"]
+    assert card.get("exchange_order_id") is None
+    assert card["trigger_price"] == "0.05000"
+    assert card["status"] != "aktiv"
+
+
 def test_trading_box_prefers_current_generation_when_prior_row_also_present(hist_env) -> None:
     session = {
         "real_session_active": True,
