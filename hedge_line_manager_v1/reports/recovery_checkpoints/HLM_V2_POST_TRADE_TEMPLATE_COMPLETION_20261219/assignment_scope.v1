@@ -1,0 +1,10 @@
+# HLM assignment scope v1 — post-trade template completion
+baseline 9135d31dd2dfd7840ed46f8f962447fbc34414fe
+permit src/hlm/reconciliation/flat_position_lifecycle.py
+permit dashboard/research_charts/hlm_live_drawing_ownership_release_v1.py
+permit dashboard/research_charts/hlm_live_preview_strategy_editable_v1.py
+permit dashboard/research_charts/hlm_reconciliation_runtime_shim_v1.py
+permit dashboard/research_charts/tests/test_hlm_post_trade_template_completion_v1.py
+permit dashboard/research_charts/tests/test_hlm_flat_release_orphan_close_rest_v1.py
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_POST_TRADE_TEMPLATE_COMPLETION_20261219/CHECKPOINT.md
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_POST_TRADE_TEMPLATE_COMPLETION_20261219/assignment_scope.v1

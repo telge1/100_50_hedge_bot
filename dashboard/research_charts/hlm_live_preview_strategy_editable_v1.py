@@ -68,12 +68,28 @@ def _bound_order_id(session_doc: dict[str, Any] | None, hedge_action: str) -> st
     return None
 
 
+def _flat_reconciled_strategy_template_editable(session_doc: dict[str, Any] | None) -> bool:
+    from .hlm_live_flat_position_reconcile_v1 import FLAT_RECONCILE_STATUS
+    from .hlm_live_pending_entry_v1 import pending_entry_session_active
+
+    doc = session_doc or {}
+    if doc.get("real_session_active"):
+        return False
+    if doc.get("entry_submit_inflight") or doc.get("entry_amend_inflight"):
+        return False
+    if pending_entry_session_active(doc):
+        return False
+    return str(doc.get("entry_submit_status") or "") == FLAT_RECONCILE_STATUS
+
+
 def rehedge_preview_strategy_editable(
     session_doc: dict[str, Any] | None,
     preview: dict[str, Any] | None = None,
 ) -> bool:
     """Planned re-hedge target may change via preview/drag (zero exchange writes)."""
     _ = preview
+    if _flat_reconciled_strategy_template_editable(session_doc):
+        return True
     if not (session_doc or {}).get("real_session_active"):
         return False
     lc = _lifecycle(session_doc)
@@ -100,6 +116,8 @@ def partial_tp_preview_strategy_editable(
 ) -> bool:
     """Planned partial TP target may change via preview/drag before exchange TP order."""
     _ = preview
+    if _flat_reconciled_strategy_template_editable(session_doc):
+        return True
     if not (session_doc or {}).get("real_session_active"):
         return False
     lc = _lifecycle(session_doc)

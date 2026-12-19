@@ -12,7 +12,9 @@ from .hlm_live_real_session_v1 import real_session_active
 
 HLM_REAL_OWNER = "HLM_REAL"
 
-HEDGE_ACTIONS_OWNERSHIP_LIFECYCLE = frozenset({"hedge_open_50", "hedge_close_25", "re_hedge_50"})
+HEDGE_ACTIONS_OWNERSHIP_LIFECYCLE = frozenset(
+    {"hedge_open_50", "hedge_close_25", "re_hedge_50", "initial_long_tp"}
+)
 
 REAL_EXCHANGE_META_KEYS = (
     "hlm_exchange_order_id",

@@ -557,11 +557,104 @@ def _terminalize_hedge_lifecycle_on_flat(session: dict[str, Any], *, exchange_sn
     session["order_map"] = omap
 
 
+def _safe_get_workspace() -> Any | None:
+    try:
+        return get_workspace()
+    except Exception:
+        return None
+
+
+def _archive_close_rest_preview_lines(preview: dict[str, Any]) -> bool:
+    """Remove automatic Close Rest from preview (not part of the four-line strategy template)."""
+    kept: list[dict[str, Any]] = []
+    archived: list[dict[str, Any]] = list(preview.get("archived_action_lines") or [])
+    changed = False
+    for raw in list(preview.get("action_lines") or []):
+        if not isinstance(raw, dict):
+            continue
+        if str(raw.get("hedge_action") or "") != "hedge_close_rest":
+            kept.append(raw)
+            continue
+        tagged = dict(raw)
+        tagged["pre_start_archived_at"] = _utc_stamp()
+        tagged["pre_start_archive_reason"] = "post_trade_close_rest_retired"
+        archived.append(tagged)
+        changed = True
+    if not changed:
+        return False
+    preview["action_lines"] = kept
+    preview["archived_action_lines"] = archived[-40:]
+    preview["revision"] = int(preview.get("revision") or 0) + 1
+    preview["exchange_writes"] = 0
+    preview.pop("close_rest_auto_v1", None)
+    strat = dict(preview.get("strategy") or {})
+    for key in ("close_rest_trigger_price", "close_rest_auto_trigger", "automatic_close_rest_price"):
+        strat.pop(key, None)
+    if strat:
+        preview["strategy"] = strat
+    return True
+
+
+def _archive_terminal_dynamic_exit_session_state(session: dict[str, Any]) -> None:
+    """Archive confirmed exit bindings, then clear obsolete dynamic exit fields (records preserved)."""
+    legs = dict(session.get("exit_legs") or {})
+    overrides = dict(session.get("manual_exit_overrides") or {})
+    if legs or overrides or session.get("applied_exit_revision") or session.get("dynamic_exits_armed"):
+        archives = list(session.get("terminal_exit_leg_records") or [])
+        archives.append(
+            {
+                "archived_at": _utc_stamp(),
+                "outcome": FLAT_OUTCOME,
+                "trade_generation": session.get("trade_generation"),
+                "exit_legs": legs,
+                "manual_exit_overrides": overrides,
+                "applied_exit_revision": session.get("applied_exit_revision"),
+                "dynamic_exits_armed": bool(session.get("dynamic_exits_armed")),
+                "setup_completed": session.get("setup_completed"),
+            }
+        )
+        session["terminal_exit_leg_records"] = archives[-20:]
+    session.pop("exit_legs", None)
+    session.pop("manual_exit_overrides", None)
+    session.pop("manual_exit_override_meta", None)
+    session.pop("applied_exit_revision", None)
+    session["dynamic_exits_armed"] = False
+    session["setup_completed"] = False
+    session.pop("hlm_exit_reconciliation_active", None)
+    session.pop("opening_writes_blocked", None)
+
+
+def _rebind_strategy_preview_after_flat_release(
+    workspace: Any,
+    preview: dict[str, Any],
+    session: dict[str, Any],
+) -> None:
+    """Align preview action_lines with chart-backed strategy template after flat retirement."""
+    if str(session.get("entry_submit_status") or "") != FLAT_RECONCILE_STATUS:
+        return
+    if session.get("real_session_active") or pending_entry_session_active(session):
+        return
+    _archive_close_rest_preview_lines(preview)
+    sym = str(preview.get("symbol") or session.get("symbol") or "").upper()
+    try:
+        from research_charts.hlm_live_preview_sync_v1 import build_action_lines_from_chart
+        from research_charts.hlm_live_real_start_state_v1 import archive_obsolete_pre_start_action_lines
+    except ImportError:
+        return
+    canon = [
+        ln
+        for ln in (build_action_lines_from_chart(workspace, symbol=sym, existing_preview=preview) or [])
+        if str(ln.get("hedge_action") or "") != "hedge_close_rest"
+    ]
+    if canon:
+        archive_obsolete_pre_start_action_lines(preview, session_doc=session, canonical_lines=canon)
+
+
 def _archive_obsolete_preview_lines_after_confirmed_flat(
     preview: dict[str, Any],
     session: dict[str, Any],
 ) -> None:
-    """After flat terminal release only: drop orphan automatic Close Rest; keep chart-backed plan lines."""
+    """After flat terminal release only: drop Close Rest; keep chart-backed plan lines."""
     if str(session.get("entry_submit_status") or "") != FLAT_RECONCILE_STATUS:
         return
     if session.get("real_session_active") or session.get("pending_entry_session_active"):
@@ -569,14 +662,20 @@ def _archive_obsolete_preview_lines_after_confirmed_flat(
     if preview.get("real_session_active") or preview.get("pending_entry_session_active"):
         return
 
+    _archive_close_rest_preview_lines(preview)
+
     sym = str(preview.get("symbol") or session.get("symbol") or "").upper()
-    ws = get_workspace()
+    ws = _safe_get_workspace()
     canon: list[dict[str, Any]] = []
     if ws is not None:
         try:
             from research_charts.hlm_live_preview_sync_v1 import build_action_lines_from_chart
 
-            canon = list(build_action_lines_from_chart(ws, symbol=sym, existing_preview=preview) or [])
+            canon = [
+                ln
+                for ln in (build_action_lines_from_chart(ws, symbol=sym, existing_preview=preview) or [])
+                if str(ln.get("hedge_action") or "") != "hedge_close_rest"
+            ]
         except Exception:
             canon = []
     try:
@@ -584,7 +683,7 @@ def _archive_obsolete_preview_lines_after_confirmed_flat(
     except ImportError:
         return
     if canon:
-        archive_obsolete_pre_start_action_lines(preview, session_doc=None, canonical_lines=canon)
+        archive_obsolete_pre_start_action_lines(preview, session_doc=session, canonical_lines=canon)
         return
 
     close_rest_ref = "close_rest_auto_v1"
@@ -672,6 +771,7 @@ def _apply_flat_session_release(
             line.pop("exchange_trigger_price", None)
             line["exchange_status"] = execution_status_draft()
         _archive_obsolete_preview_lines_after_confirmed_flat(preview, session)
+    _archive_terminal_dynamic_exit_session_state(session)
     try:
         apply_central_state_snapshot_dual_write(session)
     except Exception:
@@ -1007,6 +1107,8 @@ def reconcile_flat_position_lifecycle_session(
         meta=meta,
         exchange_snapshot=snap,
     )
+    if preview is not None and workspace is not None:
+        _rebind_strategy_preview_after_flat_release(workspace, preview, session)
     _maybe_release_symbol_guard(session, symbol=sym, live_setup_id=live_setup_id)
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(session, indent=2), encoding="utf-8")

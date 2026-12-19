@@ -38,7 +38,8 @@ def test_orphan_close_rest_archived_after_confirmed_flat_release() -> None:
     refs = [str(l.get("live_line_ref") or "") for l in preview.get("action_lines") or []]
     assert "close_rest_auto_v1" not in refs
     assert any(
-        a.get("pre_start_archive_reason") == "orphan_automatic_close_rest_no_chart_binding"
+        str(a.get("pre_start_archive_reason") or "")
+        in ("post_trade_close_rest_retired", "orphan_automatic_close_rest_no_chart_binding")
         for a in preview.get("archived_action_lines") or []
     )
     assert int(preview.get("revision") or 0) == 3
