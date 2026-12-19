@@ -7609,7 +7609,7 @@
     const hlmKind = hlmExitKind(p);
     if (isUserDrawing(p) && !isHlmExitOverlay(p)) {
       const uAction = String((p.metadata || {}).hedge_action || "");
-      if (uAction === "hedge_open_50" || uAction === "re_hedge_50") {
+      if (uAction === "hedge_open_50") {
         var realHedgePresent = !!(
           window.__HLM_REAL_HEDGE_ORDER_ID && window.__HLM_REAL_HEDGE_LIVE_LINE_REF
         );
@@ -7629,6 +7629,32 @@
           return;
         }
       }
+      if (uAction === "re_hedge_50") {
+        if (window.__HLM_REHEDGE_PREVIEW_STRATEGY_EDITABLE !== true) {
+          var realRehedgePresent = !!(
+            window.__HLM_REAL_REHEDGE_ORDER_ID && window.__HLM_REAL_REHEDGE_LIVE_LINE_REF
+          );
+          if (!realRehedgePresent) {
+            overlayRegistry.forEach(function (rec) {
+              if (realRehedgePresent) return;
+              if (rec && rec.payload && hlmExitKind(rec.payload) === "re_hedge_real") {
+                realRehedgePresent = true;
+              }
+            });
+          }
+          if (realRehedgePresent) {
+            hlmIframePointerTrace(
+              "hlm_pointer_drag_blocked",
+              hlmPointerMeta(p, hit, xy, {
+                reason: "obsolete_sim_drawing_real_hedge_present",
+                hedge_action: uAction,
+                obsolete_target: "re_hedge_real",
+              })
+            );
+            return;
+          }
+        }
+      }
       if (uAction === "hedge_close_25") {
         var realTpPresent = !!(
           window.__HLM_REAL_PARTIAL_TP_ORDER_ID && window.__HLM_REAL_PARTIAL_TP_LIVE_LINE_REF
@@ -7641,7 +7667,7 @@
             }
           });
         }
-        if (realTpPresent) {
+        if (realTpPresent && window.__HLM_PARTIAL_TP_PREVIEW_STRATEGY_EDITABLE !== true) {
           hlmIframePointerTrace(
             "hlm_pointer_drag_blocked",
             hlmPointerMeta(p, hit, xy, { reason: "obsolete_sim_drawing_real_tp_present", hedge_action: uAction })
