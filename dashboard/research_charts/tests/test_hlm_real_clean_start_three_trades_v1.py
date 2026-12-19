@@ -172,6 +172,10 @@ def test_clean_start_clears_stale_state_preserves_chart_config(env):
     assert out.get("archive_path")
     cleaned = out["session"]
     assert cleaned.get("order_map") == {}
+    assert cleaned.get("entry_submit_status") is None
+    assert cleaned.get("hlm_exit_reconciliation_active") is not True
+    assert cleaned.get("opening_writes_blocked") is not True
+    assert "hlm_order_substates" not in cleaned
     assert "confirmed_position_snapshot" not in cleaned
     assert "logical_order_identities" not in cleaned
     assert "manual_exit_overrides" not in cleaned

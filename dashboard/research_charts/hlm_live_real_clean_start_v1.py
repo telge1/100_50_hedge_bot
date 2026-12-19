@@ -306,6 +306,40 @@ def clear_active_trade_execution_state(session: dict[str, Any]) -> list[str]:
     return cleared
 
 
+def initialize_authorized_real_start_lifecycle(session: dict[str, Any]) -> list[str]:
+    """Pre-entry lifecycle for the next REAL trade after gate-approved automatic clean-start.
+
+    Only invoked from ``prepare_automatic_clean_start_for_real_trade`` (exchange flat + prior trade
+    safe). Clears terminal / exit-recon markers so post-fill state machine derivation is not stuck
+    in exit reconciliation from the previous trade. Preserves terminal archives and generations.
+    """
+    from .hlm_historical_session_retirement_v1 import HISTORICAL_INCOMPLETE_ACCOUNTING_STATUS
+
+    cleared: list[str] = []
+    terminal_statuses = {FLAT_RECONCILE_STATUS, HISTORICAL_INCOMPLETE_ACCOUNTING_STATUS}
+    for key in (
+        "hlm_order_substates",
+        "hlm_main_state",
+        "hlm_legacy_main_state_hint",
+        "hlm_exit_reconciliation_active",
+        "opening_writes_blocked",
+        "entry_terminal_reconciled_at",
+        "entry_terminal_reconcile_required",
+        "hlm_state_snapshot_meta",
+    ):
+        if key in session:
+            session.pop(key, None)
+            cleared.append(key)
+    status = str(session.get("entry_submit_status") or "")
+    if status in terminal_statuses:
+        session.pop("entry_submit_status", None)
+        cleared.append("entry_submit_status")
+    if session.get("entry_terminal_outcome") is not None:
+        session.pop("entry_terminal_outcome", None)
+        cleared.append("entry_terminal_outcome")
+    return cleared
+
+
 def refresh_preview_planned_state_from_chart(
     chart_session: Any | None,
     preview: dict[str, Any],
@@ -424,6 +458,7 @@ def prepare_automatic_clean_start_for_real_trade(
             }
 
     cleared = clear_active_trade_execution_state(sess)
+    cleared.extend(initialize_authorized_real_start_lifecycle(sess))
     preview_meta = refresh_preview_planned_state_from_chart(
         chart_session,
         preview,
