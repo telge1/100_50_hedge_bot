@@ -22,7 +22,7 @@
 | Tag | SHA | Role |
 |-----|-----|------|
 | `recovery-pre-hlm-v2-post-trade-template-completion-20261219T124800Z` | `9135d31d` | Pre-change |
-| *(post tag after commit)* | | Post-change |
+| `recovery-hlm-v2-post-trade-template-completion-20261219T125100Z` | `bde79c66` | Post-change |
 
 ## Verification (local)
 
