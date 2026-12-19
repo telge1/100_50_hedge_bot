@@ -12,7 +12,12 @@ import pytest
 _REPO = Path(__file__).resolve().parents[3]
 _TOOLS = _REPO / "hedge_line_manager_v1" / "tools"
 _CANONICAL_WT = Path("/home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev")
-_PRODUCTION_RUNTIME = Path("/home/telgenbuescher/projects/spread_recovery_hedge_short_dev")
+_HLM_V2_ROOT = Path("/home/telgenbuescher/projects/spread_recovery_hedge_short_dev")
+_PRODUCTION_RUNTIME = _HLM_V2_ROOT
+_FUNCTIONAL_ACTIVATION_SHA = "8c0db432e20369bd669e885e0827aa88f021fd02"
+_HLM_V2_DEPLOY_ANCHOR_SHA = "f5c7c08a30fa161b90a91b4d6a961359f812ff15"
+_INTEGRATION_DIVERGENT_TIP = "d24780d5a8a778cef50f67cb89df8191f278d6c0"
+_ARCHIVE_RECOVERY_SHA = "b624027770272e868d131dd722fd29a9e4d2ddb8"
 _DEV_PY = _TOOLS / "hlm_canonical_development_preflight_v1.py"
 _DEPLOY_PY = _TOOLS / "hlm_canonical_deployment_preflight_v1.py"
 
@@ -28,9 +33,9 @@ def _run_dev(root: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
-@pytest.mark.skipif(not _CANONICAL_WT.is_dir(), reason="canonical worktree not present")
+@pytest.mark.skipif(not _HLM_V2_ROOT.is_dir(), reason="hlm-v2 canonical root not present")
 def test_a_correct_branch_and_worktree_passes():
-    proc = _run_dev(_CANONICAL_WT)
+    proc = _run_dev(_HLM_V2_ROOT)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "result: PASS" in proc.stdout
 
@@ -50,10 +55,14 @@ def test_b_incorrect_branch_blocked():
     assert "WORKTREE_PATH_MISMATCH" in proc.stdout or "BRANCH_MISMATCH" in proc.stdout
 
 
-@pytest.mark.skipif(not _PRODUCTION_RUNTIME.is_dir(), reason="production runtime tree missing")
+@pytest.mark.skipif(
+    not Path("/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev").is_dir(),
+    reason="historical modular worktree not present",
+)
 def test_c_incorrect_worktree_blocked():
-    result = guard.evaluate_development(guard.resolved_repo_root(_PRODUCTION_RUNTIME))
-    assert "WORKTREE_PATH_MISMATCH" in result["blockers"]
+    wrong_root = Path("/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev")
+    result = guard.evaluate_development(guard.resolved_repo_root(wrong_root))
+    assert "WORKTREE_PATH_MISMATCH" in result["blockers"] or "MODULAR_V2_WORKTREE_HISTORICAL_PRESERVATION_ONLY" in result["blockers"]
 
 
 def test_d_detached_head_blocked():
@@ -71,8 +80,38 @@ def test_d_detached_head_blocked():
     assert "DETACHED_HEAD" in proc.stdout
 
 
-@pytest.mark.skipif(not _CANONICAL_WT.is_dir(), reason="canonical worktree not present")
-def test_e_invalid_candidate_ancestry_blocked():
+@pytest.mark.skipif(not _HLM_V2_ROOT.is_dir(), reason="hlm-v2 canonical root not present")
+def test_e_hlm_v2_deploy_invalid_candidate_ancestry_blocked():
+    root = guard.resolved_repo_root(_HLM_V2_ROOT)
+    ok, _detail = guard.candidate_on_hlm_v2_deploy_lineage(root, "4bcf1f15")
+    assert ok is False
+
+
+@pytest.mark.skipif(not _HLM_V2_ROOT.is_dir(), reason="hlm-v2 canonical root not present")
+def test_e_hlm_v2_deploy_functional_activation_candidate_allowed():
+    root = guard.resolved_repo_root(_HLM_V2_ROOT)
+    ok, detail = guard.candidate_on_hlm_v2_deploy_lineage(root, _FUNCTIONAL_ACTIVATION_SHA)
+    assert ok is True
+    assert detail.get("lineage_anchor_sha") == _HLM_V2_DEPLOY_ANCHOR_SHA
+    assert detail.get("lineage_anchor", {}).get("pinned_sha_verified") is True
+
+
+@pytest.mark.skipif(not _HLM_V2_ROOT.is_dir(), reason="hlm-v2 canonical root not present")
+def test_e_hlm_v2_deploy_rejects_integration_anchor_only_commit():
+    root = guard.resolved_repo_root(_HLM_V2_ROOT)
+    ok, _detail = guard.candidate_on_hlm_v2_deploy_lineage(root, guard.CANONICAL_LINEAGE_ANCHOR_SHA)
+    assert ok is False
+
+
+@pytest.mark.skipif(not _HLM_V2_ROOT.is_dir(), reason="hlm-v2 canonical root not present")
+def test_e_hlm_v2_deploy_rejects_divergent_archive_recovery_sha():
+    root = guard.resolved_repo_root(_HLM_V2_ROOT)
+    ok, _detail = guard.candidate_on_hlm_v2_deploy_lineage(root, _ARCHIVE_RECOVERY_SHA)
+    assert ok is False
+
+
+@pytest.mark.skipif(not _CANONICAL_WT.is_dir(), reason="integration worktree not present")
+def test_e_integration_lineage_invalid_candidate_ancestry_blocked():
     ok, _detail = guard.candidate_on_canonical_lineage(
         guard.resolved_repo_root(_CANONICAL_WT), "4bcf1f15"
     )
@@ -161,19 +200,24 @@ def test_f_unauthorized_hlm_staged_commit_blocked(tmp_path: Path):
 
 
 def test_g_non_hlm_staged_does_not_require_canonical(monkeypatch: pytest.MonkeyPatch):
-    root = guard.resolved_repo_root(_CANONICAL_WT) if _CANONICAL_WT.is_dir() else guard.resolved_repo_root(_REPO)
+    root = (
+        guard.resolved_repo_root(_HLM_V2_ROOT)
+        if _HLM_V2_ROOT.is_dir()
+        else guard.resolved_repo_root(_REPO)
+    )
     monkeypatch.setattr(guard, "staged_hlm_paths", lambda _r: [])
     assert guard.cmd_staged(root) == 0
 
 
 @pytest.mark.skipif(not _DEPLOY_PY.is_file(), reason="deploy preflight missing")
+@pytest.mark.skipif(not _HLM_V2_ROOT.is_dir(), reason="hlm-v2 canonical root not present")
 def test_deploy_wrong_lineage_blocked():
     proc = subprocess.run(
         [
             sys.executable,
             str(_DEPLOY_PY),
             "--source-root",
-            str(_CANONICAL_WT),
+            str(_HLM_V2_ROOT),
             "--candidate-sha",
             "4bcf1f15",
         ],
@@ -182,13 +226,13 @@ def test_deploy_wrong_lineage_blocked():
         cwd=str(_TOOLS),
     )
     assert proc.returncode == 1
-    assert "CANDIDATE_NOT_ON_CANONICAL_INTEGRATION_LINEAGE" in proc.stdout
+    assert "CANDIDATE_NOT_ON_CANONICAL_HLM_V2_LINEAGE" in proc.stdout
 
 
-@pytest.mark.skipif(not _CANONICAL_WT.is_dir(), reason="canonical worktree not present")
+@pytest.mark.skipif(not _HLM_V2_ROOT.is_dir(), reason="hlm-v2 canonical root not present")
 def test_deploy_production_mode_requires_authorization_and_evidence():
     head = subprocess.run(
-        ["git", "-C", str(_CANONICAL_WT), "rev-parse", "HEAD"],
+        ["git", "-C", str(_HLM_V2_ROOT), "rev-parse", "HEAD"],
         capture_output=True,
         text=True,
         check=True,
@@ -199,7 +243,7 @@ def test_deploy_production_mode_requires_authorization_and_evidence():
         "--mode",
         "production",
         "--source-root",
-        str(_CANONICAL_WT),
+        str(_HLM_V2_ROOT),
         "--candidate-sha",
         head,
     ]
@@ -210,10 +254,10 @@ def test_deploy_production_mode_requires_authorization_and_evidence():
     assert "RUNTIME_MANIFEST_NOT_PROVIDED" in proc.stdout
 
 
-@pytest.mark.skipif(not _CANONICAL_WT.is_dir(), reason="canonical worktree not present")
+@pytest.mark.skipif(not _HLM_V2_ROOT.is_dir(), reason="hlm-v2 canonical root not present")
 def test_deploy_production_mode_rejects_missing_checkpoint(tmp_path: Path):
     head = subprocess.run(
-        ["git", "-C", str(_CANONICAL_WT), "rev-parse", "HEAD"],
+        ["git", "-C", str(_HLM_V2_ROOT), "rev-parse", "HEAD"],
         capture_output=True,
         text=True,
         check=True,
@@ -227,7 +271,7 @@ def test_deploy_production_mode_rejects_missing_checkpoint(tmp_path: Path):
             "--mode",
             "production",
             "--source-root",
-            str(_CANONICAL_WT),
+            str(_HLM_V2_ROOT),
             "--candidate-sha",
             head,
             "--authorized-sha",
@@ -246,7 +290,20 @@ def test_deploy_production_mode_rejects_missing_checkpoint(tmp_path: Path):
     assert "RUNTIME_MANIFEST_MISSING" in proc.stdout
 
 
-@pytest.mark.skipif(not _CANONICAL_WT.is_dir(), reason="canonical worktree not present")
+@pytest.mark.skipif(not _HLM_V2_ROOT.is_dir(), reason="hlm-v2 canonical root not present")
+def test_hlm_v2_deploy_rejects_integration_branch_tip_candidate():
+    root = guard.resolved_repo_root(_HLM_V2_ROOT)
+    verify = subprocess.run(
+        ["git", "-C", str(root), "cat-file", "-e", f"{_INTEGRATION_DIVERGENT_TIP}^{{commit}}"],
+        capture_output=True,
+    )
+    if verify.returncode != 0:
+        pytest.skip("local integration tip ref unavailable")
+    ok, _detail = guard.candidate_on_hlm_v2_deploy_lineage(root, _INTEGRATION_DIVERGENT_TIP)
+    assert ok is False
+
+
+@pytest.mark.skipif(not _CANONICAL_WT.is_dir(), reason="integration worktree not present")
 def test_lineage_anchor_preserves_verified_baseline_7076c08a():
     ok, detail = guard.candidate_on_canonical_lineage(
         guard.resolved_repo_root(_CANONICAL_WT), "7076c08a"

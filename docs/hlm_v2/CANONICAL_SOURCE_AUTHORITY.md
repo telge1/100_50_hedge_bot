@@ -63,6 +63,7 @@ Preserve branches, tags, directories, and data. Do not synchronize divergent tre
 ## 5. Enforcement
 
 Development preflight: `hedge_line_manager_v1/tools/hlm_canonical_development_preflight_v1.py` (`dev` / `staged`).  
+Deploy preflight lineage: `refs/heads/hlm-v2` with anchor tag `HLM_V2_SINGLE_SOURCE_BASELINE_20261218` → `f5c7c08a30fa161b90a91b4d6a961359f812ff15` (tag peel must match pinned SHA). Historical integration lineage (`feature/hlm-unified-direction-integration-v1` + cross-lock anchor `7076c08a`) remains available for preservation tests only.  
 Local hooks: `.githooks/pre-commit` → ROOT guard only (no historical worktree delegation).
 
 Production dashboard runtime (:3000) remains **runtime**; restart and REAL arming require separate operator approval per [AGENTS.md](../../AGENTS.md) and [DASHBOARD_RESTART.md](../../DASHBOARD_RESTART.md).

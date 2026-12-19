@@ -1,0 +1,26 @@
+HLM V2 deploy preflight alignment — verification evidence (Pattern A)
+Date: 2026-12-19
+
+Functional activation candidate (fixed): 8c0db432e20369bd669e885e0827aa88f021fd02
+Tooling commit: recorded at commit time (HEAD after alignment; distinct from functional SHA).
+
+Anchor tag peel:
+  HLM_V2_SINGLE_SOURCE_BASELINE_20261218^{} = f5c7c08a30fa161b90a91b4d6a961359f812ff15 (pinned match)
+
+Pre-change recovery tag:
+  recovery-pre-hlm-v2-deploy-preflight-alignment-20261219T0919Z -> 8c0db432e20369bd669e885e0827aa88f021fd02
+
+pytest dashboard/research_charts/tests/test_hlm_canonical_development_enforcement_v1.py -q
+  14 passed, 3 skipped
+
+Development preflight: PASS
+
+Production-byte identity (1038 manifest paths):
+  All paths except assignment-permit tooling/docs diffs match deploy_production_source_8c0db432.sha256
+  Result: FUNCTIONAL_BYTE_IDENTITY_OK (1038 checked; non-permit mismatches 0)
+
+Deploy preflight (--mode production):
+  candidate-sha / authorized-sha: 8c0db432e20369bd669e885e0827aa88f021fd02
+  runtime-root: detached git worktree at 8c0db432 (functional tree bytes)
+  manifest: deploy_production_source_8c0db432.sha256 (1038 paths from git at 8c0db432)
+  Result: deploy preflight PASS

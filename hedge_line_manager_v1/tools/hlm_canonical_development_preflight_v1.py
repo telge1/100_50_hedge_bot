@@ -67,6 +67,11 @@ CANONICAL_LINEAGE_ANCHOR_TAG = (
 )
 CANONICAL_LINEAGE_ANCHOR_SHA = "7076c08a40cf54a1d9ce9c4f5012a7d2e67ce444"
 
+# Deploy lineage (single-source authority): hlm-v2 + immutable baseline tag.
+HLM_V2_DEPLOY_LINEAGE_REF = f"refs/heads/{CANONICAL_BRANCH}"
+HLM_V2_DEPLOY_LINEAGE_ANCHOR_TAG = "HLM_V2_SINGLE_SOURCE_BASELINE_20261218"
+HLM_V2_DEPLOY_LINEAGE_ANCHOR_SHA = "f5c7c08a30fa161b90a91b4d6a961359f812ff15"
+
 HLM_STAGED_PATH_PREFIXES = (
     "dashboard/research_charts/hlm_",
     "dashboard/static/js/research/hlm_",
@@ -240,6 +245,72 @@ def candidate_on_canonical_lineage(repo_root: Path, candidate_sha: str) -> tuple
         detail["error"] = "candidate_not_on_approved_lineage_anchor"
     elif not on_tip:
         detail["error"] = "candidate_not_reachable_from_canonical_tip"
+    return on_lineage, detail
+
+
+def resolve_hlm_v2_deploy_lineage_anchor(repo_root: Path) -> tuple[str | None, dict]:
+    peeled_ref = f"{HLM_V2_DEPLOY_LINEAGE_ANCHOR_TAG}^{{commit}}"
+    proc = _run_git(repo_root, "rev-parse", "--verify", peeled_ref)
+    if proc.returncode != 0:
+        proc = _run_git(repo_root, "rev-parse", "--verify", HLM_V2_DEPLOY_LINEAGE_ANCHOR_SHA)
+    if proc.returncode != 0:
+        return None, {
+            "error": "hlm_v2_deploy_lineage_anchor_tag_missing",
+            "tried": [peeled_ref, HLM_V2_DEPLOY_LINEAGE_ANCHOR_SHA],
+        }
+    peeled = proc.stdout.strip()
+    if peeled != HLM_V2_DEPLOY_LINEAGE_ANCHOR_SHA:
+        return None, {
+            "error": "hlm_v2_deploy_lineage_anchor_tag_sha_mismatch",
+            "tag": HLM_V2_DEPLOY_LINEAGE_ANCHOR_TAG,
+            "expected_sha": HLM_V2_DEPLOY_LINEAGE_ANCHOR_SHA,
+            "actual_sha": peeled,
+        }
+    return peeled, {
+        "ref": HLM_V2_DEPLOY_LINEAGE_ANCHOR_TAG,
+        "sha": peeled,
+        "pinned_sha_verified": True,
+    }
+
+
+def candidate_on_hlm_v2_deploy_lineage(repo_root: Path, candidate_sha: str) -> tuple[bool, dict]:
+    """Candidate on approved hlm-v2 deploy history (single-source baseline anchor)."""
+    ref = HLM_V2_DEPLOY_LINEAGE_REF
+    verify_ref = _run_git(repo_root, "rev-parse", "--verify", ref)
+    if verify_ref.returncode != 0:
+        return False, {"error": "hlm_v2_branch_ref_missing", "ref": ref, "stderr": verify_ref.stderr}
+    tip = verify_ref.stdout.strip()
+    anchor_sha, anchor_detail = resolve_hlm_v2_deploy_lineage_anchor(repo_root)
+    if not anchor_sha:
+        return False, {
+            "error": "hlm_v2_deploy_lineage_anchor_missing",
+            "anchor": anchor_detail,
+            "canonical_branch_tip": tip,
+            "candidate_sha": candidate_sha,
+        }
+    tip_has_anchor = _run_git(repo_root, "merge-base", "--is-ancestor", anchor_sha, tip).returncode == 0
+    candidate_has_anchor = (
+        _run_git(repo_root, "merge-base", "--is-ancestor", anchor_sha, candidate_sha).returncode == 0
+    )
+    on_tip = _run_git(repo_root, "merge-base", "--is-ancestor", candidate_sha, tip).returncode == 0
+    on_lineage = tip_has_anchor and candidate_has_anchor and on_tip
+    detail = {
+        "lineage_kind": "hlm_v2_single_source",
+        "candidate_sha": candidate_sha,
+        "canonical_branch_tip": tip,
+        "lineage_anchor_sha": anchor_sha,
+        "lineage_anchor": anchor_detail,
+        "tip_contains_lineage_anchor": tip_has_anchor,
+        "candidate_contains_lineage_anchor": candidate_has_anchor,
+        "is_ancestor_of_tip": on_tip,
+        "on_approved_hlm_v2_deploy_lineage": on_lineage,
+    }
+    if not tip_has_anchor:
+        detail["error"] = "hlm_v2_tip_not_on_approved_lineage"
+    elif not candidate_has_anchor:
+        detail["error"] = "candidate_not_on_hlm_v2_lineage_anchor"
+    elif not on_tip:
+        detail["error"] = "candidate_not_reachable_from_hlm_v2_tip"
     return on_lineage, detail
 
 
