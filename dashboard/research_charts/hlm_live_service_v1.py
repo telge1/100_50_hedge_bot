@@ -559,8 +559,21 @@ def live_safe_reset_setup(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     return safe_reset_setup(session, body)
 
 
+def _is_initial_long_tp_preview_drag_out(out: dict[str, Any]) -> bool:
+    clu = out.get("chart_line_unified") or {}
+    if str(clu.get("hedge_action") or "") == "initial_long_tp":
+        return True
+    cr = out.get("cancel_replace_plan") or {}
+    if cr.get("initial_long_tp_operator") is not None:
+        return True
+    if str(cr.get("reason") or "") == "initial_long_tp_strategy_field":
+        return True
+    return False
+
+
 def live_drag(session: Any, body: dict[str, Any]) -> dict[str, Any]:
     from .hlm_live_p6_real_gate_v1 import real_execution_armed
+    from .hlm_live_real_exit_status_v1 import map_initial_long_tp_cancel_replace_plan
     from .hlm_live_real_session_v1 import HlmLiveRealSession, real_session_active
 
     require_live_preview_enabled()
@@ -577,6 +590,11 @@ def live_drag(session: Any, body: dict[str, Any]) -> dict[str, Any]:
         out.setdefault("actual_exchange_writes", 0)
         return out
     if real_execution_armed() and real_session_active(sym, sid):
+        if _is_initial_long_tp_preview_drag_out(out):
+            cr_plan = out.get("cancel_replace_plan") or {}
+            out["real_cancel_replace"] = map_initial_long_tp_cancel_replace_plan(cr_plan)
+            out["actual_exchange_writes"] = int(out["real_cancel_replace"].get("actual_exchange_writes") or 0)
+            return out
         line = out.get("updated_line") or {}
         sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
         cr = sess.execute_hedge_line_cr(

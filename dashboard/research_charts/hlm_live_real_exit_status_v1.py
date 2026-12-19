@@ -8,6 +8,31 @@ from .hlm_live_real_be_exit_overlay_v1 import combined_be_for_real_session, conf
 from .hlm_live_real_exit_leg_v1 import leg_is_exchange_confirmed
 
 
+def _initial_long_tp_sim_drawing_id_from_preview(preview: dict[str, Any] | None) -> str | None:
+    """Last persisted initial_long_tp drag identity when workspace chart scan is unavailable."""
+    if not preview:
+        return None
+    clu = preview.get("chart_line_unified") or {}
+    if str(clu.get("hedge_action") or "") != "initial_long_tp":
+        return None
+    did = str(clu.get("drawing_id") or "").strip()
+    return did or None
+
+
+def map_initial_long_tp_cancel_replace_plan(cr_plan: dict[str, Any]) -> dict[str, Any]:
+    """Host completion contract for preview/drag initial LONG TP (not hedge-line CR)."""
+    op = dict(cr_plan.get("initial_long_tp_operator") or {})
+    return {
+        "ok": bool(cr_plan.get("ok")),
+        "skipped": bool(cr_plan.get("skipped") or op.get("skipped")),
+        "reason": cr_plan.get("reason") or op.get("reason"),
+        "actual_exchange_writes": int(cr_plan.get("actual_exchange_writes") or op.get("actual_exchange_writes") or 0),
+        "adapter": "initial_long_tp_operator",
+        "initial_long_tp_operator": op,
+        "chart_rollback": cr_plan.get("chart_rollback"),
+    }
+
+
 def build_initial_long_tp_chart_binding(session: dict[str, Any]) -> dict[str, Any]:
     """Chart binding for blue initial_long_tp hedge line vs canonical exit overlays."""
     dynamic = bool(session.get("dynamic_exits_armed"))
@@ -52,7 +77,6 @@ def project_initial_long_tp_chart_for_real_state(
     preview: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Light/full REAL state projection: chart binding + session identity + drawing id."""
-    _ = preview
     bind = build_initial_long_tp_chart_binding(session)
     sym = str(symbol or "").strip().upper()
     sid = str(live_setup_id or "").strip()
@@ -74,6 +98,15 @@ def project_initial_long_tp_chart_for_real_state(
             bind["authoritative_sim_drawing_id"] = str(resolved["drawing_id"])
         if resolved.get("error") == "ambiguous_initial_long_tp_drawings":
             bind["drawing_identity_ambiguous"] = True
+    if (
+        bind.get("blue_line_exchange_draggable") is True
+        and not bind.get("authoritative_sim_drawing_id")
+        and not bind.get("drawing_identity_ambiguous")
+    ):
+        prev_did = _initial_long_tp_sim_drawing_id_from_preview(preview)
+        if prev_did:
+            bind["authoritative_sim_drawing_id"] = prev_did
+            bind["authoritative_sim_drawing_id_source"] = "preview_chart_line_unified"
     return bind
 
 
@@ -147,11 +180,19 @@ def enrich_real_exit_status_fields(
         from .hlm_live_store_v1 import live_setup_id_from_hedge
 
         live_sid = live_setup_id_from_hedge(sid) if sid else ""
+        preview_bind: dict[str, Any] | None = None
+        if live_sid:
+            try:
+                from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir
+
+                preview_bind = load_preview(sym, live_sid, root=resolve_live_preview_dir())
+            except Exception:
+                preview_bind = None
         out["initial_long_tp_chart"] = project_initial_long_tp_chart_for_real_state(
             session,
             symbol=sym,
             live_setup_id=live_sid,
             workspace_session=None,
-            preview=None,
+            preview=preview_bind,
         )
     return out
