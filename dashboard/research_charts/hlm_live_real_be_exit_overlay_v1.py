@@ -17,14 +17,24 @@ def _hedge_setup_id(setup_id: str) -> str:
     return setup_id.replace("-live", "")
 
 
-def _short_qty(session: dict[str, Any]) -> Decimal:
+def _confirmed_snapshot_leg_qty(session: dict[str, Any], leg: str) -> Decimal | None:
+    """Authoritative exchange snapshot qty when confirmed (includes zero)."""
     snap = session.get("confirmed_position_snapshot") or {}
+    if str(snap.get("status") or "").lower() != "confirmed":
+        return None
+    key = f"{leg}_qty"
+    if key not in snap and snap.get(key) is None:
+        return None
     try:
-        q = Decimal(str(snap.get("short_qty") or "0"))
-        if q > 0:
-            return q
+        return Decimal(str(snap.get(key) or "0"))
     except Exception:
-        pass
+        return Decimal("0")
+
+
+def _short_qty(session: dict[str, Any]) -> Decimal:
+    snap_q = _confirmed_snapshot_leg_qty(session, "short")
+    if snap_q is not None:
+        return snap_q
     try:
         return Decimal(str((session.get("hedge_lifecycle_p1hfg") or {}).get("hedge_cum_filled_qty") or "0"))
     except Exception:
@@ -32,9 +42,11 @@ def _short_qty(session: dict[str, Any]) -> Decimal:
 
 
 def _long_qty(session: dict[str, Any]) -> Decimal:
-    snap = session.get("confirmed_position_snapshot") or {}
+    snap_q = _confirmed_snapshot_leg_qty(session, "long")
+    if snap_q is not None:
+        return snap_q
     try:
-        return Decimal(str(snap.get("long_qty") or "0"))
+        return Decimal(str((session.get("confirmed_position_snapshot") or {}).get("long_qty") or "0"))
     except Exception:
         return Decimal("0")
 
@@ -45,12 +57,18 @@ def _accounting_from_session(session: dict[str, Any], *, hedge_setup_id: str, sy
     sym = symbol.upper()
     snap = session.get("confirmed_position_snapshot") or {}
     lc = session.get("hedge_lifecycle_p1hfg") or {}
-    try:
-        long_q = Decimal(str(snap.get("long_qty") or "0"))
-        short_q = Decimal(str(snap.get("short_qty") or lc.get("hedge_cum_filled_qty") or "0"))
-    except Exception:
-        long_q = Decimal("0")
-        short_q = Decimal("0")
+    long_q = _confirmed_snapshot_leg_qty(session, "long")
+    short_q = _confirmed_snapshot_leg_qty(session, "short")
+    if long_q is None:
+        try:
+            long_q = Decimal(str(snap.get("long_qty") or "0"))
+        except Exception:
+            long_q = Decimal("0")
+    if short_q is None:
+        try:
+            short_q = Decimal(str(snap.get("short_qty") or lc.get("hedge_cum_filled_qty") or "0"))
+        except Exception:
+            short_q = Decimal("0")
     long_avg = snap.get("long_avg")
     short_avg = snap.get("short_avg")
     fees = snap.get("fees_paid") or session.get("fees_paid") or "0"

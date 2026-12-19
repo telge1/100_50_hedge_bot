@@ -18,8 +18,9 @@ def build_real_hedge_open_overlay(
     lc = dict(session.get("hedge_lifecycle_p1hfg") or {})
     state = str(lc.get("hedge_state") or "")
     from .hlm_hedge_lifecycle_v1 import HEDGE_FILLED, HEDGE_PARTIALLY_FILLED
+    from hlm.core.state_machine.lifecycle_merge import TERMINAL_HEDGE
 
-    if state in (HEDGE_FILLED, HEDGE_PARTIALLY_FILLED):
+    if state in (HEDGE_FILLED, HEDGE_PARTIALLY_FILLED) or state in TERMINAL_HEDGE:
         return None
     if state not in ("HEDGE_PENDING_TRIGGER", "HEDGE_SUBMITTING", "HEDGE_UNKNOWN"):
         if not lc.get("hedge_order_id"):
@@ -112,6 +113,13 @@ def build_real_hedge_open_overlay(
     elif hedge_proj and hedge_proj.get("is_terminal"):
         exec_st = "FILLED"
 
+    from .hlm_live_terminal_order_chart_v1 import hedge_open_order_display_active
+
+    if not hedge_open_order_display_active(
+        session, order_display=hedge_proj, execution_status=exec_st
+    ):
+        return None
+
     draggable = exec_st not in ("REPLACING", "CANCELLING", "ERROR", "FILLED")
     oid = str(mapped.get("order_id") or lc.get("hedge_order_id") or "")
     label = f"REAL HEDGE STOP | {qty} {coin} @ {trig}"
@@ -171,12 +179,22 @@ def append_real_hedge_open_overlay(
         session=sess,
         preview=preview,
     )
-    if not row:
-        return overlays
     from .hlm_hedge_overlay_exclusivity_v1 import strip_conflicting_hedge_drawing_overlays
+    from .hlm_live_terminal_order_chart_v1 import (
+        hedge_open_order_display_active,
+        strip_terminal_hedge_action_overlays,
+    )
 
-    rid = str(row.get("id") or "")
     base_setup = setup if not setup.endswith("-live") else setup.replace("-live", "")
+    if not row:
+        if not hedge_open_order_display_active(sess):
+            return strip_terminal_hedge_action_overlays(
+                overlays,
+                hedge_action="hedge_open_50",
+                hedge_setup_id=base_setup,
+            )
+        return overlays
+    rid = str(row.get("id") or "")
     out = strip_conflicting_hedge_drawing_overlays(
         overlays,
         hedge_setup_id=base_setup,

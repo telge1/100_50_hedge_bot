@@ -275,7 +275,16 @@ def sim_hline_suppressed_for_canonical_real(
             return True
         if bind and str(bind.get("sim_drawing_id") or "") == did:
             return True
+    if action == "initial_long_tp":
+        from .hlm_live_terminal_order_chart_v1 import initial_long_tp_drawing_retired
+
+        if session and initial_long_tp_drawing_retired(session):
+            return True
     if action == "hedge_close_25":
+        from .hlm_live_terminal_order_chart_v1 import partial_tp_order_display_active
+
+        if session and not partial_tp_order_display_active(session):
+            return True
         tp_bind = real_partial_tp_binding(session, preview)
         if tp_bind:
             if str(tp_bind.get("sim_drawing_id") or "") == did:
@@ -285,6 +294,10 @@ def sim_hline_suppressed_for_canonical_real(
             if tp_oid and ex_oid == tp_oid:
                 return True
     if action == "re_hedge_50":
+        from .hlm_live_terminal_order_chart_v1 import rehedge_order_display_active
+
+        if session and not rehedge_order_display_active(session):
+            return True
         rh_bind = real_rehedge_binding(session, preview)
         if not rh_bind:
             return False
@@ -416,7 +429,17 @@ def filter_canonical_suppressed_drawing_overlays(
         if not isinstance(o, dict):
             out.append(o)
             continue
+        from .hlm_live_terminal_order_chart_v1 import (
+            overlay_is_confirmed_position_reference,
+            real_execution_overlay_terminal,
+        )
+
+        if overlay_is_confirmed_position_reference(o):
+            out.append(o)
+            continue
         if _is_canonical_real_exit_overlay(o):
+            if real_execution_overlay_terminal(o, session):
+                continue
             out.append(o)
             continue
         meta = dict(o.get("metadata") or {})

@@ -139,12 +139,17 @@ def build_real_partial_tp_overlay(
         return None
     oid = str((mapped or {}).get("order_id") or lc.get("tp_order_id") or "")
     from .hlm_live_real_projection_v1 import project_owned_order_display
+    from .hlm_live_terminal_order_chart_v1 import partial_tp_order_display_active
 
     trig = None
     disp: dict[str, Any] | None = None
     if oid:
         disp = project_owned_order_display(session=session, symbol=symbol.upper(), order_id=oid, mapped=mapped or {})
+        if not partial_tp_order_display_active(session, order_display=disp):
+            return None
         trig = disp.get("confirmed_trigger_price")
+    elif not partial_tp_order_display_active(session, order_display=None):
+        return None
     if trig is None and mapped:
         trig = mapped.get("confirmed_trigger_price")
     if trig is None:
@@ -255,6 +260,12 @@ def append_real_partial_tp_overlay(
     if not sess or not sess.get("real_session_active"):
         return overlays
     preview = load_preview(sym, live_setup_id, root=resolve_live_preview_dir())
+    from .hlm_live_terminal_order_chart_v1 import (
+        partial_tp_order_display_active,
+        strip_terminal_hedge_action_overlays,
+    )
+
+    base_setup = setup if not setup.endswith("-live") else setup.replace("-live", "")
     row = build_real_partial_tp_overlay(
         symbol=sym,
         setup_id=live_setup_id,
@@ -262,6 +273,12 @@ def append_real_partial_tp_overlay(
         preview=preview,
     )
     if not row:
+        if not partial_tp_order_display_active(sess):
+            return strip_terminal_hedge_action_overlays(
+                overlays,
+                hedge_action="hedge_close_25",
+                hedge_setup_id=base_setup,
+            )
         return overlays
     _, mapped, close_ref = _close_line_and_bind(sess, preview)
     row = _finalize_partial_tp_overlay_metadata(row, mapped=mapped, close_ref=close_ref)
@@ -269,7 +286,6 @@ def append_real_partial_tp_overlay(
     bind_did = str(meta.get("drawing_id") or "")
     from .hlm_hedge_overlay_exclusivity_v1 import strip_conflicting_partial_tp_drawing_overlays
 
-    base_setup = setup if not setup.endswith("-live") else setup.replace("-live", "")
     base = strip_sim_partial_tp_overlays(overlays, bound_drawing_id=bind_did or None)
     base = strip_conflicting_partial_tp_drawing_overlays(
         base,

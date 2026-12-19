@@ -20,11 +20,12 @@ def build_real_rehedge_overlay(
     session: dict[str, Any],
     preview: dict[str, Any] | None,
 ) -> dict[str, Any] | None:
+    from .hlm_live_terminal_order_chart_v1 import rehedge_order_display_active
+
     lc = dict(session.get("hedge_lifecycle_p1hfg") or {})
+    if not rehedge_order_display_active(session):
+        return None
     state = str(lc.get("rehedge_state") or "")
-    if state not in ("REHEDGE_ACTIVE", "REHEDGE_SUBMITTING", "REHEDGE_UNKNOWN"):
-        if not lc.get("rehedge_order_id"):
-            return None
     rh_line = find_rehedge_preview_line(preview)
     if not rh_line:
         return None
@@ -99,8 +100,20 @@ def append_real_rehedge_overlay(
     if not sess or not sess.get("real_session_active"):
         return overlays
     preview = load_preview(sym, live_setup_id, root=resolve_live_preview_dir())
+    from .hlm_live_terminal_order_chart_v1 import (
+        rehedge_order_display_active,
+        strip_terminal_hedge_action_overlays,
+    )
+
+    base_setup = setup if not setup.endswith("-live") else setup.replace("-live", "")
     row = build_real_rehedge_overlay(symbol=sym, setup_id=live_setup_id, session=sess, preview=preview)
     if not row:
+        if not rehedge_order_display_active(sess):
+            return strip_terminal_hedge_action_overlays(
+                overlays,
+                hedge_action="re_hedge_50",
+                hedge_setup_id=base_setup,
+            )
         return overlays
     from .hlm_hedge_overlay_exclusivity_v1 import real_rehedge_binding, strip_conflicting_rehedge_drawing_overlays
 
@@ -115,7 +128,6 @@ def append_real_rehedge_overlay(
         meta["drawing_id"] = bind_did
         row = dict(row)
         row["metadata"] = meta
-    base_setup = setup if not setup.endswith("-live") else setup.replace("-live", "")
     rid = str(row.get("id") or "")
     base = strip_conflicting_rehedge_drawing_overlays(
         overlays,

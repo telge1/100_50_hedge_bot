@@ -17,11 +17,11 @@ def build_real_close_rest_overlay(
     setup_id: str,
     session: dict[str, Any],
 ) -> dict[str, Any] | None:
+    from .hlm_live_terminal_order_chart_v1 import close_rest_order_display_active
+
     lc = dict(session.get("hedge_lifecycle_p1hfg") or {})
-    state = str(lc.get("close_rest_state") or "")
-    if state not in ("CLOSE_REST_ACTIVE", "CLOSE_REST_SUBMITTING", "CLOSE_REST_UNKNOWN"):
-        if not lc.get("close_rest_order_id"):
-            return None
+    if not close_rest_order_display_active(session):
+        return None
     ref = CLOSE_REST_AUTO_LINE_REF
     mapped = dict((session.get("order_map") or {}).get(ref) or {})
     oid = str(mapped.get("order_id") or lc.get("close_rest_order_id") or "").strip()
@@ -89,8 +89,20 @@ def append_real_close_rest_overlay(
     sess = load_real_session(sym, live_setup_id)
     if not sess or not sess.get("real_session_active"):
         return overlays
+    from .hlm_live_terminal_order_chart_v1 import (
+        close_rest_order_display_active,
+        strip_terminal_hedge_action_overlays,
+    )
+
+    base_setup = setup if not setup.endswith("-live") else setup.replace("-live", "")
     row = build_real_close_rest_overlay(symbol=sym, setup_id=live_setup_id, session=sess)
     if not row:
+        if not close_rest_order_display_active(sess):
+            return strip_terminal_hedge_action_overlays(
+                overlays,
+                hedge_action="hedge_close_rest",
+                hedge_setup_id=base_setup,
+            )
         return overlays
     rid = str(row.get("id") or "")
     base = [o for o in overlays if str(o.get("id") or "") != rid]
