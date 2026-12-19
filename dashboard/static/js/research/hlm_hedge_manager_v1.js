@@ -4228,6 +4228,21 @@
         if (!livePreviewPresentationPayloadSafe(symU, payload)) {
           return;
         }
+        const wm = _hlmPreviewRevision[symU];
+        const prevRev =
+          payload.preview.revision != null ? Number(payload.preview.revision) : null;
+        if (wm != null && prevRev != null && prevRev !== wm) {
+          if (!opts.silent) {
+            hlmTrace("hlm_preview_render_revision_skipped", {
+              symbol: symU,
+              reason: "presentation_revision_mismatch_watermark",
+              watermark: wm,
+              preview_revision: prevRev,
+              source: opts.revision_source || "unknown",
+            });
+          }
+          return;
+        }
       } else {
         const revisionAccepted = applyAcceptedLivePreviewRevision(symU, payload, {
           source: opts.revision_source || "render_live_preview_state",
@@ -4832,16 +4847,38 @@
     if (valBtn) {
       valBtn.addEventListener("click", async function () {
         const sym = focusSymbol();
-        const body = await sendJson("/api/research/hlm/live/preview/validate", "POST", { symbol: sym });
-        if (body.ok === false) {
-          reportHlmFailure("LIVE Validate", body, body.http_status);
-          return;
-        }
-        renderLivePreviewState({
-          preview: body.preview,
-          validation: body.validation || body,
-          close_rest_offset: body.close_rest_offset,
-        });
+        const symU = String(sym || "").toUpperCase();
+        const validateCmdSnap = capturePreviewMutationCommandSnapshot(symU);
+        await enqueuePreviewMutation(
+          symU,
+          async function (ctx) {
+            const body = await sendJson("/api/research/hlm/live/preview/validate", "POST", { symbol: sym });
+            if (body.ok === false) {
+              reportHlmFailure("LIVE Validate", body, body.http_status);
+              return previewMutationOutcome(null, { body: body, backend_ok: false });
+            }
+            let fin = null;
+            if (body.preview) {
+              fin = ctx.renderAccepted(
+                {
+                  preview: body.preview,
+                  validation: body.validation || body,
+                  close_rest_offset: body.close_rest_offset,
+                },
+                { revision_source: "live_validate" }
+              );
+            } else {
+              renderLivePreviewState({
+                preview: body.preview,
+                validation: body.validation || body,
+                close_rest_offset: body.close_rest_offset,
+              });
+            }
+            return previewMutationOutcome(fin, { body: body, backend_ok: true });
+          },
+          validateCmdSnap,
+          { allowNoPreviewId: true }
+        );
       });
     }
     if (disc) {

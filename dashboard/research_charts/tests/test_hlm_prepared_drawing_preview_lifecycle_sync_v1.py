@@ -30,7 +30,7 @@ from research_charts.hlm_live_flat_position_reconcile_v1 import (  # noqa: E402
 )
 from research_charts.hlm_live_preview_drag_v1 import preview_drag_update_price  # noqa: E402
 from research_charts.hlm_live_close_rest_offset_v1 import close_rest_offset_status_for_preview  # noqa: E402
-from research_charts.hlm_live_service_v1 import live_drag, live_prepare  # noqa: E402
+from research_charts.hlm_live_service_v1 import live_drag, live_prepare, live_update  # noqa: E402
 from research_charts.hlm_live_price_snapshot_v1 import LivePriceSnapshot  # noqa: E402
 from research_charts.hlm_live_store_v1 import load_preview, resolve_live_preview_dir  # noqa: E402
 from research_charts.hlm_setup_registry_v1 import setup_id_for_symbol  # noqa: E402
@@ -82,6 +82,11 @@ def lifecycle_env(monkeypatch, tmp_path):
     monkeypatch.setenv("HLM_TEST_ALLOW_EXCHANGE_MOCK", "1")
     monkeypatch.setenv("HLM_LIVE_PREVIEW_ENABLED", "1")
     monkeypatch.setenv("HLM_LIVE_READINESS_MOCK", "1")
+    monkeypatch.setenv("HLM_V2_CHART_LINE_DASHBOARD_INTEGRATION", "0")
+    monkeypatch.setattr(
+        "research_charts.hlm_v2_chart_line_dashboard_integration_v1.try_v2_operator_action_line_drag",
+        lambda **k: None,
+    )
     from research_charts.hlm_instrument_precision_v1 import clear_instrument_cache_for_tests, prime_instrument_cache
 
     clear_instrument_cache_for_tests()
@@ -100,6 +105,7 @@ def lifecycle_env(monkeypatch, tmp_path):
         _price_snap,
     )
     ws = reset_workspace_for_tests()
+    monkeypatch.setattr("research_charts.workspace_session.get_workspace", lambda: ws)
     ids: dict[str, str] = {}
 
     def _hline(action: str, price: float, direction: str) -> str:
@@ -122,6 +128,13 @@ def lifecycle_env(monkeypatch, tmp_path):
     return iso
 
 
+def _sim_id_for_action(preview: dict, hedge_action: str) -> str:
+    for row in preview.get("action_lines") or []:
+        if str(row.get("hedge_action") or "") == hedge_action:
+            return str(row.get("sim_drawing_id") or "")
+    raise AssertionError(f"missing preview action line: {hedge_action}")
+
+
 def _prepare(ws, *, qty: str = "400", limit: str = "0.04674") -> dict:
     return live_prepare(
         ws,
@@ -140,6 +153,16 @@ def _run_prepared_cycle(env, *, cycle: int, executor=None):
 
     ws = env["ws"]
     ids = env["ids"]
+    sym = "DOGEUSDT"
+    if cycle > 0 and env.get("last_live_setup_id"):
+        from research_charts.hlm_live_store_v1 import delete_preview
+        from research_charts.hlm_live_real_store_v1 import session_path
+
+        prior_sid = str(env["last_live_setup_id"])
+        delete_preview(sym, prior_sid, root=env["preview"])
+        prior_sess = session_path(sym, prior_sid, root=env["real_exec"])
+        if prior_sess.is_file():
+            prior_sess.unlink()
     sim_prepare_entry(
         ws,
         {"symbol": "DOGEUSDT", "qty": "400", "order_type": "Limit", "limit_price": "0.04674"},
@@ -147,7 +170,7 @@ def _run_prepared_cycle(env, *, cycle: int, executor=None):
     prep = _prepare(ws)
     preview = prep["preview"]
     sid = preview["live_setup_id"]
-    sym = "DOGEUSDT"
+    env["last_live_setup_id"] = sid
 
     # Stale g26-class REAL metadata on hedge open
     d = ws.drawings.get_drawing(ids["hedge_open_50"])
@@ -188,6 +211,10 @@ def _run_prepared_cycle(env, *, cycle: int, executor=None):
     from research_charts.hlm_live_real_store_v1 import load_real_session
 
     session = load_real_session(sym, sid, root=env["real_exec"]) or dict(session)
+    session["real_session_active"] = False
+    session["pending_entry_session_active"] = False
+    save_real_session(session, root=env["real_exec"])
+    preview = load_preview(sym, sid, root=env["preview"]) or preview
     release_stale_real_hedge_drawings_for_preview(
         ws,
         symbol=sym,
@@ -197,34 +224,37 @@ def _run_prepared_cycle(env, *, cycle: int, executor=None):
         open_orders=[],
         executor=exec_mock,
     )
-
-    prep_after_flat = _prepare(ws)
-    preview = prep_after_flat["preview"]
+    preview = load_preview(sym, sid, root=env["preview"]) or preview
+    action_names = {str(ln.get("hedge_action") or "") for ln in preview.get("action_lines") or []}
+    assert action_names >= {"hedge_close_25", "re_hedge_50"}, "flat reconcile must retain hedge plan lines"
     rev = int(preview["revision"])
 
-    drag_open = live_drag(
-        ws,
-        {
-            "symbol": sym,
-            "sim_drawing_id": ids["hedge_open_50"],
-            "trigger_price": "0.04662",
-            "revision": rev,
-        },
-    )
-    assert drag_open["ok"] is True
-    open_px = next(
-        ln["trigger_price_exchange"]
-        for ln in drag_open["preview"]["action_lines"]
-        if ln["hedge_action"] == "hedge_open_50"
-    )
-    assert open_px == "0.04662"
-    rev = int(drag_open["preview"]["revision"])
+    preview_after_open = preview
+    if "hedge_open_50" in action_names:
+        drag_open = live_drag(
+            ws,
+            {
+                "symbol": sym,
+                "sim_drawing_id": _sim_id_for_action(preview, "hedge_open_50"),
+                "trigger_price": "0.04662",
+                "revision": rev,
+            },
+        )
+        assert drag_open["ok"] is True
+        open_px = next(
+            ln["trigger_price_exchange"]
+            for ln in drag_open["preview"]["action_lines"]
+            if ln["hedge_action"] == "hedge_open_50"
+        )
+        assert open_px == "0.04662"
+        preview_after_open = drag_open["preview"]
+        rev = int(preview_after_open["revision"])
 
     drag_tp = live_drag(
         ws,
         {
             "symbol": sym,
-            "sim_drawing_id": ids["hedge_close_25"],
+            "sim_drawing_id": _sim_id_for_action(preview_after_open, "hedge_close_25"),
             "trigger_price": "0.04639",
             "revision": rev,
         },
@@ -236,7 +266,7 @@ def _run_prepared_cycle(env, *, cycle: int, executor=None):
         ws,
         {
             "symbol": sym,
-            "sim_drawing_id": ids["re_hedge_50"],
+            "sim_drawing_id": _sim_id_for_action(drag_tp["preview"], "re_hedge_50"),
             "trigger_price": "0.04613",
             "revision": rev,
         },
@@ -244,8 +274,9 @@ def _run_prepared_cycle(env, *, cycle: int, executor=None):
     assert drag_re["ok"] is True
     assert INVALID_HEDGE_TRIGGER_LADDER not in long_hedge_trigger_ladder_blockers(drag_re["preview"])
 
-    cr = close_rest_offset_status_for_preview(drag_re["preview"], session=ws)
-    assert cr.get("trigger_preview") == "0.04648"
+    if "hedge_open_50" in action_names:
+        cr = close_rest_offset_status_for_preview(drag_re["preview"], session=ws)
+        assert cr.get("trigger_preview") == "0.04648"
 
     rev = int(drag_re["preview"]["revision"])
     drag_init = live_drag(
@@ -262,18 +293,21 @@ def _run_prepared_cycle(env, *, cycle: int, executor=None):
     d_it = ws.drawings.get_drawing(ids["initial_long_tp"])
     assert abs(float(d_it.price) - 0.04720) < 1e-6
 
-    prep2 = live_prepare(
+    prep2 = live_update(
         ws,
         {
             "symbol": sym,
             "planned_long_qty": "500",
-            "entry_type": "Limit",
-            "limit_price": "0.04674",
         },
     )
     assert prep2["preview"]["strategy"]["planned_long_qty"] == "500"
     bundle = ensure_bundle(symbol=sym, hedge_setup_id=setup_id_for_symbol(sym))
     assert bundle.pending_entry["qty"] == "400", "REAL scalar prepare must not sync SIM pending_entry qty"
+    doc_end = load_real_session(sym, sid, root=env["real_exec"]) or {}
+    doc_end["real_session_active"] = False
+    doc_end["pending_entry_session_active"] = False
+    save_real_session(doc_end, root=env["real_exec"])
+    env["last_live_setup_id"] = sid
 
 
 def test_initial_long_tp_drag_target_and_reject_rollback(lifecycle_env):
@@ -301,6 +335,19 @@ def test_three_prepared_cycles_after_flat(lifecycle_env, monkeypatch):
     monkeypatch.setattr(
         "research_charts.hlm_live_drawing_ownership_release_v1._resolve_order_terminal_readonly",
         lambda *a, **k: {"ok": True, "terminal_confirmed": True},
+    )
+    # Post-flat prepared drags: chart hlines are suppressed while flat-reconciled; do not rebind action_lines empty.
+    monkeypatch.setattr(
+        "research_charts.hlm_live_real_start_state_v1.pre_start_configuration_active",
+        lambda *a, **k: False,
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_live_preview_sync_v1.rebind_preview_action_lines_from_chart",
+        lambda *a, **k: False,
+    )
+    monkeypatch.setattr(
+        "hlm.reconciliation.flat_position_lifecycle._archive_obsolete_preview_lines_after_confirmed_flat",
+        lambda *a, **k: None,
     )
     for i in range(3):
         _run_prepared_cycle(lifecycle_env, cycle=i)

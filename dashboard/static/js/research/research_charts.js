@@ -12109,7 +12109,11 @@
         symbol: sym,
         overlay_id: data.overlay_id,
         trigger_price: data.price,
-        revision: window.__HLM_LIVE_PREVIEW_REVISION,
+        revision:
+          window.__HLM_PREVIEW_CLIENT_LIFECYCLE &&
+          window.__HLM_PREVIEW_CLIENT_LIFECYCLE.getRevisionWatermark
+            ? window.__HLM_PREVIEW_CLIENT_LIFECYCLE.getRevisionWatermark(symEarly)
+            : window.__HLM_LIVE_PREVIEW_REVISION,
         live_line_ref: dragMeta.live_line_ref || undefined,
         sim_drawing_id: dragMeta.drawing_id || dragMeta.sim_drawing_id || undefined,
         hedge_action: hedgeAction,
@@ -12181,17 +12185,20 @@
       }
       if (dragMutation && dragMutation.kind === "live_preview_drag_mutation") {
         if (dragMutation.authority_recovered && !dragMutation.operator_command_committed) {
-          if (window.HlmHedgeManager && window.HlmHedgeManager.confirmLiveDragPriceDisplay) {
-            window.HlmHedgeManager.confirmLiveDragPriceDisplay(
-              window.__HLM_LIVE_LAST_PREVIEW,
-              window.__HLM_LIVE_LAST_VALIDATION,
-              livePreviewApiPayload
-            );
-          }
           if (typeof refreshOverlaysVisible === "function") {
             await refreshOverlaysVisible(sym);
           }
-          setStatus("LIVE Preview: Drag bereits übernommen — Ansicht aktualisiert", "info");
+          setStatus(
+            "LIVE Preview: Revision veraltet — Ansicht aktualisiert, Ziehen bitte wiederholen",
+            "error"
+          );
+          hlmRejectLiveDrag(
+            sym,
+            dragBody || {},
+            "Revision veraltet — bitte erneut ziehen",
+            preDragConfirm,
+            livePreviewApiPayload
+          );
           return;
         }
         if (dragMutation.recovery_failed) {
@@ -12231,16 +12238,6 @@
         }
         if (typeof refreshOverlaysVisible === "function") {
           await refreshOverlaysVisible(sym);
-        }
-        if (window.HlmHedgeManager && window.HlmHedgeManager.renderLivePreviewState) {
-          window.HlmHedgeManager.renderLivePreviewState(
-            {
-              preview: dragBody.preview,
-              validation: dragBody.validation || { valid: false },
-              close_rest_offset: dragBody.close_rest_offset,
-            },
-            { skip_revision_accept: true, revision_source: "live_preview_drag_success" }
-          );
         }
         if (window.HlmHedgeManager && window.HlmHedgeManager.confirmLiveDragPriceDisplay) {
           window.HlmHedgeManager.confirmLiveDragPriceDisplay(

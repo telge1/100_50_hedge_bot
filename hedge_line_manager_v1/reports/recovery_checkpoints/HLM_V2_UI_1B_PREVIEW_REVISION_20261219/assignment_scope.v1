@@ -1,0 +1,10 @@
+# HLM assignment scope v1 — UI-1B preview revision consistency
+baseline 3f73e8bc0f90cff3cfe3234513b11da5851c39e1
+permit dashboard/static/js/research/hlm_hedge_manager_v1.js
+permit dashboard/static/js/research/research_charts.js
+permit hedge_line_manager_v1/tools/hlm_ui_1b_preview_revision_mutation_harness_v1.mjs
+permit dashboard/research_charts/tests/test_hlm_ui_1b_preview_revision_consistency_v1.py
+permit dashboard/research_charts/tests/test_hlm_prepared_drawing_preview_lifecycle_sync_v1.py
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_UI_1B_PREVIEW_REVISION_20261219/CHECKPOINT.md
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_UI_1B_PREVIEW_REVISION_20261219/assignment_scope.v1
+require dashboard/research_charts/tests/test_hlm_ui_1b_preview_revision_consistency_v1.py
