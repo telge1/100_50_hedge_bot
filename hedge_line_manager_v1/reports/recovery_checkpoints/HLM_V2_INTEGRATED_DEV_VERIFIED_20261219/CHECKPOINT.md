@@ -8,7 +8,8 @@
 |------|--------|
 | Pre-change baseline | `c1cb3b3f` |
 | Recovery tag (pre) | `recovery-pre-hlm-v2-final-test-harness-corrections-20261219T1415Z` → `c1cb3b3f` |
-| Post-correction commit | (see `git log -1` on `hlm-v2` after harness commit) |
+| Post-correction commit | `c9ad9e48` |
+| Recovery tag (post) | `recovery-hlm-v2-integrated-dev-verified-test-harness-20261219` → `c9ad9e48` |
 | Evidence log | `VERIFICATION_EVIDENCE.txt` (same directory) |
 | Run UTC | 2026-12-19T13:29:51Z (gates 1–8); gate 9 TG20+hist+resilience re-run 2026-12-19 |
 
