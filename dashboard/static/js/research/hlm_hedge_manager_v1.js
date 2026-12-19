@@ -2310,6 +2310,27 @@
     return skip;
   }
 
+  function clearTradingBoxV2Card(action, sym) {
+    const map = TB_V2_DOM[action];
+    if (!map) return;
+    if (map.card) {
+      const wrap = $(map.card);
+      if (wrap) wrap.hidden = action === "hedge_close_rest";
+    }
+    const pxEl = $(map.px);
+    if (pxEl) {
+      pxEl.textContent = "—";
+      pxEl.removeAttribute("title");
+    }
+    const qtyEl = $(map.qty);
+    if (qtyEl) qtyEl.textContent = "—";
+    const stEl = $(map.st);
+    if (stEl) {
+      stEl.textContent = "—";
+      stEl.removeAttribute("title");
+    }
+  }
+
   function paintTradingBoxV2(tbv2, opts) {
     if (!tbv2 || !tbv2.cards) return;
     opts = opts || {};
@@ -2320,19 +2341,29 @@
       if (skip[action]) return;
       const map = TB_V2_DOM[action];
       const card = tbv2.cards[action];
+      if (!card || card.visible === false) {
+        clearTradingBoxV2Card(action, sym);
+        return;
+      }
       if (map.card) {
         const wrap = $(map.card);
         if (wrap) wrap.hidden = false;
       }
-      if (!card || card.visible === false) return;
       const pxEl = $(map.px);
-      if (pxEl && card.trigger_price != null && String(card.trigger_price).trim() !== "") {
-        pxEl.textContent = fmtPrice(card.trigger_price, sym);
-        pxEl.removeAttribute("title");
+      if (pxEl) {
+        if (card.trigger_price != null && String(card.trigger_price).trim() !== "") {
+          pxEl.textContent = fmtPrice(card.trigger_price, sym);
+          pxEl.removeAttribute("title");
+        } else {
+          pxEl.textContent = "—";
+        }
       }
       const qtyEl = $(map.qty);
-      if (qtyEl && card.remaining_qty != null && String(card.remaining_qty).trim() !== "") {
-        qtyEl.textContent = String(card.remaining_qty);
+      if (qtyEl) {
+        qtyEl.textContent =
+          card.remaining_qty != null && String(card.remaining_qty).trim() !== ""
+            ? String(card.remaining_qty)
+            : "—";
       }
       const stEl = $(map.st);
       if (stEl) {

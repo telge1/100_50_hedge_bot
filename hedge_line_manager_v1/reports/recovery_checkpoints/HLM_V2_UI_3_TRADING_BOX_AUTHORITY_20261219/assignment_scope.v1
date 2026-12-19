@@ -1,0 +1,15 @@
+# HLM assignment scope v1 — UI-3 Trading Box authority
+baseline 289504577f13222e399061c143a62fa9c8ea6006
+permit dashboard/research_charts/hlm_trading_box_v2_authority_v1.py
+permit dashboard/research_charts/hlm_v2_chart_line_dashboard_integration_v1.py
+permit dashboard/research_charts/hlm_live_service_v1.py
+permit dashboard/research_charts/hlm_live_preview_drag_v1.py
+permit src/hlm/chart/dashboard_api_bridge.py
+permit dashboard/static/js/research/hlm_hedge_manager_v1.js
+permit dashboard/research_charts/tests/test_hlm_trading_box_v2_authority_v1.py
+permit dashboard/research_charts/tests/test_hlm_flat_cancel_verification_ui3_v1.py
+permit dashboard/research_charts/tests/test_hlm_post_trade_template_completion_v1.py
+permit tests/hlm_v2/test_dashboard_chart_api_integration.py
+permit tests/hlm_v2/test_trading_box_and_drag_sync_browser_v2.py
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_UI_3_TRADING_BOX_AUTHORITY_20261219/CHECKPOINT.md
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_UI_3_TRADING_BOX_AUTHORITY_20261219/assignment_scope.v1

@@ -190,7 +190,13 @@ def _live_prepare_out(
     }
     from .hlm_v2_chart_line_dashboard_integration_v1 import attach_trading_box_v2_payload
 
-    attach_trading_box_v2_payload(out, preview=preview)
+    from .hlm_live_preview_sync_v1 import _load_real_session_doc_for_preview
+
+    attach_trading_box_v2_payload(
+        out,
+        preview=preview,
+        session_doc=_load_real_session_doc_for_preview(preview, symbol=sym) if sym else None,
+    )
     if sym and sid:
         out["setup_reset_epoch"] = preview.get("setup_reset_epoch")
         out["live_setup_reset_authority"] = live_setup_reset_authority_payload(sym, sid)
@@ -371,7 +377,13 @@ def live_get(body: dict[str, Any], session: Any | None = None) -> dict[str, Any]
     }
     from .hlm_v2_chart_line_dashboard_integration_v1 import attach_trading_box_v2_payload
 
-    attach_trading_box_v2_payload(payload, preview=preview)
+    from .hlm_live_preview_sync_v1 import _load_real_session_doc_for_preview
+
+    attach_trading_box_v2_payload(
+        payload,
+        preview=preview,
+        session_doc=_load_real_session_doc_for_preview(preview, symbol=sym) if preview and sym else None,
+    )
     return payload
 
 
@@ -461,7 +473,13 @@ def live_preview_sync(body: dict[str, Any], session: Any | None = None) -> dict[
     }
     from .hlm_v2_chart_line_dashboard_integration_v1 import attach_trading_box_v2_payload
 
-    attach_trading_box_v2_payload(payload, preview=preview)
+    from .hlm_live_preview_sync_v1 import _load_real_session_doc_for_preview
+
+    attach_trading_box_v2_payload(
+        payload,
+        preview=preview,
+        session_doc=_load_real_session_doc_for_preview(preview, symbol=sym) if preview and sym else None,
+    )
     return payload
 
 
@@ -887,13 +905,27 @@ def _live_real_state_light(sym: str, sid: str, *, pending_bind: bool = False) ->
                     _sq = Decimal(str(ps["quantity"]))
                 except Exception:
                     _sq = None
-            out["hedge_panel_status"] = build_hedge_panel_status(
+            panel_st = build_hedge_panel_status(
                 session_doc=doc,
                 long_qty=_lq,
                 short_qty=_sq,
                 hedge_configured=hedge_auto_placement_allowed(preview_for_bind or {}),
                 entry_only=is_entry_only_preview(preview_for_bind or {}),
             )
+            if doc.get("real_session_active"):
+                try:
+                    from .hlm_live_close_rest_projection_v1 import build_close_rest_visibility
+                    from .hlm_trading_box_v2_authority_v1 import close_rest_trading_box_panel
+
+                    cr_vis = build_close_rest_visibility(
+                        session_doc=doc,
+                        short_qty=_sq,
+                        symbol=sym,
+                    )
+                    panel_st["close_rest_trading_box"] = close_rest_trading_box_panel(cr_vis)
+                except Exception:
+                    pass
+            out["hedge_panel_status"] = panel_st
         except Exception:
             pass
         _attach_initial_long_tp_chart_projection(

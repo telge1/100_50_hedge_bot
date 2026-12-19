@@ -130,7 +130,22 @@ def build_trading_box_v2(
     preview: Mapping[str, Any] | None,
     *,
     session_doc: Mapping[str, Any] | None = None,
+    close_rest_visibility: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
+    try:
+        from research_charts.hlm_trading_box_v2_authority_v1 import build_trading_box_v2_authoritative
+
+        return build_trading_box_v2_authoritative(
+            preview,
+            session_doc=session_doc,
+            close_rest_visibility=close_rest_visibility,
+        )
+    except ImportError:
+        return _build_trading_box_v2_preview_fallback(preview)
+
+
+def _build_trading_box_v2_preview_fallback(preview: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Preview-only fallback when dashboard package is not on PYTHONPATH."""
     lines = chart_lines_from_preview(preview)
     by_action: dict[str, Any] = {}
     qty_fallback = _planned_qty_fraction(preview)
@@ -153,15 +168,6 @@ def build_trading_box_v2(
         elif ha == HEDGE_ACTION_HEDGE_CLOSE_REST:
             card["remaining_qty"] = qty_fallback.get("close_rest")
         by_action[ha] = card
-    cr_panel = _close_rest_panel_from_session(session_doc)
-    if cr_panel and HEDGE_ACTION_HEDGE_CLOSE_REST not in by_action:
-        by_action[HEDGE_ACTION_HEDGE_CLOSE_REST] = cr_panel
-    elif cr_panel and HEDGE_ACTION_HEDGE_CLOSE_REST in by_action:
-        by_action[HEDGE_ACTION_HEDGE_CLOSE_REST].update({k: v for k, v in cr_panel.items() if v is not None})
-    if preview and HEDGE_ACTION_HEDGE_CLOSE_REST not in by_action:
-        projected = _close_rest_card_from_signed_v2_preview(preview, by_action, qty_fallback)
-        if projected:
-            by_action[HEDGE_ACTION_HEDGE_CLOSE_REST] = projected
     return {
         "cards": by_action,
         "preview_revision": preview.get("revision") if preview else None,

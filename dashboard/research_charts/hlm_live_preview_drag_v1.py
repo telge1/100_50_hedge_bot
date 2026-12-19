@@ -319,7 +319,14 @@ def _preview_drag_update_price_unlocked(
         out["chart_line_writer_v2"] = v2_drag
     from .hlm_v2_chart_line_dashboard_integration_v1 import attach_trading_box_v2_payload
 
-    attach_trading_box_v2_payload(out, preview=preview)
+    drag_sess: dict[str, Any] | None = None
+    if presubmit_serialized:
+        drag_sess = sess_doc
+    else:
+        from .hlm_live_preview_sync_v1 import _load_real_session_doc_for_preview
+
+        drag_sess = _load_real_session_doc_for_preview(preview, symbol=sym)
+    attach_trading_box_v2_payload(out, preview=preview, session_doc=drag_sess)
     if presubmit_serialized:
         out["authoritative_presubmit_preview_only"] = True
     try:

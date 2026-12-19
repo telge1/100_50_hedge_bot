@@ -200,7 +200,7 @@ def test_drag_updates_preview_and_trading_box_v2(monkeypatch, tmp_path):
         ],
     }
     monkeypatch.setattr(
-        "research_charts.hlm_live_preview_drag_v1.trigger_block_for_last_price",
+        "research_charts.hlm_live_trigger_guard_v1.trigger_block_for_last_price",
         lambda **kwargs: None,
     )
     monkeypatch.setattr(

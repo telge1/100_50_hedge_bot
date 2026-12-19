@@ -56,7 +56,28 @@ def finalize_hlm_status_dashboard_v2(out: dict[str, Any]) -> dict[str, Any]:
 def attach_trading_box_v2_payload(out: dict[str, Any], *, preview: Mapping[str, Any] | None, session_doc: Mapping[str, Any] | None = None) -> None:
     if not dashboard_chart_api_integration_enabled():
         return
-    out["trading_box_v2"] = build_trading_box_v2(preview, session_doc=session_doc)
+    sym = str((preview or {}).get("symbol") or out.get("symbol") or "").upper()
+    doc = session_doc
+    if doc is None and preview is not None and sym:
+        try:
+            from .hlm_live_preview_sync_v1 import _load_real_session_doc_for_preview
+
+            doc = _load_real_session_doc_for_preview(dict(preview), symbol=sym)
+        except Exception:
+            doc = None
+    close_rest_visibility = None
+    if doc and doc.get("real_session_active"):
+        try:
+            from .hlm_live_close_rest_projection_v1 import build_close_rest_visibility
+
+            close_rest_visibility = build_close_rest_visibility(session_doc=doc, symbol=sym or None)
+        except Exception:
+            close_rest_visibility = None
+    out["trading_box_v2"] = build_trading_box_v2(
+        preview,
+        session_doc=doc,
+        close_rest_visibility=close_rest_visibility,
+    )
     off = signed_close_rest_offset_for_preview(preview) if preview else None
     if off is not None:
         out.setdefault("close_rest_offset", {})

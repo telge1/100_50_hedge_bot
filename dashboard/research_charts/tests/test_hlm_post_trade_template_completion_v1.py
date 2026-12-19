@@ -165,6 +165,32 @@ def test_owned_cancel_before_flat_release(monkeypatch, tmp_path):
     assert after.get("real_session_active") is False
 
 
+def test_trading_box_flat_retired_planned_only():
+    from research_charts.hlm_trading_box_v2_authority_v1 import build_trading_box_v2_authoritative
+
+    preview = {
+        "symbol": "DOGEUSDT",
+        "revision": 1,
+        "strategy": {"planned_long_qty": "400"},
+        "action_lines": [
+            {"hedge_action": "hedge_open_50", "live_line_ref": "o", "trigger_price_exchange": "0.05"},
+            {"hedge_action": "hedge_close_25", "live_line_ref": "t", "trigger_price_exchange": "0.04"},
+            {"hedge_action": "re_hedge_50", "live_line_ref": "r", "trigger_price_exchange": "0.06"},
+        ],
+    }
+    session = {
+        "real_session_active": False,
+        "entry_submit_status": FLAT_RECONCILE_STATUS,
+        "order_map": {
+            "x": {"hedge_action": "hedge_open_50", "order_id": "old", "execution_status": "ACTIVE"}
+        },
+    }
+    box = build_trading_box_v2_authoritative(preview, session_doc=session)
+    assert box["phase"] == "flat_retired"
+    assert "hedge_close_rest" not in box["cards"]
+    assert box["cards"]["hedge_open_50"]["status"] == "vorbereitet"
+
+
 def test_flat_reconcile_clears_dynamic_exit_via_release(monkeypatch, tmp_path):
     iso = apply_hlm_test_isolation(monkeypatch, tmp_path)
     monkeypatch.setenv("HLM_TEST_ALLOW_EXCHANGE_MOCK", "1")

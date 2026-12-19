@@ -109,7 +109,7 @@ def test_live_get_payload_includes_trading_box_v2_when_preview(monkeypatch):
     payload: dict = {"ok": True, "preview": preview}
     attach_trading_box_v2_payload(payload, preview=preview)
     assert "trading_box_v2" in payload
-    assert payload["trading_box_v2"]["read_model"] == "chart_lines_from_preview"
+    assert payload["trading_box_v2"]["read_model"] == "chart_lines_from_preview+session"
 
 
 def test_operator_drag_single_writer_path():
