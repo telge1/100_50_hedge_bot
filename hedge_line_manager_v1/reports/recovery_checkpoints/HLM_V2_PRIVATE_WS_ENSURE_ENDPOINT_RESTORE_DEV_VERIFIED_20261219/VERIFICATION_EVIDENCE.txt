@@ -1,0 +1,23 @@
+HLM V2 private-ws ensure endpoint restore
+Baseline (pre-change): 5569060dd99e73d009ef8d7ce9f061bf4e716516
+Pre-change recovery tag: recovery-pre-hlm-v2-private-ws-ensure-endpoint-20261219T0945Z → 5569060d
+Branch: hlm-v2
+Preflight (dev): PASS
+
+=== Router + endpoint + canonical enforcement ===
+pytest dashboard/research_charts/tests/test_hlm_router_registered_v1.py \
+  dashboard/research_charts/tests/test_hlm_private_ws_ensure_endpoint_v1.py \
+  dashboard/research_charts/tests/test_hlm_canonical_development_enforcement_v1.py -q
+→ 17 passed, 3 skipped
+
+=== Private WS foundation (isolated modules) ===
+pytest dashboard/research_charts/tests/test_hlm_private_ws_epoch_scoped_heartbeat_incident_v1.py \
+  dashboard/research_charts/tests/test_hlm_p6_ws1_central_private_ws_foundation_v1.py -q
+→ 23 passed
+
+=== Disarmed panel ensure (service path; pre-existing tail assertion) ===
+pytest dashboard/research_charts/tests/test_hlm_private_ws_disarmed_connection_independence_v1.py -q
+→ ensure_private_ws / READY assertions pass; final pytest.raises uses hlm_live_gate_v1.HlmLiveExecutionForbidden
+  while assert_p6 raises hlm.safety.real_execution_gate.HlmLiveExecutionForbidden (same failure on baseline 5569060d).
+
+No production restart. REAL unchanged (not armed in tests).

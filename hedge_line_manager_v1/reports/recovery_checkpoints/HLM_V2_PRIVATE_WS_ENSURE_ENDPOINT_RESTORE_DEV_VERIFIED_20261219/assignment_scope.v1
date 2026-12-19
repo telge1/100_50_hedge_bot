@@ -1,0 +1,7 @@
+# HLM assignment scope v1 — restore private-ws ensure HTTP endpoint
+baseline 5569060dd99e73d009ef8d7ce9f061bf4e716516
+permit dashboard/research_charts/api.py
+permit dashboard/research_charts/tests/test_hlm_router_registered_v1.py
+permit dashboard/research_charts/tests/test_hlm_private_ws_ensure_endpoint_v1.py
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_PRIVATE_WS_ENSURE_ENDPOINT_RESTORE_DEV_VERIFIED_20261219/assignment_scope.v1
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_PRIVATE_WS_ENSURE_ENDPOINT_RESTORE_DEV_VERIFIED_20261219/VERIFICATION_EVIDENCE.txt
