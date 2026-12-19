@@ -1,0 +1,64 @@
+HLM V2 full_hedge START/runtime — production activation
+UTC: 2026-12-19T18:32:55Z
+Protocols: Global V1.0.2, HLM V5, CONTROLLED PRODUCTION_ACTIVATION
+Authorized candidate: f6be4d6285274503feb38a36f43523bb3f2e7b83
+Prior prod SHA: 88f23e4e9f43afebeb42e6c16010c69ab01330c0
+Git HEAD at activation: f6be4d6285274503feb38a36f43523bb3f2e7b83
+
+=== Pre-restart ===
+pre_restart_flat_preflight.json: preflight_ok true (see file)
+deploy_production_source_f6be4d62.sha256: PASS (1038)
+deployment preflight --mode production: PASS
+
+=== Restart ===
+systemctl --user restart dashboard.service
+
+=== Post-restart ===
+service: active
+MainPID: 352930
+LISTEN 0      2048         0.0.0.0:3000       0.0.0.0:*    users:(("python",pid=352930,fd=35))         
+{"status":"healthy","timestamp":1797705183.5400257,"uptime":2.627340078353882,"components":{"api":"ok","cache":"ok","circuit_breaker":"ok"},"circuit_breaker_debug":{"open_count":0,"open_endpoints":[]}}
+health_code=200
+MainPID cwd: /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard
+private-ws/ensure HTTP: 401 (unauthenticated curl; not a WS fault)
+worker status.json: connected=true authenticated=true worker_online=true
+HLM_V2_ISOLATED_PRIVATE_WS_WORKER=1 HLM_EXECUTION_TRACE_MODE=FULL (MainPID)
+HLM_LIVE_REAL_WRITES=1 HLM_LIVE_USER_REAL_ARMED=1 HLM_AUTONOMOUS_OBSERVE_ONLY=0
+Observability: component logs under hlm_observability_v1 (strategy_*, trading_manager, websocket_private)
+Execution trace: hlm_execution_trace_v1 active (FULL retention configured)
+
+=== Manifest sample (productive modules) ===
+dashboard/research_charts/hlm_live_entry_preparation_v1.py: OK
+dashboard/research_charts/hlm_live_service_v1.py: OK
+dashboard/research_charts/hlm_trade_coordinator_v1.py: OK
+dashboard/research_charts/tests/test_hlm_trade_coordinator_p4_shadow_v1.py: OK
+dashboard/research_charts/tests/test_hlm_trade_coordinator_p5_enforcement_v1.py: OK
+
+=== Post-restart flat preflight ===
+{
+  "symbol": "DOGEUSDT",
+  "long_size": "0",
+  "short_size": "0",
+  "open_orders_count": 0,
+  "real_session_active_disk": false,
+  "pending_entry_session_active": false,
+  "unknown_reconciliation_sessions": [],
+  "private_read": {
+    "private_read_enabled": true,
+    "hlm_dev_mode": false,
+    "pools_root": "/home/telgenbuescher/projects/pools+ob+delta_bot",
+    "order_execution_disabled": true
+  },
+  "worker": {
+    "worker_online": true,
+    "connected": true,
+    "authenticated": true,
+    "active_sessions": null,
+    "last_execution_fault": null
+  },
+  "actual_exchange_writes": 0,
+  "preflight_ok": true
+}
+
+=== Status ===
+READY_FOR_MANUAL_REAL_TEST
