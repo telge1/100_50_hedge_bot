@@ -128,6 +128,22 @@ def process_rehedge_qty_amend_v1(
     if not gate.get("authorized"):
         out["reason"] = gate.get("reason") or "coordinator_denied"
         out["trade_coordinator_enforcement"] = gate
+        try:
+            from .hlm_productive_component_obs_v1 import obs_rehedge_qty_amend
+
+            obs_rehedge_qty_amend(
+                symbol=symbol.upper(),
+                live_setup_id=str(session_doc.get("live_setup_id") or ""),
+                trade_generation=session_doc.get("trade_generation"),
+                decision="denied",
+                reason=out["reason"],
+                live_line_ref=ref or None,
+                qty_plan=plan,
+                prior_qty=format(cur_qty, "f"),
+                wanted_qty=format(want_qty, "f"),
+            )
+        except Exception:
+            pass
         return out
 
     session_doc["rehedge_qty_amend_locked"] = True
@@ -167,6 +183,24 @@ def process_rehedge_qty_amend_v1(
         lifecycle["rehedge_qty_amend_state"] = REHEDGE_QTY_AMEND_UNKNOWN
 
     persist_lifecycle(session_doc, lifecycle)
+    try:
+        from .hlm_productive_component_obs_v1 import obs_rehedge_qty_amend
+
+        obs_rehedge_qty_amend(
+            symbol=symbol.upper(),
+            live_setup_id=str(session_doc.get("live_setup_id") or ""),
+            trade_generation=session_doc.get("trade_generation"),
+            decision="amended" if amend_out.get("ok") else "failed",
+            reason=None if amend_out.get("ok") else str(amend_out.get("error") or "amend_failed"),
+            live_line_ref=ref or None,
+            qty_plan=plan,
+            prior_qty=format(cur_qty, "f"),
+            wanted_qty=format(want_qty, "f"),
+            actual_exchange_writes=writes,
+            order_id=oid,
+        )
+    except Exception:
+        pass
     return {
         "ok": bool(amend_out.get("ok")),
         "skipped": False,

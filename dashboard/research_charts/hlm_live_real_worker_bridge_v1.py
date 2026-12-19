@@ -240,6 +240,25 @@ def process_real_worker_tick(
     tick_pre_failure_baseline_revision = _safe_state_revision(sess_doc)
     tick_pre_failure_baseline_confirmation_seq = safe_rest_confirmation_seq(sess_doc)
     tick_trade_generation = sess_doc.get("trade_generation")
+    try:
+        from hlm.observability import ObservabilityContext, bind_observability_context
+
+        _tg_obs = None
+        if tick_trade_generation is not None:
+            try:
+                _tg_obs = int(tick_trade_generation)
+            except (TypeError, ValueError):
+                _tg_obs = None
+        bind_observability_context(
+            ObservabilityContext(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                trade_generation=_tg_obs,
+                correlation_id=tick_id,
+            )
+        )
+    except Exception:
+        pass
     entry_confirmed_priority_hedge = (
         hedge_dispatch_only
         and confirmed_long_qty is not None
@@ -1158,6 +1177,21 @@ def process_real_worker_tick(
             )
         except Exception:
             pass
+        try:
+            from .hlm_productive_component_obs_v1 import obs_initial_long_tp_sync
+
+            obs_initial_long_tp_sync(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                trade_generation=sess_doc.get("trade_generation"),
+                authorized=bool(init_auth.get("authorized")),
+                reason=init_auth.get("reason"),
+                submitted=False,
+                actual_exchange_writes=0,
+                initial_long_tp_price=init_auth.get("initial_long_tp_price"),
+            )
+        except Exception:
+            pass
         if (
             init_auth.get("authorized")
             and not dependent_position_writes_blocked(sess_doc)
@@ -1206,6 +1240,23 @@ def process_real_worker_tick(
                         },
                         symbol=sym,
                         live_setup_id=live_setup_id,
+                    )
+                except Exception:
+                    pass
+                try:
+                    from .hlm_productive_component_obs_v1 import obs_initial_long_tp_sync
+
+                    obs_initial_long_tp_sync(
+                        symbol=sym,
+                        live_setup_id=live_setup_id,
+                        trade_generation=sess_doc.get("trade_generation"),
+                        authorized=True,
+                        reason=None,
+                        submitted=int((init_sync or {}).get("actual_exchange_writes") or 0) > 0,
+                        actual_exchange_writes=int((init_sync or {}).get("actual_exchange_writes") or 0),
+                        skipped=bool((init_sync or {}).get("skipped")),
+                        skip_reason=(init_sync or {}).get("skip_reason") if isinstance(init_sync, dict) else None,
+                        initial_long_tp_price=init_auth.get("initial_long_tp_price"),
                     )
                 except Exception:
                     pass
@@ -1262,6 +1313,7 @@ def process_real_worker_tick(
             open_orders_snapshot_ok=bool(open_snapshot.ok) if open_snapshot is not None else True,
             preview=preview_doc,
         )
+        exit_sync_for_obs: dict[str, Any] | None = None
         if (
             be_auth.get("authorized")
             and not dependent_position_writes_blocked(sess_doc)
@@ -1350,6 +1402,7 @@ def process_real_worker_tick(
                     _be_guard.__exit__(None, None, None)
             else:
                 exit_sync = {"ok": False, "reason": (prep.get("sync_plan") or {}).get("reason")}
+            exit_sync_for_obs = exit_sync if isinstance(exit_sync, dict) else None
             writes += int((exit_sync or {}).get("actual_exchange_writes") or 0)
             if exit_sync and not exit_sync.get("skipped"):
                 from .hlm_live_real_exit_leg_v1 import merge_worker_exit_legs
@@ -1371,12 +1424,29 @@ def process_real_worker_tick(
                 except HlmSessionRevisionStaleError:
                     pass
         elif not be_auth.get("authorized") and accounting is not None and Decimal(str(accounting.long_qty or 0)) > 0:
-            exit_sync = {
+            exit_sync_for_obs = {
                 "ok": False,
                 "blocked": True,
                 "reason": be_auth.get("reason"),
                 "authorization_blockers": [be_auth.get("reason")],
             }
+        try:
+            from .hlm_productive_component_obs_v1 import obs_dynamic_be_exit_sync
+
+            obs_dynamic_be_exit_sync(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                trade_generation=sess_doc.get("trade_generation"),
+                authorized=bool(be_auth.get("authorized")),
+                reason=be_auth.get("reason"),
+                actual_exchange_writes=int((exit_sync_for_obs or {}).get("actual_exchange_writes") or 0),
+                blocked=bool((exit_sync_for_obs or {}).get("blocked")),
+                skipped=bool((exit_sync_for_obs or {}).get("skipped")) if exit_sync_for_obs else None,
+                skip_reason=(exit_sync_for_obs or {}).get("skip_reason") or (exit_sync_for_obs or {}).get("reason"),
+                combined_be=be.to_dict() if be else None,
+            )
+        except Exception:
+            pass
     _stop = _yield_tick("before_full_trade_closure")
     if _stop:
         return _stop

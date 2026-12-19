@@ -1,0 +1,9 @@
+HLM V2 LOG-2 productive component logs
+Baseline: b70850fc
+UTC: 2026-12-19
+
+LOG-2 tests: 11 passed
+LOG-1 tests: 4 passed (hedge_line_submit trace)
+115-test gate: 115 passed (worker unset)
+Nine-step 3x: 3 passed (HLM_V2_ISOLATED_PRIVATE_WS_WORKER=1)
+p1hfld: 11 passed, 3 failed (same as 41d6319e baseline)

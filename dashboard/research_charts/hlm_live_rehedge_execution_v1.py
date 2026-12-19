@@ -66,6 +66,7 @@ def process_automatic_rehedge_v1(
         return out
 
     lifecycle = merge_lifecycle(session_doc)
+    rehedge_state_before = str(lifecycle.get("rehedge_state") or "")
     if str(lifecycle.get("rehedge_state") or "") in (
         REHEDGE_ACTIVE,
         REHEDGE_SUBMITTING,
@@ -132,6 +133,23 @@ def process_automatic_rehedge_v1(
     )
     if not qty_plan.get("ok"):
         out["reason"] = qty_plan.get("error")
+        try:
+            from .hlm_productive_component_obs_v1 import obs_rehedge_order_create
+
+            obs_rehedge_order_create(
+                symbol=symbol.upper(),
+                live_setup_id=live_setup_id,
+                trade_generation=session_doc.get("trade_generation"),
+                decision="blocked",
+                reason=str(qty_plan.get("error") or "qty_blocked"),
+                live_line_ref=ref or None,
+                qty_plan=qty_plan,
+                trigger=None,
+                rehedge_state_before=rehedge_state_before,
+                rehedge_state_after=rehedge_state_before,
+            )
+        except Exception:
+            pass
         return out
 
     if not lifecycle.get("rehedge_manual_trigger"):
@@ -201,6 +219,25 @@ def process_automatic_rehedge_v1(
     if not gate.get("authorized"):
         out["reason"] = gate.get("reason") or "coordinator_denied"
         out["trade_coordinator_enforcement"] = gate
+        try:
+            from .hlm_productive_component_obs_v1 import obs_rehedge_order_create
+
+            obs_rehedge_order_create(
+                symbol=symbol.upper(),
+                live_setup_id=live_setup_id,
+                trade_generation=session_doc.get("trade_generation"),
+                decision="denied",
+                reason=out["reason"],
+                live_line_ref=ref or None,
+                qty_plan={
+                    k: (format(v, "f") if isinstance(v, Decimal) else v) for k, v in qty_plan.items()
+                },
+                trigger=format(trigger, "f"),
+                rehedge_state_before=rehedge_state_before,
+                rehedge_state_after=rehedge_state_before,
+            )
+        except Exception:
+            pass
         return out
 
     session_doc["rehedge_create_locked"] = True
@@ -252,6 +289,26 @@ def process_automatic_rehedge_v1(
         lifecycle["rehedge_state"] = REHEDGE_REJECTED
 
     persist_lifecycle(session_doc, lifecycle)
+    try:
+        from .hlm_productive_component_obs_v1 import obs_rehedge_order_create
+
+        oid_rh = (submit_out.get("confirm") or {}).get("order_id") or submit_out.get("order_id")
+        obs_rehedge_order_create(
+            symbol=symbol.upper(),
+            live_setup_id=live_setup_id,
+            trade_generation=session_doc.get("trade_generation"),
+            decision="submitted" if submit_out.get("ok") else "failed",
+            reason=None if submit_out.get("ok") else "submit_failed",
+            live_line_ref=ref or None,
+            qty_plan={k: (format(v, "f") if isinstance(v, Decimal) else v) for k, v in qty_plan.items()},
+            trigger=format(trigger, "f"),
+            rehedge_state_before=rehedge_state_before,
+            rehedge_state_after=str(lifecycle.get("rehedge_state") or ""),
+            actual_exchange_writes=writes,
+            order_id=str(oid_rh) if oid_rh else None,
+        )
+    except Exception:
+        pass
     return {
         "ok": bool(submit_out.get("ok")),
         "skipped": False,

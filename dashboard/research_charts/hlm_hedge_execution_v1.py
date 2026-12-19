@@ -613,6 +613,7 @@ def process_p1hfg_tick(
     tp_events: list[dict[str, Any]] = []
 
     hedge_state = str(lifecycle.get("hedge_state") or HEDGE_PREPARED)
+    hedge_state_before_open = hedge_state
     hedge_ref = str((open_line or {}).get("live_line_ref") or "")
     hedge_mapped = hedge_ref and hedge_ref in order_map
     hedge_leg_qty = long_qty if short_primary else short_qty
@@ -682,6 +683,23 @@ def process_p1hfg_tick(
                         )
                         out["reason"] = "coordinator_denied"
                         out["trade_coordinator_enforcement"] = deny
+                        try:
+                            from .hlm_productive_component_obs_v1 import obs_hedge_open_decision
+
+                            obs_hedge_open_decision(
+                                symbol=sym,
+                                live_setup_id=live_setup_id,
+                                trade_generation=session_doc.get("trade_generation"),
+                                decision="denied",
+                                reason=str(deny.get("reason") or "coordinator_denied_hedge_open"),
+                                live_line_ref=hedge_ref or None,
+                                qty=format(qty_plan["qty"], "f") if qty_plan.get("qty") is not None else None,
+                                hedge_state_before=hedge_state_before_open,
+                                hedge_state_after=str(lifecycle.get("hedge_state") or hedge_state_before_open),
+                                coordinator_denied=True,
+                            )
+                        except Exception:
+                            pass
                     else:
                         lifecycle["hedge_state"] = HEDGE_SUBMITTING
                         timing.mark("hedge_payload_gate_done")
@@ -727,6 +745,32 @@ def process_p1hfg_tick(
                             link = confirm_obj.get("order_link_id")
                             if link:
                                 lifecycle["hedge_order_link_id"] = str(link)
+                        try:
+                            from .hlm_productive_component_obs_v1 import obs_hedge_open_decision
+
+                            oid_log = (
+                                (submit_out.get("confirm") or {}).get("order_id")
+                                or submit_out.get("order_id")
+                                if isinstance(submit_out, dict)
+                                else None
+                            )
+                            obs_hedge_open_decision(
+                                symbol=sym,
+                                live_setup_id=live_setup_id,
+                                trade_generation=session_doc.get("trade_generation"),
+                                decision="submitted" if submit_out.get("ok") else "failed",
+                                reason=out.get("reason"),
+                                live_line_ref=hedge_ref or None,
+                                qty=format(qty_plan["qty"], "f") if qty_plan.get("qty") is not None else None,
+                                hedge_state_before=hedge_state_before_open,
+                                hedge_state_after=str(lifecycle.get("hedge_state") or ""),
+                                actual_exchange_writes=int(submit_out.get("actual_exchange_writes") or 0)
+                                if isinstance(submit_out, dict)
+                                else 0,
+                                order_id=str(oid_log) if oid_log else None,
+                            )
+                        except Exception:
+                            pass
 
     elif hedge_state == HEDGE_PENDING_TRIGGER and hedge_leg_qty > 0:
         lifecycle["hedge_state"] = (
@@ -830,6 +874,7 @@ def process_p1hfg_tick(
         and close_line
         and str(lifecycle.get("tp_state") or "") not in (TP_ACTIVE, TP_SUBMITTING, TP_FILLED)
     ):
+        tp_state_before = str(lifecycle.get("tp_state") or "")
         tp_qty = first_hedge_partial_tp_qty(cum_hedge, step=step)
         if tp_qty <= 0:
             lifecycle.setdefault("blockers", []).append("tp_below_min_qty")
@@ -888,6 +933,22 @@ def process_p1hfg_tick(
                     )
                     out["reason"] = "coordinator_denied"
                     out["trade_coordinator_enforcement"] = tp_deny
+                    try:
+                        from .hlm_productive_component_obs_v1 import obs_partial_tp_decision
+
+                        obs_partial_tp_decision(
+                            symbol=sym,
+                            live_setup_id=live_setup_id,
+                            trade_generation=session_doc.get("trade_generation"),
+                            decision="denied",
+                            reason=str(tp_deny.get("reason") or "coordinator_denied_partial_tp"),
+                            live_line_ref=close_ref or None,
+                            tp_qty=format(tp_qty, "f"),
+                            tp_state_before=tp_state_before,
+                            tp_state_after=str(lifecycle.get("tp_state") or tp_state_before),
+                        )
+                    except Exception:
+                        pass
                 else:
                     lifecycle["tp_state"] = TP_SUBMITTING
                     open_before_tp = list(book_rows or [])
@@ -928,6 +989,25 @@ def process_p1hfg_tick(
                             )
                             tp_out["partial_tp_bind"] = bind_out
                             persist_lifecycle(session_doc, lifecycle)
+                            try:
+                                from .hlm_productive_component_obs_v1 import obs_partial_tp_decision
+
+                                oid_tp = (tp_out.get("confirm") or {}).get("order_id") or tp_out.get("order_id")
+                                obs_partial_tp_decision(
+                                    symbol=sym,
+                                    live_setup_id=live_setup_id,
+                                    trade_generation=session_doc.get("trade_generation"),
+                                    decision="submitted",
+                                    reason=None,
+                                    live_line_ref=close_ref or None,
+                                    tp_qty=format(tp_qty, "f"),
+                                    tp_state_before=tp_state_before,
+                                    tp_state_after=str(lifecycle.get("tp_state") or ""),
+                                    actual_exchange_writes=int(tp_out.get("actual_exchange_writes") or 0),
+                                    order_id=str(oid_tp) if oid_tp else None,
+                                )
+                            except Exception:
+                                pass
                             try:
                                 from .hlm_central_state_snapshot_v1 import apply_central_state_snapshot_dual_write
 

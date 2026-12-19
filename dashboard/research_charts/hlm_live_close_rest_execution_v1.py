@@ -98,7 +98,8 @@ def process_automatic_close_rest_v1(
         return out
 
     lifecycle = merge_lifecycle(session_doc)
-    close_rest_state = str(lifecycle.get("close_rest_state") or "")
+    close_rest_state_before = str(lifecycle.get("close_rest_state") or "")
+    close_rest_state = close_rest_state_before
     if lifecycle.get("close_rest_done") or close_rest_state in _CLOSE_REST_SUBMISSION_TERMINAL:
         out["reason"] = "close_rest_already_handled"
         if str(lifecycle.get("close_rest_state") or "") == CLOSE_REST_ACTIVE and accounting is not None:
@@ -291,6 +292,23 @@ def process_automatic_close_rest_v1(
         out["reason"] = gate.get("reason") or "coordinator_denied"
         out["trade_coordinator_enforcement"] = gate
         persist_lifecycle(session_doc, lifecycle)
+        try:
+            from .hlm_productive_component_obs_v1 import obs_close_rest_decision
+
+            obs_close_rest_decision(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                trade_generation=session_doc.get("trade_generation"),
+                decision="denied",
+                reason=out["reason"],
+                eligibility=elig,
+                qty_plan=qty_plan,
+                qty=format(qty, "f"),
+                close_rest_state_before=close_rest_state_before,
+                close_rest_state_after=str(lifecycle.get("close_rest_state") or close_rest_state_before),
+            )
+        except Exception:
+            pass
         return out
 
     session_doc["close_rest_create_locked"] = True
@@ -331,6 +349,26 @@ def process_automatic_close_rest_v1(
         lifecycle["close_rest_state"] = CLOSE_REST_REJECTED
 
     persist_lifecycle(session_doc, lifecycle)
+    try:
+        from .hlm_productive_component_obs_v1 import obs_close_rest_decision
+
+        oid_cr = (submit_out.get("confirm") or {}).get("order_id") or submit_out.get("order_id")
+        obs_close_rest_decision(
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            trade_generation=session_doc.get("trade_generation"),
+            decision="submitted" if submit_out.get("ok") else "failed",
+            reason=None if submit_out.get("ok") else str(submit_out.get("error") or "submit_failed"),
+            eligibility=elig,
+            qty_plan=qty_plan,
+            qty=format(qty, "f"),
+            close_rest_state_before=close_rest_state_before,
+            close_rest_state_after=str(lifecycle.get("close_rest_state") or ""),
+            actual_exchange_writes=writes,
+            order_id=str(oid_cr) if oid_cr else None,
+        )
+    except Exception:
+        pass
     return {
         "ok": bool(submit_out.get("ok")),
         "skipped": False,

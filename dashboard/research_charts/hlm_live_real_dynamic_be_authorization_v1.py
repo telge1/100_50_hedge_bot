@@ -105,6 +105,20 @@ def dynamic_be_exit_worker_writes_authorized(
             {"reason": coord_eval.get("reason"), "main_state": (coord_eval.get("coordinator") or {}).get("main_state")},
             symbol=sym,
         )
+        try:
+            from .hlm_productive_component_obs_v1 import obs_coordinator_dynamic_be_evaluation
+
+            coord = coord_eval.get("coordinator") or {}
+            obs_coordinator_dynamic_be_evaluation(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                allowed=False,
+                reason=str(coord_eval.get("reason") or "coordinator_dynamic_be_not_allowed"),
+                trade_generation=session_doc.get("trade_generation"),
+                main_state=str(coord.get("main_state") or "") or None,
+            )
+        except Exception:
+            pass
         return {
             "authorized": False,
             "reason": coord_eval.get("reason"),

@@ -893,6 +893,22 @@ class HlmLiveRealSession:
                         source_path="real_session_main_long_open",
                     )
                     if not entry_gate.get("authorized"):
+                        try:
+                            from .hlm_productive_component_obs_v1 import obs_entry_submit_classified
+
+                            obs_entry_submit_classified(
+                                symbol=self.symbol,
+                                live_setup_id=self.live_setup_id,
+                                entry_submit_status=None,
+                                actual_exchange_writes=0,
+                                trade_generation=exec_doc.get("trade_generation"),
+                                source_path="real_session_main_long_open",
+                                blocked=True,
+                                reason=entry_gate.get("reason") or "coordinator_denied_entry",
+                                action_id=entry_gate.get("action_id"),
+                            )
+                        except Exception:
+                            pass
                         return {
                             "ok": False,
                             "blocked": True,
@@ -933,6 +949,22 @@ class HlmLiveRealSession:
                         entry_type=entry_type,
                     )
                     entry_exchange_error = out.get("exchange_error")
+                    try:
+                        from .hlm_productive_component_obs_v1 import obs_entry_submit_classified
+
+                        obs_entry_submit_classified(
+                            symbol=self.symbol,
+                            live_setup_id=self.live_setup_id,
+                            entry_submit_status=entry_submit_status,
+                            actual_exchange_writes=writes,
+                            order_id=str(oid) if oid else None,
+                            order_link_id=str(prep.get("order_link_id") or "") or None,
+                            trade_generation=exec_doc.get("trade_generation"),
+                            source_path="real_session_main_long_open",
+                            action_id=entry_gate.get("action_id"),
+                        )
+                    except Exception:
+                        pass
                     if writes > 0 and (oid or prep.get("order_link_id")):
                         entry_rest_confirm = dict(confirm) if isinstance(confirm, dict) else None
                         self._order_map[LIVE_ENTRY_REF] = {

@@ -757,6 +757,8 @@ def normalize_pending_intent(raw: Any) -> dict[str, Any] | None:
 
 
 def apply_central_state_snapshot_dual_write(session_doc: dict[str, Any]) -> dict[str, Any]:
+    prior_main = session_doc.get("hlm_main_state")
+    prior_sub = session_doc.get("hlm_order_substates")
     snap = build_central_state_snapshot(session_doc)
     session_doc["hlm_main_state"] = snap["main_state"]
     session_doc["hlm_order_substates"] = snap["order_substates"]
@@ -770,6 +772,31 @@ def apply_central_state_snapshot_dual_write(session_doc: dict[str, Any]) -> dict
         "dual_write_mismatch": snap["dual_write_mismatch"],
         "flat_evidence": snap["flat_evidence"],
     }
+    if prior_main != snap["main_state"] or prior_sub != snap["order_substates"]:
+        try:
+            from hlm.observability import ComponentId, log_decision
+
+            log_decision(
+                ComponentId.STATE_MACHINE,
+                event_name="central_state_dual_write_transition",
+                message="Central state snapshot dual-write transition",
+                decision="transition",
+                inputs={
+                    "symbol": session_doc.get("symbol"),
+                    "live_setup_id": session_doc.get("live_setup_id"),
+                    "trade_generation": session_doc.get("trade_generation"),
+                    "prior_main_state": prior_main,
+                },
+                result={
+                    "main_state": snap["main_state"],
+                    "prior_order_substates": prior_sub,
+                    "order_substates": snap["order_substates"],
+                    "derivation_reasons": list(snap["derivation_reasons"] or [])[:16],
+                    "dual_write_mismatch": snap["dual_write_mismatch"],
+                },
+            )
+        except Exception:
+            pass
     return snap
 
 

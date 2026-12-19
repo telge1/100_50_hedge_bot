@@ -32,6 +32,48 @@ def _trace_coordinator_gate(**kwargs: Any) -> None:
         pass
 
 
+def _log_coordinator_write_authorization(
+    *,
+    authorized: bool,
+    action: str,
+    source_path: str,
+    reason: str | None,
+    symbol: str,
+    live_setup_id: str,
+    session_doc: dict[str, Any],
+    action_id: str | None = None,
+    coordinator: dict[str, Any] | None = None,
+    enforcement: str = "on",
+) -> None:
+    try:
+        from hlm.observability import ComponentId, log_decision
+
+        coord = coordinator or {}
+        log_decision(
+            ComponentId.TRADING_MANAGER,
+            event_name="coordinator_write_authorization",
+            message="Coordinator write authorization",
+            decision="authorized" if authorized else "denied",
+            rejection_reason=reason if not authorized else None,
+            inputs={
+                "action": action,
+                "source_path": source_path,
+                "symbol": symbol.upper(),
+                "live_setup_id": live_setup_id,
+                "trade_generation": session_doc.get("trade_generation"),
+                "action_id": action_id,
+                "main_state": coord.get("main_state"),
+                "primary_next_action": coord.get("primary_next_action"),
+            },
+            result={
+                "enforcement": enforcement,
+                "primary_reason": coord.get("primary_reason"),
+            },
+        )
+    except Exception:
+        pass
+
+
 def _evaluate_trade_coordinator(**kwargs: Any) -> dict[str, Any]:
     ports = coordinator_runtime_ports()
     if ports.evaluate_trade_coordinator_hook is not None:
@@ -57,12 +99,23 @@ def require_coordinator_write_authorization(
     sid_s = str(live_setup_id or "")
 
     if preview and is_short_primary_doc({**(session_doc or {}), **(preview or {})}) and short_primary_unsupported_coordinator_action(action):
-        return {
+        out = {
             "authorized": False,
             "enforcement": "on",
             "action": action,
             "reason": "SHORT_PRIMARY_UNSUPPORTED_PHASE",
         }
+        _log_coordinator_write_authorization(
+            authorized=False,
+            action=action,
+            source_path=source_path,
+            reason=out["reason"],
+            symbol=sym_u,
+            live_setup_id=sid_s,
+            session_doc=session_doc,
+            enforcement="on",
+        )
+        return out
     if not trade_coordinator_enforcement_enabled():
         _trace_coordinator_gate(
             authorized=True,
@@ -74,7 +127,18 @@ def require_coordinator_write_authorization(
             session_doc=session_doc,
             source_path=source_path,
         )
-        return {"authorized": True, "enforcement": "off", "action": action}
+        out = {"authorized": True, "enforcement": "off", "action": action}
+        _log_coordinator_write_authorization(
+            authorized=True,
+            action=action,
+            source_path=source_path,
+            reason=None,
+            symbol=sym_u,
+            live_setup_id=sid_s,
+            session_doc=session_doc,
+            enforcement="off",
+        )
+        return out
     coord = _evaluate_trade_coordinator(
         session_doc=session_doc,
         symbol=symbol,
@@ -101,13 +165,25 @@ def require_coordinator_write_authorization(
             source_path=source_path,
             main_state=coord.get("main_state"),
         )
-        return {
+        out = {
             "authorized": False,
             "enforcement": "on",
             "action": action,
             "reason": reason,
             "coordinator": coord,
         }
+        _log_coordinator_write_authorization(
+            authorized=False,
+            action=action,
+            source_path=source_path,
+            reason=reason,
+            symbol=sym_u,
+            live_setup_id=sid_s,
+            session_doc=session_doc,
+            coordinator=coord,
+            enforcement="on",
+        )
+        return out
     action_id = str(row.get("action_id") or _new_action_id(action))
     pending: dict[str, Any] | None = None
     if stage_pending:
@@ -125,13 +201,26 @@ def require_coordinator_write_authorization(
                 source_path=source_path,
                 main_state=coord.get("main_state"),
             )
-            return {
+            out = {
                 "authorized": False,
                 "enforcement": "on",
                 "action": action,
                 "reason": reason,
                 "coordinator": coord,
             }
+            _log_coordinator_write_authorization(
+                authorized=False,
+                action=action,
+                source_path=source_path,
+                reason=reason,
+                symbol=sym_u,
+                live_setup_id=sid_s,
+                session_doc=session_doc,
+                action_id=action_id,
+                coordinator=coord,
+                enforcement="on",
+            )
+            return out
         try:
             pending = stage_pending_intent_for_write(
                 session_doc=session_doc,
@@ -153,13 +242,26 @@ def require_coordinator_write_authorization(
                 source_path=source_path,
                 main_state=coord.get("main_state"),
             )
-            return {
+            out = {
                 "authorized": False,
                 "enforcement": "on",
                 "action": action,
                 "reason": str(exc),
                 "coordinator": coord,
             }
+            _log_coordinator_write_authorization(
+                authorized=False,
+                action=action,
+                source_path=source_path,
+                reason=str(exc),
+                symbol=sym_u,
+                live_setup_id=sid_s,
+                session_doc=session_doc,
+                action_id=action_id,
+                coordinator=coord,
+                enforcement="on",
+            )
+            return out
     bind_hook = coordinator_runtime_ports().bind_trace_context
     if bind_hook is not None:
         try:
@@ -185,7 +287,7 @@ def require_coordinator_write_authorization(
         source_path=source_path,
         main_state=coord.get("main_state"),
     )
-    return {
+    out = {
         "authorized": True,
         "enforcement": "on",
         "action": action,
@@ -193,3 +295,16 @@ def require_coordinator_write_authorization(
         "pending_intent": pending,
         "coordinator": coord,
     }
+    _log_coordinator_write_authorization(
+        authorized=True,
+        action=action,
+        source_path=source_path,
+        reason=None,
+        symbol=sym_u,
+        live_setup_id=sid_s,
+        session_doc=session_doc,
+        action_id=action_id,
+        coordinator=coord,
+        enforcement="on",
+    )
+    return out

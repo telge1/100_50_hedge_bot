@@ -387,4 +387,19 @@ def process_rehedge_coordination_tick_v1(
         lifecycle["rehedge_cycle_gen"] = int(lifecycle.get("rehedge_cycle_gen") or 0) + 1
         persist_lifecycle(session_doc, lifecycle)
 
+    try:
+        from .hlm_productive_component_obs_v1 import obs_rehedge_coordination
+
+        obs_rehedge_coordination(
+            symbol=symbol.upper(),
+            live_setup_id=live_setup_id,
+            trade_generation=session_doc.get("trade_generation"),
+            decision="coordination",
+            reason=out.get("reason"),
+            close_rest_cancel=out.get("close_rest_cancel") if isinstance(out.get("close_rest_cancel"), dict) else None,
+            rehedge_qty_amend=out.get("rehedge_qty_amend") if isinstance(out.get("rehedge_qty_amend"), dict) else None,
+            actual_exchange_writes=int(out.get("actual_exchange_writes") or 0),
+        )
+    except Exception:
+        pass
     return out
