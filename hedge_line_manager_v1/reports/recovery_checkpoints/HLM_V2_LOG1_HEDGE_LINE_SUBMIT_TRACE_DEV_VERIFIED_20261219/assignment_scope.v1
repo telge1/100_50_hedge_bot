@@ -1,0 +1,7 @@
+# HLM assignment scope v1 — LOG-1 hedge_line_submit trace persistence
+baseline 41d6319e623a3d4caadc3a74a861a1dfbfc9f62f
+permit dashboard/research_charts/hlm_execution_trace_obs_v1.py
+permit dashboard/research_charts/hlm_live_real_worker_bridge_v1.py
+permit dashboard/research_charts/tests/test_hlm_hedge_line_submit_trace_persistence_v1.py
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_LOG1_HEDGE_LINE_SUBMIT_TRACE_DEV_VERIFIED_20261219/CHECKPOINT.md
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_LOG1_HEDGE_LINE_SUBMIT_TRACE_DEV_VERIFIED_20261219/assignment_scope.v1

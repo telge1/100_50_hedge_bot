@@ -1070,6 +1070,39 @@ def process_real_worker_tick(
                 from .hlm_worker_execution_fault_v1 import clear_worker_execution_fault
 
                 clear_worker_execution_fault(live_setup_id=live_setup_id)
+            try:
+                _p1_timing = (p1hfg_tick.get("timing") or {}) if isinstance(p1hfg_tick, dict) else {}
+                _p1_meta = _p1_timing.get("meta") if isinstance(_p1_timing.get("meta"), dict) else {}
+                _hedge_line_submit = _p1_meta.get("hedge_line_submit")
+                if isinstance(_hedge_line_submit, dict) and (_hedge_line_submit.get("intervals_ms") or {}):
+                    _hedge_ev0 = None
+                    for _hev in p1hfg_tick.get("hedge_events") or []:
+                        if isinstance(_hev, dict):
+                            _hedge_ev0 = _hev
+                            break
+                    _hedge_oid = None
+                    _live_line_ref = None
+                    if _hedge_ev0:
+                        _live_line_ref = _hedge_ev0.get("live_line_ref")
+                        _conf = _hedge_ev0.get("confirm") if isinstance(_hedge_ev0.get("confirm"), dict) else {}
+                        _hedge_oid = _conf.get("order_id") or _hedge_ev0.get("order_id")
+                    from .hlm_execution_trace_obs_v1 import emit_hedge_line_submit_timing
+
+                    emit_hedge_line_submit_timing(
+                        symbol=sym,
+                        live_setup_id=live_setup_id,
+                        trade_generation=sess_doc.get("trade_generation"),
+                        hedge_line_submit=_hedge_line_submit,
+                        worker_run_reason=str(p1hfg_tick.get("worker_run_reason") or run_reason or ""),
+                        priority_hedge_dispatch=bool(
+                            entry_confirmed_priority_hedge or tick_body.get("priority_hedge_dispatch")
+                        ),
+                        actual_exchange_writes=int(p1hfg_tick.get("actual_exchange_writes") or 0),
+                        hedge_order_id=str(_hedge_oid) if _hedge_oid else None,
+                        live_line_ref=str(_live_line_ref) if _live_line_ref else None,
+                    )
+            except Exception:
+                pass
         from .hlm_hedge_execution_scope_v1 import hedge_worker_legacy_dependent_writes_allowed
 
         legacy_writes = hedge_worker_legacy_dependent_writes_allowed() and not hedge_dispatch_only

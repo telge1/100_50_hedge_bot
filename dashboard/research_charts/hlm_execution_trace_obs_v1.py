@@ -83,6 +83,7 @@ NORMAL_EVENT_TYPES = frozenset(
         "initial_long_tp_operator_rejected",
         "native_amend_price",
         "overlay_restore",
+        "hedge_line_submit_timing",
     }
 )
 
@@ -986,6 +987,49 @@ def emit_stage_duration(
                 "clock_domain": clock_domain,
                 **(extra or {}),
             },
+        )
+    except Exception:
+        pass
+
+
+def emit_hedge_line_submit_timing(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    trade_generation: int | str | None,
+    hedge_line_submit: dict[str, Any],
+    worker_run_reason: str | None = None,
+    priority_hedge_dispatch: bool = False,
+    actual_exchange_writes: int = 0,
+    hedge_order_id: str | None = None,
+    live_line_ref: str | None = None,
+    hedge_action: str = "hedge_open_50",
+) -> None:
+    """Persist existing P1HFG hedge_line_submit timing (read-only snapshot) to execution trace JSONL."""
+    try:
+        from .hlm_execution_trace_v1 import trace_emit
+
+        tg: int | None = None
+        if trade_generation is not None:
+            try:
+                tg = int(trade_generation)
+            except (TypeError, ValueError):
+                tg = None
+        trace_emit(
+            stage="worker",
+            event_type="hedge_line_submit_timing",
+            payload={
+                "hedge_action": hedge_action,
+                "hedge_line_submit": dict(hedge_line_submit),
+                "worker_run_reason": worker_run_reason,
+                "priority_hedge_dispatch": bool(priority_hedge_dispatch),
+                "actual_exchange_writes": int(actual_exchange_writes or 0),
+                "hedge_order_id": hedge_order_id,
+                "live_line_ref": live_line_ref,
+            },
+            symbol=symbol,
+            live_setup_id=live_setup_id,
+            trade_generation=tg,
         )
     except Exception:
         pass
