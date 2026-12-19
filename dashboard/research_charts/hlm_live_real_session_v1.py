@@ -934,16 +934,11 @@ class HlmLiveRealSession:
                     )
                     entry_exchange_error = out.get("exchange_error")
                     if writes > 0 and (oid or prep.get("order_link_id")):
-                        from .hlm_flat_accounting_recovery_v1 import live_entry_mapping_with_rest_confirm
-
                         entry_rest_confirm = dict(confirm) if isinstance(confirm, dict) else None
-                        self._order_map[LIVE_ENTRY_REF] = live_entry_mapping_with_rest_confirm(
-                            {
-                                "order_id": str(oid or ""),
-                                "order_link_id": str(prep.get("order_link_id") or ""),
-                            },
-                            entry_rest_confirm,
-                        )
+                        self._order_map[LIVE_ENTRY_REF] = {
+                            "order_id": str(oid or ""),
+                            "order_link_id": str(prep.get("order_link_id") or ""),
+                        }
                     elif entry_submit_status in ("DEFINITIVELY_REJECTED",) and writes <= 0:
                         prune_failed_entry_mapping(
                             self._order_map,

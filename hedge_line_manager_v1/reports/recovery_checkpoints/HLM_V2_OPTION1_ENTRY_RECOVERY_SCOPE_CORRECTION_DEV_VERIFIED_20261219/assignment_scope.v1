@@ -1,0 +1,5 @@
+# HLM assignment scope v1 — Option 1 entry recovery scope correction
+baseline d2fa4b538ac723d305a5283c047b8e0b0ce7ca41
+permit dashboard/research_charts/hlm_live_real_session_v1.py
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_OPTION1_ENTRY_RECOVERY_SCOPE_CORRECTION_DEV_VERIFIED_20261219/CHECKPOINT.md
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_OPTION1_ENTRY_RECOVERY_SCOPE_CORRECTION_DEV_VERIFIED_20261219/assignment_scope.v1
