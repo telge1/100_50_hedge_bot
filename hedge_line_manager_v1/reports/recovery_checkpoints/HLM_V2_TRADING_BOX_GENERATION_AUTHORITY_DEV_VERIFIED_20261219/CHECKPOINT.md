@@ -8,8 +8,10 @@
 |------|--------|
 | Pre-change baseline | `024a5559` |
 | Pre-change tag | `recovery-pre-hlm-v2-trading-box-generation-authority-20261219T163500Z` → `024a5559` |
-| Post-change tag | `recovery-hlm-v2-trading-box-generation-authority-dev-verified-20261219` (on post-commit HEAD) |
-| Evidence | `VERIFICATION_EVIDENCE.txt` |
+| **Post-change commit** | `88f23e4e9f43afebeb42e6c16010c69ab01330c0` |
+| Post-change tag | `recovery-hlm-v2-trading-box-generation-authority-dev-verified-20261219` → `88f23e4e` |
+| Evidence | `VERIFICATION_EVIDENCE.txt` (pytest at commit byte; header HEAD `024a5559` = pre-commit harness checkpoint only) |
+| Production activation | `../HLM_V2_TRADING_BOX_GENERATION_AUTHORITY_PRODUCTION_ACTIVATION_20261219/` |
 
 ## Product change
 

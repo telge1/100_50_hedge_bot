@@ -1,0 +1,66 @@
+HLM V2 Trading Box generation authority — production activation
+UTC: 2026-12-19T17:01:24Z
+Protocols: Global V1.0.2, HLM V5, CONTROLLED PRODUCTION ACTIVATION
+Authorized candidate: 88f23e4e9f43afebeb42e6c16010c69ab01330c0
+Prior prod SHA: 9cb5becb97a98e12ed311f85aa9ac158ddda14d9
+Git HEAD at activation: 88f23e4e9f43afebeb42e6c16010c69ab01330c0
+
+=== Pre-restart (see pre_restart_flat_preflight.json) ===
+preflight_ok: true (0/0, 0 orders, no REAL disk)
+deploy_production_source_88f23e4e.sha256: PASS (1038)
+deploy_production_source_88f23e4e_supplemental_v1.sha256: PASS (2 incl hlm_trading_box_v2_authority_v1.py)
+deployment preflight --mode production: PASS
+
+=== Restart ===
+systemctl --user restart dashboard.service
+
+=== Post-restart ===
+service: active
+MainPID: 282303
+LISTEN 0      2048         0.0.0.0:3000       0.0.0.0:*    users:(("python",pid=282303,fd=44))         
+/api/health: 200
+{"status":"healthy","timestamp":1797699684.3283765,"uptime":12.086575269699097,"components":{"api":"ok","cache":"ok","circuit_breaker":"ok"},"circuit_breaker_debug":{"open_count":0,"open_endpoints":[]}}
+MainPID cwd: /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard
+HLM runtime env (MainPID):
+HLM_AUTONOMOUS_OBSERVE_ONLY=0
+HLM_AUTONOMOUS_WORKER_ENABLED=1
+HLM_CLOSE_REST_EXECUTION_ENABLED=1
+HLM_CLOSE_REST_NATIVE_AMEND=1
+HLM_EXECUTION_TRACE_MAX_MB=256
+HLM_EXECUTION_TRACE_MODE=FULL
+HLM_EXECUTION_TRACE_QUEUE_MAX=8000
+HLM_EXECUTION_TRACE_RETENTION_FILES=12
+HLM_HEDGE_EXECUTION_ENABLED=1
+HLM_HEDGE_EXECUTION_SCOPE=initial_p1hfg
+HLM_HEDGE_STOP_NATIVE_AMEND=1
+HLM_LIVE_PREVIEW_ENABLED=1
+HLM_LIVE_REAL_EXEC_DATA_DIR=/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data/hlm_live_real_exec_v1
+HLM_LIVE_REAL_WRITES=1
+HLM_LIVE_USER_REAL_ARMED=1
+HLM_LIVE_V1_POLICY=1
+HLM_OBSERVABILITY_ENABLE_FILES=1
+HLM_OBSERVABILITY_LEVEL=INFO
+HLM_OBSERVABILITY_LOG_ROOT=/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data/hlm_observability_v1
+HLM_OBSERVABILITY_RETENTION_DAYS=14
+HLM_OBSERVABILITY_RETENTION_ENABLE=1
+HLM_REHEDGE_EXECUTION_ENABLED=1
+HLM_REHEDGE_NATIVE_AMEND=1
+HLM_V2_BYBIT_REST_PORT=1
+HLM_V2_CHART_LINE_DASHBOARD_INTEGRATION=1
+HLM_V2_ISOLATED_PRIVATE_WS_WORKER=1
+
+=== Manifest on disk post-restart ===
+src/hlm/strategy/rehedge/models.py: OK
+dashboard/research_charts/hlm_trading_box_v2_authority_v1.py: OK
+dashboard/research_charts/hlm_live_terminal_order_chart_v1.py: OK
+
+=== Post-restart flat preflight ===
+post_restart_flat_preflight.json: preflight_ok true, long/short 0/0, open_orders_count 0,
+  real_session_active_disk false, pending_entry_session_active false
+
+=== Automatic trading ===
+None initiated.
+
+=== Status ===
+PRODUCTION_ACTIVATED — READY_FOR_MANUAL_REAL_TEST (operator discretion; no auto trades in this assignment)
+
