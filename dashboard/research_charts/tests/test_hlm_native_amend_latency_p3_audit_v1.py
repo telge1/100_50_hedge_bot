@@ -39,9 +39,21 @@ def _ms(name: str) -> float:
     return PRODUCTION_MS[name] * SCALE / 1000.0
 
 
+@pytest.fixture(autouse=True)
+def _reset_cooperative_yield_states():
+    import research_charts.hlm_setup_cooperative_yield_v1 as yield_state
+
+    yield_state._STATES.clear()
+    yield
+
+
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     paths = apply_hlm_test_isolation(monkeypatch, tmp_path / "iso")
+    from research_charts.hlm_reconciliation_runtime_shim_v1 import _wire_reconciliation_runtime_ports
+
+    _wire_reconciliation_runtime_ports()
+    monkeypatch.setenv("HLM_TEST_ALLOW_EXCHANGE_MOCK", "1")
     monkeypatch.setenv("HLM_LIVE_PREVIEW_ENABLED", "1")
     monkeypatch.setenv("HLM_LIVE_USER_REAL_ARMED", "1")
     monkeypatch.setenv("HLM_LIVE_REAL_WRITES", "1")
@@ -176,9 +188,36 @@ def _install_phases(
 
         return WorkerOpenOrdersSnapshot(ok=True, orders=(), source="p3-audit")
 
+    def _prefetch_flat(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        return {
+            "ok": True,
+            "long_qty": 0.0,
+            "short_qty": 0.0,
+            "open_orders_total": 0,
+            "entry_open_matches": 0,
+            "positions_ok": True,
+            "open_orders_ok": True,
+        }
+
     monkeypatch.setattr(
         "research_charts.hlm_live_flat_position_reconcile_v1.reconcile_flat_position_lifecycle_session",
         _flat,
+    )
+    monkeypatch.setattr(
+        "hlm.reconciliation.flat_position_lifecycle.reconcile_flat_position_lifecycle_session",
+        _flat,
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_autonomous_worker_v1.reconcile_flat_position_lifecycle_session",
+        _flat,
+    )
+    monkeypatch.setattr(
+        "hlm.reconciliation.flat_position_lifecycle.prefetch_exchange_snapshot",
+        _prefetch_flat,
+    )
+    monkeypatch.setattr(
+        "hlm.reconciliation.flat_position_lifecycle.build_flat_reconcile_snapshot",
+        lambda **kw: _prefetch_flat(),
     )
     monkeypatch.setattr(
         "research_charts.hlm_live_pending_entry_v1.reconcile_pending_entry_session",
@@ -221,6 +260,9 @@ def _install_phases(
         accounting = _Acct()
         fills: list[Any] = []
         recorded_trade_generation = 15
+
+        def has_startup_authority(self, trade_generation: int | None = None) -> bool:
+            return True
 
         def __getattr__(self, name: str) -> Any:
             return None
@@ -639,6 +681,9 @@ def test_stale_position_probe_survives_the_yield(env):
             accounting = ledger
             fills: list[Any] = []
             recorded_trade_generation = 15
+
+            def has_startup_authority(self, trade_generation: int | None = None) -> bool:
+                return True
 
             def __getattr__(self, name: str) -> Any:
                 return None

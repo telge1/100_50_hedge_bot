@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import sys
 from decimal import Decimal
 from pathlib import Path
@@ -16,10 +15,12 @@ sys.path.insert(0, str(DASHBOARD_ROOT / "research_charts" / "scripts"))
 
 from research_charts.hlm_central_state_snapshot_v1 import (
     S7_PARTIAL_TP_COMPLETE,
+    S9_EXIT_RECONCILIATION,
     derive_hlm_main_state,
     partial_tp_accounting_complete,
     partial_tp_exchange_fill_confirmed,
 )
+from research_charts.hlm_live_flat_position_reconcile_v1 import FLAT_RECONCILE_STATUS
 from research_charts.hlm_combined_be_v1 import compute_combined_be
 from research_charts.hlm_coordinator_action_evidence_v1 import (
     coordinator_action_evidence_matrix,
@@ -75,16 +76,14 @@ def env(tmp_path, monkeypatch):
 
 
 def _tg20_session() -> dict:
-    prod = Path(
-        "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data"
-        "/hlm_live_real_exec_v1/DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json"
-    )
-    if prod.is_file():
-        s = json.loads(prod.read_text(encoding="utf-8"))
-    else:
-        s = {"symbol": _SYM, "live_setup_id": _LIVE, "trade_generation": 20, "real_session_active": True}
-    s["trade_generation"] = 20
-    s["real_session_active"] = True
+    s = {
+        "symbol": _SYM,
+        "live_setup_id": _LIVE,
+        "trade_generation": 20,
+        "real_session_active": True,
+        "entry_submit_status": "ORDER_CONFIRMED",
+        "order_map": {},
+    }
     s["hedge_lifecycle_p1hfg"] = {
         "hedge_state": "HEDGE_FILLED",
         "tp_state": "TP_ACTIVE",
@@ -231,6 +230,26 @@ def test_tg20_oa_filled_pa_125_ledger_pending(env):
     dyn_blocked, _ = economics_action_blocked(session, ACTION_DYNAMIC_BE_EXIT_SYNC)
     assert dyn_blocked is True
     assert ledger.short_qty == Decimal("250")
+
+
+def test_tg20_stale_flat_reconciled_entry_status_derives_s9(env):
+    """Terminal flat-reconciled entry status must not masquerade as mid-trade partial TP (tg15 class)."""
+    session = _tg20_session()
+    session["entry_submit_status"] = FLAT_RECONCILE_STATUS
+    ledger = _ledger_500_250()
+    session["accounting"] = {"long_qty": str(ledger.long_qty), "short_qty": str(ledger.short_qty)}
+    session["confirmed_position_snapshot"] = {
+        "schema": "hlm_confirmed_position_snapshot_v1",
+        "long_qty": "500",
+        "short_qty": "250",
+    }
+    _pa_short_125(session)
+    obs = _tp_order_obs_filled()
+    own = resolve_order_ownership(obs, session_doc=session)
+    apply_owned_order_to_session(session, observation=obs, ownership=own)
+    main = derive_hlm_main_state(session, open_orders=[])
+    assert main.get("main_state") == S9_EXIT_RECONCILIATION
+    assert S7_PARTIAL_TP_COMPLETE not in (main.get("reasons") or [])
 
 
 def _seed_worker_tg20(st) -> None:

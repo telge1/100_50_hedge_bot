@@ -114,7 +114,8 @@ def test_c_incomplete_rest_blocks_start(env):
     assert gate.get("reason") == "incomplete_exchange_bundle"
 
 
-def test_d_accounting_conflict_blocks_despite_flat_rest(env):
+def test_d_stale_worker_accounting_hint_allows_gate_with_authoritative_flat_rest(env):
+    """Stale worker ledger hints defer when REST + reconciled PA are authoritatively flat."""
     sess = _incident_session()
     gate = assess_automatic_clean_start_before_real_trade(
         sess,
@@ -125,8 +126,38 @@ def test_d_accounting_conflict_blocks_despite_flat_rest(env):
         open_orders=[],
         worker_accounting={"long_qty": "500", "short_qty": "0"},
     )
-    assert gate.get("blocked") is True
-    assert gate.get("reason") == "position_authority_conflict"
+    assert gate.get("blocked") is not True, gate
+    pa = sess.get("position_authority") or {}
+    assert pa.get("long_state") == CONFIRMED_FLAT
+    assert pa.get("conflicts")
+
+
+def test_d_genuine_position_authority_conflict_blocks_despite_flat_rest(env):
+    from hlm.reconciliation.flat_position_lifecycle import assess_flat_release_eligibility
+
+    flat_snap = {
+        "ok": True,
+        "long_qty": 0.0,
+        "short_qty": 0.0,
+        "open_orders_total": 0,
+        "entry_open_matches": 0,
+        "positions_ok": True,
+        "open_orders_ok": True,
+    }
+    pa = {
+        "long_state": CONFIRMED_ACTIVE,
+        "short_state": CONFIRMED_FLAT,
+        "current_long_qty": "500",
+        "current_short_qty": "0",
+        "conflicts": ["observed_rest_long_qty_mismatch"],
+    }
+    out = assess_flat_release_eligibility(
+        session=_incident_session(),
+        exchange_snapshot=flat_snap,
+        position_authority=pa,
+    )
+    assert out.get("blocked") is True
+    assert out.get("reason") in ("position_authority_conflict", "position_authority_long_active")
 
 
 def test_d_owned_orders_block_despite_flat_rest(env):

@@ -7,9 +7,15 @@ from unittest.mock import MagicMock
 import pytest
 
 from hlm.reconciliation.flat_position_lifecycle import reconcile_flat_position_lifecycle_session
+from hlm.reconciliation.reconciliation_runtime_ports import install_reconciliation_runtime_ports
+from research_charts.hlm_live_pending_entry_v1 import pending_entry_session_active
 from research_charts.hlm_live_real_emergency_v1 import cancel_all_setup_orders_real
 from research_charts.hlm_order_ownership_v1 import order_belongs_to_setup, setup_order_link_id
 from research_charts.hlm_test_isolation_v1 import apply_hlm_test_isolation
+
+
+def _wire_pending_entry_port_only() -> None:
+    install_reconciliation_runtime_ports(pending_entry_session_active=pending_entry_session_active)
 
 
 def _flat_snap(**kw):
@@ -54,6 +60,11 @@ def test_cancel_all_setup_skips_foreign_order_link(monkeypatch):
 
 def test_flat_reconcile_blocked_when_cancel_port_missing(monkeypatch, tmp_path):
     iso = apply_hlm_test_isolation(monkeypatch, tmp_path)
+    _wire_pending_entry_port_only()
+    monkeypatch.setattr(
+        "hlm.reconciliation.flat_position_lifecycle._authoritative_exchange_flat_evidence",
+        lambda *a, **k: True,
+    )
     session = {
         "symbol": "DOGEUSDT",
         "live_setup_id": "hlm-doge-ui3-live",
@@ -70,7 +81,10 @@ def test_flat_reconcile_blocked_when_cancel_port_missing(monkeypatch, tmp_path):
         exec_root=iso["real_exec"],
         exchange_snapshot=_flat_snap(open_orders_total=1, open_orders_ok=True),
     )
-    assert out.get("reason") == "open_orders_remain" or out.get("owned_order_cancel")
+    cancel = out.get("owned_order_cancel") or {}
+    assert cancel.get("skipped") == "cancel_port_missing" or cancel.get("ok") is False
+    assert not out.get("released")
+    assert out.get("reason") == "open_orders_remain"
 
 
 def test_flat_reconcile_recheck_after_cancel_ok(monkeypatch, tmp_path):
@@ -92,9 +106,13 @@ def test_flat_reconcile_recheck_after_cancel_ok(monkeypatch, tmp_path):
     def _fake_cancel(executor, *, symbol, setup_id, live_setup_id):
         return {"ok": True, "actual_exchange_writes": 1}
 
-    from hlm.reconciliation.reconciliation_runtime_ports import install_reconciliation_runtime_ports
+    from research_charts.hlm_reconciliation_runtime_shim_v1 import _wire_reconciliation_runtime_ports
 
-    install_reconciliation_runtime_ports(cancel_all_setup_orders_real=_fake_cancel)
+    _wire_reconciliation_runtime_ports()
+    install_reconciliation_runtime_ports(
+        cancel_all_setup_orders_real=_fake_cancel,
+        pending_entry_session_active=pending_entry_session_active,
+    )
     monkeypatch.setattr(
         "hlm.reconciliation.flat_position_lifecycle.prefetch_exchange_snapshot",
         lambda *a, **k: _flat_snap(open_orders_total=1),

@@ -122,32 +122,121 @@ def test_clean_start_blocks_exchange_open_orders():
     assert gate.get("reason") == "open_orders_remain"
 
 
-def test_clean_start_realigns_persisted_exit_state_after_dynamic_trade(env):
-    from research_charts.hlm_exit_phase_v1 import arm_dynamic_exits
+def test_clean_start_realigns_persisted_exit_state_after_dynamic_trade(env, monkeypatch):
+    """Persisted exit reset follows productive execute_start (_apply_exit_and_preview), not prepare alone."""
+    from research_charts.hlm_execution_runtime_shim_v1 import _wire_execution_runtime_ports
+    from research_charts.hlm_exit_phase_v1 import arm_dynamic_exits, persist_initial_long_tp
     from research_charts.hlm_exit_state_v1 import load_exit_state, save_exit_state
+    from research_charts.hlm_instrument_precision_v1 import clear_instrument_cache_for_tests, prime_instrument_cache
+    from research_charts.hlm_live_exchange_snapshot_v1 import fixture_snapshot
+    from research_charts.hlm_live_real_execution_v1 import HlmLiveRealExecutor
+    from research_charts.hlm_live_real_session_v1 import HlmLiveRealSession
+    from research_charts.hlm_live_real_store_v1 import save_real_session
+    from research_charts.hlm_live_store_v1 import save_preview
+    from research_charts.hlm_reconciliation_runtime_shim_v1 import _wire_reconciliation_runtime_ports
+    from research_charts.tests.test_hlm_clean_start_worker_generation_full_backend_lifecycle_v1 import _Tg14OM
 
-    preview = _preview(trade_generation=2)
-    sess = _flat_stale_session(trade_generation=3)
+    _DOGE_META = {"symbol": _SYM, "tick_size": "0.00001", "qty_step": "1", "min_order_qty": "1", "price_scale": 5}
+    _wire_reconciliation_runtime_ports()
+    _wire_execution_runtime_ports()
+    monkeypatch.setenv("HLM_LIVE_REAL_WRITES", "1")
+    monkeypatch.setenv("HLM_LIVE_USER_REAL_ARMED", "1")
+    monkeypatch.setenv("HLM_ALLOW_STATE_WRITES", "1")
+    monkeypatch.setenv("HLM_LIVE_PREVIEW_ENABLED", "1")
+    monkeypatch.setenv("HLM_TEST_ALLOW_EXCHANGE_MOCK", "1")
+    clear_instrument_cache_for_tests()
+    prime_instrument_cache(_SYM, _DOGE_META)
+    monkeypatch.setattr(
+        "research_charts.hlm_instrument_precision_v1.get_instrument_meta",
+        lambda sym, allow_fetch=True: dict(_DOGE_META),
+    )
+    monkeypatch.setattr(
+        "fixed_cycle_hedge_bot.hlm_symbol_execution_guard_v1.write_guard_symbol",
+        lambda **kw: {"ok": True, "symbol": _SYM, "live_armed": True},
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_worker_engine_v1.worker_accounting_safe_to_retire",
+        lambda *a, **k: True,
+    )
+    def _worker_sync_ok(session_doc: dict, **kw: object) -> dict:
+        doc = session_doc if isinstance(session_doc, dict) else {}
+        return {"ok": True, "trade_generation": int(doc.get("trade_generation") or 3) + 1}
+
+    monkeypatch.setattr(
+        "research_charts.hlm_worker_engine_v1.synchronize_worker_trade_generation_for_new_entry",
+        _worker_sync_ok,
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_worker_engine_v1.registry_snapshot",
+        lambda: {"symbol_setups": {_SYM: _BASE}},
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_setup_registry_v1.registry_snapshot",
+        lambda: {"symbol_setups": {_SYM: _BASE}},
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_live_order_terminal_v1.resolve_order_terminal",
+        lambda *a, **k: {"ok": True, "terminal_confirmed": True, "status": "Filled"},
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_private_ws_service_v1.private_ws_entry_gate",
+        lambda *a, **k: {"ok": True},
+    )
+
     setup = _BASE
     ex = load_exit_state(setup, symbol=_SYM)
     if ex is None:
-        from research_charts.hlm_exit_phase_v1 import persist_initial_long_tp
-
         persist_initial_long_tp(hedge_setup_id=setup, symbol=_SYM, price=Decimal(_INITIAL_TP))
         ex = load_exit_state(setup, symbol=_SYM)
     assert ex is not None
     save_exit_state(arm_dynamic_exits(ex))
     assert load_exit_state(setup, symbol=_SYM).dynamic_exits_armed is True
-    out = prepare_automatic_clean_start_for_real_trade(
-        sess,
-        preview,
+
+    preview = _preview(trade_generation=2)
+    preview["execution_locked"] = True
+    preview["sync_state"] = {"status": "SYNCED", "reasons": []}
+    preview["exchange_snapshot_ref"] = {
+        "variant": "A",
+        "long_qty": "0",
+        "short_qty": "0",
+        "open_orders": [],
+        "last_price": "0.04816",
+    }
+    sess = {
+        "symbol": _SYM,
+        "live_setup_id": _SID,
+        "trade_generation": 3,
+        "entry_submit_status": FLAT_RECONCILE_STATUS,
+        "real_session_active": False,
+        "pending_entry_session_active": False,
+        "order_map": {},
+    }
+    save_real_session(sess, root=env["real_exec"])
+    save_preview(preview, root=env["preview"])
+
+    om = _Tg14OM()
+    executor = HlmLiveRealExecutor(order_manager=om)
+    live = HlmLiveRealSession.open(_SYM, _SID, preview_root=env["preview"])
+    live.executor = executor
+    snap = fixture_snapshot(
         symbol=_SYM,
-        live_setup_id=_SID,
+        variant="A",
         long_qty=Decimal("0"),
         short_qty=Decimal("0"),
-        open_orders=[],
+        planned_q0=Decimal(_PLANNED_QTY),
     )
-    assert out.get("applied") is True
+    import research_charts.hlm_live_real_session_v1 as rs_mod
+
+    orig_reconcile = rs_mod.HlmLiveRealSession.reconcile_exchange_snapshot
+    rs_mod.HlmLiveRealSession.reconcile_exchange_snapshot = lambda self: snap
+    try:
+        out = live.execute_start(
+            body={"user_confirmed_real_start": True, "correlation_id": "clean-start-exit-reset-test"}
+        )
+    finally:
+        rs_mod.HlmLiveRealSession.reconcile_exchange_snapshot = orig_reconcile
+    assert out.get("blocked") is not True, out
+
     st = load_exit_state(setup, symbol=_SYM)
     assert st is not None
     assert st.dynamic_exits_armed is False

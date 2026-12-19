@@ -1,0 +1,73 @@
+HLM V2 Final Integrated Verification (post test-harness corrections)
+UTC: 2026-12-19T13:29:51Z
+HEAD: c1cb3b3f8d94e591ce627918d193e7d1c536b10d
+Baseline: c1cb3b3f
+Branch: hlm-v2
+=== 1 115-test ===
+........................................................................ [ 62%]
+...........................................                              [100%]
+115 passed in 2.79s
+exit=0
+
+=== 2 nine-step 1 ===
+.                                                                        [100%]
+1 passed in 13.15s
+exit=0
+
+=== 2 nine-step 2 ===
+.                                                                        [100%]
+1 passed in 13.18s
+exit=0
+
+=== 2 nine-step 3 ===
+.                                                                        [100%]
+1 passed in 13.15s
+exit=0
+
+=== 3 LOG ===
+..............................                                           [100%]
+30 passed in 52.86s
+exit=0
+
+=== 4 UI ===
+................................................................         [100%]
+=============================== warnings summary ===============================
+tests/hlm_v2/test_trading_box_and_drag_sync_browser_v2.py:381
+  /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/tests/hlm_v2/test_trading_box_and_drag_sync_browser_v2.py:381: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(120)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+64 passed, 1 warning in 0.72s
+exit=0
+
+=== 5-6 lifecycle ===
+.........                                                                [100%]
+9 passed in 0.58s
+exit=0
+
+=== 7 clean start ===
+.....................                                                    [100%]
+21 passed in 0.37s
+exit=0
+
+=== 8 BE + amend ===
+.................................                                        [100%]
+33 passed in 4.32s
+exit=0
+
+=== 9 authority ===
+..                                                                       [100%]
+2 passed, 20 deselected in 0.28s
+exit=0
+
+INTEGRATED_GATE_FAIL_FLAG=0
+
+=== 9b TG20 + historical identity (full modules) ===
+.......                                                                  [100%]
+7 passed in 0.25s
+exit=0
+
+=== 9c Resilience stale/prior_trade subset ===
+..                                                                       [100%]
+2 passed, 13 deselected in 0.22s
+exit=0
