@@ -3521,6 +3521,13 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
                 body=body,
                 fn=lambda: live_drag(get_workspace(), body),
             )
+            try:
+                from .hlm_live_chart_sync_obs_v1 import obs_chart_preview_drag_server_outcome
+
+                http_st = 400 if out.get("chart_rollback") and out.get("ok") is False else 200
+                obs_chart_preview_drag_server_outcome(body=body, result=out, http_status=http_st)
+            except Exception:
+                pass
             if out.get("chart_rollback") and out.get("ok") is False:
                 return JSONResponse(out, status_code=400)
             return out
@@ -3549,6 +3556,16 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
                     if rev_px is not None:
                         detail["revert_price"] = rev_px
                     detail["preview_revision"] = preview.get("revision")
+            except Exception:
+                pass
+            try:
+                from .hlm_live_chart_sync_obs_v1 import obs_chart_preview_drag_server_outcome
+
+                obs_chart_preview_drag_server_outcome(
+                    body=body,
+                    validation_detail=detail,
+                    http_status=400,
+                )
             except Exception:
                 pass
             return JSONResponse(detail, status_code=400)

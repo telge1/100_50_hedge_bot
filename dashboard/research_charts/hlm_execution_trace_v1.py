@@ -629,6 +629,86 @@ def trace_metrics_snapshot() -> dict[str, Any]:
     }
 
 
+def resolve_trace_routing_live_setup_id(
+    body: dict[str, Any] | None,
+    *,
+    symbol: str | None = None,
+) -> str | None:
+    """Setup id for per-setup JSONL routing — explicit body/registry/preview evidence only."""
+    b = body if isinstance(body, dict) else {}
+    sym = str(symbol or b.get("symbol") or "").upper()
+    explicit_live = str(b.get("live_setup_id") or "").strip()
+    if explicit_live:
+        return explicit_live
+    explicit_hedge = str(b.get("hedge_setup_id") or "").strip().replace("-live", "")
+    if explicit_hedge:
+        from .hlm_live_store_v1 import live_setup_id_from_hedge
+
+        return live_setup_id_from_hedge(explicit_hedge)
+    if not sym:
+        return None
+    preview_id = str(b.get("preview_id") or "").strip()
+    if preview_id:
+        sid = _trace_live_setup_id_from_preview_id(sym, preview_id)
+        if sid:
+            return sid
+    sim_id = str(b.get("sim_drawing_id") or "").strip()
+    if sim_id:
+        sid = _trace_live_setup_id_from_sim_drawing(sym, sim_id)
+        if sid:
+            return sid
+    try:
+        from .hlm_setup_registry_v1 import setup_id_for_symbol
+        from .hlm_live_store_v1 import live_setup_id_from_hedge, load_preview, resolve_live_preview_dir
+
+        reg = setup_id_for_symbol(sym)
+        if reg:
+            sid = live_setup_id_from_hedge(reg)
+            if load_preview(sym, sid, root=resolve_live_preview_dir()):
+                return sid
+    except Exception:
+        return None
+    return None
+
+
+def _trace_live_setup_id_from_preview_id(symbol: str, preview_id: str) -> str | None:
+    from .hlm_live_store_v1 import resolve_live_preview_dir
+
+    sym = symbol.upper().replace("/", "_")
+    root = resolve_live_preview_dir()
+    for path in root.glob(f"{sym}_*_preview.json"):
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if str(doc.get("preview_id") or "") != preview_id:
+            continue
+        sid = str(doc.get("live_setup_id") or "").strip()
+        return sid or None
+    return None
+
+
+def _trace_live_setup_id_from_sim_drawing(symbol: str, sim_drawing_id: str) -> str | None:
+    from .hlm_setup_registry_v1 import setup_id_for_symbol
+    from .hlm_live_store_v1 import live_setup_id_from_hedge, load_preview, resolve_live_preview_dir
+
+    sym = symbol.upper()
+    reg = setup_id_for_symbol(sym)
+    if not reg:
+        return None
+    sid = live_setup_id_from_hedge(reg)
+    preview = load_preview(sym, sid, root=resolve_live_preview_dir())
+    if not preview:
+        return None
+    for row in preview.get("action_lines") or []:
+        if str(row.get("sim_drawing_id") or "") == sim_drawing_id:
+            return sid
+    strat = preview.get("strategy") or {}
+    if str(strat.get("initial_long_tp_drawing_id") or "") == sim_drawing_id:
+        return sid
+    return None
+
+
 def trace_ingest_frontend_batch(body: dict[str, Any]) -> dict[str, Any]:
     events = body.get("events") if isinstance(body, dict) else None
     if not isinstance(events, list):
@@ -661,15 +741,30 @@ def trace_ingest_frontend_batch(body: dict[str, Any]) -> dict[str, Any]:
                 "client_clock_note",
                 "client_mono_ms is wall-clock Date.now for compatibility; client_monotonic_ms is performance.now",
             )
+        ev_type = str(ev.get("event_type") or "frontend_event")
+        ev_sym = str(ev.get("symbol") or sym or "") or None
+        ev_sid = str(ev.get("live_setup_id") or sid or "") or None
         trace_emit(
             stage=str(ev.get("stage") or "chart"),
-            event_type=str(ev.get("event_type") or "frontend_event"),
+            event_type=ev_type,
             payload=payload,
             parent_event_id=str(ev.get("parent_event_id") or "") or None,
-            symbol=str(ev.get("symbol") or sym or "") or None,
-            live_setup_id=str(ev.get("live_setup_id") or sid or "") or None,
+            symbol=ev_sym,
+            live_setup_id=ev_sid,
             trade_generation=int(ev["trade_generation"]) if ev.get("trade_generation") is not None else None,
         )
+        try:
+            from .hlm_live_chart_sync_obs_v1 import mirror_chart_frontend_trace_event
+
+            mirror_chart_frontend_trace_event(
+                event_type=ev_type,
+                payload=payload,
+                symbol=ev_sym,
+                live_setup_id=ev_sid,
+                trace_id=trace_id,
+            )
+        except Exception:
+            pass
         accepted += 1
     return {"ok": True, "accepted": accepted, "metrics": trace_metrics_snapshot()}
 
@@ -686,7 +781,7 @@ def trace_api_roundtrip(
         return fn()
     b = body if isinstance(body, dict) else {}
     sym = symbol or str(b.get("symbol") or "").upper()
-    sid = live_setup_id or str(b.get("live_setup_id") or b.get("hedge_setup_id") or "")
+    sid = live_setup_id or resolve_trace_routing_live_setup_id(b, symbol=sym or None) or ""
     corr = str(b.get("correlation_id") or b.get("trace_id") or "") or None
     ctx = bind_trace_context(
         trace_id=str(b.get("trace_id") or "") or new_trace_id(),
@@ -694,12 +789,17 @@ def trace_api_roundtrip(
         live_setup_id=sid or None,
         correlation_id=corr,
     )
+    if not sid:
+        cur = current_trace_context()
+        cur.live_setup_id = ""
+        _ctx.set(cur)
+        ctx = cur
     ingress = trace_emit(
         stage="backend_http",
         event_type="api_request",
         payload={"endpoint": endpoint, "body": b},
         symbol=sym or None,
-        live_setup_id=sid or None,
+        live_setup_id=sid if sid else None,
     )
     t0 = time.monotonic()
     try:

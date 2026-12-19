@@ -1,0 +1,9 @@
+# HLM assignment scope v1 — LOG-3 productive chart observability
+baseline cc9ca438916b0e3ed406355fc416fdaa29e41ad8
+permit dashboard/research_charts/hlm_live_chart_sync_obs_v1.py
+permit dashboard/research_charts/hlm_execution_trace_v1.py
+permit dashboard/research_charts/api.py
+permit dashboard/research_charts/tests/test_hlm_log3_chart_productive_obs_v1.py
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_LOG3_CHART_PRODUCTIVE_OBS_20261219/CHECKPOINT.md
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_LOG3_CHART_PRODUCTIVE_OBS_20261219/assignment_scope.v1
+require dashboard/research_charts/tests/test_hlm_log3_chart_productive_obs_v1.py
