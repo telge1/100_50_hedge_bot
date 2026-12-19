@@ -48,6 +48,8 @@ from hlm.core.trading_manager.coordinator_shadow_p1hfg import (
 )
 from hlm.core.trading_manager.coordinator_write_authorization import require_coordinator_write_authorization
 
+from .hlm_central_state_snapshot_v1 import normalize_pending_intent
+
 
 def evaluate_trade_coordinator(
     *,
@@ -167,6 +169,7 @@ __all__ = [
     "finalize_pending_intent_from_submit_out",
     "finalize_pending_intent_on_fill_confirmed",
     "infer_legacy_primary_action_from_p1hfg_out",
+    "normalize_pending_intent",
     "pending_intent_action_id",
     "require_coordinator_write_authorization",
     "run_trade_coordinator_shadow_for_p1hfg",

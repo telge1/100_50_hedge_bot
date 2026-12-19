@@ -81,7 +81,7 @@ def _drag_mocks(monkeypatch):
         lambda s: type("P", (), {"last_price": Decimal("0.04")})(),
     )
     monkeypatch.setattr(
-        "research_charts.hlm_live_preview_drag_v1.trigger_block_for_last_price",
+        "research_charts.hlm_live_trigger_guard_v1.trigger_block_for_last_price",
         lambda **kw: None,
     )
     monkeypatch.setattr(
@@ -288,7 +288,7 @@ def test_trigger_blocked_presubmit_no_cr(iso_env, monkeypatch):
     )
     _drag_mocks(monkeypatch)
     monkeypatch.setattr(
-        "research_charts.hlm_live_preview_drag_v1.trigger_block_for_last_price",
+        "research_charts.hlm_live_trigger_guard_v1.trigger_block_for_last_price",
         lambda **kw: {"blocked": True, "reason": "trigger_crossed"},
     )
     cr_calls = _install_cr_spy(monkeypatch)

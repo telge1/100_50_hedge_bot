@@ -99,7 +99,7 @@ def test_pending_preview_drag_updates_prepared_trigger(p1hfle_env, monkeypatch):
         lambda _sym: Decimal("0.05621"),
     )
     monkeypatch.setattr(
-        "research_charts.hlm_live_preview_drag_v1.trigger_block_for_last_price",
+        "research_charts.hlm_live_trigger_guard_v1.trigger_block_for_last_price",
         lambda **kwargs: None,
     )
     ws = p1hfle_env["ws"]

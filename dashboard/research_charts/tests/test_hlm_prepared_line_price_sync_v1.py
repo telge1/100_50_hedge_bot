@@ -69,7 +69,7 @@ def test_preview_drag_prepared_does_not_set_replacing_without_real_session(p1hfl
     ws = p1hflb_env["ws"]
     sym = "DOGEUSDT"
     monkeypatch.setattr(
-        "research_charts.hlm_live_preview_drag_v1.trigger_block_for_last_price",
+        "research_charts.hlm_live_trigger_guard_v1.trigger_block_for_last_price",
         lambda **kw: None,
     )
     monkeypatch.setattr("research_charts.hlm_live_real_session_v1.real_session_active", lambda *a, **k: False)

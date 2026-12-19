@@ -101,7 +101,13 @@ def test_full_hedge_with_lines_still_requires_hedge(p1hc_env):
     d = ws._trp["make_hline"](symbol="DOGEUSDT", price=0.0527, created_on_timeframe="5m")
     ws.drawings.add_drawing(d)
     ws.persist_drawings()
-    assign_hedge_action(ws, drawing_id=d.drawing_id, hedge_action="hedge_open_50")
+    assign_hedge_action(
+        ws,
+        drawing_id=d.drawing_id,
+        hedge_action="hedge_open_50",
+        trigger_direction="down",
+        drawing_lane="live",
+    )
     ws.persist_drawings()
     live_prepare(ws, {"symbol": "DOGEUSDT", "planned_long_qty": "400"})
     v = validate_preview_doc(live_validate({"symbol": "DOGEUSDT"}, session=ws)["preview"])

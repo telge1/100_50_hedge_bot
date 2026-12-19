@@ -89,7 +89,7 @@ def _drag_mocks(monkeypatch):
         lambda s: type("P", (), {"last_price": Decimal("0.04")})(),
     )
     monkeypatch.setattr(
-        "research_charts.hlm_live_preview_drag_v1.trigger_block_for_last_price",
+        "research_charts.hlm_live_trigger_guard_v1.trigger_block_for_last_price",
         lambda **kw: None,
     )
     monkeypatch.setattr(

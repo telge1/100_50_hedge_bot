@@ -59,7 +59,10 @@ def validate_preview_doc(preview: dict[str, Any] | None, *, symbol: str | None =
     if not preview.get("primary_side"):
         apply_direction_metadata_to_preview(preview, primary_side_from_preview(preview))
     entry_valid, entry_reasons = validate_entry_config(preview)
-    hedge_valid, hedge_reasons = validate_hedge_config(preview)
+    hedge_valid, hedge_reasons = validate_hedge_config(
+        preview,
+        require_full_hedge_strategy_legs=True,
+    )
     reasons = list(entry_reasons)
     if not is_entry_only_preview(preview):
         reasons.extend(hedge_reasons)

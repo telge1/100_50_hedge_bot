@@ -82,15 +82,11 @@ def four_line_env(monkeypatch, tmp_path):
 
 def test_sync_synced_with_initial_long_tp_on_chart_only(four_line_env, monkeypatch):
     monkeypatch.setattr(
-        "research_charts.hlm_live_preflight_v1.fetch_linear_last_price_public",
+        "research_charts.hlm_instrument_precision_v1.fetch_linear_last_price_public",
         lambda _sym: Decimal("0.04600"),
     )
     monkeypatch.setattr(
-        "research_charts.hlm_live_preview_drag_v1.fetch_live_price_snapshot",
-        lambda _sym: type("P", (), {"last_price": Decimal("0.04600"), "mark_price": Decimal("0.04600")})(),
-    )
-    monkeypatch.setattr(
-        "research_charts.hlm_live_preview_drag_v1.trigger_block_for_last_price",
+        "research_charts.hlm_live_trigger_guard_v1.trigger_block_for_last_price",
         lambda **kwargs: None,
     )
     ws = four_line_env["ws"]

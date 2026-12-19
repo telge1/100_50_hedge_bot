@@ -97,7 +97,7 @@ def test_live_transfer_idempotent_and_sim_unchanged(live_p2_env):
 
 def test_live_drag_and_start_locked(live_p2_env, monkeypatch):
     monkeypatch.setattr(
-        "research_charts.hlm_live_preview_drag_v1.trigger_block_for_last_price",
+        "research_charts.hlm_live_trigger_guard_v1.trigger_block_for_last_price",
         lambda **kwargs: None,
     )
     ws = live_p2_env["ws"]

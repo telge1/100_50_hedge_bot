@@ -63,7 +63,7 @@ def p1d_env(monkeypatch, tmp_path):
 
 def test_live_preview_drag_unifies_chart_and_preview(p1d_env, monkeypatch):
     monkeypatch.setattr(
-        "research_charts.hlm_live_preview_drag_v1.trigger_block_for_last_price",
+        "research_charts.hlm_live_trigger_guard_v1.trigger_block_for_last_price",
         lambda **kwargs: None,
     )
     ws = p1d_env["ws"]

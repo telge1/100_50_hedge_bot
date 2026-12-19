@@ -138,7 +138,7 @@ def cycle_env(monkeypatch, tmp_path):
         lambda *a, **k: _terminal_filled(),
     )
     monkeypatch.setattr(
-        "research_charts.hlm_live_preview_drag_v1.trigger_block_for_last_price",
+        "research_charts.hlm_live_trigger_guard_v1.trigger_block_for_last_price",
         lambda **kw: None,
     )
     return {

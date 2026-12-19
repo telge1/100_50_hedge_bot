@@ -67,7 +67,7 @@ def test_live_drag_returns_validation_and_hlm_lines_in_workspace(p1hflb_env, mon
         lambda _sym: Decimal("0.05621"),
     )
     monkeypatch.setattr(
-        "research_charts.hlm_live_preview_drag_v1.trigger_block_for_last_price",
+        "research_charts.hlm_live_trigger_guard_v1.trigger_block_for_last_price",
         lambda **kwargs: None,
     )
     ws = p1hflb_env["ws"]

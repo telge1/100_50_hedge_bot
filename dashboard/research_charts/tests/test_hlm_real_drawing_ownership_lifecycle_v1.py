@@ -154,7 +154,7 @@ def test_release_restores_sim_and_preview_drag(ownership_env, monkeypatch):
     assert "hlm_exchange_order_id" not in meta
     assert_sim_source_drawing(ws, drawing_id=ownership_env["drawing_id"], symbol="DOGEUSDT")
     monkeypatch.setattr(
-        "research_charts.hlm_live_preview_drag_v1.trigger_block_for_last_price",
+        "research_charts.hlm_live_trigger_guard_v1.trigger_block_for_last_price",
         lambda **kw: None,
     )
     drag = live_drag(
