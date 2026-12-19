@@ -1,0 +1,6 @@
+# HLM assignment scope v1 — UI-2A exit_legs persistence
+baseline 54c4af66eb7b51e804a4f2121e76a23708d2dbca
+permit dashboard/research_charts/hlm_live_real_worker_bridge_v1.py
+permit dashboard/research_charts/tests/test_hlm_ui2a_exit_legs_persistence_v1.py
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_UI_2A_EXIT_LEGS_PERSISTENCE_20261219/CHECKPOINT.md
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_UI_2A_EXIT_LEGS_PERSISTENCE_20261219/assignment_scope.v1

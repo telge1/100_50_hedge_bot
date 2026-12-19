@@ -104,6 +104,28 @@ def _persist_exit_legs(symbol: str, live_setup_id: str, legs: dict[str, Any]) ->
     persist_real_session_patch(symbol, live_setup_id, {"exit_legs": legs})
 
 
+def _persist_exit_legs_and_applied_revision(
+    symbol: str,
+    live_setup_id: str,
+    *,
+    session_doc: dict[str, Any],
+    legs: dict[str, Any] | None = None,
+) -> None:
+    """Persist confirmed exit legs and/or applied revision without rewriting the session document."""
+    patch: dict[str, Any] = {}
+    if legs is not None:
+        patch["exit_legs"] = legs
+    rev = session_doc.get("applied_exit_revision")
+    if rev:
+        patch["applied_exit_revision"] = rev
+    if not patch:
+        return
+    try:
+        persist_real_session_patch(symbol, live_setup_id, patch)
+    except HlmSessionRevisionStaleError:
+        pass
+
+
 def _drain_message_queue_for_symbol(
     q: deque[dict[str, Any]],
     *,
@@ -1273,12 +1295,9 @@ def process_real_worker_tick(
                         composite_exit_revision=prep_init.get("composite_exit_revision"),
                         executor=executor,
                     )
-                    _persist_exit_legs(sym, live_setup_id, legs_init)
-                    if sess_doc.get("applied_exit_revision"):
-                        try:
-                            persist_real_session_patch(sym, live_setup_id, sess_doc)
-                        except HlmSessionRevisionStaleError:
-                            pass
+                    _persist_exit_legs_and_applied_revision(
+                        sym, live_setup_id, session_doc=sess_doc, legs=legs_init
+                    )
             elif prep_init.get("skip_automatic_sync"):
                 sync_dynamic_exits_to_real_exchange(
                     symbol=sym,
@@ -1417,12 +1436,13 @@ def process_real_worker_tick(
                     composite_exit_revision=prep.get("composite_exit_revision") if isinstance(prep, dict) else None,
                     executor=executor,
                 )
-                _persist_exit_legs(sym, live_setup_id, legs)
-            if sess_doc.get("applied_exit_revision"):
-                try:
-                    persist_real_session_patch(sym, live_setup_id, sess_doc)
-                except HlmSessionRevisionStaleError:
-                    pass
+                _persist_exit_legs_and_applied_revision(
+                    sym, live_setup_id, session_doc=sess_doc, legs=legs
+                )
+            elif sess_doc.get("applied_exit_revision"):
+                _persist_exit_legs_and_applied_revision(
+                    sym, live_setup_id, session_doc=sess_doc
+                )
         elif not be_auth.get("authorized") and accounting is not None and Decimal(str(accounting.long_qty or 0)) > 0:
             exit_sync_for_obs = {
                 "ok": False,
