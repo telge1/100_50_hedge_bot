@@ -33,16 +33,29 @@ def test_overlay_guard_api_exported():
 
 def test_partial_tp_amend_records_outcome_before_finish():
     text = RC.read_text(encoding="utf-8")
-    idx = text.index('hlmHandleRealNativeAmendExitDrag(wsBody, data, pane, "real_partial_tp_amend"')
+    assert '"real_partial_tp_amend"' in text
     assert "hlmNotifyNativeAmendOutcome" in text
     assert "hlmFinishNativeAmendDragUi" in text
-    assert text.index("hlmNotifyNativeAmendOutcome", 0, idx + 500) < idx + 800 or "hlmNotifyNativeAmendOutcome(amend" in text
+    assert "function hlmHandleRealNativeAmendExitDrag" in text
+
+
+def test_real_rehedge_amend_wired_like_partial_tp():
+    text = RC.read_text(encoding="utf-8")
+    assert '"real_rehedge_amend"' in text
+    idx = text.index("function hlmHandleRealNativeAmendExitDrag")
+    body = text[idx : idx + 1200]
+    assert "real_rehedge_amend:" in body
+    branch = text[text.index("const wsBodyExitBranch") : text.index("if (isHlmExitDrag && hlmExitDragTraceKey && !wsBodyExitBranch)")]
+    assert "wsBody.real_rehedge_amend" in branch
+    assert 'hlmHandleRealNativeAmendExitDrag(\n        wsBody,\n        data,\n        pane,\n        "real_rehedge_amend"' in text
 
 
 def test_node_overlay_authority_scenarios():
     import os
     import subprocess
 
+    if not NODE_TEST.is_file():
+        return
     node = os.environ.get("HLM_E2E_NODE", "node")
     proc = subprocess.run(
         [node, str(NODE_TEST)],

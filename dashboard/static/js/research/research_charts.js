@@ -3973,6 +3973,7 @@
     const labels = {
       real_partial_tp_amend: "REAL PARTIAL TP",
       real_hedge_stop_amend: "REAL HEDGE STOP",
+      real_rehedge_amend: "REAL Re-Hedge",
       real_close_rest_amend: "REAL Close Rest",
     };
     const label = labels[amendKey] || "REAL amend";
@@ -12362,6 +12363,7 @@
         wsBody.real_entry_amend ||
         wsBody.real_hedge_stop_amend ||
         wsBody.real_partial_tp_amend ||
+        wsBody.real_rehedge_amend ||
         wsBody.real_close_rest_amend);
     if (isHlmExitDrag && hlmExitDragTraceKey && !wsBodyExitBranch) {
       hlmChartDragTraceExitOutcome(
@@ -12628,6 +12630,29 @@
         pane,
         "real_partial_tp_amend",
         "hedge_close_25",
+        hlmExitDragCommandRef
+      )
+    ) {
+      if (hlmExitDragTraceKey) {
+        hlmChartDragTraceExitOutcome(
+          hlmExitDragTraceKey,
+          data,
+          hlmExitDragOldPrice,
+          hlmExitDragApiPayload,
+          wsBody
+        );
+      }
+      return;
+    }
+    if (
+      isHlmExitDrag &&
+      wsBody &&
+      hlmHandleRealNativeAmendExitDrag(
+        wsBody,
+        data,
+        pane,
+        "real_rehedge_amend",
+        "re_hedge_50",
         hlmExitDragCommandRef
       )
     ) {

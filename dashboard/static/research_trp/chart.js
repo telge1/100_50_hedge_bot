@@ -7630,29 +7630,29 @@
         }
       }
       if (uAction === "re_hedge_50") {
-        if (window.__HLM_REHEDGE_PREVIEW_STRATEGY_EDITABLE !== true) {
-          var realRehedgePresent = !!(
-            window.__HLM_REAL_REHEDGE_ORDER_ID && window.__HLM_REAL_REHEDGE_LIVE_LINE_REF
+        var realRehedgePresent = !!(
+          window.__HLM_REAL_REHEDGE_ORDER_ID && window.__HLM_REAL_REHEDGE_LIVE_LINE_REF
+        );
+        if (!realRehedgePresent) {
+          overlayRegistry.forEach(function (rec) {
+            if (realRehedgePresent) return;
+            if (rec && rec.payload && hlmExitKind(rec.payload) === "re_hedge_real") {
+              realRehedgePresent = true;
+            }
+          });
+        }
+        if (realRehedgePresent) {
+          hlmIframePointerTrace(
+            "hlm_pointer_drag_blocked",
+            hlmPointerMeta(p, hit, xy, {
+              reason: "obsolete_sim_drawing_real_hedge_present",
+              hedge_action: uAction,
+              obsolete_target: "re_hedge_real",
+              stale_strategy_editable_flag:
+                window.__HLM_REHEDGE_PREVIEW_STRATEGY_EDITABLE === true,
+            })
           );
-          if (!realRehedgePresent) {
-            overlayRegistry.forEach(function (rec) {
-              if (realRehedgePresent) return;
-              if (rec && rec.payload && hlmExitKind(rec.payload) === "re_hedge_real") {
-                realRehedgePresent = true;
-              }
-            });
-          }
-          if (realRehedgePresent) {
-            hlmIframePointerTrace(
-              "hlm_pointer_drag_blocked",
-              hlmPointerMeta(p, hit, xy, {
-                reason: "obsolete_sim_drawing_real_hedge_present",
-                hedge_action: uAction,
-                obsolete_target: "re_hedge_real",
-              })
-            );
-            return;
-          }
+          return;
         }
       }
       if (uAction === "hedge_close_25") {
@@ -7667,10 +7667,15 @@
             }
           });
         }
-        if (realTpPresent && window.__HLM_PARTIAL_TP_PREVIEW_STRATEGY_EDITABLE !== true) {
+        if (realTpPresent) {
           hlmIframePointerTrace(
             "hlm_pointer_drag_blocked",
-            hlmPointerMeta(p, hit, xy, { reason: "obsolete_sim_drawing_real_tp_present", hedge_action: uAction })
+            hlmPointerMeta(p, hit, xy, {
+              reason: "obsolete_sim_drawing_real_tp_present",
+              hedge_action: uAction,
+              stale_strategy_editable_flag:
+                window.__HLM_PARTIAL_TP_PREVIEW_STRATEGY_EDITABLE === true,
+            })
           );
           return;
         }

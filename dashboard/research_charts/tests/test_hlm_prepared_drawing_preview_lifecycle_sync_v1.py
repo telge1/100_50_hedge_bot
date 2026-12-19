@@ -86,10 +86,6 @@ def lifecycle_env(monkeypatch, tmp_path):
 
     clear_instrument_cache_for_tests()
     prime_instrument_cache("DOGEUSDT", _DOGE)
-    monkeypatch.setattr(
-        "research_charts.hlm_live_preflight_v1.fetch_linear_last_price_public",
-        lambda _sym: Decimal("0.04678"),
-    )
     def _price_snap(sym: str) -> LivePriceSnapshot:
         return LivePriceSnapshot(
             symbol=sym.upper(),
@@ -99,11 +95,10 @@ def lifecycle_env(monkeypatch, tmp_path):
             fetched_at=time.time(),
         )
 
-    for mod in (
-        "research_charts.hlm_live_price_snapshot_v1",
-        "research_charts.hlm_live_preview_drag_v1",
-    ):
-        monkeypatch.setattr(f"{mod}.fetch_live_price_snapshot", _price_snap)
+    monkeypatch.setattr(
+        "research_charts.hlm_live_price_snapshot_v1.fetch_live_price_snapshot",
+        _price_snap,
+    )
     ws = reset_workspace_for_tests()
     ids: dict[str, str] = {}
 

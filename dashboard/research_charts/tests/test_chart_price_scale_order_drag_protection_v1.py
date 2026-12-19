@@ -17,9 +17,9 @@ CHART_JS = DASHBOARD_ROOT / "static" / "research_trp" / "chart.js"
 PANE_HTML = DASHBOARD_ROOT / "static" / "research_trp" / "pane.html"
 HOST_JS = DASHBOARD_ROOT / "static" / "js" / "research" / "research_charts.js"
 TEMPLATE = DASHBOARD_ROOT / "templates" / "research_charts.html"
-CACHE_TOKEN = "chart-price-scale-order-drag-protection-20261210"
-HOST_CACHE = "hlm-reset-setup-lifecycle-delivery-20261210"
-IFRAME_ASSET_V = "research-chart-price-scale-protection-reset-setup-20261210"
+CACHE_TOKEN = "hlm-ui-1a-real-overlay-precedence-20261219"
+HOST_CACHE = "hlm-v2-read-mutation-presentation-ownership-20261217"
+IFRAME_ASSET_V = "hlm-p5b-chart-panel-presubmit-serialized-20261211"
 _NODE = which("node")
 
 
