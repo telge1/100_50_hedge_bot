@@ -8,7 +8,7 @@ Global Master Development Protocol **V1.0.2** · HLM Master Operating Protocol *
 |------|--------|
 | Pre-change baseline | `28950457` (includes LOG-3) |
 | Pre tag | `recovery-pre-hlm-v2-ui-3-trading-box-authority-20261219T131800Z` |
-| Post tag | *(after functional commit)* |
+| Post tag | `recovery-hlm-v2-ui-3-trading-box-authority-20261219T132000Z` @ `76511b5b` |
 
 ## Delivered
 
