@@ -372,13 +372,22 @@ def mark_exchange_sync_complete(
     overflow_generation: int | None = None,
 ) -> dict[str, Any]:
     cur = readiness_from_status()
+    try:
+        live_epoch = int(cur.get("connection_epoch") or 0)
+    except (TypeError, ValueError):
+        live_epoch = 0
+    stale_ignore = {
+        "last_stale_sync_ignored_at": utc_now(),
+        "last_stale_rest_sync_epoch": int(connection_epoch),
+    }
+    if live_epoch != int(connection_epoch):
+        return patch_readiness(stale_ignore)
     current_ov = int(cur.get("message_queue_overflow_generation") or 0)
     overflow_open = bool(cur.get("message_queue_overflow_unresolved"))
     if overflow_open and (overflow_generation is None or int(overflow_generation) != current_ov):
         return patch_readiness(
             {
-                "connection_epoch": connection_epoch,
-                "last_stale_sync_ignored_at": utc_now(),
+                **stale_ignore,
                 "last_stale_sync_overflow_generation": overflow_generation,
             }
         )

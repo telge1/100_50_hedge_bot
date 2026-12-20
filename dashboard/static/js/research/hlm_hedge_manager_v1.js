@@ -632,6 +632,9 @@
     }
     window.__HLM_OPERATOR_UI_MODE = m;
     applyOperatorUiMode(opts || {});
+    if (m === "real" && livePreviewEnabled()) {
+      void ensurePrivateWsBackend(sym || focusSymbol(), "real_ui_mode_selected");
+    }
   }
 
   function bindOperatorTabs() {
@@ -836,13 +839,14 @@
     });
   }
 
-  async function ensurePrivateWsBackend(sym) {
+  async function ensurePrivateWsBackend(sym, reason) {
     if (!livePreviewEnabled()) return null;
     const symU = String(sym || focusSymbol() || "").toUpperCase();
+    const ensureReason = String(reason || "panel_open").slice(0, 120);
     if (_privateWsEnsureInflight) return _privateWsEnsureInflight;
     _privateWsEnsureInflight = sendJson("/api/research/hlm/private-ws/ensure", "POST", {
       symbol: symU,
-      reason: "panel_open",
+      reason: ensureReason,
     })
       .then(function () {
         return fetchWorkerStatus();
