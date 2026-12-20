@@ -144,7 +144,9 @@ def build_exit_leg_record(
             phase_owner = "initial"
     pending_native_bind = False
     if leg in ("long_tp", "short_sl"):
-        if exchange_success and requested:
+        if prev.get("native_order_bound") and str(prev.get("order_id") or "").strip():
+            pending_native_bind = False
+        elif exchange_success and requested:
             pending_native_bind = True
         elif prev.get("native_exit_bind_pending") and not str(prev.get("order_id") or "").strip():
             pending_native_bind = True
@@ -182,6 +184,18 @@ def build_exit_leg_record(
     manual = (session_doc.get("manual_exit_overrides") or {}).get(leg)
     if manual:
         row["manual_override_price"] = str(manual)
+    if leg in ("long_tp", "short_sl") and prev.get("native_order_bound") and str(prev.get("order_id") or "").strip():
+        for key in (
+            "order_id",
+            "native_order_bound",
+            "binding_source",
+            "superseded_order_ids",
+            "rest_confirmed_trigger_price",
+            "ws_trigger_price",
+            "ws_trigger_updated_ms",
+        ):
+            if key in prev and key not in row:
+                row[key] = prev[key]
     return row
 
 

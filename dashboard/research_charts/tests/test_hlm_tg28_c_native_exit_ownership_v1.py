@@ -9,7 +9,10 @@ from pathlib import Path
 import pytest
 
 from research_charts.hlm_central_post_fill_reconcile_v1 import STATUS_CONFIRMED, reconcile_after_worker_fills
-from research_charts.hlm_native_exit_order_binding_v1 import maybe_bind_native_exit_order_observation
+from research_charts.hlm_native_exit_order_binding_v1 import (
+    bind_native_exit_rest_after_trading_stop,
+    maybe_bind_native_exit_order_observation,
+)
 from research_charts.hlm_order_authority_integration_v1 import ingest_ws_order_message_for_sessions, resolve_order_ownership
 from research_charts.hlm_order_authority_v1 import clear_order_authority_store, ingest_ws_order_row
 from research_charts.hlm_setup_actions_v1 import HEDGE_CLOSE_25, HEDGE_FINAL_CLOSE, MAIN_LONG_CLOSE
@@ -102,6 +105,23 @@ def _obs_from_row(row: dict) -> dict:
     return dict(ing["observation"])
 
 
+def _rest_bind_leg(sess: dict, leg: str, row: dict, *, before: list[dict] | None = None) -> dict:
+    before_list = list(before or [])
+    return bind_native_exit_rest_after_trading_stop(
+        sess,
+        leg=leg,
+        symbol=_SYM,
+        executor=None,
+        open_orders_before=before_list,
+        open_orders_after=before_list + [row],
+    )
+
+
+def _rest_bind_tg28_both(sess: dict) -> None:
+    assert _rest_bind_leg(sess, "long_tp", _WS["long_tp_order_row"]).get("bound")
+    assert _rest_bind_leg(sess, "short_sl", _WS["short_sl_order_row"], before=[_WS["long_tp_order_row"]]).get("bound")
+
+
 @pytest.fixture()
 def tg28_env(tmp_path, monkeypatch):
     apply_hlm_test_isolation(monkeypatch, tmp_path)
@@ -119,8 +139,9 @@ def tg28_env(tmp_path, monkeypatch):
     yield
 
 
-def test_native_bind_and_ownership_from_captured_orders(tg28_env, monkeypatch):
+def test_rest_bind_and_ownership_from_captured_orders(tg28_env, monkeypatch):
     sess = _tg28_session()
+    _rest_bind_tg28_both(sess)
     save_real_session(sess)
     monkeypatch.setattr(
         "research_charts.hlm_autonomous_session_scan_v1.iter_owned_real_sessions",
@@ -129,7 +150,6 @@ def test_native_bind_and_ownership_from_captured_orders(tg28_env, monkeypatch):
     for key in ("long_tp_order_row", "short_sl_order_row"):
         msg = _order_message(_WS[key])
         out = ingest_ws_order_message_for_sessions(msg)
-        assert any((r.get("native_exit_bind") or {}).get("bound") for r in out), out
         assert any(r.get("ownership") == "owned" for r in out), out
     assert sess["exit_legs"]["long_tp"]["order_id"] == _LONG_OID
     assert sess["exit_legs"]["short_sl"]["order_id"] == _SHORT_OID
@@ -153,18 +173,36 @@ def test_native_bind_and_ownership_from_captured_orders(tg28_env, monkeypatch):
 
 def test_foreign_and_stale_generation_rejected(tg28_env):
     sess = _tg28_session()
-    obs = _obs_from_row(_WS["long_tp_order_row"])
-    obs_bad = {
-        **obs,
-        "order_id": "00000000-0000-0000-0000-000000000099",
-        "trigger_price": "0.04000",
-    }
-    bind = maybe_bind_native_exit_order_observation(sess, obs_bad, raw_row=_WS["long_tp_order_row"])
+    foreign = dict(_WS["long_tp_order_row"])
+    foreign["orderId"] = "00000000-0000-0000-0000-000000000099"
+    foreign["triggerPrice"] = "0.04000"
+    bind = _rest_bind_leg(sess, "long_tp", foreign)
     assert not bind.get("bound")
+    assert bind.get("reason") == "native_exit_order_not_found"
+    dup = dict(_WS["long_tp_order_row"])
+    dup["orderId"] = "11111111-1111-1111-1111-111111111111"
+    dup2 = dict(_WS["long_tp_order_row"])
+    dup2["orderId"] = "22222222-2222-2222-2222-222222222222"
+    ambiguous = bind_native_exit_rest_after_trading_stop(
+        _tg28_session(),
+        leg="long_tp",
+        symbol=_SYM,
+        executor=None,
+        open_orders_before=[],
+        open_orders_after=[dup, dup2],
+    )
+    assert ambiguous.get("reason") == "native_exit_order_ambiguous"
     stale = _tg28_session()
     stale["trade_generation"] = 29
     stale["exit_legs"]["long_tp"]["trade_generation"] = 28
-    bind2 = maybe_bind_native_exit_order_observation(stale, obs, raw_row=_WS["long_tp_order_row"])
+    bind2 = bind_native_exit_rest_after_trading_stop(
+        stale,
+        leg="long_tp",
+        symbol=_SYM,
+        executor=None,
+        open_orders_before=[],
+        open_orders_after=[_WS["long_tp_order_row"]],
+    )
     assert bind2.get("reason") == "stale_exit_leg_trade_generation"
 
 
@@ -190,8 +228,7 @@ def test_tg28_closing_executions_worker_pipeline_0_0(tg28_env, monkeypatch):
         "research_charts.hlm_autonomous_session_scan_v1.iter_owned_real_sessions",
         lambda: [(_SYM, _LIVE, sess)],
     )
-    for key in ("long_tp_order_row", "short_sl_order_row"):
-        ingest_ws_order_message_for_sessions(_order_message(_WS[key]))
+    _rest_bind_tg28_both(sess)
     save_real_session(sess)
 
     engine = HlmWorkerEngine()

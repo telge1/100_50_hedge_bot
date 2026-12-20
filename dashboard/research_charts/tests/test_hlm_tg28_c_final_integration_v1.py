@@ -18,7 +18,10 @@ from research_charts.hlm_live_flat_position_reconcile_v1 import (
 )
 from research_charts.hlm_live_real_exit_leg_v1 import build_exit_leg_record, leg_is_exchange_confirmed, merge_exit_leg_into_store
 from research_charts.hlm_live_real_store_v1 import load_real_session, save_real_session
-from research_charts.hlm_native_exit_order_binding_v1 import maybe_bind_native_exit_order_observation
+from research_charts.hlm_native_exit_order_binding_v1 import (
+    bind_native_exit_rest_after_trading_stop,
+    maybe_bind_native_exit_order_observation,
+)
 from research_charts.hlm_order_authority_integration_v1 import ingest_ws_order_message_for_sessions
 from research_charts.hlm_order_authority_v1 import clear_order_authority_store, ingest_ws_order_row
 from research_charts.hlm_setup_ledger_v1 import HlmAccountingState, HlmSetupFill, apply_fill, replay_ledger
@@ -74,6 +77,23 @@ def _obs_from_row(row: dict) -> dict:
     ing = ingest_ws_order_row(row)
     assert ing.get("ok"), ing
     return dict(ing["observation"])
+
+
+def _rest_bind_leg(sess: dict, leg: str, row: dict, *, before: list[dict] | None = None) -> dict:
+    before_list = list(before or [])
+    return bind_native_exit_rest_after_trading_stop(
+        sess,
+        leg=leg,
+        symbol=_SYM,
+        executor=None,
+        open_orders_before=before_list,
+        open_orders_after=before_list + [row],
+    )
+
+
+def _rest_bind_tg28_both(sess: dict) -> None:
+    assert _rest_bind_leg(sess, "long_tp", _WS["long_tp_order_row"]).get("bound")
+    assert _rest_bind_leg(sess, "short_sl", _WS["short_sl_order_row"], before=[_WS["long_tp_order_row"]]).get("bound")
 
 
 def _tg28_session_base() -> dict:
@@ -267,7 +287,7 @@ def test_ws_order_before_rest_confirmation_then_no_lost_executions(tg28_int_env,
     assert sess["exit_legs"]["long_tp"].get("native_exit_bind_pending")
     save_real_session(sess)
 
-    ingest_ws_order_message_for_sessions(_order_message(_WS["long_tp_order_row"]))
+    _rest_bind_leg(sess, "long_tp", _WS["long_tp_order_row"])
     assert sess["exit_legs"]["long_tp"].get("order_id") == _LONG_OID
     save_real_session(sess)
     applied = _ingest_execs(engine, [_WS["long_close_execution"]])
@@ -283,8 +303,7 @@ def test_rest_confirmation_before_ws_order_observation(tg28_int_env, monkeypatch
         "research_charts.hlm_autonomous_session_scan_v1.iter_owned_real_sessions",
         lambda: [(_SYM, _LIVE, sess)],
     )
-    ingest_ws_order_message_for_sessions(_order_message(_WS["long_tp_order_row"]))
-    ingest_ws_order_message_for_sessions(_order_message(_WS["short_sl_order_row"]))
+    _rest_bind_tg28_both(sess)
     assert sess["exit_legs"]["long_tp"]["order_id"] == _LONG_OID
     assert sess["exit_legs"]["short_sl"]["order_id"] == _SHORT_OID
     save_real_session(sess)
@@ -368,7 +387,7 @@ def test_early_close_exec_rest_recovery_after_native_bind(tg28_int_env, monkeypa
     early = engine.ingest_ws_message(_execution_message(_WS["long_close_execution"]))
     assert any(r.get("ownership", {}).get("reason") == "unknown_order_id" for r in early)
 
-    ingest_ws_order_message_for_sessions(_order_message(_WS["long_tp_order_row"]))
+    _rest_bind_leg(sess, "long_tp", _WS["long_tp_order_row"])
     save_real_session(sess)
 
     om = P5IncidentFakeOM()
@@ -412,7 +431,7 @@ def test_identical_price_foreign_without_hlm_pending_not_adopted(tg28_int_env):
     foreign["orderId"] = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
     obs = _obs_from_row(foreign)
     bind = maybe_bind_native_exit_order_observation(sess, obs, raw_row=foreign)
-    assert bind.get("reason") == "native_exit_bind_not_pending"
+    assert bind.get("reason") in ("native_exit_bind_not_pending", "rest_authoritative_bind_required")
     owner = classify_event_ownership(
         order_link_id="",
         order_id=foreign["orderId"],
@@ -425,15 +444,23 @@ def test_identical_price_foreign_without_hlm_pending_not_adopted(tg28_int_env):
     assert owner["ownership"] == "quarantine"
 
 
-def test_identical_price_foreign_with_pending_same_trigger_adoption_risk(tg28_int_env):
-    """Documents: pending+matching trigger allows foreign id bind (ops must not overlap manual TP)."""
+def test_identical_price_foreign_with_pending_not_adopted_without_new_rest_diff(tg28_int_env):
+    """Foreign manual TP at same trigger is not bound without a new open-order diff row."""
     sess = _tg28_session_base()
     foreign = dict(_WS["long_tp_order_row"])
     foreign["orderId"] = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+    bind = bind_native_exit_rest_after_trading_stop(
+        sess,
+        leg="long_tp",
+        symbol=_SYM,
+        executor=None,
+        open_orders_before=[foreign],
+        open_orders_after=[foreign],
+    )
+    assert bind.get("reason") == "native_exit_order_not_found"
     obs = _obs_from_row(foreign)
-    bind = maybe_bind_native_exit_order_observation(sess, obs, raw_row=foreign)
-    assert bind.get("bound") is True
-    assert sess["exit_legs"]["long_tp"]["order_id"] == foreign["orderId"]
+    bind_ws = maybe_bind_native_exit_order_observation(sess, obs, raw_row=foreign)
+    assert bind_ws.get("reason") == "rest_authoritative_bind_required"
 
 
 def test_full_tg28_closure_worker_lifecycle(tg28_int_env, monkeypatch):
@@ -473,8 +500,7 @@ def test_full_tg28_closure_worker_lifecycle(tg28_int_env, monkeypatch):
         "research_charts.hlm_autonomous_session_scan_v1.iter_owned_real_sessions",
         lambda: [(_SYM, _LIVE, sess)],
     )
-    ingest_ws_order_message_for_sessions(_order_message(_WS["long_tp_order_row"]))
-    ingest_ws_order_message_for_sessions(_order_message(_WS["short_sl_order_row"]))
+    _rest_bind_tg28_both(sess)
     save_real_session(sess, root=iso["real_exec"])
 
     engine = HlmWorkerEngine()

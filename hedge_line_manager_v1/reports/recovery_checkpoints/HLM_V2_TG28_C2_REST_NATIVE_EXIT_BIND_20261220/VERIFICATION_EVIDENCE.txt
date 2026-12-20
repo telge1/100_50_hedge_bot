@@ -1,0 +1,9 @@
+TG28-C2 verification 2026-12-20
+Preflight: hlm_canonical_development_preflight_v1.py dev PASS @ 2904374c parent
+pytest:
+  PYTHONPATH=src:dashboard:. python3 -m pytest \
+    dashboard/research_charts/tests/test_hlm_tg28_c_native_exit_ownership_v1.py \
+    dashboard/research_charts/tests/test_hlm_tg28_c_final_integration_v1.py -q
+  Result: 12 passed
+Fixtures: dashboard/research_charts/tests/fixtures/hlm_tg28_c_native_exit_ws_v1.json (TG28 captured payloads)
+No production deployment. No REAL orders.

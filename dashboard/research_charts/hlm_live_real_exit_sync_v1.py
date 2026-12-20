@@ -174,6 +174,10 @@ def sync_dynamic_exits_to_real_exchange(
     last_submit: dict[str, Any] | None = None
     submit_fault: BaseException | None = None
     try:
+        from .hlm_live_partial_tp_bind_v1 import fetch_open_order_rows
+
+        from .hlm_native_exit_order_binding_v1 import bind_native_exit_rest_after_trading_stop
+
         for leg, prep in legs_plan.items():
             if not isinstance(prep, dict) or not _prep_ok(prep):
                 continue
@@ -248,6 +252,9 @@ def sync_dynamic_exits_to_real_exchange(
                     staged_action_id = str(
                         ((auth_meta.get("gate") or {}).get("action_id") or "")
                     ) or None
+                open_before_leg: list[dict[str, Any]] = list(open_orders or [])
+                if not open_before_leg and ex is not None:
+                    open_before_leg = fetch_open_order_rows(ex, symbol=symbol.upper())
                 sub = ex.submit_trading_stop_prep(prep, symbol=symbol, setup_id=setup_id)
                 out["legs"][leg]["submit"] = sub
                 last_submit = sub
@@ -265,6 +272,24 @@ def sync_dynamic_exits_to_real_exchange(
                     executor=ex,
                 )
                 merge_exit_leg_into_store(out["legs"], leg, leg_row)
+                if (
+                    session_doc is not None
+                    and leg in ("long_tp", "short_sl")
+                    and isinstance(leg_row, dict)
+                ):
+                    sess_legs = dict(session_doc.get("exit_legs") or {})
+                    merge_exit_leg_into_store(sess_legs, leg, out["legs"].get(leg) or leg_row)
+                    session_doc["exit_legs"] = sess_legs
+                    bind_meta = bind_native_exit_rest_after_trading_stop(
+                        session_doc,
+                        leg=leg,
+                        symbol=symbol,
+                        executor=ex,
+                        open_orders_before=open_before_leg,
+                        poll_for_delayed_row=bool(sub.get("exchange_success")),
+                    )
+                    if bind_meta.get("bound"):
+                        merge_exit_leg_into_store(out["legs"], leg, dict(sess_legs.get(leg) or {}))
                 append_audit_event(
                     symbol=symbol,
                     live_setup_id=live_setup_id,

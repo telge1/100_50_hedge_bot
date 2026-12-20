@@ -18,6 +18,7 @@ def _persist_operator_exit_leg_session(
     exec_root: Any,
     out_submit: dict[str, Any],
     executor: Any,
+    open_orders_before: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Read-modify-write a single confirmed BE exit leg (long_tp or short_sl)."""
     if leg not in ("long_tp", "short_sl"):
@@ -47,6 +48,18 @@ def _persist_operator_exit_leg_session(
             executor=ex,
         )
         merge_exit_leg_into_store(legs, leg, row)
+        doc["exit_legs"] = legs
+        from .hlm_native_exit_order_binding_v1 import bind_native_exit_rest_after_trading_stop
+
+        bind_native_exit_rest_after_trading_stop(
+            doc,
+            leg=leg,
+            symbol=sym,
+            executor=ex,
+            open_orders_before=list(open_orders_before or []),
+            poll_for_delayed_row=bool(out_submit.get("exchange_success")),
+        )
+        legs = dict(doc.get("exit_legs") or {})
         patch: dict[str, Any] = {"exit_legs": legs}
         if applied_rev:
             patch["applied_exit_revision"] = applied_rev

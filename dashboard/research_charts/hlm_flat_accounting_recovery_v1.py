@@ -7,10 +7,16 @@ from typing import Any
 
 from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
 from .hlm_order_authority_v1 import get_order_observation, ingest_ws_order_row, observation_lifecycle_evidence
+from .hlm_setup_actions_v1 import HEDGE_FINAL_CLOSE, MAIN_LONG_CLOSE
 from .hlm_worker_execution_accounting_recovery_v1 import (
     accounting_deficit_for_owned_order,
     ledger_exec_qty_for_order,
     recover_owned_order_executions,
+)
+
+_EXIT_LEG_ACTIONS: tuple[tuple[str, str], ...] = (
+    ("long_tp", MAIN_LONG_CLOSE),
+    ("short_sl", HEDGE_FINAL_CLOSE),
 )
 
 FLAT_ACCOUNTING_RECOVERY_PENDING_STATUS = "FLAT_EXCHANGE_FLAT_ACCOUNTING_RECOVERY_PENDING"
@@ -132,6 +138,43 @@ def _observation_for_mapped_order(session: dict[str, Any], *, symbol: str, ref: 
     return dict(ing.get("observation") or {})
 
 
+def _observation_for_bound_exit_leg(
+    session: dict[str, Any],
+    *,
+    symbol: str,
+    leg_key: str,
+    row: dict[str, Any],
+) -> dict[str, Any]:
+    oid = str(row.get("order_id") or "").strip()
+    if not oid:
+        return {}
+    obs = get_order_observation(symbol=symbol, order_id=oid)
+    if obs:
+        return obs
+    oa = (session.get("order_authority") or {}).get("by_order_id") or {}
+    oa_row = dict(oa.get(oid) or {})
+    if oa_row:
+        return dict(oa_row)
+    idx = row.get("position_idx")
+    side = "Sell" if leg_key == "long_tp" else "Buy"
+    stop = "TakeProfit" if leg_key == "long_tp" else "StopLoss"
+    synth = {
+        "symbol": symbol.upper(),
+        "orderId": oid,
+        "orderLinkId": "",
+        "orderStatus": row.get("ws_order_status") or "Filled",
+        "cumExecQty": row.get("ws_cum_exec_qty"),
+        "qty": row.get("qty"),
+        "positionIdx": idx,
+        "side": side,
+        "stopOrderType": stop,
+        "triggerPrice": row.get("ws_trigger_price") or row.get("exchange_confirmed_price"),
+        "updatedTime": row.get("ws_updated_time_ms") or "0",
+    }
+    ing = ingest_ws_order_row(synth)
+    return dict(ing.get("observation") or {})
+
+
 def accounting_deficits_for_session(
     session: dict[str, Any],
     worker_state: Any,
@@ -169,6 +212,37 @@ def accounting_deficits_for_session(
                     **deficit,
                 }
             )
+    exit_legs = session.get("exit_legs") or {}
+    if isinstance(exit_legs, dict):
+        for leg_key, action in _EXIT_LEG_ACTIONS:
+            row = exit_legs.get(leg_key)
+            if not isinstance(row, dict):
+                continue
+            if not row.get("native_order_bound"):
+                continue
+            oid = str(row.get("order_id") or "").strip()
+            if not oid:
+                continue
+            obs = _observation_for_bound_exit_leg(session, symbol=sym, leg_key=leg_key, row=row)
+            if not obs:
+                continue
+            lc = observation_lifecycle_evidence(obs)
+            if lc.get("order_status") not in ("Filled", "PartiallyFilled") and not lc.get("is_filled"):
+                continue
+            deficit = accounting_deficit_for_owned_order(
+                observation=obs,
+                worker_state=worker_state,
+                session_doc=session,
+            )
+            if deficit.get("needs_recovery"):
+                out.append(
+                    {
+                        "exit_leg": leg_key,
+                        "action": action,
+                        "order_id": oid,
+                        **deficit,
+                    }
+                )
     return out
 
 
@@ -184,11 +258,16 @@ def try_recover_session_accounting_deficits(
     remaining_before = accounting_deficits_for_session(session, worker_state, symbol=sym)
     applied: list[dict[str, Any]] = []
     for item in list(remaining_before):
-        ref = item.get("live_line_ref")
-        mapped = dict((session.get("order_map") or {}).get(ref) or {})
-        obs = _observation_for_mapped_order(session, symbol=sym, ref=str(ref), mapped=mapped)
         from .hlm_order_authority_integration_v1 import resolve_order_ownership
 
+        exit_leg = item.get("exit_leg")
+        if exit_leg:
+            row = dict((session.get("exit_legs") or {}).get(str(exit_leg)) or {})
+            obs = _observation_for_bound_exit_leg(session, symbol=sym, leg_key=str(exit_leg), row=row)
+        else:
+            ref = item.get("live_line_ref")
+            mapped = dict((session.get("order_map") or {}).get(ref) or {})
+            obs = _observation_for_mapped_order(session, symbol=sym, ref=str(ref), mapped=mapped)
         own = resolve_order_ownership(obs, session_doc=session)
         rec = recover_owned_order_executions(
             engine,
