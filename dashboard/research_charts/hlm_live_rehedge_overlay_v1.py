@@ -100,21 +100,19 @@ def append_real_rehedge_overlay(
     if not sess or not sess.get("real_session_active"):
         return overlays
     preview = load_preview(sym, live_setup_id, root=resolve_live_preview_dir())
-    from .hlm_live_terminal_order_chart_v1 import (
-        rehedge_order_display_active,
-        strip_terminal_hedge_action_overlays,
-    )
+    from .hlm_live_preview_strategy_editable_v1 import rehedge_preview_strategy_editable
+    from .hlm_live_terminal_order_chart_v1 import strip_terminal_hedge_action_overlays
 
     base_setup = setup if not setup.endswith("-live") else setup.replace("-live", "")
     row = build_real_rehedge_overlay(symbol=sym, setup_id=live_setup_id, session=sess, preview=preview)
     if not row:
-        if not rehedge_order_display_active(sess):
-            return strip_terminal_hedge_action_overlays(
-                overlays,
-                hedge_action="re_hedge_50",
-                hedge_setup_id=base_setup,
-            )
-        return overlays
+        if rehedge_preview_strategy_editable(sess, preview):
+            return overlays
+        return strip_terminal_hedge_action_overlays(
+            overlays,
+            hedge_action="re_hedge_50",
+            hedge_setup_id=base_setup,
+        )
     from .hlm_hedge_overlay_exclusivity_v1 import real_rehedge_binding, strip_conflicting_rehedge_drawing_overlays
 
     rh_bind = real_rehedge_binding(sess, preview)

@@ -260,10 +260,8 @@ def append_real_partial_tp_overlay(
     if not sess or not sess.get("real_session_active"):
         return overlays
     preview = load_preview(sym, live_setup_id, root=resolve_live_preview_dir())
-    from .hlm_live_terminal_order_chart_v1 import (
-        partial_tp_order_display_active,
-        strip_terminal_hedge_action_overlays,
-    )
+    from .hlm_live_preview_strategy_editable_v1 import partial_tp_preview_strategy_editable
+    from .hlm_live_terminal_order_chart_v1 import strip_terminal_hedge_action_overlays
 
     base_setup = setup if not setup.endswith("-live") else setup.replace("-live", "")
     row = build_real_partial_tp_overlay(
@@ -273,13 +271,13 @@ def append_real_partial_tp_overlay(
         preview=preview,
     )
     if not row:
-        if not partial_tp_order_display_active(sess):
-            return strip_terminal_hedge_action_overlays(
-                overlays,
-                hedge_action="hedge_close_25",
-                hedge_setup_id=base_setup,
-            )
-        return overlays
+        if partial_tp_preview_strategy_editable(sess, preview):
+            return overlays
+        return strip_terminal_hedge_action_overlays(
+            overlays,
+            hedge_action="hedge_close_25",
+            hedge_setup_id=base_setup,
+        )
     _, mapped, close_ref = _close_line_and_bind(sess, preview)
     row = _finalize_partial_tp_overlay_metadata(row, mapped=mapped, close_ref=close_ref)
     meta = row.get("metadata") or {}
