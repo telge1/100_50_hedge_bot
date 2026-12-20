@@ -18,6 +18,8 @@ current TG28 live session lacks TG20 order_map rows — use isolated tmp_path or
 
 - Native long TP + short SL order WS → `exit_legs.order_id` bound, order authority `owned`.
 - Closing executions d96ae513 / 6a05047a → ledger 0/0, duplicate apply rejected, no quarantine.
+- Final integration harness (READ_ONLY RCA): test_hlm_tg28_c_final_integration_v1.py — 8 tests incl. REST recovery after early quarantine, flat release without order_map status preset, cancel port gate.
+- Root cause review: ROOT_CAUSE_REVIEW_FINAL_INTEGRATION.md (no application changes in this commit).
 - Foreign orderId + trigger mismatch → bind rejected.
 - Stale exit_leg trade_generation → bind rejected.
 - order_map partial TP path unchanged in harness.

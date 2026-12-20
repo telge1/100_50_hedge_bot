@@ -15,6 +15,12 @@
 
 Revert TG28-C commit; reset to `recovery-pre-hlm-tg28-c-native-exit-ownership-20261220T1708Z`.
 
+## Final integration checkpoint (2026-12-20)
+
+- **Tests only:** `test_hlm_tg28_c_final_integration_v1.py` + `ROOT_CAUSE_REVIEW_FINAL_INTEGRATION.md`
+- **Tag (post-commit):** `HLM_V2_TG28_C_FINAL_INTEGRATION_VERIFIED_20261220`
+- **Application candidate unchanged:** `d3407c25`
+
 ## Not in scope
 
 Production deploy, session reset, manual accounting overwrite, TG28-A reconcile classification (preserved).
