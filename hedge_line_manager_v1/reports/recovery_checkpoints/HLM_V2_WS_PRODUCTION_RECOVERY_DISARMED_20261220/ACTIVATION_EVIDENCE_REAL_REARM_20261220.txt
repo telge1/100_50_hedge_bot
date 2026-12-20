@@ -1,0 +1,68 @@
+HLM V2 — REAL re-arm after disarmed WS production recovery (Variant A)
+UTC: 2026-12-20T09:05:55Z
+Protocols: Global V1.0.2, HLM V5, CONTROLLED / REAL_REARM_APPROVED
+Functional production SHA: 76f1e7945660e895d2a7b2b7e11a457659e0ecf3
+Evidence documentation HEAD: cce76ac5507631f4169271e89c023956c16ef72c
+Prior disarmed recovery: deployment-recovery-hlm-v2-ws-production-recovery-disarmed-20261220T1000Z → 76f1e794
+Operator authorization: REAL re-arm after WS recovery; no code changes; no automatic trades
+
+=== 1 Private WS process ownership (pre-rearm) ===
+:3000 listener = dashboard.service MainPID (no standalone HlmWorker / hlm_private_ws helper process).
+Private WS runs in-process on the dashboard worker (MainPID-equivalent env).
+
+=== 2 Flat preflight (pre-rearm) ===
+HLM_PRIVATE_READ_ENABLED=1 .venv/bin/python3 hedge_line_manager_v1/tools/hlm_deploy_flat_preflight_snapshot_v1.py
+preflight_ok: true exit 0
+
+=== 3 Manifest + deployment preflight ===
+deploy_production_source_76f1e794.sha256: PASS (1038)
+hlm_canonical_deployment_preflight_v1.py --mode production: PASS
+
+=== 4 REAL activation restore (systemd) ===
+Restored: zzzz-hlm-v2-real-activation.conf
+  from hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_WS_PRODUCTION_RECOVERY_DISARMED_20261220/systemd_backup_pre_disarmed_ws_recovery/zzzz-hlm-v2-real-activation.conf
+Disabled artifact retained: zzzz-hlm-v2-real-activation.conf.disabled_20261220T1000Z_disarmed_ws_recovery
+systemctl --user daemon-reload
+No post-rearm disarm performed (operator constraint).
+
+=== 5 Restart (:3000 only) ===
+systemctl --user restart dashboard.service
+Ports 3001 / 3002 not restarted.
+
+=== 6 Post-restart service identity ===
+service: active
+MainPID=653825 owns :3000
+/api/health: 200
+pgrep standalone hlm_private_ws / HlmWorker: none
+
+=== 7 MainPID REAL + observability env (preserved) ===
+HLM_LIVE_REAL_WRITES=1
+HLM_LIVE_USER_REAL_ARMED=1
+HLM_AUTONOMOUS_OBSERVE_ONLY=0
+HLM_AUTONOMOUS_WORKER_ENABLED=1
+HLM_PRIVATE_READ_ENABLED=1
+HLM_OBSERVABILITY_* and HLM_EXECUTION_TRACE_* unchanged from pre-rearm policy
+
+=== 8 In-process ensure (MainPID-equivalent env, service path) ===
+ensure_private_ws(DOGEUSDT, production_real_rearm_verify, wait=90s):
+  ready=true overall=READY ensured=true connection_epoch=1
+  connected=true authenticated=true heartbeat_ok=true exchange_synced=true
+
+=== 9 Flat preflight (post-rearm) ===
+HLM_PRIVATE_READ_ENABLED=1 .venv/bin/python3 hedge_line_manager_v1/tools/hlm_deploy_flat_preflight_snapshot_v1.py
+preflight_ok: true exit 0
+ws.connected=true ws.authenticated=true
+exchange long=0 short=0 open_orders=0
+real_session_active_disk=false pending_entry_session_active=false
+
+=== 10 Sessions ===
+count_owned_sessions: pending=0 active=0 (flat)
+
+=== Recovery tag (this activation) ===
+deployment-recovery-hlm-v2-ws-real-rearm-after-disarmed-recovery-20261220T0905Z → 76f1e794
+
+=== Automatic trades ===
+None initiated by this activation. Manual REAL test only.
+
+=== Status ===
+READY_FOR_MANUAL_REAL_TEST

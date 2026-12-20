@@ -18,3 +18,13 @@ Load WS-1 / WS-2A / WS-2B corrections via dashboard restart; restore private WS 
 ## Manifest
 
 `deploy_production_source_76f1e794.sha256` (1038 paths)
+
+## REAL re-arm (2026-12-20, operator-approved)
+
+After disarmed WS recovery **READY**, production **REAL** policy was restored from  
+`systemd_backup_pre_disarmed_ws_recovery/zzzz-hlm-v2-real-activation.conf`,  
+`dashboard.service` restarted on **:3000** only, post-restart **private WS READY** and **flat preflight PASS**.
+
+Evidence: `ACTIVATION_EVIDENCE_REAL_REARM_20261220.txt`  
+Tag: `deployment-recovery-hlm-v2-ws-real-rearm-after-disarmed-recovery-20261220T0905Z` → `76f1e794`  
+Status: **READY_FOR_MANUAL_REAL_TEST**
