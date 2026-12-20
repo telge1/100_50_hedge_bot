@@ -1,0 +1,38 @@
+HLM V2 TG22 chart authority — production activation attempt
+UTC: 2026-12-20T07:36:00Z (approx)
+Protocols: Global V1.0.2, HLM V5, CONTROLLED PRODUCTION_ACTIVATION
+Authorized candidate: 0d4e48d39aa53f0741f0a1b45acd24a208ee0f03
+Prior production baseline: f6be4d6285274503feb38a36f43523bb3f2e7b83
+Git HEAD at attempt: 0d4e48d39aa53f0741f0a1b45acd24a208ee0f03
+New DEV_VERIFIED tag (preserves prior tags): HLM_V2_TG22_CHART_AUTHORITY_ACCEPTANCE_DEV_VERIFIED_20261220 → 0d4e48d3
+
+=== Gates ===
+canonical dev preflight: PASS
+deploy_production_source_0d4e48d3.sha256: PASS (1038 paths)
+deployment preflight --mode production: PASS
+pre_restart_flat_preflight.json: preflight_ok false — BLOCKER
+
+=== Pre-restart exchange / session (see pre_restart_flat_preflight.json) ===
+long_size: 0
+short_size: 0
+open_orders_count: 0
+real_session_active_disk: false
+pending_entry_session_active: false
+private_read: enabled, order_execution_disabled true
+worker_online: true
+ws.authenticated: true
+ws.connected: false  ← BLOCKER (required true by hlm_deploy_flat_preflight_snapshot_v1.py)
+last_execution_fault: null
+
+=== Restart ===
+NOT PERFORMED (assignment: activate only if all gates pass)
+
+=== Post-restart ===
+N/A
+
+=== Automatic trading ===
+None.
+
+=== Status ===
+BLOCKED — resolve private WS connected=true, re-run flat preflight, then repeat activation
+(rollback production bytes: f6be4d62 + dashboard.service restart after flat PASS)
