@@ -1,0 +1,7 @@
+# HLM assignment scope v1 — TG28-B Initial TP operator session mutate
+baseline 39e6739228faefb3caadcffa4158a6a46f089569
+permit dashboard/research_charts/hlm_live_initial_long_tp_operator_amend_v1.py
+permit dashboard/research_charts/hlm_live_preview_drag_v1.py
+permit dashboard/research_charts/tests/test_hlm_tg28_b_initial_long_tp_operator_session_mutate_v1.py
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG28_B_INITIAL_TP_SESSION_MUTATE_20261220/CHECKPOINT.md
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG28_B_INITIAL_TP_SESSION_MUTATE_20261220/assignment_scope.v1

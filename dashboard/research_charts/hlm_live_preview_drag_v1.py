@@ -192,19 +192,30 @@ def _preview_drag_update_price_unlocked(
                         preview_root=preview_root,
                     )
                     exit_out["timing"] = timing.to_dict()
+                exchange_succeeded = bool(exit_out.get("exchange_succeeded"))
+                if not exchange_succeeded and exit_out.get("ok") and not exit_out.get("skipped"):
+                    exchange_succeeded = int(exit_out.get("actual_exchange_writes") or 0) > 0
                 cr_plan = {
                     "ok": bool(exit_out.get("ok")),
                     "reason": exit_out.get("reason"),
                     "initial_long_tp_operator": exit_out,
                     "actual_exchange_writes": int(exit_out.get("actual_exchange_writes") or 0),
+                    "exchange_succeeded": exchange_succeeded,
+                    "projection_ok": exit_out.get("projection_ok"),
                 }
+                if exit_out.get("state_revision") is not None:
+                    cr_plan["state_revision"] = exit_out.get("state_revision")
+                if exit_out.get("preview_revision") is not None:
+                    cr_plan["preview_revision"] = exit_out.get("preview_revision")
                 if exit_out.get("skipped"):
                     cr_plan["skipped"] = True
-                if not exit_out.get("ok"):
+                if not exit_out.get("ok") and not exchange_succeeded:
                     cr_plan["chart_rollback"] = True
                     cr_plan["revert_price"] = confirmed_rev
-                elif not exit_out.get("skipped"):
+                elif not exit_out.get("skipped") and exit_out.get("projection_ok", True):
                     apply_initial_long_tp_drag_to_preview(preview, price_exchange=px_ex, price_raw=px_raw)
+                elif exchange_succeeded and exit_out.get("projection_ok") is False:
+                    cr_plan["chart_rollback"] = False
         if cr_plan.get("chart_rollback"):
             return {
                 "ok": False,
@@ -317,6 +328,14 @@ def _preview_drag_update_price_unlocked(
         "close_rest_offset": close_rest_offset_status_for_preview(preview, session=session),
         "sim_drawing_id": sim_id,
     }
+    if kind == "initial_long_tp":
+        out["actual_exchange_writes"] = int(cr_plan.get("actual_exchange_writes") or 0)
+        if cr_plan.get("state_revision") is not None:
+            out["state_revision"] = cr_plan.get("state_revision")
+        if cr_plan.get("preview_revision") is not None:
+            out["preview_revision"] = cr_plan.get("preview_revision")
+        else:
+            out["preview_revision"] = preview.get("revision")
     if v2_drag and v2_drag.get("ok"):
         out["chart_line_writer_v2"] = v2_drag
     from .hlm_v2_chart_line_dashboard_integration_v1 import attach_trading_box_v2_payload
