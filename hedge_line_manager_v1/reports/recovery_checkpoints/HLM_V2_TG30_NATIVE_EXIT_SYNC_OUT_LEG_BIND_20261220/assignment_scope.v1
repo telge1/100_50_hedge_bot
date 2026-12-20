@@ -1,0 +1,7 @@
+# HLM assignment scope v1 — TG30 native exit sync out-leg bind
+baseline c285bf9e0e699a0bb6e9dbcfcd1218cc50502de3
+permit dashboard/research_charts/hlm_live_real_exit_sync_v1.py
+permit dashboard/research_charts/tests/test_hlm_tg30_native_exit_sync_out_leg_bind_v1.py
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG30_NATIVE_EXIT_SYNC_OUT_LEG_BIND_20261220/CHECKPOINT.md
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG30_NATIVE_EXIT_SYNC_OUT_LEG_BIND_20261220/assignment_scope.v1
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG30_NATIVE_EXIT_SYNC_OUT_LEG_BIND_20261220/VERIFICATION_EVIDENCE.txt

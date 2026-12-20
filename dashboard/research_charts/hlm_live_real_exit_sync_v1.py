@@ -289,7 +289,8 @@ def sync_dynamic_exits_to_real_exchange(
                         poll_for_delayed_row=bool(sub.get("exchange_success")),
                     )
                     if bind_meta.get("bound"):
-                        merge_exit_leg_into_store(out["legs"], leg, dict(sess_legs.get(leg) or {}))
+                        bound_row = dict((session_doc.get("exit_legs") or {}).get(leg) or {})
+                        merge_exit_leg_into_store(out["legs"], leg, bound_row)
                 append_audit_event(
                     symbol=symbol,
                     live_setup_id=live_setup_id,

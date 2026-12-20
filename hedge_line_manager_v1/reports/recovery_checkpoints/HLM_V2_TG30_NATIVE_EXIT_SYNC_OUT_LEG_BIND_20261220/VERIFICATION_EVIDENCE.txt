@@ -1,0 +1,17 @@
+TG30 native exit sync out-leg bind — verification 2026-12-20 (no REAL, no deploy)
+
+PYTHONPATH=dashboard:src:.
+
+Focused chain (38 passed):
+- test_hlm_tg30_native_exit_sync_out_leg_bind_v1.py
+- test_hlm_tg28_c_native_exit_ownership_v1.py
+- test_hlm_tg30_flat_reconcile_ledger_residual_v1.py
+- test_hlm_ui2a_exit_legs_persistence_v1.py
+- test_hlm_real_automatic_chart_binding_v1.py
+- test_hlm_tg28_b2_be_exit_drag_session_mutate_v1.py
+- test_hlm_partial_tp_native_amend_v1.py
+
+Production RCA repro (exit 0):
+- hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG30_PRODUCTION_RCA_20261220/test_tg30_native_exit_init_sync_leg_drop_repro_v1.py
+
+Broader suite note: 8 failures on HEAD+candidate in modules with pre-existing fixture/gate drift (tg28_c historical isolation tg31 vs tg28, partial_tp_reuse remaining_hedge strings, tg24_b/tg9 exchange-write isolation). Not attributed to hlm_live_real_exit_sync_v1.py one-line bind merge.
