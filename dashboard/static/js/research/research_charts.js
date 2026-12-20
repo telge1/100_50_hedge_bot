@@ -3720,6 +3720,8 @@
       else if (oid.indexOf("hedge_close_25_real") >= 0) exitKind = "hedge_close_25_real";
       else if (oid.indexOf("hedge_close_rest_real") >= 0) exitKind = "hedge_close_rest_real";
       else if (oid.indexOf("re_hedge_real") >= 0) exitKind = "re_hedge_real";
+      else if (oid.indexOf(":long_tp") >= 0) exitKind = "long_tp";
+      else if (oid.indexOf(":short_sl") >= 0) exitKind = "short_sl";
     }
     const pseudo = {
       metadata: Object.assign({}, meta, exitKind ? { hlm_exit_kind: exitKind } : {}),
@@ -3993,6 +3995,44 @@
     });
     void refreshOverlaysVisible(sym).then(function () {
       if (amend.ok) {
+        if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealStateLight) {
+          void window.HlmHedgeManager.refreshRealStateLight(sym);
+        }
+      } else if (!uncertain && window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
+        void window.HlmHedgeManager.refreshRealState(sym);
+      }
+    });
+    return true;
+  }
+
+  function hlmHandleRealExitLegDrag(wsBody, data, pane, commandRef) {
+    const red = wsBody && wsBody.real_exit_drag;
+    if (!red) return false;
+    const sym = data.symbol || (pane && paneSymbol(pane));
+    const leg = String(red.leg || (data.metadata && data.metadata.hlm_exit_kind) || "");
+    const role = leg === "short_sl" ? "short_sl" : leg === "long_tp" ? "long_tp" : null;
+    if (role) {
+      hlmNotifyNativeAmendOutcome(red, { symbol: sym, role: role });
+    }
+    const uncertain = red.needs_reconcile === true && red.ok !== true;
+    const label =
+      leg === "long_tp" ? "REAL LONG TP" : leg === "short_sl" ? "REAL SHORT SL" : "REAL Exit";
+    setStatus(
+      red.ok
+        ? label + " aktualisiert (writes: " + (red.actual_exchange_writes || 0) + ")"
+        : label + ": " + (red.reason || red.error || "fehlgeschlagen"),
+      red.ok ? "ok" : uncertain ? "info" : "error"
+    );
+    if (!red.ok && (wsBody.chart_rollback || red.revert_price) && !uncertain) {
+      void refreshOverlaysVisible(sym);
+    }
+    applyWorkspace(wsBody);
+    hlmFinishNativeAmendDragUi(wsBody, red.ok ? null : red.reason || red.error, {
+      keep_pending: uncertain,
+      commandRef: commandRef,
+    });
+    void refreshOverlaysVisible(sym).then(function () {
+      if (red.ok) {
         if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealStateLight) {
           void window.HlmHedgeManager.refreshRealStateLight(sym);
         }
@@ -11752,7 +11792,11 @@
 
   function hlmChartDragTraceExitOutcome(key, data, oldPrice, apiPayload, apiResponse, extra) {
     const body = apiResponse || {};
-    const rea = body.real_entry_amend || body.real_hedge_stop_amend || body.real_partial_tp_amend;
+    const rea =
+      body.real_entry_amend ||
+      body.real_hedge_stop_amend ||
+      body.real_partial_tp_amend ||
+      body.real_exit_drag;
     const rollback =
       !!(body.chart_rollback || (rea && rea.ok === false && (rea.revert_price || body.chart_rollback)));
     hlmChartDragTraceRelease(
@@ -11962,7 +12006,13 @@
                 ? "hedge_close_25_real"
                 : String(data.overlay_id || "").indexOf("hedge_close_rest_real") >= 0
                   ? "hedge_close_rest_real"
-                  : "");
+                  : String(data.overlay_id || "").indexOf(":re_hedge_real") >= 0
+                    ? "re_hedge_real"
+                    : String(data.overlay_id || "").indexOf(":long_tp") >= 0
+                      ? "long_tp"
+                      : String(data.overlay_id || "").indexOf(":short_sl") >= 0
+                        ? "short_sl"
+                        : "");
       const pendingReal =
         window.__HLM_PENDING_ENTRY_SESSION === true ||
         window.__HLM_REAL_SESSION_ACTIVE === true ||
@@ -12010,6 +12060,12 @@
       }
       if (exitKind === "hedge_close_rest_real") {
         setStatus("REAL Close Rest Amend …", "info");
+      }
+      if (exitKind === "long_tp") {
+        setStatus("REAL LONG TP …", "info");
+      }
+      if (exitKind === "short_sl") {
+        setStatus("REAL SHORT SL …", "info");
       }
       hlmExitDragCommandRef = {
         symbol: data.symbol,
@@ -12348,7 +12404,8 @@
         wsBody.real_hedge_stop_amend ||
         wsBody.real_partial_tp_amend ||
         wsBody.real_rehedge_amend ||
-        wsBody.real_close_rest_amend);
+        wsBody.real_close_rest_amend ||
+        wsBody.real_exit_drag);
     if (isHlmExitDrag && hlmExitDragTraceKey && !wsBodyExitBranch) {
       hlmChartDragTraceExitOutcome(
         hlmExitDragTraceKey,
@@ -12677,20 +12734,16 @@
     if (
       isHlmExitDrag &&
       wsBody &&
-      wsBody.real_exit_drag &&
-      wsBody.success !== false
+      hlmHandleRealExitLegDrag(wsBody, data, pane, hlmExitDragCommandRef)
     ) {
-      const red = wsBody.real_exit_drag;
-      setStatus(
-        red.ok
-          ? "REAL Exit " + (red.leg || "leg") + " aktualisiert (writes: " + (red.actual_exchange_writes || 0) + ")"
-          : "REAL Exit gesperrt / vorbereitet",
-        red.ok ? "ok" : "info"
-      );
-      applyWorkspace(wsBody);
-      await refreshOverlaysVisible();
-      if (window.HlmHedgeManager && window.HlmHedgeManager.refreshRealState) {
-        await window.HlmHedgeManager.refreshRealState(paneSymbol(pane));
+      if (hlmExitDragTraceKey) {
+        hlmChartDragTraceExitOutcome(
+          hlmExitDragTraceKey,
+          data,
+          hlmExitDragOldPrice,
+          hlmExitDragApiPayload,
+          wsBody
+        );
       }
       return;
     }

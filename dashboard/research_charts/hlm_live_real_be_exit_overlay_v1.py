@@ -187,6 +187,8 @@ def _enrich_real_exit_overlay(row: dict[str, Any], *, session: dict[str, Any], l
             meta["position_qty"] = format(_long_qty(session), "f")
         else:
             meta["position_qty"] = format(_short_qty(session), "f")
+        if meta.get("draggable") is not False:
+            meta["drag_handler"] = leg
     out = dict(row)
     out["metadata"] = meta
     return out

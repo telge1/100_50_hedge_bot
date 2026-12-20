@@ -1662,6 +1662,8 @@
     if (r === "hedge_open_50") return ["hedge_open_real", "hedge_open_50"];
     if (r === "re_hedge_50") return ["re_hedge_real", "re_hedge_50"];
     if (r === "long_limit") return ["long_limit_real", "long_limit_prepared"];
+    if (r === "long_tp") return ["long_tp"];
+    if (r === "short_sl") return ["short_sl"];
     return [];
   }
 
@@ -1886,7 +1888,11 @@
             : "");
     if (exitKind === "long_limit_prepared" || exitKind === "long_limit_real") return "long_limit";
     if (exitKind === "hedge_open_real") return "hedge_open_50";
+    if (exitKind === "long_tp") return "long_tp";
+    if (exitKind === "short_sl") return "short_sl";
     if (String(data.overlay_id || "").indexOf(":hedge_close_25_real") >= 0) return "hedge_close_25";
+    if (String(data.overlay_id || "").indexOf(":long_tp") >= 0) return "long_tp";
+    if (String(data.overlay_id || "").indexOf(":short_sl") >= 0) return "short_sl";
     if (String(data.overlay_id || "").indexOf(":re_hedge_real") >= 0) return "re_hedge_50";
     if (String(data.overlay_id || "").indexOf(":hedge_close_rest_real") >= 0) return "hedge_close_rest";
     const action = String(meta.hedge_action || "");

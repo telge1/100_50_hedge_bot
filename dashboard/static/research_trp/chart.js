@@ -3099,6 +3099,11 @@
     if (hk === "hedge_open_real") return "hedge_open_50";
     if (hk === "hedge_close_25_real") return "hedge_close_25";
     if (hk === "hedge_close_rest_real") return "hedge_close_rest";
+    if (hk === "long_tp") return "long_tp";
+    if (hk === "short_sl") return "short_sl";
+    const dragHandler = String((p.metadata && p.metadata.drag_handler) || "");
+    if (dragHandler === "long_tp") return "long_tp";
+    if (dragHandler === "short_sl") return "short_sl";
     const action = String((p.metadata && p.metadata.hedge_action) || "");
     if (action === "hedge_open_50") return "hedge_open_50";
     if (action === "re_hedge_50") return "re_hedge_50";

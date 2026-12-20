@@ -16,6 +16,51 @@ from .hlm_live_drawing_ref_v1 import drawing_id_from_overlay
 from .hlm_live_preview_sync_v1 import sync_chart_hedge_hline_price
 
 
+def _bind_initial_long_tp_chart_line_unified_on_assign(
+    preview: dict[str, Any],
+    *,
+    drawing_id: str,
+    hedge_action: str,
+    line: dict[str, Any] | None,
+    chart_sync: dict[str, Any] | None,
+) -> bool:
+    """TG22/TG26 — initial LONG TP chart assign must populate preview.chart_line_unified."""
+    ha = str(hedge_action or (line or {}).get("hedge_action") or "")
+    if ha != "initial_long_tp":
+        return False
+    px = None
+    if line:
+        px = line.get("trigger_price_exchange") or line.get("trigger_price_raw")
+    if not px:
+        strat = preview.get("strategy") or {}
+        px = strat.get("initial_long_tp_price")
+    if not px:
+        return False
+    px_s = str(px)
+    prev_clu = preview.get("chart_line_unified") or {}
+    prev_strat = preview.get("strategy") or {}
+    if (
+        str(prev_clu.get("hedge_action") or "") == "initial_long_tp"
+        and str(prev_clu.get("drawing_id") or "") == str(drawing_id)
+        and str(prev_clu.get("trigger_price_exchange") or "") == px_s
+        and str(prev_strat.get("initial_long_tp_price") or "") == px_s
+    ):
+        return False
+    strat = dict(prev_strat)
+    strat["initial_long_tp_price"] = px_s
+    strat["exit_phase"] = "initial"
+    preview["strategy"] = strat
+    clu = dict(prev_clu)
+    clu["hedge_action"] = "initial_long_tp"
+    clu["drawing_id"] = str(drawing_id)
+    clu["trigger_price_exchange"] = px_s
+    if chart_sync:
+        clu["chart_sync"] = chart_sync
+    preview["chart_line_unified"] = clu
+    preview["revision"] = int(preview.get("revision") or 0) + 1
+    return True
+
+
 def align_workspace_drawing_to_preview_line(
     workspace: Any,
     preview: dict[str, Any],
@@ -120,12 +165,22 @@ def merge_drawing_assign_into_preview(
                 new_price_exchange=str(chart_sync.get("authoritative_preview_exchange") or ""),
                 preview_revision=int(preview.get("revision") or 0),
             )
+        bound = _bind_initial_long_tp_chart_line_unified_on_assign(
+            preview,
+            drawing_id=drawing_id,
+            hedge_action=hedge_action,
+            line=existing,
+            chart_sync=chart_sync,
+        )
+        if bound:
+            save_preview(preview, root=preview_root)
         return {
             "ok": True,
             "preview": preview,
             "idempotent": True,
             "line": existing,
             "chart_sync": chart_sync,
+            "chart_line_unified": preview.get("chart_line_unified"),
         }
     if drawing_id not in workspace.drawings:
         raise HlmHedgeValidationError("drawing not found")
@@ -157,7 +212,6 @@ def merge_drawing_assign_into_preview(
     from .hlm_live_sync_coordinator_v1 import schedule_full_validate
 
     finalize_preview_from_session(workspace, preview, {"symbol": sym}, FINALIZE_SYNC)
-    save_preview(preview, root=preview_root)
 
     def _ws() -> Any:
         return workspace
@@ -195,6 +249,17 @@ def merge_drawing_assign_into_preview(
             new_price_exchange=str(chart_sync.get("authoritative_preview_exchange") or ""),
             preview_revision=int(preview.get("revision") or 0),
         )
+    line_out = out.get("line") or _line_for_drawing(preview, drawing_id)
+    _bind_initial_long_tp_chart_line_unified_on_assign(
+        preview,
+        drawing_id=drawing_id,
+        hedge_action=hedge_action,
+        line=line_out,
+        chart_sync=chart_sync,
+    )
+    save_preview(preview, root=preview_root)
+    out["preview"] = preview
+    out["chart_line_unified"] = preview.get("chart_line_unified")
     return out
 
 
@@ -287,6 +352,7 @@ def real_chart_assign(
         "preview_bootstrapped": preview_bootstrapped,
         "chart_sync": chart_sync,
         "authoritative_trigger_price_exchange": auth_px,
+        "chart_line_unified": (preview or {}).get("chart_line_unified"),
     }
 
 

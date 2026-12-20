@@ -59,6 +59,7 @@ def build_exit_overlay_payloads(
                 "hedge_setup_id": sid,
                 "locked": locked,
                 "draggable": draggable,
+                "drag_handler": kind if draggable and kind in ("long_tp", "short_sl") else None,
                 "label_x_frac": label_x_frac,
                 "selected": selected == kind,
             },
