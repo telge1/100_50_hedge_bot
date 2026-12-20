@@ -261,8 +261,9 @@ def test_exchange_success_projection_failure_not_marked_rejected(tg28b_env, monk
     assert int(out.get("actual_exchange_writes") or 0) >= 1
 
 
-def test_be_exit_drag_post_exchange_save_races_worker_revision_bump(tg28b_env):
-    """Same defect class as TG28 Initial TP: execute_exit_drag uses save_real_session on stale doc."""
+def test_be_exit_drag_post_exchange_save_races_worker_revision_bump(tg28b_env, monkeypatch):
+    """TG28-B2: operator BE persist uses mutate_real_session (stale full-document save would fail)."""
+    from research_charts.hlm_live_be_exit_operator_persist_v1 import _persist_operator_exit_leg_session
     from research_charts.hlm_live_real_store_v1 import HlmSessionRevisionStaleError, resolve_real_exec_dir
 
     root = resolve_real_exec_dir()
@@ -287,3 +288,22 @@ def test_be_exit_drag_post_exchange_save_races_worker_revision_bump(tg28b_env):
     }
     with pytest.raises(HlmSessionRevisionStaleError):
         save_real_session(stale_doc, root=root)
+
+    monkeypatch.setattr(
+        "research_charts.hlm_live_real_exit_leg_v1.reconcile_trading_stop_price",
+        lambda _ex, *, symbol, leg, requested: (requested, "exchange_confirmed", {}),
+    )
+    fixed = _persist_operator_exit_leg_session(
+        _SYM,
+        _LIVE,
+        leg="long_tp",
+        leg_row={},
+        confirmed_price="0.05033",
+        applied_exit_revision=None,
+        exec_root=root,
+        out_submit={"ok": True, "exchange_success": True, "confirm": {"ok": True}},
+        executor=__import__("unittest.mock", fromlist=["MagicMock"]).MagicMock(),
+    )
+    assert fixed.get("ok") is True
+    after = load_real_session(_SYM, _LIVE, root=root) or {}
+    assert after.get("worker_be_tick") is True

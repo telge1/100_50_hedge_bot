@@ -896,6 +896,8 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
         return {"success": bool(rh_out and rh_out.get("ok")), **snap}
 
     if kind == "drag" and exit_kind in ("long_tp", "short_sl"):
+        from decimal import Decimal
+
         price = body.get("price")
         if price is None:
             return {
@@ -924,6 +926,24 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                 "hlm": st,
                 **workspace.snapshot(),
             }
+        old_state = state
+        old_confirmed: str | None = None
+        try:
+            from .hlm_live_store_v1 import live_setup_id_from_hedge
+            from .hlm_live_real_be_exit_overlay_v1 import confirmed_exit_price
+            from .hlm_live_real_store_v1 import load_real_session
+
+            sid_probe = live_setup_id_from_hedge(setup_id)
+            sess_probe = load_real_session(sym, sid_probe) or {}
+            old_confirmed = confirmed_exit_price(sess_probe, exit_kind)
+        except Exception:
+            old_confirmed = None
+        if old_confirmed is None:
+            old_confirmed = (
+                format(old_state.long_tp_price, "f") if exit_kind == "long_tp" and old_state.long_tp_price else None
+            ) or (
+                format(old_state.short_sl_price, "f") if exit_kind == "short_sl" and old_state.short_sl_price else None
+            )
         if exit_kind == "long_tp":
             state = HlmExitLevelState(
                 hedge_setup_id=setup_id,
@@ -959,10 +979,49 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                 )
         except Exception:
             real_exit = {"ok": False, "error": "real_exit_hook_failed"}
+        success = bool(real_exit and real_exit.get("ok"))
+        if real_exit is not None and real_exit.get("exchange_succeeded") is False:
+            success = False
         snap = workspace.snapshot()
         if real_exit is not None:
             snap = {**snap, "real_exit_drag": real_exit}
-        return {"success": True, "hlm": st, **snap}
+            if not success:
+                snap["chart_rollback"] = bool(real_exit.get("chart_rollback", True))
+                snap["revert_price"] = real_exit.get("revert_price") or old_confirmed
+                if old_confirmed is not None:
+                    revert_px = Decimal(str(snap["revert_price"]))
+                    if exit_kind == "long_tp":
+                        save_exit_state(
+                            HlmExitLevelState(
+                                hedge_setup_id=setup_id,
+                                symbol=sym,
+                                long_tp_price=revert_px,
+                                short_sl_price=old_state.short_sl_price,
+                                applied_revision=old_state.applied_revision,
+                                selected_exit=old_state.selected_exit,
+                                initial_long_tp_price=old_state.initial_long_tp_price,
+                                dynamic_exits_armed=old_state.dynamic_exits_armed,
+                                setup_completed=old_state.setup_completed,
+                                deferred_disabled=old_state.deferred_disabled,
+                            )
+                        )
+                    else:
+                        save_exit_state(
+                            HlmExitLevelState(
+                                hedge_setup_id=setup_id,
+                                symbol=sym,
+                                long_tp_price=old_state.long_tp_price,
+                                short_sl_price=revert_px,
+                                applied_revision=old_state.applied_revision,
+                                selected_exit=old_state.selected_exit,
+                                initial_long_tp_price=old_state.initial_long_tp_price,
+                                dynamic_exits_armed=old_state.dynamic_exits_armed,
+                                setup_completed=old_state.setup_completed,
+                                deferred_disabled=old_state.deferred_disabled,
+                            )
+                        )
+                    st = sync_exit_levels(hlm_status(workspace, symbol=sym))
+        return {"success": success, "hlm": st, **snap}
     return workspace.snapshot()
 
 

@@ -2102,29 +2102,69 @@ class HlmLiveRealSession:
             long_qty=long_q,
             short_qty=short_q,
         )
-        doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
-        if out.get("ok"):
-            from .hlm_live_real_exit_lifecycle_v1 import bind_manual_override_meta
-            from .hlm_live_real_exit_leg_v1 import build_exit_leg_record, merge_exit_leg_into_store
+        exchange_succeeded = bool(out.get("ok"))
+        if not exchange_succeeded:
+            enriched = dict(out)
+            enriched["exchange_succeeded"] = False
+            enriched["projection_ok"] = False
+            self._audit("exit_drag", setup_id=self.base_setup_id, leg=leg, price=new_price, result=enriched)
+            return enriched
 
-            legs = dict(doc.get("exit_legs") or {})
-            row = build_exit_leg_record(
-                leg=leg,
-                symbol=self.symbol,
-                session_doc=doc,
-                prep=out.get("cancel_replace_plan") if isinstance(out.get("cancel_replace_plan"), dict) else {},
-                submit=out,
-                existing=legs.get(leg),
-                want_price=str(new_price),
-                exit_revision=doc.get("applied_exit_revision"),
-                executor=self.executor,
-            )
-            merge_exit_leg_into_store(legs, leg, row)
-            doc["exit_legs"] = legs
-            bind_manual_override_meta(doc, leg=leg, price=str(new_price))
-            save_real_session(doc, root=self.exec_root)
-        self._audit("exit_drag", setup_id=self.base_setup_id, leg=leg, price=new_price, result=out)
-        return out
+        from .hlm_instrument_precision_v1 import format_trade_price, round_trade_price
+
+        px_s = format_trade_price(self.symbol, round_trade_price(self.symbol, Decimal(str(new_price))))
+        pre_doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
+        applied_rev = out.get("composite_exit_revision") or pre_doc.get("applied_exit_revision")
+        from .hlm_live_be_exit_operator_persist_v1 import (
+            _persist_operator_exit_leg_session,
+            project_confirmed_be_exit_leg_to_exit_state,
+        )
+
+        session_persist = _persist_operator_exit_leg_session(
+            self.symbol,
+            self.live_setup_id,
+            leg=leg,
+            leg_row=dict((pre_doc.get("exit_legs") or {}).get(leg) or {}),
+            confirmed_price=px_s,
+            applied_exit_revision=str(applied_rev) if applied_rev else None,
+            exec_root=self.exec_root,
+            out_submit=out,
+            executor=self.executor,
+        )
+        session_after = (
+            load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
+            if session_persist.get("ok")
+            else pre_doc
+        )
+        leg_row = dict((session_after.get("exit_legs") or {}).get(leg) or {})
+        projection = project_confirmed_be_exit_leg_to_exit_state(
+            hedge_setup_id=self.base_setup_id,
+            symbol=self.symbol,
+            leg=leg,
+            confirmed_price=px_s,
+            session_doc=session_after,
+        )
+        if not isinstance(projection, dict):
+            projection = {"ok": False, "reason": "invalid_projection_result"}
+        if projection.get("ok") is False and projection.get("skipped"):
+            projection = {**projection, "ok": True, "skipped": True}
+
+        enriched: dict[str, Any] = dict(out)
+        enriched["exchange_succeeded"] = True
+        enriched["projection_ok"] = bool(projection.get("ok"))
+        enriched["session_persist"] = session_persist
+        enriched["projection"] = projection
+        enriched["ok"] = True
+        enriched["confirmed_price"] = leg_row.get("exchange_confirmed_price") or leg_row.get("confirmed_price") or px_s
+        enriched["exit_legs"] = session_after.get("exit_legs")
+        enriched["state_revision"] = session_persist.get("state_revision") or session_after.get("state_revision")
+        if not session_persist.get("ok"):
+            enriched["session_persist_warning"] = session_persist.get("reason") or "session_persist_failed"
+        if not enriched["projection_ok"]:
+            enriched["projection_warning"] = projection.get("reason") or "projection_failed"
+            enriched["chart_rollback"] = False
+        self._audit("exit_drag", setup_id=self.base_setup_id, leg=leg, price=new_price, result=enriched)
+        return enriched
 
 
 def real_session_active(symbol: str, live_setup_id: str) -> bool:
