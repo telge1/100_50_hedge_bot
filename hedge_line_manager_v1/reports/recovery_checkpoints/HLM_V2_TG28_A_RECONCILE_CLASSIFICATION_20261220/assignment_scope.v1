@@ -1,0 +1,8 @@
+# HLM assignment scope v1 — TG28-A reconcile classification (RC-A)
+baseline 754021e18467442e7164a161651ade8c1363f0bc
+permit src/hlm/execution/real_executor.py
+permit dashboard/research_charts/tests/test_hlm_tg28_a_exit_drag_reconcile_classification_v1.py
+permit dashboard/research_charts/tests/fixtures/tg28_position_list_20261220T130603751Z.json
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG28_A_RECONCILE_CLASSIFICATION_20261220/CHECKPOINT.md
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG28_A_RECONCILE_CLASSIFICATION_20261220/VERIFICATION_EVIDENCE.txt
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG28_A_RECONCILE_CLASSIFICATION_20261220/assignment_scope.v1

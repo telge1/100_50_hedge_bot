@@ -14,7 +14,7 @@ from .canonical_order_ops_bridge import (
     exchange_error_from_result,
 )
 from .order_ownership import BYBIT_ORDER_LINK_ID_MAX_LEN, order_belongs_to_setup
-from .positions_read_bridge import _om_overrides, read_positions_for_symbol
+from .positions_read_bridge import read_positions_for_symbol
 from .real_executor_helpers import (
     blocked_by_exchange_write_guard,
     canonical_place_unavailable_detail,
@@ -24,6 +24,7 @@ from .real_executor_helpers import (
     wait_for_order_terminal,
 )
 from hlm.execution.long_exit_recovery import recover_long_exit_evidence_for_hlm_executor
+from hlm.positions.reconcile_normalize import normalize_reconcile_positions_bundle
 from hlm.execution.order_confirm import (
     confirm_entry_limit_amend,
     confirm_hedge_conditional_qty_amend,
@@ -459,45 +460,31 @@ class HlmLiveRealExecutor:
             }
         else:
             raw_payload = positions_read.get("positions")
-            if isinstance(raw_payload, dict):
-                positions = raw_payload
+            norm_in: dict[str, Any] = {"ok": True, "positions": raw_payload}
+            normalized = normalize_reconcile_positions_bundle(norm_in, symbol=sym)
+            if not normalized.get("ok"):
+                out = {
+                    "ok": False,
+                    "reason": str(normalized.get("reason") or "positions_normalize_failed"),
+                    "positions": None,
+                    "positions_read": positions_read,
+                    "positions_normalize": normalized,
+                    "actual_exchange_writes": 0,
+                }
             else:
-                raw_list = list(raw_payload or [])
-            if isinstance(raw_payload, dict):
-                pass
-            elif getattr(om, "hlm_test_positions_double", False) and _om_overrides(
-                "fetch_positions_direct", om
-            ):
-                long_rows: list[dict[str, Any]] = []
-                short_rows: list[dict[str, Any]] = []
-                for row in raw_list:
-                    info = row.get("info") if isinstance(row, dict) else row
-                    if not isinstance(info, dict):
-                        info = row if isinstance(row, dict) else {}
-                    try:
-                        idx = int(info.get("positionIdx") or 0)
-                    except (TypeError, ValueError):
-                        continue
-                    norm = {
-                        "symbol": sym,
-                        "positionIdx": idx,
-                        "size": info.get("size"),
-                        "avgPrice": info.get("avgPrice"),
-                        "side": info.get("side"),
-                    }
-                    if idx == 1:
-                        long_rows.append(norm)
-                    elif idx == 2:
-                        short_rows.append(norm)
-                positions = {"ok": True, "symbol": sym, "long": long_rows, "short": short_rows}
-            else:
-                positions = raw_list
-            out = {
-                "ok": True,
-                "positions": positions,
-                "positions_read": positions_read,
-                "actual_exchange_writes": 0,
-            }
+                positions = {
+                    "ok": True,
+                    "symbol": sym,
+                    "long": list(normalized.get("long_rows") or []),
+                    "short": list(normalized.get("short_rows") or []),
+                }
+                out = {
+                    "ok": True,
+                    "positions": positions,
+                    "positions_read": positions_read,
+                    "positions_normalize": normalized,
+                    "actual_exchange_writes": 0,
+                }
         positions = out.get("positions")
         long_count = 0
         short_count = 0

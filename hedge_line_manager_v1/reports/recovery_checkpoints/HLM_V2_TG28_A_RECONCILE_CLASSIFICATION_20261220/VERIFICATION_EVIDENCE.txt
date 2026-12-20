@@ -1,0 +1,37 @@
+# TG28-A VERIFICATION EVIDENCE — 2026-12-20
+
+Protocol: Global Master Development Protocol V1.0.2, HLM Master Operating Protocol V5, CONTROLLED.
+Baseline: 754021e1. Production deploy: NOT AUTHORIZED.
+
+## TG28 REST payload reproduced
+
+Fixture: dashboard/research_charts/tests/fixtures/tg28_position_list_20261220T130603751Z.json
+Source: E2E bybit_transport 2026-12-20T13:06:03.751Z (trade_generation 28).
+
+Rows:
+- positionIdx 2 Sell size 250 @ 0.04995
+- positionIdx 1 Buy size 500 @ 0.05001
+
+Pre-fix executor trace: positions_shape=list, long_row_count=2, short_row_count=0.
+
+## Incorrect function (pre-fix)
+
+src/hlm/execution/real_executor.py reconcile_positions — else branch `positions = raw_list` without canonical classification.
+
+Divergence: update_position_authority_from_reconcile → normalize_reconcile_positions_bundle; exit_drag → raw list + _qtys_from_reconcile.
+
+## Pytest
+
+```bash
+PYTHONPATH=src:dashboard:. python3 -m pytest \
+  dashboard/research_charts/tests/test_hlm_tg28_a_exit_drag_reconcile_classification_v1.py \
+  dashboard/research_charts/tests/test_hlm_execution_trace_root_cause_v1.py::test_rest_none_empty_ok_true_flat_normalize_chain \
+  tests/hlm_v2/test_exchange_bybit_rest_normalize_equivalence.py -q
+```
+
+Result: 11 passed.
+
+## Amend path checks (prepare-only, no exchange writes)
+
+With reconciled short_qty=250: build_e2_full_short_sl_trading_stop ok, positionIdx=2.
+With genuine short_qty=0: build_e2 skip short_size_zero preserved.
