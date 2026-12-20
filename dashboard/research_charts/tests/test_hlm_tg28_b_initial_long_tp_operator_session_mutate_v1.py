@@ -16,6 +16,10 @@ from research_charts.hlm_live_initial_long_tp_operator_amend_v1 import (
     _persist_operator_initial_long_tp_session,
     execute_initial_long_tp_operator_amend,
 )
+from research_charts.hlm_live_real_exit_lifecycle_v1 import (
+    composite_initial_long_tp_revision,
+    plan_real_initial_long_tp_sync,
+)
 from research_charts.hlm_live_real_exit_leg_v1 import leg_is_exchange_confirmed
 from research_charts.hlm_live_real_store_v1 import load_real_session, mutate_real_session, save_real_session
 from research_charts.hlm_central_post_fill_reconcile_v1 import STATUS_CONFIRMED
@@ -153,6 +157,72 @@ def test_persist_operator_initial_long_tp_survives_worker_revision_bump(tg28b_en
     assert loaded.get("worker_tick_marker") is True
     assert leg_is_exchange_confirmed((loaded.get("exit_legs") or {}).get("long_tp"))
     assert loaded.get("manual_exit_overrides", {}).get("long_tp") == _TP1
+
+
+def test_operator_target_overrides_stale_exit_state_for_revision_skip(tg28b_env):
+    """Operator drag must not false-skip as initial_tp_revision_current when exit state lags preview."""
+    _TP_CONFIRMED = "0.05024"
+    _TP_NEXT = "0.05029"
+    sess = _shaped_session()
+    sess["exit_legs"] = {
+        "long_tp": {
+            "exchange_confirmed_price": _TP_CONFIRMED,
+            "confirmed_price": _TP_CONFIRMED,
+            "confirmation_status": "exchange_confirmed",
+            "exit_phase_owner": "initial",
+        }
+    }
+    sess["applied_exit_revision"] = composite_initial_long_tp_revision(
+        session_doc=sess,
+        exit_levels={"exit_phase": "initial", "long_tp_price": _TP_CONFIRMED},
+    )
+    save_real_session(sess)
+    preview = _preview_doc()
+    preview.setdefault("strategy", {})["initial_long_tp_price"] = _TP_NEXT
+    ledger = HlmAccountingState(
+        hedge_setup_id=_BASE,
+        symbol=_SYM,
+        original_main_position_qty=Decimal("500"),
+        long_qty=Decimal("500"),
+        long_avg=Decimal("0.05001"),
+        short_qty=Decimal("0"),
+        short_avg=None,
+        realized_gross_pnl=Decimal("0"),
+        fees_paid=Decimal("0.1"),
+        funding_net=Decimal("0"),
+        fill_count=1,
+        ledger_revision="tg28bledger01",
+        data_source="TEST",
+        accounting_status="ok",
+    )
+    prep_worker = plan_real_initial_long_tp_sync(
+        symbol=_SYM,
+        setup_id=_BASE,
+        session_doc=sess,
+        preview=preview,
+        ledger=ledger,
+        position_snapshot=None,
+        existing_legs=sess["exit_legs"],
+    )
+    assert prep_worker.get("skip_automatic_sync") is True
+    assert prep_worker.get("skip_reason") == "initial_tp_revision_current"
+
+    prep_operator = plan_real_initial_long_tp_sync(
+        symbol=_SYM,
+        setup_id=_BASE,
+        session_doc=sess,
+        preview=preview,
+        ledger=ledger,
+        position_snapshot=None,
+        existing_legs=sess["exit_legs"],
+        operator_target_price=Decimal(_TP_NEXT),
+    )
+    assert not prep_operator.get("skip_automatic_sync")
+    assert prep_operator["exit_levels"]["long_tp_price"] == _TP_NEXT
+    assert prep_operator["composite_exit_revision"] == composite_initial_long_tp_revision(
+        session_doc=sess,
+        exit_levels={"exit_phase": "initial", "long_tp_price": _TP_NEXT},
+    )
 
 
 def test_two_consecutive_operator_amends_refresh_session_revision(tg28b_env, monkeypatch):

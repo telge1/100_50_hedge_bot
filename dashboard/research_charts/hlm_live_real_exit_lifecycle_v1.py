@@ -232,6 +232,7 @@ def plan_real_initial_long_tp_sync(
     ledger: HlmAccountingState,
     position_snapshot: HlmPositionSnapshot | None,
     existing_legs: dict[str, Any] | None,
+    operator_target_price: Decimal | None = None,
 ) -> dict[str, Any]:
     accounting = accounting_for_order_functions(session_doc, ledger)
     if accounting is None:
@@ -253,6 +254,17 @@ def plan_real_initial_long_tp_sync(
         setup_id=setup_id,
         symbol=symbol,
     )
+    manual_drag_leg: str | None = None
+    manual_drag_price: Decimal | None = None
+    if operator_target_price is not None:
+        from .hlm_instrument_precision_v1 import format_trade_price, round_trade_price
+
+        sym_u = symbol.upper()
+        px = round_trade_price(sym_u, operator_target_price)
+        px_s = format_trade_price(sym_u, px)
+        exit_levels = {**exit_levels, "long_tp_price": px_s}
+        manual_drag_leg = "long_tp"
+        manual_drag_price = px
     if str(exit_levels.get("exit_phase") or "") != "initial":
         return {"ok": False, "reason": "not_initial_phase"}
     sync = plan_initial_long_tp_exit_sync(
@@ -261,6 +273,8 @@ def plan_real_initial_long_tp_sync(
         accounting=accounting,
         exit_levels=exit_levels,
         existing_legs=existing_legs or {},
+        manual_drag_leg=manual_drag_leg,
+        manual_drag_price=manual_drag_price,
     )
     skip, skip_reason = should_skip_initial_long_tp_sync(
         session_doc=session_doc,

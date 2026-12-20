@@ -1,0 +1,47 @@
+{
+  "verdict": "PASS",
+  "distinct_amendment_steps": 3,
+  "trading_stop_total_delta": 3,
+  "pass_criteria": "three distinct mock trading_stop amendments; fourth repeat drag trigger_unchanged duplicate skip",
+  "full_capture_path": "hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG28_B2_BE_EXIT_DRAG_SESSION_MUTATE_20261220/TG28_INITIAL_TP_AMEND_CAPTURE_fac2d8ab_20261220.json",
+  "note": "Full browser capture retained locally; summary only in git (hygiene)",
+  "drags": [
+    {
+      "index": 1,
+      "duplicate_repeat": false,
+      "requested_price_rounded": "0.05024",
+      "confirmed_exchange_price": "0.05024",
+      "trading_stop_delta": 1,
+      "applied_exit_revision": "initial_long_tp:0.05024:tg26-harness-ledger:tg26-harness-pos",
+      "pass_amendment": true
+    },
+    {
+      "index": 2,
+      "duplicate_repeat": false,
+      "requested_price_rounded": "0.05029",
+      "confirmed_exchange_price": "0.05029",
+      "trading_stop_delta": 1,
+      "applied_exit_revision": "initial_long_tp:0.05029:tg26-harness-ledger:tg26-harness-pos",
+      "pass_amendment": true
+    },
+    {
+      "index": 3,
+      "duplicate_repeat": false,
+      "requested_price_rounded": "0.05034",
+      "confirmed_exchange_price": "0.05034",
+      "trading_stop_delta": 1,
+      "applied_exit_revision": "initial_long_tp:0.05034:tg26-harness-ledger:tg26-harness-pos",
+      "pass_amendment": true
+    },
+    {
+      "index": 4,
+      "duplicate_repeat": true,
+      "requested_price_rounded": "0.05034",
+      "confirmed_exchange_price": "0.05034",
+      "trading_stop_delta": 0,
+      "amendment_reason": "trigger_unchanged",
+      "applied_exit_revision": "initial_long_tp:0.05034:tg26-harness-ledger:tg26-harness-pos",
+      "pass_amendment": true
+    }
+  ]
+}

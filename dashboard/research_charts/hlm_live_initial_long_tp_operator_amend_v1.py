@@ -246,6 +246,7 @@ def execute_initial_long_tp_operator_amend(
             ledger=accounting,
             position_snapshot=None,
             existing_legs=legs,
+            operator_target_price=px,
         )
         if not prep.get("ok") and not prep.get("skipped"):
             reason = prep.get("reason") or "initial_long_tp_plan_failed"
