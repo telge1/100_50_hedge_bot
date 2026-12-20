@@ -35,3 +35,42 @@ Result: 11 passed.
 
 With reconciled short_qty=250: build_e2_full_short_sl_trading_stop ok, positionIdx=2.
 With genuine short_qty=0: build_e2 skip short_size_zero preserved.
+
+# FINAL VERIFICATION — 2026-12-20 (candidate 42d279ea)
+
+## Consumer compatibility (static + runtime)
+
+Executor output contract after normalize: `{ok, positions:{ok,symbol,long[],short[]}, positions_read, positions_normalize}`.
+
+| Consumer | Compatible | Notes |
+|----------|------------|-------|
+| `_qtys_from_reconcile` | yes | reads `positions.ok` + long/short rows |
+| `_positions_to_snapshot_body` | yes | prefers dict `ok` + long/short (list fallback unused post-fix) |
+| `hlm_live_pending_entry_v1` | yes | dict branch for long/short rows |
+| `probe_quantities_from_reconcile` | yes | re-normalizes full reconcile dict |
+| `update_position_authority_from_reconcile` / worker | yes | same normalizer on full rec |
+| `hlm_live_service_v1` | yes | requires `isinstance(positions, dict)` |
+| Trace `reconcile_positions_outcome` | yes | long_row_count/short_row_count from leg arrays |
+
+## Matrix (armed local script, TG28 fixture + variants)
+
+LONG only 500 / SHORT only 250 / BOTH (TG28) / FLAT [] / invalid size → ok=false positions=null / repeated E1+E2 amends: PASS.
+
+## Pytest battery (independent)
+
+```bash
+PYTHONPATH=src:dashboard:. python3 -m pytest \
+  dashboard/research_charts/tests/test_hlm_tg28_a_exit_drag_reconcile_classification_v1.py \
+  dashboard/research_charts/tests/test_hlm_position_authority_p2a_v1.py \
+  dashboard/research_charts/tests/test_hlm_execution_trace_root_cause_v1.py::test_rest_none_empty_ok_true_flat_normalize_chain \
+  tests/hlm_v2/test_exchange_bybit_rest_normalize_equivalence.py \
+  tests/hlm_v2/test_reconcile_normalize_trace_port.py -q
+```
+
+Result: 27 passed (2026-12-20 run).
+
+Note: `test_hlm_position_authority_p2b_integration_v1` (5 cases) fails on baseline `754021e1` and candidate `42d279ea` alike (mock reconcile list without productive PA ports) — pre-existing, not TG28-A regression.
+
+## DEV_VERIFIED tag
+
+`recovery-post-hlm-v2-tg28-a-reconcile-classification-dev-verified-20261220T1345Z` → `42d279ea`
