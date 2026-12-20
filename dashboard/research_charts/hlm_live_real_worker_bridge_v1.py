@@ -505,7 +505,10 @@ def process_real_worker_tick(
         or durable_pa_persist_failure_blocks_worker_economics(sess_doc),
     )
     if applied_exec_ids:
-        from .hlm_order_exchange_lifecycle_integration_v1 import record_execution_ws_fill_exchange_confirmation
+        from .hlm_order_exchange_lifecycle_integration_v1 import (
+            mark_re_hedge_50_execution_accounting_complete,
+            record_execution_ws_fill_exchange_confirmation,
+        )
         from .hlm_setup_actions_v1 import RE_HEDGE_50
 
         applied_set = {str(e) for e in applied_exec_ids}
@@ -521,6 +524,7 @@ def process_real_worker_tick(
                     order_link_id=str(getattr(fill, "order_link_id", "") or "") or None,
                     cum_exec_qty=format(getattr(fill, "qty", "") or "", "f") if getattr(fill, "qty", None) is not None else None,
                 )
+                mark_re_hedge_50_execution_accounting_complete(sess_doc)
     if post_fill_reconcile.get("confirmed") and applied_exec_ids:
         from .hlm_live_real_exit_lifecycle_v1 import (
             arm_dynamic_exits_on_session,

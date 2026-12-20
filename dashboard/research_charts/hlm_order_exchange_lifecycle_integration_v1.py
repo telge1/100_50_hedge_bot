@@ -79,6 +79,10 @@ def mark_hedge_close_25_execution_accounting_complete(session_doc: dict[str, Any
     mark_action_execution_accounting_complete(session_doc, "hedge_close_25")
 
 
+def mark_re_hedge_50_execution_accounting_complete(session_doc: dict[str, Any]) -> None:
+    mark_action_execution_accounting_complete(session_doc, "re_hedge_50")
+
+
 def record_execution_ws_fill_exchange_confirmation(
     session_doc: dict[str, Any],
     *,
