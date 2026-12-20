@@ -1,0 +1,4 @@
+# HLM assignment scope v1 — WS-2B verification evidence header correction (documentation only)
+baseline 76f1e7945660e895d2a7b2b7e11a457659e0ecf3
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_WS2_VARIANT_A_ENSURE_RETENTION_DEV_VERIFIED_20261220/VERIFICATION_EVIDENCE_FINAL_FUNCTIONAL.txt
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_WS2_VARIANT_A_ENSURE_RETENTION_DEV_VERIFIED_20261220/assignment_scope_evidence_header_correction.v1

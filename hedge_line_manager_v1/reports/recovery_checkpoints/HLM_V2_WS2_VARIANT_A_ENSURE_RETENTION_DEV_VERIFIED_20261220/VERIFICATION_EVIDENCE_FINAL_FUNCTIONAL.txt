@@ -1,11 +1,11 @@
 HLM V2 full_hedge START-only validation + test harness (integrated battery)
 UTC: 2026-12-20T08:48:38Z
-HEAD: a9166701276a92058d869081623632330bcf4c3d
+HEAD: 76f1e7945660e895d2a7b2b7e11a457659e0ecf3
 Branch: hlm-v2
 Python: /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/.venv_test/bin/python3
 Env: HLM_FORBID_LIVE_EXCHANGE_WRITES=1 HLM_TEST_ALLOW_EXCHANGE_MOCK=1 HLM_PRIVATE_READ_ENABLED=1 HLM_LIVE_PREVIEW_ENABLED=1
 Nine-step: HLM_V2_ISOLATED_PRIVATE_WS_WORKER=1 (runs 2 only)
-Note: integrated battery executed on this functional tree immediately before commit a9166701.
+Note: integrated battery executed on this functional tree at commit 76f1e794.
 
 === 1 Mandatory 115-test regression (V2 worker OFF) ===
 ........................................................................ [ 62%]
