@@ -611,10 +611,9 @@ class HlmWorkerWsClient:
                     await self._session_loop(ws, epoch=epoch, probe_seconds=probe_seconds, started=started)
                     if probe_seconds is not None:
                         return
-            except asyncio.TimeoutError as exc:
-                self._last_disconnect_reason = "control_or_recv_timeout"
-                raise RuntimeError(self._last_disconnect_reason) from exc
             except Exception as exc:
+                if isinstance(exc, asyncio.TimeoutError):
+                    self._last_disconnect_reason = "control_or_recv_timeout"
                 self.reconnect_count += 1
                 reason = self._last_disconnect_reason or str(exc)[:200]
                 logger.warning("WS reconnect %s epoch=%s: %s", self.reconnect_count, epoch, exc)
@@ -640,15 +639,10 @@ class HlmWorkerWsClient:
                     )
                 except Exception:
                     pass
-                invalidate_readiness_for_epoch(connection_epoch=epoch, reason=reason)
-                save_worker_status(
-                    {
-                        "ws": {
-                            "connected": False,
-                            "reconnect_count": self.reconnect_count,
-                            "connection_epoch": epoch,
-                        }
-                    }
+                invalidate_readiness_for_epoch(
+                    connection_epoch=epoch,
+                    reason=reason,
+                    reconnect_count=self.reconnect_count,
                 )
                 await asyncio.sleep(min(5 * self.reconnect_count, 60))
             finally:

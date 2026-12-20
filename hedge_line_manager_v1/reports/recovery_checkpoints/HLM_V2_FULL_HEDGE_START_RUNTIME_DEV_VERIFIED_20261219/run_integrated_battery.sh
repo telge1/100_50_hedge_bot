@@ -104,11 +104,12 @@ run_pytest() {
     dashboard/research_charts/tests/test_hlm_historical_order_identity_trade_generation_v1.py \
     tests/hlm_v2/test_real_failure_recovery_resilience.py -k "lagged or trade_generation_26 or stale_generation or prior_generation or stale_entry" \
     || FAIL=1
-  run_pytest "9b TG20 + TG22 + historical identity (full modules)" \
+  run_pytest "9b TG20 + TG22 + WS-1 + historical identity (full modules)" \
     dashboard/research_charts/tests/test_hlm_tg20_order_authority_lifecycle_v1.py \
     dashboard/research_charts/tests/test_hlm_historical_order_identity_trade_generation_v1.py \
     dashboard/research_charts/tests/test_hlm_tg20_baseline_restoration_v1.py \
     dashboard/research_charts/tests/test_hlm_tg22_chart_authority_restoration_v1.py \
+    dashboard/research_charts/tests/test_hlm_ws1_disconnect_status_consistency_v1.py \
     || FAIL=1
   run_pytest "9c Resilience stale/prior_trade subset" \
     tests/hlm_v2/test_real_failure_recovery_resilience.py -k "stale_entry or prior_trade" \

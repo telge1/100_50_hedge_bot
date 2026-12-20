@@ -354,7 +354,16 @@ def _run_ws_loop() -> None:
             except Exception as exc:
                 logger.warning("autonomous WS loop ended: %s", exc)
             _WS_CONNECTED = False
-            save_worker_status({"ws": {"connected": False}, "autonomous_worker": {"ws_connected": False}})
+            from .hlm_private_ws_readiness_v1 import load_worker_status, sync_legacy_ws_offline_evidence
+
+            st = load_worker_status()
+            raw = dict(st.get("private_ws_readiness") or {})
+            ws = dict(st.get("ws") or {})
+            epoch = int(raw.get("connection_epoch") or ws.get("connection_epoch") or 0)
+            sync_legacy_ws_offline_evidence(
+                connection_epoch=epoch,
+                reconnect_count=ws.get("reconnect_count"),
+            )
             if _STOP.is_set():
                 break
             await asyncio.sleep(2)

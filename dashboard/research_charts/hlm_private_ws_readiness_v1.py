@@ -77,6 +77,44 @@ def _legacy_ws_status_matches_readiness(raw: dict[str, Any], ws: dict[str, Any])
         return False
 
 
+def _legacy_offline_subscriptions() -> dict[str, bool]:
+    return {
+        EXEC_FAST_TOPIC: False,
+        EXEC_FULL_TOPIC: False,
+        REQUIRED_POSITION_TOPIC: False,
+        REQUIRED_ORDER_TOPIC: False,
+    }
+
+
+def sync_legacy_ws_offline_evidence(
+    *,
+    connection_epoch: int,
+    reconnect_count: int | None = None,
+) -> dict[str, Any]:
+    """Align legacy ws.* / streams with disconnected readiness for the given epoch (single writer)."""
+    ws_patch: dict[str, Any] = {
+        "connected": False,
+        "authenticated": False,
+        "subscriptions": _legacy_offline_subscriptions(),
+        "connection_epoch": int(connection_epoch),
+    }
+    if reconnect_count is not None:
+        ws_patch["reconnect_count"] = int(reconnect_count)
+    save_worker_status(
+        {
+            "ws": ws_patch,
+            "streams": {
+                "fast_execution": "offline",
+                "full_execution": "offline",
+                "position": "offline",
+                "order": "offline",
+            },
+            "autonomous_worker": {"ws_connected": False},
+        }
+    )
+    return ws_patch
+
+
 def detach_stale_legacy_ws_connection_evidence() -> None:
     """Drop pre-reconnect ws.* fields so readiness cannot inherit a prior process connection."""
     st = load_worker_status()
@@ -85,17 +123,7 @@ def detach_stale_legacy_ws_connection_evidence() -> None:
     if _legacy_ws_status_matches_readiness(raw, ws):
         return
     epoch = int(raw.get("connection_epoch") or 0)
-    save_worker_status(
-        {
-            "ws": {
-                "connected": False,
-                "authenticated": False,
-                "subscriptions": {},
-                "connection_epoch": epoch,
-            },
-            "autonomous_worker": {"ws_connected": False},
-        }
-    )
+    sync_legacy_ws_offline_evidence(connection_epoch=epoch)
     if raw.get("connected") or raw.get("authenticated") or raw.get("position_subscribed"):
         patch_readiness(
             {
@@ -199,8 +227,13 @@ def patch_readiness(patch: dict[str, Any], *, recompute: bool = True) -> dict[st
     return merged
 
 
-def invalidate_readiness_for_epoch(*, connection_epoch: int, reason: str) -> dict[str, Any]:
-    return patch_readiness(
+def invalidate_readiness_for_epoch(
+    *,
+    connection_epoch: int,
+    reason: str,
+    reconnect_count: int | None = None,
+) -> dict[str, Any]:
+    merged = patch_readiness(
         {
             "connection_epoch": connection_epoch,
             "connected": False,
@@ -222,6 +255,11 @@ def invalidate_readiness_for_epoch(*, connection_epoch: int, reason: str) -> dic
         },
         recompute=True,
     )
+    sync_legacy_ws_offline_evidence(
+        connection_epoch=int(merged.get("connection_epoch") or connection_epoch),
+        reconnect_count=reconnect_count,
+    )
+    return merged
 
 
 def reset_heartbeat_evidence_for_epoch(
