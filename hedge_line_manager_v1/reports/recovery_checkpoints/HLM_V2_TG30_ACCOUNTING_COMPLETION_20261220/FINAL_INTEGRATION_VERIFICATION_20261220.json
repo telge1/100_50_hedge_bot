@@ -1,0 +1,154 @@
+{
+  "candidate_sha": "e794f95318d2a8b9ffeb5a95782fcd7059fb7287",
+  "mode": "isolated_dev",
+  "tg30_production_exec_ids": [
+    "cd0492c8-0498-544a-b8c2-e31c78becb44",
+    "ad463f90-a023-58a6-91d5-a044f8d849be",
+    "f5c1d332-64d1-5bfe-8016-43b7ffb0cee8",
+    "3befd6f9-543b-52a1-8e34-f7251b6ffe37"
+  ],
+  "steps": {
+    "initial_ledger": {
+      "long_qty": "500",
+      "short_qty": "250",
+      "fill_count": 2
+    },
+    "flat_reconcile": {
+      "accounting_recovery_pending": true,
+      "entry_submit_status": "FLAT_EXCHANGE_FLAT_ACCOUNTING_RECOVERY_PENDING",
+      "trade_generation": 30,
+      "remaining_deficits": [
+        {
+          "reason": "ledger_residual_qty",
+          "ledger_long_qty": "500",
+          "ledger_short_qty": "250"
+        }
+      ]
+    },
+    "finalize": {
+      "finalized": true,
+      "external_closure_recovery": {
+        "ok": true,
+        "applied": [
+          {
+            "ok": true,
+            "applied": true,
+            "exchange_exec_id": "f5c1d332-64d1-5bfe-8016-43b7ffb0cee8",
+            "ledger_execution_id": "f5c1d332-64d1-5bfe-8016-43b7ffb0cee8",
+            "exec_id": "f5c1d332-64d1-5bfe-8016-43b7ffb0cee8",
+            "order_id": "47ed4f68-490c-4882-9874-ec9dd94452f7",
+            "position_idx": 2,
+            "action": "HEDGE_FINAL_CLOSE",
+            "qty": "250",
+            "fill_price": "0.04944",
+            "fee_booked": "0.006798",
+            "fee_attribution": "rest_fee_booked",
+            "classification": "native_position_stop_historical",
+            "cross_lock_pair_exec_id": null,
+            "attribution_operator": "tg30_final_integration_attribution"
+          },
+          {
+            "ok": true,
+            "applied": true,
+            "exchange_exec_id": "3befd6f9-543b-52a1-8e34-f7251b6ffe37",
+            "ledger_execution_id": "3befd6f9-543b-52a1-8e34-f7251b6ffe37",
+            "exec_id": "3befd6f9-543b-52a1-8e34-f7251b6ffe37",
+            "order_id": "35024e70-0dcb-4815-9056-da127b7a5507",
+            "position_idx": 1,
+            "action": "MAIN_LONG_CLOSE",
+            "qty": "500",
+            "fill_price": "0.04938",
+            "fee_booked": "0.0135795",
+            "fee_attribution": "rest_fee_booked",
+            "classification": "native_position_stop_historical",
+            "cross_lock_pair_exec_id": null,
+            "attribution_operator": "tg30_final_integration_attribution"
+          }
+        ],
+        "ledger_long_qty": "0",
+        "ledger_short_qty": "0",
+        "ledger_flat": true
+      },
+      "entry_submit_status": "ENTRY_POSITION_FLAT_RECONCILED"
+    },
+    "post_finalize_session": {
+      "trade_generation_session": 31,
+      "entry_submit_status": "ENTRY_POSITION_FLAT_RECONCILED",
+      "terminal_entry_records": 1,
+      "attributed_external_closure_applied_count": 2,
+      "attributed_external_closure_applied_exec_ids": [
+        "f5c1d332-64d1-5bfe-8016-43b7ffb0cee8",
+        "3befd6f9-543b-52a1-8e34-f7251b6ffe37"
+      ],
+      "worker_ledger_fill_count_on_disk_after_retire": 0
+    },
+    "economics_after_attributed_rest_on_pending_clone": {
+      "recovery": {
+        "ok": true,
+        "applied": [
+          {
+            "ok": true,
+            "applied": true,
+            "exchange_exec_id": "f5c1d332-64d1-5bfe-8016-43b7ffb0cee8",
+            "ledger_execution_id": "f5c1d332-64d1-5bfe-8016-43b7ffb0cee8",
+            "exec_id": "f5c1d332-64d1-5bfe-8016-43b7ffb0cee8",
+            "order_id": "47ed4f68-490c-4882-9874-ec9dd94452f7",
+            "position_idx": 2,
+            "action": "HEDGE_FINAL_CLOSE",
+            "qty": "250",
+            "fill_price": "0.04944",
+            "fee_booked": "0.006798",
+            "fee_attribution": "rest_fee_booked",
+            "classification": "native_position_stop_historical",
+            "cross_lock_pair_exec_id": null,
+            "attribution_operator": "tg30_final_integration_attribution"
+          },
+          {
+            "ok": true,
+            "applied": true,
+            "exchange_exec_id": "3befd6f9-543b-52a1-8e34-f7251b6ffe37",
+            "ledger_execution_id": "3befd6f9-543b-52a1-8e34-f7251b6ffe37",
+            "exec_id": "3befd6f9-543b-52a1-8e34-f7251b6ffe37",
+            "order_id": "35024e70-0dcb-4815-9056-da127b7a5507",
+            "position_idx": 1,
+            "action": "MAIN_LONG_CLOSE",
+            "qty": "500",
+            "fill_price": "0.04938",
+            "fee_booked": "0.0135795",
+            "fee_attribution": "rest_fee_booked",
+            "classification": "native_position_stop_historical",
+            "cross_lock_pair_exec_id": null,
+            "attribution_operator": "tg30_final_integration_attribution"
+          }
+        ],
+        "ledger_long_qty": "0",
+        "ledger_short_qty": "0",
+        "ledger_flat": true
+      },
+      "fill_count": 4,
+      "execution_ids": [
+        "cd0492c8-0498-544a-b8c2-e31c78becb44",
+        "ad463f90-a023-58a6-91d5-a044f8d849be",
+        "f5c1d332-64d1-5bfe-8016-43b7ffb0cee8",
+        "3befd6f9-543b-52a1-8e34-f7251b6ffe37"
+      ],
+      "long_qty": "0",
+      "short_qty": "0",
+      "fees_paid": "0.04075088",
+      "realized_gross_pnl": "0.01250000"
+    },
+    "fee_audit": {
+      "sum_fill_fees": "0.04075088",
+      "ledger_fees_paid": "0.04075088",
+      "realized_gross_pnl": "0.01250000",
+      "production_fee_refs": {
+        "cd0492c8-0498-544a-b8c2-e31c78becb44": "0.013574",
+        "ad463f90-a023-58a6-91d5-a044f8d849be": "0.00679938",
+        "f5c1d332-64d1-5bfe-8016-43b7ffb0cee8": "0.006798",
+        "3befd6f9-543b-52a1-8e34-f7251b6ffe37": "0.0135795"
+      }
+    }
+  },
+  "verdict": "PASS",
+  "blockers": []
+}

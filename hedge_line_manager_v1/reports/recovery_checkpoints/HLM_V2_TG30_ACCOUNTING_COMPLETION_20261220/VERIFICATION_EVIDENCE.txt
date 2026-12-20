@@ -9,3 +9,7 @@ Cases:
 2. Attributed TG30 close exec IDs + fake REST -> ledger flat -> ENTRY_POSITION_FLAT_RECONCILED, tg+1
 3. Double external recovery -> 4 fills, no duplicate execution_ids
 4. Net-flat ledger regression -> normal retirement unchanged
+
+Final integration (2026-12-20): FINAL_INTEGRATION_VERIFICATION_20261220.json verdict PASS
+Full worker tick: pending -> maybe_finalize_flat_accounting_recovery_at_worker_tick -> archive + tg31
+Four exec IDs, fees_paid 0.04075088, realized_gross_pnl 0.01250000, dedupe OK
