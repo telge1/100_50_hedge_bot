@@ -163,18 +163,20 @@ def _preview_drag_update_price_unlocked(
             from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
 
             sess_doc = load_real_session(sym, sid, root=resolve_real_exec_dir()) or {}
+            from .hlm_live_initial_long_tp_amend_preflight_v1 import confirmed_initial_long_tp_trigger_revert
+
+            confirmed_rev = confirmed_initial_long_tp_trigger_revert(sess_doc, preview) or old_px
             if sess_doc.get("dynamic_exits_armed") or sess_doc.get("setup_completed"):
                 cr_plan = {
                     "ok": False,
                     "blocked": True,
                     "reason": "initial_tp_ownership_retired",
                     "chart_rollback": True,
-                    "revert_price": old_px,
+                    "revert_price": confirmed_rev,
                 }
             elif sess_doc.get("real_session_active"):
                 from .hlm_entry_amend_timing_v1 import entry_amend_timing_scope
                 from .hlm_live_initial_long_tp_operator_amend_v1 import execute_initial_long_tp_operator_amend
-
                 drag_id = str(body.get("drag_id") or body.get("overlay_id") or "") or None
                 with entry_amend_timing_scope(drag_id=drag_id) as timing:
                     if body.get("client_dispatch_mono_ms") is not None:
@@ -200,7 +202,7 @@ def _preview_drag_update_price_unlocked(
                     cr_plan["skipped"] = True
                 if not exit_out.get("ok"):
                     cr_plan["chart_rollback"] = True
-                    cr_plan["revert_price"] = old_px
+                    cr_plan["revert_price"] = confirmed_rev
                 elif not exit_out.get("skipped"):
                     apply_initial_long_tp_drag_to_preview(preview, price_exchange=px_ex, price_raw=px_raw)
         if cr_plan.get("chart_rollback"):

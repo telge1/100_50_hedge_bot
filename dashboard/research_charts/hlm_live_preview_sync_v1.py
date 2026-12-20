@@ -886,6 +886,78 @@ def _preview_line_for_ref(preview: dict[str, Any] | None, live_line_ref: str) ->
     return None
 
 
+def persist_confirmed_initial_long_tp_to_preview_and_chart(
+    *,
+    session_doc: dict[str, Any],
+    preview: dict[str, Any],
+    workspace: Any | None = None,
+    preview_root: Any | None = None,
+    confirmed_price: Any | None = None,
+) -> dict[str, Any]:
+    """After confirmed INITIAL_LONG_TP_SYNC — preview + chart hline follow exit leg authority."""
+    if session_doc.get("dynamic_exits_armed") or session_doc.get("setup_completed"):
+        return {"ok": False, "skipped": "ownership_retired"}
+    leg = (session_doc.get("exit_legs") or {}).get("long_tp") or {}
+    from .hlm_live_real_exit_leg_v1 import leg_is_exchange_confirmed
+    from .hlm_instrument_precision_v1 import format_trade_price, round_trade_price
+
+    px_raw = confirmed_price
+    if px_raw in (None, ""):
+        if not leg_is_exchange_confirmed(leg):
+            return {"ok": False, "skipped": "long_tp_not_confirmed"}
+        px_raw = leg.get("exchange_confirmed_price") or leg.get("confirmed_price")
+    if px_raw in (None, ""):
+        return {"ok": False, "skipped": "no_confirmed_price"}
+    sym = str(preview.get("symbol") or session_doc.get("symbol") or "").upper()
+    px = round_trade_price(sym, Decimal(str(px_raw)))
+    px_s = format_trade_price(sym, px)
+    drawing_id = ""
+    clu = dict(preview.get("chart_line_unified") or {})
+    if str(clu.get("hedge_action") or "") == "initial_long_tp":
+        drawing_id = str(clu.get("drawing_id") or "")
+    if not drawing_id and workspace is not None:
+        from .hlm_live_initial_long_tp_authority_v1 import resolve_initial_long_tp_from_chart
+
+        base = str(preview.get("hedge_setup_id") or "").replace("-live", "")
+        resolved = resolve_initial_long_tp_from_chart(workspace, symbol=sym, hedge_setup_id=base or None)
+        if resolved.get("ok") and resolved.get("drawing_id"):
+            drawing_id = str(resolved["drawing_id"])
+    if not drawing_id:
+        return {"ok": False, "skipped": "no_drawing_id"}
+    strat = dict(preview.get("strategy") or {})
+    strat["initial_long_tp_price"] = px_s
+    strat["exit_phase"] = "initial"
+    preview["strategy"] = strat
+    clu["hedge_action"] = "initial_long_tp"
+    clu["drawing_id"] = drawing_id
+    clu["trigger_price_exchange"] = px_s
+    preview["chart_line_unified"] = clu
+    preview["revision"] = int(preview.get("revision") or 0) + 1
+    from .hlm_live_store_v1 import resolve_live_preview_dir, save_preview
+
+    save_preview(preview, root=preview_root if preview_root is not None else resolve_live_preview_dir())
+    drawing_sync: dict[str, Any] = {"ok": False, "skipped": "no_workspace"}
+    if workspace is not None:
+        d = workspace.drawings.get_drawing(drawing_id)
+        if d is not None:
+            cur = round_trade_price(sym, Decimal(str(d.price or "0")))
+            if cur != px:
+                drawing_sync = sync_chart_hedge_hline_price(
+                    workspace,
+                    drawing_id=drawing_id,
+                    symbol=sym,
+                    price_exchange=px,
+                )
+            else:
+                drawing_sync = {"ok": True, "skipped": "already_aligned", "drawing_id": drawing_id}
+    return {
+        "ok": True,
+        "drawing_id": drawing_id,
+        "confirmed_price_exchange": px_s,
+        "drawing_sync": drawing_sync,
+    }
+
+
 def persist_confirmed_hedge_trigger_to_session_preview(
     *,
     session_doc: dict[str, Any],

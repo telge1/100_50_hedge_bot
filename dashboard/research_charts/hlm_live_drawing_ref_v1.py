@@ -141,17 +141,35 @@ def drag_revert_price_hint(
     except HlmHedgeValidationError:
         pass
     sym = str(preview.get("symbol") or "").upper()
+    sim_ha = ""
     if sim_id and session is not None:
         d = session.drawings.get_drawing(sim_id)
         if d is not None and str(d.symbol or "").upper() == sym:
             meta = dict(d.metadata or {})
-            if str(meta.get("hedge_action") or "") == "initial_long_tp":
-                strat = preview.get("strategy") or {}
-                raw = strat.get("initial_long_tp_price")
-                if raw not in (None, ""):
-                    return str(raw)
-                if d.price is not None:
-                    return str(d.price)
+            sim_ha = str(meta.get("hedge_action") or "")
+    clu = preview.get("chart_line_unified") or {}
+    if sim_ha == "initial_long_tp" or str(clu.get("hedge_action") or "") == "initial_long_tp":
+        try:
+            from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
+
+            sid = str(preview.get("live_setup_id") or "")
+            if sid:
+                doc = load_real_session(sym, sid, root=resolve_real_exec_dir()) or {}
+                from .hlm_live_initial_long_tp_amend_preflight_v1 import confirmed_initial_long_tp_trigger_revert
+
+                rev = confirmed_initial_long_tp_trigger_revert(doc, preview)
+                if rev:
+                    return rev
+        except Exception:
+            pass
+        strat = preview.get("strategy") or {}
+        raw = strat.get("initial_long_tp_price")
+        if raw not in (None, ""):
+            return str(raw)
+        if sim_id and session is not None:
+            d = session.drawings.get_drawing(sim_id)
+            if d is not None and d.price is not None:
+                return str(d.price)
     return None
 
 
@@ -178,11 +196,24 @@ def resolve_preview_drag_target(
             d0 = session.drawings.get_drawing(sid)
             meta0 = dict(d0.metadata or {}) if d0 is not None else {}
             _assert_drawing_setup_matches_preview(meta0, preview, sim_drawing_id=sid)
+            ha = str(line.get("hedge_action") or meta0.get("hedge_action") or "")
+            if ha == "initial_long_tp":
+                strat = preview.get("strategy") or {}
+                old_px = strat.get("initial_long_tp_price")
+                if old_px in (None, "") and d0 is not None and d0.price is not None:
+                    old_px = str(d0.price)
+                return {
+                    "kind": "initial_long_tp",
+                    "sim_drawing_id": sid,
+                    "hedge_action": "initial_long_tp",
+                    "trigger_direction": str(meta0.get("trigger_direction") or "up"),
+                    "confirmed_price": old_px,
+                }
             return {
                 "kind": "action_line",
                 "line": line,
                 "sim_drawing_id": sid,
-                "hedge_action": str(line.get("hedge_action") or ""),
+                "hedge_action": ha,
                 "trigger_direction": str(line.get("trigger_direction") or "down"),
             }
         except HlmHedgeValidationError:

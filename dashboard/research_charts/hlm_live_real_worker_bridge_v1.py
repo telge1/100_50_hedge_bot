@@ -1298,6 +1298,21 @@ def process_real_worker_tick(
                     _persist_exit_legs_and_applied_revision(
                         sym, live_setup_id, session_doc=sess_doc, legs=legs_init
                     )
+                    if preview_doc is not None:
+                        try:
+                            from .hlm_live_preview_sync_v1 import (
+                                persist_confirmed_initial_long_tp_to_preview_and_chart,
+                            )
+                            from research_charts.workspace_session import get_workspace
+
+                            ws_tp = get_workspace()
+                            persist_confirmed_initial_long_tp_to_preview_and_chart(
+                                session_doc=sess_doc,
+                                preview=preview_doc,
+                                workspace=ws_tp,
+                            )
+                        except Exception:
+                            pass
             elif prep_init.get("skip_automatic_sync"):
                 sync_dynamic_exits_to_real_exchange(
                     symbol=sym,

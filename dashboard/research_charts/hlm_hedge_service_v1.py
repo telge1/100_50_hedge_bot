@@ -340,6 +340,10 @@ def list_hedge_lines(session: Any, *, symbol: str) -> list[dict[str, Any]]:
         sid = live_setup_id_from_hedge(active_setup_id) if active_setup_id else None
         preview_doc = load_preview(sym, sid, root=resolve_live_preview_dir()) if sid else None
         sess_doc = _load_real_session_doc_for_preview(preview_doc, symbol=sym)
+        if sess_doc and sess_doc.get("real_session_active") and preview_doc:
+            from .hlm_setup_lane_v1 import active_setup_id_for_live_lane
+
+            active_setup_id = active_setup_id_for_live_lane(preview_doc, symbol=sym) or active_setup_id
     except Exception:
         sess_doc = None
         preview_doc = None

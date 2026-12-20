@@ -3869,6 +3869,7 @@
     window.__HLM_PREVIEW_STRATEGY_EDITABLE = editable;
     window.__HLM_REHEDGE_PREVIEW_STRATEGY_EDITABLE = editable.re_hedge_50 === true;
     window.__HLM_PARTIAL_TP_PREVIEW_STRATEGY_EDITABLE = editable.hedge_close_25 === true;
+    window.__HLM_INITIAL_LONG_TP_PREVIEW_STRATEGY_EDITABLE = editable.initial_long_tp === true;
     window.__HLM_REAL_SESSION_IDENTITY = {
       symbol: sym,
       live_setup_id: sid,

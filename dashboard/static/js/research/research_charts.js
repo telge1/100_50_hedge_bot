@@ -4084,15 +4084,6 @@
   function resolveHedgeActionForPreviewDrag(data) {
     const m = (data && data.metadata) || {};
     if (m.hedge_action) return String(m.hedge_action);
-    const bind = window.__HLM_INITIAL_LONG_TP_CHART || {};
-    const did = String(m.drawing_id || m.sim_drawing_id || "");
-    if (
-      did &&
-      bind.authoritative_sim_drawing_id &&
-      did === String(bind.authoritative_sim_drawing_id)
-    ) {
-      return "initial_long_tp";
-    }
     return "";
   }
 
@@ -4126,6 +4117,14 @@
     if (!line || !did || String(line.sim_drawing_id || "") !== did) return false;
     if (hedgeAction === "re_hedge_50") return window.__HLM_REHEDGE_PREVIEW_STRATEGY_EDITABLE === true;
     if (hedgeAction === "hedge_close_25") return window.__HLM_PARTIAL_TP_PREVIEW_STRATEGY_EDITABLE === true;
+    if (hedgeAction === "initial_long_tp") {
+      if (window.__HLM_INITIAL_LONG_TP_PREVIEW_STRATEGY_EDITABLE !== true) return false;
+      const prev = window.__HLM_LIVE_LAST_PREVIEW;
+      const clu = (prev && prev.chart_line_unified) || {};
+      const authDid = String(clu.drawing_id || "");
+      if (!authDid || String(clu.hedge_action || "") !== "initial_long_tp") return false;
+      return did === authDid;
+    }
     return false;
   }
 
@@ -4162,6 +4161,8 @@
         window.__HLM_REHEDGE_PREVIEW_STRATEGY_EDITABLE === true;
       win.__HLM_PARTIAL_TP_PREVIEW_STRATEGY_EDITABLE =
         window.__HLM_PARTIAL_TP_PREVIEW_STRATEGY_EDITABLE === true;
+      win.__HLM_INITIAL_LONG_TP_PREVIEW_STRATEGY_EDITABLE =
+        window.__HLM_INITIAL_LONG_TP_PREVIEW_STRATEGY_EDITABLE === true;
       win.__HLM_REAL_SESSION_IDENTITY = window.__HLM_REAL_SESSION_IDENTITY || null;
       win.__HLM_REAL_SESSION_ACTIVE = window.__HLM_REAL_SESSION_ACTIVE === true;
     });
@@ -12036,23 +12037,16 @@
       await refreshOverlaysVisible(data.symbol || (pane && paneSymbol(pane)));
       return;
     }
-    const chartBind = window.__HLM_INITIAL_LONG_TP_CHART || {};
     const symEarly = data.symbol || (pane && paneSymbol(pane));
     const hedgeActionPreview = livePreviewDrag ? resolveHedgeActionForPreviewDrag(data) : "";
     const dragMetaEarly = data.metadata || {};
-    const initialTpDrawingOk =
-      hedgeActionPreview !== "initial_long_tp" ||
-      (!!chartBind.authoritative_sim_drawing_id &&
-        String(dragMetaEarly.drawing_id || dragMetaEarly.sim_drawing_id || "") ===
-          String(chartBind.authoritative_sim_drawing_id));
-    const initialTpPreviewExchangeDrag =
+    const initialTpExchangeAmendDrag =
       livePreviewDrag &&
       hedgeActionPreview === "initial_long_tp" &&
       window.__HLM_REAL_SESSION_ACTIVE === true &&
       window.__HLM_DYNAMIC_EXITS_ARMED !== true &&
-      chartBind.blue_line_exchange_draggable === true &&
       realSessionIdentityMatchesDrag(symEarly) &&
-      initialTpDrawingOk;
+      previewStrategyPreSubmitEditable("initial_long_tp", symEarly, dragMetaEarly);
     const rehedgePreSubmitDrag =
       livePreviewDrag &&
       previewStrategyPreSubmitEditable("re_hedge_50", symEarly, dragMetaEarly);
@@ -12060,7 +12054,7 @@
       livePreviewDrag &&
       previewStrategyPreSubmitEditable("hedge_close_25", symEarly, dragMetaEarly);
   if (
-      initialTpPreviewExchangeDrag ||
+      initialTpExchangeAmendDrag ||
       rehedgePreSubmitDrag ||
       partialTpPreSubmitDrag ||
       (livePreviewDrag && !hasRealHedgeOrderBound())
@@ -12075,19 +12069,13 @@
       ) {
         window.HlmExecutionTrace.note("hlm_live_preview_drag_route", {
           hedge_action: hedgeAction,
-          initial_tp_route: initialTpPreviewExchangeDrag,
+          initial_tp_route: initialTpExchangeAmendDrag,
           rehedge_pre_submit: rehedgePreSubmitDrag,
           partial_tp_pre_submit: partialTpPreSubmitDrag,
           generic_preview: livePreviewDrag && !hasRealHedgeOrderBound(),
-          chart_binding: {
-            blue_line_exchange_draggable: chartBind.blue_line_exchange_draggable === true,
-            authoritative_sim_drawing_id: chartBind.authoritative_sim_drawing_id || null,
-            trade_generation: chartBind.trade_generation,
-            live_setup_id: chartBind.live_setup_id,
-          },
           resolved_drawing_id: dragMeta.drawing_id || dragMeta.sim_drawing_id || null,
           block_reason:
-            livePreviewDrag && hasRealHedgeOrderBound() && !initialTpPreviewExchangeDrag &&
+            livePreviewDrag && hasRealHedgeOrderBound() && !initialTpExchangeAmendDrag &&
             !rehedgePreSubmitDrag && !partialTpPreSubmitDrag
               ? "hedge_bound_no_exception"
               : null,

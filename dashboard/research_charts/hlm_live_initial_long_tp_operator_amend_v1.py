@@ -319,6 +319,24 @@ def execute_initial_long_tp_operator_amend(
         bind_manual_override_meta(sess_doc, leg="long_tp", price=px_s)
         persist_initial_long_tp(hedge_setup_id=base, symbol=sym, price=px)
         save_real_session(sess_doc, root=exec_root)
+        try:
+            from .hlm_live_preview_sync_v1 import persist_confirmed_initial_long_tp_to_preview_and_chart
+            from .workspace_session import get_workspace
+
+            ws = None
+            try:
+                ws = get_workspace()
+            except Exception:
+                ws = None
+            persist_confirmed_initial_long_tp_to_preview_and_chart(
+                session_doc=sess_doc,
+                preview=preview,
+                workspace=ws,
+                preview_root=preview_root,
+                confirmed_price=px_s,
+            )
+        except Exception:
+            pass
 
         leg_row = legs_merged.get("long_tp") or {}
         if timing is not None and leg_row.get("confirmation_status") == "exchange_confirmed":

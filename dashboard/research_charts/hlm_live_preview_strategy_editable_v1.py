@@ -110,6 +110,34 @@ def rehedge_preview_strategy_editable(
     return True
 
 
+def initial_long_tp_exchange_amend_editable(
+    session_doc: dict[str, Any] | None,
+    preview: dict[str, Any] | None = None,
+) -> bool:
+    """Initial LONG TP trading-stop amend via chart drag (REAL initial phase only)."""
+    if _flat_reconciled_strategy_template_editable(session_doc):
+        clu = (preview or {}).get("chart_line_unified") or {}
+        return (
+            str(clu.get("hedge_action") or "") == "initial_long_tp"
+            and bool(str(clu.get("drawing_id") or ""))
+        )
+    doc = session_doc or {}
+    if not doc.get("real_session_active"):
+        return False
+    if doc.get("dynamic_exits_armed") or doc.get("setup_completed"):
+        return False
+    from .hlm_live_real_exit_leg_v1 import leg_is_exchange_confirmed
+
+    leg = (doc.get("exit_legs") or {}).get("long_tp") or {}
+    if not leg_is_exchange_confirmed(leg):
+        return False
+    clu = (preview or {}).get("chart_line_unified") or {}
+    return (
+        str(clu.get("hedge_action") or "") == "initial_long_tp"
+        and bool(str(clu.get("drawing_id") or ""))
+    )
+
+
 def partial_tp_preview_strategy_editable(
     session_doc: dict[str, Any] | None,
     preview: dict[str, Any] | None = None,
@@ -154,6 +182,7 @@ def build_preview_strategy_editable_payload(
         "trade_generation": doc.get("trade_generation"),
         "re_hedge_50": rehedge_preview_strategy_editable(doc, preview),
         "hedge_close_25": partial_tp_preview_strategy_editable(doc, preview),
+        "initial_long_tp": initial_long_tp_exchange_amend_editable(doc, preview),
     }
 
 
@@ -173,4 +202,8 @@ def assert_preview_strategy_editable_for_drag(
     if action == "hedge_close_25":
         if not partial_tp_preview_strategy_editable(session_doc, preview):
             raise HlmHedgeValidationError("partial_tp_preview_locked")
+        return
+    if action == "initial_long_tp":
+        if not initial_long_tp_exchange_amend_editable(session_doc, preview):
+            raise HlmHedgeValidationError("initial_long_tp_exchange_amend_locked")
         return
