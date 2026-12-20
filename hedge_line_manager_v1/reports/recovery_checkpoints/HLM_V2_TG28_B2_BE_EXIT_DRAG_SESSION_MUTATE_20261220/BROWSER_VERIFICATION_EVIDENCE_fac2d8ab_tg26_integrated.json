@@ -1,0 +1,102 @@
+{
+  "steps": [
+    {
+      "seed_initial": {
+        "ok": true,
+        "live_setup_id": "hlm-tg26-integrated-e2e-live",
+        "hedge_setup_id": "hlm-tg26-integrated-e2e",
+        "initial_tp_drawing_id": "d-8ca7adc62cfe",
+        "hedge_open_drawing_id": "d-b2ae1507f69d",
+        "chart_line_unified": {
+          "hedge_action": "initial_long_tp",
+          "drawing_id": "d-8ca7adc62cfe",
+          "trigger_price_exchange": "0.05019",
+          "chart_sync": {
+            "ok": true,
+            "drawing_id": "d-8ca7adc62cfe",
+            "price_exchange": "0.05019"
+          }
+        },
+        "preview_strategy_editable": {
+          "symbol": "DOGEUSDT",
+          "live_setup_id": "hlm-tg26-integrated-e2e-live",
+          "trade_generation": 26,
+          "re_hedge_50": true,
+          "hedge_close_25": true,
+          "initial_long_tp": true
+        },
+        "phase": "initial_long_tp",
+        "dynamic_exits_armed": false,
+        "long_tp_overlay_id": "hlm-exit:hlm-tg26-integrated-e2e:long_tp",
+        "short_sl_overlay_id": "hlm-exit:hlm-tg26-integrated-e2e:short_sl",
+        "preview_revision": 19,
+        "composed_overlay_ids": [
+          "d-8ca7adc62cfe:line",
+          "hlm-exit:hlm-tg26-integrated-e2e:long_market_fill_real"
+        ],
+        "assign_ok": true
+      }
+    },
+    {
+      "initial_long_tp_drags": 3,
+      "trading_stop_delta": 1
+    },
+    {
+      "seed_be": {
+        "ok": true,
+        "live_setup_id": "hlm-tg26-integrated-e2e-live",
+        "hedge_setup_id": "hlm-tg26-integrated-e2e",
+        "initial_tp_drawing_id": "d-402402230b84",
+        "hedge_open_drawing_id": "d-fc497f2b5db0",
+        "chart_line_unified": {
+          "hedge_action": "initial_long_tp",
+          "drawing_id": "d-402402230b84",
+          "trigger_price_exchange": "0.05019",
+          "chart_sync": {
+            "ok": true,
+            "drawing_id": "d-402402230b84",
+            "price_exchange": "0.05019"
+          }
+        },
+        "preview_strategy_editable": {
+          "symbol": "DOGEUSDT",
+          "live_setup_id": "hlm-tg26-integrated-e2e-live",
+          "trade_generation": 26,
+          "re_hedge_50": true,
+          "hedge_close_25": false,
+          "initial_long_tp": false
+        },
+        "phase": "be_exits",
+        "dynamic_exits_armed": true,
+        "long_tp_overlay_id": "hlm-exit:hlm-tg26-integrated-e2e:long_tp",
+        "short_sl_overlay_id": "hlm-exit:hlm-tg26-integrated-e2e:short_sl",
+        "preview_revision": 19,
+        "composed_overlay_ids": [
+          "d-402402230b84:line",
+          "d-8ca7adc62cfe:line",
+          "hlm-exit:hlm-tg26-integrated-e2e:short_entry_real",
+          "hlm-exit:hlm-tg26-integrated-e2e:combined_be",
+          "hlm-exit:hlm-tg26-integrated-e2e:long_tp",
+          "hlm-exit:hlm-tg26-integrated-e2e:short_sl",
+          "hlm-exit:hlm-tg26-integrated-e2e:long_market_fill_real"
+        ],
+        "assign_ok": true
+      }
+    },
+    {
+      "be_long_tp": {
+        "leg": "long_tp",
+        "writes": 1
+      },
+      "be_short_sl": {
+        "leg": "short_sl",
+        "writes": 1
+      },
+      "be_trading_stop_delta": 12
+    }
+  ],
+  "port": 3229,
+  "setupId": "hlm-tg26-integrated-e2e",
+  "pass": true,
+  "tag": "HLM_V2_TG26_INTEGRATED_BROWSER_VERIFIED"
+}
