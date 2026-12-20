@@ -7,6 +7,7 @@ import os
 import fcntl
 from datetime import datetime, timezone
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
 from . import hlm_dev_runtime_v1 as hlm_dev
@@ -96,11 +97,12 @@ def _deep_merge_status(a: dict, b: dict) -> dict:
     return out
 
 
-def save_worker_status(patch: dict[str, Any]) -> dict[str, Any]:
-    path = status_path()
-    from .hlm_test_isolation_v1 import assert_hlm_state_write_allowed
-
-    assert_hlm_state_write_allowed(path)
+def _write_worker_status_under_lock(
+    path: Path,
+    *,
+    patch: dict[str, Any] | None = None,
+    patch_builder: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     lock_file = lock_path()
     lock_file.parent.mkdir(parents=True, exist_ok=True)
     with open(lock_file, "a", encoding="utf-8") as lock_handle:
@@ -108,6 +110,9 @@ def save_worker_status(patch: dict[str, Any]) -> dict[str, Any]:
         try:
             cur = _read_status_file(path)
             cur.pop("success", None)
+            if patch_builder is not None:
+                patch = patch_builder(cur)
+            assert patch is not None
             merged = _deep_merge_status(cur, patch)
             merged["heartbeat_at"] = patch.get("heartbeat_at") or utc_now()
             merged["order_execution_disabled"] = order_execution_disabled_flag()
@@ -118,6 +123,25 @@ def save_worker_status(patch: dict[str, Any]) -> dict[str, Any]:
             return merged
         finally:
             fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
+
+
+def save_worker_status(patch: dict[str, Any]) -> dict[str, Any]:
+    path = status_path()
+    from .hlm_test_isolation_v1 import assert_hlm_state_write_allowed
+
+    assert_hlm_state_write_allowed(path)
+    return _write_worker_status_under_lock(path, patch=patch)
+
+
+def save_worker_status_under_lock(
+    patch_builder: Callable[[dict[str, Any]], dict[str, Any]],
+) -> dict[str, Any]:
+    """Apply patch_builder to the current on-disk snapshot under the worker file lock."""
+    path = status_path()
+    from .hlm_test_isolation_v1 import assert_hlm_state_write_allowed
+
+    assert_hlm_state_write_allowed(path)
+    return _write_worker_status_under_lock(path, patch_builder=patch_builder)
 
 
 def load_worker_status() -> dict[str, Any]:

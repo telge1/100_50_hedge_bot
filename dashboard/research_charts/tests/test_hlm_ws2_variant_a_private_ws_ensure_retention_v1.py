@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -123,3 +124,53 @@ def test_direction_and_panel_reasons_keep_start_requested(ws2a_env):
     request_autonomous_private_ws_start(reason="panel_open")
     assert request_autonomous_private_ws_start(reason="direction_short_selected") is True
     assert private_ws_start_requested() is True
+
+
+def test_concurrent_stale_rest_sync_cannot_set_exchange_synced_on_newer_epoch(ws2a_env):
+    """Epoch compare and persistence share the status file lock (no TOCTOU on lagged REST sync)."""
+
+    def _base(epoch: int) -> None:
+        patch_readiness(
+            {
+                "connection_epoch": epoch,
+                "connected": True,
+                "authenticated": True,
+                "position_subscribed": True,
+                "order_subscribed": True,
+                "heartbeat_ok": True,
+                "heartbeat_evidence_epoch": epoch,
+                "exchange_synced": False,
+            }
+        )
+
+    errors: list[str] = []
+
+    for _ in range(80):
+        _base(5)
+        done = threading.Barrier(2)
+
+        def _bump() -> None:
+            done.wait()
+            patch_readiness(
+                {
+                    "connection_epoch": 6,
+                    "heartbeat_evidence_epoch": 6,
+                    "exchange_synced": False,
+                }
+            )
+
+        def _stale_sync() -> None:
+            done.wait()
+            mark_exchange_sync_complete(connection_epoch=5, symbols=["DOGEUSDT"], conflict=False)
+
+        t1 = threading.Thread(target=_bump)
+        t2 = threading.Thread(target=_stale_sync)
+        t1.start()
+        t2.start()
+        t1.join(timeout=5)
+        t2.join(timeout=5)
+        snap = readiness_from_status()
+        epoch = int(snap.get("connection_epoch") or 0)
+        if epoch >= 6 and snap.get("exchange_synced") is True:
+            errors.append(f"epoch={epoch} exchange_synced unexpectedly true after stale sync@5")
+    assert not errors

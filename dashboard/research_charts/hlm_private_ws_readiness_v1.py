@@ -371,36 +371,73 @@ def mark_exchange_sync_complete(
     conflict: bool = False,
     overflow_generation: int | None = None,
 ) -> dict[str, Any]:
-    cur = readiness_from_status()
-    try:
-        live_epoch = int(cur.get("connection_epoch") or 0)
-    except (TypeError, ValueError):
-        live_epoch = 0
-    stale_ignore = {
-        "last_stale_sync_ignored_at": utc_now(),
-        "last_stale_rest_sync_epoch": int(connection_epoch),
-    }
-    if live_epoch != int(connection_epoch):
-        return patch_readiness(stale_ignore)
-    current_ov = int(cur.get("message_queue_overflow_generation") or 0)
-    overflow_open = bool(cur.get("message_queue_overflow_unresolved"))
-    if overflow_open and (overflow_generation is None or int(overflow_generation) != current_ov):
-        return patch_readiness(
-            {
+    from .hlm_worker_status_v1 import save_worker_status_under_lock
+
+    transition: dict[str, Any] = {}
+
+    def _builder(cur: dict[str, Any]) -> dict[str, Any]:
+        snap = readiness_from_status(cur)
+        transition["prev_overall"] = snap.get("overall")
+        try:
+            live_epoch = int(snap.get("connection_epoch") or 0)
+        except (TypeError, ValueError):
+            live_epoch = 0
+        stale_ignore = {
+            "last_stale_sync_ignored_at": utc_now(),
+            "last_stale_rest_sync_epoch": int(connection_epoch),
+        }
+        if live_epoch != int(connection_epoch):
+            merged = {**snap, **stale_ignore}
+            merged["overall"] = _compute_overall(merged)
+            merged["account_environment"] = _ws_url_label()
+            transition["merged"] = merged
+            return {"private_ws_readiness": merged}
+        current_ov = int(snap.get("message_queue_overflow_generation") or 0)
+        overflow_open = bool(snap.get("message_queue_overflow_unresolved"))
+        if overflow_open and (overflow_generation is None or int(overflow_generation) != current_ov):
+            merged = {
+                **snap,
                 **stale_ignore,
                 "last_stale_sync_overflow_generation": overflow_generation,
             }
-        )
-    patch: dict[str, Any] = {
-        "connection_epoch": connection_epoch,
-        "exchange_synced": not conflict,
-        "sync_conflict": bool(conflict),
-        "last_sync_at": utc_now(),
-        "last_sync_symbols": [s.upper() for s in symbols if s],
-    }
-    if overflow_open and overflow_generation is not None and int(overflow_generation) == current_ov and not conflict:
-        patch["message_queue_overflow_unresolved"] = False
-    return patch_readiness(patch)
+            merged["overall"] = _compute_overall(merged)
+            merged["account_environment"] = _ws_url_label()
+            transition["merged"] = merged
+            return {"private_ws_readiness": merged}
+        sync_patch: dict[str, Any] = {
+            "connection_epoch": connection_epoch,
+            "exchange_synced": not conflict,
+            "sync_conflict": bool(conflict),
+            "last_sync_at": utc_now(),
+            "last_sync_symbols": [s.upper() for s in symbols if s],
+        }
+        if overflow_open and overflow_generation is not None and int(overflow_generation) == current_ov and not conflict:
+            sync_patch["message_queue_overflow_unresolved"] = False
+        merged = {**snap, **sync_patch}
+        merged["overall"] = _compute_overall(merged)
+        merged["account_environment"] = _ws_url_label()
+        transition["merged"] = merged
+        return {"private_ws_readiness": merged}
+
+    save_worker_status_under_lock(_builder)
+    merged = dict(transition.get("merged") or readiness_from_status())
+    prev_overall = transition.get("prev_overall")
+    if prev_overall != merged.get("overall"):
+        try:
+            from .hlm_execution_trace_obs_v1 import emit_ws_connection_event
+
+            emit_ws_connection_event(
+                "ws_readiness_transition",
+                payload={
+                    "from_overall": prev_overall,
+                    "to_overall": merged.get("overall"),
+                    "blockers": readiness_blockers(merged),
+                    "connection_epoch": merged.get("connection_epoch"),
+                },
+            )
+        except Exception:
+            pass
+    return merged
 
 
 def note_inbound_trading_message_overflow(
