@@ -1,0 +1,19 @@
+P4C / P4B cooperative-yield fixture status @ 2a8b5ba3 (2026-12-20)
+
+Committed candidate:
+  p4b_env monkeypatch targets research_charts.hlm_hedge_execution_v1.hedge_trigger_crossed_block
+  Symbol removed from execution_v1; tests ERROR at fixture setup (not executed).
+
+Harness-only correction (working tree):
+  Retarget monkeypatch to research_charts.hlm_hedge_lifecycle_v1.hedge_trigger_crossed_block
+  in p3a/p4b/p4_order_map_cache/p4_rehedge_yield/p4_yield_telemetry.
+
+After retarget:
+  test_p4c_rehedge_* and p4b cooperative-yield tests FAIL arm wait (fetch_worker_open_orders never signals within 5s).
+  test_hlm_native_amend_latency_p3a_position_authority_v1.py same failure.
+
+TG26-B accounting completion (unit/module):
+  test_hlm_tg26_b_rehedge_accounting_completion_v1.py — PASS (4)
+
+Conclusion: Obsolete P4C fixture path confirmed on candidate. Full P4C worker place/fill sequence
+NOT re-established in this QA pass; TG26-B provides isolated accounting-chain evidence.

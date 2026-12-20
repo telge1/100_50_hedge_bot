@@ -1,0 +1,77 @@
+{
+  "candidate": "2a8b5ba3",
+  "gate": "initial_tp_second_amend",
+  "pass": true,
+  "first_amend": {
+    "price": "0.05024",
+    "leg": {
+      "ok": true,
+      "live_setup_id": "hlm-tg26-final-gate-init-live",
+      "confirmation_status": "exchange_confirmed",
+      "exchange_confirmed_price": "0.05024",
+      "requested_normalized_price": "0.05024",
+      "applied_exit_revision": "initial_long_tp:0.05024:tg26-harness-ledger:tg26-harness-pos",
+      "stats": {
+        "place_limit": 0,
+        "amend": 0,
+        "cancel": 0,
+        "create_posts": 0,
+        "trading_stop": 1
+      }
+    },
+    "trading_stop_at": {
+      "place_limit": 0,
+      "amend": 0,
+      "cancel": 0,
+      "create_posts": 0,
+      "trading_stop": 1
+    }
+  },
+  "second_drag_http": {
+    "status": 200,
+    "ok": true,
+    "actual_exchange_writes": 1,
+    "trading_stop": 2
+  },
+  "second_amend": {
+    "price": "0.05029",
+    "leg": {
+      "ok": true,
+      "live_setup_id": "hlm-tg26-final-gate-init-live",
+      "confirmation_status": "exchange_confirmed",
+      "exchange_confirmed_price": "0.05029",
+      "requested_normalized_price": "0.05029",
+      "applied_exit_revision": "initial_long_tp:0.05029:tg26-harness-ledger:tg26-harness-pos",
+      "stats": {
+        "place_limit": 0,
+        "amend": 0,
+        "cancel": 0,
+        "create_posts": 0,
+        "trading_stop": 2
+      }
+    },
+    "trading_stops": [
+      {
+        "category": "linear",
+        "symbol": "DOGEUSDT",
+        "positionIdx": 1,
+        "tpslMode": "Full",
+        "takeProfit": "0.05024",
+        "tpTriggerBy": "LastPrice",
+        "tpOrderType": "Market",
+        "orderId": "cols-ts-2001"
+      },
+      {
+        "category": "linear",
+        "symbol": "DOGEUSDT",
+        "positionIdx": 1,
+        "tpslMode": "Full",
+        "takeProfit": "0.05029",
+        "tpTriggerBy": "LastPrice",
+        "tpOrderType": "Market",
+        "orderId": "cols-ts-2002"
+      }
+    ]
+  },
+  "trading_stop_delta": 2
+}

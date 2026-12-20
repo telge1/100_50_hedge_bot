@@ -1,0 +1,14 @@
+TG24-B editable assertion on canonical worktree @ 2a8b5ba3 (2026-12-20)
+
+Clean detached checkouts @ 00a2a665, 7892a8a4, 2a8b5ba3: PASS (see TG24B_BISECT.txt)
+
+Same test on canonical dev root with local gitignored artifact present:
+  dashboard/research_charts/user_data/hlm_live_preview_v1/DOGEUSDT_hlm-dogeusdt-baee881d-live_preview.json
+
+That file sets chart_line_unified.hedge_action = re_hedge_50 (TG26-shaped production preview).
+test_hlm_tg24_b _preview_doc() copies chart_line_unified from the file without overriding hedge_action.
+initial_long_tp_exchange_amend_editable() requires hedge_action == initial_long_tp → FAIL.
+
+Detached bisect worktrees do not carry gitignored user_data → fallback synthetic preview → PASS.
+
+Conclusion: NOT a candidate regression on 2a8b5ba3. Workspace-local preview artifact mismatch.

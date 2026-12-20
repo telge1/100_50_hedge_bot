@@ -79,7 +79,11 @@ async function main() {
       cwd: repoRoot,
       env: {
         ...process.env,
-        PYTHONPATH: repoRoot + path.delimiter + path.join(repoRoot, "dashboard"),
+        PYTHONPATH: [
+          path.join(repoRoot, "src"),
+          repoRoot,
+          path.join(repoRoot, "dashboard"),
+        ].join(path.delimiter),
         HLM_HEDGE_STOP_NATIVE_AMEND: "1",
         HLM_FORBID_LIVE_EXCHANGE_WRITES: "1",
         HLM_TEST_ALLOW_EXCHANGE_MOCK: "1",

@@ -1,0 +1,23 @@
+{
+  "candidate": "2a8b5ba3",
+  "tests": {
+    "initial_long_tp": {
+      "pass": true,
+      "trading_stop_delta": 1,
+      "accepted_drags": 1
+    },
+    "be_long_tp": {
+      "pass": true,
+      "leg": "long_tp",
+      "trading_stop_delta": 3,
+      "writes": 1
+    },
+    "be_short_sl": {
+      "pass": true,
+      "leg": "short_sl",
+      "trading_stop_delta": 3,
+      "writes": 1
+    }
+  },
+  "all_pass": true
+}

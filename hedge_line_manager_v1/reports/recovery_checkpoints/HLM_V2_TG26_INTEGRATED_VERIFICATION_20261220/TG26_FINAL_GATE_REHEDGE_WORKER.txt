@@ -1,0 +1,13 @@
+TG26 final gate — Re-Hedge worker integration (pytest)
+Candidate: 2a8b5ba3
+Command:
+  export PYTHONPATH=src:$PWD/dashboard:$PWD
+  python3 -m pytest -q dashboard/research_charts/tests/test_hlm_tg26_final_gate_rehedge_worker_integration_v1.py
+Result: PASS (1)
+
+Verified:
+- reconcile_after_worker_fills with TG26-shaped session + mock positions
+- record_execution_ws_fill + mark_re_hedge_50_execution_accounting_complete
+- Persisted session accounting short_qty 250
+- dynamic_be_exit_worker_writes_authorized
+- Two BE trading-stop amendments (long_tp + short_sl overrides)
