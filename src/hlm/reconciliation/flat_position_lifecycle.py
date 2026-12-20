@@ -44,7 +44,9 @@ from hlm.reconciliation.reconciliation_runtime_ports import (
     resolve_order_manager_for_accounting_recovery,
     retire_worker_trade_for_completed_session,
     save_preview,
+    recover_attributed_external_position_closures,
     try_recover_session_accounting_deficits,
+    worker_ledger_residual_qtys,
     write_guard_symbol,
 )
 
@@ -1063,7 +1065,32 @@ def reconcile_flat_position_lifecycle_session(
                 symbol=sym,
                 executor=executor,
             )
+            recover_attributed_external_position_closures(
+                engine,
+                worker_state,
+                session,
+                symbol=sym,
+                executor=executor,
+            )
         remaining_deficits = accounting_deficits_for_session(session, worker_state, symbol=sym)
+        long_ex = Decimal(str(snap.get("long_qty") or "0"))
+        short_ex = Decimal(str(snap.get("short_qty") or "0"))
+        if long_ex <= 0 and short_ex <= 0:
+            residual = worker_ledger_residual_qtys(worker_state)
+            long_r = Decimal(str(residual.get("long_qty") or "0"))
+            short_r = Decimal(str(residual.get("short_qty") or "0"))
+            if long_r > 0 or short_r > 0:
+                remaining_deficits = list(remaining_deficits)
+                remaining_deficits.append(
+                    {
+                        "reason": "ledger_residual_qty",
+                        "ledger_long_qty": residual.get("long_qty"),
+                        "ledger_short_qty": residual.get("short_qty"),
+                    }
+                )
+        refreshed = _worker_accounting_dict(worker_state)
+        if refreshed is not None:
+            acct = refreshed
         if remaining_deficits:
             apply_exchange_flat_accounting_pending(
                 session,

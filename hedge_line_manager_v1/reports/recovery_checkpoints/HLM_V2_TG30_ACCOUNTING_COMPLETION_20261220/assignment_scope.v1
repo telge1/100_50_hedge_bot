@@ -1,0 +1,9 @@
+# HLM assignment scope v1 — TG30 flat reconcile ledger residual gate
+baseline dfe25a88afe34211452f04e73afa5b6b95c42ceb
+permit src/hlm/reconciliation/flat_position_lifecycle.py
+permit src/hlm/reconciliation/reconciliation_runtime_ports.py
+permit dashboard/research_charts/hlm_reconciliation_runtime_shim_v1.py
+permit dashboard/research_charts/tests/test_hlm_tg30_flat_reconcile_ledger_residual_v1.py
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG30_ACCOUNTING_COMPLETION_20261220/CHECKPOINT.md
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG30_ACCOUNTING_COMPLETION_20261220/assignment_scope.v1
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG30_ACCOUNTING_COMPLETION_20261220/VERIFICATION_EVIDENCE.txt

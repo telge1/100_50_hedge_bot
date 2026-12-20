@@ -99,6 +99,14 @@ def _wire_reconciliation_runtime_ports() -> None:
         try_recover_session_accounting_deficits=__import__(
             "research_charts.hlm_flat_accounting_recovery_v1", fromlist=["try_recover_session_accounting_deficits"]
         ).try_recover_session_accounting_deficits,
+        worker_ledger_residual_qtys=__import__(
+            "research_charts.hlm_worker_external_position_closure_v1",
+            fromlist=["worker_ledger_residual_qtys"],
+        ).worker_ledger_residual_qtys,
+        recover_attributed_external_position_closures=__import__(
+            "research_charts.hlm_worker_external_position_closure_v1",
+            fromlist=["recover_attributed_external_position_closures"],
+        ).recover_attributed_external_position_closures,
         flat_accounting_recovery_pending_status=__import__(
             "research_charts.hlm_flat_accounting_recovery_v1",
             fromlist=["FLAT_ACCOUNTING_RECOVERY_PENDING_STATUS"],

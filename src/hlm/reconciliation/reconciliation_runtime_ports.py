@@ -167,6 +167,14 @@ def try_recover_session_accounting_deficits(*args: Any, **kwargs: Any) -> Any:
     return _require_extra("try_recover_session_accounting_deficits")(*args, **kwargs)
 
 
+def worker_ledger_residual_qtys(*args: Any, **kwargs: Any) -> Any:
+    return _require_extra("worker_ledger_residual_qtys")(*args, **kwargs)
+
+
+def recover_attributed_external_position_closures(*args: Any, **kwargs: Any) -> Any:
+    return _require_extra("recover_attributed_external_position_closures")(*args, **kwargs)
+
+
 def clear_obsolete_real_entry_fill_fields(*args: Any, **kwargs: Any) -> Any:
     return _require_extra("clear_obsolete_real_entry_fill_fields")(*args, **kwargs)
 
@@ -262,8 +270,10 @@ __all__ = [
     "reconcile_historical_session_retirement",
     "release_stale_real_hedge_drawings_for_preview",
     "resolve_order_manager_for_accounting_recovery",
+    "recover_attributed_external_position_closures",
     "retire_worker_trade_for_completed_session",
     "try_recover_session_accounting_deficits",
+    "worker_ledger_residual_qtys",
     "prefetch_exchange_snapshot",
     "reconciliation_runtime_ports",
     "reconciliation_runtime_ports_ready",

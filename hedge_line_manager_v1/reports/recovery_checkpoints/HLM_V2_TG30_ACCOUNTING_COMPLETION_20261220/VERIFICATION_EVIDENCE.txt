@@ -1,0 +1,11 @@
+TG30 flat reconcile ledger residual — pytest evidence 2026-12-20
+Command: cd dashboard && PYTHONPATH="../src:." python3 -m pytest \
+  research_charts/tests/test_hlm_tg30_flat_reconcile_ledger_residual_v1.py \
+  research_charts/tests/test_hlm_p6_ws5a_closure_v1.py::test_flat_complete_accounting_normal_retirement -q
+Result: 5 passed
+
+Cases:
+1. Exchange 0/0 + ledger 500/250 -> FLAT_EXCHANGE_FLAT_ACCOUNTING_RECOVERY_PENDING, tg retained
+2. Attributed TG30 close exec IDs + fake REST -> ledger flat -> ENTRY_POSITION_FLAT_RECONCILED, tg+1
+3. Double external recovery -> 4 fills, no duplicate execution_ids
+4. Net-flat ledger regression -> normal retirement unchanged
