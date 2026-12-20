@@ -1,0 +1,50 @@
+HLM V2 disarmed production WS recovery (Variant A)
+UTC: 2026-12-20T09:02:30Z
+Protocols: Global V1.0.2, HLM V5, CONTROLLED PRODUCTION_WS_RECOVERY
+Functional candidate: 76f1e7945660e895d2a7b2b7e11a457659e0ecf3
+Documentation HEAD: 00f864096d5f13760fd99f6fc77ddb7591899237
+Prior production activation: f6be4d6285274503feb38a36f43523bb3f2e7b83
+Operator authorization: Variant A disarmed operational recovery restart
+
+=== 1 Exchange flat (pre) ===
+long 0 short 0 open_orders 0 real_session_active_disk false pending false
+preflight_ok false (ws.connected false)
+
+=== 2 Manifest + deployment preflight ===
+deploy_production_source_76f1e794.sha256: PASS (1038)
+hlm_canonical_deployment_preflight_v1.py --mode production: PASS
+
+=== 3 Disarm (systemd) ===
+Backed up: systemd_backup_pre_disarmed_ws_recovery/zzzz-hlm-v2-real-activation.conf
+Disabled: zzzz-hlm-v2-real-activation.conf → .disabled_20261220T1000Z_disarmed_ws_recovery
+daemon-reload: HLM_LIVE_REAL_WRITES=0 HLM_LIVE_USER_REAL_ARMED=0 HLM_AUTONOMOUS_OBSERVE_ONLY=1
+
+=== 4 Restart ===
+systemctl --user restart dashboard.service
+
+=== 5 Post-restart ===
+service: active
+MainPID=651487 owns :3000
+/api/health: 200
+MainPID env: HLM_LIVE_REAL_WRITES=0 HLM_LIVE_USER_REAL_ARMED=0 HLM_AUTONOMOUS_OBSERVE_ONLY=1 HLM_PRIVATE_READ_ENABLED=1
+
+=== 6 In-process ensure (MainPID-equivalent env, service path) ===
+ensure_private_ws(DOGEUSDT, production_ws_recovery_disarmed_verify, wait=90s):
+  ready=true overall=READY ensured=true connection_epoch=1
+  connected=true authenticated=true heartbeat_ok=true exchange_synced=true
+
+=== 7 Flat preflight (post) ===
+HLM_PRIVATE_READ_ENABLED=1 .venv/bin/python3 hlm_deploy_flat_preflight_snapshot_v1.py
+preflight_ok: true exit 0
+ws.connected=true ws.authenticated=true
+
+=== 8 Sessions ===
+count_owned_sessions: pending=0 active=0
+
+=== Recovery tag ===
+deployment-recovery-hlm-v2-ws-production-recovery-disarmed-20261220T1000Z → 76f1e794
+
+=== Out of scope ===
+REAL re-arm not performed.
+Ports 3001/3002 not restarted.
+No automatic trading or exchange writes.
