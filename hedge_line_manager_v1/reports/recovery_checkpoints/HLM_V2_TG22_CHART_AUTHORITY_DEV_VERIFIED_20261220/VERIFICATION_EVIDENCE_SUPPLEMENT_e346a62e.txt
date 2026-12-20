@@ -1,0 +1,108 @@
+HLM V2 TG22 final acceptance — supplemental integrated verification
+Binds functional candidate: e346a62e2b1539e2b4ac5aebe49ef5f78656d6aa
+Preserves: VERIFICATION_EVIDENCE.txt (HEAD 0f5a55a3 pre-functional record)
+
+
+=== 1 Mandatory 115-test regression (V2 worker OFF) ===
+........................................................................ [ 62%]
+...........................................                              [100%]
+115 passed in 2.72s
+exit=0
+
+=== 2 Nine-step integration run 1 (V2 worker ON) ===
+.                                                                        [100%]
+1 passed in 13.11s
+exit=0
+
+=== 2 Nine-step integration run 2 (V2 worker ON) ===
+.                                                                        [100%]
+1 passed in 13.06s
+exit=0
+
+=== 2 Nine-step integration run 3 (V2 worker ON) ===
+.                                                                        [100%]
+1 passed in 13.10s
+exit=0
+
+=== 3a LOG-1 ===
+....                                                                     [100%]
+4 passed in 7.51s
+exit=0
+
+=== 3b LOG-2 ===
+...........                                                              [100%]
+11 passed in 6.63s
+exit=0
+
+=== 3c LOG-3 ===
+...............                                                          [100%]
+15 passed in 0.50s
+exit=0
+
+=== 4a UI-1 ===
+.........................                                                [100%]
+25 passed in 0.49s
+exit=0
+
+=== 4b UI-2 ===
+.....................                                                    [100%]
+21 passed in 0.25s
+exit=0
+
+=== 4c UI-3 ===
+.....................                                                    [100%]
+=============================== warnings summary ===============================
+tests/hlm_v2/test_trading_box_and_drag_sync_browser_v2.py:381
+  /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/tests/hlm_v2/test_trading_box_and_drag_sync_browser_v2.py:381: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(120)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+21 passed, 1 warning in 0.30s
+exit=0
+
+=== 5 Three prepared cycles ===
+.                                                                        [100%]
+1 passed in 0.46s
+exit=0
+
+=== 6 Post-trade template ===
+........                                                                 [100%]
+8 passed in 0.24s
+exit=0
+
+=== 7 Authorized REAL start + clean start ===
+.....................                                                    [100%]
+21 passed in 0.31s
+exit=0
+
+=== 8 Dynamic BE + native amend surfaces ===
+.................................                                        [100%]
+33 passed in 4.31s
+exit=0
+
+=== 9 Order authority / trade generation ===
+.                                                                        [100%]
+1 passed, 22 deselected in 0.30s
+exit=0
+
+=== 9b TG20 + TG22 + historical identity (full modules) ===
+....................                                                     [100%]
+=============================== warnings summary ===============================
+dashboard/research_charts/tests/test_hlm_tg20_baseline_restoration_v1.py:204
+  /home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/tests/test_hlm_tg20_baseline_restoration_v1.py:204: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(180)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+20 passed, 1 warning in 2.39s
+exit=0
+
+=== 9c Resilience stale/prior_trade subset ===
+..                                                                       [100%]
+2 passed, 13 deselected in 0.21s
+exit=0
+
+INTEGRATED_GATE_FAIL_FLAG=0
+
+=== TG22 acceptance module (post-regression) ===
+........                                                                 [100%]
+8 passed in 0.37s

@@ -4111,20 +4111,19 @@
     if (!realSessionIdentityMatchesDrag(sym)) return false;
     const did = String((dragMeta && (dragMeta.drawing_id || dragMeta.sim_drawing_id)) || "");
     const prev = window.__HLM_LIVE_LAST_PREVIEW;
+    if (hedgeAction === "initial_long_tp") {
+      if (window.__HLM_INITIAL_LONG_TP_PREVIEW_STRATEGY_EDITABLE !== true) return false;
+      const clu = (prev && prev.chart_line_unified) || {};
+      const authDid = String(clu.drawing_id || "");
+      if (!authDid || String(clu.hedge_action || "") !== "initial_long_tp") return false;
+      return did === authDid;
+    }
     const line = (prev && prev.action_lines || []).find(function (l) {
       return l && String(l.hedge_action || "") === hedgeAction;
     });
     if (!line || !did || String(line.sim_drawing_id || "") !== did) return false;
     if (hedgeAction === "re_hedge_50") return window.__HLM_REHEDGE_PREVIEW_STRATEGY_EDITABLE === true;
     if (hedgeAction === "hedge_close_25") return window.__HLM_PARTIAL_TP_PREVIEW_STRATEGY_EDITABLE === true;
-    if (hedgeAction === "initial_long_tp") {
-      if (window.__HLM_INITIAL_LONG_TP_PREVIEW_STRATEGY_EDITABLE !== true) return false;
-      const prev = window.__HLM_LIVE_LAST_PREVIEW;
-      const clu = (prev && prev.chart_line_unified) || {};
-      const authDid = String(clu.drawing_id || "");
-      if (!authDid || String(clu.hedge_action || "") !== "initial_long_tp") return false;
-      return did === authDid;
-    }
     return false;
   }
 

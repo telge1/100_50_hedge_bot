@@ -16,6 +16,8 @@
 
 - Integrated battery: `run_integrated_battery.sh` → `INTEGRATED_GATE_FAIL_FLAG=0`
 - Module: `test_hlm_tg22_chart_authority_restoration_v1.py` (5 tests)
+- **Acceptance supplement (functional SHA):** `VERIFICATION_EVIDENCE_SUPPLEMENT_e346a62e.txt` — integrated battery + 8 TG22 tests after acceptance regressions (preserves original `VERIFICATION_EVIDENCE.txt` on doc-only parent)
+- **Client gate fix:** `previewStrategyPreSubmitEditable` initial LONG TP uses `chart_line_unified` only (production preview has 3 `action_lines`, ILTP on strategy + chart)
 
 ## Rollback
 
