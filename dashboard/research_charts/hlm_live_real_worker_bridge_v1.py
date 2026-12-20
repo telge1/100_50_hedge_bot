@@ -1295,6 +1295,7 @@ def process_real_worker_tick(
                         composite_exit_revision=prep_init.get("composite_exit_revision"),
                         executor=executor,
                     )
+                    sess_doc["exit_legs"] = legs_init
                     _persist_exit_legs_and_applied_revision(
                         sym, live_setup_id, session_doc=sess_doc, legs=legs_init
                     )
