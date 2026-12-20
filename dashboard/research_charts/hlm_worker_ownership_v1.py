@@ -63,6 +63,11 @@ _LIFECYCLE_ORDER_TRADE_GEN_FIELDS: tuple[tuple[str, str], ...] = (
     ("close_rest_order_id", "close_rest_trade_generation"),
 )
 
+_EXIT_LEG_ORDER_BINDINGS: tuple[tuple[str, str], ...] = (
+    ("long_tp", MAIN_LONG_CLOSE),
+    ("short_sl", HEDGE_FINAL_CLOSE),
+)
+
 
 def parse_setup_link(order_link_id: str) -> tuple[str | None, str | None]:
     link = str(order_link_id or "").strip()
@@ -145,6 +150,15 @@ def _order_id_binding_trade_generation(
     binding: dict[str, Any],
 ) -> int | None:
     sess_tg = _session_trade_generation(session_doc)
+    if binding.get("source", "").startswith("exit_legs."):
+        row = binding.get("row") if isinstance(binding.get("row"), dict) else {}
+        try:
+            bind_tg = row.get("trade_generation")
+            if bind_tg is not None:
+                return int(bind_tg)
+        except (TypeError, ValueError):
+            pass
+        return sess_tg
     if binding.get("source", "").startswith("hedge_lifecycle."):
         lc = (session_doc or {}).get("hedge_lifecycle_p1hfg") or {}
         for order_field, gen_field in _LIFECYCLE_ORDER_TRADE_GEN_FIELDS:
@@ -236,6 +250,26 @@ def find_session_order_id_bindings(
                         "source": f"hedge_lifecycle.{field}",
                     }
                 )
+    exit_legs = session_doc.get("exit_legs") or {}
+    if isinstance(exit_legs, dict):
+        for leg_key, action in _EXIT_LEG_ORDER_BINDINGS:
+            row = exit_legs.get(leg_key)
+            if not isinstance(row, dict):
+                continue
+            if str(row.get("order_id") or "").strip() != oid:
+                continue
+            if not row.get("native_order_bound"):
+                continue
+            out.append(
+                {
+                    "live_line_ref": None,
+                    "action": action,
+                    "order_link_id": None,
+                    "order_id": oid,
+                    "row": row,
+                    "source": f"exit_legs.{leg_key}",
+                }
+            )
     return out
 
 

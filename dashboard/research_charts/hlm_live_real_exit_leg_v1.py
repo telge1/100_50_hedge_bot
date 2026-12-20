@@ -142,6 +142,12 @@ def build_exit_leg_record(
         st = load_exit_state(base, symbol=sym)
         if initial_phase_active(st, dynamic_armed=False):
             phase_owner = "initial"
+    pending_native_bind = False
+    if leg in ("long_tp", "short_sl"):
+        if exchange_success and requested:
+            pending_native_bind = True
+        elif prev.get("native_exit_bind_pending") and not str(prev.get("order_id") or "").strip():
+            pending_native_bind = True
     row: dict[str, Any] = {
         "leg": leg,
         "exit_kind": leg,
@@ -156,6 +162,7 @@ def build_exit_leg_record(
         "confirmation_status": status,
         "sync_status": "Active" if status == "exchange_confirmed" and rest_px else prev.get("sync_status") or "Pending",
         "ws_confirmed": status == "exchange_confirmed" and bool(rest_px),
+        "native_exit_bind_pending": pending_native_bind,
         "applied_exit_revision": exit_revision or prev.get("applied_exit_revision"),
         "confirmed_at": time.time() if rest_px and status == "exchange_confirmed" else prev.get("confirmed_at"),
         "api_ack_only": ack_only,

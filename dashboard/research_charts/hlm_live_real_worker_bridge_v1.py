@@ -298,7 +298,7 @@ def process_real_worker_tick(
         results, _deferred, confirmation_ws_messages = _drain_message_queue_for_symbol(q, symbol=sym, engine=engine)
         session_persist_required = any(
             r.get("ownership") == "owned" and (r.get("session_patch") or {}).get("ok") for r in results
-        )
+        ) or any((r.get("native_exit_bind") or {}).get("bound") for r in results)
     else:
         from .hlm_v2_ws_rest_confirmation_bridge_v1 import CONFIRMATION_WS_TOPICS
 
@@ -308,7 +308,9 @@ def process_real_worker_tick(
                 confirmation_ws_messages.append(msg)
             batch = engine.ingest_ws_message(msg)
             results.extend(batch)
-            if any(r.get("ownership") == "owned" and (r.get("session_patch") or {}).get("ok") for r in batch):
+            if any(
+                r.get("ownership") == "owned" and (r.get("session_patch") or {}).get("ok") for r in batch
+            ) or any((r.get("native_exit_bind") or {}).get("bound") for r in batch):
                 session_persist_required = True
     if session_persist_required:
         try:

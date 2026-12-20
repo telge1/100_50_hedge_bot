@@ -64,14 +64,18 @@ def resolve_order_ownership(
                 live_line_ref = ref
                 action = action or canonical_action_from_session_row(live_line_ref=str(ref), row=mapped)
                 break
+    native_exit_binding = False
     if oid:
         for binding in find_session_order_id_bindings(session_doc, oid):
             if live_line_ref is None:
                 live_line_ref = binding.get("live_line_ref")
             action = action or binding.get("action")
-            if live_line_ref and action:
+            src = str(binding.get("source") or "")
+            if src.startswith("exit_legs."):
+                native_exit_binding = True
+            if action and (live_line_ref or native_exit_binding):
                 break
-    if not link and not live_line_ref:
+    if not link and not live_line_ref and not action:
         return {"ownership": _UNRESOLVED, "reason": "no_link_or_binding", "order_id": oid, "symbol": sym}
     entry_link_gen = session_doc.get("entry_order_link_generation")
     link_gen = _link_generation_suffix(link)
@@ -131,6 +135,18 @@ def apply_owned_order_to_session(
     """Patch session order_map / order_authority slice (no synthetic fills)."""
     if ownership.get("ownership") != _OWNED:
         return {"ok": False, "skipped": ownership.get("reason")}
+    act = str(ownership.get("action") or "")
+    try:
+        from .hlm_native_exit_order_binding_v1 import patch_exit_leg_from_owned_native_order
+
+        if patch_exit_leg_from_owned_native_order(
+            session_doc, observation=observation, action=act
+        ):
+            amended_native_exit = True
+        else:
+            amended_native_exit = False
+    except Exception:
+        amended_native_exit = False
     omap = dict(session_doc.get("order_map") or {})
     ref = ownership.get("live_line_ref")
     link = str(ownership.get("order_link_id") or observation.get("order_link_id") or "")
@@ -190,7 +206,7 @@ def apply_owned_order_to_session(
     return {
         "ok": True,
         "live_line_ref": ref,
-        "amend_applied": amended if ref else False,
+        "amend_applied": amended if ref else amended_native_exit,
         "exchange_lifecycle": exchange_lifecycle,
     }
 
@@ -224,6 +240,9 @@ def ingest_ws_order_message_for_sessions(
             obs["duplicate_filled_message"] = True
         sym = str(obs.get("symbol") or "").upper()
         for sess in sessions_by_sym.get(sym, []):
+            from .hlm_native_exit_order_binding_v1 import maybe_bind_native_exit_order_observation
+
+            native_bind = maybe_bind_native_exit_order_observation(sess, obs, raw_row=raw)
             own = resolve_order_ownership(obs, session_doc=sess)
             applied = apply_owned_order_to_session(sess, observation=obs, ownership=own)
             try:
@@ -277,6 +296,7 @@ def ingest_ws_order_message_for_sessions(
                     "observation": dict(obs),
                     "lifecycle": observation_lifecycle_evidence(obs),
                     "session_patch": applied,
+                    "native_exit_bind": native_bind,
                     "duplicate_filled_message": ing.get("duplicate_filled_message"),
                 }
             )
