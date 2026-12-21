@@ -4158,8 +4158,8 @@
     _realPollTick = 0;
     _realPollTimer = setInterval(function () {
       _realPollTick += 1;
-      const pendingBind = window.__HLM_PENDING_ENTRY_SESSION === true && _realPollTick % 3 === 0;
-      if (_realPollTick % 8 === 0 && window.__HLM_REAL_SESSION_ACTIVE) {
+      const pendingBind = window.__HLM_PENDING_ENTRY_SESSION === true && _realPollTick % 15 === 0;
+      if (_realPollTick % 40 === 0 && window.__HLM_REAL_SESSION_ACTIVE) {
         void refreshRealState(s, {
           full: true,
           worker_tick: false,
@@ -4169,7 +4169,7 @@
         return;
       }
       void refreshRealStateLight(s, { pending_bind: pendingBind, skip_overlay_refresh: false });
-    }, 5000);
+    }, 1000);
     if (window.__HLM_REAL_SESSION_ACTIVE) {
       _realWorkerPollTimer = setInterval(function () {
         void refreshRealState(s, {

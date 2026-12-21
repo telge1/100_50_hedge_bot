@@ -1,0 +1,8 @@
+# HLM assignment scope v1 — P5A ensureRealPoll cadence (client only)
+baseline 522ca316bd98d9ea38e56bb2db533f52298cc3ee
+
+permit dashboard/static/js/research/hlm_hedge_manager_v1.js
+permit dashboard/research_charts/tests/test_hlm_p5a_ensure_real_poll_cadence_v1.py
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_P5A_ENSURE_REAL_POLL_20261221/CHECKPOINT.md
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_P5A_ENSURE_REAL_POLL_20261221/assignment_scope.v1
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_P5A_ENSURE_REAL_POLL_20261221/battery_run.log
