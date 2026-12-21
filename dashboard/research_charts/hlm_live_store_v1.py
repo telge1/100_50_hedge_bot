@@ -55,6 +55,50 @@ def load_preview(symbol: str, live_setup_id: str, *, root: Path | None = None) -
         return None
 
 
+_WORKER_PREVIEW_MERGE_KEYS: tuple[str, ...] = (
+    "strategy",
+    "action_lines",
+    "prepared_orders",
+    "order_plan",
+    "pending_entry",
+    "sync_state",
+    "readiness",
+    "exchange_snapshot_ref",
+    "close_rest_offset",
+    "chart_line_unified",
+    "execution_locked",
+    "last_drag_at",
+    "last_drag_cr_plan",
+)
+
+
+def save_worker_preview_persist(doc: dict[str, Any], *, root: Path | None = None) -> Path:
+    """Worker tick preview persist — never regress disk revision; merge stale in-memory snapshots."""
+    sym = str(doc.get("symbol") or "").upper()
+    sid = str(doc.get("live_setup_id") or "")
+    if not sym or not sid:
+        raise ValueError("symbol and live_setup_id required")
+    existing = load_preview(sym, sid, root=root)
+    if not existing:
+        return save_preview(doc, root=root)
+    disk_rev = int(existing.get("revision") or 0)
+    cand_rev = int(doc.get("revision") or 0)
+    disk_pid = str(existing.get("preview_id") or "")
+    cand_pid = str(doc.get("preview_id") or "")
+    if disk_pid and cand_pid and disk_pid != cand_pid and cand_rev <= disk_rev:
+        return preview_path(sym, sid, root=root)
+    if cand_rev < disk_rev or cand_rev == disk_rev:
+        merged = dict(existing)
+        for key in _WORKER_PREVIEW_MERGE_KEYS:
+            if key in doc:
+                merged[key] = doc[key]
+        merged["revision"] = disk_rev
+        if disk_pid:
+            merged["preview_id"] = disk_pid
+        return save_preview(merged, root=root)
+    return save_preview(doc, root=root)
+
+
 def save_preview(doc: dict[str, Any], *, root: Path | None = None) -> Path:
     sym = str(doc.get("symbol") or "").upper()
     sid = str(doc.get("live_setup_id") or "")

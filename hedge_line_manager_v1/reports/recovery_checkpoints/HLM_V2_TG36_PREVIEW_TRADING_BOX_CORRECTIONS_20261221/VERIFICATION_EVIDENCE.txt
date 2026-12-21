@@ -1,0 +1,14 @@
+Pre-change recovery tag: recovery-pre-hlm-tg36-final-corrections-20261221T105800Z @ 167a86ccbd4fa3491873a154db95653d3b8e58f5
+Remote verify: git ls-remote origin refs/tags/recovery-pre-hlm-tg36-final-corrections-20261221T105800Z -> 59fe6db83ad57ec51e4aa5738ec87f52852f7048
+
+Preflight: python3 hedge_line_manager_v1/tools/hlm_canonical_development_preflight_v1.py dev -> PASS (HEAD 167a86cc)
+
+Regression (DEV):
+cd dashboard && PYTHONPATH="../src:.:.." python3 -m pytest -q \
+  research_charts/tests/test_hlm_tg36_preview_trading_box_corrections_v1.py \
+  research_charts/tests/test_hlm_historical_order_identity_trade_generation_v1.py \
+  research_charts/tests/test_hlm_hedge_close_25_preview_drag_stale_revision_v1.py \
+  research_charts/tests/test_hlm_ui2_terminal_order_chart_retirement_v1.py
+-> 22 passed in 0.39s
+
+Production: NOT deployed. No dashboard restart. No REAL activation.

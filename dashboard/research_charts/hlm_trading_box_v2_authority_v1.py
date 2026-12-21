@@ -121,12 +121,59 @@ def _normalize_status(
     return str(raw), "unknown"
 
 
+def _order_map_row_trade_generation_current(session: Mapping[str, Any], row: Mapping[str, Any]) -> bool:
+    """Reject rows stamped with a prior trade_generation (native exit / accounting stamps)."""
+    row_tg = row.get("trade_generation")
+    if row_tg is None:
+        return True
+    try:
+        return int(row_tg) == int(session.get("trade_generation") or 1)
+    except (TypeError, ValueError):
+        return False
+
+
+def _expected_order_link_generation_for_pick(
+    session: Mapping[str, Any],
+    *,
+    hedge_action: str,
+    live_line_ref: str,
+) -> int:
+    """Current link generation for UI binding — not inferred from stale order_map.generation on the candidate."""
+    from .hlm_logical_order_link_v1 import _identity_row
+
+    trade_gen = int(session.get("trade_generation") or 1)
+    ident = _identity_row(dict(session), live_line_ref)
+    if ident.get("trade_generation") is not None:
+        try:
+            if int(ident["trade_generation"]) != trade_gen:
+                return -1
+        except (TypeError, ValueError):
+            return -1
+    if ident.get("order_link_generation") is not None:
+        try:
+            return int(ident["order_link_generation"])
+        except (TypeError, ValueError):
+            pass
+    action = str(hedge_action or "").strip()
+    if action == "hedge_open_50":
+        return trade_gen
+    if action == "re_hedge_50":
+        lc = dict(session.get("hedge_lifecycle_p1hfg") or {})
+        try:
+            cycle = int(lc.get("rehedge_cycle_gen") or 0)
+        except (TypeError, ValueError):
+            cycle = 0
+        entry_gen = int(session.get("entry_order_link_generation") or trade_gen)
+        return max(1, entry_gen + cycle)
+    entry_gen = int(session.get("entry_order_link_generation") or trade_gen)
+    return max(1, entry_gen)
+
+
 def _pick_order_map_row(session: Mapping[str, Any], hedge_action: str) -> tuple[str, dict[str, Any]] | None:
     omap = session.get("order_map") or {}
     if not isinstance(omap, dict):
         return None
-    trade_gen = int(session.get("trade_generation") or 1)
-    candidates: list[tuple[int, str, dict[str, Any]]] = []
+    candidates: list[tuple[str, dict[str, Any]]] = []
     for ref, row in omap.items():
         if ref == LIVE_ENTRY_REF or not isinstance(row, dict):
             continue
@@ -135,18 +182,26 @@ def _pick_order_map_row(session: Mapping[str, Any], hedge_action: str) -> tuple[
         oid = str(row.get("order_id") or "").strip()
         if not oid:
             continue
+        if not _order_map_row_trade_generation_current(session, row):
+            continue
+        ref_s = str(ref)
+        expected = _expected_order_link_generation_for_pick(
+            session, hedge_action=hedge_action, live_line_ref=ref_s
+        )
+        if expected < 1:
+            continue
         gen_raw = row.get("generation")
         try:
-            gen = int(gen_raw) if gen_raw is not None else trade_gen
+            link_gen = int(gen_raw) if gen_raw is not None else expected
         except (TypeError, ValueError):
-            gen = trade_gen
-        if gen != trade_gen:
+            link_gen = expected
+        if link_gen != expected:
             continue
-        candidates.append((gen, str(ref), row))
+        candidates.append((ref_s, row))
     if not candidates:
         return None
-    candidates.sort(key=lambda c: c[1])
-    _, ref, row = candidates[0]
+    candidates.sort(key=lambda c: c[0])
+    ref, row = candidates[0]
     return ref, row
 
 

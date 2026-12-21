@@ -71,6 +71,24 @@ def partial_tp_order_display_active(
     return False
 
 
+def strategy_preview_order_line_suppressed(
+    session: dict[str, Any] | None,
+    *,
+    hedge_action: str,
+) -> bool:
+    """Hide preview/SIM strategy hlines when lifecycle has retired the execution order line."""
+    if not session:
+        return False
+    action = str(hedge_action or "").strip()
+    if action == "hedge_open_50":
+        return not hedge_open_order_display_active(session)
+    if action == "hedge_close_25":
+        return not partial_tp_order_display_active(session)
+    if action == "re_hedge_50":
+        return not rehedge_order_display_active(session)
+    return False
+
+
 def hedge_open_order_display_active(
     session: dict[str, Any],
     *,

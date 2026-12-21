@@ -268,11 +268,11 @@ def sim_hline_suppressed_for_canonical_real(
     action = str(meta.get("hedge_action") or "")
     owner = str(meta.get("owner") or "")
     if action == "hedge_open_50":
-        bind = real_hedge_open_overlay_active(session, preview)
-        lc = dict((session or {}).get("hedge_lifecycle_p1hfg") or {})
-        state = str(lc.get("hedge_state") or "")
-        if state in (HEDGE_FILLED, HEDGE_PARTIALLY_FILLED) or meta.get("exchange_status") == "FILLED":
+        from .hlm_live_terminal_order_chart_v1 import strategy_preview_order_line_suppressed
+
+        if session and strategy_preview_order_line_suppressed(session, hedge_action=action):
             return True
+        bind = real_hedge_open_overlay_active(session, preview)
         if bind and str(bind.get("sim_drawing_id") or "") == did:
             return True
     if action == "initial_long_tp":
@@ -281,6 +281,10 @@ def sim_hline_suppressed_for_canonical_real(
         if session and initial_long_tp_drawing_retired(session):
             return True
     if action == "hedge_close_25":
+        from .hlm_live_terminal_order_chart_v1 import strategy_preview_order_line_suppressed
+
+        if session and strategy_preview_order_line_suppressed(session, hedge_action=action):
+            return True
         tp_bind = real_partial_tp_binding(session, preview)
         if tp_bind:
             if str(tp_bind.get("sim_drawing_id") or "") == did:
