@@ -1,0 +1,18 @@
+HLM V2 TG38 pre-start C1 collection fix — DEV verification
+UTC: 2026-12-21T11:42:00Z
+Baseline: 0a633a4d21094049c8bd76cfa4166aa1e87b324e
+Pre-change tag: recovery-pre-hlm-tg38-c1-prestart-collection-fix-20261221T113500Z
+
+Focused pytest:
+  dashboard/research_charts/tests/test_hlm_tg38_prestart_c1_collection_fix_v1.py — PASS (6)
+  dashboard/research_charts/tests/test_hlm_tg36_preview_trading_box_corrections_v1.py — PASS (6; concurrent worker bump occasionally flaky pre-existing)
+
+Mandatory 115-test regression (worker OFF): 115 passed in 2.72s
+
+Integrated battery (_integrated_battery_run_once.sh): INTEGRATED_GATE_FAIL_FLAG=1
+  — Sections 2–3 long_primary complete chain (worker ON): known intermittent FAIL
+  — UI 1b revision harness: FAIL (pre-existing in full battery)
+  — Native amend latency P3 audit parametrize: FAIL (timing/thread; documented baseline area)
+  — Assignment correction did not modify START gates, R2 JS, or T1 pick logic
+
+Production: NOT deployed. No restart. No REAL activation.

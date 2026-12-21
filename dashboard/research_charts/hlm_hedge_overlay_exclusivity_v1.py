@@ -258,19 +258,17 @@ def sim_hline_suppressed_for_canonical_real(
     meta: dict[str, Any],
 ) -> bool:
     """Hide SIM/DRAFT hedge hlines when the canonical REAL representation is active."""
-    from .hlm_drawing_ownership_v1 import HLM_SIM_OWNER
-    from .hlm_live_drawing_ownership_release_v1 import HLM_REAL_OWNER
-    from .hlm_hedge_lifecycle_v1 import HEDGE_FILLED, HEDGE_PARTIALLY_FILLED
-
     did = str(drawing_id or "").strip()
     if not did:
         return False
     action = str(meta.get("hedge_action") or "")
     owner = str(meta.get("owner") or "")
     if action == "hedge_open_50":
-        from .hlm_live_terminal_order_chart_v1 import strategy_preview_order_line_suppressed
+        from .hlm_live_terminal_order_chart_v1 import strategy_hline_retired_for_canonical_collection
 
-        if session and strategy_preview_order_line_suppressed(session, hedge_action=action):
+        if session and strategy_hline_retired_for_canonical_collection(
+            session, hedge_action=action, meta=meta
+        ):
             return True
         bind = real_hedge_open_overlay_active(session, preview)
         if bind and str(bind.get("sim_drawing_id") or "") == did:
@@ -281,9 +279,11 @@ def sim_hline_suppressed_for_canonical_real(
         if session and initial_long_tp_drawing_retired(session):
             return True
     if action == "hedge_close_25":
-        from .hlm_live_terminal_order_chart_v1 import strategy_preview_order_line_suppressed
+        from .hlm_live_terminal_order_chart_v1 import strategy_hline_retired_for_canonical_collection
 
-        if session and strategy_preview_order_line_suppressed(session, hedge_action=action):
+        if session and strategy_hline_retired_for_canonical_collection(
+            session, hedge_action=action, meta=meta
+        ):
             return True
         tp_bind = real_partial_tp_binding(session, preview)
         if tp_bind:

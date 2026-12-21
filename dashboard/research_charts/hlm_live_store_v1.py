@@ -89,7 +89,10 @@ def save_worker_preview_persist(doc: dict[str, Any], *, root: Path | None = None
         return preview_path(sym, sid, root=root)
     if cand_rev < disk_rev or cand_rev == disk_rev:
         merged = dict(existing)
+        chart_owned_at_equal_rev = cand_rev == disk_rev
         for key in _WORKER_PREVIEW_MERGE_KEYS:
+            if chart_owned_at_equal_rev and key in ("action_lines", "order_plan", "chart_line_unified"):
+                continue
             if key in doc:
                 merged[key] = doc[key]
         merged["revision"] = disk_rev

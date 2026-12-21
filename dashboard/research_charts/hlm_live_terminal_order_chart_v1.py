@@ -89,6 +89,42 @@ def strategy_preview_order_line_suppressed(
     return False
 
 
+def strategy_hline_retired_for_canonical_collection(
+    session: dict[str, Any] | None,
+    *,
+    hedge_action: str,
+    meta: dict[str, Any] | None = None,
+) -> bool:
+    """True when a chart strategy hline must not feed preview action_lines (confirmed terminal/fill only)."""
+    if not session:
+        return False
+    action = str(hedge_action or "").strip()
+    lc = dict(session.get("hedge_lifecycle_p1hfg") or {})
+    row_meta = dict(meta or {})
+    if action == "hedge_open_50":
+        state = str(lc.get("hedge_state") or "")
+        if state in (HEDGE_FILLED, HEDGE_PARTIALLY_FILLED) or state in TERMINAL_HEDGE:
+            return True
+        if str(row_meta.get("exchange_status") or "").upper() == "FILLED":
+            return True
+        return False
+    if action == "hedge_close_25":
+        tp_state = str(lc.get("tp_state") or "")
+        if tp_state in TERMINAL_TP:
+            return True
+        if str(row_meta.get("exchange_status") or "").upper() == "FILLED":
+            return True
+        return False
+    if action == "re_hedge_50":
+        rh_state = str(lc.get("rehedge_state") or "")
+        if rh_state in _REHEDGE_TERMINAL:
+            return True
+        if str(row_meta.get("exchange_status") or "").upper() == "FILLED":
+            return True
+        return False
+    return False
+
+
 def hedge_open_order_display_active(
     session: dict[str, Any],
     *,
