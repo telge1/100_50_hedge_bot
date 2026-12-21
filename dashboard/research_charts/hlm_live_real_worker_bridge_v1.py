@@ -527,13 +527,16 @@ def process_real_worker_tick(
                     cum_exec_qty=format(getattr(fill, "qty", "") or "", "f") if getattr(fill, "qty", None) is not None else None,
                 )
                 mark_re_hedge_50_execution_accounting_complete(sess_doc)
+    manual_overrides_cleared_on_fill = False
     if post_fill_reconcile.get("confirmed") and applied_exec_ids:
         from .hlm_live_real_exit_lifecycle_v1 import (
             arm_dynamic_exits_on_session,
             clear_manual_overrides_on_confirmed_fill,
         )
 
-        clear_manual_overrides_on_confirmed_fill(sess_doc, applied_execution_ids=applied_exec_ids)
+        manual_overrides_cleared_on_fill = clear_manual_overrides_on_confirmed_fill(
+            sess_doc, applied_execution_ids=applied_exec_ids
+        )
         arm_dynamic_exits_on_session(sess_doc, fills=list(st.fills or []))
     else:
         from .hlm_live_real_exit_lifecycle_v1 import arm_dynamic_exits_on_session
@@ -594,7 +597,13 @@ def process_real_worker_tick(
     elif applied_exec_ids or post_fill_reconcile.get("confirmed"):
         if not worker_pa_economic_writes_blocked:
             try:
-                persist_real_session_patch(sym, live_setup_id, sess_doc)
+                from .hlm_live_real_store_v1 import SESSION_PATCH_UNSET
+
+                session_patch = dict(sess_doc)
+                if manual_overrides_cleared_on_fill:
+                    session_patch["manual_exit_overrides"] = SESSION_PATCH_UNSET
+                    session_patch["manual_exit_override_meta"] = SESSION_PATCH_UNSET
+                persist_real_session_patch(sym, live_setup_id, session_patch)
                 session_durable_persist_ok = True
             except HlmSessionRevisionStaleError:
                 pass

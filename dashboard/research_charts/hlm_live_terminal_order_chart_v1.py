@@ -58,12 +58,12 @@ def partial_tp_order_display_active(
     """True while the current partial-TP order should remain visible (includes UNRESOLVED)."""
     lc = dict(session.get("hedge_lifecycle_p1hfg") or {})
     tp_state = str(lc.get("tp_state") or "")
-    if tp_state in (TP_ACTIVE, TP_SUBMITTING, "TP_PARTIALLY_FILLED"):
-        return True
-    if tp_state in TERMINAL_TP:
-        return False
     if order_display and order_display.get("is_terminal"):
         return False
+    if tp_state in TERMINAL_TP:
+        return False
+    if tp_state in (TP_ACTIVE, TP_SUBMITTING, "TP_PARTIALLY_FILLED"):
+        return True
     if tp_state == TP_UNKNOWN:
         return bool(lc.get("tp_ack") or lc.get("tp_order_id"))
     if lc.get("tp_ack") and tp_state not in TERMINAL_TP:
