@@ -1,0 +1,30 @@
+HLM V2 TG40-B v3 lifecycle — DEV verification
+UTC: 2026-12-21
+
+Application baseline: 56020ad6 (TG40-A chart binding)
+Parent HEAD: c324badf2ea7682cd260a1215f8241fbac26b42d
+Preflight (dev): PASS
+
+Focused pytest (PYTHONPATH=src:dashboard):
+  dashboard/research_charts/tests/test_hlm_tg40_b_lifecycle_v1.py — 10 passed
+  dashboard/research_charts/tests/test_hlm_exit_order_coordination_v1.py — run with TG40-B batch
+  dashboard/research_charts/tests/test_hlm_tg40_a_order_identity_v1.py — run with TG40-B batch
+
+Mandatory 115-test regression (battery section 1 file list + TG40-A/B):
+  125 passed (~3.5s) — worker OFF, mock exchange
+
+Worker-ON comparison:
+  tests/hlm_v2/test_long_primary_complete_trading_chain_integration_v1.py — FAIL step 6b_close_rest_fill
+  Pre-existing documented behavior: amend HTTP OK, confirm reason qty_confirm_timeout (investigated in test_hlm_tg40_b_lifecycle_v1.py::test_qty_confirm_timeout_investigation_step_6b_shape)
+  Not introduced by TG40-B force=False change (same failure on parent lineage per integrated evidence log).
+
+Independent verification:
+  - SL fill tick: Close Rest cancel only when CR ACTIVE; terminal CR not re-cancelled on later SL-flag ticks.
+  - Next tick: single amend to required qty; ticks 3..N skip (rehedge_qty_already_target).
+  - force_after_close_rest=False at exit_coord + rehedge_coord call sites.
+  - Same-tick Partial+SL: single cancel + single amend via partial path.
+  - Failed CR cancel: amend blocked (close_rest_cancel_pending).
+  - Detected long flat: no_long_for_rehedge_qty (no stale amend).
+  - pending_other hedge orders: required_rehedge_qty unchanged with force=False.
+
+NOT performed: production deploy, dashboard restart, REAL arming, production session mutation.

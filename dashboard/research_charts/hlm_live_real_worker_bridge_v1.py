@@ -720,11 +720,13 @@ def process_real_worker_tick(
     )
     close_25 = False
     close_rest_fill = False
+    hedge_final_close = False
     if st.fills:
-        from .hlm_setup_actions_v1 import HEDGE_CLOSE_REST
+        from .hlm_setup_actions_v1 import HEDGE_CLOSE_REST, HEDGE_FINAL_CLOSE
 
         close_25 = any(f.action == HEDGE_CLOSE_25 for f in st.fills)
         close_rest_fill = any(f.action == HEDGE_CLOSE_REST for f in st.fills)
+        hedge_final_close = any(f.action == HEDGE_FINAL_CLOSE for f in st.fills)
     exit_sync = None
     writes = 0
     deferred = None
@@ -1008,6 +1010,7 @@ def process_real_worker_tick(
                         close_25 or tick_body.get("mock_close_25_confirmed")
                     ),
                     close_rest_fill_confirmed=bool(close_rest_fill),
+                    hedge_final_close_fill_confirmed=bool(hedge_final_close),
                     submit_close_rest_fn=lambda prep: (
                         sess.executor.submit_prepared_order(prep, symbol=sym, setup_id=base)
                         if sess.executor is not None

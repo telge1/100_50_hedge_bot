@@ -364,7 +364,7 @@ def process_rehedge_coordination_tick_v1(
             executor=executor,
             submit_qty_amend_fn=submit_qty_amend_fn,
             open_orders=open_orders,
-            force_after_close_rest=True,
+            force_after_close_rest=False,
         )
         out["rehedge_qty_amend"] = qty_out
         out["actual_exchange_writes"] += int(qty_out.get("actual_exchange_writes") or 0)

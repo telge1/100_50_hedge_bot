@@ -1,0 +1,12 @@
+# HLM assignment scope v1 — TG40-B v3 lifecycle (SHORT SL / Close Rest / Re-Hedge)
+baseline c324badf2ea7682cd260a1215f8241fbac26b42d
+
+permit dashboard/research_charts/hlm_live_exit_order_coordination_v1.py
+permit dashboard/research_charts/hlm_live_rehedge_coordination_v1.py
+permit dashboard/research_charts/hlm_hedge_execution_v1.py
+permit dashboard/research_charts/hlm_live_real_worker_bridge_v1.py
+permit dashboard/research_charts/tests/test_hlm_tg40_b_lifecycle_v1.py
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG40_B_LIFECYCLE_20261221/CHECKPOINT.md
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG40_B_LIFECYCLE_20261221/assignment_scope.v1
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG40_B_LIFECYCLE_20261221/VERIFICATION_EVIDENCE.txt
+permit .hlm_assignment_scope

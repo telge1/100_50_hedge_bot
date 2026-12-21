@@ -209,6 +209,7 @@ def process_p1hfg_tick(
     allow_cancel_writes: bool | None = None,
     partial_tp_fill_confirmed: bool = False,
     close_rest_fill_confirmed: bool = False,
+    hedge_final_close_fill_confirmed: bool = False,
     filled_partial_tp_order_id: str | None = None,
     submit_close_rest_fn: Any | None = None,
     submit_rehedge_fn: Any | None = None,
@@ -1111,7 +1112,7 @@ def process_p1hfg_tick(
     ):
         coord_partial_tp_fill = True
 
-    if coord_partial_tp_fill or close_rest_fill_confirmed:
+    if coord_partial_tp_fill or close_rest_fill_confirmed or hedge_final_close_fill_confirmed:
         try:
             from .hlm_live_exit_order_coordination_v1 import process_exit_order_coordination_v1
 
@@ -1125,6 +1126,7 @@ def process_p1hfg_tick(
                 open_orders=book_rows if book_confirmed else open_orders,
                 partial_tp_fill_confirmed=coord_partial_tp_fill,
                 close_rest_fill_confirmed=close_rest_fill_confirmed,
+                hedge_final_close_fill_confirmed=hedge_final_close_fill_confirmed,
                 filled_partial_tp_order_id=filled_partial_tp_order_id,
                 cancel_close_rest_fn=cancel_close_rest_fn,
                 cancel_partial_tp_fn=cancel_partial_tp_fn,
@@ -1164,7 +1166,7 @@ def process_p1hfg_tick(
     except Exception:
         rehedge_coord_out = {"ok": False, "error": "rehedge_coordination_failed"}
 
-    if not (coord_partial_tp_fill or close_rest_fill_confirmed):
+    if not (coord_partial_tp_fill or close_rest_fill_confirmed or hedge_final_close_fill_confirmed):
         try:
             from .hlm_live_exit_order_coordination_v1 import process_exit_order_coordination_v1
 

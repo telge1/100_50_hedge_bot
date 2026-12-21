@@ -453,7 +453,7 @@ def maybe_rehedge_qty_amend_after_short_flat(
         executor=executor,
         submit_qty_amend_fn=submit_qty_amend_fn,
         open_orders=open_orders,
-        force_after_close_rest=True,
+        force_after_close_rest=False,
     )
     if not out.get("skipped"):
         _trace(
@@ -479,6 +479,7 @@ def process_exit_order_coordination_v1(
     open_orders: list[dict[str, Any]] | None,
     partial_tp_fill_confirmed: bool = False,
     close_rest_fill_confirmed: bool = False,
+    hedge_final_close_fill_confirmed: bool = False,
     filled_partial_tp_order_id: str | None = None,
     cancel_close_rest_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
     cancel_partial_tp_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
@@ -607,6 +608,45 @@ def process_exit_order_coordination_v1(
         )
         out["rehedge_qty_amend_after_cr"] = rh_amend
         out["actual_exchange_writes"] += int(rh_amend.get("actual_exchange_writes") or 0)
+
+    if (
+        hedge_final_close_fill_confirmed
+        and not partial_tp_fill_confirmed
+        and hedge_exposure <= 0
+    ):
+        lifecycle = merge_lifecycle(session_doc)
+        _trace(
+            "exit_coord_hedge_final_close",
+            {"short_qty": format(short_qty, "f"), "close_rest_state": lifecycle.get("close_rest_state")},
+            symbol=symbol,
+        )
+        cr_plan = plan_close_rest_cancel_for_obsolete_sibling(session_doc=session_doc, lifecycle=lifecycle)
+        if cr_plan.get("pending_count"):
+            cr_cancel = execute_close_rest_cancel_confirmed(
+                symbol=symbol,
+                session_doc=session_doc,
+                lifecycle=merge_lifecycle(session_doc),
+                cancel_fn=cancel_close_rest_fn,
+                plan=cr_plan,
+                supersede_reason="sibling_exit_obsolete",
+            )
+            out["close_rest_cancel_after_sl"] = cr_cancel
+            out["actual_exchange_writes"] += int(cr_cancel.get("actual_exchange_writes") or 0)
+        else:
+            lifecycle = merge_lifecycle(session_doc)
+            rh_amend = maybe_rehedge_qty_amend_after_short_flat(
+                symbol=symbol,
+                live_setup_id=live_setup_id,
+                session_doc=session_doc,
+                lifecycle=lifecycle,
+                preview=preview,
+                accounting=accounting,
+                executor=executor,
+                open_orders=open_orders,
+                submit_qty_amend_fn=amend_fn,
+            )
+            out["rehedge_qty_amend_after_sl"] = rh_amend
+            out["actual_exchange_writes"] += int(rh_amend.get("actual_exchange_writes") or 0)
 
     from .hlm_live_rehedge_coordination_v1 import hedge_leg_at_or_above_target
     from .hlm_direction_config_v1 import is_short_primary_doc
