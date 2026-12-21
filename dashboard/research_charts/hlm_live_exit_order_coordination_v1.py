@@ -548,10 +548,12 @@ def process_exit_order_coordination_v1(
         try:
             arch = archive_filled_partial_tp_for_reuse(session_doc=session_doc, lifecycle=lifecycle)
             out["partial_tp_archive"] = arch
-            if fill_oid and arch.get("order_ids") and fill_oid not in arch.get("order_ids", []):
+            if fill_oid:
                 hist = list(session_doc.get("partial_tp_fill_history") or [])
-                hist.append({"order_id": fill_oid, "archived_at": "fill_event"})
-                session_doc["partial_tp_fill_history"] = hist[-30:]
+                known = {str(h.get("order_id") or "").strip() for h in hist if h.get("order_id")}
+                if fill_oid not in known:
+                    hist.append({"order_id": fill_oid, "archived_at": "fill_event"})
+                    session_doc["partial_tp_fill_history"] = hist[-30:]
         except Exception:
             pass
         lifecycle = merge_lifecycle(session_doc)

@@ -42,6 +42,8 @@ def archive_filled_partial_tp_for_reuse(
 ) -> dict[str, Any]:
     """Release active partial-TP exchange binding after fill; keep fill history for audit."""
     archived: list[dict[str, Any]] = []
+    hist_existing = list(session_doc.get("partial_tp_fill_history") or [])
+    hist_order_ids = {str(h.get("order_id") or "").strip() for h in hist_existing if h.get("order_id")}
     omap = dict(session_doc.get("order_map") or {})
     for ref, row in list(omap.items()):
         if not isinstance(row, dict):
@@ -49,7 +51,7 @@ def archive_filled_partial_tp_for_reuse(
         if str(row.get("hedge_action") or "") != HEDGE_CLOSE_25_ACTION:
             continue
         oid = str(row.get("order_id") or "").strip()
-        if not oid:
+        if not oid or oid in hist_order_ids:
             continue
         archived.append(
             {
@@ -67,8 +69,12 @@ def archive_filled_partial_tp_for_reuse(
         cleared["exchange_status"] = "FILLED"
         omap[ref] = cleared
     if archived:
-        hist = list(session_doc.get("partial_tp_fill_history") or [])
-        hist.extend(archived)
+        hist = list(hist_existing)
+        for entry in archived:
+            oid = str(entry.get("order_id") or "").strip()
+            if oid and oid not in hist_order_ids:
+                hist.append(entry)
+                hist_order_ids.add(oid)
         session_doc["partial_tp_fill_history"] = hist[-30:]
         session_doc["order_map"] = omap
     prev_oid = str(lifecycle.get("tp_order_id") or "").strip()

@@ -196,6 +196,7 @@ def _resolve_partial_tp_with_optional_poll(
     expected_qty: Decimal,
     expected_trigger: Decimal,
     poll_for_delayed_row: bool,
+    session_doc: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     from .hlm_live_partial_tp_order_resolve_v1 import resolve_new_partial_tp_order
 
@@ -212,6 +213,7 @@ def _resolve_partial_tp_with_optional_poll(
             open_orders_after=after,
             expected_qty=expected_qty,
             expected_trigger=expected_trigger,
+            session_doc=session_doc,
         )
 
     resolved = _attempt()
@@ -247,6 +249,7 @@ def bind_partial_tp_after_create(
         expected_qty=expected_qty,
         expected_trigger=expected_trigger,
         poll_for_delayed_row=True,
+        session_doc=session_doc,
     )
     if not resolved.get("ok"):
         from .hlm_live_partial_tp_order_resolve_v1 import resolve_partial_tp_singleton_relaxed
@@ -256,6 +259,7 @@ def bind_partial_tp_after_create(
             symbol=symbol,
             open_orders_after=after,
             expected_qty=expected_qty,
+            session_doc=session_doc,
         )
         if relaxed.get("ok"):
             resolved = relaxed

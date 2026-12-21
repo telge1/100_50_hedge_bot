@@ -7,6 +7,8 @@ from typing import Any
 
 from .hlm_instrument_precision_v1 import round_trade_price
 
+HEDGE_CLOSE_REST_ACTION = "hedge_close_rest"
+
 
 def _oid(row: dict[str, Any]) -> str:
     return str(row.get("orderId") or row.get("order_id") or "").strip()
@@ -47,6 +49,61 @@ def _truthy(val: Any) -> bool:
     return val in (True, "true", "True", 1, "1")
 
 
+def partial_tp_resolve_rejected_order_ids(
+    session_doc: dict[str, Any] | None,
+) -> frozenset[str]:
+    """Exchange order IDs owned by Close Rest — never bind as hedge_close_25 partial TP."""
+    if not session_doc:
+        return frozenset()
+    rejected: set[str] = set()
+    try:
+        from .hlm_live_close_rest_gate_v1 import CLOSE_REST_AUTO_LINE_REF
+    except Exception:
+        CLOSE_REST_AUTO_LINE_REF = "close_rest_auto_v1"
+
+    lc = dict(session_doc.get("hedge_lifecycle_p1hfg") or {})
+    cr_oid = str(lc.get("close_rest_order_id") or "").strip()
+    if cr_oid:
+        rejected.add(cr_oid)
+
+    omap = session_doc.get("order_map") if isinstance(session_doc.get("order_map"), dict) else {}
+    for ref, row in omap.items():
+        if not isinstance(row, dict):
+            continue
+        action = str(row.get("hedge_action") or "")
+        kind = str(row.get("chart_kind") or "")
+        if action == HEDGE_CLOSE_REST_ACTION or ref == CLOSE_REST_AUTO_LINE_REF or "close_rest" in kind:
+            oid = str(row.get("order_id") or "").strip()
+            if oid:
+                rejected.add(oid)
+    return frozenset(rejected)
+
+
+def _reject_non_partial_tp_ownership(
+    row: dict[str, Any],
+    *,
+    session_doc: dict[str, Any] | None,
+) -> bool:
+    """Return True when open-order row must not be adopted for partial-TP bind."""
+    oid = _oid(row)
+    if not oid:
+        return True
+    if oid in partial_tp_resolve_rejected_order_ids(session_doc):
+        return True
+    link = str(row.get("orderLinkId") or row.get("order_link_id") or "").strip()
+    omap = session_doc.get("order_map") if session_doc and isinstance(session_doc.get("order_map"), dict) else {}
+    for orow in omap.values():
+        if not isinstance(orow, dict):
+            continue
+        if str(orow.get("hedge_action") or "") != HEDGE_CLOSE_REST_ACTION and "close_rest" not in str(
+            orow.get("chart_kind") or ""
+        ):
+            continue
+        if link and link == str(orow.get("order_link_id") or "").strip():
+            return True
+    return False
+
+
 def is_partial_tp_row_shape(
     row: dict[str, Any],
     *,
@@ -84,6 +141,7 @@ def resolve_partial_tp_singleton_relaxed(
     symbol: str,
     open_orders_after: list[dict[str, Any]],
     expected_qty: Decimal,
+    session_doc: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Bind when exactly one partial-TP row exists but exchange trigger diverged from preview (Bybit rounding)."""
     sym = symbol.upper()
@@ -91,6 +149,7 @@ def resolve_partial_tp_singleton_relaxed(
         r
         for r in open_orders_after
         if is_partial_tp_row_shape(r, symbol=sym, expected_qty=expected_qty)
+        and not _reject_non_partial_tp_ownership(r, session_doc=session_doc)
     ]
     if len(matches) != 1:
         return {"ok": False, "blocked": True, "reason": "partial_tp_order_not_found"}
@@ -151,19 +210,19 @@ def resolve_new_partial_tp_order(
     open_orders_after: list[dict[str, Any]],
     expected_qty: Decimal,
     expected_trigger: Decimal,
+    session_doc: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    before = {_oid(r) for r in open_orders_before if _oid(r)}
-    new_rows = [r for r in open_orders_after if _oid(r) and _oid(r) not in before]
-    matches = [
-        r
-        for r in new_rows
-        if is_partial_tp_order_candidate(
-            r,
+    def _owned_partial_tp(row: dict[str, Any]) -> bool:
+        return is_partial_tp_order_candidate(
+            row,
             symbol=symbol,
             expected_qty=expected_qty,
             expected_trigger=expected_trigger,
-        )
-    ]
+        ) and not _reject_non_partial_tp_ownership(row, session_doc=session_doc)
+
+    before = {_oid(r) for r in open_orders_before if _oid(r)}
+    new_rows = [r for r in open_orders_after if _oid(r) and _oid(r) not in before]
+    matches = [r for r in new_rows if _owned_partial_tp(r)]
     if len(matches) == 1:
         row = matches[0]
         return {
@@ -176,16 +235,7 @@ def resolve_new_partial_tp_order(
             "match_source": "open_orders_diff",
         }
     if not matches and not new_rows:
-        candidates = [
-            r
-            for r in open_orders_after
-            if is_partial_tp_order_candidate(
-                r,
-                symbol=symbol,
-                expected_qty=expected_qty,
-                expected_trigger=expected_trigger,
-            )
-        ]
+        candidates = [r for r in open_orders_after if _owned_partial_tp(r)]
         if len(candidates) == 1:
             row = candidates[0]
             return {
