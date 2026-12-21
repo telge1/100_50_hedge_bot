@@ -493,6 +493,12 @@ def process_real_worker_tick(
                 source="worker_ws_position_event",
             )
             break
+    block_snapshot_current = (
+        startup_authority_pending
+        or unresolved_pa_persist_fault
+        or pa_economics_latched
+        or durable_pa_persist_failure_blocks_worker_economics(sess_doc)
+    )
     post_fill_reconcile = reconcile_after_worker_fills(
         symbol=sym,
         live_setup_id=live_setup_id,
@@ -501,10 +507,7 @@ def process_real_worker_tick(
         applied_execution_ids=applied_exec_ids,
         executor=executor,
         ws_position_hint=ws_position_hint,
-        block_snapshot_current=startup_authority_pending
-        or unresolved_pa_persist_fault
-        or pa_economics_latched
-        or durable_pa_persist_failure_blocks_worker_economics(sess_doc),
+        block_snapshot_current=block_snapshot_current,
     )
     if applied_exec_ids:
         from .hlm_order_exchange_lifecycle_integration_v1 import (
@@ -639,6 +642,9 @@ def process_real_worker_tick(
             session_doc=sess_doc,
             executor=executor,
             accounting=accounting,
+            ledger=st.accounting,
+            block_snapshot_current=block_snapshot_current,
+            post_fill_reconcile=post_fill_reconcile,
         )
     except Exception:
         ws_rest_tick_confirmation = None

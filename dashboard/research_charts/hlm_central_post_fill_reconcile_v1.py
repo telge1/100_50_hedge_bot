@@ -16,6 +16,7 @@ from hlm.reconciliation.post_fill_reconcile import (
     durable_pa_persist_failure_blocks_worker_economics,
     fresh_positions_from_confirmed_snapshot,
     reconcile_after_worker_fills,
+    snapshot_current_authority_established,
     worker_position_economics_blocked,
 )
 
@@ -38,4 +39,5 @@ __all__ = [
     "worker_position_economics_blocked",
     "fresh_positions_from_confirmed_snapshot",
     "reconcile_after_worker_fills",
+    "snapshot_current_authority_established",
 ]

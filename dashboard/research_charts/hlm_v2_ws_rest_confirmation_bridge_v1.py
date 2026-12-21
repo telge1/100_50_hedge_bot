@@ -9,6 +9,7 @@ from typing import Any
 
 from hlm.exchange.bybit.rest.snapshot_recovery_port import SnapshotComposeRestRecoveryPort
 from hlm.positions.reconcile_normalize import normalize_reconcile_positions_bundle
+from hlm.reconciliation.post_fill_reconcile import snapshot_current_authority_established
 from hlm.exchange.bybit.rest.transport import TransportEnvelope
 from hlm.exchange.bybit.websocket.private import (
     notification_from_normalized,
@@ -38,6 +39,30 @@ def productive_ws_rest_bridge_enabled() -> bool:
 
 def filter_worker_confirmation_ws_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [m for m in messages if str(m.get("topic") or "") in CONFIRMATION_WS_TOPICS]
+
+
+def ws_rest_confirmation_redundant_for_snapshot_current(
+    session_doc: dict[str, Any],
+    ledger: Any | None,
+    *,
+    block_snapshot_current: bool,
+    post_fill_reconcile: dict[str, Any] | None,
+) -> bool:
+    """Skip WS→REST compose when post-fill snapshot_current authority already holds."""
+    if not snapshot_current_authority_established(
+        session_doc,
+        ledger,
+        block_snapshot_current=block_snapshot_current,
+    ):
+        return False
+    pfr = post_fill_reconcile or {}
+    if pfr.get("retry_pending_reconcile"):
+        return False
+    if pfr.get("blocked"):
+        return False
+    if pfr.get("skipped") is False and not pfr.get("confirmed") and pfr.get("ok") is False:
+        return False
+    return True
 
 
 def productive_ws_connection_context() -> tuple[int, str]:
@@ -257,6 +282,9 @@ def apply_productive_ws_rest_tick(
     accounting: Any | None = None,
     connection_generation: int | None = None,
     connection_instance_id: str | None = None,
+    ledger: Any | None = None,
+    block_snapshot_current: bool = False,
+    post_fill_reconcile: dict[str, Any] | None = None,
 ) -> ProductiveWsRestTickOutcome:
     """Single-tick WS→REST confirm; shared open-book for coordinator (no extra open-order fetch)."""
     if not productive_ws_rest_bridge_enabled():
@@ -264,6 +292,17 @@ def apply_productive_ws_rest_tick(
     filtered = filter_worker_confirmation_ws_messages(ws_messages)
     if not filtered:
         return ProductiveWsRestTickOutcome(enabled=True, used_confirmation_path=False, skip_reason="no_confirmation_topics")
+    if ws_rest_confirmation_redundant_for_snapshot_current(
+        session_doc,
+        ledger if ledger is not None else accounting,
+        block_snapshot_current=block_snapshot_current,
+        post_fill_reconcile=post_fill_reconcile,
+    ):
+        return ProductiveWsRestTickOutcome(
+            enabled=True,
+            used_confirmation_path=False,
+            skip_reason="confirmed_snapshot_current",
+        )
     sym = symbol.upper()
     primary_side = str(session_doc.get("primary_side") or "long")
     gen, inst = (
@@ -347,5 +386,6 @@ __all__ = [
     "apply_productive_ws_rest_tick",
     "filter_worker_confirmation_ws_messages",
     "productive_ws_connection_context",
+    "ws_rest_confirmation_redundant_for_snapshot_current",
     "productive_ws_rest_bridge_enabled",
 ]

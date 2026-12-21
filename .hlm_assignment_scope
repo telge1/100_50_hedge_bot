@@ -1,8 +1,11 @@
-# HLM assignment scope v1 — P5C.1 final contract (active commit scope)
-baseline 118d6af4562f9c35cf044d0fb4870889ad1d5327
+# HLM assignment scope v1 — P5C.2 K1 (active commit scope)
+baseline 92d0ebdf148ee2d9066e5c715a0f02c427b460bf
 
+permit src/hlm/reconciliation/post_fill_reconcile.py
 permit dashboard/research_charts/hlm_v2_ws_rest_confirmation_bridge_v1.py
-permit dashboard/research_charts/tests/test_hlm_p5c1_dashboard_readonly_rest_transport_positions_v1.py
-permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_P5C1_REST_ADAPTER_CONTRACT_DEV_VERIFIED_20261221/CHECKPOINT.md
-permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_P5C1_REST_ADAPTER_CONTRACT_DEV_VERIFIED_20261221/assignment_scope.v1
+permit dashboard/research_charts/hlm_live_real_worker_bridge_v1.py
+permit dashboard/research_charts/hlm_central_post_fill_reconcile_v1.py
+permit dashboard/research_charts/tests/test_hlm_p5c2_k1_ws_rest_snapshot_current_skip_v1.py
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_P5C2_K1_WS_REST_SNAPSHOT_CURRENT_DEV_VERIFIED_20261221/CHECKPOINT.md
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_P5C2_K1_WS_REST_SNAPSHOT_CURRENT_DEV_VERIFIED_20261221/assignment_scope.v1
 permit .hlm_assignment_scope
