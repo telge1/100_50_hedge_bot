@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from hlm.exchange.bybit.rest.snapshot_recovery_port import SnapshotComposeRestRecoveryPort
+from hlm.positions.reconcile_normalize import normalize_reconcile_positions_bundle
 from hlm.exchange.bybit.rest.transport import TransportEnvelope
 from hlm.exchange.bybit.websocket.private import (
     notification_from_normalized,
@@ -103,9 +104,23 @@ class DashboardReadonlyRestTransport:
                 ok=False,
                 message=str((bundle or {}).get("error") or "positions_not_ok")[:120],
             )
+        norm = normalize_reconcile_positions_bundle(
+            {
+                "ok": True,
+                "positions": {
+                    "ok": True,
+                    "long": bundle.get("long"),
+                    "short": bundle.get("short"),
+                },
+            },
+            symbol=sym,
+        )
+        if not norm.get("ok"):
+            reason = str(norm.get("reason") or "positions_bundle_invalid")
+            return TransportEnvelope(ok=False, message=reason[:120])
         source = str(bundle.get("source") or "dashboard_readonly_positions")
-        long_rows = [dict(leg) for leg in list(bundle.get("long") or []) if isinstance(leg, dict)]
-        short_rows = [dict(leg) for leg in list(bundle.get("short") or []) if isinstance(leg, dict)]
+        long_rows = [dict(leg) for leg in list(norm.get("long_rows") or [])]
+        short_rows = [dict(leg) for leg in list(norm.get("short_rows") or [])]
         return TransportEnvelope(
             ok=True,
             payload={"long": long_rows, "short": short_rows, "source": source},

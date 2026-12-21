@@ -130,6 +130,53 @@ def test_invalid_bundle_not_ok_rejected() -> None:
     assert not out.ok
 
 
+def test_missing_long_short_keys_not_false_flat() -> None:
+    bundle = {"ok": True, "source": "broken_producer"}
+    executor = MagicMock()
+    executor.fetch_positions.return_value = bundle
+    transport = DashboardReadonlyRestTransport(symbol="DOGEUSDT", executor=executor)
+    env = transport.fetch_position_list("DOGEUSDT")
+    assert env.ok is False
+    port = BybitRestSnapshotPort(transport)
+    out = port.read_positions("DOGEUSDT", _Auth())
+    assert not out.ok
+    assert not out.confirmed_flat
+
+
+def test_none_or_non_dict_legs_rejected_not_false_flat() -> None:
+    for bundle in (
+        {"ok": True, "long": None, "short": [], "source": "x"},
+        {"ok": True, "long": [], "short": None, "source": "x"},
+        {"ok": True, "long": ["junk"], "short": [], "source": "x"},
+        {"ok": True, "long": [], "short": [42], "source": "x"},
+    ):
+        executor = MagicMock()
+        executor.fetch_positions.return_value = bundle
+        transport = DashboardReadonlyRestTransport(symbol="DOGEUSDT", executor=executor)
+        env = transport.fetch_position_list("DOGEUSDT")
+        assert env.ok is False, bundle
+        out = BybitRestSnapshotPort(transport).read_positions("DOGEUSDT", _Auth())
+        assert not out.ok
+        assert not out.confirmed_flat
+
+
+def test_malformed_size_rejected_not_false_flat() -> None:
+    bundle = {
+        "ok": True,
+        "long": [{"symbol": "DOGEUSDT", "positionIdx": 1, "size": "abc", "side": "Buy"}],
+        "short": [],
+        "source": "x",
+    }
+    executor = MagicMock()
+    executor.fetch_positions.return_value = bundle
+    transport = DashboardReadonlyRestTransport(symbol="DOGEUSDT", executor=executor)
+    env = transport.fetch_position_list("DOGEUSDT")
+    assert env.ok is False
+    out = BybitRestSnapshotPort(transport).read_positions("DOGEUSDT", _Auth())
+    assert not out.ok
+    assert not out.confirmed_flat
+
+
 def test_result_list_envelope_would_be_invalid_payload() -> None:
     """Regression guard: raw Bybit list envelope is not the parser contract."""
     port = BybitRestSnapshotPort(
