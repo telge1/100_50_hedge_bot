@@ -99,13 +99,14 @@ def test_dl006_missing_accounting():
     assert p["status"] == "BLOCKED"
 
 
-def test_dl007_tick_offset_prices():
+def test_dl007_shared_center_exit_prices():
     acct = _acct_dict()
     stub = _status_stub(acct)
     r = dl007_be_tick_exit_prices("DOGEUSDT", Decimal("0.150005"), stub)
     assert r["ok"] is True
-    assert Decimal(r["long_tp_price"]) > Decimal(r["center_be_tradeable"])
-    assert Decimal(r["short_sl_price"]) < Decimal(r["center_be_tradeable"])
+    center = Decimal(r["center_be_tradeable"])
+    assert Decimal(r["long_tp_price"]) == center
+    assert Decimal(r["short_sl_price"]) == center
 
 
 def test_dl007_tick_prices_bnb_precision():
@@ -122,7 +123,8 @@ def test_dl007_tick_prices_bnb_precision():
     stub = {"symbol": "BNBUSDT", "accounting": acct.to_dict(), "exit_levels": {}}
     r = dl007_be_tick_exit_prices("BNBUSDT", Decimal("601.05"), stub)
     assert r["ok"] is True
-    assert Decimal(r["long_tp_price"]) - Decimal(r["short_sl_price"]) == Decimal("0.20")
+    assert Decimal(r["long_tp_price"]) == Decimal(r["short_sl_price"])
+    assert Decimal(r["long_tp_price"]) == Decimal(r["center_be_tradeable"])
 
 
 def test_be_between_ticks():
@@ -249,8 +251,9 @@ def test_sync_includes_dl007_prices():
     )
     assert plan.get("status") == "PREPARED"
     assert plan["approved_decisions"]["DL-007"]["ok"] is True
-    assert Decimal(plan["long_tp_price"]) > Decimal(plan["tradeable_be_price"])
-    assert Decimal(plan["short_sl_price"]) < Decimal(plan["tradeable_be_price"])
+    be_px = Decimal(plan["tradeable_be_price"])
+    assert Decimal(plan["long_tp_price"]) == be_px
+    assert Decimal(plan["short_sl_price"]) == be_px
 
 
 def test_dl007_ws_not_confirmed_no_remainder():

@@ -66,10 +66,9 @@ def test_dl007_exit_tick_rule(p5_env):
     assert be.price is not None
     dl007 = dl007_be_tick_exit_prices("DOGEUSDT", be.price, {"symbol": "DOGEUSDT", "accounting": acct.to_dict()})
     assert dl007.get("ok") is True
-    tick = Decimal(dl007["tick_size"])
     center = Decimal(dl007["center_be_tradeable"])
-    assert Decimal(dl007["long_tp_price"]) == center + tick or abs(Decimal(dl007["long_tp_price"]) - (center + tick)) <= tick
-    assert Decimal(dl007["short_sl_price"]) <= center
+    assert Decimal(dl007["long_tp_price"]) == center
+    assert Decimal(dl007["short_sl_price"]) == center
 
 
 def test_dynamic_exit_mock_book_placement(p5_env):

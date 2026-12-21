@@ -1,0 +1,11 @@
+# HLM assignment scope v1 — TG40-C shared BE trigger (DL-007)
+baseline 96323dc2d6f2a3ee57d0f47dbef095beecc3cc6f
+
+permit dashboard/research_charts/hlm_exit_decisions_v1.py
+permit dashboard/research_charts/tests/test_hlm_tg40_c_shared_be_trigger_v1.py
+permit dashboard/research_charts/tests/test_hlm_e_decisions_v1.py
+permit dashboard/research_charts/tests/test_hlm_live_p5a_v1.py
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG40_C_SHARED_BE_TRIGGER_20261221/CHECKPOINT.md
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG40_C_SHARED_BE_TRIGGER_20261221/assignment_scope.v1
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG40_C_SHARED_BE_TRIGGER_20261221/VERIFICATION_EVIDENCE.txt
+permit .hlm_assignment_scope

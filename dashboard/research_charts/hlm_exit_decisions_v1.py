@@ -24,7 +24,7 @@ def dl007_be_tick_exit_prices(
     be_math: Decimal,
     status_stub: dict[str, Any],
 ) -> dict[str, Any]:
-    """DL-007 — Long TP = tradeable BE + 1 tick; Short SL = tradeable BE − 1 tick."""
+    """DL-007 — Long TP and Short SL share the same tradeable combined-BE center price."""
     from .hlm_exit_orders_v1 import tradeable_shared_be_price
 
     sym = symbol.upper()
@@ -35,8 +35,8 @@ def dl007_be_tick_exit_prices(
     if tick is None or tick <= 0:
         return {"ok": False, "decision_id": "DL-007", "error": "missing_tick_size"}
     try:
-        long_tp = round_trade_price(sym, center + tick)
-        short_sl = round_trade_price(sym, center - tick)
+        long_tp = round_trade_price(sym, center)
+        short_sl = round_trade_price(sym, center)
     except ValueError as exc:
         return {"ok": False, "decision_id": "DL-007", "error": str(exc)}
     return {

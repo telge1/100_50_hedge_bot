@@ -1,0 +1,22 @@
+HLM V2 TG40-C shared BE trigger — DEV verification
+UTC: 2026-12-21
+
+Baseline: 96323dc2d6f2a3ee57d0f47dbef095beecc3cc6f
+Preflight (dev): PASS
+
+Focused pytest:
+  test_hlm_tg40_c_shared_be_trigger_v1.py — 10 passed (0.04782847 → both 0.04783, zero spacing, nudge, overrides, validity, remainder)
+  test_hlm_e_decisions_v1.py — DL-007 expectations updated; all pass in batch
+  test_hlm_live_p5a_v1.py::test_dl007_exit_tick_rule — pass
+
+Mandatory 115 battery file list + TG40-A/B/C + e_decisions:
+  161 passed (~3.5s), worker OFF, HLM_V2_ISOLATED_PRIVATE_WS_WORKER unset
+
+Independent verification:
+  - long_tp_price == short_sl_price == center_be_tradeable for DL-007
+  - tradeable_shared_be_price / economic nudge unchanged
+  - Manual drag / exit_levels override single leg only (leg body prices)
+  - plan_dl007_remainder_close partial vs final behavior unchanged
+  - No edits outside DL-007 derivation and aligned tests
+
+NOT performed: production deploy, dashboard restart, REAL activation.
