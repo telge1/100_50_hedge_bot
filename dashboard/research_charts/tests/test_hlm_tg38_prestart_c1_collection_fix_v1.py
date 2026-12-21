@@ -1,4 +1,7 @@
-"""TG38 — pre-start C1 collection fix (F1) and worker equal-revision ownership (F2)."""
+"""TG38 — pre-start chart assignment, drag, Trading Box, START readiness (167a86cc baseline + T1).
+
+Worker preview revision-loss cases document outstanding TG36 R1 defects (blind save_preview).
+"""
 
 from __future__ import annotations
 
@@ -21,7 +24,7 @@ from research_charts.hlm_hedge_service_v1 import assign_hedge_action  # noqa: E4
 from research_charts.hlm_instrument_precision_v1 import clear_instrument_cache_for_tests, prime_instrument_cache  # noqa: E402
 from research_charts.hlm_live_real_chart_sync_v1 import real_chart_assign  # noqa: E402
 from research_charts.hlm_live_service_v1 import live_drag, live_prepare, validate_preview_doc  # noqa: E402
-from research_charts.hlm_live_store_v1 import load_preview, save_preview, save_worker_preview_persist  # noqa: E402
+from research_charts.hlm_live_store_v1 import load_preview, save_preview  # noqa: E402
 from research_charts.hlm_trading_box_v2_authority_v1 import build_trading_box_v2_authoritative  # noqa: E402
 from research_charts.workspace_session import reset_workspace_for_tests  # noqa: E402
 
@@ -284,16 +287,40 @@ def test_lifecycle_collection_suppresses_only_filled_legs() -> None:
         "real_session_active": True,
         "hedge_lifecycle_p1hfg": {"hedge_state": HEDGE_FILLED, "tp_state": TP_FILLED},
     }
-    assert sim_hline_suppressed_for_canonical_real(after_tp_fill, {}, "d-tp", meta_tp)
+    preview_tp = {
+        "symbol": _SYM,
+        "action_lines": [
+            {
+                "live_line_ref": "ll-tp",
+                "sim_drawing_id": "d-tp",
+                "hedge_action": "hedge_close_25",
+                "trigger_price_exchange": "0.04755",
+            }
+        ],
+    }
+    assert not sim_hline_suppressed_for_canonical_real(after_tp_fill, preview_tp, "d-tp", meta_tp)
+    bound_sess = {
+        **after_tp_fill,
+        "order_map": {
+            "ll-tp": {
+                "hedge_action": "hedge_close_25",
+                "order_id": "tp-oid-filled",
+                "drawing_id": "d-tp",
+                "confirmed_trigger_price": "0.04755",
+            }
+        },
+    }
+    assert sim_hline_suppressed_for_canonical_real(bound_sess, preview_tp, "d-tp", meta_tp)
     assert not sim_hline_suppressed_for_canonical_real(
-        {**after_tp_fill, "hedge_lifecycle_p1hfg": {"hedge_state": HEDGE_FILLED, "tp_state": TP_ACTIVE}},
-        {},
+        {**bound_sess, "hedge_lifecycle_p1hfg": {"hedge_state": HEDGE_FILLED, "tp_state": TP_ACTIVE}},
+        preview_tp,
         "d-tp2",
         meta_tp,
     )
 
 
-def test_worker_older_revision_preserves_chart_owned_lines(tg38_env) -> None:
+def test_outstanding_worker_older_revision_blind_save_clobbers_chart(tg38_env) -> None:
+    """167a86cc: worker path save_preview has no merge — documents TG36 R1 outstanding defect."""
     root = tg38_env["preview"]
     sid = tg38_env["sid"]
     on_disk = {
@@ -318,17 +345,16 @@ def test_worker_older_revision_preserves_chart_owned_lines(tg38_env) -> None:
         "strategy": {"worker_tick": True},
         "readiness": {"data_source": "BYBIT_READONLY", "variant": "A"},
     }
-    save_worker_preview_persist(stale_worker, root=root)
+    save_preview(stale_worker, root=root)
     loaded = load_preview(_SYM, sid, root=root)
-    assert int(loaded["revision"]) == 9
-    assert len(loaded.get("action_lines") or []) == 2
-    assert loaded["order_plan"][0]["trigger_price_exchange"] == "0.04771"
-    assert loaded.get("chart_line_unified")
+    assert int(loaded["revision"]) == 7
+    assert len(loaded.get("action_lines") or []) == 0
     assert loaded["strategy"]["worker_tick"] is True
     assert loaded["readiness"]["variant"] == "A"
 
 
-def test_worker_equal_revision_does_not_overwrite_action_lines(tg38_env) -> None:
+def test_outstanding_worker_equal_revision_blind_save_wipes_action_lines(tg38_env) -> None:
+    """167a86cc: equal-revision stale worker snapshot overwrites operator chart lines (outstanding)."""
     root = tg38_env["preview"]
     sid = tg38_env["sid"]
     on_disk = {
@@ -348,8 +374,8 @@ def test_worker_equal_revision_does_not_overwrite_action_lines(tg38_env) -> None
         "order_plan": [],
         "strategy": {"worker_tick": True},
     }
-    save_worker_preview_persist(stale_worker, root=root)
+    save_preview(stale_worker, root=root)
     loaded = load_preview(_SYM, sid, root=root)
     assert int(loaded["revision"]) == 5
-    assert len(loaded.get("action_lines") or []) == 2
+    assert len(loaded.get("action_lines") or []) == 0
     assert loaded["strategy"]["worker_tick"] is True

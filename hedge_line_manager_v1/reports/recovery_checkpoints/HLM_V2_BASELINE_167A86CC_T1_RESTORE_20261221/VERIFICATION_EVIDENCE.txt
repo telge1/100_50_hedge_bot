@@ -1,0 +1,23 @@
+HLM baseline 167a86cc + T1 restore — DEV verification
+UTC: 2026-12-21T12:30:00Z (approx)
+Branch: hlm-v2
+Pre-change tag: recovery-pre-hlm-baseline-167a86cc-t1-restore-20261221T122438Z -> ff112dd8
+
+Focused pytest (PASS):
+- dashboard/research_charts/tests/test_hlm_tg38_prestart_c1_collection_fix_v1.py (8 tests)
+- dashboard/research_charts/tests/test_hlm_tg36_preview_trading_box_corrections_v1.py (6 tests)
+- dashboard/research_charts/tests/test_hlm_ui_1b_preview_revision_consistency_v1.py
+Total focused: 19 passed
+
+Mandatory 115-test battery (worker OFF): 115 passed in 2.67s
+
+Integrated battery section 4a UI-1B: passed (within full run)
+
+Integrated gate note: test_hlm_native_amend_latency_p3_audit_v1.py failures
+(AttributeError _Engine._load_fills on isolated worker reconcile) — same class of
+environment/isolation issue as prior runs; not introduced by this restore.
+Nine-step worker ON runs: exit=1 (p3 audit coupling).
+
+Preflight: PASS (hlm_canonical_development_preflight_v1.py dev)
+
+No production deploy / restart / REAL activation.

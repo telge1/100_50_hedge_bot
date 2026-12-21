@@ -1117,9 +1117,9 @@ def process_real_worker_tick(
                 p1hfg_tick["session_persist_blocked"] = True
             if preview_doc is not None and not p1hfg_tick.get("execution_fault"):
                 try:
-                    from .hlm_live_store_v1 import resolve_live_preview_dir, save_worker_preview_persist
+                    from .hlm_live_store_v1 import resolve_live_preview_dir, save_preview
 
-                    save_worker_preview_persist(preview_doc, root=resolve_live_preview_dir())
+                    save_preview(preview_doc, root=resolve_live_preview_dir())
                 except Exception:
                     pass
             if not p1hfg_tick.get("execution_fault"):
@@ -1529,9 +1529,9 @@ def process_real_worker_tick(
                     raise
             if closure.get("preview_trade_lifecycle_reset") and preview_doc is not None:
                 try:
-                    from .hlm_live_store_v1 import resolve_live_preview_dir, save_worker_preview_persist
+                    from .hlm_live_store_v1 import resolve_live_preview_dir, save_preview
 
-                    save_worker_preview_persist(preview_doc, root=resolve_live_preview_dir())
+                    save_preview(preview_doc, root=resolve_live_preview_dir())
                 except Exception:
                     pass
     if results:
@@ -1635,7 +1635,7 @@ def process_real_worker_tick(
             break
     chart_lifecycle_v2 = None
     if preview_doc is not None and results:
-        from .hlm_live_store_v1 import resolve_live_preview_dir, save_worker_preview_persist
+        from .hlm_live_store_v1 import resolve_live_preview_dir, save_preview
         from .hlm_v2_chart_line_dashboard_integration_v1 import maybe_chart_lifecycle_from_worker_results
 
         chart_lifecycle_v2 = maybe_chart_lifecycle_from_worker_results(
@@ -1645,7 +1645,7 @@ def process_real_worker_tick(
             sym=sym,
         )
         if chart_lifecycle_v2:
-            save_worker_preview_persist(preview_doc, root=resolve_live_preview_dir())
+            save_preview(preview_doc, root=resolve_live_preview_dir())
     tick_out: dict[str, Any] = {
         "ok": True,
         "observe_only": bool(observe_only),
