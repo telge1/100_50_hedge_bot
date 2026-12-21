@@ -55,6 +55,92 @@ def _user_confirmed_adopt(body: dict[str, Any] | None) -> bool:
     return False
 
 
+def _confirmed_snapshot_fingerprint(confirmed: dict[str, Any] | None) -> tuple[Any, ...] | None:
+    if not confirmed:
+        return None
+    return (
+        str(confirmed.get("status") or ""),
+        confirmed.get("trade_generation"),
+        str(confirmed.get("ledger_revision") or ""),
+        str(confirmed.get("position_revision") or ""),
+        str(confirmed.get("long_qty") or ""),
+        str(confirmed.get("short_qty") or ""),
+    )
+
+
+def _priority_hedge_confirmed_snapshot_reuse_eligible(
+    *,
+    session_doc: dict[str, Any],
+    body: dict[str, Any],
+    symbol: str,
+    live_setup_id: str,
+) -> bool:
+    """Reuse post-fill confirmed snapshot on priority hedge submit only when complete and still current."""
+    if not body.get("priority_hedge_dispatch"):
+        return False
+    from .hlm_central_post_fill_reconcile_v1 import confirmed_snapshot
+
+    confirmed = confirmed_snapshot(session_doc)
+    if not confirmed:
+        return False
+    sym = symbol.upper()
+    if str(confirmed.get("symbol") or sym).upper() != sym:
+        return False
+    if str(confirmed.get("live_setup_id") or live_setup_id) != live_setup_id:
+        return False
+    if confirmed.get("trade_generation") != session_doc.get("trade_generation"):
+        return False
+    if list(confirmed.get("pending_execution_ids") or []):
+        return False
+    if list(confirmed.get("reconciliation_blockers") or []):
+        return False
+    if session_doc.get("opening_writes_blocked"):
+        return False
+    reuse = body.get("exchange_snapshot_reuse")
+    if not isinstance(reuse, dict) or "open_orders" not in reuse:
+        return False
+    probe = body.get("confirmed_long_qty")
+    if probe is not None:
+        try:
+            if Decimal(str(probe)) != Decimal(str(confirmed.get("long_qty") or "0")):
+                return False
+        except Exception:
+            return False
+    ledger_probe = body.get("confirmed_ledger_revision")
+    if ledger_probe is not None and str(ledger_probe) != str(confirmed.get("ledger_revision") or ""):
+        return False
+    if Decimal(str(confirmed.get("long_qty") or "0")) <= 0:
+        return False
+    return True
+
+
+def _exchange_snapshot_body_from_confirmed_submit(
+    *,
+    session_doc: dict[str, Any],
+    body: dict[str, Any],
+) -> dict[str, Any]:
+    from .hlm_central_post_fill_reconcile_v1 import confirmed_snapshot
+
+    confirmed = confirmed_snapshot(session_doc)
+    if not confirmed:
+        raise ValueError("confirmed_snapshot_required")
+    reuse = dict(body.get("exchange_snapshot_reuse") or {})
+    long_q = confirmed.get("long_qty")
+    variant = str(
+        reuse.get("variant")
+        or ("B" if Decimal(str(long_q or "0")) > 0 else "A")
+    )
+    return {
+        "data_source": "CONFIRMED_POSITION_SNAPSHOT",
+        "variant": variant,
+        "long_qty": long_q,
+        "short_qty": confirmed.get("short_qty"),
+        "long_avg": confirmed.get("long_avg"),
+        "short_avg": confirmed.get("short_avg"),
+        "open_orders": list(reuse.get("open_orders") or []),
+    }
+
+
 def _positions_to_snapshot_body(*, reconcile: dict[str, Any], symbol: str) -> dict[str, Any]:
     long_qty = Decimal("0")
     short_qty = Decimal("0")
@@ -1661,11 +1747,32 @@ class HlmLiveRealSession:
             priority_dispatch = bool(body_in.get("priority_hedge_dispatch"))
             _tmark("freshness_check_begin")
             _tmark("position_read_begin")
-            snap = self.reconcile_exchange_snapshot()
+            doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
+            confirmed_reuse_anchor = None
+            snap_from_confirmed = False
+            if _priority_hedge_confirmed_snapshot_reuse_eligible(
+                session_doc=doc,
+                body=body_in,
+                symbol=self.symbol,
+                live_setup_id=self.live_setup_id,
+            ):
+                from .hlm_central_post_fill_reconcile_v1 import confirmed_snapshot as _load_confirmed_snapshot
+
+                confirmed_reuse_anchor = _confirmed_snapshot_fingerprint(_load_confirmed_snapshot(doc))
+                snap_body = _exchange_snapshot_body_from_confirmed_submit(session_doc=doc, body=body_in)
+                self.preview["exchange_snapshot_ref"] = snap_body
+                snap = exchange_snapshot_for_preview(
+                    self.preview,
+                    {"exchange_snapshot": snap_body, "readiness_variant": snap_body.get("variant") or "B"},
+                )
+                snap_from_confirmed = True
+                _tmark("position_read_skipped")
+            else:
+                snap = self.reconcile_exchange_snapshot()
+                doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or doc
             _tmark("position_read_end")
             _tmark("freshness_check_end")
             _tmark("payload_build_begin")
-            doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
             rebuild_body = {
                 **self._rebuild_body(body_in),
                 "_session_doc_for_order_links": doc,
@@ -1739,7 +1846,15 @@ class HlmLiveRealSession:
                 )
                 save_real_session(doc, root=self.exec_root)
 
-            snap = exchange_snapshot_for_preview(self.preview, self._rebuild_body(body_in))
+            if snap_from_confirmed:
+                from .hlm_central_post_fill_reconcile_v1 import confirmed_snapshot as _load_confirmed_snapshot
+
+                doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or doc
+                if _confirmed_snapshot_fingerprint(_load_confirmed_snapshot(doc)) != confirmed_reuse_anchor:
+                    snap = self.reconcile_exchange_snapshot()
+                    snap_from_confirmed = False
+            if not snap_from_confirmed:
+                snap = exchange_snapshot_for_preview(self.preview, self._rebuild_body(body_in))
             if priority_dispatch and snap.long_qty <= 0:
                 return {
                     "ok": False,

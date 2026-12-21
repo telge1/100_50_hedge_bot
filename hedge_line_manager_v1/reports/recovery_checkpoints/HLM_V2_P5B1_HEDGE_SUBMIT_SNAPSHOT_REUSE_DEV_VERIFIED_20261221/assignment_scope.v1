@@ -1,0 +1,8 @@
+# HLM assignment scope v1 — P5B.1 hedge submit confirmed snapshot reuse (R1/R2)
+baseline 1bf4d1eb45deaa5cf482bca4f61bd63ecacc89dd
+
+permit dashboard/research_charts/hlm_live_real_session_v1.py
+permit dashboard/research_charts/tests/test_hlm_p5b1_priority_hedge_snapshot_reuse_v1.py
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_P5B1_HEDGE_SUBMIT_SNAPSHOT_REUSE_DEV_VERIFIED_20261221/CHECKPOINT.md
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_P5B1_HEDGE_SUBMIT_SNAPSHOT_REUSE_DEV_VERIFIED_20261221/assignment_scope.v1
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_P5B1_HEDGE_SUBMIT_SNAPSHOT_REUSE_DEV_VERIFIED_20261221/battery_run.log
