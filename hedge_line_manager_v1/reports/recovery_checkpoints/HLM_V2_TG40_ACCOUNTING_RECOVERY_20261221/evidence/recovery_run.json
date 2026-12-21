@@ -1,0 +1,148 @@
+{
+ "operator": "tg40_accounting_recovery_20261221",
+ "steps": [
+  {
+   "step": "rest_execution_fetch",
+   "row_count": 1
+  },
+  {
+   "check": "execId",
+   "expected": "de473e9f-a69c-529b-8ec4-9541d756c49b",
+   "got": "de473e9f-a69c-529b-8ec4-9541d756c49b",
+   "ok": true
+  },
+  {
+   "check": "orderId",
+   "expected": "d33d50f5-fc42-4137-8127-37e70c6aa9f4",
+   "got": "d33d50f5-fc42-4137-8127-37e70c6aa9f4",
+   "ok": true
+  },
+  {
+   "check": "side",
+   "expected": "Sell",
+   "got": "Sell",
+   "ok": true
+  },
+  {
+   "check": "execQty",
+   "expected": "500",
+   "got": "500",
+   "ok": true
+  },
+  {
+   "check": "execPrice",
+   "expected": "0.04774",
+   "got": "0.04774",
+   "ok": true
+  },
+  {
+   "check": "execFee",
+   "expected": "0.0131285",
+   "got": "0.0131285",
+   "ok": true
+  },
+  {
+   "check": "feeCurrency",
+   "expected": "USDT",
+   "got": "USDT",
+   "ok": true
+  },
+  {
+   "check": "createType",
+   "expected": "CreateByClosing",
+   "got": "CreateByClosing",
+   "ok": true
+  },
+  {
+   "step": "rest_evidence_verified",
+   "exec_time": "1797877032723"
+  },
+  {
+   "step": "pre_session",
+   "tg": 40,
+   "status": "FLAT_EXCHANGE_FLAT_ACCOUNTING_RECOVERY_PENDING"
+  },
+  {
+   "step": "operator_attribution_merged",
+   "row": {
+    "trade_generation": 40,
+    "order_id": "d33d50f5-fc42-4137-8127-37e70c6aa9f4",
+    "exec_id": "de473e9f-a69c-529b-8ec4-9541d756c49b",
+    "position_idx": 1,
+    "classification": "external_manual_close",
+    "operator": "tg40_accounting_recovery_20261221"
+   }
+  },
+  {
+   "step": "finalize",
+   "result": {
+    "ok": true,
+    "accounting_recovery_tick": true,
+    "recovery_attempt": {
+     "ok": true,
+     "recovered_attempts": [],
+     "remaining_deficits": [],
+     "accounting_complete": true
+    },
+    "external_closure_recovery": {
+     "ok": true,
+     "applied": [
+      {
+       "ok": true,
+       "applied": true,
+       "exchange_exec_id": "de473e9f-a69c-529b-8ec4-9541d756c49b",
+       "ledger_execution_id": "de473e9f-a69c-529b-8ec4-9541d756c49b",
+       "exec_id": "de473e9f-a69c-529b-8ec4-9541d756c49b",
+       "order_id": "d33d50f5-fc42-4137-8127-37e70c6aa9f4",
+       "position_idx": 1,
+       "action": "MAIN_LONG_CLOSE",
+       "qty": "500",
+       "fill_price": "0.04774",
+       "fee_booked": "0.0131285",
+       "fee_attribution": "rest_fee_booked",
+       "classification": "external_manual_close",
+       "cross_lock_pair_exec_id": null,
+       "attribution_operator": "tg40_accounting_recovery_20261221"
+      }
+     ],
+     "ledger_long_qty": "0",
+     "ledger_short_qty": "0",
+     "ledger_flat": true
+    },
+    "finalized": true,
+    "trade_generation": 41,
+    "entry_submit_status": "ENTRY_POSITION_FLAT_RECONCILED"
+   }
+  },
+  {
+   "step": "post_session",
+   "tg": 41,
+   "status": "ENTRY_POSITION_FLAT_RECONCILED",
+   "pending": null,
+   "applied_tg40": [
+    {
+     "exchange_exec_id": "de473e9f-a69c-529b-8ec4-9541d756c49b",
+     "ledger_execution_id": "de473e9f-a69c-529b-8ec4-9541d756c49b",
+     "exec_id": "de473e9f-a69c-529b-8ec4-9541d756c49b",
+     "order_id": "d33d50f5-fc42-4137-8127-37e70c6aa9f4",
+     "position_idx": 1,
+     "action": "MAIN_LONG_CLOSE",
+     "qty": "500",
+     "fill_price": "0.04774",
+     "fee_booked": "0.0131285",
+     "fee_attribution": "rest_fee_booked",
+     "classification": "external_manual_close",
+     "cross_lock_pair_exec_id": null,
+     "attribution_operator": "tg40_accounting_recovery_20261221",
+     "applied_at": "2026-12-21T19:01:28Z"
+    }
+   ]
+  },
+  {
+   "step": "post_ledger",
+   "tg": 41,
+   "fill_count": 0,
+   "fills": []
+  }
+ ]
+}
