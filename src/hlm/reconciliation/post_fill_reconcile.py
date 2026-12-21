@@ -242,27 +242,6 @@ def confirmed_snapshot(session_doc: dict[str, Any] | None) -> dict[str, Any] | N
     return snap
 
 
-def snapshot_current_authority_established(
-    session_doc: dict[str, Any],
-    ledger: Any | None,
-    *,
-    block_snapshot_current: bool = False,
-) -> bool:
-    """Same predicate as post-fill ``snapshot_current`` skip (confirmed snap + ledger revision)."""
-    if ledger is None:
-        return False
-    snap = session_doc.get("confirmed_position_snapshot")
-    if not isinstance(snap, dict):
-        return False
-    if snap.get("status") != STATUS_CONFIRMED:
-        return False
-    if snap.get("ledger_revision") != getattr(ledger, "ledger_revision", None):
-        return False
-    if block_snapshot_current:
-        return False
-    return True
-
-
 def accounting_for_order_functions(
     session_doc: dict[str, Any] | None,
     ledger: Any | None,
@@ -567,10 +546,11 @@ def reconcile_after_worker_fills(
                 {"status": snap.get("status"), "pending_execution_ids": batch},
                 symbol=sym,
             )
-        elif snapshot_current_authority_established(
-            session_doc,
-            ledger,
-            block_snapshot_current=block_snapshot_current,
+        elif (
+            isinstance(snap, dict)
+            and snap.get("status") == STATUS_CONFIRMED
+            and snap.get("ledger_revision") == ledger.ledger_revision
+            and not block_snapshot_current
         ):
             out["skipped"] = True
             out["reason"] = "snapshot_current"

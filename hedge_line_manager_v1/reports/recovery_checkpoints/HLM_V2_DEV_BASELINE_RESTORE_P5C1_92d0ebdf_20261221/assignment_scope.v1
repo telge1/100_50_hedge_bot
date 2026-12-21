@@ -1,0 +1,5 @@
+# HLM assignment scope v1 — dev baseline restoration record
+baseline 88ed1306bc2dbb1056a8caf804bde1737bdc2a8c
+
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_DEV_BASELINE_RESTORE_P5C1_92d0ebdf_20261221/CHECKPOINT.md
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_DEV_BASELINE_RESTORE_P5C1_92d0ebdf_20261221/assignment_scope.v1
