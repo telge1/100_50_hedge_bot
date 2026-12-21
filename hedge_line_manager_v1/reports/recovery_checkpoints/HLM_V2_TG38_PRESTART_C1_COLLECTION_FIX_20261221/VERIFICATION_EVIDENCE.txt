@@ -1,5 +1,6 @@
 HLM V2 TG38 pre-start C1 collection fix — DEV verification
 UTC: 2026-12-21T11:42:00Z
+Candidate: db5ad11decb8bdb01fddf676841e94c24a9ac9dd
 Baseline: 0a633a4d21094049c8bd76cfa4166aa1e87b324e
 Pre-change tag: recovery-pre-hlm-tg38-c1-prestart-collection-fix-20261221T113500Z
 
