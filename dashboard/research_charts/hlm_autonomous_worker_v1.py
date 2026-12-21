@@ -692,18 +692,40 @@ def reconcile_owned_session(
                             rest_calls_inside_setup_lock += 1
                             from research_charts.workspace_session import get_workspace
 
-                            flat = reconcile_flat_position_lifecycle_session(
-                                symbol=sym,
-                                live_setup_id=live_setup_id,
-                                session=dict(doc),
-                                executor=executor,
-                                preview=preview,
-                                preview_root=preview_root,
-                                persist_preview=True,
-                                operator="hlm_autonomous_worker",
-                                strict_entry_fill_proof=False,
-                                workspace=get_workspace(),
-                            )
+                            from .hlm_live_real_worker_bridge_v1 import get_engine
+
+                            _flat_base = live_setup_id.replace("-live", "")
+                            _flat_engine = get_engine(symbol=sym, setup_id=live_setup_id)
+                            _flat_worker_state = _flat_engine.ensure_setup(sym, _flat_base)
+                            _flat_engine._load_fills(_flat_worker_state)
+                            _session_tg = int(doc.get("trade_generation") or 1)
+                            if (
+                                _flat_worker_state.recorded_trade_generation is not None
+                                and int(_flat_worker_state.recorded_trade_generation) != _session_tg
+                            ):
+                                flat = {
+                                    "ok": False,
+                                    "blocked": True,
+                                    "reason": "worker_session_trade_generation_mismatch",
+                                    "session_trade_generation": _session_tg,
+                                    "worker_recorded_trade_generation": int(
+                                        _flat_worker_state.recorded_trade_generation
+                                    ),
+                                }
+                            else:
+                                flat = reconcile_flat_position_lifecycle_session(
+                                    symbol=sym,
+                                    live_setup_id=live_setup_id,
+                                    session=dict(doc),
+                                    executor=executor,
+                                    preview=preview,
+                                    preview_root=preview_root,
+                                    persist_preview=True,
+                                    operator="hlm_autonomous_worker",
+                                    strict_entry_fill_proof=False,
+                                    workspace=get_workspace(),
+                                    worker_state=_flat_worker_state,
+                                )
                             out["flat_position_reconcile"] = flat
                             timing.mark("flat_reconcile_done")
                             doc = load_real_session(sym, live_setup_id, root=exec_root) or doc
@@ -801,7 +823,12 @@ def reconcile_owned_session(
                         and real_session_active(sym, live_setup_id)
                         and _priority_p1hfg_dispatch_required(preview=preview, long_qty=long_qty)
                     )
-                    run_full_worker_tick = real_session_active(sym, live_setup_id) and not skip_heavy_lifecycle
+                    from .hlm_flat_accounting_recovery_v1 import session_accounting_recovery_pending
+
+                    run_full_worker_tick = (
+                        (real_session_active(sym, live_setup_id) or session_accounting_recovery_pending(doc))
+                        and not skip_heavy_lifecycle
+                    )
                     if run_full_worker_tick or run_priority_hedge_only:
                         from .hlm_hedge_worker_snapshot_v1 import fetch_worker_open_orders
 

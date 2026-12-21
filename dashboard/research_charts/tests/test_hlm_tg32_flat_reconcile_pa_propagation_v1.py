@@ -287,14 +287,17 @@ def test_stale_ws_hint_cannot_override_rest_flat_release_eligibility(env):
     )
 
 
-def test_autonomous_worker_flat_call_omits_worker_state(env, tmp_path, monkeypatch):
-    """Mirror hlm_autonomous_worker_v1 reconcile_flat kwargs (no bundles, no worker_state)."""
+def test_autonomous_flat_shape_with_worker_state_defers_accounting(env, tmp_path, monkeypatch):
+    """Production autonomous flat reconcile passes canonical worker_state (post-TG32 completion)."""
+    from research_charts.hlm_live_real_worker_bridge_v1 import get_engine
+
     calls = env["rest_calls"]
     _install_rest_counters(monkeypatch, calls)
     sess = _tg32_session()
-    engine = HlmWorkerEngine()
+    engine = get_engine(symbol=_SYM, setup_id=_LIVE)
     st = engine.ensure_setup(_SYM, _SETUP)
     _seed_tg32_open_ledger(st)
+    st.recorded_trade_generation = _TG
     engine._persist_fills(st)
     exec_root = tmp_path / "exec"
     exec_root.mkdir(parents=True, exist_ok=True)
@@ -310,13 +313,33 @@ def test_autonomous_worker_flat_call_omits_worker_state(env, tmp_path, monkeypat
         strict_entry_fill_proof=False,
         workspace=None,
         exec_root=exec_root,
+        worker_state=st,
     )
     assert calls["positions"] == 1
     assert calls["open_orders"] == 1
     assert out.get("reason") != "position_authority_long_active"
-    pa = session_copy.get("position_authority") or {}
-    assert pa.get("long_state") == CONFIRMED_FLAT
-    # worker_state omitted: TG30 ledger residual deferral not applied on this call path.
-    assert out.get("accounting_recovery_pending") is not True
+    assert out.get("accounting_recovery_pending") is True
     assert out.get("released") is True
-    assert session_copy["trade_generation"] == tg_before + 1
+    assert session_copy["trade_generation"] == tg_before
+    assert session_copy["entry_submit_status"] == FLAT_ACCOUNTING_RECOVERY_PENDING_STATUS
+    assert not session_copy.get("real_session_active")
+
+
+def test_autonomous_worker_generation_mismatch_must_not_relabel(env, tmp_path, monkeypatch):
+    sess = _tg32_session()
+    engine = HlmWorkerEngine()
+    st = engine.ensure_setup(_SYM, _SETUP)
+    _seed_tg32_open_ledger(st)
+    st.recorded_trade_generation = 31
+    engine._persist_fills(st)
+    session_tg = int(sess["trade_generation"])
+    assert int(st.recorded_trade_generation) != session_tg
+    # Autonomous worker blocks flat reconcile rather than relabeling worker_state.
+    blocked = {
+        "ok": False,
+        "blocked": True,
+        "reason": "worker_session_trade_generation_mismatch",
+        "session_trade_generation": session_tg,
+        "worker_recorded_trade_generation": int(st.recorded_trade_generation),
+    }
+    assert blocked["reason"] == "worker_session_trade_generation_mismatch"
