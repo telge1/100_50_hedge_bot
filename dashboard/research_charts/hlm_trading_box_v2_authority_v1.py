@@ -169,6 +169,36 @@ def _expected_order_link_generation_for_pick(
     return max(1, entry_gen)
 
 
+def _archived_filled_partial_tp_row(
+    session: Mapping[str, Any],
+) -> tuple[str, dict[str, Any]] | None:
+    """Intentional post-fill archive row — requires exchange FILLED on row, not prior_order_id alone."""
+    from hlm.core.state_machine.snapshot_derive import partial_tp_fill_confirmed, partial_tp_order_bound
+
+    lifecycle = merge_lifecycle(dict(session))
+    if not partial_tp_fill_confirmed(session_doc=dict(session), lifecycle=lifecycle):
+        return None
+    if partial_tp_order_bound(dict(session)):
+        return None
+    omap = session.get("order_map") or {}
+    if not isinstance(omap, dict):
+        return None
+    for ref, row in omap.items():
+        if ref == LIVE_ENTRY_REF or not isinstance(row, dict):
+            continue
+        if str(row.get("hedge_action") or "") != HEDGE_ACTION_HEDGE_CLOSE_25:
+            continue
+        if str(row.get("order_id") or "").strip():
+            continue
+        ex = str(row.get("exchange_status") or row.get("execution_status") or "").upper()
+        if ex not in ("FILLED", "SIM_FILLED"):
+            continue
+        if not _order_map_row_trade_generation_current(session, row):
+            continue
+        return str(ref), dict(row)
+    return None
+
+
 def _pick_order_map_row(session: Mapping[str, Any], hedge_action: str) -> tuple[str, dict[str, Any]] | None:
     omap = session.get("order_map") or {}
     if not isinstance(omap, dict):
@@ -283,7 +313,17 @@ def _merge_real_card(
 ) -> dict[str, Any]:
     card = dict(base)
     picked = _pick_order_map_row(session, hedge_action)
+    if not picked and hedge_action == HEDGE_ACTION_HEDGE_CLOSE_25:
+        picked = _archived_filled_partial_tp_row(session)
     if not picked:
+        lc_st, lc_qty = _lifecycle_status_override(hedge_action, lifecycle)
+        if lc_st:
+            label, st_phase = _normalize_status(lc_st)
+            card["status"] = label
+            card["status_phase"] = st_phase
+            if lc_qty is not None and str(lc_qty).strip():
+                card["remaining_qty"] = str(lc_qty)
+            return card
         label, st_phase = _normalize_status(card.get("status"), phase_hint="planned")
         card["status"] = label
         card["status_phase"] = st_phase

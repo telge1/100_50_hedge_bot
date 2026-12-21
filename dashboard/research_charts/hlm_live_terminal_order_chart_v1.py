@@ -50,6 +50,36 @@ _REHEDGE_ACTIVE = frozenset({REHEDGE_ACTIVE, REHEDGE_SUBMITTING, REHEDGE_UNKNOWN
 _CLOSE_REST_ACTIVE = frozenset({CLOSE_REST_ACTIVE, CLOSE_REST_SUBMITTING, CLOSE_REST_UNKNOWN})
 
 
+def partial_tp_drawing_retired(
+    session: dict[str, Any] | None,
+    *,
+    meta: dict[str, Any] | None = None,
+    preview: dict[str, Any] | None = None,
+) -> bool:
+    """Presentation-only: hide confirmed filled partial-TP chart line (SIM or promoted REAL)."""
+    if not session or not session.get("real_session_active"):
+        return False
+    if partial_tp_order_display_active(session):
+        return False
+    from hlm.core.state_machine.snapshot_derive import (
+        partial_tp_fill_confirmed,
+        partial_tp_order_bound,
+    )
+
+    lifecycle = dict(session.get("hedge_lifecycle_p1hfg") or {})
+    if not partial_tp_fill_confirmed(session_doc=session, lifecycle=lifecycle):
+        return False
+    if partial_tp_order_bound(session, preview=preview):
+        return False
+    if meta is not None:
+        ex = str(meta.get("execution_status") or meta.get("exchange_status") or "").upper()
+        if ex in ("FILLED", "SIM_FILLED"):
+            return True
+    if str(lifecycle.get("tp_state") or "") in TERMINAL_TP:
+        return True
+    return False
+
+
 def partial_tp_order_display_active(
     session: dict[str, Any],
     *,

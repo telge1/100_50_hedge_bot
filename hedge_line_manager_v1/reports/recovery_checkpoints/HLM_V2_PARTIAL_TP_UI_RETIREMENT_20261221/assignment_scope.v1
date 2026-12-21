@@ -1,0 +1,10 @@
+# HLM assignment scope v1 — filled Partial TP drawing + Trading Box presentation
+baseline 7232140d2096412114bf8c8c6e9157b8daa273fd
+
+permit dashboard/research_charts/hlm_live_terminal_order_chart_v1.py
+permit dashboard/research_charts/hlm_hedge_overlay_exclusivity_v1.py
+permit dashboard/research_charts/hlm_trading_box_v2_authority_v1.py
+permit dashboard/research_charts/tests/test_hlm_partial_tp_ui_retirement_v1.py
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_PARTIAL_TP_UI_RETIREMENT_20261221/CHECKPOINT.md
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_PARTIAL_TP_UI_RETIREMENT_20261221/assignment_scope.v1
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_PARTIAL_TP_UI_RETIREMENT_20261221/battery_run.log

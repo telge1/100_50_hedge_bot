@@ -430,6 +430,12 @@ def filter_canonical_suppressed_drawing_overlays(
             out.append(o)
             continue
         if _is_canonical_real_exit_overlay(o):
+            meta_cr = dict(o.get("metadata") or {})
+            if str(meta_cr.get("hedge_action") or "") == "hedge_close_25":
+                from .hlm_live_terminal_order_chart_v1 import partial_tp_drawing_retired
+
+                if partial_tp_drawing_retired(session, meta=meta_cr, preview=preview):
+                    continue
             if real_execution_overlay_terminal(o, session):
                 continue
             out.append(o)
@@ -439,6 +445,23 @@ def filter_canonical_suppressed_drawing_overlays(
         oid = str(o.get("id") or "")
         if not did and oid.endswith(":line"):
             did = oid[: -len(":line")]
+        action = str(meta.get("hedge_action") or "")
+        if action == "hedge_close_25":
+            from .hlm_live_terminal_order_chart_v1 import partial_tp_drawing_retired
+
+            if partial_tp_drawing_retired(session, meta=meta, preview=preview):
+                try:
+                    from .hlm_execution_trace_v1 import trace_chart_line_canonical
+
+                    trace_chart_line_canonical(
+                        decision="suppress_filled_partial_tp_drawing",
+                        drawing_id=did or None,
+                        hedge_action=action,
+                        representation="terminal_partial_tp_retired",
+                    )
+                except Exception:
+                    pass
+                continue
         if did and meta.get("hedge_action") and sim_hline_suppressed_for_canonical_real(
             session, preview, did, meta
         ):
