@@ -85,7 +85,6 @@ class DashboardReadonlyRestTransport:
 
     def fetch_position_list(self, symbol: str) -> TransportEnvelope:
         sym = self._sym(symbol)
-        rows: list[dict[str, Any]] = []
         bundle: dict[str, Any] | None = None
         if self.executor is not None and hasattr(self.executor, "fetch_positions"):
             try:
@@ -104,10 +103,14 @@ class DashboardReadonlyRestTransport:
                 ok=False,
                 message=str((bundle or {}).get("error") or "positions_not_ok")[:120],
             )
-        for leg in list(bundle.get("long") or []) + list(bundle.get("short") or []):
-            if isinstance(leg, dict):
-                rows.append(dict(leg))
-        return TransportEnvelope(ok=True, payload={"retCode": 0, "result": {"list": rows}})
+        source = str(bundle.get("source") or "dashboard_readonly_positions")
+        long_rows = [dict(leg) for leg in list(bundle.get("long") or []) if isinstance(leg, dict)]
+        short_rows = [dict(leg) for leg in list(bundle.get("short") or []) if isinstance(leg, dict)]
+        return TransportEnvelope(
+            ok=True,
+            payload={"long": long_rows, "short": short_rows, "source": source},
+            source=source,
+        )
 
     def fetch_open_orders(self, symbol: str) -> TransportEnvelope:
         sym = self._sym(symbol)
