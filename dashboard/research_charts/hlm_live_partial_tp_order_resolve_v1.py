@@ -66,6 +66,17 @@ def partial_tp_resolve_rejected_order_ids(
     if cr_oid:
         rejected.add(cr_oid)
 
+    exit_legs = session_doc.get("exit_legs") if isinstance(session_doc.get("exit_legs"), dict) else {}
+    for leg_key in ("long_tp", "short_sl"):
+        leg_row = exit_legs.get(leg_key)
+        if not isinstance(leg_row, dict):
+            continue
+        if not leg_row.get("native_order_bound"):
+            continue
+        leg_oid = str(leg_row.get("order_id") or "").strip()
+        if leg_oid:
+            rejected.add(leg_oid)
+
     omap = session_doc.get("order_map") if isinstance(session_doc.get("order_map"), dict) else {}
     for ref, row in omap.items():
         if not isinstance(row, dict):

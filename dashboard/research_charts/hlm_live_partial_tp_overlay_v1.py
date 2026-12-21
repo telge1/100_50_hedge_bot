@@ -40,13 +40,14 @@ def _close_line_and_bind(
     session: dict[str, Any],
     preview: dict[str, Any] | None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None, str | None]:
-    close_line: dict[str, Any] | None = None
-    close_ref: str | None = None
-    for line in (preview or {}).get("action_lines") or []:
-        if str(line.get("hedge_action") or "") == "hedge_close_25":
-            close_line = dict(line)
-            close_ref = str(line.get("live_line_ref") or "")
-            break
+    from .hlm_live_chart_binding_candidate_v1 import resolve_chart_binding_candidate
+
+    close_ref, close_line = resolve_chart_binding_candidate(
+        session,
+        preview,
+        bind_kind="partial_tp",
+    )
+    close_line = dict(close_line) if close_line else None
     resolved_ref, mapped = _resolve_partial_tp_order_map_row(session, close_ref)
     if resolved_ref:
         close_ref = resolved_ref

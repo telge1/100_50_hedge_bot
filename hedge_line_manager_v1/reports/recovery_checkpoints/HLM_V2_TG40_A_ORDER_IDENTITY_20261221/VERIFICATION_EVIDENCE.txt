@@ -1,0 +1,22 @@
+HLM V2 TG40-A order identity correction — DEV verification
+UTC: 2026-12-21 (post-implementation)
+
+Baseline: 9526fe2795826fae1f9d0bca9079869b4ccec90b
+Preflight (dev): PASS
+
+Focused pytest:
+  dashboard/research_charts/tests/test_hlm_tg40_a_order_identity_v1.py — 8 passed
+  dashboard/research_charts/tests/test_hlm_partial_tp_close_rest_identity_v1.py — PASS (with TG40 suite batch)
+  dashboard/research_charts/tests/test_hlm_real_automatic_chart_binding_v1.py — PASS (with TG40 suite batch)
+  dashboard/research_charts/tests/test_hlm_partial_tp_native_amend_v1.py::test_bind_partial_tp_* — PASS
+
+Mandatory 115-test regression (V2 worker OFF, same file list as _integrated_battery_run_once.sh section 1):
+  115 passed in ~3.5s
+
+Independent verification:
+  - Confirmed archived partial-TP row excluded from chart bind candidates.
+  - Confirmed native short_sl OID rejected for partial-TP resolve/bind (no order_map write on archived ref).
+  - Confirmed single ownership binding when only exit_legs holds OID; ambiguous quarantine when archived row poisoned (pre-fix failure mode preserved in test).
+  - No changes to Re-Hedge, Close Rest, manual closure, preview persistence, or scheduling modules.
+
+NOT performed: production deploy, REAL arming, full integrated battery sections 2–9 (pre-existing unrelated failures in long_primary chain / p3_audit documented baseline).

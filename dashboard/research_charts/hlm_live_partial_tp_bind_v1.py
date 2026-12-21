@@ -104,8 +104,38 @@ def _apply_partial_tp_bind(
     resolved: dict[str, Any],
     workspace: Any | None = None,
 ) -> dict[str, Any]:
+    from .hlm_live_chart_binding_candidate_v1 import resolve_chart_binding_candidate
+    from .hlm_live_partial_tp_order_resolve_v1 import partial_tp_resolve_rejected_order_ids
+
+    oid = str(resolved.get("order_id") or "").strip()
+    if oid and oid in partial_tp_resolve_rejected_order_ids(session_doc):
+        return {
+            **resolved,
+            "bound": False,
+            "reason": "order_id_not_partial_tp",
+        }
+
+    cand_ref, cand_line = resolve_chart_binding_candidate(
+        session_doc,
+        preview,
+        bind_kind="partial_tp",
+        live_line_ref_hint=live_line_ref,
+    )
+    if not cand_ref or not cand_line:
+        return {
+            **resolved,
+            "bound": False,
+            "reason": "no_eligible_partial_tp_chart_candidate",
+        }
+    live_line_ref = cand_ref
+    caller_line = line
+    drawing_id = str(caller_line.get("sim_drawing_id") or "")
+    if drawing_id and drawing_id == str(cand_line.get("sim_drawing_id") or ""):
+        line = caller_line
+        line.setdefault("live_line_ref", live_line_ref)
+    else:
+        line = cand_line
     gen = int(session_doc.get("entry_order_link_generation") or 1)
-    oid = str(resolved["order_id"])
     omap = dict(session_doc.get("order_map") or {})
     omap[live_line_ref] = {
         "order_id": oid,
@@ -309,9 +339,18 @@ def reconcile_partial_tp_chart_bind_if_needed(
         return None
     if not close_line or executor is None:
         return None
-    ref = str(close_line.get("live_line_ref") or "")
-    if not ref:
+    from .hlm_live_chart_binding_candidate_v1 import resolve_chart_binding_candidate
+
+    cand_ref, cand_line = resolve_chart_binding_candidate(
+        session_doc,
+        preview,
+        bind_kind="partial_tp",
+        live_line_ref_hint=str(close_line.get("live_line_ref") or "") if close_line else None,
+    )
+    if not cand_ref or not cand_line:
         return None
+    close_line = cand_line
+    ref = cand_ref
     qty = expected_qty
     if qty is None:
         try:

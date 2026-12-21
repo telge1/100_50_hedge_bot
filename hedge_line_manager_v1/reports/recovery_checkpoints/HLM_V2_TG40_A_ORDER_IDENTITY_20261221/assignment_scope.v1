@@ -1,0 +1,12 @@
+# HLM assignment scope v1 — TG40-A chart-binding order identity correction
+baseline 9526fe2795826fae1f9d0bca9079869b4ccec90b
+
+permit dashboard/research_charts/hlm_live_chart_binding_candidate_v1.py
+permit dashboard/research_charts/hlm_live_partial_tp_order_resolve_v1.py
+permit dashboard/research_charts/hlm_live_partial_tp_bind_v1.py
+permit dashboard/research_charts/hlm_live_partial_tp_overlay_v1.py
+permit dashboard/research_charts/tests/test_hlm_tg40_a_order_identity_v1.py
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG40_A_ORDER_IDENTITY_20261221/CHECKPOINT.md
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG40_A_ORDER_IDENTITY_20261221/assignment_scope.v1
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG40_A_ORDER_IDENTITY_20261221/VERIFICATION_EVIDENCE.txt
+permit .hlm_assignment_scope
