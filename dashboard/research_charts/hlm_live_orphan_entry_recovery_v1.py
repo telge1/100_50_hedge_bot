@@ -49,6 +49,8 @@ def prefetch_exchange_snapshot(symbol: str, setup_id: str, session: dict[str, An
         "order_writes_disabled": True,
         "positions_ok": pos_ok,
         "open_orders_ok": oo_ok,
+        "positions_bundle": pos,
+        "open_orders_bundle": oo,
     }
 
 

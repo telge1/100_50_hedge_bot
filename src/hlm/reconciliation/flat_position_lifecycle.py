@@ -946,6 +946,10 @@ def reconcile_flat_position_lifecycle_session(
         positions_bundle=positions_bundle,
         open_orders_bundle=open_orders_bundle,
     )
+    if positions_bundle is None and isinstance(snap, dict):
+        positions_bundle = snap.get("positions_bundle")
+    if open_orders_bundle is None and isinstance(snap, dict):
+        open_orders_bundle = snap.get("open_orders_bundle")
     out["exchange_snapshot"] = snap
     pa = _ingest_position_authority_from_bundles(
         session,

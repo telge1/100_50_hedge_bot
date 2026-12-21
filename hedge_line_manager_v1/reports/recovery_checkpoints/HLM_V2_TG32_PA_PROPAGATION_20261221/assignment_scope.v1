@@ -1,0 +1,8 @@
+# HLM assignment scope v1 — TG32 PA REST bundle propagation
+baseline a73682536f7cd5df144dfc95193ae9edf732e937
+permit dashboard/research_charts/hlm_live_orphan_entry_recovery_v1.py
+permit src/hlm/reconciliation/flat_position_lifecycle.py
+permit dashboard/research_charts/tests/test_hlm_tg32_flat_reconcile_pa_propagation_v1.py
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG32_PA_PROPAGATION_20261221/CHECKPOINT.md
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG32_PA_PROPAGATION_20261221/assignment_scope.v1
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG32_PA_PROPAGATION_20261221/VERIFICATION_EVIDENCE.txt

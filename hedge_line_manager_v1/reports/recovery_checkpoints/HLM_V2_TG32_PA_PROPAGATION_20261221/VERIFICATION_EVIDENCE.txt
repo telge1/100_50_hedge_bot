@@ -1,0 +1,113 @@
+.........F............F.....................                             [100%]
+=================================== FAILURES ===================================
+_________ test_tg30_initial_long_tp_full_chain_carries_bound_order_id __________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7e0602989ee0>
+
+    def test_tg30_initial_long_tp_full_chain_carries_bound_order_id(monkeypatch):
+        from research_charts.hlm_instrument_precision_v1 import prime_instrument_cache
+        from research_charts.hlm_live_real_exit_lifecycle_v1 import plan_real_initial_long_tp_sync
+        from research_charts.hlm_live_real_exit_leg_v1 import merge_worker_exit_legs
+        from research_charts.hlm_live_real_exit_sync_v1 import sync_dynamic_exits_to_real_exchange
+        from research_charts.hlm_order_authority_integration_v1 import resolve_order_ownership
+    
+        prime_instrument_cache(
+            _SYM,
+            {"symbol": _SYM, "tick_size": "0.00001", "qty_step": "1", "min_order_qty": "1", "price_scale": 5},
+        )
+>       before, after, pos_preview = _trace_lists()
+                                     ^^^^^^^^^^^^^^
+
+research_charts/tests/test_hlm_tg30_native_exit_sync_out_leg_bind_v1.py:94: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def _trace_lists():
+        before = after = None
+        pos_preview = None
+        for line in _TRACE.open():
+            if '"trade_generation": 30' not in line:
+                continue
+            o = json.loads(line)
+            ts = o.get("ts_utc", "")
+            p = o.get("payload") or {}
+            if o.get("event_type") == "bybit_response" and p.get("path") == "/v5/order/realtime":
+                if ts.startswith("2026-12-20T17:01:13"):
+                    before = p["response"]["result"]["list"]
+                if ts.startswith("2026-12-20T17:01:24.99"):
+                    after = p["response"]["result"]["list"]
+            if ts == "2026-12-20T17:01:24.155Z" and o.get("event_type") == "reconcile_positions_outcome":
+                pos_preview = p["positions_preview"]
+>       assert before and after and pos_preview
+E       assert (None)
+
+research_charts/tests/test_hlm_tg30_native_exit_sync_out_leg_bind_v1.py:39: AssertionError
+______________________ test_finalize_after_rest_recovery _______________________
+
+env = None
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7e060298a6c0>
+
+    def test_finalize_after_rest_recovery(env, monkeypatch):
+        from research_charts.hlm_live_real_store_v1 import load_real_session, save_real_session
+    
+        sess = _session()
+        _seed_flat_authority(sess)
+        link = sess["order_map"][LIVE_ENTRY_REF]["order_link_id"]
+        save_real_session(sess)
+        ingest_ws_order_row(
+            {
+                "symbol": "DOGEUSDT",
+                "orderId": "entry-oid-ws5a",
+                "orderLinkId": link,
+                "orderStatus": "Filled",
+                "cumExecQty": "500",
+                "updatedTime": "1700000001000",
+            }
+        )
+        engine = HlmWorkerEngine()
+        st = engine.ensure_setup("DOGEUSDT", "hlm-dogeusdt-ws5a")
+        st.recorded_trade_generation = 18
+        reconcile_flat_position_lifecycle_session(
+            symbol="DOGEUSDT",
+            live_setup_id=sess["live_setup_id"],
+            session=sess,
+            exchange_snapshot=_flat_snap(),
+            worker_state=st,
+        )
+        om = P5IncidentFakeOM()
+        om.add_simulated_execution(
+            {
+                "symbol": "DOGEUSDT",
+                "orderId": "entry-oid-ws5a",
+                "orderLinkId": link,
+                "execId": "ws5a-exec-1",
+                "execType": "Trade",
+                "execQty": "500",
+                "execPrice": "0.04711",
+                "execFee": "0.05",
+                "feeCurrency": "USDT",
+                "side": "Buy",
+                "positionIdx": 1,
+            }
+        )
+    
+        class _Exec:
+            def _om_or_load(self):
+                return om
+    
+        sess = load_real_session("DOGEUSDT", sess["live_setup_id"]) or sess
+        fin = maybe_finalize_flat_accounting_recovery_at_worker_tick(
+            symbol="DOGEUSDT",
+            live_setup_id=sess["live_setup_id"],
+            executor=_Exec(),
+            session_doc=sess,
+        )
+>       assert fin and fin.get("finalized")
+E       AssertionError: assert ({'accounting_recovery_pending': True, 'accounting_recovery_tick': True, 'external_closure_recovery': {'applied': [], 'ok': True, 'skipped': 'no_attributions'}, 'ledger_long_qty': '500', ...} and None)
+E        +  where None = <built-in method get of dict object at 0x7e06029ee480>('finalized')
+E        +    where <built-in method get of dict object at 0x7e06029ee480> = {'accounting_recovery_pending': True, 'accounting_recovery_tick': True, 'external_closure_recovery': {'applied': [], 'ok': True, 'skipped': 'no_attributions'}, 'ledger_long_qty': '500', ...}.get
+
+research_charts/tests/test_hlm_p6_ws5a_closure_v1.py:248: AssertionError
+=========================== short test summary info ============================
+FAILED research_charts/tests/test_hlm_tg30_native_exit_sync_out_leg_bind_v1.py::test_tg30_initial_long_tp_full_chain_carries_bound_order_id
+FAILED research_charts/tests/test_hlm_p6_ws5a_closure_v1.py::test_finalize_after_rest_recovery
+2 failed, 42 passed in 0.50s
