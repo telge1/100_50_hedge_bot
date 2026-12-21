@@ -1,0 +1,7 @@
+# HLM assignment scope v1 — safe reset canonical retirement block
+baseline bfe8fccf5d9af77a1183e3e8831ce1b2886b9b68
+permit dashboard/research_charts/hlm_safe_reset_setup_v1.py
+permit dashboard/research_charts/tests/test_hlm_operator_accounting_completion_v1.py
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_SAFE_RESET_RETIREMENT_BLOCK_20261221/CHECKPOINT.md
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_SAFE_RESET_RETIREMENT_BLOCK_20261221/assignment_scope.v1
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_SAFE_RESET_RETIREMENT_BLOCK_20261221/VERIFICATION_EVIDENCE.txt

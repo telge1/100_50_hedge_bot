@@ -428,7 +428,10 @@ def _safe_reset_setup_impl(
     except Exception:
         exchange_flat = False
     if exchange_flat:
-        _canonical_session_retirement_at_exchange_flat(symbol=sym, live_setup_id=sid, gate=gate)
+        retirement_out = _canonical_session_retirement_at_exchange_flat(symbol=sym, live_setup_id=sid, gate=gate)
+        if isinstance(retirement_out, dict) and retirement_out.get("blocked"):
+            reason = str(retirement_out.get("reason") or "canonical_session_retirement_blocked")
+            raise HlmHedgeValidationError(f"safe reset blocked: session:{reason}")
         clear_worker_execution_fault(live_setup_id=sid)
         session_after_retirement = load_real_session(sym, sid)
         from .hlm_flat_accounting_recovery_v1 import session_accounting_recovery_pending

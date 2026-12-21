@@ -225,6 +225,59 @@ def test_safe_reset_flat_reconcile_generation_mismatch_blocked(env):
     assert out and out.get("reason") == "worker_session_trade_generation_mismatch"
 
 
+def test_safe_reset_tg_mismatch_blocks_public_reset_without_mutation(env, monkeypatch):
+    from research_charts.hlm_live_store_v1 import load_preview, save_preview
+    from research_charts.workspace_session import reset_workspace_for_tests
+
+    ws = reset_workspace_for_tests()
+    preview_root = env["preview"]
+    preview = {
+        "symbol": _SYM,
+        "live_setup_id": _LIVE,
+        "revision": 1,
+        "action_lines": [{"hedge_action": "hedge_open_50", "exchange_status": "DRAFT"}],
+    }
+    save_preview(preview, root=preview_root)
+    d = ws._trp["make_hline"](symbol=_SYM, price=0.05, created_on_timeframe="5m")
+    ws.drawings.add_drawing(d)
+    ws.persist_drawings()
+    drawing_count_before = len(ws.drawings.get_drawings(_SYM, include_hidden=True))
+
+    sess = _session()
+    sess["trade_generation"] = _TG + 3
+    exec_root = env["real_exec"]
+    save_real_session(sess, root=exec_root)
+    engine = HlmWorkerEngine()
+    st = engine.ensure_setup(_SYM, _SETUP)
+    _seed_open_ledger(st)
+    engine._persist_fills(st)
+    sess_before = load_real_session(_SYM, _LIVE, root=exec_root) or {}
+
+    monkeypatch.setattr(
+        "research_charts.hlm_safe_reset_setup_v1.assess_safe_reset_flat_gate",
+        lambda **k: {
+            "ok": True,
+            "blockers": [],
+            "long_size": "0",
+            "short_size": "0",
+            "open_orders_count": 0,
+            "actual_exchange_writes": 0,
+        },
+    )
+    monkeypatch.setattr("research_charts.hlm_safe_reset_setup_v1._archive_dir", lambda: env["ud"] / "arch")
+    monkeypatch.setattr("research_charts.hlm_live_gate_v1.require_live_preview_enabled", lambda: None)
+
+    with pytest.raises(HlmHedgeValidationError, match="worker_session_trade_generation_mismatch"):
+        safe_reset_setup(ws, {"symbol": _SYM, "confirm": True, "live_setup_id": _LIVE})
+
+    assert load_preview(_SYM, _LIVE, root=preview_root) is not None
+    assert len(ws.drawings.get_drawings(_SYM, include_hidden=True)) == drawing_count_before
+    sess_after = load_real_session(_SYM, _LIVE, root=exec_root) or {}
+    assert int(sess_after.get("trade_generation") or 0) == int(sess_before.get("trade_generation") or 0)
+    engine._load_fills(st)
+    assert len(st.fills) == 2
+
+
 def test_safe_reset_blocked_while_accounting_recovery_pending(env, monkeypatch):
     ws = SimpleNamespace(drawings=SimpleNamespace(get_drawings=lambda *_a, **_k: [], add_drawing=lambda *_a: None))
     sess = _session()
