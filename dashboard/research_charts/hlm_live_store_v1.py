@@ -55,6 +55,10 @@ def load_preview(symbol: str, live_setup_id: str, *, root: Path | None = None) -
         return None
 
 
+_CHART_OWNED_PREVIEW_KEYS: frozenset[str] = frozenset(
+    {"action_lines", "order_plan", "chart_line_unified"}
+)
+
 _WORKER_PREVIEW_MERGE_KEYS: tuple[str, ...] = (
     "strategy",
     "action_lines",
@@ -87,11 +91,10 @@ def save_worker_preview_persist(doc: dict[str, Any], *, root: Path | None = None
     cand_pid = str(doc.get("preview_id") or "")
     if disk_pid and cand_pid and disk_pid != cand_pid and cand_rev <= disk_rev:
         return preview_path(sym, sid, root=root)
-    if cand_rev < disk_rev or cand_rev == disk_rev:
+    if cand_rev <= disk_rev:
         merged = dict(existing)
-        chart_owned_at_equal_rev = cand_rev == disk_rev
         for key in _WORKER_PREVIEW_MERGE_KEYS:
-            if chart_owned_at_equal_rev and key in ("action_lines", "order_plan", "chart_line_unified"):
+            if key in _CHART_OWNED_PREVIEW_KEYS:
                 continue
             if key in doc:
                 merged[key] = doc[key]

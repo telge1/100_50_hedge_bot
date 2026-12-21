@@ -57,7 +57,7 @@ def test_worker_preview_persist_never_regresses_revision(tg36_env) -> None:
     loaded = load_preview(_SYM, _SID, root=root)
     assert int(loaded["revision"]) == 9
     row = loaded["action_lines"][0]
-    assert row["trigger_price_exchange"] == "0.049"
+    assert row["trigger_price_exchange"] == "0.05"
     assert loaded["strategy"]["worker_tick"] is True
 
 

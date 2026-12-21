@@ -1,0 +1,10 @@
+# HLM assignment scope v1 — TG38 Q1 worker + Q2 UI1b revision ownership
+baseline db5ad11decb8bdb01fddf676841e94c24a9ac9dd
+permit dashboard/research_charts/hlm_live_store_v1.py
+permit dashboard/static/js/research/hlm_hedge_manager_v1.js
+permit dashboard/research_charts/tests/test_hlm_tg36_preview_trading_box_corrections_v1.py
+permit dashboard/research_charts/tests/test_hlm_tg38_prestart_c1_collection_fix_v1.py
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG38_Q1_Q2_REVISION_OWNERSHIP_20261221/CHECKPOINT.md
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG38_Q1_Q2_REVISION_OWNERSHIP_20261221/assignment_scope.v1
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG38_Q1_Q2_REVISION_OWNERSHIP_20261221/VERIFICATION_EVIDENCE.txt
+permit .hlm_assignment_scope

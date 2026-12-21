@@ -1,0 +1,8 @@
+TG38 Q1/Q2 DEV verification
+UTC: 2026-12-21T11:53:00Z
+Baseline: db5ad11decb8bdb01fddf676841e94c24a9ac9dd
+
+Focused pytest (19): UI1b (6 incl. node harness), TG36 (6), TG38 (7) — PASS
+Mandatory 115-test (worker OFF): 115 passed
+
+Production: not deployed. No restart. No REAL activation.

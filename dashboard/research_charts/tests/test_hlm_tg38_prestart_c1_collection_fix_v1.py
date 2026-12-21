@@ -293,6 +293,41 @@ def test_lifecycle_collection_suppresses_only_filled_legs() -> None:
     )
 
 
+def test_worker_older_revision_preserves_chart_owned_lines(tg38_env) -> None:
+    root = tg38_env["preview"]
+    sid = tg38_env["sid"]
+    on_disk = {
+        "symbol": _SYM,
+        "live_setup_id": sid,
+        "preview_id": "hlm-prev-tg38",
+        "revision": 9,
+        "action_lines": [
+            {"live_line_ref": "ll-a", "hedge_action": "hedge_open_50", "trigger_price_exchange": "0.04771"},
+            {"live_line_ref": "ll-b", "hedge_action": "hedge_close_25", "trigger_price_exchange": "0.04755"},
+        ],
+        "order_plan": [{"action": "hedge_open_50", "trigger_price_exchange": "0.04771"}],
+        "chart_line_unified": {"hedge_action": "hedge_open_50", "trigger_price_exchange": "0.04771"},
+    }
+    save_preview(on_disk, root=root)
+    stale_worker = {
+        **on_disk,
+        "revision": 7,
+        "action_lines": [],
+        "order_plan": [],
+        "chart_line_unified": None,
+        "strategy": {"worker_tick": True},
+        "readiness": {"data_source": "BYBIT_READONLY", "variant": "A"},
+    }
+    save_worker_preview_persist(stale_worker, root=root)
+    loaded = load_preview(_SYM, sid, root=root)
+    assert int(loaded["revision"]) == 9
+    assert len(loaded.get("action_lines") or []) == 2
+    assert loaded["order_plan"][0]["trigger_price_exchange"] == "0.04771"
+    assert loaded.get("chart_line_unified")
+    assert loaded["strategy"]["worker_tick"] is True
+    assert loaded["readiness"]["variant"] == "A"
+
+
 def test_worker_equal_revision_does_not_overwrite_action_lines(tg38_env) -> None:
     root = tg38_env["preview"]
     sid = tg38_env["sid"]

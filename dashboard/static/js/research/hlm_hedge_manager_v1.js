@@ -4274,26 +4274,19 @@
         const prevRev =
           payload.preview.revision != null ? Number(payload.preview.revision) : null;
         if (wm != null && prevRev != null && prevRev !== wm) {
-          if (prevRev < wm) {
-            if (!opts.silent) {
-              hlmTrace("hlm_preview_render_revision_skipped", {
-                symbol: symU,
-                reason: "presentation_revision_stale_below_watermark",
-                watermark: wm,
-                preview_revision: prevRev,
-                source: opts.revision_source || "unknown",
-              });
-            }
-            return;
+          if (!opts.silent) {
+            hlmTrace("hlm_preview_render_revision_skipped", {
+              symbol: symU,
+              reason:
+                prevRev < wm
+                  ? "presentation_revision_stale_below_watermark"
+                  : "presentation_revision_mismatch_watermark",
+              watermark: wm,
+              preview_revision: prevRev,
+              source: opts.revision_source || "unknown",
+            });
           }
-          if (
-            !applyAcceptedLivePreviewRevision(symU, payload, {
-              source: opts.revision_source || "passive_render_watermark_sync",
-              silent: opts.silent_revision_accept === true,
-            })
-          ) {
-            return;
-          }
+          return;
         }
       } else {
         const revisionAccepted = applyAcceptedLivePreviewRevision(symU, payload, {
