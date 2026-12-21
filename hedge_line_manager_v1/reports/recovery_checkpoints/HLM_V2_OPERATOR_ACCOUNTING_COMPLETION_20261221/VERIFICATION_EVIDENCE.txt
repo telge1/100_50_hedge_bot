@@ -1,0 +1,7 @@
+Operator accounting completion — 2026-12-21
+Baseline: 6c9ddcc4
+
+PYTHONPATH=src:dashboard:. pytest
+- test_hlm_operator_accounting_completion_v1.py (5)
+- test_hlm_tg32_live_service_accounting_completion_v1.py (1)
+- test_hlm_tg30_flat_reconcile_ledger_residual_v1.py

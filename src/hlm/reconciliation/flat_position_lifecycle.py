@@ -1214,6 +1214,37 @@ def recover_historical_session_retirement_operator(
     return out
 
 
+def _prepare_flat_reconcile_worker_state(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    session: dict[str, Any],
+) -> tuple[Any | None, dict[str, Any] | None]:
+    """Load persisted worker ledger; block on session vs worker trade_generation mismatch."""
+    sym = symbol.upper()
+    session_tg = int(session.get("trade_generation") or 1)
+    engine_cls = hlm_worker_engine_type()
+    engine_cls._require_full = True
+    engine = engine_cls()
+    base = live_setup_id.replace("-live", "")
+    worker_state = engine.ensure_setup(sym, base)
+    load_fills = getattr(engine, "_load_fills", None)
+    if callable(load_fills):
+        load_fills(worker_state)
+    recorded = worker_state.recorded_trade_generation
+    if recorded is not None and int(recorded) != session_tg:
+        return None, {
+            "ok": False,
+            "blocked": True,
+            "reason": "worker_session_trade_generation_mismatch",
+            "session_trade_generation": session_tg,
+            "worker_recorded_trade_generation": int(recorded),
+        }
+    if recorded is None:
+        worker_state.recorded_trade_generation = session_tg
+    return worker_state, None
+
+
 def recover_flat_real_session_operator(
     *,
     symbol: str,
@@ -1232,6 +1263,15 @@ def recover_flat_real_session_operator(
     prow = resolve_live_preview_dir()
     preview = load_preview(sym, live_setup_id, root=prow)
 
+    worker_state, worker_block = _prepare_flat_reconcile_worker_state(
+        symbol=sym,
+        live_setup_id=live_setup_id,
+        session=session,
+    )
+    if worker_block is not None:
+        worker_block["recovery_reason"] = reason
+        return worker_block
+
     ex = HlmLiveRealExecutor()
     out = reconcile_flat_position_lifecycle_session(
         symbol=sym,
@@ -1246,6 +1286,7 @@ def recover_flat_real_session_operator(
         exchange_snapshot=snap,
         strict_entry_fill_proof=True,
         workspace=get_workspace(),
+        worker_state=worker_state,
     )
     out["recovery_reason"] = reason
     return out

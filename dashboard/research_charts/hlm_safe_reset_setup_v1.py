@@ -221,7 +221,21 @@ def _canonical_session_retirement_at_exchange_flat(
         engine._require_full = True
         base = live_setup_id.replace("-live", "")
         worker_state = engine.ensure_setup(sym, base)
-        worker_state.recorded_trade_generation = int(session_doc.get("trade_generation") or 1)
+        engine._load_fills(worker_state)
+        session_tg = int(session_doc.get("trade_generation") or 1)
+        if (
+            worker_state.recorded_trade_generation is not None
+            and int(worker_state.recorded_trade_generation) != session_tg
+        ):
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": "worker_session_trade_generation_mismatch",
+                "session_trade_generation": session_tg,
+                "worker_recorded_trade_generation": int(worker_state.recorded_trade_generation),
+            }
+        if worker_state.recorded_trade_generation is None:
+            worker_state.recorded_trade_generation = session_tg
         out = reconcile_flat_position_lifecycle_session(
             symbol=sym,
             live_setup_id=live_setup_id,
@@ -416,6 +430,11 @@ def _safe_reset_setup_impl(
     if exchange_flat:
         _canonical_session_retirement_at_exchange_flat(symbol=sym, live_setup_id=sid, gate=gate)
         clear_worker_execution_fault(live_setup_id=sid)
+        session_after_retirement = load_real_session(sym, sid)
+        from .hlm_flat_accounting_recovery_v1 import session_accounting_recovery_pending
+
+        if session_after_retirement and session_accounting_recovery_pending(session_after_retirement):
+            raise HlmHedgeValidationError("safe reset blocked: session:accounting_recovery_pending")
     preview = load_preview(sym, sid, root=resolve_live_preview_dir())
     preserved = _extract_preserved_preferences(preview, body)
     stamp = _utc_stamp()
