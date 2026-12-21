@@ -1,0 +1,134 @@
+[
+  {
+    "ts_utc": "2026-12-20T17:01:13.892Z",
+    "mono_ms": 0.0,
+    "event_id": "hlm-ev-tg30-fixture-bybit_response-2026-12-20T17:01:13",
+    "stage": "bybit_rest",
+    "event_type": "bybit_response",
+    "trace_mode": "FULL",
+    "symbol": "DOGEUSDT",
+    "live_setup_id": "hlm-dogeusdt-baee881d-live",
+    "trade_generation": 30,
+    "payload": {
+      "method": "GET",
+      "path": "/v5/order/realtime",
+      "response": {
+        "retCode": 0,
+        "retMsg": "OK",
+        "result": {
+          "list": [
+            {
+              "symbol": "DOGEUSDT",
+              "orderType": "Market",
+              "orderLinkId": "h:bb600d70:5498bb75:g30",
+              "slLimitPrice": "0",
+              "orderId": "ff2fd9f4-d534-4b01-a1d2-5856325aeddc",
+              "cancelType": "UNKNOWN",
+              "avgPrice": "",
+              "stopOrderType": "Stop",
+              "lastPriceOnCreated": "0.04937",
+              "orderStatus": "Untriggered",
+              "createType": "CreateByStopOrder",
+              "side": "Sell",
+              "positionIdx": 2,
+              "reduceOnly": true,
+              "qty": "250",
+              "triggerPrice": "0.04937"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "ts_utc": "2026-12-20T17:01:24.992Z",
+    "mono_ms": 0.0,
+    "event_id": "hlm-ev-tg30-fixture-bybit_response-2026-12-20T17:01:24",
+    "stage": "bybit_rest",
+    "event_type": "bybit_response",
+    "trace_mode": "FULL",
+    "symbol": "DOGEUSDT",
+    "live_setup_id": "hlm-dogeusdt-baee881d-live",
+    "trade_generation": 30,
+    "payload": {
+      "method": "GET",
+      "path": "/v5/order/realtime",
+      "response": {
+        "retCode": 0,
+        "retMsg": "OK",
+        "result": {
+          "list": [
+            {
+              "symbol": "DOGEUSDT",
+              "orderType": "Market",
+              "orderLinkId": "h:bb600d70:5498bb75:g30",
+              "slLimitPrice": "0",
+              "orderId": "ff2fd9f4-d534-4b01-a1d2-5856325aeddc",
+              "cancelType": "UNKNOWN",
+              "avgPrice": "",
+              "stopOrderType": "Stop",
+              "lastPriceOnCreated": "0.04937",
+              "orderStatus": "Untriggered",
+              "createType": "CreateByStopOrder",
+              "side": "Sell",
+              "positionIdx": 2,
+              "reduceOnly": true,
+              "qty": "250",
+              "triggerPrice": "0.04937"
+            },
+            {
+              "symbol": "DOGEUSDT",
+              "orderType": "Market",
+              "orderLinkId": "",
+              "orderId": "ce8fe64c-9cda-4543-80b7-c254bf760cf2",
+              "stopOrderType": "TakeProfit",
+              "side": "Sell",
+              "positionIdx": 1,
+              "reduceOnly": true,
+              "closeOnTrigger": true,
+              "triggerPrice": "0.04961",
+              "orderStatus": "Untriggered",
+              "createType": "CreateByTakeProfit",
+              "qty": "500"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "ts_utc": "2026-12-20T17:01:24.155Z",
+    "mono_ms": 0.0,
+    "event_id": "hlm-ev-tg30-fixture-reconcile_positions_outcome-2026-12-20T17:01:24",
+    "stage": "bybit_rest",
+    "event_type": "reconcile_positions_outcome",
+    "trace_mode": "FULL",
+    "symbol": "DOGEUSDT",
+    "live_setup_id": "hlm-dogeusdt-baee881d-live",
+    "trade_generation": 30,
+    "payload": {
+      "ok": true,
+      "positions_preview": {
+        "ok": true,
+        "symbol": "DOGEUSDT",
+        "long": [
+          {
+            "symbol": "DOGEUSDT",
+            "avgPrice": "0.04936",
+            "size": "500",
+            "takeProfit": "0.04961",
+            "positionIdx": 1
+          }
+        ],
+        "short": [
+          {
+            "symbol": "DOGEUSDT",
+            "avgPrice": "0.04937",
+            "size": "250",
+            "positionIdx": 2
+          }
+        ]
+      }
+    }
+  }
+]

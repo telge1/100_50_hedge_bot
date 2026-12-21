@@ -864,6 +864,8 @@ def _live_real_state_light(sym: str, sid: str, *, pending_bind: bool = False) ->
                 )
         except Exception:
             pass
+    from .hlm_live_pending_entry_v1 import hlm_symbol_session_owned
+
     pending = pending_entry_session_active(doc)
     out: dict[str, Any] = {
         "ok": True,
@@ -875,7 +877,7 @@ def _live_real_state_light(sym: str, sid: str, *, pending_bind: bool = False) ->
         "state_mode": "light",
         "exchange_snapshot_stale": True,
         "pending_entry_session_active": pending,
-        "hlm_session_owned": bool(doc and (doc.get("real_session_active") or pending)),
+        "hlm_session_owned": hlm_symbol_session_owned(doc),
         "entry_coordination": build_entry_coordination_state(doc),
     }
     if doc:
@@ -1094,9 +1096,11 @@ def _live_real_state_full(
             symbol=sym,
             live_setup_id=sid,
         )
+    from .hlm_live_pending_entry_v1 import hlm_symbol_session_owned
+
     pending = pending_entry_session_active(doc)
     out["pending_entry_session_active"] = pending
-    out["hlm_session_owned"] = bool(doc and (doc.get("real_session_active") or pending))
+    out["hlm_session_owned"] = hlm_symbol_session_owned(doc)
     from .hlm_live_flat_position_reconcile_v1 import (
         needs_flat_position_lifecycle_reconcile,
         reconcile_flat_position_lifecycle_session,
@@ -1112,24 +1116,44 @@ def _live_real_state_full(
     )
     ws_for_reconcile = _workspace_session_or_none()
     if run_flat:
+        from .hlm_live_real_worker_bridge_v1 import get_engine
+
         sess_flat = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
-        out["flat_position_reconcile"] = reconcile_flat_position_lifecycle_session(
-            symbol=sym,
-            live_setup_id=sid,
-            session=dict(doc),
-            executor=sess_flat.executor,
-            preview=sess_flat.preview,
-            preview_root=preview_root(),
-            persist_preview=True,
-            operator="hlm_live_real_state",
-            positions_bundle=out.get("positions") if isinstance(out.get("positions"), dict) else None,
-            open_orders_bundle=open_orders_bundle,
-            strict_entry_fill_proof=False,
-            workspace=ws_for_reconcile,
-        )
+        _flat_base = sid.replace("-live", "")
+        _flat_engine = get_engine(symbol=sym, setup_id=sid)
+        _flat_worker_state = _flat_engine.ensure_setup(sym, _flat_base)
+        _flat_engine._load_fills(_flat_worker_state)
+        _session_tg = int(doc.get("trade_generation") or 1)
+        if (
+            _flat_worker_state.recorded_trade_generation is not None
+            and int(_flat_worker_state.recorded_trade_generation) != _session_tg
+        ):
+            out["flat_position_reconcile"] = {
+                "ok": False,
+                "blocked": True,
+                "reason": "worker_session_trade_generation_mismatch",
+                "session_trade_generation": _session_tg,
+                "worker_recorded_trade_generation": int(_flat_worker_state.recorded_trade_generation),
+            }
+        else:
+            out["flat_position_reconcile"] = reconcile_flat_position_lifecycle_session(
+                symbol=sym,
+                live_setup_id=sid,
+                session=dict(doc),
+                executor=sess_flat.executor,
+                preview=sess_flat.preview,
+                preview_root=preview_root(),
+                persist_preview=True,
+                operator="hlm_live_real_state",
+                positions_bundle=out.get("positions") if isinstance(out.get("positions"), dict) else None,
+                open_orders_bundle=open_orders_bundle,
+                strict_entry_fill_proof=False,
+                workspace=ws_for_reconcile,
+                worker_state=_flat_worker_state,
+            )
         doc = load_real_session(sym, sid)
         out["real_session_active"] = real_session_active(sym, sid)
-        out["hlm_session_owned"] = bool(doc and (doc.get("real_session_active") or pending_entry_session_active(doc)))
+        out["hlm_session_owned"] = hlm_symbol_session_owned(doc)
         if doc:
             out["session"] = doc
     if body.get("worker_tick") is not False and doc and not real_session_active(sym, sid) and ws_for_reconcile is not None:
@@ -1192,10 +1216,18 @@ def _live_real_state_full(
         pending = pending_entry_session_active(doc)
         out["pending_entry_session_active"] = pending
         out["real_session_active"] = real_session_active(sym, sid)
-        out["hlm_session_owned"] = bool(doc and (doc.get("real_session_active") or pending))
+        out["hlm_session_owned"] = hlm_symbol_session_owned(doc)
         if doc:
             out["session"] = doc
-    if out["real_session_active"] and body.get("worker_tick") is not False:
+    from .hlm_flat_accounting_recovery_v1 import session_accounting_recovery_pending
+
+    doc_worker = load_real_session(sym, sid) or doc
+    run_worker_tick = bool(
+        doc_worker
+        and body.get("worker_tick") is not False
+        and (real_session_active(sym, sid) or session_accounting_recovery_pending(doc_worker))
+    )
+    if run_worker_tick:
         from .hlm_live_worker_queue_v1 import serialized_setup
 
         with serialized_setup(sym, sid, blocking=True) as lock_acquired:

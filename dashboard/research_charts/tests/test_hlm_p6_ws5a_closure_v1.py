@@ -190,8 +190,8 @@ def test_flat_deficit_defers_generation_archival(env):
     assert session_accounting_recovery_pending(sess)
 
 
-def test_finalize_after_rest_recovery(env, monkeypatch):
-    from research_charts.hlm_live_real_store_v1 import load_real_session, save_real_session
+def _flat_accounting_pending_session(env) -> tuple[dict, str, int]:
+    from research_charts.hlm_live_real_store_v1 import save_real_session
 
     sess = _session()
     _seed_flat_authority(sess)
@@ -210,33 +210,94 @@ def test_finalize_after_rest_recovery(env, monkeypatch):
     engine = HlmWorkerEngine()
     st = engine.ensure_setup("DOGEUSDT", "hlm-dogeusdt-ws5a")
     st.recorded_trade_generation = 18
-    reconcile_flat_position_lifecycle_session(
+    out = reconcile_flat_position_lifecycle_session(
         symbol="DOGEUSDT",
         live_setup_id=sess["live_setup_id"],
         session=sess,
         exchange_snapshot=_flat_snap(),
         worker_state=st,
+        worker_accounting={"long_qty": "0", "short_qty": "0"},
     )
-    om = P5IncidentFakeOM()
-    om.add_simulated_execution(
-        {
-            "symbol": "DOGEUSDT",
-            "orderId": "entry-oid-ws5a",
-            "orderLinkId": link,
-            "execId": "ws5a-exec-1",
-            "execType": "Trade",
-            "execQty": "500",
-            "execPrice": "0.04711",
-            "execFee": "0.05",
-            "feeCurrency": "USDT",
-            "side": "Buy",
-            "positionIdx": 1,
-        }
-    )
+    assert out.get("accounting_recovery_pending")
+    assert session_accounting_recovery_pending(sess)
+    tg_before = int(sess["trade_generation"])
+    return sess, link, tg_before
+
+
+def test_finalize_incomplete_rest_recovery_stays_pending(env):
+    from research_charts.hlm_live_real_store_v1 import load_real_session
+
+    sess, _link, tg_before = _flat_accounting_pending_session(env)
 
     class _Exec:
         def _om_or_load(self):
-            return om
+            return P5IncidentFakeOM()
+
+    fin = maybe_finalize_flat_accounting_recovery_at_worker_tick(
+        symbol="DOGEUSDT",
+        live_setup_id=sess["live_setup_id"],
+        executor=_Exec(),
+        session_doc=sess,
+    )
+    assert fin
+    assert not fin.get("finalized")
+    assert fin.get("accounting_recovery_pending") is True
+    sess = load_real_session("DOGEUSDT", sess["live_setup_id"]) or sess
+    assert session_accounting_recovery_pending(sess)
+    assert sess["trade_generation"] == tg_before
+    assert sess["entry_submit_status"] == FLAT_ACCOUNTING_RECOVERY_PENDING_STATUS
+
+
+def test_finalize_complete_rest_recovery_permits_retirement(env):
+    from research_charts.hlm_live_real_store_v1 import load_real_session
+    from research_charts.hlm_setup_actions_v1 import MAIN_LONG_CLOSE, MAIN_LONG_OPEN
+    from research_charts.hlm_setup_ledger_v1 import replay_ledger
+
+    sess, link, tg_before = _flat_accounting_pending_session(env)
+    base = "hlm-dogeusdt-ws5a"
+    engine = HlmWorkerEngine()
+    st = engine.ensure_setup("DOGEUSDT", base)
+    st.recorded_trade_generation = 18
+    st.fills = [
+        HlmSetupFill(
+            hedge_setup_id=base,
+            symbol="DOGEUSDT",
+            execution_id="ws5a-entry",
+            order_id="entry-oid-ws5a",
+            order_link_id=link,
+            timestamp="1",
+            side="Buy",
+            position_idx=1,
+            action=MAIN_LONG_OPEN,
+            qty=Decimal("500"),
+            fill_price=Decimal("0.04711"),
+            fee=Decimal("0.05"),
+            fee_currency="USDT",
+            data_source="test",
+        ),
+        HlmSetupFill(
+            hedge_setup_id=base,
+            symbol="DOGEUSDT",
+            execution_id="ws5a-close",
+            order_id="entry-oid-ws5a-close",
+            order_link_id="",
+            timestamp="2",
+            side="Sell",
+            position_idx=1,
+            action=MAIN_LONG_CLOSE,
+            qty=Decimal("500"),
+            fill_price=Decimal("0.04711"),
+            fee=Decimal("0"),
+            fee_currency="USDT",
+            data_source="test",
+        ),
+    ]
+    st.accounting = replay_ledger(st.fills, hedge_setup_id=base, symbol="DOGEUSDT", data_source="test")
+    engine._persist_fills(st)
+
+    class _Exec:
+        def _om_or_load(self):
+            return P5IncidentFakeOM()
 
     sess = load_real_session("DOGEUSDT", sess["live_setup_id"]) or sess
     fin = maybe_finalize_flat_accounting_recovery_at_worker_tick(
@@ -249,7 +310,8 @@ def test_finalize_after_rest_recovery(env, monkeypatch):
     assert fin.get("entry_submit_status") == FLAT_RECONCILE_STATUS
     sess = load_real_session("DOGEUSDT", sess["live_setup_id"]) or sess
     assert sess["entry_submit_status"] == FLAT_RECONCILE_STATUS
-    assert sess["trade_generation"] == 19
+    assert sess["trade_generation"] == tg_before + 1
+    assert not session_accounting_recovery_pending(sess)
 
 
 def test_entry_start_blocked_while_accounting_pending(env):

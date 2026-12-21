@@ -1,0 +1,23 @@
+TG32 live service accounting completion — verification 2026-12-21
+Baseline: cc9dfb50
+
+Pytest (7 tests): PASS — see CHECKPOINT.md command; 7 passed in ~0.33s.
+
+Code paths verified:
+- live_real_state full_state + reconcile: flat reconcile with worker_state; hlm_session_owned true while pending; worker_tick invoked (mocked bridge tick in unit test).
+- hlm_autonomous_worker_v1: unchanged; prior TG32 tests still pass.
+- R3 TG30 native exit bind: fixture tg30_native_exit_bind_trace_excerpt_v1.json.
+
+Operator Flat Recovery / Safe Reset (assessment only):
+
+1) recover_flat_real_session_operator (flat_position_lifecycle.py)
+   - No worker_state passed into reconcile_flat_position_lifecycle_session.
+   - Risk: exchange-flat operator recovery may apply session release without ledger accounting-pending deferral (premature TG retirement).
+   - Minimal plan (future): load canonical worker engine state + TG mismatch guard; pass worker_state; defer finalize to worker tick when deficits exist (same as dashboard full state / autonomous).
+
+2) hlm_safe_reset_setup_v1 (~223-224)
+   - Sets worker_state.recorded_trade_generation from session before flat reconcile without mismatch check vs persisted worker TG.
+   - Risk: generation relabel on worker disk if session TG advanced but worker ledger still on prior generation.
+   - Minimal plan (future): mirror autonomous block — refuse relabel when persisted recorded_trade_generation != session trade_generation; only set when None.
+
+STOP — no production deploy.

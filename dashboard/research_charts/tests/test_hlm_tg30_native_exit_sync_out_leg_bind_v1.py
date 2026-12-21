@@ -7,11 +7,10 @@ from pathlib import Path
 
 import pytest
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
 _TRACE = (
-    _REPO_ROOT
-    / "dashboard/research_charts/user_data/hlm_execution_trace_v1"
-    / "DOGEUSDT_hlm-dogeusdt-baee881d-live_e2e_execution_trace.jsonl"
+    Path(__file__).resolve().parent
+    / "fixtures"
+    / "tg30_native_exit_bind_trace_excerpt_v1.json"
 )
 
 _SYM = "DOGEUSDT"
@@ -23,10 +22,10 @@ _CE8 = "ce8fe64c-9cda-4543-80b7-c254bf760cf2"
 def _trace_lists():
     before = after = None
     pos_preview = None
-    for line in _TRACE.open():
-        if '"trade_generation": 30' not in line:
+    trace_rows = json.loads(_TRACE.read_text(encoding="utf-8"))
+    for o in trace_rows:
+        if int(o.get("trade_generation") or 0) != 30:
             continue
-        o = json.loads(line)
         ts = o.get("ts_utc", "")
         p = o.get("payload") or {}
         if o.get("event_type") == "bybit_response" and p.get("path") == "/v5/order/realtime":
