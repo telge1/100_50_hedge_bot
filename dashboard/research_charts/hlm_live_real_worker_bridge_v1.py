@@ -626,6 +626,20 @@ def process_real_worker_tick(
 
     _maybe_mark_startup_authority_after_durable_persist()
 
+    if session_durable_persist_ok and post_fill_reconcile.get("confirmed"):
+        try:
+            from .hlm_dashboard_state_events_v1 import publish_confirmed_hlm_dashboard_state
+
+            publish_confirmed_hlm_dashboard_state(
+                sym,
+                live_setup_id,
+                reason="post_fill_snapshot_confirmed",
+                trade_generation=sess_doc.get("trade_generation"),
+                state_revision=sess_doc.get("state_revision"),
+            )
+        except Exception:
+            pass
+
     economics_blocked = worker_position_economics_blocked(
         sess_doc,
         pa_persist_failed_this_tick=worker_pa_economic_writes_blocked,
