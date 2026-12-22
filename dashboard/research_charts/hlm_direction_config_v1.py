@@ -174,12 +174,17 @@ def apply_direction_metadata_to_preview(preview: dict[str, Any], primary_side: s
     strat = dict(preview.get("strategy") or {})
     strat["primary_side"] = side
     preview["strategy"] = strat
+    canon = canonical_direction_profile(side)
     preview["direction_profile"] = {
         "name": profile.name,
         "primary_position_idx": profile.primary_position_idx,
         "hedge_position_idx": profile.hedge_position_idx,
         "primary_open_side": profile.primary_open_side,
         "hedge_open_side": profile.hedge_open_side,
+        "initial_tp_hedge_action": canon.initial_tp_hedge_action,
+        "initial_tp_strategy_price_key": canon.initial_tp_strategy_price_key,
+        "initial_tp_exit_leg_key": canon.initial_tp_exit_leg_key,
+        "initial_tp_position_idx": canon.primary_position_idx,
     }
 
 
@@ -415,3 +420,24 @@ def planned_close_rest_trigger_direction(profile: DirectionProfile, *, explicit:
     if profile.primary_position_side == "long":
         return DIRECTION_UP
     return DIRECTION_DOWN
+
+
+def canonical_direction_profile(primary_side: str):
+    """Dashboard entry to src/hlm DirectionProfile (initial TP mapping authoritative)."""
+    from hlm.core.direction.profile import profile_for_side
+
+    return profile_for_side(normalize_primary_side(primary_side))
+
+
+def initial_tp_mapping_for_primary_side(primary_side: str) -> dict[str, str | int]:
+    prof = canonical_direction_profile(primary_side)
+    return {
+        "hedge_action": prof.initial_tp_hedge_action,
+        "strategy_price_key": prof.initial_tp_strategy_price_key,
+        "exit_leg_key": prof.initial_tp_exit_leg_key,
+        "position_idx": prof.primary_position_idx,
+    }
+
+
+def initial_tp_mapping_for_preview(preview: dict[str, Any] | None) -> dict[str, str | int]:
+    return initial_tp_mapping_for_primary_side(primary_side_from_preview(preview))

@@ -38,6 +38,17 @@ def _entry_inp(*, primary_side: str, long_qty: Decimal, short_qty: Decimal) -> E
     )
 
 
+def test_direction_profile_initial_tp_binding() -> None:
+    assert LONG_PRIMARY_PROFILE.initial_tp_hedge_action == "initial_long_tp"
+    assert LONG_PRIMARY_PROFILE.initial_tp_strategy_price_key == "initial_long_tp_price"
+    assert LONG_PRIMARY_PROFILE.initial_tp_exit_leg_key == "long_tp"
+    assert LONG_PRIMARY_PROFILE.primary_position_idx == 1
+    assert SHORT_PRIMARY_PROFILE.initial_tp_hedge_action == "initial_short_tp"
+    assert SHORT_PRIMARY_PROFILE.initial_tp_strategy_price_key == "initial_short_tp_price"
+    assert SHORT_PRIMARY_PROFILE.initial_tp_exit_leg_key == "short_tp"
+    assert SHORT_PRIMARY_PROFILE.primary_position_idx == 2
+
+
 def test_reference_f1_f2_symmetric_on_q0() -> None:
     assert primary_hedge_open_qty(_Q0, step=_STEP) == _HEDGE
     assert partial_close_primary_q0_qty(_Q0, step=_STEP) == _PARTIAL

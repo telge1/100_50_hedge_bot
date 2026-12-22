@@ -21,6 +21,7 @@ HEDGE_ACTIONS = frozenset(
         "hedge_close_rest",
         "re_hedge_50",
         "initial_long_tp",
+        "initial_short_tp",
         "combined_tp",
         "emergency_exit",
     }
@@ -39,6 +40,7 @@ DEFAULT_DIRECTION_BY_ACTION: dict[str, str] = {
     "hedge_open_50": DIRECTION_DOWN,
     "re_hedge_50": DIRECTION_DOWN,
     "initial_long_tp": DIRECTION_UP,
+    "initial_short_tp": DIRECTION_DOWN,
     "combined_tp": DIRECTION_UP,
     "emergency_exit": DIRECTION_DOWN,
 }
@@ -51,6 +53,7 @@ ACTION_DISPLAY: dict[str, dict[str, str]] = {
     "hedge_close_rest": {"label": "HEDGE CLOSE REST", "color": "#43a047"},
     "re_hedge_50": {"label": "RE-HEDGE", "color": "#7e57c2"},
     "initial_long_tp": {"label": "INITIAL LONG TP", "color": "#1565c0"},
+    "initial_short_tp": {"label": "INITIAL SHORT TP", "color": "#6a1b9a"},
     "combined_tp": {"label": "COMBINED TP", "color": "#9c27b0"},
     "emergency_exit": {"label": "EMERGENCY EXIT", "color": "#8b0000"},
 }

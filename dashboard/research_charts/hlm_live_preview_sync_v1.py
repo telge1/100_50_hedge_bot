@@ -731,12 +731,32 @@ def preview_action_line_fingerprint(preview: dict[str, Any]) -> list[dict[str, A
     return out
 
 
+def sync_initial_tp_strategy_from_chart(
+    session: Any, preview: dict[str, Any], *, symbol: str
+) -> dict[str, Any]:
+    from hlm.core.direction.profile import profile_for_side
+
+    from .hlm_direction_config_v1 import primary_side_from_preview
+    from .hlm_live_initial_long_tp_authority_v1 import apply_authoritative_initial_tp_to_preview
+
+    prof = profile_for_side(primary_side_from_preview(preview))
+    return apply_authoritative_initial_tp_to_preview(session, preview, symbol=symbol, profile=prof)
+
+
 def sync_initial_long_tp_strategy_from_chart(
     session: Any, preview: dict[str, Any], *, symbol: str
 ) -> dict[str, Any]:
     from .hlm_live_initial_long_tp_authority_v1 import apply_authoritative_initial_long_tp_to_preview
 
     return apply_authoritative_initial_long_tp_to_preview(session, preview, symbol=symbol)
+
+
+def sync_initial_short_tp_strategy_from_chart(
+    session: Any, preview: dict[str, Any], *, symbol: str
+) -> dict[str, Any]:
+    from .hlm_live_initial_long_tp_authority_v1 import apply_authoritative_initial_short_tp_to_preview
+
+    return apply_authoritative_initial_short_tp_to_preview(session, preview, symbol=symbol)
 
 
 def assess_preview_sync(session: Any, preview: dict[str, Any], *, symbol: str) -> dict[str, Any]:
@@ -747,13 +767,13 @@ def assess_preview_sync(session: Any, preview: dict[str, Any], *, symbol: str) -
     sym = symbol.upper()
     if pre_start_configuration_active(preview, symbol=sym):
         return assess_pre_start_configuration_sync(session, preview, symbol=sym)
-    itp = sync_initial_long_tp_strategy_from_chart(session, preview, symbol=sym)
+    itp = sync_initial_tp_strategy_from_chart(session, preview, symbol=sym)
     if itp.get("ok") is False:
         return {
             "status": SYNC_STALE,
-            "reasons": [str(itp.get("error") or "initial_long_tp_authority_failed")],
+            "reasons": [str(itp.get("error") or "initial_tp_authority_failed")],
             "checked_at": _utc(),
-            "initial_long_tp_authority": itp,
+            "initial_tp_authority": itp,
         }
     sim_lines = sim_action_line_fingerprint(session, sym, preview=preview)
     prev_lines = preview_action_line_fingerprint(preview)

@@ -29,6 +29,8 @@ class HlmExitLevelState:
     applied_revision: str | None
     selected_exit: str | None = None
     initial_long_tp_price: Decimal | None = None
+    short_tp_price: Decimal | None = None
+    initial_short_tp_price: Decimal | None = None
     dynamic_exits_armed: bool = False
     setup_completed: bool = False
     deferred_disabled: bool = False
@@ -44,6 +46,10 @@ class HlmExitLevelState:
             "selected_exit": self.selected_exit,
             "initial_long_tp_price": (
                 format(self.initial_long_tp_price, "f") if self.initial_long_tp_price is not None else None
+            ),
+            "short_tp_price": format(self.short_tp_price, "f") if self.short_tp_price is not None else None,
+            "initial_short_tp_price": (
+                format(self.initial_short_tp_price, "f") if self.initial_short_tp_price is not None else None
             ),
             "dynamic_exits_armed": bool(self.dynamic_exits_armed),
             "setup_completed": bool(self.setup_completed),
@@ -90,6 +96,10 @@ def load_exit_state(hedge_setup_id: str, *, symbol: str) -> HlmExitLevelState | 
         initial_long_tp_price=(
             Decimal(str(row["initial_long_tp_price"])) if row.get("initial_long_tp_price") not in (None, "") else None
         ),
+        short_tp_price=Decimal(str(row["short_tp_price"])) if row.get("short_tp_price") not in (None, "") else None,
+        initial_short_tp_price=(
+            Decimal(str(row["initial_short_tp_price"])) if row.get("initial_short_tp_price") not in (None, "") else None
+        ),
         dynamic_exits_armed=bool(row.get("dynamic_exits_armed")),
         setup_completed=bool(row.get("setup_completed")),
         deferred_disabled=bool(row.get("deferred_disabled")),
@@ -121,21 +131,30 @@ def delete_exit_states_for_symbol(symbol: str) -> int:
 
 def init_real_exit_state_from_preview(preview: dict[str, Any]) -> HlmExitLevelState | None:
     """REAL Variant A: fresh exit lifecycle (does not inherit SIM setup_completed)."""
+    from .hlm_direction_config_v1 import initial_tp_mapping_for_preview
+
     strat = preview.get("strategy") or {}
-    tp = strat.get("initial_long_tp_price")
+    mapping = initial_tp_mapping_for_preview(preview)
+    price_key = str(mapping["strategy_price_key"])
+    tp = strat.get(price_key)
     if tp in (None, ""):
         return None
     hedge_setup_id = str(preview.get("hedge_setup_id") or "").replace("-live", "")
     symbol = str(preview.get("symbol") or "").upper()
     if not hedge_setup_id or not symbol:
         return None
+    px = Decimal(str(tp))
+    long_tp = px if price_key == "initial_long_tp_price" else None
+    short_tp = px if price_key == "initial_short_tp_price" else None
     state = HlmExitLevelState(
         hedge_setup_id=hedge_setup_id,
         symbol=symbol,
-        long_tp_price=Decimal(str(tp)),
+        long_tp_price=long_tp,
         short_sl_price=None,
         applied_revision=str(preview.get("revision") or "") or None,
-        initial_long_tp_price=Decimal(str(tp)),
+        initial_long_tp_price=long_tp,
+        short_tp_price=short_tp,
+        initial_short_tp_price=short_tp,
         dynamic_exits_armed=False,
         setup_completed=False,
         deferred_disabled=False,

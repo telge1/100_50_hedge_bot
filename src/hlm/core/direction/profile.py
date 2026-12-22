@@ -30,6 +30,9 @@ class DirectionProfile:
     hedge_position_idx: int
     primary_open_side: str
     hedge_open_side: str
+    initial_tp_hedge_action: str
+    initial_tp_strategy_price_key: str
+    initial_tp_exit_leg_key: str
 
     @property
     def primary_close_side(self) -> str:
@@ -64,6 +67,9 @@ LONG_PRIMARY_PROFILE = DirectionProfile(
     hedge_position_idx=PHYSICAL_SHORT_POSITION_IDX,
     primary_open_side="Buy",
     hedge_open_side="Sell",
+    initial_tp_hedge_action="initial_long_tp",
+    initial_tp_strategy_price_key="initial_long_tp_price",
+    initial_tp_exit_leg_key="long_tp",
 )
 
 SHORT_PRIMARY_PROFILE = DirectionProfile(
@@ -74,6 +80,9 @@ SHORT_PRIMARY_PROFILE = DirectionProfile(
     hedge_position_idx=PHYSICAL_LONG_POSITION_IDX,
     primary_open_side="Sell",
     hedge_open_side="Buy",
+    initial_tp_hedge_action="initial_short_tp",
+    initial_tp_strategy_price_key="initial_short_tp_price",
+    initial_tp_exit_leg_key="short_tp",
 )
 
 
