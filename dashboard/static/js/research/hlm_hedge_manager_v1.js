@@ -2955,7 +2955,9 @@
           { allowNoPreviewId: true }
         );
         schedulePreviewExchangeSync(symU, "assign");
-        if (window.__HLM_REAL_SESSION_ACTIVE) void refreshRealState(symU);
+        if (window.__HLM_REAL_SESSION_ACTIVE) {
+          void refreshRealState(symU, { full: true, worker_tick: false });
+        }
       }
       return body;
     } catch (err) {
@@ -3061,7 +3063,9 @@
         { allowNoPreviewId: true }
       );
       schedulePreviewExchangeSync(symU, "clear");
-      if (window.__HLM_REAL_SESSION_ACTIVE) void refreshRealState(symU);
+      if (window.__HLM_REAL_SESSION_ACTIVE) {
+        void refreshRealState(symU, { full: true, worker_tick: false });
+      }
     }
   }
 
@@ -4827,7 +4831,7 @@
           );
         }
         ensureRealPoll(sym);
-        await refreshRealState(sym);
+        await refreshRealState(sym, { full: true, worker_tick: false });
         if (typeof window.__researchRefreshOverlays === "function") {
           await window.__researchRefreshOverlays(sym);
         }
