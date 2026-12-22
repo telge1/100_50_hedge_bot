@@ -506,27 +506,33 @@ def process_real_worker_tick(
         or pa_economics_latched
         or durable_pa_persist_failure_blocks_worker_economics(sess_doc),
     )
-    if applied_exec_ids:
+    _pending_lifecycle = bool(
+        isinstance(sess_doc.get("execution_accounting_pending"), dict)
+        and any(sess_doc.get("execution_accounting_pending").values())
+    )
+    if applied_exec_ids or _pending_lifecycle:
         from .hlm_order_exchange_lifecycle_integration_v1 import (
-            mark_re_hedge_50_execution_accounting_complete,
-            record_execution_ws_fill_exchange_confirmation,
+            apply_worker_applied_fill_exchange_lifecycle,
         )
-        from .hlm_setup_actions_v1 import RE_HEDGE_50
 
-        applied_set = {str(e) for e in applied_exec_ids}
-        for fill in list(st.fills or []):
-            eid = str(getattr(fill, "execution_id", "") or "")
-            if eid not in applied_set:
-                continue
-            if str(getattr(fill, "action", "") or "") == RE_HEDGE_50:
-                record_execution_ws_fill_exchange_confirmation(
-                    sess_doc,
-                    action=RE_HEDGE_50,
-                    order_id=str(getattr(fill, "order_id", "") or "") or None,
-                    order_link_id=str(getattr(fill, "order_link_id", "") or "") or None,
-                    cum_exec_qty=format(getattr(fill, "qty", "") or "", "f") if getattr(fill, "qty", None) is not None else None,
-                )
-                mark_re_hedge_50_execution_accounting_complete(sess_doc)
+        try:
+            apply_worker_applied_fill_exchange_lifecycle(
+                sess_doc,
+                fills=list(st.fills or []),
+                applied_execution_ids=applied_exec_ids,
+            )
+        except Exception as lifecycle_exc:
+            from .hlm_worker_execution_fault_v1 import record_worker_execution_fault
+
+            record_worker_execution_fault(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                stage="apply_worker_applied_fill_exchange_lifecycle",
+                error_type=type(lifecycle_exc).__name__,
+                message=str(lifecycle_exc),
+                extra={"trade_generation": sess_doc.get("trade_generation")},
+            )
+            sess_doc["execution_accounting_recovery_recommended"] = True
     manual_overrides_cleared_on_fill = False
     if post_fill_reconcile.get("confirmed") and applied_exec_ids:
         from .hlm_live_real_exit_lifecycle_v1 import (
@@ -724,7 +730,9 @@ def process_real_worker_tick(
     if st.fills:
         from .hlm_setup_actions_v1 import HEDGE_CLOSE_REST, HEDGE_FINAL_CLOSE
 
-        close_25 = any(f.action == HEDGE_CLOSE_25 for f in st.fills)
+        from .hlm_order_exchange_lifecycle_integration_v1 import hedge_close_25_full_fill_proven
+
+        close_25 = hedge_close_25_full_fill_proven(sess_doc, st.fills)
         close_rest_fill = any(f.action == HEDGE_CLOSE_REST for f in st.fills)
         hedge_final_close = any(f.action == HEDGE_FINAL_CLOSE for f in st.fills)
     exit_sync = None
