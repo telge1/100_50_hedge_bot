@@ -12,7 +12,7 @@
 | **P5** | Confirmed state early delivery (re-hedge / close-rest durable publish) | Implemented | `HLM_V2_BACKEND_PERFORMANCE_P5_DEV_VERIFIED_20261222` → `ec18cf24` |
 | **P6** | Performance trace measurement | **NO_CHANGE_VERIFIED** — existing trace covers six segments | `HLM_V2_BACKEND_PERFORMANCE_P6_NO_CHANGE_REQUIRED` (doc only) |
 | **P7** | REST parallelization (TG44 §6 positions + open orders) | Implemented | `HLM_V2_BACKEND_PERFORMANCE_P7_DEV_VERIFIED_20261222` → `220d425d` |
-| **P8** | `/worker/status` event-loop offload | Implemented | `HLM_V2_BACKEND_PERFORMANCE_P8_DEV_VERIFIED_20261222` → `488583d3` |
+| **P8** | `/worker/status` event-loop offload | Implemented | `HLM_V2_BACKEND_PERFORMANCE_P8_DEV_VERIFIED_20261222` → `c9091612` |
 
 ## P6 — NO_CHANGE_VERIFIED
 
