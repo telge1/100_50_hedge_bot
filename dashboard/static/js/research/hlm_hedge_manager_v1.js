@@ -3712,6 +3712,8 @@
   var _lastRealOrderMapFingerprint = null;
   var _lastRealPanelFingerprint = null;
   var _realOverlayRefreshTimer = null;
+  var _realOverlayRefreshPendingKey = null;
+  var _realOverlayRefreshDroppedKeys = null;
 
   function realSessionLifecycleFingerprint(body) {
     if (!body) return "";
@@ -3754,6 +3756,35 @@
     return parts.join("|");
   }
 
+  function noteProductiveOverlayRefreshDropped(sym) {
+    const key = String(sym || focusSymbol()).toUpperCase();
+    if (!_realOverlayRefreshDroppedKeys) _realOverlayRefreshDroppedKeys = {};
+    _realOverlayRefreshDroppedKeys[key] = true;
+  }
+
+  function clearProductiveOverlayRefreshDropped(sym) {
+    const key = String(sym || focusSymbol()).toUpperCase();
+    if (!_realOverlayRefreshDroppedKeys || !_realOverlayRefreshDroppedKeys[key]) return;
+    delete _realOverlayRefreshDroppedKeys[key];
+    if (!Object.keys(_realOverlayRefreshDroppedKeys).length) {
+      _realOverlayRefreshDroppedKeys = null;
+    }
+  }
+
+  function maybeRetryProductiveOverlayRefreshAfterDrag() {
+    if (!_realOverlayRefreshDroppedKeys || isLiveDragUiLockActive()) return;
+    const keys = Object.keys(_realOverlayRefreshDroppedKeys);
+    if (!keys.length) {
+      _realOverlayRefreshDroppedKeys = null;
+      return;
+    }
+    const key = keys[0];
+    if (_realOverlayRefreshTimer && _realOverlayRefreshPendingKey === key) {
+      return;
+    }
+    scheduleProductiveOverlayRefresh(key, { caller: "drag_end_retry" });
+  }
+
   function scheduleProductiveOverlayRefresh(sym, meta) {
     meta = meta || {};
     const key = String(sym || focusSymbol()).toUpperCase();
@@ -3768,6 +3799,7 @@
       return;
     }
     if (isLiveDragUiLockActive()) {
+      noteProductiveOverlayRefreshDropped(key);
       hlmTrace("hlm_overlay_refresh_decision", {
         caller: meta.caller || "scheduleProductiveOverlayRefresh",
         symbol: key,
@@ -3787,9 +3819,12 @@
       });
     }
     if (_realOverlayRefreshTimer) clearTimeout(_realOverlayRefreshTimer);
+    _realOverlayRefreshPendingKey = key;
     _realOverlayRefreshTimer = setTimeout(function () {
       _realOverlayRefreshTimer = null;
+      _realOverlayRefreshPendingKey = null;
       if (isLiveDragUiLockActive()) {
+        noteProductiveOverlayRefreshDropped(key);
         hlmTrace("hlm_overlay_refresh_failed", { symbol: key, reason: "live_drag_ui_lock_at_dispatch" });
         return;
       }
@@ -3798,6 +3833,7 @@
         caller: meta.caller || "scheduleProductiveOverlayRefresh",
         debounce_ms: 140,
       });
+      clearProductiveOverlayRefreshDropped(key);
       if (window.__researchBumpHlmOverlayFetch) window.__researchBumpHlmOverlayFetch(key);
       void window.__researchRefreshOverlaysForSymbol(key, {
         sourceAction: "hlm-overlay-refresh",
@@ -4272,6 +4308,7 @@
     _realPollTick = 0;
     _realPollTimer = setInterval(function () {
       _realPollTick += 1;
+      maybeRetryProductiveOverlayRefreshAfterDrag();
       const pendingBind = window.__HLM_PENDING_ENTRY_SESSION === true && _realPollTick % 15 === 0;
       if (_realPollTick % 40 === 0 && window.__HLM_REAL_SESSION_ACTIVE) {
         void refreshRealState(s, {
