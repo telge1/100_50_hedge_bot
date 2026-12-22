@@ -2203,6 +2203,25 @@
     return u;
   }
 
+  function hlmLifecycleQtyPositive(val) {
+    if (val == null || String(val).trim() === "") return false;
+    const n = Number(val);
+    return Number.isFinite(n) ? n > 0 : true;
+  }
+
+  function hedgeOpenTradingBoxOrderQty(lc, auth) {
+    lc = lc || {};
+    const st = String((auth && auth.execution_status) || "").toUpperCase();
+    if (st === "FILLED") {
+      return lc.hedge_cum_filled_qty;
+    }
+    if (hlmLifecycleQtyPositive(lc.hedge_cum_filled_qty)) return lc.hedge_cum_filled_qty;
+    if (lc.hedge_submitted_qty != null && String(lc.hedge_submitted_qty).trim() !== "") {
+      return lc.hedge_submitted_qty;
+    }
+    return null;
+  }
+
   function mergeTradingBoxCardsWithAuthoritativeStatus(prev, sym) {
     const statusData = window.__HLM_LAST_STATUS_SNAPSHOT;
     if (!statusData || statusData.mode !== "REAL_ACTIVE") return;
@@ -2213,7 +2232,7 @@
         pxId: "hlmHedgeOpenPx",
         stId: "hlmHedgeOpenSt",
         qtyId: "hlmHedgeOpenQty",
-        lcQty: lc.hedge_cum_filled_qty,
+        lcQty: null,
         fillPx: lc.hedge_avg_fill_price,
       },
       {
@@ -2268,8 +2287,14 @@
       } else if (!useAuth && !prevLine && stEl) {
         stEl.textContent = "nicht zugewiesen";
       }
-      if (qtyEl && role.lcQty != null && String(role.lcQty).trim() !== "" && useAuth) {
-        qtyEl.textContent = String(role.lcQty);
+      if (qtyEl && useAuth) {
+        let displayQty = role.lcQty;
+        if (role.action === "hedge_open_50") {
+          displayQty = hedgeOpenTradingBoxOrderQty(lc, auth);
+        }
+        if (displayQty != null && String(displayQty).trim() !== "" && hlmLifecycleQtyPositive(displayQty)) {
+          qtyEl.textContent = String(displayQty);
+        }
       }
       if (useAuth && role.fillPx != null && String(role.fillPx).trim() !== "" && stEl) {
         const cur = stEl.textContent || "";

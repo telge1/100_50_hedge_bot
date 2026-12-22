@@ -52,6 +52,57 @@ def test_planned_preview_cards_vorbereitet():
     assert "hedge_close_rest" not in box["cards"]
 
 
+def test_hedge_open_pending_zero_cum_filled_uses_order_map_qty():
+    """TG46-class: hedge_cum_filled_qty '0' must not mask authoritative order qty."""
+    session = {
+        "symbol": "DOGEUSDT",
+        "real_session_active": True,
+        "trade_generation": 46,
+        "order_map": {
+            "ll-hedge": {
+                "hedge_action": "hedge_open_50",
+                "order_id": "2540a0ed-73c6-4dac-a63a-f7fb41f6929b",
+                "generation": 46,
+                "confirmed_trigger_price": "0.04692",
+                "execution_status": "ACTIVE",
+                "qty": "250",
+            }
+        },
+        "hedge_lifecycle_p1hfg": {
+            "hedge_state": "HEDGE_PENDING_TRIGGER",
+            "hedge_cum_filled_qty": "0",
+            "hedge_submitted_qty": "250",
+        },
+    }
+    box = build_trading_box_v2_authoritative(_preview(strategy={"planned_long_qty": "500"}), session_doc=session)
+    card = box["cards"]["hedge_open_50"]
+    assert card["remaining_qty"] == "250"
+    assert card["status"] == "aktiv"
+
+
+def test_hedge_open_partial_fill_keeps_cum_filled_qty():
+    session = {
+        "real_session_active": True,
+        "trade_generation": 4,
+        "order_map": {
+            "ll-hedge": {
+                "hedge_action": "hedge_open_50",
+                "order_id": "ex-partial",
+                "generation": 4,
+                "execution_status": "ACTIVE",
+                "qty": "250",
+            }
+        },
+        "hedge_lifecycle_p1hfg": {
+            "hedge_state": "HEDGE_PARTIALLY_FILLED",
+            "hedge_cum_filled_qty": "125",
+            "hedge_submitted_qty": "250",
+        },
+    }
+    box = build_trading_box_v2_authoritative(_preview(), session_doc=session)
+    assert box["cards"]["hedge_open_50"]["remaining_qty"] == "125"
+
+
 def test_real_active_uses_order_map_exchange_price():
     session = {
         "symbol": "DOGEUSDT",

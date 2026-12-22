@@ -279,6 +279,29 @@ def _planned_card(
     return card
 
 
+def _lifecycle_qty_positive(val: Any) -> bool:
+    if val is None:
+        return False
+    s = str(val).strip()
+    if not s:
+        return False
+    try:
+        return Decimal(s) > 0
+    except Exception:
+        return True
+
+
+def _hedge_open_active_lifecycle_qty(lifecycle: Mapping[str, Any]) -> Any:
+    """Order qty for trading box — cum fill when >0, else authoritative submitted qty (not zero cum)."""
+    cum = lifecycle.get("hedge_cum_filled_qty")
+    if _lifecycle_qty_positive(cum):
+        return cum
+    sub = lifecycle.get("hedge_submitted_qty")
+    if sub is not None and str(sub).strip():
+        return sub
+    return cum
+
+
 def _lifecycle_status_override(hedge_action: str, lifecycle: dict[str, Any]) -> tuple[str | None, str | None]:
     """Optional (execution_status, qty) from lifecycle when order_map row exists."""
     if hedge_action == HEDGE_ACTION_HEDGE_OPEN_50:
@@ -286,7 +309,7 @@ def _lifecycle_status_override(hedge_action: str, lifecycle: dict[str, Any]) -> 
         if st == HEDGE_FILLED:
             return "FILLED", lifecycle.get("hedge_cum_filled_qty")
         if st in (HEDGE_PENDING_TRIGGER, HEDGE_PARTIALLY_FILLED):
-            return "ACTIVE", lifecycle.get("hedge_cum_filled_qty") or lifecycle.get("hedge_submitted_qty")
+            return "ACTIVE", _hedge_open_active_lifecycle_qty(lifecycle)
         if st == HEDGE_REJECTED:
             return "REJECTED", None
     if hedge_action == HEDGE_ACTION_HEDGE_CLOSE_25:
@@ -321,8 +344,8 @@ def _merge_real_card(
             label, st_phase = _normalize_status(lc_st)
             card["status"] = label
             card["status_phase"] = st_phase
-            if lc_qty is not None and str(lc_qty).strip():
-                card["remaining_qty"] = str(lc_qty)
+            if lc_qty is not None and _lifecycle_qty_positive(lc_qty):
+                card["remaining_qty"] = str(lc_qty).strip()
             return card
         label, st_phase = _normalize_status(card.get("status"), phase_hint="planned")
         card["status"] = label
@@ -344,10 +367,10 @@ def _merge_real_card(
         label, st_phase = _normalize_status("FILLED")
     card["status"] = label
     card["status_phase"] = st_phase
-    if lc_qty is not None and str(lc_qty).strip():
-        card["remaining_qty"] = str(lc_qty)
-    elif row.get("qty") is not None:
-        card["remaining_qty"] = str(row.get("qty"))
+    if lc_qty is not None and _lifecycle_qty_positive(lc_qty):
+        card["remaining_qty"] = str(lc_qty).strip()
+    elif row.get("qty") is not None and str(row.get("qty")).strip():
+        card["remaining_qty"] = str(row.get("qty")).strip()
     card["exchange_order_id"] = str(row.get("order_id") or "") or None
     return card
 
