@@ -1662,7 +1662,7 @@
     if (r === "hedge_open_50") return ["hedge_open_real", "hedge_open_50"];
     if (r === "re_hedge_50") return ["re_hedge_real", "re_hedge_50"];
     if (r === "long_limit") return ["long_limit_real", "long_limit_prepared"];
-    if (r === "long_tp") return ["long_tp"];
+    if (r === "long_tp") return ["long_tp", "initial_long_tp"];
     if (r === "short_sl") return ["short_sl"];
     return [];
   }
