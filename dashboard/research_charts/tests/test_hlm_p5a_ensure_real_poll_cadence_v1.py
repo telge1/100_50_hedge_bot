@@ -35,7 +35,7 @@ def test_p5a_pending_bind_divisor_15():
 
 def test_p5a_worker_interval_unchanged_20s():
     block = _ensure_real_poll_block()
-    assert re.search(r"worker_tick:\s*true", block)
+    assert re.search(r"worker_tick:\s*false", block)
     assert re.search(r"},\s*20000\s*\);", block)
 
 
@@ -46,12 +46,14 @@ def test_p5a_modelled_request_cadence_wall_clock():
     assert light_ms * full_div == 40_000
     assert light_ms * pending_div == 15_000
     assert worker_ms == 20_000
-    # Per 60s REAL-active: ~59 coalescable light attempts + 1 non-worker full + 3 worker full.
+    # Per 60s REAL-active: ~59 light + 1 scheduled full (40s) + 3 periodic full refreshes (20s, no HTTP worker_tick).
     ticks_per_min = 60_000 // light_ms
     light_only_per_min = ticks_per_min - ticks_per_min // full_div
-    worker_per_min = 60_000 // worker_ms
+    periodic_full_per_min = 60_000 // worker_ms
+    http_worker_tick_per_min = 0
     assert light_only_per_min == 59
-    assert worker_per_min == 3
+    assert periodic_full_per_min == 3
+    assert http_worker_tick_per_min == 0
 
 
 def test_refresh_coalescing_unchanged():
