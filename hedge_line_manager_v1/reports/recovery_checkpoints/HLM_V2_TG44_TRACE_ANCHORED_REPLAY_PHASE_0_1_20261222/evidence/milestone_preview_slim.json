@@ -1,0 +1,73 @@
+{
+  "action_lines": [
+    {
+      "exchange_order_id": "75155d36-f259-441f-a70b-3e1ba7b41589",
+      "exchange_status": "ACTIVE",
+      "exchange_trigger_price": "0.04788",
+      "hedge_action": "hedge_close_25",
+      "hlm_repeat_pair": false,
+      "live_line_ref": "ll-a2030afcf51e",
+      "ownership": "HLM_LIVE_PREVIEW",
+      "sim_drawing_id": "d-c47f030879d7",
+      "trigger_direction": "down",
+      "trigger_price_exchange": "0.04788",
+      "trigger_price_raw": "0.04788"
+    },
+    {
+      "armed": false,
+      "exchange_status": "FILLED",
+      "exchange_trigger_price": "0.04796",
+      "hedge_action": "hedge_open_50",
+      "hedge_fill_demoted": true,
+      "hlm_repeat_pair": false,
+      "live_line_ref": "ll-e7a1c3209566",
+      "ownership": "HLM_LIVE_PREVIEW",
+      "sim_drawing_id": "d-9b08a65dd173",
+      "trigger_direction": "down",
+      "trigger_price_exchange": "0.04796",
+      "trigger_price_raw": "0.04796"
+    },
+    {
+      "exchange_order_id": "f145a107-75de-406e-808c-cba5e45fa7c8",
+      "exchange_status": "ACTIVE",
+      "exchange_trigger_price": "0.04731",
+      "hedge_action": "re_hedge_50",
+      "hlm_repeat_pair": false,
+      "live_line_ref": "ll-59fc8d964885",
+      "ownership": "HLM_LIVE_PREVIEW",
+      "sim_drawing_id": "d-72e4c33e9fdd",
+      "trigger_direction": "down",
+      "trigger_price_exchange": "0.04731",
+      "trigger_price_raw": "0.04731"
+    }
+  ],
+  "live_setup_id": "hlm-dogeusdt-baee881d-live",
+  "primary_side": "long",
+  "revision": 14,
+  "strategy": {
+    "close_rest_offset_pct": "0.8",
+    "close_rest_offset_pct_semantics": "signed_v2",
+    "entry_type": "Market",
+    "exit_phase": "initial",
+    "hedge_lifecycle_p1hfg": {
+      "close_rest_offset_pct": "0.8",
+      "close_rest_offset_pct_semantics": "signed_v2"
+    },
+    "initial_long_tp_price": "0.04860",
+    "limit_price": null,
+    "max_hedge_pct": 50,
+    "planned_long_qty": "500",
+    "preparation_mode": "full_hedge",
+    "primary_side": "long"
+  },
+  "symbol": "DOGEUSDT",
+  "sync_state": {
+    "checked_at": "2026-12-22T11:13:17Z",
+    "missing_sim_drawing_ids": [],
+    "reasons": [
+      "action_line_count_mismatch"
+    ],
+    "status": "STALE"
+  },
+  "trade_generation": 44
+}

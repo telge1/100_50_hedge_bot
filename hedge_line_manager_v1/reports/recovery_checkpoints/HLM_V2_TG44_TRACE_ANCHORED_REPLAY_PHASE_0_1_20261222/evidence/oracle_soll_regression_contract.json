@@ -1,0 +1,12 @@
+{
+  "amend_confirm_failed_absent_unless_exchange_reject": true,
+  "be_projection_matches_exchange_confirmed_center": true,
+  "ledger_flat_residual": {
+    "long_qty": "0",
+    "short_qty": "0"
+  },
+  "ledger_includes_all_owned_terminal_fills": true,
+  "no_accounting_recovery_pending_after_flat": true,
+  "partial_tp_drawing_retired_after_fill": true,
+  "pending_intent_finalized": true
+}

@@ -1,0 +1,242 @@
+[
+  {
+    "fast": {
+      "data": [
+        {
+          "execFee": "0.0132",
+          "execId": "df5bcab2-c63c-593c-b223-57717d2c3a3d",
+          "execPrice": "0.048",
+          "execQty": "500",
+          "execTime": "1797937983240",
+          "execType": "Trade",
+          "feeCurrency": "USDT",
+          "orderId": "ce5d4145-4bc6-4c35-bb7c-1eb7401d7f04",
+          "orderLinkId": "h:bb600d70:ff7b7cab:g22",
+          "side": "Buy",
+          "symbol": "DOGEUSDT"
+        }
+      ],
+      "topic": "execution.fast.linear"
+    },
+    "full": {
+      "data": [
+        {
+          "execFee": "0.0132",
+          "execId": "df5bcab2-c63c-593c-b223-57717d2c3a3d",
+          "execPrice": "0.048",
+          "execQty": "500",
+          "execTime": "1797937983240",
+          "execType": "Trade",
+          "feeCurrency": "USDT",
+          "orderId": "ce5d4145-4bc6-4c35-bb7c-1eb7401d7f04",
+          "orderLinkId": "h:bb600d70:ff7b7cab:g22",
+          "side": "Buy",
+          "symbol": "DOGEUSDT"
+        }
+      ],
+      "topic": "execution.linear"
+    },
+    "source_event_id": "hlm-ev-08c4bc5e8e4d4e8ebc49",
+    "ts_utc": "2026-12-22T11:13:04.767Z"
+  },
+  {
+    "fast": {
+      "data": [
+        {
+          "execFee": "0.0065945",
+          "execId": "e0d90222-8a18-52cb-a26f-b328babad492",
+          "execPrice": "0.04796",
+          "execQty": "250",
+          "execTime": "1797938037908",
+          "execType": "Trade",
+          "feeCurrency": "USDT",
+          "orderId": "13b379a2-2312-4c1a-bbfd-1ec96188c3c4",
+          "orderLinkId": "h:bb600d70:f21f3c1e:g44",
+          "side": "Sell",
+          "symbol": "DOGEUSDT"
+        }
+      ],
+      "topic": "execution.fast.linear"
+    },
+    "full": {
+      "data": [
+        {
+          "execFee": "0.0065945",
+          "execId": "e0d90222-8a18-52cb-a26f-b328babad492",
+          "execPrice": "0.04796",
+          "execQty": "250",
+          "execTime": "1797938037908",
+          "execType": "Trade",
+          "feeCurrency": "USDT",
+          "orderId": "13b379a2-2312-4c1a-bbfd-1ec96188c3c4",
+          "orderLinkId": "h:bb600d70:f21f3c1e:g44",
+          "side": "Sell",
+          "symbol": "DOGEUSDT"
+        }
+      ],
+      "topic": "execution.linear"
+    },
+    "source_event_id": "hlm-ev-4a56c58da8a44d879596",
+    "ts_utc": "2026-12-22T11:13:58.240Z"
+  },
+  {
+    "fast": {
+      "data": [
+        {
+          "execFee": "0.00329932",
+          "execId": "e0f07eb2-0372-574b-94ae-0032293ed803",
+          "execPrice": "0.04799",
+          "execQty": "125",
+          "execTime": "1797938163765",
+          "execType": "Trade",
+          "feeCurrency": "USDT",
+          "orderId": "75155d36-f259-441f-a70b-3e1ba7b41589",
+          "orderLinkId": "",
+          "side": "Buy",
+          "symbol": "DOGEUSDT"
+        }
+      ],
+      "topic": "execution.fast.linear"
+    },
+    "full": {
+      "data": [
+        {
+          "execFee": "0.00329932",
+          "execId": "e0f07eb2-0372-574b-94ae-0032293ed803",
+          "execPrice": "0.04799",
+          "execQty": "125",
+          "execTime": "1797938163765",
+          "execType": "Trade",
+          "feeCurrency": "USDT",
+          "orderId": "75155d36-f259-441f-a70b-3e1ba7b41589",
+          "orderLinkId": "",
+          "side": "Buy",
+          "symbol": "DOGEUSDT"
+        }
+      ],
+      "topic": "execution.linear"
+    },
+    "source_event_id": "hlm-ev-d16fad63331a44e1a002",
+    "ts_utc": "2026-12-22T11:16:05.722Z"
+  },
+  {
+    "fast": {
+      "data": [
+        {
+          "execFee": "0.00329932",
+          "execId": "58e3628f-13f1-4e04-9ac5-543b2d3f4319",
+          "execPrice": "0.04799",
+          "execQty": "125",
+          "execTime": "1797938325034",
+          "execType": "Trade",
+          "feeCurrency": "USDT",
+          "orderId": "58e3628f-13f1-4e04-9ac5-543b2d3f4319",
+          "orderLinkId": "",
+          "side": "Buy",
+          "symbol": "DOGEUSDT"
+        }
+      ],
+      "topic": "execution.fast.linear"
+    },
+    "full": {
+      "data": [
+        {
+          "execFee": "0.00329932",
+          "execId": "58e3628f-13f1-4e04-9ac5-543b2d3f4319",
+          "execPrice": "0.04799",
+          "execQty": "125",
+          "execTime": "1797938325034",
+          "execType": "Trade",
+          "feeCurrency": "USDT",
+          "orderId": "58e3628f-13f1-4e04-9ac5-543b2d3f4319",
+          "orderLinkId": "",
+          "side": "Buy",
+          "symbol": "DOGEUSDT"
+        }
+      ],
+      "topic": "execution.linear"
+    },
+    "source_event_id": "hlm-ev-13027f28fd8843c89c60",
+    "ts_utc": "2026-12-22T11:18:45.373Z"
+  },
+  {
+    "fast": {
+      "data": [
+        {
+          "execFee": "0.00329932",
+          "execId": "58e3628f-13f1-4e04-9ac5-543b2d3f4319",
+          "execPrice": "0.04799",
+          "execQty": "125",
+          "execTime": "1797938325034",
+          "execType": "Trade",
+          "feeCurrency": "USDT",
+          "orderId": "62917347-731d-41fc-a628-44f47bdc6099",
+          "orderLinkId": "",
+          "side": "Sell",
+          "symbol": "DOGEUSDT"
+        }
+      ],
+      "topic": "execution.fast.linear"
+    },
+    "full": {
+      "data": [
+        {
+          "execFee": "0.00329932",
+          "execId": "58e3628f-13f1-4e04-9ac5-543b2d3f4319",
+          "execPrice": "0.04799",
+          "execQty": "125",
+          "execTime": "1797938325034",
+          "execType": "Trade",
+          "feeCurrency": "USDT",
+          "orderId": "62917347-731d-41fc-a628-44f47bdc6099",
+          "orderLinkId": "",
+          "side": "Sell",
+          "symbol": "DOGEUSDT"
+        }
+      ],
+      "topic": "execution.linear"
+    },
+    "source_event_id": "hlm-ev-02d81eb2b8da4527a405",
+    "ts_utc": "2026-12-22T11:18:45.373Z"
+  },
+  {
+    "fast": {
+      "data": [
+        {
+          "execFee": "0.00989794",
+          "execId": "54bfc78a-58e7-5a43-aeaf-0e708826c1e1",
+          "execPrice": "0.04799",
+          "execQty": "375",
+          "execTime": "1797938325034",
+          "execType": "Trade",
+          "feeCurrency": "USDT",
+          "orderId": "4f4812ac-7c61-4341-94a0-5ac7f4e28354",
+          "orderLinkId": "",
+          "side": "Sell",
+          "symbol": "DOGEUSDT"
+        }
+      ],
+      "topic": "execution.fast.linear"
+    },
+    "full": {
+      "data": [
+        {
+          "execFee": "0.00989794",
+          "execId": "54bfc78a-58e7-5a43-aeaf-0e708826c1e1",
+          "execPrice": "0.04799",
+          "execQty": "375",
+          "execTime": "1797938325034",
+          "execType": "Trade",
+          "feeCurrency": "USDT",
+          "orderId": "4f4812ac-7c61-4341-94a0-5ac7f4e28354",
+          "orderLinkId": "",
+          "side": "Sell",
+          "symbol": "DOGEUSDT"
+        }
+      ],
+      "topic": "execution.linear"
+    },
+    "source_event_id": "hlm-ev-51bd58a82a844800acce",
+    "ts_utc": "2026-12-22T11:18:45.378Z"
+  }
+]

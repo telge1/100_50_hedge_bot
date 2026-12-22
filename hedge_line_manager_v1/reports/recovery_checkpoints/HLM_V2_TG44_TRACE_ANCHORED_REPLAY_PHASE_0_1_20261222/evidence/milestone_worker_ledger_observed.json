@@ -1,0 +1,58 @@
+{
+  "setup_id": "hlm-dogeusdt-baee881d",
+  "symbol": "DOGEUSDT",
+  "trade_generation": 44,
+  "fills": [
+    {
+      "hedge_setup_id": "hlm-dogeusdt-baee881d",
+      "symbol": "DOGEUSDT",
+      "execution_id": "df5bcab2-c63c-593c-b223-57717d2c3a3d",
+      "order_id": "ce5d4145-4bc6-4c35-bb7c-1eb7401d7f04",
+      "order_link_id": "h:bb600d70:ff7b7cab:g22",
+      "timestamp": "1797937983240",
+      "side": "Buy",
+      "positionIdx": 1,
+      "action": "MAIN_LONG_OPEN",
+      "qty": "500",
+      "fill_price": "0.048",
+      "fee": "0.0132",
+      "fee_currency": "USDT",
+      "data_source": "WORKER_WS",
+      "funding_delta": "0"
+    },
+    {
+      "hedge_setup_id": "hlm-dogeusdt-baee881d",
+      "symbol": "DOGEUSDT",
+      "execution_id": "e0d90222-8a18-52cb-a26f-b328babad492",
+      "order_id": "13b379a2-2312-4c1a-bbfd-1ec96188c3c4",
+      "order_link_id": "h:bb600d70:f21f3c1e:g44",
+      "timestamp": "1797938037908",
+      "side": "Sell",
+      "positionIdx": 2,
+      "action": "HEDGE_OPEN_50",
+      "qty": "250",
+      "fill_price": "0.04796",
+      "fee": "0.0065945",
+      "fee_currency": "USDT",
+      "data_source": "WORKER_WS",
+      "funding_delta": "0"
+    },
+    {
+      "hedge_setup_id": "hlm-dogeusdt-baee881d",
+      "symbol": "DOGEUSDT",
+      "execution_id": "e0f07eb2-0372-574b-94ae-0032293ed803",
+      "order_id": "75155d36-f259-441f-a70b-3e1ba7b41589",
+      "order_link_id": null,
+      "timestamp": "1797938163765",
+      "side": "Buy",
+      "positionIdx": 2,
+      "action": "HEDGE_CLOSE_25",
+      "qty": "125",
+      "fill_price": "0.04799",
+      "fee": "0.00329932",
+      "fee_currency": "USDT",
+      "data_source": "WORKER_WS",
+      "funding_delta": "0"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "accounting_recovery_pending_post_flat": true,
+  "dynamic_be_exit_sync_pending_intent": true,
+  "ledger_fill_actions": [
+    "MAIN_LONG_OPEN",
+    "HEDGE_OPEN_50",
+    "HEDGE_CLOSE_25"
+  ],
+  "ledger_fill_count": 3,
+  "ledger_residual_at_flat_preflat": {
+    "long_qty": "500",
+    "short_qty": "125"
+  },
+  "order_amend_confirm_failed_partial": true,
+  "partial_overlay_retirement_live": false,
+  "partial_tp_lifecycle_tp_filled": true,
+  "status_display_ok_while_recovery_pending": "BROWSER_PHASE4",
+  "terminal_fills_booked_in_ledger": false,
+  "terminal_ws_executions_present_in_trace": true
+}

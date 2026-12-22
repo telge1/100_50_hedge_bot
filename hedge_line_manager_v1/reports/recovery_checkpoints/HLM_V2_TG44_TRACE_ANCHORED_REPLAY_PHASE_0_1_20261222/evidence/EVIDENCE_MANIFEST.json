@@ -1,0 +1,114 @@
+{
+  "artifacts": {
+    "real_audit_rows_from_tg44_start": 198,
+    "tg44_execution_trace_full.jsonl": {
+      "count": 6595,
+      "sha256": "36866e398f5d44c83fe592ca7e0228cf04b4339a95b6c33c16df02dd0c3f2700"
+    },
+    "trace_primary_count": 5005,
+    "trace_supplement_count": 1590,
+    "ws_execution_ingress_unique_rows": 6
+  },
+  "assignment": "HLM_V2_TG44_TRACE_ANCHORED_REPLAY_PHASE_0_1",
+  "baseline_functional_sha": "e6848ed0f75c83f2facbb52f82b38e4c22b80bb2",
+  "evidence_gaps": [
+    "partial_order_create_confirmed missing in execution trace (audit S028)",
+    "entry_exec_price_qty not in trace short extract \u2014 see real_audit if present",
+    "terminal_execution ownership for exec_id 58e3628f-* UNVERIFIED (duplicate order_id rows)"
+  ],
+  "git_head_docs": "167b37c1920caaa5c37a4bfc4f8de23ff3ec20a8",
+  "hedge_setup_id": "hlm-dogeusdt-baee881d",
+  "live_setup_id": "hlm-dogeusdt-baee881d-live",
+  "performance_reference_live_only": {
+    "documented_audit_spikes_ms": [
+      22330.86,
+      17871.7,
+      15762.6,
+      36010.4
+    ],
+    "note": "Historical production measurements \u2014 not replay performance",
+    "stage_lock_hold_ms_count": 155,
+    "stage_lock_hold_ms_max": 22330.86,
+    "ws_ingestion_wake_lock_busy_count": 274,
+    "ws_message_dequeued_queue_wait_ms_top3": [
+      10347.6,
+      10281.11,
+      7273.92
+    ]
+  },
+  "sources": {
+    "execution_trace": {
+      "bytes": 35980036,
+      "exists": true,
+      "path": "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data/hlm_execution_trace_v1/DOGEUSDT_hlm-dogeusdt-baee881d-live_e2e_execution_trace.jsonl",
+      "sha256": "7b9d7691546930e8ed62deddb2c6ab63f888657df98f74f5555d050fce6be1a4"
+    },
+    "live_preview": {
+      "bytes": 15497,
+      "exists": true,
+      "path": "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data/hlm_live_preview_v1/DOGEUSDT_hlm-dogeusdt-baee881d-live_preview.json",
+      "sha256": "940752b8469445a6b07447d0e6121df8dfbee86a3bd088e8039828659a75df4f"
+    },
+    "real_audit": {
+      "bytes": 48180963,
+      "exists": true,
+      "path": "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data/hlm_live_real_audit_v1/DOGEUSDT_hlm-dogeusdt-baee881d-live_real_audit.jsonl",
+      "sha256": "aaef7227176ecaaacd3cbef8600baf3de33051cccbe79ca734d34dd1802095d6"
+    },
+    "real_session": {
+      "bytes": 81575,
+      "exists": true,
+      "path": "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data/hlm_live_real_exec_v1/DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json",
+      "sha256": "3c02ae96a77803534d3f16a727c5b1da5d86b4312fa9f616a2ea53fa49082ea7"
+    },
+    "session_pre_flat_milestone": {
+      "bytes": 83633,
+      "exists": true,
+      "path": "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data/hlm_live_real_exec_v1/backups/pre_flat_position_reconcile_DOGEUSDT_hlm-dogeusdt-baee881d-live_real_exec.json.20261222T111902Z",
+      "sha256": "1d5360f96f98874f5ebef822cf47c6b3b0f2e3ccfa0cbc33aa7ba9bde4063600"
+    },
+    "worker_ledger": {
+      "bytes": 1712,
+      "exists": true,
+      "path": "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/user_data/hlm_worker/ledger_hlm-dogeusdt-baee881d.json",
+      "sha256": "a9cba6b6bb2abe9208d4fbb25d821ecc7f4de68031a5d9ffc1fd0a34c568701e"
+    }
+  },
+  "symbol": "DOGEUSDT",
+  "trade_generation": 44,
+  "unverified": [
+    {
+      "exec_id": "e0f07eb2-0372-574b-94ae-0032293ed803",
+      "kind": "EVIDENCE_GAP_MISSING_ORDER_LINK",
+      "note": "Empty order_link_id on execution ingress",
+      "order_ids": "75155d36-f259-441f-a70b-3e1ba7b41589"
+    },
+    {
+      "exec_id": "58e3628f-13f1-4e04-9ac5-543b2d3f4319",
+      "kind": "UNVERIFIED_DUPLICATE_EXEC_ID_CONFLICT",
+      "note": "Same exec_id with differing order_id/side in ws_execution_parsed \u2014 ownership UNVERIFIED",
+      "order_ids": "58e3628f-13f1-4e04-9ac5-543b2d3f4319,62917347-731d-41fc-a628-44f47bdc6099",
+      "order_links": "",
+      "sides": "Buy,Sell"
+    },
+    {
+      "exec_id": "58e3628f-13f1-4e04-9ac5-543b2d3f4319",
+      "kind": "EVIDENCE_GAP_MISSING_ORDER_LINK",
+      "note": "Empty order_link_id on execution ingress",
+      "order_ids": "58e3628f-13f1-4e04-9ac5-543b2d3f4319,62917347-731d-41fc-a628-44f47bdc6099"
+    },
+    {
+      "exec_id": "54bfc78a-58e7-5a43-aeaf-0e708826c1e1",
+      "kind": "EVIDENCE_GAP_MISSING_ORDER_LINK",
+      "note": "Empty order_link_id on execution ingress",
+      "order_ids": "4f4812ac-7c61-4341-94a0-5ac7f4e28354"
+    }
+  ],
+  "windows": {
+    "post_cutoff_supplement": true,
+    "primary_audit_cutoff_utc": "2026-12-22T11:22:30Z",
+    "rearm_start_utc": "2026-12-22T11:09:25Z",
+    "tg44_first_trace_utc": "2026-12-22T11:12:59Z",
+    "tg44_last_trace_utc": "2026-12-22T11:47:24.022Z"
+  }
+}
