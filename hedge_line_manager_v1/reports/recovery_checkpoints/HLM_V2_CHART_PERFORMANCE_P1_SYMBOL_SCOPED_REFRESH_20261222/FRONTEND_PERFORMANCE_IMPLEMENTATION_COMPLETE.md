@@ -13,7 +13,7 @@
 | **P1** Symbol-scoped overlay refresh | `8fce2935` | `P1_TECHNICAL_QA_COMPLETE_BROWSER_ACCEPTANCE_PENDING` | `research_charts.js`, P1 dispatch wiring |
 | **P2** Real-state trailing FIFO | `def7416f` | `P2_TECHNICAL_QA_COMPLETE_BROWSER_ACCEPTANCE_PENDING` | Per-symbol trailing queue (R2) |
 | **P3** Drag-end overlay retry | `63752eb4` | `P3_TECHNICAL_QA_COMPLETE_BROWSER_ACCEPTANCE_PENDING` | Dropped-symbol map, dispatch-clear (R3) |
-| **P4** Confirmed-state HTTP refresh | `76ebffc5` | `P4_TECHNICAL_QA_COMPLETE_BROWSER_ACCEPTANCE_PENDING` | Assign / Clear / START `full` + `worker_tick: false` |
+| **P4** Confirmed-state HTTP refresh | `76ebffc5` (+ doc `738a6de0` on branch tip) | `P4_TECHNICAL_QA_COMPLETE_BROWSER_ACCEPTANCE_PENDING` | Assign / Clear / START `full` + `worker_tick: false` |
 
 ## Recovery tags (remote)
 

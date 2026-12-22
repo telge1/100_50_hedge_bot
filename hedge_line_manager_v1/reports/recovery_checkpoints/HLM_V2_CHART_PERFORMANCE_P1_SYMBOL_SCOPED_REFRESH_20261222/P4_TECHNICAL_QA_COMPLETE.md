@@ -30,5 +30,5 @@
 | Tag | Target |
 |-----|--------|
 | `recovery-pre-hlm-v2-chart-performance-p4-checkpoint-20261222T1452Z` | `63752eb4` |
-| `recovery-hlm-v2-chart-performance-p4-checkpoint-20261222T1452Z` | `76ebffc5` |
-| `origin/feature/hlm-v2-chart-performance-refresh-dev` | `76ebffc5` |
+| `recovery-hlm-v2-chart-performance-p4-checkpoint-20261222T1452Z` | `738a6de0` (incl. doc alignment; functional P4 `76ebffc5`) |
+| `origin/feature/hlm-v2-chart-performance-refresh-dev` | `738a6de0` |
