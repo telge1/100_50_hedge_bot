@@ -4174,7 +4174,7 @@
       _realWorkerPollTimer = setInterval(function () {
         void refreshRealState(s, {
           full: true,
-          worker_tick: true,
+          worker_tick: false,
           skip_overlay_refresh: false,
           force_panel_refresh: true,
         });
