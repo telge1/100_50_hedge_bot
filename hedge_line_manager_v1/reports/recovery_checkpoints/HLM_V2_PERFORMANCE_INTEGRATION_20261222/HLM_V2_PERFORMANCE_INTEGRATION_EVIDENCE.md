@@ -1,6 +1,7 @@
 # HLM V2 Performance — Integration evidence
 
-**Abschlussstatus:** `HLM_V2_PERFORMANCE_INTEGRATION_QA_PENDING`  
+**Abschlussstatus:** `HLM_V2_PERFORMANCE_INTEGRATION_TECHNICAL_QA_COMPLETE_BROWSER_ACCEPTANCE_PENDING`  
+**Verified candidate SHA:** `0c054a5a6cb52c1ebcf9f6af282dec0f70e3fffe`  
 **Operating mode:** CONTROLLED · DEV_ONLY · APPROVED_INTEGRATION  
 **Canonical baseline:** `deadae76f916c1b4e58b71eed90f03e1740071c1` (`hlm-v2` TG44 DEV_VERIFIED)  
 **Worktree:** `/home/telgenbuescher/git_worktrees/hlm-v2-performance-integration-dev`  
@@ -83,7 +84,7 @@ Total dedicated perf suites: 12 passed
 | `test_exchange_bybit_rest_snapshot_compose.py` + TG32 flat reconcile + WS/REST bridge + central post-fill + automatic close-rest + router registered | **40 passed, 1 failed** (see below) |
 | TG44 amend-fill / pending-intent / partial-tp retirement (3 modules) | **35 passed** |
 | `test_hlm_p1hfld_real_hedge_dispatch_v1.py` (full module) | **11 passed, 3 failed** (baseline-class) |
-| Pool smoke (`test_frozen_pool_kernel_v1.py` + `test_chart_scanner_pools_v1.py`) | **35 passed, 5 failed** (baseline-class) |
+| Pool smoke (`test_frozen_pool_kernel_v1.py` + `test_chart_scanner_pools_v1.py`) | **25 passed, 15 failed** — **identical** on `deadae76` and `0c054a5a` (see independent QA) |
 
 ## Failures — classification
 
@@ -116,4 +117,4 @@ Total dedicated perf suites: 12 passed
 
 - Created new worktree only; **no** edits to `hlm-v2-backend-performance-dev`, chart-performance canonical root worktree, or `hlm-v2` branch tip.
 
-**STOP — `HLM_V2_PERFORMANCE_INTEGRATION_QA_PENDING`**
+**Technical QA complete:** see `HLM_V2_PERFORMANCE_INTEGRATION_TECHNICAL_QA_COMPLETE.md`
