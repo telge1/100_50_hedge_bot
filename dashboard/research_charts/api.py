@@ -3114,7 +3114,7 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         return {"success": True, **instrument_for_status(sym)}
 
     @router.get("/api/research/hlm/worker/status")
-    async def api_hlm_worker_status(user: dict = Depends(require_auth)):
+    def api_hlm_worker_status(user: dict = Depends(require_auth)):
         from .hlm_worker_status_v1 import load_worker_status
 
         out = load_worker_status()
