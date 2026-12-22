@@ -18,7 +18,15 @@ from .gate_convergence import (
     session_owned_order_deficit_blockers,
     transient_hint_accounting_mismatch,
 )
-from .ledger import apply_fill, fee_on_notional, ledger_revision, replay_ledger, replay_ledger_prefix, resolve_fill_fee
+from .ledger import (
+    accounting_fill_identity_key,
+    apply_fill,
+    fee_on_notional,
+    ledger_revision,
+    replay_ledger,
+    replay_ledger_prefix,
+    resolve_fill_fee,
+)
 from .models import AccountingFill, AccountingState
 
 __all__ = [
@@ -27,6 +35,7 @@ __all__ = [
     "session_owned_order_deficit_blockers",
     "AccountingFill",
     "AccountingState",
+    "accounting_fill_identity_key",
     "DEFAULT_TAKER_FEE_RATE",
     "HEDGE_CLOSE_25",
     "HEDGE_CLOSE_REST",

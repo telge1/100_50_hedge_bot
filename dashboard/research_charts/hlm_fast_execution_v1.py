@@ -11,6 +11,29 @@ TOPIC_FAST = "execution.fast"
 TOPIC_FULL = "execution"
 TOPIC_FULL_LINEAR = "execution.linear"
 
+EXEC_ORDER_COMPOSITE_SEP = "#eo#"
+
+
+def composite_execution_identity(exec_id: str, order_id: str | None) -> str:
+    """Canonical ledger/dedupe identity when exchange execId is shared across orders."""
+    eid = str(exec_id or "").strip()
+    oid = str(order_id or "").strip()
+    if not eid:
+        return ""
+    if oid:
+        return f"{eid}{EXEC_ORDER_COMPOSITE_SEP}{oid}"
+    return eid
+
+
+def merge_book_slot_key(exec_id: str, order_id: str) -> str:
+    eid = str(exec_id or "").strip()
+    oid = str(order_id or "").strip()
+    if not eid:
+        return ""
+    if not oid:
+        return f"{eid}{EXEC_ORDER_COMPOSITE_SEP}__pending_order__"
+    return composite_execution_identity(eid, oid)
+
 
 @dataclass(frozen=True)
 class HlmRawExecution:
@@ -148,9 +171,11 @@ def classify_raw_execution(
         return None
     price = _dec(item.get("execPrice")) or Decimal("0")
     exec_id = str(item.get("execId") or "").strip()
-    duplicate = bool(exec_id) and exec_id in seen_exec_ids
-    if exec_id and not duplicate:
-        seen_exec_ids.add(exec_id)
+    order_id = str(item.get("orderId") or "").strip()
+    slot_key = merge_book_slot_key(exec_id, order_id) if exec_id else ""
+    duplicate = bool(slot_key) and slot_key in seen_exec_ids
+    if slot_key and not duplicate:
+        seen_exec_ids.add(slot_key)
     fee = _dec(item.get("execFee"))
     return HlmRawExecution(
         source=source,

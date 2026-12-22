@@ -451,6 +451,7 @@ def process_real_worker_tick(
                 pass
     from .hlm_central_post_fill_reconcile_v1 import (
         accounting_for_order_functions,
+        collect_newly_applied_execution_applies,
         collect_newly_applied_execution_ids,
         confirmed_snapshot,
         dependent_position_writes_blocked,
@@ -480,6 +481,7 @@ def process_real_worker_tick(
     )
 
     applied_exec_ids = collect_newly_applied_execution_ids(results)
+    applied_fill_orders = collect_newly_applied_execution_applies(results)
     ws_position_hint = None
     for row in reversed(results):
         if row.get("positionIdx") is not None and row.get("symbol"):
@@ -520,6 +522,7 @@ def process_real_worker_tick(
                 sess_doc,
                 fills=list(st.fills or []),
                 applied_execution_ids=applied_exec_ids,
+                applied_fill_orders=applied_fill_orders,
             )
         except Exception as lifecycle_exc:
             from .hlm_worker_execution_fault_v1 import record_worker_execution_fault

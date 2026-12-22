@@ -312,22 +312,31 @@ def apply_worker_applied_fill_exchange_lifecycle(
     *,
     fills: Iterable[Any],
     applied_execution_ids: Iterable[str],
+    applied_fill_orders: Iterable[tuple[str, str]] | None = None,
 ) -> list[dict[str, Any]]:
     """Mirror worker bridge after ledger apply: exchange lifecycle + accounting completion."""
     fill_rows = list(fills or ())
+    applied_pairs = {
+        (str(eid), str(oid))
+        for eid, oid in (applied_fill_orders or ())
+        if str(eid) and str(oid)
+    }
     applied_set = {str(e) for e in applied_execution_ids if str(e)}
     recovery_set = _ledger_recovery_exec_ids_for_pending(session_doc, fill_rows)
-    effective_set = applied_set | recovery_set
-    if not effective_set:
+    if not applied_pairs and not applied_set and not recovery_set:
         return []
     handled_order_actions: set[tuple[str, str]] = set()
     outcomes: list[dict[str, Any]] = []
     for fill in fill_rows:
         eid = str(getattr(fill, "execution_id", "") or "")
-        if eid not in effective_set:
+        oid = str(getattr(fill, "order_id", "") or "")
+        if applied_pairs:
+            if not oid or (eid, oid) not in applied_pairs:
+                if eid not in recovery_set:
+                    continue
+        elif eid not in (applied_set | recovery_set):
             continue
         action = str(getattr(fill, "action", "") or "")
-        oid = str(getattr(fill, "order_id", "") or "")
         if not action or not oid:
             continue
         dedupe_key = (action, oid)

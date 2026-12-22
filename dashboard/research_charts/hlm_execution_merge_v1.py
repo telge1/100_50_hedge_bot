@@ -4,10 +4,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any, Iterable, Literal
 
 from .hlm_combined_be_v1 import compute_combined_be
-from .hlm_fast_execution_v1 import HlmRawExecution, ingest_ws_message  # noqa: F401 — used in ingest_raw_execution
+from .hlm_fast_execution_v1 import (
+    HlmRawExecution,
+    composite_execution_identity,
+    ingest_ws_message,
+    merge_book_slot_key,
+)  # noqa: F401 — ingest_raw_execution
 from .hlm_position_model_v1 import HlmPositionSnapshot, utc_now_iso
 from .hlm_setup_ledger_v1 import HlmSetupFill, apply_fill, replay_ledger
 
@@ -117,14 +122,18 @@ class ExecutionMergeBook:
                 pass
         return results
 
+    def _slot_key(self, ev: HlmRawExecution) -> str:
+        return merge_book_slot_key(ev.exec_id, ev.order_id)
+
     def _ingest_one(self, ev: HlmRawExecution) -> tuple[MergeStatus, MergedExecution]:
+        slot = self._slot_key(ev)
         if ev.ignored_reason:
-            stub = self.merges.get(ev.exec_id) or MergedExecution(
+            stub = self.merges.get(slot) or MergedExecution(
                 exec_id=ev.exec_id, symbol=ev.symbol, order_id=ev.order_id, order_link_id=ev.order_link_id
             )
             return "ignored", stub
-        if ev.duplicate and ev.exec_id in self.merges:
-            merged = self.merges[ev.exec_id]
+        if ev.duplicate and slot in self.merges:
+            merged = self.merges[slot]
             had_full = merged.full_seen
             had_qty_price = merged.qty is not None and merged.price is not None
             if ev.source == "full" and not merged.full_seen:
@@ -142,7 +151,7 @@ class ExecutionMergeBook:
             ):
                 return "upgraded", merged
             return "duplicate", merged
-        merged = self.merges.get(ev.exec_id)
+        merged = self.merges.get(slot)
         if merged is None:
             merged = MergedExecution(
                 exec_id=ev.exec_id,
@@ -150,7 +159,7 @@ class ExecutionMergeBook:
                 order_id=ev.order_id,
                 order_link_id=ev.order_link_id,
             )
-            self.merges[ev.exec_id] = merged
+            self.merges[slot] = merged
         had_full = merged.full_seen
         merged.enrich_from(ev)
         if ev.source == "full" and not had_full and merged.fast_seen:
@@ -169,6 +178,38 @@ class ExecutionMergeBook:
     def ingest_raw_execution(self, ev: HlmRawExecution) -> tuple[MergeStatus, MergedExecution]:
         """REST or synthetic full execution — same canonical merge path as WS."""
         return self._ingest_one(ev)
+
+    def merged_for_exec_order(self, exec_id: str, order_id: str) -> MergedExecution | None:
+        slot = merge_book_slot_key(str(exec_id or ""), str(order_id or ""))
+        if not slot:
+            return None
+        return self.merges.get(slot)
+
+
+def historical_plain_exec_identity_ambiguous(
+    existing_fills: Iterable[Any],
+    *,
+    exec_id: str,
+    order_id: str,
+) -> bool:
+    """Fail-closed when a plain historical ledger row shares execId but lacks resolvable orderId."""
+    eid = str(exec_id or "").strip()
+    oid = str(order_id or "").strip()
+    if not eid:
+        return False
+    plain_rows = [
+        f
+        for f in existing_fills or ()
+        if str(getattr(f, "execution_id", "") or "") == eid
+        and not str(getattr(f, "order_id", "") or "").strip()
+    ]
+    if not plain_rows:
+        return False
+    if not oid:
+        return True
+    if any(str(getattr(f, "order_id", "") or "") == oid for f in existing_fills or () if str(getattr(f, "execution_id", "") or "") == eid):
+        return False
+    return True
 
 
 def position_idx_for_fill_action(action: str, *, primary_side: str = "long") -> int | None:
@@ -215,6 +256,8 @@ def raw_to_setup_fill(
 ) -> HlmSetupFill | None:
     if merged.qty is None or merged.price is None:
         return None
+    if not str(merged.order_id or "").strip():
+        return None
     idx = resolve_merged_position_idx(merged, action, primary_side=primary_side)
     if idx is None:
         return None
@@ -245,11 +288,18 @@ def apply_merged_to_ledger(
     seen: set[str],
     prefer_full: bool = True,
     primary_side: str = "long",
+    ledger_fills: Iterable[Any] | None = None,
 ) -> MergeStatus:
     if merged.accounting_applied:
         return "duplicate"
     if prefer_full and merged.fast_seen and not merged.full_seen:
         return "pending_full"
+    if historical_plain_exec_identity_ambiguous(
+        ledger_fills if ledger_fills is not None else (),
+        exec_id=merged.exec_id,
+        order_id=str(merged.order_id or ""),
+    ):
+        return "ignored"
     fill = raw_to_setup_fill(
         merged,
         hedge_setup_id=state.hedge_setup_id,
