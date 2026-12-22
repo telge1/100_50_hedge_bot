@@ -1,0 +1,176 @@
+INDEPENDENT DEV VERIFICATION @ e6848ed0f75c83f2facbb52f82b38e4c22b80bb2
+UTC 2026-12-22T10:43:35Z
+Disk: /dev/sda2       916G  809G   61G  94% /
+
+>>> G1 overlay+authority+p5a+lifecycle
+..............................................................           [100%]
+62 passed in 19.54s
+exit=0 duration=19s
+
+>>> G2 overlay node
+test_hlm_initial_tp_overlay_matching_fix_v1: PASS
+exit=0 duration=0s
+
+>>> G3 rehedge partial close
+.........................                                                [100%]
+25 passed in 0.55s
+exit=0 duration=1s
+
+>>> G4 TG32 worker paths
+.............                                                            [100%]
+13 passed in 0.39s
+exit=0 duration=1s
+
+>>> G5 LONG section-1 (baseline 2 BE fails expected)
+F...F................................................................... [ 80%]
+...........F.F...                                                        [100%]
+=================================== FAILURES ===================================
+________________ test_isolated_worker_feature_flag_remains_off _________________
+
+    def test_isolated_worker_feature_flag_remains_off() -> None:
+>       assert isolated_private_ws_worker_enabled() is False
+E       assert True is False
+E        +  where True = isolated_private_ws_worker_enabled()
+
+tests/hlm_v2/test_isolated_ws_rest_pa_sm_handoff_v1.py:51: AssertionError
+_______________________ test_isolated_worker_default_off _______________________
+
+    def test_isolated_worker_default_off() -> None:
+>       assert isolated_private_ws_worker_enabled() is False
+E       assert True is False
+E        +  where True = isolated_private_ws_worker_enabled()
+
+tests/hlm_v2/test_reconciliation_isolated_private_ws_worker_integration.py:169: AssertionError
+__________________ test_tg9_sync_persists_both_confirmed_legs __________________
+
+tg9_env = None
+
+    def test_tg9_sync_persists_both_confirmed_legs(tg9_env):
+        session = _tg9_session()
+        ledger = _tg9_ledger()
+        save_real_session(session)
+        preview = {"strategy": {"entry_type": "Market", "planned_long_qty": "500"}}
+        prep = plan_real_dynamic_exit_sync(
+            symbol=_SYM,
+            setup_id=_SETUP,
+            session_doc=session,
+            preview=preview,
+            ledger=ledger,
+            position_snapshot=None,
+            existing_legs={},
+        )
+        om = _Tg9OM()
+        ex = _executor(om)
+    
+        def _reconcile(*, symbol: str, **_: object) -> dict:
+            sym = str(symbol).upper()
+            return {"ok": True, "positions": {"symbol": sym, "long": om.fetch_positions(sym)[:1], "short": om.fetch_positions(sym)[1:]}}
+    
+        ex.reconcile_positions = _reconcile  # type: ignore[method-assign]
+        with patch("research_charts.hlm_live_real_exit_sync_v1.real_execution_armed", return_value=True), patch(
+            "research_charts.hlm_live_real_execution_v1.real_execution_armed",
+            return_value=True,
+        ), patch(
+            "research_charts.hlm_live_real_dynamic_be_authorization_v1.dynamic_be_exit_worker_writes_authorized",
+            return_value={"authorized": True, "enforcement": "off", "gate": {}},
+        ), patch(
+            "research_charts.hlm_exit_execution_gate_v1.assert_exit_exchange_writes_forbidden",
+            lambda: None,
+        ), patch(
+            "research_charts.hlm_live_p6_real_gate_v1.assert_p6_exchange_writes_forbidden",
+            lambda: None,
+        ), patch(
+            "research_charts.hlm_exchange_write_guard_v1.assert_hlm_exchange_write_allowed",
+            lambda **k: None,
+        ):
+            out = sync_dynamic_exits_to_real_exchange(
+                symbol=_SYM,
+                setup_id=_SETUP,
+                accounting=prep["accounting"],
+                position_snapshot=None,
+                existing_legs={},
+                live_setup_id=_LIVE,
+                executor=ex,
+                exit_levels=prep.get("exit_levels"),
+                sync_plan=prep.get("sync_plan"),
+                composite_exit_revision=prep.get("composite_exit_revision"),
+                session_doc=session,
+                open_orders=[],
+                open_orders_snapshot_ok=True,
+                preview=preview,
+            )
+        assert out.get("ok")
+>       assert len(om.posts) == 2
+E       assert 0 == 2
+E        +  where 0 = len([])
+E        +    where [] = <test_hlm_real_be_exit_overlay_integration_v1._Tg9OM object at 0x7eb73f575190>.posts
+
+dashboard/research_charts/tests/test_hlm_real_be_exit_overlay_integration_v1.py:224: AssertionError
+___________________ test_independent_native_exit_drag_paths ____________________
+
+tg9_env = None
+
+    def test_independent_native_exit_drag_paths(tg9_env):
+        from research_charts.hlm_exit_trading_stop_v1 import (
+            build_e1_full_long_tp_trading_stop,
+            build_e2_full_short_sl_trading_stop,
+        )
+    
+        om = _Tg9OM()
+        ex = _executor(om)
+        with patch("research_charts.hlm_live_real_execution_v1.real_execution_armed", return_value=True), patch(
+            "research_charts.hlm_exit_execution_gate_v1.assert_exit_exchange_writes_forbidden",
+            lambda: None,
+        ), patch(
+            "research_charts.hlm_exchange_write_guard_v1.assert_hlm_exchange_write_allowed",
+            lambda **k: None,
+        ), patch(
+            "research_charts.hlm_live_p6_real_gate_v1.assert_p6_exchange_writes_forbidden",
+            lambda: None,
+        ):
+            long_prep = build_e1_full_long_tp_trading_stop(
+                symbol=_SYM, setup_id=_SETUP, take_profit=Decimal("0.04865")
+            )
+            long_out = ex.submit_trading_stop_prep(long_prep, symbol=_SYM, setup_id=_SETUP)
+>           assert long_out.get("ok")
+E           AssertionError: assert False
+E            +  where False = <built-in method get of dict object at 0x7eb73f5ba500>('ok')
+E            +    where <built-in method get of dict object at 0x7eb73f5ba500> = {'actual_exchange_writes': 0, 'blocked': True, 'guard_message': 'exchange write blocked for submit_trading_stop_prep (HLM_FORBID_LIVE_EXCHANGE_WRITES / diagnostic / pytest isolation)', 'ok': False, ...}.get
+
+dashboard/research_charts/tests/test_hlm_real_be_exit_overlay_integration_v1.py:324: AssertionError
+=========================== short test summary info ============================
+FAILED tests/hlm_v2/test_isolated_ws_rest_pa_sm_handoff_v1.py::test_isolated_worker_feature_flag_remains_off
+FAILED tests/hlm_v2/test_reconciliation_isolated_private_ws_worker_integration.py::test_isolated_worker_default_off
+FAILED dashboard/research_charts/tests/test_hlm_real_be_exit_overlay_integration_v1.py::test_tg9_sync_persists_both_confirmed_legs
+FAILED dashboard/research_charts/tests/test_hlm_real_be_exit_overlay_integration_v1.py::test_independent_native_exit_drag_paths
+4 failed, 85 passed in 2.70s
+exit=1 duration=3s
+
+NOTE: baseline BE pair expected
+exit=1
+
+>>> G6 hlm_v2 core (no browser e2e)
+
+==================================== ERRORS ====================================
+______ ERROR collecting tests/hlm_v2/test_real_dry_run_full_lifecycle.py _______
+ImportError while importing test module '/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/tests/hlm_v2/test_real_dry_run_full_lifecycle.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+../../miniconda3/lib/python3.12/importlib/__init__.py:90: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/hlm_v2/test_real_dry_run_full_lifecycle.py:58: in <module>
+    from research_charts.tests.test_hlm_final_e2e_functional_acceptance_v1 import (
+E   ImportError: cannot import name '_patch_exchange_bundle_for_tests' from 'research_charts.tests.test_hlm_final_e2e_functional_acceptance_v1' (/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/research_charts/tests/test_hlm_final_e2e_functional_acceptance_v1.py)
+=========================== short test summary info ============================
+ERROR tests/hlm_v2/test_real_dry_run_full_lifecycle.py
+!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+2 skipped, 1 error in 0.85s
+exit=2 duration=1s
+
+G7 worker ON nine-step (baseline waiver check)
+FAILED tests/hlm_v2/test_long_primary_complete_trading_chain_integration_v1.py::test_long_primary_complete_trading_chain_integration_v1
+exit=1 duration=14s
+
+G8 worker realtime (120s cap — baseline hang)
+.......OVERALL_MANDATORY_FAIL_FLAG=1
