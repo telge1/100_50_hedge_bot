@@ -221,20 +221,6 @@ def test_scenario_a_partial_hedge_tp_mock(s4b_env):
 
 
 def test_scenario_b_rehedge_payload_and_fill(s4b_env, monkeypatch):
-    import time
-
-    from research_charts.hlm_live_price_snapshot_v1 import LivePriceSnapshot
-
-    monkeypatch.setattr(
-        "research_charts.hlm_live_conditional_prepare_v1.fetch_live_price_snapshot",
-        lambda *a, **k: LivePriceSnapshot(
-            symbol="DOGEUSDT",
-            last_price=Decimal("0.09"),
-            mark_price=Decimal("0.09"),
-            source="TEST",
-            fetched_at=time.time(),
-        ),
-    )
     ws, _ = s4b_env
     prep = _prep_short(ws)
     preview = prep["preview"]
@@ -627,20 +613,6 @@ def _fill_line_conditional(sess, prep_out: dict, *, hedge_action: str, price: st
 
 def test_s4b_final_check_a_e2e_rehedge_cycle(s4b_env, monkeypatch):
     """Authoritative SHORT mock: line-ref links, WS fills, book=ledger=session."""
-    import time
-
-    from research_charts.hlm_live_price_snapshot_v1 import LivePriceSnapshot
-
-    monkeypatch.setattr(
-        "research_charts.hlm_live_conditional_prepare_v1.fetch_live_price_snapshot",
-        lambda *a, **k: LivePriceSnapshot(
-            symbol="DOGEUSDT",
-            last_price=Decimal("0.09"),
-            mark_price=Decimal("0.09"),
-            source="TEST",
-            fetched_at=time.time(),
-        ),
-    )
     ws, paths = s4b_env
     prep = _prep_short(ws)
     preview = prep["preview"]
@@ -746,20 +718,6 @@ def test_s4b_final_check_a_e2e_rehedge_cycle(s4b_env, monkeypatch):
 
 
 def test_s4b_final_check_a_e2e_close_rest_branch(s4b_env, monkeypatch):
-    import time
-
-    from research_charts.hlm_live_price_snapshot_v1 import LivePriceSnapshot
-
-    monkeypatch.setattr(
-        "research_charts.hlm_live_conditional_prepare_v1.fetch_live_price_snapshot",
-        lambda *a, **k: LivePriceSnapshot(
-            symbol="DOGEUSDT",
-            last_price=Decimal("0.09"),
-            mark_price=Decimal("0.09"),
-            source="TEST",
-            fetched_at=time.time(),
-        ),
-    )
     ws, paths = s4b_env
     prep = _prep_short(ws)
     preview = prep["preview"]

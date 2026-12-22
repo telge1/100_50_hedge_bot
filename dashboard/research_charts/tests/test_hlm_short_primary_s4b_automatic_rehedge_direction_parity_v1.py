@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from research_charts.hlm_central_state_snapshot_v1 import CONFIRMED_ACTIVE
+from hlm.positions.constants import CONFIRMED_ACTIVE
 from research_charts.hlm_hedge_lifecycle_v1 import HEDGE_FILLED, REHEDGE_ACTIVE, TP_ACTIVE
 from research_charts.hlm_hedge_schema_v1 import DIRECTION_DOWN, DIRECTION_UP
 from research_charts.hlm_instrument_precision_v1 import clear_instrument_cache_for_tests, prime_instrument_cache
@@ -340,10 +340,12 @@ def test_short_full_hedge_restored_cancels_obsolete_partial_tp(parity_env):
         "order_map": {
             "tp-ref": {"order_id": "pt-1", "hedge_action": "hedge_close_25"},
             "close_rest_auto_v1": {"order_id": "cr-1", "hedge_action": "hedge_close_rest"},
+            "rehedge-ref": {"order_id": "rh-1", "hedge_action": "re_hedge_50", "exchange_status": "Filled"},
         },
         "hedge_lifecycle_p1hfg": {
             "rehedge_state": REHEDGE_ACTIVE,
             "close_rest_state": "CLOSE_REST_ACTIVE",
+            "hedge_cum_filled_qty": "200",
             "first_tp_done": True,
             "tp_ack": True,
             "tp_state": TP_ACTIVE,
@@ -376,22 +378,8 @@ def test_short_full_hedge_restored_cancels_obsolete_partial_tp(parity_env):
 
 
 def test_e2e_short_tp_then_rehedge_accounting(parity_env, monkeypatch):
-    from research_charts.hlm_live_price_snapshot_v1 import LivePriceSnapshot
     from research_charts.hlm_worker_ownership_v1 import classify_event_ownership
 
-    def _px(last: str):
-        return LivePriceSnapshot(
-            symbol="DOGEUSDT",
-            last_price=Decimal(last),
-            mark_price=Decimal(last),
-            source="TEST",
-            fetched_at=time.time(),
-        )
-
-    monkeypatch.setattr(
-        "research_charts.hlm_live_conditional_prepare_v1.fetch_live_price_snapshot",
-        lambda *a, **k: _px("0.0990"),
-    )
     ws, paths = parity_env
     body = {
         "symbol": "DOGEUSDT",
