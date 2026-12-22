@@ -3754,7 +3754,7 @@
   function scheduleProductiveOverlayRefresh(sym, meta) {
     meta = meta || {};
     const key = String(sym || focusSymbol()).toUpperCase();
-    if (typeof window.__researchRefreshOverlays !== "function") {
+    if (typeof window.__researchRefreshOverlaysForSymbol !== "function") {
       hlmTrace("hlm_overlay_refresh_decision", {
         caller: meta.caller || "scheduleProductiveOverlayRefresh",
         symbol: key,
@@ -3796,7 +3796,11 @@
         debounce_ms: 140,
       });
       if (window.__researchBumpHlmOverlayFetch) window.__researchBumpHlmOverlayFetch(key);
-      void window.__researchRefreshOverlays(key);
+      void window.__researchRefreshOverlaysForSymbol(key, {
+        sourceAction: "hlm-overlay-refresh",
+        skipCoalesce: false,
+        symbolClearGen: null,
+      });
     }, 140);
   }
 
@@ -4089,7 +4093,23 @@
             refresh_scheduled: true,
             path: "immediate_pending_entry",
           });
-          await window.__researchRefreshOverlays(key);
+          if (window.__researchBumpHlmOverlayFetch) window.__researchBumpHlmOverlayFetch(key);
+          if (typeof window.__researchRefreshOverlaysForSymbol === "function") {
+            await window.__researchRefreshOverlaysForSymbol(key, {
+              sourceAction: "hlm-overlay-refresh",
+              skipCoalesce: false,
+              symbolClearGen: null,
+            });
+          } else {
+            hlmTrace("hlm_overlay_refresh_decision", {
+              caller: "refreshRealState",
+              symbol: key,
+              refresh_required: true,
+              refresh_scheduled: false,
+              skip_reason: "no_refresh_fn",
+              path: "immediate_pending_entry",
+            });
+          }
         } else if (sessionLive || fpChanged) {
           hlmTrace("hlm_overlay_refresh_decision", {
             caller: "refreshRealState",

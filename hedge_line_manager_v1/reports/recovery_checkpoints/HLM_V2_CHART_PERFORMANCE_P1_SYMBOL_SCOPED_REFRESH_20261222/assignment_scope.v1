@@ -1,0 +1,8 @@
+# Chart performance P1 checkpoint — operator-approved dev branch (not canonical hlm-v2 merge)
+baseline deadae76f916c1b4e58b71eed90f03e1740071c1
+permit dashboard/static/js/research/research_charts.js
+permit dashboard/static/js/research/hlm_hedge_manager_v1.js
+permit dashboard/tests/test_hlm_chart_p1_symbol_scoped_refresh_v1.js
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_CHART_PERFORMANCE_P1_SYMBOL_SCOPED_REFRESH_20261222/assignment_scope.v1
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_CHART_PERFORMANCE_P1_SYMBOL_SCOPED_REFRESH_20261222/P1_SYMBOL_SCOPED_REFRESH_QA_REPORT.md
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_CHART_PERFORMANCE_P1_SYMBOL_SCOPED_REFRESH_20261222/P1_TECHNICAL_QA_COMPLETE.md

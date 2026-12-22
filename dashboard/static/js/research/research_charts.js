@@ -3596,16 +3596,27 @@
     });
   }
 
-  async function refreshOverlaysForSymbol(symbol) {
+  async function refreshOverlaysForSymbol(symbol, opts) {
+    opts = opts || {};
     const sym = String(symbol || "").toUpperCase();
-    const gen = symbolClearGeneration(sym);
+    const sourceAction =
+      opts.sourceAction != null ? opts.sourceAction : "overlays-after-symbol-clear";
+    const skipCoalesce = opts.skipCoalesce !== undefined ? opts.skipCoalesce : true;
+    var symbolClearGen;
+    if (opts.symbolClearGen !== undefined) {
+      symbolClearGen = opts.symbolClearGen;
+    } else if (skipCoalesce) {
+      symbolClearGen = symbolClearGeneration(sym);
+    } else {
+      symbolClearGen = null;
+    }
     const ids = panesForSymbol(sym).map(function (p) { return p.id; });
     if (!ids.length) return;
     await mapLimit(ids, PANE_HTTP_LIMIT, function (pid) {
       return loadOverlays(pid, {
-        sourceAction: "overlays-after-symbol-clear",
-        symbolClearGen: gen,
-        skipCoalesce: true,
+        sourceAction: sourceAction,
+        symbolClearGen: symbolClearGen,
+        skipCoalesce: skipCoalesce,
       });
     });
   }
