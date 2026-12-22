@@ -32,7 +32,7 @@ PYTHONPATH=dashboard:src:. python3 -m pytest \
 
 ## Candidate identity
 
-- Branch `feature/hlm-v2-symbol-based-flat-release` @ baseline `8daafd48` + uncommitted diff:
+- Branch `feature/hlm-v2-symbol-based-flat-release` commit `08734878bbef13ecd323a8c78a32e03b8335751f` (baseline `8daafd48` + verified diff):
   - `flat_position_lifecycle.py` — symbol-flat PA-aligned release with ledger residual archive
   - Bridge + historical retirement compatibility exports / ledger-gap detection
   - TG46 + updated TG30/TG32/TG20 tests (operator-approved behavior change documented in test headers)
