@@ -25,11 +25,15 @@ def _file_stamp() -> str:
 
 
 def prefetch_exchange_snapshot(symbol: str, setup_id: str, session: dict[str, Any]) -> dict[str, Any]:
+    from hlm.exchange.bybit.rest.independent_read_pair import run_independent_read_pair
+
     from .hlm_bybit_readonly_v1 import fetch_open_orders, fetch_positions
 
     sym = symbol.upper()
-    pos = fetch_positions(sym)
-    oo = fetch_open_orders(sym)
+    pos, oo = run_independent_read_pair(
+        lambda: fetch_positions(sym),
+        lambda: fetch_open_orders(sym),
+    )
     orders = list(oo.get("orders") or [])
     setup_orders = filter_setup_orders(orders, setup_id.replace("-live", ""))
     entry_row = (session.get("order_map") or {}).get(LIVE_ENTRY_REF) or {}
