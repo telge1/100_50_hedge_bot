@@ -154,15 +154,25 @@ def _preview_drag_update_price_unlocked(
 
     if kind == "initial_long_tp":
         from .hlm_live_preview_sync_v1 import apply_initial_long_tp_drag_to_preview, sync_chart_hedge_hline_price
+        from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
 
         old_dec = Decimal(str(old_px or "0"))
-        updated_line = apply_initial_long_tp_drag_to_preview(preview, price_exchange=px_ex, price_raw=px_raw)
+        il_tp_real_active = bool(real_session_active(sym, sid))
+        sess_doc: dict[str, Any] = {}
+        persist_exit_on_drag = True
+        if il_tp_real_active:
+            sess_doc = load_real_session(sym, sid, root=resolve_real_exec_dir()) or {}
+            persist_exit_on_drag = False
+
+        updated_line = apply_initial_long_tp_drag_to_preview(
+            preview,
+            price_exchange=px_ex,
+            price_raw=px_raw,
+            persist_exit_state=persist_exit_on_drag,
+        )
         cr_plan = {"ok": True, "skipped": True, "reason": "initial_long_tp_strategy_field"}
         chart_sync = sync_chart_hedge_hline_price(session, drawing_id=sim_id, symbol=sym, price_exchange=px_ex)
-        if real_session_active(sym, sid) and not preview.get("dynamic_exits_armed"):
-            from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
-
-            sess_doc = load_real_session(sym, sid, root=resolve_real_exec_dir()) or {}
+        if il_tp_real_active and not preview.get("dynamic_exits_armed"):
             from .hlm_live_initial_long_tp_amend_preflight_v1 import confirmed_initial_long_tp_trigger_revert
 
             confirmed_rev = confirmed_initial_long_tp_trigger_revert(sess_doc, preview) or old_px
@@ -213,7 +223,12 @@ def _preview_drag_update_price_unlocked(
                     cr_plan["chart_rollback"] = True
                     cr_plan["revert_price"] = confirmed_rev
                 elif not exit_out.get("skipped") and exit_out.get("projection_ok", True):
-                    apply_initial_long_tp_drag_to_preview(preview, price_exchange=px_ex, price_raw=px_raw)
+                    apply_initial_long_tp_drag_to_preview(
+                        preview,
+                        price_exchange=px_ex,
+                        price_raw=px_raw,
+                        persist_exit_state=False,
+                    )
                 elif exchange_succeeded and exit_out.get("projection_ok") is False:
                     cr_plan["chart_rollback"] = False
         if cr_plan.get("chart_rollback"):

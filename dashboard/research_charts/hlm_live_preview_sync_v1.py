@@ -657,6 +657,7 @@ def apply_initial_long_tp_drag_to_preview(
     *,
     price_exchange: Decimal,
     price_raw: Decimal,
+    persist_exit_state: bool = True,
 ) -> dict[str, Any]:
     """Update strategy.initial_long_tp_price (not action_lines)."""
     sym = str(preview.get("symbol") or "").upper()
@@ -666,7 +667,7 @@ def apply_initial_long_tp_drag_to_preview(
     preview["revision"] = int(preview.get("revision") or 0) + 1
     preview["exchange_writes"] = 0
     setup = str(preview.get("hedge_setup_id") or "").replace("-live", "")
-    if setup:
+    if setup and persist_exit_state:
         from .hlm_exit_phase_v1 import persist_initial_long_tp
 
         persist_initial_long_tp(hedge_setup_id=setup, symbol=sym, price=price_exchange)
