@@ -3,16 +3,11 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
 
 from hlm.execution.execution_runtime_ports import round_trade_price, trace_order_confirmation_result
-
-
-import time
-from decimal import Decimal
-from typing import Any
-
 
 
 def _row_trigger_price(symbol: str, row: dict[str, Any]) -> Decimal | None:
@@ -35,13 +30,55 @@ def _find_row(open_orders: list[dict[str, Any]], *, order_id: str) -> dict[str, 
 
 def _trace_confirm_ret(operation: str, sym: str, out: dict[str, Any], *, order_id: str) -> dict[str, Any]:
     trace_order_confirmation_result(
-            operation=operation,
-            symbol=sym,
-            result=out,
-            order_id=order_id,
-            source="confirm_hedge_conditional_trigger_amend",
-        )
+        operation=operation,
+        symbol=sym,
+        result=out,
+        order_id=order_id,
+        source="confirm_hedge_conditional_trigger_amend",
+    )
     return out
+
+
+def _terminal_fill_supersedes_amend(
+    sym: str,
+    oid: str,
+    evidence: dict[str, Any],
+    *,
+    order_status: str | None = None,
+) -> dict[str, Any]:
+    return _trace_confirm_ret(
+        "amend",
+        sym,
+        {
+            "ok": True,
+            "confirmed": False,
+            "amend_superseded_by_terminal_fill": True,
+            "reason": "order_filled_during_amend_confirm",
+            "order_status": order_status or evidence.get("order_status") or "Filled",
+            "fill_evidence": dict(evidence),
+            "historical_trigger_price": evidence.get("historical_trigger_price"),
+            "needs_reconcile": False,
+        },
+        order_id=oid,
+    )
+
+
+def _maybe_terminal_fill_override(
+    sym: str,
+    oid: str,
+    *,
+    terminal_fill_evidence: Callable[[], dict[str, Any] | None] | None,
+    order_status: str | None = None,
+) -> dict[str, Any] | None:
+    if terminal_fill_evidence is None:
+        return None
+    try:
+        evidence = terminal_fill_evidence()
+    except Exception:
+        evidence = None
+    if not evidence or not evidence.get("full_fill_proven"):
+        return None
+    return _terminal_fill_supersedes_amend(sym, oid, evidence, order_status=order_status)
 
 
 def confirm_hedge_conditional_trigger_amend(
@@ -53,6 +90,7 @@ def confirm_hedge_conditional_trigger_amend(
     open_orders: list[dict[str, Any]] | None = None,
     timeout: float = 1.5,
     poll_sec: float = 0.12,
+    terminal_fill_evidence: Callable[[], dict[str, Any] | None] | None = None,
 ) -> dict[str, Any]:
     sym = symbol.upper()
     want = round_trade_price(sym, Decimal(str(expected_trigger)))
@@ -86,6 +124,11 @@ def confirm_hedge_conditional_trigger_amend(
                     order_id=oid,
                 )
             if st.lower() in ("triggered", "filled", "deactivated"):
+                override = _maybe_terminal_fill_override(
+                    sym, oid, terminal_fill_evidence=terminal_fill_evidence, order_status=st
+                )
+                if override is not None:
+                    return override
                 return _trace_confirm_ret(
                     "amend",
                     sym,
@@ -100,6 +143,9 @@ def confirm_hedge_conditional_trigger_amend(
                 )
         time.sleep(poll_sec)
         rows = []
+    override = _maybe_terminal_fill_override(sym, oid, terminal_fill_evidence=terminal_fill_evidence)
+    if override is not None:
+        return override
     return _trace_confirm_ret(
         "amend",
         sym,
