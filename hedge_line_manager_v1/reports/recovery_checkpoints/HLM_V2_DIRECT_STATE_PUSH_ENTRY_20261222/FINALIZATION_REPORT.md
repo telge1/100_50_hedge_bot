@@ -21,9 +21,9 @@ Commit on authorized worktree `feature/hlm-v2-direct-state-push-entry` (not `hlm
 
 ## Post-commit fill-in
 
-- **Functional commit SHA:** _(after commit)_
-- **Remote branch:** `origin/feature/hlm-v2-direct-state-push-entry`
-- **Remote tag verification:** `git ls-remote origin refs/tags/...^{}`
+- **Functional commit SHA:** `9d08fea3a934f0de1ee2ee68353469c0ec0cc40b`
+- **Remote branch tip:** `9d08fea3a934f0de1ee2ee68353469c0ec0cc40b` (verified 2026-12-22T17:14Z UTC)
+- **Remote tags:** pre / DEV_VERIFIED / post — all `^{commit}` match=YES vs local
 
 ## Explicit non-goals (confirmed)
 
