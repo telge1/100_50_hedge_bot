@@ -4,7 +4,8 @@
 **Mode:** CONTROLLED · DEV_ONLY · APPROVED_INTEGRATION  
 **Worktree:** `/home/telgenbuescher/git_worktrees/hlm-v2-tg46-corrections-integration-dev`  
 **Branch:** `feature/hlm-v2-tg46-corrections-integration`  
-**Integration HEAD:** `79ac89bc01215c5a3575fdaddb244795a072e190`  
+**Functional integration HEAD:** `79ac89bc01215c5a3575fdaddb244795a072e190`  
+**Branch tip (evidence docs):** `ed73675ba9d6bf65ebefd337db34bd659639e793`  
 **Shared baseline:** `8daafd485111e55d1edff2ce0b0400827e99d69f` (`8daafd48`)  
 **Pre-integration tag:** `recovery-pre-hlm-v2-tg46-corrections-integration-20261222T1732Z` → `8daafd48`  
 **Remote branch verified:** `origin/feature/hlm-v2-tg46-corrections-integration` → `79ac89bc`
