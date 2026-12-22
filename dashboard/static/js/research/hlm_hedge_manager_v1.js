@@ -3703,6 +3703,9 @@
   }
 
   var _realStateInFlight = null;
+  var _realStateTrailingBySymbol = null;
+  var _realStateTrailingOrder = null;
+  var _realStateLastTradeGeneration = null;
   var _realPollTick = 0;
   var _realWorkerPollTimer = null;
   var _lastKnownHedgeOrderId = null;
@@ -4034,18 +4037,103 @@
     };
   }
 
+  function realStateTrailingTradeGeneration() {
+    if (_realStateLastTradeGeneration != null) return _realStateLastTradeGeneration;
+    if (window.__HLM_TRADE_GENERATION != null) return window.__HLM_TRADE_GENERATION;
+    return null;
+  }
+
+  function ensureRealStateTrailingStore() {
+    if (!_realStateTrailingBySymbol) _realStateTrailingBySymbol = {};
+    if (!_realStateTrailingOrder) _realStateTrailingOrder = [];
+  }
+
+  function mergeRealStateTrailingOpts(prev, incomingOpts) {
+    prev = prev || {};
+    return {
+      full: !!(prev.full || incomingOpts.full),
+      force_panel_refresh: !!(prev.force_panel_refresh || incomingOpts.force_panel_refresh),
+      worker_tick: !!(prev.worker_tick || incomingOpts.worker_tick),
+      pending_bind: !!(prev.pending_bind || incomingOpts.pending_bind),
+      skip_overlay_refresh: !!(prev.skip_overlay_refresh && incomingOpts.skip_overlay_refresh),
+      skip_panel_refresh: !!(prev.skip_panel_refresh && incomingOpts.skip_panel_refresh),
+    };
+  }
+
+  function mergeRealStateTrailingIntent(sym, opts) {
+    opts = opts || {};
+    const key = String(sym || focusSymbol()).toUpperCase();
+    const incomingOpts = {
+      full: opts.full === true,
+      force_panel_refresh: opts.force_panel_refresh === true,
+      worker_tick: opts.worker_tick === true,
+      pending_bind: opts.pending_bind === true,
+      skip_overlay_refresh: opts.skip_overlay_refresh === true,
+      skip_panel_refresh: opts.skip_panel_refresh === true,
+    };
+    ensureRealStateTrailingStore();
+    const existing = _realStateTrailingBySymbol[key];
+    if (!existing) {
+      _realStateTrailingBySymbol[key] = {
+        key: key,
+        opts: incomingOpts,
+        tg: realStateTrailingTradeGeneration(),
+      };
+      if (_realStateTrailingOrder.indexOf(key) < 0) _realStateTrailingOrder.push(key);
+      return;
+    }
+    existing.opts = mergeRealStateTrailingOpts(existing.opts, incomingOpts);
+    existing.tg = realStateTrailingTradeGeneration();
+  }
+
+  function clearRealStateTrailingStoreIfEmpty() {
+    if (_realStateTrailingBySymbol && !Object.keys(_realStateTrailingBySymbol).length) {
+      _realStateTrailingBySymbol = null;
+      _realStateTrailingOrder = null;
+    }
+    if (_realStateTrailingOrder && !_realStateTrailingOrder.length) {
+      if (!_realStateTrailingBySymbol || !Object.keys(_realStateTrailingBySymbol).length) {
+        _realStateTrailingBySymbol = null;
+        _realStateTrailingOrder = null;
+      }
+    }
+  }
+
+  function dispatchRealStateTrailingFollowUp() {
+    if (!_realStateTrailingOrder || !_realStateTrailingOrder.length || !_realStateTrailingBySymbol) {
+      _realStateTrailingBySymbol = null;
+      _realStateTrailingOrder = null;
+      return;
+    }
+    const key = String(_realStateTrailingOrder.shift() || "").toUpperCase();
+    if (!key) {
+      clearRealStateTrailingStoreIfEmpty();
+      return;
+    }
+    const trailing = _realStateTrailingBySymbol[key];
+    delete _realStateTrailingBySymbol[key];
+    clearRealStateTrailingStoreIfEmpty();
+    if (!trailing || !trailing.key) {
+      dispatchRealStateTrailingFollowUp();
+      return;
+    }
+    void refreshRealState(trailing.key, Object.assign({}, trailing.opts || {}));
+  }
+
   async function refreshRealState(sym, opts) {
     if (!livePreviewEnabled()) return null;
     opts = opts || {};
-    if (_realStateInFlight) return _realStateInFlight;
     const key = String(sym || focusSymbol()).toUpperCase();
-    _realStateInFlight = sendJson("/api/research/hlm/live/real/state", "POST", realStatePostBody(key, opts)).finally(
-      function () {
-        _realStateInFlight = null;
-      }
-    );
-    const body = await _realStateInFlight;
-    if (body && body.ok) {
+    if (_realStateInFlight) {
+      mergeRealStateTrailingIntent(key, opts);
+      return _realStateInFlight;
+    }
+    _realStateInFlight = (async function () {
+      try {
+        const body = await sendJson("/api/research/hlm/live/real/state", "POST", realStatePostBody(key, opts));
+        if (body && body.ok) {
+      const sessTg = (body.session || {}).trade_generation;
+      if (sessTg != null) _realStateLastTradeGeneration = sessTg;
       const fpBefore = _lastRealOrderMapFingerprint;
       applyRealSessionClientFlags(body);
       applyTradingBoxV2FromPayload(body);
@@ -4159,8 +4247,14 @@
       if (!opts.skip_panel_refresh && (fpChanged || opts.force_panel_refresh)) {
         maybeRefreshRealManagerPanel(key, fp, !!opts.force_panel_refresh);
       }
-    }
-    return body;
+        }
+        return body;
+      } finally {
+        _realStateInFlight = null;
+        dispatchRealStateTrailingFollowUp();
+      }
+    })();
+    return _realStateInFlight;
   }
 
   async function refreshRealStateLight(sym, opts) {
