@@ -1,0 +1,4 @@
+# HLM assignment scope v1 — TG46 corrections integration evidence (docs only)
+baseline 79ac89bc01215c5a3575fdaddb244795a072e190
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG46_CORRECTIONS_INTEGRATION_20261222/assignment_scope.v1
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_TG46_CORRECTIONS_INTEGRATION_20261222/INTEGRATION_EVIDENCE.md
