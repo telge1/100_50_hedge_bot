@@ -104,6 +104,27 @@ def _persist_exit_legs(symbol: str, live_setup_id: str, legs: dict[str, Any]) ->
     persist_real_session_patch(symbol, live_setup_id, {"exit_legs": legs})
 
 
+def _try_publish_dashboard_state_after_persist(
+    symbol: str,
+    live_setup_id: str,
+    *,
+    reason: str,
+    session_doc: dict[str, Any] | None = None,
+) -> None:
+    try:
+        from .hlm_dashboard_state_events_v1 import publish_confirmed_hlm_dashboard_state_after_persist
+
+        publish_confirmed_hlm_dashboard_state_after_persist(
+            symbol,
+            live_setup_id,
+            reason=reason,
+            session_doc=session_doc,
+            persist_succeeded=True,
+        )
+    except Exception:
+        pass
+
+
 def _persist_exit_legs_and_applied_revision(
     symbol: str,
     live_setup_id: str,
@@ -123,7 +144,16 @@ def _persist_exit_legs_and_applied_revision(
     try:
         persist_real_session_patch(symbol, live_setup_id, patch)
     except HlmSessionRevisionStaleError:
-        pass
+        return
+    merged = dict(session_doc)
+    if legs is not None:
+        merged["exit_legs"] = legs
+    _try_publish_dashboard_state_after_persist(
+        symbol,
+        live_setup_id,
+        reason="worker_exit_legs_persist",
+        session_doc=merged,
+    )
 
 
 def _drain_message_queue_for_symbol(
@@ -627,18 +657,12 @@ def process_real_worker_tick(
     _maybe_mark_startup_authority_after_durable_persist()
 
     if session_durable_persist_ok and post_fill_reconcile.get("confirmed"):
-        try:
-            from .hlm_dashboard_state_events_v1 import publish_confirmed_hlm_dashboard_state
-
-            publish_confirmed_hlm_dashboard_state(
-                sym,
-                live_setup_id,
-                reason="post_fill_snapshot_confirmed",
-                trade_generation=sess_doc.get("trade_generation"),
-                state_revision=sess_doc.get("state_revision"),
-            )
-        except Exception:
-            pass
+        _try_publish_dashboard_state_after_persist(
+            sym,
+            live_setup_id,
+            reason="post_fill_snapshot_confirmed",
+            session_doc=sess_doc,
+        )
 
     economics_blocked = worker_position_economics_blocked(
         sess_doc,
@@ -1143,6 +1167,13 @@ def process_real_worker_tick(
                 p1hfg_tick["execution_fault"] = type(exc).__name__
                 p1hfg_tick["message"] = str(exc)
                 p1hfg_tick["session_persist_blocked"] = True
+            if not p1hfg_tick.get("execution_fault"):
+                _try_publish_dashboard_state_after_persist(
+                    sym,
+                    live_setup_id,
+                    reason="worker_p1hfg_persist",
+                    session_doc=sess_doc,
+                )
             if preview_doc is not None and not p1hfg_tick.get("execution_fault"):
                 try:
                     from .hlm_live_store_v1 import resolve_live_preview_dir, save_preview
@@ -1664,6 +1695,12 @@ def process_real_worker_tick(
                 "worker_results": results,
             }
         raise
+    _try_publish_dashboard_state_after_persist(
+        sym,
+        live_setup_id,
+        reason="worker_tail_persist",
+        session_doc={**sess_doc, **tail_patch},
+    )
     ws_position_authority = None
     for row in reversed(results):
         pa = row.get("position_authority")
