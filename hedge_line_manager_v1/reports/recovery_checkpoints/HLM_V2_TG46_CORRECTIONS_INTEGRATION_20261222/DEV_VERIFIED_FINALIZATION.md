@@ -14,8 +14,8 @@
 | Pre-finalization branch tip | `c1ac39aa8a87e9bda8419801073237bbb3613aae` |
 | Pre-finalization recovery tag | `recovery-pre-hlm-v2-tg46-corrections-integration-dev-verified-finalization-20261222T1800Z` → `c1ac39aa` |
 | Pre-integration recovery tag | `recovery-pre-hlm-v2-tg46-corrections-integration-20261222T1732Z` → `8daafd48` |
-| Functional finalization commit | `9c34a47242d681b72769c6eb8f14c9ca8db4dab6` |
-| DEV_VERIFIED tag target | `HLM_V2_TG46_CORRECTIONS_INTEGRATION_DEV_VERIFIED_20261222` → `9c34a47242d681b72769c6eb8f14c9ca8db4dab6` |
+| Functional finalization commit | `6c51d46b996f4ae8e4944b826b6a2ec8f9875e21` |
+| DEV_VERIFIED tag | `HLM_V2_TG46_CORRECTIONS_INTEGRATION_DEV_VERIFIED_20261222` → `^{commit}` on branch tip |
 
 ## Verified integrated scope
 

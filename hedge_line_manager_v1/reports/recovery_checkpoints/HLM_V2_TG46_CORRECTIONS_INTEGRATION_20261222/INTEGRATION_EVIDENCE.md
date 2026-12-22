@@ -11,7 +11,7 @@
 | Shared baseline | `8daafd485111e55d1edff2ce0b0400827e99d69f` |
 | Cherry-pick integration HEAD | `79ac89bc01215c5a3575fdaddb244795a072e190` |
 | Pre-finalization tip (docs) | `c1ac39aa8a87e9bda8419801073237bbb3613aae` |
-| DEV_VERIFIED candidate | `9c34a47242d681b72769c6eb8f14c9ca8db4dab6` |
+| DEV_VERIFIED candidate | `6c51d46b996f4ae8e4944b826b6a2ec8f9875e21` (functional); tag on tip |
 
 **Pre-integration tag:** `recovery-pre-hlm-v2-tg46-corrections-integration-20261222T1732Z` → `8daafd48`  
 **Pre-finalization tag:** `recovery-pre-hlm-v2-tg46-corrections-integration-dev-verified-finalization-20261222T1800Z` → `c1ac39aa`
