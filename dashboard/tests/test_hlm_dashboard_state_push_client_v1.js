@@ -16,7 +16,8 @@ function assertWiring() {
   assert.ok(hlm.includes("function applyRealStateBody"), "shared apply");
   assert.ok(hlm.includes("/api/research/hlm/state-events/stream"), "shared endpoint");
   assert.ok(hlm.includes("shouldApplyIncomingRealState"), "stale poll guard");
-  assert.ok(rc.includes("__researchApplyHlmEntryLineFromPushedState"), "entry line patch");
+  assert.ok(rc.includes("__researchApplyHlmChartsFromPushedState"), "generalized chart apply");
+  assert.ok(rc.includes("applyHlmEntryLineFromPushedState"), "entry line patch retained");
 }
 
 assertWiring();

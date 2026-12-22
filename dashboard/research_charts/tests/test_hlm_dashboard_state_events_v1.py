@@ -8,7 +8,9 @@ import queue
 from research_charts.hlm_dashboard_state_events_v1 import (
     SCHEMA_HLM_DASHBOARD_STATE_EVENT_V1,
     build_confirmed_dashboard_state_payload,
+    confirmed_content_fingerprint_from_session,
     publish_confirmed_hlm_dashboard_state,
+    publish_confirmed_hlm_dashboard_state_after_persist,
     register_dashboard_state_events_client,
     unregister_dashboard_state_events_client,
 )
@@ -44,9 +46,22 @@ def test_publish_fan_out_all_clients(monkeypatch):
 
 
 def test_slow_client_drops_without_blocking(monkeypatch):
+    seq = {"i": 0}
+
+    def _payload(_sym, _sid):
+        seq["i"] += 1
+        return {
+            "ok": True,
+            "symbol": "DOGEUSDT",
+            "session": {
+                "state_revision": seq["i"],
+                "order_map": {f"ll-{seq['i']}": {"chart_kind": "hedge_open_real", "confirmed_trigger_price": str(seq["i"])}},
+            },
+        }
+
     monkeypatch.setattr(
         "research_charts.hlm_dashboard_state_events_v1.build_confirmed_dashboard_state_payload",
-        lambda _sym, _sid: {"ok": True, "symbol": "DOGEUSDT", "session": {"state_revision": 1}},
+        _payload,
     )
     q = register_dashboard_state_events_client()
     try:
@@ -92,3 +107,70 @@ def test_build_payload_uses_light_state_builder(monkeypatch):
     assert calls == [("DOGEUSDT", "hlm-x-live")]
     assert out.get("position") is not None
     assert out["position"].get("primary_entry_avg") == "0.05"
+
+
+def test_unchanged_fingerprint_skips_second_publish(monkeypatch):
+    body = {
+        "ok": True,
+        "symbol": "DOGEUSDT",
+        "session": {
+            "trade_generation": 9,
+            "order_map": {"ho": {"chart_kind": "hedge_open_real", "confirmed_trigger_price": "0.04"}},
+        },
+    }
+    monkeypatch.setattr(
+        "research_charts.hlm_dashboard_state_events_v1.build_confirmed_dashboard_state_payload",
+        lambda _sym, _sid: dict(body),
+    )
+    q = register_dashboard_state_events_client()
+    try:
+        first = publish_confirmed_hlm_dashboard_state(
+            "DOGEUSDT",
+            "hlm-doge-test-live",
+            reason="worker_tail_persist",
+        )
+        assert first is not None
+        second = publish_confirmed_hlm_dashboard_state(
+            "DOGEUSDT",
+            "hlm-doge-test-live",
+            reason="worker_tail_persist",
+        )
+        assert second is None
+        assert q.qsize() == 1
+    finally:
+        unregister_dashboard_state_events_client(q)
+
+
+def test_after_persist_pre_check_skips_unchanged_session(monkeypatch):
+    sess = {
+        "trade_generation": 3,
+        "order_map": {"x": {"chart_kind": "hedge_close_25_real", "confirmed_trigger_price": "0.05"}},
+    }
+    monkeypatch.setattr(
+        "research_charts.hlm_dashboard_state_events_v1.build_confirmed_dashboard_state_payload",
+        lambda _sym, _sid: {"ok": True, "session": sess},
+    )
+    q = register_dashboard_state_events_client()
+    try:
+        publish_confirmed_hlm_dashboard_state_after_persist(
+            "DOGEUSDT",
+            "hlm-doge-test-live",
+            reason="worker_exit_legs_persist",
+            session_doc=sess,
+        )
+        publish_confirmed_hlm_dashboard_state_after_persist(
+            "DOGEUSDT",
+            "hlm-doge-test-live",
+            reason="worker_exit_legs_persist",
+            session_doc=sess,
+        )
+        assert q.qsize() == 1
+    finally:
+        unregister_dashboard_state_events_client(q)
+
+
+def test_fingerprint_ignores_revision_only_change():
+    a = {"order_map": {"k": {"chart_kind": "hedge_open_real", "confirmed_trigger_price": "1"}}, "state_revision": 1}
+    b = dict(a)
+    b["state_revision"] = 99
+    assert confirmed_content_fingerprint_from_session(a) == confirmed_content_fingerprint_from_session(b)

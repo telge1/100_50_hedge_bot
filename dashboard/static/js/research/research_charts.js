@@ -4804,6 +4804,40 @@
 
   window.__researchBumpHlmOverlayFetch = bumpHlmOverlayFetchGeneration;
 
+  function hlmOrderRowTerminalForPush(row) {
+    if (!row || typeof row !== "object") return false;
+    const st = String(row.execution_status || row.exchange_status || row.order_status || "").toUpperCase();
+    if (st === "FILLED" || st === "CANCELLED" || st === "CANCELED" || st === "REJECTED") return true;
+    return row.filled === true || row.cancelled === true;
+  }
+
+  function hlmExitLegConfirmedPrice(legRow) {
+    if (!legRow || typeof legRow !== "object") return null;
+    return (
+      legRow.exchange_confirmed_price ||
+      legRow.confirmed_price ||
+      legRow.native_confirmed_price ||
+      legRow.trigger_price_exchange ||
+      null
+    );
+  }
+
+  function hlmFindOrderMapRowForOverlay(omap, o) {
+    if (!o) return null;
+    const meta = o.metadata || {};
+    const kind = hlmOverlayExitKind(o);
+    const oid = String(meta.order_id || meta.exchange_order_id || "");
+    let matched = null;
+    Object.keys(omap || {}).forEach(function (ref) {
+      const row = omap[ref];
+      if (!row || typeof row !== "object") return;
+      const ck = String(row.chart_kind || "");
+      if (ck && ck === kind) matched = row;
+      else if (oid && String(row.order_id || "") === oid) matched = row;
+    });
+    return matched;
+  }
+
   function applyHlmEntryLineFromPushedState(symbol, body) {
     const sym = String(symbol || "").toUpperCase();
     if (!sym || !body) return;
@@ -4838,7 +4872,115 @@
       if (changed) syncOverlays(pane, next);
     });
   }
-  window.__researchApplyHlmEntryLineFromPushedState = applyHlmEntryLineFromPushedState;
+
+  function applyHlmChartsFromPushedState(symbol, body) {
+    applyHlmEntryLineFromPushedState(symbol, body);
+    const sym = String(symbol || "").toUpperCase();
+    if (!sym || !body) return;
+    if (!body.real_session_active && !body.pending_entry_session_active) {
+      panesForSymbol(sym).forEach(function (pane) {
+        const prev = pane.pendingOverlays || [];
+        const next = prev.filter(function (o) {
+          if (!o) return false;
+          const kind = hlmOverlayExitKind(o);
+          if (kind === "long_tp" || kind === "short_sl") return false;
+          return kind.indexOf("_real") < 0;
+        });
+        if (next.length !== prev.length) syncOverlays(pane, next);
+      });
+      return;
+    }
+    const sess = body.session || {};
+    const omap = sess.order_map || {};
+    const legs = sess.exit_legs || {};
+    const liveSetup =
+      body.live_setup_id ||
+      (window.__HLM_HEDGE_SETUP_ID && String(window.__HLM_HEDGE_SETUP_ID)) ||
+      "";
+    const setupBase = liveSetup ? String(liveSetup).replace(/-live$/, "") : "";
+    panesForSymbol(sym).forEach(function (pane) {
+      let next = (pane.pendingOverlays || []).slice();
+      let changed = false;
+      next = next
+        .map(function (o) {
+          if (!o) return o;
+          const meta = o.metadata || {};
+          const kind = hlmOverlayExitKind(o);
+          const matched = hlmFindOrderMapRowForOverlay(omap, o);
+          if (matched && hlmOrderRowTerminalForPush(matched)) {
+            changed = true;
+            return null;
+          }
+          if (matched) {
+            const pxRaw = matched.confirmed_trigger_price || matched.trigger_price_exchange;
+            if (pxRaw != null && String(pxRaw).trim() !== "") {
+              const n = Number(pxRaw);
+              if (Number.isFinite(n) && !hlmPriceNumericEqual(o.price, n)) {
+                changed = true;
+                return hlmPatchOverlayNativeAmendPrice(
+                  o,
+                  n,
+                  { exitKind: kind, orderId: String(meta.order_id || "") },
+                  { hlm_state_push_applied: true }
+                );
+              }
+            }
+          }
+          if (kind === "long_tp" || kind === "short_sl") {
+            const legPx = hlmExitLegConfirmedPrice(legs[kind]);
+            if (legPx != null) {
+              const n = Number(legPx);
+              if (Number.isFinite(n) && !hlmPriceNumericEqual(o.price, n)) {
+                changed = true;
+                return hlmPatchOverlayNativeAmendPrice(o, n, { exitKind: kind }, { hlm_state_push_applied: true });
+              }
+            }
+          }
+          return o;
+        })
+        .filter(function (o) {
+          return o != null;
+        });
+      Object.keys(omap).forEach(function (ref) {
+        const row = omap[ref];
+        if (!row || hlmOrderRowTerminalForPush(row)) return;
+        const ck = String(row.chart_kind || "");
+        if (!ck || ck.indexOf("_real") < 0) return;
+        const exists = next.some(function (o) {
+          return hlmOverlayExitKind(o) === ck;
+        });
+        if (exists) return;
+        const pxRaw = row.confirmed_trigger_price || row.trigger_price_exchange;
+        if (pxRaw == null || String(pxRaw).trim() === "") return;
+        const n = Number(pxRaw);
+        if (!Number.isFinite(n)) return;
+        const overlayId = setupBase ? "hlm-exit:" + setupBase + ":" + ck : "hlm-push:" + ref;
+        next.push({
+          id: overlayId + ":line",
+          type: "hline",
+          price: n,
+          axis_price_label: String(pxRaw),
+          metadata: {
+            hlm_exit_kind: ck,
+            hlm_system: true,
+            owner: "HLM_LIVE_REAL",
+            order_id: row.order_id || "",
+            hedge_action: row.hedge_action || "",
+            hlm_state_push_applied: true,
+          },
+        });
+        changed = true;
+      });
+      if (changed) {
+        next = mergeHlmHedgeOverlayExclusivity(next, sym);
+        next = mergeHlmPartialTpOverlayExclusivity(next, sym);
+        syncOverlays(pane, next);
+      }
+    });
+  }
+
+  window.__researchApplyHlmChartsFromPushedState = applyHlmChartsFromPushedState;
+  window.__researchApplyHlmEntryLineFromPushedState = applyHlmChartsFromPushedState;
 
   function purgeHlmRealEntryOverlays(symbol, opts) {
     opts = opts || {};

@@ -4271,8 +4271,12 @@
       } else if (!sessionLive && fpBefore != null) {
         scheduleProductiveOverlayRefresh(key, { caller: "refreshRealState_session_end" });
       }
-    } else if (source === "sse" && typeof window.__researchApplyHlmEntryLineFromPushedState === "function") {
-      window.__researchApplyHlmEntryLineFromPushedState(key, body);
+    } else if (source === "sse") {
+      if (typeof window.__researchApplyHlmChartsFromPushedState === "function") {
+        window.__researchApplyHlmChartsFromPushedState(key, body);
+      } else if (typeof window.__researchApplyHlmEntryLineFromPushedState === "function") {
+        window.__researchApplyHlmEntryLineFromPushedState(key, body);
+      }
     }
     if (!opts.skip_panel_refresh && (fpChanged || opts.force_panel_refresh)) {
       maybeRefreshRealManagerPanel(key, fp, !!opts.force_panel_refresh);
