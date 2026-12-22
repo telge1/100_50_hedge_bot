@@ -17,7 +17,7 @@
 |------|-----------|
 | Entry DEV_VERIFIED | `9d08fea3` |
 | Pre-change docs tip | `0d0ba665` |
-| All-events DEV_VERIFIED | `e669ff74` |
+| All-events DEV_VERIFIED | `2f44c9dc` |
 
 ## Canonical preflight
 
@@ -29,9 +29,9 @@ Commit on operator-authorized worktree `feature/hlm-v2-direct-state-push-entry` 
 
 ## Post-commit fill-in
 
-- **Functional commit SHA:** `e669ff7417cc3a2c45658e81d21cd3d51e660465`
-- **Remote branch tip:** *(verify after push)*
-- **Remote tag verification:** *(verify after push)*
+- **Functional commit SHA:** `2f44c9dc5388627bbfa46c059347ad4c37490956`
+- **Remote branch tip:** `2f44c9dc5388627bbfa46c059347ad4c37490956` (verified 2026-12-22T17:28Z UTC)
+- **Remote tags:** pre → `0d0ba665`; DEV_VERIFIED + post → `2f44c9dc`; `^{commit}` match **YES** vs local
 
 ## Non-goals (confirmed)
 
