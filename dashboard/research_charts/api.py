@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, Body, Depends, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 
 from .boundary import (
     INDICATOR_CONTRACTS,
@@ -3676,6 +3676,28 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
             return live_real_state(body)
         except HlmLivePreviewDisabled as exc:
             return _error(403, "hlm_live_preview_disabled", str(exc))
+
+    @router.get("/api/research/hlm/state-events/stream")
+    async def api_hlm_dashboard_state_events_stream(
+        request: Request,
+        user: dict = Depends(require_auth),
+    ):
+        from .hlm_dashboard_state_events_v1 import (
+            iter_dashboard_state_sse,
+            register_dashboard_state_events_client,
+            unregister_dashboard_state_events_client,
+        )
+
+        client_queue = register_dashboard_state_events_client()
+
+        async def event_gen():
+            try:
+                async for chunk in iter_dashboard_state_sse(request, client_queue):
+                    yield chunk
+            finally:
+                unregister_dashboard_state_events_client(client_queue)
+
+        return StreamingResponse(event_gen(), media_type="text/event-stream")
 
     @router.post("/api/research/hlm/entry/drag/frontend-audit")
     async def api_hlm_entry_drag_frontend_audit(

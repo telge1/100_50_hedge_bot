@@ -4804,6 +4804,42 @@
 
   window.__researchBumpHlmOverlayFetch = bumpHlmOverlayFetchGeneration;
 
+  function applyHlmEntryLineFromPushedState(symbol, body) {
+    const sym = String(symbol || "").toUpperCase();
+    if (!sym || !body) return;
+    const proj = body.canonical_projection || {};
+    const primary = proj.primary_entry || {};
+    const sess = body.session || {};
+    const pxRaw =
+      primary.avg_entry_price ||
+      sess.confirmed_entry_fill_price ||
+      sess.entry_fill_price_exchange ||
+      body.confirmed_entry_fill_price;
+    if (pxRaw == null || String(pxRaw).trim() === "") return;
+    const price = Number(pxRaw);
+    if (!Number.isFinite(price)) return;
+    panesForSymbol(sym).forEach(function (pane) {
+      const prev = pane.pendingOverlays || [];
+      let changed = false;
+      const next = prev.map(function (o) {
+        if (!o) return o;
+        const kind = hlmOverlayExitKind(o);
+        if (kind !== "long_limit_real" && kind !== "long_limit_prepared") return o;
+        changed = true;
+        const clone = Object.assign({}, o, { price: price });
+        if (clone.metadata) {
+          clone.metadata = Object.assign({}, clone.metadata, {
+            confirmed_fill_price: String(pxRaw),
+            hlm_state_push_applied: true,
+          });
+        }
+        return clone;
+      });
+      if (changed) syncOverlays(pane, next);
+    });
+  }
+  window.__researchApplyHlmEntryLineFromPushedState = applyHlmEntryLineFromPushedState;
+
   function purgeHlmRealEntryOverlays(symbol, opts) {
     opts = opts || {};
     const sym = String(symbol || "").toUpperCase();
