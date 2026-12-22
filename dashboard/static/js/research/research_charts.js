@@ -4956,7 +4956,7 @@
         if (!Number.isFinite(n)) return;
         const overlayId = setupBase ? "hlm-exit:" + setupBase + ":" + ck : "hlm-push:" + ref;
         next.push({
-          id: overlayId + ":line",
+          id: overlayId,
           type: "hline",
           price: n,
           axis_price_label: String(pxRaw),

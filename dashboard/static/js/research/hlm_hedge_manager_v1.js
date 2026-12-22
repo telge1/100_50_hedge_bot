@@ -4200,6 +4200,13 @@
     return Number.isFinite(n) ? n : null;
   }
 
+  function tradeGenerationFromRealBody(body) {
+    const sess = body && body.session;
+    if (!sess || sess.trade_generation == null) return null;
+    const n = Number(sess.trade_generation);
+    return Number.isFinite(n) ? n : null;
+  }
+
   function noteHlmStatePushApplied(sym, meta) {
     const key = String(sym || "").toUpperCase();
     if (!key) return;
@@ -4211,8 +4218,19 @@
     const key = String(sym || "").toUpperCase();
     const last = hlmStatePushStore()[key];
     if (!last) return true;
+    const inTg = tradeGenerationFromRealBody(body);
+    const lastTg =
+      last.trade_generation != null && Number.isFinite(Number(last.trade_generation))
+        ? Number(last.trade_generation)
+        : null;
+    if (inTg != null && lastTg != null && inTg < lastTg) {
+      return false;
+    }
     if (opts.source === "sse") {
       if (opts.seq != null && last.seq != null && Number(opts.seq) <= Number(last.seq)) return false;
+      return true;
+    }
+    if (inTg != null && lastTg != null && inTg > lastTg) {
       return true;
     }
     const rev = stateRevisionFromRealBody(body);

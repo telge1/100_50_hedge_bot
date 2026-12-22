@@ -432,6 +432,13 @@ def process_real_worker_tick(
             worker_state=st,
         )
         if flat_late and flat_late.get("released"):
+            persisted_flat = load_real_session(sym, live_setup_id) or {}
+            _try_publish_dashboard_state_after_persist(
+                sym,
+                live_setup_id,
+                reason="worker_flat_position_released",
+                session_doc=persisted_flat,
+            )
             return {
                 "ok": True,
                 "flat_position_reconcile": flat_late,

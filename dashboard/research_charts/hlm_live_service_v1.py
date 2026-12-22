@@ -1159,6 +1159,17 @@ def _live_real_state_full(
         out["hlm_session_owned"] = hlm_symbol_session_owned(doc)
         if doc:
             out["session"] = doc
+        flat_rec = out.get("flat_position_reconcile")
+        if isinstance(flat_rec, dict) and flat_rec.get("released") and doc:
+            from .hlm_dashboard_state_events_v1 import publish_confirmed_hlm_dashboard_state_after_persist
+
+            publish_confirmed_hlm_dashboard_state_after_persist(
+                sym,
+                sid,
+                reason="live_real_state_flat_position_released",
+                session_doc=doc,
+                persist_succeeded=True,
+            )
     if body.get("worker_tick") is not False and doc and not real_session_active(sym, sid) and ws_for_reconcile is not None:
         from .hlm_live_drawing_ownership_release_v1 import maybe_repair_stale_real_hedge_drawings
         from .hlm_live_flat_position_reconcile_v1 import build_flat_reconcile_snapshot
