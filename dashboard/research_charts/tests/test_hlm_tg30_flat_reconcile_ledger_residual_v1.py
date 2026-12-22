@@ -217,7 +217,7 @@ def env(tmp_path, monkeypatch):
 
 
 def test_tg30_exchange_flat_ledger_500_250_deferred_pending(env, tmp_path, monkeypatch):
-    """TG30 evidence: exchange 0/0 with opening-only ledger must not retire."""
+    """Operator-approved (TG46 symbol-based flat): exchange 0/0 releases with archived ledger residual."""
     sess = _tg30_session()
     _seed_flat_authority(sess)
     engine = HlmWorkerEngine()
@@ -238,14 +238,16 @@ def test_tg30_exchange_flat_ledger_500_250_deferred_pending(env, tmp_path, monke
         persist_preview=False,
     )
     assert out.get("released")
-    assert out.get("accounting_recovery_pending")
-    assert sess["trade_generation"] == tg_before
-    assert sess["entry_submit_status"] == FLAT_ACCOUNTING_RECOVERY_PENDING_STATUS
-    assert any(d.get("reason") == "ledger_residual_qty" for d in (out.get("remaining_deficits") or []))
+    assert out.get("mode") == "symbol_based_flat_release_with_ledger_residual_archived"
+    assert not out.get("accounting_recovery_pending")
+    assert sess["trade_generation"] == tg_before + 1
+    assert sess["entry_submit_status"] == FLAT_RECONCILE_STATUS
+    assert sess.get("historical_accounting_incomplete") is True
+    assert out.get("remaining_deficits_archived")
     reloaded = engine.ensure_setup(_SYM, _SETUP)
     engine._load_fills(reloaded)
-    assert reloaded.accounting.long_qty == Decimal("500")
-    assert len(reloaded.fills) == 2
+    assert reloaded.accounting.long_qty == Decimal("0")
+    assert len(reloaded.fills) == 0
 
 
 def test_tg30_attributed_closes_recover_then_flat_retirement(env, tmp_path, monkeypatch):
