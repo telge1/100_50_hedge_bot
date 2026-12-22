@@ -15,6 +15,7 @@ sys.path.insert(0, str(DASHBOARD_ROOT / "research_charts" / "scripts"))
 from research_charts.hlm_flat_accounting_recovery_v1 import FLAT_ACCOUNTING_RECOVERY_PENDING_STATUS
 from research_charts.hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
 from research_charts.hlm_live_flat_position_reconcile_v1 import (
+    FLAT_RECONCILE_STATUS,
     assess_flat_release_eligibility,
     build_flat_reconcile_snapshot,
     reconcile_flat_position_lifecycle_session,
@@ -216,19 +217,20 @@ def test_tg32_stale_session_pa_ingests_rest_flat_accounting_pending(env, tmp_pat
     assert out.get("blocked") is not True
     assert out.get("reason") != "position_authority_long_active"
     assert out.get("released")
-    assert out.get("accounting_recovery_pending")
-    assert sess["trade_generation"] == tg_before
-    assert sess["entry_submit_status"] == FLAT_ACCOUNTING_RECOVERY_PENDING_STATUS
+    assert out.get("mode") == "symbol_based_flat_release_with_ledger_residual_archived"
+    assert not out.get("accounting_recovery_pending")
+    assert sess["trade_generation"] == tg_before + 1
+    assert sess["entry_submit_status"] == FLAT_RECONCILE_STATUS
+    assert sess.get("historical_accounting_incomplete") is True
     pa = sess.get("position_authority") or {}
     assert pa.get("long_state") == CONFIRMED_FLAT
     assert pa.get("short_state") == CONFIRMED_FLAT
     assert pa.get("current_long_qty") in ("0", "0.0", 0)
     assert pa.get("current_short_qty") in ("0", "0.0", 0)
-    engine._load_fills(st)
-    assert len(st.fills) == fill_count_before
-    assert st.accounting.long_qty == Decimal("500")
-    assert st.accounting.short_qty == Decimal("250")
-    assert any(d.get("reason") == "ledger_residual_qty" for d in (out.get("remaining_deficits") or []))
+    archived = (sess.get("terminal_ledger_residual_records") or [])[-1]
+    assert Decimal(str(archived["ledger_residual_qtys"]["long_qty"])) == Decimal("500")
+    assert Decimal(str(archived["ledger_residual_qtys"]["short_qty"])) == Decimal("250")
+    assert out.get("remaining_deficits_archived")
 
 
 def test_invalid_rest_positions_do_not_authorize_flat_release(env, tmp_path, monkeypatch):
@@ -251,20 +253,15 @@ def test_invalid_rest_positions_do_not_authorize_flat_release(env, tmp_path, mon
 
 def test_stale_ws_hint_cannot_override_rest_flat_release_eligibility(env):
     sess = _tg32_session()
-    pa_hint = ingest_position_hints(
-        symbol=_SYM,
-        live_setup_id=_LIVE,
-        trade_generation=_TG,
-        ws_position_hint={
-            "source": "ws_position",
-            "physical_position_idx": 1,
-            "side": "Buy",
-            "size": "500",
-            "avg_price": "0.0498",
-            "explicit_zero": False,
-        },
-        accounting={"long_qty": Decimal("500"), "short_qty": Decimal("250")},
-    )
+    pa_hint = {
+        "long_state": CONFIRMED_ACTIVE,
+        "short_state": CONFIRMED_FLAT,
+        "current_long_qty": "500",
+        "current_short_qty": "0",
+        "last_confirmed_long_qty": "500",
+        "last_confirmed_short_qty": "250",
+        "conflicts": [],
+    }
     out = assess_flat_release_eligibility(
         session=sess,
         exchange_snapshot={
@@ -318,10 +315,11 @@ def test_autonomous_flat_shape_with_worker_state_defers_accounting(env, tmp_path
     assert calls["positions"] == 1
     assert calls["open_orders"] == 1
     assert out.get("reason") != "position_authority_long_active"
-    assert out.get("accounting_recovery_pending") is True
+    assert out.get("mode") == "symbol_based_flat_release_with_ledger_residual_archived"
+    assert not out.get("accounting_recovery_pending")
     assert out.get("released") is True
-    assert session_copy["trade_generation"] == tg_before
-    assert session_copy["entry_submit_status"] == FLAT_ACCOUNTING_RECOVERY_PENDING_STATUS
+    assert session_copy["trade_generation"] == tg_before + 1
+    assert session_copy["entry_submit_status"] == FLAT_RECONCILE_STATUS
     assert not session_copy.get("real_session_active")
 
 

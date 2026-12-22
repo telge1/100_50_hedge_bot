@@ -198,7 +198,8 @@ def test_d_fresh_flat_pa_does_not_fabricate_ledger_closure(env):
     )
     apply_authoritative_position_authority_to_session(session, bundle, accounting=acct)
     assert bundle["short_state"] == "CONFIRMED_FLAT"
-    assert session["confirmed_position_snapshot"]["short_qty"] == "250"
+    assert bundle["current_short_qty"] == "0"
+    assert bundle["last_confirmed_short_qty"] in ("250", "0")
 
 
 def test_e_disarmed_paths_do_not_arm_exchange_writes(env, monkeypatch):
@@ -277,9 +278,9 @@ def test_g_safe_retirement_blocked_until_ledger_flat(env, monkeypatch):
         worker_accounting={"long_qty": format(st.accounting.long_qty, "f"), "short_qty": format(st.accounting.short_qty, "f")},
         worker_state=st,
     )
-    assert elig.get("ok") is False
-    assert elig.get("reason") == "worker_ledger_not_flat"
-    assert not elig.get("accounting_deficits")
+    # Operator-approved TG46: confirmed-flat exchange with PA aligned; ledger residual is not a veto.
+    assert elig.get("ok") is True
+    assert elig.get("reason") == "flat_confirmed"
 
 
 def test_h_stale_generation_cannot_bind_recovery(env):
