@@ -8,7 +8,7 @@
 
 | Role | Git ref |
 |------|---------|
-| **DEV_VERIFIED commit** | `773ad0c5` (full SHA recorded after push below) |
+| **DEV_VERIFIED commit** | `512996cc03a6bc8eed89db1e5f942ceed102d7d6` |
 | **Parent / baseline** | `bec3a1b3` |
 | **Branch** | `feature/hlm-v2-tg46-corrections-integration` |
 | **Worktree** | `/home/telgenbuescher/git_worktrees/hlm-v2-tg46-corrections-integration-dev` |
@@ -44,6 +44,11 @@ Checksum manifest: `deploy_disarmed_runtime_supplement.sha256` (paths relative t
 
 No production root edits, no deployment, no restart, no TG46 production recovery run, no REAL re-arm, no exchange writes in this assignment.
 
-## Remote verification
+## Remote verification (2026-12-22)
 
-Recorded in section below after `git push` + `git ls-remote`.
+| Ref | Peeled SHA |
+|-----|------------|
+| `origin/feature/hlm-v2-tg46-corrections-integration` | `512996cc03a6bc8eed89db1e5f942ceed102d7d6` |
+| `HLM_V2_EXISTING_ACCOUNTING_PENDING_SYMBOL_FLAT_RELEASE_DEV_VERIFIED_20261222^{}` | `512996cc03a6bc8eed89db1e5f942ceed102d7d6` |
+| `recovery-post-hlm-v2-existing-accounting-pending-symbol-flat-release-20261222T163500Z^{}` | `512996cc03a6bc8eed89db1e5f942ceed102d7d6` |
+| `recovery-pre-hlm-v2-existing-accounting-pending-symbol-flat-release-20261222T163500Z^{}` | `bec3a1b342027aa10469923c7608d978feb8783c` |
