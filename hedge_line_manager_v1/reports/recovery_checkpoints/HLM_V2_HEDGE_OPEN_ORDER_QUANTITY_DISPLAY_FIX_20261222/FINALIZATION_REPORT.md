@@ -22,8 +22,8 @@ Commit executed on authorized isolated worktree `feature/hlm-v2-performance-inte
 ## Post-commit fill-in
 
 - **Commit SHA:** `4b973e078a6039124fa9a8a7682824e2ca813742`
-- **Remote `origin/feature/hlm-v2-performance-integration`:** _(verified after push)_
-- **Remote tags:** `git ls-remote origin refs/tags/recovery-pre-hlm-v2-hedge-open-order-qty-display-fix-20261222T1647Z` etc.
+- **Remote `origin/feature/hlm-v2-performance-integration`:** `50aed93b` (tip includes docs SHA row; functional DEV_VERIFIED commit below)
+- **Remote tags:** verified via `git ls-remote origin` 2026-12-22T16:47Z UTC
 
 ## Exclusions (confirmed)
 
