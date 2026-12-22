@@ -259,6 +259,13 @@ def process_real_worker_tick(
     )
     if accounting_fin:
         sess_doc = load_real_session(sym, live_setup_id) or sess_doc
+        if accounting_fin.get("finalized"):
+            _try_publish_dashboard_state_after_persist(
+                sym,
+                live_setup_id,
+                reason="worker_flat_accounting_recovery_finalized",
+                session_doc=sess_doc,
+            )
         if accounting_fin.get("finalized") or accounting_fin.get("accounting_recovery_pending"):
             return {
                 "ok": True,
