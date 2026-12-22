@@ -16,6 +16,7 @@ from hlm.core.state_machine.snapshot_derive import (
 from .coordinator_evaluate import (
     ACTION_CLOSE_REST_CANCEL,
     ACTION_CLOSE_REST_QTY_AMEND,
+    ACTION_DYNAMIC_BE_EXIT_SYNC,
     ACTION_ENTRY_LIMIT_AMEND,
     ACTION_HEDGE_OPEN_50,
     ACTION_MAIN_LONG_OPEN,
@@ -205,6 +206,16 @@ def finalize_pending_intent_from_submit_out(
         if out.get("ok"):
             pi["status"] = "unknown"
             pi["outcome"] = "amend_unconfirmed"
+        else:
+            pi["status"] = "discarded"
+            pi["outcome"] = "rejected_or_skipped"
+    elif action == ACTION_DYNAMIC_BE_EXIT_SYNC:
+        if out.get("dynamic_be_exit_sync_confirmed"):
+            pi["status"] = "completed"
+            pi["outcome"] = "exit_sync_confirmed"
+        elif out.get("ok"):
+            pi["status"] = "acked"
+            pi["outcome"] = "exchange_ack"
         else:
             pi["status"] = "discarded"
             pi["outcome"] = "rejected_or_skipped"

@@ -372,6 +372,16 @@ def sync_dynamic_exits_to_real_exchange(
             exit_levels=levels,
             legs=out.get("legs") or {},
         )
+    if session_doc is not None and live_setup_id and not phase_initial:
+        from .hlm_live_real_dynamic_be_authorization_v1 import (
+            try_finalize_dynamic_be_exit_pending_intent_on_legs_confirmed,
+        )
+
+        try_finalize_dynamic_be_exit_pending_intent_on_legs_confirmed(
+            session_doc=session_doc,
+            symbol=symbol,
+            live_setup_id=live_setup_id,
+        )
     _trace(
         "real_be_exit_sync_applied",
         {

@@ -1484,6 +1484,15 @@ def process_real_worker_tick(
                 _persist_exit_legs_and_applied_revision(
                     sym, live_setup_id, session_doc=sess_doc, legs=legs
                 )
+                from .hlm_live_real_dynamic_be_authorization_v1 import (
+                    try_finalize_dynamic_be_exit_pending_intent_on_legs_confirmed,
+                )
+
+                try_finalize_dynamic_be_exit_pending_intent_on_legs_confirmed(
+                    session_doc=sess_doc,
+                    symbol=sym,
+                    live_setup_id=live_setup_id,
+                )
             elif sess_doc.get("applied_exit_revision"):
                 _persist_exit_legs_and_applied_revision(
                     sym, live_setup_id, session_doc=sess_doc
@@ -1682,6 +1691,15 @@ def process_real_worker_tick(
         tick_out["cooperative_yield"] = dict(yield_state["cooperative_yield"])
     if chart_lifecycle_v2:
         tick_out["chart_lifecycle_v2"] = chart_lifecycle_v2
+    try:
+        from .hlm_worker_setup_readiness_v1 import publish_worker_setup_readiness_from_session
+
+        publish_worker_setup_readiness_from_session(
+            session_doc=sess_doc,
+            live_setup_id=live_setup_id,
+        )
+    except Exception:
+        pass
     return tick_out
 
 

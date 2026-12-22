@@ -193,6 +193,84 @@ def recover_dynamic_be_exit_coordinator_intent_on_fault(
     )
 
 
+def dynamic_be_exit_sync_confirm_evidence_complete(session_doc: dict[str, Any]) -> bool:
+    """True when both dynamic BE legs are exchange-confirmed for the current pending intent."""
+    from .hlm_central_state_snapshot_v1 import TERMINAL_PENDING_INTENT_STATUSES, normalize_pending_intent
+    from .hlm_live_real_exit_leg_v1 import leg_is_exchange_confirmed
+    from .hlm_instrument_precision_v1 import round_trade_price
+
+    pi = normalize_pending_intent(session_doc.get("pending_intent"))
+    if not pi or str(pi.get("action") or "") != ACTION_DYNAMIC_BE_EXIT_SYNC:
+        return False
+    status = str(pi.get("status") or "pending").lower()
+    if status in TERMINAL_PENDING_INTENT_STATUSES:
+        return False
+    sym = str(session_doc.get("symbol") or "DOGEUSDT").upper()
+    tg = session_doc.get("trade_generation")
+    tg_pi = pi.get("trade_generation")
+    if tg_pi is not None and tg is not None and int(tg_pi) != int(tg):
+        return False
+    started = float(pi.get("started_at") or 0.0)
+    legs = session_doc.get("exit_legs") or {}
+    matched: list[str] = []
+    for leg_key in ("long_tp", "short_sl"):
+        leg = legs.get(leg_key) or {}
+        if tg is not None and int(leg.get("trade_generation") or -1) != int(tg):
+            return False
+        if str(leg.get("exit_phase_owner") or "") != "dynamic":
+            return False
+        if not leg_is_exchange_confirmed(leg):
+            return False
+        conf_at = float(leg.get("confirmed_at") or 0.0)
+        if conf_at <= 0.0:
+            return False
+        if started and conf_at + 0.05 < started:
+            return False
+        req = leg.get("requested_normalized_price")
+        ecx = leg.get("exchange_confirmed_price") or leg.get("confirmed_price")
+        if req in (None, "") or ecx in (None, ""):
+            return False
+        try:
+            if round_trade_price(sym, Decimal(str(req))) != round_trade_price(sym, Decimal(str(ecx))):
+                return False
+        except Exception:
+            if str(req) != str(ecx):
+                return False
+        rev = str(leg.get("applied_exit_revision") or "").strip()
+        if not rev:
+            return False
+        matched.append(rev)
+    if len(matched) != 2:
+        return False
+    if matched[0] != matched[1]:
+        return False
+    return True
+
+
+def try_finalize_dynamic_be_exit_pending_intent_on_legs_confirmed(
+    *,
+    session_doc: dict[str, Any],
+    symbol: str,
+    live_setup_id: str,
+) -> dict[str, Any] | None:
+    """Complete DYNAMIC_BE_EXIT_SYNC pending intent once leg confirm evidence matches."""
+    if not dynamic_be_exit_sync_confirm_evidence_complete(session_doc):
+        return None
+    from .hlm_central_state_snapshot_v1 import normalize_pending_intent
+
+    pi = normalize_pending_intent(session_doc.get("pending_intent"))
+    if not pi:
+        return None
+    finalize_dynamic_be_exit_coordinator_intent(
+        session_doc=session_doc,
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+        submit_out={"ok": True, "dynamic_be_exit_sync_confirmed": True},
+        action_id=str(pi.get("action_id") or "") or None,
+    )
+    return normalize_pending_intent(session_doc.get("pending_intent"))
+
+
 def finalize_dynamic_be_exit_coordinator_intent(
     *,
     session_doc: dict[str, Any],
