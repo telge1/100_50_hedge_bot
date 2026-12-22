@@ -5,9 +5,77 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
+from .hlm_hedge_lifecycle_v1 import REHEDGE_ACTIVE
 from .hlm_hedge_schema_v1 import EXECUTION_STATUS_ACTIVE
 from .hlm_live_partial_tp_bind_v1 import fetch_open_order_rows
 from .hlm_live_rehedge_gate_v1 import RE_HEDGE_REAL_KIND
+
+_REHEDGE_LC_PERSIST_KEYS = (
+    "rehedge_order_id",
+    "rehedge_order_link_id",
+    "rehedge_state",
+    "rehedge_submitted_qty",
+    "rehedge_submitted_trigger",
+)
+
+
+def _persist_authoritative_rehedge_binding(
+    session_doc: dict[str, Any],
+    *,
+    live_line_ref: str,
+) -> dict[str, Any]:
+    """Durable order_map + re-hedge lifecycle fields after confirmed bind (read-modify-write)."""
+    sym = str(session_doc.get("symbol") or "").upper()
+    sid = str(session_doc.get("live_setup_id") or "")
+    ref = str(live_line_ref or "").strip()
+    if not sym or not sid or not ref:
+        return {"ok": False, "persisted": False, "reason": "missing_session_identity"}
+    omap = session_doc.get("order_map") if isinstance(session_doc.get("order_map"), dict) else {}
+    row = omap.get(ref)
+    if not isinstance(row, dict):
+        return {"ok": False, "persisted": False, "reason": "missing_order_map_row"}
+    oid = str(row.get("order_id") or "").strip()
+    if not oid:
+        return {"ok": False, "persisted": False, "reason": "missing_confirmed_order_id"}
+    lc_src = session_doc.get("hedge_lifecycle_p1hfg")
+    lc_src = lc_src if isinstance(lc_src, dict) else {}
+    lc_patch = {k: lc_src[k] for k in _REHEDGE_LC_PERSIST_KEYS if k in lc_src}
+    if lc_patch.get("rehedge_state") != REHEDGE_ACTIVE:
+        return {"ok": False, "persisted": False, "reason": "rehedge_not_active"}
+    row_snapshot = dict(row)
+
+    def mutator(doc: dict[str, Any]) -> None:
+        from .hlm_live_real_store_v1 import merge_session_doc_patch
+
+        merge_session_doc_patch(doc, {"order_map": {ref: row_snapshot}})
+        if lc_patch:
+            existing_lc = dict(doc.get("hedge_lifecycle_p1hfg") or {})
+            existing_lc.update(lc_patch)
+            doc["hedge_lifecycle_p1hfg"] = existing_lc
+
+    try:
+        from .hlm_live_real_store_v1 import HlmSessionRevisionStaleError, mutate_real_session
+
+        mutate_real_session(sym, sid, mutator)
+    except HlmSessionRevisionStaleError as exc:
+        return {
+            "ok": False,
+            "persisted": False,
+            "reason": "session_revision_stale",
+            "error": str(exc),
+            "live_line_ref": ref,
+            "order_id": oid,
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "persisted": False,
+            "reason": "persist_failed",
+            "error": type(exc).__name__,
+            "live_line_ref": ref,
+            "order_id": oid,
+        }
+    return {"ok": True, "persisted": True, "live_line_ref": ref, "order_id": oid}
 
 
 def bind_rehedge_after_create(
@@ -62,6 +130,7 @@ def bind_rehedge_after_create(
     lc["rehedge_submitted_trigger"] = resolved.get("trigger_price") or format(expected_trigger, "f")
     if resolved.get("order_link_id"):
         lc["rehedge_order_link_id"] = resolved["order_link_id"]
+    lc["rehedge_state"] = REHEDGE_ACTIVE
     session_doc["hedge_lifecycle_p1hfg"] = lc
     drawing_sync: dict[str, Any] = {"ok": False, "skipped": "no_preview_line"}
     dup_purge: dict[str, Any] = {"ok": False, "skipped": "no_workspace"}
@@ -98,12 +167,14 @@ def bind_rehedge_after_create(
                 save_preview(preview, root=resolve_live_preview_dir())
         except Exception:
             pass
+    persist_out = _persist_authoritative_rehedge_binding(session_doc, live_line_ref=live_line_ref)
     return {
         **resolved,
         "bound": True,
         "live_line_ref": live_line_ref,
         "drawing_sync": drawing_sync,
         "duplicate_draft_purge": dup_purge,
+        "authoritative_binding_persist": persist_out,
     }
 
 
