@@ -64,14 +64,15 @@ env -u BYBIT_API_KEY -u BYBIT_API_SECRET -u POOLS_OB_DELTA_BOT_ROOT \
 - P0 LONG anchor suites on baseline `1ad59428` had pre-existing failures unrelated to harness diff; not re-gated for this DEV_VERIFIED scope (harness-only).
 - SHORT REAL block invariants preserved in tests; no REAL activation, no exchange writes, no deployment.
 
-## Remote verification checklist
+## Remote verification (2026-12-22 finalization)
 
-| Check | Expected |
+| Check | Result |
 |---|---|
-| `origin/feature/hlm-v2-short-primary-dev` | `a0cd0845512ae67b9c1e99b383dabf16550f0bd3` |
-| DEV_VERIFIED tag peel | `a0cd0845512ae67b9c1e99b383dabf16550f0bd3` |
-| Post-change recovery tag peel | `a0cd0845512ae67b9c1e99b383dabf16550f0bd3` |
-| `origin/hlm-v2` | unchanged `1ad59428…` |
+| Evidence finalization commit (branch tip) | `470be0723fc3d2a2c39414079435f669a2aa0ef1` |
+| `origin/feature/hlm-v2-short-primary-dev` | `470be0723fc3d2a2c39414079435f669a2aa0ef1` (verified `git ls-remote`) |
+| DEV_VERIFIED tag peel | `a0cd0845512ae67b9c1e99b383dabf16550f0bd3` (verified `git ls-remote refs/tags/…^{}`) |
+| Post-change recovery tag peel | `a0cd0845512ae67b9c1e99b383dabf16550f0bd3` (verified) |
+| `origin/hlm-v2` | unchanged `1ad594282a0a242207260e17973415da3e9e4255` |
 
 ## Exclusions
 
