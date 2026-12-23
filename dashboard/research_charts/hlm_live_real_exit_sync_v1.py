@@ -186,6 +186,49 @@ def sync_dynamic_exits_to_real_exchange(
             if leg == "long_tp" and accounting.long_qty <= 0:
                 continue
             want = _leg_target_price(sync, leg, levels)
+            if manual_drag_leg != leg and want:
+                from .hlm_live_real_exit_lifecycle_v1 import manual_override_map
+                from .hlm_live_real_store_v1 import load_real_session
+
+                fresh_doc: dict[str, Any] | None
+                try:
+                    loaded = load_real_session(symbol.upper(), live_setup_id)
+                    fresh_doc = dict(loaded) if loaded else None
+                except Exception:
+                    fresh_doc = None
+                if not fresh_doc:
+                    out["legs"][leg] = {
+                        "skipped_stale_override": True,
+                        "reason": "fresh_session_read_failed",
+                    }
+                    _trace(
+                        "real_be_exit_sync_skipped",
+                        {
+                            "skip_reason": "fresh_session_read_failed",
+                            "leg": leg,
+                            "planned_target": want,
+                        },
+                        symbol=symbol.upper(),
+                    )
+                    continue
+                fresh_price = manual_override_map(fresh_doc).get(leg)
+                if fresh_price is not None and str(fresh_price) != str(want):
+                    out["legs"][leg] = {
+                        "skipped_stale_override": True,
+                        "fresh_override_price": fresh_price,
+                        "stale_plan_target": want,
+                    }
+                    _trace(
+                        "real_be_exit_sync_skipped",
+                        {
+                            "skip_reason": "stale_manual_override_superseded",
+                            "leg": leg,
+                            "planned_target": want,
+                            "fresh_override_price": fresh_price,
+                        },
+                        symbol=symbol.upper(),
+                    )
+                    continue
             prev = (existing_legs or {}).get(leg) or {}
             pend = str(prev.get("confirmation_status") or "")
             if (
