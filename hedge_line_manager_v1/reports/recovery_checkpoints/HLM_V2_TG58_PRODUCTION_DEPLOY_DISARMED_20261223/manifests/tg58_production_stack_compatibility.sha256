@@ -1,0 +1,8 @@
+# Post-TG58 byte-deploy on current TG57 production stack (:3000) — read-only compatibility reference
+# Replaces TG57 bridge only; all other bytes unchanged on production disk 2026-12-23
+65e9399b8467acd1c34ffc22439501e8ad9731ac74d5e185de43a14177cd6a17  dashboard/research_charts/hlm_live_real_worker_bridge_v1.py
+2b53ba29565f4252b15096d85ed9a46d3a031d15d522052b2c520ca0f54da86c  dashboard/research_charts/hlm_live_real_session_v1.py
+c5f5ebb94ac8c69093334a2f74733aea5beadc51fbfaed8261b599e2cdc7564c  dashboard/research_charts/hlm_live_real_exit_leg_v1.py
+9c2950c9e0d8b996241c2dbaea31f19a2b04e7b6c4cc494c56330f57295aa56c  dashboard/research_charts/hlm_live_real_exit_lifecycle_v1.py
+5e30435563884d05e82ab33a6487ebdb42f91c8639d337922a26d815d8d2da97  dashboard/static/js/research/hlm_hedge_manager_v1.js
+2628beae4955148ed30fee2bad991883f7de0eba2600e6e324b1bd681697f10b  dashboard/research_charts/hlm_worker_engine_v1.py
