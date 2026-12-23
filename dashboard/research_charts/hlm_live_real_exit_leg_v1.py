@@ -58,11 +58,23 @@ def trading_stop_from_position_rows(
 ) -> str | None:
     if not norm.get("ok"):
         return None
-    rows = norm.get("long_rows") if leg == "long_tp" else norm.get("short_rows")
+    if leg == "long_tp":
+        rows = norm.get("long_rows")
+        key = "takeProfit"
+    elif leg == "short_tp":
+        rows = norm.get("short_rows")
+        key = "takeProfit"
+    elif leg == "short_sl":
+        rows = norm.get("short_rows")
+        key = "stopLoss"
+    elif leg == "long_sl":
+        rows = norm.get("long_rows")
+        key = "stopLoss"
+    else:
+        return None
     if not rows:
         return None
     row = rows[0]
-    key = "takeProfit" if leg == "long_tp" else "stopLoss"
     raw = row.get(key)
     if raw in (None, ""):
         return None

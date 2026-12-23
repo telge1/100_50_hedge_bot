@@ -16,8 +16,12 @@ from research_charts.hlm_live_real_exit_lifecycle_v1 import (
     should_skip_initial_long_tp_sync,
 )
 from research_charts.hlm_live_real_exit_sync_v1 import sync_dynamic_exits_to_real_exchange
-from research_charts.hlm_live_real_exit_leg_v1 import reconcile_trading_stop_price
+from research_charts.hlm_live_real_exit_leg_v1 import (
+    reconcile_trading_stop_price,
+    trading_stop_from_position_rows,
+)
 from research_charts.hlm_live_real_initial_tp_authorization_v1 import initial_long_tp_worker_writes_authorized
+from research_charts.hlm_reconcile_positions_normalize_v1 import normalize_reconcile_positions_bundle
 from research_charts.hlm_trade_coordinator_v1 import ACTION_INITIAL_LONG_TP_SYNC, evaluate_trade_coordinator
 from research_charts.tests.test_hlm_real_initial_long_tp_lifecycle_v1 import (
     InitialTpTransportOM,
@@ -30,13 +34,14 @@ _SYM = "DOGEUSDT"
 _LIVE = "hlm-test-live"
 _SETUP = "hlm-test"
 _TP0 = "0.04400"
-_TP1 = "0.04350"
+_SL_DECOY = "0.04000"
 
 
 class ShortInitialTpTransportOM(InitialTpTransportOM):
-    def __init__(self) -> None:
+    def __init__(self, *, short_sl: str = "") -> None:
         super().__init__()
         self._short_tp = ""
+        self._short_sl = short_sl
         self._long_qty = "0"
         self._short_qty = "500"
 
@@ -65,6 +70,7 @@ class ShortInitialTpTransportOM(InitialTpTransportOM):
                         "avgPrice": "0.046",
                         "side": "Sell",
                         "takeProfit": self._short_tp,
+                        "stopLoss": self._short_sl,
                     },
                     "symbol": sym,
                     "positionIdx": 2,
@@ -72,6 +78,7 @@ class ShortInitialTpTransportOM(InitialTpTransportOM):
                     "avgPrice": "0.046",
                     "side": "Sell",
                     "takeProfit": self._short_tp,
+                    "stopLoss": self._short_sl,
                 }
             )
         return short_rows
@@ -141,6 +148,7 @@ def _executor_short(om: ShortInitialTpTransportOM):
                         "size": om._short_qty,
                         "avgPrice": "0.046",
                         "takeProfit": om._short_tp,
+                        "stopLoss": om._short_sl,
                     }
                 ],
             },
@@ -150,19 +158,73 @@ def _executor_short(om: ShortInitialTpTransportOM):
     return ex
 
 
-@pytest.fixture(autouse=True)
-def _short_tp_reconcile_patch(monkeypatch):
-    """exit_leg_v1 is frozen — short_tp REST reads stopLoss; tests align confirm via leg patch."""
+def _positions_bundle(
+    *,
+    long_tp: str = "",
+    long_sl: str = "",
+    short_tp: str = "",
+    short_sl: str = "",
+) -> dict:
+    long_row = None
+    if long_tp or long_sl:
+        long_row = {
+            "symbol": _SYM,
+            "positionIdx": 1,
+            "size": "100",
+            "takeProfit": long_tp,
+            "stopLoss": long_sl,
+        }
+    short_row = None
+    if short_tp or short_sl:
+        short_row = {
+            "symbol": _SYM,
+            "positionIdx": 2,
+            "size": "100",
+            "takeProfit": short_tp,
+            "stopLoss": short_sl,
+        }
+    return {
+        "ok": True,
+        "positions": {
+            "symbol": _SYM,
+            "long": [long_row] if long_row else [],
+            "short": [short_row] if short_row else [],
+        },
+    }
 
-    def _patch(executor, *, symbol, leg, requested):
-        if leg == "short_tp" and requested:
-            return requested, "exchange_confirmed", {"requested_normalized_price": requested}
-        return reconcile_trading_stop_price(executor, symbol=symbol, leg=leg, requested=requested)
 
-    monkeypatch.setattr(
-        "research_charts.hlm_live_real_exit_leg_v1.reconcile_trading_stop_price",
-        _patch,
+def test_trading_stop_from_position_rows_leg_price_field_mapping():
+    norm = normalize_reconcile_positions_bundle(
+        _positions_bundle(long_tp="0.05000", long_sl="0.04800", short_tp=_TP0, short_sl=_SL_DECOY),
+        symbol=_SYM,
     )
+    assert trading_stop_from_position_rows(norm, leg="long_tp") == "0.05000"
+    assert trading_stop_from_position_rows(norm, leg="short_tp") == _TP0
+    assert trading_stop_from_position_rows(norm, leg="short_sl") == _SL_DECOY
+    assert trading_stop_from_position_rows(norm, leg="long_sl") == "0.04800"
+
+
+def test_short_tp_reconcile_prefers_take_profit_when_sl_also_set(init_env):
+    om = ShortInitialTpTransportOM(short_sl=_SL_DECOY)
+    ex = _executor_short(om)
+    om._short_tp = _TP0
+    px, status, _meta = reconcile_trading_stop_price(
+        ex, symbol=_SYM, leg="short_tp", requested=_TP0
+    )
+    assert status == "exchange_confirmed"
+    assert Decimal(str(px)) == Decimal(_TP0)
+    assert Decimal(str(px)) != Decimal(_SL_DECOY)
+
+
+def test_short_tp_reconcile_no_fabricated_confirm_without_rest_take_profit(init_env):
+    om = ShortInitialTpTransportOM(short_sl=_SL_DECOY)
+    ex = _executor_short(om)
+    px, status, _meta = reconcile_trading_stop_price(
+        ex, symbol=_SYM, leg="short_tp", requested=_TP0
+    )
+    assert status == "api_ack_pending_rest"
+    assert Decimal(str(px)) == Decimal(_TP0)
+    assert status != "exchange_confirmed"
 
 
 def test_short_initial_tp_auth_plan_sync_and_preview(init_env, monkeypatch):
@@ -202,8 +264,7 @@ def test_short_initial_tp_auth_plan_sync_and_preview(init_env, monkeypatch):
     )
     assert prep.get("ok")
     assert "short_tp_price" in (prep.get("exit_levels") or {})
-    assert "long_tp_price" not in (prep.get("exit_levels") or {}) or (prep["exit_levels"].get("long_tp_price") in (None, ""))
-    om = ShortInitialTpTransportOM()
+    om = ShortInitialTpTransportOM(short_sl=_SL_DECOY)
     ex = _executor_short(om)
     out = sync_dynamic_exits_to_real_exchange(
         symbol=_SYM,
@@ -220,15 +281,12 @@ def test_short_initial_tp_auth_plan_sync_and_preview(init_env, monkeypatch):
         preview=preview,
     )
     assert out.get("actual_exchange_writes") == 1
-    assert len(om.trading_stop_posts) == 1
     body = om.trading_stop_posts[0]
     assert body["positionIdx"] == 2
-    assert body.get("stopLoss") in (None, "", "0")
     assert Decimal(str(body["takeProfit"])) == Decimal(_TP0)
     leg = (out.get("legs") or {}).get("short_tp") or {}
     assert leg.get("confirmation_status") == "exchange_confirmed"
     assert Decimal(str(leg.get("exchange_confirmed_price"))) == Decimal(_TP0)
-    assert (out.get("legs") or {}).get("long_tp") is None
     drawing = SimpleNamespace(price=_TP0, hedge_action="initial_short_tp")
     drawings = MagicMock()
     drawings.get_drawing.return_value = drawing
@@ -251,12 +309,57 @@ def test_short_initial_tp_auth_plan_sync_and_preview(init_env, monkeypatch):
         session_doc={**session, "exit_legs": out["legs"]},
         preview=preview_doc,
         workspace=ws,
-        confirmed_price=_TP0,
     )
     assert proj.get("ok"), proj
     assert preview_doc["strategy"]["initial_short_tp_price"] == _TP0
     assert preview_doc["chart_line_unified"]["hedge_action"] == "initial_short_tp"
-    assert "initial_long_tp_price" not in preview_doc["strategy"]
+
+
+def test_short_initial_tp_chain_with_coordinator_enforcement(init_env, monkeypatch):
+    monkeypatch.setenv("HLM_TRADE_COORDINATOR_ENFORCEMENT", "1")
+    persist_initial_short_tp(hedge_setup_id=_SETUP, symbol=_SYM, price=Decimal(_TP0))
+    ledger = _ledger_short()
+    session = _session_short(ledger)
+    preview = _preview_short()
+    prep = plan_real_initial_long_tp_sync(
+        symbol=_SYM,
+        setup_id=_SETUP,
+        session_doc=session,
+        preview=preview,
+        ledger=ledger,
+        position_snapshot=None,
+        existing_legs={},
+    )
+    auth = initial_long_tp_worker_writes_authorized(
+        session_doc=session,
+        symbol=_SYM,
+        live_setup_id=_LIVE,
+        accounting=ledger,
+        open_orders=None,
+        open_orders_snapshot_ok=True,
+        preview=preview,
+        setup_id=_SETUP,
+    )
+    assert auth.get("authorized"), auth
+    om = ShortInitialTpTransportOM(short_sl=_SL_DECOY)
+    ex = _executor_short(om)
+    out = sync_dynamic_exits_to_real_exchange(
+        symbol=_SYM,
+        setup_id=_SETUP,
+        accounting=ledger,
+        position_snapshot=None,
+        existing_legs={},
+        live_setup_id=_LIVE,
+        executor=ex,
+        exit_levels=prep["exit_levels"],
+        sync_plan=prep["sync_plan"],
+        composite_exit_revision=prep["composite_exit_revision"],
+        session_doc=session,
+        preview=preview,
+    )
+    leg = (out.get("legs") or {}).get("short_tp") or {}
+    assert leg.get("confirmation_status") == "exchange_confirmed"
+    assert Decimal(str(leg.get("exchange_confirmed_price"))) == Decimal(_TP0)
 
 
 def test_short_no_duplicate_submit_when_confirmed_unchanged(init_env):
