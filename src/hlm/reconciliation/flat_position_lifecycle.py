@@ -202,6 +202,77 @@ def _conflicts_are_stale_accounting_only(conflicts: list[str]) -> bool:
     return all(str(c) in _ACCOUNTING_ONLY_CONFLICTS for c in conflicts)
 
 
+def _symbol_exchange_positions_physically_flat(exchange_snapshot: dict[str, Any]) -> bool:
+    """Exchange position list proves symbol flat (independent of ledger residual)."""
+    if not exchange_snapshot.get("ok"):
+        return False
+    if exchange_snapshot.get("positions_ok") is False or exchange_snapshot.get("open_orders_ok") is False:
+        return False
+    if exchange_snapshot.get("long_qty") is None or exchange_snapshot.get("short_qty") is None:
+        return False
+    long_q = Decimal(str(exchange_snapshot.get("long_qty") or "0"))
+    short_q = Decimal(str(exchange_snapshot.get("short_qty") or "0"))
+    return long_q <= 0 and short_q <= 0
+
+
+def _position_authority_exchange_flat_aligned(
+    pa: dict[str, Any] | None,
+    exchange_snapshot: dict[str, Any],
+) -> bool:
+    """PA does not assert an open leg while exchange positions are flat."""
+    if not _symbol_exchange_positions_physically_flat(exchange_snapshot):
+        return False
+    if not pa:
+        return False
+    for leg in ("long", "short"):
+        block = _leg_authority_blocks_flat(
+            leg=leg,
+            pa=pa,
+            snap_qty=exchange_snapshot.get(f"{leg}_qty"),
+        )
+        if block:
+            return False
+    return True
+
+
+def _ledger_residual_only_deficits(remaining_deficits: list[dict[str, Any]]) -> bool:
+    if not remaining_deficits:
+        return False
+    return all(str(d.get("reason") or "") == "ledger_residual_qty" for d in remaining_deficits)
+
+
+def _archive_historical_ledger_residual_before_release(
+    session: dict[str, Any],
+    *,
+    exchange_snapshot: dict[str, Any],
+    worker_accounting: dict[str, Any] | None,
+    remaining_deficits: list[dict[str, Any]],
+    worker_state: Any | None,
+) -> None:
+    """Preserve historical ledger residual; do not fabricate fills or P&L."""
+    residual = worker_ledger_residual_qtys(worker_state) if worker_state is not None else {}
+    archives = list(session.get("terminal_ledger_residual_records") or [])
+    archives.append(
+        {
+            "archived_at": _utc_stamp(),
+            "trade_generation": session.get("trade_generation"),
+            "exchange_snapshot": {
+                "long_qty": exchange_snapshot.get("long_qty"),
+                "short_qty": exchange_snapshot.get("short_qty"),
+                "open_orders_total": exchange_snapshot.get("open_orders_total"),
+                "positions_ok": exchange_snapshot.get("positions_ok"),
+                "open_orders_ok": exchange_snapshot.get("open_orders_ok"),
+            },
+            "worker_accounting_at_release": dict(worker_accounting or {}),
+            "ledger_residual_qtys": residual,
+            "remaining_deficits": list(remaining_deficits),
+        }
+    )
+    session["terminal_ledger_residual_records"] = archives[-20:]
+    session["historical_accounting_incomplete"] = True
+    session["exchange_flat_ledger_residual_archived"] = True
+
+
 def _authoritative_exchange_flat_evidence(
     exchange_snapshot: dict[str, Any],
     pa: dict[str, Any] | None,
@@ -369,8 +440,10 @@ def assess_flat_release_eligibility(
         al = acct_long if acct_long is not None else Decimal("0")
         ash = acct_short if acct_short is not None else Decimal("0")
         if (al > 0 or ash > 0) and long_q <= 0 and short_q <= 0:
-            if not _authoritative_exchange_flat_evidence(
-                exchange_snapshot, pa if _authority_evidence_present(pa) else None
+            pa_for_flat = pa if _authority_evidence_present(pa) else None
+            if not (
+                _authoritative_exchange_flat_evidence(exchange_snapshot, pa_for_flat)
+                or _position_authority_exchange_flat_aligned(pa_for_flat, exchange_snapshot)
             ):
                 return {
                     "ok": False,
@@ -1096,40 +1169,55 @@ def reconcile_flat_position_lifecycle_session(
         if refreshed is not None:
             acct = refreshed
         if remaining_deficits:
-            apply_exchange_flat_accounting_pending(
-                session,
-                preview=preview,
-                mapping=mapping,
-                meta=meta,
-                exchange_snapshot=snap,
-                worker_accounting=acct,
-                remaining_deficits=remaining_deficits,
+            symbol_flat_ledger_residual_only = (
+                _position_authority_exchange_flat_aligned(pa, snap)
+                and _ledger_residual_only_deficits(remaining_deficits)
             )
-            _maybe_release_symbol_guard(session, symbol=sym, live_setup_id=live_setup_id)
-            tmp = path.with_suffix(path.suffix + ".tmp")
-            tmp.write_text(json.dumps(session, indent=2), encoding="utf-8")
-            os.replace(tmp, path)
-            if preview is not None and preview_root is not None and persist_preview:
-                save_preview(preview, root=preview_root)
-            save_real_session(session, root=root)
-            append_audit_event(
-                symbol=sym,
-                live_setup_id=live_setup_id,
-                event_type="entry_position_flat_accounting_recovery_pending",
-                payload={
-                    "operator": operator,
-                    "outcome": FLAT_OUTCOME,
-                    "trade_generation": decision_trade_generation,
-                    "remaining_deficits": remaining_deficits,
-                    "exchange_snapshot": snap,
-                    "actual_exchange_writes": 0,
-                },
-            )
-            out["released"] = True
-            out["accounting_recovery_pending"] = True
-            out["entry_submit_status"] = flat_accounting_recovery_pending_status()
-            out["remaining_deficits"] = remaining_deficits
-            return out
+            if symbol_flat_ledger_residual_only:
+                _archive_historical_ledger_residual_before_release(
+                    session,
+                    exchange_snapshot=snap,
+                    worker_accounting=acct,
+                    remaining_deficits=remaining_deficits,
+                    worker_state=worker_state,
+                )
+                out["mode"] = "symbol_based_flat_release_with_ledger_residual_archived"
+                out["remaining_deficits_archived"] = list(remaining_deficits)
+            else:
+                apply_exchange_flat_accounting_pending(
+                    session,
+                    preview=preview,
+                    mapping=mapping,
+                    meta=meta,
+                    exchange_snapshot=snap,
+                    worker_accounting=acct,
+                    remaining_deficits=remaining_deficits,
+                )
+                _maybe_release_symbol_guard(session, symbol=sym, live_setup_id=live_setup_id)
+                tmp = path.with_suffix(path.suffix + ".tmp")
+                tmp.write_text(json.dumps(session, indent=2), encoding="utf-8")
+                os.replace(tmp, path)
+                if preview is not None and preview_root is not None and persist_preview:
+                    save_preview(preview, root=preview_root)
+                save_real_session(session, root=root)
+                append_audit_event(
+                    symbol=sym,
+                    live_setup_id=live_setup_id,
+                    event_type="entry_position_flat_accounting_recovery_pending",
+                    payload={
+                        "operator": operator,
+                        "outcome": FLAT_OUTCOME,
+                        "trade_generation": decision_trade_generation,
+                        "remaining_deficits": remaining_deficits,
+                        "exchange_snapshot": snap,
+                        "actual_exchange_writes": 0,
+                    },
+                )
+                out["released"] = True
+                out["accounting_recovery_pending"] = True
+                out["entry_submit_status"] = flat_accounting_recovery_pending_status()
+                out["remaining_deficits"] = remaining_deficits
+                return out
 
     _apply_flat_session_release(
         session,
