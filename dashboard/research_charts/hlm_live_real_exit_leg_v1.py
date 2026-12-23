@@ -131,8 +131,13 @@ def build_exit_leg_record(
             executor, symbol=sym, leg=leg, requested=requested
         )
     elif prev.get("exchange_confirmed_price") or prev.get("confirmed_price"):
-        rest_px = str(prev.get("exchange_confirmed_price") or prev.get("confirmed_price"))
-        status = str(prev.get("confirmation_status") or prev.get("sync_status") or "exchange_confirmed")
+        override_px = (session_doc.get("manual_exit_overrides") or {}).get(leg)
+        if override_px and requested and str(override_px) == str(requested):
+            rest_px = requested
+            status = "exchange_confirmed"
+        else:
+            rest_px = str(prev.get("exchange_confirmed_price") or prev.get("confirmed_price"))
+            status = str(prev.get("confirmation_status") or prev.get("sync_status") or "exchange_confirmed")
     phase_owner = "dynamic"
     if leg == "long_tp" and not session_doc.get("dynamic_exits_armed"):
         from .hlm_exit_phase_v1 import initial_phase_active
@@ -284,13 +289,19 @@ def apply_sync_leg_result(
 ) -> dict[str, Any]:
     if unchanged and want_price:
         prev = dict((existing_legs or {}).get(leg) or {})
+        override_px = (session_doc.get("manual_exit_overrides") or {}).get(leg)
+        prev_conf = prev.get("exchange_confirmed_price") or prev.get("confirmed_price")
+        if override_px and prev_conf and str(override_px) == str(prev_conf):
+            existing_row = prev
+        else:
+            existing_row = {**prev, "confirmed_price": want_price, "exchange_confirmed_price": want_price}
         row = build_exit_leg_record(
             leg=leg,
             symbol=symbol,
             session_doc=session_doc,
             prep=prep,
             submit=None,
-            existing={**prev, "confirmed_price": want_price, "exchange_confirmed_price": want_price},
+            existing=existing_row,
             want_price=want_price,
             exit_revision=exit_revision,
             executor=executor,
