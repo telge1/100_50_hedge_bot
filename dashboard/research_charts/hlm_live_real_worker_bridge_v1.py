@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import threading
@@ -163,6 +164,42 @@ def _try_publish_dashboard_state_after_persist(
         )
     except Exception:
         pass
+
+
+_P1HFG_WORKER_OWNED_SESSION_KEYS: tuple[str, ...] = (
+    "position_authority",
+    "hedge_lifecycle_p1hfg",
+    "hedge_close_25_fill_confirmed",
+    "hedge_close_25_fill_confirmed_generation",
+    "hlm_main_state",
+    "hlm_order_substates",
+    "hlm_state_snapshot_meta",
+    "pending_intent",
+    "confirmed_position_snapshot",
+    "opening_writes_blocked",
+    "order_map",
+    "partial_tp_fill_history",
+    "execution_accounting_pending",
+    "execution_accounting_recovery_recommended",
+    "exchange_lifecycle_confirmations",
+)
+
+
+def _snapshot_worker_owned_session_fields(session_doc: dict[str, Any]) -> dict[str, Any]:
+    return {k: copy.deepcopy(session_doc[k]) for k in _P1HFG_WORKER_OWNED_SESSION_KEYS if k in session_doc}
+
+
+def _worker_owned_session_patch(
+    before: dict[str, Any],
+    after: dict[str, Any],
+) -> dict[str, Any]:
+    patch: dict[str, Any] = {}
+    for key in _P1HFG_WORKER_OWNED_SESSION_KEYS:
+        if key not in after and key not in before:
+            continue
+        if after.get(key) != before.get(key):
+            patch[key] = after[key]
+    return patch
 
 
 def _persist_exit_legs_and_applied_revision(
@@ -1251,6 +1288,7 @@ def process_real_worker_tick(
 
             _p1_guard = protected_exchange_section("p1hfg_tick")
             _p1_guard.__enter__()
+            _sess_before_p1hfg = _snapshot_worker_owned_session_fields(sess_doc)
             try:
                 p1hfg_tick = process_p1hfg_tick(
                     priority_entry_hedge_dispatch=entry_confirmed_priority_hedge,
@@ -1381,12 +1419,14 @@ def process_real_worker_tick(
                         "hedge_cancel_pending_count": hc.get("pending_count"),
                     },
                 )
-            try:
-                persist_real_session_patch(sym, live_setup_id, sess_doc)
-            except HlmSessionRevisionStaleError as exc:
-                p1hfg_tick["execution_fault"] = type(exc).__name__
-                p1hfg_tick["message"] = str(exc)
-                p1hfg_tick["session_persist_blocked"] = True
+            p1hfg_session_patch = _worker_owned_session_patch(_sess_before_p1hfg, sess_doc)
+            if p1hfg_session_patch:
+                try:
+                    persist_real_session_patch(sym, live_setup_id, p1hfg_session_patch)
+                except HlmSessionRevisionStaleError as exc:
+                    p1hfg_tick["execution_fault"] = type(exc).__name__
+                    p1hfg_tick["message"] = str(exc)
+                    p1hfg_tick["session_persist_blocked"] = True
             if not p1hfg_tick.get("execution_fault"):
                 _try_publish_dashboard_state_after_persist(
                     sym,

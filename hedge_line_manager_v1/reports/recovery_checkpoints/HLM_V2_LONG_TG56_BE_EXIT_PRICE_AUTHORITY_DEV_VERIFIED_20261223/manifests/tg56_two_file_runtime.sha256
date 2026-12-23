@@ -1,0 +1,4 @@
+# TG56 — worker session patch + exit-leg rebuild (2 runtime files)
+# Parent: 0017c7c9 (TG55)
+78091095343003ac1d3005a764d6f6f8abed795c124bd741bf05d966c639c081  dashboard/research_charts/hlm_live_real_worker_bridge_v1.py
+c5f5ebb94ac8c69093334a2f74733aea5beadc51fbfaed8261b599e2cdc7564c  dashboard/research_charts/hlm_live_real_exit_leg_v1.py
