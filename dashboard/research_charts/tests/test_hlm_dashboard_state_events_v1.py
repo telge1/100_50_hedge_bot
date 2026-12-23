@@ -174,3 +174,76 @@ def test_fingerprint_ignores_revision_only_change():
     b = dict(a)
     b["state_revision"] = 99
     assert confirmed_content_fingerprint_from_session(a) == confirmed_content_fingerprint_from_session(b)
+
+
+def test_publish_emits_sse_latency_trace_events(monkeypatch):
+    emitted: list[tuple[str, dict]] = []
+
+    def _capture(**kwargs):
+        emitted.append((str(kwargs.get("event_type") or ""), dict(kwargs.get("payload") or {})))
+
+    monkeypatch.setattr(
+        "research_charts.hlm_execution_trace_v1.trace_emit",
+        lambda **kw: (_capture(**kw) or None),
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_dashboard_state_events_v1.build_confirmed_dashboard_state_payload",
+        lambda _sym, _sid: {
+            "ok": True,
+            "symbol": "DOGEUSDT",
+            "session": {"trade_generation": 48, "state_revision": 14001},
+        },
+    )
+    q = register_dashboard_state_events_client()
+    try:
+        event = publish_confirmed_hlm_dashboard_state(
+            "DOGEUSDT",
+            "hlm-doge-test-live",
+            reason="post_fill_snapshot_confirmed",
+            trade_generation=48,
+            state_revision=14001,
+        )
+        assert event is not None
+        assert event.get("pushed_at") is not None
+        types = [t for t, _ in emitted]
+        assert types.count("sse_build") == 1
+        assert types.count("sse_publish") == 1
+        build_payload = next(p for t, p in emitted if t == "sse_build")
+        pub_payload = next(p for t, p in emitted if t == "sse_publish")
+        assert build_payload.get("seq") == event["seq"]
+        assert pub_payload.get("seq") == event["seq"]
+        assert pub_payload.get("pushed_at") == event["pushed_at"]
+        assert "enqueue_duration_ms" in pub_payload
+        assert q.qsize() == 1
+    finally:
+        unregister_dashboard_state_events_client(q)
+
+
+def test_unchanged_fingerprint_skips_sse_latency_trace(monkeypatch):
+    emitted: list[str] = []
+
+    monkeypatch.setattr(
+        "research_charts.hlm_execution_trace_v1.trace_emit",
+        lambda **kw: emitted.append(str(kw.get("event_type") or "")),
+    )
+    body = {
+        "ok": True,
+        "session": {
+            "trade_generation": 9,
+            "order_map": {"ho": {"chart_kind": "hedge_open_real", "confirmed_trigger_price": "0.04"}},
+        },
+    }
+    monkeypatch.setattr(
+        "research_charts.hlm_dashboard_state_events_v1.build_confirmed_dashboard_state_payload",
+        lambda _sym, _sid: dict(body),
+    )
+    q = register_dashboard_state_events_client()
+    sid = "hlm-doge-sse-latency-trace-skip-live"
+    try:
+        publish_confirmed_hlm_dashboard_state("DOGEUSDT", sid, reason="worker_tail_persist")
+        publish_confirmed_hlm_dashboard_state("DOGEUSDT", sid, reason="worker_tail_persist")
+        assert "sse_build" in emitted
+        assert emitted.count("sse_build") == 1
+        assert emitted.count("sse_publish") == 1
+    finally:
+        unregister_dashboard_state_events_client(q)

@@ -4242,15 +4242,35 @@
     opts = opts || {};
     const key = String(sym || focusSymbol()).toUpperCase();
     if (!body || !body.ok) return body;
+    const source = opts.source || "poll";
+    const applyPerf0 =
+      typeof performance !== "undefined" && performance.now ? performance.now() : null;
+    const receiptPerfMs =
+      opts.receipt_perf_ms != null
+        ? opts.receipt_perf_ms
+        : applyPerf0;
+    const clientReceivedAtMs =
+      opts.client_received_at_ms != null ? opts.client_received_at_ms : Date.now();
     const sessTg = (body.session || {}).trade_generation;
     if (sessTg != null) _realStateLastTradeGeneration = sessTg;
     const fpBefore = _lastRealOrderMapFingerprint;
     applyRealSessionClientFlags(body);
+    const tradingBoxPerf0 =
+      typeof performance !== "undefined" && performance.now ? performance.now() : null;
     applyTradingBoxV2FromPayload(body);
+    const tradingBoxApplyMs =
+      tradingBoxPerf0 != null && typeof performance !== "undefined" && performance.now
+        ? Math.round((performance.now() - tradingBoxPerf0) * 1000) / 1000
+        : null;
     const fp = realSessionLifecycleFingerprint(body);
     const sessionLive = body.real_session_active === true || body.pending_entry_session_active === true;
     const fpChanged = fp !== fpBefore;
-    const source = opts.source || "poll";
+    const stateRevision = stateRevisionFromRealBody(body);
+    const pushedAt = opts.pushed_at != null ? opts.pushed_at : null;
+    const serverSkewNote =
+      pushedAt != null
+        ? "client_mono_vs_server_pushed_at_skew_unknown_use_perf_for_intra_browser"
+        : null;
     hlmTraceDedup(
       "hlm_real_fp:" + key + ":" + source,
       "hlm_real_state_received",
@@ -4265,8 +4285,14 @@
         worker_tick: opts.worker_tick === true,
         response_applied: true,
         trade_generation: (body.session || {}).trade_generation,
+        state_revision: stateRevision,
         state_push_reason: opts.state_push_reason || null,
         state_push_seq: opts.seq != null ? opts.seq : null,
+        pushed_at: pushedAt,
+        client_received_at_ms: clientReceivedAtMs,
+        receipt_perf_ms: receiptPerfMs,
+        server_skew_note: serverSkewNote,
+        trading_box_apply_ms: tradingBoxApplyMs,
       },
       fp
     );
@@ -4315,14 +4341,41 @@
         scheduleProductiveOverlayRefresh(key, { caller: "refreshRealState_session_end" });
       }
     } else if (source === "sse") {
+      const chartPushMeta = {
+        delivery: source,
+        state_push_seq: opts.seq != null ? opts.seq : null,
+        state_revision: stateRevision,
+        pushed_at: pushedAt,
+        trade_generation: (body.session || {}).trade_generation,
+      };
       if (typeof window.__researchApplyHlmChartsFromPushedState === "function") {
-        window.__researchApplyHlmChartsFromPushedState(key, body);
+        window.__researchApplyHlmChartsFromPushedState(key, body, chartPushMeta);
       } else if (typeof window.__researchApplyHlmEntryLineFromPushedState === "function") {
         window.__researchApplyHlmEntryLineFromPushedState(key, body);
       }
     }
     if (!opts.skip_panel_refresh && (fpChanged || opts.force_panel_refresh)) {
       maybeRefreshRealManagerPanel(key, fp, !!opts.force_panel_refresh);
+    }
+    const applyDurationMs =
+      applyPerf0 != null && typeof performance !== "undefined" && performance.now
+        ? Math.round((performance.now() - applyPerf0) * 1000) / 1000
+        : null;
+    if (fpChanged) {
+      hlmTrace("hlm_real_state_apply_complete", {
+        symbol: key,
+        delivery: source,
+        fingerprint_changed: true,
+        apply_duration_ms: applyDurationMs,
+        trading_box_apply_ms: tradingBoxApplyMs,
+        state_push_seq: opts.seq != null ? opts.seq : null,
+        state_revision: stateRevision,
+        pushed_at: pushedAt,
+        client_received_at_ms: clientReceivedAtMs,
+        receipt_perf_ms: receiptPerfMs,
+        trade_generation: (body.session || {}).trade_generation,
+        server_skew_note: serverSkewNote,
+      });
     }
     return body;
   }
@@ -4344,12 +4397,17 @@
       state_revision: ev.state_revision,
       trade_generation: ev.trade_generation,
     });
+    const receiptPerfMs =
+      typeof performance !== "undefined" && performance.now ? performance.now() : null;
     void applyRealStateBody(key, ev.state, {
       source: "sse",
       skip_overlay_refresh: true,
       skip_panel_refresh: false,
       state_push_reason: ev.reason,
       seq: ev.seq,
+      pushed_at: ev.pushed_at != null ? ev.pushed_at : null,
+      client_received_at_ms: Date.now(),
+      receipt_perf_ms: receiptPerfMs,
     });
   }
 

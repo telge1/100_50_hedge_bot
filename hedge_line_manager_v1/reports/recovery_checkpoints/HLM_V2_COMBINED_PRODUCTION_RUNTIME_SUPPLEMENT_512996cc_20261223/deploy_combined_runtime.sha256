@@ -1,0 +1,9 @@
+# Combined DISARMED production byte-deploy vs Git reference 512996cc (paths relative to repo root)
+# Verified: only these five runtime paths differ from 512996cc in integration branch candidate tree.
+# TG48 component: hlm_live_real_exit_sync_v1.py @ 26bb87c9 lineage
+# Latency component: remaining four paths @ latency DEV_VERIFIED commit (see COMBINED_PRODUCTION_DEPLOYMENT_READY.md)
+ea70ddbf9e3a06902f0ec193233e74d4f848f36cab574921d46f39d9be8b825e  dashboard/research_charts/hlm_live_real_exit_sync_v1.py
+34c8c1b891bf09d7e9ef4cf214d026d3ba46bc1fdf6102deefcd59aca6169198  dashboard/research_charts/hlm_dashboard_state_events_v1.py
+6813ec12436635c7e7453269732e18aafdeb552185937bd1495e3f39edd9eb52  dashboard/research_charts/hlm_execution_trace_obs_v1.py
+6a0143b5b525478e6c23189eddde7d4bc9a9da29f28a28de92de7cfa56520c3c  dashboard/static/js/research/hlm_hedge_manager_v1.js
+df59d04c34e2db3e4238b6fe3b99da7118833587e4c87715bbabd87dd5877b32  dashboard/static/js/research/research_charts.js

@@ -4873,7 +4873,10 @@
     });
   }
 
-  function applyHlmChartsFromPushedState(symbol, body) {
+  function applyHlmChartsFromPushedState(symbol, body, pushMeta) {
+    pushMeta = pushMeta || null;
+    const mergePerf0 =
+      typeof performance !== "undefined" && performance.now ? performance.now() : null;
     applyHlmEntryLineFromPushedState(symbol, body);
     const sym = String(symbol || "").toUpperCase();
     if (!sym || !body) return;
@@ -4886,8 +4889,16 @@
           if (kind === "long_tp" || kind === "short_sl") return false;
           return kind.indexOf("_real") < 0;
         });
-        if (next.length !== prev.length) syncOverlays(pane, next);
+        if (next.length !== prev.length) syncOverlays(pane, next, pushMeta);
       });
+      if (mergePerf0 != null && pushMeta) {
+        hlmChartPriceDiagEmit("hlm_overlay_push_merge_timing", Object.assign({}, pushMeta, {
+          symbol: sym,
+          overlay_push_merge_duration_ms:
+            Math.round((performance.now() - mergePerf0) * 1000) / 1000,
+          session_cleared: true,
+        }));
+      }
       return;
     }
     const sess = body.session || {};
@@ -4974,9 +4985,17 @@
       if (changed) {
         next = mergeHlmHedgeOverlayExclusivity(next, sym);
         next = mergeHlmPartialTpOverlayExclusivity(next, sym);
-        syncOverlays(pane, next);
+        syncOverlays(pane, next, pushMeta);
       }
     });
+    if (mergePerf0 != null && pushMeta) {
+      hlmChartPriceDiagEmit("hlm_overlay_push_merge_timing", Object.assign({}, pushMeta, {
+        symbol: sym,
+        overlay_push_merge_duration_ms:
+          Math.round((performance.now() - mergePerf0) * 1000) / 1000,
+        session_cleared: false,
+      }));
+    }
   }
 
   window.__researchApplyHlmChartsFromPushedState = applyHlmChartsFromPushedState;
@@ -5342,24 +5361,45 @@
     return el && el.value ? String(el.value).toUpperCase() : "";
   }
 
-  function syncOverlays(pane, payloads) {
+  function syncOverlays(pane, payloads, pushMeta) {
+    pushMeta = pushMeta || null;
+    const syncPerf0 =
+      typeof performance !== "undefined" && performance.now ? performance.now() : null;
     const chart = api(pane);
     const list = payloads || [];
     pane.pendingOverlays = list;
     const symDiag = paneSymbol(pane);
     const paneIdDiag = pane && pane.id ? pane.id : null;
     const diagRowsIn = hlmHlinePriceTraceRows(list);
+    const diagMeta = pushMeta
+      ? Object.assign(
+          {
+            state_push_seq: pushMeta.state_push_seq,
+            state_revision: pushMeta.state_revision,
+            pushed_at: pushMeta.pushed_at,
+            delivery: pushMeta.delivery,
+            trade_generation: pushMeta.trade_generation,
+          },
+          pushMeta
+        )
+      : null;
     if (diagRowsIn.length) {
-      hlmChartPriceDiagEmit("hlm_overlay_sync_input", {
-        symbol: symDiag,
-        pane_id: paneIdDiag,
-        hlm_hline_prices: diagRowsIn,
-        prev_overlay_payload_prices: hlmHlinePriceTraceRows(
-          Object.keys(pane.overlayPayloads || {}).map(function (k) {
-            return pane.overlayPayloads[k];
-          })
-        ),
-      });
+      hlmChartPriceDiagEmit(
+        "hlm_overlay_sync_input",
+        Object.assign(
+          {
+            symbol: symDiag,
+            pane_id: paneIdDiag,
+            hlm_hline_prices: diagRowsIn,
+            prev_overlay_payload_prices: hlmHlinePriceTraceRows(
+              Object.keys(pane.overlayPayloads || {}).map(function (k) {
+                return pane.overlayPayloads[k];
+              })
+            ),
+          },
+          diagMeta || {}
+        )
+      );
     }
     if (!chart) {
       return;
@@ -5374,8 +5414,25 @@
       if (p && p.id) wanted[p.id] = p;
     });
     const prev = pane.overlayPayloads || {};
+    let removeCount = 0;
     Object.keys(prev).forEach(function (id) {
-      if (!wanted[id]) chart.removeOverlay(id);
+      if (!wanted[id]) {
+        removeCount += 1;
+        if (diagRowsIn.length && diagMeta) {
+          hlmChartPriceDiagEmit(
+            "hlm_overlay_sync_operation",
+            Object.assign({}, diagMeta, {
+              symbol: symDiag,
+              pane_id: paneIdDiag,
+              overlay_id: id,
+              operation: "overlay_update_requested",
+              update_kind: "remove",
+              order_kind: (prev[id] && (prev[id].metadata || {}).hlm_exit_kind) || null,
+            })
+          );
+        }
+        chart.removeOverlay(id);
+      }
     });
     Object.keys(wanted).forEach(function (id) {
       const wantedRows = hlmHlinePriceTraceRows([wanted[id]], 1);
@@ -5389,44 +5446,70 @@
         wanted[id].price != null ? wanted[id].price : wanted[id].end_price;
       if (!prev[id]) {
         if (wantedRows.length) {
-          hlmChartPriceDiagEmit("hlm_overlay_sync_operation", {
-            symbol: symDiag,
-            pane_id: paneIdDiag,
-            overlay_id: id,
-            operation: "overlay_update_requested",
-            update_kind: "add",
-            incoming_price: incomingPrice,
-            prev_price: null,
-          });
+          hlmChartPriceDiagEmit(
+            "hlm_overlay_sync_operation",
+            Object.assign({}, diagMeta || {}, {
+              symbol: symDiag,
+              pane_id: paneIdDiag,
+              overlay_id: id,
+              operation: "overlay_update_requested",
+              update_kind: "add",
+              order_kind: wantedRows[0] && wantedRows[0].hlm_exit_kind,
+              incoming_price: incomingPrice,
+              prev_price: null,
+              render_boundary: "chart_addOverlay_call_not_browser_paint",
+            })
+          );
         }
         chart.addOverlay(wanted[id]);
       } else if (overlayFingerprintForSync(prev[id]) !== overlayFingerprintForSync(wanted[id])) {
         if (wantedRows.length) {
-          hlmChartPriceDiagEmit("hlm_overlay_sync_operation", {
-            symbol: symDiag,
-            pane_id: paneIdDiag,
-            overlay_id: id,
-            operation: "overlay_update_requested",
-            update_kind: "update",
-            incoming_price: incomingPrice,
-            prev_price: prevPrice,
-            fingerprint_changed: true,
-          });
+          hlmChartPriceDiagEmit(
+            "hlm_overlay_sync_operation",
+            Object.assign({}, diagMeta || {}, {
+              symbol: symDiag,
+              pane_id: paneIdDiag,
+              overlay_id: id,
+              operation: "overlay_update_requested",
+              update_kind: "update",
+              order_kind: wantedRows[0] && wantedRows[0].hlm_exit_kind,
+              incoming_price: incomingPrice,
+              prev_price: prevPrice,
+              fingerprint_changed: true,
+              render_boundary: "chart_updateOverlay_call_not_browser_paint",
+            })
+          );
         }
         chart.updateOverlay(wanted[id]);
       } else if (wantedRows.length) {
-        hlmChartPriceDiagEmit("hlm_overlay_sync_operation", {
-          symbol: symDiag,
-          pane_id: paneIdDiag,
-          overlay_id: id,
-          operation: "overlay_update_skipped_unchanged_fingerprint",
-          incoming_price: incomingPrice,
-          prev_price: prevPrice,
-          fingerprint_changed: false,
-        });
+        hlmChartPriceDiagEmit(
+          "hlm_overlay_sync_operation",
+          Object.assign({}, diagMeta || {}, {
+            symbol: symDiag,
+            pane_id: paneIdDiag,
+            overlay_id: id,
+            operation: "overlay_update_skipped_unchanged_fingerprint",
+            order_kind: wantedRows[0] && wantedRows[0].hlm_exit_kind,
+            incoming_price: incomingPrice,
+            prev_price: prevPrice,
+            fingerprint_changed: false,
+          })
+        );
       }
     });
     pane.overlayPayloads = wanted;
+    if (diagRowsIn.length && syncPerf0 != null) {
+      hlmChartPriceDiagEmit(
+        "hlm_overlay_sync_timing",
+        Object.assign({}, diagMeta || {}, {
+          symbol: symDiag,
+          pane_id: paneIdDiag,
+          sync_overlays_duration_ms: Math.round((performance.now() - syncPerf0) * 1000) / 1000,
+          overlay_add_update_remove_ops: Object.keys(wanted).length + removeCount,
+          render_boundary: "chart_library_calls_complete_not_browser_paint",
+        })
+      );
+    }
     if (chart.layoutOverlays) {
       const v2OnChart = SC_HELPERS && SC_HELPERS.countLiveMicroLldV2Overlays
         ? SC_HELPERS.countLiveMicroLldV2Overlays(chartList)

@@ -141,6 +141,29 @@ def build_confirmed_dashboard_state_payload(symbol: str, live_setup_id: str) -> 
     return body
 
 
+def _trace_sse_timing(
+    event_type: str,
+    payload: dict[str, Any],
+    *,
+    sym: str,
+    sid: str,
+    tg: Any,
+) -> None:
+    try:
+        from .hlm_execution_trace_v1 import trace_emit
+
+        trace_emit(
+            stage="backend_http",
+            event_type=event_type,
+            payload=payload,
+            symbol=sym,
+            live_setup_id=sid,
+            trade_generation=_trade_generation_key(tg),
+        )
+    except Exception:
+        return
+
+
 def publish_confirmed_hlm_dashboard_state(
     symbol: str,
     live_setup_id: str,
@@ -155,10 +178,12 @@ def publish_confirmed_hlm_dashboard_state(
     sid = str(live_setup_id or "").strip()
     if not sym or not sid:
         return None
+    build_t0 = time.perf_counter()
     try:
         state_body = build_confirmed_dashboard_state_payload(sym, sid)
     except Exception:
         return None
+    build_ms = round((time.perf_counter() - build_t0) * 1000.0, 3)
     if not state_body.get("ok"):
         return None
     sess = state_body.get("session") or {}
@@ -166,27 +191,48 @@ def publish_confirmed_hlm_dashboard_state(
     fp = confirmed_content_fingerprint_from_state_body(state_body)
     if _fingerprint_unchanged(sym, sid, tg, fp):
         return None
+    rev = state_revision if state_revision is not None else sess.get("state_revision")
     with _lock:
         _global_seq += 1
         seq = _global_seq
         targets = list(_client_queues)
     _remember_fingerprint(sym, sid, tg, fp)
+    pushed_at = time.time()
     event: dict[str, Any] = {
         "schema": SCHEMA_HLM_DASHBOARD_STATE_EVENT_V1,
         "reason": str(reason or "confirmed_state"),
         "symbol": sym,
         "live_setup_id": sid,
         "trade_generation": tg,
-        "state_revision": state_revision if state_revision is not None else sess.get("state_revision"),
+        "state_revision": rev,
         "seq": seq,
-        "pushed_at": time.time(),
+        "pushed_at": pushed_at,
         "state": state_body,
     }
+    _trace_sse_timing(
+        "sse_build",
+        {
+            "publish_reason": str(reason or "confirmed_state"),
+            "build_duration_ms": build_ms,
+            "fingerprint_prefix": str(fp)[:16],
+            "seq": seq,
+            "state_revision": rev,
+            "trade_generation": tg,
+            "pushed_at": pushed_at,
+        },
+        sym=sym,
+        sid=sid,
+        tg=tg,
+    )
     payload = json.dumps(event, default=str)
+    enqueue_t0 = time.perf_counter()
+    enqueue_at = time.time()
     stale_clients: list[queue.Queue[str]] = []
+    clients_enqueued = 0
     for client_q in targets:
         try:
             client_q.put_nowait(payload)
+            clients_enqueued += 1
             continue
         except queue.Full:
             pass
@@ -196,10 +242,31 @@ def publish_confirmed_hlm_dashboard_state(
             pass
         try:
             client_q.put_nowait(payload)
+            clients_enqueued += 1
         except queue.Full:
             stale_clients.append(client_q)
     for client_q in stale_clients:
         unregister_dashboard_state_events_client(client_q)
+    enqueue_ms = round((time.perf_counter() - enqueue_t0) * 1000.0, 3)
+    _trace_sse_timing(
+        "sse_publish",
+        {
+            "publish_reason": str(reason or "confirmed_state"),
+            "seq": seq,
+            "state_revision": rev,
+            "trade_generation": tg,
+            "pushed_at": pushed_at,
+            "enqueue_at": enqueue_at,
+            "enqueue_duration_ms": enqueue_ms,
+            "payload_bytes": len(payload),
+            "clients_targeted": len(targets),
+            "clients_enqueued": clients_enqueued,
+            "clients_dropped_full": len(stale_clients),
+        },
+        sym=sym,
+        sid=sid,
+        tg=tg,
+    )
     return event
 
 

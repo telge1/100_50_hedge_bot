@@ -84,6 +84,8 @@ NORMAL_EVENT_TYPES = frozenset(
         "native_amend_price",
         "overlay_restore",
         "hedge_line_submit_timing",
+        "sse_build",
+        "sse_publish",
     }
 )
 
