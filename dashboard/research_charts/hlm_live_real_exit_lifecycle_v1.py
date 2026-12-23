@@ -95,6 +95,16 @@ def bind_manual_override_meta(
     overrides = dict(session_doc.get("manual_exit_overrides") or {})
     overrides[leg] = price
     session_doc["manual_exit_overrides"] = overrides
+    if leg in ("long_tp", "short_sl"):
+        legs = dict(session_doc.get("exit_legs") or {})
+        leg_row = dict(legs.get(leg) or {})
+        leg_row["exchange_confirmed_price"] = price
+        leg_row["confirmed_price"] = price
+        leg_row["confirmation_status"] = "exchange_confirmed"
+        leg_row["sync_status"] = "Active"
+        leg_row["ws_confirmed"] = True
+        legs[leg] = leg_row
+        session_doc["exit_legs"] = legs
     _trace(
         "real_manual_override_persisted",
         {"leg": leg, "price": price, "position_revision": snap.get("position_revision")},
