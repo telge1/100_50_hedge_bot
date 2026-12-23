@@ -26,9 +26,16 @@ See `hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_COMBINED_PRODUCTI
 
 **Overall readiness flag:** `COMBINED_PRODUCTION_DEPLOYMENT_READY_FOR_APPROVAL` (approval only — no deploy in this assignment)
 
-## Remote verification
+## Remote verification (2026-12-23)
 
-*(filled post-push)*
+| Ref | Peeled SHA |
+|-----|------------|
+| `origin/feature/hlm-v2-tg46-corrections-integration` | `f35a099db510774a292ea005adab1f8a8f0f998c` |
+| `HLM_V2_EVENT_TO_CHART_LATENCY_LOGGING_DEV_VERIFIED_20261223^{}` | `f35a099db510774a292ea005adab1f8a8f0f998c` |
+| `recovery-post-hlm-v2-event-to-chart-latency-logging-20261223T085500Z^{}` | `f35a099db510774a292ea005adab1f8a8f0f998c` |
+| `recovery-pre-hlm-v2-event-to-chart-latency-logging-20261223T085500Z^{}` | `0cea6a94eb59b5d8f0946a0ababccec85f3f900e` |
+
+**DEV_VERIFIED functional commit:** `f35a099db510774a292ea005adab1f8a8f0f998c`
 
 ## Exclusions
 

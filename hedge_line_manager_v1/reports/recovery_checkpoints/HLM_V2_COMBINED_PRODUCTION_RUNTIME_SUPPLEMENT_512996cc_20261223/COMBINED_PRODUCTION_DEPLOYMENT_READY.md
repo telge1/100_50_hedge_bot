@@ -11,7 +11,9 @@
 | Component | DEV_VERIFIED | Runtime paths |
 |-----------|--------------|---------------|
 | **A. TG48 stale BE overwrite guard** | `26bb87c939ebe431cf106c0f9f8d94696b144319` | `hlm_live_real_exit_sync_v1.py` |
-| **B. Event-to-chart latency logging** | Tag `HLM_V2_EVENT_TO_CHART_LATENCY_LOGGING_DEV_VERIFIED_20261223` | `hlm_dashboard_state_events_v1.py`, `hlm_execution_trace_obs_v1.py`, `hlm_hedge_manager_v1.js`, `research_charts.js` |
+| **B. Event-to-chart latency logging** | `f35a099db510774a292ea005adab1f8a8f0f998c` (tag `HLM_V2_EVENT_TO_CHART_LATENCY_LOGGING_DEV_VERIFIED_20261223`) | `hlm_dashboard_state_events_v1.py`, `hlm_execution_trace_obs_v1.py`, `hlm_hedge_manager_v1.js`, `research_charts.js` |
+
+**Combined branch tip for joint byte-deploy:** `f35a099db510774a292ea005adab1f8a8f0f998c` (includes A via ancestry `26bb87c9`).
 
 Prior single-file TG48 manifest (`HLM_V2_TG48_NATIVE_EXIT_STALE_BE_OVERWRITE_20261222/deploy_disarmed_runtime_supplement.sha256`) is **superseded for joint deploy** by `deploy_combined_runtime.sha256` in this directory (same `exit_sync` SHA, plus four logging files).
 
