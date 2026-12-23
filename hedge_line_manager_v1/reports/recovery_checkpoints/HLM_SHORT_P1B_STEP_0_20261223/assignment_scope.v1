@@ -1,0 +1,6 @@
+# HLM assignment scope v1 — SHORT_P1B_STEP_0_SHARED_INITIAL_TP_PRICE_AUTHORITY
+baseline 1be46704a7a31dcea9cd18f8277fd6b65343cfdb
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_SHORT_P1B_STEP_0_20261223/assignment_scope.v1
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_SHORT_P1B_STEP_0_20261223/CHECKPOINT.md
+permit dashboard/research_charts/hlm_live_initial_long_tp_authority_v1.py
+permit dashboard/research_charts/tests/test_hlm_short_p1b_initial_tp_exchange_authority_v1.py
