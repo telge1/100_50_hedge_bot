@@ -122,14 +122,23 @@ def _maybe_allow_initial_long_tp_sync(
     auth_block: bool,
     allow: Any,
 ) -> None:
+    short_primary = is_short_primary_doc({**session_doc, **(preview or {})})
+    primary_q = short_q if short_primary else long_q
+    hedge_q = long_q if short_primary else short_q
     if (
         session_doc.get("real_session_active")
         and book_ok
         and not auth_block
-        and long_q > 0
+        and primary_q > 0
+        and hedge_q <= 0
         and _initial_long_tp_sync_eligible(session_doc, long_q=long_q, short_q=short_q, preview=preview)
     ):
-        allow(ACTION_INITIAL_LONG_TP_SYNC, "long_confirmed_initial_full_long_tp")
+        reason = (
+            "short_confirmed_initial_full_short_tp"
+            if short_primary
+            else "long_confirmed_initial_full_long_tp"
+        )
+        allow(ACTION_INITIAL_LONG_TP_SYNC, reason)
 
 
 def _initial_long_tp_sync_eligible(
@@ -139,7 +148,11 @@ def _initial_long_tp_sync_eligible(
     short_q: Decimal,
     preview: dict[str, Any] | None,
 ) -> bool:
-    if long_q <= 0 or short_q > 0:
+    short_primary = is_short_primary_doc({**session_doc, **(preview or {})})
+    if short_primary:
+        if short_q <= 0 or long_q > 0:
+            return False
+    elif long_q <= 0 or short_q > 0:
         return False
     if session_doc.get("dynamic_exits_armed") or session_doc.get("setup_completed"):
         return False
@@ -427,6 +440,15 @@ def evaluate_trade_coordinator(
         else:
             deny(ACTION_HEDGE_OPEN_50, "hedge_open_not_ready_or_already_started")
             primary_reason = "await_short_confirmation_or_open_orders"
+        _maybe_allow_initial_long_tp_sync(
+            session_doc=session_doc,
+            long_q=long_q,
+            short_q=short_q,
+            preview=preview,
+            book_ok=book_ok,
+            auth_block=auth_block,
+            allow=allow,
+        )
     elif main_state == S3_LONG_CONFIRMED:
         hs = str(lifecycle.get("hedge_state") or HEDGE_PREPARED)
         if long_q > 0 and book_ok and hs in (HEDGE_PREPARED, HEDGE_REJECTED, "", None) and not _hedge_open_in_flight(lifecycle):

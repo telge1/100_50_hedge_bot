@@ -1348,13 +1348,22 @@ def process_real_worker_tick(
     _stop = _yield_tick("before_initial_tp")
     if _stop:
         return _stop
+    from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+
+    _init_tp_profile = direction_profile_for_real(sess_doc, preview_doc)
+    _init_tp_primary_qty = (
+        accounting.short_qty if _init_tp_profile.is_short_primary() else accounting.long_qty
+    ) if accounting else Decimal("0")
+    _init_tp_hedge_qty = (
+        accounting.long_qty if _init_tp_profile.is_short_primary() else accounting.short_qty
+    ) if accounting else Decimal("0")
     if (
         accounting
         and not observe_only
         and not hedge_dispatch_only
         and not sess_doc.get("dynamic_exits_armed")
-        and accounting.long_qty > 0
-        and accounting.short_qty <= 0
+        and _init_tp_primary_qty > 0
+        and _init_tp_hedge_qty <= 0
     ):
         from .hlm_live_real_initial_tp_authorization_v1 import initial_long_tp_worker_writes_authorized
         from .hlm_live_real_exit_lifecycle_v1 import plan_real_initial_long_tp_sync

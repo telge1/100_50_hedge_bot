@@ -9,7 +9,6 @@ from hlm.core.state_machine.session_primary_side import primary_side_from_sessio
 _SHORT_PRIMARY_BLOCKED_COORDINATOR_ACTIONS = frozenset(
     {
         "DYNAMIC_BE_EXIT_SYNC",
-        "INITIAL_LONG_TP_SYNC",
         "INITIAL_LONG_TP_SETUP_COMPLETION",
         "DL007_SHORT_REMAINDER",
         "TRADE_EXIT_ORDER_CLEANUP",

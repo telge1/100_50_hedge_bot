@@ -70,9 +70,11 @@ def sync_dynamic_exits_to_real_exchange(
     levels = exit_levels or {}
     phase_initial = str(levels.get("exit_phase") or "") == "initial"
     if sync_plan is None and phase_initial:
-        from .hlm_exit_sync_v1 import plan_initial_long_tp_exit_sync
+        from .hlm_exit_sync_v1 import plan_initial_primary_tp_exit_sync
+        from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
 
-        sync = plan_initial_long_tp_exit_sync(
+        profile = direction_profile_for_real(session_doc or {}, preview)
+        sync = plan_initial_primary_tp_exit_sync(
             symbol=symbol,
             setup_id=setup_id,
             accounting=accounting,
@@ -80,6 +82,7 @@ def sync_dynamic_exits_to_real_exchange(
             existing_legs=existing_legs or {},
             manual_drag_leg=manual_drag_leg,
             manual_drag_price=manual_drag_price,
+            profile=profile,
         )
     elif sync_plan is None:
         sync = plan_dynamic_be_exit_sync(
@@ -185,6 +188,8 @@ def sync_dynamic_exits_to_real_exchange(
                 continue
             if leg == "long_tp" and accounting.long_qty <= 0:
                 continue
+            if leg == "short_tp" and accounting.short_qty <= 0:
+                continue
             want = _leg_target_price(sync, leg, levels)
             prev = (existing_legs or {}).get(leg) or {}
             pend = str(prev.get("confirmation_status") or "")
@@ -274,7 +279,7 @@ def sync_dynamic_exits_to_real_exchange(
                 merge_exit_leg_into_store(out["legs"], leg, leg_row)
                 if (
                     session_doc is not None
-                    and leg in ("long_tp", "short_sl")
+                    and leg in ("long_tp", "short_sl", "short_tp")
                     and isinstance(leg_row, dict)
                 ):
                     sess_legs = dict(session_doc.get("exit_legs") or {})

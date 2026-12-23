@@ -326,9 +326,18 @@ def exit_levels_payload_for_sync(
     if state and not dynamic_armed and overrides.get("long_tp") is None and state.long_tp_price is not None:
         overrides.setdefault("long_tp", format(state.long_tp_price, "f"))
     if initial_phase_active(state, strategy=strategy, dynamic_armed=dynamic_armed):
-        init = state.initial_long_tp_price if state else _decimal_or_none((strategy or {}).get("initial_long_tp_price"))
-        tp = overrides.get("long_tp") or (format(init, "f") if init else None)
-        return {"exit_phase": "initial", "long_tp_price": tp, "short_sl_price": None}
+        profile = _profile_from_strategy(strategy)
+        leg_key = profile.initial_tp_exit_leg_key
+        strat_key = profile.initial_tp_strategy_price_key
+        exit_price_key = "long_tp_price" if leg_key == "long_tp" else "short_tp_price"
+        if state:
+            init = state.initial_short_tp_price if profile.is_short_primary() else state.initial_long_tp_price
+        else:
+            init = _decimal_or_none((strategy or {}).get(strat_key))
+        tp = overrides.get(leg_key) or (format(init, "f") if init else None)
+        payload: dict[str, Any] = {"exit_phase": "initial", "long_tp_price": None, "short_sl_price": None}
+        payload[exit_price_key] = tp
+        return payload
     if dynamic_armed:
         long_tp = overrides.get("long_tp")
         short_sl = overrides.get("short_sl")

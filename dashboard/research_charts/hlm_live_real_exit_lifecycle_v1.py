@@ -15,7 +15,7 @@ from .hlm_central_post_fill_reconcile_v1 import (
 )
 from .hlm_exit_phase_v1 import exit_levels_payload_for_sync, worker_fills_arm_dynamic
 from .hlm_exit_state_v1 import HlmExitLevelState, load_exit_state, save_exit_state
-from .hlm_exit_sync_v1 import plan_dynamic_be_exit_sync, plan_initial_long_tp_exit_sync
+from .hlm_exit_sync_v1 import plan_dynamic_be_exit_sync, plan_initial_primary_tp_exit_sync
 from .hlm_position_model_v1 import HlmPositionSnapshot
 from .hlm_setup_ledger_v1 import HlmAccountingState
 
@@ -102,10 +102,22 @@ def bind_manual_override_meta(
     )
 
 
+def direction_profile_for_real(session_doc: dict[str, Any], preview: dict[str, Any] | None):
+    from hlm.core.direction.profile import profile_for_side
+
+    from .hlm_direction_config_v1 import established_session_primary_side, primary_side_from_preview
+
+    merged = dict(session_doc or {})
+    if preview:
+        merged.update(preview)
+    side = primary_side_from_preview(merged) or established_session_primary_side(session_doc or {})
+    return profile_for_side(side)
+
+
 def manual_override_map(session_doc: dict[str, Any]) -> dict[str, str]:
     raw = session_doc.get("manual_exit_overrides") or {}
     out: dict[str, str] = {}
-    for leg in ("long_tp", "short_sl"):
+    for leg in ("long_tp", "short_sl", "short_tp"):
         v = raw.get(leg)
         if v is not None and str(v).strip():
             out[leg] = str(v)
@@ -123,6 +135,8 @@ def build_real_exit_levels(
     base = setup_id.replace("-live", "")
     state = load_exit_state(base, symbol=sym)
     strategy = dict((preview or {}).get("strategy") or {})
+    if session_doc.get("primary_side") and not strategy.get("primary_side"):
+        strategy["primary_side"] = session_doc["primary_side"]
     dynamic = bool(session_doc.get("dynamic_exits_armed"))
     overrides = manual_override_map(session_doc)
     mapped: dict[str, str] = {}
@@ -152,9 +166,11 @@ def composite_exit_revision(
 def exit_targets_from_plan(sync_plan: dict[str, Any], exit_levels: dict[str, Any]) -> dict[str, str | None]:
     long_override = (exit_levels or {}).get("long_tp_price")
     short_override = (exit_levels or {}).get("short_sl_price")
+    short_tp_override = (exit_levels or {}).get("short_tp_price")
     return {
         "long_tp": long_override if long_override not in (None, "") else sync_plan.get("long_tp_price"),
         "short_sl": short_override if short_override not in (None, "") else sync_plan.get("short_sl_price"),
+        "short_tp": short_tp_override if short_tp_override not in (None, "") else sync_plan.get("short_tp_price"),
     }
 
 
@@ -180,6 +196,8 @@ def should_skip_automatic_exit_sync(
         if want is None:
             if leg == "short_sl" and accounting.short_qty <= 0:
                 continue
+            if leg == "short_tp":
+                continue
             return False, None
         prev = existing_legs.get(leg) or {}
         if str(prev.get("confirmed_price") or "") != str(want):
@@ -191,10 +209,14 @@ def composite_initial_long_tp_revision(
     *,
     session_doc: dict[str, Any],
     exit_levels: dict[str, Any],
+    preview: dict[str, Any] | None = None,
 ) -> str:
     snap = confirmed_snapshot(session_doc) or {}
-    tp = str((exit_levels or {}).get("long_tp_price") or "")
-    return f"initial_long_tp:{tp}:{snap.get('ledger_revision') or ''}:{snap.get('position_revision') or ''}"
+    profile = direction_profile_for_real(session_doc, preview)
+    exit_price_key = "short_tp_price" if profile.is_short_primary() else "long_tp_price"
+    tp = str((exit_levels or {}).get(exit_price_key) or "")
+    tag = "initial_short_tp" if profile.is_short_primary() else "initial_long_tp"
+    return f"{tag}:{tp}:{snap.get('ledger_revision') or ''}:{snap.get('position_revision') or ''}"
 
 
 def should_skip_initial_long_tp_sync(
@@ -203,14 +225,22 @@ def should_skip_initial_long_tp_sync(
     accounting: HlmAccountingState,
     exit_levels: dict[str, Any],
     existing_legs: dict[str, Any],
+    preview: dict[str, Any] | None = None,
 ) -> tuple[bool, str | None]:
-    if accounting.long_qty <= 0:
-        return True, "no_long_position"
-    want = str((exit_levels or {}).get("long_tp_price") or "")
+    profile = direction_profile_for_real(session_doc, preview)
+    primary_qty = accounting.short_qty if profile.is_short_primary() else accounting.long_qty
+    hedge_qty = accounting.long_qty if profile.is_short_primary() else accounting.short_qty
+    if primary_qty <= 0:
+        return True, "no_short_position" if profile.is_short_primary() else "no_long_position"
+    if hedge_qty > 0:
+        return True, "hedge_already_filled"
+    exit_price_key = "short_tp_price" if profile.is_short_primary() else "long_tp_price"
+    leg_key = profile.initial_tp_exit_leg_key
+    want = str((exit_levels or {}).get(exit_price_key) or "")
     if not want:
         return True, "no_target_price"
-    rev = composite_initial_long_tp_revision(session_doc=session_doc, exit_levels=exit_levels)
-    prev = existing_legs.get("long_tp") or {}
+    rev = composite_initial_long_tp_revision(session_doc=session_doc, exit_levels=exit_levels, preview=preview)
+    prev = existing_legs.get(leg_key) or {}
     confirmed = str(prev.get("exchange_confirmed_price") or prev.get("confirmed_price") or "")
     status = str(prev.get("confirmation_status") or "")
     if confirmed == want and status == "exchange_confirmed":
@@ -234,19 +264,26 @@ def plan_real_initial_long_tp_sync(
     existing_legs: dict[str, Any] | None,
     operator_target_price: Decimal | None = None,
 ) -> dict[str, Any]:
+    profile = direction_profile_for_real(session_doc, preview)
     accounting = accounting_for_order_functions(session_doc, ledger)
     if accounting is None:
         return {"ok": False, "reason": "no_accounting"}
     if dependent_position_writes_blocked(session_doc):
         return {"ok": False, "blocked": True, "reason": "position_reconciliation_pending"}
-    if confirmed_snapshot(session_doc) is None and accounting.long_qty > 0:
+    primary_qty = accounting.short_qty if profile.is_short_primary() else accounting.long_qty
+    hedge_qty = accounting.long_qty if profile.is_short_primary() else accounting.short_qty
+    if confirmed_snapshot(session_doc) is None and primary_qty > 0:
         return {"ok": False, "blocked": True, "reason": "missing_confirmed_position_snapshot"}
     if session_doc.get("dynamic_exits_armed"):
         return {"ok": False, "skipped": True, "reason": "dynamic_exits_armed"}
-    if accounting.long_qty <= 0:
-        return {"ok": True, "skipped": True, "reason": "no_long_position"}
-    if accounting.short_qty > 0:
-        return {"ok": False, "skipped": True, "reason": "hedge_short_open"}
+    if primary_qty <= 0:
+        return {
+            "ok": True,
+            "skipped": True,
+            "reason": "no_short_position" if profile.is_short_primary() else "no_long_position",
+        }
+    if hedge_qty > 0:
+        return {"ok": False, "skipped": True, "reason": "hedge_already_filled"}
 
     exit_levels = build_real_exit_levels(
         session_doc=session_doc,
@@ -262,12 +299,13 @@ def plan_real_initial_long_tp_sync(
         sym_u = symbol.upper()
         px = round_trade_price(sym_u, operator_target_price)
         px_s = format_trade_price(sym_u, px)
-        exit_levels = {**exit_levels, "long_tp_price": px_s}
-        manual_drag_leg = "long_tp"
+        exit_price_key = "short_tp_price" if profile.is_short_primary() else "long_tp_price"
+        exit_levels = {**exit_levels, exit_price_key: px_s}
+        manual_drag_leg = profile.initial_tp_exit_leg_key
         manual_drag_price = px
     if str(exit_levels.get("exit_phase") or "") != "initial":
         return {"ok": False, "reason": "not_initial_phase"}
-    sync = plan_initial_long_tp_exit_sync(
+    sync = plan_initial_primary_tp_exit_sync(
         symbol=symbol,
         setup_id=setup_id.replace("-live", ""),
         accounting=accounting,
@@ -275,19 +313,23 @@ def plan_real_initial_long_tp_sync(
         existing_legs=existing_legs or {},
         manual_drag_leg=manual_drag_leg,
         manual_drag_price=manual_drag_price,
+        profile=profile,
     )
     skip, skip_reason = should_skip_initial_long_tp_sync(
         session_doc=session_doc,
         accounting=accounting,
         exit_levels=exit_levels,
         existing_legs=existing_legs or {},
+        preview=preview,
     )
+    exit_price_key = "short_tp_price" if profile.is_short_primary() else "long_tp_price"
     _trace(
         "real_initial_long_tp_plan",
         {
             "skip": skip,
             "skip_reason": skip_reason,
-            "long_tp_target": exit_levels.get("long_tp_price"),
+            "primary_side": profile.primary_position_side,
+            "tp_target": exit_levels.get(exit_price_key),
             "sync_status": sync.get("status"),
         },
         symbol=symbol.upper(),
@@ -300,7 +342,7 @@ def plan_real_initial_long_tp_sync(
         "exit_levels": exit_levels,
         "accounting": accounting,
         "composite_exit_revision": composite_initial_long_tp_revision(
-            session_doc=session_doc, exit_levels=exit_levels
+            session_doc=session_doc, exit_levels=exit_levels, preview=preview
         ),
         "initial_long_tp": True,
     }
