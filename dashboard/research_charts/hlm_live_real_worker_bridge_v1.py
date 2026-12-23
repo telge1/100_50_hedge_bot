@@ -189,17 +189,138 @@ def _snapshot_worker_owned_session_fields(session_doc: dict[str, Any]) -> dict[s
     return {k: copy.deepcopy(session_doc[k]) for k in _P1HFG_WORKER_OWNED_SESSION_KEYS if k in session_doc}
 
 
-def _worker_owned_session_patch(
+_WS_INGEST_SESSION_OWNED_KEYS: tuple[str, ...] = (
+    *_P1HFG_WORKER_OWNED_SESSION_KEYS,
+    "order_authority",
+)
+
+_CLOSURE_SESSION_OWNED_KEYS: tuple[str, ...] = (
+    *_WS_INGEST_SESSION_OWNED_KEYS,
+    "exit_legs",
+    "manual_exit_overrides",
+    "manual_exit_override_meta",
+    "applied_exit_revision",
+)
+
+
+def _session_owned_field_patch(
     before: dict[str, Any],
     after: dict[str, Any],
+    keys: tuple[str, ...],
+    *,
+    unset_removed: bool = False,
 ) -> dict[str, Any]:
+    from .hlm_live_real_store_v1 import SESSION_PATCH_UNSET
+
     patch: dict[str, Any] = {}
-    for key in _P1HFG_WORKER_OWNED_SESSION_KEYS:
+    for key in keys:
         if key not in after and key not in before:
+            continue
+        if key not in after:
+            if unset_removed and key in before:
+                patch[key] = SESSION_PATCH_UNSET
             continue
         if after.get(key) != before.get(key):
             patch[key] = after[key]
     return patch
+
+
+def _snapshot_session_owned_fields(
+    session_doc: dict[str, Any],
+    keys: tuple[str, ...],
+) -> dict[str, Any]:
+    return {k: copy.deepcopy(session_doc[k]) for k in keys if k in session_doc}
+
+
+def _persist_owned_session_field_delta(
+    symbol: str,
+    live_setup_id: str,
+    *,
+    before: dict[str, Any],
+    after: dict[str, Any],
+    keys: tuple[str, ...],
+    unset_removed: bool = False,
+    extra_patch: dict[str, Any] | None = None,
+) -> None:
+    patch = _session_owned_field_patch(before, after, keys, unset_removed=unset_removed)
+    if extra_patch:
+        patch.update(extra_patch)
+    if not patch:
+        return
+    persist_real_session_patch(symbol, live_setup_id, patch)
+
+
+def _worker_owned_session_patch(
+    before: dict[str, Any],
+    after: dict[str, Any],
+) -> dict[str, Any]:
+    return _session_owned_field_patch(before, after, _P1HFG_WORKER_OWNED_SESSION_KEYS)
+
+
+def _snapshot_ws_ingest_owned_fields(session_doc: dict[str, Any]) -> dict[str, Any]:
+    return {
+        k: copy.deepcopy(session_doc[k])
+        for k in _WS_INGEST_SESSION_OWNED_KEYS
+        if k in session_doc
+    }
+
+
+def _ws_ingest_result_row_owned(row: dict[str, Any]) -> bool:
+    own = row.get("ownership")
+    if own == "owned":
+        return True
+    return isinstance(own, dict) and own.get("ownership") == "owned"
+
+
+def _replay_ws_ingest_results_onto_session(
+    session_doc: dict[str, Any],
+    results: list[dict[str, Any]],
+    *,
+    symbol: str,
+    live_setup_id: str,
+) -> None:
+    """Reapply WS order-ingest mutations onto a session doc (field-selective persist source)."""
+    from .hlm_native_exit_order_binding_v1 import maybe_bind_native_exit_order_observation
+    from .hlm_order_authority_integration_v1 import apply_owned_order_to_session, resolve_order_ownership
+
+    sym = symbol.upper()
+    for row in results:
+        obs = row.get("observation")
+        if not isinstance(obs, dict):
+            continue
+        obs_sym = str(obs.get("symbol") or row.get("symbol") or sym).upper()
+        if obs_sym != sym:
+            continue
+        session_patch = row.get("session_patch") or {}
+        native_bind = row.get("native_exit_bind") or {}
+        if not _ws_ingest_result_row_owned(row) and not session_patch.get("ok") and not native_bind.get("bound"):
+            continue
+        maybe_bind_native_exit_order_observation(session_doc, obs, raw_row=None)
+        ownership = resolve_order_ownership(obs, session_doc=session_doc)
+        if ownership.get("ownership") != "owned":
+            continue
+        if session_patch.get("ok") or native_bind.get("bound"):
+            apply_owned_order_to_session(session_doc, observation=obs, ownership=ownership)
+
+
+def _persist_ws_ingest_session_delta(
+    symbol: str,
+    live_setup_id: str,
+    results: list[dict[str, Any]],
+) -> None:
+    disk_doc = load_real_session(symbol, live_setup_id) or {}
+    before_snap = _snapshot_ws_ingest_owned_fields(disk_doc)
+    after_doc = copy.deepcopy(disk_doc)
+    _replay_ws_ingest_results_onto_session(
+        after_doc,
+        results,
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+    )
+    patch = _session_owned_field_patch(before_snap, after_doc, _WS_INGEST_SESSION_OWNED_KEYS)
+    if not patch:
+        return
+    persist_real_session_patch(symbol, live_setup_id, patch)
 
 
 def _persist_exit_legs_and_applied_revision(
@@ -450,6 +571,7 @@ def process_real_worker_tick(
     tick_pre_failure_baseline_revision = _safe_state_revision(sess_doc)
     tick_pre_failure_baseline_confirmation_seq = safe_rest_confirmation_seq(sess_doc)
     tick_trade_generation = sess_doc.get("trade_generation")
+    tick_worker_owned_baseline = _snapshot_session_owned_fields(sess_doc, _WS_INGEST_SESSION_OWNED_KEYS)
     _sync_process_startup_authority_owner(
         symbol=sym,
         live_setup_id=live_setup_id,
@@ -508,7 +630,7 @@ def process_real_worker_tick(
                 session_persist_required = True
     if session_persist_required:
         try:
-            persist_real_session_patch(sym, live_setup_id, sess_doc)
+            _persist_ws_ingest_session_delta(sym, live_setup_id, results)
         except HlmSessionRevisionStaleError:
             pass
     flat_late = None
@@ -891,11 +1013,18 @@ def process_real_worker_tick(
             try:
                 from .hlm_live_real_store_v1 import SESSION_PATCH_UNSET
 
-                session_patch = dict(sess_doc)
+                extra: dict[str, Any] = {}
                 if manual_overrides_cleared_on_fill:
-                    session_patch["manual_exit_overrides"] = SESSION_PATCH_UNSET
-                    session_patch["manual_exit_override_meta"] = SESSION_PATCH_UNSET
-                persist_real_session_patch(sym, live_setup_id, session_patch)
+                    extra["manual_exit_overrides"] = SESSION_PATCH_UNSET
+                    extra["manual_exit_override_meta"] = SESSION_PATCH_UNSET
+                _persist_owned_session_field_delta(
+                    sym,
+                    live_setup_id,
+                    before=tick_worker_owned_baseline,
+                    after=sess_doc,
+                    keys=_WS_INGEST_SESSION_OWNED_KEYS,
+                    extra_patch=extra or None,
+                )
                 session_durable_persist_ok = True
                 _record_session_persist_ok()
             except HlmSessionRevisionStaleError:
@@ -1832,6 +1961,7 @@ def process_real_worker_tick(
     if accounting and not observe_only and not hedge_dispatch_only and st.accounting:
         from .hlm_live_full_trade_closure_v1 import process_full_trade_be_closure_tick
 
+        closure_owned_before = _snapshot_session_owned_fields(sess_doc, _CLOSURE_SESSION_OWNED_KEYS)
         closure = process_full_trade_be_closure_tick(
             symbol=sym,
             live_setup_id=live_setup_id,
@@ -1847,7 +1977,14 @@ def process_real_worker_tick(
         if closure and not closure.get("skipped"):
             writes += int(closure.get("actual_exchange_writes") or 0)
             try:
-                persist_real_session_patch(sym, live_setup_id, sess_doc)
+                _persist_owned_session_field_delta(
+                    sym,
+                    live_setup_id,
+                    before=closure_owned_before,
+                    after=sess_doc,
+                    keys=_CLOSURE_SESSION_OWNED_KEYS,
+                    unset_removed=True,
+                )
             except HlmSessionRevisionStaleError:
                 pass
             except Exception as exc:
