@@ -1,1 +1,27 @@
-# Populated after push — placeholder until remote verify completes
+HLM_V2_WORKER_STARTUP_AUTHORITY_DIAGNOSTICS — activation evidence (2026-12-23 UTC)
+
+Commit (DEV_VERIFIED): 6620ce0ae0d342f992a0f5609891be7a9a4d625b
+Branch: dev/hlm-v2-worker-startup-authority-diagnostics-20261223
+Remote branch peel: 6620ce0ae0d342f992a0f5609891be7a9a4d625b refs/heads/dev/hlm-v2-worker-startup-authority-diagnostics-20261223
+
+DEV_VERIFIED tag: HLM_V2_WORKER_STARTUP_AUTHORITY_DIAGNOSTICS_DEV_VERIFIED_20261223
+Tag object: 23cbf1addfdaed5c4379fbee7ab01d74405bb048
+Tag peel (commit): 6620ce0ae0d342f992a0f5609891be7a9a4d625b
+
+Pre-recovery tag: recovery-pre-hlm-v2-worker-startup-authority-diagnostics-23353e0e-20261223T1050Z
+Tag peel (commit): 23353e0e261bc898e3e58c7ed526f4b3d453960f
+
+Post-recovery tag: recovery-post-hlm-v2-worker-startup-authority-diagnostics-6620ce0a-20261223T1050Z
+Tag peel (commit): 6620ce0ae0d342f992a0f5609891be7a9a4d625b
+
+Development baseline: 23353e0e261bc898e3e58c7ed526f4b3d453960f (HLM_V2_LONG_BEST_LIVE_BASELINE_TG52_FULL_RUNTIME_20261223)
+
+Runtime manifest (strict 3-file):
+hedge_line_manager_v1/reports/recovery_checkpoints/HLM_V2_WORKER_STARTUP_AUTHORITY_DIAGNOSTICS_DEV_VERIFIED_20261223/manifests/worker_startup_authority_diagnostics_runtime.sha256
+
+Remote verify commands (2026-12-23):
+  git ls-remote origin refs/heads/dev/hlm-v2-worker-startup-authority-diagnostics-20261223
+  git ls-remote origin refs/tags/HLM_V2_WORKER_STARTUP_AUTHORITY_DIAGNOSTICS_DEV_VERIFIED_20261223
+  git rev-list -n 1 HLM_V2_WORKER_STARTUP_AUTHORITY_DIAGNOSTICS_DEV_VERIFIED_20261223
+
+Production deploy: NOT PERFORMED — READY_FOR_OPERATOR_PRODUCTION_DEPLOYMENT_APPROVAL
