@@ -1,0 +1,8 @@
+# HLM assignment scope v1 — SHORT_P1B_STEP_1_5_SCOPE_CORRECTION (§5.7 only)
+baseline f5d3da13a950c1f0b9a68ecb94a5ba5ee7f9c407
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_SHORT_P1B_STEP_1_5_SCOPE_CORRECTION_20261223/assignment_scope.v1
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_SHORT_P1B_STEP_1_5_SCOPE_CORRECTION_20261223/CHECKPOINT.md
+permit dashboard/research_charts/hlm_live_real_exit_lifecycle_v1.py
+permit dashboard/research_charts/tests/test_hlm_tg56_minimal_correction_v1.py
+permit dashboard/research_charts/tests/test_hlm_tg57_minimal_correction_v1.py
+permit dashboard/research_charts/tests/test_hlm_tg57_simplified_price_authority_v1.py

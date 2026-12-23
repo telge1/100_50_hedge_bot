@@ -23,6 +23,18 @@ _BE = "0.04961"
 _OVR = "0.04973"
 
 
+def _prep_exchange_confirmed_override_leg(doc: dict, leg: str, price: str) -> None:
+    legs = dict(doc.get("exit_legs") or {})
+    leg_row = dict(legs.get(leg) or {})
+    leg_row["exchange_confirmed_price"] = price
+    leg_row["confirmed_price"] = price
+    leg_row["confirmation_status"] = "exchange_confirmed"
+    leg_row["sync_status"] = "Active"
+    leg_row["ws_confirmed"] = True
+    legs[leg] = leg_row
+    doc["exit_legs"] = legs
+
+
 @pytest.fixture
 def tg56_env(tmp_path, monkeypatch):
     apply_hlm_test_isolation(monkeypatch, tmp_path)
@@ -78,6 +90,7 @@ def test_tg57_stale_worker_persist_preserves_operator_fields(tg56_env):
 
     def op_mutator(doc: dict) -> None:
         bind_manual_override_meta(doc, leg="long_tp", price=_OVR)
+        _prep_exchange_confirmed_override_leg(doc, "long_tp", _OVR)
 
     mutate_real_session(_SYM, _LIVE, op_mutator, root=root)
     after_op = load_real_session(_SYM, _LIVE, root=root) or {}

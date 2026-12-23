@@ -28,6 +28,18 @@ _OVR_LT = "0.04973"
 _OVR_SL = "0.04965"
 
 
+def _prep_exchange_confirmed_override_leg(doc: dict, leg: str, price: str) -> None:
+    legs = dict(doc.get("exit_legs") or {})
+    leg_row = dict(legs.get(leg) or {})
+    leg_row["exchange_confirmed_price"] = price
+    leg_row["confirmed_price"] = price
+    leg_row["confirmation_status"] = "exchange_confirmed"
+    leg_row["sync_status"] = "Active"
+    leg_row["ws_confirmed"] = True
+    legs[leg] = leg_row
+    doc["exit_legs"] = legs
+
+
 @pytest.fixture
 def tg57_env(tmp_path, monkeypatch):
     apply_hlm_test_isolation(monkeypatch, tmp_path)
@@ -143,6 +155,7 @@ def _operator_then_ws_persist(leg: str, price: str, ws_row: dict) -> dict:
 
     def op_mutator(doc: dict) -> None:
         bind_manual_override_meta(doc, leg=leg, price=price)
+        _prep_exchange_confirmed_override_leg(doc, leg, price)
 
     mutate_real_session(_SYM, _LIVE, op_mutator, root=root)
     _persist_ws_ingest_session_delta(_SYM, _LIVE, [ws_row])
@@ -171,9 +184,11 @@ def test_sequence_long_tp_then_short_sl_amendments(tg57_env):
 
     def lt(doc: dict) -> None:
         bind_manual_override_meta(doc, leg="long_tp", price=_OVR_LT)
+        _prep_exchange_confirmed_override_leg(doc, "long_tp", _OVR_LT)
 
     def sl(doc: dict) -> None:
         bind_manual_override_meta(doc, leg="short_sl", price=_OVR_SL)
+        _prep_exchange_confirmed_override_leg(doc, "short_sl", _OVR_SL)
 
     mutate_real_session(_SYM, _LIVE, lt, root=root)
     _persist_ws_ingest_session_delta(

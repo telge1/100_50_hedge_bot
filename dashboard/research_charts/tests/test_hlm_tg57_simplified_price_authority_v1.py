@@ -41,6 +41,18 @@ _SL = setup_order_link_id(_BASE, "short-sl", generation=1)
 _TP = setup_order_link_id(_BASE, "long-tp", generation=1)
 
 
+def _prep_exchange_confirmed_override_leg(doc: dict, leg: str, price: str) -> None:
+    legs = dict(doc.get("exit_legs") or {})
+    leg_row = dict(legs.get(leg) or {})
+    leg_row["exchange_confirmed_price"] = price
+    leg_row["confirmed_price"] = price
+    leg_row["confirmation_status"] = "exchange_confirmed"
+    leg_row["sync_status"] = "Active"
+    leg_row["ws_confirmed"] = True
+    legs[leg] = leg_row
+    doc["exit_legs"] = legs
+
+
 @pytest.fixture
 def tg57_auth_env(tmp_path, monkeypatch):
     apply_hlm_test_isolation(monkeypatch, tmp_path)
@@ -229,15 +241,20 @@ def test_qa_race_interleave_survives_ws_persist(tg57_auth_env):
     _seed(tg57_auth_env)
     _be_place("0.04941")
     _drag("long_tp", "0.04951")
+    mutate_real_session(
+        _SYM,
+        _LIVE,
+        lambda d: _prep_exchange_confirmed_override_leg(d, "long_tp", "0.04951"),
+        root=resolve_real_exec_dir(),
+    )
     real = bridge.persist_real_session_patch
 
     def injecting(sym, sid, patch, **kw):
-        mutate_real_session(
-            _SYM,
-            _LIVE,
-            lambda d: bind_manual_override_meta(d, leg="short_sl", price="0.04957"),
-            root=resolve_real_exec_dir(),
-        )
+        def _race_bind(doc: dict) -> None:
+            bind_manual_override_meta(doc, leg="short_sl", price="0.04957")
+            _prep_exchange_confirmed_override_leg(doc, "short_sl", "0.04957")
+
+        mutate_real_session(_SYM, _LIVE, _race_bind, root=resolve_real_exec_dir())
         return real(sym, sid, patch, **kw)
 
     bridge.persist_real_session_patch = injecting
