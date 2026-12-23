@@ -4267,7 +4267,8 @@
   function noteHlmStatePushApplied(sym, meta) {
     const key = String(sym || "").toUpperCase();
     if (!key) return;
-    hlmStatePushStore()[key] = Object.assign({}, meta || {});
+    const store = hlmStatePushStore();
+    store[key] = Object.assign({}, store[key] || {}, meta || {});
   }
 
   function shouldApplyIncomingRealState(sym, body, opts) {
@@ -4285,7 +4286,6 @@
     }
     if (opts.source === "sse") {
       if (opts.seq != null && last.seq != null && Number(opts.seq) <= Number(last.seq)) return false;
-      return true;
     }
     if (inTg != null && lastTg != null && inTg > lastTg) {
       return true;
@@ -4503,6 +4503,10 @@
         if (body && body.ok) {
           if (shouldApplyIncomingRealState(key, body, { source: "poll" })) {
             await applyRealStateBody(key, body, Object.assign({ source: "poll" }, opts));
+            noteHlmStatePushApplied(key, {
+              state_revision: stateRevisionFromRealBody(body),
+              trade_generation: tradeGenerationFromRealBody(body),
+            });
           }
         }
         return body;
