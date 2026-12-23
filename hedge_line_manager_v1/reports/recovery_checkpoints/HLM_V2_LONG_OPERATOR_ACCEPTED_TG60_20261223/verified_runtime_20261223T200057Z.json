@@ -1,0 +1,18 @@
+{
+  "schema": "hlm_long_operator_acceptance_runtime_v1",
+  "verified_utc": "2026-12-23T20:00:57Z",
+  "runtime_functional_authority": "4b67057360e16967d636c7e86ed043ad4470ad0e",
+  "production_root": "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev",
+  "listener": ":3000",
+  "dashboard_mainpid": 4120461,
+  "health_http_status": 200,
+  "eight_file_manifest": "manifests/production_runtime_authority_tg60.sha256",
+  "eight_file_manifest_result": "8/8_OK",
+  "hlm_hedge_manager_v1_js_sha256": {
+    "disk": "23744822f306a322a20077e25734bd1a40dfcdb097d2be2ed24a0b5c6c188bb1",
+    "http_static": "23744822f306a322a20077e25734bd1a40dfcdb097d2be2ed24a0b5c6c188bb1"
+  },
+  "operator_acceptance_summary": "LONG functionality and improved chart stability accepted; minor line-drawing latency accepted",
+  "tg61_latency_work": "DEFERRED",
+  "short_primary_modified": false
+}
