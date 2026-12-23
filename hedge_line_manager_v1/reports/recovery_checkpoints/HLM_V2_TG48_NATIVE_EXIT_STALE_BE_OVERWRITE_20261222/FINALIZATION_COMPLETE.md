@@ -8,7 +8,7 @@
 
 | Role | Git ref |
 |------|---------|
-| **DEV_VERIFIED commit** | `76b77a4c87e4d89912cf54cec8869c32a451b6a7` |
+| **DEV_VERIFIED commit** | Annotated tag `HLM_V2_TG48_NATIVE_EXIT_STALE_BE_OVERWRITE_FIX_DEV_VERIFIED_20261222` (peeled SHA in Remote verification) |
 | **Functional baseline** | `512996cc03a6bc8eed89db1e5f942ceed102d7d6` |
 | **Pre-recovery parent** | `811f9e85266cae6048f49ac352abb2bdde657fcc` |
 | **Branch** | `feature/hlm-v2-tg46-corrections-integration` |
@@ -34,9 +34,16 @@
 
 Checksum: `deploy_disarmed_runtime_supplement.sha256`
 
-## Remote verification
+## Remote verification (2026-12-23)
 
-*(filled post-push)*
+| Ref | Peeled SHA |
+|-----|------------|
+| `origin/feature/hlm-v2-tg46-corrections-integration` | `26bb87c939ebe431cf106c0f9f8d94696b144319` |
+| `HLM_V2_TG48_NATIVE_EXIT_STALE_BE_OVERWRITE_FIX_DEV_VERIFIED_20261222^{}` | `26bb87c939ebe431cf106c0f9f8d94696b144319` |
+| `recovery-post-hlm-v2-tg48-native-exit-stale-be-overwrite-fix-20261223T073500Z^{}` | `26bb87c939ebe431cf106c0f9f8d94696b144319` |
+| `recovery-pre-hlm-v2-tg48-native-exit-stale-be-overwrite-fix-20261223T073500Z^{}` | `811f9e85266cae6048f49ac352abb2bdde657fcc` |
+
+**DEV_VERIFIED functional commit:** `26bb87c939ebe431cf106c0f9f8d94696b144319`
 
 ## Explicit exclusions (honored)
 
