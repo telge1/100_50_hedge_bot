@@ -1,0 +1,22 @@
+{
+  "schema": "hlm_production_runtime_verification_v1",
+  "assignment": "TG60_PRODUCTION_CHECKPOINT_FINALIZATION",
+  "runtime_authority_commit": "4b67057360e16967d636c7e86ed043ad4470ad0e",
+  "dev_verified_tag": "HLM_V2_LONG_TG60_CHART_STABILIZATION_DEV_VERIFIED_20261223",
+  "production_root": "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev",
+  "listener": ":3000",
+  "verified_utc": "2026-12-23T19:30:00Z",
+  "dashboard_mainpid": 4120461,
+  "health_http_status": 200,
+  "hlm_hedge_manager_v1_js_sha256": {
+    "disk": "23744822f306a322a20077e25734bd1a40dfcdb097d2be2ed24a0b5c6c188bb1",
+    "http_static": "23744822f306a322a20077e25734bd1a40dfcdb097d2be2ed24a0b5c6c188bb1",
+    "git_archive_4b670573": "23744822f306a322a20077e25734bd1a40dfcdb097d2be2ed24a0b5c6c188bb1",
+    "http_equals_disk": true,
+    "tg59_official_pre_tg60_record": "5e30435563884d05e82ab33a6487ebdb42f91c8639d337922a26d815d8d2da97"
+  },
+  "tg60_production_stack_compatibility_sha256": "8/8_OK",
+  "unauthorized_inplace_edit_disclosed": true,
+  "formal_tg60_deploy_checkpoint_executed": false,
+  "personal_browser_acceptance": "PENDING"
+}

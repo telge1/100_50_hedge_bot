@@ -2,7 +2,7 @@
 
 **Verdict:** `TG60_INDEPENDENT_DEV_VERIFIED`  
 **Protocols:** Global V1.0.2 · HLM Master V5 · CONTROLLED  
-**Baseline:** `0ed4835a51ca007de276681383498c55a36e88a1` (TG59)  
+**Baseline:** `0ed4835a49d01eef5cdb2dcc504634f688ae4b92` (TG59)  
 **SHORT:** untouched
 
 ## Runtime correction (+6 / −2 lines, 1 file)
@@ -23,10 +23,10 @@ Unified poll/SSE `shouldApplyIncomingRealState`; poll `noteHlmStatePushApplied`;
 
 When poll responses lack `session.state_revision` / `session.trade_generation`, the poll-path note may write `null` fields into the merged apply record (Object.assign overwrite). **Pre-existing / baseline-equivalent** exposure: monotonic memory is weakened only for bodies without session revision metadata. Practical impact negligible on current REAL paths (persisted session bodies carry revisions; `_realStateInFlight` serializes poll responses). Optional future hardening (out of TG60 scope): omit null keys in the poll note. Dashboard process restart still resets SSE `seq` bookkeeping — unchanged from baseline.
 
-## Production compatibility (read-only)
+## Production compatibility (read-only) — erratum
 
-Current :3000 matches TG59 eight-file stack except JS still pre-TG60 (`5e304355…`). TG60 deploy replaces **one file** per `tg60_one_file_runtime.sha256` atop TG59 stack (`tg60_production_stack_compatibility.sha256` — **8/8** post-deploy).
+Initial text here incorrectly claimed :3000 JS remained pre-TG60 (`5e304355…`). **Superseded** by `HLM_V2_TG60_PRODUCTION_RUNTIME_ACCEPTANCE_20261223/PRODUCTION_RUNTIME_RECONCILIATION.md`: at acceptance verification, disk and HTTP already served **`23744822…`** (= `4b670573` archive); eight-file `tg60_production_stack_compatibility.sha256` **8/8** on production disk. That state arose from an **unauthorized in-place edit** on the production tree during DEV (not a documented TG60 deploy).
 
-## Pending after deploy approval
+## Pending
 
-Operator browser/REAL trace (≥5 min, no per-overlay price alternation). Not claimed from node tests alone.
+Operator personal browser / REAL trace acceptance **PENDING**. Formal TG60 `PRODUCTION_DEPLOY_DISARMED` lineage **not** claimed.
