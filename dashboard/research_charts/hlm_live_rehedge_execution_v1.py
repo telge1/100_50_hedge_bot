@@ -189,6 +189,13 @@ def process_automatic_rehedge_v1(
             session_doc=session_doc,
         )
     else:
+        from .hlm_logical_order_link_v1 import resolve_order_link_generation
+
+        link_gen = resolve_order_link_generation(
+            session_doc,
+            hedge_action="re_hedge_50",
+            live_line_ref=ref,
+        )
         prep = prepare_automatic_rehedge(
             symbol=symbol.upper(),
             live_setup_id=live_setup_id,
@@ -197,6 +204,7 @@ def process_automatic_rehedge_v1(
             trigger_price=format(trigger, "f"),
             trigger_direction=direction,
             qty=qty_plan["qty"],
+            generation=link_gen,
         )
     if not prep.get("ok"):
         out["reason"] = prep.get("error") or "rehedge_prepare_failed"
