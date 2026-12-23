@@ -182,6 +182,7 @@ _P1HFG_WORKER_OWNED_SESSION_KEYS: tuple[str, ...] = (
     "execution_accounting_pending",
     "execution_accounting_recovery_recommended",
     "exchange_lifecycle_confirmations",
+    "dynamic_exits_armed",
 )
 
 
