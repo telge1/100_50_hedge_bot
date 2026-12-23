@@ -136,7 +136,7 @@ def plan_dl007_remainder_close(
     *,
     symbol: str,
     setup_id: str,
-    closed_leg: Literal["long_tp", "short_sl"],
+    closed_leg: Literal["long_tp", "short_sl", "short_tp"],
     remaining_leg: Literal["long", "short"],
     remaining_qty: Decimal,
     last_fill_action: str,

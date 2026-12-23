@@ -141,7 +141,9 @@ def _preview_drag_update_price_unlocked(
     px_ex = round_trade_price(sym, px_raw)
     direction = str(target.get("trigger_direction") or "down")
 
-    if kind == "initial_long_tp":
+    if hedge_action == "initial_short_tp":
+        kind = "initial_short_tp"
+    if kind in ("initial_long_tp", "initial_short_tp"):
         old_px = target.get("confirmed_price")
         line: dict[str, Any] | None = None
     else:
@@ -152,12 +154,24 @@ def _preview_drag_update_price_unlocked(
 
     cr_plan: dict[str, Any]
 
-    if kind == "initial_long_tp":
-        from .hlm_live_preview_sync_v1 import apply_initial_long_tp_drag_to_preview, sync_chart_hedge_hline_price
+    if kind in ("initial_long_tp", "initial_short_tp"):
+        from .hlm_live_preview_sync_v1 import (
+            apply_initial_long_tp_drag_to_preview,
+            apply_initial_short_tp_drag_to_preview,
+            sync_chart_hedge_hline_price,
+        )
 
         old_dec = Decimal(str(old_px or "0"))
-        updated_line = apply_initial_long_tp_drag_to_preview(preview, price_exchange=px_ex, price_raw=px_raw)
-        cr_plan = {"ok": True, "skipped": True, "reason": "initial_long_tp_strategy_field"}
+        if kind == "initial_short_tp":
+            updated_line = apply_initial_short_tp_drag_to_preview(
+                preview, price_exchange=px_ex, price_raw=px_raw
+            )
+            cr_plan = {"ok": True, "skipped": True, "reason": "initial_short_tp_strategy_field"}
+        else:
+            updated_line = apply_initial_long_tp_drag_to_preview(
+                preview, price_exchange=px_ex, price_raw=px_raw
+            )
+            cr_plan = {"ok": True, "skipped": True, "reason": "initial_long_tp_strategy_field"}
         chart_sync = sync_chart_hedge_hline_price(session, drawing_id=sim_id, symbol=sym, price_exchange=px_ex)
         if real_session_active(sym, sid) and not preview.get("dynamic_exits_armed"):
             from .hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
@@ -213,7 +227,14 @@ def _preview_drag_update_price_unlocked(
                     cr_plan["chart_rollback"] = True
                     cr_plan["revert_price"] = confirmed_rev
                 elif not exit_out.get("skipped") and exit_out.get("projection_ok", True):
-                    apply_initial_long_tp_drag_to_preview(preview, price_exchange=px_ex, price_raw=px_raw)
+                    if kind == "initial_short_tp":
+                        apply_initial_short_tp_drag_to_preview(
+                            preview, price_exchange=px_ex, price_raw=px_raw
+                        )
+                    else:
+                        apply_initial_long_tp_drag_to_preview(
+                            preview, price_exchange=px_ex, price_raw=px_raw
+                        )
                 elif exchange_succeeded and exit_out.get("projection_ok") is False:
                     cr_plan["chart_rollback"] = False
         if cr_plan.get("chart_rollback"):
@@ -328,7 +349,7 @@ def _preview_drag_update_price_unlocked(
         "close_rest_offset": close_rest_offset_status_for_preview(preview, session=session),
         "sim_drawing_id": sim_id,
     }
-    if kind == "initial_long_tp":
+    if kind in ("initial_long_tp", "initial_short_tp"):
         out["actual_exchange_writes"] = int(cr_plan.get("actual_exchange_writes") or 0)
         if cr_plan.get("state_revision") is not None:
             out["state_revision"] = cr_plan.get("state_revision")

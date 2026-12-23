@@ -69,13 +69,25 @@ def reconcile_initial_long_tp_setup_completion(
     if state and state.setup_completed:
         out["skipped"] = "already_completed"
         return out
-    if state is None or state.initial_long_tp_price is None:
-        out["skipped"] = "no_initial_long_tp"
-        return out
-    if accounting.long_qty > 0:
-        out["skipped"] = "long_still_open"
-        return out
     sess = session_doc or {}
+    from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+
+    profile = direction_profile_for_real(sess, None)
+    if profile.is_short_primary():
+        init_short = getattr(state, "initial_short_tp_price", None) if state else None
+        if state is None or init_short is None:
+            out["skipped"] = "no_initial_short_tp"
+            return out
+        if accounting.short_qty > 0:
+            out["skipped"] = "short_still_open"
+            return out
+    else:
+        if state is None or state.initial_long_tp_price is None:
+            out["skipped"] = "no_initial_long_tp"
+            return out
+        if accounting.long_qty > 0:
+            out["skipped"] = "long_still_open"
+            return out
     entry_status = sess.get("entry_submit_status")
     if executor is not None and accounting.long_qty <= 0:
         if entry_status == "DEFINITIVELY_REJECTED":
@@ -111,6 +123,44 @@ def reconcile_initial_long_tp_setup_completion(
         )
         out["opening_hedge_cleanup"] = cleanup
         out["actual_exchange_writes"] += int(cleanup.get("actual_exchange_writes") or 0)
+
+    if profile.is_short_primary():
+        remainder_qty = accounting.long_qty
+        if remainder_qty > 0:
+            plan = plan_dl007_remainder_close(
+                symbol=sym,
+                setup_id=base,
+                closed_leg="short_tp",
+                remaining_leg="long",
+                remaining_qty=remainder_qty,
+                last_fill_action="short_tp",
+                ws_confirmed_final=ws_confirmed_final,
+            )
+            out["dl007"] = plan
+            if plan.get("status") == "ARMED":
+                if book is not None:
+                    px = reference_price if reference_price is not None else (book.long_avg or Decimal("0.1"))
+                    side = str((plan.get("close_plan") or {}).get("side") or "").upper()
+                    idx = int((plan.get("close_plan") or {}).get("positionIdx") or 1)
+                    qty = Decimal(str((plan.get("close_plan") or {}).get("qty") or "0"))
+                    if qty > 0 and side == "SELL" and idx == 1:
+                        book._reduce_long(qty, px)
+                        out["remainder"] = {"ok": True, "qty": format(qty, "f"), "price": format(px, "f")}
+                elif executor is not None and hasattr(executor, "submit_dl007_remainder_close"):
+                    sub = executor.submit_dl007_remainder_close(plan, symbol=sym, setup_id=base)
+                    out["remainder"] = sub
+                    out["actual_exchange_writes"] += int(sub.get("actual_exchange_writes") or 0)
+                else:
+                    out["remainder"] = {"ok": True, "prepare_only": True, "plan": plan}
+        long_open = book.long_qty if book is not None else accounting.long_qty
+        if long_open <= 0:
+            mark_setup_completed(hedge_setup_id=base, symbol=sym)
+            out["setup_completed"] = True
+            out["deferred_disabled"] = True
+        else:
+            out["setup_completed"] = False
+            out["long_remainder_open"] = True
+        return out
 
     if accounting.short_qty > 0:
         plan = plan_dl007_remainder_close(

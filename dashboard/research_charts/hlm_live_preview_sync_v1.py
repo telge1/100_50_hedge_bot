@@ -678,6 +678,32 @@ def apply_initial_long_tp_drag_to_preview(
     }
 
 
+def apply_initial_short_tp_drag_to_preview(
+    preview: dict[str, Any],
+    *,
+    price_exchange: Decimal,
+    price_raw: Decimal,
+) -> dict[str, Any]:
+    """Update strategy.initial_short_tp_price (not action_lines)."""
+    sym = str(preview.get("symbol") or "").upper()
+    strat = dict(preview.get("strategy") or {})
+    strat["initial_short_tp_price"] = format(price_exchange, "f")
+    preview["strategy"] = strat
+    preview["revision"] = int(preview.get("revision") or 0) + 1
+    preview["exchange_writes"] = 0
+    setup = str(preview.get("hedge_setup_id") or "").replace("-live", "")
+    if setup:
+        from .hlm_exit_phase_v1 import persist_initial_short_tp
+
+        persist_initial_short_tp(hedge_setup_id=setup, symbol=sym, price=price_exchange)
+    return {
+        "hedge_action": "initial_short_tp",
+        "trigger_price_exchange": format(price_exchange, "f"),
+        "trigger_price_raw": format(price_raw, "f"),
+        "trigger_direction": "down",
+    }
+
+
 def _line_key(row: dict[str, Any]) -> str:
     return str(row.get("hedge_action") or "")
 
