@@ -200,12 +200,12 @@ def plan_initial_primary_tp_exit_sync(
         "order_execution_disabled": True,
         "exchange_verification": "EXCHANGE_VERIFICATION_PENDING",
     }
-    primary_qty = accounting.short_qty if profile.is_short_primary() else accounting.long_qty
-    hedge_qty = accounting.long_qty if profile.is_short_primary() else accounting.short_qty
-    if accounting is None or primary_qty <= 0:
+    if accounting is None or (accounting.short_qty if profile.is_short_primary() else accounting.long_qty) <= 0:
         out["status"] = "BLOCKED"
         out["reason"] = "no_short_position" if profile.is_short_primary() else "no_long_position"
         return out
+    primary_qty = accounting.short_qty if profile.is_short_primary() else accounting.long_qty
+    hedge_qty = accounting.long_qty if profile.is_short_primary() else accounting.short_qty
     if hedge_qty > 0:
         out["status"] = "BLOCKED"
         out["reason"] = "hedge_already_filled"

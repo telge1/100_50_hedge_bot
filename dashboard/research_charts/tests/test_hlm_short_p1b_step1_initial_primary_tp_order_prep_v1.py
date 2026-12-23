@@ -190,6 +190,37 @@ def test_long_initial_sync_unchanged_contract():
     assert sync["legs"]["long_tp"]["body"]["positionIdx"] == 1
 
 
+def test_long_accounting_none_blocked_matches_baseline():
+    sync = plan_initial_long_tp_exit_sync(
+        symbol=_SYM,
+        setup_id=_SETUP,
+        accounting=None,
+        exit_levels={"long_tp_price": "0.05000"},
+        existing_legs=None,
+    )
+    assert sync["status"] == "BLOCKED"
+    assert sync["reason"] == "no_long_position"
+    assert sync["symbol"] == _SYM
+    assert sync["setup_id"] == _SETUP
+    assert sync["order_execution_disabled"] is True
+    assert sync["exchange_verification"] == "EXCHANGE_VERIFICATION_PENDING"
+    assert "legs" not in sync
+
+
+def test_short_accounting_none_blocked_no_exception():
+    sync = plan_initial_primary_tp_exit_sync(
+        symbol=_SYM,
+        setup_id=_SETUP,
+        accounting=None,
+        exit_levels={"short_tp_price": str(_TP)},
+        existing_legs=None,
+        profile=SHORT_PRIMARY_PROFILE,
+    )
+    assert sync["status"] == "BLOCKED"
+    assert sync["reason"] == "no_short_position"
+    assert "legs" not in sync
+
+
 def test_short_missing_exit_level_price_blocked():
     sync = plan_initial_primary_tp_exit_sync(
         symbol=_SYM,
