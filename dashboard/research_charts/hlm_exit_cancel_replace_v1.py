@@ -8,10 +8,16 @@ from enum import Enum
 from typing import Any, Literal
 
 from .hlm_exit_execution_gate_v1 import assert_exit_exchange_writes_forbidden, gate_blocked_payload
-from .hlm_exit_trading_stop_v1 import build_e1_full_long_tp_trading_stop, build_e2_full_short_sl_trading_stop
+from hlm.core.direction.profile import LONG_PRIMARY_PROFILE, SHORT_PRIMARY_PROFILE
+
+from .hlm_exit_trading_stop_v1 import (
+    build_e1_full_long_tp_trading_stop,
+    build_e2_full_short_sl_trading_stop,
+    build_full_primary_tp_trading_stop,
+)
 from .hlm_order_ownership_v1 import order_belongs_to_setup
 
-LegKind = Literal["long_tp", "short_sl"]
+LegKind = Literal["long_tp", "short_tp", "short_sl"]
 
 
 class CrPhase(str, Enum):
@@ -84,7 +90,7 @@ def run_cancel_replace_prepare(ctx: CancelReplaceContext) -> dict[str, Any]:
 
     ctx.phase = CrPhase.CHECK_POSITION
     ctx.steps.append(ctx.phase.value)
-    if ctx.leg == "short_sl" and ctx.short_qty <= 0:
+    if ctx.leg in ("short_sl", "short_tp") and ctx.short_qty <= 0:
         ctx.blocked_reason = "short_size_zero"
         out["status"] = "BLOCKED"
         return _finalize_cr(out, ctx)
@@ -137,6 +143,13 @@ def run_cancel_replace_prepare(ctx: CancelReplaceContext) -> dict[str, Any]:
     if ctx.leg == "long_tp":
         place = build_e1_full_long_tp_trading_stop(
             symbol=ctx.symbol, setup_id=ctx.setup_id, take_profit=ctx.target_price
+        )
+    elif ctx.leg == "short_tp":
+        place = build_full_primary_tp_trading_stop(
+            symbol=ctx.symbol,
+            setup_id=ctx.setup_id,
+            take_profit=ctx.target_price,
+            profile=SHORT_PRIMARY_PROFILE,
         )
     else:
         place = build_e2_full_short_sl_trading_stop(

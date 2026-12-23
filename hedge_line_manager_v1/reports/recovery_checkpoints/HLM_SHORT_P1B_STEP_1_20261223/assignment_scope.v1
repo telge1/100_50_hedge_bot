@@ -1,0 +1,8 @@
+# HLM assignment scope v1 — SHORT_P1B_STEP_1_SHARED_INITIAL_TP_ORDER_PREPARATION
+baseline 6de6c194f7758ef802cd09daedfb4c141ec54c0e
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_SHORT_P1B_STEP_1_20261223/assignment_scope.v1
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_SHORT_P1B_STEP_1_20261223/CHECKPOINT.md
+permit dashboard/research_charts/hlm_exit_trading_stop_v1.py
+permit dashboard/research_charts/hlm_exit_sync_v1.py
+permit dashboard/research_charts/hlm_exit_cancel_replace_v1.py
+permit dashboard/research_charts/tests/test_hlm_short_p1b_step1_initial_primary_tp_order_prep_v1.py

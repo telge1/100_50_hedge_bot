@@ -10,11 +10,18 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any, Literal
 
+from hlm.core.direction.profile import DirectionProfile, LONG_PRIMARY_PROFILE
+
 from .hlm_exit_execution_gate_v1 import assert_exit_exchange_writes_forbidden
 from .hlm_instrument_precision_v1 import get_instrument_meta, round_trade_price
 from .hlm_order_ownership_v1 import setup_order_link_id
 
-LegKind = Literal["long_tp", "short_sl"]
+LegKind = Literal["long_tp", "short_tp", "short_sl"]
+
+_ORDER_LINK_TAG_BY_TP_LEG: dict[str, str] = {
+    "long_tp": "long-tp",
+    "short_tp": "short-tp",
+}
 
 DEFAULT_TP_TRIGGER_BY = "LastPrice"
 DEFAULT_SL_TRIGGER_BY = "LastPrice"
@@ -33,6 +40,49 @@ def _validate_price(symbol: str, price: Decimal) -> tuple[Decimal | None, str | 
     return rounded, None
 
 
+def build_full_primary_tp_trading_stop(
+    *,
+    symbol: str,
+    setup_id: str,
+    take_profit: Decimal,
+    profile: DirectionProfile,
+    tp_trigger_by: str = DEFAULT_TP_TRIGGER_BY,
+) -> dict[str, Any]:
+    """Full primary-position TP Market via trading-stop (no SL mutation on primary leg)."""
+    assert_exit_exchange_writes_forbidden()
+    sym = symbol.upper()
+    leg = profile.initial_tp_exit_leg_key
+    price, err = _validate_price(sym, take_profit)
+    if err:
+        return {"ok": False, "leg": leg, "error": err, "prepare_only": True}
+    body = {
+        "category": "linear",
+        "symbol": sym,
+        "positionIdx": profile.primary_position_idx,
+        "tpslMode": "Full",
+        "takeProfit": format(price, "f"),
+        "tpOrderType": "Market",
+        "tpTriggerBy": tp_trigger_by,
+    }
+    link_tag = _ORDER_LINK_TAG_BY_TP_LEG[leg]
+    canonical_ref = (
+        "BybitOrderManager.set_tp_long_order (Partial mode in OM — EXCHANGE_VERIFICATION_PENDING for Full)"
+        if leg == "long_tp"
+        else "BybitOrderManager.set_tp_short_order (Partial mode in OM — EXCHANGE_VERIFICATION_PENDING for Full)"
+    )
+    return {
+        "ok": True,
+        "leg": leg,
+        "prepare_only": True,
+        "endpoint": "POST /v5/position/trading-stop",
+        "order_link_id": setup_order_link_id(setup_id, link_tag),
+        "canonical_om_ref": canonical_ref,
+        "body": body,
+        "exchange_verification": "EXCHANGE_VERIFICATION_PENDING",
+        "do_not_set_stop_loss": True,
+    }
+
+
 def build_e1_full_long_tp_trading_stop(
     *,
     symbol: str,
@@ -41,31 +91,13 @@ def build_e1_full_long_tp_trading_stop(
     tp_trigger_by: str = DEFAULT_TP_TRIGGER_BY,
 ) -> dict[str, Any]:
     """E1 — positionIdx=1, Full Long TP Market (no long SL mutation)."""
-    assert_exit_exchange_writes_forbidden()
-    sym = symbol.upper()
-    price, err = _validate_price(sym, take_profit)
-    if err:
-        return {"ok": False, "leg": "long_tp", "error": err, "prepare_only": True}
-    body = {
-        "category": "linear",
-        "symbol": sym,
-        "positionIdx": 1,
-        "tpslMode": "Full",
-        "takeProfit": format(price, "f"),
-        "tpOrderType": "Market",
-        "tpTriggerBy": tp_trigger_by,
-    }
-    return {
-        "ok": True,
-        "leg": "long_tp",
-        "prepare_only": True,
-        "endpoint": "POST /v5/position/trading-stop",
-        "order_link_id": setup_order_link_id(setup_id, "long-tp"),
-        "canonical_om_ref": "BybitOrderManager.set_tp_long_order (Partial mode in OM — EXCHANGE_VERIFICATION_PENDING for Full)",
-        "body": body,
-        "exchange_verification": "EXCHANGE_VERIFICATION_PENDING",
-        "do_not_set_stop_loss": True,
-    }
+    return build_full_primary_tp_trading_stop(
+        symbol=symbol,
+        setup_id=setup_id,
+        take_profit=take_profit,
+        profile=LONG_PRIMARY_PROFILE,
+        tp_trigger_by=tp_trigger_by,
+    )
 
 
 def build_e2_full_short_sl_trading_stop(
