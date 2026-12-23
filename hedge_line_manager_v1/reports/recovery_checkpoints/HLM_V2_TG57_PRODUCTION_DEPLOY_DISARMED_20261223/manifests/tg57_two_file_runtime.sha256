@@ -1,0 +1,4 @@
+# TG57 — worker persist + operator drag projector removal (2 runtime files)
+# Parent: 5e6ac3d1 (TG56)
+ac913301575b06d8f75f5bbb2ae6ee7220c0fe481502632fc2a2812c103f263d  dashboard/research_charts/hlm_live_real_worker_bridge_v1.py
+2b53ba29565f4252b15096d85ed9a46d3a031d15d522052b2c520ca0f54da86c  dashboard/research_charts/hlm_live_real_session_v1.py
