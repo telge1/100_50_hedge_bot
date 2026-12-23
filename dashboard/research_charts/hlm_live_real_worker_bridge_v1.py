@@ -86,6 +86,46 @@ def _start_ws_listener_if_needed() -> None:
         _LISTENER_STARTED = True
 
 
+_STARTUP_AUTHORITY_GENERATIONS: dict[str, int | str] = {}
+
+
+def _startup_authority_owner_key(symbol: str, setup_id: str) -> str:
+    base = setup_id.replace("-live", "")
+    return f"{symbol.upper()}:{base}"
+
+
+def _sync_process_startup_authority_owner(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    st: Any,
+    tick_trade_generation: Any,
+) -> None:
+    """Carry startup-authority generation across per-tick engine instances (same process)."""
+    if tick_trade_generation is None:
+        return
+    key = _startup_authority_owner_key(symbol, live_setup_id)
+    stored = _STARTUP_AUTHORITY_GENERATIONS.get(key)
+    if stored is not None and str(stored) != str(tick_trade_generation):
+        del _STARTUP_AUTHORITY_GENERATIONS[key]
+        stored = None
+    if stored is not None and str(stored) == str(tick_trade_generation):
+        if st.startup_authority_established_generation is None:
+            st.startup_authority_established_generation = stored
+
+
+def _record_process_startup_authority_owner(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    trade_generation: Any,
+) -> None:
+    if trade_generation is None:
+        return
+    key = _startup_authority_owner_key(symbol, live_setup_id)
+    _STARTUP_AUTHORITY_GENERATIONS[key] = trade_generation
+
+
 def get_engine(*, symbol: str, setup_id: str) -> HlmWorkerEngine:
     engine = HlmWorkerEngine()
     engine._require_full = True
@@ -373,6 +413,12 @@ def process_real_worker_tick(
     tick_pre_failure_baseline_revision = _safe_state_revision(sess_doc)
     tick_pre_failure_baseline_confirmation_seq = safe_rest_confirmation_seq(sess_doc)
     tick_trade_generation = sess_doc.get("trade_generation")
+    _sync_process_startup_authority_owner(
+        symbol=sym,
+        live_setup_id=live_setup_id,
+        st=st,
+        tick_trade_generation=tick_trade_generation,
+    )
     try:
         from hlm.observability import ObservabilityContext, bind_observability_context
 
@@ -758,6 +804,11 @@ def process_real_worker_tick(
             return
         if not st.has_startup_authority(tick_trade_generation):
             st.mark_startup_authority_established(tick_trade_generation)
+            _record_process_startup_authority_owner(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                trade_generation=tick_trade_generation,
+            )
             startup_authority_diagnostics["startup_authority_marked"] = True
         elif startup_authority_diagnostics.get("skip_mark_reason") is None:
             startup_authority_diagnostics["skip_mark_reason"] = "already_established"

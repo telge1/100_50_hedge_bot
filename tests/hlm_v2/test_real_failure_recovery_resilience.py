@@ -32,7 +32,9 @@ def resilience_env(tmp_path, monkeypatch):
     from research_charts.hlm_reconciliation_runtime_shim_v1 import _wire_reconciliation_runtime_ports
     from research_charts.hlm_test_isolation_v1 import apply_hlm_test_isolation
     from hlm.positions.confirmed_runtime import clear_position_authority_store
+    from research_charts.hlm_live_real_worker_bridge_v1 import _STARTUP_AUTHORITY_GENERATIONS
 
+    _STARTUP_AUTHORITY_GENERATIONS.clear()
     paths = apply_hlm_test_isolation(monkeypatch, tmp_path / "resilience")
     clear_position_authority_store()
     _wire_reconciliation_runtime_ports()
@@ -49,6 +51,7 @@ def resilience_env(tmp_path, monkeypatch):
     monkeypatch.setattr("research_charts.hlm_worker_engine_v1.registry_snapshot", _registry_snapshot)
     monkeypatch.setattr("research_charts.hlm_setup_registry_v1.registry_snapshot", _registry_snapshot)
     yield paths
+    _STARTUP_AUTHORITY_GENERATIONS.clear()
     clear_position_authority_store()
 
 

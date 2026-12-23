@@ -1,0 +1,8 @@
+# Production rollback — current served bytes @ operator ref 6620ce0a (read-only disk verify 2026-12-23)
+# Path: /home/telgenbuescher/projects/spread_recovery_hedge_short_dev (production dashboard source tree)
+# TG52 full-runtime baseline 23353e0e: all other full_executable_production_runtime.sha256 paths OK;
+# expected TG52 mismatches on disk today: none for JS/engine; bridge/trace/post_fill differ via diagnostics supplement (below OK).
+# Diagnostics supplement @ 6620ce0a: worker_startup_authority_diagnostics_runtime.sha256 — 3/3 OK on production disk.
+baa6fd2130458d9461aeb63e5bfab59642308b586b892ecc5e54803691acd5a0  dashboard/static/js/research/hlm_hedge_manager_v1.js
+19f54e3e645d43da6ee6f54f61e5b3f6c2c062b30e376f566796ea8846aa8a81  dashboard/research_charts/hlm_live_real_worker_bridge_v1.py
+9c29d0cbfc27f0baa1272af049846a2b19924ec0ce868af9b967f43142208a1b  dashboard/research_charts/hlm_worker_engine_v1.py

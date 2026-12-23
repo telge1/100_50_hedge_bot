@@ -1,0 +1,8 @@
+# Strict byte-deploy manifest — TG53 Plan A + Plan B (3 runtime files only)
+# Verify from repo root: sha256sum -c tg53_combined_three_file_runtime.sha256
+# Candidate branch: dev/hlm-v2-tg53-worker-startup-authority-lifetime-20261223
+# Parent Plan A baseline: d2ef4c96d16ccee83dc0658c4c5725f04b81a740
+# Production rollback (current served @ 6620ce0a paths): see production_rollback_6620ce0a_three_file.sha256
+5e30435563884d05e82ab33a6487ebdb42f91c8639d337922a26d815d8d2da97  dashboard/static/js/research/hlm_hedge_manager_v1.js
+29efb58b0bd09cfd9434ea25e4596f72d57d55b40df68d160334f57242c07334  dashboard/research_charts/hlm_live_real_worker_bridge_v1.py
+2628beae4955148ed30fee2bad991883f7de0eba2600e6e324b1bd681697f10b  dashboard/research_charts/hlm_worker_engine_v1.py

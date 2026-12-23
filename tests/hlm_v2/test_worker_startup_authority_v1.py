@@ -94,9 +94,12 @@ def startup_env(tmp_path, monkeypatch):
     monkeypatch.setenv("HLM_HEDGE_EXECUTION_ENABLED", "1")
     monkeypatch.setenv("HLM_LIVE_MOCK_EXECUTION", "1")
     from hlm.positions.confirmed_runtime import clear_position_authority_store
+    from research_charts.hlm_live_real_worker_bridge_v1 import _STARTUP_AUTHORITY_GENERATIONS
 
+    _STARTUP_AUTHORITY_GENERATIONS.clear()
     clear_position_authority_store()
     yield tmp_path
+    _STARTUP_AUTHORITY_GENERATIONS.clear()
     clear_position_authority_store()
 
 

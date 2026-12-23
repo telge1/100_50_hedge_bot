@@ -247,6 +247,7 @@ class HlmWorkerEngine:
         st.position_short = {}
         st.accounting = replay_ledger([], hedge_setup_id=st.setup_id, symbol=st.symbol, data_source="WORKER")
         st.recorded_trade_generation = int(trade_generation) if trade_generation is not None else None
+        st.startup_authority_established_generation = None
         if st.dedupe is not None:
             st.dedupe._seen = set()
             st.dedupe.save()
