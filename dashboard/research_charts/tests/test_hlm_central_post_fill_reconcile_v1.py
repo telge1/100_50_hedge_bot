@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -120,6 +121,54 @@ def test_partial_tp_fill_scenario_reconcile(recon_env):
     snap = session["confirmed_position_snapshot"]
     assert snap["short_qty"] == "2500"
     assert snap["status"] == STATUS_CONFIRMED
+
+
+def test_snapshot_current_skip_trace_includes_block_diagnostics(recon_env, monkeypatch):
+    ledger = _ledger()
+    session = {"symbol": "DOGEUSDT", "live_setup_id": "x-live", "trade_generation": 1}
+    ex = _mock_executor(long_qty="10000", short_qty="5000")
+    traced: list[dict[str, Any]] = []
+
+    def _capture_trace(*, stage: str, event_type: str, payload: dict, symbol: str | None = None, **_: Any) -> None:
+        if event_type == "post_fill_rest_reconcile_started":
+            traced.append(dict(payload))
+
+    from research_charts import hlm_central_post_fill_reconcile_v1 as central_recon
+    from hlm.reconciliation.reconciliation_runtime_ports import reconciliation_runtime_ports
+
+    central_recon._wire_reconciliation_runtime_ports()
+    ports = reconciliation_runtime_ports()
+    monkeypatch.setattr(ports, "trace_execution", _capture_trace)
+
+    reconcile_after_worker_fills(
+        symbol="DOGEUSDT",
+        live_setup_id="x-live",
+        session_doc=session,
+        ledger=ledger,
+        applied_execution_ids=["e1"],
+        executor=ex,
+    )
+    out2 = reconcile_after_worker_fills(
+        symbol="DOGEUSDT",
+        live_setup_id="x-live",
+        session_doc=session,
+        ledger=ledger,
+        applied_execution_ids=[],
+        executor=ex,
+        reconcile_trace_diagnostics={
+            "startup_authority_pending": False,
+            "block_snapshot_current": False,
+            "new_execution_ids_count": 0,
+        },
+    )
+    assert out2.get("reason") == "snapshot_current"
+    skip_events = [p for p in traced if p.get("reconcile_skipped")]
+    assert skip_events
+    last = skip_events[-1]
+    assert last["startup_authority_pending"] is False
+    assert last["block_snapshot_current"] is False
+    assert last["skip_or_reconcile_reason"] == "snapshot_current"
+    assert last["new_execution_ids_count"] == 0
 
 
 def test_duplicate_execution_skips_second_rest_when_current(recon_env):

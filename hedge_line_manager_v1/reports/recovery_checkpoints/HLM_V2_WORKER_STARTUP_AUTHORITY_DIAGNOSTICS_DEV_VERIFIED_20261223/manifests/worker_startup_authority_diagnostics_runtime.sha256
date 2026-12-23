@@ -1,0 +1,7 @@
+# Strict byte-deploy manifest — HLM_V2_WORKER_STARTUP_AUTHORITY_DIAGNOSTICS (3 runtime files only)
+# Verify: sha256sum -c worker_startup_authority_diagnostics_runtime.sha256
+# Repo root: /home/telgenbuescher/projects/spread_recovery_hedge_short_dev
+# Baseline replaced: 23353e0e (TG52 full-runtime recovery authority for these paths)
+dd4f1c8ade4f77941eb69e1fce94d85d327e192c638a6429b4c9c2337661dea1  src/hlm/reconciliation/post_fill_reconcile.py
+19f54e3e645d43da6ee6f54f61e5b3f6c2c062b30e376f566796ea8846aa8a81  dashboard/research_charts/hlm_live_real_worker_bridge_v1.py
+ede45d6b2cc1f43bb0550e21b01ae2835ba8ed9e3efcf7add1d8ff898183e8db  dashboard/research_charts/hlm_execution_trace_v1.py
