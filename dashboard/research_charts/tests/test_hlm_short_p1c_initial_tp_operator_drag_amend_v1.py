@@ -75,6 +75,89 @@ def test_short_initial_tp_drag_then_operator_amend_exchange_confirmed(p1c_drag_e
     assert stp.get("exchange_confirmed_price") == _TP1 or stp.get("confirmed_price") == _TP1
 
 
+def test_short_initial_tp_preview_drag_update_price_sim_drawing(p1c_drag_env, monkeypatch):
+    """Full user path: preview_drag_update_price → resolve_preview_drag_target → operator amend."""
+    from types import SimpleNamespace
+
+    from research_charts.hlm_live_preview_drag_v1 import preview_drag_update_price
+    from research_charts.hlm_live_real_store_v1 import resolve_real_exec_dir, save_real_session
+    from research_charts.tests.test_hlm_short_p1b_step2_initial_primary_tp_real_chain_v1 import _executor
+
+    monkeypatch.setenv("HLM_TRADE_COORDINATOR_ENFORCEMENT", "1")
+
+    ledger = _ledger_short()
+    om = ShortInitialTpTransportOM()
+    ex = _executor(om)
+    sess = _session_short(ledger)
+    preview = _preview_short()
+    preview["revision"] = 1
+    preview["real_session_active"] = True
+    did = "short-itp-sim-draw"
+    preview["action_lines"] = [
+        {
+            "sim_drawing_id": did,
+            "hedge_action": "initial_short_tp",
+            "trigger_direction": "down",
+        }
+    ]
+    persist_initial_short_tp(hedge_setup_id=_SETUP, symbol=_SYM, price=Decimal(_TP0))
+    save_real_session(sess, root=resolve_real_exec_dir())
+
+    drawing = SimpleNamespace(
+        drawing_id=did,
+        drawing_type="hline",
+        symbol=_SYM,
+        price=Decimal(_TP0),
+        metadata={
+            "hedge_action": "initial_short_tp",
+            "trigger_direction": "down",
+            "hedge_setup_id": _SETUP,
+            "owner": "HLM_SIM",
+        },
+    )
+    ws = SimpleNamespace(
+        drawings=SimpleNamespace(
+            get_drawing=lambda _id: drawing if _id == did else None,
+            get_drawings=lambda _sym, include_hidden=True: [drawing],
+        )
+    )
+
+    monkeypatch.setattr(
+        "research_charts.hlm_live_initial_long_tp_operator_amend_v1.HlmLiveRealSession.open",
+        lambda sym, sid, preview_root=None: MagicMock(executor=ex),
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_hedge_worker_snapshot_v1.fetch_worker_open_orders",
+        lambda sym, executor: MagicMock(as_list=lambda: [], ok=True),
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_live_preview_sync_v1.sync_chart_hedge_hline_price",
+        lambda *a, **k: {"ok": True},
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_live_close_rest_offset_v1.close_rest_offset_status_for_preview",
+        lambda *a, **k: {},
+    )
+
+    out = preview_drag_update_price(
+        ws,
+        preview,
+        {
+            "symbol": _SYM,
+            "sim_drawing_id": did,
+            "trigger_price": _TP1,
+            "revision": 1,
+        },
+        preview_root=resolve_real_exec_dir(),
+    )
+    assert out.get("ok"), out
+    assert Decimal(str(preview["strategy"]["initial_short_tp_price"])) == Decimal(_TP1)
+    cr = out.get("cancel_replace_plan") or {}
+    assert int(cr.get("actual_exchange_writes") or 0) >= 1
+    assert om.trading_stop_posts
+    assert int(om.trading_stop_posts[-1].get("positionIdx") or 0) == 2
+
+
 def test_coordinator_allows_initial_long_tp_sync_short_primary(p1c_drag_env):
     ledger = _ledger_short()
     sess = _session_short(ledger)

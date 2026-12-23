@@ -267,9 +267,7 @@ def is_short_primary_doc(doc: dict[str, Any] | None) -> bool:
 _SHORT_PRIMARY_BLOCKED_COORDINATOR_ACTIONS = frozenset(
     {
         "DYNAMIC_BE_EXIT_SYNC",
-        "TRADE_EXIT_ORDER_CLEANUP",
         "ENTRY_LIMIT_AMEND",
-        "OPENING_HEDGE_CANCEL",
     }
 )
 
