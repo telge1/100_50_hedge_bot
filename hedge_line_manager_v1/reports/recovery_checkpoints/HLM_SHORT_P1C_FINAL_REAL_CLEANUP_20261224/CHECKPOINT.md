@@ -3,8 +3,10 @@
 **Assignment:** `SHORT_P1C_FINAL_REAL_CLEANUP_IMPLEMENTATION`  
 **Coordination:** §5.12 · `SHORT_P1C_FINAL_CORRECTION_COORDINATION_QA_PASS` @ `development-standards` `0c2d20be`  
 **Parent:** R21 `e3f7c1a3`  
-**DEV_VERIFIED baseline (unchanged):** R19 `4973eb9a`  
-**Status:** `SHORT_P1C_FINAL_REAL_CLEANUP_QA_PENDING` (not DEV_VERIFIED)
+**Prior DEV_VERIFIED (superseded for SHORT track):** R19 `4973eb9a`  
+**Functional candidate (DEV_VERIFIED):** `34d1e9b57e3f85760df7665f3b833f87a0e1bba1` (`34d1e9b5`)  
+**Independent QA:** Agent 4 **`SHORT_P1C_FINAL_REAL_CLEANUP_INDEPENDENT_QA_PASS`**  
+**Status:** **`SHORT_P1C_FINAL_DEV_VERIFIED`**
 
 ## Production scope (3)
 
@@ -29,7 +31,7 @@ python3 -m pytest -p no:cacheprovider -q \
   dashboard/research_charts/tests/test_hlm_short_p1c_initial_tp_setup_completion_dl007_v1.py \
   dashboard/research_charts/tests/test_hlm_short_p1c_initial_tp_operator_drag_amend_v1.py \
   dashboard/research_charts/tests/test_hlm_short_p1c_tg55_manual_override_mirror_v1.py
-# 11 passed
+# 9 passed
 
 python3 -m pytest -p no:cacheprovider -q \
   dashboard/research_charts/tests/test_hlm_short_p1b_step2_initial_primary_tp_coordinator_v1.py \
@@ -40,7 +42,7 @@ python3 -m pytest -p no:cacheprovider -q \
 
 # Mandatory SHORT lineage bundle (21 modules + growth)
 python3 -m pytest -p no:cacheprovider -q <21-file list in Step 1.5 checkpoint + Step 2 + P1C + TG56–58 + BE overlay>
-# 199 passed, 2 failed (pre-existing, non-mandatory BE overlay)
+# Agent 4 mandatory regression: 195/195 PASS; full lineage run: 226 passed, 2 failed (pre-existing BE overlay)
 ```
 
 ### Known non-mandatory failures (documented)
