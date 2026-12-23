@@ -60,3 +60,16 @@ def test_refresh_coalescing_unchanged():
     text = _JS.read_text(encoding="utf-8")
     assert "if (_realStateInFlight) return _realStateInFlight;" in text
     assert "skip_reason: \"coalesced_pending\"" in text
+
+
+def test_tg53_idempotent_poll_symbol_and_coordination():
+    block = _ensure_real_poll_block()
+    text = _JS.read_text(encoding="utf-8")
+    assert "_realPollSymbol" in text
+    assert "__HLM_ENTRY_COORDINATION_ACTIVE === true" in block
+    assert "if (_realPollTimer && _realPollSymbol === s)" in block
+    assert "ensureRealPoll(focusSymbol());" in text
+    assert "isRealStartRequestInFlight(s)" in block
+    assert "armRealStartRequestInFlight(sym, startCorr)" in text
+    assert "realStartResponseCorrelationMatches(sym, startCorr)" in text
+    assert "clearRealStartRequestInFlight(sym, startCorr)" in text

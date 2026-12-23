@@ -3737,6 +3737,55 @@
   var _realStateLastTradeGeneration = null;
   var _realPollTick = 0;
   var _realWorkerPollTimer = null;
+  var _realPollSymbol = null;
+  var _realStartRequestInFlight = null;
+
+  function hlmSymbolKey(sym) {
+    return String(sym || focusSymbol() || "").toUpperCase();
+  }
+
+  function isRealStartRequestInFlight(sym) {
+    if (!_realStartRequestInFlight) return false;
+    return _realStartRequestInFlight.symbol === hlmSymbolKey(sym);
+  }
+
+  function realStartResponseCorrelationMatches(sym, correlationId) {
+    if (!_realStartRequestInFlight || correlationId == null) return false;
+    return (
+      _realStartRequestInFlight.symbol === hlmSymbolKey(sym) &&
+      String(_realStartRequestInFlight.correlation_id) === String(correlationId)
+    );
+  }
+
+  function armRealStartRequestInFlight(sym, correlationId) {
+    _realStartRequestInFlight = {
+      symbol: hlmSymbolKey(sym),
+      correlation_id: correlationId != null ? String(correlationId) : null,
+    };
+  }
+
+  function clearRealStartRequestInFlightForSymbol(sym) {
+    if (!_realStartRequestInFlight) return;
+    if (sym == null) {
+      _realStartRequestInFlight = null;
+      return;
+    }
+    if (_realStartRequestInFlight.symbol === hlmSymbolKey(sym)) {
+      _realStartRequestInFlight = null;
+    }
+  }
+
+  function clearRealStartRequestInFlight(sym, correlationId) {
+    if (!_realStartRequestInFlight) return;
+    if (sym == null) {
+      _realStartRequestInFlight = null;
+      return;
+    }
+    if (_realStartRequestInFlight.symbol !== hlmSymbolKey(sym)) return;
+    if (correlationId == null) return;
+    if (String(_realStartRequestInFlight.correlation_id) !== String(correlationId)) return;
+    _realStartRequestInFlight = null;
+  }
   var _lastKnownHedgeOrderId = null;
   var _lastRealOrderMapFingerprint = null;
   var _lastRealPanelFingerprint = null;
@@ -4000,6 +4049,14 @@
     window.__HLM_REAL_SESSION_ACTIVE = merged.real_session_active;
     window.__HLM_PENDING_ENTRY_SESSION = merged.pending_entry_session_active;
     window.__HLM_ENTRY_COORDINATION_ACTIVE = merged.entry_coordination_active;
+    if (
+      isRealStartRequestInFlight(focusSymbol()) &&
+      merged.real_session_active !== true &&
+      merged.pending_entry_session_active !== true &&
+      merged.entry_coordination_active !== true
+    ) {
+      window.__HLM_ENTRY_COORDINATION_ACTIVE = true;
+    }
     window.__HLM_ENTRY_AMEND_INFLIGHT = merged.entry_amend_inflight;
     window.__HLM_ENTRY_SUBMIT_INFLIGHT = merged.entry_submit_inflight;
     if (merged.entry_order_link_generation != null) {
@@ -4081,6 +4138,7 @@
       $("hlmLiveStatusText").textContent = label + sev;
     }
     applyOperatorUiMode({ skip_overlay_refresh: true });
+    ensureRealPoll(focusSymbol());
   }
 
   function realStatePostBody(sym, opts) {
@@ -4254,6 +4312,9 @@
     if (sessTg != null) _realStateLastTradeGeneration = sessTg;
     const fpBefore = _lastRealOrderMapFingerprint;
     applyRealSessionClientFlags(body);
+    if (body.real_session_active === true || body.pending_entry_session_active === true) {
+      clearRealStartRequestInFlightForSymbol(key);
+    }
     const tradingBoxPerf0 =
       typeof performance !== "undefined" && performance.now ? performance.now() : null;
     applyTradingBoxV2FromPayload(body);
@@ -4461,10 +4522,42 @@
   }
 
   function ensureRealPoll(sym) {
+    const s = sym || focusSymbol();
+    const pollActive =
+      window.__HLM_REAL_SESSION_ACTIVE === true ||
+      window.__HLM_PENDING_ENTRY_SESSION === true ||
+      window.__HLM_ENTRY_COORDINATION_ACTIVE === true ||
+      isRealStartRequestInFlight(s);
+    if (!pollActive) {
+      if (_realPollTimer) clearInterval(_realPollTimer);
+      if (_realWorkerPollTimer) clearInterval(_realWorkerPollTimer);
+      _realPollTimer = null;
+      _realWorkerPollTimer = null;
+      _realPollSymbol = null;
+      return;
+    }
+    if (_realPollTimer && _realPollSymbol === s) {
+      if (window.__HLM_REAL_SESSION_ACTIVE === true && !_realWorkerPollTimer) {
+        _realWorkerPollTimer = setInterval(function () {
+          void refreshRealState(s, {
+            full: true,
+            worker_tick: false,
+            skip_overlay_refresh: false,
+            force_panel_refresh: true,
+          });
+        }, 20000);
+      }
+      if (window.__HLM_REAL_SESSION_ACTIVE !== true && _realWorkerPollTimer) {
+        clearInterval(_realWorkerPollTimer);
+        _realWorkerPollTimer = null;
+      }
+      return;
+    }
     if (_realPollTimer) clearInterval(_realPollTimer);
     if (_realWorkerPollTimer) clearInterval(_realWorkerPollTimer);
-    if (!window.__HLM_REAL_SESSION_ACTIVE && !window.__HLM_PENDING_ENTRY_SESSION) return;
-    const s = sym || focusSymbol();
+    _realPollTimer = null;
+    _realWorkerPollTimer = null;
+    _realPollSymbol = s;
     _realPollTick = 0;
     _realPollTimer = setInterval(function () {
       _realPollTick += 1;
@@ -4481,7 +4574,7 @@
       }
       void refreshRealStateLight(s, { pending_bind: pendingBind, skip_overlay_refresh: false });
     }, 1000);
-    if (window.__HLM_REAL_SESSION_ACTIVE) {
+    if (window.__HLM_REAL_SESSION_ACTIVE === true) {
       _realWorkerPollTimer = setInterval(function () {
         void refreshRealState(s, {
           full: true,
@@ -4885,6 +4978,13 @@
         live_setup_id: (prev || {}).live_setup_id || null,
       });
       payload.user_confirmed_real_start = true;
+      if (isRealStartRequestInFlight(sym)) {
+        pushStartDiag("start_suppressed", {
+          reason: "start_request_in_flight",
+          symbol: sym,
+        });
+        return;
+      }
       const startCorr =
         "hlm-start:" +
         sym +
@@ -4917,6 +5017,8 @@
       window.__HLM_REAL_SESSION_ACTIVE = false;
       window.__HLM_PENDING_ENTRY_SESSION = false;
       window.__HLM_ENTRY_COORDINATION_ACTIVE = true;
+      armRealStartRequestInFlight(sym, startCorr);
+      ensureRealPoll(sym);
       if (window.__researchBumpHlmOverlayFetch) {
         window.__researchBumpHlmOverlayFetch(sym);
       }
@@ -4973,8 +5075,21 @@
       const exchangeOk =
         body.exchange_success === true ||
         (body.ok === true && (body.real_session_active === true || pendingEntry));
+      if (!realStartResponseCorrelationMatches(sym, startCorr)) {
+        pushStartDiag("start_response_stale", {
+          correlation_id: startCorr,
+          symbol: sym,
+        });
+        return;
+      }
+      const sessionAlreadyLive =
+        window.__HLM_REAL_SESSION_ACTIVE === true || window.__HLM_PENDING_ENTRY_SESSION === true;
+      clearRealStartRequestInFlight(sym, startCorr);
       if (exchangeOk && (body.real_session_active || pendingEntry)) {
-        applyRealSessionClientFlags(body);
+        const symU = String(sym || "").toUpperCase();
+        if (shouldApplyIncomingRealState(symU, body, { source: "start_response" })) {
+          applyRealSessionClientFlags(body);
+        }
         if (window.__researchBumpHlmOverlayFetch) {
           window.__researchBumpHlmOverlayFetch(sym);
         }
@@ -5011,7 +5126,16 @@
         await refreshLivePreview(sym, { finalize: "sync" });
         return;
       }
+      if (sessionAlreadyLive) {
+        pushStartDiag("start_rejected_ignored_confirmed_session", {
+          correlation_id: startCorr,
+          symbol: sym,
+        });
+        return;
+      }
       window.__HLM_REAL_SESSION_ACTIVE = false;
+      window.__HLM_ENTRY_COORDINATION_ACTIVE = false;
+      ensureRealPoll(sym);
       const errRoot = body.real_start_error || body;
       const err = body.exchange_error || errRoot.exchange_error || errRoot || {};
       const stage = errRoot.execution_stage || body.execution_stage || "";
@@ -5060,6 +5184,7 @@
           "• Keine alten Triggerpreise\n\n" +
           "Nur bei bestätigtem Exchange-Flat. Fortfahren?";
         const symUReset = String(sym || "").toUpperCase();
+        clearRealStartRequestInFlightForSymbol(symUReset);
         const resetCmdSnap = capturePreviewMutationCommandSnapshot(symUReset);
         const result = await enqueuePreviewMutation(
           symUReset,

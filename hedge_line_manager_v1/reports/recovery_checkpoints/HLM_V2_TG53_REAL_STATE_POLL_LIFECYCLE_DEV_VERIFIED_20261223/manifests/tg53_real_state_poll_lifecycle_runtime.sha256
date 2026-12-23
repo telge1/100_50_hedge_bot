@@ -1,0 +1,5 @@
+# Strict byte-deploy manifest — HLM_V2_TG53 Plan A (single runtime file)
+# Verify from repo root: sha256sum -c tg53_real_state_poll_lifecycle_runtime.sha256
+# Rollback baseline: 6620ce0ae0d342f992a0f5609891be7a9a4d625b
+# Rollback file SHA256 @ baseline: baa6fd2130458d9461aeb63e5bfab59642308b586b892ecc5e54803691acd5a0
+5e30435563884d05e82ab33a6487ebdb42f91c8639d337922a26d815d8d2da97  dashboard/static/js/research/hlm_hedge_manager_v1.js
