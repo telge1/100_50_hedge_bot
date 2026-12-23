@@ -1,0 +1,3 @@
+# HLM_V2_TG48 — minimal DISARMED production byte-deploy supplement (paths relative to repo root)
+# Candidate file bytes at DEV_VERIFIED commit (see FINALIZATION_COMPLETE.md)
+ea70ddbf9e3a06902f0ec193233e74d4f848f36cab574921d46f39d9be8b825e  dashboard/research_charts/hlm_live_real_exit_sync_v1.py
