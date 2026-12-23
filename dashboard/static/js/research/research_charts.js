@@ -4586,6 +4586,68 @@
     );
   }
 
+  function hlmPreviewDragStaleRebaseEligible(symU, reqPayload, rec) {
+    if (!rec || !rec.recovered) return false;
+    const fin = rec.acceptance;
+    if (!fin || !fin.accepted) return false;
+    if (!realSessionIdentityMatchesDrag(symU)) return false;
+    const action = String(reqPayload.hedge_action || "");
+    return previewStrategyPreSubmitEditable(action, symU, {
+      drawing_id: reqPayload.sim_drawing_id,
+      sim_drawing_id: reqPayload.sim_drawing_id,
+    });
+  }
+
+  async function hlmPreviewDragAttemptStaleRebase(symU, reqPayload, rec, ctx, rebasedFlag, initialDragBody) {
+    if (rebasedFlag.done || !hlmPreviewDragStaleRebaseEligible(symU, reqPayload, rec)) {
+      return null;
+    }
+    rebasedFlag.done = true;
+    const resendPayload = Object.assign({}, reqPayload, { revision: ctx.readRevision() });
+    try {
+      const dragBody = await sendJson(
+        "/api/research/hlm/live/preview/drag",
+        "POST",
+        resendPayload
+      );
+      if (dragBody && dragBody.ok && dragBody.preview) {
+        const fin = ctx.renderAccepted(
+          {
+            preview: dragBody.preview,
+            validation: dragBody.validation || { valid: false },
+            close_rest_offset: dragBody.close_rest_offset,
+          },
+          { revision_source: "stale_recovery_rebase" }
+        );
+        const committed = !!(fin && fin.accepted);
+        return hlmLivePreviewDragMutationResult({
+          backend_ok: true,
+          operator_command_committed: committed,
+          mutation_accepted: committed,
+          dragBody: dragBody,
+          acceptance: fin,
+          stale_rebase_applied: true,
+        });
+      }
+      if (
+        dragBody &&
+        hlmLivePreviewDragRejectIsStaleRevision(dragBody, dragBody.message)
+      ) {
+        return null;
+      }
+      return hlmLivePreviewDragMutationResult({
+        backend_ok: !!(dragBody && dragBody.ok),
+        dragBody: dragBody || initialDragBody,
+      });
+    } catch (dragErr2) {
+      const body2 = dragErr2 && dragErr2.body ? dragErr2.body : {};
+      if (hlmLivePreviewDragRejectIsStaleRevision(body2, dragErr2 && dragErr2.message)) {
+        return null;
+      }
+      throw dragErr2;
+    }
+  }
+
   function dispatchHlmLivePreviewDrag(sym, payload) {
     const lc = window.__HLM_PREVIEW_CLIENT_LIFECYCLE;
     const symU = String(sym || (payload && payload.symbol) || "").toUpperCase();
@@ -4599,6 +4661,7 @@
     return lc.enqueuePreviewMutation(
       symU,
       async function (ctx) {
+        const rebasedFlag = { done: false };
         const reqPayload = Object.assign({}, payload, {
           revision: ctx.readRevision(),
         });
@@ -4662,6 +4725,15 @@
               },
               ctx
             );
+            const rebased = await hlmPreviewDragAttemptStaleRebase(
+              symU,
+              reqPayload,
+              rec,
+              ctx,
+              rebasedFlag,
+              dragBody
+            );
+            if (rebased) return rebased;
             return hlmLivePreviewDragMutationResult({
               backend_ok: false,
               operator_command_committed: false,
@@ -4688,6 +4760,15 @@
               },
               ctx
             );
+            const rebased = await hlmPreviewDragAttemptStaleRebase(
+              symU,
+              reqPayload,
+              rec,
+              ctx,
+              rebasedFlag,
+              body
+            );
+            if (rebased) return rebased;
             return hlmLivePreviewDragMutationResult({
               backend_ok: false,
               operator_command_committed: false,
@@ -4720,6 +4801,8 @@
 
   if (typeof window !== "undefined" && window.__HLM_PREVIEW_MUTATION_LIFECYCLE_TEST) {
     window.__HLM_TEST_dispatchHlmLivePreviewDrag = dispatchHlmLivePreviewDrag;
+    window.__HLM_TEST_hlmPreviewDragStaleRebaseEligible = hlmPreviewDragStaleRebaseEligible;
+    window.__HLM_TEST_hlmPreviewDragAttemptStaleRebase = hlmPreviewDragAttemptStaleRebase;
     window.__HLM_TEST_handleDrawingEvent = handleDrawingEvent;
     window.__HLM_TEST_mergeHlmNativeAmendOverlayAuthority = mergeHlmNativeAmendOverlayAuthority;
     window.__HLM_TEST_ensurePane = function (paneId, sym) {
@@ -4803,6 +4886,307 @@
   }
 
   window.__researchBumpHlmOverlayFetch = bumpHlmOverlayFetchGeneration;
+
+  function hlmOrderRowTerminalForPush(row) {
+    if (!row || typeof row !== "object") return false;
+    const st = String(row.execution_status || row.exchange_status || row.order_status || "").toUpperCase();
+    if (st === "FILLED" || st === "CANCELLED" || st === "CANCELED" || st === "REJECTED") return true;
+    return row.filled === true || row.cancelled === true;
+  }
+
+  function hlmExitLegConfirmedPrice(legRow) {
+    if (!legRow || typeof legRow !== "object") return null;
+    return (
+      legRow.exchange_confirmed_price ||
+      legRow.confirmed_price ||
+      legRow.native_confirmed_price ||
+      legRow.trigger_price_exchange ||
+      null
+    );
+  }
+
+  function hlmFindOrderMapRowForOverlay(omap, o) {
+    if (!o) return null;
+    const meta = o.metadata || {};
+    const kind = hlmOverlayExitKind(o);
+    const oid = String(meta.order_id || meta.exchange_order_id || "");
+    let matched = null;
+    Object.keys(omap || {}).forEach(function (ref) {
+      const row = omap[ref];
+      if (!row || typeof row !== "object") return;
+      const ck = String(row.chart_kind || "");
+      if (ck && ck === kind) matched = row;
+      else if (oid && String(row.order_id || "") === oid) matched = row;
+    });
+    return matched;
+  }
+
+  function applyHlmEntryLineFromPushedState(symbol, body) {
+    const sym = String(symbol || "").toUpperCase();
+    if (!sym || !body) return;
+    const proj = body.canonical_projection || {};
+    const primary = proj.primary_entry || {};
+    const sess = body.session || {};
+    const pxRaw =
+      primary.avg_entry_price ||
+      sess.confirmed_entry_fill_price ||
+      sess.entry_fill_price_exchange ||
+      body.confirmed_entry_fill_price;
+    if (pxRaw == null || String(pxRaw).trim() === "") return;
+    const price = Number(pxRaw);
+    if (!Number.isFinite(price)) return;
+    const liveSetup =
+      body.live_setup_id ||
+      (window.__HLM_HEDGE_SETUP_ID && String(window.__HLM_HEDGE_SETUP_ID)) ||
+      "";
+    const setupBase = liveSetup ? String(liveSetup).replace(/-live$/, "") : "";
+    const coin = sym.endsWith("USDT") ? sym.slice(0, -4) : sym;
+    const positionIdx = primary.position_idx != null ? Number(primary.position_idx) : 1;
+    const entryKind =
+      positionIdx === 2 ? "short_entry_real" : "long_market_fill_real";
+    panesForSymbol(sym).forEach(function (pane) {
+      const prev = pane.pendingOverlays || [];
+      let changed = false;
+      const next = prev.map(function (o) {
+        if (!o) return o;
+        const kind = hlmOverlayExitKind(o);
+        if (
+          kind !== "long_limit_real" &&
+          kind !== "long_limit_prepared" &&
+          kind !== "long_market_fill_real" &&
+          kind !== "short_entry_real"
+        ) {
+          return o;
+        }
+        if (kind === "long_market_fill_real" || kind === "short_entry_real") {
+          if (!hlmPriceNumericEqual(o.price, price)) {
+            changed = true;
+            const clone = Object.assign({}, o, {
+              price: price,
+              axis_price_label: String(pxRaw),
+            });
+            if (clone.metadata) {
+              clone.metadata = Object.assign({}, clone.metadata, {
+                hlm_state_push_applied: true,
+              });
+            }
+            return clone;
+          }
+          return o;
+        }
+        changed = true;
+        const clone = Object.assign({}, o, { price: price });
+        if (clone.metadata) {
+          clone.metadata = Object.assign({}, clone.metadata, {
+            confirmed_fill_price: String(pxRaw),
+            hlm_state_push_applied: true,
+          });
+        }
+        return clone;
+      });
+      const hasEntryKind = next.some(function (o) {
+        return o && hlmOverlayExitKind(o) === entryKind;
+      });
+      if (
+        !hasEntryKind &&
+        body.real_session_active === true &&
+        String(primary.resolution || "") === "confirmed" &&
+        Number.isFinite(price) &&
+        price > 0 &&
+        primary.quantity != null &&
+        String(primary.quantity).trim() !== "" &&
+        setupBase
+      ) {
+        const qty = String(primary.quantity);
+        const entryId = "hlm-exit:" + setupBase + ":" + entryKind;
+        const isShort = entryKind === "short_entry_real";
+        const label = isShort
+          ? "SHORT ENTRY | " + qty + " " + coin
+          : "LONG ENTRY | " + qty + " " + coin;
+        const meta = {
+          hlm_system: true,
+          hlm_exit_kind: entryKind,
+          hedge_setup_id: setupBase,
+          owner: "HLM_LIVE_REAL",
+          locked: true,
+          draggable: false,
+          position_qty: qty,
+          representation: "position_reference",
+          hlm_state_push_applied: true,
+        };
+        if (!isShort) {
+          meta.hedge_action = "main_long_open";
+          meta.live_line_ref = "live-entry";
+          meta.limit_price = String(pxRaw);
+          meta.execution_status = "FILLED";
+          meta.pending_entry = false;
+          meta.not_live_filled = false;
+        } else {
+          meta.entry_avg = String(pxRaw);
+          if (sess.trade_generation != null) meta.trade_generation = sess.trade_generation;
+        }
+        next.push({
+          id: entryId,
+          type: "line",
+          kind: "horizontal",
+          symbol: sym,
+          price: price,
+          label_text: label,
+          axis_price_label: String(pxRaw),
+          style: {
+            color: isShort ? "#c62828" : "#2e7d32",
+            width: 2,
+            line_style: "solid",
+            opacity: 1,
+          },
+          visible: true,
+          metadata: meta,
+        });
+        changed = true;
+      }
+      if (changed) syncOverlays(pane, next);
+    });
+  }
+
+  function applyHlmChartsFromPushedState(symbol, body, pushMeta) {
+    pushMeta = pushMeta || null;
+    const mergePerf0 =
+      typeof performance !== "undefined" && performance.now ? performance.now() : null;
+    applyHlmEntryLineFromPushedState(symbol, body);
+    const sym = String(symbol || "").toUpperCase();
+    if (!sym || !body) return;
+    if (!body.real_session_active && !body.pending_entry_session_active) {
+      panesForSymbol(sym).forEach(function (pane) {
+        const prev = pane.pendingOverlays || [];
+        const next = prev.filter(function (o) {
+          if (!o) return false;
+          const kind = hlmOverlayExitKind(o);
+          if (kind === "long_tp" || kind === "short_sl") return false;
+          return kind.indexOf("_real") < 0;
+        });
+        if (next.length !== prev.length) syncOverlays(pane, next, pushMeta);
+      });
+      if (mergePerf0 != null && pushMeta) {
+        hlmChartPriceDiagEmit("hlm_overlay_push_merge_timing", Object.assign({}, pushMeta, {
+          symbol: sym,
+          overlay_push_merge_duration_ms:
+            Math.round((performance.now() - mergePerf0) * 1000) / 1000,
+          session_cleared: true,
+        }));
+      }
+      return;
+    }
+    const sess = body.session || {};
+    const omap = sess.order_map || {};
+    const legs = sess.exit_legs || {};
+    const liveSetup =
+      body.live_setup_id ||
+      (window.__HLM_HEDGE_SETUP_ID && String(window.__HLM_HEDGE_SETUP_ID)) ||
+      "";
+    const setupBase = liveSetup ? String(liveSetup).replace(/-live$/, "") : "";
+    panesForSymbol(sym).forEach(function (pane) {
+      let next = (pane.pendingOverlays || []).slice();
+      let changed = false;
+      next = next
+        .map(function (o) {
+          if (!o) return o;
+          const meta = o.metadata || {};
+          const kind = hlmOverlayExitKind(o);
+          const matched = hlmFindOrderMapRowForOverlay(omap, o);
+          if (matched && hlmOrderRowTerminalForPush(matched)) {
+            changed = true;
+            return null;
+          }
+          if (matched) {
+            const pxRaw = matched.confirmed_trigger_price || matched.trigger_price_exchange;
+            if (pxRaw != null && String(pxRaw).trim() !== "") {
+              const n = Number(pxRaw);
+              if (Number.isFinite(n) && !hlmPriceNumericEqual(o.price, n)) {
+                changed = true;
+                return hlmPatchOverlayNativeAmendPrice(
+                  o,
+                  n,
+                  { exitKind: kind, orderId: String(meta.order_id || "") },
+                  { hlm_state_push_applied: true }
+                );
+              }
+            }
+          }
+          if (kind === "long_tp" || kind === "short_sl") {
+            const legPx = hlmExitLegConfirmedPrice(legs[kind]);
+            if (legPx != null) {
+              const n = Number(legPx);
+              if (Number.isFinite(n) && !hlmPriceNumericEqual(o.price, n)) {
+                changed = true;
+                return hlmPatchOverlayNativeAmendPrice(o, n, { exitKind: kind }, { hlm_state_push_applied: true });
+              }
+            }
+          }
+          return o;
+        })
+        .filter(function (o) {
+          return o != null;
+        });
+      Object.keys(omap).forEach(function (ref) {
+        const row = omap[ref];
+        if (!row || hlmOrderRowTerminalForPush(row)) return;
+        const ck = String(row.chart_kind || "");
+        if (!ck || ck.indexOf("_real") < 0) return;
+        const exists = next.some(function (o) {
+          return hlmOverlayExitKind(o) === ck;
+        });
+        if (exists) return;
+        const pxRaw = row.confirmed_trigger_price || row.trigger_price_exchange;
+        if (pxRaw == null || String(pxRaw).trim() === "") return;
+        const n = Number(pxRaw);
+        if (!Number.isFinite(n)) return;
+        const overlayId = setupBase ? "hlm-exit:" + setupBase + ":" + ck : "hlm-push:" + ref;
+        const ha = String(row.hedge_action || "");
+        next.push({
+          id: overlayId,
+          type: "line",
+          kind: "horizontal",
+          symbol: sym,
+          price: n,
+          axis_price_label: String(pxRaw),
+          style: {
+            color: HLM_OPT_COLORS[ha] || "#e53935",
+            width: 2,
+            line_style: "solid",
+            opacity: 1,
+          },
+          visible: true,
+          metadata: {
+            hlm_exit_kind: ck,
+            hlm_system: true,
+            owner: "HLM_LIVE_REAL",
+            order_id: row.order_id || "",
+            hedge_action: ha,
+            live_line_ref: ref,
+            exchange_order_id: row.order_id || "",
+            hlm_state_push_applied: true,
+          },
+        });
+        changed = true;
+      });
+      if (changed) {
+        next = mergeHlmHedgeOverlayExclusivity(next, sym);
+        next = mergeHlmPartialTpOverlayExclusivity(next, sym);
+        syncOverlays(pane, next, pushMeta);
+      }
+    });
+    if (mergePerf0 != null && pushMeta) {
+      hlmChartPriceDiagEmit("hlm_overlay_push_merge_timing", Object.assign({}, pushMeta, {
+        symbol: sym,
+        overlay_push_merge_duration_ms:
+          Math.round((performance.now() - mergePerf0) * 1000) / 1000,
+        session_cleared: false,
+      }));
+    }
+  }
+
+  window.__researchApplyHlmChartsFromPushedState = applyHlmChartsFromPushedState;
+  window.__researchApplyHlmEntryLineFromPushedState = applyHlmChartsFromPushedState;
 
   function purgeHlmRealEntryOverlays(symbol, opts) {
     opts = opts || {};
@@ -5164,24 +5548,45 @@
     return el && el.value ? String(el.value).toUpperCase() : "";
   }
 
-  function syncOverlays(pane, payloads) {
+  function syncOverlays(pane, payloads, pushMeta) {
+    pushMeta = pushMeta || null;
+    const syncPerf0 =
+      typeof performance !== "undefined" && performance.now ? performance.now() : null;
     const chart = api(pane);
     const list = payloads || [];
     pane.pendingOverlays = list;
     const symDiag = paneSymbol(pane);
     const paneIdDiag = pane && pane.id ? pane.id : null;
     const diagRowsIn = hlmHlinePriceTraceRows(list);
+    const diagMeta = pushMeta
+      ? Object.assign(
+          {
+            state_push_seq: pushMeta.state_push_seq,
+            state_revision: pushMeta.state_revision,
+            pushed_at: pushMeta.pushed_at,
+            delivery: pushMeta.delivery,
+            trade_generation: pushMeta.trade_generation,
+          },
+          pushMeta
+        )
+      : null;
     if (diagRowsIn.length) {
-      hlmChartPriceDiagEmit("hlm_overlay_sync_input", {
-        symbol: symDiag,
-        pane_id: paneIdDiag,
-        hlm_hline_prices: diagRowsIn,
-        prev_overlay_payload_prices: hlmHlinePriceTraceRows(
-          Object.keys(pane.overlayPayloads || {}).map(function (k) {
-            return pane.overlayPayloads[k];
-          })
-        ),
-      });
+      hlmChartPriceDiagEmit(
+        "hlm_overlay_sync_input",
+        Object.assign(
+          {
+            symbol: symDiag,
+            pane_id: paneIdDiag,
+            hlm_hline_prices: diagRowsIn,
+            prev_overlay_payload_prices: hlmHlinePriceTraceRows(
+              Object.keys(pane.overlayPayloads || {}).map(function (k) {
+                return pane.overlayPayloads[k];
+              })
+            ),
+          },
+          diagMeta || {}
+        )
+      );
     }
     if (!chart) {
       return;
@@ -5196,8 +5601,25 @@
       if (p && p.id) wanted[p.id] = p;
     });
     const prev = pane.overlayPayloads || {};
+    let removeCount = 0;
     Object.keys(prev).forEach(function (id) {
-      if (!wanted[id]) chart.removeOverlay(id);
+      if (!wanted[id]) {
+        removeCount += 1;
+        if (diagRowsIn.length && diagMeta) {
+          hlmChartPriceDiagEmit(
+            "hlm_overlay_sync_operation",
+            Object.assign({}, diagMeta, {
+              symbol: symDiag,
+              pane_id: paneIdDiag,
+              overlay_id: id,
+              operation: "overlay_update_requested",
+              update_kind: "remove",
+              order_kind: (prev[id] && (prev[id].metadata || {}).hlm_exit_kind) || null,
+            })
+          );
+        }
+        chart.removeOverlay(id);
+      }
     });
     Object.keys(wanted).forEach(function (id) {
       const wantedRows = hlmHlinePriceTraceRows([wanted[id]], 1);
@@ -5211,44 +5633,70 @@
         wanted[id].price != null ? wanted[id].price : wanted[id].end_price;
       if (!prev[id]) {
         if (wantedRows.length) {
-          hlmChartPriceDiagEmit("hlm_overlay_sync_operation", {
-            symbol: symDiag,
-            pane_id: paneIdDiag,
-            overlay_id: id,
-            operation: "overlay_update_requested",
-            update_kind: "add",
-            incoming_price: incomingPrice,
-            prev_price: null,
-          });
+          hlmChartPriceDiagEmit(
+            "hlm_overlay_sync_operation",
+            Object.assign({}, diagMeta || {}, {
+              symbol: symDiag,
+              pane_id: paneIdDiag,
+              overlay_id: id,
+              operation: "overlay_update_requested",
+              update_kind: "add",
+              order_kind: wantedRows[0] && wantedRows[0].hlm_exit_kind,
+              incoming_price: incomingPrice,
+              prev_price: null,
+              render_boundary: "chart_addOverlay_call_not_browser_paint",
+            })
+          );
         }
         chart.addOverlay(wanted[id]);
       } else if (overlayFingerprintForSync(prev[id]) !== overlayFingerprintForSync(wanted[id])) {
         if (wantedRows.length) {
-          hlmChartPriceDiagEmit("hlm_overlay_sync_operation", {
-            symbol: symDiag,
-            pane_id: paneIdDiag,
-            overlay_id: id,
-            operation: "overlay_update_requested",
-            update_kind: "update",
-            incoming_price: incomingPrice,
-            prev_price: prevPrice,
-            fingerprint_changed: true,
-          });
+          hlmChartPriceDiagEmit(
+            "hlm_overlay_sync_operation",
+            Object.assign({}, diagMeta || {}, {
+              symbol: symDiag,
+              pane_id: paneIdDiag,
+              overlay_id: id,
+              operation: "overlay_update_requested",
+              update_kind: "update",
+              order_kind: wantedRows[0] && wantedRows[0].hlm_exit_kind,
+              incoming_price: incomingPrice,
+              prev_price: prevPrice,
+              fingerprint_changed: true,
+              render_boundary: "chart_updateOverlay_call_not_browser_paint",
+            })
+          );
         }
         chart.updateOverlay(wanted[id]);
       } else if (wantedRows.length) {
-        hlmChartPriceDiagEmit("hlm_overlay_sync_operation", {
-          symbol: symDiag,
-          pane_id: paneIdDiag,
-          overlay_id: id,
-          operation: "overlay_update_skipped_unchanged_fingerprint",
-          incoming_price: incomingPrice,
-          prev_price: prevPrice,
-          fingerprint_changed: false,
-        });
+        hlmChartPriceDiagEmit(
+          "hlm_overlay_sync_operation",
+          Object.assign({}, diagMeta || {}, {
+            symbol: symDiag,
+            pane_id: paneIdDiag,
+            overlay_id: id,
+            operation: "overlay_update_skipped_unchanged_fingerprint",
+            order_kind: wantedRows[0] && wantedRows[0].hlm_exit_kind,
+            incoming_price: incomingPrice,
+            prev_price: prevPrice,
+            fingerprint_changed: false,
+          })
+        );
       }
     });
     pane.overlayPayloads = wanted;
+    if (diagRowsIn.length && syncPerf0 != null) {
+      hlmChartPriceDiagEmit(
+        "hlm_overlay_sync_timing",
+        Object.assign({}, diagMeta || {}, {
+          symbol: symDiag,
+          pane_id: paneIdDiag,
+          sync_overlays_duration_ms: Math.round((performance.now() - syncPerf0) * 1000) / 1000,
+          overlay_add_update_remove_ops: Object.keys(wanted).length + removeCount,
+          render_boundary: "chart_library_calls_complete_not_browser_paint",
+        })
+      );
+    }
     if (chart.layoutOverlays) {
       const v2OnChart = SC_HELPERS && SC_HELPERS.countLiveMicroLldV2Overlays
         ? SC_HELPERS.countLiveMicroLldV2Overlays(chartList)
@@ -13937,6 +14385,8 @@
       fetch_generation: fetchGen,
       source_action: meta.sourceAction || "overlays",
     });
+    const overlayFetchT0 =
+      typeof performance !== "undefined" && performance.now ? performance.now() : null;
     const body = await getJson(
       "/api/research/overlays?symbol=" + encodeURIComponent(sym) +
       "&timeframe=" + encodeURIComponent(pane.tf),
@@ -13946,6 +14396,10 @@
         timeframe: pane.tf,
       }, meta)
     );
+    const overlayFetchDurationMs =
+      overlayFetchT0 != null
+        ? Math.round((performance.now() - overlayFetchT0) * 1000) / 1000
+        : null;
     const responseRows = hlmHlinePriceTraceRows(body.overlays || []);
     if (responseRows.length) {
       hlmOverlayDeliveryTrace("hlm_overlay_response_received", {
@@ -13962,6 +14416,7 @@
         reason: "stale_symbol_clear_generation",
         overlay_update_rejected: true,
         rejection_reason: "stale_symbol_clear_generation",
+        duration_ms: overlayFetchDurationMs,
       });
       return;
     }
@@ -13987,6 +14442,7 @@
         current_generation: hlmOverlayFetchGeneration(sym),
         overlay_update_rejected: true,
         rejection_reason: "stale_fetch_generation",
+        duration_ms: overlayFetchDurationMs,
       });
       return;
     }
@@ -14014,6 +14470,7 @@
       hlm_exit_kinds: hlmKinds,
       hlm_hline_prices: hlmHlinePriceTraceRows(nextOverlays),
       overlay_sync_invoked: true,
+      duration_ms: overlayFetchDurationMs,
     });
     if (
       exactOriginEnabledForPane(pane) &&

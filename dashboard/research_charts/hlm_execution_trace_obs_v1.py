@@ -84,6 +84,12 @@ NORMAL_EVENT_TYPES = frozenset(
         "native_amend_price",
         "overlay_restore",
         "hedge_line_submit_timing",
+        "sse_build",
+        "sse_publish",
+        "hlm_overlay_refresh_failed",
+        "hlm_overlay_refresh_completed",
+        "hlm_overlay_sync_operation",
+        "hlm_overlay_push_merge_timing",
     }
 )
 

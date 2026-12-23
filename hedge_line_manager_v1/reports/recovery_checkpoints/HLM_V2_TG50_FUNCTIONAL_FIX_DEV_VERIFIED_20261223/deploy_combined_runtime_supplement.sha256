@@ -1,0 +1,17 @@
+# Supplement to HLM_V2_COMBINED_PRODUCTION_RUNTIME_SUPPLEMENT_512996cc_20261223
+# TG50 DEV_VERIFIED candidate + production served-byte audit (2026-12-23 UTC)
+# Paths relative to repo root: /home/telgenbuescher/projects/spread_recovery_hedge_short_dev
+
+# --- Prior DISARMED deploy authority (R1) ---
+df59d04c34e2db3e4238b6fe3b99da7118833587e4c87715bbabd87dd5877b32  dashboard/static/js/research/research_charts.js  # R1 f35a099d manifest
+6a0143b5b525478e6c23189eddde7d4bc9a9da29f28a28de92de7cfa56520c3c  dashboard/static/js/research/hlm_hedge_manager_v1.js  # R1 f35a099d manifest
+6813ec12436635c7e7453269732e18aafdeb552185937bd1495e3f39edd9eb52  dashboard/research_charts/hlm_execution_trace_obs_v1.py  # R1 combined deploy
+
+# --- TG50 DEV_VERIFIED Git candidate (on-disk production tree at audit) ---
+da5c1508c3909491348331144e241ba63e24e8a81b7e62556d95c9cb1cc43776  dashboard/static/js/research/research_charts.js  # TG50 candidate
+baa6fd2130458d9461aeb63e5bfab59642308b586b892ecc5e54803691acd5a0  dashboard/static/js/research/hlm_hedge_manager_v1.js  # TG50 candidate
+0a48bb43c2577bfa1ade3c096882fd5bfb540b678f2635876dd2db0c3ad77c1f  dashboard/research_charts/hlm_execution_trace_obs_v1.py  # TG50 candidate
+
+# --- Production :3000 served (HTTP GET, no auth, read-only audit) ---
+da5c1508c3909491348331144e241ba63e24e8a81b7e62556d95c9cb1cc43776  served:3000/static/js/research/research_charts.js
+baa6fd2130458d9461aeb63e5bfab59642308b586b892ecc5e54803691acd5a0  served:3000/static/js/research/hlm_hedge_manager_v1.js
