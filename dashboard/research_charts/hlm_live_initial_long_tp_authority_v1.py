@@ -24,18 +24,31 @@ def _normalize_tp(symbol: str, raw: Decimal, *, strategy_price_key: str) -> str:
     return format(px, "f")
 
 
+def _live_lane_setup_filter(
+    base: str,
+    *,
+    symbol: str,
+    preview: dict[str, Any] | None,
+) -> str:
+    from .hlm_setup_lane_v1 import active_setup_id_for_live_lane, live_chart_setup_id
+
+    live_id = active_setup_id_for_live_lane(preview, symbol=symbol)
+    return live_id or live_chart_setup_id(base)
+
+
 def _initial_tp_chart_setup_filter(
     base: str,
     *,
     symbol: str,
     preview: dict[str, Any] | None,
+    session_doc: dict[str, Any] | None = None,
 ) -> str | None:
-    from .hlm_setup_lane_v1 import active_setup_id_for_live_lane, sim_chart_setup_id
+    from .hlm_setup_lane_v1 import sim_chart_setup_id
 
     if not base:
         return None
-    sess = None
-    if preview:
+    sess = session_doc
+    if sess is None and preview is not None:
         try:
             from .hlm_live_preview_sync_v1 import _load_real_session_doc_for_preview
 
@@ -43,9 +56,11 @@ def _initial_tp_chart_setup_filter(
         except Exception:
             sess = None
     if sess and bool(sess.get("real_session_active")):
-        return active_setup_id_for_live_lane(preview, symbol=symbol)
-    if preview and str(preview.get("live_setup_id") or "").strip().endswith("-live"):
-        return active_setup_id_for_live_lane(preview, symbol=symbol)
+        return _live_lane_setup_filter(base, symbol=symbol, preview=preview)
+    if preview is not None and str(preview.get("live_setup_id") or "").strip().endswith("-live"):
+        return _live_lane_setup_filter(base, symbol=symbol, preview=preview)
+    if preview is None and session_doc is not None:
+        return _live_lane_setup_filter(base, symbol=symbol, preview=preview)
     return sim_chart_setup_id(base)
 
 
@@ -57,6 +72,7 @@ def resolve_initial_tp_from_chart(
     profile: DirectionProfile | None = None,
     hedge_action: str | None = None,
     preview: dict[str, Any] | None = None,
+    session_doc: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Scan chart hedge hlines for profile initial TP hedge_action (SIM lane pre-REAL; LIVE when REAL active)."""
     prof = profile or LONG_PRIMARY_PROFILE
@@ -67,7 +83,9 @@ def resolve_initial_tp_from_chart(
         from .hlm_setup_registry_v1 import setup_id_for_symbol
 
         base = setup_id_for_symbol(sym) or ""
-    setup_filter = _initial_tp_chart_setup_filter(base, symbol=sym, preview=preview)
+    setup_filter = _initial_tp_chart_setup_filter(
+        base, symbol=sym, preview=preview, session_doc=session_doc
+    )
     rows = collect_sim_hlines(session, sym, active_setup_id=setup_filter)
     price_key = prof.initial_tp_strategy_price_key
     matches = [
@@ -108,6 +126,7 @@ def resolve_initial_long_tp_from_chart(
     symbol: str,
     hedge_setup_id: str | None = None,
     preview: dict[str, Any] | None = None,
+    session_doc: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return resolve_initial_tp_from_chart(
         session,
@@ -116,6 +135,7 @@ def resolve_initial_long_tp_from_chart(
         profile=LONG_PRIMARY_PROFILE,
         hedge_action="initial_long_tp",
         preview=preview,
+        session_doc=session_doc,
     )
 
 
@@ -125,6 +145,7 @@ def resolve_initial_short_tp_from_chart(
     symbol: str,
     hedge_setup_id: str | None = None,
     preview: dict[str, Any] | None = None,
+    session_doc: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     from hlm.core.direction.profile import SHORT_PRIMARY_PROFILE
 
@@ -135,6 +156,7 @@ def resolve_initial_short_tp_from_chart(
         profile=SHORT_PRIMARY_PROFILE,
         hedge_action="initial_short_tp",
         preview=preview,
+        session_doc=session_doc,
     )
 
 

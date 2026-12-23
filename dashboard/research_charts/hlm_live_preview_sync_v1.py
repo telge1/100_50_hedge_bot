@@ -939,7 +939,13 @@ def persist_confirmed_initial_long_tp_to_preview_and_chart(
         from .hlm_live_initial_long_tp_authority_v1 import resolve_initial_long_tp_from_chart
 
         base = str(preview.get("hedge_setup_id") or "").replace("-live", "")
-        resolved = resolve_initial_long_tp_from_chart(workspace, symbol=sym, hedge_setup_id=base or None)
+        resolved = resolve_initial_long_tp_from_chart(
+            workspace,
+            symbol=sym,
+            hedge_setup_id=base or None,
+            preview=preview,
+            session_doc=session_doc,
+        )
         if resolved.get("ok") and resolved.get("drawing_id"):
             drawing_id = str(resolved["drawing_id"])
     if not drawing_id:

@@ -93,6 +93,8 @@ def project_initial_long_tp_chart_for_real_state(
             workspace_session,
             symbol=sym,
             hedge_setup_id=base_setup or None,
+            preview=preview,
+            session_doc=session,
         )
         if resolved.get("ok") and resolved.get("drawing_id"):
             bind["authoritative_sim_drawing_id"] = str(resolved["drawing_id"])

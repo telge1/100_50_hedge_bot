@@ -25,14 +25,16 @@ from research_charts.hlm_hedge_schema_v1 import HEDGE_ACTIONS, build_hedge_metad
 from research_charts.hlm_hedge_service_v1 import assign_hedge_action, clear_hedge_action
 from research_charts.hlm_instrument_precision_v1 import clear_instrument_cache_for_tests, prime_instrument_cache
 from research_charts.hlm_live_initial_long_tp_authority_v1 import (
+    _initial_tp_chart_setup_filter,
     apply_authoritative_initial_long_tp_to_preview,
     apply_authoritative_initial_short_tp_to_preview,
     resolve_initial_long_tp_from_chart,
     resolve_initial_short_tp_from_chart,
     session_doc_dynamic_armed,
 )
+from research_charts.hlm_live_drawing_ref_v1 import HLM_LIVE_PREVIEW_OWNERSHIP
+from research_charts.hlm_setup_lane_v1 import live_chart_setup_id, sim_chart_setup_id
 from research_charts.hlm_test_isolation_v1 import apply_hlm_test_isolation
-from research_charts.hlm_setup_lane_v1 import sim_chart_setup_id
 from research_charts.hlm_setup_registry_v1 import get_or_create_setup_id
 from research_charts.workspace_session import reset_workspace_for_tests
 from hlm.core.direction.profile import LONG_PRIMARY_PROFILE, SHORT_PRIMARY_PROFILE
@@ -260,3 +262,120 @@ def test_dynamic_armed_skips_short_initial_tp_apply(p1a_env):
 def test_long_profile_dynamic_armed_unchanged(p1a_env):
     preview = {"strategy": {"exit_phase": "dynamic"}, "dynamic_exits_armed": True}
     assert session_doc_dynamic_armed(preview, profile=LONG_PRIMARY_PROFILE)
+
+
+# --- Setup-lane correction (synthetic; no extra session load) ---
+
+
+def _live_hline_stamped(ws, setup: str, price: str, action: str):
+    live_setup = live_chart_setup_id(setup)
+    drow = ws._trp["make_hline"](symbol=_SYM, price=float(price), created_on_timeframe="5m")
+    meta = build_hedge_metadata(
+        hedge_setup_id=live_setup,
+        hedge_action=action,
+        trigger_direction="up" if action == "initial_long_tp" else "down",
+    )
+    meta["owner"] = HLM_LIVE_PREVIEW_OWNERSHIP
+    meta["ownership"] = HLM_LIVE_PREVIEW_OWNERSHIP
+    stamped = ws._trp["dc_replace"](drow, metadata=meta, style=drow.style)
+    ws.drawings.add_drawing(stamped)
+    return stamped
+
+
+def test_setup_filter_no_session_load_when_session_doc_supplied(monkeypatch, p1a_env):
+    _ws, setup = p1a_env
+    live_calls = {"n": 0}
+
+    def _spy(preview, symbol):
+        live_calls["n"] += 1
+        return {"real_session_active": True}
+
+    import research_charts.hlm_live_preview_sync_v1 as ps
+
+    monkeypatch.setattr(ps, "_load_real_session_doc_for_preview", _spy)
+    preview = {"symbol": _SYM, "live_setup_id": f"{setup}-live", "hedge_setup_id": setup}
+    _initial_tp_chart_setup_filter(
+        setup,
+        symbol=_SYM,
+        preview=preview,
+        session_doc={"real_session_active": True},
+    )
+    assert live_calls["n"] == 0
+
+
+def test_setup_filter_active_session_without_preview_uses_live_lane(p1a_env):
+    ws, setup = p1a_env
+    _hline(ws, setup, _TP_LONG, "initial_long_tp", direction="up")
+    _live_hline_stamped(ws, setup, "0.04900", "initial_long_tp")
+    sess = {"real_session_active": True}
+    out = resolve_initial_long_tp_from_chart(
+        ws, symbol=_SYM, hedge_setup_id=setup, preview=None, session_doc=sess
+    )
+    from research_charts.hlm_instrument_precision_v1 import round_trade_price
+
+    assert Decimal(str(out.get("price"))) == round_trade_price(_SYM, Decimal("0.04900"))
+
+
+def test_setup_filter_dual_lanes_prefers_live_with_active_session(p1a_env):
+    ws, setup = p1a_env
+    _hline(ws, setup, _TP_LONG, "initial_long_tp", direction="up")
+    _live_hline_stamped(ws, setup, "0.04950", "initial_long_tp")
+    sess = {"real_session_active": True}
+    out = resolve_initial_long_tp_from_chart(
+        ws, symbol=_SYM, hedge_setup_id=setup, preview=None, session_doc=sess
+    )
+    from research_charts.hlm_instrument_precision_v1 import round_trade_price
+
+    assert Decimal(str(out.get("price"))) == round_trade_price(_SYM, Decimal("0.04950"))
+
+
+def test_setup_filter_active_session_empty_preview_live_lane(p1a_env):
+    ws, setup = p1a_env
+    _live_hline_stamped(ws, setup, "0.04920", "initial_long_tp")
+    preview = {"symbol": _SYM, "hedge_setup_id": setup, "strategy": {"primary_side": "long"}}
+    sess = {"real_session_active": True}
+    filt = _initial_tp_chart_setup_filter(
+        setup, symbol=_SYM, preview=preview, session_doc=sess
+    )
+    assert filt == live_chart_setup_id(setup)
+    out = resolve_initial_long_tp_from_chart(
+        ws, symbol=_SYM, hedge_setup_id=setup, preview=preview, session_doc=sess
+    )
+    from research_charts.hlm_instrument_precision_v1 import round_trade_price
+
+    assert Decimal(str(out.get("price"))) == round_trade_price(_SYM, Decimal("0.04920"))
+
+
+def test_setup_filter_inactive_session_with_context_matches_baseline_live(p1a_env):
+    ws, setup = p1a_env
+    _live_hline_stamped(ws, setup, "0.04930", "initial_long_tp")
+    sess = {"real_session_active": False}
+    filt = _initial_tp_chart_setup_filter(
+        setup, symbol=_SYM, preview=None, session_doc=sess
+    )
+    assert filt == live_chart_setup_id(setup)
+
+
+def test_short_real_context_selects_live_short_tp(p1a_env):
+    ws, setup = p1a_env
+    _hline(ws, setup, _TP_SHORT, "initial_short_tp", direction="down")
+    _live_hline_stamped(ws, setup, "0.04400", "initial_short_tp")
+    sess = {"real_session_active": True}
+    preview = {"symbol": _SYM, "hedge_setup_id": setup, "live_setup_id": f"{setup}-live"}
+    out = resolve_initial_short_tp_from_chart(
+        ws, symbol=_SYM, hedge_setup_id=setup, preview=preview, session_doc=sess
+    )
+    from research_charts.hlm_instrument_precision_v1 import round_trade_price
+
+    assert Decimal(str(out.get("price"))) == round_trade_price(_SYM, Decimal("0.04400"))
+
+
+def test_short_sim_without_real_context_uses_sim_lane(p1a_env):
+    ws, setup = p1a_env
+    _hline(ws, setup, _TP_SHORT, "initial_short_tp", direction="down")
+    filt = _initial_tp_chart_setup_filter(setup, symbol=_SYM, preview=None, session_doc=None)
+    assert filt == sim_chart_setup_id(setup)
+    out = resolve_initial_short_tp_from_chart(ws, symbol=_SYM, hedge_setup_id=setup)
+    from research_charts.hlm_instrument_precision_v1 import round_trade_price
+
+    assert Decimal(str(out.get("price"))) == round_trade_price(_SYM, Decimal(_TP_SHORT))
