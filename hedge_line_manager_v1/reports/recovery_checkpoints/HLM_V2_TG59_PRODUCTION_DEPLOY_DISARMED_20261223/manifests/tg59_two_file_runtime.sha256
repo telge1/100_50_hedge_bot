@@ -1,0 +1,4 @@
+# TG59 — Re-Hedge orderLinkId trade-generation threading (2 runtime files)
+# Parent: 38f19a3d (TG58 functional)
+78bcf459c084c5558243c69f67926b20cdb4cda4cf6672c38413e544ccb25faf  dashboard/research_charts/hlm_live_rehedge_prepare_v1.py
+02ba7fc4901dd85095e6b58627a9b08e015f7f82f76bfd458fcd28c761541a23  dashboard/research_charts/hlm_live_rehedge_execution_v1.py
