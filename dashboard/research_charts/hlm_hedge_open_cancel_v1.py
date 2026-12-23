@@ -491,9 +491,14 @@ def process_long_exit_order_cleanup_tick(
     short_qty: Decimal,
     position_authority: dict[str, Any] | None,
     allow_exchange_writes: bool | None = None,
+    source_path: str = "long_exit_order_cleanup",
+    ws_confirmed_final: bool = True,
 ) -> dict[str, Any]:
     """After confirmed full long exit — cancel zombies, reconcile protective orders, refresh authority."""
-    from .hlm_hedge_cancel_authorization_v1 import evaluate_opening_hedge_cancel_authorization
+    from .hlm_hedge_cancel_authorization_v1 import (
+        evaluate_opening_hedge_cancel_authorization,
+        opening_cleanup_short_primary_unfilled_hedge_path,
+    )
     from .hlm_long_exit_evidence_v1 import attempt_rest_long_exit_recovery, get_long_exit_evidence
     from .hlm_trade_coordinator_v1 import ACTION_OPENING_HEDGE_CANCEL, finalize_pending_intent_from_submit_out
 
@@ -503,24 +508,36 @@ def process_long_exit_order_cleanup_tick(
         out["reason"] = "long_still_open"
         return out
 
+    short_primary_opening = opening_cleanup_short_primary_unfilled_hedge_path(
+        session_doc,
+        position_authority,
+        symbol=sym,
+        live_setup_id=live_setup_id,
+        trade_generation=session_doc.get("trade_generation"),
+        ws_confirmed_final=ws_confirmed_final,
+        preview=preview,
+    )
     exit_ev = get_long_exit_evidence(
         symbol=sym,
         live_setup_id=live_setup_id,
         trade_generation=session_doc.get("trade_generation"),
     )
-    if not (exit_ev and exit_ev.get("full_exit_confirmed")) and executor is not None:
-        exit_ev = attempt_rest_long_exit_recovery(
-            executor,
-            symbol=sym,
-            live_setup_id=live_setup_id,
-            trade_generation=session_doc.get("trade_generation"),
-            session_doc=session_doc,
-        )
-    if not (exit_ev and exit_ev.get("full_exit_confirmed")):
-        out["reason"] = "full_long_exit_not_confirmed"
-        return out
+    if not short_primary_opening:
+        if not (exit_ev and exit_ev.get("full_exit_confirmed")) and executor is not None:
+            exit_ev = attempt_rest_long_exit_recovery(
+                executor,
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                trade_generation=session_doc.get("trade_generation"),
+                session_doc=session_doc,
+            )
+        if not (exit_ev and exit_ev.get("full_exit_confirmed")):
+            out["reason"] = "full_long_exit_not_confirmed"
+            return out
+        out["full_exit_confirmed"] = True
+    else:
+        out["primary_short_exit_cleanup"] = True
     out["skipped"] = False
-    out["full_exit_confirmed"] = True
     session_doc["hlm_exit_reconciliation_active"] = True
     if isinstance(position_authority, dict):
         session_doc["position_authority"] = position_authority
@@ -554,13 +571,15 @@ def process_long_exit_order_cleanup_tick(
         return out
 
     auth_eval = evaluate_opening_hedge_cancel_authorization(
-        source_path="long_exit_order_cleanup",
+        source_path=source_path,
         symbol=sym,
         live_setup_id=live_setup_id,
         session_doc=session_doc,
         position_authority=position_authority,
         cancel_plan=opening_plan,
         executor=executor,
+        preview=preview,
+        ws_confirmed_final=ws_confirmed_final,
     )
     out["hedge_cancel_authorization"] = auth_eval
     writes = 0
