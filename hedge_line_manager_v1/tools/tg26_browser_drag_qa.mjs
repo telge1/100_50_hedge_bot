@@ -5,10 +5,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium } from "playwright";
+import { createRequire } from "node:module";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../..");
+const canonicalRepo =
+  process.env.HLM_CANONICAL_REPO_ROOT ||
+  "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev";
+const e2eNodeDir =
+  process.env.HLM_E2E_NODE_DIR || path.join(canonicalRepo, "hedge_line_manager_v1/tools/e2e-node");
+const require = createRequire(path.join(e2eNodeDir, "package.json"));
+const { chromium } = require("playwright");
 const harness = path.join(repoRoot, "dashboard/research_charts/scripts/hlm_cols_v1_simple_browser_harness_v1.py");
 const sym = "DOGEUSDT";
 const setupId = process.env.HLM_E2E_REGISTRY_SETUP || "hlm-tg26-browser-qa";
@@ -16,6 +23,19 @@ const setupId = process.env.HLM_E2E_REGISTRY_SETUP || "hlm-tg26-browser-qa";
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
+
+function normPx(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return String(v ?? "").trim();
+  return n.toFixed(5);
+}
+
+const BE_LEG_CFG = {
+  long_tp: { phase: "be_exits", overlayKey: "long_tp_overlay_id", px: 0.0486, step: 0.00005 },
+  short_sl: { phase: "be_exits", overlayKey: "short_sl_overlay_id", px: 0.04858, step: -0.00005 },
+  short_tp: { phase: "short_be_exits", overlayKey: "short_tp_overlay_id", px: 0.047, step: -0.00005 },
+  long_sl: { phase: "short_be_exits", overlayKey: "long_sl_overlay_id", px: 0.0469, step: 0.00005 },
+};
 
 async function postJson(base, p, body) {
   const r = await fetch(`${base}${p}`, {
@@ -158,6 +178,82 @@ async function wireSeed(page, pane, base, seedBody) {
   return ov.overlays || [];
 }
 
+async function rewireLive(page, pane, base) {
+  const prev = await getJson(base, `/api/research/hlm/live/preview?symbol=${sym}&finalize=light`);
+  await page.evaluate(({ preview }) => {
+    window.__HLM_REAL_SESSION_ACTIVE = true;
+    window.__HLM_DYNAMIC_EXITS_ARMED = true;
+    window.__HLM_LIVE_LAST_PREVIEW = preview.preview || preview;
+    if (window.HlmHedgeManager?.renderLivePreviewState) {
+      window.HlmHedgeManager.renderLivePreviewState({
+        preview: preview.preview || preview,
+        validation: preview.validation || { valid: true },
+      });
+    }
+  }, { preview: prev });
+  const ov = await getJson(base, `/api/research/overlays?symbol=${sym}&timeframe=5m`);
+  await pane.evaluate(
+    ({ ovs }) => {
+      window.chartApi.clearOverlays();
+      for (const o of ovs || []) {
+        if (o) window.chartApi.addOverlay(o);
+      }
+    },
+    { ovs: ov.overlays || [] }
+  );
+  await sleep(400);
+}
+
+async function syncOverlaysFromServer(pane, base) {
+  const ov = await getJson(base, `/api/research/overlays?symbol=${sym}&timeframe=5m`);
+  await pane.evaluate(
+    ({ ovs }) => {
+      window.chartApi.clearOverlays();
+      for (const o of ovs || []) {
+        if (o) window.chartApi.addOverlay(o);
+      }
+    },
+    { ovs: ov.overlays || [] }
+  );
+  await sleep(200);
+  return ov.overlays || [];
+}
+
+async function overlayPrice(pane, base, overlayId) {
+  const ovs = await syncOverlaysFromServer(pane, base);
+  const server = ovs.find((o) => o.id === overlayId);
+  const chartPx = await pane.evaluate((oid) => {
+    const o = window.chartApi?.getOverlay?.(oid);
+    return o?.price ?? null;
+  }, overlayId);
+  if (chartPx != null) return chartPx;
+  return server?.price ?? null;
+}
+
+async function refreshTradingPanel(page, base) {
+  const st = await getJson(base, `/api/research/hlm/status?symbol=${sym}`);
+  await page.evaluate((data) => {
+    if (window.HlmHedgeManager?.renderFromSnap) window.HlmHedgeManager.renderFromSnap(data);
+  }, st);
+  return st;
+}
+
+async function assertLegConfirmed(page, base, pane, overlayId, leg) {
+  await refreshTradingPanel(page, base);
+  const legApi = await getJson(base, `/api/research/e2e/tg26/exit-leg?symbol=${sym}&leg=${leg}`);
+  const chartPx = await overlayPrice(pane, base, overlayId);
+  const ex = normPx(legApi.exchange_confirmed_price);
+  if (normPx(chartPx) !== ex) {
+    throw new Error(`chart_leg_mismatch:${leg}:chart=${chartPx}:session=${ex}`);
+  }
+  const st = await getJson(base, `/api/research/hlm/status?symbol=${sym}`);
+  const stLeg = (st.exit_orders?.legs || {})[leg] || {};
+  if (stLeg.confirmed_price != null && normPx(stLeg.confirmed_price) !== ex) {
+    throw new Error(`trading_box_leg_mismatch:${leg}:status=${stLeg.confirmed_price}:session=${ex}`);
+  }
+  return ex;
+}
+
 async function simulateExitDrag(pane, overlayId, price, meta) {
   return pane.evaluate(
     async ({ oid, p, m }) => {
@@ -246,23 +342,24 @@ async function runInitialTpTest(port) {
 }
 
 async function runBeLegTest(port, leg) {
+  const cfg = BE_LEG_CFG[leg];
+  if (!cfg) throw new Error("unknown_leg:" + leg);
   const h = startHarness(port);
   try {
     await waitHealth(h.base);
     const ts0 = Number((await getJson(h.base, "/api/research/e2e/exchange-stats")).stats?.trading_stop || 0);
-    const seed = await postJson(h.base, "/api/research/e2e/seed-tg26-integrated", { phase: "be_exits" });
+    const seed = await postJson(h.base, "/api/research/e2e/seed-tg26-integrated", { phase: cfg.phase });
     if (!seed.body?.ok) throw new Error("seed:" + JSON.stringify(seed.body));
-    const overlayId = leg === "long_tp" ? seed.body.long_tp_overlay_id : seed.body.short_sl_overlay_id;
+    const overlayId = seed.body[cfg.overlayKey];
     const { browser, page, pane } = await openOperatorPane(h.base);
     try {
       const overlays = await wireSeed(page, pane, h.base, seed.body);
       if (!overlays.some((o) => o.id === overlayId)) {
         throw new Error("missing_overlay:" + overlayId);
       }
-      let px = leg === "long_tp" ? 0.0486 : 0.04858;
-      const step = leg === "long_tp" ? 0.00005 : -0.00005;
+      let px = cfg.px;
       for (let i = 0; i < 3; i++) {
-        px += step;
+        px += cfg.step;
         const ptr = await simulateExitDrag(pane, overlayId, px, {
           hlm_exit_kind: leg,
           drag_handler: leg,
@@ -275,9 +372,100 @@ async function runBeLegTest(port, leg) {
       const red = handler.result?.real_exit_drag || {};
       if (!red.ok) throw new Error("real_exit_drag:" + JSON.stringify(handler.result));
       if (String(red.leg || "") !== leg) throw new Error("leg_mismatch:" + red.leg);
+      const confirmed = await assertLegConfirmed(page, h.base, pane, overlayId, leg);
       const ts1 = Number((await getJson(h.base, "/api/research/e2e/exchange-stats")).stats?.trading_stop || 0);
       if (ts1 - ts0 < 1) throw new Error("trading_stop_delta:" + (ts1 - ts0));
-      return { pass: true, leg, trading_stop_delta: ts1 - ts0, writes: red.actual_exchange_writes };
+      return { pass: true, leg, trading_stop_delta: ts1 - ts0, writes: red.actual_exchange_writes, confirmed };
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    h.stop();
+  }
+}
+
+async function runShortBeDragAndReload(port) {
+  const h = startHarness(port);
+  try {
+    await waitHealth(h.base);
+    const ts0 = Number((await getJson(h.base, "/api/research/e2e/exchange-stats")).stats?.trading_stop || 0);
+    const seed = await postJson(h.base, "/api/research/e2e/seed-tg26-integrated", { phase: "short_be_exits" });
+    if (!seed.body?.ok) throw new Error("seed:" + JSON.stringify(seed.body));
+    const shortOid = seed.body.short_tp_overlay_id;
+    const longSlOid = seed.body.long_sl_overlay_id;
+    const { browser, page, pane } = await openOperatorPane(h.base);
+    try {
+      await wireSeed(page, pane, h.base, seed.body);
+      const longSlBefore = normPx(await overlayPrice(pane, h.base, longSlOid));
+      let tpPx = BE_LEG_CFG.short_tp.px;
+      for (let i = 0; i < 3; i++) {
+        tpPx += BE_LEG_CFG.short_tp.step;
+        const ptr = await simulateExitDrag(pane, shortOid, tpPx, {
+          hlm_exit_kind: "short_tp",
+          drag_handler: "short_tp",
+          draggable: true,
+        });
+        if (ptr && ptr.ok === false) throw new Error("short_tp_pointer:" + JSON.stringify(ptr));
+        await sleep(450);
+      }
+      let handler = await getJson(h.base, "/api/research/e2e/last-drag-handler");
+      let red = handler.result?.real_exit_drag || {};
+      if (!red.ok || String(red.leg) !== "short_tp") throw new Error("short_tp_drag:" + JSON.stringify(handler.result));
+      const longSlAfterTp = normPx(await overlayPrice(pane, h.base, longSlOid));
+      if (longSlAfterTp !== longSlBefore) {
+        throw new Error(`cross_couple_short_tp:long_sl:${longSlBefore}->${longSlAfterTp}`);
+      }
+      const shortConfirmed = await assertLegConfirmed(page, h.base, pane, shortOid, "short_tp");
+
+      const shortTpFrozen = normPx(await overlayPrice(pane, h.base, shortOid));
+      let slPx = BE_LEG_CFG.long_sl.px;
+      for (let i = 0; i < 3; i++) {
+        slPx += BE_LEG_CFG.long_sl.step;
+        const ptr = await simulateExitDrag(pane, longSlOid, slPx, {
+          hlm_exit_kind: "long_sl",
+          drag_handler: "long_sl",
+          draggable: true,
+        });
+        if (ptr && ptr.ok === false) throw new Error("long_sl_pointer:" + JSON.stringify(ptr));
+        await sleep(450);
+      }
+      handler = await getJson(h.base, "/api/research/e2e/last-drag-handler");
+      red = handler.result?.real_exit_drag || {};
+      if (!red.ok || String(red.leg) !== "long_sl") throw new Error("long_sl_drag:" + JSON.stringify(handler.result));
+      const shortTpAfterSl = normPx(await overlayPrice(pane, h.base, shortOid));
+      if (shortTpAfterSl !== shortTpFrozen) {
+        throw new Error(`cross_couple_long_sl:short_tp:${shortTpFrozen}->${shortTpAfterSl}`);
+      }
+      const longSlConfirmed = await assertLegConfirmed(page, h.base, pane, longSlOid, "long_sl");
+
+      await page.reload({ waitUntil: "load", timeout: 45000 });
+      const paneEl = await page.waitForSelector("iframe#pane", { timeout: 20000 });
+      const pane2 = await paneEl.contentFrame();
+      if (!pane2) throw new Error("pane_missing_after_reload");
+      await pane2.waitForFunction(() => window.chartApi && window.bridge, null, { timeout: 25000 });
+      await pane2.evaluate(
+        ({ candles, symbol }) => window.chartApi.setData({ candles, timeframe: "5m", symbol }),
+        { candles: makeCandles(), symbol: sym }
+      );
+      await rewireLive(page, pane2, h.base);
+      const shortReload = normPx(await overlayPrice(pane2, h.base, shortOid));
+      const longSlReload = normPx(await overlayPrice(pane2, h.base, longSlOid));
+      if (shortReload !== shortConfirmed) {
+        throw new Error(`reload_short_tp:${shortConfirmed}->${shortReload}`);
+      }
+      if (longSlReload !== longSlConfirmed) {
+        throw new Error(`reload_long_sl:${longSlConfirmed}->${longSlReload}`);
+      }
+      await assertLegConfirmed(page, h.base, pane2, shortOid, "short_tp");
+      await assertLegConfirmed(page, h.base, pane2, longSlOid, "long_sl");
+      const ts1 = Number((await getJson(h.base, "/api/research/e2e/exchange-stats")).stats?.trading_stop || 0);
+      if (ts1 - ts0 < 2) throw new Error("trading_stop_delta:" + (ts1 - ts0));
+      return {
+        pass: true,
+        short_tp: shortConfirmed,
+        long_sl: longSlConfirmed,
+        trading_stop_delta: ts1 - ts0,
+      };
     } finally {
       await browser.close();
     }
@@ -295,6 +483,9 @@ async function main() {
     ["initial_long_tp", 3231, () => runInitialTpTest(3231)],
     ["be_long_tp", 3232, () => runBeLegTest(3232, "long_tp")],
     ["be_short_sl", 3233, () => runBeLegTest(3233, "short_sl")],
+    ["short_be_tp_sl_reload", 3234, () => runShortBeDragAndReload(3234)],
+    ["short_be_short_tp", 3235, () => runBeLegTest(3235, "short_tp")],
+    ["short_be_long_sl", 3236, () => runBeLegTest(3236, "long_sl")],
   ];
   for (const [name, , fn] of cases) {
     try {

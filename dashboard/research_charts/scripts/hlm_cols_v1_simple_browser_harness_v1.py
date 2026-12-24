@@ -827,9 +827,14 @@ def main() -> None:
         hedge_setup_id = setup.replace("-live", "")
         ws = get_workspace()
         phase = str(body.get("phase") or "integrated").strip().lower()
-        dynamic_be = phase in ("integrated", "be_exits", "be")
-        long_qty = str(body.get("long_qty") or "500")
-        short_qty = str(body.get("short_qty") or ("250" if dynamic_be else "0"))
+        short_be = phase in ("short_be_exits", "short_be")
+        dynamic_be = phase in ("integrated", "be_exits", "be") or short_be
+        if short_be:
+            long_qty = str(body.get("long_qty") or "250")
+            short_qty = str(body.get("short_qty") or "500")
+        else:
+            long_qty = str(body.get("long_qty") or "500")
+            short_qty = str(body.get("short_qty") or ("250" if dynamic_be else "0"))
         om.set_mock_positions(long_qty=long_qty, short_qty=short_qty)
         prod_preview_path = (
             _REPO_ROOT
@@ -838,6 +843,8 @@ def main() -> None:
         itp_px = float(body.get("initial_tp_price") or 0.05019)
         be_long = str(body.get("be_long_tp") or "0.04860")
         be_short = str(body.get("be_short_sl") or "0.04858")
+        be_short_tp = str(body.get("be_short_tp") or "0.04700")
+        be_long_sl = str(body.get("be_long_sl") or "0.04690")
         itp_confirmed = str(body.get("initial_tp_confirmed") or format(Decimal(str(itp_px)), "f"))
         hedge_oid = str(body.get("hedge_order_id") or "cols-tg26-hedge-filled")
         trade_gen = int(body.get("trade_generation") or 26)
@@ -912,6 +919,9 @@ def main() -> None:
             "chart_sync": {"ok": True, "drawing_id": tp_did, "price_exchange": itp_confirmed},
         }
         preview["trade_generation"] = trade_gen
+        if short_be:
+            preview["primary_side"] = "short"
+            preview.setdefault("strategy", {})["primary_side"] = "short"
         persist_initial_long_tp(hedge_setup_id=hedge_setup_id, symbol="DOGEUSDT", price=Decimal(itp_confirmed))
         save_preview(preview, root=resolve_live_preview_dir())
 
@@ -939,6 +949,7 @@ def main() -> None:
         sess = {
             "symbol": "DOGEUSDT",
             "live_setup_id": live_setup_id,
+            **({"primary_side": "short"} if short_be else {}),
             "trade_generation": trade_gen,
             "real_session_active": True,
             "dynamic_exits_armed": dynamic_be,
@@ -966,11 +977,18 @@ def main() -> None:
             },
             "exit_legs": (
                 {
-                    "long_tp": _confirmed_leg(be_long, position_idx=1),
-                    "short_sl": _confirmed_leg(be_short, position_idx=2),
+                    "short_tp": _confirmed_leg(be_short_tp, position_idx=2),
+                    "long_sl": _confirmed_leg(be_long_sl, position_idx=1),
                 }
-                if dynamic_be
-                else {"long_tp": _confirmed_leg(itp_confirmed, position_idx=1)}
+                if short_be
+                else (
+                    {
+                        "long_tp": _confirmed_leg(be_long, position_idx=1),
+                        "short_sl": _confirmed_leg(be_short, position_idx=2),
+                    }
+                    if dynamic_be
+                    else {"long_tp": _confirmed_leg(itp_confirmed, position_idx=1)}
+                )
             ),
             "order_map": {
                 "ll-hedge-tg26": {
@@ -995,7 +1013,20 @@ def main() -> None:
             if rev:
                 sess["applied_exit_revision"] = rev
         save_real_session(sess, root=paths["real_exec"])
-        if dynamic_be:
+        if short_be:
+            save_exit_state(
+                HlmExitLevelState(
+                    hedge_setup_id=hedge_setup_id,
+                    symbol="DOGEUSDT",
+                    long_tp_price=None,
+                    short_sl_price=None,
+                    short_tp_price=Decimal(be_short_tp),
+                    long_sl_price=Decimal(be_long_sl),
+                    applied_revision="tg26-seed-short-be",
+                    selected_exit=None,
+                )
+            )
+        elif dynamic_be:
             save_exit_state(
                 HlmExitLevelState(
                     hedge_setup_id=hedge_setup_id,
@@ -1022,7 +1053,9 @@ def main() -> None:
         overlays = ws.composed_overlays("DOGEUSDT", "5m", [])
         long_tp_oid = overlay_id(hedge_setup_id, "long_tp")
         short_sl_oid = overlay_id(hedge_setup_id, "short_sl")
-        return {
+        short_tp_oid = overlay_id(hedge_setup_id, "short_tp")
+        long_sl_oid = overlay_id(hedge_setup_id, "long_sl")
+        out = {
             "ok": True,
             "live_setup_id": live_setup_id,
             "hedge_setup_id": hedge_setup_id,
@@ -1034,10 +1067,13 @@ def main() -> None:
             "dynamic_exits_armed": dynamic_be,
             "long_tp_overlay_id": long_tp_oid,
             "short_sl_overlay_id": short_sl_oid,
+            "short_tp_overlay_id": short_tp_oid,
+            "long_sl_overlay_id": long_sl_oid,
             "preview_revision": prev2.get("revision"),
             "composed_overlay_ids": [str(o.get("id") or "") for o in overlays],
             "assign_ok": bool(assign_out.get("ok")),
         }
+        return out
 
     @app.post("/api/research/e2e/seed-hedge-order")
     async def seed_hedge(body: dict = Body(default_factory=dict)):
@@ -1256,6 +1292,26 @@ def main() -> None:
         sess["exit_legs"] = legs
         save_real_session(sess, root=resolve_real_exec_dir())
         return {"ok": True, "price": price, "live_setup_id": sid}
+
+    @app.get("/api/research/e2e/tg26/exit-leg")
+    async def tg26_exit_leg(symbol: str = Query("DOGEUSDT"), leg: str = Query(...)):
+        from research_charts.hlm_live_real_store_v1 import load_real_session, resolve_real_exec_dir
+
+        setup = os.environ.get("HLM_E2E_REGISTRY_SETUP", "hlm-dogeusdt-cols-v1-e2e").strip()
+        sid = f"{setup}-live"
+        sym = str(symbol or "DOGEUSDT").upper()
+        leg_key = str(leg or "").strip().lower()
+        sess = load_real_session(sym, sid, root=resolve_real_exec_dir()) or {}
+        row = (sess.get("exit_legs") or {}).get(leg_key) or {}
+        return {
+            "ok": True,
+            "live_setup_id": sid,
+            "leg": leg_key,
+            "confirmation_status": row.get("confirmation_status"),
+            "exchange_confirmed_price": row.get("exchange_confirmed_price") or row.get("confirmed_price"),
+            "requested_normalized_price": row.get("requested_normalized_price"),
+            "stats": dict(om.stats),
+        }
 
     @app.get("/api/research/e2e/tg26/initial-long-tp-leg")
     async def tg26_initial_long_tp_leg(symbol: str = Query("DOGEUSDT")):
