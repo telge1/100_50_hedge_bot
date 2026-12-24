@@ -625,6 +625,432 @@ def test_r2_productive_rehedge_trade_generation_persisted_short_unequal_entry_li
     _run_productive_rehedge_generation_parity(ph2_env, monkeypatch, primary_side="short")
 
 
+# ------------------------------------------------------------------ Step 7 (§5.25.1 test-only)
+def _step7_add_close_rest_active(sess: dict, *, cr_oid: str = "cr-oid-step7") -> None:
+    from research_charts.hlm_hedge_lifecycle_v1 import CLOSE_REST_ACTIVE
+    from research_charts.hlm_live_close_rest_gate_v1 import CLOSE_REST_AUTO_LINE_REF
+
+    lc = dict(sess.get("hedge_lifecycle_p1hfg") or {})
+    lc.update(
+        {
+            "first_tp_done": True,
+            "tp_ack": True,
+            "tp_state": "TP_FILLED",
+            "close_rest_state": CLOSE_REST_ACTIVE,
+            "close_rest_done": False,
+            "close_rest_order_id": cr_oid,
+        }
+    )
+    sess["hedge_lifecycle_p1hfg"] = lc
+    omap = dict(sess.get("order_map") or {})
+    omap[CLOSE_REST_AUTO_LINE_REF] = {
+        "order_id": cr_oid,
+        "order_link_id": "h:bb600d70:cr-step7",
+        "hedge_action": "hedge_close_rest",
+        "generation": sess.get("entry_order_link_generation"),
+        "trade_generation": TG,
+        "live_setup_id": LIVE,
+    }
+    sess["order_map"] = omap
+    sess["hedge_close_25_fill_confirmed"] = True
+    sess["hedge_close_25_fill_confirmed_generation"] = TG
+
+
+def _step7_run_ws_sequence(
+    ph2_env,
+    monkeypatch,
+    *,
+    primary_side: str,
+    filled_first: bool,
+    order_id: str,
+):
+    from types import SimpleNamespace
+
+    from research_charts.hlm_live_real_worker_bridge_v1 import _message_queue
+    from research_charts.hlm_live_store_v1 import resolve_live_preview_dir, save_preview
+
+    _message_queue().clear()
+    link, meta, _order_row = _bind_productive_rehedge_map(
+        ph2_env,
+        monkeypatch,
+        primary_side=primary_side,
+        entry_link_gen=TG - 1,
+        order_id=order_id,
+    )
+    engine, st = _engine(ph2_env)
+    _seed_opens(engine, st)
+    engine._persist_fills(st)
+    sess = _load(ph2_env["iso"])
+    _step7_add_close_rest_active(sess, cr_oid=f"cr-{order_id}")
+    sess["confirmed_position_snapshot"] = {
+        "status": "confirmed",
+        "trade_generation": TG,
+        "long_qty": meta["long_qty"],
+        "short_qty": meta["short_qty"],
+        "ledger_revision": st.accounting.ledger_revision,
+        "position_revision": "step7-verify",
+        "fill_count": st.accounting.fill_count,
+    }
+    _save(sess, ph2_env["iso"])
+    save_preview(
+        {
+            "symbol": SYM,
+            "live_setup_id": LIVE,
+            "primary_side": meta["preview_primary"],
+            "strategy": {"primary_side": meta["preview_primary"]},
+            "action_lines": [
+                {
+                    "hedge_action": "re_hedge_50",
+                    "live_line_ref": "rh1",
+                    "trigger_price_exchange": "0.04600",
+                    "trigger_direction": "down",
+                }
+            ],
+        },
+        root=resolve_live_preview_dir(),
+    )
+    hedge_pos = [150]
+
+    def _fetch_positions(sym):
+        long_sz = meta["long_qty"]
+        short_sz = meta["short_qty"]
+        if primary_side == "short":
+            long_sz = str(hedge_pos[0])
+        else:
+            short_sz = str(hedge_pos[0])
+        return {
+            "ok": True,
+            "symbol": sym,
+            "source": "bybit_position_list",
+            "order_writes_disabled": True,
+            "long": [{"symbol": sym, "positionIdx": 1, "size": long_sz, "avgPrice": "0.046"}],
+            "short": [{"symbol": sym, "positionIdx": 2, "size": short_sz, "avgPrice": "0.046"}],
+        }
+
+    monkeypatch.setattr("research_charts.hlm_bybit_readonly_v1.fetch_positions", _fetch_positions)
+    monkeypatch.setattr(
+        "research_charts.hlm_bybit_readonly_v1.fetch_open_orders",
+        lambda sym: {
+            "ok": True,
+            "symbol": sym,
+            "orders": [
+                {
+                    "orderId": f"cr-{order_id}",
+                    "orderStatus": "Untriggered",
+                    "qty": "100",
+                    "orderLinkId": "h:bb600d70:cr-step7",
+                }
+            ],
+            "order_writes_disabled": True,
+        },
+    )
+    monkeypatch.setenv("HLM_TRADE_COORDINATOR_ENFORCEMENT", "1")
+    order = {
+        "topic": "order.linear",
+        "data": [
+            {
+                "symbol": SYM,
+                "orderId": order_id,
+                "orderLinkId": link,
+                "orderStatus": "Filled",
+                "cumExecQty": "100",
+                "leavesQty": "0",
+                "qty": "100",
+                "updatedTime": "1700000001000",
+                "positionIdx": meta["fill_idx"],
+                "side": meta["fill_side"],
+            }
+        ],
+    }
+    fills = [
+        {
+            "topic": "execution.linear",
+            "data": [
+                _raw(
+                    f"step7-{order_id}-{i}",
+                    order_id,
+                    link,
+                    meta["fill_side"],
+                    qty,
+                    idx=meta["fill_idx"],
+                    etime=str(1700000000000 + i),
+                )
+            ],
+        }
+        for i, qty in enumerate((40, 60), 1)
+    ]
+    queue = _message_queue()
+    steps = [order, *fills] if filled_first else [*fills, order]
+    for msg in steps:
+        if msg in fills:
+            hedge_pos[0] += int(msg["data"][0]["execQty"])
+        queue.append(msg)
+        assert _tick_ws_ingest_only().get("ok"), msg.get("topic")
+    disk = _load(ph2_env["iso"])
+    _, reloaded = _engine(ph2_env)
+    assert _ledger_cum(reloaded, order_id) == Decimal("100")
+    long_q = Decimal(meta["long_qty"]) if primary_side == "long" else Decimal(str(hedge_pos[0]))
+    short_q = Decimal(str(hedge_pos[0])) if primary_side == "long" else Decimal(meta["short_qty"])
+    return disk, meta, SimpleNamespace(long_qty=long_q, short_qty=short_q)
+
+
+def _step7_seed_position_authority(sess: dict, accounting) -> None:
+    sess["position_authority"] = {
+        "symbol": SYM,
+        "live_setup_id": LIVE,
+        "trade_generation": TG,
+        "current_long_qty": format(accounting.long_qty, "f"),
+        "current_short_qty": format(accounting.short_qty, "f"),
+        "long_state": "CONFIRMED_ACTIVE",
+        "short_state": "CONFIRMED_ACTIVE",
+        "freshness": "fresh",
+        "data_validity": "confirmed",
+        "transport_status": "ok",
+    }
+
+
+def _step7_run_coordinator(ph2_env, monkeypatch, disk: dict, accounting) -> dict:
+    from types import SimpleNamespace
+
+    from research_charts.hlm_live_rehedge_coordination_v1 import process_rehedge_coordination_tick_v1
+    from research_charts.hlm_live_store_v1 import load_preview
+
+    monkeypatch.setenv("HLM_HEDGE_EXECUTION_ENABLED", "1")
+    monkeypatch.setenv("HLM_REHEDGE_EXECUTION_ENABLED", "1")
+    monkeypatch.setenv("HLM_LIVE_MOCK_EXECUTION", "1")
+    _step7_seed_position_authority(disk, accounting)
+    cancel_log: list[dict] = []
+
+    def _cancel(row):
+        cancel_log.append(dict(row))
+        return {
+            "ok": True,
+            "cancel_ack": True,
+            "terminal_confirmed": True,
+            "actual_exchange_writes": 1,
+            "terminal": {"ok": True, "terminal_confirmed": True, "cancelled": True},
+        }
+
+    preview = load_preview(SYM, LIVE) or {}
+    out = process_rehedge_coordination_tick_v1(
+        symbol=SYM,
+        live_setup_id=LIVE,
+        session_doc=disk,
+        preview=preview,
+        accounting=accounting,
+        executor=SimpleNamespace(reconcile_positions=lambda **k: {"ok": True}),
+        open_orders=[],
+        cancel_close_rest_fn=_cancel,
+        submit_qty_amend_fn=lambda body: {"ok": True, "skipped": True, "actual_exchange_writes": 0},
+    )
+    out["_cancel_log"] = cancel_log
+    return out
+
+
+@pytest.mark.parametrize("primary_side", ["long", "short"])
+@pytest.mark.parametrize("filled_first", [False, True])
+def test_step7_full_exchange_evidence_coord_close_rest(ph2_env, monkeypatch, primary_side, filled_first):
+    from hlm.core.state_machine.snapshot_derive import rehedge_exchange_fill_confirmed
+    from research_charts.hlm_hedge_lifecycle_v1 import REHEDGE_FILLED, merge_lifecycle
+
+    order_id = f"rh-step7-{primary_side}-{'of' if filled_first else 'fo'}"
+    disk, _meta, acct = _step7_run_ws_sequence(
+        ph2_env, monkeypatch, primary_side=primary_side, filled_first=filled_first, order_id=order_id
+    )
+    lc = merge_lifecycle(disk)
+    conf = disk["exchange_lifecycle_confirmations"]["re_hedge_50"]
+    assert conf["accounting_complete"] is True
+    assert disk["hedge_lifecycle_p1hfg"]["rehedge_state"] == REHEDGE_FILLED
+    assert conf["order_status"] == "Filled"
+    assert lc.get("rehedge_state") == REHEDGE_FILLED
+    assert rehedge_exchange_fill_confirmed(session_doc=disk, lifecycle=lc)
+    cycle_gen_before = int(lc.get("rehedge_cycle_gen") or 0)
+    coord = _step7_run_coordinator(ph2_env, monkeypatch, disk, acct)
+    cr = coord.get("close_rest_cancel") or {}
+    assert int(cr.get("actual_exchange_writes") or 0) > 0
+    assert bool((cr.get("cancel_results") or [{}])[0].get("terminal_confirmed"))
+    lc_after = merge_lifecycle(_load(ph2_env["iso"]))
+    assert int(lc_after.get("rehedge_cycle_gen") or 0) == cycle_gen_before + (
+        1 if str(lc.get("rehedge_state") or "") == "REHEDGE_ACTIVE" else 0
+    )
+
+
+def test_step7_no_cancel_on_incomplete_booking(ph2_env, monkeypatch):
+    from types import SimpleNamespace
+
+    from hlm.core.state_machine.snapshot_derive import rehedge_exchange_fill_confirmed
+    from research_charts.hlm_hedge_lifecycle_v1 import merge_lifecycle
+    from research_charts.hlm_live_real_worker_bridge_v1 import _message_queue
+
+    order_id = "rh-step7-partial"
+    _message_queue().clear()
+    link, meta, _ = _bind_productive_rehedge_map(
+        ph2_env, monkeypatch, primary_side="long", entry_link_gen=TG - 1, order_id=order_id
+    )
+    engine, st = _engine(ph2_env)
+    _seed_opens(engine, st)
+    engine._persist_fills(st)
+    sess = _load(ph2_env["iso"])
+    _step7_add_close_rest_active(sess)
+    _save(sess, ph2_env["iso"])
+    partial = {
+        "topic": "execution.linear",
+        "data": [_raw("step7-partial-1", order_id, link, meta["fill_side"], 40, idx=meta["fill_idx"])],
+    }
+    _message_queue().append(partial)
+    assert _tick_ws_ingest_only().get("ok")
+    disk = _load(ph2_env["iso"])
+    lc = merge_lifecycle(disk)
+    assert not rehedge_exchange_fill_confirmed(session_doc=disk, lifecycle=lc)
+    coord = _step7_run_coordinator(
+        ph2_env,
+        monkeypatch,
+        disk,
+        SimpleNamespace(long_qty=Decimal("500"), short_qty=Decimal("290")),
+    )
+    cr = coord.get("close_rest_cancel") or {}
+    assert int(cr.get("actual_exchange_writes") or 0) == 0
+    assert coord.get("_cancel_log") == []
+
+
+def test_step7_no_cancel_stale_order_identity(ph2_env, monkeypatch):
+    from types import SimpleNamespace
+
+    from research_charts.hlm_live_real_store_v1 import mutate_real_session
+    from research_charts.hlm_live_real_worker_bridge_v1 import _message_queue
+
+    order_id = "rh-step7-stale"
+    link, meta, _ = _bind_productive_rehedge_map(
+        ph2_env, monkeypatch, primary_side="long", entry_link_gen=TG - 1, order_id=order_id
+    )
+    engine, st = _engine(ph2_env)
+    _seed_opens(engine, st)
+    engine._persist_fills(st)
+    sess = _load(ph2_env["iso"])
+    _step7_add_close_rest_active(sess)
+    _save(sess, ph2_env["iso"])
+    order = {
+        "topic": "order.linear",
+        "data": [
+            {
+                "symbol": SYM,
+                "orderId": order_id,
+                "orderLinkId": link,
+                "orderStatus": "Filled",
+                "cumExecQty": "100",
+                "updatedTime": "1700000001000",
+                "positionIdx": meta["fill_idx"],
+                "side": meta["fill_side"],
+            }
+        ],
+    }
+    _message_queue().clear()
+    for msg in (
+        {
+            "topic": "execution.linear",
+            "data": [_raw("step7-stale-a", order_id, link, meta["fill_side"], 40, idx=meta["fill_idx"], etime="1")],
+        },
+        {
+            "topic": "execution.linear",
+            "data": [_raw("step7-stale-b", order_id, link, meta["fill_side"], 60, idx=meta["fill_idx"], etime="2")],
+        },
+        order,
+    ):
+        _message_queue().append(msg)
+        assert _tick_ws_ingest_only().get("ok")
+    disk = _load(ph2_env["iso"])
+    assert disk["exchange_lifecycle_confirmations"]["re_hedge_50"]["accounting_complete"] is True
+    new_link = setup_order_link_id(SETUP, "re-hedge-50", generation=TG + 1)
+
+    def replace(doc):
+        doc["hedge_lifecycle_p1hfg"].update(
+            rehedge_order_id="rh-oid-repl",
+            rehedge_order_link_id=new_link,
+            rehedge_state="REHEDGE_ACTIVE",
+        )
+        doc["order_map"]["rh1"].update(order_id="rh-oid-repl", order_link_id=new_link, is_filled=False)
+
+    mutate_real_session(SYM, LIVE, replace, root=ph2_env["iso"]["real_exec"])
+    _message_queue().clear()
+    _message_queue().append(
+        {
+            "topic": "execution.linear",
+            "data": [_raw("step7-stale-repl", "rh-oid-repl", new_link, meta["fill_side"], 10, etime="3")],
+        }
+    )
+    assert _tick_ws_ingest_only().get("ok")
+    disk2 = _load(ph2_env["iso"])
+    conf2 = (disk2.get("exchange_lifecycle_confirmations") or {}).get("re_hedge_50") or {}
+    assert conf2.get("order_id") == "rh-oid-repl"
+    assert conf2.get("accounting_complete") is False
+    coord = _step7_run_coordinator(
+        ph2_env,
+        monkeypatch,
+        disk2,
+        SimpleNamespace(long_qty=Decimal("500"), short_qty=Decimal("360")),
+    )
+    assert int((coord.get("close_rest_cancel") or {}).get("actual_exchange_writes") or 0) == 0
+
+
+def test_step7_no_cancel_when_order_cum_exceeds_ledger(ph2_env, monkeypatch):
+    from types import SimpleNamespace
+
+    from research_charts.hlm_live_real_worker_bridge_v1 import _message_queue
+
+    order_id = "rh-step7-cum120"
+    link, meta, _ = _bind_productive_rehedge_map(
+        ph2_env, monkeypatch, primary_side="long", entry_link_gen=TG - 1, order_id=order_id
+    )
+    engine, st = _engine(ph2_env)
+    _seed_opens(engine, st)
+    engine._persist_fills(st)
+    sess = _load(ph2_env["iso"])
+    _step7_add_close_rest_active(sess)
+    _save(sess, ph2_env["iso"])
+    _message_queue().clear()
+    for msg in (
+        {
+            "topic": "execution.linear",
+            "data": [_raw("step7-cum-a", order_id, link, meta["fill_side"], 40, idx=meta["fill_idx"], etime="1")],
+        },
+        {
+            "topic": "execution.linear",
+            "data": [_raw("step7-cum-b", order_id, link, meta["fill_side"], 60, idx=meta["fill_idx"], etime="2")],
+        },
+        {
+            "topic": "order.linear",
+            "data": [
+                {
+                    "symbol": SYM,
+                    "orderId": order_id,
+                    "orderLinkId": link,
+                    "orderStatus": "Filled",
+                    "cumExecQty": "120",
+                    "leavesQty": "0",
+                    "qty": "100",
+                    "updatedTime": "1700000001000",
+                    "positionIdx": meta["fill_idx"],
+                    "side": meta["fill_side"],
+                }
+            ],
+        },
+    ):
+        _message_queue().append(msg)
+        assert _tick_ws_ingest_only().get("ok")
+    disk = _load(ph2_env["iso"])
+    _, reloaded = _engine(ph2_env)
+    assert _ledger_cum(reloaded, order_id) == Decimal("100")
+    conf = disk["exchange_lifecycle_confirmations"]["re_hedge_50"]
+    assert conf.get("accounting_complete") is False
+    coord = _step7_run_coordinator(
+        ph2_env,
+        monkeypatch,
+        disk,
+        SimpleNamespace(long_qty=Decimal("500"), short_qty=Decimal("360")),
+    )
+    assert int((coord.get("close_rest_cancel") or {}).get("actual_exchange_writes") or 0) == 0
+
+
 # --------------------------------------------------------------------- R3
 class _FakeOM:
     def __init__(self, rows):

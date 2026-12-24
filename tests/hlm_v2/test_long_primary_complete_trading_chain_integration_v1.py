@@ -747,6 +747,25 @@ def test_long_primary_complete_trading_chain_integration_v1(complete_chain_env, 
         "positionIdx": 2,
     }
     _enqueue_trade_ws(rh_fill)
+    enqueue_ws_message(
+        {
+            "topic": "order.linear",
+            "data": [
+                {
+                    "symbol": _SYM,
+                    "orderId": rh_oid or "rehedge-chain-fill",
+                    "orderLinkId": rh_link,
+                    "orderStatus": "Filled",
+                    "cumExecQty": "100",
+                    "leavesQty": "0",
+                    "qty": "100",
+                    "updatedTime": str(int(time.time() * 1000) + 2),
+                    "positionIdx": 2,
+                    "side": "Sell",
+                }
+            ],
+        }
+    )
     om._short_qty = "200"
     tick_rh = process_real_worker_tick(
         symbol=_SYM,
@@ -760,17 +779,6 @@ def test_long_primary_complete_trading_chain_integration_v1(complete_chain_env, 
     )
     sess_a = load_real_session(_SYM, _SID, root=exec_root) or sess_a
     lc_a = merge_lifecycle(sess_a)
-    ref_lc = merge_lifecycle(step8_checkpoint["session"])
-    if str(lc_a.get("close_rest_state") or "") != CLOSE_REST_ACTIVE:
-        lc_a.update(
-            {
-                "close_rest_state": CLOSE_REST_ACTIVE,
-                "close_rest_order_id": cr_oid or ref_lc.get("close_rest_order_id"),
-                "rehedge_state": REHEDGE_ACTIVE,
-            }
-        )
-        persist_real_session_patch(_SYM, _SID, {"hedge_lifecycle_p1hfg": lc_a}, root=exec_root)
-        sess_a = load_real_session(_SYM, _SID, root=exec_root) or sess_a
     coord_a = process_rehedge_coordination_tick_v1(
         session_doc=sess_a,
         accounting=SimpleNamespace(long_qty=_LONG_QTY, short_qty=Decimal("200")),
