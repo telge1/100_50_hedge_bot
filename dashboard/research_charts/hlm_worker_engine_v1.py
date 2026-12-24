@@ -9,9 +9,15 @@ from pathlib import Path
 from typing import Any
 
 from .hlm_combined_be_v1 import compute_combined_be
-from .hlm_execution_merge_v1 import ExecutionMergeBook, apply_merged_to_ledger
+from .hlm_execution_merge_v1 import (
+    ExecutionMergeBook,
+    apply_merged_to_ledger,
+    historical_plain_exec_identity_ambiguous,
+)
 from .hlm_exit_sync_v1 import plan_dynamic_be_exit_sync
-from .hlm_fast_execution_v1 import topic_kind
+from hlm.accounting import accounting_fill_identity_key
+
+from .hlm_fast_execution_v1 import composite_execution_identity, topic_kind
 from .hlm_position_model_v1 import (
     BIAS_NEUTRAL,
     DATA_SOURCE_EXCHANGE,
@@ -138,12 +144,18 @@ class HlmWorkerEngine:
             hydrated = 0
             first_hydrated = ""
             for fill in fills:
+                key = accounting_fill_identity_key(fill)
                 eid = str(fill.execution_id or "").strip()
-                if eid:
-                    if dedupe.mark(eid):
+                ids_to_mark: list[str] = []
+                if key:
+                    ids_to_mark.append(key)
+                if eid and eid != key:
+                    ids_to_mark.append(eid)
+                for mid in ids_to_mark:
+                    if dedupe.mark(mid):
                         hydrated += 1
                         if not first_hydrated:
-                            first_hydrated = eid
+                            first_hydrated = mid
             try:
                 from .hlm_execution_trace_obs_v1 import emit_dedupe_membership
                 from .hlm_execution_trace_v1 import bind_trace_context
@@ -299,7 +311,13 @@ class HlmWorkerEngine:
                 for status, merged in st.merge_book.ingest_message(message):
                     if merged.symbol and merged.symbol != sym:
                         continue
-                    row = {"topic": topic, "status": status, "exec_id": merged.exec_id, "symbol": merged.symbol}
+                    row = {
+                        "topic": topic,
+                        "status": status,
+                        "exec_id": merged.exec_id,
+                        "order_id": merged.order_id,
+                        "symbol": merged.symbol,
+                    }
                     from .hlm_live_real_store_v1 import load_real_session
 
                     _live_sid = sid if str(sid).endswith("-live") else f"{sid}-live"
@@ -498,10 +516,30 @@ class HlmWorkerEngine:
             return str(direction_gate.get("status") or "direction_conflict")
         long_before_apply = st.accounting.long_qty if st.accounting else Decimal("0")
         dedupe = st.dedupe_store()
-        marker_present = bool(merged.exec_id and dedupe.seen(merged.exec_id))
+        if not str(merged.order_id or "").strip():
+            return "ignored"
+        if historical_plain_exec_identity_ambiguous(
+            st.fills,
+            exec_id=merged.exec_id,
+            order_id=merged.order_id,
+        ):
+            st.quarantine.append(
+                {
+                    "reason": "historical_plain_exec_id_ambiguous",
+                    "exec_id": merged.exec_id,
+                    "order_id": merged.order_id,
+                    "ts": utc_now(),
+                }
+            )
+            return "ignored"
+        identity_key = composite_execution_identity(merged.exec_id, merged.order_id)
+        marker_present = bool(identity_key and dedupe.seen(identity_key))
         ledger_present = bool(
-            merged.exec_id
-            and any(str(getattr(f, "execution_id", "") or "") == str(merged.exec_id) for f in (st.fills or []))
+            identity_key
+            and any(
+                accounting_fill_identity_key(f) == identity_key
+                for f in (st.fills or [])
+            )
         )
 
         def _emit_apply_dedupe(*, resolver: str, result: str, resolved: bool, extra: dict[str, Any] | None = None) -> None:
@@ -553,9 +591,9 @@ class HlmWorkerEngine:
                 return "stale_trade_generation"
         seen = dedupe.merge_book_seen()
         for fill in st.fills:
-            eid = str(fill.execution_id or "").strip()
-            if eid:
-                seen.add(eid)
+            key = accounting_fill_identity_key(fill)
+            if key:
+                seen.add(key)
         from .hlm_direction_config_v1 import established_session_primary_side
 
         apply_primary = established_session_primary_side(session_doc)
@@ -567,6 +605,7 @@ class HlmWorkerEngine:
             seen=seen,
             prefer_full=self._require_full,
             primary_side=apply_primary,
+            ledger_fills=st.fills,
         )
         if status != "applied":
             _emit_apply_dedupe(
@@ -589,7 +628,7 @@ class HlmWorkerEngine:
             )
             if fill:
                 st.fills.append(fill)
-                dedupe.mark(merged.exec_id)
+                dedupe.mark(identity_key)
                 try:
                     from .hlm_live_real_store_v1 import load_real_session
 

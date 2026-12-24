@@ -13,7 +13,9 @@ from hlm.accounting import (
     HEDGE_CLOSE_25,
     HEDGE_FINAL_CLOSE,
     HEDGE_OPEN_50,
+    MAIN_LONG_CLOSE,
     MAIN_LONG_OPEN,
+    MAIN_SHORT_CLOSE,
     MAIN_SHORT_OPEN,
     RE_HEDGE_50,
     apply_fill,
@@ -312,3 +314,47 @@ def test_mirrored_short_primary_cycle_restart(port: IsolatedAccountingPersistenc
         calculated_at="t",
     )
     assert before.to_dict() == after.to_dict()
+
+
+def _s516_fill(sid: str, eid: str, oid: str, ts: str, side: str, idx: int, action: str,
+               qty: str, px: str) -> AccountingFill:
+    return AccountingFill(
+        hedge_setup_id=sid, symbol=_SYM, execution_id=eid, order_id=oid,
+        order_link_id=None, timestamp=ts, side=side, position_idx=idx,
+        action=action, qty=Decimal(qty), fill_price=Decimal(px), fee=None,
+        fee_currency="USDT", data_source="TEST",
+    )
+
+
+def test_main_short_close_persist_reload_and_durable_dedupe(
+    port: IsolatedAccountingPersistencePort,
+) -> None:
+    """§5.16: MAIN_SHORT_CLOSE (short_tp) + HEDGE_FINAL_CLOSE (long_sl) survive reload."""
+    sid = "hlm-short-s516"
+    scope = _scope(hedge_setup_id=sid)
+    fills = [
+        _s516_fill(sid, "s516-1", "so1", "t1", "Sell", 2, MAIN_SHORT_OPEN, "10000", "0.06"),
+        _s516_fill(sid, "s516-2", "so2", "t2", "Buy", 1, HEDGE_OPEN_50, "5000", "0.058"),
+        _s516_fill(sid, "s516-3", "so3", "t3", "Buy", 2, MAIN_SHORT_CLOSE, "4000", "0.055"),
+        _s516_fill(sid, "s516-4", "so4", "t4", "Sell", 1, HEDGE_FINAL_CLOSE, "5000", "0.061"),
+    ]
+    dedupe = DurableExecutionIdStore()
+    state = replay_ledger([], hedge_setup_id=sid, symbol=_SYM)
+    for f in fills:
+        applied, _marked = apply_fill_durable(state, f, dedupe)
+        assert applied is True
+    port.save(scope, port.build_document(scope, fills, dedupe=dedupe))
+    rec = recover_accounting_from_port(
+        port, scope,
+        rest_evidence=RecoveredPositionRestEvidence(
+            trade_generation=_TG, rest_complete=True,
+            long_qty=str(state.long_qty), short_qty=str(state.short_qty),
+        ),
+    )
+    assert rec.ok and rec.state is not None
+    for field in ("long_qty", "short_qty", "realized_gross_pnl", "fees_paid", "fill_count"):
+        assert getattr(rec.state, field) == getattr(state, field), field
+    assert rec.state.short_qty == Decimal("6000") and rec.state.long_qty == Decimal("0")
+    applied, marked = apply_fill_durable(rec.state, fills[2], rec.dedupe)
+    assert applied is False and marked is False
+    assert rec.state.fill_count == state.fill_count

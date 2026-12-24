@@ -611,6 +611,7 @@ def process_real_worker_tick(
                 pass
     from .hlm_central_post_fill_reconcile_v1 import (
         accounting_for_order_functions,
+        collect_newly_applied_execution_applies,
         collect_newly_applied_execution_ids,
         confirmed_snapshot,
         dependent_position_writes_blocked,
@@ -640,6 +641,7 @@ def process_real_worker_tick(
     )
 
     applied_exec_ids = collect_newly_applied_execution_ids(results)
+    applied_fill_orders = collect_newly_applied_execution_applies(results)
     ws_position_hint = None
     for row in reversed(results):
         if row.get("positionIdx") is not None and row.get("symbol"):
@@ -674,9 +676,18 @@ def process_real_worker_tick(
         from .hlm_setup_actions_v1 import RE_HEDGE_50
 
         applied_set = {str(e) for e in applied_exec_ids}
+        applied_pairs = {
+            (str(eid), str(oid))
+            for eid, oid in (applied_fill_orders or ())
+            if str(eid) and str(oid)
+        }
         for fill in list(st.fills or []):
             eid = str(getattr(fill, "execution_id", "") or "")
-            if eid not in applied_set:
+            oid = str(getattr(fill, "order_id", "") or "")
+            if applied_pairs:
+                if not oid or (eid, oid) not in applied_pairs:
+                    continue
+            elif eid not in applied_set:
                 continue
             if str(getattr(fill, "action", "") or "") == RE_HEDGE_50:
                 record_execution_ws_fill_exchange_confirmation(
@@ -1698,6 +1709,8 @@ def process_real_worker_tick(
             open_orders=open_rows_for_be,
             open_orders_snapshot_ok=bool(open_snapshot.ok) if open_snapshot is not None else True,
             applied_execution_ids=applied_exec_ids,
+            applied_fill_orders=applied_fill_orders,
+            ledger_fills=list(st.fills or []),
         )
         if closure and not closure.get("skipped"):
             writes += int(closure.get("actual_exchange_writes") or 0)

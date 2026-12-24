@@ -16,8 +16,11 @@ from hlm.core.fee_policy import (
 from hlm.strategy.break_even import DEFAULT_FEE_CLOSE, compute_combined_break_even, net_pnl_at_price
 from hlm.accounting import (
     AccountingFill,
+    HEDGE_FINAL_CLOSE,
     HEDGE_OPEN_50,
+    MAIN_LONG_CLOSE,
     MAIN_LONG_OPEN,
+    MAIN_SHORT_CLOSE,
     MAIN_SHORT_OPEN,
 )
 from hlm.strategy.break_even import break_even_input_from_accounting
@@ -38,6 +41,10 @@ def test_single_central_fee_rate_matches_break_even_default() -> None:
         ("Sell", 2, MAIN_SHORT_OPEN),
         ("Sell", 2, HEDGE_OPEN_50),
         ("Buy", 1, HEDGE_OPEN_50),
+        ("Sell", 1, MAIN_LONG_CLOSE),
+        ("Buy", 2, MAIN_SHORT_CLOSE),
+        ("Buy", 2, HEDGE_FINAL_CLOSE),
+        ("Sell", 1, HEDGE_FINAL_CLOSE),
     ],
 )
 def test_mirrored_execution_fee_on_notional(side: str, idx: int, action: str) -> None:

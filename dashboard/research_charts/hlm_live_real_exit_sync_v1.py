@@ -293,7 +293,7 @@ def sync_dynamic_exits_to_real_exchange(
                 merge_exit_leg_into_store(out["legs"], leg, leg_row)
                 if (
                     session_doc is not None
-                    and leg in ("long_tp", "short_sl", "short_tp")
+                    and leg in ("long_tp", "short_sl", "short_tp", "long_sl")
                     and isinstance(leg_row, dict)
                 ):
                     sess_legs = dict(session_doc.get("exit_legs") or {})

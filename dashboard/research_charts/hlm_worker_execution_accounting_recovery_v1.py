@@ -97,19 +97,41 @@ def _fill_present(worker_state: Any, exec_id: str) -> bool:
     return False
 
 
-def reconcile_recovery_exec_state(worker_state: Any, exec_id: str) -> None:
+def reconcile_recovery_exec_state(
+    worker_state: Any,
+    exec_id: str,
+    *,
+    order_id: str | None = None,
+) -> None:
     """Allow ledger apply when durable dedupe/merge drifted ahead of persisted fills (tg18 class)."""
+    from .hlm_fast_execution_v1 import composite_execution_identity, merge_book_slot_key
+
     eid = str(exec_id or "").strip()
-    if not eid or _fill_present(worker_state, eid):
+    oid = str(order_id or "").strip() if order_id else ""
+    if not eid:
         return
+    if _fill_present(worker_state, eid) and not oid:
+        return
+    if oid:
+        from hlm.accounting import accounting_fill_identity_key
+
+        identity = composite_execution_identity(eid, oid)
+        for fill in getattr(worker_state, "fills", None) or []:
+            if accounting_fill_identity_key(fill) == identity:
+                return
+    else:
+        identity = eid
     merged = getattr(worker_state, "merge_book", None)
     if merged is not None:
-        book_row = merged.merges.get(eid)
+        slot = merge_book_slot_key(eid, oid) if oid else eid
+        book_row = merged.merges.get(slot)
+        if book_row is None and oid:
+            book_row = merged.merged_for_exec_order(eid, oid)
         if book_row is not None and book_row.accounting_applied:
             book_row.accounting_applied = False
     dedupe = worker_state.dedupe_store()
-    if dedupe.seen(eid):
-        dedupe._seen.discard(eid)
+    if dedupe.seen(identity):
+        dedupe._seen.discard(identity)
         try:
             dedupe.save()
         except Exception:
@@ -395,7 +417,7 @@ def recover_owned_order_executions(
                 except Exception:
                     pass
                 continue
-            reconcile_recovery_exec_state(worker_state, merged.exec_id)
+            reconcile_recovery_exec_state(worker_state, merged.exec_id, order_id=merged.order_id)
             apply_status = engine._try_apply(worker_state, merged, owner["action"], status)
             try:
                 from .hlm_execution_trace_obs_v1 import emit_accounting_recovery

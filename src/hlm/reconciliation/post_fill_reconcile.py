@@ -69,6 +69,26 @@ def collect_newly_applied_execution_ids(worker_results: list[dict[str, Any]] | N
     return out
 
 
+def collect_newly_applied_execution_applies(
+    worker_results: list[dict[str, Any]] | None,
+) -> list[tuple[str, str]]:
+    """(exchange_exec_id, order_id) pairs for fills applied on this worker tick."""
+    out: list[tuple[str, str]] = []
+    seen_pairs: set[tuple[str, str]] = set()
+    for row in worker_results or []:
+        if str(row.get("applied") or "") != "applied":
+            continue
+        eid = str(row.get("exec_id") or "").strip()
+        oid = str(row.get("order_id") or "").strip()
+        if not eid or not oid:
+            continue
+        pair = (eid, oid)
+        if pair not in seen_pairs:
+            seen_pairs.add(pair)
+            out.append(pair)
+    return out
+
+
 def _position_revision(
     *,
     long_qty: Decimal,

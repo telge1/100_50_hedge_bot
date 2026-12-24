@@ -13,7 +13,9 @@ from hlm.accounting import (
     HEDGE_CLOSE_25,
     HEDGE_FINAL_CLOSE,
     HEDGE_OPEN_50,
+    MAIN_LONG_CLOSE,
     MAIN_LONG_OPEN,
+    MAIN_SHORT_CLOSE,
     MAIN_SHORT_OPEN,
     RE_HEDGE_50,
     apply_fill,
@@ -113,6 +115,60 @@ def test_duplicate_exec_id_idempotent_no_double_pnl() -> None:
     snap = state.realized_gross_pnl, state.fees_paid, state.fill_count
     assert apply_fill(state, f, seen=seen) is False
     assert (state.realized_gross_pnl, state.fees_paid, state.fill_count) == snap
+
+
+def test_four_leg_action_contract_both_profiles() -> None:
+    """§5.16: LONG long_tp/short_sl and SHORT short_tp/long_sl accounting contract."""
+    px = Decimal("0.10")
+    # LONG primary: MAIN_LONG_CLOSE idx1 Sell; HEDGE_FINAL_CLOSE idx2 Buy.
+    long_fills = [
+        _fill(execution_id="L-open", order_id="L-o1", side="Buy", position_idx=1,
+              action=MAIN_LONG_OPEN, qty=Decimal("1000"), fill_price=px),
+        _fill(execution_id="L-hedge", order_id="L-o2", side="Sell", position_idx=2,
+              action=HEDGE_OPEN_50, qty=Decimal("500"), fill_price=px),
+        _fill(execution_id="L-tp-partial", order_id="L-o3", side="Sell", position_idx=1,
+              action=MAIN_LONG_CLOSE, qty=Decimal("400"), fill_price=Decimal("0.11")),
+        _fill(execution_id="L-hedge-sl", order_id="L-o4", side="Buy", position_idx=2,
+              action=HEDGE_FINAL_CLOSE, qty=Decimal("500"), fill_price=Decimal("0.09")),
+    ]
+    st = replay_ledger(long_fills, hedge_setup_id=_SETUP, symbol=_SYM)
+    assert st.long_qty == Decimal("600") and st.short_qty == Decimal("0")
+    assert st.realized_gross_pnl == Decimal("4.00000000") + Decimal("5.00000000")
+
+    # SHORT primary: MAIN_SHORT_CLOSE idx2 Buy; HEDGE_FINAL_CLOSE idx1 Sell.
+    short_fills = [
+        _fill(execution_id="S-open", order_id="S-o1", side="Sell", position_idx=2,
+              action=MAIN_SHORT_OPEN, qty=Decimal("1000"), fill_price=px),
+        _fill(execution_id="S-hedge", order_id="S-o2", side="Buy", position_idx=1,
+              action=HEDGE_OPEN_50, qty=Decimal("500"), fill_price=px),
+        _fill(execution_id="S-tp-partial", order_id="S-o3", side="Buy", position_idx=2,
+              action=MAIN_SHORT_CLOSE, qty=Decimal("400"), fill_price=Decimal("0.09")),
+        _fill(execution_id="S-hedge-sl", order_id="S-o4", side="Sell", position_idx=1,
+              action=HEDGE_FINAL_CLOSE, qty=Decimal("500"), fill_price=Decimal("0.11")),
+    ]
+    st2 = replay_ledger(short_fills, hedge_setup_id=_SETUP, symbol=_SYM)
+    assert st2.short_qty == Decimal("600") and st2.long_qty == Decimal("0")
+    assert st2.realized_gross_pnl == Decimal("4.00000000") + Decimal("5.00000000")
+    # Identical redelivery deduped; same execId on a different order is not.
+    seen: set[str] = set()
+    st3 = replay_ledger([], hedge_setup_id=_SETUP, symbol=_SYM)
+    f1 = short_fills[2]
+    f2 = _fill(execution_id="S-tp-partial", order_id="S-oX", side="Buy", position_idx=2,
+               action=MAIN_SHORT_CLOSE, qty=Decimal("100"), fill_price=Decimal("0.09"))
+    apply_fill(st3, short_fills[0], seen=seen)
+    assert apply_fill(st3, f1, seen=seen) is True
+    assert apply_fill(st3, f1, seen=seen) is False
+    assert apply_fill(st3, f2, seen=seen) is True
+    assert st3.short_qty == Decimal("500")
+    # Wrong idx for the primary closes is rejected.
+    bad = _fill(execution_id="bad-idx", order_id="bad-o", side="Buy", position_idx=1,
+                action=MAIN_SHORT_CLOSE, qty=Decimal("1"), fill_price=px)
+    with pytest.raises(ValueError):
+        apply_fill(st3, bad, seen=set())
+    bad_long = _fill(execution_id="bad-idx2", order_id="bad-o2", side="Sell", position_idx=2,
+                      action=MAIN_LONG_CLOSE, qty=Decimal("1"), fill_price=px)
+    with pytest.raises(ValueError):
+        apply_fill(st3, bad_long, seen=set())
 
 
 def test_exchange_fee_preserved_but_accounting_uses_conservative_rate() -> None:

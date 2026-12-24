@@ -453,6 +453,10 @@ def _legs_b(tp_leg: str, sl_leg: str, *, tp_px: str, sl_px: str, gen: int = 8) -
             "position_idx": idx,
             "trade_generation": gen,
             "live_setup_id": _LIVE,
+            # §5.16: legs are native-bound (production bind output shape).
+            "order_id": f"b-{leg}-order",
+            "native_order_bound": True,
+            "native_exit_bind_pending": False,
         }
 
     return {tp_leg: _row(tp_leg, tp_px, 2 if tp_leg == "short_tp" else 1), sl_leg: _row(sl_leg, sl_px, 1 if sl_leg == "long_sl" else 2)}
@@ -484,6 +488,17 @@ def _session_b_short(*, long_qty: str, short_qty: str, legs: dict) -> dict:
         },
         "exit_legs": legs,
     }
+
+
+def _bfill(eid: str, oid: str, side: str, idx: int, action: str, qty: str):
+    from research_charts.hlm_setup_ledger_v1 import HlmSetupFill
+
+    return HlmSetupFill(
+        hedge_setup_id=_SETUP, symbol=_SYM, execution_id=eid, order_id=oid,
+        order_link_id=None, timestamp="1", side=side, position_idx=idx,
+        action=action, qty=Decimal(qty), fill_price=Decimal("0.046"),
+        fee=Decimal("0"), fee_currency="USDT", data_source="WORKER",
+    )
 
 
 def _ledger_b(*, long_qty: str, short_qty: str) -> HlmAccountingState:
@@ -524,6 +539,11 @@ def test_b_short_tp_fill_dl007_closes_only_long_hedge(env_b):
     bind_manual_override_meta(session, leg="short_tp", price="0.04560")
     ledger = _ledger_b(long_qty="250", short_qty="0")
     preview = {"primary_side": "short", "live_setup_id": _LIVE, "strategy": {"primary_side": "short"}}
+    fills_b = [
+        _bfill("b-exec-open", "b-open-order", "Sell", 2, "MAIN_SHORT_OPEN", "500"),
+        _bfill("b-exec-hedge-open", "b-hedge-order", "Buy", 1, "HEDGE_OPEN_50", "250"),
+        _bfill("b-exec-tp-1", "b-short_tp-order", "Buy", 2, "MAIN_SHORT_CLOSE", "500"),
+    ]
     out = process_full_trade_be_closure_tick(
         symbol=_SYM,
         live_setup_id=_LIVE,
@@ -535,6 +555,8 @@ def test_b_short_tp_fill_dl007_closes_only_long_hedge(env_b):
         open_orders=[],
         open_orders_snapshot_ok=True,
         applied_execution_ids=["b-exec-tp-1"],
+        applied_fill_orders=[("b-exec-tp-1", "b-short_tp-order")],
+        ledger_fills=fills_b,
     )
     assert out.get("closure_scenario") == "short_exit_long_remainder"
     plan = out.get("dl007_plan") or {}
@@ -570,6 +592,9 @@ def test_b_short_tp_fill_dl007_closes_only_long_hedge(env_b):
         "ledger_revision": "short-dbe-rev", "position_revision": "short-dbe-pos2",
         "fill_count": 10,
     }
+    fills_b = fills_b + [
+        _bfill("b-exec-dl007-1", "mock-1", "Sell", 1, "HEDGE_FINAL_CLOSE", "250"),
+    ]
     out2 = process_full_trade_be_closure_tick(
         symbol=_SYM,
         live_setup_id=_LIVE,
@@ -581,6 +606,8 @@ def test_b_short_tp_fill_dl007_closes_only_long_hedge(env_b):
         open_orders=[],
         open_orders_snapshot_ok=True,
         applied_execution_ids=["b-exec-dl007-1"],
+        applied_fill_orders=[("b-exec-dl007-1", "mock-1")],
+        ledger_fills=fills_b,
     )
     assert out2.get("closure_scenario") == "both_flat"
     assert out2.get("exit_bindings_cleared") is True
@@ -597,6 +624,11 @@ def test_b_short_hedge_sl_fill_preserves_primary_and_tp(env_b):
     legs = _legs_b("short_tp", "long_sl", tp_px="0.04550", sl_px="0.04530")
     session = _session_b_short(long_qty="0", short_qty="500", legs=legs)
     bind_manual_override_meta(session, leg="short_tp", price="0.04560")
+    fills_b = [
+        _bfill("b-exec-open", "b-open-order", "Sell", 2, "MAIN_SHORT_OPEN", "500"),
+        _bfill("b-exec-hedge-open", "b-hedge-order", "Buy", 1, "HEDGE_OPEN_50", "250"),
+        _bfill("b-exec-sl-1", "b-long_sl-order", "Sell", 1, "HEDGE_FINAL_CLOSE", "250"),
+    ]
     out = process_full_trade_be_closure_tick(
         symbol=_SYM,
         live_setup_id=_LIVE,
@@ -608,6 +640,8 @@ def test_b_short_hedge_sl_fill_preserves_primary_and_tp(env_b):
         open_orders=[],
         open_orders_snapshot_ok=True,
         applied_execution_ids=["b-exec-sl-1"],
+        applied_fill_orders=[("b-exec-sl-1", "b-long_sl-order")],
+        ledger_fills=fills_b,
     )
     assert out.get("closure_scenario") == "long_exit_short_remainder"
     assert out.get("reason") == "long_sl_filled_short_tp_preserved"
@@ -649,12 +683,19 @@ def test_b_long_parity_terminal_directions(env_b):
         "schema": "p1hfg_v1", "hedge_state": "HEDGE_FILLED",
         "hedge_cum_filled_qty": "250", "first_tp_done": True,
     }
+    fills_long = [
+        _bfill("b-exec-lopen", "b-lopen-order", "Buy", 1, "MAIN_LONG_OPEN", "500"),
+        _bfill("b-exec-lhedge", "b-lhedge-order", "Sell", 2, "HEDGE_OPEN_50", "250"),
+        _bfill("b-exec-long-tp-1", "b-long_tp-order", "Sell", 1, "MAIN_LONG_CLOSE", "500"),
+    ]
     out = process_full_trade_be_closure_tick(
         symbol=_SYM, live_setup_id=_LIVE, setup_id=_SETUP,
         session_doc=session_long, ledger=_ledger_b(long_qty="0", short_qty="250"),
         executor=ex, preview={"primary_side": "long", "live_setup_id": _LIVE},
         open_orders=[], open_orders_snapshot_ok=True,
         applied_execution_ids=["b-exec-long-tp-1"],
+        applied_fill_orders=[("b-exec-long-tp-1", "b-long_tp-order")],
+        ledger_fills=fills_long,
     )
     assert ((out.get("dl007_plan") or {}).get("close_plan") or {}).get("leg") == "short_remainder"
     assert int(((out.get("dl007_plan") or {}).get("close_plan") or {}).get("positionIdx") or 0) == 2
@@ -665,12 +706,19 @@ def test_b_long_parity_terminal_directions(env_b):
     session_long2["primary_side"] = "long"
     bind_manual_override_meta(session_long2, leg="long_tp", price="0.04710")
     closes_before = len(om.market_closes)
+    fills_long2 = [
+        _bfill("b-exec-lopen", "b-lopen-order", "Buy", 1, "MAIN_LONG_OPEN", "500"),
+        _bfill("b-exec-lhedge", "b-lhedge-order", "Sell", 2, "HEDGE_OPEN_50", "250"),
+        _bfill("b-exec-long-sl-1", "b-short_sl-order", "Buy", 2, "HEDGE_FINAL_CLOSE", "250"),
+    ]
     out2 = process_full_trade_be_closure_tick(
         symbol=_SYM, live_setup_id=_LIVE, setup_id=_SETUP,
         session_doc=session_long2, ledger=_ledger_b(long_qty="500", short_qty="0"),
         executor=ex, preview={"primary_side": "long", "live_setup_id": _LIVE},
         open_orders=[], open_orders_snapshot_ok=True,
         applied_execution_ids=["b-exec-long-sl-1"],
+        applied_fill_orders=[("b-exec-long-sl-1", "b-short_sl-order")],
+        ledger_fills=fills_long2,
     )
     assert out2.get("reason") == "short_sl_filled_long_tp_preserved"
     assert "short_sl" not in (session_long2.get("exit_legs") or {})
@@ -812,3 +860,49 @@ def test_b_two_rehedge_cycles_unique_links_one_replan_per_fill(env_b):
     )
     assert prep2.get("ok")
     assert prep2.get("composite_exit_revision") != prep1.get("composite_exit_revision")
+
+
+def test_b_terminal_evidence_negatives(env_b):
+    """§5.16: flatness/alone, foreign pairs and partial TP fills never dispatch."""
+    from research_charts.hlm_live_full_trade_closure_v1 import process_full_trade_be_closure_tick
+
+    om = _ShortDynamicBeOM()
+    ex = _executor(om)
+    legs = _legs_b("short_tp", "long_sl", tp_px="0.04550", sl_px="0.04530")
+
+    # Hedge-SL flatness without a booked fill for the bound long_sl order:
+    # binding and TP/override must be preserved.
+    session = _session_b_short(long_qty="0", short_qty="500", legs=dict(legs))
+    out = process_full_trade_be_closure_tick(
+        symbol=_SYM, live_setup_id=_LIVE, setup_id=_SETUP, session_doc=session,
+        ledger=_ledger_b(long_qty="0", short_qty="500"), executor=ex,
+        preview={"primary_side": "short", "live_setup_id": _LIVE},
+        open_orders=[], open_orders_snapshot_ok=True,
+        applied_execution_ids=["foreign-exec"],
+        applied_fill_orders=[("foreign-exec", "foreign-order")],
+        ledger_fills=[_bfill("foreign-exec", "foreign-order", "Sell", 1, "HEDGE_FINAL_CLOSE", "250")],
+    )
+    assert out.get("skipped") is True
+    assert "long_sl" in (session.get("exit_legs") or {})
+    assert (session.get("exit_legs") or {}).get("short_tp")
+
+    # Partial primary-TP fill under a flat snapshot is not a terminal exit:
+    # DL007 must not arm on the remaining hedge.
+    session2 = _session_b_short(long_qty="250", short_qty="0", legs=dict(legs))
+    fills_partial = [
+        _bfill("b-exec-open", "b-open-order", "Sell", 2, "MAIN_SHORT_OPEN", "500"),
+        _bfill("b-exec-hedge-open", "b-hedge-order", "Buy", 1, "HEDGE_OPEN_50", "250"),
+        _bfill("b-exec-tp-partial", "b-short_tp-order", "Buy", 2, "MAIN_SHORT_CLOSE", "250"),
+    ]
+    out2 = process_full_trade_be_closure_tick(
+        symbol=_SYM, live_setup_id=_LIVE, setup_id=_SETUP, session_doc=session2,
+        ledger=_ledger_b(long_qty="250", short_qty="0"), executor=ex,
+        preview={"primary_side": "short", "live_setup_id": _LIVE},
+        open_orders=[], open_orders_snapshot_ok=True,
+        applied_execution_ids=["b-exec-tp-partial"],
+        applied_fill_orders=[("b-exec-tp-partial", "b-short_tp-order")],
+        ledger_fills=fills_partial,
+    )
+    assert out2.get("primary_tp_evidence") == "partial_leg_fill"
+    assert ((out2.get("dl007_plan") or {}).get("status") != "ARMED")
+    assert om.market_closes == []

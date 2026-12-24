@@ -37,8 +37,11 @@ def requested_price_from_prep(prep: dict[str, Any], leg: str) -> str | None:
     return str(raw)
 
 
+_LEG_POSITION_IDX = {"long_tp": 1, "long_sl": 1, "short_tp": 2, "short_sl": 2}
+
+
 def position_idx_for_leg(leg: str) -> int:
-    return 1 if leg == "long_tp" else 2
+    return _LEG_POSITION_IDX.get(str(leg or ""), 2)
 
 
 def _norm_price(symbol: str, price: str | None) -> str | None:
@@ -160,7 +163,7 @@ def build_exit_leg_record(
         if initial_phase_active(st, dynamic_armed=False):
             phase_owner = "initial"
     pending_native_bind = False
-    if leg in ("long_tp", "short_sl"):
+    if leg in ("long_tp", "short_sl", "short_tp", "long_sl"):
         if prev.get("native_order_bound") and str(prev.get("order_id") or "").strip():
             pending_native_bind = False
         elif exchange_success and requested:
@@ -201,7 +204,7 @@ def build_exit_leg_record(
     manual = (session_doc.get("manual_exit_overrides") or {}).get(leg)
     if manual:
         row["manual_override_price"] = str(manual)
-    if leg in ("long_tp", "short_sl") and prev.get("native_order_bound") and str(prev.get("order_id") or "").strip():
+    if leg in ("long_tp", "short_sl", "short_tp", "long_sl") and prev.get("native_order_bound") and str(prev.get("order_id") or "").strip():
         for key in (
             "order_id",
             "native_order_bound",

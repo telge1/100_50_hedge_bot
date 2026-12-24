@@ -14,11 +14,28 @@ from .actions import (
     HEDGE_OPEN_50,
     MAIN_LONG_CLOSE,
     MAIN_LONG_OPEN,
+    MAIN_SHORT_CLOSE,
     MAIN_SHORT_OPEN,
     RE_HEDGE_50,
 )
 from .constants import POSITION_IDX_LONG, POSITION_IDX_SHORT, ZERO
 from .models import AccountingFill, AccountingState
+
+EXEC_ORDER_COMPOSITE_SEP = "#eo#"
+
+
+def accounting_fill_identity_key(fill: AccountingFill) -> str:
+    """Internal dedupe key — ledger ``execution_id`` stays the exchange execId."""
+    eid = str(fill.execution_id or "").strip()
+    oid = str(fill.order_id or "").strip() if fill.order_id else ""
+    if not eid:
+        return ""
+    if EXEC_ORDER_COMPOSITE_SEP in eid:
+        return eid
+    if oid:
+        return f"{eid}{EXEC_ORDER_COMPOSITE_SEP}{oid}"
+    return eid
+
 
 def fee_on_notional(notional: Decimal) -> Decimal:
     """Legacy helper — prefer ``fee_on_executed_notional`` with qty and price."""
@@ -98,14 +115,15 @@ def _close_short(state: AccountingState, fill: AccountingFill) -> None:
 
 
 def apply_fill(state: AccountingState, fill: AccountingFill, *, seen: set[str]) -> bool:
-    """Apply one fill; return False if duplicate ``execution_id`` (idempotent no-op)."""
-    if fill.execution_id in seen:
+    """Apply one fill; return False if duplicate accounting identity (idempotent no-op)."""
+    identity = accounting_fill_identity_key(fill)
+    if identity in seen:
         return False
     if fill.symbol.upper() != state.symbol.upper():
         raise ValueError("fill symbol mismatch")
     if fill.hedge_setup_id != state.hedge_setup_id:
         raise ValueError("fill setup mismatch")
-    seen.add(fill.execution_id)
+    seen.add(identity)
     state.funding_net += fill.funding_delta
     action = fill.action
     if action in (MAIN_LONG_OPEN,):
@@ -134,6 +152,10 @@ def apply_fill(state: AccountingState, fill: AccountingFill, *, seen: set[str]) 
         if fill.position_idx != POSITION_IDX_LONG:
             raise ValueError("long close requires positionIdx 1")
         _close_long(state, fill)
+    elif action == MAIN_SHORT_CLOSE:
+        if fill.position_idx != POSITION_IDX_SHORT:
+            raise ValueError("short close requires positionIdx 2")
+        _close_short(state, fill)
     else:
         raise ValueError(f"unknown action {action!r}")
     state.fill_count += 1

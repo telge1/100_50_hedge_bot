@@ -7,7 +7,7 @@ from typing import Any
 
 from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
 from .hlm_order_authority_v1 import get_order_observation, ingest_ws_order_row, observation_lifecycle_evidence
-from .hlm_setup_actions_v1 import HEDGE_FINAL_CLOSE, MAIN_LONG_CLOSE
+from .hlm_setup_actions_v1 import HEDGE_FINAL_CLOSE, MAIN_LONG_CLOSE, MAIN_SHORT_CLOSE
 from .hlm_worker_execution_accounting_recovery_v1 import (
     accounting_deficit_for_owned_order,
     ledger_exec_qty_for_order,
@@ -16,7 +16,9 @@ from .hlm_worker_execution_accounting_recovery_v1 import (
 
 _EXIT_LEG_ACTIONS: tuple[tuple[str, str], ...] = (
     ("long_tp", MAIN_LONG_CLOSE),
+    ("short_tp", MAIN_SHORT_CLOSE),
     ("short_sl", HEDGE_FINAL_CLOSE),
+    ("long_sl", HEDGE_FINAL_CLOSE),
 )
 
 FLAT_ACCOUNTING_RECOVERY_PENDING_STATUS = "FLAT_EXCHANGE_FLAT_ACCOUNTING_RECOVERY_PENDING"

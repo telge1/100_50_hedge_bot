@@ -9,6 +9,7 @@ from .actions import (
     HEDGE_OPEN_50,
     MAIN_LONG_CLOSE,
     MAIN_LONG_OPEN,
+    MAIN_SHORT_CLOSE,
     MAIN_SHORT_OPEN,
     RE_HEDGE_50,
 )
@@ -22,6 +23,7 @@ _ACCOUNTED_FILL_ACTIONS = frozenset(
         HEDGE_CLOSE_REST,
         RE_HEDGE_50,
         MAIN_LONG_CLOSE,
+        MAIN_SHORT_CLOSE,
         HEDGE_FINAL_CLOSE,
     }
 )
