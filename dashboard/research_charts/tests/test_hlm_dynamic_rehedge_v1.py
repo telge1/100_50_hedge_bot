@@ -351,3 +351,121 @@ def test_coordination_close_rest_fill_qty_amend(rh_env):
         cancel_close_rest_fn=None,
     )
     assert int(out.get("actual_exchange_writes") or 0) == 1
+
+
+@pytest.mark.parametrize("primary_side", ["long", "short"])
+def test_rehedge_cycle_credit_idempotent_two_fills(rh_env, primary_side):
+    from research_charts.hlm_hedge_lifecycle_v1 import REHEDGE_FILLED, merge_lifecycle
+    from research_charts.hlm_logical_order_link_v1 import LOGICAL_IDENTITIES_KEY
+
+    entry_gen = 63
+    if primary_side == "long":
+        long_q, short_q = Decimal("400"), Decimal("200")
+    else:
+        long_q, short_q = Decimal("200"), Decimal("400")
+    preview = {"primary_side": primary_side}
+
+    def _doc(*, cycle: int, ref: str, link: str, oid: str, link_gen: int) -> dict:
+        return {
+            "trade_generation": 63,
+            "entry_order_link_generation": entry_gen,
+            "primary_side": primary_side,
+            "exchange_lifecycle_confirmations": {
+                "re_hedge_50": {
+                    "exchange_fill_confirmed": True,
+                    "accounting_complete": True,
+                    "order_status": "Filled",
+                    "order_id": oid,
+                    "trade_generation": 63,
+                }
+            },
+            "order_map": {
+                ref: {
+                    "hedge_action": "re_hedge_50",
+                    "order_id": oid,
+                    "order_link_id": link,
+                }
+            },
+            LOGICAL_IDENTITIES_KEY: {
+                ref: {
+                    "hedge_action": "re_hedge_50",
+                    "order_link_id": link,
+                    "order_link_generation": link_gen,
+                    "trade_generation": 63,
+                }
+            },
+            "hedge_lifecycle_p1hfg": {
+                "first_tp_done": True,
+                "rehedge_state": REHEDGE_FILLED,
+                "rehedge_order_id": oid,
+                "rehedge_order_link_id": link,
+                "rehedge_cycle_gen": cycle,
+                "hedge_state": "HEDGE_FILLED",
+                "hedge_cum_filled_qty": "200",
+            },
+        }
+
+    def _coord(doc: dict) -> None:
+        process_rehedge_coordination_tick_v1(
+            symbol="DOGEUSDT",
+            live_setup_id="hlm-doge-live",
+            session_doc=doc,
+            preview=preview,
+            accounting=SimpleNamespace(long_qty=long_q, short_qty=short_q),
+            executor=None,
+            open_orders=[],
+            submit_qty_amend_fn=None,
+            cancel_close_rest_fn=None,
+        )
+
+    doc1 = _doc(cycle=0, ref="rh1", link="rehedge-link-cycle0", oid="rh-oid-0", link_gen=entry_gen)
+    _coord(doc1)
+    assert int(merge_lifecycle(doc1).get("rehedge_cycle_gen") or 0) == 1
+    _coord(doc1)
+    assert int(merge_lifecycle(doc1).get("rehedge_cycle_gen") or 0) == 1
+
+    doc2 = _doc(cycle=1, ref="rh2", link="rehedge-link-cycle1", oid="rh-oid-1", link_gen=entry_gen + 1)
+    _coord(doc2)
+    assert int(merge_lifecycle(doc2).get("rehedge_cycle_gen") or 0) == 2
+
+
+def test_rehedge_cycle_no_credit_without_logical_identity(rh_env):
+    from research_charts.hlm_hedge_lifecycle_v1 import REHEDGE_FILLED, merge_lifecycle
+
+    doc = {
+        "trade_generation": 63,
+        "entry_order_link_generation": 63,
+        "exchange_lifecycle_confirmations": {
+            "re_hedge_50": {
+                "exchange_fill_confirmed": True,
+                "accounting_complete": True,
+                "order_status": "Filled",
+                "order_id": "rh-stale",
+                "trade_generation": 63,
+            }
+        },
+        "order_map": {
+            "rh1": {"hedge_action": "re_hedge_50", "order_id": "rh-stale", "order_link_id": "stale-link"}
+        },
+        "hedge_lifecycle_p1hfg": {
+            "first_tp_done": True,
+            "rehedge_state": REHEDGE_FILLED,
+            "rehedge_order_id": "rh-stale",
+            "rehedge_order_link_id": "stale-link",
+            "rehedge_cycle_gen": 0,
+            "hedge_state": "HEDGE_FILLED",
+            "hedge_cum_filled_qty": "200",
+        },
+    }
+    process_rehedge_coordination_tick_v1(
+        symbol="DOGEUSDT",
+        live_setup_id="hlm-doge-live",
+        session_doc=doc,
+        preview={},
+        accounting=SimpleNamespace(long_qty=Decimal("400"), short_qty=Decimal("200")),
+        executor=None,
+        open_orders=[],
+        submit_qty_amend_fn=None,
+        cancel_close_rest_fn=None,
+    )
+    assert int(merge_lifecycle(doc).get("rehedge_cycle_gen") or 0) == 0

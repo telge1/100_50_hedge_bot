@@ -38,12 +38,17 @@ def bind_env(tmp_path, monkeypatch):
     yield {"real_exec": iso["real_exec"]}
 
 
-def _order_row(*, oid: str, link: str) -> dict:
+def _order_row(*, oid: str, link: str, primary_side: str = "long") -> dict:
+    if primary_side == "short":
+        side, position_idx = "Buy", 1
+    else:
+        side, position_idx = "Sell", 2
     return {
         "orderId": oid,
         "orderLinkId": link,
         "symbol": SYM,
-        "side": "Sell",
+        "side": side,
+        "positionIdx": position_idx,
         "qty": "100",
         "triggerPrice": format(TRIGGER, "f"),
         "reduceOnly": False,
@@ -83,10 +88,10 @@ def test_authoritative_rehedge_binding_roundtrip_survives_reload(bind_env, prima
 
     class _OM:
         def fetch_open_orders_direct(self, *args, **kwargs):
-            return [_order_row(oid=oid, link=link)]
+            return [_order_row(oid=oid, link=link, primary_side=primary_side)]
 
         def fetch_open_orders(self, *args, **kwargs):
-            return [_order_row(oid=oid, link=link)]
+            return [_order_row(oid=oid, link=link, primary_side=primary_side)]
 
     out = bind_rehedge_after_create(
         session_doc=sess,
@@ -214,13 +219,17 @@ def test_late_bind_stale_session_doc_preserves_filled_on_disk(
     if "trade_generation" in (stale.get("order_map") or {}).get("rh1", {}):
         del stale["order_map"]["rh1"]["trade_generation"]
 
+    if primary_side == "short":
+        rh_side, rh_idx = "Buy", 1
+    else:
+        rh_side, rh_idx = "Sell", 2
     transport_row = {
         "orderId": oid,
         "orderLinkId": link,
         "symbol": ph2.SYM,
         "qty": "100",
-        "side": "Sell",
-        "positionIdx": 1 if primary_side == "long" else 2,
+        "side": rh_side,
+        "positionIdx": rh_idx,
         "triggerPrice": "0.04600",
         "reduceOnly": False,
     }
@@ -283,7 +292,7 @@ def test_bind_new_order_after_prior_filled_sets_active(bind_env, primary_side: s
 
     class _OM:
         def fetch_open_orders_direct(self, *args, **kwargs):
-            return [_order_row(oid=new_oid, link=new_link)]
+            return [_order_row(oid=new_oid, link=new_link, primary_side=primary_side)]
 
         fetch_open_orders = fetch_open_orders_direct
 

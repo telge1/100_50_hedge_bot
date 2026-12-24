@@ -141,6 +141,40 @@ def _exchange_snapshot_body_from_confirmed_submit(
     }
 
 
+def _hedge_open_submit_blocked_without_confirmed_primary(
+    *,
+    snap: Any,
+    preview: dict[str, Any] | None,
+    session_doc: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Opening hedge / re-hedge line submit requires confirmed primary leg (direction-aware)."""
+    from .hlm_direction_config_v1 import primary_side_from_preview
+
+    merged: dict[str, Any] = {}
+    if session_doc:
+        merged.update(session_doc)
+    if preview:
+        merged.update(preview)
+    if primary_side_from_preview(merged) == "short":
+        if snap.short_qty <= 0:
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": "no_confirmed_short",
+                "safety": "hedge_open_forbidden_without_confirmed_short_primary",
+                "actual_exchange_writes": 0,
+            }
+    elif snap.long_qty <= 0:
+        return {
+            "ok": False,
+            "blocked": True,
+            "reason": "no_confirmed_long",
+            "safety": "hedge_open_forbidden_without_long",
+            "actual_exchange_writes": 0,
+        }
+    return None
+
+
 def _positions_to_snapshot_body(*, reconcile: dict[str, Any], symbol: str) -> dict[str, Any]:
     long_qty = Decimal("0")
     short_qty = Decimal("0")
@@ -1803,14 +1837,13 @@ class HlmLiveRealSession:
                         "reason": "hedge_execution_gate_off",
                         "actual_exchange_writes": 0,
                     }
-                if snap.long_qty <= 0:
-                    return {
-                        "ok": False,
-                        "blocked": True,
-                        "reason": "no_confirmed_long",
-                        "safety": "hedge_open_forbidden_without_long",
-                        "actual_exchange_writes": 0,
-                    }
+                _primary_block = _hedge_open_submit_blocked_without_confirmed_primary(
+                    snap=snap,
+                    preview=self.preview,
+                    session_doc=doc,
+                )
+                if _primary_block is not None:
+                    return _primary_block
             if action == "hedge_close_25":
                 from .hlm_trade_coordinator_v1 import ACTION_HEDGE_CLOSE_25, require_coordinator_write_authorization
 
@@ -1855,14 +1888,14 @@ class HlmLiveRealSession:
                     snap_from_confirmed = False
             if not snap_from_confirmed:
                 snap = exchange_snapshot_for_preview(self.preview, self._rebuild_body(body_in))
-            if priority_dispatch and snap.long_qty <= 0:
-                return {
-                    "ok": False,
-                    "blocked": True,
-                    "reason": "no_confirmed_long",
-                    "safety": "hedge_open_forbidden_without_long",
-                    "actual_exchange_writes": 0,
-                }
+            if priority_dispatch and str(line.get("hedge_action") or "") in ("hedge_open_50", "re_hedge_50"):
+                _primary_block = _hedge_open_submit_blocked_without_confirmed_primary(
+                    snap=snap,
+                    preview=self.preview,
+                    session_doc=doc,
+                )
+                if _primary_block is not None:
+                    return _primary_block
             leg = "short_sl" if str(line.get("hedge_action") or "").startswith("hedge_close") else "long_tp"
             _tmark("http_create_begin")
             out = real_submit_prepared_with_fallback(

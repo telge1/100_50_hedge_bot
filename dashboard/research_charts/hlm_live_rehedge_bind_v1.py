@@ -10,6 +10,9 @@ from .hlm_hedge_schema_v1 import EXECUTION_STATUS_ACTIVE
 from .hlm_live_partial_tp_bind_v1 import fetch_open_order_rows
 from .hlm_live_rehedge_gate_v1 import RE_HEDGE_REAL_KIND
 
+_DEFAULT_REHEDGE_SIDE = "Sell"
+_DEFAULT_REHEDGE_POSITION_IDX = 2
+
 _REHEDGE_LC_PERSIST_KEYS = (
     "rehedge_order_id",
     "rehedge_order_link_id",
@@ -85,6 +88,59 @@ def _persist_authoritative_rehedge_binding(
     return {"ok": True, "persisted": True, "live_line_ref": ref, "order_id": oid}
 
 
+def _expected_rehedge_exchange_leg(
+    *,
+    preview: dict[str, Any] | None,
+    session_doc: dict[str, Any] | None,
+    expected_side: str | None = None,
+    expected_position_idx: int | None = None,
+    submit_prep: dict[str, Any] | None = None,
+) -> tuple[str, int]:
+    if expected_side is not None and expected_position_idx is not None:
+        return str(expected_side), int(expected_position_idx)
+    prep_body = submit_prep.get("body") if isinstance((submit_prep or {}).get("body"), dict) else {}
+    if isinstance(submit_prep, dict) and prep_body.get("positionIdx") is not None:
+        return str(prep_body.get("side") or _DEFAULT_REHEDGE_SIDE), int(prep_body["positionIdx"])
+    from .hlm_direction_config_v1 import direction_profile_for_side, primary_side_from_preview
+
+    merged: dict[str, Any] = {}
+    if session_doc:
+        merged.update(session_doc)
+    if preview:
+        merged.update(preview)
+    profile = direction_profile_for_side(primary_side_from_preview(merged))
+    return profile.hedge_open_side, int(profile.hedge_position_idx)
+
+
+def _position_idx(row: dict[str, Any]) -> int | None:
+    raw = row.get("positionIdx") if row.get("positionIdx") is not None else row.get("position_idx")
+    if raw is None:
+        info = row.get("info") if isinstance(row.get("info"), dict) else {}
+        raw = info.get("positionIdx") if info else None
+    try:
+        return int(raw) if raw is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _is_new_rehedge_open_row(
+    row: dict[str, Any],
+    *,
+    expected_side: str,
+    expected_position_idx: int,
+) -> bool:
+    if str(row.get("side") or "") != str(expected_side):
+        return False
+    if _position_idx(row) != int(expected_position_idx):
+        return False
+    if row.get("reduceOnly") in (True, "true", "True", 1):
+        return False
+    st = str(row.get("orderStatus") or row.get("status") or "").lower()
+    if st in ("filled", "cancelled", "rejected", "deactivated"):
+        return False
+    return True
+
+
 def bind_rehedge_after_create(
     *,
     session_doc: dict[str, Any],
@@ -99,11 +155,22 @@ def bind_rehedge_after_create(
     workspace: Any | None = None,
     prepared_order_link_id: str = "",
     trade_generation: int | None = None,
+    expected_side: str | None = None,
+    expected_position_idx: int | None = None,
+    submit_prep: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     sym = symbol.upper()
-    before = list(open_orders_before or [])
-    if not before and executor is not None:
-        before = fetch_open_order_rows(executor, symbol=sym)
+    exp_side, exp_idx = _expected_rehedge_exchange_leg(
+        preview=preview,
+        session_doc=session_doc,
+        expected_side=expected_side,
+        expected_position_idx=expected_position_idx,
+        submit_prep=submit_prep,
+    )
+    if open_orders_before is None:
+        before = fetch_open_order_rows(executor, symbol=sym) if executor is not None else []
+    else:
+        before = list(open_orders_before)
     after = fetch_open_order_rows(executor, symbol=sym) if executor is not None else []
     resolved = _resolve_new_rehedge_order(
         symbol=sym,
@@ -111,7 +178,11 @@ def bind_rehedge_after_create(
         open_orders_after=after,
         expected_qty=expected_qty,
         expected_trigger=expected_trigger,
-        order_link_id=str((line or {}).get("order_link_id") or ""),
+        expected_side=exp_side,
+        expected_position_idx=exp_idx,
+        order_link_id=str(
+            prepared_order_link_id or (line or {}).get("order_link_id") or ""
+        ),
     )
     if not resolved.get("ok"):
         lc = dict(session_doc.get("hedge_lifecycle_p1hfg") or {})
@@ -209,9 +280,11 @@ def _resolve_new_rehedge_order(
     open_orders_after: list[dict[str, Any]],
     expected_qty: Decimal,
     expected_trigger: Decimal,
+    expected_side: str,
+    expected_position_idx: int,
     order_link_id: str,
 ) -> dict[str, Any]:
-    before_ids = {str(r.get("orderId") or "") for r in open_orders_before}
+    before_ids = {str(r.get("orderId") or r.get("order_id") or "") for r in open_orders_before}
     link = str(order_link_id or "").strip()
     for row in open_orders_after:
         oid = str(row.get("orderId") or row.get("order_id") or "")
@@ -219,10 +292,19 @@ def _resolve_new_rehedge_order(
             continue
         rlink = str(row.get("orderLinkId") or row.get("order_link_id") or "")
         if link and rlink == link:
+            if not _is_new_rehedge_open_row(
+                row,
+                expected_side=expected_side,
+                expected_position_idx=expected_position_idx,
+            ):
+                continue
             return _row_to_resolved(symbol, row, expected_qty, expected_trigger)
-        if oid not in before_ids and str(row.get("side") or "") == "Sell":
-            if row.get("reduceOnly") not in (True, "true", "True", 1):
-                return _row_to_resolved(symbol, row, expected_qty, expected_trigger)
+        if oid not in before_ids and _is_new_rehedge_open_row(
+            row,
+            expected_side=expected_side,
+            expected_position_idx=expected_position_idx,
+        ):
+            return _row_to_resolved(symbol, row, expected_qty, expected_trigger)
     return {"ok": False, "reason": "rehedge_order_not_found_in_open_book"}
 
 

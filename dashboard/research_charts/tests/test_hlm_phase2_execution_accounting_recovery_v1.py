@@ -462,6 +462,18 @@ def _bind_productive_rehedge_map(
     row = sess["order_map"][ref]
     assert row["generation"] == entry_link_gen
     assert row["trade_generation"] == TG
+    from research_charts.hlm_logical_order_link_v1 import persist_logical_order_identity, resolve_order_link_generation
+
+    link_gen = resolve_order_link_generation(
+        sess, hedge_action="re_hedge_50", live_line_ref=ref
+    )
+    persist_logical_order_identity(
+        sess,
+        live_line_ref=ref,
+        hedge_action="re_hedge_50",
+        order_link_id=link,
+        order_link_generation=link_gen,
+    )
     _save(sess, ph2_env["iso"])
     return link, meta, order_row
 
@@ -869,10 +881,7 @@ def test_step7_full_exchange_evidence_coord_close_rest(ph2_env, monkeypatch, pri
     cr = coord.get("close_rest_cancel") or {}
     assert int(cr.get("actual_exchange_writes") or 0) > 0
     assert bool((cr.get("cancel_results") or [{}])[0].get("terminal_confirmed"))
-    lc_after = merge_lifecycle(_load(ph2_env["iso"]))
-    assert int(lc_after.get("rehedge_cycle_gen") or 0) == cycle_gen_before + (
-        1 if str(lc.get("rehedge_state") or "") == "REHEDGE_ACTIVE" else 0
-    )
+    assert int(merge_lifecycle(disk).get("rehedge_cycle_gen") or 0) == cycle_gen_before + 1
 
 
 def test_step7_no_cancel_on_incomplete_booking(ph2_env, monkeypatch):
