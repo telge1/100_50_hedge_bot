@@ -22,6 +22,8 @@ def bind_rehedge_after_create(
     symbol: str,
     open_orders_before: list[dict[str, Any]] | None = None,
     workspace: Any | None = None,
+    prepared_order_link_id: str = "",
+    trade_generation: int | None = None,
 ) -> dict[str, Any]:
     sym = symbol.upper()
     before = list(open_orders_before or [])
@@ -44,8 +46,10 @@ def bind_rehedge_after_create(
 
     gen = int(session_doc.get("entry_order_link_generation") or 1)
     oid = str(resolved["order_id"])
+    prepared_link = str(prepared_order_link_id or (line or {}).get("order_link_id") or "").strip()
+    resolved_link = str(resolved.get("order_link_id") or "").strip()
     omap = dict(session_doc.get("order_map") or {})
-    omap[live_line_ref] = {
+    mapped: dict[str, Any] = {
         "order_id": oid,
         "order_link_id": resolved.get("order_link_id"),
         "confirmed_trigger_price": resolved.get("trigger_price"),
@@ -55,6 +59,14 @@ def bind_rehedge_after_create(
         "chart_kind": RE_HEDGE_REAL_KIND,
         "rehedge_qty": resolved.get("qty"),
     }
+    if (
+        trade_generation is not None
+        and prepared_link
+        and resolved_link == prepared_link
+        and oid == str(resolved["order_id"])
+    ):
+        mapped["trade_generation"] = int(trade_generation)
+    omap[live_line_ref] = mapped
     session_doc["order_map"] = omap
     lc = dict(session_doc.get("hedge_lifecycle_p1hfg") or {})
     lc["rehedge_order_id"] = oid

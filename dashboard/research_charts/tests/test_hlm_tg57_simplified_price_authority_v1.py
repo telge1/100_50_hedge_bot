@@ -235,7 +235,7 @@ def test_acceptance_scenario_probe_steps(tg57_auth_env):
 
 
 def test_qa_race_interleave_survives_ws_persist(tg57_auth_env):
-    import research_charts.hlm_live_real_worker_bridge_v1 as bridge
+    import research_charts.hlm_live_real_store_v1 as store
     from research_charts.hlm_live_real_store_v1 import resolve_real_exec_dir
 
     _seed(tg57_auth_env)
@@ -247,21 +247,26 @@ def test_qa_race_interleave_survives_ws_persist(tg57_auth_env):
         lambda d: _prep_exchange_confirmed_override_leg(d, "long_tp", "0.04951"),
         root=resolve_real_exec_dir(),
     )
-    real = bridge.persist_real_session_patch
+    real_mutate = store.mutate_real_session
+    race_injections = {"count": 0}
 
-    def injecting(sym, sid, patch, **kw):
-        def _race_bind(doc: dict) -> None:
-            bind_manual_override_meta(doc, leg="short_sl", price="0.04957")
-            _prep_exchange_confirmed_override_leg(doc, "short_sl", "0.04957")
+    def injecting_mutate(sym, sid, mutator, **kw):
+        if race_injections["count"] == 0:
 
-        mutate_real_session(_SYM, _LIVE, _race_bind, root=resolve_real_exec_dir())
-        return real(sym, sid, patch, **kw)
+            def _race_bind(doc: dict) -> None:
+                bind_manual_override_meta(doc, leg="short_sl", price="0.04957")
+                _prep_exchange_confirmed_override_leg(doc, "short_sl", "0.04957")
 
-    bridge.persist_real_session_patch = injecting
+            real_mutate(_SYM, _LIVE, _race_bind, **kw)
+            race_injections["count"] += 1
+        return real_mutate(sym, sid, mutator, **kw)
+
+    store.mutate_real_session = injecting_mutate
     try:
         _persist_ws_ingest_session_delta(_SYM, _LIVE, [_ws_row("0.04941", "sl-oid", _SL, 2000)])
     finally:
-        bridge.persist_real_session_patch = real
+        store.mutate_real_session = real_mutate
+    assert race_injections["count"] == 1
     lt, ss, ov, _ = _state()
     assert lt == "0.04951"
     assert ss == "0.04957"

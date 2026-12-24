@@ -289,6 +289,8 @@ def process_automatic_rehedge_v1(
                 executor=executor,
                 symbol=symbol.upper(),
                 open_orders_before=open_before,
+                prepared_order_link_id=str(prep.get("order_link_id") or rh_line.get("order_link_id") or ""),
+                trade_generation=session_doc.get("trade_generation"),
             )
             submit_out["rehedge_bind"] = bind_out
     elif submit_out.get("exchange_status_unknown"):

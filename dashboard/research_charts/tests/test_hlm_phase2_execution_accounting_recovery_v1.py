@@ -357,6 +357,274 @@ def test_r2_new_order_does_not_inherit_prior_accounting_completion(ph2_env, monk
     _assert_rehedge(disk, complete=False, authoritative=False)
 
 
+def _bind_productive_rehedge_map(
+    ph2_env, monkeypatch, *, primary_side: str, entry_link_gen: int, order_id: str = "rh-oid"
+):
+    from types import SimpleNamespace
+
+    from research_charts.hlm_live_conditional_prepare_v1 import prepare_buy_stop_market_conditional
+    from research_charts.hlm_live_rehedge_bind_v1 import bind_rehedge_after_create
+    from research_charts.hlm_live_rehedge_prepare_v1 import prepare_automatic_rehedge
+    from research_charts.hlm_logical_order_link_v1 import resolve_order_link_generation
+
+    trigger = Decimal("0.04600")
+    ref = "rh1"
+    sess = _session(primary_side=primary_side, order_map={})
+    sess["entry_order_link_generation"] = entry_link_gen
+    sess["hedge_lifecycle_p1hfg"].update(
+        {"rehedge_state": "REHEDGE_ACTIVE", "rehedge_submitted_qty": "100"}
+    )
+    if primary_side == "short":
+        prep = prepare_buy_stop_market_conditional(
+            symbol=SYM,
+            live_setup_id=LIVE,
+            live_line_ref=ref,
+            revision=1,
+            hedge_action="re_hedge_50",
+            trigger_price=trigger,
+            trigger_direction="down",
+            qty=Decimal(100),
+            session_doc=sess,
+        )
+        order_row = {
+            "symbol": SYM,
+            "orderId": order_id,
+            "orderLinkId": prep["order_link_id"],
+            "side": "Buy",
+            "positionIdx": 1,
+            "qty": "100",
+            "triggerPrice": str(trigger),
+            "reduceOnly": False,
+        }
+        meta = {
+            "fill_side": "Buy",
+            "fill_idx": 1,
+            "long_qty": "200",
+            "short_qty": "500",
+            "hedge_start": 200,
+            "preview_primary": "short",
+        }
+    else:
+        link_gen = resolve_order_link_generation(
+            sess, hedge_action="re_hedge_50", live_line_ref=ref
+        )
+        prep = prepare_automatic_rehedge(
+            symbol=SYM,
+            live_setup_id=LIVE,
+            live_line_ref=ref,
+            revision=1,
+            trigger_price=str(trigger),
+            trigger_direction="down",
+            qty=Decimal(100),
+            generation=link_gen,
+        )
+        order_row = {
+            "symbol": SYM,
+            "orderId": order_id,
+            "orderLinkId": prep["order_link_id"],
+            "side": "Sell",
+            "positionIdx": 2,
+            "qty": "100",
+            "triggerPrice": str(trigger),
+            "reduceOnly": False,
+        }
+        meta = {
+            "fill_side": "Sell",
+            "fill_idx": 2,
+            "long_qty": "500",
+            "short_qty": "250",
+            "hedge_start": 250,
+            "preview_primary": "long",
+        }
+    link = prep["order_link_id"]
+
+    class _OM:
+        def fetch_open_orders_direct(self, *args, **kwargs):
+            return [order_row]
+
+        def fetch_open_orders(self, *args, **kwargs):
+            return [order_row]
+
+    binding = bind_rehedge_after_create(
+        session_doc=sess,
+        preview=None,
+        live_line_ref=ref,
+        line={"order_link_id": link},
+        expected_qty=Decimal(100),
+        expected_trigger=trigger,
+        executor=SimpleNamespace(_om_or_load=_OM, reconcile_positions=lambda **kw: {}),
+        symbol=SYM,
+        open_orders_before=[{"orderId": "other"}],
+        prepared_order_link_id=link,
+        trade_generation=TG,
+    )
+    assert binding.get("bound"), binding
+    row = sess["order_map"][ref]
+    assert row["generation"] == entry_link_gen
+    assert row["trade_generation"] == TG
+    _save(sess, ph2_env["iso"])
+    return link, meta, order_row
+
+
+def _productive_rehedge_unequal_entry_link_gen_ticks(
+    ph2_env, monkeypatch, *, primary_side: str, filled_first: bool, order_id: str
+):
+    from research_charts.hlm_live_real_worker_bridge_v1 import _message_queue
+    from research_charts.hlm_live_store_v1 import resolve_live_preview_dir, save_preview
+
+    _message_queue().clear()
+    link, meta, order_row = _bind_productive_rehedge_map(
+        ph2_env,
+        monkeypatch,
+        primary_side=primary_side,
+        entry_link_gen=TG - 1,
+        order_id=order_id,
+    )
+    engine, st = _engine(ph2_env)
+    _seed_opens(engine, st)
+    engine._persist_fills(st)
+    sess = _load(ph2_env["iso"])
+    sess["confirmed_position_snapshot"] = {
+        "status": "confirmed",
+        "trade_generation": TG,
+        "long_qty": meta["long_qty"],
+        "short_qty": meta["short_qty"],
+        "ledger_revision": st.accounting.ledger_revision,
+        "position_revision": "ph2-r2-gen",
+        "fill_count": st.accounting.fill_count,
+    }
+    _save(sess, ph2_env["iso"])
+    save_preview(
+        {
+            "symbol": SYM,
+            "live_setup_id": LIVE,
+            "primary_side": meta["preview_primary"],
+            "strategy": {"primary_side": meta["preview_primary"]},
+            "action_lines": [
+                {
+                    "hedge_action": "re_hedge_50",
+                    "live_line_ref": "rh1",
+                    "trigger_price_exchange": "0.04600",
+                    "trigger_direction": "down",
+                }
+            ],
+        },
+        root=resolve_live_preview_dir(),
+    )
+    hedge_pos = [meta["hedge_start"]]
+
+    def _fetch_positions(sym):
+        long_sz = meta["long_qty"]
+        short_sz = meta["short_qty"]
+        if primary_side == "short":
+            long_sz = str(hedge_pos[0])
+        else:
+            short_sz = str(hedge_pos[0])
+        return {
+            "ok": True,
+            "symbol": sym,
+            "source": "bybit_position_list",
+            "order_writes_disabled": True,
+            "long": [{"symbol": sym, "positionIdx": 1, "size": long_sz, "avgPrice": "0.046"}],
+            "short": [{"symbol": sym, "positionIdx": 2, "size": short_sz, "avgPrice": "0.046"}],
+        }
+
+    monkeypatch.setattr(
+        "research_charts.hlm_bybit_readonly_v1.fetch_positions", _fetch_positions
+    )
+    monkeypatch.setattr(
+        "research_charts.hlm_bybit_readonly_v1.fetch_open_orders",
+        lambda sym: {"ok": True, "symbol": sym, "orders": [], "order_writes_disabled": True},
+    )
+    monkeypatch.setenv("HLM_TRADE_COORDINATOR_ENFORCEMENT", "1")
+    order = {
+        "topic": "order.linear",
+        "data": [
+            {
+                "symbol": SYM,
+                "orderId": order_id,
+                "orderLinkId": link,
+                "orderStatus": "Filled",
+                "cumExecQty": "100",
+                "updatedTime": "1700000001000",
+                "positionIdx": meta["fill_idx"],
+                "side": meta["fill_side"],
+            }
+        ],
+    }
+    fills = [
+        {
+            "topic": "execution.linear",
+            "data": [
+                _raw(
+                    f"rh-gen-{order_id}-{i}",
+                    order_id,
+                    link,
+                    meta["fill_side"],
+                    qty,
+                    idx=meta["fill_idx"],
+                    etime=str(1700000000000 + i),
+                )
+            ],
+        }
+        for i, qty in enumerate((40, 60), 1)
+    ]
+    queue = _message_queue()
+    assert not queue
+    steps = [order, *fills] if filled_first else [*fills, order]
+    for msg in steps:
+        if msg in fills:
+            hedge_pos[0] += int(msg["data"][0]["execQty"])
+        queue.append(msg)
+        assert _tick_ws_ingest_only().get("ok")
+        disk = _load(ph2_env["iso"])
+        _, reloaded = _engine(ph2_env)
+        booked = hedge_pos[0] - meta["hedge_start"]
+        yield msg, order, booked, disk, _ledger_cum(reloaded, order_id)
+    assert _tick_ws_ingest_only().get("ok")
+
+
+def _run_productive_rehedge_generation_parity(ph2_env, monkeypatch, *, primary_side: str):
+    for seq, filled_first in enumerate((False, True)):
+        order_id = f"rh-oid-gen{seq}"
+        for msg, order, booked, disk, ledger_qty in _productive_rehedge_unequal_entry_link_gen_ticks(
+            ph2_env,
+            monkeypatch,
+            primary_side=primary_side,
+            filled_first=filled_first,
+            order_id=order_id,
+        ):
+            assert ledger_qty == booked
+            if filled_first:
+                _assert_rehedge(disk, complete=booked == 100, authoritative=True)
+            else:
+                _assert_rehedge(disk, complete=msg is order, authoritative=msg is order)
+            if booked == 40:
+                assert disk["exchange_lifecycle_confirmations"]["re_hedge_50"]["accounting_complete"] is False
+        _, reloaded = _engine(ph2_env)
+        ledger_before = _ledger_cum(reloaded, order_id)
+        disk_before = _load(ph2_env["iso"])
+        assert disk_before["hedge_lifecycle_p1hfg"]["rehedge_state"] == "REHEDGE_FILLED"
+        assert _tick_ws_ingest_only().get("ok")
+        _, reloaded2 = _engine(ph2_env)
+        assert _ledger_cum(reloaded2, order_id) == ledger_before
+        disk_after = _load(ph2_env["iso"])
+        assert disk_after["hedge_lifecycle_p1hfg"]["rehedge_state"] == "REHEDGE_FILLED"
+        assert disk_after["exchange_lifecycle_confirmations"]["re_hedge_50"]["accounting_complete"] is True
+
+
+def test_r2_productive_rehedge_trade_generation_persisted_long_unequal_entry_link_gen(
+    ph2_env, monkeypatch
+):
+    _run_productive_rehedge_generation_parity(ph2_env, monkeypatch, primary_side="long")
+
+
+def test_r2_productive_rehedge_trade_generation_persisted_short_unequal_entry_link_gen(
+    ph2_env, monkeypatch
+):
+    _run_productive_rehedge_generation_parity(ph2_env, monkeypatch, primary_side="short")
+
+
 # --------------------------------------------------------------------- R3
 class _FakeOM:
     def __init__(self, rows):
