@@ -386,6 +386,131 @@ def test_short_overlay_kinds_and_service_drag_allowlist(env, monkeypatch):
     with pytest.raises(HlmHedgeValidationError):
         live_real_exit_drag({"symbol": _SYM, "live_setup_id": _LIVE, "leg": "long_tp", "price": "1"})
 
+
+def test_short_dynamic_be_chart_dispatch_static_chain():
+    from pathlib import Path
+
+    dash = Path(__file__).resolve().parents[2]
+    chart = (dash / "static/research_trp/chart.js").read_text(encoding="utf-8")
+    rc = (dash / "static/js/research/research_charts.js").read_text(encoding="utf-8")
+    assert 'row.kind === "short_tp"' in chart
+    assert 'row.kind === "long_sl"' in chart
+    assert 'indexOf(":short_tp")' in rc
+    assert 'exitKind = "short_tp"' in rc
+    assert 'exitKind = "long_sl"' in rc
+    assert "REAL SHORT TP" in rc
+    assert "REAL LONG SL" in rc
+
+
+def test_short_exit_overlay_ids_parse_for_chart_dispatch():
+    from research_charts.hlm_exit_overlays_v1 import overlay_id
+    from research_charts.hlm_exit_service_v1 import _parse_exit_overlay_id
+
+    assert _parse_exit_overlay_id(overlay_id(_SETUP, "short_tp")) == (_SETUP, "short_tp")
+    assert _parse_exit_overlay_id(overlay_id(_SETUP, "long_sl")) == (_SETUP, "long_sl")
+
+
+def test_short_exit_handle_exit_chart_event_real_drag_and_rollback(env, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from research_charts.hlm_exit_overlays_v1 import overlay_id
+    from research_charts.hlm_exit_service_v1 import handle_exit_chart_event
+    from research_charts.hlm_exit_state_v1 import HlmExitLevelState, load_exit_state, save_exit_state
+    from research_charts.hlm_live_real_store_v1 import save_real_session
+
+    save_exit_state(
+        HlmExitLevelState(
+            hedge_setup_id=_SETUP,
+            symbol=_SYM,
+            long_tp_price=None,
+            short_sl_price=None,
+            short_tp_price=Decimal("0.04550"),
+            long_sl_price=Decimal("0.04540"),
+            applied_revision="rev-1",
+            dynamic_exits_armed=True,
+        )
+    )
+    session = _armed_session()
+    session["exit_legs"] = {
+        "short_tp": {
+            "confirmed_price": "0.04550",
+            "exchange_confirmed_price": "0.04550",
+            "confirmation_status": "exchange_confirmed",
+        },
+        "long_sl": {
+            "confirmed_price": "0.04540",
+            "exchange_confirmed_price": "0.04540",
+            "confirmation_status": "exchange_confirmed",
+        },
+    }
+    save_real_session(session)
+    st = {
+        "symbol": _SYM,
+        "hedge_setup_id": _SETUP,
+        "combined_be": {"price": "0.04545", "calculation_status": "ok"},
+    }
+    monkeypatch.setattr("research_charts.hlm_hedge_service_v1.hlm_status", lambda *a, **k: st)
+    monkeypatch.setattr("research_charts.hlm_exit_service_v1.hlm_dev.sim_mode_enabled", lambda: True)
+    monkeypatch.setattr("research_charts.hlm_exit_service_v1._short_open", lambda status: True)
+    monkeypatch.setattr("research_charts.hlm_exit_service_v1._be_unavailable", lambda status: False)
+    monkeypatch.setattr("research_charts.hlm_exit_service_v1.exit_orders_enabled", lambda: False)
+    monkeypatch.setattr(
+        "research_charts.hlm_exit_service_v1.sync_exit_levels",
+        lambda status: {**status, "exit_levels": dict(status.get("exit_levels") or {})},
+    )
+    monkeypatch.setattr("research_charts.hlm_live_real_session_v1.real_session_active", lambda *a, **k: True)
+    ws = SimpleNamespace(symbol=_SYM)
+    ws.snapshot = lambda: {"symbol": _SYM}
+    drag_calls: list[dict] = []
+
+    def _fake_drag(body: dict) -> dict:
+        drag_calls.append(dict(body))
+        leg = str(body.get("leg") or "")
+        if leg == "short_tp":
+            return {
+                "ok": False,
+                "exchange_succeeded": False,
+                "error": "exchange_rejected",
+                "revert_price": "0.04550",
+            }
+        return {"ok": True, "exchange_succeeded": True, "leg": leg}
+
+    with patch("research_charts.hlm_live_service_v1.live_real_exit_drag", side_effect=_fake_drag):
+        out = handle_exit_chart_event(
+            ws,
+            {
+                "type": "drag",
+                "overlay_id": overlay_id(_SETUP, "short_tp"),
+                "price": "0.04560",
+                "symbol": _SYM,
+            },
+        )
+    assert out.get("success") is False
+    assert out.get("chart_rollback") is True
+    assert out.get("revert_price") == "0.04550"
+    state = load_exit_state(_SETUP, symbol=_SYM)
+    assert state is not None
+    assert format(state.short_tp_price, "f") in ("0.04550", "0.0455")
+    assert drag_calls[0]["leg"] == "short_tp"
+    assert Decimal(str(drag_calls[0]["price"])) == Decimal("0.04560")
+
+    with patch("research_charts.hlm_live_service_v1.live_real_exit_drag", side_effect=_fake_drag):
+        ok_out = handle_exit_chart_event(
+            ws,
+            {
+                "type": "drag",
+                "overlay_id": overlay_id(_SETUP, "long_sl"),
+                "price": "0.04530",
+                "symbol": _SYM,
+            },
+        )
+    assert ok_out.get("success") is True
+    state2 = load_exit_state(_SETUP, symbol=_SYM)
+    assert state2 is not None
+    assert state2.long_sl_price == Decimal("0.04530")
+    assert state2.short_tp_price == Decimal("0.04550")
+
 # ---------------------------------------------------------------------------
 # Category B — binding functional acceptance (§5.14): only exchange transport
 # mocked; production authorization/coordinator/write-boundary/reconciliation/

@@ -1,0 +1,9 @@
+# HLM assignment scope v1 — SHORT dynamic BE chart binding (SHORT_TP / LONG_SL)
+baseline bfbce18bf3f20f4b3d999ea72d19f8caa6245ca2
+permit dashboard/static/research_trp/chart.js
+permit dashboard/static/js/research/research_charts.js
+permit dashboard/research_charts/hlm_exit_service_v1.py
+permit dashboard/research_charts/tests/test_hlm_short_dynamic_be_shared_exit_sync_v1.py
+permit dashboard/research_charts/tests/test_hlm_tg26_a_chart_routing_correction_v1.py
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_SHORT_DYNAMIC_BE_CHART_BINDING_20261224/assignment_scope.v1
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_SHORT_DYNAMIC_BE_CHART_BINDING_20261224/CHECKPOINT.md
