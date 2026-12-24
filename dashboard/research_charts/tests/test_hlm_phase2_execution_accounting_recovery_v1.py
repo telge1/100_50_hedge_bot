@@ -12,6 +12,8 @@ from decimal import Decimal
 
 import pytest
 
+from hlm.execution.order_ownership import setup_order_link_id
+
 SYM = "DOGEUSDT"
 SETUP = "hlm-dogeusdt-baee881d"
 LIVE = "hlm-dogeusdt-baee881d-live"
@@ -24,6 +26,10 @@ R5_BOUND_OID = "b-short_tp-order"
 
 @pytest.fixture
 def ph2_env(tmp_path, monkeypatch):
+    yield from ph2_env_fixture(tmp_path, monkeypatch)
+
+
+def ph2_env_fixture(tmp_path, monkeypatch):
     from research_charts.hlm_test_isolation_v1 import apply_hlm_test_isolation
     from research_charts.hlm_test_bybit_network_guard_v1 import install_hlm_test_bybit_network_guard
     from research_charts.hlm_instrument_precision_v1 import clear_instrument_cache_for_tests, prime_instrument_cache
@@ -119,9 +125,9 @@ def _seed_opens(engine, st):
 def _tp_session():
     sess = _session(order_map={
         "ll-tp": {"order_id": "oid-a", "order_link_id": "ll-a", "hedge_action": "hedge_close_25",
-                  "partial_tp_qty": "125"},
+                  "partial_tp_qty": "125", "trade_generation": TG, "live_setup_id": LIVE},
         "ll-tp2": {"order_id": "oid-b", "order_link_id": "ll-b", "hedge_action": "hedge_close_25",
-                   "partial_tp_qty": "125"},
+                   "partial_tp_qty": "125", "trade_generation": TG, "live_setup_id": LIVE},
         "ll-h": {"order_id": "hedge-oid", "order_link_id": "h:bb600d70:d13c7aa6:g60", "hedge_action": "hedge_open_50"},
     })
     sess["hedge_lifecycle_p1hfg"].update({"tp_state": "TP_ACTIVE", "tp_ack": True,
@@ -213,6 +219,15 @@ def test_r4_pending_only_rejects_ambiguous_foreign_and_stale_binding(ph2_env):
     assert out_stale == []
     assert stale.get("execution_accounting_pending") == {"hedge_close_25": True}
 
+    stale = _tp_session()
+    stale["order_map"]["ll-tp"]["trade_generation"] = TG - 1
+    stale["hedge_lifecycle_p1hfg"]["trade_generation"] = TG - 1
+    _mark_lifecycle_write_pending(stale, "hedge_close_25")
+    assert apply_worker_applied_fill_exchange_lifecycle(
+        stale, fills=list(st.fills), applied_execution_ids=[], applied_fill_orders=[]
+    ) == []
+    assert stale["execution_accounting_pending"] == {"hedge_close_25": True}
+
     # Setup-foreign fill (same order, other worker setup) is not a recovery pair.
     import dataclasses as _dc
 
@@ -240,141 +255,106 @@ def _rh_session():
     return sess
 
 
-def _order_ws_filled(sess, *, oid="rh-oid", link="rh-link", cum="100"):
-    from research_charts.hlm_order_exchange_lifecycle_integration_v1 import (
-        apply_owned_order_exchange_lifecycle,
-    )
-    from research_charts.hlm_setup_actions_v1 import RE_HEDGE_50
+def _rh_ticks(ph2_env, monkeypatch, *, filled_first):
+    from research_charts.hlm_live_real_worker_bridge_v1 import _message_queue
+    from research_charts.hlm_live_store_v1 import resolve_live_preview_dir, save_preview
 
-    return apply_owned_order_exchange_lifecycle(
-        sess,
-        ownership={"ownership": "owned", "action": RE_HEDGE_50, "live_line_ref": "rh1"},
-        observation={"order_id": oid, "order_link_id": link, "order_status": "Filled",
-                     "cum_exec_qty": cum, "is_filled": True, "source": "order_ws"},
-    )
-
-
-def test_r2_rehedge_40_60_waits_for_current_filled_observation(ph2_env):
-    from research_charts.hlm_order_exchange_lifecycle_integration_v1 import (
-        apply_worker_applied_fill_exchange_lifecycle,
-    )
-    from research_charts.hlm_setup_actions_v1 import RE_HEDGE_50
-
-    iso = ph2_env["iso"]
     sess = _rh_session()
-    _save(sess, iso)
+    link = setup_order_link_id(SETUP, "re-hedge-50", generation=TG)
+    sess["order_map"]["rh1"]["order_link_id"] = link
+    sess["hedge_lifecycle_p1hfg"]["rehedge_order_link_id"] = link
+    _save(sess, ph2_env["iso"])
     engine, st = _engine(ph2_env)
-
-    _apply_raw(engine, st, _raw("rh-exec-1", "rh-oid", "rh-link", "Sell", "40"), RE_HEDGE_50)
+    _seed_opens(engine, st)
     engine._persist_fills(st)
-    out1 = apply_worker_applied_fill_exchange_lifecycle(
-        sess, fills=list(st.fills), applied_execution_ids=["rh-exec-1"],
-        applied_fill_orders=[("rh-exec-1", "rh-oid")])
-    assert out1 and out1[0].get("order_status") == "PartiallyFilled"
-    assert sess["hedge_lifecycle_p1hfg"].get("rehedge_state") != "REHEDGE_FILLED"
-    assert (sess["order_map"]["rh1"]).get("is_filled") is not True
-    # No premature completion while the authoritative Filled quantity is open.
-    assert (sess.get("execution_accounting_pending") or {}).get("re_hedge_50") is True
-    assert (sess["exchange_lifecycle_confirmations"]["re_hedge_50"]).get("accounting_complete") is False
-
-    # Authoritative order-WS Filled (cum 100) alone must not complete the transition.
-    _order_ws_filled(sess, cum="100")
-    assert sess["hedge_lifecycle_p1hfg"].get("rehedge_state") != "REHEDGE_FILLED"
-
-    _apply_raw(engine, st, _raw("rh-exec-2", "rh-oid", "rh-link", "Sell", "60", etime="2"), RE_HEDGE_50)
-    engine._persist_fills(st)
-    out2 = apply_worker_applied_fill_exchange_lifecycle(
-        sess, fills=list(st.fills), applied_execution_ids=["rh-exec-2"],
-        applied_fill_orders=[("rh-exec-2", "rh-oid")])
-    assert out2 and out2[0].get("order_status") == "Filled"
-    assert sess["hedge_lifecycle_p1hfg"].get("rehedge_state") == "REHEDGE_FILLED"
-    assert "execution_accounting_pending" not in sess
-
-    # Reverse order: both fills booked first, authoritative Filled arrives late
-    # without any new execution event -> existing pending path completes it.
-    sess_b = _rh_session()
-    _save(sess_b, iso)
-    engine_b, st_b = _engine(ph2_env)
-    from research_charts.hlm_setup_ledger_v1 import replay_ledger as _replay
-    from research_charts.hlm_execution_merge_v1 import ExecutionMergeBook as _MB
-
-    st_b.fills = []
-    st_b.quarantine = []
-    st_b.merge_book = _MB()
-    if st_b.dedupe is not None:
-        st_b.dedupe._seen = set()
-    st_b.accounting = _replay([], hedge_setup_id=SETUP, symbol=SYM, data_source="WORKER")
-    _apply_raw(engine_b, st_b, _raw("rh-b1", "rh-oid", "rh-link", "Sell", "40"), RE_HEDGE_50)
-    _apply_raw(engine_b, st_b, _raw("rh-b2", "rh-oid", "rh-link", "Sell", "60", etime="2"), RE_HEDGE_50)
-    engine_b._persist_fills(st_b)
-    apply_worker_applied_fill_exchange_lifecycle(
-        sess_b, fills=list(st_b.fills), applied_execution_ids=["rh-b1"],
-        applied_fill_orders=[("rh-b1", "rh-oid")])
-    apply_worker_applied_fill_exchange_lifecycle(
-        sess_b, fills=list(st_b.fills), applied_execution_ids=["rh-b2"],
-        applied_fill_orders=[("rh-b2", "rh-oid")])
-    assert sess_b["hedge_lifecycle_p1hfg"].get("rehedge_state") != "REHEDGE_FILLED"
-    _order_ws_filled(sess_b, cum="100")
-    out_late = apply_worker_applied_fill_exchange_lifecycle(
-        sess_b, fills=list(st_b.fills), applied_execution_ids=[], applied_fill_orders=[])
-    assert out_late and out_late[0].get("order_status") == "Filled"
-    assert sess_b["hedge_lifecycle_p1hfg"].get("rehedge_state") == "REHEDGE_FILLED"
+    sess = _load(ph2_env["iso"])
+    sess["confirmed_position_snapshot"] = {
+        "status": "confirmed", "trade_generation": TG, "long_qty": "500", "short_qty": "250",
+        "ledger_revision": st.accounting.ledger_revision, "position_revision": "ph2-r2",
+        "fill_count": st.accounting.fill_count,
+    }
+    _save(sess, ph2_env["iso"])
+    save_preview({"symbol": SYM, "live_setup_id": LIVE, "primary_side": "long",
+                  "strategy": {"primary_side": "long"},
+                  "action_lines": [{"hedge_action": "re_hedge_50", "live_line_ref": "rh1",
+                                    "trigger_price_exchange": "0.04600", "trigger_direction": "down"}]},
+                 root=resolve_live_preview_dir())
+    position = 250
+    monkeypatch.setattr("research_charts.hlm_bybit_readonly_v1.fetch_positions", lambda sym: {
+        "ok": True, "symbol": sym, "source": "bybit_position_list", "order_writes_disabled": True,
+        "long": [{"symbol": sym, "positionIdx": 1, "size": "500", "avgPrice": "0.046"}],
+        "short": [{"symbol": sym, "positionIdx": 2, "size": str(position), "avgPrice": "0.046"}],
+    })
+    monkeypatch.setattr("research_charts.hlm_bybit_readonly_v1.fetch_open_orders",
+                        lambda sym: {"ok": True, "symbol": sym, "orders": [], "order_writes_disabled": True})
+    monkeypatch.setenv("HLM_TRADE_COORDINATOR_ENFORCEMENT", "1")
+    order = {"topic": "order.linear", "data": [{"symbol": SYM, "orderId": "rh-oid", "orderLinkId": link,
+             "orderStatus": "Filled", "cumExecQty": "100", "updatedTime": "1700000001000",
+             "positionIdx": 2, "side": "Sell"}]}
+    fills = [{"topic": "execution.linear", "data": [
+        _raw(f"rh-tick-{i}", "rh-oid", link, "Sell", qty, etime=str(1700000000000 + i))
+    ]} for i, qty in enumerate((40, 60), 1)]
+    queue = _message_queue()
+    assert not queue
+    steps = [order, *fills] if filled_first else [*fills, order]
+    for msg in steps:
+        if msg in fills:
+            position += int(msg["data"][0]["execQty"])
+        queue.append(msg)
+        assert _tick_ws_ingest_only().get("ok")
+        disk = _load(ph2_env["iso"])
+        _, reloaded = _engine(ph2_env)
+        yield msg, order, position - 250, disk, _ledger_cum(reloaded, "rh-oid")
+    assert _tick_ws_ingest_only().get("ok")  # no new events
 
 
-def test_r2_filled_with_open_deficit_does_not_complete_rehedge(ph2_env):
-    from research_charts.hlm_order_exchange_lifecycle_integration_v1 import (
-        apply_worker_applied_fill_exchange_lifecycle,
-    )
-    from research_charts.hlm_setup_actions_v1 import RE_HEDGE_50
-
-    iso = ph2_env["iso"]
-    sess = _rh_session()
-    _save(sess, iso)
-    engine, st = _engine(ph2_env)
-
-    _order_ws_filled(sess, cum="100")
-    _apply_raw(engine, st, _raw("rh-exec-1", "rh-oid", "rh-link", "Sell", "40"), RE_HEDGE_50)
-    engine._persist_fills(st)
-    assert _ledger_cum(st, "rh-oid") == Decimal("40")
-
-    out = apply_worker_applied_fill_exchange_lifecycle(
-        sess, fills=list(st.fills), applied_execution_ids=["rh-exec-1"],
-        applied_fill_orders=[("rh-exec-1", "rh-oid")])
-    assert out and out[0].get("order_status") == "PartiallyFilled"
-    assert sess["hedge_lifecycle_p1hfg"].get("rehedge_state") != "REHEDGE_FILLED"
-    assert (sess["order_map"]["rh1"]).get("is_filled") is not True
-    # Authoritative Filled evidence must not be degraded by the partial booking,
-    # and completion/pending must not be cleared while 60 remain unbooked.
-    elc_def = sess["exchange_lifecycle_confirmations"]["re_hedge_50"]
-    assert elc_def.get("order_status") == "Filled"
-    assert str(elc_def.get("cum_exec_qty")) == "100"
-    assert elc_def.get("accounting_complete") is False
-    assert (sess.get("execution_accounting_pending") or {}).get("re_hedge_50") is True
+def _assert_rehedge(disk, *, complete, authoritative):
+    conf = disk["exchange_lifecycle_confirmations"]["re_hedge_50"]
+    assert conf["accounting_complete"] is complete, disk
+    assert (disk["hedge_lifecycle_p1hfg"]["rehedge_state"] == "REHEDGE_FILLED") is complete
+    assert bool((disk.get("execution_accounting_pending") or {}).get("re_hedge_50")) is not complete
+    assert (conf["order_status"] == "Filled") is authoritative
+    if authoritative:
+        assert Decimal(str(conf["cum_exec_qty"])) == 100
 
 
-def test_r2_new_order_does_not_inherit_prior_accounting_completion(ph2_env):
-    from research_charts.hlm_order_exchange_lifecycle_integration_v1 import (
-        mark_re_hedge_50_execution_accounting_complete,
-        record_execution_ws_fill_exchange_confirmation,
-    )
-    from research_charts.hlm_setup_actions_v1 import RE_HEDGE_50
+def test_r2_rehedge_40_60_waits_for_current_filled_observation(ph2_env, monkeypatch):
+    for msg, order, booked, disk, ledger_qty in _rh_ticks(ph2_env, monkeypatch, filled_first=False):
+        assert ledger_qty == booked
+        _assert_rehedge(disk, complete=msg is order, authoritative=msg is order)
 
-    sess = _rh_session()
-    record_execution_ws_fill_exchange_confirmation(
-        sess, action=RE_HEDGE_50, order_id="rh-oid", order_link_id="rh-link", cum_exec_qty="100")
-    mark_re_hedge_50_execution_accounting_complete(sess)
-    assert sess["exchange_lifecycle_confirmations"]["re_hedge_50"]["accounting_complete"] is True
 
-    # Replacement order: prior completion must not carry over.
-    sess["hedge_lifecycle_p1hfg"]["rehedge_order_id"] = "rh-oid-2"
-    sess["order_map"]["rh2"] = {"order_id": "rh-oid-2", "order_link_id": "rh-link-2",
-                                "hedge_action": "re_hedge_50", "generation": TG}
-    record_execution_ws_fill_exchange_confirmation(
-        sess, action=RE_HEDGE_50, order_id="rh-oid-2", order_link_id="rh-link-2", cum_exec_qty="10",
-        order_status="PartiallyFilled")
-    elc = sess["exchange_lifecycle_confirmations"]["re_hedge_50"]
-    assert elc.get("order_id") == "rh-oid-2"
-    assert elc.get("accounting_complete") is False
+def test_r2_filled_with_open_deficit_does_not_complete_rehedge(ph2_env, monkeypatch):
+    for _msg, _order, booked, disk, ledger_qty in _rh_ticks(ph2_env, monkeypatch, filled_first=True):
+        assert ledger_qty == booked
+        _assert_rehedge(disk, complete=booked == 100, authoritative=True)
+
+
+def test_r2_new_order_does_not_inherit_prior_accounting_completion(ph2_env, monkeypatch):
+    from research_charts.hlm_live_real_store_v1 import mutate_real_session
+    from research_charts.hlm_live_real_worker_bridge_v1 import _message_queue
+
+    for *_args, disk, _qty in _rh_ticks(ph2_env, monkeypatch, filled_first=True):
+        pass
+    assert disk["exchange_lifecycle_confirmations"]["re_hedge_50"]["accounting_complete"] is True
+    link = setup_order_link_id(SETUP, "re-hedge-50", generation=TG + 1)
+
+    def replace(doc):
+        doc["hedge_lifecycle_p1hfg"].update(
+            rehedge_order_id="rh-oid-2", rehedge_order_link_id=link, rehedge_state="REHEDGE_ACTIVE"
+        )
+        doc["order_map"]["rh1"].update(order_id="rh-oid-2", order_link_id=link, is_filled=False)
+
+    mutate_real_session(SYM, LIVE, replace)
+    _message_queue().append({"topic": "execution.linear", "data": [
+        _raw("rh-replacement", "rh-oid-2", link, "Sell", "10", etime="1700000000003")
+    ]})
+    assert _tick_ws_ingest_only().get("ok")
+    _, reloaded = _engine(ph2_env)
+    assert _ledger_cum(reloaded, "rh-oid-2") == 10
+    disk = _load(ph2_env["iso"])
+    assert disk["exchange_lifecycle_confirmations"]["re_hedge_50"]["order_id"] == "rh-oid-2"
+    _assert_rehedge(disk, complete=False, authoritative=False)
 
 
 # --------------------------------------------------------------------- R3
@@ -396,7 +376,8 @@ def _r3_setup(ph2_env, *, cum="100"):
 
     iso = ph2_env["iso"]
     sess = _session(order_map={"ll-tp": {"order_id": "oid-x", "order_link_id": "ll-tp",
-                                         "hedge_action": "hedge_close_25", "partial_tp_qty": "100"},
+                                         "hedge_action": "hedge_close_25", "partial_tp_qty": "100",
+                                         "trade_generation": TG, "live_setup_id": LIVE},
                                "ll-h": {"order_id": "hedge-oid", "order_link_id": "h:bb600d70:d13c7aa6:g60",
                                         "hedge_action": "hedge_open_50"}})
     _save(sess, iso)
@@ -424,24 +405,18 @@ def test_r3_rest_missing_id_requires_unambiguous_binding(ph2_env):
     sess, engine, st, obs = _r3_setup(ph2_env)
     row = _raw("rec-e1", "oid-x", "ll-tp", "Buy", "100", idx=2)
     del row["orderId"]  # row carries its own unambiguous orderLinkId binding
+    unproved = dict(sess, order_map={
+        "ll-tp": {"order_id": "oid-x", "order_link_id": "ll-tp", "hedge_action": "hedge_close_25"}
+    })
+    for candidate in (row, dict(row, orderId="oid-x")):
+        rec = _recover(engine, st, unproved, obs, [candidate])
+        assert not rec["recovered"], rec
+        assert _ledger_cum(st, "oid-x") == 0
+
     rec = _recover(engine, st, sess, obs, [row])
     assert rec.get("recovered") is True, rec
     assert rec["applied"] and rec["applied"][0].get("order_id") == "oid-x"
     assert _ledger_cum(st, "oid-x") == Decimal("100")
-
-    # Same row shape but without any session binding for the link: the
-    # observation link alone must not prove the order identity.
-    unbound = dict(sess)
-    unbound["order_map"] = {"ll-h": sess["order_map"]["ll-h"]}
-    from research_charts.hlm_setup_ledger_v1 import replay_ledger as _replay2
-
-    st.fills = [f for f in st.fills if f.order_id != "oid-x"]
-    st.accounting = _replay2(list(st.fills), hedge_setup_id=SETUP, symbol=SYM, data_source="WORKER")
-    row2 = _raw("rec-e2", "oid-x", "ll-tp", "Buy", "100", idx=2, etime="2")
-    del row2["orderId"]
-    rec_unbound = _recover(engine, st, unbound, obs, [row2])
-    assert rec_unbound.get("recovered") is not True
-    assert _ledger_cum(st, "oid-x") == Decimal("0")
 
 
 def test_r3_rest_conflicting_id_is_not_booked_or_relabelled(ph2_env):
@@ -449,7 +424,8 @@ def test_r3_rest_conflicting_id_is_not_booked_or_relabelled(ph2_env):
     conflicting = _raw("rec-e1", "oid-y", "ll-tp", "Buy", "100", idx=2)  # same session/link, foreign order
     no_link = _raw("rec-e2", "oid-x", "ll-tp", "Buy", "100", idx=2, etime="2")
     del no_link["orderId"], no_link["orderLinkId"]  # side/idx alone prove nothing
-    rec = _recover(engine, st, sess, obs, [conflicting, no_link])
+    wrong_link = _raw("rec-e3", "oid-x", "different-link", "Buy", "100", idx=2)
+    rec = _recover(engine, st, sess, obs, [conflicting, no_link, wrong_link])
     assert _ledger_cum(st, "oid-x") == Decimal("0")
     assert _ledger_cum(st, "oid-y") == Decimal("0")
     assert not rec.get("applied")
@@ -540,6 +516,10 @@ class _OM:
         self.market_closes = []
         self.qty_short = "500"
         self.qty_long = "250"
+        self.execution_rows = []
+
+    def fetch_execution_list_result(self, symbol=None, order_id=None, cursor=None, limit=100):
+        return {"ok": True, "list": list(self.execution_rows)}
 
     def place_reduce_market_order(self, *, symbol, side, qty, position_idx, order_link_id=None):
         self.market_closes.append({"side": side, "qty": str(qty), "positionIdx": int(position_idx),
@@ -600,7 +580,6 @@ def _r5_session(*, gen=8):
 def _r5_setup(ph2_env, monkeypatch, *, book_tp_qty=None, reduction_qty=None, reduction_oid=None,
               reduction_bound=True, include_open=True, split_open=False):
     from research_charts.hlm_live_real_worker_bridge_v1 import get_engine
-    from research_charts.hlm_setup_ledger_v1 import replay_ledger
     from research_charts.hlm_live_real_store_v1 import save_real_session
     from research_charts import hlm_setup_registry_v1 as reg
 
@@ -616,19 +595,12 @@ def _r5_setup(ph2_env, monkeypatch, *, book_tp_qty=None, reduction_qty=None, red
     session = _r5_session()
     if reduction_bound and reduction_oid:
         session["order_map"]["ll-red"] = {"order_id": reduction_oid, "order_link_id": "ll-red",
-                                          "hedge_action": "hedge_close_25", "generation": 8}
+                                          "hedge_action": "hedge_close_25",
+                                          "trade_generation": 8, "live_setup_id": R5_LIVE}
     save_real_session(session, root=ph2_env["iso"]["real_exec"])
     engine = get_engine(symbol=SYM, setup_id=R5_LIVE)
     st = engine.ensure_setup(SYM, R5_SETUP)
-    st.fills = []
-    st.quarantine = []
-    from research_charts.hlm_execution_merge_v1 import ExecutionMergeBook
-
-    st.merge_book = ExecutionMergeBook()
-    if st.dedupe is not None:
-        st.dedupe._seen = set()
-    st.accounting = replay_ledger([], hedge_setup_id=R5_SETUP, symbol=SYM, data_source="WORKER")
-    st.recorded_trade_generation = 8
+    assert not st.fills
     if include_open:
         if split_open:
             _apply_raw(engine, st, _raw("e-open-1", "b-open-order-1", "h:bb600d70:93a63ce0:g1", "Sell", "300", idx=2), "MAIN_SHORT_OPEN")
@@ -686,9 +658,9 @@ def test_r5_corrupt_ledger_does_not_confirm_exit(ph2_env, monkeypatch):
 
 def test_r5_unknown_primary_quantity_does_not_confirm_exit(ph2_env, monkeypatch):
     _engine_r5, st, session = _r5_setup(ph2_env, monkeypatch, book_tp_qty=500)
-    tp_only = [f for f in st.fills if f.order_id == R5_BOUND_OID]
-    assert tp_only
-    out, om = _r5_closure(session, st, [("e-tp", R5_BOUND_OID)], ledger_fills=tp_only)
+    # Incomplete evidence: the real fills are unchanged on disk.
+    incomplete = [f for f in st.fills if f.action != "MAIN_SHORT_OPEN"]
+    out, om = _r5_closure(session, st, [("e-tp", R5_BOUND_OID)], ledger_fills=incomplete)
     assert out.get("primary_tp_evidence") == "primary_quantity_unproven"
     _assert_no_dl007(out, om)
 
@@ -713,73 +685,86 @@ def test_r5_owned_primary_reduction_counts_but_foreign_reduction_does_not(ph2_en
     out1b, _om1b = _r5_closure(s1, st1, [("e-tp", R5_BOUND_OID)])
     assert out1b.get("primary_tp_evidence") == "booked_leg_fill", out1b
 
-    _e2, st2, s2 = _r5_setup(ph2_env, monkeypatch, book_tp_qty=250, reduction_qty=250,
-                             reduction_oid="foreign-reduction-order", reduction_bound=False)
-    out2, om2 = _r5_closure(s2, st2, [("e-tp", R5_BOUND_OID)])
+    s2 = dict(s1, order_map={"ll-red": {"order_id": "owned-reduction-order", "status": "archived"}})
+    out2, om2 = _r5_closure(s2, st1, [("e-tp", R5_BOUND_OID)])
     assert out2.get("primary_tp_evidence") == "partial_leg_fill", out2
     _assert_no_dl007(out2, om2)
 
     # Generation-foreign archived binding must not count toward the required quantity.
-    s2["order_map"]["stale"] = {"order_id": "foreign-reduction-order", "generation": 7,
-                                "status": "archived", "hedge_action": "hedge_close_25"}
-    out3, om3 = _r5_closure(s2, st2, [("e-tp", R5_BOUND_OID)])
+    s2["order_map"]["ll-red"].update(
+        trade_generation=7, live_setup_id=R5_LIVE, hedge_action="hedge_close_25"
+    )
+    out3, om3 = _r5_closure(s2, st1, [("e-tp", R5_BOUND_OID)])
     assert out3.get("primary_tp_evidence") == "partial_leg_fill", out3
     _assert_no_dl007(out3, om3)
 
 
 def test_r5_partial_exit_does_not_dispatch_dl007(ph2_env, monkeypatch):
-    _engine_r5, st, session = _r5_setup(ph2_env, monkeypatch, book_tp_qty=250)
-    out, om = _r5_closure(session, st, [("e-tp", R5_BOUND_OID)])
-    assert out.get("primary_tp_evidence") == "partial_leg_fill"
-    _assert_no_dl007(out, om)
+    order_id = "partial-short-tp-order"
+    tick, om = _r5_rest_worker(ph2_env, monkeypatch, order_id=order_id, exit_qty=250, archived_reduction=True)
+    _assert_r5_rest_handoff(tick(), order_id)
+    assert om.market_closes == []
+
+
+def _r5_rest_worker(ph2_env, monkeypatch, *, order_id, exit_qty, archived_reduction=False):
+    from research_charts.hlm_live_real_execution_v1 import HlmLiveRealExecutor
+    from research_charts.hlm_live_real_store_v1 import mutate_real_session
+    from research_charts.hlm_live_real_worker_bridge_v1 import _message_queue, process_real_worker_tick
+    from research_charts.hlm_live_store_v1 import resolve_live_preview_dir, save_preview
+
+    _r5_setup(ph2_env, monkeypatch, reduction_qty=250 if archived_reduction else None,
+              reduction_oid="prior-reduction", reduction_bound=False)
+    def configure_bindings(doc):
+        doc["exit_legs"]["short_tp"]["order_id"] = order_id
+        if archived_reduction:
+            doc["order_map"]["legacy"] = {"order_id": "prior-reduction", "status": "archived"}
+    mutate_real_session(SYM, R5_LIVE, configure_bindings)
+    save_preview({"symbol": SYM, "live_setup_id": R5_LIVE, "primary_side": "short",
+                  "strategy": {"primary_side": "short"}, "action_lines": []},
+                 root=resolve_live_preview_dir())
+    om = _OM()
+    om.qty_short = "0"
+    om.execution_rows = [_raw("e-tp", order_id, "", "Buy", exit_qty, idx=2, etime="1700000000000")]
+    monkeypatch.setattr("research_charts.hlm_bybit_readonly_v1.fetch_positions", lambda sym: {
+        "ok": True, "symbol": sym, "source": "bybit_position_list", "order_writes_disabled": True,
+        "long": [{"symbol": sym, "positionIdx": 1, "size": "250", "avgPrice": "0.046"}],
+        "short": [{"symbol": sym, "positionIdx": 2, "size": "0", "avgPrice": "0.046"}],
+    })
+    monkeypatch.setattr("research_charts.hlm_bybit_readonly_v1.fetch_open_orders",
+                        lambda sym: {"ok": True, "symbol": sym, "orders": [], "order_writes_disabled": True})
+    queue = _message_queue()
+    assert not queue
+    queue.append({
+        "topic": "order.linear",
+        "data": [{"symbol": SYM, "orderId": order_id,
+                  "orderStatus": "Filled", "cumExecQty": str(exit_qty),
+                  "updatedTime": "1700000001000", "positionIdx": 2, "side": "Buy"}],
+    })
+    executor = HlmLiveRealExecutor(order_manager=om)
+
+    def tick():
+        return process_real_worker_tick(symbol=SYM, live_setup_id=R5_LIVE, setup_id=R5_LIVE,
+                                        executor=executor, observe_only=False)
+
+    return tick, om
+
+
+def _assert_r5_rest_handoff(result, order_id):
+    assert result.get("ok"), result
+    assert any(r.get("source") == "rest_execution_recovery" and r.get("exec_id") == "e-tp"
+               and r.get("order_id") == order_id for r in result.get("worker_results", [])), result
 
 
 def test_r5_authoritative_full_exit_dispatches_only_hedge_remainder(ph2_env, monkeypatch):
-    from research_charts.hlm_worker_execution_accounting_recovery_v1 import (
-        clear_recovery_cooldown_for_tests,
-        recover_owned_order_executions,
-    )
-    from research_charts.hlm_order_exchange_lifecycle_integration_v1 import (
-        apply_worker_applied_fill_exchange_lifecycle,
-    )
-
-    engine, st, session = _r5_setup(ph2_env, monkeypatch, book_tp_qty=None)
-    # 1) Authoritative order observation through the productive WS order ingest.
-    order_msg = {
-        "topic": "order.linear",
-        "data": [{"symbol": SYM, "orderId": R5_BOUND_OID, "orderLinkId": "ll-tp",
-                  "orderStatus": "Filled", "cumExecQty": "500",
-                  "updatedTime": "1700000001000", "positionIdx": 2, "side": "Buy"}],
-    }
-    ingest_results = engine.ingest_ws_message(order_msg)
-    owned_rows = [r for r in ingest_results if r.get("observation")]
-    assert owned_rows, ingest_results
-    observation = owned_rows[0]["observation"]
-    # 2) Actual REST recovery (transport list only) books the exit fill.
-    clear_recovery_cooldown_for_tests()
-    rec = recover_owned_order_executions(
-        engine, st, symbol=SYM, session_doc=session, observation=observation,
-        executor=_Ex(_FakeOM([_raw("e-tp", R5_BOUND_OID, "ll-tp", "Buy", "500", idx=2, etime="3")])),
-        ownership={"ownership": "owned", "action": "MAIN_SHORT_CLOSE"})
-    assert rec.get("recovered") is True, rec
-    pairs = [(a["exec_id"], a["order_id"]) for a in rec["applied"] if a.get("apply_status") == "applied"]
-    assert ("e-tp", R5_BOUND_OID) in pairs
-    engine._persist_fills(st)
-    # 3) Worker lifecycle stage for the recovered fills.
-    apply_worker_applied_fill_exchange_lifecycle(
-        session, fills=list(st.fills), applied_execution_ids=[e for e, _ in pairs],
-        applied_fill_orders=pairs)
-    # 4) Closure + active coordinator with the recovered pair handoff.
-    out, om = _r5_closure(session, st, pairs)
-    assert out.get("primary_tp_evidence") == "booked_leg_fill", out
-    assert ((out.get("dl007_plan") or {}).get("status")) == "ARMED"
-    assert len(om.market_closes) == 1
+    tick, om = _r5_rest_worker(ph2_env, monkeypatch, order_id=R5_BOUND_OID, exit_qty=500)
+    result = tick()
+    _assert_r5_rest_handoff(result, R5_BOUND_OID)
+    assert len(om.market_closes) == 1, result
     close = om.market_closes[0]
     assert Decimal(str(close["qty"])) == Decimal("250")
-    assert int(close["positionIdx"]) == 1
-    # Follow tick without new applies must not dispatch a duplicate.
-    out2, om2 = _r5_closure(session, st, [])
-    _assert_no_dl007(out2, om2)
+    assert int(close["positionIdx"]) == 1 and close["side"] == "Sell" and close["reduceOnly"] is True
+    tick()
+    assert len(om.market_closes) == 1
 
 
 # --------------------------------------------------------------------- R1
@@ -827,12 +812,12 @@ def _r1_setup(ph2_env, monkeypatch):
     return engine, st
 
 
-def _tick_ws_ingest_only():
+def _tick_ws_ingest_only(*, full=False):
     from research_charts.hlm_live_real_worker_bridge_v1 import process_real_worker_tick
 
     return process_real_worker_tick(symbol=SYM, live_setup_id=LIVE, setup_id=LIVE,
                                     executor=type("E", (), {})(), observe_only=False,
-                                    ws_ingest_only=True)
+                                    ws_ingest_only=not full)
 
 
 def test_r1_ws_ingest_only_persists_last_pending_removal_after_reload(ph2_env, monkeypatch):
@@ -854,17 +839,17 @@ def test_r1_pending_persist_preserves_concurrent_foreign_entry(ph2_env, monkeypa
     _r1_setup(ph2_env, monkeypatch)
     iso = ph2_env["iso"]
     import research_charts.hlm_order_exchange_lifecycle_integration_v1 as _lifomod
+    from research_charts.hlm_live_real_store_v1 import mutate_real_session
 
     orig = _lifomod.apply_worker_applied_fill_exchange_lifecycle
 
     def _spy(sess_doc, *, fills, applied_execution_ids, applied_fill_orders=None):
         out = orig(sess_doc, fills=fills, applied_execution_ids=applied_execution_ids,
                    applied_fill_orders=applied_fill_orders)
-        disk = _load(iso)
-        pend = dict(disk.get("execution_accounting_pending") or {})
-        pend["re_hedge_50"] = True  # concurrent foreign pending write after tick load
-        disk["execution_accounting_pending"] = pend
-        _save(disk, iso)
+        assert out
+        def append_pending(doc):
+            doc["execution_accounting_pending"]["re_hedge_50"] = True
+        mutate_real_session(SYM, LIVE, append_pending)
         return out
 
     monkeypatch.setattr(_lifomod, "apply_worker_applied_fill_exchange_lifecycle", _spy)
@@ -878,21 +863,19 @@ def test_r1_pending_persist_cannot_clear_replacement_generation(ph2_env, monkeyp
     _r1_setup(ph2_env, monkeypatch)
     iso = ph2_env["iso"]
     import research_charts.hlm_order_exchange_lifecycle_integration_v1 as _lifomod
+    from research_charts.hlm_live_real_store_v1 import mutate_real_session
 
     orig = _lifomod.apply_worker_applied_fill_exchange_lifecycle
 
     def _spy(sess_doc, *, fills, applied_execution_ids, applied_fill_orders=None):
         out = orig(sess_doc, fills=fills, applied_execution_ids=applied_execution_ids,
                    applied_fill_orders=applied_fill_orders)
-        disk = _load(iso)
-        disk["trade_generation"] = TG + 1  # replacement generation between snapshot and persist
-        disk["execution_accounting_pending"] = {"hedge_close_25": True}
-        elc = dict(disk.get("exchange_lifecycle_confirmations") or {})
-        row = dict(elc.get("hedge_close_25") or {})
-        row["trade_generation"] = TG + 1
-        elc["hedge_close_25"] = row
-        disk["exchange_lifecycle_confirmations"] = elc
-        _save(disk, iso)
+        assert out
+        def replace_generation(doc):
+            doc["trade_generation"] = TG + 1
+            doc["execution_accounting_pending"] = {"hedge_close_25": True}
+            doc["exchange_lifecycle_confirmations"] = {"hedge_close_25": {"trade_generation": TG + 1}}
+        mutate_real_session(SYM, LIVE, replace_generation)
         return out
 
     monkeypatch.setattr(_lifomod, "apply_worker_applied_fill_exchange_lifecycle", _spy)
@@ -902,26 +885,35 @@ def test_r1_pending_persist_cannot_clear_replacement_generation(ph2_env, monkeyp
     assert reloaded.get("trade_generation") == TG + 1
     assert (reloaded.get("execution_accounting_pending") or {}).get("hedge_close_25") is True
 
-    # Same-generation replacement binding between snapshot and persist must survive.
-    _r1_setup(ph2_env, monkeypatch)
+    # Distinct stores: exercise both full-tick and ingest-only persistence.
+    for full in (False, True):
+        with monkeypatch.context() as mp:
+            isolated = ph2_env_fixture(ph2_env["worker_dir"].parent / f"r1-{full}", mp)
+            try:
+                ctx = next(isolated)
+                _r1_setup(ctx, mp)
+                replacement = {"order_id": "replacement-same-gen", "trade_generation": TG,
+                               "accounting_complete": False}
 
-    def _spy_same_gen(sess_doc, *, fills, applied_execution_ids, applied_fill_orders=None):
-        out = orig(sess_doc, fills=fills, applied_execution_ids=applied_execution_ids,
-                   applied_fill_orders=applied_fill_orders)
-        disk = _load(iso)
+                def replace_in_flight(*args, **kwargs):
+                    out = orig(*args, **kwargs)
+                    assert out
+                    def replace(doc):
+                        doc["order_map"]["ll-tp"]["order_id"] = replacement["order_id"]
+                        doc.setdefault("exchange_lifecycle_confirmations", {})["hedge_close_25"] = replacement
+                        doc["execution_accounting_pending"]["hedge_close_25"] = True
+                        doc["hedge_close_25_fill_confirmed"] = False
+                        doc.pop("hedge_close_25_fill_confirmed_generation", None)
+                    mutate_real_session(SYM, LIVE, replace)
+                    return out
 
-        def _replace(current):
-            current["hedge_lifecycle_p1hfg"]["tp_order_id"] = "replacement-same-generation"
-            current["execution_accounting_pending"] = {"hedge_close_25": True}
-
-        from research_charts.hlm_live_real_store_v1 import mutate_real_session as _mut
-
-        _mut(SYM, LIVE, _replace)
-        return out
-
-    monkeypatch.setattr(_lifomod, "apply_worker_applied_fill_exchange_lifecycle", _spy_same_gen)
-    _tick_ws_ingest_only()
-
-    reloaded2 = _load(iso)
-    assert reloaded2["hedge_lifecycle_p1hfg"].get("tp_order_id") == "replacement-same-generation"
-    assert (reloaded2.get("execution_accounting_pending") or {}).get("hedge_close_25") is True
+                mp.setattr(_lifomod, "apply_worker_applied_fill_exchange_lifecycle", replace_in_flight)
+                assert _tick_ws_ingest_only(full=full).get("ok")
+                disk = _load(ctx["iso"])
+                assert disk["order_map"]["ll-tp"]["order_id"] == replacement["order_id"]
+                assert disk["exchange_lifecycle_confirmations"]["hedge_close_25"] == replacement
+                assert disk["execution_accounting_pending"]["hedge_close_25"] is True
+                assert disk["hedge_close_25_fill_confirmed"] is False
+                assert "hedge_close_25_fill_confirmed_generation" not in disk
+            finally:
+                isolated.close()

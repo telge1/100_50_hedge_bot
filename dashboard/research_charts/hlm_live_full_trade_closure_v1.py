@@ -143,7 +143,7 @@ def _leg_fill_evidence(
     fills = list(ledger_fills or [])
     if not fills:
         fills, file_tg = _worker_ledger_fills(setup_id)
-        if fills and file_tg is not None and session_doc.get("trade_generation") is not None:
+        if fills:
             if str(file_tg) != str(session_doc.get("trade_generation")):
                 return False, "ledger_generation_mismatch"
     if not fills:
@@ -157,8 +157,8 @@ def _leg_fill_evidence(
             gen = _fill_field(f, "generation")
         if gen is not None and session_tg is not None and str(gen) != str(session_tg):
             return False
-        fsetup = _fill_field(f, "live_setup_id") or _fill_field(f, "setup_id")
-        if fsetup and session_setup and str(fsetup) != session_setup:
+        fsetup = _fill_field(f, "live_setup_id") or _fill_field(f, "hedge_setup_id") or _fill_field(f, "setup_id")
+        if str(fsetup or "") not in {session_setup, session_setup.removesuffix("-live")} - {""}:
             return False
         return True
 
@@ -203,34 +203,24 @@ def _leg_fill_evidence(
         )
         if orig <= 0:
             return False, "primary_quantity_unproven"
-        authorized_reductions: set[str] = set()
+        from .hlm_order_exchange_lifecycle_integration_v1 import (
+            order_binding_matches_session,
+            order_map_binding_matches_session,
+        )
 
-        def _binding_current(bound_row: Any) -> bool:
-            if not isinstance(bound_row, dict):
-                return False
-            _gen = bound_row.get("generation", bound_row.get("trade_generation"))
-            if _gen is not None and session_tg is not None and str(_gen) != str(session_tg):
-                return False
-            _setup = bound_row.get("live_setup_id") or bound_row.get("setup_id")
-            if _setup and session_setup and str(_setup) not in (session_setup, session_setup.replace("-live", "")):
-                return False
-            return True
-
-        _lc = (session_doc.get("hedge_lifecycle_p1hfg") or {}) if isinstance(session_doc.get("hedge_lifecycle_p1hfg"), dict) else {}
-        if _binding_current(_lc):
-            for _k in ("tp_order_id", "close_rest_order_id"):
-                if _lc.get(_k):
-                    authorized_reductions.add(str(_lc[_k]))
-        _omap = session_doc.get("order_map") or {}
-        if isinstance(_omap, dict):
-            for _mapped in _omap.values():
-                if isinstance(_mapped, dict) and _mapped.get("order_id") and _binding_current(_mapped):
-                    authorized_reductions.add(str(_mapped["order_id"]))
-        _legs = session_doc.get("exit_legs") or {}
-        if isinstance(_legs, dict):
-            for _leg_row in _legs.values():
-                if isinstance(_leg_row, dict) and _leg_row.get("order_id") and _binding_current(_leg_row):
-                    authorized_reductions.add(str(_leg_row["order_id"]))
+        authorized_reductions = {
+            str(mapped["order_id"])
+            for ref, mapped in (session_doc.get("order_map") or {}).items()
+            if isinstance(mapped, dict) and mapped.get("order_id")
+            and mapped.get("hedge_action") == "hedge_close_25"
+            and order_map_binding_matches_session(session_doc, ref, mapped)
+        }
+        lc = session_doc.get("hedge_lifecycle_p1hfg") or {}
+        if lc.get("tp_order_id") and order_binding_matches_session(
+            session_doc, lc, order_link_id=str(lc.get("tp_order_link_id") or ""),
+            trade_generation=lc.get("tp_trade_generation"),
+        ):
+            authorized_reductions.add(str(lc["tp_order_id"]))
         partials = sum(
             (
                 _qty(f)

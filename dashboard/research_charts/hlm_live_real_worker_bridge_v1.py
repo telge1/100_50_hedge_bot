@@ -187,7 +187,32 @@ def _persist_owned_session_field_delta(
         patch.update(extra_patch)
     if not patch:
         return
-    persist_real_session_patch(symbol, live_setup_id, patch)
+    if not any(key in patch for key in _LIFECYCLE_PERSIST_KEYS):
+        persist_real_session_patch(symbol, live_setup_id, patch)
+        return
+    from .hlm_live_real_store_v1 import merge_session_doc_patch, mutate_real_session
+
+    def apply_delta(doc: dict[str, Any]) -> None:
+        # A concurrent change to one binding invalidates this snapshot's
+        # derived substates/flags, not the unrelated position/exit updates.
+        binding_keys = tuple(k for k in _LIFECYCLE_PERSIST_KEYS if k != "execution_accounting_pending")
+        binding_unchanged = all(doc.get(key) == before.get(key) for key in binding_keys)
+        selected = {k: v for k, v in patch.items() if k not in _LIFECYCLE_PERSIST_KEYS}
+        if binding_unchanged:
+            selected.update((k, patch[k]) for k in binding_keys if k in patch)
+            # Ordinary tick deltas can add requests, not remove them.
+            pending_before = before.get("execution_accounting_pending") or {}
+            added = {
+                key: value for key, value in (after.get("execution_accounting_pending") or {}).items()
+                if value and not pending_before.get(key)
+            }
+            if added:
+                selected["execution_accounting_pending"] = {
+                    **(doc.get("execution_accounting_pending") or {}), **added
+                }
+        merge_session_doc_patch(doc, selected)
+
+    mutate_real_session(symbol, live_setup_id, apply_delta)
 
 
 def _worker_owned_session_patch(
@@ -247,20 +272,17 @@ def _persist_ws_ingest_session_delta(
     symbol: str,
     live_setup_id: str,
     results: list[dict[str, Any]],
-) -> None:
-    disk_doc = load_real_session(symbol, live_setup_id) or {}
-    before_snap = _snapshot_ws_ingest_owned_fields(disk_doc)
-    after_doc = copy.deepcopy(disk_doc)
-    _replay_ws_ingest_results_onto_session(
-        after_doc,
-        results,
-        symbol=symbol,
-        live_setup_id=live_setup_id,
-    )
-    patch = _session_owned_field_patch(before_snap, after_doc, _WS_INGEST_SESSION_OWNED_KEYS)
-    if not patch:
-        return
-    persist_real_session_patch(symbol, live_setup_id, patch)
+) -> dict[str, Any]:
+    from .hlm_live_real_store_v1 import merge_session_doc_patch, mutate_real_session
+
+    def apply_observations(doc: dict[str, Any]) -> None:
+        after = copy.deepcopy(doc)
+        _replay_ws_ingest_results_onto_session(after, results, symbol=symbol, live_setup_id=live_setup_id)
+        merge_session_doc_patch(
+            doc, _session_owned_field_patch(doc, after, _WS_INGEST_SESSION_OWNED_KEYS)
+        )
+
+    return mutate_real_session(symbol, live_setup_id, apply_observations)
 
 
 def _persist_exit_legs_and_applied_revision(
@@ -323,6 +345,9 @@ _LIFECYCLE_PERSIST_KEYS = (
     "exchange_lifecycle_confirmations",
     "execution_accounting_recovery_recommended",
     "hedge_lifecycle_p1hfg",
+    "order_map",
+    "hedge_close_25_fill_confirmed",
+    "hedge_close_25_fill_confirmed_generation",
 )
 
 
@@ -331,6 +356,7 @@ def _persist_pending_lifecycle_outcomes(
     live_setup_id: str,
     *,
     outcomes: list[dict[str, Any]],
+    confirmations_before: dict[str, Any],
     session_after: dict[str, Any],
 ) -> bool:
     """Targeted pending removal inside the existing mutate_real_session transaction.
@@ -341,8 +367,8 @@ def _persist_pending_lifecycle_outcomes(
     fields only); a replaced binding of the same generation is preserved.
     No tick-diff UNSET; concurrent foreign entries survive.
     """
-    completed = [o for o in (outcomes or []) if isinstance(o, dict) and o.get("ok") and o.get("confirmation_key")]
-    if not completed:
+    processed = [o for o in outcomes if o.get("ok") and o.get("confirmation_key") and o.get("order_id")]
+    if not processed:
         return False
     from .hlm_live_real_store_v1 import mutate_real_session
 
@@ -366,77 +392,96 @@ def _persist_pending_lifecycle_outcomes(
         "hedge_open_50": ("hedge_state",),
     }
 
+    persisted = False
+
     def _mut(doc: dict[str, Any]) -> None:
+        nonlocal persisted
         tg = doc.get("trade_generation")
-        if tg is not None and tick_tg is not None and str(tg) != str(tick_tg):
-            return
-        if str(doc.get("live_setup_id") or "") not in ("", live_setup_id):
+        if (
+            tg is None or str(tg) != str(tick_tg)
+            or doc.get("live_setup_id") != live_setup_id
+            or str(doc.get("symbol") or "").upper() != symbol.upper()
+        ):
             return
         pending = dict(doc.get("execution_accounting_pending") or {})
         elc = dict(doc.get("exchange_lifecycle_confirmations") or {})
         cur_lc = dict(doc.get("hedge_lifecycle_p1hfg") or {}) if isinstance(doc.get("hedge_lifecycle_p1hfg"), dict) else {}
         after_lc = session_after.get("hedge_lifecycle_p1hfg") or {}
-        cur_omap = doc.get("order_map") or {}
+        cur_omap = dict(doc.get("order_map") or {})
+        after_omap = session_after.get("order_map") or {}
         after_elc_root = session_after.get("exchange_lifecycle_confirmations") or {}
-        verified: list[str] = []
-        for outcome in completed:
+        for outcome in processed:
             key = str(outcome.get("confirmation_key") or "")
             oid = str(outcome.get("order_id") or "").strip()
-            cur_elc = dict(elc.get(key) or {})
-            if oid and cur_elc.get("order_id") and str(cur_elc["order_id"]) != oid:
+            after_elc = after_elc_root.get(key) or {}
+            if str(after_elc.get("order_id") or "") != oid:
                 continue
-            cur_tg = cur_elc.get("trade_generation")
-            if cur_tg is not None and tg is not None and str(cur_tg) != str(tg):
+            cur_elc = dict(elc.get(key) or {})
+            if cur_elc != (confirmations_before.get(key) or {}) and cur_elc != after_elc:
                 continue
             bound_key = bound_key_by_confirmation.get(key)
+            cur_bound = ""
             if bound_key and oid:
                 cur_bound = str(cur_lc.get(bound_key) or "").strip()
                 if cur_bound and cur_bound != oid:
                     continue
             hedge_row = hedge_row_by_confirmation.get(key)
-            if hedge_row and oid and isinstance(cur_omap, dict):
-                mapped_ids = {
-                    str(m.get("order_id") or "")
-                    for m in cur_omap.values()
-                    if isinstance(m, dict) and str(m.get("hedge_action") or "") == hedge_row and str(m.get("order_id") or "")
-                }
-                if mapped_ids and oid not in mapped_ids:
-                    continue
-            verified.append(key)
-        if not verified:
-            return
-        changed = False
-        for key in verified:
-            if key in pending:
+            refs = [
+                ref for ref, row in after_omap.items()
+                if isinstance(row, dict) and row.get("hedge_action") == hedge_row
+                and str(row.get("order_id") or "") == oid
+            ]
+            if any(
+                not isinstance(cur_omap.get(ref), dict)
+                or str(cur_omap[ref].get("order_id") or "") != oid
+                or cur_omap[ref].get("order_link_id") != after_omap[ref].get("order_link_id")
+                or cur_omap[ref].get("trade_generation") != after_omap[ref].get("trade_generation")
+                or cur_omap[ref].get("generation") != after_omap[ref].get("generation")
+                for ref in refs
+            ):
+                continue
+            if not refs and cur_bound != oid and str(cur_elc.get("order_id") or "") != oid:
+                continue
+            if outcome.get("accounting_complete", True):
                 pending.pop(key, None)
-                changed = True
-            after_elc = dict(after_elc_root.get(key) or {}) if isinstance(after_elc_root, dict) else {}
-            if after_elc:
-                elc[key] = after_elc
-                changed = True
-        if not changed:
+            elif (session_after.get("execution_accounting_pending") or {}).get(key):
+                pending[key] = True
+            elc[key] = copy.deepcopy(after_elc)
+            for field in substate_fields_by_confirmation.get(key, ()):
+                if field in after_lc:
+                    cur_lc[field] = copy.deepcopy(after_lc[field])
+            for ref in refs:
+                for field in ("exchange_status", "is_filled"):
+                    if field in after_omap[ref]:
+                        cur_omap[ref] = {**cur_omap[ref], field: after_omap[ref][field]}
+            if key == "hedge_close_25":
+                for field in ("hedge_close_25_fill_confirmed", "hedge_close_25_fill_confirmed_generation"):
+                    if field in session_after:
+                        doc[field] = session_after[field]
+            persisted = True
+        if not persisted:
             return
         if pending:
             doc["execution_accounting_pending"] = pending
         else:
             doc.pop("execution_accounting_pending", None)
         doc["exchange_lifecycle_confirmations"] = elc
-        merged_lc = dict(cur_lc)
-        copied = False
-        if isinstance(after_lc, dict):
-            for key in verified:
-                for field in substate_fields_by_confirmation.get(key, ()):
-                    if field in after_lc:
-                        merged_lc[field] = copy.deepcopy(after_lc[field])
-                        copied = True
-        if copied:
-            doc["hedge_lifecycle_p1hfg"] = merged_lc
-        doc["execution_accounting_recovery_recommended"] = session_after.get(
-            "execution_accounting_recovery_recommended", doc.get("execution_accounting_recovery_recommended")
-        )
+        if cur_lc:
+            doc["hedge_lifecycle_p1hfg"] = cur_lc
+        if cur_omap:
+            doc["order_map"] = cur_omap
+        if pending or "execution_accounting_recovery_recommended" in session_after:
+            doc["execution_accounting_recovery_recommended"] = bool(
+                any(pending.values()) or session_after.get("execution_accounting_recovery_recommended")
+            )
 
-    mutate_real_session(symbol, live_setup_id, _mut)
-    return True
+    current = mutate_real_session(symbol, live_setup_id, _mut)
+    for key in _LIFECYCLE_PERSIST_KEYS:
+        if key in current:
+            session_after[key] = copy.deepcopy(current[key])
+        else:
+            session_after.pop(key, None)
+    return persisted
 
 
 def process_real_worker_tick(
@@ -596,7 +641,13 @@ def process_real_worker_tick(
                 session_persist_required = True
     if session_persist_required:
         try:
-            _persist_ws_ingest_session_delta(sym, live_setup_id, results)
+            ws_current = _persist_ws_ingest_session_delta(sym, live_setup_id, results)
+            if str(ws_current.get("trade_generation")) == str(tick_trade_generation):
+                for key in ("order_authority", *_LIFECYCLE_PERSIST_KEYS):
+                    if key in ws_current:
+                        sess_doc[key] = copy.deepcopy(ws_current[key])
+                    else:
+                        sess_doc.pop(key, None)
         except HlmSessionRevisionStaleError:
             pass
     flat_late = None
@@ -796,7 +847,7 @@ def process_real_worker_tick(
         and any(sess_doc.get("execution_accounting_pending").values())
     )
     lifecycle_outcomes: list[dict[str, Any]] = []
-    _lifecycle_persisted = False
+    confirmations_before = copy.deepcopy(sess_doc.get("exchange_lifecycle_confirmations") or {})
     if applied_exec_ids or _pending_lifecycle:
         from .hlm_order_exchange_lifecycle_integration_v1 import (
             apply_worker_applied_fill_exchange_lifecycle,
@@ -899,24 +950,20 @@ def process_real_worker_tick(
                     extra["manual_exit_overrides"] = SESSION_PATCH_UNSET
                     extra["manual_exit_override_meta"] = SESSION_PATCH_UNSET
                 if lifecycle_outcomes:
-                    try:
-                        _lifecycle_persisted = _persist_pending_lifecycle_outcomes(
-                            sym,
-                            live_setup_id,
-                            outcomes=lifecycle_outcomes,
-                            session_after=sess_doc,
-                        )
-                    except HlmSessionRevisionStaleError:
-                        _lifecycle_persisted = False
-                _delta_keys = _WS_INGEST_SESSION_OWNED_KEYS
-                if _lifecycle_persisted:
-                    _delta_keys = tuple(k for k in _delta_keys if k not in _LIFECYCLE_PERSIST_KEYS)
+                    _persist_pending_lifecycle_outcomes(
+                        sym,
+                        live_setup_id,
+                        outcomes=lifecycle_outcomes,
+                        confirmations_before=confirmations_before,
+                        session_after=sess_doc,
+                    )
                 _persist_owned_session_field_delta(
                     sym,
                     live_setup_id,
                     before=tick_worker_owned_baseline,
                     after=sess_doc,
-                    keys=_delta_keys,
+                    keys=tuple(k for k in _WS_INGEST_SESSION_OWNED_KEYS
+                               if not lifecycle_outcomes or k not in _LIFECYCLE_PERSIST_KEYS),
                     extra_patch=extra or None,
                 )
                 session_durable_persist_ok = True
@@ -1428,14 +1475,15 @@ def process_real_worker_tick(
                         "hedge_cancel_pending_count": hc.get("pending_count"),
                     },
                 )
-            p1hfg_session_patch = _worker_owned_session_patch(_sess_before_p1hfg, sess_doc)
-            if p1hfg_session_patch:
-                try:
-                    persist_real_session_patch(sym, live_setup_id, p1hfg_session_patch)
-                except HlmSessionRevisionStaleError as exc:
-                    p1hfg_tick["execution_fault"] = type(exc).__name__
-                    p1hfg_tick["message"] = str(exc)
-                    p1hfg_tick["session_persist_blocked"] = True
+            try:
+                _persist_owned_session_field_delta(
+                    sym, live_setup_id, before=_sess_before_p1hfg, after=sess_doc,
+                    keys=_P1HFG_WORKER_OWNED_SESSION_KEYS,
+                )
+            except HlmSessionRevisionStaleError as exc:
+                p1hfg_tick["execution_fault"] = type(exc).__name__
+                p1hfg_tick["message"] = str(exc)
+                p1hfg_tick["session_persist_blocked"] = True
             if preview_doc is not None and not p1hfg_tick.get("execution_fault"):
                 try:
                     from .hlm_live_store_v1 import resolve_live_preview_dir, save_preview
@@ -1852,15 +1900,12 @@ def process_real_worker_tick(
         if closure and not closure.get("skipped"):
             writes += int(closure.get("actual_exchange_writes") or 0)
             try:
-                _closure_keys = _CLOSURE_SESSION_OWNED_KEYS
-                if _lifecycle_persisted:
-                    _closure_keys = tuple(k for k in _closure_keys if k not in _LIFECYCLE_PERSIST_KEYS)
                 _persist_owned_session_field_delta(
                     sym,
                     live_setup_id,
                     before=closure_owned_before,
                     after=sess_doc,
-                    keys=_closure_keys,
+                    keys=_CLOSURE_SESSION_OWNED_KEYS,
                     unset_removed=True,
                 )
             except HlmSessionRevisionStaleError:
@@ -1940,7 +1985,6 @@ def process_real_worker_tick(
         return sanitized
 
     tail_patch: dict[str, Any] = {
-        "hedge_close_25_fill_confirmed": close_25,
         "worker_last_tick": _worker_last_tick_for_session(results[-1] if results else None),
     }
     if initial_tp_completion and initial_tp_completion.get("setup_completed"):
