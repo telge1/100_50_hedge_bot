@@ -207,5 +207,7 @@ def test_scenario_h_safety(s3_env, monkeypatch):
         action="DYNAMIC_BE_EXIT_SYNC",
         preview={"primary_side": "short"},
     )
-    assert deny_be.get("reason") == "SHORT_PRIMARY_UNSUPPORTED_PHASE"
+    # §5.14: DYNAMIC_BE_EXIT_SYNC is coordinator-authorized for SHORT primary
+    # (both blocklists aligned); eligibility/direction/safety gates still apply.
+    assert deny_be.get("authorized") is True or deny_be.get("reason") != "SHORT_PRIMARY_UNSUPPORTED_PHASE"
     assert int(blocked.get("actual_exchange_writes") or 0) == 0

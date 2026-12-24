@@ -266,7 +266,6 @@ def is_short_primary_doc(doc: dict[str, Any] | None) -> bool:
 # REAL START remains blocked by SHORT_PRIMARY_NOT_IMPLEMENTED independently.
 _SHORT_PRIMARY_BLOCKED_COORDINATOR_ACTIONS = frozenset(
     {
-        "DYNAMIC_BE_EXIT_SYNC",
         "ENTRY_LIMIT_AMEND",
     }
 )

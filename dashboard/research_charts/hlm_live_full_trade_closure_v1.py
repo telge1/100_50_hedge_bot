@@ -35,6 +35,28 @@ def _dec(val: Any) -> Decimal:
         return Decimal("0")
 
 
+def _profile_for(session_doc: dict[str, Any], preview: dict[str, Any] | None):
+    from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+
+    return direction_profile_for_real(session_doc, preview)
+
+
+def _leg_evidence_current(session_doc: dict[str, Any], leg: str) -> bool:
+    """Existing leg evidence must match current setup/trade generation when present."""
+    row = (session_doc.get("exit_legs") or {}).get(leg) or {}
+    if not row:
+        return True
+    trade_generation = session_doc.get("trade_generation")
+    row_generation = row.get("trade_generation")
+    if trade_generation is not None and row_generation is not None and str(trade_generation) != str(row_generation):
+        return False
+    live_setup_id = session_doc.get("live_setup_id")
+    row_setup_id = row.get("live_setup_id")
+    if live_setup_id and row_setup_id and str(live_setup_id) != str(row_setup_id):
+        return False
+    return True
+
+
 def _closure_scenario(
     *,
     accounting: HlmAccountingState,
@@ -91,10 +113,18 @@ def process_full_trade_be_closure_tick(
 
     scenario = _closure_scenario(accounting=accounting, session_doc=session_doc)
     out["closure_scenario"] = scenario
+    profile = _profile_for(session_doc, preview)
+    primary_tp_leg = profile.dynamic_primary_tp_exit_leg_key
+    hedge_sl_leg = profile.dynamic_hedge_sl_exit_leg_key
+    primary_tp_scenario = "long_exit_short_remainder" if profile.is_long_primary() else "short_exit_long_remainder"
+    hedge_sl_scenario = "short_exit_long_remainder" if profile.is_long_primary() else "long_exit_short_remainder"
     _trace(
         "full_trade_closure_tick",
         {
             "scenario": scenario,
+            "primary_side": profile.primary_position_side,
+            "primary_tp_leg": primary_tp_leg,
+            "hedge_sl_leg": hedge_sl_leg,
             "long_qty": format(accounting.long_qty, "f"),
             "short_qty": format(accounting.short_qty, "f"),
             "applied_execution_ids": applied_execution_ids or [],
@@ -112,7 +142,7 @@ def process_full_trade_be_closure_tick(
     long_q = accounting.long_qty
     short_q = accounting.short_qty
 
-    if scenario == "long_exit_short_remainder":
+    if scenario == primary_tp_scenario:
         session_doc["opening_writes_blocked"] = True
         lc = dict(session_doc.get("hedge_lifecycle_p1hfg") or {})
         lc["opening_writes_blocked"] = True
@@ -135,14 +165,15 @@ def process_full_trade_be_closure_tick(
                 if not gate.get("authorized"):
                     out["dl007_blocked"] = gate.get("reason")
                     return out
+            hedge_q = short_q if profile.is_long_primary() else long_q
             plan = plan_dl007_remainder_close(
                 symbol=sym,
                 setup_id=base,
-                closed_leg="long_tp",
-                remaining_leg="short",
-                remaining_qty=short_q,
-                last_fill_action="long_tp",
-                ws_confirmed_final=bool(applied_execution_ids),
+                closed_leg=primary_tp_leg,
+                remaining_leg=profile.hedge_position_side,
+                remaining_qty=hedge_q,
+                last_fill_action=primary_tp_leg,
+                ws_confirmed_final=bool(applied_execution_ids) and _leg_evidence_current(session_doc, primary_tp_leg),
             )
             out["dl007_plan"] = plan
             if plan.get("status") == "ARMED" and executor is not None and hasattr(executor, "submit_dl007_remainder_close"):
@@ -170,13 +201,15 @@ def process_full_trade_be_closure_tick(
         out["setup_completed"] = False
         return out
 
-    if scenario == "short_exit_long_remainder":
+    if scenario == hedge_sl_scenario:
         legs = dict(session_doc.get("exit_legs") or {})
-        legs.pop("short_sl", None)
+        legs.pop(hedge_sl_leg, None)
         session_doc["exit_legs"] = legs
         session_doc["opening_writes_blocked"] = True
-        out["short_sl_cleared"] = True
-        out["reason"] = "short_sl_filled_long_tp_preserved"
+        out[f"{hedge_sl_leg}_cleared"] = True
+        if hedge_sl_leg == "short_sl":
+            out["short_sl_cleared"] = True
+        out["reason"] = f"{hedge_sl_leg}_filled_{primary_tp_leg}_preserved"
         return out
 
     if scenario == "both_flat":

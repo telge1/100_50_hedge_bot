@@ -32,8 +32,28 @@ _LIVE = f"{_SETUP}-live"
 class _ShortDynamicBeOM:
     def __init__(self) -> None:
         self.posts: list[dict] = []
+        self.market_closes: list[dict] = []
+        self.qty_short = "500"
+        self.qty_long = "250"
         self._short_tp = ""
         self._long_sl = ""
+
+    def place_reduce_market_order(self, *, symbol, side, qty, position_idx, order_link_id=None):
+        self.market_closes.append(
+            {
+                "symbol": str(symbol).upper(),
+                "side": side,
+                "qty": str(qty),
+                "positionIdx": int(position_idx),
+                "orderLinkId": order_link_id,
+                "reduceOnly": True,
+            }
+        )
+        return {
+            "retCode": 0,
+            "retMsg": "OK",
+            "result": {"orderId": f"mock-{len(self.market_closes)}", "orderLinkId": order_link_id},
+        }
 
     def _post(self, path: str, body: str, timeout: int = 10):
         data = json.loads(body) if isinstance(body, str) else dict(body)
@@ -54,7 +74,7 @@ class _ShortDynamicBeOM:
                 "info": {
                     "symbol": sym,
                     "positionIdx": 2,
-                    "size": "500",
+                    "size": self.qty_short,
                     "avgPrice": "0.046",
                     "takeProfit": self._short_tp,
                     "side": "Sell",
@@ -64,7 +84,7 @@ class _ShortDynamicBeOM:
                 "info": {
                     "symbol": sym,
                     "positionIdx": 1,
-                    "size": "250",
+                    "size": self.qty_long,
                     "avgPrice": "0.046",
                     "stopLoss": self._long_sl,
                     "side": "Buy",
@@ -365,3 +385,430 @@ def test_short_overlay_kinds_and_service_drag_allowlist(env, monkeypatch):
 
     with pytest.raises(HlmHedgeValidationError):
         live_real_exit_drag({"symbol": _SYM, "live_setup_id": _LIVE, "leg": "long_tp", "price": "1"})
+
+# ---------------------------------------------------------------------------
+# Category B — binding functional acceptance (§5.14): only exchange transport
+# mocked; production authorization/coordinator/write-boundary/reconciliation/
+# fill-evidence/closure/cleanup execute. No safety-gate patches.
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def env_b(tmp_path, monkeypatch):
+    apply_hlm_test_isolation(monkeypatch, tmp_path)
+    # Enforcement AFTER isolation (isolation resets it to 0).
+    monkeypatch.setenv("HLM_TRADE_COORDINATOR_ENFORCEMENT", "1")
+    monkeypatch.delenv("HLM_AUDIT_READ_ONLY", raising=False)
+    monkeypatch.delenv("HLM_DIAGNOSTIC_READ_ONLY", raising=False)
+    monkeypatch.setenv("HLM_FORBID_LIVE_EXCHANGE_WRITES", "1")
+    monkeypatch.setenv("HLM_TEST_ALLOW_EXCHANGE_MOCK", "1")
+    monkeypatch.setenv("HLM_LIVE_REAL_WRITES", "1")
+    monkeypatch.setenv("HLM_LIVE_USER_REAL_ARMED", "1")
+    monkeypatch.setenv("HLM_HEDGE_EXECUTION_ENABLED", "1")
+    monkeypatch.setenv("HLM_REHEDGE_EXECUTION_ENABLED", "1")
+    monkeypatch.setenv("HLM_HEDGE_EXECUTION_SCOPE", "initial_p1hfg")
+    import research_charts.hlm_setup_registry_v1 as reg
+    import research_charts.hlm_instrument_precision_v1 as inst
+
+    reg._registry_path().write_text(json.dumps({_SYM: _SETUP}), encoding="utf-8")
+    inst._INSTRUMENT_CACHE[_SYM] = {
+        "symbol": _SYM,
+        "tick_size": "0.00001",
+        "qty_step": "1",
+        "min_notional": "5",
+    }
+    yield
+
+
+def _pa_b(*, long_qty: str, short_qty: str, gen: int = 8) -> dict:
+    from research_charts.hlm_position_authority_v1 import ingest_rest_reconcile
+    from research_charts.tests.hlm_hedge_cancel_auth_testkit_v1 import with_positions_read_for_tests
+
+    long_rows = (
+        [{"info": {"symbol": _SYM, "positionIdx": 1, "size": long_qty, "avgPrice": "0.046", "side": "Buy"}}]
+        if Decimal(long_qty) > 0
+        else []
+    )
+    short_rows = (
+        [{"info": {"symbol": _SYM, "positionIdx": 2, "size": short_qty, "avgPrice": "0.046", "side": "Sell"}}]
+        if Decimal(short_qty) > 0
+        else []
+    )
+    reconcile = with_positions_read_for_tests(
+        {"ok": True, "positions": {"ok": True, "long": long_rows, "short": short_rows}}
+    )
+    return ingest_rest_reconcile(
+        symbol=_SYM, live_setup_id=_LIVE, trade_generation=gen, reconcile=reconcile
+    )
+
+
+def _legs_b(tp_leg: str, sl_leg: str, *, tp_px: str, sl_px: str, gen: int = 8) -> dict:
+    def _row(leg: str, px: str, idx: int) -> dict:
+        return {
+            "leg": leg,
+            "exchange_confirmed_price": px,
+            "confirmed_price": px,
+            "confirmation_status": "exchange_confirmed",
+            "ws_confirmed": True,
+            "position_idx": idx,
+            "trade_generation": gen,
+            "live_setup_id": _LIVE,
+        }
+
+    return {tp_leg: _row(tp_leg, tp_px, 2 if tp_leg == "short_tp" else 1), sl_leg: _row(sl_leg, sl_px, 1 if sl_leg == "long_sl" else 2)}
+
+
+def _session_b_short(*, long_qty: str, short_qty: str, legs: dict) -> dict:
+    return {
+        "symbol": _SYM,
+        "live_setup_id": _LIVE,
+        "primary_side": "short",
+        "trade_generation": 8,
+        "real_session_active": True,
+        "dynamic_exits_armed": True,
+        "position_authority": _pa_b(long_qty=long_qty, short_qty=short_qty),
+        "confirmed_position_snapshot": {
+            "status": "confirmed",
+            "trade_generation": 8,
+            "long_qty": long_qty,
+            "short_qty": short_qty,
+            "ledger_revision": "short-dbe-rev",
+            "position_revision": "short-dbe-pos",
+            "fill_count": 8,
+        },
+        "hedge_lifecycle_p1hfg": {
+            "schema": "p1hfg_v1",
+            "hedge_state": "HEDGE_FILLED",
+            "hedge_cum_filled_qty": "250",
+            "first_tp_done": True,
+        },
+        "exit_legs": legs,
+    }
+
+
+def _ledger_b(*, long_qty: str, short_qty: str) -> HlmAccountingState:
+    return HlmAccountingState(
+        hedge_setup_id=_SETUP,
+        symbol=_SYM,
+        original_main_position_qty=Decimal("500"),
+        long_qty=Decimal(long_qty),
+        long_avg=Decimal("0.046") if Decimal(long_qty) > 0 else None,
+        short_qty=Decimal(short_qty),
+        short_avg=Decimal("0.046") if Decimal(short_qty) > 0 else None,
+        realized_gross_pnl=Decimal("0"),
+        fees_paid=Decimal("0.02"),
+        funding_net=Decimal("0"),
+        fill_count=9,
+        ledger_revision="short-dbe-rev",
+        data_source="WORKER",
+        accounting_status="ok",
+    )
+
+
+def test_b_short_tp_fill_dl007_closes_only_long_hedge(env_b):
+    from decimal import Decimal as _Dec
+
+    from research_charts.hlm_live_full_trade_closure_v1 import process_full_trade_be_closure_tick
+    from research_charts.hlm_live_real_exit_lifecycle_v1 import bind_manual_override_meta
+    from research_charts.hlm_long_exit_evidence_v1 import (
+        clear_long_exit_evidence_store,
+        record_ws_long_entry_fill,
+        record_ws_long_exit_fill,
+    )
+
+    clear_long_exit_evidence_store()
+    om = _ShortDynamicBeOM()
+    ex = _executor(om)
+    legs = _legs_b("short_tp", "long_sl", tp_px="0.04550", sl_px="0.04530")
+    session = _session_b_short(long_qty="250", short_qty="0", legs=legs)
+    bind_manual_override_meta(session, leg="short_tp", price="0.04560")
+    ledger = _ledger_b(long_qty="250", short_qty="0")
+    preview = {"primary_side": "short", "live_setup_id": _LIVE, "strategy": {"primary_side": "short"}}
+    out = process_full_trade_be_closure_tick(
+        symbol=_SYM,
+        live_setup_id=_LIVE,
+        setup_id=_SETUP,
+        session_doc=session,
+        ledger=ledger,
+        executor=ex,
+        preview=preview,
+        open_orders=[],
+        open_orders_snapshot_ok=True,
+        applied_execution_ids=["b-exec-tp-1"],
+    )
+    assert out.get("closure_scenario") == "short_exit_long_remainder"
+    plan = out.get("dl007_plan") or {}
+    assert plan.get("status") == "ARMED", out
+    close_plan = plan.get("close_plan") or {}
+    assert close_plan.get("leg") == "long_remainder"
+    assert int(close_plan.get("positionIdx") or 0) == 1
+    assert str(close_plan.get("qty")) == "250"
+    assert len(om.market_closes) == 1
+    close = om.market_closes[0]
+    assert close["side"] == "Sell" and close["positionIdx"] == 1 and close["reduceOnly"] is True
+    assert close["qty"] == "250.0"
+    assert out.get("setup_completed") is False
+    # Confirmed TP leg + manual override preserved by closure (no primary close).
+    assert (session.get("exit_legs") or {}).get("short_tp")
+    assert (session.get("manual_exit_overrides") or {}).get("short_tp") == "0.04560"
+    assert all(c["positionIdx"] == 1 for c in om.market_closes)
+
+    # DL007 fill applied -> both flat. Record production fill evidence, then
+    # terminal cleanup executes through the same production tick.
+    record_ws_long_entry_fill(
+        symbol=_SYM, live_setup_id=_LIVE, trade_generation=8,
+        exec_id="b-exec-hedge-open", entry_qty=_Dec("250"),
+    )
+    record_ws_long_exit_fill(
+        symbol=_SYM, live_setup_id=_LIVE, trade_generation=8,
+        exec_id="b-exec-dl007-1", exit_qty=_Dec("250"), long_qty_before=_Dec("250"),
+    )
+    session["position_authority"] = _pa_b(long_qty="0", short_qty="0")
+    session["confirmed_position_snapshot"] = {
+        "status": "confirmed", "trade_generation": 8,
+        "long_qty": "0", "short_qty": "0",
+        "ledger_revision": "short-dbe-rev", "position_revision": "short-dbe-pos2",
+        "fill_count": 10,
+    }
+    out2 = process_full_trade_be_closure_tick(
+        symbol=_SYM,
+        live_setup_id=_LIVE,
+        setup_id=_SETUP,
+        session_doc=session,
+        ledger=_ledger_b(long_qty="0", short_qty="0"),
+        executor=ex,
+        preview=preview,
+        open_orders=[],
+        open_orders_snapshot_ok=True,
+        applied_execution_ids=["b-exec-dl007-1"],
+    )
+    assert out2.get("closure_scenario") == "both_flat"
+    assert out2.get("exit_bindings_cleared") is True
+    assert not (session.get("exit_legs") or {})
+    assert len(om.market_closes) == 1  # no further exchange writes
+
+
+def test_b_short_hedge_sl_fill_preserves_primary_and_tp(env_b):
+    from research_charts.hlm_live_full_trade_closure_v1 import process_full_trade_be_closure_tick
+    from research_charts.hlm_live_real_exit_lifecycle_v1 import bind_manual_override_meta
+
+    om = _ShortDynamicBeOM()
+    ex = _executor(om)
+    legs = _legs_b("short_tp", "long_sl", tp_px="0.04550", sl_px="0.04530")
+    session = _session_b_short(long_qty="0", short_qty="500", legs=legs)
+    bind_manual_override_meta(session, leg="short_tp", price="0.04560")
+    out = process_full_trade_be_closure_tick(
+        symbol=_SYM,
+        live_setup_id=_LIVE,
+        setup_id=_SETUP,
+        session_doc=session,
+        ledger=_ledger_b(long_qty="0", short_qty="500"),
+        executor=ex,
+        preview={"primary_side": "short", "live_setup_id": _LIVE},
+        open_orders=[],
+        open_orders_snapshot_ok=True,
+        applied_execution_ids=["b-exec-sl-1"],
+    )
+    assert out.get("closure_scenario") == "long_exit_short_remainder"
+    assert out.get("reason") == "long_sl_filled_short_tp_preserved"
+    assert out.get("long_sl_cleared") is True
+    legs_after = session.get("exit_legs") or {}
+    assert "long_sl" not in legs_after
+    assert legs_after.get("short_tp", {}).get("confirmed_price") == "0.04560"
+    assert (session.get("manual_exit_overrides") or {}).get("short_tp") == "0.04560"
+    assert session.get("opening_writes_blocked") is True
+    assert om.market_closes == [] and om.posts == []
+    # Repeat tick: retained primary/TP/override still intact, no writes.
+    process_full_trade_be_closure_tick(
+        symbol=_SYM,
+        live_setup_id=_LIVE,
+        setup_id=_SETUP,
+        session_doc=session,
+        ledger=_ledger_b(long_qty="0", short_qty="500"),
+        executor=ex,
+        preview={"primary_side": "short", "live_setup_id": _LIVE},
+        open_orders=[],
+        open_orders_snapshot_ok=True,
+        applied_execution_ids=[],
+    )
+    assert (session.get("exit_legs") or {}).get("short_tp")
+    assert (session.get("manual_exit_overrides") or {}).get("short_tp") == "0.04560"
+    assert om.market_closes == []
+
+
+def test_b_long_parity_terminal_directions(env_b):
+    from research_charts.hlm_live_full_trade_closure_v1 import process_full_trade_be_closure_tick
+    from research_charts.hlm_live_real_exit_lifecycle_v1 import bind_manual_override_meta
+
+    om = _ShortDynamicBeOM()
+    ex = _executor(om)
+    # LONG primary TP fill -> DL007 closes only SHORT hedge remainder.
+    session_long = _session_b_short(long_qty="0", short_qty="250", legs=_legs_b("long_tp", "short_sl", tp_px="0.04700", sl_px="0.04530"))
+    session_long["primary_side"] = "long"
+    session_long["hedge_lifecycle_p1hfg"] = {
+        "schema": "p1hfg_v1", "hedge_state": "HEDGE_FILLED",
+        "hedge_cum_filled_qty": "250", "first_tp_done": True,
+    }
+    out = process_full_trade_be_closure_tick(
+        symbol=_SYM, live_setup_id=_LIVE, setup_id=_SETUP,
+        session_doc=session_long, ledger=_ledger_b(long_qty="0", short_qty="250"),
+        executor=ex, preview={"primary_side": "long", "live_setup_id": _LIVE},
+        open_orders=[], open_orders_snapshot_ok=True,
+        applied_execution_ids=["b-exec-long-tp-1"],
+    )
+    assert ((out.get("dl007_plan") or {}).get("close_plan") or {}).get("leg") == "short_remainder"
+    assert int(((out.get("dl007_plan") or {}).get("close_plan") or {}).get("positionIdx") or 0) == 2
+    assert om.market_closes and om.market_closes[-1]["side"] == "Buy" and om.market_closes[-1]["positionIdx"] == 2
+
+    # LONG hedge SL fill -> only short_sl retired, long_tp + override preserved.
+    session_long2 = _session_b_short(long_qty="500", short_qty="0", legs=_legs_b("long_tp", "short_sl", tp_px="0.04700", sl_px="0.04530"))
+    session_long2["primary_side"] = "long"
+    bind_manual_override_meta(session_long2, leg="long_tp", price="0.04710")
+    closes_before = len(om.market_closes)
+    out2 = process_full_trade_be_closure_tick(
+        symbol=_SYM, live_setup_id=_LIVE, setup_id=_SETUP,
+        session_doc=session_long2, ledger=_ledger_b(long_qty="500", short_qty="0"),
+        executor=ex, preview={"primary_side": "long", "live_setup_id": _LIVE},
+        open_orders=[], open_orders_snapshot_ok=True,
+        applied_execution_ids=["b-exec-long-sl-1"],
+    )
+    assert out2.get("reason") == "short_sl_filled_long_tp_preserved"
+    assert "short_sl" not in (session_long2.get("exit_legs") or {})
+    assert (session_long2.get("exit_legs") or {}).get("long_tp", {}).get("confirmed_price") == "0.04710"
+    assert (session_long2.get("manual_exit_overrides") or {}).get("long_tp") == "0.04710"
+    assert len(om.market_closes) == closes_before
+
+
+def test_b_two_rehedge_cycles_unique_links_one_replan_per_fill(env_b):
+    from types import SimpleNamespace
+
+    from research_charts.hlm_exit_sync_v1 import plan_dynamic_be_exit_sync as _plan_dyn
+    from research_charts.hlm_live_rehedge_execution_v1 import process_automatic_rehedge_v1
+    from research_charts.hlm_live_real_exit_lifecycle_v1 import record_applied_exit_revision
+
+    preview = {
+        "primary_side": "short",
+        "action_lines": [
+            {"hedge_action": "hedge_close_25", "live_line_ref": "tp1", "trigger_price_exchange": "0.04400", "trigger_direction": "up"},
+            {"hedge_action": "re_hedge_50", "live_line_ref": "rh1", "trigger_price_exchange": "0.04500", "trigger_direction": "up"},
+        ],
+    }
+    captured: list[dict] = []
+
+    def _submit(prep):
+        captured.append(prep)
+        return {"ok": True, "actual_exchange_writes": 1, "confirm": {"conditional_confirmed": True, "order_id": f"rh-{len(captured)}"}}
+
+    def _doc(tp_ref: str, cum: str) -> dict:
+        return {
+            "symbol": _SYM,
+            "live_setup_id": "hlm-doge-live",
+            "primary_side": "short",
+            "real_session_active": True,
+            "accounting": {"long_qty": "200", "short_qty": "400"},
+            "order_map": {tp_ref: {"hedge_action": "hedge_close_25", "order_id": f"pt-{tp_ref}", "partial_tp_qty": "100"}},
+            "hedge_lifecycle_p1hfg": {
+                "hedge_cum_filled_qty": cum,
+                "hedge_state": "HEDGE_FILLED",
+                "first_tp_done": False,
+                "tp_state": "TP_ACTIVE",
+                "tp_ack": True,
+                "tp_submitted_qty": "100",
+                "tp_order_id": f"pt-{tp_ref}",
+            },
+        }
+
+    acc = SimpleNamespace(long_qty=Decimal("200"), short_qty=Decimal("400"))
+    doc1 = _doc("tp1", "200")
+    out1 = process_automatic_rehedge_v1(
+        symbol=_SYM, live_setup_id="hlm-doge-live", session_doc=doc1,
+        preview=preview, accounting=acc, executor=None, submit_rehedge_fn=_submit,
+    )
+    assert out1.get("skipped") is False, out1
+    assert captured and captured[-1]["body"]["qty"] == "100"
+    link1 = str(captured[-1].get("order_link_id") or (captured[-1].get("body") or {}).get("orderLinkId") or "")
+
+    # Retry with identical state: no second prep (stable identity, no duplicate).
+    out1r = process_automatic_rehedge_v1(
+        symbol=_SYM, live_setup_id="hlm-doge-live", session_doc=doc1,
+        preview=preview, accounting=acc, executor=None, submit_rehedge_fn=_submit,
+    )
+    assert len(captured) == 1, out1r
+
+    # Second cycle on the SAME session: cycle-1 rehedge fill confirmed
+    # (production pending-intent finalization), cum qty grows, next partial
+    # TP acked/bound -> production plans cycle 2.
+    from hlm.core.trading_manager.coordinator_pending_intent import finalize_pending_intent_on_fill_confirmed
+
+    fin = finalize_pending_intent_on_fill_confirmed(
+        session_doc=doc1, symbol=_SYM, live_setup_id="hlm-doge-live",
+        action="RE_HEDGE_50", order_id="rh-1",
+        order_link_id=link1 or None,
+    )
+    assert fin is not None
+    doc1["preview_revision"] = 2
+    doc1["order_map"] = {"tp2": {"hedge_action": "hedge_close_25", "order_id": "pt-tp2", "partial_tp_qty": "100"}}
+    lc1 = doc1["hedge_lifecycle_p1hfg"]
+    lc1["hedge_cum_filled_qty"] = "300"
+    lc1["tp_order_id"] = "pt-tp2"
+    lc1["tp_ack"] = True
+    lc1["tp_submitted_qty"] = "100"
+    lc1["first_tp_done"] = False
+    # Fill transition (production coordination tick outcome on rehedge fill:
+    # REHEDGE_ACTIVE -> REHEDGE_FILLED + rehedge_cycle_gen += 1), then the
+    # next partial TP ack opens a fresh cycle (state idle again).
+    lc1["rehedge_cycle_gen"] = int(lc1.get("rehedge_cycle_gen") or 0) + 1
+    lc1["rehedge_state"] = ""
+    from research_charts.hlm_hedge_lifecycle_v1 import persist_lifecycle
+
+    persist_lifecycle(doc1, lc1)
+    preview2 = {
+        "primary_side": "short",
+        "action_lines": [
+            {"hedge_action": "hedge_close_25", "live_line_ref": "tp2", "trigger_price_exchange": "0.04400", "trigger_direction": "up"},
+            {"hedge_action": "re_hedge_50", "live_line_ref": "rh1", "trigger_price_exchange": "0.04500", "trigger_direction": "up"},
+        ],
+    }
+    out2 = process_automatic_rehedge_v1(
+        symbol=_SYM, live_setup_id="hlm-doge-live", session_doc=doc1,
+        preview=preview2, accounting=acc, executor=None, submit_rehedge_fn=_submit,
+    )
+    assert out2.get("skipped") is False, out2
+    assert len(captured) == 2
+    link2 = str(captured[-1].get("order_link_id") or (captured[-1].get("body") or {}).get("orderLinkId") or "")
+    assert link1 and link2 and link1 != link2, (link1, link2)
+
+    # Exactly one BE replan per relevant fill: identical inputs -> identical
+    # composite revision (no spurious replan); fill-changed ledger -> new revision.
+    session_b = _armed_session()
+    legs = _legs_b("short_tp", "long_sl", tp_px="0.04550", sl_px="0.04530")
+    prep1 = plan_real_dynamic_exit_sync(
+        symbol=_SYM, setup_id=_SETUP, session_doc=session_b, preview={"primary_side": "short"},
+        ledger=_ledger_hedged(), position_snapshot=None, existing_legs=legs,
+    )
+    assert prep1.get("ok")
+    prep1b = plan_real_dynamic_exit_sync(
+        symbol=_SYM, setup_id=_SETUP, session_doc=session_b, preview={"primary_side": "short"},
+        ledger=_ledger_hedged(), position_snapshot=None, existing_legs=legs,
+    )
+    assert prep1b.get("composite_exit_revision") == prep1.get("composite_exit_revision")
+    # Relevant fill: quantities + ledger/position revisions advance.
+    session_b2 = {
+        **session_b,
+        "confirmed_position_snapshot": {
+            **session_b["confirmed_position_snapshot"],
+            "long_qty": "350",
+            "ledger_revision": "short-dbe-rev2",
+            "position_revision": "short-dbe-pos2",
+            "fill_count": 10,
+        },
+    }
+    from dataclasses import replace as _dc_replace
+
+    ledger2 = _dc_replace(_ledger_b(long_qty="350", short_qty="500"), ledger_revision="short-dbe-rev2", fill_count=10)
+    prep2 = plan_real_dynamic_exit_sync(
+        symbol=_SYM, setup_id=_SETUP, session_doc=session_b2, preview={"primary_side": "short"},
+        ledger=ledger2, position_snapshot=None, existing_legs=legs,
+    )
+    assert prep2.get("ok")
+    assert prep2.get("composite_exit_revision") != prep1.get("composite_exit_revision")
