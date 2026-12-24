@@ -199,16 +199,109 @@ def test_close_rest_fill_triggers_qty_amend(rh_env, monkeypatch):
     assert doc["hedge_lifecycle_p1hfg"]["rehedge_qty_amend_state"] == REHEDGE_QTY_AMEND_CONFIRMED
 
 
+def _close_rest_cancel_case(
+    *,
+    trade_generation=60,
+    rehedge_order=True,
+    rehedge_status="Filled",
+    rehedge_is_filled=True,
+    rehedge_generation=60,
+    short_qty="200",
+    close_rest_state=CLOSE_REST_ACTIVE,
+):
+    doc = {
+        "symbol": "DOGEUSDT",
+        "trade_generation": trade_generation,
+        "order_map": {"close_rest_auto_v1": {"order_id": "cr-1", "hedge_action": "hedge_close_rest"}},
+    }
+    if rehedge_order:
+        doc["order_map"]["rh1"] = {
+            "hedge_action": "re_hedge_50",
+            "order_id": "rh-1",
+            "exchange_status": rehedge_status,
+            "is_filled": rehedge_is_filled,
+            "generation": rehedge_generation,
+        }
+    lc = {
+        "hedge_cum_filled_qty": "200",
+        "hedge_state": "HEDGE_FILLED",
+        "close_rest_state": close_rest_state,
+        "close_rest_order_id": "cr-1",
+    }
+    return doc, lc, Decimal(short_qty)
+
+
 def test_rehedge_fill_cancels_close_rest_plan():
-    doc = {"order_map": {"close_rest_auto_v1": {"order_id": "cr-1", "hedge_action": "hedge_close_rest"}}}
-    lc = {"close_rest_state": CLOSE_REST_ACTIVE, "close_rest_order_id": "cr-1"}
+    doc, lc, short_qty = _close_rest_cancel_case()
     plan = plan_close_rest_cancel_for_rehedge_fill(
         session_doc=doc,
         lifecycle=lc,
         long_qty=Decimal("400"),
-        short_qty=Decimal("200"),
+        short_qty=short_qty,
     )
     assert plan["pending_count"] == 1
+    assert plan["pending_cancels"][0]["live_line_ref"] == "close_rest_auto_v1"
+    assert plan["pending_cancels"][0]["order_id"] == "cr-1"
+
+
+def test_close_rest_cancel_skips_without_rehedge_proof():
+    doc, lc, short_qty = _close_rest_cancel_case(rehedge_order=False)
+    plan = plan_close_rest_cancel_for_rehedge_fill(
+        session_doc=doc,
+        lifecycle=lc,
+        long_qty=Decimal("400"),
+        short_qty=short_qty,
+    )
+    assert plan["pending_count"] == 0
+    assert plan["pending_cancels"] == []
+
+
+def test_close_rest_cancel_skips_on_partial_rehedge_fill():
+    doc, lc, short_qty = _close_rest_cancel_case(rehedge_status="PartiallyFilled", rehedge_is_filled=False)
+    plan = plan_close_rest_cancel_for_rehedge_fill(
+        session_doc=doc,
+        lifecycle=lc,
+        long_qty=Decimal("400"),
+        short_qty=short_qty,
+    )
+    assert plan["pending_count"] == 0
+    assert plan["pending_cancels"] == []
+
+
+def test_close_rest_cancel_skips_on_rehedge_generation_mismatch():
+    doc, lc, short_qty = _close_rest_cancel_case(rehedge_generation=61)
+    plan = plan_close_rest_cancel_for_rehedge_fill(
+        session_doc=doc,
+        lifecycle=lc,
+        long_qty=Decimal("400"),
+        short_qty=short_qty,
+    )
+    assert plan["pending_count"] == 0
+    assert plan["pending_cancels"] == []
+
+
+def test_close_rest_cancel_skips_when_hedge_below_target():
+    doc, lc, short_qty = _close_rest_cancel_case(short_qty="100")
+    plan = plan_close_rest_cancel_for_rehedge_fill(
+        session_doc=doc,
+        lifecycle=lc,
+        long_qty=Decimal("400"),
+        short_qty=short_qty,
+    )
+    assert plan["pending_count"] == 0
+    assert plan["pending_cancels"] == []
+
+
+def test_close_rest_cancel_skips_when_close_rest_filled():
+    doc, lc, short_qty = _close_rest_cancel_case(close_rest_state=CLOSE_REST_FILLED)
+    plan = plan_close_rest_cancel_for_rehedge_fill(
+        session_doc=doc,
+        lifecycle=lc,
+        long_qty=Decimal("400"),
+        short_qty=short_qty,
+    )
+    assert plan["pending_count"] == 0
+    assert plan["pending_cancels"] == []
 
 
 def test_over_hedge_blocks():
