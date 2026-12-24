@@ -1,4 +1,4 @@
-# HLM MASTER OPERATING PROTOCOL V5
+# HLM MASTER OPERATING PROTOCOL V5.1
 
 ## CONTROLLED DEVELOPMENT — SINGLE CANONICAL SOURCE — ROOT CAUSE FIRST — PRODUCTION ISOLATION
 
@@ -946,3 +946,45 @@ VERIFIED COMMIT, RECOVERY TAG AND REMOTE CHECKPOINT.
 STOP.
 
 CONTINUE THE NEXT APPROVED ASSIGNMENT ON THE SAME CANONICAL DEVELOPMENT LINEAGE.
+
+---
+
+## 22. Operator-approved SHORT manual CLI continuation
+
+Authorization date: 2026-12-24.
+
+Mode: CONTROLLED / MANUAL_CLI / DEV_ONLY.
+
+Authorized repository:
+telge1/100_50_hedge_bot
+
+Authorized continuation branch:
+dev/hlm-v2-short-final-integration-20261224
+
+Authorized implementation worktree:
+/home/telgenbuescher/git_worktrees/hlm-v2-short-final-integration-dev
+
+Starting commit:
+74340c012e73fbb9f1c6b3273ca2588f59a8506b
+
+- Manual CLI development is authorized under Global G-16.
+- This is a limited SHORT continuation authorization,
+  not a replacement of the canonical HLM source authority.
+- Reuse existing LONG trading components.
+- Apply only approved direction-specific corrections.
+- No new architecture, duplicate strategy logic or guards.
+- Preserve the accepted LONG TG60 production runtime.
+- No expansion of artificial test harnesses unless approved.
+- Verification must focus on affected productive paths
+  and mandatory safety invariants.
+- No Testnet acceptance.
+- Operator REAL acceptance requires separate authorization
+  after mandatory DEV acceptance.
+- Known failures remain explicitly documented.
+- Missing mandatory verification prevents DEV_VERIFIED.
+- Recovery tags, Git hooks and remote verification remain
+  mandatory.
+- No production deployment or activation is authorized
+  by this continuation.
+
+All other HLM protocol requirements remain binding.
