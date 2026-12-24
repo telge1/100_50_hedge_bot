@@ -1,0 +1,8 @@
+# HLM assignment scope v1 — SHORT close-rest create→bind resolver (prep body side/idx)
+baseline bfbce18bf3f20f4b3d999ea72d19f8caa6245ca2
+permit dashboard/research_charts/hlm_live_close_rest_order_resolve_v1.py
+permit dashboard/research_charts/hlm_live_close_rest_bind_v1.py
+permit dashboard/research_charts/hlm_live_close_rest_execution_v1.py
+permit dashboard/research_charts/tests/test_hlm_automatic_close_rest_v1.py
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_SHORT_CLOSE_REST_BINDER_20261224/assignment_scope.v1
+permit hedge_line_manager_v1/reports/recovery_checkpoints/HLM_SHORT_CLOSE_REST_BINDER_20261224/CHECKPOINT.md
