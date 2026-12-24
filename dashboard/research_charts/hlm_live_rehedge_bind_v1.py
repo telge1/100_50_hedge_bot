@@ -5,7 +5,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
-from .hlm_hedge_lifecycle_v1 import REHEDGE_ACTIVE
+from .hlm_hedge_lifecycle_v1 import REHEDGE_ACTIVE, REHEDGE_FILLED
 from .hlm_hedge_schema_v1 import EXECUTION_STATUS_ACTIVE
 from .hlm_live_partial_tp_bind_v1 import fetch_open_order_rows
 from .hlm_live_rehedge_gate_v1 import RE_HEDGE_REAL_KIND
@@ -40,7 +40,7 @@ def _persist_authoritative_rehedge_binding(
     lc_src = session_doc.get("hedge_lifecycle_p1hfg")
     lc_src = lc_src if isinstance(lc_src, dict) else {}
     lc_patch = {k: lc_src[k] for k in _REHEDGE_LC_PERSIST_KEYS if k in lc_src}
-    if lc_patch.get("rehedge_state") != REHEDGE_ACTIVE:
+    if lc_patch.get("rehedge_state") not in (REHEDGE_ACTIVE, REHEDGE_FILLED):
         return {"ok": False, "persisted": False, "reason": "rehedge_not_active"}
     row_snapshot = dict(row)
 
@@ -48,9 +48,16 @@ def _persist_authoritative_rehedge_binding(
         from .hlm_live_real_store_v1 import merge_session_doc_patch
 
         merge_session_doc_patch(doc, {"order_map": {ref: row_snapshot}})
-        if lc_patch:
-            existing_lc = dict(doc.get("hedge_lifecycle_p1hfg") or {})
-            existing_lc.update(lc_patch)
+        existing_lc = dict(doc.get("hedge_lifecycle_p1hfg") or {})
+        patch = dict(lc_patch)
+        stored_oid = str(existing_lc.get("rehedge_order_id") or "").strip()
+        if (
+            str(existing_lc.get("rehedge_state") or "") == REHEDGE_FILLED
+            and stored_oid == oid
+        ):
+            patch.pop("rehedge_state", None)
+        if patch:
+            existing_lc.update(patch)
             doc["hedge_lifecycle_p1hfg"] = existing_lc
 
     try:
@@ -137,12 +144,17 @@ def bind_rehedge_after_create(
     omap[live_line_ref] = mapped
     session_doc["order_map"] = omap
     lc = dict(session_doc.get("hedge_lifecycle_p1hfg") or {})
+    prior_oid = str(lc.get("rehedge_order_id") or "").strip()
+    prior_state = str(lc.get("rehedge_state") or "")
     lc["rehedge_order_id"] = oid
     lc["rehedge_submitted_qty"] = str(resolved.get("qty") or format(expected_qty, "f"))
     lc["rehedge_submitted_trigger"] = resolved.get("trigger_price") or format(expected_trigger, "f")
     if resolved.get("order_link_id"):
         lc["rehedge_order_link_id"] = resolved["order_link_id"]
-    lc["rehedge_state"] = REHEDGE_ACTIVE
+    if prior_state == REHEDGE_FILLED and prior_oid and prior_oid == oid:
+        lc["rehedge_state"] = REHEDGE_FILLED
+    else:
+        lc["rehedge_state"] = REHEDGE_ACTIVE
     session_doc["hedge_lifecycle_p1hfg"] = lc
     drawing_sync: dict[str, Any] = {"ok": False, "skipped": "no_preview_line"}
     dup_purge: dict[str, Any] = {"ok": False, "skipped": "no_workspace"}
