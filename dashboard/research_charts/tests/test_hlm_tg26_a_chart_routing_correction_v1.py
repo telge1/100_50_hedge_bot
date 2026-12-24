@@ -37,14 +37,16 @@ def test_be_exit_trading_drag_roles_registered_independent():
     rc = RC.read_text(encoding="utf-8")
     assert 'if (hk === "long_tp") return "long_tp"' in chart
     assert 'if (hk === "short_sl") return "short_sl"' in chart
-    assert 'if (exitKind === "long_tp") return "long_tp"' in hlm
-    assert 'if (exitKind === "short_sl") return "short_sl"' in hlm
-    assert 'if (r === "long_tp") return ["long_tp"]' in hlm
+    assert 'if (hk === "short_tp") return "short_tp"' in chart
+    assert 'if (hk === "long_sl") return "long_sl"' in chart
+    assert 'if (r === "long_tp") return ["long_tp"' in hlm
     assert 'if (r === "short_sl") return ["short_sl"]' in hlm
     assert "function hlmHandleRealExitLegDrag" in rc
     branch = rc[rc.index("const wsBodyExitBranch") : rc.index("if (isHlmExitDrag && hlmExitDragTraceKey && !wsBodyExitBranch)")]
     assert "wsBody.real_exit_drag" in branch
     assert "hlmHandleRealExitLegDrag" in rc
+    assert 'exitKind = "short_tp"' in rc
+    assert 'exitKind = "long_sl"' in rc
 
 
 def test_be_overlay_drag_handler_metadata():

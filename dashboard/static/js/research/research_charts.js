@@ -3722,6 +3722,8 @@
       else if (oid.indexOf("re_hedge_real") >= 0) exitKind = "re_hedge_real";
       else if (oid.indexOf(":long_tp") >= 0) exitKind = "long_tp";
       else if (oid.indexOf(":short_sl") >= 0) exitKind = "short_sl";
+      else if (oid.indexOf(":short_tp") >= 0) exitKind = "short_tp";
+      else if (oid.indexOf(":long_sl") >= 0) exitKind = "long_sl";
     }
     const pseudo = {
       metadata: Object.assign({}, meta, exitKind ? { hlm_exit_kind: exitKind } : {}),
@@ -4010,13 +4012,30 @@
     if (!red) return false;
     const sym = data.symbol || (pane && paneSymbol(pane));
     const leg = String(red.leg || (data.metadata && data.metadata.hlm_exit_kind) || "");
-    const role = leg === "short_sl" ? "short_sl" : leg === "long_tp" ? "long_tp" : null;
+    const role =
+      leg === "short_sl"
+        ? "short_sl"
+        : leg === "long_tp"
+          ? "long_tp"
+          : leg === "short_tp"
+            ? "short_tp"
+            : leg === "long_sl"
+              ? "long_sl"
+              : null;
     if (role) {
       hlmNotifyNativeAmendOutcome(red, { symbol: sym, role: role });
     }
     const uncertain = red.needs_reconcile === true && red.ok !== true;
     const label =
-      leg === "long_tp" ? "REAL LONG TP" : leg === "short_sl" ? "REAL SHORT SL" : "REAL Exit";
+      leg === "long_tp"
+        ? "REAL LONG TP"
+        : leg === "short_sl"
+          ? "REAL SHORT SL"
+          : leg === "short_tp"
+            ? "REAL SHORT TP"
+            : leg === "long_sl"
+              ? "REAL LONG SL"
+              : "REAL Exit";
     setStatus(
       red.ok
         ? label + " aktualisiert (writes: " + (red.actual_exchange_writes || 0) + ")"
@@ -12012,7 +12031,11 @@
                       ? "long_tp"
                       : String(data.overlay_id || "").indexOf(":short_sl") >= 0
                         ? "short_sl"
-                        : "");
+                        : String(data.overlay_id || "").indexOf(":short_tp") >= 0
+                          ? "short_tp"
+                          : String(data.overlay_id || "").indexOf(":long_sl") >= 0
+                            ? "long_sl"
+                            : "");
       const pendingReal =
         window.__HLM_PENDING_ENTRY_SESSION === true ||
         window.__HLM_REAL_SESSION_ACTIVE === true ||
@@ -12066,6 +12089,12 @@
       }
       if (exitKind === "short_sl") {
         setStatus("REAL SHORT SL …", "info");
+      }
+      if (exitKind === "short_tp") {
+        setStatus("REAL SHORT TP …", "info");
+      }
+      if (exitKind === "long_sl") {
+        setStatus("REAL LONG SL …", "info");
       }
       hlmExitDragCommandRef = {
         symbol: data.symbol,
