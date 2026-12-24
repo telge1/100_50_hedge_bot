@@ -317,6 +317,76 @@ def _drain_message_queue_for_symbol(
     return results, deferred, confirmation_ws
 
 
+
+_LIFECYCLE_PERSIST_KEYS = (
+    "execution_accounting_pending",
+    "exchange_lifecycle_confirmations",
+    "execution_accounting_recovery_recommended",
+    "hedge_lifecycle_p1hfg",
+)
+
+
+def _persist_pending_lifecycle_outcomes(
+    symbol: str,
+    live_setup_id: str,
+    *,
+    outcomes: list[dict[str, Any]],
+    session_after: dict[str, Any],
+) -> bool:
+    """Targeted pending removal inside the existing mutate_real_session transaction.
+
+    Uses the document loaded under lock, verifies generation and confirmation
+    identity against the completed booking, and removes only the still-matching
+    pending entry. No tick-diff UNSET; concurrent foreign entries survive.
+    """
+    completed = [o for o in (outcomes or []) if isinstance(o, dict) and o.get("ok") and o.get("confirmation_key")]
+    if not completed:
+        return False
+    from .hlm_live_real_store_v1 import mutate_real_session
+
+    tick_tg = session_after.get("trade_generation")
+
+    def _mut(doc: dict[str, Any]) -> None:
+        tg = doc.get("trade_generation")
+        if tg is not None and tick_tg is not None and str(tg) != str(tick_tg):
+            return
+        pending = dict(doc.get("execution_accounting_pending") or {})
+        elc = dict(doc.get("exchange_lifecycle_confirmations") or {})
+        after_elc_root = session_after.get("exchange_lifecycle_confirmations") or {}
+        changed = False
+        for outcome in completed:
+            key = str(outcome.get("confirmation_key") or "")
+            oid = str(outcome.get("order_id") or "").strip()
+            cur_elc = dict(elc.get(key) or {})
+            if oid and cur_elc.get("order_id") and str(cur_elc["order_id"]) != oid:
+                continue
+            cur_tg = cur_elc.get("trade_generation")
+            if cur_tg is not None and tg is not None and str(cur_tg) != str(tg):
+                continue
+            if key in pending:
+                pending.pop(key, None)
+                changed = True
+            after_elc = dict(after_elc_root.get(key) or {}) if isinstance(after_elc_root, dict) else {}
+            if after_elc:
+                elc[key] = after_elc
+                changed = True
+        if not changed:
+            return
+        if pending:
+            doc["execution_accounting_pending"] = pending
+        else:
+            doc.pop("execution_accounting_pending", None)
+        doc["exchange_lifecycle_confirmations"] = elc
+        if "hedge_lifecycle_p1hfg" in session_after:
+            doc["hedge_lifecycle_p1hfg"] = copy.deepcopy(session_after["hedge_lifecycle_p1hfg"])
+        doc["execution_accounting_recovery_recommended"] = session_after.get(
+            "execution_accounting_recovery_recommended", doc.get("execution_accounting_recovery_recommended")
+        )
+
+    mutate_real_session(symbol, live_setup_id, _mut)
+    return True
+
+
 def process_real_worker_tick(
     *,
     symbol: str,
@@ -597,6 +667,7 @@ def process_real_worker_tick(
                             "topic": "execution.linear",
                             "status": "applied",
                             "exec_id": item.get("exec_id"),
+                            "order_id": item.get("order_id"),
                             "applied": "applied",
                             "source": "rest_execution_recovery",
                         }
@@ -668,36 +739,36 @@ def process_real_worker_tick(
         or pa_economics_latched
         or durable_pa_persist_failure_blocks_worker_economics(sess_doc),
     )
-    if applied_exec_ids:
+    _pending_lifecycle = bool(
+        isinstance(sess_doc.get("execution_accounting_pending"), dict)
+        and any(sess_doc.get("execution_accounting_pending").values())
+    )
+    lifecycle_outcomes: list[dict[str, Any]] = []
+    if applied_exec_ids or _pending_lifecycle:
         from .hlm_order_exchange_lifecycle_integration_v1 import (
-            mark_re_hedge_50_execution_accounting_complete,
-            record_execution_ws_fill_exchange_confirmation,
+            apply_worker_applied_fill_exchange_lifecycle,
         )
-        from .hlm_setup_actions_v1 import RE_HEDGE_50
 
-        applied_set = {str(e) for e in applied_exec_ids}
-        applied_pairs = {
-            (str(eid), str(oid))
-            for eid, oid in (applied_fill_orders or ())
-            if str(eid) and str(oid)
-        }
-        for fill in list(st.fills or []):
-            eid = str(getattr(fill, "execution_id", "") or "")
-            oid = str(getattr(fill, "order_id", "") or "")
-            if applied_pairs:
-                if not oid or (eid, oid) not in applied_pairs:
-                    continue
-            elif eid not in applied_set:
-                continue
-            if str(getattr(fill, "action", "") or "") == RE_HEDGE_50:
-                record_execution_ws_fill_exchange_confirmation(
-                    sess_doc,
-                    action=RE_HEDGE_50,
-                    order_id=str(getattr(fill, "order_id", "") or "") or None,
-                    order_link_id=str(getattr(fill, "order_link_id", "") or "") or None,
-                    cum_exec_qty=format(getattr(fill, "qty", "") or "", "f") if getattr(fill, "qty", None) is not None else None,
-                )
-                mark_re_hedge_50_execution_accounting_complete(sess_doc)
+        try:
+            lifecycle_outcomes = apply_worker_applied_fill_exchange_lifecycle(
+                sess_doc,
+                fills=list(st.fills or []),
+                applied_execution_ids=applied_exec_ids,
+                applied_fill_orders=applied_fill_orders,
+            )
+        except Exception as lifecycle_exc:
+            from .hlm_worker_execution_fault_v1 import record_worker_execution_fault
+
+            record_worker_execution_fault(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                stage="apply_worker_applied_fill_exchange_lifecycle",
+                error_type=type(lifecycle_exc).__name__,
+                message=str(lifecycle_exc),
+                extra={"trade_generation": sess_doc.get("trade_generation")},
+            )
+            sess_doc["execution_accounting_recovery_recommended"] = True
+            lifecycle_outcomes = []
     manual_overrides_cleared_on_fill = False
     if post_fill_reconcile.get("confirmed") and applied_exec_ids:
         from .hlm_live_real_exit_lifecycle_v1 import (
@@ -765,7 +836,7 @@ def process_real_worker_tick(
                     pass
                 else:
                     raise
-    elif applied_exec_ids or post_fill_reconcile.get("confirmed"):
+    elif applied_exec_ids or lifecycle_outcomes or post_fill_reconcile.get("confirmed"):
         if not worker_pa_economic_writes_blocked:
             try:
                 from .hlm_live_real_store_v1 import SESSION_PATCH_UNSET
@@ -774,12 +845,26 @@ def process_real_worker_tick(
                 if manual_overrides_cleared_on_fill:
                     extra["manual_exit_overrides"] = SESSION_PATCH_UNSET
                     extra["manual_exit_override_meta"] = SESSION_PATCH_UNSET
+                _lifecycle_persisted = False
+                if lifecycle_outcomes:
+                    try:
+                        _lifecycle_persisted = _persist_pending_lifecycle_outcomes(
+                            sym,
+                            live_setup_id,
+                            outcomes=lifecycle_outcomes,
+                            session_after=sess_doc,
+                        )
+                    except HlmSessionRevisionStaleError:
+                        _lifecycle_persisted = False
+                _delta_keys = _WS_INGEST_SESSION_OWNED_KEYS
+                if _lifecycle_persisted:
+                    _delta_keys = tuple(k for k in _delta_keys if k not in _LIFECYCLE_PERSIST_KEYS)
                 _persist_owned_session_field_delta(
                     sym,
                     live_setup_id,
                     before=tick_worker_owned_baseline,
                     after=sess_doc,
-                    keys=_WS_INGEST_SESSION_OWNED_KEYS,
+                    keys=_delta_keys,
                     extra_patch=extra or None,
                 )
                 session_durable_persist_ok = True

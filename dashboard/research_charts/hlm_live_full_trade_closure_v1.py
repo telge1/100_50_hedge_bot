@@ -147,13 +147,33 @@ def _leg_fill_evidence(
             if str(file_tg) != str(session_doc.get("trade_generation")):
                 return False, "ledger_generation_mismatch"
     if not fills:
-        return True, "applied_pair_bound_leg"
+        return False, "ledger_unavailable"
+    session_tg = session_doc.get("trade_generation")
+    session_setup = str(session_doc.get("live_setup_id") or "")
+
+    def _fill_current(f: Any) -> bool:
+        gen = _fill_field(f, "trade_generation")
+        if gen is None:
+            gen = _fill_field(f, "generation")
+        if gen is not None and session_tg is not None and str(gen) != str(session_tg):
+            return False
+        fsetup = _fill_field(f, "live_setup_id") or _fill_field(f, "setup_id")
+        if fsetup and session_setup and str(fsetup) != session_setup:
+            return False
+        return True
+
+    fills = [f for f in fills if _fill_current(f)]
+    if not fills:
+        return False, "ledger_unavailable"
 
     def _qty(f: Any) -> Decimal:
         return _dec(_fill_field(f, "qty"))
 
     def _idx(f: Any) -> Any:
-        return _fill_field(f, "position_idx")
+        idx = _fill_field(f, "position_idx")
+        if idx is None:
+            idx = _fill_field(f, "positionIdx")
+        return idx
 
     def _act(f: Any) -> str:
         return str(_fill_field(f, "action") or "")
@@ -171,12 +191,40 @@ def _leg_fill_evidence(
         return False, "applied_pair_not_in_ledger"
     cum = sum((_qty(f) for f in leg_fills), Decimal("0"))
     if is_primary:
-        orig = _dec(getattr(accounting, "original_main_position_qty", None))
+        orig = sum(
+            (
+                _qty(f)
+                for f in fills
+                if _act(f) in ("MAIN_LONG_OPEN", "MAIN_SHORT_OPEN")
+                and _idx(f) is not None
+                and int(_idx(f)) == int(exp_idx)
+            ),
+            Decimal("0"),
+        )
+        if orig <= 0:
+            return False, "primary_quantity_unproven"
+        authorized_reductions: set[str] = set()
+        _lc = (session_doc.get("hedge_lifecycle_p1hfg") or {}) if isinstance(session_doc.get("hedge_lifecycle_p1hfg"), dict) else {}
+        for _k in ("tp_order_id", "close_rest_order_id"):
+            if _lc.get(_k):
+                authorized_reductions.add(str(_lc[_k]))
+        _omap = session_doc.get("order_map") or {}
+        if isinstance(_omap, dict):
+            for _mapped in _omap.values():
+                if isinstance(_mapped, dict) and _mapped.get("order_id"):
+                    authorized_reductions.add(str(_mapped["order_id"]))
+        _legs = session_doc.get("exit_legs") or {}
+        if isinstance(_legs, dict):
+            for _leg_row in _legs.values():
+                if isinstance(_leg_row, dict) and _leg_row.get("order_id"):
+                    authorized_reductions.add(str(_leg_row["order_id"]))
         partials = sum(
             (
                 _qty(f)
                 for f in fills
                 if _act(f) == "HEDGE_CLOSE_25" and _idx(f) is not None and int(_idx(f)) == int(exp_idx)
+                and str(_fill_field(f, "order_id") or "") != bound_oid
+                and str(_fill_field(f, "order_id") or "") in authorized_reductions
             ),
             Decimal("0"),
         )

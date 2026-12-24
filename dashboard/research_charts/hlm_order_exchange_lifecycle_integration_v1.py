@@ -102,22 +102,24 @@ def record_execution_ws_fill_exchange_confirmation(
     if not key:
         return {"ok": False, "skipped": "no_lifecycle_mapping", "action": action}
     ownership = {"ownership": "owned", "action": action, "live_line_ref": live_line_ref}
+    status = str(order_status or "Filled")
+    terminal_filled = status == "Filled"
     observation: dict[str, Any] = {
         "order_id": order_id,
         "order_link_id": order_link_id,
-        "order_status": order_status,
-        "is_filled": order_status == "Filled",
+        "order_status": status,
+        "is_filled": terminal_filled,
         "source": "execution_ws",
     }
     if cum_exec_qty is not None:
         observation["cum_exec_qty"] = cum_exec_qty
-    lc = observation_lifecycle_evidence(observation)
+    lc = {**observation_lifecycle_evidence(observation), "source": "execution_ws"}
     _record_exchange_confirmation(
         session_doc,
         confirmation_key=key,
         observation=observation,
         ownership=ownership,
-        exchange_fill_confirmed=True,
+        exchange_fill_confirmed=terminal_filled,
     )
     _apply_lifecycle_substates(session_doc=session_doc, action=action, lc=lc)
     oid = str(order_id or lc.get("order_id") or "").strip()
@@ -139,8 +141,8 @@ def record_execution_ws_fill_exchange_confirmation(
         ):
             continue
         row = dict(mapped)
-        row["exchange_status"] = "Filled"
-        row["is_filled"] = True
+        row["exchange_status"] = status
+        row["is_filled"] = terminal_filled
         if oid:
             row["order_id"] = oid
         if link:
@@ -148,7 +150,7 @@ def record_execution_ws_fill_exchange_confirmation(
         omap[ref] = row
         break
     session_doc["order_map"] = omap
-    return {"ok": True, "confirmation_key": key, "exchange_fill_confirmed": True}
+    return {"ok": True, "confirmation_key": key, "exchange_fill_confirmed": terminal_filled}
 
 
 def _zero() -> Decimal:
@@ -282,28 +284,142 @@ def _mark_lifecycle_write_pending(session_doc: dict[str, Any], confirmation_key:
     session_doc["execution_accounting_recovery_recommended"] = True
 
 
-def _ledger_recovery_exec_ids_for_pending(
+_ACTION_HEDGE_ROW: dict[str, str] = {
+    HEDGE_OPEN_50: "hedge_open_50",
+    HEDGE_CLOSE_25: "hedge_close_25",
+    HEDGE_CLOSE_REST: "hedge_close_rest",
+    RE_HEDGE_50: "re_hedge_50",
+}
+
+_LIFECYCLE_BOUND_ORDER_KEY: dict[str, str] = {
+    HEDGE_CLOSE_25: "tp_order_id",
+    RE_HEDGE_50: "rehedge_order_id",
+    HEDGE_CLOSE_REST: "close_rest_order_id",
+    HEDGE_OPEN_50: "hedge_order_id",
+}
+
+
+def _authoritative_bound_order_id(
+    session_doc: dict[str, Any], *, action: str, confirmation_key: str
+) -> str | None:
+    """Single authoritative bound order for an action, or None when ambiguous/absent."""
+    tg = (session_doc or {}).get("trade_generation")
+
+    def _gen_ok(row: dict[str, Any]) -> bool:
+        gen = row.get("generation", row.get("trade_generation"))
+        return gen is None or tg is None or str(gen) == str(tg)
+
+    lifecycle = dict((session_doc or {}).get("hedge_lifecycle_p1hfg") or {})
+    bound_key = _LIFECYCLE_BOUND_ORDER_KEY.get(action)
+    if bound_key:
+        bound = str(lifecycle.get(bound_key) or "").strip()
+        if bound:
+            return bound
+    elc = dict(((session_doc or {}).get("exchange_lifecycle_confirmations") or {}).get(confirmation_key) or {})
+    if elc and _gen_ok(elc):
+        elc_oid = str(elc.get("order_id") or "").strip()
+        if elc_oid:
+            return elc_oid
+    hedge_row = _ACTION_HEDGE_ROW.get(action)
+    candidates: set[str] = set()
+    omap = (session_doc or {}).get("order_map") or {}
+    if isinstance(omap, dict):
+        for mapped in omap.values():
+            if not isinstance(mapped, dict) or not _gen_ok(mapped):
+                continue
+            if hedge_row and str(mapped.get("hedge_action") or "") != hedge_row:
+                continue
+            if not hedge_row and str(mapped.get("action") or "") != action:
+                continue
+            oid = str(mapped.get("order_id") or "").strip()
+            if oid:
+                candidates.add(oid)
+    if len(candidates) == 1:
+        return next(iter(candidates))
+    return None
+
+
+def _ledger_recovery_pairs_for_pending(
     session_doc: dict[str, Any],
     fills: Iterable[Any],
-) -> set[str]:
+) -> set[tuple[str, str]]:
+    """Composite (execId, orderId) pairs for pending actions — bound order only."""
     pending = session_doc.get("execution_accounting_pending") or {}
     if not isinstance(pending, dict) or not any(pending.values()):
         return set()
+    tg = session_doc.get("trade_generation")
+    elc_root = session_doc.get("exchange_lifecycle_confirmations") or {}
     fill_rows = list(fills or ())
-    out: set[str] = set()
+    out: set[tuple[str, str]] = set()
     for key, flag in pending.items():
         if not flag:
             continue
         action = _CONFIRMATION_KEY_ACTION.get(str(key))
         if not action:
             continue
+        elc_row = dict(elc_root.get(str(key)) or {}) if isinstance(elc_root, dict) else {}
+        row_tg = elc_row.get("trade_generation")
+        if row_tg is not None and tg is not None and str(row_tg) != str(tg):
+            continue
+        bound_oid = _authoritative_bound_order_id(session_doc, action=action, confirmation_key=str(key))
+        if not bound_oid:
+            continue
         for fill in fill_rows:
             if str(getattr(fill, "action", "") or "") != action:
                 continue
+            if str(getattr(fill, "order_id", "") or "") != bound_oid:
+                continue
             eid = str(getattr(fill, "execution_id", "") or "")
             if eid:
-                out.add(eid)
+                out.add((eid, bound_oid))
     return out
+
+
+def _ledger_recovery_exec_ids_for_pending(
+    session_doc: dict[str, Any],
+    fills: Iterable[Any],
+) -> set[str]:
+    return {eid for eid, _oid in _ledger_recovery_pairs_for_pending(session_doc, fills)}
+
+
+def _authoritative_order_evidence(
+    session_doc: dict[str, Any], *, action: str, order_id: str
+) -> tuple[str, Decimal | None]:
+    """Authoritative (status, cum_exec_qty) for the bound order from prior observations."""
+    oid = str(order_id or "").strip()
+    if not oid:
+        return "", None
+    key = _ACTION_CONFIRMATION_KEY.get(action) or ""
+    elc = dict(((session_doc or {}).get("exchange_lifecycle_confirmations") or {}).get(key) or {})
+    status = ""
+    cum: Decimal | None = None
+    if str(elc.get("order_id") or "") == oid:
+        status = str(elc.get("order_status") or "")
+        raw_cum = elc.get("cum_exec_qty")
+        try:
+            cum = Decimal(str(raw_cum)) if raw_cum not in (None, "") else None
+        except Exception:
+            cum = None
+    omap = (session_doc or {}).get("order_map") or {}
+    if isinstance(omap, dict):
+        for mapped in omap.values():
+            if not isinstance(mapped, dict):
+                continue
+            if str(mapped.get("order_id") or "") != oid:
+                continue
+            if not status:
+                status = str(mapped.get("exchange_status") or "")
+            if cum is None:
+                for raw_key in ("cum_exec_qty", "ws_cum_exec_qty"):
+                    raw_val = mapped.get(raw_key)
+                    if raw_val not in (None, ""):
+                        try:
+                            cum = Decimal(str(raw_val))
+                        except Exception:
+                            cum = None
+                        break
+            break
+    return status, cum
 
 
 def apply_worker_applied_fill_exchange_lifecycle(
@@ -321,19 +437,19 @@ def apply_worker_applied_fill_exchange_lifecycle(
         if str(eid) and str(oid)
     }
     applied_set = {str(e) for e in applied_execution_ids if str(e)}
-    recovery_set = _ledger_recovery_exec_ids_for_pending(session_doc, fill_rows)
-    if not applied_pairs and not applied_set and not recovery_set:
+    recovery_pairs = _ledger_recovery_pairs_for_pending(session_doc, fill_rows)
+    if not applied_pairs and not applied_set and not recovery_pairs:
         return []
+    effective_pairs = applied_pairs | recovery_pairs
     handled_order_actions: set[tuple[str, str]] = set()
     outcomes: list[dict[str, Any]] = []
     for fill in fill_rows:
         eid = str(getattr(fill, "execution_id", "") or "")
         oid = str(getattr(fill, "order_id", "") or "")
-        if applied_pairs:
-            if not oid or (eid, oid) not in applied_pairs:
-                if eid not in recovery_set:
-                    continue
-        elif eid not in (applied_set | recovery_set):
+        if effective_pairs:
+            if not oid or (eid, oid) not in effective_pairs:
+                continue
+        elif eid not in applied_set:
             continue
         action = str(getattr(fill, "action", "") or "")
         if not action or not oid:
@@ -393,6 +509,12 @@ def apply_worker_applied_fill_exchange_lifecycle(
                 outcomes.append({**out, "action": action, "order_id": oid, "order_status": order_status})
             elif action == RE_HEDGE_50:
                 ref = _live_line_ref_for_hedge_order(session_doc, order_id=oid, hedge_action="re_hedge_50")
+                auth_status, auth_cum = _authoritative_order_evidence(
+                    session_doc, action=RE_HEDGE_50, order_id=oid
+                )
+                order_status = "PartiallyFilled"
+                if auth_status == "Filled" and auth_cum is not None and auth_cum > 0 and cum >= auth_cum:
+                    order_status = "Filled"
                 out = record_execution_ws_fill_exchange_confirmation(
                     session_doc,
                     action=RE_HEDGE_50,
@@ -400,10 +522,10 @@ def apply_worker_applied_fill_exchange_lifecycle(
                     order_link_id=link,
                     live_line_ref=ref,
                     cum_exec_qty=cum_s,
-                    order_status="Filled",
+                    order_status=order_status,
                 )
                 mark_re_hedge_50_execution_accounting_complete(session_doc)
-                outcomes.append({**out, "action": action, "order_id": oid, "order_status": "Filled"})
+                outcomes.append({**out, "action": action, "order_id": oid, "order_status": order_status})
         except Exception as exc:
             _mark_lifecycle_write_pending(session_doc, confirmation_key)
             outcomes.append(
@@ -431,6 +553,19 @@ def _record_exchange_confirmation(
     elc_root = dict(session_doc.get("exchange_lifecycle_confirmations") or {})
     prev = dict(elc_root.get(confirmation_key) or {})
     accounting_done = _accounting_complete_for_key(session_doc, confirmation_key)
+    if accounting_done:
+        _new_oid = str(lc.get("order_id") or observation.get("order_id") or "").strip()
+        _prev_oid = str(prev.get("order_id") or "").strip()
+        if _prev_oid and _new_oid and _prev_oid != _new_oid:
+            accounting_done = False
+        _prev_tg = prev.get("trade_generation")
+        _cur_tg = session_doc.get("trade_generation")
+        if _prev_tg is not None and _cur_tg is not None and str(_prev_tg) != str(_cur_tg):
+            accounting_done = False
+        if confirmation_key == "hedge_close_25" and accounting_done:
+            _flag_tg = session_doc.get("hedge_close_25_fill_confirmed_generation")
+            if _flag_tg is not None and _cur_tg is not None and str(_flag_tg) != str(_cur_tg):
+                accounting_done = False
     elc_root[confirmation_key] = {
         "schema": EXCHANGE_LIFECYCLE_SCHEMA,
         "confirmation_key": confirmation_key,
@@ -507,6 +642,10 @@ def _apply_lifecycle_substates(
                 lifecycle["hedge_state"] = HEDGE_PARTIALLY_FILLED
                 changed = True
     elif action == RE_HEDGE_50:
+        if filled and str(lc.get("source") or "") != "execution_ws":
+            # Order-WS Filled alone records exchange evidence; the REHEDGE_FILLED
+            # transition additionally requires booked-ledger coverage (execution_ws path).
+            filled = False
         if filled:
             rh_oid = str(lc.get("order_id") or "")
             bound = str(raw_lifecycle.get("rehedge_order_id") or lifecycle.get("rehedge_order_id") or "")

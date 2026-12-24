@@ -270,6 +270,34 @@ def _fetch_execution_pages(om: Any, *, symbol: str, order_id: str) -> list[dict[
     return rows
 
 
+def _row_link_binds_requested_order(row: dict[str, Any], *, session_doc: dict[str, Any], order_link_id: Any, requested_oid: str) -> bool:
+    """True only when the REST row's own orderLinkId uniquely binds the requested order."""
+    link = str(row.get("orderLinkId") or row.get("order_link_id") or "").strip()
+    if not link:
+        return False
+    omap = (session_doc or {}).get("order_map") or {}
+    if isinstance(omap, dict):
+        for mapped in omap.values():
+            if not isinstance(mapped, dict):
+                continue
+            if str(mapped.get("order_link_id") or "") == link and str(mapped.get("order_id") or "") not in ("", requested_oid):
+                return False
+    if order_link_id and link == str(order_link_id):
+        return True
+    lifecycle = (session_doc or {}).get("hedge_lifecycle_p1hfg") or {}
+    if isinstance(lifecycle, dict):
+        for key in ("tp_order_id", "rehedge_order_id", "close_rest_order_id", "hedge_order_id"):
+            if str(lifecycle.get(key) or "") == requested_oid:
+                link_key = key.replace("_order_id", "_order_link_id")
+                if str(lifecycle.get(link_key) or "") == link:
+                    return True
+    if isinstance(omap, dict):
+        for mapped in omap.values():
+            if isinstance(mapped, dict) and str(mapped.get("order_link_id") or "") == link and str(mapped.get("order_id") or "") == requested_oid:
+                return True
+    return False
+
+
 def recover_owned_order_executions(
     engine: Any,
     worker_state: Any,
@@ -373,8 +401,15 @@ def recover_owned_order_executions(
         applied: list[dict[str, Any]] = []
         seen = worker_state.merge_book.seen_exec_ids
         for row in rest_rows:
-            if observation.get("order_link_id") and not str(row.get("orderLinkId") or row.get("order_link_id") or ""):
-                row = {**row, "orderLinkId": observation.get("order_link_id")}
+            row_oid = str(row.get("orderId") or row.get("order_id") or "").strip()
+            if row_oid and row_oid != oid:
+                continue
+            if not row_oid:
+                if not _row_link_binds_requested_order(
+                    row, session_doc=session_doc, order_link_id=observation.get("order_link_id"), requested_oid=oid
+                ):
+                    continue
+                row = {**row, "orderId": oid}
             if observation.get("position_idx") is not None and row.get("positionIdx") is None:
                 row = {**row, "positionIdx": observation.get("position_idx")}
             ev = classify_raw_execution(row, source="full", seen_exec_ids=seen)
@@ -436,6 +471,7 @@ def recover_owned_order_executions(
             applied.append(
                 {
                     "exec_id": merged.exec_id,
+                    "order_id": merged.order_id,
                     "merge_status": status,
                     "apply_status": apply_status,
                     "action": owner.get("action"),
