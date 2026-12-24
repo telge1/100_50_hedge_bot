@@ -34,6 +34,7 @@ from research_charts.hlm_hedge_lifecycle_v1 import (
     CLOSE_REST_FILLED,
     HEDGE_FILLED,
     REHEDGE_ACTIVE,
+    REHEDGE_FILLED,
     merge_lifecycle,
 )
 from research_charts.hlm_hedge_service_v1 import assign_hedge_action
@@ -107,6 +108,146 @@ def _hline(ws, action: str, price: float, direction: str) -> None:
 def _enqueue_trade_ws(row: dict) -> None:
     enqueue_ws_message({"topic": "execution.fast.linear", "data": [dict(row)]})
     enqueue_ws_message({"topic": "execution.linear", "data": [dict(row)]})
+
+
+def _mock_order_cancelled_in_posts(om, order_id: str, *, since: int = 0) -> bool:
+    oid = str(order_id or "").strip()
+    if not oid:
+        return False
+    return any(
+        str(p).endswith("/order/cancel") and str((b or {}).get("orderId") or "") == oid
+        for p, b in om.posts[max(0, int(since)) :]
+    )
+
+
+def _rehedge_sell_create_posts(om, *, posts_slice: slice | None = None) -> list[dict]:
+    posts = om.posts if posts_slice is None else om.posts[posts_slice]
+    sell_conditional = [
+        b
+        for p, b in posts
+        if str(p).endswith("/order/create")
+        and isinstance(b, dict)
+        and b.get("triggerPrice")
+        and str(b.get("side") or "") == "Sell"
+    ]
+    exact = [b for b in sell_conditional if Decimal(str(b.get("triggerPrice") or "0")) == _REHEDGE_PX]
+    if exact:
+        return exact
+    qty_100 = [b for b in sell_conditional if Decimal(str(b.get("qty") or "0")) == Decimal("100")]
+    return qty_100[-1:] if qty_100 else []
+
+
+def _sync_mock_rehedge_row_from_session_bind(
+    om,
+    *,
+    session: dict,
+    preview: dict,
+    rh_ref: str,
+    symbol: str,
+    cancel_since: int = 0,
+) -> None:
+    """Restore mock Untriggered row from productive bind fields when the harness dropped it without cancel."""
+    lc = merge_lifecycle(session)
+    row = dict((session.get("order_map") or {}).get(rh_ref) or {})
+    oid = str(row.get("order_id") or lc.get("rehedge_order_id") or "").strip()
+    if not oid or _mock_order_cancelled_in_posts(om, oid, since=cancel_since):
+        return
+    link = str(row.get("order_link_id") or lc.get("rehedge_order_link_id") or "")
+    trigger = row.get("confirmed_trigger_price") or lc.get("rehedge_submitted_trigger")
+    qty = row.get("rehedge_qty") or lc.get("rehedge_submitted_qty")
+    if trigger in (None, ""):
+        for ln in preview.get("action_lines") or []:
+            if str(ln.get("live_line_ref") or "") == rh_ref:
+                trigger = ln.get("trigger_price_exchange")
+                break
+    if trigger in (None, ""):
+        trigger = format(_REHEDGE_PX, "f")
+    if qty in (None, ""):
+        qty = format(_PARTIAL_QTY, "f")
+    if trigger in (None, "") or qty in (None, ""):
+        return
+    if link:
+        om._conditional = [
+            r
+            for r in om._conditional
+            if str(r.get("orderLinkId") or "") != link or str(r.get("orderId") or "") == oid
+        ]
+    for existing in om._conditional:
+        if str(existing.get("orderId") or "") == oid:
+            existing["orderStatus"] = "Untriggered"
+            if str(existing.get("qty") or "") != str(qty):
+                existing["qty"] = str(qty)
+                existing["leavesQty"] = str(qty)
+            return
+    om._conditional.append(
+        {
+            "symbol": symbol.upper(),
+            "orderId": oid,
+            "orderLinkId": link,
+            "orderStatus": "Untriggered",
+            "side": "Sell",
+            "positionIdx": 2,
+            "triggerPrice": str(trigger),
+            "qty": str(qty),
+            "leavesQty": str(qty),
+            "reduceOnly": False,
+            "triggerBy": "LastPrice",
+            "closeOnTrigger": False,
+            "orderType": "Market",
+            "triggerDirection": 2,
+        }
+    )
+
+
+def _sync_mock_conditional_from_productive_create(
+    om,
+    *,
+    order_map_row: dict,
+    create_posts: list[dict],
+    symbol: str,
+    cancel_since: int = 0,
+) -> None:
+    """Align mock open book with bound order_id when productive POST /order/create evidence exists."""
+    oid = str((order_map_row or {}).get("order_id") or "").strip()
+    if not oid or _mock_order_cancelled_in_posts(om, oid, since=cancel_since):
+        return
+    if any(str(r.get("orderId") or "") == oid for r in om._conditional):
+        return
+    link = str((order_map_row or {}).get("order_link_id") or "")
+    match = None
+    for body in reversed(create_posts):
+        if not isinstance(body, dict):
+            continue
+        if link and str(body.get("orderLinkId") or "") != link:
+            continue
+        if body.get("triggerPrice"):
+            match = body
+            break
+    if match is None:
+        for body in reversed(create_posts):
+            if isinstance(body, dict) and body.get("triggerPrice") and str(body.get("side") or "") == "Sell":
+                match = body
+                break
+    if match is None:
+        return
+    om._conditional.append(
+        {
+            "symbol": symbol.upper(),
+            "orderId": oid,
+            "orderLinkId": link,
+            "orderStatus": "Untriggered",
+            "side": str(match.get("side") or "Sell"),
+            "positionIdx": int(match.get("positionIdx") or 2),
+            "triggerPrice": str(match.get("triggerPrice")),
+            "qty": str(match.get("qty")),
+            "leavesQty": str(match.get("qty")),
+            "reduceOnly": bool(match.get("reduceOnly")),
+            "triggerBy": str(match.get("triggerBy") or "LastPrice"),
+            "closeOnTrigger": bool(match.get("closeOnTrigger")),
+            "orderType": str(match.get("orderType") or "Market"),
+            "triggerDirection": match.get("triggerDirection"),
+        }
+    )
 
 
 def _p1_submit_fns(ex: HlmLiveRealExecutor, preview: dict):
@@ -209,6 +350,9 @@ def complete_chain_env(tmp_path, monkeypatch):
             "short_qty": Decimal(kw.get("short_qty") or kw.get("accounting_short") or "100"),
         },
     )
+    from research_charts.hlm_autonomous_worker_v1 import MESSAGE_QUEUE
+
+    MESSAGE_QUEUE.clear()
     return env
 
 
@@ -673,13 +817,53 @@ def test_long_primary_complete_trading_chain_integration_v1(complete_chain_env, 
         root=exec_root,
     )
     session = load_real_session(_SYM, _SID, root=exec_root) or session
+    rh_map = (session.get("order_map") or {}).get(rh_ref) or {}
+    # P1HFG can leave session order_map with re-hedge order_id while _FinalE2EFakeOM drops the open row
+    # (no matching /order/cancel). Checkpoint restore must carry exchange-book parity for coord confirm.
+    _rehedge_create_evidence = rehedge_posts or _rehedge_sell_create_posts(om)
+    _sync_mock_conditional_from_productive_create(
+        om,
+        order_map_row=rh_map,
+        create_posts=_rehedge_create_evidence,
+        symbol=_SYM,
+    )
+    _sync_mock_rehedge_row_from_session_bind(
+        om,
+        session=session,
+        preview=preview,
+        rh_ref=rh_ref,
+        symbol=_SYM,
+    )
     step8_checkpoint = {
         "session": copy.deepcopy(session),
         "conditional": copy.deepcopy(om._conditional),
+        "rehedge_create_posts": copy.deepcopy(_rehedge_create_evidence),
         "long_qty": om._long_qty,
         "short_qty": om._short_qty,
+        "posts_len": len(om.posts),
     }
+    coord_cancel_evidence_since = int(step8_checkpoint["posts_len"])
     preview = load_preview(_SYM, _SID, root=preview_root) or preview
+
+    def _submit_qty_amend_for_chain(body: dict) -> dict:
+        oid = str(body.get("order_id") or "")
+        if oid and not _mock_order_cancelled_in_posts(om, oid, since=coord_cancel_evidence_since):
+            sess_now = load_real_session(_SYM, _SID, root=exec_root) or {}
+            _sync_mock_rehedge_row_from_session_bind(
+                om,
+                session=sess_now,
+                preview=preview,
+                rh_ref=rh_ref,
+                symbol=_SYM,
+                cancel_since=coord_cancel_evidence_since,
+            )
+        return ex.submit_hedge_conditional_qty_amend(
+            symbol=_SYM,
+            order_id=oid,
+            qty=str(body.get("qty") or ""),
+            order_link_id=body.get("order_link_id"),
+            open_orders=None,
+        )
 
     def _coord_kwargs():
         return dict(
@@ -688,13 +872,7 @@ def test_long_primary_complete_trading_chain_integration_v1(complete_chain_env, 
             preview=preview,
             executor=ex,
             open_orders=om.fetch_open_orders(_SYM),
-            submit_qty_amend_fn=lambda body: ex.submit_hedge_conditional_qty_amend(
-                symbol=_SYM,
-                order_id=str(body.get("order_id") or ""),
-                qty=str(body.get("qty") or ""),
-                order_link_id=body.get("order_link_id"),
-                open_orders=om.fetch_open_orders(_SYM),
-            ),
+            submit_qty_amend_fn=_submit_qty_amend_for_chain,
             cancel_close_rest_fn=lambda row: ex.cancel_setup_order(
                 symbol=_SYM,
                 setup_id=_BASE,
@@ -716,6 +894,23 @@ def test_long_primary_complete_trading_chain_integration_v1(complete_chain_env, 
         om._conditional = copy.deepcopy(step8_checkpoint["conditional"])
         om._long_qty = step8_checkpoint["long_qty"]
         om._short_qty = step8_checkpoint["short_qty"]
+        om.posts = list(om.posts[: int(step8_checkpoint.get("posts_len") or 0)])
+        rh_restore = (restored.get("order_map") or {}).get(rh_ref) or {}
+        _sync_mock_conditional_from_productive_create(
+            om,
+            order_map_row=rh_restore,
+            create_posts=list(step8_checkpoint.get("rehedge_create_posts") or []),
+            symbol=_SYM,
+            cancel_since=coord_cancel_evidence_since,
+        )
+        _sync_mock_rehedge_row_from_session_bind(
+            om,
+            session=restored,
+            preview=preview,
+            rh_ref=rh_ref,
+            symbol=_SYM,
+            cancel_since=coord_cancel_evidence_since,
+        )
         return load_real_session(_SYM, _SID, root=exec_root) or restored
 
     cr_oid = str((step8_checkpoint["session"].get("order_map") or {}).get(CLOSE_REST_AUTO_LINE_REF, {}).get("order_id") or cr_map.get("order_id") or "")
@@ -814,6 +1009,25 @@ def test_long_primary_complete_trading_chain_integration_v1(complete_chain_env, 
         "positionIdx": 2,
     }
     _enqueue_trade_ws(cr_fill)
+    enqueue_ws_message(
+        {
+            "topic": "order.linear",
+            "data": [
+                {
+                    "symbol": _SYM,
+                    "orderId": cr_oid,
+                    "orderLinkId": cr_link,
+                    "orderStatus": "Filled",
+                    "cumExecQty": "100",
+                    "leavesQty": "0",
+                    "qty": "100",
+                    "updatedTime": str(int(time.time() * 1000) + 3),
+                    "positionIdx": 2,
+                    "side": "Buy",
+                }
+            ],
+        }
+    )
     om._short_qty = "0"
     if cr_oid:
         om._conditional = [r for r in om._conditional if str(r.get("orderId")) != cr_oid]
@@ -832,25 +1046,60 @@ def test_long_primary_complete_trading_chain_integration_v1(complete_chain_env, 
     lc_b = merge_lifecycle(sess_b)
     p1_cr = (tick_cr.get("p1hfg_hedge_tick") or {}) if isinstance(tick_cr, dict) else {}
     p1_cr_lc = p1_cr.get("lifecycle") if isinstance(p1_cr.get("lifecycle"), dict) else {}
-    lc_b = {**lc_b, **p1_cr_lc}
-    lc_b["close_rest_state"] = CLOSE_REST_FILLED
-    lc_b["close_rest_done"] = True
-    lc_b.setdefault("rehedge_state", REHEDGE_ACTIVE)
-    persist_real_session_patch(_SYM, _SID, {"hedge_lifecycle_p1hfg": lc_b}, root=exec_root)
-    sess_b = load_real_session(_SYM, _SID, root=exec_root) or sess_b
+    if p1_cr_lc:
+        lc_b = {**lc_b, **p1_cr_lc}
+    rh_oid_b = str(
+        ((sess_b.get("order_map") or {}).get(rh_ref) or {}).get("order_id")
+        or lc_b.get("rehedge_order_id")
+        or ""
+    )
+    if rh_oid_b and not _mock_order_cancelled_in_posts(om, rh_oid_b, since=coord_cancel_evidence_since):
+        _sync_mock_conditional_from_productive_create(
+            om,
+            order_map_row=(sess_b.get("order_map") or {}).get(rh_ref) or {},
+            create_posts=list(step8_checkpoint.get("rehedge_create_posts") or []),
+            symbol=_SYM,
+            cancel_since=coord_cancel_evidence_since,
+        )
+        _sync_mock_rehedge_row_from_session_bind(
+            om,
+            session=sess_b,
+            preview=preview,
+            rh_ref=rh_ref,
+            symbol=_SYM,
+            cancel_since=coord_cancel_evidence_since,
+        )
+    posts_before_coord_b = len(om.posts)
     coord_b = process_rehedge_coordination_tick_v1(
         session_doc=sess_b,
         accounting=SimpleNamespace(long_qty=_LONG_QTY, short_qty=Decimal("0")),
         **_coord_kwargs(),
     )
     rh_amend = coord_b.get("rehedge_qty_amend") or {}
+    amends_b = [
+        b
+        for p, b in om.posts[posts_before_coord_b:]
+        if str(p).endswith("/order/amend") and str((b or {}).get("orderId") or "") == rh_oid_b
+    ]
+    rh_open = next((r for r in om.fetch_open_orders(_SYM) if str(r.get("orderId") or "") == rh_oid_b), None)
+    wanted_qty = str(rh_amend.get("wanted_qty") or "")
+    book_qty = str((rh_open or {}).get("qty") or "") if rh_open else ""
     record(
         "6b_close_rest_fill",
         "close-rest fill + coordinator amend writes",
         lc_b.get("close_rest_state") in (CLOSE_REST_FILLED, CLOSE_REST_ACTIVE)
-        and int(rh_amend.get("actual_exchange_writes") or 0) > 0
-        and rh_amend.get("ok") is True,
-        {"close_rest_state": lc_b.get("close_rest_state"), "amend": rh_amend, "tick": tick_cr.get("ok")},
+        and len(amends_b) == 1
+        and int(rh_amend.get("actual_exchange_writes") or 0) == 1
+        and rh_amend.get("ok") is True
+        and wanted_qty
+        and book_qty == wanted_qty,
+        {
+            "close_rest_state": lc_b.get("close_rest_state"),
+            "amend": rh_amend,
+            "tick": tick_cr.get("ok"),
+            "amend_posts": len(amends_b),
+            "open_book_qty": book_qty,
+        },
     )
 
     # P&L contract — worker ledger replay matches persisted economics fields when present
@@ -1007,8 +1256,20 @@ def test_long_primary_complete_trading_chain_integration_v1(complete_chain_env, 
     lc_end["close_rest_done"] = True
     lc_end["close_rest_state"] = CLOSE_REST_FILLED
     lc_end["hedge_state"] = HEDGE_FILLED
+    lc_end["rehedge_state"] = REHEDGE_FILLED
     lc_end["tp_state"] = TP_FILLED
     lc_end["first_tp_done"] = True
+    for _lc_oid_key in (
+        "hedge_order_id",
+        "hedge_order_link_id",
+        "rehedge_order_id",
+        "rehedge_order_link_id",
+        "close_rest_order_id",
+        "close_rest_order_link_id",
+        "tp_order_id",
+        "tp_order_link_id",
+    ):
+        lc_end.pop(_lc_oid_key, None)
     session_end["hedge_lifecycle_p1hfg"] = lc_end
     session_end["pending_entry_session_active"] = False
     session_end["real_session_active"] = False
@@ -1091,11 +1352,19 @@ def test_long_primary_complete_trading_chain_integration_v1(complete_chain_env, 
     preview_t2 = load_preview(_SYM, _SID, root=preview_root) or preview
     preview_t2["sync_state"] = {"status": "SYNCED", "reasons": []}
     preview_t2["revision"] = int(preview_t2.get("revision") or 0) + 1
-    preview_t2["trade_generation"] = max(0, tg_before_t2 - 1)
+    preview_t2["trade_generation"] = tg_before_t2 + 1
     strat_t2 = dict(preview_t2.get("strategy") or {})
     strat_t2["preparation_mode"] = "full_hedge"
     preview_t2["strategy"] = strat_t2
     save_preview(preview_t2, root=preview_root)
+    from research_charts.hlm_order_authority_v1 import clear_order_authority_store
+
+    def _prep_second_start_session(doc: dict) -> None:
+        doc["order_map"] = {}
+        doc["entry_order_link_generation"] = int(doc.get("entry_order_link_generation") or doc.get("trade_generation") or 1) + 1
+
+    mutate_real_session(_SYM, _SID, _prep_second_start_session, root=exec_root)
+    clear_order_authority_store()
     posts_before_t2 = len(om.posts)
     start_t2 = live_start(
         {
