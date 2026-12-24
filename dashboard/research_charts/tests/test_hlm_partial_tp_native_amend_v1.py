@@ -34,6 +34,55 @@ def _partial_tp_row(*, oid: str = "ptp-1", trig: str = "0.04400", qty: str = "10
     }
 
 
+def _short_primary_partial_tp_row(*, oid: str = "ptp-short-1", trig: str = "0.04400", qty: str = "100") -> dict:
+    return {
+        "orderId": oid,
+        "symbol": "DOGEUSDT",
+        "side": "Sell",
+        "positionIdx": 1,
+        "reduceOnly": True,
+        "orderStatus": "Untriggered",
+        "triggerPrice": trig,
+        "qty": qty,
+        "orderType": "Market",
+    }
+
+
+def test_resolve_new_partial_tp_order_short_primary_long_leg():
+    from research_charts.hlm_live_partial_tp_order_resolve_v1 import resolve_new_partial_tp_order
+
+    before: list = []
+    after = [_short_primary_partial_tp_row(oid="ptp-short-new", trig="0.04500", qty="50")]
+    out = resolve_new_partial_tp_order(
+        symbol="DOGEUSDT",
+        open_orders_before=before,
+        open_orders_after=after,
+        expected_qty=Decimal("50"),
+        expected_trigger=Decimal("0.04500"),
+        expected_side="Sell",
+        expected_position_idx=1,
+    )
+    assert out.get("ok") is True
+    assert out["order_id"] == "ptp-short-new"
+
+
+def test_resolve_rejects_wrong_side_or_position_idx():
+    from research_charts.hlm_live_partial_tp_order_resolve_v1 import resolve_new_partial_tp_order
+
+    row = _short_primary_partial_tp_row(oid="ptp-short-new", trig="0.04500", qty="50")
+    out = resolve_new_partial_tp_order(
+        symbol="DOGEUSDT",
+        open_orders_before=[],
+        open_orders_after=[row],
+        expected_qty=Decimal("50"),
+        expected_trigger=Decimal("0.04500"),
+        expected_side="Buy",
+        expected_position_idx=2,
+    )
+    assert out.get("ok") is False
+    assert out.get("reason") == "partial_tp_order_not_found"
+
+
 def test_resolve_new_partial_tp_order_diff():
     from research_charts.hlm_live_partial_tp_order_resolve_v1 import resolve_new_partial_tp_order
 

@@ -17,14 +17,17 @@ def bind_close_rest_after_create(
     live_line_ref: str,
     expected_qty: Decimal,
     expected_trigger: Decimal,
+    expected_side: str,
+    expected_position_idx: int,
     executor: Any | None,
     symbol: str,
     open_orders_before: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     sym = symbol.upper()
-    before = list(open_orders_before or [])
-    if not before and executor is not None:
-        before = fetch_open_order_rows(executor, symbol=sym)
+    if open_orders_before is None:
+        before = fetch_open_order_rows(executor, symbol=sym) if executor is not None else []
+    else:
+        before = list(open_orders_before)
     after = fetch_open_order_rows(executor, symbol=sym) if executor is not None else []
     resolved = resolve_new_close_rest_order(
         symbol=sym,
@@ -32,6 +35,8 @@ def bind_close_rest_after_create(
         open_orders_after=after,
         expected_qty=expected_qty,
         expected_trigger=expected_trigger,
+        expected_side=expected_side,
+        expected_position_idx=expected_position_idx,
     )
     if not resolved.get("ok"):
         lc = dict(session_doc.get("hedge_lifecycle_p1hfg") or {})

@@ -9,6 +9,10 @@ from .hlm_instrument_precision_v1 import round_trade_price
 
 HEDGE_CLOSE_REST_ACTION = "hedge_close_rest"
 
+# LONG-primary hedge partial TP: reduce short leg (Buy, idx 2). SHORT-primary: reduce long hedge (Sell, idx 1).
+_DEFAULT_PARTIAL_TP_SIDE = "Buy"
+_DEFAULT_PARTIAL_TP_POSITION_IDX = 2
+
 
 def _oid(row: dict[str, Any]) -> str:
     return str(row.get("orderId") or row.get("order_id") or "").strip()
@@ -120,16 +124,18 @@ def is_partial_tp_row_shape(
     *,
     symbol: str,
     expected_qty: Decimal,
+    expected_side: str,
+    expected_position_idx: int,
     qty_tolerance: Decimal | None = None,
 ) -> bool:
-    """Partial-TP open order shape (qty/side) without requiring preview trigger equality."""
+    """Partial-TP open order shape (qty/side/idx) without requiring preview trigger equality."""
     sym = symbol.upper()
     if str(row.get("symbol") or "").upper() not in ("", sym):
         if str(row.get("symbol") or "").upper() != sym:
             return False
-    if _position_idx(row) != 2:
+    if _position_idx(row) != int(expected_position_idx):
         return False
-    if str(row.get("side") or "").lower() != "buy":
+    if str(row.get("side") or "").lower() != str(expected_side).lower():
         return False
     if not _truthy(row.get("reduceOnly")) and not _truthy(row.get("closeOnTrigger")):
         return False
@@ -152,6 +158,8 @@ def resolve_partial_tp_singleton_relaxed(
     symbol: str,
     open_orders_after: list[dict[str, Any]],
     expected_qty: Decimal,
+    expected_side: str = _DEFAULT_PARTIAL_TP_SIDE,
+    expected_position_idx: int = _DEFAULT_PARTIAL_TP_POSITION_IDX,
     session_doc: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Bind when exactly one partial-TP row exists but exchange trigger diverged from preview (Bybit rounding)."""
@@ -159,7 +167,13 @@ def resolve_partial_tp_singleton_relaxed(
     matches = [
         r
         for r in open_orders_after
-        if is_partial_tp_row_shape(r, symbol=sym, expected_qty=expected_qty)
+        if is_partial_tp_row_shape(
+            r,
+            symbol=sym,
+            expected_qty=expected_qty,
+            expected_side=expected_side,
+            expected_position_idx=expected_position_idx,
+        )
         and not _reject_non_partial_tp_ownership(r, session_doc=session_doc)
     ]
     if len(matches) != 1:
@@ -183,16 +197,18 @@ def is_partial_tp_order_candidate(
     symbol: str,
     expected_qty: Decimal,
     expected_trigger: Decimal,
+    expected_side: str,
+    expected_position_idx: int,
     qty_tolerance: Decimal | None = None,
 ) -> bool:
-    """Strict match for short partial TP market conditional (Buy, idx 2, reduce-only)."""
+    """Strict match for partial TP market conditional (side/idx from submit body)."""
     sym = symbol.upper()
     if str(row.get("symbol") or "").upper() not in ("", sym):
         if str(row.get("symbol") or "").upper() != sym:
             return False
-    if _position_idx(row) != 2:
+    if _position_idx(row) != int(expected_position_idx):
         return False
-    if str(row.get("side") or "").lower() != "buy":
+    if str(row.get("side") or "").lower() != str(expected_side).lower():
         return False
     if not _truthy(row.get("reduceOnly")) and not _truthy(row.get("closeOnTrigger")):
         return False
@@ -221,6 +237,8 @@ def resolve_new_partial_tp_order(
     open_orders_after: list[dict[str, Any]],
     expected_qty: Decimal,
     expected_trigger: Decimal,
+    expected_side: str = _DEFAULT_PARTIAL_TP_SIDE,
+    expected_position_idx: int = _DEFAULT_PARTIAL_TP_POSITION_IDX,
     session_doc: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     def _owned_partial_tp(row: dict[str, Any]) -> bool:
@@ -229,6 +247,8 @@ def resolve_new_partial_tp_order(
             symbol=symbol,
             expected_qty=expected_qty,
             expected_trigger=expected_trigger,
+            expected_side=expected_side,
+            expected_position_idx=expected_position_idx,
         ) and not _reject_non_partial_tp_ownership(row, session_doc=session_doc)
 
     before = {_oid(r) for r in open_orders_before if _oid(r)}
