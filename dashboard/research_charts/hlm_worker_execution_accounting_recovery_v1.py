@@ -271,10 +271,27 @@ def _fetch_execution_pages(om: Any, *, symbol: str, order_id: str) -> list[dict[
 
 
 def _row_link_binds_requested_order(row: dict[str, Any], *, session_doc: dict[str, Any], order_link_id: Any, requested_oid: str) -> bool:
-    """True only when the REST row's own orderLinkId uniquely binds the requested order."""
+    """True only when the REST row's own orderLinkId is bound in the current session
+    to the requested order with matching generation/setup. Observation link alone
+    does not prove the binding."""
     link = str(row.get("orderLinkId") or row.get("order_link_id") or "").strip()
     if not link:
         return False
+    tg = (session_doc or {}).get("trade_generation")
+    live = str((session_doc or {}).get("live_setup_id") or "")
+    setups = {live, live.replace("-live", "")} - {""}
+
+    def _current(bound_row: Any) -> bool:
+        if not isinstance(bound_row, dict):
+            return False
+        gen = bound_row.get("generation", bound_row.get("trade_generation"))
+        if gen is not None and tg is not None and str(gen) != str(tg):
+            return False
+        setup = bound_row.get("live_setup_id") or bound_row.get("setup_id")
+        if setup and setups and str(setup) not in setups:
+            return False
+        return True
+
     omap = (session_doc or {}).get("order_map") or {}
     if isinstance(omap, dict):
         for mapped in omap.values():
@@ -282,19 +299,21 @@ def _row_link_binds_requested_order(row: dict[str, Any], *, session_doc: dict[st
                 continue
             if str(mapped.get("order_link_id") or "") == link and str(mapped.get("order_id") or "") not in ("", requested_oid):
                 return False
-    if order_link_id and link == str(order_link_id):
-        return True
+        for mapped in omap.values():
+            if (
+                isinstance(mapped, dict)
+                and str(mapped.get("order_link_id") or "") == link
+                and str(mapped.get("order_id") or "") == requested_oid
+                and _current(mapped)
+            ):
+                return True
     lifecycle = (session_doc or {}).get("hedge_lifecycle_p1hfg") or {}
-    if isinstance(lifecycle, dict):
+    if isinstance(lifecycle, dict) and _current(lifecycle):
         for key in ("tp_order_id", "rehedge_order_id", "close_rest_order_id", "hedge_order_id"):
             if str(lifecycle.get(key) or "") == requested_oid:
                 link_key = key.replace("_order_id", "_order_link_id")
                 if str(lifecycle.get(link_key) or "") == link:
                     return True
-    if isinstance(omap, dict):
-        for mapped in omap.values():
-            if isinstance(mapped, dict) and str(mapped.get("order_link_id") or "") == link and str(mapped.get("order_id") or "") == requested_oid:
-                return True
     return False
 
 
@@ -484,7 +503,7 @@ def recover_owned_order_executions(
         )
         out = {
             "ok": True,
-            "recovered": True,
+            "recovered": any(a.get("apply_status") == "applied" for a in applied),
             "order_id": oid,
             "rest_row_count": len(rest_rows),
             "applied": applied,

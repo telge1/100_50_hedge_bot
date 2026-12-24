@@ -364,22 +364,20 @@ def _ledger_recovery_pairs_for_pending(
         bound_oid = _authoritative_bound_order_id(session_doc, action=action, confirmation_key=str(key))
         if not bound_oid:
             continue
+        _live = str(session_doc.get("live_setup_id") or "")
+        _setup_ids = {_live, _live.replace("-live", "")} - {""}
         for fill in fill_rows:
             if str(getattr(fill, "action", "") or "") != action:
                 continue
             if str(getattr(fill, "order_id", "") or "") != bound_oid:
                 continue
+            _fsetup = str(getattr(fill, "hedge_setup_id", "") or "")
+            if _fsetup and _setup_ids and _fsetup not in _setup_ids:
+                continue
             eid = str(getattr(fill, "execution_id", "") or "")
             if eid:
                 out.add((eid, bound_oid))
     return out
-
-
-def _ledger_recovery_exec_ids_for_pending(
-    session_doc: dict[str, Any],
-    fills: Iterable[Any],
-) -> set[str]:
-    return {eid for eid, _oid in _ledger_recovery_pairs_for_pending(session_doc, fills)}
 
 
 def _authoritative_order_evidence(
@@ -436,9 +434,8 @@ def apply_worker_applied_fill_exchange_lifecycle(
         for eid, oid in (applied_fill_orders or ())
         if str(eid) and str(oid)
     }
-    applied_set = {str(e) for e in applied_execution_ids if str(e)}
     recovery_pairs = _ledger_recovery_pairs_for_pending(session_doc, fill_rows)
-    if not applied_pairs and not applied_set and not recovery_pairs:
+    if not applied_pairs and not recovery_pairs:
         return []
     effective_pairs = applied_pairs | recovery_pairs
     handled_order_actions: set[tuple[str, str]] = set()
@@ -446,10 +443,7 @@ def apply_worker_applied_fill_exchange_lifecycle(
     for fill in fill_rows:
         eid = str(getattr(fill, "execution_id", "") or "")
         oid = str(getattr(fill, "order_id", "") or "")
-        if effective_pairs:
-            if not oid or (eid, oid) not in effective_pairs:
-                continue
-        elif eid not in applied_set:
+        if not oid or (eid, oid) not in effective_pairs:
             continue
         action = str(getattr(fill, "action", "") or "")
         if not action or not oid:
@@ -524,7 +518,10 @@ def apply_worker_applied_fill_exchange_lifecycle(
                     cum_exec_qty=cum_s,
                     order_status=order_status,
                 )
-                mark_re_hedge_50_execution_accounting_complete(session_doc)
+                if order_status == "Filled":
+                    mark_re_hedge_50_execution_accounting_complete(session_doc)
+                else:
+                    _mark_lifecycle_write_pending(session_doc, "re_hedge_50")
                 outcomes.append({**out, "action": action, "order_id": oid, "order_status": order_status})
         except Exception as exc:
             _mark_lifecycle_write_pending(session_doc, confirmation_key)
@@ -552,6 +549,13 @@ def _record_exchange_confirmation(
     lc = observation_lifecycle_evidence(observation)
     elc_root = dict(session_doc.get("exchange_lifecycle_confirmations") or {})
     prev = dict(elc_root.get(confirmation_key) or {})
+    _new_oid0 = str(lc.get("order_id") or observation.get("order_id") or "").strip()
+    _prev_oid0 = str(prev.get("order_id") or "").strip()
+    _prev_tg0 = prev.get("trade_generation")
+    _cur_tg0 = session_doc.get("trade_generation")
+    _same_order_gen0 = (not _prev_oid0 or not _new_oid0 or _prev_oid0 == _new_oid0) and (
+        _prev_tg0 is None or _cur_tg0 is None or str(_prev_tg0) == str(_cur_tg0)
+    )
     accounting_done = _accounting_complete_for_key(session_doc, confirmation_key)
     if accounting_done:
         _new_oid = str(lc.get("order_id") or observation.get("order_id") or "").strip()
@@ -566,6 +570,18 @@ def _record_exchange_confirmation(
             _flag_tg = session_doc.get("hedge_close_25_fill_confirmed_generation")
             if _flag_tg is not None and _cur_tg is not None and str(_flag_tg) != str(_cur_tg):
                 accounting_done = False
+    _effective_fill = exchange_fill_confirmed
+    _stored_status = lc.get("order_status")
+    _stored_cum = lc.get("cum_exec_qty")
+    if (
+        _same_order_gen0
+        and str(prev.get("order_status") or "") == "Filled"
+        and str(lc.get("order_status") or "") != "Filled"
+        and str(observation.get("source") or "") == "execution_ws"
+    ):
+        _stored_status = prev.get("order_status")
+        _stored_cum = prev.get("cum_exec_qty")
+        _effective_fill = bool(prev.get("exchange_fill_confirmed"))
     elc_root[confirmation_key] = {
         "schema": EXCHANGE_LIFECYCLE_SCHEMA,
         "confirmation_key": confirmation_key,
@@ -574,17 +590,17 @@ def _record_exchange_confirmation(
         "live_line_ref": ownership.get("live_line_ref"),
         "order_id": lc.get("order_id") or observation.get("order_id"),
         "order_link_id": lc.get("order_link_id") or observation.get("order_link_id"),
-        "order_status": lc.get("order_status"),
-        "exchange_fill_confirmed": exchange_fill_confirmed,
+        "order_status": _stored_status,
+        "exchange_fill_confirmed": _effective_fill,
         "accounting_complete": accounting_done,
-        "cum_exec_qty": lc.get("cum_exec_qty"),
+        "cum_exec_qty": _stored_cum,
         "leaves_qty": lc.get("leaves_qty"),
         "trigger_price": lc.get("trigger_price"),
         "updated_time_ms": lc.get("updated_time_ms") or observation.get("updated_time_ms"),
         "source": observation.get("source") or "order_ws",
     }
     session_doc["exchange_lifecycle_confirmations"] = elc_root
-    if exchange_fill_confirmed and not accounting_done:
+    if _effective_fill and not accounting_done:
         pending = dict(session_doc.get("execution_accounting_pending") or {})
         pending[confirmation_key] = True
         session_doc["execution_accounting_pending"] = pending
@@ -645,7 +661,9 @@ def _apply_lifecycle_substates(
         if filled and str(lc.get("source") or "") != "execution_ws":
             # Order-WS Filled alone records exchange evidence; the REHEDGE_FILLED
             # transition additionally requires booked-ledger coverage (execution_ws path).
+            # Route through the existing pending/lifecycle path instead of transitioning here.
             filled = False
+            _mark_lifecycle_write_pending(session_doc, "re_hedge_50")
         if filled:
             rh_oid = str(lc.get("order_id") or "")
             bound = str(raw_lifecycle.get("rehedge_order_id") or lifecycle.get("rehedge_order_id") or "")

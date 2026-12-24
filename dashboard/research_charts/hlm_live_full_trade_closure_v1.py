@@ -204,25 +204,39 @@ def _leg_fill_evidence(
         if orig <= 0:
             return False, "primary_quantity_unproven"
         authorized_reductions: set[str] = set()
+
+        def _binding_current(bound_row: Any) -> bool:
+            if not isinstance(bound_row, dict):
+                return False
+            _gen = bound_row.get("generation", bound_row.get("trade_generation"))
+            if _gen is not None and session_tg is not None and str(_gen) != str(session_tg):
+                return False
+            _setup = bound_row.get("live_setup_id") or bound_row.get("setup_id")
+            if _setup and session_setup and str(_setup) not in (session_setup, session_setup.replace("-live", "")):
+                return False
+            return True
+
         _lc = (session_doc.get("hedge_lifecycle_p1hfg") or {}) if isinstance(session_doc.get("hedge_lifecycle_p1hfg"), dict) else {}
-        for _k in ("tp_order_id", "close_rest_order_id"):
-            if _lc.get(_k):
-                authorized_reductions.add(str(_lc[_k]))
+        if _binding_current(_lc):
+            for _k in ("tp_order_id", "close_rest_order_id"):
+                if _lc.get(_k):
+                    authorized_reductions.add(str(_lc[_k]))
         _omap = session_doc.get("order_map") or {}
         if isinstance(_omap, dict):
             for _mapped in _omap.values():
-                if isinstance(_mapped, dict) and _mapped.get("order_id"):
+                if isinstance(_mapped, dict) and _mapped.get("order_id") and _binding_current(_mapped):
                     authorized_reductions.add(str(_mapped["order_id"]))
         _legs = session_doc.get("exit_legs") or {}
         if isinstance(_legs, dict):
             for _leg_row in _legs.values():
-                if isinstance(_leg_row, dict) and _leg_row.get("order_id"):
+                if isinstance(_leg_row, dict) and _leg_row.get("order_id") and _binding_current(_leg_row):
                     authorized_reductions.add(str(_leg_row["order_id"]))
         partials = sum(
             (
                 _qty(f)
                 for f in fills
                 if _act(f) == "HEDGE_CLOSE_25" and _idx(f) is not None and int(_idx(f)) == int(exp_idx)
+                and (not str(_fill_field(f, "side") or "").strip() or str(_fill_field(f, "side") or "").strip().capitalize() == exp_side)
                 and str(_fill_field(f, "order_id") or "") != bound_oid
                 and str(_fill_field(f, "order_id") or "") in authorized_reductions
             ),

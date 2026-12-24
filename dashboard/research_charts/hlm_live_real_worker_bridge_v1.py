@@ -335,9 +335,11 @@ def _persist_pending_lifecycle_outcomes(
 ) -> bool:
     """Targeted pending removal inside the existing mutate_real_session transaction.
 
-    Uses the document loaded under lock, verifies generation and confirmation
-    identity against the completed booking, and removes only the still-matching
-    pending entry. No tick-diff UNSET; concurrent foreign entries survive.
+    Uses the document loaded under lock and verifies symbol/setup/generation,
+    the pending action and the current order/confirmation bindings against the
+    completed booking. Only a still-matching result is adopted (its substate
+    fields only); a replaced binding of the same generation is preserved.
+    No tick-diff UNSET; concurrent foreign entries survive.
     """
     completed = [o for o in (outcomes or []) if isinstance(o, dict) and o.get("ok") and o.get("confirmation_key")]
     if not completed:
@@ -345,15 +347,38 @@ def _persist_pending_lifecycle_outcomes(
     from .hlm_live_real_store_v1 import mutate_real_session
 
     tick_tg = session_after.get("trade_generation")
+    bound_key_by_confirmation = {
+        "hedge_close_25": "tp_order_id",
+        "re_hedge_50": "rehedge_order_id",
+        "hedge_close_rest": "close_rest_order_id",
+        "hedge_open_50": "hedge_order_id",
+    }
+    hedge_row_by_confirmation = {
+        "hedge_close_25": "hedge_close_25",
+        "re_hedge_50": "re_hedge_50",
+        "hedge_close_rest": "hedge_close_rest",
+        "hedge_open_50": "hedge_open_50",
+    }
+    substate_fields_by_confirmation = {
+        "hedge_close_25": ("tp_state", "first_tp_done"),
+        "re_hedge_50": ("rehedge_state",),
+        "hedge_close_rest": ("close_rest_state", "close_rest_done"),
+        "hedge_open_50": ("hedge_state",),
+    }
 
     def _mut(doc: dict[str, Any]) -> None:
         tg = doc.get("trade_generation")
         if tg is not None and tick_tg is not None and str(tg) != str(tick_tg):
             return
+        if str(doc.get("live_setup_id") or "") not in ("", live_setup_id):
+            return
         pending = dict(doc.get("execution_accounting_pending") or {})
         elc = dict(doc.get("exchange_lifecycle_confirmations") or {})
+        cur_lc = dict(doc.get("hedge_lifecycle_p1hfg") or {}) if isinstance(doc.get("hedge_lifecycle_p1hfg"), dict) else {}
+        after_lc = session_after.get("hedge_lifecycle_p1hfg") or {}
+        cur_omap = doc.get("order_map") or {}
         after_elc_root = session_after.get("exchange_lifecycle_confirmations") or {}
-        changed = False
+        verified: list[str] = []
         for outcome in completed:
             key = str(outcome.get("confirmation_key") or "")
             oid = str(outcome.get("order_id") or "").strip()
@@ -363,6 +388,25 @@ def _persist_pending_lifecycle_outcomes(
             cur_tg = cur_elc.get("trade_generation")
             if cur_tg is not None and tg is not None and str(cur_tg) != str(tg):
                 continue
+            bound_key = bound_key_by_confirmation.get(key)
+            if bound_key and oid:
+                cur_bound = str(cur_lc.get(bound_key) or "").strip()
+                if cur_bound and cur_bound != oid:
+                    continue
+            hedge_row = hedge_row_by_confirmation.get(key)
+            if hedge_row and oid and isinstance(cur_omap, dict):
+                mapped_ids = {
+                    str(m.get("order_id") or "")
+                    for m in cur_omap.values()
+                    if isinstance(m, dict) and str(m.get("hedge_action") or "") == hedge_row and str(m.get("order_id") or "")
+                }
+                if mapped_ids and oid not in mapped_ids:
+                    continue
+            verified.append(key)
+        if not verified:
+            return
+        changed = False
+        for key in verified:
             if key in pending:
                 pending.pop(key, None)
                 changed = True
@@ -377,8 +421,16 @@ def _persist_pending_lifecycle_outcomes(
         else:
             doc.pop("execution_accounting_pending", None)
         doc["exchange_lifecycle_confirmations"] = elc
-        if "hedge_lifecycle_p1hfg" in session_after:
-            doc["hedge_lifecycle_p1hfg"] = copy.deepcopy(session_after["hedge_lifecycle_p1hfg"])
+        merged_lc = dict(cur_lc)
+        copied = False
+        if isinstance(after_lc, dict):
+            for key in verified:
+                for field in substate_fields_by_confirmation.get(key, ()):
+                    if field in after_lc:
+                        merged_lc[field] = copy.deepcopy(after_lc[field])
+                        copied = True
+        if copied:
+            doc["hedge_lifecycle_p1hfg"] = merged_lc
         doc["execution_accounting_recovery_recommended"] = session_after.get(
             "execution_accounting_recovery_recommended", doc.get("execution_accounting_recovery_recommended")
         )
@@ -744,6 +796,7 @@ def process_real_worker_tick(
         and any(sess_doc.get("execution_accounting_pending").values())
     )
     lifecycle_outcomes: list[dict[str, Any]] = []
+    _lifecycle_persisted = False
     if applied_exec_ids or _pending_lifecycle:
         from .hlm_order_exchange_lifecycle_integration_v1 import (
             apply_worker_applied_fill_exchange_lifecycle,
@@ -845,7 +898,6 @@ def process_real_worker_tick(
                 if manual_overrides_cleared_on_fill:
                     extra["manual_exit_overrides"] = SESSION_PATCH_UNSET
                     extra["manual_exit_override_meta"] = SESSION_PATCH_UNSET
-                _lifecycle_persisted = False
                 if lifecycle_outcomes:
                     try:
                         _lifecycle_persisted = _persist_pending_lifecycle_outcomes(
@@ -1800,12 +1852,15 @@ def process_real_worker_tick(
         if closure and not closure.get("skipped"):
             writes += int(closure.get("actual_exchange_writes") or 0)
             try:
+                _closure_keys = _CLOSURE_SESSION_OWNED_KEYS
+                if _lifecycle_persisted:
+                    _closure_keys = tuple(k for k in _closure_keys if k not in _LIFECYCLE_PERSIST_KEYS)
                 _persist_owned_session_field_delta(
                     sym,
                     live_setup_id,
                     before=closure_owned_before,
                     after=sess_doc,
-                    keys=_CLOSURE_SESSION_OWNED_KEYS,
+                    keys=_closure_keys,
                     unset_removed=True,
                 )
             except HlmSessionRevisionStaleError:
