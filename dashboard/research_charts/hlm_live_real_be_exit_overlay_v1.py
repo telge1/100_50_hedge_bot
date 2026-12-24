@@ -178,12 +178,17 @@ def _enrich_real_exit_overlay(row: dict[str, Any], *, session: dict[str, Any], l
     meta["representation"] = "hlm_exit_overlay"
     meta["data_source"] = "HLM_LIVE_REAL"
     meta["trade_generation"] = session.get("trade_generation")
-    if leg in ("long_tp", "short_sl"):
-        meta["position_idx"] = 1 if leg == "long_tp" else 2
+    if leg in ("long_tp", "short_sl", "short_tp", "long_sl"):
+        meta["position_idx"] = {
+            "long_tp": 1,
+            "long_sl": 1,
+            "short_tp": 2,
+            "short_sl": 2,
+        }.get(str(leg), meta.get("position_idx"))
         bind = (session.get("exit_legs") or {}).get(leg) or {}
         meta["confirmation_status"] = bind.get("confirmation_status") or bind.get("sync_status")
         meta["manual_override"] = (session.get("manual_exit_overrides") or {}).get(leg)
-        if leg == "long_tp":
+        if leg in ("long_tp", "long_sl"):
             meta["position_qty"] = format(_long_qty(session), "f")
         else:
             meta["position_qty"] = format(_short_qty(session), "f")
@@ -203,26 +208,49 @@ def append_real_be_exit_overlays(
 ) -> list[dict[str, Any]]:
     sid = _hedge_setup_id(setup_id)
     sym = symbol.upper()
-    replace_kinds = frozenset({"combined_be", "long_tp", "short_sl", "short_entry_real"})
+    from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+
+    profile = direction_profile_for_real(session, None)
+    tp_leg = profile.dynamic_primary_tp_exit_leg_key
+    sl_leg = profile.dynamic_hedge_sl_exit_leg_key
+    replace_kinds = frozenset(
+        {"combined_be", "long_tp", "short_sl", "short_tp", "long_sl", "short_entry_real"}
+    )
     out = [o for o in overlays if str((o.get("metadata") or {}).get("hlm_exit_kind") or "") not in replace_kinds]
     short_open = _short_qty(session) > 0
+    long_open = _long_qty(session) > 0
     dynamic = bool(session.get("dynamic_exits_armed"))
-    be_doc = combined_be_for_real_session(session, hedge_setup_id=sid, symbol=sym) if dynamic or short_open else None
+    be_doc = (
+        combined_be_for_real_session(session, hedge_setup_id=sid, symbol=sym)
+        if dynamic or short_open or long_open
+        else None
+    )
     be_price = (be_doc or {}).get("price") if be_doc else None
-    long_tp = confirmed_exit_price(session, "long_tp")
-    short_sl = confirmed_exit_price(session, "short_sl") if short_open else None
+    primary_tp = confirmed_exit_price(session, tp_leg)
+    hedge_sl = confirmed_exit_price(session, sl_leg) if (
+        short_open if sl_leg == "short_sl" else long_open
+    ) else None
     rows: list[dict[str, Any]] = []
     if dynamic and be_price:
         be_disp = format_be_display_price(sym, be_price) or be_price
-        rows = build_exit_overlay_payloads(
-            hedge_setup_id=sid,
-            symbol=sym,
-            combined_be_price=str(be_disp),
-            long_tp_price=long_tp,
-            short_sl_price=short_sl,
-            short_open=short_open,
-            selected=None,
-        )
+        kwargs: dict[str, Any] = {
+            "hedge_setup_id": sid,
+            "symbol": sym,
+            "combined_be_price": str(be_disp),
+            "short_open": short_open,
+            "long_open": long_open,
+            "selected": None,
+            "profile": profile,
+        }
+        if profile.is_long_primary():
+            kwargs["long_tp_price"] = primary_tp
+            kwargs["short_sl_price"] = hedge_sl
+        else:
+            kwargs["short_tp_price"] = primary_tp
+            kwargs["long_sl_price"] = hedge_sl
+            kwargs["long_tp_price"] = None
+            kwargs["short_sl_price"] = None
+        rows = build_exit_overlay_payloads(**kwargs)
         rows = [_enrich_real_exit_overlay(r, session=session, leg=(r.get("metadata") or {}).get("hlm_exit_kind")) for r in rows]
     short_entry = build_real_short_entry_overlay(symbol=sym, setup_id=setup_id, session=session)
     if short_entry:

@@ -518,8 +518,6 @@ def evaluate_trade_coordinator(
             primary_reason = "await_hedge_fill_not_ack"
             deny(ACTION_HEDGE_OPEN_50, "hedge_already_pending_no_duplicate")
     elif main_state == S5_HEDGE_CONFIRMED:
-        if is_short_primary_doc({**session_doc, **(preview or {})}):
-            deny(ACTION_DYNAMIC_BE_EXIT_SYNC, "SHORT_PRIMARY_UNSUPPORTED_PHASE")
         tp_state = str(lifecycle.get("tp_state") or "")
         if tp_state not in (TP_ACTIVE, TP_SUBMITTING) and not lifecycle.get("first_tp_done"):
             allow(ACTION_HEDGE_CLOSE_25, "hedge_filled_place_partial_tp")

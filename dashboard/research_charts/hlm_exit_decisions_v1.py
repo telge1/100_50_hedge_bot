@@ -13,6 +13,7 @@ from .hlm_instrument_precision_v1 import get_instrument_meta, round_trade_price,
 from .hlm_order_ownership_v1 import setup_order_link_id
 from .hlm_setup_actions_v1 import HEDGE_CLOSE_25, HEDGE_OPEN_50, RE_HEDGE_50
 from .hlm_setup_ledger_v1 import HlmAccountingState
+from hlm.core.direction.profile import DirectionProfile, LONG_PRIMARY_PROFILE
 
 _PARTIAL_HEDGE_ACTIONS = frozenset({HEDGE_CLOSE_25, HEDGE_OPEN_50, RE_HEDGE_50})
 
@@ -47,6 +48,23 @@ def dl007_be_tick_exit_prices(
         "tick_size": format(tick, "f"),
         "long_tp_price": format(long_tp, "f"),
         "short_sl_price": format(short_sl, "f"),
+    }
+
+
+def dl007_profile_exit_level_prices(
+    dl007: dict[str, Any],
+    profile: DirectionProfile,
+) -> dict[str, str]:
+    """Map shared DL-007 center onto profile dynamic exit-level price keys."""
+    if not dl007.get("ok"):
+        return {}
+    center_tp = str(dl007["long_tp_price"])
+    center_sl = str(dl007["short_sl_price"])
+    tp_leg = profile.dynamic_primary_tp_exit_leg_key
+    sl_leg = profile.dynamic_hedge_sl_exit_leg_key
+    return {
+        profile.dynamic_exit_price_key_for_leg(tp_leg): center_tp,
+        profile.dynamic_exit_price_key_for_leg(sl_leg): center_sl,
     }
 
 

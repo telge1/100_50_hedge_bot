@@ -13,11 +13,12 @@ from hlm.core.direction.profile import LONG_PRIMARY_PROFILE, SHORT_PRIMARY_PROFI
 from .hlm_exit_trading_stop_v1 import (
     build_e1_full_long_tp_trading_stop,
     build_e2_full_short_sl_trading_stop,
+    build_full_long_sl_trading_stop,
     build_full_primary_tp_trading_stop,
 )
 from .hlm_order_ownership_v1 import order_belongs_to_setup
 
-LegKind = Literal["long_tp", "short_tp", "short_sl"]
+LegKind = Literal["long_tp", "short_tp", "short_sl", "long_sl"]
 
 
 class CrPhase(str, Enum):
@@ -94,6 +95,10 @@ def run_cancel_replace_prepare(ctx: CancelReplaceContext) -> dict[str, Any]:
         ctx.blocked_reason = "short_size_zero"
         out["status"] = "BLOCKED"
         return _finalize_cr(out, ctx)
+    if ctx.leg in ("long_sl", "long_tp") and ctx.long_qty <= 0:
+        ctx.blocked_reason = "long_size_zero"
+        out["status"] = "BLOCKED"
+        return _finalize_cr(out, ctx)
 
     ctx.phase = CrPhase.RESOLVE_ORDER_ID
     ctx.steps.append(ctx.phase.value)
@@ -150,6 +155,13 @@ def run_cancel_replace_prepare(ctx: CancelReplaceContext) -> dict[str, Any]:
             setup_id=ctx.setup_id,
             take_profit=ctx.target_price,
             profile=SHORT_PRIMARY_PROFILE,
+        )
+    elif ctx.leg == "long_sl":
+        place = build_full_long_sl_trading_stop(
+            symbol=ctx.symbol,
+            setup_id=ctx.setup_id,
+            long_qty=ctx.long_qty,
+            stop_loss=ctx.target_price,
         )
     else:
         place = build_e2_full_short_sl_trading_stop(

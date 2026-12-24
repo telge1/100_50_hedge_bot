@@ -1508,7 +1508,16 @@ def live_real_exit_drag(body: dict[str, Any]) -> dict[str, Any]:
     sym = str(body.get("symbol") or "").upper()
     sid = resolve_live_setup_id(body, sym)
     leg = str(body.get("leg") or "")
-    if leg not in ("long_tp", "short_sl"):
+    from .hlm_live_real_store_v1 import load_real_session
+
+    sess_doc = load_real_session(sym, sid) or {}
+    from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+
+    profile = direction_profile_for_real(sess_doc, None)
+    allowed = frozenset(
+        {profile.dynamic_primary_tp_exit_leg_key, profile.dynamic_hedge_sl_exit_leg_key}
+    )
+    if leg not in allowed:
         raise HlmHedgeValidationError("invalid exit leg")
     if not real_session_active(sym, sid):
         return {"ok": False, "reason": "no_real_session", "actual_exchange_writes": 0}

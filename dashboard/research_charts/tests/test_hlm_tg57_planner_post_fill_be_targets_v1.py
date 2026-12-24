@@ -211,3 +211,58 @@ def _chart_prices(doc: dict) -> tuple[str | None, str | None]:
         if k in ("long_tp", "short_sl"):
             out[k] = str(o.get("price"))
     return out.get("long_tp"), out.get("short_sl")
+
+
+def test_short_primary_manual_overrides_preserved_in_exit_levels(env):
+    """SHORT-primary dynamic exit levels honor confirmed manual prices (TG57 pattern)."""
+    from research_charts.hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+
+    session = {
+        "symbol": _SYM,
+        "live_setup_id": _LIVE,
+        "primary_side": "short",
+        "dynamic_exits_armed": True,
+        "manual_exit_overrides": {"short_tp": "0.04900", "long_sl": "0.04880"},
+        "confirmed_position_snapshot": {
+            "status": "confirmed",
+            "long_qty": "250",
+            "short_qty": "500",
+            "ledger_revision": "tg57-short",
+            "position_revision": "tg57-short-pos",
+        },
+        "exit_legs": {
+            "short_tp": _leg("short_tp", "0.04900"),
+            "long_sl": _leg("long_sl", "0.04880"),
+        },
+    }
+    from research_charts.hlm_setup_ledger_v1 import HlmAccountingState
+
+    ledger = HlmAccountingState(
+        hedge_setup_id=_BASE,
+        symbol=_SYM,
+        original_main_position_qty=Decimal("500"),
+        long_qty=Decimal("250"),
+        long_avg=Decimal("0.04842"),
+        short_qty=Decimal("500"),
+        short_avg=Decimal("0.04842"),
+        realized_gross_pnl=Decimal("0"),
+        fees_paid=Decimal("0.02"),
+        funding_net=Decimal("0"),
+        fill_count=9,
+        ledger_revision="tg57-short",
+        data_source="WORKER",
+        accounting_status="ok",
+    )
+    prep = plan_real_dynamic_exit_sync(
+        symbol=_SYM,
+        setup_id=_BASE,
+        session_doc=session,
+        preview={"strategy": {"primary_side": "short"}},
+        ledger=ledger,
+        position_snapshot=None,
+        existing_legs=session["exit_legs"],
+    )
+    profile = direction_profile_for_real(session, {"strategy": {"primary_side": "short"}})
+    assert profile.is_short_primary()
+    assert prep["exit_levels"].get("short_tp_price") == "0.04900"
+    assert prep["exit_levels"].get("long_sl_price") == "0.04880"

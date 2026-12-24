@@ -436,3 +436,17 @@ def initial_tp_mapping_for_primary_side(primary_side: str) -> dict[str, str | in
 
 def initial_tp_mapping_for_preview(preview: dict[str, Any] | None) -> dict[str, str | int]:
     return initial_tp_mapping_for_primary_side(primary_side_from_preview(preview))
+
+
+def dynamic_be_exit_mapping_for_primary_side(primary_side: str) -> dict[str, str]:
+    prof = canonical_direction_profile(primary_side)
+    return {
+        "primary_tp_exit_leg": prof.dynamic_primary_tp_exit_leg_key,
+        "hedge_sl_exit_leg": prof.dynamic_hedge_sl_exit_leg_key,
+        "primary_tp_price_key": prof.dynamic_exit_price_key_for_leg(prof.dynamic_primary_tp_exit_leg_key),
+        "hedge_sl_price_key": prof.dynamic_exit_price_key_for_leg(prof.dynamic_hedge_sl_exit_leg_key),
+    }
+
+
+def dynamic_be_exit_mapping_for_preview(preview: dict[str, Any] | None) -> dict[str, str]:
+    return dynamic_be_exit_mapping_for_primary_side(primary_side_from_preview(preview))

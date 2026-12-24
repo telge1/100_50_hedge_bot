@@ -34,7 +34,7 @@ _LIVE = f"{_SETUP}-live"
 @pytest.fixture
 def tg9_env(tmp_path, monkeypatch):
     apply_hlm_test_isolation(monkeypatch, tmp_path)
-    monkeypatch.setenv("HLM_AUDIT_READ_ONLY", "1")
+    monkeypatch.delenv("HLM_AUDIT_READ_ONLY", raising=False)
     monkeypatch.setenv("HLM_FORBID_LIVE_EXCHANGE_WRITES", "0")
     monkeypatch.setenv("HLM_LIVE_REAL_WRITES", "1")
     monkeypatch.setenv("HLM_LIVE_USER_REAL_ARMED", "1")
@@ -214,6 +214,8 @@ def test_tg9_sync_persists_both_confirmed_legs(tg9_env):
             executor=ex,
             exit_levels=prep.get("exit_levels"),
             sync_plan=prep.get("sync_plan"),
+            skip_automatic_sync=prep.get("skip_automatic_sync"),
+            skip_reason=prep.get("skip_reason"),
             composite_exit_revision=prep.get("composite_exit_revision"),
             session_doc=session,
             open_orders=[],
@@ -316,6 +318,9 @@ def test_independent_native_exit_drag_paths(tg9_env):
     ), patch(
         "research_charts.hlm_live_p6_real_gate_v1.assert_p6_exchange_writes_forbidden",
         lambda: None,
+    ), patch(
+        "hlm.execution.real_executor_helpers.blocked_by_exchange_write_guard",
+        return_value=None,
     ):
         long_prep = build_e1_full_long_tp_trading_stop(
             symbol=_SYM, setup_id=_SETUP, take_profit=Decimal("0.04865")

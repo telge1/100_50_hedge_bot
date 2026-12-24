@@ -85,6 +85,9 @@ def sync_dynamic_exits_to_real_exchange(
             profile=profile,
         )
     elif sync_plan is None:
+        from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+
+        _dyn_profile = direction_profile_for_real(session_doc or {}, preview)
         sync = plan_dynamic_be_exit_sync(
             symbol=symbol,
             setup_id=setup_id,
@@ -95,6 +98,7 @@ def sync_dynamic_exits_to_real_exchange(
             existing_legs=existing_legs or {},
             manual_drag_leg=manual_drag_leg,
             manual_drag_price=manual_drag_price,
+            profile=_dyn_profile,
         )
     else:
         sync = sync_plan
@@ -163,14 +167,22 @@ def sync_dynamic_exits_to_real_exchange(
     ex = executor or HlmLiveRealExecutor()
     legs_plan = sync.get("legs") or {}
 
-    if accounting.short_qty <= 0 and (existing_legs or {}).get("short_sl"):
-        out["legs"]["short_sl"] = {"cancel_obsolete": True}
+    from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+
+    _profile = direction_profile_for_real(session_doc or {}, preview)
+    _hedge_sl_leg = _profile.dynamic_hedge_sl_exit_leg_key
+    _hedge_flat = accounting.short_qty <= 0 if _hedge_sl_leg == "short_sl" else accounting.long_qty <= 0
+    if _hedge_flat and (existing_legs or {}).get(_hedge_sl_leg):
+        out["legs"][_hedge_sl_leg] = {"cancel_obsolete": True}
         if real_execution_armed():
-            cancel = ex.clear_obsolete_short_sl(symbol=symbol)
-            out["legs"]["short_sl"]["cancel"] = cancel
+            if _hedge_sl_leg == "short_sl":
+                cancel = ex.clear_obsolete_short_sl(symbol=symbol)
+            else:
+                cancel = ex.clear_obsolete_long_sl(symbol=symbol)
+            out["legs"][_hedge_sl_leg]["cancel"] = cancel
             out["actual_exchange_writes"] += int(cancel.get("actual_exchange_writes") or 0)
         else:
-            out["legs"]["short_sl"]["cancel"] = {"ok": True, "prepare_only": True}
+            out["legs"][_hedge_sl_leg]["cancel"] = {"ok": True, "prepare_only": True}
 
     coordinator_intent_staged = False
     staged_action_id: str | None = None
@@ -185,6 +197,8 @@ def sync_dynamic_exits_to_real_exchange(
             if not isinstance(prep, dict) or not _prep_ok(prep):
                 continue
             if leg == "short_sl" and (accounting.short_qty <= 0 or phase_initial):
+                continue
+            if leg == "long_sl" and (accounting.long_qty <= 0 or phase_initial):
                 continue
             if leg == "long_tp" and accounting.long_qty <= 0:
                 continue

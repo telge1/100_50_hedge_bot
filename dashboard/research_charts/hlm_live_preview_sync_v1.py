@@ -1028,6 +1028,36 @@ def persist_confirmed_initial_long_tp_to_preview_and_chart(
     }
 
 
+def sync_confirmed_dynamic_exit_prices_to_strategy(
+    preview: dict[str, Any],
+    session_doc: dict[str, Any],
+) -> dict[str, Any]:
+    """Project confirmed profile dynamic exit legs into preview strategy (authority follow)."""
+    if not session_doc.get("dynamic_exits_armed"):
+        return {"ok": False, "skipped": "not_dynamic"}
+    from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+    from .hlm_live_real_be_exit_overlay_v1 import confirmed_exit_price
+    from .hlm_direction_config_v1 import dynamic_be_exit_mapping_for_preview
+
+    profile = direction_profile_for_real(session_doc, preview)
+    mapping = dynamic_be_exit_mapping_for_preview(preview)
+    tp_leg = str(mapping["primary_tp_exit_leg"])
+    sl_leg = str(mapping["hedge_sl_exit_leg"])
+    tp_px = confirmed_exit_price(session_doc, tp_leg)
+    sl_px = confirmed_exit_price(session_doc, sl_leg)
+    if tp_px is None and sl_px is None:
+        return {"ok": False, "skipped": "no_confirmed_legs"}
+    strat = dict(preview.get("strategy") or {})
+    if tp_px is not None:
+        strat[str(mapping["primary_tp_price_key"])] = tp_px
+    if sl_px is not None:
+        strat[str(mapping["hedge_sl_price_key"])] = sl_px
+    strat["exit_phase"] = "dynamic"
+    strat["primary_side"] = profile.primary_position_side
+    preview["strategy"] = strat
+    return {"ok": True, "primary_tp_exit_leg": tp_leg, "hedge_sl_exit_leg": sl_leg}
+
+
 def persist_confirmed_hedge_trigger_to_session_preview(
     *,
     session_doc: dict[str, Any],

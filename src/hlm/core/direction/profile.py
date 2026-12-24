@@ -50,6 +50,25 @@ class DirectionProfile:
     def is_short_primary(self) -> bool:
         return self.primary_position_side == PrimarySide.SHORT.value
 
+    @property
+    def dynamic_primary_tp_exit_leg_key(self) -> str:
+        return "long_tp" if self.is_long_primary() else "short_tp"
+
+    @property
+    def dynamic_hedge_sl_exit_leg_key(self) -> str:
+        return "short_sl" if self.is_long_primary() else "long_sl"
+
+    def dynamic_exit_price_key_for_leg(self, leg: str) -> str:
+        return f"{leg}_price"
+
+
+def dynamic_primary_tp_exit_leg_key(profile: DirectionProfile) -> str:
+    return profile.dynamic_primary_tp_exit_leg_key
+
+
+def dynamic_hedge_sl_exit_leg_key(profile: DirectionProfile) -> str:
+    return profile.dynamic_hedge_sl_exit_leg_key
+
 
 def _close_side_for_open(open_side: str) -> str:
     if open_side == "Buy":
