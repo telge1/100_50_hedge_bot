@@ -19,12 +19,19 @@ def prepare_automatic_rehedge(
     trigger_price: str,
     trigger_direction: str,
     qty: Decimal,
+    generation: int,
 ) -> dict[str, Any]:
     sym = symbol.upper()
     if qty <= 0:
         return {"ok": False, "error": "qty_zero", "action": RE_HEDGE_ACTION}
     trig_dir = 2 if str(trigger_direction or "down").lower() == "down" else 1
-    link = hedge_line_order_link_id(live_setup_id, live_line_ref, hedge_action=RE_HEDGE_ACTION)
+    gen = max(1, int(generation))
+    link = hedge_line_order_link_id(
+        live_setup_id,
+        live_line_ref,
+        generation=gen,
+        hedge_action=RE_HEDGE_ACTION,
+    )
     body = build_short_stop_market_conditional(
         symbol=sym,
         qty=qty,
@@ -49,6 +56,7 @@ def prepare_automatic_rehedge(
             live_setup_id=live_setup_id,
             live_line_ref=live_line_ref,
             revision=revision,
+            generation=gen,
         ),
         "body": body,
         "exchange_verification": "EXCHANGE_VERIFICATION_PENDING",

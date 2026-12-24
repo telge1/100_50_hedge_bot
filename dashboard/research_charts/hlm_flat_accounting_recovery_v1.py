@@ -158,8 +158,8 @@ def _observation_for_bound_exit_leg(
     if oa_row:
         return dict(oa_row)
     idx = row.get("position_idx")
-    side = "Sell" if leg_key == "long_tp" else "Buy"
-    stop = "TakeProfit" if leg_key == "long_tp" else "StopLoss"
+    side = "Sell" if leg_key in ("long_tp", "long_sl") else "Buy"
+    stop = "TakeProfit" if leg_key in ("long_tp", "short_tp") else "StopLoss"
     synth = {
         "symbol": symbol.upper(),
         "orderId": oid,
