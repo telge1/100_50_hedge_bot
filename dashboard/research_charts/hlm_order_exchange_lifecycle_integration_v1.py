@@ -252,44 +252,6 @@ def hedge_open_target_qty(session_doc: dict[str, Any], *, order_id: str) -> Deci
     return None
 
 
-def rehedge_target_qty(session_doc: dict[str, Any], *, order_id: str) -> Decimal | None:
-    oid = str(order_id or "").strip()
-    tg = session_doc.get("trade_generation")
-    omap = session_doc.get("order_map") if isinstance(session_doc.get("order_map"), dict) else {}
-    lifecycle = dict((session_doc or {}).get("hedge_lifecycle_p1hfg") or {})
-    bound = str(lifecycle.get("rehedge_order_id") or "").strip()
-    if bound and oid and bound != oid:
-        return None
-    for mapped in omap.values():
-        if not isinstance(mapped, dict):
-            continue
-        if str(mapped.get("hedge_action") or "") != "re_hedge_50":
-            continue
-        if oid and str(mapped.get("order_id") or "") != oid:
-            continue
-        row_gen = mapped.get("trade_generation", mapped.get("generation"))
-        if tg is not None and row_gen is not None and str(row_gen) != str(tg):
-            continue
-        for key in ("rehedge_qty", "confirmed_rehedge_qty", "rehedge_submitted_qty"):
-            raw = mapped.get(key)
-            if raw not in (None, ""):
-                try:
-                    return Decimal(str(raw))
-                except Exception:
-                    pass
-    if bound and oid and bound == oid:
-        lc_gen = lifecycle.get("rehedge_trade_generation")
-        if lc_gen is not None and tg is not None and str(lc_gen) != str(tg):
-            return None
-        raw_lc = lifecycle.get("rehedge_submitted_qty")
-        if raw_lc not in (None, ""):
-            try:
-                return Decimal(str(raw_lc))
-            except Exception:
-                pass
-    return None
-
-
 def hedge_close_25_full_fill_proven(
     session_doc: dict[str, Any],
     fills: Iterable[Any],
@@ -589,36 +551,12 @@ def apply_worker_applied_fill_exchange_lifecycle(
                 outcomes.append({**out, "action": action, "order_id": oid, "order_status": order_status})
             elif action == RE_HEDGE_50:
                 ref = _live_line_ref_for_hedge_order(session_doc, order_id=oid, hedge_action="re_hedge_50")
-                target = rehedge_target_qty(session_doc, order_id=oid)
                 auth_status, auth_cum = _authoritative_order_evidence(
                     session_doc, action=RE_HEDGE_50, order_id=oid
                 )
-                max_applied_qty = Decimal("0")
-                for applied_fill in fill_rows:
-                    if str(getattr(applied_fill, "action", "") or "") != RE_HEDGE_50:
-                        continue
-                    if str(getattr(applied_fill, "order_id", "") or "") != oid:
-                        continue
-                    eid_a = str(getattr(applied_fill, "execution_id", "") or "")
-                    if (eid_a, oid) not in effective_pairs:
-                        continue
-                    try:
-                        q = Decimal(str(getattr(applied_fill, "qty", "") or "0"))
-                    except Exception:
-                        q = Decimal("0")
-                    if q > max_applied_qty:
-                        max_applied_qty = q
                 order_status = "PartiallyFilled"
-                if target is not None and target > 0 and cum >= target:
-                    if (
-                        auth_status == "Filled"
-                        and auth_cum is not None
-                        and auth_cum > 0
-                        and cum >= auth_cum
-                    ):
-                        order_status = "Filled"
-                    elif max_applied_qty >= target:
-                        order_status = "Filled"
+                if auth_status == "Filled" and auth_cum is not None and auth_cum > 0 and cum >= auth_cum:
+                    order_status = "Filled"
                 out = record_execution_ws_fill_exchange_confirmation(
                     session_doc,
                     action=RE_HEDGE_50,
