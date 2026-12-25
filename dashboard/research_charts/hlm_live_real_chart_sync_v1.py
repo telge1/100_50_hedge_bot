@@ -24,34 +24,39 @@ def _bind_initial_long_tp_chart_line_unified_on_assign(
     line: dict[str, Any] | None,
     chart_sync: dict[str, Any] | None,
 ) -> bool:
-    """TG22/TG26 — initial LONG TP chart assign must populate preview.chart_line_unified."""
+    """TG22/TG26 — direction-aware initial TP chart assign must populate preview.chart_line_unified."""
+    from .hlm_direction_config_v1 import initial_tp_mapping_for_preview
+
+    mapping = initial_tp_mapping_for_preview(preview)
+    tp_action = mapping["hedge_action"]
+    tp_price_key = mapping["strategy_price_key"]
     ha = str(hedge_action or (line or {}).get("hedge_action") or "")
-    if ha != "initial_long_tp":
+    if ha != tp_action:
         return False
     px = None
     if line:
         px = line.get("trigger_price_exchange") or line.get("trigger_price_raw")
     if not px:
         strat = preview.get("strategy") or {}
-        px = strat.get("initial_long_tp_price")
+        px = strat.get(tp_price_key)
     if not px:
         return False
     px_s = str(px)
     prev_clu = preview.get("chart_line_unified") or {}
     prev_strat = preview.get("strategy") or {}
     if (
-        str(prev_clu.get("hedge_action") or "") == "initial_long_tp"
+        str(prev_clu.get("hedge_action") or "") == tp_action
         and str(prev_clu.get("drawing_id") or "") == str(drawing_id)
         and str(prev_clu.get("trigger_price_exchange") or "") == px_s
-        and str(prev_strat.get("initial_long_tp_price") or "") == px_s
+        and str(prev_strat.get(tp_price_key) or "") == px_s
     ):
         return False
     strat = dict(prev_strat)
-    strat["initial_long_tp_price"] = px_s
+    strat[tp_price_key] = px_s
     strat["exit_phase"] = "initial"
     preview["strategy"] = strat
     clu = dict(prev_clu)
-    clu["hedge_action"] = "initial_long_tp"
+    clu["hedge_action"] = tp_action
     clu["drawing_id"] = str(drawing_id)
     clu["trigger_price_exchange"] = px_s
     if chart_sync:

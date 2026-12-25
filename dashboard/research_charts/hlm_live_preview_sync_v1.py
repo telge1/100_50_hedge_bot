@@ -388,7 +388,7 @@ def rebind_preview_action_lines_from_chart(session: Any, preview: dict[str, Any]
     if preparation_chart_rebind_forbidden(preview, symbol=sym):
         return False
     normalize_pre_start_preview_before_rebind(session, preview, symbol=sym)
-    sync_initial_long_tp_strategy_from_chart(session, preview, symbol=sym)
+    sync_initial_tp_strategy_from_chart(session, preview, symbol=sym)
     _promote_entry_only_when_chart_has_hedge_lines(session, preview, symbol=sym)
     if is_entry_only_preview(preview):
         if chart_hedge_action_line_count(session, sym, preview=preview) > 0:

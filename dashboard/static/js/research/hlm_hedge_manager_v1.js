@@ -2900,6 +2900,15 @@
 
   async function executeAssignRequest(req, opts) {
     opts = opts || {};
+    const shortPrimary = getTradeDirection(focusSymbol()) === "SHORT";
+    if (req.hedge_action === "initial_long_tp" ||
+        req.hedge_action === "initial_short_tp") {
+      req.hedge_action = shortPrimary ? "initial_short_tp" : "initial_long_tp";
+      req.trigger_direction = shortPrimary ? "down" : "up";
+    } else if (req.hedge_action === "hedge_open_50" ||
+               req.hedge_action === "re_hedge_50") {
+      req.trigger_direction = shortPrimary ? "up" : "down";
+    }
     const assignCmdSnapEarly = livePreviewEnabled()
       ? capturePreviewMutationCommandSnapshot(String(focusSymbol() || "").toUpperCase())
       : null;

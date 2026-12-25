@@ -86,6 +86,8 @@ def default_trigger_direction(action: str, explicit: str | None) -> str:
                 "trigger_direction required for hedge_close_25 and hedge_close_rest"
             )
         return str(explicit)
+    if action in ("hedge_open_50", "re_hedge_50") and explicit in TRIGGER_DIRECTIONS:
+        return str(explicit)
     return DEFAULT_DIRECTION_BY_ACTION.get(action, DIRECTION_DOWN)
 
 
