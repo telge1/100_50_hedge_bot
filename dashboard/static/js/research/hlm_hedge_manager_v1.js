@@ -2967,6 +2967,7 @@
           async function (ctx) {
             const chartBody = await sendJson("/api/research/hlm/live/real/chart/assign", "POST", {
               symbol: symU,
+              primary_side: shortPrimary ? "short" : "long",
               drawing_id: req.drawing_id,
               hedge_action: req.hedge_action,
               trigger_direction: req.trigger_direction,
