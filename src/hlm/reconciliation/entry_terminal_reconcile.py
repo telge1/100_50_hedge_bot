@@ -274,11 +274,16 @@ def reconcile_entry_lifecycle_session(
         timeout=3.0,
         poll_sec=0.2,
     )
+    from hlm.core.state_machine.session_primary_side import primary_side_from_session_doc
+
+    primary_side = primary_side_from_session_doc(session)
+    primary_qty = short_qty if primary_side == "short" else long_qty
+
     outcome, meta = classify_entry_terminal(
         history_row=hist,
         terminal_probe=terminal,
         open_row=open_row,
-        long_qty=long_qty,
+        long_qty=primary_qty,
     )
     out["terminal_outcome"] = outcome
     out["terminal_meta"] = meta
@@ -315,7 +320,7 @@ def reconcile_entry_lifecycle_session(
                 save_preview(preview, root=preview_root)
         return out
 
-    if outcome == "filled" or (outcome == "cancelled_after_partial" and long_qty > 0):
+    if outcome == "filled" or (outcome == "cancelled_after_partial" and primary_qty > 0):
         if outcome == "filled" and long_qty <= 0 and short_qty <= 0 and not open_row:
             out["deferred_flat_position_reconcile"] = True
             return out

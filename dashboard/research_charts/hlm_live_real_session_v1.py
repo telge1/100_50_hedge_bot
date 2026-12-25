@@ -7,7 +7,11 @@ from decimal import Decimal
 from typing import Any
 
 from .hlm_hedge_schema_v1 import HlmHedgeValidationError
-from .hlm_live_conditional_prepare_v1 import prepare_main_long_open
+from .hlm_live_conditional_prepare_v1 import (
+    prepare_main_long_open,
+    prepare_main_short_open,
+)
+from .hlm_direction_config_v1 import primary_side_from_preview
 from .hlm_live_drawing_ref_v1 import resolve_preview_line
 from .hlm_live_exchange_snapshot_v1 import LiveExchangeSnapshot
 from .hlm_live_hedge_line_drag_sync_v1 import prepare_hedge_line_cancel_replace
@@ -99,17 +103,21 @@ def _priority_hedge_confirmed_snapshot_reuse_eligible(
     reuse = body.get("exchange_snapshot_reuse")
     if not isinstance(reuse, dict) or "open_orders" not in reuse:
         return False
-    probe = body.get("confirmed_long_qty")
+    from .hlm_direction_config_v1 import established_session_primary_side
+
+    primary_side = established_session_primary_side(session_doc)
+    primary_qty_key = f"{primary_side}_qty"
+    probe = body.get(f"confirmed_{primary_side}_qty")
     if probe is not None:
         try:
-            if Decimal(str(probe)) != Decimal(str(confirmed.get("long_qty") or "0")):
+            if Decimal(str(probe)) != Decimal(str(confirmed.get(primary_qty_key) or "0")):
                 return False
         except Exception:
             return False
     ledger_probe = body.get("confirmed_ledger_revision")
     if ledger_probe is not None and str(ledger_probe) != str(confirmed.get("ledger_revision") or ""):
         return False
-    if Decimal(str(confirmed.get("long_qty") or "0")) <= 0:
+    if Decimal(str(confirmed.get(primary_qty_key) or "0")) <= 0:
         return False
     return True
 
@@ -125,10 +133,13 @@ def _exchange_snapshot_body_from_confirmed_submit(
     if not confirmed:
         raise ValueError("confirmed_snapshot_required")
     reuse = dict(body.get("exchange_snapshot_reuse") or {})
+    from .hlm_direction_config_v1 import established_session_primary_side
+
     long_q = confirmed.get("long_qty")
+    primary_q = confirmed.get(f"{established_session_primary_side(session_doc)}_qty")
     variant = str(
         reuse.get("variant")
-        or ("B" if Decimal(str(long_q or "0")) > 0 else "A")
+        or ("B" if Decimal(str(primary_q or "0")) > 0 else "A")
     )
     return {
         "data_source": "CONFIRMED_POSITION_SNAPSHOT",
@@ -175,7 +186,12 @@ def _hedge_open_submit_blocked_without_confirmed_primary(
     return None
 
 
-def _positions_to_snapshot_body(*, reconcile: dict[str, Any], symbol: str) -> dict[str, Any]:
+def _positions_to_snapshot_body(
+    *,
+    reconcile: dict[str, Any],
+    symbol: str,
+    primary_side: str = "long",
+) -> dict[str, Any]:
     long_qty = Decimal("0")
     short_qty = Decimal("0")
     long_avg: str | None = None
@@ -198,7 +214,9 @@ def _positions_to_snapshot_body(*, reconcile: dict[str, Any], symbol: str) -> di
             short_avg = str(row.get("avgPrice") or row.get("avg_price") or "") or None
     return {
         "data_source": "EXCHANGE_RECONCILE",
-        "variant": "B" if long_qty > 0 else "A",
+        "variant": "B" if (
+            short_qty if primary_side == "short" else long_qty
+        ) > 0 else "A",
         "long_qty": format(long_qty, "f"),
         "short_qty": format(short_qty, "f"),
         "long_avg": long_avg,
@@ -299,7 +317,11 @@ class HlmLiveRealSession:
     def reconcile_exchange_snapshot(self) -> LiveExchangeSnapshot:
         """Exchange position reconcile for qty/variant only — never inject limit_price as Last/Mark."""
         rec = self.executor.reconcile_positions(symbol=self.symbol)
-        body = _positions_to_snapshot_body(reconcile=rec, symbol=self.symbol)
+        body = _positions_to_snapshot_body(
+            reconcile=rec,
+            symbol=self.symbol,
+            primary_side=primary_side_from_preview(self.preview),
+        )
         q0 = Decimal(str((self.preview.get("strategy") or {}).get("planned_long_qty") or "0"))
         snap = exchange_snapshot_for_preview(self.preview, {"exchange_snapshot": body, "readiness_variant": body["variant"]})
         self.preview["exchange_snapshot_ref"] = body
@@ -365,11 +387,15 @@ class HlmLiveRealSession:
                         open_rows = list(om.fetch_open_orders(self.symbol, category="linear") or [])
                     except Exception:
                         open_rows = list((self.preview.get("exchange_snapshot_ref") or {}).get("open_orders") or [])
+            primary_side = primary_side_from_preview(self.preview)
+            primary_qty = (
+                snap.short_qty if primary_side == "short" else snap.long_qty
+            )
             dedup = assess_entry_start_dedup(
                 prior,
                 setup_id=self.live_setup_id,
                 open_orders=open_rows,
-                long_qty=snap.long_qty,
+                long_qty=primary_qty,
             )
             if dedup.get("blocked"):
                 payload = start_block_audit_payload(dedup)
@@ -599,6 +625,17 @@ class HlmLiveRealSession:
                     correlation_id=correlation_id,
                 )
                 drift = validate_disk_against_execution_baseline(prior, baseline)
+                if not drift:
+                    from .hlm_direction_config_v1 import worker_primary_direction_fill_gate
+                    from .hlm_setup_actions_v1 import MAIN_LONG_OPEN, MAIN_SHORT_OPEN
+
+                    direction_gate = worker_primary_direction_fill_gate(
+                        action=MAIN_SHORT_OPEN if primary_side == "short" else MAIN_LONG_OPEN,
+                        session_doc=prior,
+                        preview_doc=self.preview,
+                    )
+                    if not direction_gate["allowed"]:
+                        drift = direction_gate["reason"]
                 obs_baseline_revalidation(
                     "block" if drift else "allow",
                     symbol=self.symbol,
@@ -860,16 +897,21 @@ class HlmLiveRealSession:
                     )
             guard = write_guard_symbol(symbol=self.symbol, setup_id=self.base_setup_id, live_armed=True)
             self._audit("real_start_begin", guard=guard, drawing_id=body.get("drawing_id"))
+            prepare_primary_open = (
+                prepare_main_short_open
+                if primary_side == "short"
+                else prepare_main_long_open
+            )
             if adopt:
-                if snap.long_qty <= 0:
-                    return {"ok": False, "blocked": True, "reason": "adopt_no_long_on_exchange", "actual_exchange_writes": 0}
-                self.preview.setdefault("strategy", {})["planned_long_qty"] = format(snap.long_qty, "f")
+                if primary_qty <= 0:
+                    return {"ok": False, "blocked": True, "reason": f"adopt_no_{primary_side}_on_exchange", "actual_exchange_writes": 0}
+                self.preview.setdefault("strategy", {})["planned_long_qty"] = format(primary_qty, "f")
                 (self.preview.setdefault("readiness", {}))["variant"] = "B"
             prep_body = self._rebuild_body(
                 {
                     **body,
                     "adopt_existing_long_confirmed": adopt,
-                    "readiness_variant": "B" if snap.long_qty > 0 or adopt else "A",
+                    "readiness_variant": "B" if primary_qty > 0 or adopt else "A",
                 }
             )
             rebuild_order_preparation(self.preview, body=prep_body)
@@ -898,14 +940,14 @@ class HlmLiveRealSession:
                         "actual_exchange_writes": 0,
                     }
             entry_submit_status = None
-            entry_skip = adopt or snap.long_qty > 0 or q0 <= 0
+            entry_skip = adopt or primary_qty > 0 or q0 <= 0
             entry_exchange_error = None
             entry_rest_confirm: dict[str, Any] | None = None
             exec_doc = load_real_session(self.symbol, self.live_setup_id, root=self.exec_root) or {}
             from .hlm_live_entry_terminal_reconcile_v1 import resolve_entry_order_link_generation
 
             link_gen = resolve_entry_order_link_generation(exec_doc)
-            if not adopt and snap.long_qty <= 0 and q0 > 0:
+            if not adopt and primary_qty <= 0 and q0 > 0:
                 from .hlm_private_ws_service_v1 import private_ws_entry_gate
 
                 ws_gate = private_ws_entry_gate()
@@ -982,7 +1024,7 @@ class HlmLiveRealSession:
                         "worker_accounting_reconcile": acct_recon,
                     }
                 lim = strat.get("limit_price")
-                prep = prepare_main_long_open(
+                prep = prepare_primary_open(
                     symbol=self.symbol,
                     live_setup_id=self.live_setup_id,
                     live_line_ref="live-entry",
@@ -995,22 +1037,28 @@ class HlmLiveRealSession:
                 if prep.get("ok"):
                     from .hlm_trade_coordinator_v1 import (
                         ACTION_MAIN_LONG_OPEN,
+                        ACTION_MAIN_SHORT_OPEN,
                         finalize_pending_intent_from_submit_out,
                         pending_intent_action_id,
                         require_coordinator_write_authorization,
                     )
 
+                    entry_action = (
+                        ACTION_MAIN_SHORT_OPEN
+                        if primary_side == "short"
+                        else ACTION_MAIN_LONG_OPEN
+                    )
                     entry_gate = require_coordinator_write_authorization(
                         session_doc=exec_doc,
                         symbol=self.symbol,
                         live_setup_id=self.live_setup_id,
-                        action=ACTION_MAIN_LONG_OPEN,
+                        action=entry_action,
                         accounting_long=snap.long_qty,
                         accounting_short=snap.short_qty,
                         open_orders=open_rows,
                         open_orders_snapshot_ok=True,
                         preview=self.preview,
-                        source_path="real_session_main_long_open",
+                        source_path=f"real_session_main_{primary_side}_open",
                     )
                     if not entry_gate.get("authorized"):
                         try:
@@ -1022,7 +1070,7 @@ class HlmLiveRealSession:
                                 entry_submit_status=None,
                                 actual_exchange_writes=0,
                                 trade_generation=exec_doc.get("trade_generation"),
-                                source_path="real_session_main_long_open",
+                                source_path=f"real_session_main_{primary_side}_open",
                                 blocked=True,
                                 reason=entry_gate.get("reason") or "coordinator_denied_entry",
                                 action_id=entry_gate.get("action_id"),
@@ -1053,9 +1101,9 @@ class HlmLiveRealSession:
                         session_doc=exec_doc,
                         symbol=self.symbol,
                         live_setup_id=self.live_setup_id,
-                        action=ACTION_MAIN_LONG_OPEN,
+                        action=entry_action,
                         submit_out=out if isinstance(out, dict) else None,
-                        action_id=pending_intent_action_id(exec_doc, ACTION_MAIN_LONG_OPEN)
+                        action_id=pending_intent_action_id(exec_doc, entry_action)
                         or entry_gate.get("action_id"),
                     )
                     writes += int(out.get("actual_exchange_writes") or 0)
@@ -1080,7 +1128,7 @@ class HlmLiveRealSession:
                             order_id=str(oid) if oid else None,
                             order_link_id=str(prep.get("order_link_id") or "") or None,
                             trade_generation=exec_doc.get("trade_generation"),
-                            source_path="real_session_main_long_open",
+                            source_path=f"real_session_main_{primary_side}_open",
                             action_id=entry_gate.get("action_id"),
                         )
                     except Exception:
@@ -1098,7 +1146,7 @@ class HlmLiveRealSession:
                             writes=writes,
                         )
                     self._audit(
-                        "main_long_open",
+                        f"main_{primary_side}_open",
                         setup_id=self.base_setup_id,
                         order_link_id=prep.get("order_link_id"),
                         order_id=oid,
@@ -1113,8 +1161,24 @@ class HlmLiveRealSession:
                     entry_submit_status = "DEFINITIVELY_REJECTED"
                     entry_exchange_error = {"message": str(prep.get("error") or "prepare_failed")}
             elif adopt:
+                if primary_side == "short":
+                    try:
+                        exec_doc = persist_real_session_patch(
+                            self.symbol,
+                            self.live_setup_id,
+                            {"primary_side": primary_side},
+                            root=self.exec_root,
+                            expected_trade_generation=exec_doc.get("trade_generation"),
+                        )
+                    except (RealSessionPersistError, HlmSessionRevisionStaleError):
+                        return {
+                            "ok": False,
+                            "blocked": True,
+                            "reason": "session_direction_persist_failed",
+                            "actual_exchange_writes": 0,
+                        }
                 self._audit(
-                    "adopt_existing_long",
+                    f"adopt_existing_{primary_side}",
                     setup_id=self.base_setup_id,
                     positions=snap.to_dict(),
                     planned_long_qty=strat.get("planned_long_qty"),
@@ -1280,6 +1344,7 @@ class HlmLiveRealSession:
                         self.symbol,
                         self.live_setup_id,
                         confirmed_long_qty=q0,
+                        primary_side=primary_side,
                         order_id=ent_oid,
                     )
             out_start = {

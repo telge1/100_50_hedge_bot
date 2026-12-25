@@ -495,6 +495,7 @@ def process_real_worker_tick(
     hedge_dispatch_only: bool = False,
     ws_ingest_only: bool = False,
     confirmed_long_qty: Decimal | None = None,
+    confirmed_short_qty: Decimal | None = None,
     worker_position_long_qty: Decimal | None = None,
     worker_position_short_qty: Decimal | None = None,
 ) -> dict[str, Any]:
@@ -608,10 +609,14 @@ def process_real_worker_tick(
         )
     except Exception:
         pass
+    from .hlm_direction_config_v1 import established_session_primary_side
+
+    is_short_primary = established_session_primary_side(sess_doc) == 'short'
+    confirmed_primary_qty = confirmed_short_qty if is_short_primary else confirmed_long_qty
     entry_confirmed_priority_hedge = (
         hedge_dispatch_only
-        and confirmed_long_qty is not None
-        and confirmed_long_qty > 0
+        and confirmed_primary_qty is not None
+        and confirmed_primary_qty > 0
     )
     if worker_setup_pa_persist_latched(st, trade_generation=tick_trade_generation):
         from .hlm_position_authority_integration_v1 import block_worker_dependent_position_evidence
@@ -1250,17 +1255,17 @@ def process_real_worker_tick(
             open_orders=open_rows if open_snapshot.ok else None,
             open_orders_snapshot_ok=open_snapshot.ok,
             setup_id=base,
-            long_qty_hint=accounting.long_qty if accounting else 0,
+            long_qty_hint=(accounting.short_qty if is_short_primary else accounting.long_qty) if accounting else 0,
         )
         tick_body: dict[str, Any] = {
-            "readiness_variant": "B" if accounting.long_qty > 0 else "A",
+            "readiness_variant": "B" if (accounting.short_qty if is_short_primary else accounting.long_qty) > 0 else "A",
             "mock_close_25_confirmed": sim_hedge_close_25_confirmed_in_cycle(st.fills),
         }
-        if hedge_dispatch_only and confirmed_long_qty is not None and confirmed_long_qty > 0:
+        if entry_confirmed_priority_hedge:
             from .hlm_hedge_execution_timing_v1 import HedgeExecutionTiming
 
             tick_body["priority_hedge_dispatch"] = True
-            tick_body["confirmed_long_qty"] = format(confirmed_long_qty, "f")
+            tick_body["confirmed_short_qty" if is_short_primary else "confirmed_long_qty"] = format(confirmed_primary_qty, "f")
             tick_body["exchange_snapshot_reuse"] = {
                 "variant": "B",
                 "open_orders": open_rows if open_snapshot.ok else [],
@@ -1280,7 +1285,11 @@ def process_real_worker_tick(
                 else None
             )
         )
-        _short_hint = worker_position_short_qty
+        _short_hint = (
+            confirmed_short_qty
+            if confirmed_short_qty is not None and confirmed_short_qty > 0
+            else worker_position_short_qty
+        )
         confirmed_fresh = fresh_positions_from_confirmed_snapshot(sess_doc)
         if confirmed_fresh:
             _cf = confirmed_fresh
@@ -1289,14 +1298,15 @@ def process_real_worker_tick(
                 return dict(_cf)
 
             fresh_positions_fn = _fresh_from_confirmed
-        elif _long_hint is not None and _long_hint > 0:
+        elif (_long_hint is not None and _long_hint > 0) or (
+            is_short_primary and _short_hint is not None and _short_hint > 0
+        ):
             _src = "promoted_long_qty_probe" if confirmed_long_qty and confirmed_long_qty > 0 else "worker_position_probe"
 
             def _fresh_positions_from_hint(**kwargs: Any) -> dict[str, str]:
-                hint_out: dict[str, str] = {
-                    "long_qty": format(_long_hint, "f"),
-                    "source": _src,
-                }
+                hint_out: dict[str, str] = {"source": _src}
+                if _long_hint is not None:
+                    hint_out["long_qty"] = format(_long_hint, "f")
                 if _short_hint is not None:
                     hint_out["short_qty"] = format(_short_hint, "f")
                 return hint_out
@@ -1328,7 +1338,7 @@ def process_real_worker_tick(
                 open_orders=open_rows if open_snapshot.ok else None,
                 open_orders_snapshot_ok=open_snapshot.ok,
                 setup_id=base,
-                long_qty_hint=accounting.long_qty if accounting else 0,
+                long_qty_hint=(accounting.short_qty if is_short_primary else accounting.long_qty) if accounting else 0,
             )
         if run_p1hfg and gate_on and not economics_blocked:
             from .hlm_hedge_execution_v1 import process_p1hfg_tick

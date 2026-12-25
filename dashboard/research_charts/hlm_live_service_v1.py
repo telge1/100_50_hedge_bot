@@ -107,10 +107,6 @@ def validate_preview_doc(preview: dict[str, Any] | None, *, symbol: str | None =
         and real_execution_armed()
     )
     ready_for_start = entry_ready and (hedge_valid or is_entry_only_preview(preview))
-    from .hlm_direction_config_v1 import SHORT_PRIMARY_NOT_IMPLEMENTED, primary_side_from_preview
-
-    if SHORT_PRIMARY_NOT_IMPLEMENTED in exchange_blockers or primary_side_from_preview(preview) == "short":
-        ready_for_start = False
     labels = validation_labels()
     display_reasons = [labels.get(r, r) for r in entry_reasons + ([] if is_entry_only_preview(preview) else hedge_reasons)]
     from .hlm_live_blocker_display_v1 import exchange_blocker_detail_lines
@@ -551,8 +547,11 @@ def live_update(session: Any, body: dict[str, Any]) -> dict[str, Any]:
         if entry_cr is not None:
             save_preview(preview, root=preview_root())
             return {"ok": True, "preview": preview, "validation": validate_preview_doc(preview), "entry_replace": entry_cr}
+    from .hlm_direction_config_v1 import primary_side_from_preview
+
     preview["readiness"] = build_readiness(
         symbol=sym,
+        primary_side=primary_side_from_preview(preview),
         planned_long_qty=Decimal(strat["planned_long_qty"]),
         variant=str(body.get("readiness_variant") or (preview.get("readiness") or {}).get("variant") or "A"),
     )
@@ -691,18 +690,6 @@ def _live_start_impl(body: dict[str, Any]) -> dict[str, Any]:
     validation = validate_preview_doc(preview)
     if st:
         st.mark("preview_validation")
-    from .hlm_direction_config_v1 import SHORT_PRIMARY_NOT_IMPLEMENTED, primary_side_from_preview
-
-    if preview and (
-        primary_side_from_preview(preview) == "short" or SHORT_PRIMARY_NOT_IMPLEMENTED in list(validation.get("exchange_blockers") or [])
-    ):
-        return start_real_blocked_payload(
-            symbol=sym, setup_id=sid, preview_valid=bool(validation.get("structural_valid")), plan=None
-        ) | {
-            "reason": SHORT_PRIMARY_NOT_IMPLEMENTED,
-            "validation": validation,
-            "actual_exchange_writes": 0,
-        }
     if preview and (preview.get("sync_state") or {}).get("status") != "SYNCED":
         validation = {**validation, "ready_for_start": False}
     plan = None

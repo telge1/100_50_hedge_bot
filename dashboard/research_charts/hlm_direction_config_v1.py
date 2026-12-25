@@ -250,8 +250,6 @@ def direction_change_forbidden(
 
 
 def short_primary_start_blockers(preview: dict[str, Any] | None) -> list[str]:
-    if preview and primary_side_from_preview(preview) == "short":
-        return [SHORT_PRIMARY_NOT_IMPLEMENTED]
     return []
 
 
@@ -263,7 +261,6 @@ def is_short_primary_doc(doc: dict[str, Any] | None) -> bool:
 
 # REAL/deferred SHORT phases only. S4 mock hedge trigger/qty amends are not in this
 # set; they still require evaluate_trade_coordinator when enforcement is on.
-# REAL START remains blocked by SHORT_PRIMARY_NOT_IMPLEMENTED independently.
 _SHORT_PRIMARY_BLOCKED_COORDINATOR_ACTIONS = frozenset(
     {
         "ENTRY_LIMIT_AMEND",

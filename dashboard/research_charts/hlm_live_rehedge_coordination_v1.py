@@ -326,7 +326,10 @@ def process_rehedge_coordination_tick_v1(
         out["over_hedge"] = over
         return out
 
-    if long_qty <= 0:
+    short_primary = is_short_primary_doc({**(session_doc or {}), **(preview or {})})
+    primary_qty = short_qty if short_primary else long_qty
+
+    if primary_qty <= 0:
         from .hlm_hedge_open_cancel_v1 import execute_open_hedge_cancel_batch, plan_open_hedge_cancels
         from .hlm_hedge_cancel_authorization_v1 import evaluate_opening_hedge_cancel_authorization
 
@@ -458,7 +461,6 @@ def process_rehedge_coordination_tick_v1(
 
     from .hlm_live_exit_order_coordination_v1 import close_rest_terminal_allows_rehedge_amend
 
-    short_primary = is_short_primary_doc({**(session_doc or {}), **(preview or {})})
     hedge_flat = long_qty <= 0 if short_primary else short_qty <= 0
     close_rest_filled = str(lifecycle.get("close_rest_state") or "") == CLOSE_REST_FILLED or (
         close_rest_terminal_allows_rehedge_amend(lifecycle)

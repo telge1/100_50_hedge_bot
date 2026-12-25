@@ -509,7 +509,9 @@
       /* ignore */
     }
     window.__HLM_TRADE_DIRECTION = d;
+    markEntrySyncPending();
     applyTradeDirectionUi();
+    scheduleCanonicalLiveSync(sym || focusSymbol(), "trade_direction");
   }
 
   function tradeDirectionSelectionLocked() {
@@ -2021,6 +2023,7 @@
     const structural = opts.structural === true;
     const payload = {
       symbol: sym || focusSymbol(),
+      primary_side: getTradeDirection(sym || focusSymbol()).toLowerCase(),
       planned_long_qty: qty,
       entry_type: ot || "Market",
       force_refresh: structural,
@@ -3649,11 +3652,16 @@
   /** Mirror of START REAL TRADING button enablement (acceptance / tests). */
   function hlmLiveStartButtonEnabled(validation) {
     const val = validation || {};
-    if (getTradeDirection(focusSymbol()) === "SHORT") return false;
     if (_hlmDragLive.pending) return false;
     if (_realCancelInFlight || window.__HLM_ENTRY_CANCEL_INFLIGHT === true) return false;
     if (window.__HLM_REAL_SESSION_ACTIVE || window.__HLM_PENDING_ENTRY_SESSION) return false;
     const prev = window.__HLM_LIVE_LAST_PREVIEW;
+    if (prev) {
+      const primarySide = String(
+        prev.primary_side || (prev.strategy || {}).primary_side || prev.bias || "long"
+      ).trim().toLowerCase();
+      if (primarySide !== getTradeDirection(focusSymbol()).toLowerCase()) return false;
+    }
     if (prev && entryFieldsDriftFromStrategy(prev.strategy || {})) return false;
     return realStartAllowed() && val.ready_for_start === true;
   }
@@ -4500,11 +4508,6 @@
     const start = $("hlmLiveStartBtn");
   if (start) {
     start.addEventListener("click", async function () {
-      const symGuard = focusSymbol();
-      if (getTradeDirection(symGuard) === "SHORT") {
-        pushStartDiag("start_rejected", { reason: "trade_direction_short_ui_only" });
-        return;
-      }
       if (!hlmLiveStartButtonEnabled(window.__HLM_LIVE_LAST_VALIDATION)) {
         pushStartDiag("start_rejected", { reason: "start_button_disabled_guard" });
         return;
@@ -4523,6 +4526,10 @@
       const entryType = strat.entry_type || "Market";
       const limitPx = strat.limit_price || "—";
       const q0 = strat.planned_long_qty || "—";
+      const primarySide = String(
+        (prev && prev.primary_side) || strat.primary_side || (prev && prev.bias) || "long"
+      ).trim().toLowerCase();
+      const primaryLabel = primarySide === "short" ? "Short" : "Long";
       const entryOnly =
         strat.preparation_mode === "entry_only" ||
         (window.__HLM_LIVE_LAST_VALIDATION && window.__HLM_LIVE_LAST_VALIDATION.entry_only === true);
@@ -4533,7 +4540,7 @@
         (variant || "A") +
         "\n" +
         entryType +
-        " Long Qty " +
+        " " + primaryLabel + " Qty " +
         q0;
       if (String(entryType).toLowerCase() === "limit") {
         confirmMsg += " @ " + limitPx;
@@ -4557,7 +4564,7 @@
         payload.user_confirmed_entry_only_no_hedge = true;
       }
       if (variant === "B") {
-        if (!window.confirm("Bestehende Long-Position auf Bybit explizit übernehmen (Variant B)?")) {
+        if (!window.confirm("Bestehende " + primaryLabel + "-Position auf Bybit explizit übernehmen (Variant B)?")) {
           pushStartDiag("start_rejected", { reason: "variant_b_adopt_declined" });
           return;
         }
