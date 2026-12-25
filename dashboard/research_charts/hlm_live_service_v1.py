@@ -107,10 +107,6 @@ def validate_preview_doc(preview: dict[str, Any] | None, *, symbol: str | None =
         and real_execution_armed()
     )
     ready_for_start = entry_ready and (hedge_valid or is_entry_only_preview(preview))
-    from .hlm_direction_config_v1 import SHORT_PRIMARY_NOT_IMPLEMENTED, primary_side_from_preview
-
-    if SHORT_PRIMARY_NOT_IMPLEMENTED in exchange_blockers or primary_side_from_preview(preview) == "short":
-        ready_for_start = False
     labels = validation_labels()
     display_reasons = [labels.get(r, r) for r in entry_reasons + ([] if is_entry_only_preview(preview) else hedge_reasons)]
     from .hlm_live_blocker_display_v1 import exchange_blocker_detail_lines
@@ -551,8 +547,11 @@ def live_update(session: Any, body: dict[str, Any]) -> dict[str, Any]:
         if entry_cr is not None:
             save_preview(preview, root=preview_root())
             return {"ok": True, "preview": preview, "validation": validate_preview_doc(preview), "entry_replace": entry_cr}
+    from .hlm_direction_config_v1 import primary_side_from_preview
+
     preview["readiness"] = build_readiness(
         symbol=sym,
+        primary_side=primary_side_from_preview(preview),
         planned_long_qty=Decimal(strat["planned_long_qty"]),
         variant=str(body.get("readiness_variant") or (preview.get("readiness") or {}).get("variant") or "A"),
     )
@@ -691,18 +690,6 @@ def _live_start_impl(body: dict[str, Any]) -> dict[str, Any]:
     validation = validate_preview_doc(preview)
     if st:
         st.mark("preview_validation")
-    from .hlm_direction_config_v1 import SHORT_PRIMARY_NOT_IMPLEMENTED, primary_side_from_preview
-
-    if preview and (
-        primary_side_from_preview(preview) == "short" or SHORT_PRIMARY_NOT_IMPLEMENTED in list(validation.get("exchange_blockers") or [])
-    ):
-        return start_real_blocked_payload(
-            symbol=sym, setup_id=sid, preview_valid=bool(validation.get("structural_valid")), plan=None
-        ) | {
-            "reason": SHORT_PRIMARY_NOT_IMPLEMENTED,
-            "validation": validation,
-            "actual_exchange_writes": 0,
-        }
     if preview and (preview.get("sync_state") or {}).get("status") != "SYNCED":
         validation = {**validation, "ready_for_start": False}
     plan = None
@@ -826,6 +813,9 @@ def live_real_line_cancel(body: dict[str, Any]) -> dict[str, Any]:
             "actual_exchange_writes": int((out or {}).get("actual_exchange_writes") or 0),
         },
     )
+    from .hlm_dashboard_state_events_v1 import publish_after_live_real_handler_success
+
+    publish_after_live_real_handler_success(sym, sid, reason="live_real_line_cancel", result=out)
     return out
 
 
@@ -1156,6 +1146,17 @@ def _live_real_state_full(
         out["hlm_session_owned"] = hlm_symbol_session_owned(doc)
         if doc:
             out["session"] = doc
+        flat_rec = out.get("flat_position_reconcile")
+        if isinstance(flat_rec, dict) and flat_rec.get("released") and doc:
+            from .hlm_dashboard_state_events_v1 import publish_confirmed_hlm_dashboard_state_after_persist
+
+            publish_confirmed_hlm_dashboard_state_after_persist(
+                sym,
+                sid,
+                reason="live_real_state_flat_position_released",
+                session_doc=doc,
+                persist_succeeded=True,
+            )
     if body.get("worker_tick") is not False and doc and not real_session_active(sym, sid) and ws_for_reconcile is not None:
         from .hlm_live_drawing_ownership_release_v1 import maybe_repair_stale_real_hedge_drawings
         from .hlm_live_flat_position_reconcile_v1 import build_flat_reconcile_snapshot
@@ -1287,9 +1288,13 @@ def live_real_chart_assign(session: Any, body: dict[str, Any]) -> dict[str, Any]
 
     require_live_preview_enabled()
     sym = str(body.get("symbol") or "").upper()
+    sid = resolve_live_setup_id(body, sym)
     out = real_chart_assign(session, body, preview_root=preview_root())
     if sym:
         out["exchange_sync"] = exchange_sync_status(sym)
+    from .hlm_dashboard_state_events_v1 import publish_after_live_real_handler_success
+
+    publish_after_live_real_handler_success(sym, sid, reason="live_real_chart_assign", result=out)
     return out
 
 
@@ -1316,6 +1321,9 @@ def live_real_entry_amend(body: dict[str, Any]) -> dict[str, Any]:
         )
         if isinstance(out, dict) and "timing" not in out:
             out["timing"] = timing.to_dict()
+        from .hlm_dashboard_state_events_v1 import publish_after_live_real_handler_success
+
+        publish_after_live_real_handler_success(sym, sid, reason="live_real_entry_amend", result=out)
         return out
 
 
@@ -1371,6 +1379,9 @@ def live_real_hedge_stop_amend(body: dict[str, Any]) -> dict[str, Any]:
         if not out.get("ok") and rev:
             out.setdefault("chart_rollback", True)
             out.setdefault("revert_price", rev)
+        from .hlm_dashboard_state_events_v1 import publish_after_live_real_handler_success
+
+        publish_after_live_real_handler_success(sym, sid, reason="live_real_hedge_stop_amend", result=out)
         return out
 
 
@@ -1414,6 +1425,9 @@ def live_real_partial_tp_amend(body: dict[str, Any]) -> dict[str, Any]:
         if not out.get("ok") and rev:
             out.setdefault("chart_rollback", True)
             out.setdefault("revert_price", rev)
+        from .hlm_dashboard_state_events_v1 import publish_after_live_real_handler_success
+
+        publish_after_live_real_handler_success(sym, sid, reason="live_real_partial_tp_amend", result=out)
         return out
 
 
@@ -1457,6 +1471,9 @@ def live_real_rehedge_amend(body: dict[str, Any]) -> dict[str, Any]:
         if not out.get("ok") and rev:
             out.setdefault("chart_rollback", True)
             out.setdefault("revert_price", rev)
+        from .hlm_dashboard_state_events_v1 import publish_after_live_real_handler_success
+
+        publish_after_live_real_handler_success(sym, sid, reason="live_real_rehedge_amend", result=out)
         return out
 
 
@@ -1498,6 +1515,9 @@ def live_real_close_rest_amend(body: dict[str, Any]) -> dict[str, Any]:
         if not out.get("ok") and rev:
             out.setdefault("chart_rollback", True)
             out.setdefault("revert_price", rev)
+        from .hlm_dashboard_state_events_v1 import publish_after_live_real_handler_success
+
+        publish_after_live_real_handler_success(sym, sid, reason="live_real_close_rest_amend", result=out)
         return out
 
 
@@ -1508,19 +1528,38 @@ def live_real_exit_drag(body: dict[str, Any]) -> dict[str, Any]:
     sym = str(body.get("symbol") or "").upper()
     sid = resolve_live_setup_id(body, sym)
     leg = str(body.get("leg") or "")
-    if leg not in ("long_tp", "short_sl"):
+    from .hlm_live_real_store_v1 import load_real_session
+
+    sess_doc = load_real_session(sym, sid) or {}
+    from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+
+    profile = direction_profile_for_real(sess_doc, None)
+    allowed = frozenset(
+        {profile.dynamic_primary_tp_exit_leg_key, profile.dynamic_hedge_sl_exit_leg_key}
+    )
+    if leg not in allowed:
         raise HlmHedgeValidationError("invalid exit leg")
     if not real_session_active(sym, sid):
         return {"ok": False, "reason": "no_real_session", "actual_exchange_writes": 0}
     sess = HlmLiveRealSession.open(sym, sid, preview_root=preview_root())
-    return sess.execute_exit_drag(leg=leg, new_price=str(body.get("price") or body.get("trigger_price") or ""))
+    out = sess.execute_exit_drag(leg=leg, new_price=str(body.get("price") or body.get("trigger_price") or ""))
+    from .hlm_dashboard_state_events_v1 import publish_after_live_real_handler_success
+
+    publish_after_live_real_handler_success(sym, sid, reason="live_real_exit_drag", result=out)
+    return out
 
 
 def live_real_chart_clear(body: dict[str, Any]) -> dict[str, Any]:
     from .hlm_live_real_chart_sync_v1 import real_chart_clear
 
     require_live_preview_enabled()
-    return real_chart_clear(body, preview_root=preview_root())
+    sym = str(body.get("symbol") or "").upper()
+    sid = resolve_live_setup_id(body, sym)
+    out = real_chart_clear(body, preview_root=preview_root())
+    from .hlm_dashboard_state_events_v1 import publish_after_live_real_handler_success
+
+    publish_after_live_real_handler_success(sym, sid, reason="live_real_chart_clear", result=out)
+    return out
 
 
 def live_real_audit_tail(body: dict[str, Any]) -> dict[str, Any]:

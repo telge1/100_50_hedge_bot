@@ -207,6 +207,7 @@ def prepare_live_preview(
 
     readiness = build_readiness(
         symbol=sym,
+        primary_side=primary_side,
         planned_long_qty=planned_qty,
         variant=str(body.get("readiness_variant") or "A"),
     )

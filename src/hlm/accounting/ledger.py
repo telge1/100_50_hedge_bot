@@ -14,6 +14,7 @@ from .actions import (
     HEDGE_OPEN_50,
     MAIN_LONG_CLOSE,
     MAIN_LONG_OPEN,
+    MAIN_SHORT_CLOSE,
     MAIN_SHORT_OPEN,
     RE_HEDGE_50,
 )
@@ -151,6 +152,10 @@ def apply_fill(state: AccountingState, fill: AccountingFill, *, seen: set[str]) 
         if fill.position_idx != POSITION_IDX_LONG:
             raise ValueError("long close requires positionIdx 1")
         _close_long(state, fill)
+    elif action == MAIN_SHORT_CLOSE:
+        if fill.position_idx != POSITION_IDX_SHORT:
+            raise ValueError("short close requires positionIdx 2")
+        _close_short(state, fill)
     else:
         raise ValueError(f"unknown action {action!r}")
     state.fill_count += 1

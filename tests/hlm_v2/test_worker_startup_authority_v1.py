@@ -399,14 +399,22 @@ def test_rest_ok_persist_fail_keeps_startup_blocked(startup_env, monkeypatch) ->
     st.accounting = _accounting()
     fake_sess = _wire_tick_mocks(monkeypatch, disk_session=disk_session, engine=engine, st=st, p1hfg_calls=p1hfg_calls)
 
-    monkeypatch.setattr(
-        "research_charts.hlm_central_post_fill_reconcile_v1.reconcile_after_worker_fills",
-        lambda **kw: {
+    def _reconcile_confirmed(**kw):
+        doc = kw["session_doc"]
+        snap = dict(doc["confirmed_position_snapshot"])
+        snap["rest_confirmation_seq"] += 1
+        doc["confirmed_position_snapshot"] = snap
+        return {
             "ok": True,
             "skipped": False,
             "confirmed": True,
+            "confirmed_position_snapshot": snap,
             "actual_exchange_writes": 0,
-        },
+        }
+
+    monkeypatch.setattr(
+        "research_charts.hlm_central_post_fill_reconcile_v1.reconcile_after_worker_fills",
+        _reconcile_confirmed,
     )
 
     def _persist_fail(*a, **k):
@@ -542,7 +550,17 @@ def test_priority_hedge_persist_fail_keeps_authority_blocked_for_normal_ticks(
 
     def _reconcile_priority(**kw):
         reconcile_meta.append({"block": bool(kw.get("block_snapshot_current")), "confirmed": True})
-        return {"ok": True, "skipped": False, "confirmed": True, "actual_exchange_writes": 0}
+        doc = kw["session_doc"]
+        snap = dict(doc["confirmed_position_snapshot"])
+        snap["rest_confirmation_seq"] += 1
+        doc["confirmed_position_snapshot"] = snap
+        return {
+            "ok": True,
+            "skipped": False,
+            "confirmed": True,
+            "confirmed_position_snapshot": snap,
+            "actual_exchange_writes": 0,
+        }
 
     monkeypatch.setattr(pfr, "reconcile_after_worker_fills", _reconcile_priority)
     persist_calls: list[int] = []

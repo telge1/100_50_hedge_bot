@@ -679,6 +679,33 @@ def apply_initial_long_tp_drag_to_preview(
     }
 
 
+def apply_initial_short_tp_drag_to_preview(
+    preview: dict[str, Any],
+    *,
+    price_exchange: Decimal,
+    price_raw: Decimal,
+    persist_exit_state: bool = True,
+) -> dict[str, Any]:
+    """Update strategy.initial_short_tp_price (not action_lines)."""
+    sym = str(preview.get("symbol") or "").upper()
+    strat = dict(preview.get("strategy") or {})
+    strat["initial_short_tp_price"] = format(price_exchange, "f")
+    preview["strategy"] = strat
+    preview["revision"] = int(preview.get("revision") or 0) + 1
+    preview["exchange_writes"] = 0
+    setup = str(preview.get("hedge_setup_id") or "").replace("-live", "")
+    if setup and persist_exit_state:
+        from .hlm_exit_phase_v1 import persist_initial_short_tp
+
+        persist_initial_short_tp(hedge_setup_id=setup, symbol=sym, price=price_exchange)
+    return {
+        "hedge_action": "initial_short_tp",
+        "trigger_price_exchange": format(price_exchange, "f"),
+        "trigger_price_raw": format(price_raw, "f"),
+        "trigger_direction": "down",
+    }
+
+
 def _line_key(row: dict[str, Any]) -> str:
     return str(row.get("hedge_action") or "")
 
@@ -732,12 +759,32 @@ def preview_action_line_fingerprint(preview: dict[str, Any]) -> list[dict[str, A
     return out
 
 
+def sync_initial_tp_strategy_from_chart(
+    session: Any, preview: dict[str, Any], *, symbol: str
+) -> dict[str, Any]:
+    from hlm.core.direction.profile import profile_for_side
+
+    from .hlm_direction_config_v1 import primary_side_from_preview
+    from .hlm_live_initial_long_tp_authority_v1 import apply_authoritative_initial_tp_to_preview
+
+    prof = profile_for_side(primary_side_from_preview(preview))
+    return apply_authoritative_initial_tp_to_preview(session, preview, symbol=symbol, profile=prof)
+
+
 def sync_initial_long_tp_strategy_from_chart(
     session: Any, preview: dict[str, Any], *, symbol: str
 ) -> dict[str, Any]:
     from .hlm_live_initial_long_tp_authority_v1 import apply_authoritative_initial_long_tp_to_preview
 
     return apply_authoritative_initial_long_tp_to_preview(session, preview, symbol=symbol)
+
+
+def sync_initial_short_tp_strategy_from_chart(
+    session: Any, preview: dict[str, Any], *, symbol: str
+) -> dict[str, Any]:
+    from .hlm_live_initial_long_tp_authority_v1 import apply_authoritative_initial_short_tp_to_preview
+
+    return apply_authoritative_initial_short_tp_to_preview(session, preview, symbol=symbol)
 
 
 def assess_preview_sync(session: Any, preview: dict[str, Any], *, symbol: str) -> dict[str, Any]:
@@ -748,13 +795,13 @@ def assess_preview_sync(session: Any, preview: dict[str, Any], *, symbol: str) -
     sym = symbol.upper()
     if pre_start_configuration_active(preview, symbol=sym):
         return assess_pre_start_configuration_sync(session, preview, symbol=sym)
-    itp = sync_initial_long_tp_strategy_from_chart(session, preview, symbol=sym)
+    itp = sync_initial_tp_strategy_from_chart(session, preview, symbol=sym)
     if itp.get("ok") is False:
         return {
             "status": SYNC_STALE,
-            "reasons": [str(itp.get("error") or "initial_long_tp_authority_failed")],
+            "reasons": [str(itp.get("error") or "initial_tp_authority_failed")],
             "checked_at": _utc(),
-            "initial_long_tp_authority": itp,
+            "initial_tp_authority": itp,
         }
     sim_lines = sim_action_line_fingerprint(session, sym, preview=preview)
     prev_lines = preview_action_line_fingerprint(preview)
@@ -896,16 +943,22 @@ def persist_confirmed_initial_long_tp_to_preview_and_chart(
     confirmed_price: Any | None = None,
 ) -> dict[str, Any]:
     """After confirmed INITIAL_LONG_TP_SYNC — preview + chart hline follow exit leg authority."""
+    from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+
+    profile = direction_profile_for_real(session_doc, preview)
+    leg_key = profile.initial_tp_exit_leg_key
+    hedge_action = profile.initial_tp_hedge_action
+    strat_key = profile.initial_tp_strategy_price_key
     if session_doc.get("dynamic_exits_armed") or session_doc.get("setup_completed"):
         return {"ok": False, "skipped": "ownership_retired"}
-    leg = (session_doc.get("exit_legs") or {}).get("long_tp") or {}
+    leg = (session_doc.get("exit_legs") or {}).get(leg_key) or {}
     from .hlm_live_real_exit_leg_v1 import leg_is_exchange_confirmed
     from .hlm_instrument_precision_v1 import format_trade_price, round_trade_price
 
     px_raw = confirmed_price
     if px_raw in (None, ""):
         if not leg_is_exchange_confirmed(leg):
-            return {"ok": False, "skipped": "long_tp_not_confirmed"}
+            return {"ok": False, "skipped": f"{leg_key}_not_confirmed"}
         px_raw = leg.get("exchange_confirmed_price") or leg.get("confirmed_price")
     if px_raw in (None, ""):
         return {"ok": False, "skipped": "no_confirmed_price"}
@@ -914,22 +967,40 @@ def persist_confirmed_initial_long_tp_to_preview_and_chart(
     px_s = format_trade_price(sym, px)
     drawing_id = ""
     clu = dict(preview.get("chart_line_unified") or {})
-    if str(clu.get("hedge_action") or "") == "initial_long_tp":
+    if str(clu.get("hedge_action") or "") == hedge_action:
         drawing_id = str(clu.get("drawing_id") or "")
     if not drawing_id and workspace is not None:
-        from .hlm_live_initial_long_tp_authority_v1 import resolve_initial_long_tp_from_chart
+        from .hlm_live_initial_long_tp_authority_v1 import (
+            resolve_initial_long_tp_from_chart,
+            resolve_initial_short_tp_from_chart,
+        )
 
         base = str(preview.get("hedge_setup_id") or "").replace("-live", "")
-        resolved = resolve_initial_long_tp_from_chart(workspace, symbol=sym, hedge_setup_id=base or None)
+        if profile.is_short_primary():
+            resolved = resolve_initial_short_tp_from_chart(
+                workspace,
+                symbol=sym,
+                hedge_setup_id=base or None,
+                preview=preview,
+                session_doc=session_doc,
+            )
+        else:
+            resolved = resolve_initial_long_tp_from_chart(
+                workspace,
+                symbol=sym,
+                hedge_setup_id=base or None,
+                preview=preview,
+                session_doc=session_doc,
+            )
         if resolved.get("ok") and resolved.get("drawing_id"):
             drawing_id = str(resolved["drawing_id"])
     if not drawing_id:
         return {"ok": False, "skipped": "no_drawing_id"}
     strat = dict(preview.get("strategy") or {})
-    strat["initial_long_tp_price"] = px_s
+    strat[strat_key] = px_s
     strat["exit_phase"] = "initial"
     preview["strategy"] = strat
-    clu["hedge_action"] = "initial_long_tp"
+    clu["hedge_action"] = hedge_action
     clu["drawing_id"] = drawing_id
     clu["trigger_price_exchange"] = px_s
     preview["chart_line_unified"] = clu
@@ -957,6 +1028,36 @@ def persist_confirmed_initial_long_tp_to_preview_and_chart(
         "confirmed_price_exchange": px_s,
         "drawing_sync": drawing_sync,
     }
+
+
+def sync_confirmed_dynamic_exit_prices_to_strategy(
+    preview: dict[str, Any],
+    session_doc: dict[str, Any],
+) -> dict[str, Any]:
+    """Project confirmed profile dynamic exit legs into preview strategy (authority follow)."""
+    if not session_doc.get("dynamic_exits_armed"):
+        return {"ok": False, "skipped": "not_dynamic"}
+    from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+    from .hlm_live_real_be_exit_overlay_v1 import confirmed_exit_price
+    from .hlm_direction_config_v1 import dynamic_be_exit_mapping_for_preview
+
+    profile = direction_profile_for_real(session_doc, preview)
+    mapping = dynamic_be_exit_mapping_for_preview(preview)
+    tp_leg = str(mapping["primary_tp_exit_leg"])
+    sl_leg = str(mapping["hedge_sl_exit_leg"])
+    tp_px = confirmed_exit_price(session_doc, tp_leg)
+    sl_px = confirmed_exit_price(session_doc, sl_leg)
+    if tp_px is None and sl_px is None:
+        return {"ok": False, "skipped": "no_confirmed_legs"}
+    strat = dict(preview.get("strategy") or {})
+    if tp_px is not None:
+        strat[str(mapping["primary_tp_price_key"])] = tp_px
+    if sl_px is not None:
+        strat[str(mapping["hedge_sl_price_key"])] = sl_px
+    strat["exit_phase"] = "dynamic"
+    strat["primary_side"] = profile.primary_position_side
+    preview["strategy"] = strat
+    return {"ok": True, "primary_tp_exit_leg": tp_leg, "hedge_sl_exit_leg": sl_leg}
 
 
 def persist_confirmed_hedge_trigger_to_session_preview(

@@ -37,8 +37,11 @@ def requested_price_from_prep(prep: dict[str, Any], leg: str) -> str | None:
     return str(raw)
 
 
+_LEG_POSITION_IDX = {"long_tp": 1, "long_sl": 1, "short_tp": 2, "short_sl": 2}
+
+
 def position_idx_for_leg(leg: str) -> int:
-    return 1 if leg == "long_tp" else 2
+    return _LEG_POSITION_IDX.get(str(leg or ""), 2)
 
 
 def _norm_price(symbol: str, price: str | None) -> str | None:
@@ -58,11 +61,23 @@ def trading_stop_from_position_rows(
 ) -> str | None:
     if not norm.get("ok"):
         return None
-    rows = norm.get("long_rows") if leg == "long_tp" else norm.get("short_rows")
+    if leg == "long_tp":
+        rows = norm.get("long_rows")
+        key = "takeProfit"
+    elif leg == "short_tp":
+        rows = norm.get("short_rows")
+        key = "takeProfit"
+    elif leg == "short_sl":
+        rows = norm.get("short_rows")
+        key = "stopLoss"
+    elif leg == "long_sl":
+        rows = norm.get("long_rows")
+        key = "stopLoss"
+    else:
+        return None
     if not rows:
         return None
     row = rows[0]
-    key = "takeProfit" if leg == "long_tp" else "stopLoss"
     raw = row.get(key)
     if raw in (None, ""):
         return None
@@ -131,8 +146,13 @@ def build_exit_leg_record(
             executor, symbol=sym, leg=leg, requested=requested
         )
     elif prev.get("exchange_confirmed_price") or prev.get("confirmed_price"):
-        rest_px = str(prev.get("exchange_confirmed_price") or prev.get("confirmed_price"))
-        status = str(prev.get("confirmation_status") or prev.get("sync_status") or "exchange_confirmed")
+        override_px = (session_doc.get("manual_exit_overrides") or {}).get(leg)
+        if override_px and requested and str(override_px) == str(requested):
+            rest_px = requested
+            status = "exchange_confirmed"
+        else:
+            rest_px = str(prev.get("exchange_confirmed_price") or prev.get("confirmed_price"))
+            status = str(prev.get("confirmation_status") or prev.get("sync_status") or "exchange_confirmed")
     phase_owner = "dynamic"
     if leg == "long_tp" and not session_doc.get("dynamic_exits_armed"):
         from .hlm_exit_phase_v1 import initial_phase_active
@@ -143,7 +163,7 @@ def build_exit_leg_record(
         if initial_phase_active(st, dynamic_armed=False):
             phase_owner = "initial"
     pending_native_bind = False
-    if leg in ("long_tp", "short_sl"):
+    if leg in ("long_tp", "short_sl", "short_tp", "long_sl"):
         if prev.get("native_order_bound") and str(prev.get("order_id") or "").strip():
             pending_native_bind = False
         elif exchange_success and requested:
@@ -184,7 +204,7 @@ def build_exit_leg_record(
     manual = (session_doc.get("manual_exit_overrides") or {}).get(leg)
     if manual:
         row["manual_override_price"] = str(manual)
-    if leg in ("long_tp", "short_sl") and prev.get("native_order_bound") and str(prev.get("order_id") or "").strip():
+    if leg in ("long_tp", "short_sl", "short_tp", "long_sl") and prev.get("native_order_bound") and str(prev.get("order_id") or "").strip():
         for key in (
             "order_id",
             "native_order_bound",
@@ -284,13 +304,19 @@ def apply_sync_leg_result(
 ) -> dict[str, Any]:
     if unchanged and want_price:
         prev = dict((existing_legs or {}).get(leg) or {})
+        override_px = (session_doc.get("manual_exit_overrides") or {}).get(leg)
+        prev_conf = prev.get("exchange_confirmed_price") or prev.get("confirmed_price")
+        if override_px and prev_conf and str(override_px) == str(prev_conf):
+            existing_row = prev
+        else:
+            existing_row = {**prev, "confirmed_price": want_price, "exchange_confirmed_price": want_price}
         row = build_exit_leg_record(
             leg=leg,
             symbol=symbol,
             session_doc=session_doc,
             prep=prep,
             submit=None,
-            existing={**prev, "confirmed_price": want_price, "exchange_confirmed_price": want_price},
+            existing=existing_row,
             want_price=want_price,
             exit_revision=exit_revision,
             executor=executor,

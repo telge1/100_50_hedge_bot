@@ -6,6 +6,7 @@ from enum import Enum
 
 HEDGE_ACTION_PRIMARY_ENTRY = "primary_entry"
 HEDGE_ACTION_INITIAL_LONG_TP = "initial_long_tp"
+HEDGE_ACTION_INITIAL_SHORT_TP = "initial_short_tp"
 HEDGE_ACTION_HEDGE_OPEN_50 = "hedge_open_50"
 HEDGE_ACTION_HEDGE_CLOSE_25 = "hedge_close_25"
 HEDGE_ACTION_RE_HEDGE_50 = "re_hedge_50"
@@ -26,6 +27,7 @@ CALCULATED_LINE_IDENTIFIERS = frozenset(
     {
         HEDGE_ACTION_DYNAMIC_BE,
         HEDGE_ACTION_INITIAL_LONG_TP,
+        HEDGE_ACTION_INITIAL_SHORT_TP,
     }
 )
 

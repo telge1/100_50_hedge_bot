@@ -21,12 +21,122 @@ from .hlm_live_exchange_snapshot_v1 import qty_step
 from .hlm_direction_config_v1 import is_short_primary_doc, primary_side_from_preview
 from .hlm_live_rehedge_gate_v1 import rehedge_execution_enabled
 from .hlm_live_rehedge_qty_amend_v1 import process_rehedge_qty_amend_v1
+from .hlm_logical_order_link_v1 import LOGICAL_IDENTITIES_KEY
 
 
 def _dec(val: Any) -> Decimal:
     if val is None:
         return Decimal("0")
     return Decimal(str(val))
+
+
+def _session_trade_generation(session_doc: dict[str, Any]) -> int | None:
+    raw = session_doc.get("trade_generation")
+    if raw is None:
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def _entry_order_link_generation(session_doc: dict[str, Any]) -> int | None:
+    try:
+        fallback = _session_trade_generation(session_doc)
+        return max(1, int(session_doc.get("entry_order_link_generation") or fallback or 0))
+    except (TypeError, ValueError):
+        return None
+
+
+def _filled_rehedge_logical_identity_row(
+    session_doc: dict[str, Any],
+    lifecycle: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Owned re_hedge_50 identity for the filled order (logical_order_identities only)."""
+    filled_oid = str(lifecycle.get("rehedge_order_id") or "").strip()
+    filled_link = str(lifecycle.get("rehedge_order_link_id") or "").strip()
+    if not filled_oid and not filled_link:
+        return None
+    sess_tg = _session_trade_generation(session_doc)
+    identities = session_doc.get(LOGICAL_IDENTITIES_KEY)
+    if not isinstance(identities, dict):
+        identities = {}
+
+    matched_ref: str | None = None
+    omap = session_doc.get("order_map") if isinstance(session_doc.get("order_map"), dict) else {}
+    if isinstance(omap, dict):
+        for ref, mapped in omap.items():
+            if not isinstance(mapped, dict):
+                continue
+            if str(mapped.get("hedge_action") or "") != "re_hedge_50":
+                continue
+            oid = str(mapped.get("order_id") or "").strip()
+            link = str(mapped.get("order_link_id") or "").strip()
+            if filled_oid and oid == filled_oid:
+                matched_ref = str(ref)
+                break
+            if filled_link and link == filled_link:
+                matched_ref = str(ref)
+                break
+
+    if matched_ref and not filled_link and isinstance(omap, dict):
+        mapped = omap.get(matched_ref) or {}
+        if isinstance(mapped, dict):
+            filled_link = str(mapped.get("order_link_id") or "").strip()
+
+    row: dict[str, Any] | None = None
+    if matched_ref and isinstance(identities.get(matched_ref), dict):
+        row = identities[matched_ref]
+    elif filled_link:
+        link_matches = [
+            ident_row
+            for ident_row in identities.values()
+            if isinstance(ident_row, dict)
+            and str(ident_row.get("hedge_action") or "") == "re_hedge_50"
+            and str(ident_row.get("order_link_id") or "").strip() == filled_link
+        ]
+        if len(link_matches) == 1:
+            row = link_matches[0]
+    if not isinstance(row, dict):
+        return None
+    if str(row.get("hedge_action") or "") != "re_hedge_50":
+        return None
+    ident_tg = row.get("trade_generation")
+    if ident_tg is not None and sess_tg is not None:
+        try:
+            if int(ident_tg) != int(sess_tg):
+                return None
+        except (TypeError, ValueError):
+            return None
+    if filled_link:
+        ident_link = str(row.get("order_link_id") or "").strip()
+        if ident_link and ident_link != filled_link:
+            return None
+    if row.get("order_link_generation") is None:
+        return None
+    try:
+        int(row["order_link_generation"])
+    except (TypeError, ValueError):
+        return None
+    return row
+
+
+def _submit_cycle_index_for_filled_rehedge(
+    session_doc: dict[str, Any],
+    lifecycle: dict[str, Any],
+) -> int | None:
+    row = _filled_rehedge_logical_identity_row(session_doc, lifecycle)
+    entry_gen = _entry_order_link_generation(session_doc)
+    if not row or entry_gen is None:
+        return None
+    try:
+        link_gen = int(row["order_link_generation"])
+    except (TypeError, ValueError):
+        return None
+    cycle = link_gen - int(entry_gen)
+    if cycle < 0:
+        return None
+    return cycle
 
 
 def detect_over_hedge(
@@ -216,7 +326,10 @@ def process_rehedge_coordination_tick_v1(
         out["over_hedge"] = over
         return out
 
-    if long_qty <= 0:
+    short_primary = is_short_primary_doc({**(session_doc or {}), **(preview or {})})
+    primary_qty = short_qty if short_primary else long_qty
+
+    if primary_qty <= 0:
         from .hlm_hedge_open_cancel_v1 import execute_open_hedge_cancel_batch, plan_open_hedge_cancels
         from .hlm_hedge_cancel_authorization_v1 import evaluate_opening_hedge_cancel_authorization
 
@@ -348,7 +461,6 @@ def process_rehedge_coordination_tick_v1(
 
     from .hlm_live_exit_order_coordination_v1 import close_rest_terminal_allows_rehedge_amend
 
-    short_primary = is_short_primary_doc({**(session_doc or {}), **(preview or {})})
     hedge_flat = long_qty <= 0 if short_primary else short_qty <= 0
     close_rest_filled = str(lifecycle.get("close_rest_state") or "") == CLOSE_REST_FILLED or (
         close_rest_terminal_allows_rehedge_amend(lifecycle)
@@ -381,11 +493,22 @@ def process_rehedge_coordination_tick_v1(
             short_qty=short_qty,
             primary_side=primary,
         )
-        and str(lifecycle.get("rehedge_state") or "") == REHEDGE_ACTIVE
     ):
-        lifecycle["rehedge_state"] = REHEDGE_FILLED
-        lifecycle["rehedge_cycle_gen"] = int(lifecycle.get("rehedge_cycle_gen") or 0) + 1
-        persist_lifecycle(session_doc, lifecycle)
+        lifecycle_changed = False
+        submit_cycle = _submit_cycle_index_for_filled_rehedge(session_doc, lifecycle)
+        if submit_cycle is not None:
+            try:
+                current_cycle = int(lifecycle.get("rehedge_cycle_gen") or 0)
+            except (TypeError, ValueError):
+                current_cycle = 0
+            if current_cycle == submit_cycle:
+                lifecycle["rehedge_cycle_gen"] = current_cycle + 1
+                lifecycle_changed = True
+        if str(lifecycle.get("rehedge_state") or "") == REHEDGE_ACTIVE:
+            lifecycle["rehedge_state"] = REHEDGE_FILLED
+            lifecycle_changed = True
+        if lifecycle_changed:
+            persist_lifecycle(session_doc, lifecycle)
 
     try:
         from .hlm_productive_component_obs_v1 import obs_rehedge_coordination

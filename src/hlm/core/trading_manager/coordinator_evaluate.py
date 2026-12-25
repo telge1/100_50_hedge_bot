@@ -122,14 +122,23 @@ def _maybe_allow_initial_long_tp_sync(
     auth_block: bool,
     allow: Any,
 ) -> None:
+    short_primary = is_short_primary_doc({**session_doc, **(preview or {})})
+    primary_q = short_q if short_primary else long_q
+    hedge_q = long_q if short_primary else short_q
     if (
         session_doc.get("real_session_active")
         and book_ok
         and not auth_block
-        and long_q > 0
+        and primary_q > 0
+        and hedge_q <= 0
         and _initial_long_tp_sync_eligible(session_doc, long_q=long_q, short_q=short_q, preview=preview)
     ):
-        allow(ACTION_INITIAL_LONG_TP_SYNC, "long_confirmed_initial_full_long_tp")
+        reason = (
+            "short_confirmed_initial_full_short_tp"
+            if short_primary
+            else "long_confirmed_initial_full_long_tp"
+        )
+        allow(ACTION_INITIAL_LONG_TP_SYNC, reason)
 
 
 def _initial_long_tp_sync_eligible(
@@ -139,7 +148,11 @@ def _initial_long_tp_sync_eligible(
     short_q: Decimal,
     preview: dict[str, Any] | None,
 ) -> bool:
-    if long_q <= 0 or short_q > 0:
+    short_primary = is_short_primary_doc({**session_doc, **(preview or {})})
+    if short_primary:
+        if short_q <= 0 or long_q > 0:
+            return False
+    elif long_q <= 0 or short_q > 0:
         return False
     if session_doc.get("dynamic_exits_armed") or session_doc.get("setup_completed"):
         return False
@@ -158,8 +171,35 @@ def _initial_long_tp_setup_completion_eligible(
     session_doc: dict[str, Any],
     *,
     long_q: Decimal,
+    short_q: Decimal,
     preview: dict[str, Any] | None,
 ) -> bool:
+    short_primary = is_short_primary_doc({**session_doc, **(preview or {})})
+    if short_primary:
+        if short_q > 0:
+            return False
+        snap = session_doc.get("confirmed_position_snapshot")
+        if isinstance(snap, dict):
+            snap_tg = snap.get("trade_generation")
+            sess_tg = session_doc.get("trade_generation")
+            if snap_tg is not None and sess_tg is not None and int(snap_tg) == int(sess_tg):
+                if _dec(snap.get("short_qty")) > 0:
+                    return False
+        pa = dict(session_doc.get("position_authority") or {})
+        if str(pa.get("short_state") or "") == "CONFIRMED_ACTIVE":
+            for key in ("observed_rest_short_qty", "current_short_qty", "last_confirmed_short_qty"):
+                if _dec(pa.get(key)) > 0:
+                    return False
+        if session_doc.get("dynamic_exits_armed") or session_doc.get("setup_completed"):
+            return False
+        sym = str(session_doc.get("symbol") or (preview or {}).get("symbol") or "").upper()
+        base = str(session_doc.get("live_setup_id") or (preview or {}).get("live_setup_id") or "").replace("-live", "")
+        state = load_exit_state(base, symbol=sym) if base and sym else None
+        init_short = getattr(state, "initial_short_tp_price", None) if state else None
+        if init_short:
+            return not state.setup_completed
+        strat = dict((preview or {}).get("strategy") or {})
+        return bool(strat.get("initial_short_tp_price"))
     if long_q > 0:
         return False
     snap = session_doc.get("confirmed_position_snapshot")
@@ -386,7 +426,9 @@ def evaluate_trade_coordinator(
             allow(ACTION_TRADE_EXIT_ORDER_CLEANUP, "exit_reconciliation_order_cleanup")
             if short_q > 0 and long_q <= 0:
                 allow(ACTION_DL007_SHORT_REMAINDER, "long_flat_short_remainder_recovery")
-            if _initial_long_tp_setup_completion_eligible(session_doc, long_q=long_q, preview=preview):
+            if _initial_long_tp_setup_completion_eligible(
+                session_doc, long_q=long_q, short_q=short_q, preview=preview
+            ):
                 allow(ACTION_INITIAL_LONG_TP_SETUP_COMPLETION, "initial_tp_long_flat_setup_completion")
             primary = ACTION_OPENING_HEDGE_CANCEL
             primary_reason = "exit_reconciliation_cancel_open_hedges"
@@ -427,6 +469,15 @@ def evaluate_trade_coordinator(
         else:
             deny(ACTION_HEDGE_OPEN_50, "hedge_open_not_ready_or_already_started")
             primary_reason = "await_short_confirmation_or_open_orders"
+        _maybe_allow_initial_long_tp_sync(
+            session_doc=session_doc,
+            long_q=long_q,
+            short_q=short_q,
+            preview=preview,
+            book_ok=book_ok,
+            auth_block=auth_block,
+            allow=allow,
+        )
     elif main_state == S3_LONG_CONFIRMED:
         hs = str(lifecycle.get("hedge_state") or HEDGE_PREPARED)
         if long_q > 0 and book_ok and hs in (HEDGE_PREPARED, HEDGE_REJECTED, "", None) and not _hedge_open_in_flight(lifecycle):
@@ -467,8 +518,6 @@ def evaluate_trade_coordinator(
             primary_reason = "await_hedge_fill_not_ack"
             deny(ACTION_HEDGE_OPEN_50, "hedge_already_pending_no_duplicate")
     elif main_state == S5_HEDGE_CONFIRMED:
-        if is_short_primary_doc({**session_doc, **(preview or {})}):
-            deny(ACTION_DYNAMIC_BE_EXIT_SYNC, "SHORT_PRIMARY_UNSUPPORTED_PHASE")
         tp_state = str(lifecycle.get("tp_state") or "")
         if tp_state not in (TP_ACTIVE, TP_SUBMITTING) and not lifecycle.get("first_tp_done"):
             allow(ACTION_HEDGE_CLOSE_25, "hedge_filled_place_partial_tp")
@@ -608,16 +657,21 @@ def evaluate_trade_coordinator(
     ):
         allow(ACTION_DYNAMIC_BE_EXIT_SYNC, "dynamic_be_exits_after_hedge_confirmed")
 
+    _short_primary_tail = is_short_primary_doc({**session_doc, **(preview or {})})
+    _primary_flat = short_q <= 0 if _short_primary_tail else long_q <= 0
     if (
         session_doc.get("real_session_active")
         and book_ok
         and not auth_block
-        and long_q <= 0
-        and _initial_long_tp_setup_completion_eligible(session_doc, long_q=long_q, preview=preview)
+        and _primary_flat
+        and _initial_long_tp_setup_completion_eligible(
+            session_doc, long_q=long_q, short_q=short_q, preview=preview
+        )
         and main_state
         in (
             S2_ENTRY_PENDING,
             S3_LONG_CONFIRMED,
+            S3_SHORT_CONFIRMED,
             S4_HEDGE_PENDING,
             S5_HEDGE_CONFIRMED,
             S6_PARTIAL_TP_PENDING,
@@ -626,7 +680,7 @@ def evaluate_trade_coordinator(
             S9_EXIT_RECONCILIATION,
         )
     ):
-        allow(ACTION_INITIAL_LONG_TP_SETUP_COMPLETION, "initial_tp_setup_completion_long_flat")
+        allow(ACTION_INITIAL_LONG_TP_SETUP_COMPLETION, "initial_tp_setup_completion_primary_flat")
 
     if (
         session_doc.get("real_session_active")
@@ -642,11 +696,23 @@ def evaluate_trade_coordinator(
         session_doc.get("real_session_active")
         and book_ok
         and not auth_block
+        and not _short_primary_tail
         and long_q <= 0
         and short_q > 0
         and main_state in (S8_HEDGE_CYCLE_ACTIVE, S9_EXIT_RECONCILIATION, S7_PARTIAL_TP_COMPLETE, S6_PARTIAL_TP_PENDING)
     ):
         allow(ACTION_DL007_SHORT_REMAINDER, "short_remainder_after_long_exit")
+
+    if (
+        session_doc.get("real_session_active")
+        and book_ok
+        and not auth_block
+        and _short_primary_tail
+        and short_q <= 0
+        and long_q > 0
+        and main_state in (S8_HEDGE_CYCLE_ACTIVE, S9_EXIT_RECONCILIATION, S7_PARTIAL_TP_COMPLETE, S6_PARTIAL_TP_PENDING)
+    ):
+        allow(ACTION_DL007_SHORT_REMAINDER, "long_remainder_after_short_primary_exit")
 
     if (
         main_state == S8_HEDGE_CYCLE_ACTIVE

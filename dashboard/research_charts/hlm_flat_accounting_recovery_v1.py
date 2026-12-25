@@ -7,7 +7,7 @@ from typing import Any
 
 from .hlm_live_deferred_submit_v1 import LIVE_ENTRY_REF
 from .hlm_order_authority_v1 import get_order_observation, ingest_ws_order_row, observation_lifecycle_evidence
-from .hlm_setup_actions_v1 import HEDGE_FINAL_CLOSE, MAIN_LONG_CLOSE
+from .hlm_setup_actions_v1 import HEDGE_FINAL_CLOSE, MAIN_LONG_CLOSE, MAIN_SHORT_CLOSE
 from .hlm_worker_execution_accounting_recovery_v1 import (
     accounting_deficit_for_owned_order,
     ledger_exec_qty_for_order,
@@ -16,7 +16,9 @@ from .hlm_worker_execution_accounting_recovery_v1 import (
 
 _EXIT_LEG_ACTIONS: tuple[tuple[str, str], ...] = (
     ("long_tp", MAIN_LONG_CLOSE),
+    ("short_tp", MAIN_SHORT_CLOSE),
     ("short_sl", HEDGE_FINAL_CLOSE),
+    ("long_sl", HEDGE_FINAL_CLOSE),
 )
 
 FLAT_ACCOUNTING_RECOVERY_PENDING_STATUS = "FLAT_EXCHANGE_FLAT_ACCOUNTING_RECOVERY_PENDING"
@@ -156,8 +158,8 @@ def _observation_for_bound_exit_leg(
     if oa_row:
         return dict(oa_row)
     idx = row.get("position_idx")
-    side = "Sell" if leg_key == "long_tp" else "Buy"
-    stop = "TakeProfit" if leg_key == "long_tp" else "StopLoss"
+    side = "Sell" if leg_key in ("long_tp", "long_sl") else "Buy"
+    stop = "TakeProfit" if leg_key in ("long_tp", "short_tp") else "StopLoss"
     synth = {
         "symbol": symbol.upper(),
         "orderId": oid,
@@ -490,14 +492,86 @@ def maybe_finalize_flat_accounting_recovery_at_worker_tick(
             pass
         return out
 
-    if st.accounting is not None and (st.accounting.long_qty > 0 or st.accounting.short_qty > 0):
-        out["accounting_recovery_pending"] = True
-        out["reason"] = "worker_ledger_not_flat_after_recovery"
-        out["ledger_long_qty"] = format(st.accounting.long_qty, "f")
-        out["ledger_short_qty"] = format(st.accounting.short_qty, "f")
-        _sync_state_revision_from_disk(session, symbol=sym, live_setup_id=live_setup_id, root=root)
-        save_real_session(session, root=root)
-        return out
+    ledger_not_flat = (
+        st.accounting is not None and (st.accounting.long_qty > 0 or st.accounting.short_qty > 0)
+    )
+    if ledger_not_flat:
+        from hlm.reconciliation.flat_position_lifecycle import (
+            _archive_historical_ledger_residual_before_release,
+            _ledger_residual_only_deficits,
+            _position_authority_exchange_flat_aligned,
+            worker_ledger_residual_qtys,
+        )
+
+        from .hlm_live_flat_position_reconcile_v1 import (
+            _resolve_position_authority,
+            assess_flat_release_eligibility,
+            build_flat_reconcile_snapshot,
+        )
+
+        snap = build_flat_reconcile_snapshot(symbol=sym, live_setup_id=live_setup_id, session=session)
+        pa = _resolve_position_authority(session, symbol=sym, live_setup_id=live_setup_id)
+        acct = {
+            "long_qty": format(st.accounting.long_qty, "f"),
+            "short_qty": format(st.accounting.short_qty, "f"),
+        }
+        elig = assess_flat_release_eligibility(
+            session=session,
+            exchange_snapshot=snap,
+            position_authority=pa,
+            worker_accounting=acct,
+            worker_state=st,
+        )
+        if not elig.get("ok"):
+            out["accounting_recovery_pending"] = True
+            out["reason"] = elig.get("reason") or "worker_ledger_not_flat_after_recovery"
+            out["ledger_long_qty"] = acct["long_qty"]
+            out["ledger_short_qty"] = acct["short_qty"]
+            out["flat_release_eligibility"] = elig
+            _sync_state_revision_from_disk(session, symbol=sym, live_setup_id=live_setup_id, root=root)
+            save_real_session(session, root=root)
+            return out
+
+        remaining_deficits = list(elig.get("accounting_deficits") or [])
+        long_ex = Decimal(str(snap.get("long_qty") or "0"))
+        short_ex = Decimal(str(snap.get("short_qty") or "0"))
+        if long_ex <= 0 and short_ex <= 0:
+            residual = worker_ledger_residual_qtys(st)
+            long_r = Decimal(str(residual.get("long_qty") or "0"))
+            short_r = Decimal(str(residual.get("short_qty") or "0"))
+            if long_r > 0 or short_r > 0:
+                remaining_deficits = list(remaining_deficits)
+                remaining_deficits.append(
+                    {
+                        "reason": "ledger_residual_qty",
+                        "ledger_long_qty": residual.get("long_qty"),
+                        "ledger_short_qty": residual.get("short_qty"),
+                    }
+                )
+        symbol_flat_ledger_residual_only = (
+            _position_authority_exchange_flat_aligned(pa, snap)
+            and _ledger_residual_only_deficits(remaining_deficits)
+        )
+        if not symbol_flat_ledger_residual_only:
+            out["accounting_recovery_pending"] = True
+            out["reason"] = "worker_ledger_not_flat_after_recovery"
+            out["ledger_long_qty"] = acct["long_qty"]
+            out["ledger_short_qty"] = acct["short_qty"]
+            if remaining_deficits:
+                out["remaining_deficits"] = remaining_deficits
+            _sync_state_revision_from_disk(session, symbol=sym, live_setup_id=live_setup_id, root=root)
+            save_real_session(session, root=root)
+            return out
+
+        _archive_historical_ledger_residual_before_release(
+            session,
+            exchange_snapshot=snap,
+            worker_accounting=acct,
+            remaining_deficits=remaining_deficits,
+            worker_state=st,
+        )
+        out["mode"] = "accounting_pending_symbol_flat_release_with_ledger_residual_archived"
+        out["remaining_deficits_archived"] = list(remaining_deficits)
 
     pending = dict(session.get("accounting_recovery_pending") or {})
     mapping = dict(pending.get("entry_mapping") or _entry_row(session) or {})

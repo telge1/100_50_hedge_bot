@@ -270,6 +270,77 @@ def _fetch_execution_pages(om: Any, *, symbol: str, order_id: str) -> list[dict[
     return rows
 
 
+def _row_link_binds_requested_order(
+    row: dict[str, Any], *, session_doc: dict[str, Any], order_link_id: Any, requested_oid: str,
+) -> bool:
+    """Validate REST identity before either imputing an ID or ingesting the row."""
+    from .hlm_order_exchange_lifecycle_integration_v1 import (
+        _LIFECYCLE_BOUND_ORDER_KEY,
+        order_binding_matches_session,
+        order_map_binding_matches_session,
+    )
+
+    row_link = str(row.get("orderLinkId") or row.get("order_link_id") or "").strip()
+    observed_link = str(order_link_id or "").strip()
+    row_oid = str(row.get("orderId") or row.get("order_id") or "").strip()
+    if (row_oid and row_oid != requested_oid) or (not row_oid and not row_link):
+        return False
+    if row_link and observed_link and row_link != observed_link:
+        return False
+    link = row_link or observed_link
+    current = False
+
+    def matches(bound_oid: str, bound_link: str) -> bool:
+        return bound_oid == requested_oid and (not link or link == bound_link)
+
+    def contradicts(bound_oid: str, bound_link: str) -> bool:
+        return bool(
+            (link and link == bound_link and bound_oid and bound_oid != requested_oid)
+            or (bound_oid == requested_oid and link and bound_link and bound_link != link)
+        )
+
+    for ref, mapped in (session_doc.get("order_map") or {}).items():
+        if not isinstance(mapped, dict):
+            continue
+        oid, mapped_link = (str(mapped.get(k) or "") for k in ("order_id", "order_link_id"))
+        if contradicts(oid, mapped_link):
+            return False
+        if matches(oid, mapped_link):
+            proof = order_map_binding_matches_session(session_doc, ref, mapped)
+            if proof is False:
+                return False
+            current |= proof is True
+
+    lifecycle = session_doc.get("hedge_lifecycle_p1hfg") or {}
+    for action, key in _LIFECYCLE_BOUND_ORDER_KEY.items():
+        oid = str(lifecycle.get(key) or "")
+        bound_link = str(lifecycle.get(key.replace("_order_id", "_order_link_id")) or "")
+        if contradicts(oid, bound_link):
+            return False
+        if matches(oid, bound_link):
+            gen_key = ("confirmed_hedge_entry_trade_generation" if action == "HEDGE_OPEN_50"
+                       else key.replace("_order_id", "_trade_generation"))
+            proof = order_binding_matches_session(
+                session_doc, lifecycle, order_link_id=bound_link, trade_generation=lifecycle.get(gen_key)
+            )
+            if proof is False:
+                return False
+            current |= proof is True
+
+    for leg in (session_doc.get("exit_legs") or {}).values():
+        if not isinstance(leg, dict) or not leg.get("native_order_bound"):
+            continue
+        oid, bound_link = (str(leg.get(k) or "") for k in ("order_id", "order_link_id"))
+        if contradicts(oid, bound_link):
+            return False
+        if matches(oid, bound_link):
+            proof = order_binding_matches_session(session_doc, leg)
+            if proof is False:
+                return False
+            current |= proof is True
+    return current
+
+
 def recover_owned_order_executions(
     engine: Any,
     worker_state: Any,
@@ -373,8 +444,13 @@ def recover_owned_order_executions(
         applied: list[dict[str, Any]] = []
         seen = worker_state.merge_book.seen_exec_ids
         for row in rest_rows:
-            if observation.get("order_link_id") and not str(row.get("orderLinkId") or row.get("order_link_id") or ""):
-                row = {**row, "orderLinkId": observation.get("order_link_id")}
+            if not _row_link_binds_requested_order(
+                row, session_doc=session_doc, order_link_id=observation.get("order_link_id"), requested_oid=oid
+            ):
+                continue
+            row_oid = str(row.get("orderId") or row.get("order_id") or "").strip()
+            if not row_oid:
+                row = {**row, "orderId": oid}
             if observation.get("position_idx") is not None and row.get("positionIdx") is None:
                 row = {**row, "positionIdx": observation.get("position_idx")}
             ev = classify_raw_execution(row, source="full", seen_exec_ids=seen)
@@ -392,15 +468,14 @@ def recover_owned_order_executions(
                 except Exception:
                     pass
                 continue
-            status, merged = worker_state.merge_book.ingest_raw_execution(ev)
             owner = classify_event_ownership(
-                order_link_id=merged.order_link_id,
-                order_id=merged.order_id,
-                symbol=merged.symbol or sym,
+                order_link_id=ev.order_link_id or observation.get("order_link_id"),
+                order_id=ev.order_id,
+                symbol=ev.symbol or sym,
                 active_setups=setups,
                 session_doc=session_doc,
-                position_idx=merged.position_idx,
-                side=merged.side,
+                position_idx=ev.position_idx,
+                side=ev.side,
             )
             if owner.get("ownership") != "accepted":
                 try:
@@ -409,7 +484,7 @@ def recover_owned_order_executions(
                     emit_accounting_recovery(
                         phase="per_execution",
                         symbol=sym,
-                        exec_id=merged.exec_id,
+                        exec_id=ev.exec_id,
                         ownership=owner.get("ownership"),
                         ownership_reason=owner.get("reason"),
                         apply_result="skipped_unowned",
@@ -417,6 +492,7 @@ def recover_owned_order_executions(
                 except Exception:
                     pass
                 continue
+            status, merged = worker_state.merge_book.ingest_raw_execution(ev)
             reconcile_recovery_exec_state(worker_state, merged.exec_id, order_id=merged.order_id)
             apply_status = engine._try_apply(worker_state, merged, owner["action"], status)
             try:
@@ -436,6 +512,7 @@ def recover_owned_order_executions(
             applied.append(
                 {
                     "exec_id": merged.exec_id,
+                    "order_id": merged.order_id,
                     "merge_status": status,
                     "apply_status": apply_status,
                     "action": owner.get("action"),
@@ -448,7 +525,7 @@ def recover_owned_order_executions(
         )
         out = {
             "ok": True,
-            "recovered": True,
+            "recovered": any(a.get("apply_status") == "applied" for a in applied),
             "order_id": oid,
             "rest_row_count": len(rest_rows),
             "applied": applied,

@@ -8,7 +8,7 @@ import time
 from decimal import Decimal
 from typing import Any
 
-from .hlm_setup_actions_v1 import HEDGE_FINAL_CLOSE, MAIN_LONG_CLOSE
+from .hlm_setup_actions_v1 import HEDGE_FINAL_CLOSE, MAIN_LONG_CLOSE, MAIN_SHORT_CLOSE
 from .hlm_setup_ledger_v1 import HlmSetupFill, apply_fill, replay_ledger
 from .hlm_worker_execution_accounting_recovery_v1 import (
     _fetch_execution_pages,
@@ -26,7 +26,7 @@ SESSION_UNRESOLVED_KEY = "unresolved_external_closure_evidence"
 _LOCK = threading.Lock()
 _INFLIGHT: set[str] = set()
 
-_EXTERNAL_REDUCTION_ACTIONS = frozenset({MAIN_LONG_CLOSE, HEDGE_FINAL_CLOSE})
+_EXTERNAL_REDUCTION_ACTIONS = frozenset({MAIN_LONG_CLOSE, MAIN_SHORT_CLOSE, HEDGE_FINAL_CLOSE})
 _CROSS_LOCK_CLASSIFICATION = "cross_lock_physical_leg"
 _PHYSICAL_LEG_ID_SEP = "#xl#"
 
@@ -171,6 +171,15 @@ def order_id_owned_in_session(session: dict[str, Any], order_id: str) -> bool:
     if isinstance(ids, dict):
         for row in ids.values():
             if isinstance(row, dict) and str(row.get("order_id") or "").strip() == oid:
+                return True
+    legs = session.get("exit_legs") or {}
+    if isinstance(legs, dict):
+        for row in legs.values():
+            if (
+                isinstance(row, dict)
+                and row.get("native_order_bound")
+                and str(row.get("order_id") or "").strip() == oid
+            ):
                 return True
     return False
 

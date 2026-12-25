@@ -6,6 +6,8 @@ from typing import Any
 
 from .hlm_live_real_store_v1 import HlmSessionRevisionStaleError, mutate_real_session
 
+_DYNAMIC_BE_EXIT_LEGS = frozenset({"long_tp", "short_sl", "short_tp", "long_sl"})
+
 
 def _persist_operator_exit_leg_session(
     symbol: str,
@@ -20,8 +22,8 @@ def _persist_operator_exit_leg_session(
     executor: Any,
     open_orders_before: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Read-modify-write a single confirmed BE exit leg (long_tp or short_sl)."""
-    if leg not in ("long_tp", "short_sl"):
+    """Read-modify-write a single confirmed BE exit leg (profile dynamic legs)."""
+    if leg not in _DYNAMIC_BE_EXIT_LEGS:
         return {"ok": False, "persisted": False, "reason": "invalid_leg"}
     sym = symbol.upper()
     sid = str(live_setup_id or "")
@@ -99,7 +101,7 @@ def project_confirmed_be_exit_leg_to_exit_state(
     session_doc: dict[str, Any],
 ) -> dict[str, Any]:
     """Align persisted exit_state with confirmed REAL BE leg (reuse save_exit_state path)."""
-    if leg not in ("long_tp", "short_sl"):
+    if leg not in _DYNAMIC_BE_EXIT_LEGS:
         return {"ok": False, "skipped": "invalid_leg"}
     if not session_doc.get("dynamic_exits_armed"):
         return {"ok": False, "skipped": "initial_phase"}
@@ -115,34 +117,40 @@ def project_confirmed_be_exit_leg_to_exit_state(
         return {"ok": False, "skipped": "no_exit_state"}
     px = round_trade_price(sym, Decimal(str(confirmed_price)))
     px_s = format_trade_price(sym, px)
-    cur = state.long_tp_price if leg == "long_tp" else state.short_sl_price
+
+    def _cur(leg_name: str):
+        if leg_name == "long_tp":
+            return state.long_tp_price
+        if leg_name == "short_sl":
+            return state.short_sl_price
+        if leg_name == "short_tp":
+            return state.short_tp_price
+        if leg_name == "long_sl":
+            return state.long_sl_price
+        return None
+
+    cur = _cur(leg)
     if cur is not None and format_trade_price(sym, cur) == px_s:
         return {"ok": True, "skipped": "already_aligned", "leg": leg, "confirmed_price": px_s}
-    if leg == "long_tp":
-        new_state = HlmExitLevelState(
-            hedge_setup_id=base,
-            symbol=sym,
-            long_tp_price=px,
-            short_sl_price=state.short_sl_price,
-            applied_revision=state.applied_revision,
-            selected_exit="long_tp",
-            initial_long_tp_price=state.initial_long_tp_price,
-            dynamic_exits_armed=state.dynamic_exits_armed,
-            setup_completed=state.setup_completed,
-            deferred_disabled=state.deferred_disabled,
-        )
-    else:
-        new_state = HlmExitLevelState(
-            hedge_setup_id=base,
-            symbol=sym,
-            long_tp_price=state.long_tp_price,
-            short_sl_price=px,
-            applied_revision=state.applied_revision,
-            selected_exit="short_sl",
-            initial_long_tp_price=state.initial_long_tp_price,
-            dynamic_exits_armed=state.dynamic_exits_armed,
-            setup_completed=state.setup_completed,
-            deferred_disabled=state.deferred_disabled,
-        )
+
+    long_tp = px if leg == "long_tp" else state.long_tp_price
+    short_sl = px if leg == "short_sl" else state.short_sl_price
+    short_tp = px if leg == "short_tp" else state.short_tp_price
+    long_sl = px if leg == "long_sl" else state.long_sl_price
+    new_state = HlmExitLevelState(
+        hedge_setup_id=base,
+        symbol=sym,
+        long_tp_price=long_tp,
+        short_sl_price=short_sl,
+        long_sl_price=long_sl,
+        applied_revision=state.applied_revision,
+        selected_exit=leg,
+        initial_long_tp_price=state.initial_long_tp_price,
+        short_tp_price=short_tp,
+        initial_short_tp_price=state.initial_short_tp_price,
+        dynamic_exits_armed=state.dynamic_exits_armed,
+        setup_completed=state.setup_completed,
+        deferred_disabled=state.deferred_disabled,
+    )
     save_exit_state(new_state)
     return {"ok": True, "leg": leg, "confirmed_price": px_s}

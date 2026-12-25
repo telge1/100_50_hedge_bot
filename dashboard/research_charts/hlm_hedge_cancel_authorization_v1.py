@@ -123,6 +123,129 @@ def _trace(
         pass
 
 
+def _validated_rest_short_zero(
+    bundle: dict[str, Any] | None,
+    *,
+    symbol: str | None = None,
+    live_setup_id: str | None = None,
+    trade_generation: Any = None,
+    decision_time: float | None = None,
+) -> tuple[bool, str]:
+    ok, reason = position_authority_usable_for_cancel(
+        bundle,
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+        trade_generation=trade_generation,
+        decision_time=decision_time,
+    )
+    if not ok:
+        return False, reason
+    obs = (bundle or {}).get("observed_rest_short_qty")
+    if obs is None:
+        return False, "rest_short_qty_unknown"
+    obs_dec = _dec_strict(obs)
+    if obs_dec is None:
+        return False, "rest_short_qty_invalid"
+    if obs_dec != 0:
+        return False, "rest_short_not_zero"
+    short_state = str((bundle or {}).get("short_state") or "")
+    if short_state in (READ_FAILED, STALE, UNKNOWN, CONFLICTING):
+        return False, f"rest_short_state_{short_state.lower()}"
+    if "accounting_short_mismatch" in ((bundle or {}).get("conflicts") or []):
+        return False, "position_authority_conflicting"
+    return True, ""
+
+
+def _long_entry_anchor_in_evidence(evidence: dict[str, Any] | None) -> bool:
+    if not evidence:
+        return False
+    ref = _dec_strict(evidence.get("reference_long_qty"))
+    if ref is not None and ref > 0:
+        return True
+    entry = _dec_strict(evidence.get("entry_qty_total"))
+    return entry is not None and entry > 0
+
+
+def _confirmed_primary_short_exit_for_opening_cancel(
+    session_doc: dict[str, Any],
+    position_authority: dict[str, Any] | None,
+    *,
+    symbol: str,
+    live_setup_id: str,
+    trade_generation: Any,
+    ws_confirmed_final: bool,
+    preview: dict[str, Any] | None,
+    decision_time: float | None = None,
+) -> tuple[bool, str]:
+    from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+    from .hlm_live_real_exit_leg_v1 import leg_is_exchange_confirmed
+
+    profile = direction_profile_for_real(session_doc, preview)
+    if not profile.is_short_primary():
+        return False, "not_short_primary"
+    if session_doc.get("dynamic_exits_armed") or session_doc.get("setup_completed"):
+        return False, "initial_phase_retired"
+    if not ws_confirmed_final:
+        return False, "primary_exit_ws_not_final"
+    if trade_generation is not None and session_doc.get("trade_generation") not in (None, trade_generation):
+        return False, "trade_generation_mismatch"
+    long_ok, long_reason = _validated_rest_long_zero(
+        position_authority,
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+        trade_generation=trade_generation,
+        decision_time=decision_time,
+    )
+    if not long_ok:
+        return False, long_reason
+    obs_short = _dec_strict((position_authority or {}).get("observed_rest_short_qty"))
+    if obs_short is not None and obs_short != 0:
+        return False, "rest_short_not_zero"
+    stp = (session_doc.get("exit_legs") or {}).get("short_tp") or {}
+    if not leg_is_exchange_confirmed(stp):
+        return False, "short_tp_not_exchange_confirmed"
+    snap = session_doc.get("confirmed_position_snapshot") or {}
+    sq = _dec_strict(snap.get("short_qty"))
+    if sq is not None and sq > 0:
+        return False, "confirmed_snapshot_short_open"
+    return True, ""
+
+
+def opening_cleanup_short_primary_unfilled_hedge_path(
+    session_doc: dict[str, Any],
+    position_authority: dict[str, Any] | None,
+    *,
+    symbol: str,
+    live_setup_id: str,
+    trade_generation: Any,
+    ws_confirmed_final: bool,
+    preview: dict[str, Any] | None,
+) -> bool:
+    """SHORT initial-phase opening cancel when no confirmed long-entry anchor exists."""
+    from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+
+    profile = direction_profile_for_real(session_doc, preview)
+    if not profile.is_short_primary():
+        return False
+    evidence = get_long_exit_evidence(
+        symbol=symbol.upper(),
+        live_setup_id=live_setup_id,
+        trade_generation=trade_generation,
+    )
+    if _long_entry_anchor_in_evidence(evidence):
+        return False
+    ok, _reason = _confirmed_primary_short_exit_for_opening_cancel(
+        session_doc,
+        position_authority,
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+        trade_generation=trade_generation,
+        ws_confirmed_final=ws_confirmed_final,
+        preview=preview,
+    )
+    return ok
+
+
 def _validated_rest_long_zero(
     bundle: dict[str, Any] | None,
     *,
@@ -176,6 +299,8 @@ def evaluate_opening_hedge_cancel_authorization(
     cancel_plan: dict[str, Any] | None,
     executor: Any | None = None,
     exit_evidence: dict[str, Any] | None = None,
+    preview: dict[str, Any] | None = None,
+    ws_confirmed_final: bool = True,
 ) -> dict[str, Any]:
     sym = symbol.upper()
     sid = str(live_setup_id or session_doc.get("live_setup_id") or "")
@@ -242,20 +367,92 @@ def evaluate_opening_hedge_cancel_authorization(
         )
         return out
 
+    short_primary_path = opening_cleanup_short_primary_unfilled_hedge_path(
+        session_doc,
+        position_authority,
+        symbol=sym,
+        live_setup_id=sid,
+        trade_generation=trade_generation,
+        ws_confirmed_final=ws_confirmed_final,
+        preview=preview,
+    )
+
     evidence = exit_evidence or get_long_exit_evidence(
         symbol=sym, live_setup_id=sid, trade_generation=trade_generation
     )
-    if not evidence or not evidence.get("full_exit_confirmed"):
-        recovered = attempt_rest_long_exit_recovery(
-            executor,
+    if not short_primary_path:
+        if not evidence or not evidence.get("full_exit_confirmed"):
+            recovered = attempt_rest_long_exit_recovery(
+                executor,
+                symbol=sym,
+                live_setup_id=sid,
+                trade_generation=trade_generation,
+                session_doc=session_doc,
+            )
+            if recovered:
+                evidence = recovered
+    out["exit_evidence"] = evidence
+    if short_primary_path:
+        short_ok, short_reason = _confirmed_primary_short_exit_for_opening_cancel(
+            session_doc,
+            position_authority,
             symbol=sym,
             live_setup_id=sid,
             trade_generation=trade_generation,
-            session_doc=session_doc,
+            ws_confirmed_final=ws_confirmed_final,
+            preview=preview,
+            decision_time=decision_time,
         )
-        if recovered:
-            evidence = recovered
-    out["exit_evidence"] = evidence
+        if not short_ok:
+            out["blocked_reason"] = short_reason
+            _trace(
+                source_path=source_path,
+                symbol=sym,
+                live_setup_id=sid,
+                trade_generation=trade_generation,
+                position_authority=position_authority,
+                exit_evidence=evidence,
+                allowed=False,
+                reason=short_reason,
+                cancel_plan=cancel_plan,
+            )
+            return out
+        pending = list(cancel_plan.get("pending_cancels") or [])
+        stp = (session_doc.get("exit_legs") or {}).get("short_tp") or {}
+        auth = {
+            "version": AUTH_VERSION,
+            "allowed": True,
+            "symbol": sym,
+            "live_setup_id": sid,
+            "trade_generation": trade_generation,
+            "source_path": source_path,
+            "issued_at": time.time(),
+            "authorization_mode": "short_primary_initial_tp_exit",
+            "primary_exit_leg": "short_tp",
+            "primary_exit_confirmed_price": stp.get("exchange_confirmed_price")
+            or stp.get("confirmed_price"),
+            "position_authority_snapshot_timestamp": (position_authority or {}).get("snapshot_timestamp"),
+            "position_authority_observed_rest_long_qty": (position_authority or {}).get("observed_rest_long_qty"),
+            "position_authority_observed_rest_short_qty": (position_authority or {}).get("observed_rest_short_qty"),
+            "authorized_order_ids": [str(p.get("order_id")) for p in pending if p.get("order_id")],
+            "authorized_order_link_ids": [str(p.get("order_link_id")) for p in pending if p.get("order_link_id")],
+        }
+        out["allowed"] = True
+        out["authorization"] = auth
+        out["primary_short_exit_confirmed"] = True
+        _trace(
+            source_path=source_path,
+            symbol=sym,
+            live_setup_id=sid,
+            trade_generation=trade_generation,
+            position_authority=position_authority,
+            exit_evidence=evidence,
+            allowed=True,
+            reason=None,
+            cancel_plan=cancel_plan,
+        )
+        return out
+
     if not evidence:
         out["blocked_reason"] = "long_exit_evidence_missing"
         _trace(
@@ -409,6 +606,25 @@ def confirm_hedge_cancel_at_write_boundary(
     if pa_obs is not None and cur_obs is not None and str(pa_obs) != str(cur_obs):
         return False, "position_authority_observation_changed"
     trade_generation = session_doc.get("trade_generation")
+    if authorization.get("authorization_mode") == "short_primary_initial_tp_exit":
+        short_ok, short_reason = _confirmed_primary_short_exit_for_opening_cancel(
+            session_doc,
+            position_authority,
+            symbol=sym,
+            live_setup_id=sid,
+            trade_generation=trade_generation,
+            ws_confirmed_final=True,
+            preview=None,
+            decision_time=decision_time,
+        )
+        if not short_ok:
+            return False, short_reason
+        pa_short = authorization.get("position_authority_observed_rest_short_qty")
+        cur_short = (position_authority or {}).get("observed_rest_short_qty")
+        if pa_short is not None and cur_short is not None and str(pa_short) != str(cur_short):
+            return False, "position_authority_short_observation_changed"
+        return True, ""
+
     evidence = get_long_exit_evidence(
         symbol=symbol.upper(), live_setup_id=live_setup_id, trade_generation=trade_generation
     )

@@ -189,6 +189,13 @@ def process_automatic_rehedge_v1(
             session_doc=session_doc,
         )
     else:
+        from .hlm_logical_order_link_v1 import resolve_order_link_generation
+
+        link_gen = resolve_order_link_generation(
+            session_doc,
+            hedge_action="re_hedge_50",
+            live_line_ref=ref,
+        )
         prep = prepare_automatic_rehedge(
             symbol=symbol.upper(),
             live_setup_id=live_setup_id,
@@ -197,6 +204,7 @@ def process_automatic_rehedge_v1(
             trigger_price=format(trigger, "f"),
             trigger_direction=direction,
             qty=qty_plan["qty"],
+            generation=link_gen,
         )
     if not prep.get("ok"):
         out["reason"] = prep.get("error") or "rehedge_prepare_failed"
@@ -240,6 +248,18 @@ def process_automatic_rehedge_v1(
             pass
         return out
 
+    from .hlm_logical_order_link_v1 import apply_order_link_to_prepared_order
+    from .hlm_live_real_store_v1 import resolve_real_exec_dir, save_real_session
+
+    apply_order_link_to_prepared_order(
+        prep,
+        live_setup_id=live_setup_id,
+        live_line_ref=ref,
+        hedge_action="re_hedge_50",
+        session_doc=session_doc,
+    )
+    save_real_session(session_doc, root=resolve_real_exec_dir())
+
     session_doc["rehedge_create_locked"] = True
     lifecycle["rehedge_state"] = REHEDGE_SUBMITTING
     open_before = []
@@ -281,6 +301,9 @@ def process_automatic_rehedge_v1(
                 executor=executor,
                 symbol=symbol.upper(),
                 open_orders_before=open_before,
+                prepared_order_link_id=str(prep.get("order_link_id") or rh_line.get("order_link_id") or ""),
+                trade_generation=session_doc.get("trade_generation"),
+                submit_prep=prep if isinstance(prep, dict) else None,
             )
             submit_out["rehedge_bind"] = bind_out
     elif submit_out.get("exchange_status_unknown"):

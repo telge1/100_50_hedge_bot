@@ -346,6 +346,7 @@ def _attach_pending_entry_position_authority(
     session_doc: dict[str, Any],
     reconcile: dict[str, Any] | None,
     long_qty_probe: Decimal,
+    short_qty_probe: Decimal,
     priority_ws_fill: bool,
 ) -> None:
     from .hlm_position_authority_integration_v1 import (
@@ -364,18 +365,20 @@ def _attach_pending_entry_position_authority(
             reconcile=reconcile,
             ws_position_hint=ws_position_hint_from_probe(
                 long_qty=long_qty_probe if long_qty_probe > 0 else None,
+                short_qty=short_qty_probe if short_qty_probe > 0 else None,
                 source="pending_entry_ws_priority" if priority_ws_fill else "pending_entry_rest",
             ),
         )
         attach_position_authority(out, bundle)
         return
-    if long_qty_probe > 0:
+    if long_qty_probe > 0 or short_qty_probe > 0:
         bundle = update_position_authority_from_hints(
             symbol=symbol,
             live_setup_id=live_setup_id,
             trade_generation=trade_generation,
             ws_position_hint=ws_position_hint_from_probe(
-                long_qty=long_qty_probe,
+                long_qty=long_qty_probe if long_qty_probe > 0 else None,
+                short_qty=short_qty_probe if short_qty_probe > 0 else None,
                 source="pending_entry_ws_priority",
             ),
         )
@@ -539,7 +542,7 @@ def reconcile_pending_entry_session(
                 history_row=None,
                 terminal_probe=terminal,
                 open_row=open_row,
-                long_qty=long_qty,
+                long_qty=entry_qty,
             )
             if outcome in ("cancelled_no_fill", "cancelled_after_partial", "rejected", "filled"):
                 mapping = dict(mapped)
@@ -570,6 +573,7 @@ def reconcile_pending_entry_session(
                     session_doc=doc,
                     reconcile=positions_reconcile_rec,
                     long_qty_probe=long_qty,
+                    short_qty_probe=short_qty,
                     priority_ws_fill=priority_ws_fill,
                 )
                 return out
@@ -650,6 +654,7 @@ def reconcile_pending_entry_session(
         session_doc=doc,
         reconcile=positions_reconcile_rec,
         long_qty_probe=long_qty,
+        short_qty_probe=short_qty,
         priority_ws_fill=priority_ws_fill,
     )
     return out

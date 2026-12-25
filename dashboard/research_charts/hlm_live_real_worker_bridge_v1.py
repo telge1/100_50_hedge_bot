@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import threading
@@ -86,6 +87,46 @@ def _start_ws_listener_if_needed() -> None:
         _LISTENER_STARTED = True
 
 
+_STARTUP_AUTHORITY_GENERATIONS: dict[str, int | str] = {}
+
+
+def _startup_authority_owner_key(symbol: str, setup_id: str) -> str:
+    base = setup_id.replace("-live", "")
+    return f"{symbol.upper()}:{base}"
+
+
+def _sync_process_startup_authority_owner(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    st: Any,
+    tick_trade_generation: Any,
+) -> None:
+    """Carry startup-authority generation across per-tick engine instances (same process)."""
+    if tick_trade_generation is None:
+        return
+    key = _startup_authority_owner_key(symbol, live_setup_id)
+    stored = _STARTUP_AUTHORITY_GENERATIONS.get(key)
+    if stored is not None and str(stored) != str(tick_trade_generation):
+        del _STARTUP_AUTHORITY_GENERATIONS[key]
+        stored = None
+    if stored is not None and str(stored) == str(tick_trade_generation):
+        if st.startup_authority_established_generation is None:
+            st.startup_authority_established_generation = stored
+
+
+def _record_process_startup_authority_owner(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    trade_generation: Any,
+) -> None:
+    if trade_generation is None:
+        return
+    key = _startup_authority_owner_key(symbol, live_setup_id)
+    _STARTUP_AUTHORITY_GENERATIONS[key] = trade_generation
+
+
 def get_engine(*, symbol: str, setup_id: str) -> HlmWorkerEngine:
     engine = HlmWorkerEngine()
     engine._require_full = True
@@ -102,6 +143,207 @@ def _exit_legs_from_session(symbol: str, live_setup_id: str) -> dict[str, Any]:
 
 def _persist_exit_legs(symbol: str, live_setup_id: str, legs: dict[str, Any]) -> None:
     persist_real_session_patch(symbol, live_setup_id, {"exit_legs": legs})
+
+
+def _try_publish_dashboard_state_after_persist(
+    symbol: str,
+    live_setup_id: str,
+    *,
+    reason: str,
+    session_doc: dict[str, Any] | None = None,
+) -> None:
+    try:
+        from .hlm_dashboard_state_events_v1 import publish_confirmed_hlm_dashboard_state_after_persist
+
+        publish_confirmed_hlm_dashboard_state_after_persist(
+            symbol,
+            live_setup_id,
+            reason=reason,
+            session_doc=session_doc,
+            persist_succeeded=True,
+        )
+    except Exception:
+        pass
+
+
+_P1HFG_WORKER_OWNED_SESSION_KEYS: tuple[str, ...] = (
+    "position_authority",
+    "hedge_lifecycle_p1hfg",
+    "hedge_close_25_fill_confirmed",
+    "hedge_close_25_fill_confirmed_generation",
+    "hlm_main_state",
+    "hlm_order_substates",
+    "hlm_state_snapshot_meta",
+    "pending_intent",
+    "confirmed_position_snapshot",
+    "opening_writes_blocked",
+    "order_map",
+    "partial_tp_fill_history",
+    "execution_accounting_pending",
+    "execution_accounting_recovery_recommended",
+    "exchange_lifecycle_confirmations",
+    "dynamic_exits_armed",
+)
+
+
+def _snapshot_worker_owned_session_fields(session_doc: dict[str, Any]) -> dict[str, Any]:
+    return {k: copy.deepcopy(session_doc[k]) for k in _P1HFG_WORKER_OWNED_SESSION_KEYS if k in session_doc}
+
+
+_WS_INGEST_SESSION_OWNED_KEYS: tuple[str, ...] = (
+    *_P1HFG_WORKER_OWNED_SESSION_KEYS,
+    "order_authority",
+)
+
+_CLOSURE_SESSION_OWNED_KEYS: tuple[str, ...] = (
+    *_WS_INGEST_SESSION_OWNED_KEYS,
+    "exit_legs",
+    "manual_exit_overrides",
+    "manual_exit_override_meta",
+    "applied_exit_revision",
+)
+
+
+def _session_owned_field_patch(
+    before: dict[str, Any],
+    after: dict[str, Any],
+    keys: tuple[str, ...],
+    *,
+    unset_removed: bool = False,
+) -> dict[str, Any]:
+    from .hlm_live_real_store_v1 import SESSION_PATCH_UNSET
+
+    patch: dict[str, Any] = {}
+    for key in keys:
+        if key not in after and key not in before:
+            continue
+        if key not in after:
+            if unset_removed and key in before:
+                patch[key] = SESSION_PATCH_UNSET
+            continue
+        if after.get(key) != before.get(key):
+            patch[key] = after[key]
+    return patch
+
+
+def _snapshot_session_owned_fields(
+    session_doc: dict[str, Any],
+    keys: tuple[str, ...],
+) -> dict[str, Any]:
+    return {k: copy.deepcopy(session_doc[k]) for k in keys if k in session_doc}
+
+
+def _persist_owned_session_field_delta(
+    symbol: str,
+    live_setup_id: str,
+    *,
+    before: dict[str, Any],
+    after: dict[str, Any],
+    keys: tuple[str, ...],
+    unset_removed: bool = False,
+    extra_patch: dict[str, Any] | None = None,
+) -> None:
+    patch = _session_owned_field_patch(before, after, keys, unset_removed=unset_removed)
+    if extra_patch:
+        patch.update(extra_patch)
+    if not patch:
+        return
+    if not any(key in patch for key in _LIFECYCLE_PERSIST_KEYS):
+        persist_real_session_patch(symbol, live_setup_id, patch)
+        return
+    from .hlm_live_real_store_v1 import merge_session_doc_patch, mutate_real_session
+
+    def apply_delta(doc: dict[str, Any]) -> None:
+        # A concurrent change to one binding invalidates this snapshot's
+        # derived substates/flags, not the unrelated position/exit updates.
+        binding_keys = tuple(k for k in _LIFECYCLE_PERSIST_KEYS if k != "execution_accounting_pending")
+        binding_unchanged = all(doc.get(key) == before.get(key) for key in binding_keys)
+        selected = {k: v for k, v in patch.items() if k not in _LIFECYCLE_PERSIST_KEYS}
+        if binding_unchanged:
+            selected.update((k, patch[k]) for k in binding_keys if k in patch)
+            # Ordinary tick deltas can add requests, not remove them.
+            pending_before = before.get("execution_accounting_pending") or {}
+            added = {
+                key: value for key, value in (after.get("execution_accounting_pending") or {}).items()
+                if value and not pending_before.get(key)
+            }
+            if added:
+                selected["execution_accounting_pending"] = {
+                    **(doc.get("execution_accounting_pending") or {}), **added
+                }
+        merge_session_doc_patch(doc, selected)
+
+    mutate_real_session(symbol, live_setup_id, apply_delta)
+
+
+def _worker_owned_session_patch(
+    before: dict[str, Any],
+    after: dict[str, Any],
+) -> dict[str, Any]:
+    return _session_owned_field_patch(before, after, _P1HFG_WORKER_OWNED_SESSION_KEYS)
+
+
+def _snapshot_ws_ingest_owned_fields(session_doc: dict[str, Any]) -> dict[str, Any]:
+    return {
+        k: copy.deepcopy(session_doc[k])
+        for k in _WS_INGEST_SESSION_OWNED_KEYS
+        if k in session_doc
+    }
+
+
+def _ws_ingest_result_row_owned(row: dict[str, Any]) -> bool:
+    own = row.get("ownership")
+    if own == "owned":
+        return True
+    return isinstance(own, dict) and own.get("ownership") == "owned"
+
+
+def _replay_ws_ingest_results_onto_session(
+    session_doc: dict[str, Any],
+    results: list[dict[str, Any]],
+    *,
+    symbol: str,
+    live_setup_id: str,
+) -> None:
+    """Reapply WS order-ingest mutations onto a session doc (field-selective persist source)."""
+    from .hlm_native_exit_order_binding_v1 import maybe_bind_native_exit_order_observation
+    from .hlm_order_authority_integration_v1 import apply_owned_order_to_session, resolve_order_ownership
+
+    sym = symbol.upper()
+    for row in results:
+        obs = row.get("observation")
+        if not isinstance(obs, dict):
+            continue
+        obs_sym = str(obs.get("symbol") or row.get("symbol") or sym).upper()
+        if obs_sym != sym:
+            continue
+        session_patch = row.get("session_patch") or {}
+        native_bind = row.get("native_exit_bind") or {}
+        if not _ws_ingest_result_row_owned(row) and not session_patch.get("ok") and not native_bind.get("bound"):
+            continue
+        maybe_bind_native_exit_order_observation(session_doc, obs, raw_row=None)
+        ownership = resolve_order_ownership(obs, session_doc=session_doc)
+        if ownership.get("ownership") != "owned":
+            continue
+        if session_patch.get("ok") or native_bind.get("bound"):
+            apply_owned_order_to_session(session_doc, observation=obs, ownership=ownership)
+
+
+def _persist_ws_ingest_session_delta(
+    symbol: str,
+    live_setup_id: str,
+    results: list[dict[str, Any]],
+) -> dict[str, Any]:
+    from .hlm_live_real_store_v1 import merge_session_doc_patch, mutate_real_session
+
+    def apply_observations(doc: dict[str, Any]) -> None:
+        after = copy.deepcopy(doc)
+        _replay_ws_ingest_results_onto_session(after, results, symbol=symbol, live_setup_id=live_setup_id)
+        merge_session_doc_patch(
+            doc, _session_owned_field_patch(doc, after, _WS_INGEST_SESSION_OWNED_KEYS)
+        )
+
+    return mutate_real_session(symbol, live_setup_id, apply_observations)
 
 
 def _persist_exit_legs_and_applied_revision(
@@ -123,7 +365,16 @@ def _persist_exit_legs_and_applied_revision(
     try:
         persist_real_session_patch(symbol, live_setup_id, patch)
     except HlmSessionRevisionStaleError:
-        pass
+        return
+    merged = dict(session_doc)
+    if legs is not None:
+        merged["exit_legs"] = legs
+    _try_publish_dashboard_state_after_persist(
+        symbol,
+        live_setup_id,
+        reason="worker_exit_legs_persist",
+        session_doc=merged,
+    )
 
 
 def _drain_message_queue_for_symbol(
@@ -158,6 +409,225 @@ def _drain_message_queue_for_symbol(
     return results, deferred, confirmation_ws
 
 
+def emit_worker_tick_outcome_trace(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    worker_tick_id: str,
+    trade_generation: Any,
+    session_persist_diagnostics: dict[str, Any],
+    startup_authority_diagnostics: dict[str, Any],
+) -> None:
+    try:
+        from .hlm_execution_trace_v1 import trace_emit
+
+        tg: int | None = None
+        if trade_generation is not None:
+            try:
+                tg = int(trade_generation)
+            except (TypeError, ValueError):
+                tg = None
+        trace_emit(
+            stage="worker",
+            event_type="worker_tick_outcome",
+            payload={
+                "worker_tick_id": worker_tick_id,
+                "session_persist_diagnostics": session_persist_diagnostics,
+                "startup_authority_diagnostics": startup_authority_diagnostics,
+            },
+            symbol=symbol,
+            live_setup_id=live_setup_id,
+            trade_generation=tg,
+        )
+    except Exception:
+        pass
+
+
+def emit_ws_ingest_only_complete_trace(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    worker_tick_id: str,
+    trade_generation: Any,
+    results_count: int,
+    applied_execution_ids: list[str],
+    lifecycle_followup: bool,
+    session_persist_diagnostics: dict[str, Any],
+    startup_authority_diagnostics: dict[str, Any],
+) -> None:
+    try:
+        from .hlm_execution_trace_v1 import trace_emit
+
+        tg: int | None = None
+        if trade_generation is not None:
+            try:
+                tg = int(trade_generation)
+            except (TypeError, ValueError):
+                tg = None
+        trace_emit(
+            stage="worker",
+            event_type="ws_ingest_only_complete",
+            payload={
+                "worker_tick_id": worker_tick_id,
+                "results_count": results_count,
+                "applied_execution_ids": list(applied_execution_ids),
+                "lifecycle_followup": lifecycle_followup,
+                "session_persist_diagnostics": session_persist_diagnostics,
+                "startup_authority_diagnostics": startup_authority_diagnostics,
+            },
+            symbol=symbol,
+            live_setup_id=live_setup_id,
+            trade_generation=tg,
+        )
+    except Exception:
+        pass
+
+
+
+_LIFECYCLE_PERSIST_KEYS = (
+    "execution_accounting_pending",
+    "exchange_lifecycle_confirmations",
+    "execution_accounting_recovery_recommended",
+    "hedge_lifecycle_p1hfg",
+    "order_map",
+    "hedge_close_25_fill_confirmed",
+    "hedge_close_25_fill_confirmed_generation",
+)
+
+
+def _persist_pending_lifecycle_outcomes(
+    symbol: str,
+    live_setup_id: str,
+    *,
+    outcomes: list[dict[str, Any]],
+    confirmations_before: dict[str, Any],
+    session_after: dict[str, Any],
+) -> bool:
+    """Targeted pending removal inside the existing mutate_real_session transaction.
+
+    Uses the document loaded under lock and verifies symbol/setup/generation,
+    the pending action and the current order/confirmation bindings against the
+    completed booking. Only a still-matching result is adopted (its substate
+    fields only); a replaced binding of the same generation is preserved.
+    No tick-diff UNSET; concurrent foreign entries survive.
+    """
+    processed = [o for o in outcomes if o.get("ok") and o.get("confirmation_key") and o.get("order_id")]
+    if not processed:
+        return False
+    from .hlm_live_real_store_v1 import mutate_real_session
+
+    tick_tg = session_after.get("trade_generation")
+    bound_key_by_confirmation = {
+        "hedge_close_25": "tp_order_id",
+        "re_hedge_50": "rehedge_order_id",
+        "hedge_close_rest": "close_rest_order_id",
+        "hedge_open_50": "hedge_order_id",
+    }
+    hedge_row_by_confirmation = {
+        "hedge_close_25": "hedge_close_25",
+        "re_hedge_50": "re_hedge_50",
+        "hedge_close_rest": "hedge_close_rest",
+        "hedge_open_50": "hedge_open_50",
+    }
+    substate_fields_by_confirmation = {
+        "hedge_close_25": ("tp_state", "first_tp_done"),
+        "re_hedge_50": ("rehedge_state",),
+        "hedge_close_rest": ("close_rest_state", "close_rest_done"),
+        "hedge_open_50": ("hedge_state",),
+    }
+
+    persisted = False
+
+    def _mut(doc: dict[str, Any]) -> None:
+        nonlocal persisted
+        tg = doc.get("trade_generation")
+        if (
+            tg is None or str(tg) != str(tick_tg)
+            or doc.get("live_setup_id") != live_setup_id
+            or str(doc.get("symbol") or "").upper() != symbol.upper()
+        ):
+            return
+        pending = dict(doc.get("execution_accounting_pending") or {})
+        elc = dict(doc.get("exchange_lifecycle_confirmations") or {})
+        cur_lc = dict(doc.get("hedge_lifecycle_p1hfg") or {}) if isinstance(doc.get("hedge_lifecycle_p1hfg"), dict) else {}
+        after_lc = session_after.get("hedge_lifecycle_p1hfg") or {}
+        cur_omap = dict(doc.get("order_map") or {})
+        after_omap = session_after.get("order_map") or {}
+        after_elc_root = session_after.get("exchange_lifecycle_confirmations") or {}
+        for outcome in processed:
+            key = str(outcome.get("confirmation_key") or "")
+            oid = str(outcome.get("order_id") or "").strip()
+            after_elc = after_elc_root.get(key) or {}
+            if str(after_elc.get("order_id") or "") != oid:
+                continue
+            cur_elc = dict(elc.get(key) or {})
+            if cur_elc != (confirmations_before.get(key) or {}) and cur_elc != after_elc:
+                continue
+            bound_key = bound_key_by_confirmation.get(key)
+            cur_bound = ""
+            if bound_key and oid:
+                cur_bound = str(cur_lc.get(bound_key) or "").strip()
+                if cur_bound and cur_bound != oid:
+                    continue
+            hedge_row = hedge_row_by_confirmation.get(key)
+            refs = [
+                ref for ref, row in after_omap.items()
+                if isinstance(row, dict) and row.get("hedge_action") == hedge_row
+                and str(row.get("order_id") or "") == oid
+            ]
+            if any(
+                not isinstance(cur_omap.get(ref), dict)
+                or str(cur_omap[ref].get("order_id") or "") != oid
+                or cur_omap[ref].get("order_link_id") != after_omap[ref].get("order_link_id")
+                or cur_omap[ref].get("trade_generation") != after_omap[ref].get("trade_generation")
+                or cur_omap[ref].get("generation") != after_omap[ref].get("generation")
+                for ref in refs
+            ):
+                continue
+            if not refs and cur_bound != oid and str(cur_elc.get("order_id") or "") != oid:
+                continue
+            if outcome.get("accounting_complete", True):
+                pending.pop(key, None)
+            elif (session_after.get("execution_accounting_pending") or {}).get(key):
+                pending[key] = True
+            elc[key] = copy.deepcopy(after_elc)
+            for field in substate_fields_by_confirmation.get(key, ()):
+                if field in after_lc:
+                    cur_lc[field] = copy.deepcopy(after_lc[field])
+            for ref in refs:
+                for field in ("exchange_status", "is_filled"):
+                    if field in after_omap[ref]:
+                        cur_omap[ref] = {**cur_omap[ref], field: after_omap[ref][field]}
+            if key == "hedge_close_25":
+                for field in ("hedge_close_25_fill_confirmed", "hedge_close_25_fill_confirmed_generation"):
+                    if field in session_after:
+                        doc[field] = session_after[field]
+            persisted = True
+        if not persisted:
+            return
+        if pending:
+            doc["execution_accounting_pending"] = pending
+        else:
+            doc.pop("execution_accounting_pending", None)
+        doc["exchange_lifecycle_confirmations"] = elc
+        if cur_lc:
+            doc["hedge_lifecycle_p1hfg"] = cur_lc
+        if cur_omap:
+            doc["order_map"] = cur_omap
+        if pending or "execution_accounting_recovery_recommended" in session_after:
+            doc["execution_accounting_recovery_recommended"] = bool(
+                any(pending.values()) or session_after.get("execution_accounting_recovery_recommended")
+            )
+
+    current = mutate_real_session(symbol, live_setup_id, _mut)
+    for key in _LIFECYCLE_PERSIST_KEYS:
+        if key in current:
+            session_after[key] = copy.deepcopy(current[key])
+        else:
+            session_after.pop(key, None)
+    return persisted
+
+
 def process_real_worker_tick(
     *,
     symbol: str,
@@ -169,6 +639,7 @@ def process_real_worker_tick(
     hedge_dispatch_only: bool = False,
     ws_ingest_only: bool = False,
     confirmed_long_qty: Decimal | None = None,
+    confirmed_short_qty: Decimal | None = None,
     worker_position_long_qty: Decimal | None = None,
     worker_position_short_qty: Decimal | None = None,
 ) -> dict[str, Any]:
@@ -229,6 +700,13 @@ def process_real_worker_tick(
     )
     if accounting_fin:
         sess_doc = load_real_session(sym, live_setup_id) or sess_doc
+        if accounting_fin.get("finalized"):
+            _try_publish_dashboard_state_after_persist(
+                sym,
+                live_setup_id,
+                reason="worker_flat_accounting_recovery_finalized",
+                session_doc=sess_doc,
+            )
         if accounting_fin.get("finalized") or accounting_fin.get("accounting_recovery_pending"):
             return {
                 "ok": True,
@@ -262,6 +740,13 @@ def process_real_worker_tick(
     tick_pre_failure_baseline_revision = _safe_state_revision(sess_doc)
     tick_pre_failure_baseline_confirmation_seq = safe_rest_confirmation_seq(sess_doc)
     tick_trade_generation = sess_doc.get("trade_generation")
+    tick_worker_owned_baseline = _snapshot_session_owned_fields(sess_doc, _WS_INGEST_SESSION_OWNED_KEYS)
+    _sync_process_startup_authority_owner(
+        symbol=sym,
+        live_setup_id=live_setup_id,
+        st=st,
+        tick_trade_generation=tick_trade_generation,
+    )
     try:
         from hlm.observability import ObservabilityContext, bind_observability_context
 
@@ -281,10 +766,14 @@ def process_real_worker_tick(
         )
     except Exception:
         pass
+    from .hlm_direction_config_v1 import established_session_primary_side
+
+    is_short_primary = established_session_primary_side(sess_doc) == 'short'
+    confirmed_primary_qty = confirmed_short_qty if is_short_primary else confirmed_long_qty
     entry_confirmed_priority_hedge = (
         hedge_dispatch_only
-        and confirmed_long_qty is not None
-        and confirmed_long_qty > 0
+        and confirmed_primary_qty is not None
+        and confirmed_primary_qty > 0
     )
     if worker_setup_pa_persist_latched(st, trade_generation=tick_trade_generation):
         from .hlm_position_authority_integration_v1 import block_worker_dependent_position_evidence
@@ -314,7 +803,13 @@ def process_real_worker_tick(
                 session_persist_required = True
     if session_persist_required:
         try:
-            persist_real_session_patch(sym, live_setup_id, sess_doc)
+            ws_current = _persist_ws_ingest_session_delta(sym, live_setup_id, results)
+            if str(ws_current.get("trade_generation")) == str(tick_trade_generation):
+                for key in ("order_authority", *_LIFECYCLE_PERSIST_KEYS):
+                    if key in ws_current:
+                        sess_doc[key] = copy.deepcopy(ws_current[key])
+                    else:
+                        sess_doc.pop(key, None)
         except HlmSessionRevisionStaleError:
             pass
     flat_late = None
@@ -402,6 +897,13 @@ def process_real_worker_tick(
             worker_state=st,
         )
         if flat_late and flat_late.get("released"):
+            persisted_flat = load_real_session(sym, live_setup_id) or {}
+            _try_publish_dashboard_state_after_persist(
+                sym,
+                live_setup_id,
+                reason="worker_flat_position_released",
+                session_doc=persisted_flat,
+            )
             return {
                 "ok": True,
                 "flat_position_reconcile": flat_late,
@@ -437,6 +939,7 @@ def process_real_worker_tick(
                             "topic": "execution.linear",
                             "status": "applied",
                             "exec_id": item.get("exec_id"),
+                            "order_id": item.get("order_id"),
                             "applied": "applied",
                             "source": "rest_execution_recovery",
                         }
@@ -495,6 +998,33 @@ def process_real_worker_tick(
                 source="worker_ws_position_event",
             )
             break
+    _entry_snap = sess_doc.get("confirmed_position_snapshot")
+    _entry_snap_ledger_rev = _entry_snap.get("ledger_revision") if isinstance(_entry_snap, dict) else None
+    _current_ledger_rev = st.accounting.ledger_revision if st.accounting else None
+    durable_pa_persist_failure = durable_pa_persist_failure_blocks_worker_economics(sess_doc)
+    block_snapshot_current = (
+        startup_authority_pending
+        or unresolved_pa_persist_fault
+        or pa_economics_latched
+        or durable_pa_persist_failure
+    )
+    reconcile_trace_diagnostics = {
+        "startup_authority_pending": startup_authority_pending,
+        "unresolved_pa_persist_fault": unresolved_pa_persist_fault,
+        "pa_economics_latched": pa_economics_latched,
+        "durable_pa_persist_failure": durable_pa_persist_failure,
+        "block_snapshot_current": block_snapshot_current,
+        "entry_snapshot_status": _entry_snap.get("status") if isinstance(_entry_snap, dict) else None,
+        "entry_snapshot_ledger_revision": _entry_snap_ledger_rev,
+        "current_ledger_revision": _current_ledger_rev,
+        "entry_snapshot_ledger_revision_matches": (
+            _entry_snap_ledger_rev == _current_ledger_rev
+            if _entry_snap_ledger_rev is not None and _current_ledger_rev is not None
+            else False
+        ),
+        "new_execution_ids_count": len(applied_exec_ids),
+        "new_execution_ids": list(applied_exec_ids),
+    }
     post_fill_reconcile = reconcile_after_worker_fills(
         symbol=sym,
         live_setup_id=live_setup_id,
@@ -503,22 +1033,22 @@ def process_real_worker_tick(
         applied_execution_ids=applied_exec_ids,
         executor=executor,
         ws_position_hint=ws_position_hint,
-        block_snapshot_current=startup_authority_pending
-        or unresolved_pa_persist_fault
-        or pa_economics_latched
-        or durable_pa_persist_failure_blocks_worker_economics(sess_doc),
+        block_snapshot_current=block_snapshot_current,
+        reconcile_trace_diagnostics=reconcile_trace_diagnostics,
     )
     _pending_lifecycle = bool(
         isinstance(sess_doc.get("execution_accounting_pending"), dict)
         and any(sess_doc.get("execution_accounting_pending").values())
     )
+    lifecycle_outcomes: list[dict[str, Any]] = []
+    confirmations_before = copy.deepcopy(sess_doc.get("exchange_lifecycle_confirmations") or {})
     if applied_exec_ids or _pending_lifecycle:
         from .hlm_order_exchange_lifecycle_integration_v1 import (
             apply_worker_applied_fill_exchange_lifecycle,
         )
 
         try:
-            apply_worker_applied_fill_exchange_lifecycle(
+            lifecycle_outcomes = apply_worker_applied_fill_exchange_lifecycle(
                 sess_doc,
                 fills=list(st.fills or []),
                 applied_execution_ids=applied_exec_ids,
@@ -536,6 +1066,7 @@ def process_real_worker_tick(
                 extra={"trade_generation": sess_doc.get("trade_generation")},
             )
             sess_doc["execution_accounting_recovery_recommended"] = True
+            lifecycle_outcomes = []
     manual_overrides_cleared_on_fill = False
     if post_fill_reconcile.get("confirmed") and applied_exec_ids:
         from .hlm_live_real_exit_lifecycle_v1 import (
@@ -557,20 +1088,72 @@ def process_real_worker_tick(
         block_worker_dependent_position_evidence(sess_doc)
     pa_economics_recovered_durable = False
     session_durable_persist_ok = False
+    session_persist_diagnostics: dict[str, Any] = {
+        "persist_successful": False,
+        "persist_not_required": True,
+        "persist_failed": False,
+        "stale_revision_conflict": False,
+        "error_class": None,
+    }
+    startup_authority_diagnostics: dict[str, Any] = {
+        "authority_before_tick": st.has_startup_authority(tick_trade_generation),
+        "authority_after_tick": None,
+        "startup_authority_marked": False,
+        "startup_authority_pending_before_tick": startup_authority_pending,
+        "startup_authority_pending_after_tick": None,
+        "startup_authority_skipped": False,
+        "skip_mark_reason": None,
+        "trade_generation": tick_trade_generation,
+        "economics_blocked": None,
+    }
+
+    def _record_session_persist_attempt() -> None:
+        session_persist_diagnostics["persist_not_required"] = False
+
+    def _record_session_persist_ok() -> None:
+        session_persist_diagnostics["persist_successful"] = True
+        session_persist_diagnostics["persist_failed"] = False
+        session_persist_diagnostics["stale_revision_conflict"] = False
+        session_persist_diagnostics["error_class"] = None
+
+    def _record_session_persist_stale() -> None:
+        session_persist_diagnostics["persist_failed"] = True
+        session_persist_diagnostics["stale_revision_conflict"] = True
+        session_persist_diagnostics["error_class"] = "HlmSessionRevisionStaleError"
+
+    def _record_session_persist_failed(exc: BaseException) -> None:
+        session_persist_diagnostics["persist_failed"] = True
+        session_persist_diagnostics["error_class"] = type(exc).__name__
 
     def _maybe_mark_startup_authority_after_durable_persist() -> None:
         if not session_durable_persist_ok:
+            startup_authority_diagnostics["startup_authority_skipped"] = True
+            startup_authority_diagnostics["skip_mark_reason"] = "session_durable_persist_not_ok"
             return
         if not post_fill_reconcile.get("confirmed"):
+            startup_authority_diagnostics["startup_authority_skipped"] = True
+            startup_authority_diagnostics["skip_mark_reason"] = "post_fill_reconcile_not_confirmed"
             return
         snap = confirmed_snapshot(sess_doc)
         if not snap:
+            startup_authority_diagnostics["startup_authority_skipped"] = True
+            startup_authority_diagnostics["skip_mark_reason"] = "no_confirmed_snapshot"
             return
         blockers = list(snap.get("reconciliation_blockers") or [])
         if PA_PERSIST_FAILURE_REASON in blockers:
+            startup_authority_diagnostics["startup_authority_skipped"] = True
+            startup_authority_diagnostics["skip_mark_reason"] = "pa_persist_failure_blocker"
             return
         if not st.has_startup_authority(tick_trade_generation):
             st.mark_startup_authority_established(tick_trade_generation)
+            _record_process_startup_authority_owner(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                trade_generation=tick_trade_generation,
+            )
+            startup_authority_diagnostics["startup_authority_marked"] = True
+        elif startup_authority_diagnostics.get("skip_mark_reason") is None:
+            startup_authority_diagnostics["skip_mark_reason"] = "already_established"
 
     if pa_economics_latched and not worker_pa_economic_writes_blocked:
         snap = confirmed_snapshot(sess_doc)
@@ -580,6 +1163,7 @@ def process_real_worker_tick(
 
             recovery_patch = pa_economics_recovery_session_patch(sess_doc)
             expected_gen = sess_doc.get("trade_generation")
+            _record_session_persist_attempt()
             try:
                 persist_real_session_patch(
                     sym,
@@ -589,42 +1173,73 @@ def process_real_worker_tick(
                 )
                 pa_economics_recovered_durable = True
                 session_durable_persist_ok = True
+                _record_session_persist_ok()
                 pa_economics_latched = False
                 clear_worker_setup_pa_persist_latch(st)
                 from .hlm_worker_execution_fault_v1 import clear_worker_execution_fault
 
                 clear_worker_execution_fault(live_setup_id=live_setup_id)
             except HlmSessionRevisionStaleError:
+                _record_session_persist_stale()
                 pass
             except Exception as exc:
                 from hlm.persistence.session_revision import RealSessionPersistError
 
                 if isinstance(exc, RealSessionPersistError):
+                    _record_session_persist_failed(exc)
                     pass
                 else:
                     raise
-    elif applied_exec_ids or post_fill_reconcile.get("confirmed"):
+    elif applied_exec_ids or lifecycle_outcomes or post_fill_reconcile.get("confirmed"):
         if not worker_pa_economic_writes_blocked:
+            _record_session_persist_attempt()
             try:
                 from .hlm_live_real_store_v1 import SESSION_PATCH_UNSET
 
-                session_patch = dict(sess_doc)
+                extra: dict[str, Any] = {}
                 if manual_overrides_cleared_on_fill:
-                    session_patch["manual_exit_overrides"] = SESSION_PATCH_UNSET
-                    session_patch["manual_exit_override_meta"] = SESSION_PATCH_UNSET
-                persist_real_session_patch(sym, live_setup_id, session_patch)
+                    extra["manual_exit_overrides"] = SESSION_PATCH_UNSET
+                    extra["manual_exit_override_meta"] = SESSION_PATCH_UNSET
+                if lifecycle_outcomes:
+                    _persist_pending_lifecycle_outcomes(
+                        sym,
+                        live_setup_id,
+                        outcomes=lifecycle_outcomes,
+                        confirmations_before=confirmations_before,
+                        session_after=sess_doc,
+                    )
+                _persist_owned_session_field_delta(
+                    sym,
+                    live_setup_id,
+                    before=tick_worker_owned_baseline,
+                    after=sess_doc,
+                    keys=tuple(k for k in _WS_INGEST_SESSION_OWNED_KEYS
+                               if not lifecycle_outcomes or k not in _LIFECYCLE_PERSIST_KEYS),
+                    extra_patch=extra or None,
+                )
                 session_durable_persist_ok = True
+                _record_session_persist_ok()
             except HlmSessionRevisionStaleError:
+                _record_session_persist_stale()
                 pass
             except Exception as exc:
                 from hlm.persistence.session_revision import RealSessionPersistError
 
                 if isinstance(exc, RealSessionPersistError):
+                    _record_session_persist_failed(exc)
                     pass
                 elif not isinstance(exc, HlmSessionRevisionStaleError):
                     raise
 
     _maybe_mark_startup_authority_after_durable_persist()
+
+    if session_durable_persist_ok and post_fill_reconcile.get("confirmed"):
+        _try_publish_dashboard_state_after_persist(
+            sym,
+            live_setup_id,
+            reason="post_fill_snapshot_confirmed",
+            session_doc=sess_doc,
+        )
 
     economics_blocked = worker_position_economics_blocked(
         sess_doc,
@@ -634,6 +1249,11 @@ def process_real_worker_tick(
     )
     if not st.has_startup_authority(tick_trade_generation) and not entry_confirmed_priority_hedge:
         economics_blocked = True
+    startup_authority_diagnostics["authority_after_tick"] = st.has_startup_authority(tick_trade_generation)
+    startup_authority_diagnostics["startup_authority_pending_after_tick"] = not startup_authority_diagnostics[
+        "authority_after_tick"
+    ]
+    startup_authority_diagnostics["economics_blocked"] = economics_blocked
     accounting = accounting_for_order_functions(sess_doc, st.accounting)
     if accounting is None and confirmed_snapshot(sess_doc) is not None:
         accounting = accounting_for_order_functions(sess_doc, None)
@@ -679,6 +1299,8 @@ def process_real_worker_tick(
             "actual_exchange_writes": 0,
             "lifecycle_followup": lifecycle_followup,
             "lifecycle_followup_reason": "applied_executions" if applied_exec_ids else "owned_order_lifecycle",
+            "session_persist_diagnostics": session_persist_diagnostics,
+            "startup_authority_diagnostics": startup_authority_diagnostics,
         }
         if ws_rest_tick_confirmation is not None:
             ingest_out["ws_rest_tick_confirmation"] = {
@@ -703,23 +1325,17 @@ def process_real_worker_tick(
                     "ws_ingest_only": True,
                 },
             )
-        try:
-            from .hlm_execution_trace_v1 import trace_emit
-
-            trace_emit(
-                stage="worker",
-                event_type="ws_ingest_only_complete",
-                payload={
-                    "worker_tick_id": tick_id,
-                    "results_count": len(results),
-                    "applied_execution_ids": list(applied_exec_ids),
-                    "lifecycle_followup": lifecycle_followup,
-                },
-                symbol=sym,
-                live_setup_id=live_setup_id,
-            )
-        except Exception:
-            pass
+        emit_ws_ingest_only_complete_trace(
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            worker_tick_id=tick_id,
+            trade_generation=tick_trade_generation,
+            results_count=len(results),
+            applied_execution_ids=list(applied_exec_ids),
+            lifecycle_followup=lifecycle_followup,
+            session_persist_diagnostics=session_persist_diagnostics,
+            startup_authority_diagnostics=startup_authority_diagnostics,
+        )
         return ingest_out
     position_snapshot = engine._position_snapshot(st)  # type: ignore[attr-defined]
     be = (
@@ -899,17 +1515,17 @@ def process_real_worker_tick(
             open_orders=open_rows if open_snapshot.ok else None,
             open_orders_snapshot_ok=open_snapshot.ok,
             setup_id=base,
-            long_qty_hint=accounting.long_qty if accounting else 0,
+            long_qty_hint=(accounting.short_qty if is_short_primary else accounting.long_qty) if accounting else 0,
         )
         tick_body: dict[str, Any] = {
-            "readiness_variant": "B" if accounting.long_qty > 0 else "A",
+            "readiness_variant": "B" if (accounting.short_qty if is_short_primary else accounting.long_qty) > 0 else "A",
             "mock_close_25_confirmed": sim_hedge_close_25_confirmed_in_cycle(st.fills),
         }
-        if hedge_dispatch_only and confirmed_long_qty is not None and confirmed_long_qty > 0:
+        if entry_confirmed_priority_hedge:
             from .hlm_hedge_execution_timing_v1 import HedgeExecutionTiming
 
             tick_body["priority_hedge_dispatch"] = True
-            tick_body["confirmed_long_qty"] = format(confirmed_long_qty, "f")
+            tick_body["confirmed_short_qty" if is_short_primary else "confirmed_long_qty"] = format(confirmed_primary_qty, "f")
             tick_body["exchange_snapshot_reuse"] = {
                 "variant": "B",
                 "open_orders": open_rows if open_snapshot.ok else [],
@@ -929,7 +1545,11 @@ def process_real_worker_tick(
                 else None
             )
         )
-        _short_hint = worker_position_short_qty
+        _short_hint = (
+            confirmed_short_qty
+            if confirmed_short_qty is not None and confirmed_short_qty > 0
+            else worker_position_short_qty
+        )
         confirmed_fresh = fresh_positions_from_confirmed_snapshot(sess_doc)
         if confirmed_fresh:
             _cf = confirmed_fresh
@@ -938,14 +1558,15 @@ def process_real_worker_tick(
                 return dict(_cf)
 
             fresh_positions_fn = _fresh_from_confirmed
-        elif _long_hint is not None and _long_hint > 0:
+        elif (_long_hint is not None and _long_hint > 0) or (
+            is_short_primary and _short_hint is not None and _short_hint > 0
+        ):
             _src = "promoted_long_qty_probe" if confirmed_long_qty and confirmed_long_qty > 0 else "worker_position_probe"
 
             def _fresh_positions_from_hint(**kwargs: Any) -> dict[str, str]:
-                hint_out: dict[str, str] = {
-                    "long_qty": format(_long_hint, "f"),
-                    "source": _src,
-                }
+                hint_out: dict[str, str] = {"source": _src}
+                if _long_hint is not None:
+                    hint_out["long_qty"] = format(_long_hint, "f")
                 if _short_hint is not None:
                     hint_out["short_qty"] = format(_short_hint, "f")
                 return hint_out
@@ -977,7 +1598,7 @@ def process_real_worker_tick(
                 open_orders=open_rows if open_snapshot.ok else None,
                 open_orders_snapshot_ok=open_snapshot.ok,
                 setup_id=base,
-                long_qty_hint=accounting.long_qty if accounting else 0,
+                long_qty_hint=(accounting.short_qty if is_short_primary else accounting.long_qty) if accounting else 0,
             )
         if run_p1hfg and gate_on and not economics_blocked:
             from .hlm_hedge_execution_v1 import process_p1hfg_tick
@@ -993,6 +1614,7 @@ def process_real_worker_tick(
 
             _p1_guard = protected_exchange_section("p1hfg_tick")
             _p1_guard.__enter__()
+            _sess_before_p1hfg = _snapshot_worker_owned_session_fields(sess_doc)
             try:
                 p1hfg_tick = process_p1hfg_tick(
                     priority_entry_hedge_dispatch=entry_confirmed_priority_hedge,
@@ -1124,11 +1746,21 @@ def process_real_worker_tick(
                     },
                 )
             try:
-                persist_real_session_patch(sym, live_setup_id, sess_doc)
+                _persist_owned_session_field_delta(
+                    sym, live_setup_id, before=_sess_before_p1hfg, after=sess_doc,
+                    keys=_P1HFG_WORKER_OWNED_SESSION_KEYS,
+                )
             except HlmSessionRevisionStaleError as exc:
                 p1hfg_tick["execution_fault"] = type(exc).__name__
                 p1hfg_tick["message"] = str(exc)
                 p1hfg_tick["session_persist_blocked"] = True
+            if not p1hfg_tick.get("execution_fault"):
+                _try_publish_dashboard_state_after_persist(
+                    sym,
+                    live_setup_id,
+                    reason="worker_p1hfg_persist",
+                    session_doc=load_real_session(sym, live_setup_id),
+                )
             if preview_doc is not None and not p1hfg_tick.get("execution_fault"):
                 try:
                     from .hlm_live_store_v1 import resolve_live_preview_dir, save_preview
@@ -1189,13 +1821,22 @@ def process_real_worker_tick(
     _stop = _yield_tick("before_initial_tp")
     if _stop:
         return _stop
+    from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+
+    _init_tp_profile = direction_profile_for_real(sess_doc, preview_doc)
+    _init_tp_primary_qty = (
+        accounting.short_qty if _init_tp_profile.is_short_primary() else accounting.long_qty
+    ) if accounting else Decimal("0")
+    _init_tp_hedge_qty = (
+        accounting.long_qty if _init_tp_profile.is_short_primary() else accounting.short_qty
+    ) if accounting else Decimal("0")
     if (
         accounting
         and not observe_only
         and not hedge_dispatch_only
         and not sess_doc.get("dynamic_exits_armed")
-        and accounting.long_qty > 0
-        and accounting.short_qty <= 0
+        and _init_tp_primary_qty > 0
+        and _init_tp_hedge_qty <= 0
     ):
         from .hlm_live_real_initial_tp_authorization_v1 import initial_long_tp_worker_writes_authorized
         from .hlm_live_real_exit_lifecycle_v1 import plan_real_initial_long_tp_sync
@@ -1527,6 +2168,7 @@ def process_real_worker_tick(
     if accounting and not observe_only and not hedge_dispatch_only and st.accounting:
         from .hlm_live_full_trade_closure_v1 import process_full_trade_be_closure_tick
 
+        closure_owned_before = _snapshot_session_owned_fields(sess_doc, _CLOSURE_SESSION_OWNED_KEYS)
         closure = process_full_trade_be_closure_tick(
             symbol=sym,
             live_setup_id=live_setup_id,
@@ -1538,11 +2180,20 @@ def process_real_worker_tick(
             open_orders=open_rows_for_be,
             open_orders_snapshot_ok=bool(open_snapshot.ok) if open_snapshot is not None else True,
             applied_execution_ids=applied_exec_ids,
+            applied_fill_orders=applied_fill_orders,
+            ledger_fills=list(st.fills or []),
         )
         if closure and not closure.get("skipped"):
             writes += int(closure.get("actual_exchange_writes") or 0)
             try:
-                persist_real_session_patch(sym, live_setup_id, sess_doc)
+                _persist_owned_session_field_delta(
+                    sym,
+                    live_setup_id,
+                    before=closure_owned_before,
+                    after=sess_doc,
+                    keys=_CLOSURE_SESSION_OWNED_KEYS,
+                    unset_removed=True,
+                )
             except HlmSessionRevisionStaleError:
                 pass
             except Exception as exc:
@@ -1620,7 +2271,6 @@ def process_real_worker_tick(
         return sanitized
 
     tail_patch: dict[str, Any] = {
-        "hedge_close_25_fill_confirmed": close_25,
         "worker_last_tick": _worker_last_tick_for_session(results[-1] if results else None),
     }
     if initial_tp_completion and initial_tp_completion.get("setup_completed"):
@@ -1650,6 +2300,12 @@ def process_real_worker_tick(
                 "worker_results": results,
             }
         raise
+    _try_publish_dashboard_state_after_persist(
+        sym,
+        live_setup_id,
+        reason="worker_tail_persist",
+        session_doc={**sess_doc, **tail_patch},
+    )
     ws_position_authority = None
     for row in reversed(results):
         pa = row.get("position_authority")
@@ -1686,6 +2342,8 @@ def process_real_worker_tick(
         "p1hfg_hedge_tick": p1hfg_tick,
         "initial_tp_completion": initial_tp_completion,
         "actual_exchange_writes": writes,
+        "session_persist_diagnostics": session_persist_diagnostics,
+        "startup_authority_diagnostics": startup_authority_diagnostics,
     }
     if yield_state.get("cooperative_yield"):
         tick_out["cooperative_yield"] = dict(yield_state["cooperative_yield"])
@@ -1700,6 +2358,14 @@ def process_real_worker_tick(
         )
     except Exception:
         pass
+    emit_worker_tick_outcome_trace(
+        symbol=sym,
+        live_setup_id=live_setup_id,
+        worker_tick_id=tick_id,
+        trade_generation=tick_trade_generation,
+        session_persist_diagnostics=session_persist_diagnostics,
+        startup_authority_diagnostics=startup_authority_diagnostics,
+    )
     return tick_out
 
 

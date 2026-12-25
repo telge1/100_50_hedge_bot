@@ -97,6 +97,7 @@ def build_readiness(
     symbol: str,
     planned_long_qty: Decimal,
     variant: str | None = None,
+    primary_side: str = "long",
     exchange_bundle: dict[str, Any] | None = None,
     hedge_setup_id: str | None = None,
 ) -> dict[str, Any]:
@@ -110,8 +111,8 @@ def build_readiness(
             "symbol": sym,
             "hedge_mode_ok": True,
             "position_idx_ok": True,
-            "long_size": "0" if v == "A" else str(planned_long_qty),
-            "short_size": "0",
+            "long_size": str(planned_long_qty) if v != "A" and primary_side != "short" else "0",
+            "short_size": str(planned_long_qty) if v != "A" and primary_side == "short" else "0",
             "open_orders_count": 0,
             "conditional_orders_count": 0,
             "margin_ok": None,
@@ -187,7 +188,8 @@ def build_readiness(
 
     long_sz = _position_size((positions or {}).get("long") or [])
     short_sz = _position_size((positions or {}).get("short") or [])
-    v = "B" if long_sz > 0 else "A"
+    primary_size = short_sz if primary_side == "short" else long_sz
+    v = "B" if primary_size > 0 else "A"
     if variant and str(variant).upper() in ("A", "B"):
         v = str(variant).upper()
 
@@ -196,9 +198,9 @@ def build_readiness(
         from .hlm_instrument_precision_v1 import get_instrument_meta
 
         meta = get_instrument_meta(sym, allow_fetch=exchange_bundle is None)
-    if long_sz > 0 and isinstance(positions, dict) and positions.get("long"):
+    if primary_size > 0 and isinstance(positions, dict) and positions.get(primary_side):
         try:
-            mp = Decimal(str(positions["long"][0].get("markPrice") or "0"))
+            mp = Decimal(str(positions[primary_side][0].get("markPrice") or "0"))
             if mp > 0:
                 mark = mp
         except Exception:
@@ -222,7 +224,7 @@ def build_readiness(
     )
 
     conflicts: list[str] = []
-    if long_sz > 0 and short_sz > 0:
+    if long_sz > 0 and (short_sz > 0 or primary_side == "short"):
         conflicts.append("existing_hedge_position")
     setup_for_orders = str(hedge_setup_id or "").strip().replace("-live", "")
     if not setup_for_orders:
@@ -343,7 +345,6 @@ def compute_preview_blockers(preview: dict[str, Any]) -> dict[str, Any]:
     from .hlm_direction_config_v1 import (
         PRIMARY_DIRECTION_CONFLICT,
         PRIMARY_DIRECTION_INVALID,
-        SHORT_PRIMARY_NOT_IMPLEMENTED,
         preview_direction_consistent,
         short_primary_start_blockers,
     )
@@ -379,7 +380,10 @@ def exchange_snapshot_from_readiness(preview: dict[str, Any]) -> dict[str, Any]:
     q0 = Decimal(str(strat.get("planned_long_qty") or "0"))
     long_sz = Decimal(str(readiness.get("long_size") or "0"))
     short_sz = Decimal(str(readiness.get("short_size") or "0"))
-    variant = "B" if long_sz > 0 else "A"
+    from .hlm_direction_config_v1 import primary_side_from_preview
+
+    primary_size = short_sz if primary_side_from_preview(preview) == "short" else long_sz
+    variant = "B" if primary_size > 0 else "A"
     return {
         "data_source": readiness.get("data_source") or "EXCHANGE",
         "variant": variant,
@@ -479,7 +483,10 @@ def refresh_preview_exchange_state(
     bundle = exchange_bundle
     if bundle is None:
         bundle = fetch_exchange_bundle(sym, use_cache=use_exchange_cache and not fresh_for_real)
+    from .hlm_direction_config_v1 import primary_side_from_preview
+
     preview["readiness"] = build_readiness(
+        primary_side=primary_side_from_preview(preview),
         symbol=sym,
         planned_long_qty=q0,
         exchange_bundle=bundle,
