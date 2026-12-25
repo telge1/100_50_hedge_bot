@@ -1,4 +1,4 @@
-# HLM MASTER OPERATING PROTOCOL V5.3
+# HLM MASTER OPERATING PROTOCOL V5.4
 
 ## CONTROLLED DEVELOPMENT — SINGLE CANONICAL SOURCE — ROOT CAUSE FIRST — PRODUCTION ISOLATION
 
@@ -836,7 +836,23 @@ Never assume that production Git HEAD represents the deployed runtime bytes.
 
 Never use a production reset, checkout or historical file restoration as a deployment shortcut.
 
-Never deploy a candidate that has not satisfied the mandatory DEV acceptance requirements.
+Final production acceptance requires completion
+of all mandatory DEV acceptance requirements.
+
+For controlled operational validation under Section 24,
+the complete non-safety regression battery may be
+deferred to the final acceptance checkpoint.
+
+An intermediate candidate may be deployed for explicitly
+authorized operational validation after focused verification
+of affected productive paths, mandatory safety requirements
+and recovery readiness.
+
+The intermediate candidate remains unverified for final
+production acceptance.
+
+Known unresolved safety-critical defects and missing
+mandatory safety evidence prohibit REAL activation.
 
 Controlled operational validation under Section 24
 is a separate operational phase.
