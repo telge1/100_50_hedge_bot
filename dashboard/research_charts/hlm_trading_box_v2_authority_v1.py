@@ -457,7 +457,7 @@ def build_trading_box_v2_authoritative(
     by_action: dict[str, Any] = {}
     preview_actions = {
         str(ln.get("hedge_action") or "")
-        for ln in (preview.get("action_lines") or []) if isinstance(ln, dict)
+        for ln in ((preview or {}).get("action_lines") or []) if isinstance(ln, dict)
     }
 
     def include_action(action: str) -> bool:
