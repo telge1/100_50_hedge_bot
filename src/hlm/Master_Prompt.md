@@ -1,4 +1,4 @@
-# HLM MASTER OPERATING PROTOCOL V5.2
+# HLM MASTER OPERATING PROTOCOL V5.3
 
 ## CONTROLLED DEVELOPMENT — SINGLE CANONICAL SOURCE — ROOT CAUSE FIRST — PRODUCTION ISOLATION
 
@@ -564,7 +564,15 @@ After implementation:
 - Assess both LONG_PRIMARY and SHORT_PRIMARY behavior.
 - Verify applicable failure, persistence, restart and concurrency scenarios.
 - Verify existing safety invariants.
-- Run all required project regression gates.
+- Run required project regression gates according
+to the approved verification plan.
+
+Under Section 24, unrelated non-safety regression
+tests may be deferred to the final acceptance
+checkpoint when their deferral is explicitly approved.
+
+Affected functional paths and mandatory safety
+invariants must be verified before operational use.
 - Inspect the complete final diff.
 
 For START defects, exercise the actual START orchestration and canonical persistence.
@@ -588,6 +596,11 @@ Never classify unexplained failures as environmental problems without evidence.
 Run the complete required regression battery against the final candidate at the required acceptance checkpoint.
 
 Avoid repeating unchanged test suites without a concrete reason.
+
+For the workflow defined in Section 24, distinguish
+focused intermediate verification from complete final
+DEV acceptance. Record all outstanding verification
+requirements explicitly.
 
 Existing project-specific mandatory regression gates remain binding.
 
@@ -825,6 +838,17 @@ Never use a production reset, checkout or historical file restoration as a deplo
 
 Never deploy a candidate that has not satisfied the mandatory DEV acceptance requirements.
 
+Controlled operational validation under Section 24
+is a separate operational phase.
+
+The approved verification plan must identify all
+acceptance requirements applicable before deployment
+and activation, and any non-safety verification
+deferred to final acceptance.
+
+Known unresolved safety-critical failures and
+missing mandatory safety evidence remain blockers.
+
 Production activation and REAL trading require their respective explicit operator authorizations.
 
 A GitHub checkpoint is not production authorization.
@@ -1025,3 +1049,102 @@ e5f64877dbf90d978b2195d5f5a4b4a5681ba8d7
 - No production deployment, activation or live exchange
   operation is authorized.
 - All other protocol requirements remain binding.
+
+
+---
+
+## 24. Controlled iterative LONG/SHORT live validation
+
+Status: OPERATOR APPROVED - ACTIVE.
+
+Global authority: G-16 and G-17.
+
+Section 24 defines the iterative validation workflow
+for the continuation authorized in Section 23.
+It does not independently authorize deployment
+or live exchange operations.
+
+Mode: CONTROLLED / MANUAL_CLI / LIVE_VALIDATION.
+
+Applicable continuation: Section 23.
+
+The operator may authorize a controlled iterative
+validation cycle using actual operational observations
+and existing component logs.
+
+### 24.1 Iterative workflow
+
+1. Observe actual behavior and preserve evidence.
+2. Identify the demonstrated root cause.
+3. Approve the smallest sufficient correction.
+4. Implement in the authorized development worktree.
+5. Verify affected productive paths and safety invariants.
+6. Commit, create recovery tag, push and verify remotely.
+7. Prepare and verify the deployment and recovery package.
+8. Obtain explicit operational authorization.
+9. Perform authorized operational validation.
+10. Stop on defects and repeat the approved correction cycle.
+
+### 24.2 Verification scope
+
+Use focused verification proportional to the correction.
+
+Avoid unnecessary repetition of unchanged test suites
+and expansion of artificial test harnesses.
+
+Preserve all actual failed and incomplete test results.
+
+Mandatory safety verification remains binding.
+
+### 24.3 Operational authorization
+
+Deployment and live activation remain separate from
+development and require explicit operator authorization.
+
+Before live activation, verify the exact deployed
+candidate, operational safety conditions, position and
+order authority, and recovery readiness.
+
+Unresolved safety-critical execution, accounting,
+persistence or recovery defects prevent activation.
+
+The operator alone performs live trading operations.
+
+Stop operational validation on unexpected orders,
+incorrect position ownership, incorrect quantities,
+unconfirmed exchange state, failed persistence,
+or loss of reliable recovery capability.
+
+Preserve evidence and reconcile actual exchange state
+before restarting or restoring runtime data.
+
+### 24.4 Acceptance status
+
+Record operational validation separately from
+DEV_VERIFIED and final production acceptance.
+
+A successful live observation verifies only the
+behavior actually observed.
+
+Do not conceal failed mandatory gates or promote
+an unverified candidate to a verified baseline.
+
+### 24.5 Continuation
+
+The iterative workflow remains available for subsequent
+operator-approved correction cycles.
+
+Once approved, this development method remains
+available across successive correction cycles.
+
+Do not require repeated approval of the development
+method itself. Concrete correction plans, deployment
+and operational activation remain separately authorized.
+
+Preserve shared LONG/SHORT components, existing
+architecture, strategy semantics and safety mechanisms.
+
+No speculative corrections, guard accumulation,
+duplicate trading logic or unrelated optimization.
+
+All other HLM protocol requirements remain binding.
