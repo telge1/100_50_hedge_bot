@@ -1138,6 +1138,7 @@ class HlmLiveRealSession:
                         self._order_map[LIVE_ENTRY_REF] = {
                             "order_id": str(oid or ""),
                             "order_link_id": str(prep.get("order_link_id") or ""),
+                            "trade_generation": exec_doc.get("trade_generation"),
                         }
                     elif entry_submit_status in ("DEFINITIVELY_REJECTED",) and writes <= 0:
                         prune_failed_entry_mapping(
@@ -1327,12 +1328,20 @@ class HlmLiveRealSession:
                     "actual_exchange_writes": writes,
                 }
             priority_hedge_reconcile: dict[str, Any] | None = None
+            from .hlm_flat_accounting_recovery_v1 import live_entry_mapping_with_rest_confirm
+
+            confirmed_entry = live_entry_mapping_with_rest_confirm(
+                {}, entry_rest_confirm
+            )
+            confirmed_entry_qty = Decimal(
+                str(confirmed_entry.get("cum_exec_qty") or "0")
+            )
             if (
                 session_live
                 and entry_submit_status == "ORDER_CONFIRMED"
                 and str(entry_type_sess).lower() == "market"
                 and not adopt
-                and q0 > 0
+                and confirmed_entry_qty > 0
             ):
                 from .hlm_autonomous_worker_config_v1 import autonomous_observe_only
 
@@ -1343,7 +1352,7 @@ class HlmLiveRealSession:
                     priority_hedge_reconcile = dispatch_priority_hedge_after_confirmed_long(
                         self.symbol,
                         self.live_setup_id,
-                        confirmed_long_qty=q0,
+                        confirmed_long_qty=confirmed_entry_qty,
                         primary_side=primary_side,
                         order_id=ent_oid,
                     )

@@ -95,9 +95,17 @@ def startup_env(tmp_path, monkeypatch):
     monkeypatch.setenv("HLM_LIVE_MOCK_EXECUTION", "1")
     from hlm.positions.confirmed_runtime import clear_position_authority_store
 
+    from research_charts.hlm_live_real_worker_bridge_v1 import (
+        _STARTUP_AUTHORITY_GENERATIONS,
+    )
+
     clear_position_authority_store()
-    yield tmp_path
-    clear_position_authority_store()
+    _STARTUP_AUTHORITY_GENERATIONS.clear()
+    try:
+        yield tmp_path
+    finally:
+        _STARTUP_AUTHORITY_GENERATIONS.clear()
+        clear_position_authority_store()
 
 
 def _wire_tick_mocks(monkeypatch, *, disk_session: dict, engine, st, p1hfg_calls: list) -> MagicMock:

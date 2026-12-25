@@ -66,6 +66,7 @@ def _session(base: str, *, tg: int, oid: str, link: str, cum: str = "500") -> di
             LIVE_ENTRY_REF: {
                 "order_id": oid,
                 "order_link_id": link,
+                "trade_generation": tg,
                 "cum_exec_qty": cum,
                 "exchange_status": "Filled",
             },
@@ -240,7 +241,18 @@ def test_hedge_fill_enables_initial_tp_and_rehedge_line_draggable(env):
     link = setup_order_link_id(base, "live-entry", generation=tg)
     oid = "entry-opt1-hedge-auth"
     sess = _session(base, tg=tg, oid=oid, link=link)
-    hedge_link = sess["order_map"]["ll-hedge-1"]["order_link_id"]
+    from research_charts.hlm_logical_order_link_v1 import (
+        apply_order_link_to_prepared_order,
+    )
+
+    hedge_link = apply_order_link_to_prepared_order(
+        {},
+        live_setup_id=sid,
+        live_line_ref="ll-hedge-1",
+        hedge_action="hedge_open_50",
+        session_doc=sess,
+    )
+    sess["order_map"]["ll-hedge-1"]["order_link_id"] = hedge_link
     om = P5IncidentFakeOM()
     _, engine, st = _recover_entry(
         env,
