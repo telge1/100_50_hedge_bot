@@ -1,4 +1,4 @@
-# HLM MASTER OPERATING PROTOCOL V5.1
+# HLM MASTER OPERATING PROTOCOL V5.2
 
 ## CONTROLLED DEVELOPMENT — SINGLE CANONICAL SOURCE — ROOT CAUSE FIRST — PRODUCTION ISOLATION
 
@@ -988,3 +988,40 @@ Starting commit:
   by this continuation.
 
 All other HLM protocol requirements remain binding.
+
+
+---
+
+## 23. Operator-approved unified LONG/SHORT manual CLI continuation
+
+Authorization date: 2026-12-25.
+
+Mode: CONTROLLED / MANUAL_CLI / DEV_ONLY.
+
+Authorized repository:
+telge1/100_50_hedge_bot
+
+Authorized continuation branch:
+dev/hlm-v2-long-short-unified-20261225
+
+Authorized implementation worktree:
+/home/telgenbuescher/git_worktrees/hlm-v2-long-short-unified-dev
+
+Starting recovery checkpoint:
+e5f64877dbf90d978b2195d5f5a4b4a5681ba8d7
+
+- This limited authorization extends Section 22 to the
+  operator-approved unified LONG/SHORT integration.
+- Manual CLI development remains governed by Global G-16.
+- Preserve the existing LONG production functionality.
+- Reuse existing shared trading components and strategy parameters.
+- Complete only explicitly approved integration corrections,
+  mandatory verification and checkpoint finalization.
+- Preserve existing work and recovery checkpoints.
+- This authorization does not replace the canonical HLM
+  source authority.
+- This authorization does not waive any mandatory safety,
+  regression, recovery or independent acceptance requirements.
+- No production deployment, activation or live exchange
+  operation is authorized.
+- All other protocol requirements remain binding.
