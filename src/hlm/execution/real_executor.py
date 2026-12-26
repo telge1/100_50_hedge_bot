@@ -322,6 +322,7 @@ class HlmLiveRealExecutor:
         trigger_price: str,
         order_link_id: str | None = None,
         open_orders: list[dict[str, Any]] | None = None,
+        terminal_fill_evidence: Any = None,
     ) -> dict[str, Any]:
         """POST /v5/order/amend — triggerPrice only for untriggered conditional (COLS V1)."""
         guard = blocked_by_exchange_write_guard("hedge_conditional_trigger_amend")
@@ -374,11 +375,17 @@ class HlmLiveRealExecutor:
             order_id=oid,
             expected_trigger=str(trigger_price),
             open_orders=open_orders,
+            terminal_fill_evidence=terminal_fill_evidence,
         )
         out["confirm"] = confirm
-        out["ok"] = bool(confirm.get("confirmed"))
-        if not confirm.get("confirmed"):
-            out["needs_reconcile"] = True
+        if confirm.get("amend_superseded_by_terminal_fill"):
+            out["ok"] = True
+            out["terminal_fill_during_amend_confirm"] = True
+            out["needs_reconcile"] = False
+        else:
+            out["ok"] = bool(confirm.get("confirmed"))
+            if not confirm.get("confirmed"):
+                out["needs_reconcile"] = True
         return out
 
     def submit_hedge_conditional_qty_amend(

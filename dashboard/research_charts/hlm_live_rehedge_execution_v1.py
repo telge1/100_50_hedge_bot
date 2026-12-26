@@ -174,6 +174,14 @@ def process_automatic_rehedge_v1(
         return out
 
     revision = int(session_doc.get("preview_revision") or session_doc.get("revision") or 1)
+    from .hlm_logical_order_link_v1 import resolve_order_link_generation
+
+    link_gen = resolve_order_link_generation(
+        session_doc,
+        hedge_action="re_hedge_50",
+        live_line_ref=ref,
+    )
+
     if short_primary:
         from .hlm_live_conditional_prepare_v1 import prepare_buy_stop_market_conditional
 
@@ -189,13 +197,6 @@ def process_automatic_rehedge_v1(
             session_doc=session_doc,
         )
     else:
-        from .hlm_logical_order_link_v1 import resolve_order_link_generation
-
-        link_gen = resolve_order_link_generation(
-            session_doc,
-            hedge_action="re_hedge_50",
-            live_line_ref=ref,
-        )
         prep = prepare_automatic_rehedge(
             symbol=symbol.upper(),
             live_setup_id=live_setup_id,
@@ -257,6 +258,7 @@ def process_automatic_rehedge_v1(
         live_line_ref=ref,
         hedge_action="re_hedge_50",
         session_doc=session_doc,
+        order_link_generation=link_gen,
     )
     save_real_session(session_doc, root=resolve_real_exec_dir())
 

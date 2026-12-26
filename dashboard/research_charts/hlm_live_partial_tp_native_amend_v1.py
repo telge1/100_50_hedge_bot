@@ -7,6 +7,10 @@ from typing import Any
 
 from .hlm_instrument_precision_v1 import format_trade_price, round_trade_price
 from .hlm_live_hedge_trigger_amend_confirm_v1 import confirm_hedge_conditional_trigger_amend
+from .hlm_live_partial_tp_amend_fill_evidence_v1 import (
+    terminal_fill_evidence_provider,
+    worker_fill_rows_for_symbol,
+)
 from .hlm_live_partial_tp_amend_preflight_v1 import partial_tp_amend_preflight
 from .hlm_live_real_store_v1 import load_real_session, mutate_real_session
 
@@ -89,11 +93,13 @@ def execute_partial_tp_native_trigger_amend(
                 "trade_coordinator_enforcement": gate,
             }
 
+        fill_evidence = terminal_fill_evidence_provider(doc, order_id=oid)
         amend_out = sess.executor.submit_hedge_conditional_trigger_amend(
             symbol=sym,
             order_id=oid,
             trigger_price=rounded,
             order_link_id=str(mapped.get("order_link_id") or pre.get("mapped_order_link_id") or "") or None,
+            terminal_fill_evidence=fill_evidence,
         )
         writes = int(amend_out.get("actual_exchange_writes") or 0)
         finalize_pending_intent_from_submit_out(
@@ -104,7 +110,7 @@ def execute_partial_tp_native_trigger_amend(
             submit_out=amend_out if isinstance(amend_out, dict) else None,
             action_id=pending_intent_action_id(doc, ACTION_ORDER_TRIGGER_AMEND) or gate.get("action_id"),
         )
-        if not amend_out.get("ok") or writes <= 0:
+        if writes <= 0:
             return {
                 **amend_out,
                 "adapter": "native_partial_tp_trigger_amend",
@@ -115,7 +121,7 @@ def execute_partial_tp_native_trigger_amend(
             }
 
         confirm = amend_out.get("confirm") or {}
-        if not confirm.get("confirmed"):
+        if not confirm.get("confirmed") and not confirm.get("amend_superseded_by_terminal_fill"):
             om = None
             try:
                 om = sess.executor._om_or_load()
@@ -127,8 +133,45 @@ def execute_partial_tp_native_trigger_amend(
                     symbol=sym,
                     order_id=oid,
                     expected_trigger=rounded,
+                    terminal_fill_evidence=fill_evidence,
                 )
                 amend_out["confirm"] = confirm
+
+        if confirm.get("amend_superseded_by_terminal_fill"):
+            from .hlm_order_exchange_lifecycle_integration_v1 import apply_worker_applied_fill_exchange_lifecycle
+            from .hlm_setup_actions_v1 import HEDGE_CLOSE_25
+
+            fill_rows = worker_fill_rows_for_symbol(sym)
+            applied_pairs = [
+                (str(getattr(f, "execution_id", "") or ""), str(getattr(f, "order_id", "") or ""))
+                for f in fill_rows
+                if str(getattr(f, "action", "") or "") == HEDGE_CLOSE_25
+                and str(getattr(f, "order_id", "") or "") == oid
+                and str(getattr(f, "execution_id", "") or "")
+            ]
+            applied_eids = [eid for eid, _ in applied_pairs]
+
+            def _apply_terminal_fill(target: dict[str, Any]) -> None:
+                apply_worker_applied_fill_exchange_lifecycle(
+                    target,
+                    fills=fill_rows,
+                    applied_execution_ids=applied_eids,
+                    applied_fill_orders=applied_pairs,
+                )
+
+            doc = mutate_real_session(sym, sess.live_setup_id, _apply_terminal_fill, root=sess.exec_root)
+            sess._order_map = dict(doc.get("order_map") or {})
+            return {
+                "ok": True,
+                "terminal_fill_during_amend_confirm": True,
+                "actual_exchange_writes": writes,
+                "adapter": "native_partial_tp_trigger_amend",
+                "confirm": confirm,
+                "order_id": oid,
+                "historical_trigger_price": old_tr,
+                "no_cr_fallback": True,
+            }
+
         if not confirm.get("confirmed"):
             return {
                 "ok": False,
