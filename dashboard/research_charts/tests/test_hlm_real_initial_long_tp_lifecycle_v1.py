@@ -244,6 +244,9 @@ def _executor(om: InitialTpTransportOM) -> HlmLiveRealExecutor:
 def test_scenario_a_initial_tp_placement(init_env):
     ledger = _ledger()
     session = _session(ledger)
+    from research_charts.hlm_live_real_store_v1 import save_real_session, load_real_session
+    save_real_session(session)
+    session = load_real_session(_SYM, _LIVE)
     preview = _preview()
     coord = evaluate_trade_coordinator(
         session_doc=session,
@@ -309,6 +312,9 @@ def test_scenario_a_initial_tp_placement(init_env):
 def test_scenario_b_amend_and_no_duplicate_submit(init_env):
     ledger = _ledger()
     session = _session(ledger)
+    from research_charts.hlm_live_real_store_v1 import save_real_session, load_real_session
+    save_real_session(session)
+    session = load_real_session(_SYM, _LIVE)
     preview = _preview()
     om = InitialTpTransportOM()
     ex = _executor(om)

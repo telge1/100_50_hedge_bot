@@ -154,14 +154,21 @@ def build_exit_leg_record(
             rest_px = str(prev.get("exchange_confirmed_price") or prev.get("confirmed_price"))
             status = str(prev.get("confirmation_status") or prev.get("sync_status") or "exchange_confirmed")
     phase_owner = "dynamic"
-    if leg == "long_tp" and not session_doc.get("dynamic_exits_armed"):
+    if leg in ("long_tp", "short_tp") and not session_doc.get("dynamic_exits_armed"):
         from .hlm_exit_phase_v1 import initial_phase_active
         from .hlm_exit_state_v1 import load_exit_state
+        from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
 
-        base = str(session_doc.get("live_setup_id") or "").replace("-live", "")
-        st = load_exit_state(base, symbol=sym)
-        if initial_phase_active(st, dynamic_armed=False):
-            phase_owner = "initial"
+        profile = direction_profile_for_real(session_doc, None)
+        if leg == profile.initial_tp_exit_leg_key:
+            base = str(session_doc.get("live_setup_id") or "").replace("-live", "")
+            st = load_exit_state(base, symbol=sym)
+            if initial_phase_active(
+                st,
+                strategy={"primary_side": profile.primary_position_side},
+                dynamic_armed=False,
+            ):
+                phase_owner = "initial"
     pending_native_bind = False
     if leg in ("long_tp", "short_sl", "short_tp", "long_sl"):
         if prev.get("native_order_bound") and str(prev.get("order_id") or "").strip():

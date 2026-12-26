@@ -329,14 +329,18 @@ def should_skip_initial_long_tp_sync(
         return True, "no_target_price"
     rev = composite_initial_long_tp_revision(session_doc=session_doc, exit_levels=exit_levels, preview=preview)
     prev = existing_legs.get(leg_key) or {}
-    confirmed = str(prev.get("exchange_confirmed_price") or prev.get("confirmed_price") or "")
+    confirmed = _dec(prev.get("exchange_confirmed_price") or prev.get("confirmed_price"))
+    requested = _dec(prev.get("requested_normalized_price"))
+    wanted = _dec(want)
+    valid_wanted = wanted.is_finite() and wanted > 0
+    confirmed_matches = valid_wanted and confirmed.is_finite() and confirmed == wanted
+    requested_matches = valid_wanted and requested.is_finite() and requested == wanted
     status = str(prev.get("confirmation_status") or "")
-    if confirmed == want and status == "exchange_confirmed":
+    if confirmed_matches and status == "exchange_confirmed":
         if str(session_doc.get("applied_exit_revision") or "") == rev:
             return True, "initial_tp_revision_current"
-    requested = str(prev.get("requested_normalized_price") or "")
-    if requested == want and status in ("api_ack_pending_rest", "api_ack_only", "exchange_confirmed"):
-        if confirmed == want or status == "api_ack_pending_rest":
+    if requested_matches and status in ("api_ack_pending_rest", "api_ack_only", "exchange_confirmed"):
+        if confirmed_matches or status == "api_ack_pending_rest":
             return True, "initial_tp_submit_in_flight_or_pending_rest"
     return False, None
 

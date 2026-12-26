@@ -11,9 +11,9 @@ from pathlib import Path
 from typing import Any
 
 # Active single-source HLM development (operator-approved 2026-12-18).
-CANONICAL_BRANCH = "hlm-v2"
+CANONICAL_BRANCH = "dev/hlm-v2-long-short-unified-20261225"
 CANONICAL_WORKTREE = Path(
-    "/home/telgenbuescher/projects/spread_recovery_hedge_short_dev"
+    "/home/telgenbuescher/git_worktrees/hlm-v2-long-short-unified-dev"
 ).resolve()
 SINGLE_SOURCE_FUNCTIONAL_RECOVERY_SHA = "b624027770272e868d131dd722fd29a9e4d2ddb8"
 
@@ -69,8 +69,8 @@ CANONICAL_LINEAGE_ANCHOR_SHA = "7076c08a40cf54a1d9ce9c4f5012a7d2e67ce444"
 
 # Deploy lineage (single-source authority): hlm-v2 + immutable baseline tag.
 HLM_V2_DEPLOY_LINEAGE_REF = f"refs/heads/{CANONICAL_BRANCH}"
-HLM_V2_DEPLOY_LINEAGE_ANCHOR_TAG = "HLM_V2_SINGLE_SOURCE_BASELINE_20261218"
-HLM_V2_DEPLOY_LINEAGE_ANCHOR_SHA = "f5c7c08a30fa161b90a91b4d6a961359f812ff15"
+HLM_V2_DEPLOY_LINEAGE_ANCHOR_TAG = "HLM_PRE_INITIAL_TP_UNIFIED_20261226"
+HLM_V2_DEPLOY_LINEAGE_ANCHOR_SHA = "487a216354c2d1a1764264a66fc586d0d831ba3f"
 
 HLM_STAGED_PATH_PREFIXES = (
     "dashboard/research_charts/hlm_",
