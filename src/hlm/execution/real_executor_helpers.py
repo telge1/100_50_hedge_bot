@@ -80,6 +80,9 @@ def submit_out_from_central_result(
                 order_link_id=order_link_id,
                 expected_trigger=str(req_body.get("triggerPrice") or ""),
                 expected_qty=str(req_body.get("qty") or "") or None,
+                expected_side=str(req_body.get("side") or "") or None,
+                expected_position_idx=int(req_body.get("positionIdx") or req_body.get("position_idx") or 0) or None,
+                expected_reduce_only=req_body.get("reduceOnly") in (True, "true", "True", 1),
             )
             if timing:
                 timing.mark("conditional_confirm_end")
