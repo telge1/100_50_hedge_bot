@@ -997,12 +997,17 @@ def persist_confirmed_initial_long_tp_to_preview_and_chart(
     strat = dict(preview.get("strategy") or {})
     strat[strat_key] = px_s
     strat["exit_phase"] = "initial"
-    preview["strategy"] = strat
     clu["hedge_action"] = hedge_action
     clu["drawing_id"] = drawing_id
     clu["trigger_price_exchange"] = px_s
+    projection_changed = (
+        strat != (preview.get("strategy") or {})
+        or clu != (preview.get("chart_line_unified") or {})
+    )
+    preview["strategy"] = strat
     preview["chart_line_unified"] = clu
-    preview["revision"] = int(preview.get("revision") or 0) + 1
+    if projection_changed:
+        preview["revision"] = int(preview.get("revision") or 0) + 1
     from .hlm_live_store_v1 import resolve_live_preview_dir, save_preview
 
     save_preview(preview, root=preview_root if preview_root is not None else resolve_live_preview_dir())
