@@ -1,0 +1,21 @@
+--- a/dashboard/research_charts/hlm_live_real_exit_lifecycle_v1.py
++++ b/dashboard/research_charts/hlm_live_real_exit_lifecycle_v1.py
+@@ -165,16 +165,8 @@
+             tp_key: long_tp,
+             sl_key: short_sl,
+         }
+-    short_tp = overrides.get("short_tp") or payload.get("short_tp_price")
+-    if short_tp is None and state and state.short_tp_price is not None:
+-        short_tp = format(state.short_tp_price, "f")
+-    if short_tp is None:
+-        short_tp = overrides.get(tp_leg) or payload.get("long_tp_price")
+-    long_sl = overrides.get("long_sl") or payload.get("long_sl_price")
+-    if long_sl is None and state and getattr(state, "long_sl_price", None) is not None:
+-        long_sl = format(state.long_sl_price, "f")
+-    if long_sl is None:
+-        long_sl = overrides.get(sl_leg) or payload.get("short_sl_price")
++    short_tp = overrides.get("short_tp")
++    long_sl = overrides.get("long_sl")
+     return {
+         **payload,
+         "exit_phase": "dynamic",

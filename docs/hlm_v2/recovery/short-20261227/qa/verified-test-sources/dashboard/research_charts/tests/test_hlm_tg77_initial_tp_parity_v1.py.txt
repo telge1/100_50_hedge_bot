@@ -1,0 +1,149 @@
+import pytest
+
+from research_charts.hlm_live_service_v1 import (
+    _attach_initial_long_tp_chart_projection,
+    _attach_preview_strategy_editable_projection,
+)
+from research_charts.hlm_live_real_exit_lifecycle_v1 import (
+    direction_profile_for_real,
+)
+from research_charts.hlm_live_terminal_order_chart_v1 import (
+    initial_long_tp_drawing_retired,
+)
+from research_charts.hlm_live_initial_long_tp_authority_v1 import (
+    _initial_tp_drawing_retired,
+)
+from research_charts.hlm_hedge_overlay_exclusivity_v1 import (
+    sim_hline_suppressed_for_canonical_real,
+)
+from research_charts.hlm_live_real_exit_leg_v1 import (
+    leg_is_exchange_confirmed,
+)
+
+SYM = "DOGEUSDT"
+SID = "hlm-tg77-test-live"
+
+
+def make_session(side):
+    return {
+        "symbol": SYM,
+        "live_setup_id": SID,
+        "trade_generation": 1,
+        "primary_side": side,
+        "real_session_active": True,
+        "dynamic_exits_armed": False,
+        "setup_completed": False,
+        "exit_legs": {
+            f"{side}_tp": {
+                "confirmation_status": "exchange_confirmed",
+                "sync_status": "Active",
+                "confirmed_price": "0.04850",
+                "exchange_confirmed_price": "0.04850",
+                "ws_confirmed": True,
+                "exit_phase_owner": "initial",
+                "trade_generation": 1,
+            },
+        },
+    }
+
+
+@pytest.mark.parametrize("side", ["long", "short"])
+@pytest.mark.parametrize(
+    "last_action",
+    ["hedge_open_50", "hedge_close_25", "re_hedge_50"],
+)
+def test_editability_after_other_drag(monkeypatch, side, last_action):
+    action = f"initial_{side}_tp"
+    doc = make_session(side)
+
+    assert leg_is_exchange_confirmed(doc["exit_legs"][f"{side}_tp"])
+
+    preview = {
+        "symbol": SYM,
+        "live_setup_id": SID,
+        "primary_side": side,
+        "trade_generation": 1,
+        "chart_line_unified": {
+            "hedge_action": last_action,
+            "drawing_id": "other-line",
+        },
+    }
+
+    monkeypatch.setattr(
+        "research_charts.hlm_live_service_v1._workspace_session_or_none",
+        lambda: object(),
+    )
+
+    calls = []
+
+    def resolve(*args, **kwargs):
+        calls.append(kwargs["profile"].initial_tp_hedge_action)
+        return {
+            "ok": True,
+            "drawing_id": "initial-tp",
+            "hedge_action": action,
+            "price": "0.04850",
+        }
+
+    monkeypatch.setattr(
+        "research_charts.hlm_live_initial_long_tp_authority_v1.resolve_initial_tp_from_chart",
+        resolve,
+    )
+
+    out = {}
+
+    kwargs = dict(
+        sym=SYM,
+        sid=SID,
+        doc=doc,
+        preview_for_bind=preview,
+        real_session_active_fn=lambda *_: True,
+    )
+
+    _attach_initial_long_tp_chart_projection(out, **kwargs)
+    _attach_preview_strategy_editable_projection(out, **kwargs)
+
+    assert out["initial_long_tp_chart"]["authoritative_sim_drawing_id"] == "initial-tp"
+    assert out["preview_strategy_editable"][action] is True
+    assert calls == [action]
+
+    # A missing authoritative drawing stays non-editable.
+    out["initial_long_tp_chart"].pop("authoritative_sim_drawing_id")
+    _attach_preview_strategy_editable_projection(out, **kwargs)
+    assert out["preview_strategy_editable"][action] is False
+
+
+@pytest.mark.parametrize("side", ["long", "short"])
+def test_initial_tp_retirement_parity(side):
+    doc = make_session(side)
+    action = f"initial_{side}_tp"
+    preview = {"primary_side": side}
+    profile = direction_profile_for_real(doc, preview)
+    leg = doc["exit_legs"][f"{side}_tp"]
+
+    def check(expected):
+        assert initial_long_tp_drawing_retired(
+            doc, profile=profile
+        ) is expected
+
+        assert _initial_tp_drawing_retired(doc, profile) is expected
+
+        assert sim_hline_suppressed_for_canonical_real(
+            doc, preview, "initial-tp",
+            {"hedge_action": action},
+        ) is expected
+
+    check(False)
+
+    # Arming dynamic exits alone must not remove the line.
+    doc["dynamic_exits_armed"] = True
+    check(False)
+
+    # Confirmed replacement must retire the line.
+    leg["exit_phase_owner"] = "dynamic"
+    check(True)
+
+    # Confirmed cancellation must also retire the line.
+    leg["exit_phase_owner"] = "initial"
+    leg["confirmation_status"] = "cancelled"
+    check(True)

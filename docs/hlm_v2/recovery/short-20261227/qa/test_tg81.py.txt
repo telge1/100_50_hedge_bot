@@ -1,0 +1,385 @@
+import ast
+import sys
+from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
+
+root = Path(sys.argv[1])
+mode = sys.argv[2]
+
+assert mode in ("baseline", "candidate")
+
+rel = Path(
+    "dashboard/research_charts/"
+    "hlm_live_real_exit_lifecycle_v1.py"
+)
+
+def load_functions(path, names, namespace):
+    tree = ast.parse(path.read_text())
+
+    functions = [
+        node for node in tree.body
+        if isinstance(node, ast.FunctionDef)
+        and node.name in names
+    ]
+
+    assert {f.name for f in functions} == set(names), path
+
+    module = ast.Module(
+        body=[
+            ast.ImportFrom(
+                module="__future__",
+                names=[ast.alias(name="annotations")],
+                level=0,
+            ),
+            *functions,
+        ],
+        type_ignores=[],
+    )
+
+    ast.fix_missing_locations(module)
+
+    exec(
+        compile(module, str(path), "exec"),
+        namespace,
+    )
+
+    return namespace
+
+
+class Profile:
+    def __init__(self, short):
+        self.short = short
+        self.dynamic_primary_tp_exit_leg_key = (
+            "short_tp" if short else "long_tp"
+        )
+        self.dynamic_hedge_sl_exit_leg_key = (
+            "long_sl" if short else "short_sl"
+        )
+
+    def is_short_primary(self):
+        return self.short
+
+    def is_long_primary(self):
+        return not self.short
+
+    def dynamic_exit_price_key_for_leg(self, leg):
+        return leg + "_price"
+
+
+short_profile = Profile(True)
+long_profile = Profile(False)
+
+source = root / (
+    "original" if mode == "baseline" else "candidate"
+) / rel
+
+original = root / "original" / rel
+
+names = (
+    "_normalize_dynamic_exit_levels_payload",
+    "exit_targets_from_plan",
+)
+
+ns = load_functions(
+    source,
+    names,
+    {"Decimal": Decimal},
+)
+
+original_ns = load_functions(
+    original,
+    names,
+    {"Decimal": Decimal},
+)
+
+normalize = ns["_normalize_dynamic_exit_levels_payload"]
+original_normalize = original_ns[
+    "_normalize_dynamic_exit_levels_payload"
+]
+
+targets_from_plan = ns["exit_targets_from_plan"]
+
+mapping_ns = load_functions(
+    root / "reference/current_exit_decisions.py",
+    ("dl007_profile_exit_level_prices",),
+    {},
+)
+
+map_prices = mapping_ns["dl007_profile_exit_level_prices"]
+
+# Only external order preparation is substituted.
+# The actual production target selection is executed.
+
+def build_tp(**kwargs):
+    return {
+        "target": str(kwargs["take_profit"]),
+    }
+
+def build_sl(**kwargs):
+    return {
+        "target": str(kwargs["stop_loss"]),
+    }
+
+def replace_prepare(ctx):
+    return {
+        "target": str(ctx.target_price),
+    }
+
+planner_ns = load_functions(
+    root / "reference/current_exit_sync.py",
+    ("_prepare_dynamic_exit_leg",),
+    {
+        "Decimal": Decimal,
+        "CancelReplaceContext": SimpleNamespace,
+        "run_cancel_replace_prepare": replace_prepare,
+        "build_dynamic_primary_tp_trading_stop": build_tp,
+        "build_dynamic_hedge_sl_trading_stop": build_sl,
+    },
+)
+
+prepare_leg = planner_ns["_prepare_dynamic_exit_leg"]
+
+
+def state(
+    short_tp="0.04825",
+    long_sl=None,
+    long_tp=None,
+    short_sl=None,
+):
+    def dec(value):
+        return Decimal(value) if value is not None else None
+
+    return SimpleNamespace(
+        short_tp_price=dec(short_tp),
+        long_sl_price=dec(long_sl),
+        long_tp_price=dec(long_tp),
+        short_sl_price=dec(short_sl),
+    )
+
+
+def evaluate(profile, stored, center, overrides=None):
+    overrides = overrides or {}
+
+    payload = {
+        "exit_phase": "dynamic",
+        "long_tp_price": None,
+        "short_sl_price": None,
+    }
+
+    levels = normalize(
+        payload,
+        state=stored,
+        profile=profile,
+        overrides=overrides,
+        dynamic=True,
+    )
+
+    dl007 = {
+        "ok": True,
+        "long_tp_price": center,
+        "short_sl_price": center,
+    }
+
+    plan = map_prices(dl007, profile)
+    targets = targets_from_plan(plan, levels)
+
+    tp = profile.dynamic_primary_tp_exit_leg_key
+    sl = profile.dynamic_hedge_sl_exit_leg_key
+
+    prepared = {}
+
+    for leg in (tp, sl):
+        result = prepare_leg(
+            leg=leg,
+            default=Decimal(center),
+            sym="DOGEUSDT",
+            setup_id="tg81-isolated",
+            long_q=Decimal("250"),
+            short_q=Decimal("500"),
+            profile=profile,
+            exit_levels=levels,
+            legs_store={
+                leg: {
+                    "order_id": "isolated-existing-order",
+                    "confirmed_price": "0.04825",
+                },
+            },
+            manual_drag_leg=None,
+            manual_drag_price=None,
+        )
+
+        prepared[leg] = result["target"]
+
+        assert prepared[leg] == targets[leg], (
+            leg,
+            prepared,
+            targets,
+        )
+
+    return prepared[tp], prepared[sl]
+
+
+# Actual TG88 prices: initial TP carried into dynamic phase.
+
+first = evaluate(
+    short_profile,
+    state(),
+    "0.04828",
+)
+
+second = evaluate(
+    short_profile,
+    state(),
+    "0.04836",
+)
+
+if mode == "baseline":
+    assert first == ("0.04825", "0.04828"), first
+    assert second == ("0.04825", "0.04836"), second
+
+    print("TG88_ORIGINAL_DEFECT_REPRODUCED")
+    print("FIRST_DYNAMIC_TARGETS:", first)
+    print("AFTER_PARTIAL_FILL_TARGETS:", second)
+
+else:
+    assert first == ("0.04828", "0.04828"), first
+    assert second == ("0.04836", "0.04836"), second
+
+    print("SHORT_INITIAL_DYNAMIC_SHARED_TICK_PASS")
+    print("SHORT_AFTER_PARTIAL_FILL_SHARED_TICK_PASS")
+    print("FIRST_DYNAMIC_TARGETS:", first)
+    print("AFTER_PARTIAL_FILL_TARGETS:", second)
+
+    both_stale = evaluate(
+        short_profile,
+        state(long_sl="0.04812"),
+        "0.04836",
+    )
+
+    assert both_stale == ("0.04836", "0.04836")
+    print("SHORT_STALE_STORED_PRICES_IGNORED_PASS")
+
+
+# Independent manual TP and SL overrides.
+
+manual_tp = evaluate(
+    short_profile,
+    state(),
+    "0.04836",
+    {"short_tp": "0.04811"},
+)
+
+assert manual_tp == ("0.04811", "0.04836")
+print("SHORT_MANUAL_TP_OVERRIDE_PASS")
+
+manual_sl = evaluate(
+    short_profile,
+    state(),
+    "0.04836",
+    {"long_sl": "0.04820"},
+)
+
+expected_tp = (
+    "0.04825" if mode == "baseline" else "0.04836"
+)
+
+assert manual_sl == (expected_tp, "0.04820")
+print("SHORT_MANUAL_SL_OVERRIDE_PASS")
+
+both_manual = evaluate(
+    short_profile,
+    state(),
+    "0.04836",
+    {
+        "short_tp": "0.04811",
+        "long_sl": "0.04820",
+    },
+)
+
+assert both_manual == ("0.04811", "0.04820")
+print("SHORT_INDEPENDENT_MANUAL_OVERRIDES_PASS")
+
+without_state = evaluate(
+    short_profile,
+    None,
+    "0.04836",
+)
+
+assert without_state == ("0.04836", "0.04836")
+print("SHORT_NO_STORED_STATE_PASS")
+
+
+# Initial phase must remain unchanged.
+
+initial_payload = {
+    "exit_phase": "initial",
+    "short_tp_price": "0.04825",
+    "long_tp_price": None,
+    "short_sl_price": None,
+}
+
+for dynamic in (False, True):
+    initial = normalize(
+        initial_payload,
+        state=state(),
+        profile=short_profile,
+        overrides={},
+        dynamic=dynamic,
+    )
+
+    assert initial == initial_payload
+
+print("SHORT_INITIAL_PHASE_UNCHANGED_PASS")
+
+
+# LONG behavior must be exactly identical to original production.
+
+for stored in (
+    None,
+    state(),
+    state(
+        long_tp="0.04910",
+        short_sl="0.04912",
+    ),
+):
+    for overrides in (
+        {},
+        {"long_tp": "0.04920"},
+        {"short_sl": "0.04925"},
+        {
+            "long_tp": "0.04930",
+            "short_sl": "0.04935",
+        },
+    ):
+        kwargs = {
+            "state": stored,
+            "profile": long_profile,
+            "overrides": overrides,
+            "dynamic": True,
+        }
+
+        payload = {
+            "exit_phase": "dynamic",
+            "long_tp_price": None,
+            "short_sl_price": None,
+        }
+
+        assert normalize(
+            dict(payload), **kwargs
+        ) == original_normalize(
+            dict(payload), **kwargs
+        )
+
+print("LONG_ORIGINAL_BEHAVIOR_PRESERVED_PASS")
+
+long_auto = evaluate(
+    long_profile,
+    None,
+    "0.04920",
+)
+
+assert long_auto == ("0.04920", "0.04920")
+print("LONG_SHARED_TICK_PASS")
+
+print("TG81_" + mode.upper() + "_PASS")
