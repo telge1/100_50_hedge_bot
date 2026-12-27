@@ -545,13 +545,13 @@ class IntegratedTradingExecutionPipeline:
                 skipped_reason="execution_port_not_configured",
             )
         if amend_action == "INITIAL_LONG_TP_TRADING_STOP":
-            long_tp = enrichment.trigger_price or enrichment.limit_price
-            if not long_tp and preview is not None:
+            primary_tp = enrichment.trigger_price or enrichment.limit_price
+            if not primary_tp and preview is not None:
                 for row in preview.get("action_lines") or []:
                     if str(row.get("live_line_ref") or "") == live_line_ref:
-                        long_tp = str(row.get("trigger_price_exchange") or row.get("trigger_price_raw") or "").strip() or None
+                        primary_tp = str(row.get("trigger_price_exchange") or row.get("trigger_price_raw") or "").strip() or None
                         break
-            if not long_tp:
+            if not primary_tp:
                 return IntegratedExecutionAttempt(
                     operation_key=operation_key,
                     action=amend_action,
@@ -571,10 +571,10 @@ class IntegratedTradingExecutionPipeline:
 
             req = TradingStopRequest(
                 symbol=state_view.symbol.upper(),
-                position_idx=1,
+                position_idx=profile.primary_position_idx,
                 identity=ident,
                 direction_profile=profile,
-                take_profit=long_tp,
+                take_profit=primary_tp,
             )
             cred = credential_for_safety_request(ctx, safety_request_from_trading_stop(req))
             result = port.set_trading_stop(req, credential=cred)

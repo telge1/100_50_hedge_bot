@@ -64,7 +64,11 @@ def _is_hedge_stop_market_body(body: dict[str, Any] | None) -> bool:
     except (TypeError, ValueError):
         idx = 0
     otype = str(body.get("orderType") or "").strip().lower()
-    if side == "sell" and idx == 2 and otype in ("market", ""):
+    reduce_only = body.get("reduceOnly") in (True, "true", "True", 1)
+    if otype in ("market", "") and (
+        (side == "sell" and idx == 2)
+        or (side == "buy" and idx == 1 and not reduce_only)
+    ):
         return True
     return _is_short_close_buy_stop_body(body)
 
@@ -118,6 +122,9 @@ def _row_matches_hedge_conditional(
     want_trigger: Decimal,
     order_id: str | None,
     order_link_id: str | None,
+    expected_side: str | None = None,
+    expected_position_idx: int | None = None,
+    expected_reduce_only: bool | None = None,
 ) -> dict[str, Any]:
     sym = symbol.upper()
     st = _norm_status(str(row.get("orderStatus") or ""))
@@ -147,13 +154,22 @@ def _row_matches_hedge_conditional(
     if side == "sell":
         side_ok = idx == 2
     elif side == "buy":
-        side_ok = idx == 2 and reduce_only
+        side_ok = (
+            (idx == 2 and reduce_only)
+            or (idx == 1 and not reduce_only)
+        )
     else:
         side_ok = False
+    if expected_side is not None:
+        side_ok = side_ok and side == expected_side.strip().lower()
+    if expected_reduce_only is not None:
+        side_ok = side_ok and reduce_only == expected_reduce_only
     return {
         "symbol_ok": row_sym == sym,
         "side_ok": side_ok,
-        "position_idx_ok": idx == 2,
+        "position_idx_ok": idx == (
+            expected_position_idx if expected_position_idx is not None else 2
+        ),
         "trigger_ok": trig is not None and trig == want_trigger,
         "qty_ok": qty_ok,
         "id_ok": id_ok,
@@ -192,6 +208,9 @@ def confirm_hedge_stop_market_create(
     order_link_id: str | None,
     expected_trigger: str,
     expected_qty: str | None = None,
+    expected_side: str | None = None,
+    expected_position_idx: int | None = None,
+    expected_reduce_only: bool | None = None,
     open_orders: list[dict[str, Any]] | None = None,
     timeout: float = 1.1,
     poll_sec: float = 0.1,
@@ -233,9 +252,19 @@ def confirm_hedge_stop_market_create(
             want_trigger=want_trig,
             order_id=order_id,
             order_link_id=order_link_id,
+            expected_side=expected_side,
+            expected_position_idx=expected_position_idx,
+            expected_reduce_only=expected_reduce_only,
         )
         st = checks["status_norm"]
         if st == "filled":
+            if expected_position_idx is not None and not all(
+                checks[k] for k in (
+                    "symbol_ok", "side_ok", "position_idx_ok",
+                    "id_ok", "link_ok",
+                )
+            ):
+                return {"_pending": True, "row": row, "checks": checks}
             return {
                 "ok": True,
                 "create_confirmed": True,

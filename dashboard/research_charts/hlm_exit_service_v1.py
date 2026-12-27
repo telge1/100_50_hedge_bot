@@ -298,6 +298,8 @@ def _parse_exit_overlay_id(overlay_id: str) -> tuple[str, str] | None:
         "combined_be",
         "long_tp",
         "short_sl",
+        "short_tp",
+        "long_sl",
         "long_limit_real",
         "long_limit_prepared",
         "long_limit_prepared_real",
@@ -895,7 +897,7 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                 snap["revert_price"] = rh_out.get("revert_price") or old_confirmed
         return {"success": bool(rh_out and rh_out.get("ok")), **snap}
 
-    if kind == "drag" and exit_kind in ("long_tp", "short_sl"):
+    if kind == "drag" and exit_kind in ("long_tp", "short_sl", "short_tp", "long_sl"):
         from decimal import Decimal
 
         price = body.get("price")
@@ -943,6 +945,10 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                 format(old_state.long_tp_price, "f") if exit_kind == "long_tp" and old_state.long_tp_price else None
             ) or (
                 format(old_state.short_sl_price, "f") if exit_kind == "short_sl" and old_state.short_sl_price else None
+            ) or (
+                format(old_state.short_tp_price, "f") if exit_kind == "short_tp" and old_state.short_tp_price else None
+            ) or (
+                format(old_state.long_sl_price, "f") if exit_kind == "long_sl" and old_state.long_sl_price else None
             )
         if exit_kind == "long_tp":
             state = HlmExitLevelState(
@@ -953,7 +959,7 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                 applied_revision=state.applied_revision,
                 selected_exit="long_tp",
             )
-        else:
+        elif exit_kind == "short_sl":
             state = HlmExitLevelState(
                 hedge_setup_id=setup_id,
                 symbol=sym,
@@ -961,6 +967,38 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                 short_sl_price=px,
                 applied_revision=state.applied_revision,
                 selected_exit="short_sl",
+            )
+        elif exit_kind == "short_tp":
+            state = HlmExitLevelState(
+                hedge_setup_id=setup_id,
+                symbol=sym,
+                long_tp_price=state.long_tp_price,
+                short_sl_price=state.short_sl_price,
+                short_tp_price=px,
+                long_sl_price=state.long_sl_price,
+                applied_revision=state.applied_revision,
+                selected_exit="short_tp",
+                initial_long_tp_price=state.initial_long_tp_price,
+                initial_short_tp_price=state.initial_short_tp_price,
+                dynamic_exits_armed=state.dynamic_exits_armed,
+                setup_completed=state.setup_completed,
+                deferred_disabled=state.deferred_disabled,
+            )
+        else:
+            state = HlmExitLevelState(
+                hedge_setup_id=setup_id,
+                symbol=sym,
+                long_tp_price=state.long_tp_price,
+                short_sl_price=state.short_sl_price,
+                short_tp_price=state.short_tp_price,
+                long_sl_price=px,
+                applied_revision=state.applied_revision,
+                selected_exit="long_sl",
+                initial_long_tp_price=state.initial_long_tp_price,
+                initial_short_tp_price=state.initial_short_tp_price,
+                dynamic_exits_armed=state.dynamic_exits_armed,
+                setup_completed=state.setup_completed,
+                deferred_disabled=state.deferred_disabled,
             )
         save_exit_state(state)
         st = sync_exit_levels(hlm_status(workspace, symbol=sym))
@@ -1005,7 +1043,7 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                                 deferred_disabled=old_state.deferred_disabled,
                             )
                         )
-                    else:
+                    elif exit_kind == "short_sl":
                         save_exit_state(
                             HlmExitLevelState(
                                 hedge_setup_id=setup_id,
@@ -1015,6 +1053,42 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                                 applied_revision=old_state.applied_revision,
                                 selected_exit=old_state.selected_exit,
                                 initial_long_tp_price=old_state.initial_long_tp_price,
+                                dynamic_exits_armed=old_state.dynamic_exits_armed,
+                                setup_completed=old_state.setup_completed,
+                                deferred_disabled=old_state.deferred_disabled,
+                            )
+                        )
+                    elif exit_kind == "short_tp":
+                        save_exit_state(
+                            HlmExitLevelState(
+                                hedge_setup_id=setup_id,
+                                symbol=sym,
+                                long_tp_price=old_state.long_tp_price,
+                                short_sl_price=old_state.short_sl_price,
+                                short_tp_price=revert_px,
+                                long_sl_price=old_state.long_sl_price,
+                                applied_revision=old_state.applied_revision,
+                                selected_exit=old_state.selected_exit,
+                                initial_long_tp_price=old_state.initial_long_tp_price,
+                                initial_short_tp_price=old_state.initial_short_tp_price,
+                                dynamic_exits_armed=old_state.dynamic_exits_armed,
+                                setup_completed=old_state.setup_completed,
+                                deferred_disabled=old_state.deferred_disabled,
+                            )
+                        )
+                    else:
+                        save_exit_state(
+                            HlmExitLevelState(
+                                hedge_setup_id=setup_id,
+                                symbol=sym,
+                                long_tp_price=old_state.long_tp_price,
+                                short_sl_price=old_state.short_sl_price,
+                                short_tp_price=old_state.short_tp_price,
+                                long_sl_price=revert_px,
+                                applied_revision=old_state.applied_revision,
+                                selected_exit=old_state.selected_exit,
+                                initial_long_tp_price=old_state.initial_long_tp_price,
+                                initial_short_tp_price=old_state.initial_short_tp_price,
                                 dynamic_exits_armed=old_state.dynamic_exits_armed,
                                 setup_completed=old_state.setup_completed,
                                 deferred_disabled=old_state.deferred_disabled,

@@ -38,6 +38,36 @@ _PARTIAL_TP_LC_PERSIST_KEYS = (
 )
 
 
+def _expected_partial_tp_exchange_leg(
+    *,
+    preview: dict[str, Any] | None,
+    session_doc: dict[str, Any] | None,
+    expected_side: str | None = None,
+    expected_position_idx: int | None = None,
+    submit_prep: dict[str, Any] | None = None,
+) -> tuple[str, int]:
+    if expected_side is not None and expected_position_idx is not None:
+        return str(expected_side), int(expected_position_idx)
+    prep_body = submit_prep.get("body") if isinstance((submit_prep or {}).get("body"), dict) else {}
+    if isinstance(submit_prep, dict) and prep_body.get("positionIdx") is not None:
+        return str(prep_body.get("side") or "Buy"), int(prep_body["positionIdx"])
+    leg = str((submit_prep or {}).get("leg") or "")
+    if leg == "long_partial_tp":
+        return "Sell", 1
+    if leg == "short_partial_tp":
+        return "Buy", 2
+    from .hlm_direction_config_v1 import primary_side_from_preview
+
+    merged: dict[str, Any] = {}
+    if session_doc:
+        merged.update(session_doc)
+    if preview:
+        merged.update(preview)
+    if primary_side_from_preview(merged) == "short":
+        return "Sell", 1
+    return "Buy", 2
+
+
 def _persist_authoritative_partial_tp_binding(
     session_doc: dict[str, Any],
     *,
@@ -222,18 +252,21 @@ def _resolve_partial_tp_with_optional_poll(
     *,
     executor: Any | None,
     symbol: str,
-    open_orders_before: list[dict[str, Any]],
+    open_orders_before: list[dict[str, Any]] | None,
     expected_qty: Decimal,
     expected_trigger: Decimal,
+    expected_side: str,
+    expected_position_idx: int,
     poll_for_delayed_row: bool,
     session_doc: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     from .hlm_live_partial_tp_order_resolve_v1 import resolve_new_partial_tp_order
 
     sym = symbol.upper()
-    before = list(open_orders_before or [])
-    if not before and executor is not None:
-        before = fetch_open_order_rows(executor, symbol=sym)
+    if open_orders_before is None:
+        before = fetch_open_order_rows(executor, symbol=sym) if executor is not None else []
+    else:
+        before = list(open_orders_before)
 
     def _attempt() -> dict[str, Any]:
         after = fetch_open_order_rows(executor, symbol=sym) if executor is not None else []
@@ -243,6 +276,8 @@ def _resolve_partial_tp_with_optional_poll(
             open_orders_after=after,
             expected_qty=expected_qty,
             expected_trigger=expected_trigger,
+            expected_side=expected_side,
+            expected_position_idx=expected_position_idx,
             session_doc=session_doc,
         )
 
@@ -271,13 +306,25 @@ def bind_partial_tp_after_create(
     symbol: str,
     open_orders_before: list[dict[str, Any]] | None = None,
     workspace: Any | None = None,
+    expected_side: str | None = None,
+    expected_position_idx: int | None = None,
+    submit_prep: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    exp_side, exp_idx = _expected_partial_tp_exchange_leg(
+        preview=preview,
+        session_doc=session_doc,
+        expected_side=expected_side,
+        expected_position_idx=expected_position_idx,
+        submit_prep=submit_prep,
+    )
     resolved = _resolve_partial_tp_with_optional_poll(
         executor=executor,
         symbol=symbol,
-        open_orders_before=list(open_orders_before or []),
+        open_orders_before=open_orders_before,
         expected_qty=expected_qty,
         expected_trigger=expected_trigger,
+        expected_side=exp_side,
+        expected_position_idx=exp_idx,
         poll_for_delayed_row=True,
         session_doc=session_doc,
     )
@@ -289,6 +336,8 @@ def bind_partial_tp_after_create(
             symbol=symbol,
             open_orders_after=after,
             expected_qty=expected_qty,
+            expected_side=exp_side,
+            expected_position_idx=exp_idx,
             session_doc=session_doc,
         )
         if relaxed.get("ok"):

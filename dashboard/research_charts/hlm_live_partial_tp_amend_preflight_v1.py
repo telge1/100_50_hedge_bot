@@ -38,7 +38,11 @@ def partial_tp_amend_preflight(
     sq = short_qty
     if sq is None:
         try:
-            sq = Decimal(str(lc.get("tp_submitted_qty") or "0"))
+            sq = Decimal(str(
+                mapped.get("partial_tp_qty")
+                or lc.get("tp_submitted_qty")
+                or "0"
+            ))
         except Exception:
             sq = Decimal("0")
     if sq is not None and sq <= 0:

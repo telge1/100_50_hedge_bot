@@ -1,4 +1,4 @@
-# HLM MASTER OPERATING PROTOCOL V5
+# HLM MASTER OPERATING PROTOCOL V5.5
 
 ## CONTROLLED DEVELOPMENT — SINGLE CANONICAL SOURCE — ROOT CAUSE FIRST — PRODUCTION ISOLATION
 
@@ -20,7 +20,7 @@ Global protocol repository:
 
 Also completely read this HLM Master Operating Protocol:
 
-`/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/src/hlm/Master_Prompt.md`
+`/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev/src/hlm/Master_Prompt.md`
 
 The Global Master Development Protocol remains binding.
 
@@ -121,13 +121,11 @@ Repository:
 
 Sole active HLM development branch:
 
-`hlm-v2`
+`feature/hlm-modular-v2-v1`
 
-Sole authorized HLM source root and implementation directory:
+Sole authorized HLM implementation worktree:
 
-`/home/telgenbuescher/projects/spread_recovery_hedge_short_dev`
-
-No additional persistent HLM development worktree.
+`/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev`
 
 Designated Dashboard development branch:
 
@@ -157,9 +155,9 @@ All other HLM branches and recovery worktrees are historical preservation refere
 
 In particular:
 
-`feature/hlm-modular-v2-v1` @ `/home/telgenbuescher/git_worktrees/hlm-modular-v2-dev` and
-`feature/hlm-unified-direction-integration-v1` @ `/home/telgenbuescher/git_worktrees/hlm-unified-direction-integration-dev`
-are historical preservation only (no active functional development).
+`feature/hlm-unified-direction-integration-v1`
+
+is historical preservation only.
 
 Never independently change the canonical development repository, branch or worktree.
 
@@ -566,7 +564,15 @@ After implementation:
 - Assess both LONG_PRIMARY and SHORT_PRIMARY behavior.
 - Verify applicable failure, persistence, restart and concurrency scenarios.
 - Verify existing safety invariants.
-- Run all required project regression gates.
+- Run required project regression gates according
+to the approved verification plan.
+
+Under Section 24, unrelated non-safety regression
+tests may be deferred to the final acceptance
+checkpoint when their deferral is explicitly approved.
+
+Affected functional paths and mandatory safety
+invariants must be verified before operational use.
 - Inspect the complete final diff.
 
 For START defects, exercise the actual START orchestration and canonical persistence.
@@ -590,6 +596,11 @@ Never classify unexplained failures as environmental problems without evidence.
 Run the complete required regression battery against the final candidate at the required acceptance checkpoint.
 
 Avoid repeating unchanged test suites without a concrete reason.
+
+For the workflow defined in Section 24, distinguish
+focused intermediate verification from complete final
+DEV acceptance. Record all outstanding verification
+requirements explicitly.
 
 Existing project-specific mandatory regression gates remain binding.
 
@@ -642,14 +653,6 @@ A personal REAL test does not replace mandatory isolated DEV verification.
 Do not begin further Chart optimization while required personal acceptance of the affected behavior remains pending.
 
 ## 16. Git Checkpoints, Recovery and Baseline Finalization
-
-### 16.0 Assignment scope enforcement (mandatory)
-
-HLM development commits must satisfy assignment scope enforcement via `hedge_line_manager_v1/tools/hlm_assignment_scope_staged_v1.py` (pre-commit). The operator supplies `HLM_ASSIGNMENT_SCOPE_FILE` with `baseline`, `permit`, and optional `require` paths. Missing scope, unauthorized staged paths, or unauthorized functional manifest drift vs baseline blocks the commit. There is **no** implementation-agent override. This guard does not prevent working-tree edits; it is commit-time enforcement plus detection of functional drift. Function-level scope requires independent diff review against the approved plan.
-
-Regression (M4 Gate E, simplified): each assignment names explicit regression commands. Unavailable historical gates must be documented as waived; never claim full regression PASS without executed evidence. Operator REAL acceptance is decisive over automated tests alone.
-
-Production source protection: the canonical root is the production source root. Functional edits require an operator-approved safe maintenance window (exchange safety, lifecycle resolution, authorized service stop, process stop verification, recovery checkpoint). Read-only verification does not require service stop. Cursor must not perform service operations, exchange writes, or production activation.
 
 ### 16.1 Pre-implementation recovery
 
@@ -833,7 +836,34 @@ Never assume that production Git HEAD represents the deployed runtime bytes.
 
 Never use a production reset, checkout or historical file restoration as a deployment shortcut.
 
-Never deploy a candidate that has not satisfied the mandatory DEV acceptance requirements.
+Final production acceptance requires completion
+of all mandatory DEV acceptance requirements.
+
+For controlled operational validation under Section 24,
+the complete non-safety regression battery may be
+deferred to the final acceptance checkpoint.
+
+An intermediate candidate may be deployed for explicitly
+authorized operational validation after focused verification
+of affected productive paths, mandatory safety requirements
+and recovery readiness.
+
+The intermediate candidate remains unverified for final
+production acceptance.
+
+Known unresolved safety-critical defects and missing
+mandatory safety evidence prohibit REAL activation.
+
+Controlled operational validation under Section 24
+is a separate operational phase.
+
+The approved verification plan must identify all
+acceptance requirements applicable before deployment
+and activation, and any non-safety verification
+deferred to final acceptance.
+
+Known unresolved safety-critical failures and
+missing mandatory safety evidence remain blockers.
 
 Production activation and REAL trading require their respective explicit operator authorizations.
 
@@ -956,3 +986,358 @@ VERIFIED COMMIT, RECOVERY TAG AND REMOTE CHECKPOINT.
 STOP.
 
 CONTINUE THE NEXT APPROVED ASSIGNMENT ON THE SAME CANONICAL DEVELOPMENT LINEAGE.
+
+---
+
+## 22. Operator-approved SHORT manual CLI continuation
+
+Authorization date: 2026-12-24.
+
+Mode: CONTROLLED / MANUAL_CLI / DEV_ONLY.
+
+Authorized repository:
+telge1/100_50_hedge_bot
+
+Authorized continuation branch:
+dev/hlm-v2-short-final-integration-20261224
+
+Authorized implementation worktree:
+/home/telgenbuescher/git_worktrees/hlm-v2-short-final-integration-dev
+
+Starting commit:
+74340c012e73fbb9f1c6b3273ca2588f59a8506b
+
+- Manual CLI development is authorized under Global G-16.
+- This is a limited SHORT continuation authorization,
+  not a replacement of the canonical HLM source authority.
+- Reuse existing LONG trading components.
+- Apply only approved direction-specific corrections.
+- No new architecture, duplicate strategy logic or guards.
+- Preserve the accepted LONG TG60 production runtime.
+- No expansion of artificial test harnesses unless approved.
+- Verification must focus on affected productive paths
+  and mandatory safety invariants.
+- No Testnet acceptance.
+- Operator REAL acceptance requires separate authorization
+  after mandatory DEV acceptance.
+- Known failures remain explicitly documented.
+- Missing mandatory verification prevents DEV_VERIFIED.
+- Recovery tags, Git hooks and remote verification remain
+  mandatory.
+- No production deployment or activation is authorized
+  by this continuation.
+
+All other HLM protocol requirements remain binding.
+
+
+---
+
+## 23. Operator-approved unified LONG/SHORT manual CLI continuation
+
+Authorization date: 2026-12-25.
+
+Mode: CONTROLLED / MANUAL_CLI / DEV_ONLY.
+
+Authorized repository:
+telge1/100_50_hedge_bot
+
+Authorized continuation branch:
+dev/hlm-v2-long-short-unified-20261225
+
+Authorized implementation worktree:
+/home/telgenbuescher/git_worktrees/hlm-v2-long-short-unified-dev
+
+Starting recovery checkpoint:
+e5f64877dbf90d978b2195d5f5a4b4a5681ba8d7
+
+- This limited authorization extends Section 22 to the
+  operator-approved unified LONG/SHORT integration.
+- Manual CLI development remains governed by Global G-16.
+- Preserve the existing LONG production functionality.
+- Reuse existing shared trading components and strategy parameters.
+- Complete only explicitly approved integration corrections,
+  mandatory verification and checkpoint finalization.
+- Preserve existing work and recovery checkpoints.
+- This authorization does not replace the canonical HLM
+  source authority.
+- This authorization does not waive any mandatory safety,
+  regression, recovery or independent acceptance requirements.
+- No production deployment, activation or live exchange
+  operation is authorized.
+- All other protocol requirements remain binding.
+
+
+---
+
+## 24. Controlled iterative LONG/SHORT live validation
+
+Status: OPERATOR APPROVED - ACTIVE.
+
+Global authority: G-16 and G-17.
+
+Section 24 defines the iterative validation workflow
+for the continuation authorized in Section 23.
+It does not independently authorize deployment
+or live exchange operations.
+
+Mode: CONTROLLED / MANUAL_CLI / LIVE_VALIDATION.
+
+Applicable continuation: Section 23.
+
+The operator may authorize a controlled iterative
+validation cycle using actual operational observations
+and existing component logs.
+
+### 24.1 Iterative workflow
+
+1. Observe actual behavior and preserve evidence.
+2. Identify the demonstrated root cause.
+3. Approve the smallest sufficient correction.
+4. Implement in the authorized development worktree.
+5. Verify affected productive paths and safety invariants.
+6. Commit, create recovery tag, push and verify remotely.
+7. Prepare and verify the deployment and recovery package.
+8. Obtain explicit operational authorization.
+9. Perform authorized operational validation.
+10. Stop on defects and repeat the approved correction cycle.
+
+### 24.2 Verification scope
+
+Use focused verification proportional to the correction.
+
+Avoid unnecessary repetition of unchanged test suites
+and expansion of artificial test harnesses.
+
+Preserve all actual failed and incomplete test results.
+
+Mandatory safety verification remains binding.
+
+### 24.3 Operational authorization
+
+Deployment and live activation remain separate from
+development and require explicit operator authorization.
+
+Before live activation, verify the exact deployed
+candidate, operational safety conditions, position and
+order authority, and recovery readiness.
+
+Unresolved safety-critical execution, accounting,
+persistence or recovery defects prevent activation.
+
+The operator alone performs live trading operations.
+
+Stop operational validation on unexpected orders,
+incorrect position ownership, incorrect quantities,
+unconfirmed exchange state, failed persistence,
+or loss of reliable recovery capability.
+
+Preserve evidence and reconcile actual exchange state
+before restarting or restoring runtime data.
+
+### 24.4 Acceptance status
+
+Record operational validation separately from
+DEV_VERIFIED and final production acceptance.
+
+A successful live observation verifies only the
+behavior actually observed.
+
+Do not conceal failed mandatory gates or promote
+an unverified candidate to a verified baseline.
+
+### 24.5 Continuation
+
+The iterative workflow remains available for subsequent
+operator-approved correction cycles.
+
+Once approved, this development method remains
+available across successive correction cycles.
+
+Do not require repeated approval of the development
+method itself. Concrete correction plans, deployment
+and operational activation remain separately authorized.
+
+Preserve shared LONG/SHORT components, existing
+architecture, strategy semantics and safety mechanisms.
+
+No speculative corrections, guard accumulation,
+duplicate trading logic or unrelated optimization.
+
+All other HLM protocol requirements remain binding.
+
+---
+
+## 25. Single Production Source — Operator Approved
+
+Authorization date: 2026-12-26.
+
+Status: OPERATOR APPROVED — ACTIVE.
+
+Mode:
+CONTROLLED / MANUAL_CLI / SINGLE_PRODUCTION_SOURCE.
+
+Global authority:
+Global Master Development Protocol V1.0.4,
+including Sections G-16 and G-17.
+
+### 25.1 Authoritative source
+
+The sole active HLM source reference is:
+
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev
+
+Actual production source bytes are authoritative.
+Git HEAD alone does not establish deployed source identity.
+
+Previously authorized HLM development branches,
+integration branches and persistent development
+worktrees are historical preservation references.
+
+No parallel LONG or SHORT development lineages.
+No automatic branch or worktree creation.
+No automatic restoration from historical references.
+
+### 25.2 Manual CLI responsibilities
+
+ChatGPT performs root-cause analysis, prepares
+minimal implementation plans and proposed patches,
+and reviews available verification evidence.
+
+The operator explicitly approves correction plans
+and remains the sole authorized execution authority.
+
+This section supersedes conflicting implementation
+role and development workspace provisions in earlier
+HLM sections for this approved manual CLI workflow.
+
+### 25.3 Correction workflow
+
+1. Inspect actual production source read-only.
+2. Establish the demonstrated root cause.
+3. Prepare the smallest sufficient correction plan.
+4. Obtain explicit operator approval.
+5. Preserve exact current production bytes and
+   relevant existing work in a verified recovery archive.
+6. Prepare the approved patch against those exact bytes.
+7. Verify the patch in a disposable isolated test copy.
+8. Verify affected productive paths and safety invariants.
+9. Obtain separate production deployment approval.
+10. Apply the exact verified patch to production.
+11. Verify deployed bytes, runtime and recovery readiness.
+12. Finalize authorized Git recovery checkpoints.
+13. Obtain separate operational authorization.
+
+### 25.4 Temporary verification copies
+
+Temporary verification copies are permitted solely
+for approved isolated testing and patch validation.
+
+They are not alternative development baselines.
+
+They must not share writable production data,
+production Git administration, production configuration
+or live trading credentials.
+
+Exchange-connected tests require enforceable
+offline or loopback-only network isolation.
+
+No live exchange access during isolated verification.
+
+Production remains read-only during investigation,
+patch preparation and verification.
+
+Production source changes are permitted only through
+an explicitly approved, verified deployment operation.
+
+### 25.5 Architecture and functional preservation
+
+LONG_PRIMARY and SHORT_PRIMARY must use the
+existing shared execution and strategy architecture.
+
+Prefer direction-specific parameters over
+duplicated directional implementations.
+
+No speculative fixes, competing state writers,
+unnecessary guards, duplicate components or
+unrelated optimization.
+
+Preserve existing legitimate execution safety,
+position authority, ownership, persistence,
+reconciliation and recovery mechanisms.
+
+### 25.6 Recovery and Git
+
+Preserve exact pre-change production files and
+fingerprints before every approved correction.
+
+Preserve existing unrelated tracked, staged
+and untracked work.
+
+No broad staging, destructive reset, force-push,
+hook bypass or recovery tag replacement.
+
+The Git publication destination must be explicitly
+verified and authorized before checkpoint publication.
+
+Do not silently change the canonical Git branch
+or bypass existing canonical preflight requirements.
+
+Resolve remaining source-authority documentation or
+hook conflicts through separately approved changes.
+
+Mandatory recovery and verification gates remain
+binding under the global protocol.
+
+### 25.7 Runtime and REAL execution
+
+Keep the existing REAL TEST button enablement
+configuration unchanged by routine corrections.
+
+UI availability does not constitute authorization
+to submit, amend or cancel real exchange orders.
+
+Temporary exchange write protection may remain
+active during controlled correction and verification.
+
+Production restart, removal of temporary exchange
+write protection and REAL operational validation
+each require explicit operator authorization.
+
+Known unresolved safety-critical defects
+prevent REAL activation.
+
+### 25.8 Verification and acceptance
+
+Use focused regression verification during
+intermediate correction cycles.
+
+Preserve all failed, skipped and incomplete results.
+
+Complete mandatory final acceptance requirements
+before granting verified completion status.
+
+ChatGPT must not claim independent acceptance
+of its own implementation patches.
+
+Record verification limitations explicitly.
+
+### 25.9 Precedence
+
+This section replaces conflicting HLM development
+workspace, implementation-role and continuation
+provisions for the approved SINGLE_PRODUCTION_SOURCE
+manual CLI workflow.
+
+It does not waive the Global Master Development
+Protocol or any mandatory safety, recovery,
+verification or production authorization requirement.
+
+All non-conflicting HLM requirements remain binding.
+
+Unresolved conflicts with other binding project
+instructions require STOP and operator resolution.
+
+ONE AUTHORITATIVE PRODUCTION SOURCE.
+ONE SHARED LONG/SHORT ARCHITECTURE.
+NO PARALLEL DEVELOPMENT LINEAGES.
+

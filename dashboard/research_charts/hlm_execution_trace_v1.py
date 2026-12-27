@@ -81,6 +81,7 @@ _STANDARD_EVENT_TYPES = frozenset(
         "worker_position_probe",
         "cancel_path",
         "worker_tick",
+        "worker_tick_outcome",
         "session_saved",
         "position_authority_decision",
         "hedge_cancel_authorization",

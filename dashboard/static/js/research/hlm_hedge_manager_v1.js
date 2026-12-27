@@ -509,7 +509,9 @@
       /* ignore */
     }
     window.__HLM_TRADE_DIRECTION = d;
+    markEntrySyncPending();
     applyTradeDirectionUi();
+    scheduleCanonicalLiveSync(sym || focusSymbol(), "trade_direction");
   }
 
   function tradeDirectionSelectionLocked() {
@@ -2021,6 +2023,7 @@
     const structural = opts.structural === true;
     const payload = {
       symbol: sym || focusSymbol(),
+      primary_side: getTradeDirection(sym || focusSymbol()).toLowerCase(),
       planned_long_qty: qty,
       entry_type: ot || "Market",
       force_refresh: structural,
@@ -2897,6 +2900,15 @@
 
   async function executeAssignRequest(req, opts) {
     opts = opts || {};
+    const shortPrimary = getTradeDirection(focusSymbol()) === "SHORT";
+    if (req.hedge_action === "initial_long_tp" ||
+        req.hedge_action === "initial_short_tp") {
+      req.hedge_action = shortPrimary ? "initial_short_tp" : "initial_long_tp";
+      req.trigger_direction = shortPrimary ? "down" : "up";
+    } else if (req.hedge_action === "hedge_open_50" ||
+               req.hedge_action === "re_hedge_50") {
+      req.trigger_direction = shortPrimary ? "up" : "down";
+    }
     const assignCmdSnapEarly = livePreviewEnabled()
       ? capturePreviewMutationCommandSnapshot(String(focusSymbol() || "").toUpperCase())
       : null;
@@ -2955,6 +2967,7 @@
           async function (ctx) {
             const chartBody = await sendJson("/api/research/hlm/live/real/chart/assign", "POST", {
               symbol: symU,
+              primary_side: shortPrimary ? "short" : "long",
               drawing_id: req.drawing_id,
               hedge_action: req.hedge_action,
               trigger_direction: req.trigger_direction,
@@ -3676,15 +3689,52 @@
   }
 
   /** Mirror of START REAL TRADING button enablement (acceptance / tests). */
+  let _realStartPreviewSyncInFlight = false;
+
   function hlmLiveStartButtonEnabled(validation) {
-    const val = validation || {};
-    if (getTradeDirection(focusSymbol()) === "SHORT") return false;
     if (_hlmDragLive.pending) return false;
     if (_realCancelInFlight || window.__HLM_ENTRY_CANCEL_INFLIGHT === true) return false;
     if (window.__HLM_REAL_SESSION_ACTIVE || window.__HLM_PENDING_ENTRY_SESSION) return false;
+    if (_realStartPreviewSyncInFlight || isRealStartRequestInFlight(focusSymbol())) return false;
+    return realStartAllowed();
+  }
+
+  function hlmLiveStartPreviewReady(validation) {
+    const val = validation || {};
     const prev = window.__HLM_LIVE_LAST_PREVIEW;
-    if (prev && entryFieldsDriftFromStrategy(prev.strategy || {})) return false;
-    return realStartAllowed() && val.ready_for_start === true;
+    if (!prev) return false;
+    const primarySide = String(
+      prev.primary_side || (prev.strategy || {}).primary_side || prev.bias || "long"
+    ).trim().toLowerCase();
+    if (primarySide !== getTradeDirection(focusSymbol()).toLowerCase()) return false;
+    if (entryFieldsDriftFromStrategy(prev.strategy || {})) return false;
+    return val.ready_for_start === true;
+  }
+
+  async function ensureRealStartPreviewReady(sym) {
+    if (hlmLiveStartPreviewReady(window.__HLM_LIVE_LAST_VALIDATION)) {
+      return true;
+    }
+
+    _realStartPreviewSyncInFlight = true;
+    refreshLiveDragStartButton(window.__HLM_LIVE_LAST_VALIDATION);
+
+    try {
+      clearTimeout(_hlmCanonicalSyncTimer);
+      _hlmCanonicalSyncTimer = null;
+      const result = await runCanonicalLiveSync(sym, "real_start_click");
+      return !!(
+        result &&
+        result.mutation_accepted &&
+        result.workerResult &&
+        result.workerResult.acceptSource === "canonical_prepare_sync" &&
+        focusSymbol() === sym &&
+        hlmLiveStartPreviewReady(window.__HLM_LIVE_LAST_VALIDATION)
+      );
+    } finally {
+      _realStartPreviewSyncInFlight = false;
+      refreshLiveDragStartButton(window.__HLM_LIVE_LAST_VALIDATION);
+    }
   }
   window.__HLM_LIVE_START_BUTTON_ENABLED_FN = hlmLiveStartButtonEnabled;
 
@@ -3737,6 +3787,55 @@
   var _realStateLastTradeGeneration = null;
   var _realPollTick = 0;
   var _realWorkerPollTimer = null;
+  var _realPollSymbol = null;
+  var _realStartRequestInFlight = null;
+
+  function hlmSymbolKey(sym) {
+    return String(sym || focusSymbol() || "").toUpperCase();
+  }
+
+  function isRealStartRequestInFlight(sym) {
+    if (!_realStartRequestInFlight) return false;
+    return _realStartRequestInFlight.symbol === hlmSymbolKey(sym);
+  }
+
+  function realStartResponseCorrelationMatches(sym, correlationId) {
+    if (!_realStartRequestInFlight || correlationId == null) return false;
+    return (
+      _realStartRequestInFlight.symbol === hlmSymbolKey(sym) &&
+      String(_realStartRequestInFlight.correlation_id) === String(correlationId)
+    );
+  }
+
+  function armRealStartRequestInFlight(sym, correlationId) {
+    _realStartRequestInFlight = {
+      symbol: hlmSymbolKey(sym),
+      correlation_id: correlationId != null ? String(correlationId) : null,
+    };
+  }
+
+  function clearRealStartRequestInFlightForSymbol(sym) {
+    if (!_realStartRequestInFlight) return;
+    if (sym == null) {
+      _realStartRequestInFlight = null;
+      return;
+    }
+    if (_realStartRequestInFlight.symbol === hlmSymbolKey(sym)) {
+      _realStartRequestInFlight = null;
+    }
+  }
+
+  function clearRealStartRequestInFlight(sym, correlationId) {
+    if (!_realStartRequestInFlight) return;
+    if (sym == null) {
+      _realStartRequestInFlight = null;
+      return;
+    }
+    if (_realStartRequestInFlight.symbol !== hlmSymbolKey(sym)) return;
+    if (correlationId == null) return;
+    if (String(_realStartRequestInFlight.correlation_id) !== String(correlationId)) return;
+    _realStartRequestInFlight = null;
+  }
   var _lastKnownHedgeOrderId = null;
   var _lastRealOrderMapFingerprint = null;
   var _lastRealPanelFingerprint = null;
@@ -3912,6 +4011,7 @@
     if (incoming.blue_line_exchange_draggable !== true) {
       clearBinding();
       if (incoming.suppress_canonical_long_tp_overlay === true) {
+        window.__HLM_INITIAL_LONG_TP_CHART = incoming;
         window.__HLM_SUPPRESS_CANONICAL_INITIAL_LONG_TP = true;
       }
       return;
@@ -3953,7 +4053,8 @@
     window.__HLM_PREVIEW_STRATEGY_EDITABLE = editable;
     window.__HLM_REHEDGE_PREVIEW_STRATEGY_EDITABLE = editable.re_hedge_50 === true;
     window.__HLM_PARTIAL_TP_PREVIEW_STRATEGY_EDITABLE = editable.hedge_close_25 === true;
-    window.__HLM_INITIAL_LONG_TP_PREVIEW_STRATEGY_EDITABLE = editable.initial_long_tp === true;
+    window.__HLM_INITIAL_LONG_TP_PREVIEW_STRATEGY_EDITABLE =
+      editable.initial_long_tp === true || editable.initial_short_tp === true;
     window.__HLM_REAL_SESSION_IDENTITY = {
       symbol: sym,
       live_setup_id: sid,
@@ -4000,6 +4101,14 @@
     window.__HLM_REAL_SESSION_ACTIVE = merged.real_session_active;
     window.__HLM_PENDING_ENTRY_SESSION = merged.pending_entry_session_active;
     window.__HLM_ENTRY_COORDINATION_ACTIVE = merged.entry_coordination_active;
+    if (
+      isRealStartRequestInFlight(focusSymbol()) &&
+      merged.real_session_active !== true &&
+      merged.pending_entry_session_active !== true &&
+      merged.entry_coordination_active !== true
+    ) {
+      window.__HLM_ENTRY_COORDINATION_ACTIVE = true;
+    }
     window.__HLM_ENTRY_AMEND_INFLIGHT = merged.entry_amend_inflight;
     window.__HLM_ENTRY_SUBMIT_INFLIGHT = merged.entry_submit_inflight;
     if (merged.entry_order_link_generation != null) {
@@ -4081,6 +4190,7 @@
       $("hlmLiveStatusText").textContent = label + sev;
     }
     applyOperatorUiMode({ skip_overlay_refresh: true });
+    ensureRealPoll(focusSymbol());
   }
 
   function realStatePostBody(sym, opts) {
@@ -4209,7 +4319,8 @@
   function noteHlmStatePushApplied(sym, meta) {
     const key = String(sym || "").toUpperCase();
     if (!key) return;
-    hlmStatePushStore()[key] = Object.assign({}, meta || {});
+    const store = hlmStatePushStore();
+    store[key] = Object.assign({}, store[key] || {}, meta || {});
   }
 
   function shouldApplyIncomingRealState(sym, body, opts) {
@@ -4227,7 +4338,6 @@
     }
     if (opts.source === "sse") {
       if (opts.seq != null && last.seq != null && Number(opts.seq) <= Number(last.seq)) return false;
-      return true;
     }
     if (inTg != null && lastTg != null && inTg > lastTg) {
       return true;
@@ -4254,6 +4364,9 @@
     if (sessTg != null) _realStateLastTradeGeneration = sessTg;
     const fpBefore = _lastRealOrderMapFingerprint;
     applyRealSessionClientFlags(body);
+    if (body.real_session_active === true || body.pending_entry_session_active === true) {
+      clearRealStartRequestInFlightForSymbol(key);
+    }
     const tradingBoxPerf0 =
       typeof performance !== "undefined" && performance.now ? performance.now() : null;
     applyTradingBoxV2FromPayload(body);
@@ -4442,6 +4555,10 @@
         if (body && body.ok) {
           if (shouldApplyIncomingRealState(key, body, { source: "poll" })) {
             await applyRealStateBody(key, body, Object.assign({ source: "poll" }, opts));
+            noteHlmStatePushApplied(key, {
+              state_revision: stateRevisionFromRealBody(body),
+              trade_generation: tradeGenerationFromRealBody(body),
+            });
           }
         }
         return body;
@@ -4461,10 +4578,42 @@
   }
 
   function ensureRealPoll(sym) {
+    const s = sym || focusSymbol();
+    const pollActive =
+      window.__HLM_REAL_SESSION_ACTIVE === true ||
+      window.__HLM_PENDING_ENTRY_SESSION === true ||
+      window.__HLM_ENTRY_COORDINATION_ACTIVE === true ||
+      isRealStartRequestInFlight(s);
+    if (!pollActive) {
+      if (_realPollTimer) clearInterval(_realPollTimer);
+      if (_realWorkerPollTimer) clearInterval(_realWorkerPollTimer);
+      _realPollTimer = null;
+      _realWorkerPollTimer = null;
+      _realPollSymbol = null;
+      return;
+    }
+    if (_realPollTimer && _realPollSymbol === s) {
+      if (window.__HLM_REAL_SESSION_ACTIVE === true && !_realWorkerPollTimer) {
+        _realWorkerPollTimer = setInterval(function () {
+          void refreshRealState(s, {
+            full: true,
+            worker_tick: false,
+            skip_overlay_refresh: false,
+            force_panel_refresh: true,
+          });
+        }, 20000);
+      }
+      if (window.__HLM_REAL_SESSION_ACTIVE !== true && _realWorkerPollTimer) {
+        clearInterval(_realWorkerPollTimer);
+        _realWorkerPollTimer = null;
+      }
+      return;
+    }
     if (_realPollTimer) clearInterval(_realPollTimer);
     if (_realWorkerPollTimer) clearInterval(_realWorkerPollTimer);
-    if (!window.__HLM_REAL_SESSION_ACTIVE && !window.__HLM_PENDING_ENTRY_SESSION) return;
-    const s = sym || focusSymbol();
+    _realPollTimer = null;
+    _realWorkerPollTimer = null;
+    _realPollSymbol = s;
     _realPollTick = 0;
     _realPollTimer = setInterval(function () {
       _realPollTick += 1;
@@ -4481,7 +4630,7 @@
       }
       void refreshRealStateLight(s, { pending_bind: pendingBind, skip_overlay_refresh: false });
     }, 1000);
-    if (window.__HLM_REAL_SESSION_ACTIVE) {
+    if (window.__HLM_REAL_SESSION_ACTIVE === true) {
       _realWorkerPollTimer = setInterval(function () {
         void refreshRealState(s, {
           full: true,
@@ -4811,11 +4960,6 @@
     const start = $("hlmLiveStartBtn");
   if (start) {
     start.addEventListener("click", async function () {
-      const symGuard = focusSymbol();
-      if (getTradeDirection(symGuard) === "SHORT") {
-        pushStartDiag("start_rejected", { reason: "trade_direction_short_ui_only" });
-        return;
-      }
       if (!hlmLiveStartButtonEnabled(window.__HLM_LIVE_LAST_VALIDATION)) {
         pushStartDiag("start_rejected", { reason: "start_button_disabled_guard" });
         return;
@@ -4828,6 +4972,32 @@
       emitStartButtonState(window.__HLM_LIVE_LAST_VALIDATION, "start_click");
       ensureHlmDashboardStateEventStream();
       const sym = focusSymbol();
+      try {
+        if (!(await ensureRealStartPreviewReady(sym))) {
+          pushStartDiag("start_rejected", { reason: "preview_not_ready_for_start" });
+          const val = window.__HLM_LIVE_LAST_VALIDATION || {};
+          const reasons = []
+            .concat(val.display_reasons || [])
+            .concat(val.exchange_blockers || [])
+            .concat(val.policy_blockers || []);
+          reportHlmFailure("REAL START", {
+            message: reasons.join(" · ") || "Aktuelle Einstellungen nicht startbereit"
+          });
+          return;
+        }
+      } catch (err) {
+        reportHlmFailure("REAL START", {
+          message: String(err && err.message ? err.message : err)
+        });
+        return;
+      }
+
+      if (focusSymbol() !== sym ||
+          !hlmLiveStartButtonEnabled(window.__HLM_LIVE_LAST_VALIDATION) ||
+          !hlmLiveStartPreviewReady(window.__HLM_LIVE_LAST_VALIDATION)) {
+        return;
+      }
+
       const payload = { symbol: sym, user_confirmed_real_start: false };
       const prev = window.__HLM_LIVE_LAST_PREVIEW;
       const variant = prev && prev.readiness && prev.readiness.variant;
@@ -4835,6 +5005,10 @@
       const entryType = strat.entry_type || "Market";
       const limitPx = strat.limit_price || "—";
       const q0 = strat.planned_long_qty || "—";
+      const primarySide = String(
+        (prev && prev.primary_side) || strat.primary_side || (prev && prev.bias) || "long"
+      ).trim().toLowerCase();
+      const primaryLabel = primarySide === "short" ? "Short" : "Long";
       const entryOnly =
         strat.preparation_mode === "entry_only" ||
         (window.__HLM_LIVE_LAST_VALIDATION && window.__HLM_LIVE_LAST_VALIDATION.entry_only === true);
@@ -4845,7 +5019,7 @@
         (variant || "A") +
         "\n" +
         entryType +
-        " Long Qty " +
+        " " + primaryLabel + " Qty " +
         q0;
       if (String(entryType).toLowerCase() === "limit") {
         confirmMsg += " @ " + limitPx;
@@ -4869,7 +5043,7 @@
         payload.user_confirmed_entry_only_no_hedge = true;
       }
       if (variant === "B") {
-        if (!window.confirm("Bestehende Long-Position auf Bybit explizit übernehmen (Variant B)?")) {
+        if (!window.confirm("Bestehende " + primaryLabel + "-Position auf Bybit explizit übernehmen (Variant B)?")) {
           pushStartDiag("start_rejected", { reason: "variant_b_adopt_declined" });
           return;
         }
@@ -4885,6 +5059,13 @@
         live_setup_id: (prev || {}).live_setup_id || null,
       });
       payload.user_confirmed_real_start = true;
+      if (isRealStartRequestInFlight(sym)) {
+        pushStartDiag("start_suppressed", {
+          reason: "start_request_in_flight",
+          symbol: sym,
+        });
+        return;
+      }
       const startCorr =
         "hlm-start:" +
         sym +
@@ -4917,6 +5098,8 @@
       window.__HLM_REAL_SESSION_ACTIVE = false;
       window.__HLM_PENDING_ENTRY_SESSION = false;
       window.__HLM_ENTRY_COORDINATION_ACTIVE = true;
+      armRealStartRequestInFlight(sym, startCorr);
+      ensureRealPoll(sym);
       if (window.__researchBumpHlmOverlayFetch) {
         window.__researchBumpHlmOverlayFetch(sym);
       }
@@ -4973,8 +5156,21 @@
       const exchangeOk =
         body.exchange_success === true ||
         (body.ok === true && (body.real_session_active === true || pendingEntry));
+      if (!realStartResponseCorrelationMatches(sym, startCorr)) {
+        pushStartDiag("start_response_stale", {
+          correlation_id: startCorr,
+          symbol: sym,
+        });
+        return;
+      }
+      const sessionAlreadyLive =
+        window.__HLM_REAL_SESSION_ACTIVE === true || window.__HLM_PENDING_ENTRY_SESSION === true;
+      clearRealStartRequestInFlight(sym, startCorr);
       if (exchangeOk && (body.real_session_active || pendingEntry)) {
-        applyRealSessionClientFlags(body);
+        const symU = String(sym || "").toUpperCase();
+        if (shouldApplyIncomingRealState(symU, body, { source: "start_response" })) {
+          applyRealSessionClientFlags(body);
+        }
         if (window.__researchBumpHlmOverlayFetch) {
           window.__researchBumpHlmOverlayFetch(sym);
         }
@@ -5011,7 +5207,16 @@
         await refreshLivePreview(sym, { finalize: "sync" });
         return;
       }
+      if (sessionAlreadyLive) {
+        pushStartDiag("start_rejected_ignored_confirmed_session", {
+          correlation_id: startCorr,
+          symbol: sym,
+        });
+        return;
+      }
       window.__HLM_REAL_SESSION_ACTIVE = false;
+      window.__HLM_ENTRY_COORDINATION_ACTIVE = false;
+      ensureRealPoll(sym);
       const errRoot = body.real_start_error || body;
       const err = body.exchange_error || errRoot.exchange_error || errRoot || {};
       const stage = errRoot.execution_stage || body.execution_stage || "";
@@ -5060,6 +5265,7 @@
           "• Keine alten Triggerpreise\n\n" +
           "Nur bei bestätigtem Exchange-Flat. Fortfahren?";
         const symUReset = String(sym || "").toUpperCase();
+        clearRealStartRequestInFlightForSymbol(symUReset);
         const resetCmdSnap = capturePreviewMutationCommandSnapshot(symUReset);
         const result = await enqueuePreviewMutation(
           symUReset,

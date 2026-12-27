@@ -103,6 +103,7 @@ def assess_automatic_clean_start_before_real_trade(
     short_qty: Decimal,
     open_orders: list[dict[str, Any]] | None,
     adopt_existing_long: bool = False,
+    primary_side: str = "long",
     positions_read_ok: bool = True,
     open_orders_read_ok: bool = True,
     worker_accounting: dict[str, Any] | None = None,
@@ -110,8 +111,11 @@ def assess_automatic_clean_start_before_real_trade(
     """Read-only gate: exchange + session must be safe for a new trade."""
     sess = session if isinstance(session, dict) else {}
     if adopt_existing_long:
-        if long_qty <= 0:
-            return {"ok": False, "blocked": True, "reason": "adopt_no_long_on_exchange"}
+        if primary_side == "short" and long_qty > 0:
+            return {"ok": False, "blocked": True, "reason": "existing_hedge_position"}
+        primary_qty = short_qty if primary_side == "short" else long_qty
+        if primary_qty <= 0:
+            return {"ok": False, "blocked": True, "reason": f"adopt_no_{primary_side}_on_exchange"}
         unresolved = _prior_trade_lifecycle_unresolved(sess)
         if unresolved and unresolved != "prior_trade_session_not_flat_reconciled":
             return {"ok": False, "blocked": True, "reason": unresolved, "stage": "clean_start_gate"}
@@ -423,6 +427,8 @@ def prepare_automatic_clean_start_for_real_trade(
     executor: Any | None = None,
 ) -> dict[str, Any]:
     """Archive prior trade slice, wipe active bindings, preserve chart-planned setup."""
+    from .hlm_direction_config_v1 import primary_side_from_preview
+
     gate = assess_automatic_clean_start_before_real_trade(
         session,
         symbol=symbol,
@@ -431,6 +437,7 @@ def prepare_automatic_clean_start_for_real_trade(
         short_qty=short_qty,
         open_orders=open_orders,
         adopt_existing_long=adopt_existing_long,
+        primary_side=primary_side_from_preview(preview),
     )
     if gate.get("blocked") or not gate.get("ok"):
         return {**gate, "stage": gate.get("stage") or "clean_start_gate"}
@@ -459,6 +466,7 @@ def prepare_automatic_clean_start_for_real_trade(
 
     cleared = clear_active_trade_execution_state(sess)
     cleared.extend(initialize_authorized_real_start_lifecycle(sess))
+    sess["primary_side"] = primary_side_from_preview(preview)
     preview_meta = refresh_preview_planned_state_from_chart(
         chart_session,
         preview,

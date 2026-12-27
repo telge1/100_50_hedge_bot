@@ -9,6 +9,9 @@ import os
 from pathlib import Path
 from typing import Any
 
+from hlm.core.direction.profile import profile_for_side
+from hlm.core.state_machine.session_primary_side import primary_side_from_session_doc
+
 from .sim_data_paths import resolve_hlm_sim_data_dir
 
 
@@ -42,6 +45,9 @@ class HlmExitLevelState:
     dynamic_exits_armed: bool = False
     setup_completed: bool = False
     deferred_disabled: bool = False
+    initial_short_tp_price: Decimal | None = None
+    short_tp_price: Decimal | None = None
+    long_sl_price: Decimal | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -58,6 +64,18 @@ class HlmExitLevelState:
             "dynamic_exits_armed": bool(self.dynamic_exits_armed),
             "setup_completed": bool(self.setup_completed),
             "deferred_disabled": bool(self.deferred_disabled),
+            "initial_short_tp_price": (
+                format(self.initial_short_tp_price, "f")
+                if self.initial_short_tp_price is not None else None
+            ),
+            "short_tp_price": (
+                format(self.short_tp_price, "f")
+                if self.short_tp_price is not None else None
+            ),
+            "long_sl_price": (
+                format(self.long_sl_price, "f")
+                if self.long_sl_price is not None else None
+            ),
         }
 
 
@@ -124,6 +142,18 @@ def load_exit_state(hedge_setup_id: str, *, symbol: str) -> HlmExitLevelState | 
         dynamic_exits_armed=bool(row.get("dynamic_exits_armed")),
         setup_completed=bool(row.get("setup_completed")),
         deferred_disabled=bool(row.get("deferred_disabled")),
+        initial_short_tp_price=(
+            Decimal(str(row["initial_short_tp_price"]))
+            if row.get("initial_short_tp_price") not in (None, "") else None
+        ),
+        short_tp_price=(
+            Decimal(str(row["short_tp_price"]))
+            if row.get("short_tp_price") not in (None, "") else None
+        ),
+        long_sl_price=(
+            Decimal(str(row["long_sl_price"]))
+            if row.get("long_sl_price") not in (None, "") else None
+        ),
     )
 
 
@@ -153,7 +183,8 @@ def delete_exit_states_for_symbol(symbol: str) -> int:
 def init_real_exit_state_from_preview(preview: dict[str, Any]) -> HlmExitLevelState | None:
     """REAL Variant A: fresh exit lifecycle (does not inherit SIM setup_completed)."""
     strat = preview.get("strategy") or {}
-    tp = strat.get("initial_long_tp_price")
+    profile = profile_for_side(primary_side_from_session_doc(preview))
+    tp = strat.get(profile.initial_tp_strategy_price_key)
     if tp in (None, ""):
         return None
     hedge_setup_id = str(preview.get("hedge_setup_id") or "").replace("-live", "")
@@ -163,10 +194,12 @@ def init_real_exit_state_from_preview(preview: dict[str, Any]) -> HlmExitLevelSt
     state = HlmExitLevelState(
         hedge_setup_id=hedge_setup_id,
         symbol=symbol,
-        long_tp_price=Decimal(str(tp)),
+        long_tp_price=None if profile.is_short_primary() else Decimal(str(tp)),
+        short_tp_price=Decimal(str(tp)) if profile.is_short_primary() else None,
         short_sl_price=None,
         applied_revision=str(preview.get("revision") or "") or None,
-        initial_long_tp_price=Decimal(str(tp)),
+        initial_long_tp_price=None if profile.is_short_primary() else Decimal(str(tp)),
+        initial_short_tp_price=Decimal(str(tp)) if profile.is_short_primary() else None,
         dynamic_exits_armed=False,
         setup_completed=False,
         deferred_disabled=False,

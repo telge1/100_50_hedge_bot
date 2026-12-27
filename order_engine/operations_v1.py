@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .payload_builders import long_close_sell_stop_market_conditional
+
 import json
 import time
 from typing import Any
@@ -117,6 +119,23 @@ class CentralOrderOperations:
     def short_close_buy_stop_market_conditional(self, **kwargs: Any) -> ExchangeCallResult:
         body = short_close_buy_stop_market_conditional(**kwargs)
         fn = "BybitOrderManager._post /v5/order/create (short close buy stop market)"
+        if self.dry_run:
+            return dry_run_result(endpoint="/v5/order/create", canonical_function=fn, request_body=body)
+        t0 = time.perf_counter()
+        raw = self.om._post("/v5/order/create", json.dumps(body))
+        return from_bybit_post(
+            raw=raw,
+            endpoint="/v5/order/create",
+            canonical_function=fn,
+            request_body=body,
+            request_json=json.dumps(body, separators=(",", ":")),
+            t0=t0,
+            om=self.om,
+        )
+
+    def long_close_sell_stop_market_conditional(self, **kwargs: Any) -> ExchangeCallResult:
+        body = long_close_sell_stop_market_conditional(**kwargs)
+        fn = "BybitOrderManager._post /v5/order/create (long close sell stop market)"
         if self.dry_run:
             return dry_run_result(endpoint="/v5/order/create", canonical_function=fn, request_body=body)
         t0 = time.perf_counter()

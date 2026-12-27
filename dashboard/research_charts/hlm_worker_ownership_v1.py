@@ -22,6 +22,7 @@ from .hlm_setup_actions_v1 import (
     HEDGE_OPEN_50,
     MAIN_LONG_CLOSE,
     MAIN_LONG_OPEN,
+    MAIN_SHORT_CLOSE,
     MAIN_SHORT_OPEN,
     RE_HEDGE_50,
 )
@@ -65,7 +66,9 @@ _LIFECYCLE_ORDER_TRADE_GEN_FIELDS: tuple[tuple[str, str], ...] = (
 
 _EXIT_LEG_ORDER_BINDINGS: tuple[tuple[str, str], ...] = (
     ("long_tp", MAIN_LONG_CLOSE),
+    ("short_tp", MAIN_SHORT_CLOSE),
     ("short_sl", HEDGE_FINAL_CLOSE),
+    ("long_sl", HEDGE_FINAL_CLOSE),
 )
 
 
@@ -304,6 +307,8 @@ def _validate_execution_semantics(
         expected = (1, "Sell") if str(primary_side or "long").lower() == "short" else (2, "Buy")
     elif action == MAIN_LONG_CLOSE:
         expected = (1, "Sell")
+    elif action == MAIN_SHORT_CLOSE:
+        expected = (2, "Buy")
     if expected is None:
         return None
     exp_idx, exp_side = expected

@@ -9,22 +9,28 @@ from typing import Any
 from .hlm_instrument_precision_v1 import round_trade_price
 from .hlm_live_real_exit_leg_v1 import leg_is_exchange_confirmed, position_idx_for_leg
 from .hlm_order_authority_v1 import TERMINAL_ORDER_STATUSES
-from .hlm_setup_actions_v1 import HEDGE_FINAL_CLOSE, MAIN_LONG_CLOSE
+from .hlm_setup_actions_v1 import HEDGE_FINAL_CLOSE, MAIN_LONG_CLOSE, MAIN_SHORT_CLOSE
 
 _EXIT_LEG_ACTION = {
     "long_tp": MAIN_LONG_CLOSE,
+    "short_tp": MAIN_SHORT_CLOSE,
     "short_sl": HEDGE_FINAL_CLOSE,
+    "long_sl": HEDGE_FINAL_CLOSE,
 }
 
 # position_idx, stop_order_type (canonical Bybit full position TP/SL)
 _NATIVE_STOP_LEG: dict[tuple[int, str], str] = {
     (1, "TakeProfit"): "long_tp",
+    (2, "TakeProfit"): "short_tp",
     (2, "StopLoss"): "short_sl",
+    (1, "StopLoss"): "long_sl",
 }
 
 _CREATE_TYPE_FOR_LEG = {
     "long_tp": frozenset({"CreateByTakeProfit", ""}),
+    "short_tp": frozenset({"CreateByTakeProfit", ""}),
     "short_sl": frozenset({"CreateByStopLoss", "CreateByTakeProfit", ""}),
+    "long_sl": frozenset({"CreateByStopLoss", "CreateByTakeProfit", ""}),
 }
 
 _BIND_POLL_TIMEOUT_S = 1.5
@@ -80,7 +86,11 @@ def resolve_native_exit_leg_from_observation(observation: dict[str, Any]) -> str
     side = str(observation.get("side") or "").strip().capitalize()
     if leg == "long_tp" and side != "Sell":
         return None
+    if leg == "short_tp" and side != "Buy":
+        return None
     if leg == "short_sl" and side != "Buy":
+        return None
+    if leg == "long_sl" and side != "Sell":
         return None
     ro = observation.get("reduce_only")
     if ro is False:
@@ -166,6 +176,20 @@ def is_native_full_exit_row_candidate(
         if _position_idx(row) != 2:
             return False
         if str(row.get("side") or "").strip().lower() != "buy":
+            return False
+    elif leg == "short_tp":
+        if stop != "TakeProfit":
+            return False
+        if _position_idx(row) != 2:
+            return False
+        if str(row.get("side") or "").strip().lower() != "buy":
+            return False
+    elif leg == "long_sl":
+        if stop != "StopLoss":
+            return False
+        if _position_idx(row) != 1:
+            return False
+        if str(row.get("side") or "").strip().lower() != "sell":
             return False
     else:
         return False
@@ -335,7 +359,7 @@ def bind_native_exit_rest_after_trading_stop(
     exec_root: Any | None = None,
 ) -> dict[str, Any]:
     """REST open-order diff bind for native full TP/SL (authoritative first bind)."""
-    if leg not in ("long_tp", "short_sl"):
+    if leg not in ("long_tp", "short_sl", "short_tp", "long_sl"):
         return {"ok": False, "bound": False, "reason": "invalid_leg"}
     sym = symbol.upper()
     legs = dict(session_doc.get("exit_legs") or {})

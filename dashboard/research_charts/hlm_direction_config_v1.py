@@ -98,10 +98,18 @@ def parse_requested_primary_side(
     body: dict[str, Any] | None,
     *,
     existing: dict[str, Any] | None = None,
+    allow_pre_start_change: bool = False,
 ) -> tuple[str, list[str]]:
     """Resolve effective primary side; collect validation error codes (never silent fallback to LONG)."""
     errors: list[str] = []
-    candidates = _raw_side_candidates(body, existing)
+    if allow_pre_start_change and _raw_side_candidates(body, None):
+        if existing:
+            existing_errors = preview_direction_consistent(existing)
+            if existing_errors:
+                return DEFAULT_PRIMARY_SIDE, existing_errors
+        candidates = _raw_side_candidates(body, None)
+    else:
+        candidates = _raw_side_candidates(body, existing)
     explicit: list[str] = []
     for _src, val in candidates:
         if val in _VALID_SIDES:
@@ -174,12 +182,17 @@ def apply_direction_metadata_to_preview(preview: dict[str, Any], primary_side: s
     strat = dict(preview.get("strategy") or {})
     strat["primary_side"] = side
     preview["strategy"] = strat
+    canon = canonical_direction_profile(side)
     preview["direction_profile"] = {
         "name": profile.name,
         "primary_position_idx": profile.primary_position_idx,
         "hedge_position_idx": profile.hedge_position_idx,
         "primary_open_side": profile.primary_open_side,
         "hedge_open_side": profile.hedge_open_side,
+        "initial_tp_hedge_action": canon.initial_tp_hedge_action,
+        "initial_tp_strategy_price_key": canon.initial_tp_strategy_price_key,
+        "initial_tp_exit_leg_key": canon.initial_tp_exit_leg_key,
+        "initial_tp_position_idx": canon.primary_position_idx,
     }
 
 
@@ -226,27 +239,33 @@ def direction_change_forbidden(
     if requested == current:
         return None
     sess = session_doc or {}
-    from .hlm_live_pending_entry_v1 import pending_entry_session_active
+    from .hlm_live_pending_entry_v1 import PENDING_ENTRY_STATUSES
     from .hlm_live_real_session_v1 import real_session_active
 
     sym = str(preview.get("symbol") or "").upper()
     sid = str(preview.get("live_setup_id") or "")
     if sym and sid and real_session_active(sym, sid):
         return PRIMARY_DIRECTION_IMMUTABLE
-    if pending_entry_session_active(sess):
+    if not sess.get("entry_cancelled") and (
+        sess.get("entry_submit_status") in PENDING_ENTRY_STATUSES
+        or sess.get("entry_submit_status") == "SUBMITTED"
+    ):
         return PRIMARY_DIRECTION_IMMUTABLE
     lc = dict(sess.get("hedge_lifecycle_p1hfg") or {})
     st = str(lc.get("status") or sess.get("hedge_lifecycle_status") or "")
     if st and st not in ("", "idle", "IDLE"):
         return PRIMARY_DIRECTION_IMMUTABLE
     if int(preview.get("revision") or 0) >= 1 and preview.get("primary_side"):
-        return PRIMARY_DIRECTION_IMMUTABLE
+        if (
+            preview.get("status") != "PREVIEW"
+            or preview.get("live_armed")
+            or preview.get("execution_locked") is not True
+        ):
+            return PRIMARY_DIRECTION_IMMUTABLE
     return None
 
 
 def short_primary_start_blockers(preview: dict[str, Any] | None) -> list[str]:
-    if preview and primary_side_from_preview(preview) == "short":
-        return [SHORT_PRIMARY_NOT_IMPLEMENTED]
     return []
 
 
@@ -258,16 +277,9 @@ def is_short_primary_doc(doc: dict[str, Any] | None) -> bool:
 
 # REAL/deferred SHORT phases only. S4 mock hedge trigger/qty amends are not in this
 # set; they still require evaluate_trade_coordinator when enforcement is on.
-# REAL START remains blocked by SHORT_PRIMARY_NOT_IMPLEMENTED independently.
 _SHORT_PRIMARY_BLOCKED_COORDINATOR_ACTIONS = frozenset(
     {
-        "DYNAMIC_BE_EXIT_SYNC",
-        "INITIAL_LONG_TP_SYNC",
-        "INITIAL_LONG_TP_SETUP_COMPLETION",
-        "DL007_SHORT_REMAINDER",
-        "TRADE_EXIT_ORDER_CLEANUP",
         "ENTRY_LIMIT_AMEND",
-        "OPENING_HEDGE_CANCEL",
     }
 )
 
@@ -415,3 +427,38 @@ def planned_close_rest_trigger_direction(profile: DirectionProfile, *, explicit:
     if profile.primary_position_side == "long":
         return DIRECTION_UP
     return DIRECTION_DOWN
+
+
+def canonical_direction_profile(primary_side: str):
+    """Dashboard entry to src/hlm DirectionProfile (initial TP mapping authoritative)."""
+    from hlm.core.direction.profile import profile_for_side
+
+    return profile_for_side(normalize_primary_side(primary_side))
+
+
+def initial_tp_mapping_for_primary_side(primary_side: str) -> dict[str, str | int]:
+    prof = canonical_direction_profile(primary_side)
+    return {
+        "hedge_action": prof.initial_tp_hedge_action,
+        "strategy_price_key": prof.initial_tp_strategy_price_key,
+        "exit_leg_key": prof.initial_tp_exit_leg_key,
+        "position_idx": prof.primary_position_idx,
+    }
+
+
+def initial_tp_mapping_for_preview(preview: dict[str, Any] | None) -> dict[str, str | int]:
+    return initial_tp_mapping_for_primary_side(primary_side_from_preview(preview))
+
+
+def dynamic_be_exit_mapping_for_primary_side(primary_side: str) -> dict[str, str]:
+    prof = canonical_direction_profile(primary_side)
+    return {
+        "primary_tp_exit_leg": prof.dynamic_primary_tp_exit_leg_key,
+        "hedge_sl_exit_leg": prof.dynamic_hedge_sl_exit_leg_key,
+        "primary_tp_price_key": prof.dynamic_exit_price_key_for_leg(prof.dynamic_primary_tp_exit_leg_key),
+        "hedge_sl_price_key": prof.dynamic_exit_price_key_for_leg(prof.dynamic_hedge_sl_exit_leg_key),
+    }
+
+
+def dynamic_be_exit_mapping_for_preview(preview: dict[str, Any] | None) -> dict[str, str]:
+    return dynamic_be_exit_mapping_for_primary_side(primary_side_from_preview(preview))

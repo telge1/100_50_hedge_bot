@@ -39,6 +39,17 @@ def _trace(event_type: str, payload: dict[str, Any], *, symbol: str | None = Non
         pass
 
 
+def _merge_reconcile_trace_diagnostics(
+    reconcile_trace_diagnostics: dict[str, Any] | None,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    if not reconcile_trace_diagnostics:
+        return payload
+    merged = dict(payload)
+    merged.update(reconcile_trace_diagnostics)
+    return merged
+
+
 def _ledger_state_type() -> type[Any] | None:
     return reconciliation_runtime_ports().accounting_state_type
 
@@ -527,6 +538,7 @@ def reconcile_after_worker_fills(
     ws_position_hint: dict[str, Any] | None = None,
     max_attempts: int = _DEFAULT_MAX_ATTEMPTS,
     block_snapshot_current: bool = False,
+    reconcile_trace_diagnostics: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     Mandatory REST reconcile after newly applied fills. Persists confirmed_position_snapshot on session_doc.
@@ -575,6 +587,20 @@ def reconcile_after_worker_fills(
             out["skipped"] = True
             out["reason"] = "snapshot_current"
             out["confirmed_position_snapshot"] = snap
+            _trace(
+                "post_fill_rest_reconcile_started",
+                _merge_reconcile_trace_diagnostics(
+                    reconcile_trace_diagnostics,
+                    {
+                        "attempt": 0,
+                        "execution_ids": [],
+                        "ledger_revision": ledger.ledger_revision,
+                        "reconcile_skipped": True,
+                        "skip_or_reconcile_reason": "snapshot_current",
+                    },
+                ),
+                symbol=sym,
+            )
             return out
         elif block_snapshot_current:
             batch = []
@@ -601,9 +627,25 @@ def reconcile_after_worker_fills(
 
     while attempts < max_attempts:
         attempts += 1
+        skip_or_reconcile_reason = out.get("reason")
+        if retry_pending:
+            skip_or_reconcile_reason = skip_or_reconcile_reason or "retry_pending_reconcile"
+        elif applied_execution_ids:
+            skip_or_reconcile_reason = skip_or_reconcile_reason or "applied_execution_ids"
+        elif block_snapshot_current:
+            skip_or_reconcile_reason = skip_or_reconcile_reason or "fresh_rest_required"
         _trace(
             "post_fill_rest_reconcile_started",
-            {"attempt": attempts, "execution_ids": batch, "ledger_revision": ledger.ledger_revision},
+            _merge_reconcile_trace_diagnostics(
+                reconcile_trace_diagnostics,
+                {
+                    "attempt": attempts,
+                    "execution_ids": batch,
+                    "ledger_revision": ledger.ledger_revision,
+                    "reconcile_skipped": False,
+                    "skip_or_reconcile_reason": skip_or_reconcile_reason,
+                },
+            ),
             symbol=sym,
         )
         try:

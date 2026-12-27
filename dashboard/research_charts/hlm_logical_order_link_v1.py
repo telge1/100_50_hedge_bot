@@ -36,15 +36,17 @@ def resolve_order_link_generation(
     action = str(hedge_action or "").strip()
     ref = str(live_line_ref or "").strip()
     row = _identity_row(session_doc, ref)
+    stored_gen = None
     if row.get("order_link_generation") is not None:
-        return max(1, int(row["order_link_generation"]))
-    omap = dict((session_doc or {}).get("order_map") or {})
-    mapped = dict(omap.get(ref) or {})
-    if mapped.get("generation") is not None:
-        return max(1, int(mapped["generation"]))
+        stored_gen = max(1, int(row["order_link_generation"]))
+    else:
+        omap = dict((session_doc or {}).get("order_map") or {})
+        mapped = dict(omap.get(ref) or {})
+        if mapped.get("generation") is not None:
+            stored_gen = max(1, int(mapped["generation"]))
+
     tg = _trade_generation(session_doc)
-    if action == "hedge_open_50":
-        return tg
+
     if action == "re_hedge_50":
         lc = (session_doc or {}).get("hedge_lifecycle_p1hfg") or {}
         try:
@@ -52,7 +54,10 @@ def resolve_order_link_generation(
         except (TypeError, ValueError):
             cycle = 0
         entry_gen = max(1, int((session_doc or {}).get("entry_order_link_generation") or tg))
-        return max(1, entry_gen + cycle)
+        return max(1, stored_gen or 1, entry_gen + cycle)
+
+    if stored_gen is not None:
+        return stored_gen
     return tg
 
 
@@ -62,8 +67,11 @@ def build_hedge_action_order_link_id(
     live_line_ref: str,
     hedge_action: str,
     session_doc: dict[str, Any] | None,
+    order_link_generation: int | None = None,
 ) -> str:
-    gen = resolve_order_link_generation(session_doc, hedge_action=hedge_action, live_line_ref=live_line_ref)
+    gen = order_link_generation
+    if gen is None:
+        gen = resolve_order_link_generation(session_doc, hedge_action=hedge_action, live_line_ref=live_line_ref)
     if hedge_action in OPENING_CONDITIONAL_ACTIONS:
         base = live_setup_id.replace("-live", "")
         tag = "hedge-open-50" if hedge_action == "hedge_open_50" else "re-hedge-50"
@@ -135,12 +143,21 @@ def apply_order_link_to_prepared_order(
     live_line_ref: str,
     hedge_action: str,
     session_doc: dict[str, Any] | None,
+    order_link_generation: int | None = None,
 ) -> str:
+    gen = order_link_generation
+    if gen is None:
+        gen = resolve_order_link_generation(
+            session_doc,
+            hedge_action=hedge_action,
+            live_line_ref=live_line_ref,
+        )
     link = build_hedge_action_order_link_id(
         live_setup_id=live_setup_id,
         live_line_ref=live_line_ref,
         hedge_action=hedge_action,
         session_doc=session_doc,
+        order_link_generation=gen,
     )
     prep["order_link_id"] = link
     body = dict(prep.get("body") or {})
@@ -153,5 +170,6 @@ def apply_order_link_to_prepared_order(
             live_line_ref=live_line_ref,
             hedge_action=hedge_action,
             order_link_id=link,
+            order_link_generation=gen,
         )
     return link

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from hlm.reconciliation.flat_position_authority_gate import reconcile_position_authority_for_clean_start_gate
+from hlm.reconciliation.flat_position_authority_gate import (
+    ingest_position_authority_from_bundles as _ingest_position_authority_from_bundles,
+    reconcile_position_authority_for_clean_start_gate,
+)
 from hlm.reconciliation.flat_position_lifecycle import (
     FLAT_OUTCOME,
     FLAT_RECONCILE_STATUS,
@@ -17,6 +20,7 @@ from hlm.reconciliation.flat_position_lifecycle import (
     assess_owned_orders_flat_block,
     build_flat_reconcile_snapshot,
     can_skip_flat_reconcile_on_priority_confirmed_long,
+    _maybe_release_symbol_guard,
     maybe_flat_reconcile_at_worker_tick,
     needs_flat_position_lifecycle_reconcile,
     needs_stale_flat_reconciled_snapshot_cleanup,
@@ -39,6 +43,7 @@ __all__ = [
     "_apply_flat_session_release",
     "_entry_row",
     "_readonly_history_order_manager",
+    "_ingest_position_authority_from_bundles",
     "_resolve_position_authority",
     "_session_backup_path",
     "_terminalize_hedge_lifecycle_on_flat",
@@ -47,6 +52,7 @@ __all__ = [
     "assess_owned_orders_flat_block",
     "build_flat_reconcile_snapshot",
     "can_skip_flat_reconcile_on_priority_confirmed_long",
+    "_maybe_release_symbol_guard",
     "maybe_flat_reconcile_at_worker_tick",
     "needs_flat_position_lifecycle_reconcile",
     "needs_stale_flat_reconciled_snapshot_cleanup",
