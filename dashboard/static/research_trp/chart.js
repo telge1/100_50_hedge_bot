@@ -7286,7 +7286,7 @@
       dirAttr +
       ">" +
       hlmCtxSwatch(action) +
-      label +
+      label.replace(/([↑↓])$/, '<span class="hlm-ctx-direction-arrow">$1</span>') +
       "</button>"
     );
   }

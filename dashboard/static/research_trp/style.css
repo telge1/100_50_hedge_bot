@@ -28,7 +28,7 @@ body {
 .chart-ctx-menu {
   position: fixed;
   z-index: 12000;
-  min-width: 220px;
+  min-width: 270px;
   padding: 6px 0;
   border-radius: 8px;
   border: 1px solid var(--border);
@@ -43,7 +43,7 @@ body {
   border: none;
   background: transparent;
   color: var(--text);
-  font-size: 12px;
+  font-size: 15px;
   padding: 8px 12px;
   cursor: pointer;
 }
@@ -53,7 +53,7 @@ body {
 }
 
 .chart-ctx-menu .chart-ctx-section {
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: #8b93a7;
@@ -1186,4 +1186,15 @@ body.research-legend-compact #legend {
 .sm-extra {
   color: var(--muted);
   font-size: 11px;
+}
+
+
+.chart-ctx-menu .hlm-ctx-direction-arrow {
+  display: inline-block;
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1;
+  margin-left: 6px;
+  vertical-align: middle;
+  color: #f1f5f9;
 }

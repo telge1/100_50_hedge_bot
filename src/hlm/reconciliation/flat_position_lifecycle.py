@@ -813,6 +813,7 @@ def _apply_flat_session_release(
     omap.pop(_live_entry_ref(), None)
     session["order_map"] = omap
     clear_obsolete_real_entry_fill_fields(session)
+    session.pop("emergency_lock", None)
     session["real_session_active"] = False
     session["pending_entry_session_active"] = False
     session["entry_cancelled"] = False

@@ -327,6 +327,7 @@ def initialize_authorized_real_start_lifecycle(session: dict[str, Any]) -> list[
         "hlm_legacy_main_state_hint",
         "hlm_exit_reconciliation_active",
         "opening_writes_blocked",
+        "emergency_lock",
         "entry_terminal_reconciled_at",
         "entry_terminal_reconcile_required",
         "hlm_state_snapshot_meta",
