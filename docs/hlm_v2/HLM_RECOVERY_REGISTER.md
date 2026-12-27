@@ -192,3 +192,63 @@ Production activation requires separate operator approval.
 Central documentation branch:
 docs/hlm-recovery-register-20261227
 
+
+
+---
+
+## 9. SHORT TG100 - Latest deployed recovery checkpoint
+
+Date: 2026-12-27
+
+Status: DEPLOYED / GITHUB_RECOVERY_VERIFIED
+
+Recovery commit:
+527f65172edf6a6b2e83bb8dd7ec968ce8ad44cb
+
+Recovery tag:
+HLM_V2_SHORT_TG100_RECOVERY_20261227
+
+Parent recovery: SHORT TG81
+04b799ad7fac87ba417a6cafc5686abd8ac8f6a1
+
+Includes:
+- TG97 emergency-lock persistence correction.
+- TG100 direction-aware Close Rest quantity correction.
+- Current production chart.js and style.css.
+- Verified QA test sources and SHA256 manifests.
+
+Verification:
+- 13,127 production files matched.
+- Five changed runtime files captured byte-for-byte.
+- GitHub push and remote commit verification: PASS.
+- LONG TG60 and SHORT TG81 preserved.
+- TG100 focused regression: 8 passed.
+- Extended baseline and candidate: 28 passed, 2 failed.
+
+Local recovery packages:
+~/backups/hlm-tg97-emergency-lock-T2ctXtDF
+~/backups/hlm-tg100-close-rest-7wYjdAol
+~/backups/hlm-tg100-close-rest-7wYjdAol/github-recovery-v7gJaa84
+
+Latest SHORT source restoration:
+
+git clone --branch HLM_V2_SHORT_TG100_RECOVERY_20261227 --single-branch git@github.com:telge1/100_50_hedge_bot.git hlm-short-tg100-restored
+
+Expected restored HEAD:
+527f65172edf6a6b2e83bb8dd7ec968ce8ad44cb
+
+Use TG100 for the latest captured SHORT source state.
+TG81 remains available as the earlier recovery checkpoint.
+Accepted LONG TG60 remains unchanged.
+
+Outstanding:
+- Corrected TG100 REAL functional acceptance.
+- Existing regression failures.
+- Complete independent regression acceptance.
+- Separate dashboard shutdown timeout issue.
+
+Source recovery only. Credentials, databases and live
+trading session state are not included.
+
+SHORT development paused by operator decision.
+Production restoration requires separate approval.
