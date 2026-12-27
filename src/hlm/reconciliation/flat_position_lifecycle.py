@@ -557,6 +557,65 @@ def _terminalize_hedge_lifecycle_on_flat(session: dict[str, Any], *, exchange_sn
     session["order_map"] = omap
 
 
+def _archive_obsolete_preview_lines_after_confirmed_flat(
+    preview: dict[str, Any],
+    session: dict[str, Any],
+) -> None:
+    """After flat terminal release only: drop orphan automatic Close Rest; keep chart-backed plan lines."""
+    if str(session.get("entry_submit_status") or "") != FLAT_RECONCILE_STATUS:
+        return
+    if session.get("real_session_active") or session.get("pending_entry_session_active"):
+        return
+    if preview.get("real_session_active") or preview.get("pending_entry_session_active"):
+        return
+
+    sym = str(preview.get("symbol") or session.get("symbol") or "").upper()
+    ws = get_workspace()
+    canon: list[dict[str, Any]] = []
+    if ws is not None:
+        try:
+            from research_charts.hlm_live_preview_sync_v1 import build_action_lines_from_chart
+
+            canon = list(build_action_lines_from_chart(ws, symbol=sym, existing_preview=preview) or [])
+        except Exception:
+            canon = []
+    try:
+        from research_charts.hlm_live_real_start_state_v1 import archive_obsolete_pre_start_action_lines
+    except ImportError:
+        return
+    if canon:
+        archive_obsolete_pre_start_action_lines(preview, session_doc=None, canonical_lines=canon)
+        return
+
+    close_rest_ref = "close_rest_auto_v1"
+    kept: list[dict[str, Any]] = []
+    archived: list[dict[str, Any]] = list(preview.get("archived_action_lines") or [])
+    changed = False
+    for raw in list(preview.get("action_lines") or []):
+        if not isinstance(raw, dict):
+            continue
+        ref = str(raw.get("live_line_ref") or "")
+        sid = str(raw.get("sim_drawing_id") or "").strip()
+        if (
+            ref == close_rest_ref
+            and not sid
+            and str(raw.get("hedge_action") or "") == "hedge_close_rest"
+        ):
+            tagged = dict(raw)
+            tagged["pre_start_archived_at"] = _utc_stamp()
+            tagged["pre_start_archive_reason"] = "orphan_automatic_close_rest_no_chart_binding"
+            archived.append(tagged)
+            changed = True
+            continue
+        kept.append(raw)
+    if not changed:
+        return
+    preview["action_lines"] = kept
+    preview["archived_action_lines"] = archived[-40:]
+    preview["revision"] = int(preview.get("revision") or 0) + 1
+    preview["exchange_writes"] = 0
+
+
 def _apply_flat_session_release(
     session: dict[str, Any],
     *,
@@ -612,6 +671,7 @@ def _apply_flat_session_release(
             line.pop("exchange_order_id", None)
             line.pop("exchange_trigger_price", None)
             line["exchange_status"] = execution_status_draft()
+        _archive_obsolete_preview_lines_after_confirmed_flat(preview, session)
     try:
         apply_central_state_snapshot_dual_write(session)
     except Exception:

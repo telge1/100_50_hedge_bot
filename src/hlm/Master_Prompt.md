@@ -1,4 +1,4 @@
-# HLM MASTER OPERATING PROTOCOL V5.4
+# HLM MASTER OPERATING PROTOCOL V5.6
 
 ## CONTROLLED DEVELOPMENT — SINGLE CANONICAL SOURCE — ROOT CAUSE FIRST — PRODUCTION ISOLATION
 
@@ -1164,3 +1164,382 @@ No speculative corrections, guard accumulation,
 duplicate trading logic or unrelated optimization.
 
 All other HLM protocol requirements remain binding.
+
+---
+
+## 25. Single Production Source — Operator Approved
+
+Authorization date: 2026-12-26.
+
+Status: OPERATOR APPROVED — ACTIVE.
+
+Mode:
+CONTROLLED / MANUAL_CLI / SINGLE_PRODUCTION_SOURCE.
+
+Global authority:
+Global Master Development Protocol V1.0.4,
+including Sections G-16 and G-17.
+
+### 25.1 Authoritative source
+
+The sole active HLM source reference is:
+
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev
+
+Actual production source bytes are authoritative.
+Git HEAD alone does not establish deployed source identity.
+
+Previously authorized HLM development branches,
+integration branches and persistent development
+worktrees are historical preservation references.
+
+No parallel LONG or SHORT development lineages.
+No automatic branch or worktree creation.
+No automatic restoration from historical references.
+
+### 25.2 Manual CLI responsibilities
+
+ChatGPT performs root-cause analysis, prepares
+minimal implementation plans and proposed patches,
+and reviews available verification evidence.
+
+The operator explicitly approves correction plans
+and remains the sole authorized execution authority.
+
+This section supersedes conflicting implementation
+role and development workspace provisions in earlier
+HLM sections for this approved manual CLI workflow.
+
+### 25.3 Correction workflow
+
+1. Inspect actual production source read-only.
+2. Establish the demonstrated root cause.
+3. Prepare the smallest sufficient correction plan.
+4. Obtain explicit operator approval.
+5. Preserve exact current production bytes and
+   relevant existing work in a verified recovery archive.
+6. Prepare the approved patch against those exact bytes.
+7. Verify the patch in a disposable isolated test copy.
+8. Verify affected productive paths and safety invariants.
+9. Obtain separate production deployment approval.
+10. Apply the exact verified patch to production.
+11. Verify deployed bytes, runtime and recovery readiness.
+12. Finalize authorized Git recovery checkpoints.
+13. Obtain separate operational authorization.
+
+### 25.4 Temporary verification copies
+
+Temporary verification copies are permitted solely
+for approved isolated testing and patch validation.
+
+They are not alternative development baselines.
+
+They must not share writable production data,
+production Git administration, production configuration
+or live trading credentials.
+
+Exchange-connected tests require enforceable
+offline or loopback-only network isolation.
+
+No live exchange access during isolated verification.
+
+Production remains read-only during investigation,
+patch preparation and verification.
+
+Production source changes are permitted only through
+an explicitly approved, verified deployment operation.
+
+### 25.5 Architecture and functional preservation
+
+LONG_PRIMARY and SHORT_PRIMARY must use the
+existing shared execution and strategy architecture.
+
+Prefer direction-specific parameters over
+duplicated directional implementations.
+
+No speculative fixes, competing state writers,
+unnecessary guards, duplicate components or
+unrelated optimization.
+
+Preserve existing legitimate execution safety,
+position authority, ownership, persistence,
+reconciliation and recovery mechanisms.
+
+### 25.6 Recovery and Git
+
+Preserve exact pre-change production files and
+fingerprints before every approved correction.
+
+Preserve existing unrelated tracked, staged
+and untracked work.
+
+No broad staging, destructive reset, force-push,
+hook bypass or recovery tag replacement.
+
+The Git publication destination must be explicitly
+verified and authorized before checkpoint publication.
+
+Do not silently change the canonical Git branch
+or bypass existing canonical preflight requirements.
+
+Resolve remaining source-authority documentation or
+hook conflicts through separately approved changes.
+
+Mandatory recovery and verification gates remain
+binding under the global protocol.
+
+### 25.7 Runtime and REAL execution
+
+Keep the existing REAL TEST button enablement
+configuration unchanged by routine corrections.
+
+UI availability does not constitute authorization
+to submit, amend or cancel real exchange orders.
+
+Temporary exchange write protection may remain
+active during controlled correction and verification.
+
+Production restart, removal of temporary exchange
+write protection and REAL operational validation
+each require explicit operator authorization.
+
+Known unresolved safety-critical defects
+prevent REAL activation.
+
+### 25.8 Verification and acceptance
+
+Use focused regression verification during
+intermediate correction cycles.
+
+Preserve all failed, skipped and incomplete results.
+
+Complete mandatory final acceptance requirements
+before granting verified completion status.
+
+ChatGPT must not claim independent acceptance
+of its own implementation patches.
+
+Record verification limitations explicitly.
+
+### 25.9 Precedence
+
+This section replaces conflicting HLM development
+workspace, implementation-role and continuation
+provisions for the approved SINGLE_PRODUCTION_SOURCE
+manual CLI workflow.
+
+It does not waive the Global Master Development
+Protocol or any mandatory safety, recovery,
+verification or production authorization requirement.
+
+All non-conflicting HLM requirements remain binding.
+
+Unresolved conflicts with other binding project
+instructions require STOP and operator resolution.
+
+ONE AUTHORITATIVE PRODUCTION SOURCE.
+ONE SHARED LONG/SHORT ARCHITECTURE.
+NO PARALLEL DEVELOPMENT LINEAGES.
+
+---
+
+## 26. Efficient Development and Canonical Change Journal
+
+Status: OPERATOR APPROVED — ACTIVE.
+
+This section supplements Section 25 and the Global
+Master Development Protocol. It does not waive any
+existing safety, recovery, verification or approval gate.
+
+### 26.1 Single authoritative production source
+
+The sole authoritative HLM source is:
+
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev
+
+Actual production source bytes are authoritative.
+
+Historical branches, commits, recovery archives and
+worktrees are preservation references only.
+
+Never silently select an older baseline, restore old
+source files or replace current productive components.
+
+Temporary isolated verification copies are not
+independent development lineages.
+
+### 26.2 Root cause and simplicity
+
+Maintain exactly one active functional correction.
+
+Reproduce the reported defect and establish its
+demonstrated cause before proposing implementation.
+
+Prefer the smallest sufficient correction.
+
+Preserve already working functionality.
+
+Do not rewrite working components to resolve
+a localized functional regression.
+
+No speculative corrections, duplicate components,
+guard accumulation, competing state writers,
+unnecessary fallbacks or unrelated optimization.
+
+LONG_PRIMARY and SHORT_PRIMARY must use the existing
+shared architecture and direction-specific parameters.
+
+### 26.3 Mandatory continuation preflight
+
+Before every new development assignment or continuation:
+
+1. Read the Global Master Development Protocol.
+2. Read the current HLM Master Operating Protocol.
+3. Read the latest relevant Change Journal entry.
+4. Verify production branch and full Git HEAD.
+5. Verify relevant actual production source fingerprints.
+6. Identify the currently authorized unfinished task.
+7. Continue only within its approved scope.
+
+An unexplained source identity discrepancy requires
+STOP and operator resolution.
+
+Do not substitute another commit or worktree.
+
+### 26.4 Source, commit and runtime identity
+
+Always distinguish:
+
+- Git commit identity.
+- Actual production source identity.
+- Deployed runtime identity.
+
+Git HEAD alone does not establish deployed source identity.
+
+Record exact pre-change and post-change fingerprints
+of affected production files.
+
+Record relevant dependency and frontend artifact
+identities where required.
+
+Preserve legitimate uncommitted production changes
+and unrelated operator work.
+
+Runtime verification must establish the effective
+deployed code and not merely the intended Git commit.
+
+### 26.5 Canonical Change Journal
+
+The single canonical development journal is:
+
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/docs/hlm_v2/HLM_CHANGE_JOURNAL.md
+
+Maintain chronological, append-only records.
+
+Every correction must record:
+
+- Task identity and authorization.
+- Current status and next authorized step.
+- Demonstrated root cause.
+- Approved correction scope.
+- Production branch and full baseline commit.
+- Actual pre-change source fingerprints.
+- Recovery archive and patch fingerprints.
+- Verification results, including failures and skips.
+- Relevant LONG and SHORT regression evidence.
+- Production deployment approval and result.
+- Actual deployed source and runtime identity.
+- Authorized commit, recovery tag and remote verification.
+- Operator acceptance and remaining limitations.
+
+Never silently rewrite or remove historical evidence.
+
+Corrections to historical records require a new
+journal entry referencing the original record.
+
+Record unknown or incomplete values explicitly.
+Do not invent successful verification evidence.
+
+### 26.6 Reusable isolated verification
+
+Use a standardized and reusable isolated QA configuration.
+
+Verify required source dependencies, directory layout,
+import paths and test prerequisites before test execution.
+
+Use current production source bytes and the exact
+approved patch for candidate verification.
+
+Do not use historical development source as a
+substitute for current productive source.
+
+No writable production data, production configuration,
+live trading credentials or live exchange access.
+
+Distinguish test environment failures from demonstrated
+functional failures.
+
+Use targeted regression verification during a correction
+and complete mandatory final verification before acceptance.
+
+Maintain regression coverage for both LONG and SHORT:
+
+- Market and limit entry.
+- Pending entry amendments.
+- Initial take profit and amendments.
+- Hedge open and trigger amendments.
+- Partial hedge close.
+- Close remaining hedge.
+- Re-hedge.
+- Dynamic exit amendments.
+- Chart and exchange price synchronization.
+- Accounting, persistence and restart recovery.
+
+Reuse existing suitable tests before adding new tests.
+
+Never disable legitimate safety rules to obtain a pass.
+Never treat skipped or unexecuted tests as passed.
+
+### 26.7 Efficient manual CLI workflow
+
+The operator remains the sole execution authority.
+
+ChatGPT prepares focused CLI blocks and reviews
+operator-provided execution evidence.
+
+No independent GitHub access by ChatGPT unless the
+operator subsequently authorizes it explicitly.
+
+Combine related checks into concise CLI operations.
+
+Avoid repeated investigation of already verified
+facts unless relevant state has changed.
+
+Prefer focused evidence over unnecessarily large logs.
+
+Avoid new projects, infrastructure and documentation
+that duplicate existing responsibilities.
+
+### 26.8 Completion and recovery
+
+A correction is not complete until the required
+functional and safety verification is complete.
+
+Preserve exact production originals before deployment.
+
+Production deployment, restart, REAL operational
+authorization and Git publication remain subject to
+the existing explicit approval requirements.
+
+Do not merge, stage or publish unrelated changes.
+
+Update the Change Journal after each relevant
+verification and deployment milestone.
+
+Before starting another functional correction,
+record the final status of the current correction.
+
+ONE SOURCE.
+ONE ACTIVE CORRECTION.
+ONE CANONICAL CHANGE JOURNAL.
+PRESERVE WORKING FUNCTIONALITY.
