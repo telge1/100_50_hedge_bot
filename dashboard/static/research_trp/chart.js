@@ -438,6 +438,7 @@
   };
   let obpHoverIndex = -1;
   let oblPayload = null;
+  let oblCollapsed = false;
   let oblSettings = {
     enabled: false,
     mode: "aggregated",
@@ -1044,6 +1045,12 @@
     if (rmCanvas) rmCanvas.style.pointerEvents = "none";
     const ptbCanvas = ptbOverlayCanvas();
     if (ptbCanvas) ptbCanvas.style.pointerEvents = "none";
+
+    $("ob-levels-toggle").addEventListener("click", function () {
+      oblCollapsed = !oblCollapsed;
+      applyObLevelsPanelLayout();
+      drawOrderbookLevels();
+    });
 
     initLowerSplit();
     if (window.OpiPane && OpiPane.attach) OpiPane.attach(chart);
@@ -4368,8 +4375,19 @@
     const panel = $("ob-levels-panel");
     const priceMain = $("price-main");
     if (!panel) return;
-    const enabled = !!(oblSettings && oblSettings.enabled);
+    const configured = !!(oblSettings && oblSettings.enabled);
+    const enabled = configured && !oblCollapsed;
     panel.hidden = !enabled;
+
+    const toggle = $("ob-levels-toggle");
+    toggle.hidden = !configured;
+    toggle.textContent = oblCollapsed ? "\u2039" : "\u203a";
+    toggle.setAttribute("aria-expanded", String(enabled));
+    const toggleLabel = oblCollapsed
+      ? "Expand orderbook"
+      : "Collapse orderbook";
+    toggle.setAttribute("aria-label", toggleLabel);
+    toggle.title = toggleLabel;
     const tileSplit = oblSettings && oblSettings.tileSplit != null ? Number(oblSettings.tileSplit) : null;
     if (enabled && tileSplit != null && Number.isFinite(tileSplit)) {
       const frac = Math.max(0.15, Math.min(0.45, tileSplit));
@@ -4518,12 +4536,10 @@
     const headerFresh = $("ob-levels-fresh");
     const headerTitle = $("ob-levels-title");
     if (!panel || !canvas) return;
-    if (!oblSettings.enabled) {
-      panel.hidden = true;
+    if (panel.hidden) {
       oblHitBars = [];
       return;
     }
-    panel.hidden = false;
     const chartEl = $("chart");
     // Prefer panel size — never lock canvas via style.height px (that froze the
     // first undersized layout and left empty space below the OB diagram).

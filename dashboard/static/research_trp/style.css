@@ -131,6 +131,31 @@ body {
   display: none !important;
 }
 
+#ob-levels-toggle {
+  position: absolute;
+  top: 6px;
+  right: 2px;
+  z-index: 100;
+  width: 22px;
+  height: 26px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-size: 22px;
+  line-height: 22px;
+  cursor: pointer;
+}
+
+#ob-levels-toggle:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+#ob-levels-toggle[hidden] {
+  display: none !important;
+}
+
 /* Status/meta (FULL · Agg · …) is available via tooltip + debugOrderbookLevels();
    keep the node for JS but do not reserve vertical space. */
 .ob-levels-header {
