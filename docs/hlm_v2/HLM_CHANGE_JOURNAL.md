@@ -909,3 +909,111 @@ that remote publication has already succeeded.
 
 Production deployment requires separate approval.
 REAL activation is not authorized.
+
+
+## CHART_DRAWING_MANAGEMENT_V1 — P13
+
+Recorded UTC: 2026-12-28T16:11:56Z
+
+Status: INTERMEDIATE_DEPLOYMENT_COMPLETE / ACCEPTANCE_PENDING
+
+Mode: CONTROLLED / MANUAL_CLI.
+
+Operator explicitly approved intermediate deployment
+without service restart or REAL activation.
+
+Recovery commit:
+54e0335fc11e4a9e90992b83df025922e976ff96
+
+Recovery tag:
+HLM_CHART_DRAWING_P11_QA_PENDING_20261228
+
+Pre-deployment recovery:
+/home/telgenbuescher/backups/hlm-trendline-p11-QnwYeMt3/pre-deployment-tpxdGtHl
+
+Installed chart.js SHA256:
+824b08ce004c17165628db3d0460d415abac1a8fb37d3ce3d6d65cf02e73c992
+
+- Exact approved chart.js candidate installed.
+- Disk and HTTP-served chart source identical.
+- Existing P9 frontend and API unchanged.
+- Pane HTML and CSS unchanged.
+- Dashboard PID unchanged: 1791301.
+- Dashboard health endpoint successful.
+- Exchange write protection verified active.
+- No service restart.
+- No exchange access performed by deployment.
+- No REAL activation.
+- Operator visual acceptance pending.
+- Independent final acceptance pending.
+- Complete LONG/SHORT lifecycle acceptance pending.
+- P11 pre-development recovery-tag deviation remains recorded.
+
+
+## CHART_DRAWING_MANAGEMENT_V1 — P14
+
+Recorded UTC: 2026-12-28T16:18:13Z
+
+Status: TRENDLINE_TIMEFRAME_OPERATOR_ACCEPTED
+
+Operator confirmed:
+"Ja, super. Die Trendlinie ist jetzt auf alle Timeframes zu sehen."
+
+Acceptance scope:
+- Trendline visibility across timeframes.
+- Previously reported timeframe rendering defect resolved
+  according to operator observation.
+
+Supporting technical verification:
+- Mathematical checks: 26 passed, 0 failed.
+- Offline browser checks: 100 passed, 0 failed.
+- Lightweight Charts version: 4.2.3.
+- Production disk and HTTP source identity verified.
+
+Installed chart.js SHA256:
+824b08ce004c17165628db3d0460d415abac1a8fb37d3ce3d6d65cf02e73c992
+
+Deployment recovery:
+/home/telgenbuescher/backups/hlm-trendline-p11-QnwYeMt3/pre-deployment-tpxdGtHl
+
+Previous recovery commit:
+54e0335fc11e4a9e90992b83df025922e976ff96
+
+Limitations:
+- Operator acceptance applies to trendline timeframe visibility.
+- Exact anchor preservation was technically tested but not
+  separately confirmed by operator measurements.
+- Persistence after server restart not established.
+- Earlier horizontal-line movement and click-reselection
+  findings remain open or incompletely verified.
+- Full independent LONG/SHORT lifecycle acceptance pending.
+- Previously documented pre-development recovery-tag
+  deviation remains unresolved as a historical deviation.
+- REAL activation not authorized.
+
+
+## CHART_DRAWING_MANAGEMENT_V1 — P15
+
+Recorded UTC: 2026-12-28T16:18:13Z
+
+Status: DOCUMENTATION_FINALIZATION_AUTHORIZED
+
+Mode: CONTROLLED / MANUAL_CLI / DOCUMENTATION_ONLY.
+
+Operator approved final documentation and GitHub recovery
+publication without additional functional changes.
+
+Authorized recovery branch:
+dev/chart-drawing-management-p11-20261228
+
+Recovery tag:
+HLM_CHART_DRAWING_P11_OPERATOR_ACCEPTED_20261228
+
+Classification:
+TRENDLINE_TIMEFRAME_OPERATOR_ACCEPTED
+OVERALL_HLM_QA_PENDING
+
+No functional source changes authorized.
+No service restart authorized.
+No exchange access authorized.
+No REAL activation authorized.
