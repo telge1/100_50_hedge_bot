@@ -1,5 +1,7 @@
-# HLM_V2_TG50_FUNCTIONAL_FIX_FINALIZATION — operator-approved scope (f35a099d RCA baseline)
-baseline f35a099db510774a292ea005adab1f8a8f0f998c
+# HLM_V2_TG50_FUNCTIONAL_FIX_FINALIZATION — operator-approved scope
+# RCA functional verification reference (runtime delta): f35a099db510774a292ea005adab1f8a8f0f998c (+203/-5)
+# Hook baseline = commit parent on R3 LONG branch (worktree otherwise matches HEAD outside permit)
+baseline 6c51679afcb53c6ce3597214a1cc3e3fd91a815e
 permit dashboard/static/js/research/research_charts.js
 permit dashboard/static/js/research/hlm_hedge_manager_v1.js
 permit dashboard/research_charts/hlm_execution_trace_obs_v1.py

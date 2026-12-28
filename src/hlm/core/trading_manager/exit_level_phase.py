@@ -5,6 +5,9 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
+from hlm.core.direction.profile import profile_for_side
+from hlm.core.state_machine.session_primary_side import primary_side_from_session_doc
+
 from .exit_level_state import HlmExitLevelState
 
 
@@ -29,7 +32,12 @@ def initial_phase_active(
         return False
     if state and state.dynamic_exits_armed:
         return False
-    init = (state.initial_long_tp_price if state else None) or _decimal_or_none(
-        (strategy or {}).get("initial_long_tp_price")
+    profile = profile_for_side(
+        primary_side_from_session_doc({"strategy": strategy or {}})
     )
+    key = profile.initial_tp_strategy_price_key
+
+    init = (
+        getattr(state, key) if state else None
+    ) or _decimal_or_none((strategy or {}).get(key))
     return init is not None and init > 0

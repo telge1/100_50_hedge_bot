@@ -438,6 +438,7 @@
   };
   let obpHoverIndex = -1;
   let oblPayload = null;
+  let oblCollapsed = false;
   let oblSettings = {
     enabled: false,
     mode: "aggregated",
@@ -1044,6 +1045,12 @@
     if (rmCanvas) rmCanvas.style.pointerEvents = "none";
     const ptbCanvas = ptbOverlayCanvas();
     if (ptbCanvas) ptbCanvas.style.pointerEvents = "none";
+
+    $("ob-levels-toggle").addEventListener("click", function () {
+      oblCollapsed = !oblCollapsed;
+      applyObLevelsPanelLayout();
+      drawOrderbookLevels();
+    });
 
     initLowerSplit();
     if (window.OpiPane && OpiPane.attach) OpiPane.attach(chart);
@@ -2420,8 +2427,13 @@
     if (logical != null) {
       try {
         if (chart.timeScale().logicalToCoordinate) {
-          coord = chart.timeScale().logicalToCoordinate(logical);
-          if (coord != null) return coord;
+          const lower = Math.floor(logical);
+          const upper = Math.ceil(logical);
+          const lowerX = chart.timeScale().logicalToCoordinate(lower);
+          const upperX = chart.timeScale().logicalToCoordinate(upper);
+          if (lowerX != null && upperX != null) {
+            return lowerX + (upperX - lowerX) * (logical - lower);
+          }
         }
       } catch (err) {
         /* ignore */
@@ -3101,9 +3113,13 @@
     if (hk === "hedge_close_rest_real") return "hedge_close_rest";
     if (hk === "long_tp") return "long_tp";
     if (hk === "short_sl") return "short_sl";
+    if (hk === "short_tp") return "short_tp";
+    if (hk === "long_sl") return "long_sl";
     const dragHandler = String((p.metadata && p.metadata.drag_handler) || "");
     if (dragHandler === "long_tp") return "long_tp";
     if (dragHandler === "short_sl") return "short_sl";
+    if (dragHandler === "short_tp") return "short_tp";
+    if (dragHandler === "long_sl") return "long_sl";
     const action = String((p.metadata && p.metadata.hedge_action) || "");
     if (action === "hedge_open_50") return "hedge_open_50";
     if (action === "re_hedge_50") return "re_hedge_50";
@@ -3176,6 +3192,8 @@
       return (
         row.kind === "long_tp" ||
         row.kind === "short_sl" ||
+        row.kind === "short_tp" ||
+        row.kind === "long_sl" ||
         row.kind === "long_limit_real" ||
         row.kind === "long_limit_prepared" ||
         row.kind === "hedge_open_real" ||
@@ -3198,6 +3216,8 @@
       return (
         row.kind === "long_tp" ||
         row.kind === "short_sl" ||
+        row.kind === "short_tp" ||
+        row.kind === "long_sl" ||
         row.kind === "long_limit_real" ||
         row.kind === "long_limit_prepared" ||
         row.kind === "hedge_open_real" ||
@@ -3268,6 +3288,12 @@
       } else if (kind === "short_sl") {
         color = "#e53935";
         title = p.label_text || "SHORT SL";
+      } else if (kind === "short_tp") {
+        color = "#43a047";
+        title = p.label_text || "SHORT TP";
+      } else if (kind === "long_sl") {
+        color = "#e53935";
+        title = p.label_text || "LONG SL";
       }
     }
     const lineWidth = hedge || hlmExit
@@ -3336,7 +3362,7 @@
       tag.style.color = color;
       if (p.metadata && p.metadata.selected) tag.classList.add("ov-exit-selected");
       else if (tag.classList) tag.classList.remove("ov-exit-selected");
-      if (kind === "long_tp" || kind === "short_sl") {
+      if (kind === "long_tp" || kind === "short_sl" || kind === "short_tp" || kind === "long_sl") {
         syncHandles(rec, [{ x: lx, y: py }]);
       } else {
         clearHandles(rec);
@@ -4019,7 +4045,16 @@
       } else {
         clearHandles(rec);
       }
-    } else if (selected && p.type === "line" && p.kind === "horizontal" && (isUserDrawing(p) || hlmExitKind(p) === "long_tp" || hlmExitKind(p) === "short_sl")) {
+    } else if (
+      selected &&
+      p.type === "line" &&
+      p.kind === "horizontal" &&
+      (isUserDrawing(p) ||
+        hlmExitKind(p) === "long_tp" ||
+        hlmExitKind(p) === "short_sl" ||
+        hlmExitKind(p) === "short_tp" ||
+        hlmExitKind(p) === "long_sl")
+    ) {
       const py = yOf(p.price);
       const frac = (p.metadata && p.metadata.label_x_frac != null) ? Number(p.metadata.label_x_frac) : 0.5;
       const midX = Math.max(20, plotInteractionMaxX() * frac);
@@ -4345,8 +4380,19 @@
     const panel = $("ob-levels-panel");
     const priceMain = $("price-main");
     if (!panel) return;
-    const enabled = !!(oblSettings && oblSettings.enabled);
+    const configured = !!(oblSettings && oblSettings.enabled);
+    const enabled = configured && !oblCollapsed;
     panel.hidden = !enabled;
+
+    const toggle = $("ob-levels-toggle");
+    toggle.hidden = !configured;
+    toggle.textContent = oblCollapsed ? "\u2039" : "\u203a";
+    toggle.setAttribute("aria-expanded", String(enabled));
+    const toggleLabel = oblCollapsed
+      ? "Expand orderbook"
+      : "Collapse orderbook";
+    toggle.setAttribute("aria-label", toggleLabel);
+    toggle.title = toggleLabel;
     const tileSplit = oblSettings && oblSettings.tileSplit != null ? Number(oblSettings.tileSplit) : null;
     if (enabled && tileSplit != null && Number.isFinite(tileSplit)) {
       const frac = Math.max(0.15, Math.min(0.45, tileSplit));
@@ -4495,12 +4541,10 @@
     const headerFresh = $("ob-levels-fresh");
     const headerTitle = $("ob-levels-title");
     if (!panel || !canvas) return;
-    if (!oblSettings.enabled) {
-      panel.hidden = true;
+    if (panel.hidden) {
       oblHitBars = [];
       return;
     }
-    panel.hidden = false;
     const chartEl = $("chart");
     // Prefer panel size — never lock canvas via style.height px (that froze the
     // first undersized layout and left empty space below the OB diagram).
@@ -6320,6 +6364,8 @@
       if (
         hk === "long_tp" ||
         hk === "short_sl" ||
+        hk === "short_tp" ||
+        hk === "long_sl" ||
         hk === "long_limit_real" ||
         hk === "long_limit_prepared" ||
         hk === "hedge_open_real" ||
@@ -7261,7 +7307,7 @@
       dirAttr +
       ">" +
       hlmCtxSwatch(action) +
-      label +
+      label.replace(/([↑↓])$/, '<span class="hlm-ctx-direction-arrow">$1</span>') +
       "</button>"
     );
   }
@@ -7705,6 +7751,8 @@
     const movable =
       (hlmKind === "long_tp" ||
         hlmKind === "short_sl" ||
+        hlmKind === "short_tp" ||
+        hlmKind === "long_sl" ||
         hlmKind === "long_limit_real" ||
         hlmKind === "long_limit_prepared" ||
         hlmKind === "hedge_open_real" ||
@@ -8011,6 +8059,8 @@
         if (
           (hk === "long_tp" ||
             hk === "short_sl" ||
+            hk === "short_tp" ||
+            hk === "long_sl" ||
             hk === "long_limit_real" ||
             hk === "long_limit_prepared" ||
             hk === "hedge_open_real") &&
@@ -9375,7 +9425,9 @@
       const kind = String(kindKey || "").toLowerCase().replace(/\s+/g, "_");
       let mapKind = kind;
       if (kind.indexOf("long") >= 0 && kind.indexOf("tp") >= 0) mapKind = "long_tp";
+      else if (kind.indexOf("short") >= 0 && kind.indexOf("tp") >= 0) mapKind = "short_tp";
       else if (kind.indexOf("short") >= 0 && kind.indexOf("sl") >= 0) mapKind = "short_sl";
+      else if (kind.indexOf("long") >= 0 && kind.indexOf("sl") >= 0) mapKind = "long_sl";
       else if (kind.indexOf("break") >= 0 || kind === "be" || kind.indexOf("combined") >= 0) {
         mapKind = "combined_be";
       }

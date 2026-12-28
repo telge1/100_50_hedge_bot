@@ -75,6 +75,9 @@ def confirm_create_after_ack(
             order_link_id=order_link_id,
             expected_trigger=str(body.get("triggerPrice") or ""),
             expected_qty=str(body.get("qty") or "") or None,
+            expected_side=str(body.get("side") or "") or None,
+            expected_position_idx=int(body.get("positionIdx") or body.get("position_idx") or 0) or None,
+            expected_reduce_only=body.get("reduceOnly") in (True, "true", "True", 1),
         )
     from .hlm_live_order_terminal_v1 import resolve_order_terminal
 
@@ -599,6 +602,12 @@ def reconcile_ambiguous_chart_binding(
         order_link_id=str(link) if link else None,
         expected_trigger=str(body.get("triggerPrice") or line.get("trigger_price_exchange") or ""),
         expected_qty=str(body.get("qty") or "") or None,
+        expected_side=str(body.get("side") or "") or None,
+        expected_position_idx=int(body.get("positionIdx") or body.get("position_idx") or 0) or None,
+        expected_reduce_only=(
+            body.get("reduceOnly") in (True, "true", "True", 1)
+            if body.get("side") else None
+        ),
         timeout=0.9,
     )
     return bind_chart_line_to_exchange(

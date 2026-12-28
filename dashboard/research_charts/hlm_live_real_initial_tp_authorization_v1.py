@@ -35,19 +35,28 @@ def _initial_tp_price_ready(
     setup_id: str,
     symbol: str,
 ) -> tuple[bool, str | None]:
+    from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+
     sym = symbol.upper()
     base = setup_id.replace("-live", "")
     state = load_exit_state(base, symbol=sym)
     strat = dict((preview or {}).get("strategy") or {})
+    if session_doc.get("primary_side") and not strat.get("primary_side"):
+        strat["primary_side"] = session_doc["primary_side"]
     if not initial_phase_active(state, strategy=strat, dynamic_armed=bool(session_doc.get("dynamic_exits_armed"))):
         return False, "initial_phase_not_active"
+    profile = direction_profile_for_real(session_doc, preview)
+    strat_key = profile.initial_tp_strategy_price_key
     init = None
-    if state and state.initial_long_tp_price:
-        init = state.initial_long_tp_price
-    elif strat.get("initial_long_tp_price"):
-        init = Decimal(str(strat["initial_long_tp_price"]))
+    if state:
+        init = state.initial_short_tp_price if profile.is_short_primary() else state.initial_long_tp_price
+    elif strat.get(strat_key):
+        init = Decimal(str(strat[strat_key]))
     if init is None or init <= 0:
-        return False, "missing_initial_long_tp_price"
+        missing = (
+            "missing_initial_short_tp_price" if profile.is_short_primary() else "missing_initial_long_tp_price"
+        )
+        return False, missing
     return True, format(init, "f")
 
 
@@ -111,10 +120,21 @@ def initial_long_tp_worker_writes_authorized(
         from .hlm_central_post_fill_reconcile_v1 import accounting_for_order_functions
 
         accounting = accounting_for_order_functions(session_doc, None)
-    if accounting is None or accounting.long_qty <= 0:
-        return {"authorized": False, "reason": "no_confirmed_long_position"}
-    if accounting.short_qty > 0:
-        return {"authorized": False, "reason": "hedge_short_already_open"}
+    from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+
+    profile = direction_profile_for_real(session_doc, preview)
+    primary_qty = accounting.short_qty if profile.is_short_primary() else accounting.long_qty
+    hedge_qty = accounting.long_qty if profile.is_short_primary() else accounting.short_qty
+    if primary_qty <= 0:
+        return {
+            "authorized": False,
+            "reason": "no_confirmed_short_position" if profile.is_short_primary() else "no_confirmed_long_position",
+        }
+    if hedge_qty > 0:
+        return {
+            "authorized": False,
+            "reason": "hedge_long_already_open" if profile.is_short_primary() else "hedge_short_already_open",
+        }
     if confirmed_snapshot(session_doc) is None:
         return {"authorized": False, "reason": "missing_confirmed_position_snapshot"}
     ready, px_or_reason = _initial_tp_price_ready(
@@ -193,13 +213,24 @@ def initial_long_tp_setup_completion_authorized(
         return {"authorized": False, "reason": "already_completed"}
     if session_doc.get("dynamic_exits_armed"):
         return {"authorized": False, "reason": "dynamic_exits_armed"}
-    if accounting is None or accounting.long_qty > 0:
-        return {"authorized": False, "reason": "long_still_open"}
+    from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+
+    profile = direction_profile_for_real(session_doc, preview)
+    primary_open = accounting.short_qty if profile.is_short_primary() else accounting.long_qty
+    if accounting is None or primary_open > 0:
+        return {
+            "authorized": False,
+            "reason": "short_still_open" if profile.is_short_primary() else "long_still_open",
+        }
     base = setup_id.replace("-live", "")
     state = load_exit_state(base, symbol=sym)
     strat = dict((preview or {}).get("strategy") or {})
-    if state is None and not strat.get("initial_long_tp_price"):
-        return {"authorized": False, "reason": "no_initial_long_tp"}
+    init_key = profile.initial_tp_strategy_price_key
+    if state is None and not strat.get(init_key):
+        missing = (
+            "no_initial_short_tp" if profile.is_short_primary() else "no_initial_long_tp"
+        )
+        return {"authorized": False, "reason": missing}
     if state and state.setup_completed:
         return {"authorized": False, "reason": "exit_state_completed"}
 

@@ -124,6 +124,7 @@ def dispatch_priority_hedge_after_confirmed_long(
     live_setup_id: str,
     *,
     confirmed_long_qty: Decimal | str,
+    primary_side: str = "long",
     order_id: str = "",
     source: str = "market_entry_order_confirmed",
 ) -> dict[str, Any]:
@@ -134,7 +135,8 @@ def dispatch_priority_hedge_after_confirmed_long(
         "exec_id": f"{source}:{token}",
         "symbol": sym,
         "live_setup_id": live_setup_id,
-        "confirmed_long_qty": str(confirmed_long_qty),
+        ("confirmed_short_qty" if primary_side == "short"
+         else "confirmed_long_qty"): str(confirmed_long_qty),
         "source": source,
     }
     _schedule_wake(sym, live_setup_id, hint)
@@ -768,7 +770,12 @@ def reconcile_owned_session(
                             periodic_positions_reconcile = rec
 
                             if rec.get("ok"):
-                                probed = probe_long_qty_from_reconcile(rec, symbol=sym)
+                                if is_short:
+                                    from hlm.positions.reconcile_probe import probe_quantities_from_reconcile
+                                    probe = probe_quantities_from_reconcile(rec, symbol=sym)
+                                    probed = Decimal(str(probe.get("short_qty") or "0")) if probe.get("ok") else Decimal("0")
+                                else:
+                                    probed = probe_long_qty_from_reconcile(rec, symbol=sym)
                                 if probed > 0:
                                     long_qty = probed
                             else:
@@ -783,7 +790,8 @@ def reconcile_owned_session(
                                 trade_generation=doc.get("trade_generation"),
                                 reconcile=periodic_positions_reconcile,
                                 ws_position_hint=ws_position_hint_from_probe(
-                                    long_qty=promoted_long_qty if promoted_long_qty > 0 else None,
+                                    long_qty=promoted_long_qty if not is_short and promoted_long_qty > 0 else None,
+                                    short_qty=promoted_long_qty if is_short and promoted_long_qty > 0 else None,
                                     source="worker_promoted_long",
                                 ),
                             )
@@ -793,7 +801,8 @@ def reconcile_owned_session(
                                 live_setup_id=live_setup_id,
                                 trade_generation=doc.get("trade_generation"),
                                 ws_position_hint=ws_position_hint_from_probe(
-                                    long_qty=promoted_long_qty,
+                                    long_qty=promoted_long_qty if not is_short else None,
+                                    short_qty=promoted_long_qty if is_short else None,
                                     source="worker_priority_ws",
                                 ),
                             )
@@ -813,7 +822,12 @@ def reconcile_owned_session(
                         preview = _refreshed["preview"]
                         _pos = (_refreshed.get("meta") or {}).get("position_refresh") or {}
                         if _pos.get("ok"):
-                            _probed = probe_long_qty_from_reconcile(_pos, symbol=sym)
+                            if is_short:
+                                from hlm.positions.reconcile_probe import probe_quantities_from_reconcile
+                                probe = probe_quantities_from_reconcile(_pos, symbol=sym)
+                                _probed = Decimal(str(probe.get("short_qty") or "0")) if probe.get("ok") else Decimal("0")
+                            else:
+                                _probed = probe_long_qty_from_reconcile(_pos, symbol=sym)
                             long_qty = _probed if _probed > 0 else Decimal("0")
                         else:
                             long_qty = Decimal("0")
@@ -866,8 +880,10 @@ def reconcile_owned_session(
                                 observe_only=observe_only(),
                                 open_orders=worker_open_snap.as_list() if worker_open_snap.ok else None,
                                 hedge_dispatch_only=run_priority_hedge_only,
-                                confirmed_long_qty=confirmed_long,
-                                worker_position_long_qty=worker_long_hint,
+                                confirmed_long_qty=confirmed_long if not is_short else None,
+                                confirmed_short_qty=confirmed_long if is_short else None,
+                                worker_position_long_qty=worker_long_hint if not is_short else None,
+                                worker_position_short_qty=worker_long_hint if is_short else None,
                             )
                         except CooperativeYieldAbort as exc:
                             out["ok"] = True
@@ -922,7 +938,7 @@ def reconcile_owned_session(
                         if run_priority_hedge_only:
                             timing.meta["priority_hedge_dispatch_only"] = True
 
-                    readiness = compute_hedge_readiness_observe(preview=preview, long_qty=long_qty, symbol=sym)
+                    readiness = compute_hedge_readiness_observe(preview=preview, long_qty=long_qty, symbol=sym, primary_side="short" if is_short else "long")
                     out["hedge_readiness"] = readiness
                     timing.mark("hedge_readiness")
                     timing.mark_wall("hedge_readiness")

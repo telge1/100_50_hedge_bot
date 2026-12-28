@@ -536,17 +536,30 @@ class HlmLiveRealExecutor:
 
     def clear_obsolete_short_sl(self, *, symbol: str) -> dict[str, Any]:
         """Clear short SL trading-stop when short exposure is flat (BE lifecycle)."""
+        return self._clear_obsolete_hedge_sl(symbol=symbol, position_idx=2, leg="short_sl")
+
+    def clear_obsolete_long_sl(self, *, symbol: str) -> dict[str, Any]:
+        """Clear long SL trading-stop when long hedge exposure is flat (SHORT-primary BE)."""
+        return self._clear_obsolete_hedge_sl(symbol=symbol, position_idx=1, leg="long_sl")
+
+    def _clear_obsolete_hedge_sl(self, *, symbol: str, position_idx: int, leg: str) -> dict[str, Any]:
         if not real_execution_armed():
             return {"ok": True, "prepare_only": True, "actual_exchange_writes": 0}
-        guard = blocked_by_exchange_write_guard("clear_obsolete_short_sl")
+        guard = blocked_by_exchange_write_guard(f"clear_obsolete_{leg}")
         if guard:
             return guard
         sym = symbol.upper()
         om = self._om_or_load()
         cleared = False
-        if hasattr(om, "clear_short_stop_loss"):
+        if position_idx == 2 and hasattr(om, "clear_short_stop_loss"):
             try:
                 raw = om.clear_short_stop_loss(symbol=sym, position_idx=2)
+                cleared = bool(raw and (raw.get("retCode") == 0 if isinstance(raw, dict) else raw))
+            except Exception:
+                cleared = False
+        elif position_idx == 1 and hasattr(om, "clear_long_stop_loss"):
+            try:
+                raw = om.clear_long_stop_loss(symbol=sym, position_idx=1)
                 cleared = bool(raw and (raw.get("retCode") == 0 if isinstance(raw, dict) else raw))
             except Exception:
                 cleared = False
@@ -601,17 +614,49 @@ class HlmLiveRealExecutor:
         long_qty: Decimal,
         short_qty: Decimal,
     ) -> dict[str, Any]:
-        build_e1 = _extra('build_e1_full_long_tp_trading_stop')
-        build_e2 = _extra('build_e2_full_short_sl_trading_stop')
+        build_e1 = optional_extra('build_e1_full_long_tp_trading_stop')
+        build_e2 = optional_extra('build_e2_full_short_sl_trading_stop')
+        build_short_tp = optional_extra('build_full_primary_tp_trading_stop')
+        build_long_sl = optional_extra('build_full_long_sl_trading_stop')
+        short_profile = optional_extra('SHORT_PRIMARY_PROFILE')
+        if build_e1 is None or build_e2 is None or build_short_tp is None or build_long_sl is None or short_profile is None:
+            from hlm.core.direction.profile import SHORT_PRIMARY_PROFILE as _sp
+            from research_charts.hlm_exit_trading_stop_v1 import (
+                build_e1_full_long_tp_trading_stop,
+                build_e2_full_short_sl_trading_stop,
+                build_full_long_sl_trading_stop,
+                build_full_primary_tp_trading_stop,
+            )
+
+            build_e1 = build_e1 or build_e1_full_long_tp_trading_stop
+            build_e2 = build_e2 or build_e2_full_short_sl_trading_stop
+            build_short_tp = build_short_tp or build_full_primary_tp_trading_stop
+            build_long_sl = build_long_sl or build_full_long_sl_trading_stop
+            short_profile = short_profile or _sp
+        SHORT_PRIMARY_PROFILE = short_profile
         if leg == "long_tp":
             place = build_e1(
                 symbol=symbol.upper(), setup_id=setup_id, take_profit=new_price
+            )
+        elif leg == "short_tp":
+            place = build_short_tp(
+                symbol=symbol.upper(),
+                setup_id=setup_id,
+                take_profit=new_price,
+                profile=SHORT_PRIMARY_PROFILE,
             )
         elif leg == "short_sl":
             place = build_e2(
                 symbol=symbol.upper(),
                 setup_id=setup_id,
                 short_qty=short_qty,
+                stop_loss=new_price,
+            )
+        elif leg == "long_sl":
+            place = build_long_sl(
+                symbol=symbol.upper(),
+                setup_id=setup_id,
+                long_qty=long_qty,
                 stop_loss=new_price,
             )
         else:

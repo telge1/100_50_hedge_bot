@@ -22,10 +22,18 @@ def build_exit_overlay_payloads(
     short_open: bool,
     selected: str | None = None,
     include_combined_be: bool = True,
+    short_tp_price: str | None = None,
+    long_sl_price: str | None = None,
+    long_open: bool | None = None,
+    profile: Any | None = None,
 ) -> list[dict[str, Any]]:
+    from hlm.core.direction.profile import LONG_PRIMARY_PROFILE
+
+    prof = profile or LONG_PRIMARY_PROFILE
     sid = hedge_setup_id
     sym = symbol.upper()
     out: list[dict[str, Any]] = []
+    draggable_kinds = frozenset({"long_tp", "short_sl", "short_tp", "long_sl"})
 
     def _hline(
         kind: str,
@@ -59,7 +67,7 @@ def build_exit_overlay_payloads(
                 "hedge_setup_id": sid,
                 "locked": locked,
                 "draggable": draggable,
-                "drag_handler": kind if draggable and kind in ("long_tp", "short_sl") else None,
+                "drag_handler": kind if draggable and kind in draggable_kinds else None,
                 "label_x_frac": label_x_frac,
                 "selected": selected == kind,
             },
@@ -79,27 +87,40 @@ def build_exit_overlay_payloads(
                 draggable=False,
             )
         )
-    if long_tp_price:
+
+    tp_leg = prof.dynamic_primary_tp_exit_leg_key
+    sl_leg = prof.dynamic_hedge_sl_exit_leg_key
+    if prof.is_long_primary():
+        tp_px, sl_px = long_tp_price, short_sl_price
+        hedge_open = short_open
+        tp_label, sl_label = "LONG TP", "SHORT SL"
+    else:
+        tp_px = short_tp_price or long_tp_price
+        sl_px = long_sl_price or short_sl_price
+        hedge_open = long_open if long_open is not None else not short_open
+        tp_label, sl_label = "SHORT TP", "LONG SL"
+
+    if tp_px:
         out.append(
             _hline(
-                "long_tp",
-                long_tp_price,
+                tp_leg,
+                tp_px,
                 color="#43a047",
                 line_style="solid",
-                label="LONG TP",
+                label=tp_label,
                 label_x_frac=0.42,
                 locked=False,
                 draggable=True,
             )
         )
-    if short_open and short_sl_price:
+    if hedge_open and sl_px:
         out.append(
             _hline(
-                "short_sl",
-                short_sl_price,
+                sl_leg,
+                sl_px,
                 color="#e53935",
                 line_style="solid",
-                label="SHORT SL",
+                label=sl_label,
                 label_x_frac=0.66,
                 locked=False,
                 draggable=True,

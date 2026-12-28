@@ -90,8 +90,19 @@ def physical_retirement_prerequisites(
         position_authority=position_authority,
         worker_accounting=worker_accounting,
     )
+    acct_long = Decimal(str((worker_accounting or {}).get("long_qty") or "0"))
+    acct_short = Decimal(str((worker_accounting or {}).get("short_qty") or "0"))
+    ledger_flat = acct_long <= 0 and acct_short <= 0
     if elig.get("reason") == "worker_ledger_not_flat":
         return {"ok": True, "blocked": False, "reason": "physical_flat_ledger_gap", "ledger_gate": elig}
+    if elig.get("ok") and not ledger_flat and long_q <= 0 and short_q <= 0:
+        return {
+            "ok": True,
+            "blocked": False,
+            "reason": "physical_flat_ledger_gap",
+            "ledger_gate": elig,
+            "ledger_residual": {"long_qty": format(acct_long, "f"), "short_qty": format(acct_short, "f")},
+        }
     if not elig.get("ok"):
         return {"ok": False, "blocked": True, "reason": elig.get("reason"), "eligibility": elig}
     return {"ok": True, "blocked": False, "reason": "fully_eligible", "eligibility": elig}

@@ -113,12 +113,17 @@ def rehedge_preview_strategy_editable(
 def initial_long_tp_exchange_amend_editable(
     session_doc: dict[str, Any] | None,
     preview: dict[str, Any] | None = None,
+    *,
+    initial_tp_chart: dict[str, Any] | None = None,
 ) -> bool:
     """Initial LONG TP trading-stop amend via chart drag (REAL initial phase only)."""
+    from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+
+    profile = direction_profile_for_real(session_doc or {}, preview)
     if _flat_reconciled_strategy_template_editable(session_doc):
         clu = (preview or {}).get("chart_line_unified") or {}
         return (
-            str(clu.get("hedge_action") or "") == "initial_long_tp"
+            str(clu.get("hedge_action") or "") == profile.initial_tp_hedge_action
             and bool(str(clu.get("drawing_id") or ""))
         )
     doc = session_doc or {}
@@ -128,13 +133,23 @@ def initial_long_tp_exchange_amend_editable(
         return False
     from .hlm_live_real_exit_leg_v1 import leg_is_exchange_confirmed
 
-    leg = (doc.get("exit_legs") or {}).get("long_tp") or {}
+    leg = (doc.get("exit_legs") or {}).get(profile.initial_tp_exit_leg_key) or {}
     if not leg_is_exchange_confirmed(leg):
         return False
-    clu = (preview or {}).get("chart_line_unified") or {}
+    if initial_tp_chart is None:
+        from .hlm_live_real_exit_status_v1 import project_initial_long_tp_chart_for_real_state
+
+        initial_tp_chart = project_initial_long_tp_chart_for_real_state(
+            doc,
+            symbol=str(doc.get("symbol") or (preview or {}).get("symbol") or ""),
+            live_setup_id=str(doc.get("live_setup_id") or (preview or {}).get("live_setup_id") or ""),
+            preview=preview,
+        )
     return (
-        str(clu.get("hedge_action") or "") == "initial_long_tp"
-        and bool(str(clu.get("drawing_id") or ""))
+        initial_tp_chart.get("blue_line_exchange_draggable") is True
+        and str(initial_tp_chart.get("initial_tp_hedge_action") or "")
+        == profile.initial_tp_hedge_action
+        and bool(str(initial_tp_chart.get("authoritative_sim_drawing_id") or ""))
     )
 
 
@@ -174,15 +189,21 @@ def build_preview_strategy_editable_payload(
     *,
     symbol: str,
     live_setup_id: str,
+    initial_tp_chart: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+
     doc = session_doc or {}
+    profile = direction_profile_for_real(doc, preview)
     return {
         "symbol": str(symbol or "").strip().upper(),
         "live_setup_id": str(live_setup_id or "").strip(),
         "trade_generation": doc.get("trade_generation"),
         "re_hedge_50": rehedge_preview_strategy_editable(doc, preview),
         "hedge_close_25": partial_tp_preview_strategy_editable(doc, preview),
-        "initial_long_tp": initial_long_tp_exchange_amend_editable(doc, preview),
+        profile.initial_tp_hedge_action: initial_long_tp_exchange_amend_editable(
+            doc, preview, initial_tp_chart=initial_tp_chart
+        ),
     }
 
 
@@ -203,7 +224,13 @@ def assert_preview_strategy_editable_for_drag(
         if not partial_tp_preview_strategy_editable(session_doc, preview):
             raise HlmHedgeValidationError("partial_tp_preview_locked")
         return
-    if action == "initial_long_tp":
-        if not initial_long_tp_exchange_amend_editable(session_doc, preview):
-            raise HlmHedgeValidationError("initial_long_tp_exchange_amend_locked")
+    if action in ("initial_long_tp", "initial_short_tp"):
+        from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+
+        profile = direction_profile_for_real(session_doc or {}, preview)
+        if (
+            action != profile.initial_tp_hedge_action
+            or not initial_long_tp_exchange_amend_editable(session_doc, preview)
+        ):
+            raise HlmHedgeValidationError(f"{action}_exchange_amend_locked")
         return

@@ -92,7 +92,28 @@ def tradeable_shared_be_price(symbol: str, be: Decimal, status: dict[str, Any]) 
     if not meta:
         return rounded
     tick = Decimal(str(meta["tick_size"]))
-    return rounded + tick
+    best_price = rounded
+    best_net = net
+
+    for candidate in (rounded - tick, rounded + tick):
+        if candidate <= 0:
+            continue
+        _, _, _, candidate_net = expected_net_pnl_at_exits(
+            q_l=q_l,
+            q_s=q_s,
+            p_l=p_l,
+            p_s=p_s,
+            long_exit=candidate,
+            short_exit=candidate if q_s > 0 else None,
+            r_gross=r_gross,
+            f_paid=f_paid,
+            funding_net=funding,
+        )
+        if candidate_net > best_net:
+            best_price = candidate
+            best_net = candidate_net
+
+    return best_price
 
 
 def _sync_one_leg(

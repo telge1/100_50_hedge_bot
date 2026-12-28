@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Any
 
 from .hlm_central_post_fill_reconcile_v1 import accounting_for_order_functions
-from .hlm_exit_phase_v1 import persist_initial_long_tp
+from .hlm_exit_phase_v1 import persist_initial_long_tp, persist_initial_short_tp
 from .hlm_instrument_precision_v1 import format_trade_price, round_trade_price
 from .hlm_live_p6_real_gate_v1 import real_execution_armed
 from .hlm_live_real_exit_lifecycle_v1 import plan_real_initial_long_tp_sync
@@ -36,16 +36,18 @@ _BLOCK_SKIP_REASONS = frozenset(
     {
         "initial_tp_submit_in_flight_or_pending_rest",
         "no_long_position",
+        "no_short_position",
         "no_target_price",
     }
 )
 
 
-def _persist_operator_initial_long_tp_session(
+def _persist_operator_initial_primary_tp_session(
     symbol: str,
     live_setup_id: str,
     *,
-    long_tp_leg: dict[str, Any],
+    exit_leg_key: str,
+    leg_row: dict[str, Any],
     applied_exit_revision: str | None,
     confirmed_price: str,
     exec_root: Any,
@@ -53,20 +55,20 @@ def _persist_operator_initial_long_tp_session(
     """Read-modify-write exit leg authority after exchange confirm (Partial TP bind pattern)."""
     sym = symbol.upper()
     sid = str(live_setup_id or "")
-    if not long_tp_leg:
-        return {"ok": False, "persisted": False, "reason": "missing_long_tp_leg"}
-    leg_snapshot = dict(long_tp_leg)
+    if not leg_row:
+        return {"ok": False, "persisted": False, "reason": f"missing_{exit_leg_key}_leg"}
+    leg_snapshot = dict(leg_row)
     applied_rev = str(applied_exit_revision or "").strip() or None
 
     def mutator(doc: dict[str, Any]) -> None:
         from .hlm_live_real_exit_lifecycle_v1 import bind_manual_override_meta
         from .hlm_live_real_store_v1 import merge_session_doc_patch
 
-        patch: dict[str, Any] = {"exit_legs": {"long_tp": leg_snapshot}}
+        patch: dict[str, Any] = {"exit_legs": {exit_leg_key: leg_snapshot}}
         if applied_rev:
             patch["applied_exit_revision"] = applied_rev
         merge_session_doc_patch(doc, patch)
-        bind_manual_override_meta(doc, leg="long_tp", price=confirmed_price)
+        bind_manual_override_meta(doc, leg=exit_leg_key, price=confirmed_price)
 
     try:
         persisted = mutate_real_session(sym, sid, mutator, root=exec_root)
@@ -94,7 +96,14 @@ def _persist_operator_initial_long_tp_session(
 
 def _operator_submit_succeeded(init_sync: dict[str, Any]) -> bool:
     writes = int(init_sync.get("actual_exchange_writes") or 0)
-    leg = (init_sync.get("legs") or {}).get("long_tp") or {}
+    legs_out = dict(init_sync.get("legs") or {})
+    leg: dict[str, Any] = {}
+    for row in legs_out.values():
+        if isinstance(row, dict) and (row.get("submit") or row.get("unchanged") or row.get("confirmation_status")):
+            leg = row
+            break
+    if not leg:
+        leg = legs_out.get("long_tp") or legs_out.get("short_tp") or {}
     sub = leg.get("submit") or {}
     if not sub and isinstance(leg.get("last_exchange_response"), dict):
         sub = leg["last_exchange_response"]
@@ -153,6 +162,10 @@ def execute_initial_long_tp_operator_amend(
 
         exec_root = resolve_real_exec_dir()
         sess_doc = load_real_session(sym, sid, root=exec_root) or {}
+        from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+
+        profile = direction_profile_for_real(sess_doc, preview)
+        exit_leg_key = profile.initial_tp_exit_leg_key
         if not sess_doc.get("real_session_active"):
             return {
                 "ok": False,
@@ -200,11 +213,12 @@ def execute_initial_long_tp_operator_amend(
             }
 
         accounting: HlmAccountingState | None = accounting_for_order_functions(sess_doc, None)
-        if accounting is None or accounting.long_qty <= 0:
+        primary_qty = accounting.short_qty if profile.is_short_primary() else accounting.long_qty
+        if accounting is None or primary_qty <= 0:
             return {
                 "ok": False,
                 "blocked": True,
-                "reason": "no_confirmed_long_position",
+                "reason": "no_confirmed_short_position" if profile.is_short_primary() else "no_confirmed_long_position",
                 "chart_rollback": True,
                 "actual_exchange_writes": 0,
                 "adapter": "initial_long_tp_operator",
@@ -212,8 +226,8 @@ def execute_initial_long_tp_operator_amend(
 
         legs = dict(sess_doc.get("exit_legs") or {})
         prev_tp = (
-            (legs.get("long_tp") or {}).get("exchange_confirmed_price")
-            or (legs.get("long_tp") or {}).get("confirmed_price")
+            (legs.get(exit_leg_key) or {}).get("exchange_confirmed_price")
+            or (legs.get(exit_leg_key) or {}).get("confirmed_price")
         )
         if prev_tp and str(prev_tp) == str(px_s):
             _trace(
@@ -313,7 +327,7 @@ def execute_initial_long_tp_operator_amend(
             open_orders=open_snapshot.as_list(),
             open_orders_snapshot_ok=bool(open_snapshot.ok),
             preview=preview,
-            manual_drag_leg="long_tp",
+            manual_drag_leg=exit_leg_key,
             manual_drag_price=px,
         )
 
@@ -372,17 +386,21 @@ def execute_initial_long_tp_operator_amend(
             executor=sess.executor,
         )
         sess_doc["exit_legs"] = legs_merged
-        leg_row = dict(legs_merged.get("long_tp") or {})
+        leg_row = dict(legs_merged.get(exit_leg_key) or {})
         applied_rev = (
             sess_doc.get("applied_exit_revision")
             or prep.get("composite_exit_revision")
             or (init_sync or {}).get("composite_exit_revision")
         )
-        persist_initial_long_tp(hedge_setup_id=base, symbol=sym, price=px)
-        session_persist = _persist_operator_initial_long_tp_session(
+        if profile.is_short_primary():
+            persist_initial_short_tp(hedge_setup_id=base, symbol=sym, price=px)
+        else:
+            persist_initial_long_tp(hedge_setup_id=base, symbol=sym, price=px)
+        session_persist = _persist_operator_initial_primary_tp_session(
             sym,
             sid,
-            long_tp_leg=leg_row,
+            exit_leg_key=exit_leg_key,
+            leg_row=leg_row,
             applied_exit_revision=str(applied_rev) if applied_rev else None,
             confirmed_price=px_s,
             exec_root=exec_root,
@@ -393,7 +411,7 @@ def execute_initial_long_tp_operator_amend(
             else sess_doc
         )
         if session_persist.get("ok"):
-            leg_row = dict((session_doc_after.get("exit_legs") or {}).get("long_tp") or leg_row)
+            leg_row = dict((session_doc_after.get("exit_legs") or {}).get(exit_leg_key) or leg_row)
 
         from .hlm_live_preview_sync_v1 import persist_confirmed_initial_long_tp_to_preview_and_chart
 

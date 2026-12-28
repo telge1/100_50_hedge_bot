@@ -79,7 +79,14 @@ def rebuild_order_preparation(
     if reuse_readiness and isinstance(preview.get("readiness"), dict):
         readiness = preview["readiness"]
     else:
-        readiness = build_readiness(symbol=sym, planned_long_qty=q0, variant=snap.variant)
+        from .hlm_direction_config_v1 import primary_side_from_preview
+
+        readiness = build_readiness(
+            symbol=sym,
+            planned_long_qty=q0,
+            variant=snap.variant,
+            primary_side=primary_side_from_preview(preview),
+        )
 
     session_doc = (body or {}).get("_session_doc_for_order_links")
     if session_doc is not None and not isinstance(session_doc, dict):

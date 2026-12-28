@@ -83,11 +83,15 @@ def resolve_main_short_open_qty(inp: EntryQtyResolveInput) -> dict[str, Any]:
     short = inp.short_qty
     q0 = inp.planned_q0
     if variant == "B" and short > 0:
+        if inp.adopt_existing_long:
+            st = step or Decimal("0.00000001")
+            qty = round_qty(short, step=st)
+            return {"ok": True, "qty": qty, "rule": "adopted_existing_short"}
         return {
             "ok": False,
             "qty": Decimal("0"),
             "rule": "entry_blocked_existing_short",
-            "error": "adopt_short_not_verified",
+            "error": "existing_short_position",
         }
     qty = round_qty(q0, step=step)
     return {"ok": True, "qty": qty, "rule": "planned_q0"}

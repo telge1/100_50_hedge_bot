@@ -1,1 +1,17 @@
-# Populated after git push (finalization assignment)
+HLM_V2_TG50_FUNCTIONAL_FIX_FINALIZATION — Git activation (2026-12-23 UTC)
+
+Branch: feature/hlm-v2-chart-performance-refresh-dev
+Commit: e3e64f033cc8ad69735f4301ee36dccba679684c
+Remote verified: origin refs/heads/feature/hlm-v2-chart-performance-refresh-dev → e3e64f033cc8ad69735f4301ee36dccba679684c
+
+Tags (origin):
+  recovery-pre-hlm-v2-tg50-functional-fix-finalization-20261223T1000Z → 6c51679afcb53c6ce3597214a1cc3e3fd91a815e
+  HLM_V2_TG50_UNIFIED_OVERLAY_AND_INITIAL_TP_DEV_VERIFIED_20261223 → e3e64f033cc8ad69735f4301ee36dccba679684c
+  recovery-post-hlm-v2-tg50-functional-fix-finalization-20261223T1005Z → e3e64f033cc8ad69735f4301ee36dccba679684c
+
+RCA runtime delta vs f35a099d (e3e64f03 tree): 3 files, +203 −5 (SHA256 in TG50_FUNCTIONAL_FIX_DEV_VERIFIED_QA.md)
+
+Scope: assignment_scope.v1 (hook baseline 6c51679a; RCA f35a099d documented in scope header)
+Stash restored: stash@{0} TG50 finalization unrelated drift (not committed)
+
+Production: no deploy · no restart · served JS already TG50 — see PRODUCTION_RUNTIME_RECONCILIATION_MANIFEST.md

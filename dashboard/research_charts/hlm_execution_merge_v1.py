@@ -221,6 +221,7 @@ def position_idx_for_fill_action(action: str, *, primary_side: str = "long") -> 
         HEDGE_OPEN_50,
         MAIN_LONG_CLOSE,
         MAIN_LONG_OPEN,
+        MAIN_SHORT_CLOSE,
         MAIN_SHORT_OPEN,
         RE_HEDGE_50,
     )
@@ -228,7 +229,7 @@ def position_idx_for_fill_action(action: str, *, primary_side: str = "long") -> 
     side = str(primary_side or "long").strip().lower()
     if action in (MAIN_LONG_OPEN, MAIN_LONG_CLOSE):
         return 1
-    if action in (MAIN_SHORT_OPEN,):
+    if action in (MAIN_SHORT_OPEN, MAIN_SHORT_CLOSE):
         return 2
     if action in (HEDGE_OPEN_50, RE_HEDGE_50, HEDGE_CLOSE_25, HEDGE_CLOSE_REST, HEDGE_FINAL_CLOSE):
         return 1 if side == "short" else 2

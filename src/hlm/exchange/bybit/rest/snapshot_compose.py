@@ -17,6 +17,7 @@ from .models import (
     ReferencePriceReadResult,
     SnapshotSection,
 )
+from .independent_read_pair import run_independent_read_pair
 from .snapshot_legacy import composed_snapshot_to_legacy_bundle_dict
 
 
@@ -105,11 +106,19 @@ def compose_exchange_snapshot(
         order_history = blocked.get(SnapshotSection.ORDER_HISTORY)
         execution_history = blocked.get(SnapshotSection.EXECUTION_HISTORY)
     elif auth is not None:
-        if SnapshotSection.POSITIONS in request.requested_sections:
-            positions = port.read_positions(sym, auth)
-        if SnapshotSection.OPEN_ORDERS in request.requested_sections:
-            scope = request.open_orders_scope
-            open_orders = port.read_open_orders(sym, auth, scope=scope)
+        want_positions = SnapshotSection.POSITIONS in request.requested_sections
+        want_open_orders = SnapshotSection.OPEN_ORDERS in request.requested_sections
+        scope = request.open_orders_scope
+        if want_positions and want_open_orders:
+            positions, open_orders = run_independent_read_pair(
+                lambda: port.read_positions(sym, auth),
+                lambda: port.read_open_orders(sym, auth, scope=scope),
+            )
+        else:
+            if want_positions:
+                positions = port.read_positions(sym, auth)
+            if want_open_orders:
+                open_orders = port.read_open_orders(sym, auth, scope=scope)
         if SnapshotSection.WALLET in request.requested_sections:
             wallet = port.read_wallet(auth, account_type=request.wallet_account_type)
         if SnapshotSection.ORDER_HISTORY in request.requested_sections and request.order_history_scope:

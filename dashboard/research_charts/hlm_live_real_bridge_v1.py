@@ -6,7 +6,12 @@ from decimal import Decimal
 from typing import Any
 
 from .hlm_exit_cancel_replace_v1 import CancelReplaceContext, run_cancel_replace_prepare
-from .hlm_live_conditional_prepare_v1 import prepare_line_order, prepare_main_long_open
+from .hlm_live_conditional_prepare_v1 import (
+    prepare_line_order,
+    prepare_main_long_open,
+    prepare_main_short_open,
+)
+from .hlm_direction_config_v1 import primary_side_from_preview
 from .hlm_live_exchange_snapshot_v1 import snapshot_from_dict
 from .hlm_live_hedge_line_drag_sync_v1 import prepare_hedge_line_cancel_replace
 from .hlm_live_order_prepare_v1 import exchange_snapshot_for_preview, rebuild_order_preparation
@@ -41,12 +46,18 @@ class HlmLiveRealBridge:
         steps: list[dict[str, Any]] = []
         strat = self.preview.get("strategy") or {}
         q0 = Decimal(str(strat.get("planned_long_qty") or "0"))
+        primary_side = primary_side_from_preview(self.preview)
+        prepare_primary_open = (
+            prepare_main_short_open
+            if primary_side == "short"
+            else prepare_main_long_open
+        )
         if q0 > 0:
             steps.append(
                 {
-                    "step": "main_long_open",
+                    "step": "main_short_open" if primary_side == "short" else "main_long_open",
                     "canonical": CANONICAL_REF["order_manager"],
-                    "prepare": prepare_main_long_open(
+                    "prepare": prepare_primary_open(
                         symbol=self.symbol,
                         live_setup_id=self.live_setup_id,
                         live_line_ref="live-entry",

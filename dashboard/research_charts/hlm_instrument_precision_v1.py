@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sys
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_EVEN
 from pathlib import Path
 from typing import Any
 
@@ -115,24 +115,36 @@ def round_trade_price(symbol: str, price: Decimal | float | str) -> Decimal:
         raise ValueError("instrument_meta_missing")
     tick = Decimal(str(meta["tick_size"]))
     px = Decimal(str(price))
-    pxt = _price_tick()
-    stepped = pxt.round_price_to_tick(float(px), float(tick))
-    if stepped is None:
+    if px.is_nan():
         raise ValueError("invalid_price")
-    return Decimal(str(stepped))
+    if px.is_infinite():
+        raise OverflowError("invalid_price")
+    if tick <= 0:
+        return Decimal(str(round(float(px), 6)))
+    stepped = (
+        (px / tick).to_integral_value(
+            rounding=ROUND_HALF_EVEN
+        ) * tick
+    )
+    return stepped
 
 
 def format_trade_price(symbol: str, price: Decimal | float | str | None) -> str | None:
     if price is None or price == "":
         return None
-    pxt = _price_tick()
     meta = get_instrument_meta(symbol)
     if not meta:
         raise ValueError("instrument_meta_missing")
-    tick = float(meta["tick_size"])
-    dec = pxt.tick_decimal_places(tick)
-    n = float(price)
-    return format(n, f".{dec}f")
+    tick = Decimal(str(meta["tick_size"]))
+    try:
+        px = Decimal(str(price))
+    except ArithmeticError as exc:
+        raise ValueError("invalid_price") from exc
+    if tick <= 0 or not px.is_finite():
+        dec = _price_tick().tick_decimal_places(float(tick))
+        return format(float(price), f".{dec}f")
+    dec = max(0, -tick.normalize().as_tuple().exponent)
+    return format(px, f".{dec}f")
 
 
 def format_be_display_price(symbol: str, price: Decimal | float | str | None) -> str | None:

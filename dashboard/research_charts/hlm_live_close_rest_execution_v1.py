@@ -333,11 +333,14 @@ def process_automatic_close_rest_v1(
         if oid:
             lifecycle["close_rest_order_id"] = str(oid)
         if executor is not None:
+            prep_body = prep.get("body") if isinstance(prep.get("body"), dict) else {}
             bind_out = bind_close_rest_after_create(
                 session_doc=session_doc,
                 live_line_ref=CLOSE_REST_AUTO_LINE_REF,
                 expected_qty=qty,
                 expected_trigger=trigger,
+                expected_side=str(prep_body["side"]),
+                expected_position_idx=int(prep_body["positionIdx"]),
                 executor=executor,
                 symbol=sym,
                 open_orders_before=open_before,

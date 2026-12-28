@@ -15,7 +15,7 @@
       function u(path) {
         return path.charAt(0) === "/" && p ? p + path : path;
       }
-      var v = "hlm-p5e-original-css-v1";
+      var v = "hlm-full-ob-toggle-v1";
       document.write('<link rel="stylesheet" href="' + u("/static/research_trp/style.css?v=" + v) + '">');
     })();
   </script>
@@ -30,6 +30,13 @@
         </div>
         <div id="empty">No candles to display</div>
         <div id="chart"></div>
+        <button id="ob-levels-toggle"
+                type="button"
+                hidden
+                aria-controls="ob-levels-panel"
+                aria-expanded="true"
+                aria-label="Collapse orderbook"
+                title="Collapse orderbook">&#8250;</button>
         <canvas id="eod-density-overlay" aria-hidden="true"></canvas>
         <div id="overlay-layer"></div>
         <canvas id="research-markers" aria-hidden="true" style="pointer-events:none"></canvas>
@@ -90,7 +97,7 @@
         "/static/research_trp/chart_time_utc.js?v=crosshair-hm-v1",
         "/static/research_trp/opi_pane.js?v=research-mc-opi-p3u-v1",
         "/static/research_trp/opi_e2e_record.js?v=research-mc-opi-p3u-v1",
-        "/static/research_trp/chart.js?v=hlm-ui-1a-real-overlay-precedence-20261219",
+        "/static/research_trp/chart.js?v=hlm-full-ob-toggle-v1",
         "/static/js/research/mc_load_diag_bridge_v1.js?v=mc-load-p1b-v1",
       ];
       for (var i = 0; i < scripts.length; i++) {

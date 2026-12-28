@@ -320,12 +320,17 @@ def reconcile_active_close_rest_qty(
     long_qty: Decimal,
     submit_qty_amend_fn: Callable[[dict[str, Any]], dict[str, Any]] | None,
     open_orders: list[dict[str, Any]] | None,
+    preview: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    from .hlm_direction_config_v1 import is_short_primary_doc
+
     row = active_close_rest_row(session_doc, lifecycle)
-    if not row or short_qty <= 0:
+    short_primary = is_short_primary_doc({**(session_doc or {}), **(preview or {})})
+    hedge_qty = long_qty if short_primary else short_qty
+    if not row or hedge_qty <= 0:
         return {"ok": True, "skipped": True}
     step = qty_step(symbol.upper())
-    want = round_qty(short_qty, step=step)
+    want = round_qty(hedge_qty, step=step)
     if want <= 0:
         return {"ok": True, "skipped": True, "reason": "no_short_to_resize"}
     cur_s = str(row.get("submitted_qty") or "")
@@ -536,6 +541,7 @@ def process_exit_order_coordination_v1(
             resize = reconcile_active_close_rest_qty(
                 symbol=symbol,
                 session_doc=session_doc,
+                preview=preview,
                 lifecycle=lifecycle,
                 short_qty=short_qty,
                 long_qty=long_qty,
@@ -686,6 +692,7 @@ def process_exit_order_coordination_v1(
     resize = reconcile_active_close_rest_qty(
         symbol=symbol,
         session_doc=session_doc,
+        preview=preview,
         lifecycle=merge_lifecycle(session_doc),
         short_qty=short_qty,
         long_qty=long_qty,

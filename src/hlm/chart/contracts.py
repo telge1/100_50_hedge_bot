@@ -35,10 +35,10 @@ def mirrored_line_contracts(profile: DirectionProfile) -> tuple[LineContractSpec
         ),
         LineContractSpec(
             kind=ChartLineKind.INITIAL_TP,
-            hedge_action="initial_long_tp",
+            hedge_action=profile.initial_tp_hedge_action,
             trigger_direction="calculated",
             operator_editable=False,
-            price_authority="strategy.initial_long_tp_price",
+            price_authority=f"strategy.{profile.initial_tp_strategy_price_key}",
         ),
         LineContractSpec(
             kind=ChartLineKind.HEDGE_OPEN,
