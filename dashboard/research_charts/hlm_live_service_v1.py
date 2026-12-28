@@ -106,7 +106,10 @@ def validate_preview_doc(preview: dict[str, Any] | None, *, symbol: str | None =
         and not policy_blockers
         and real_execution_armed()
     )
-    ready_for_start = entry_ready and (hedge_valid or is_entry_only_preview(preview))
+    ready_for_start = entry_ready and (
+        is_entry_only_preview(preview)
+        or validate_hedge_config(preview)[0]
+    )
     labels = validation_labels()
     display_reasons = [labels.get(r, r) for r in entry_reasons + ([] if is_entry_only_preview(preview) else hedge_reasons)]
     from .hlm_live_blocker_display_v1 import exchange_blocker_detail_lines

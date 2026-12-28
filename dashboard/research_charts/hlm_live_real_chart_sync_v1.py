@@ -216,6 +216,24 @@ def merge_drawing_assign_into_preview(
     from .hlm_live_finalize_v1 import FINALIZE_SYNC, finalize_preview_from_session
     from .hlm_live_sync_coordinator_v1 import schedule_full_validate
 
+    from .hlm_live_entry_preparation_v1 import (
+        is_entry_only_preview,
+        resolve_preparation_mode,
+    )
+
+    registered_line = out.get("line") or _line_for_drawing(preview, drawing_id)
+    if (
+        is_entry_only_preview(preview)
+        and registered_line
+        and registered_line.get("live_line_ref")
+        and registered_line.get("sim_drawing_id") == drawing_id
+    ):
+        preview["strategy"]["preparation_mode"] = resolve_preparation_mode(
+            {},
+            chart_hedge_line_count=len(preview["action_lines"]),
+        )
+        preview["revision"] = int(preview.get("revision") or 0) + 1
+
     finalize_preview_from_session(workspace, preview, {"symbol": sym}, FINALIZE_SYNC)
 
     def _ws() -> Any:
