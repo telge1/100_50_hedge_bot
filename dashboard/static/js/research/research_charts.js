@@ -12600,11 +12600,37 @@
     const partialTpPreSubmitDrag =
       livePreviewDrag &&
       previewStrategyPreSubmitEditable("hedge_close_25", symEarly, dragMetaEarly);
+    const preview = window.__HLM_LIVE_LAST_PREVIEW;
+    const did = String(dragMetaEarly.drawing_id || dragMetaEarly.sim_drawing_id || "");
+    const oid = String(data.overlay_id || "");
+    const matchesPreviewDrawing = function (id) {
+      const ref = String(id || "");
+      return !!ref && (did ? did === ref : oid === ref || oid === ref + ":line");
+    };
+    const liveRef = String(dragMetaEarly.live_line_ref || "");
+    const assignedPreviewDrawing =
+      livePreviewDrag && preview &&
+      String(preview.symbol || "").toUpperCase() === String(symEarly || "").toUpperCase() &&
+      ((preview.action_lines || []).some(function (line) {
+        return line && (matchesPreviewDrawing(line.sim_drawing_id) ||
+          (liveRef && liveRef === String(line.live_line_ref || "")));
+      }) ||
+        matchesPreviewDrawing((window.__HLM_INITIAL_LONG_TP_CHART || {}).authoritative_sim_drawing_id));
+    const owner = String(dragMetaEarly.owner || "");
+    const hlmOwnedDrawing =
+      owner === "HLM_SIM" || owner === "HLM_LIVE_PREVIEW" ||
+      owner === "HLM_LIVE_REAL" || owner === "HLM_REAL" ||
+      dragMetaEarly.ownership === "HLM_LIVE_PREVIEW" ||
+      String(dragMetaEarly.source || "").toUpperCase() === "HLM" ||
+      Boolean(dragMetaEarly.hlm_exit_kind);
+    const genericPreviewDrag =
+      livePreviewDrag && !hasRealHedgeOrderBound() &&
+      (Boolean(hedgeActionPreview) || Boolean(assignedPreviewDrawing) || hlmOwnedDrawing);
   if (
       initialTpExchangeAmendDrag ||
       rehedgePreSubmitDrag ||
       partialTpPreSubmitDrag ||
-      (livePreviewDrag && !hasRealHedgeOrderBound())
+      genericPreviewDrag
     ) {
       const sym = symEarly;
       const dragMeta = dragMetaEarly;
@@ -12619,7 +12645,7 @@
           initial_tp_route: initialTpExchangeAmendDrag,
           rehedge_pre_submit: rehedgePreSubmitDrag,
           partial_tp_pre_submit: partialTpPreSubmitDrag,
-          generic_preview: livePreviewDrag && !hasRealHedgeOrderBound(),
+          generic_preview: genericPreviewDrag,
           resolved_drawing_id: dragMeta.drawing_id || dragMeta.sim_drawing_id || null,
           block_reason:
             livePreviewDrag && hasRealHedgeOrderBound() && !initialTpExchangeAmendDrag &&

@@ -452,3 +452,460 @@ HTTP health: PASS.
 Independent verification and Git finalization remain pending.
 REAL functional acceptance remains pending.
 No new trade start requested.
+
+
+---
+
+## TG97 / TG100 - RECOVERY FINALIZATION
+
+Recorded UTC: 2026-12-27T18:46:46Z
+
+
+
+---
+
+## 9. SHORT TG100 - Latest deployed recovery checkpoint
+
+Date: 2026-12-27
+
+Status: DEPLOYED / GITHUB_RECOVERY_VERIFIED
+
+Recovery commit:
+527f65172edf6a6b2e83bb8dd7ec968ce8ad44cb
+
+Recovery tag:
+HLM_V2_SHORT_TG100_RECOVERY_20261227
+
+Parent recovery: SHORT TG81
+04b799ad7fac87ba417a6cafc5686abd8ac8f6a1
+
+Includes:
+- TG97 emergency-lock persistence correction.
+- TG100 direction-aware Close Rest quantity correction.
+- Current production chart.js and style.css.
+- Verified QA test sources and SHA256 manifests.
+
+Verification:
+- 13,127 production files matched.
+- Five changed runtime files captured byte-for-byte.
+- GitHub push and remote commit verification: PASS.
+- LONG TG60 and SHORT TG81 preserved.
+- TG100 focused regression: 8 passed.
+- Extended baseline and candidate: 28 passed, 2 failed.
+
+Local recovery packages:
+~/backups/hlm-tg97-emergency-lock-T2ctXtDF
+~/backups/hlm-tg100-close-rest-7wYjdAol
+~/backups/hlm-tg100-close-rest-7wYjdAol/github-recovery-v7gJaa84
+
+Latest SHORT source restoration:
+
+git clone --branch HLM_V2_SHORT_TG100_RECOVERY_20261227 --single-branch git@github.com:telge1/100_50_hedge_bot.git hlm-short-tg100-restored
+
+Expected restored HEAD:
+527f65172edf6a6b2e83bb8dd7ec968ce8ad44cb
+
+Use TG100 for the latest captured SHORT source state.
+TG81 remains available as the earlier recovery checkpoint.
+Accepted LONG TG60 remains unchanged.
+
+Outstanding:
+- Corrected TG100 REAL functional acceptance.
+- Existing regression failures.
+- Complete independent regression acceptance.
+- Separate dashboard shutdown timeout issue.
+
+Source recovery only. Credentials, databases and live
+trading session state are not included.
+
+SHORT development paused by operator decision.
+Production restoration requires separate approval.
+
+Recovery register commit: 76c82cedbe932877af69eb9c1f12e121c939377f
+Recovery register remote verification: PASS.
+
+
+## TG103 - Shared LONG/SHORT dynamic BE development recovery
+
+Date: 2026-12-27
+
+Status: DEV_RECOVERY_VERIFIED / ACCEPTANCE_PENDING
+
+Recovery commit:
+1823193a9e5952a1c4a890d8ea09f22e18ba958d
+
+Recovery tag:
+HLM_V2_TG103_DEV_RECOVERY_20261227
+
+Parent recovery:
+527f65172edf6a6b2e83bb8dd7ec968ce8ad44cb
+
+Correction:
+- Shared direction-aware dynamic BE exit price authority.
+- Removed stale LONG TP price fallback.
+- Manual overrides remain independent.
+- Confirmed fills reset automatic exits to current BE.
+- No new modules, guards or synchronization mechanisms.
+
+Verification:
+- Targeted baseline: 9 passed, 5 failed.
+- Targeted candidate: 14 passed, 0 failed.
+- Existing baseline: 120 passed, 10 failed.
+- Existing candidate: 120 passed, 10 failed.
+- New regressions: 0.
+- GitHub commit, recovery tag, push and remote verification: PASS.
+
+Local recovery package:
+~/backups/hlm-tg103-shared-be-KjNU9p4z/github-recovery-GVuS2C
+
+Restore development checkpoint:
+
+git clone --branch HLM_V2_TG103_DEV_RECOVERY_20261227 --single-branch git@github.com:telge1/100_50_hedge_bot.git hlm-tg103-dev-restored
+
+Expected restored HEAD:
+1823193a9e5952a1c4a890d8ea09f22e18ba958d
+
+Outstanding:
+- Ten existing regression failures.
+- Historical TG28B test collection error.
+- Independent acceptance.
+- Actual exchange execution verification.
+
+Production deployment: NOT PERFORMED.
+Production source remains unchanged.
+TG60, TG81 and TG100 recovery checkpoints remain preserved.
+TG103 does not supersede the deployed TG100 recovery.
+Production deployment and REAL validation require separate approval.
+
+---
+
+## TG104 DEV Recovery — 2026-12-28
+
+Status: DEV_RECOVERY_VERIFIED / ACCEPTANCE_PENDING
+
+Recovery commit:
+82f14607f85fd3bda348038affbba336a9c07d41
+
+Recovery tag:
+HLM_V2_TG104_DEV_RECOVERY_20261228
+
+Parent recovery:
+527f65172edf6a6b2e83bb8dd7ec968ce8ad44cb
+
+Local recovery package:
+/home/telgenbuescher/backups/hlm-tg104-flexible-entry-l0FIyT19/github-recovery-rSLLCJYe
+
+Scope:
+- Flexible LONG/SHORT entry validation.
+- Market/Limit entry without mandatory prepared hedge lines.
+- Subsequent LIVE hedge assignment.
+- Two functional modules changed.
+- Existing execution architecture preserved.
+- TG103 excluded and separately preserved.
+
+Verification:
+- Targeted tests: 18/18 passed.
+- Mock dispatch: 2/2 passed.
+- Lifecycle baseline and candidate: 31 passed, 10 failed.
+- New regressions: 0 in completed comparisons.
+- Remote recovery tag verification: PASS.
+
+Outstanding:
+- Existing regression failures and safety classification.
+- Full coordinator-authorized LIVE assignment execution.
+- Actual entry and exchange confirmation.
+- Independent acceptance.
+
+Restore development checkpoint:
+
+git clone --branch HLM_V2_TG104_DEV_RECOVERY_20261228 --single-branch git@github.com:telge1/100_50_hedge_bot.git hlm-tg104-dev-restored
+
+Expected restored HEAD:
+82f14607f85fd3bda348038affbba336a9c07d41
+
+Production deployment: NOT PERFORMED.
+REAL validation: NOT AUTHORIZED.
+
+---
+
+## TG104 Intermediate Deployment
+
+Recorded UTC: 2026-12-28T10:52:53Z
+
+Status: INTERMEDIATE_DEPLOYMENT_COMPLETE
+
+Recovery commit:
+82f14607f85fd3bda348038affbba336a9c07d41
+
+Recovery tag:
+HLM_V2_TG104_DEV_RECOVERY_20261228
+
+Pre-deployment recovery:
+/home/telgenbuescher/backups/hlm-tg104-flexible-entry-l0FIyT19/pre-deployment-OTv6uhvo
+
+Dashboard PID at documentation: 959138
+
+- Two TG104 modules deployed and verified.
+- Dashboard restart and health verification passed.
+- TG103 excluded.
+- Temporary exchange write protection active.
+- No additional mock test series performed.
+- Full duplicate-order safety acceptance pending.
+- REAL activation not authorized.
+
+
+## TG106 DEV Recovery
+
+Recorded UTC: 2026-12-28T11:17:40Z
+
+Status: DEV_RECOVERY_VERIFIED / ACCEPTANCE_PENDING
+
+Recovery commit: 763a912ae1258d5584bed97eec04f213d7f5e539
+Recovery tag: HLM_V2_TG106_DEV_RECOVERY_20261228
+Parent: 82f14607f85fd3bda348038affbba336a9c07d41
+Local recovery: /home/telgenbuescher/backups/hlm-tg106-persistence-FNUJT6Eq/implementation-EgQYLrrv/github-recovery-zgpu43g1
+
+- LONG/SHORT integration: 2 passed.
+- Targeted persistence safety: 4 passed.
+- Test formatting corrected without semantic changes.
+- Remote recovery tag verified.
+- TG104 included; TG103 excluded.
+- TG106 not deployed.
+- Exchange write protection remains active.
+- Independent final safety acceptance pending.
+
+## TG106 Intermediate Deployment
+
+Recorded UTC: 2026-12-28T11:19:51Z
+
+Status: INTERMEDIATE_DEPLOYMENT_COMPLETE
+
+Recovery commit: 763a912ae1258d5584bed97eec04f213d7f5e539
+Recovery tag: HLM_V2_TG106_DEV_RECOVERY_20261228
+Pre-deployment recovery: /home/telgenbuescher/backups/hlm-tg106-persistence-FNUJT6Eq/implementation-EgQYLrrv/pre-deployment-wojCivt7
+
+- Exact verified TG106 candidate installed.
+- TG104 and TG97 source integrity verified.
+- Previous dashboard PID: 959138
+- Current dashboard PID: 981861
+- Dashboard health HTTP 200.
+- Exchange write protection verified active.
+- TG103 excluded.
+- Independent final safety acceptance pending.
+- REAL activation not authorized by this deployment.
+
+## TG107-TG109 Intermediate Deployment
+
+Recorded UTC: 2026-12-28T13:11:41Z
+
+Status: INTERMEDIATE_DEPLOYMENT_COMPLETE
+
+Recovery commit: d06252c23e2ce3dac6940ea1d38009d919af51d1
+Recovery tag: HLM_V2_TG107_TG108_TG109_DEV_RECOVERY_20261228
+Pre-deployment recovery: /home/telgenbuescher/backups/hlm-tg109-price-format-WvUm5ynl/tg109-a-bI7FQwH3/github-recovery-cTneqMMq/pre-deployment-4EXxkriE
+
+- Operator confirmed flat exchange state.
+- TG107, TG108, TG109 and TG109-A installed.
+- Exactly two approved source files replaced.
+- Candidate and original recovery fingerprints verified.
+- Previous dashboard PID: 1009393
+- Current dashboard PID: 1612094
+- Dashboard health HTTP 200.
+- Temporary exchange write protection verified active.
+- Existing REAL TEST configuration unchanged.
+- TG103 excluded.
+- Historical accounting and recovery findings remain open.
+- Independent final acceptance remains incomplete.
+- REAL activation not authorized.
+
+
+## CHART_DRAWING_MANAGEMENT_V1 — P8
+
+Recorded UTC: 2026-12-28T15:15:18Z
+
+Status: TARGETED_ROUTING_VERIFIED / ACCEPTANCE_PENDING
+
+Mode: CONTROLLED / MANUAL_CLI.
+Operator approved revised routing correction.
+
+Production branch: hlm-v2
+Production HEAD: 46825f1f9b30b2e0727204eea9c79bc0ff81683f
+
+Root cause:
+- Generic HLM preview routing included ordinary drawing drags.
+- Manual Long Box entry sync accepted ordinary drawing move events.
+
+Approved correction:
+- Restrict generic HLM preview routing to HLM assignment
+  and existing drawing ownership or binding evidence.
+- Restrict MLB entry sync to events containing entry_price.
+- Preserve existing HLM special routes and safety gates.
+
+Recovery directory:
+/home/telgenbuescher/backups/hlm-drawing-routing-p8-060pqViv
+
+Frontend original SHA256:
+de27f9e3e4f4e04b904b0f439ea15e3e90df6d46d0b2eaadfdb6bbb6db2c4763
+
+Frontend candidate SHA256:
+48e25bdaf118b5b084f6417100c870601828a00c7367d690f25f6c3584d0fa8b
+
+API original SHA256:
+21582450c2c60f24e7045fdebb5ed51b892c49dec354c56e3c2ce41fd32308fb
+
+API candidate SHA256:
+1486edcb04eca2d1e9656c51f4ec676c61d49894c947b815790605e7b20ba691
+
+Patch SHA256:
+e1cc0e52b445ba0db2bb9f4b120e69f57f3f1812d6ba7db7db05737a6f17d334
+
+Verification:
+- Frontend isolated routing comparisons: 134 passed, 0 failed.
+- Backend isolated routing comparisons: 29 passed, 0 failed.
+- LONG/SHORT position entry routing preserved in tested scenarios.
+- Normal drawing moves excluded from order synchronization.
+- Existing HLM ownership exclusion preserved.
+- JavaScript and Python syntax: PASS.
+- Actual production originals: unchanged.
+- Exchange access and actual exchange writes: none.
+
+Backend evidence SHA256:
+36e4366492f3c2cc7d8857d2556173a9b384d1e0f7e7b2fb0a9d793d2b38e434
+
+Limitations:
+- Focused routing verification, not independent acceptance.
+- Full trading lifecycle and safety acceptance incomplete.
+- Visual selection, style editing, dragging, timeframe changes
+  and persistence still require operator verification.
+- Deployment, restart and REAL activation not performed.
+- Deployed runtime identity not yet established for candidate.
+- Candidate commit, recovery tag and remote verification pending.
+
+Next step:
+Separate operator approval and production safety preflight
+for controlled intermediate deployment and browser verification.
+
+
+## CHART_DRAWING_MANAGEMENT_V1 — P9
+
+Recorded retrospectively UTC: 2026-12-28T16:10:10Z
+
+Status: INTERMEDIATE_DEPLOYMENT_COMPLETE / ACCEPTANCE_PENDING
+
+- Two approved P8 routing correction files installed.
+- Frontend SHA256:
+  48e25bdaf118b5b084f6417100c870601828a00c7367d690f25f6c3584d0fa8b
+- API SHA256:
+  1486edcb04eca2d1e9656c51f4ec676c61d49894c947b815790605e7b20ba691
+- Dashboard PID after deployment: 1791301.
+- Dashboard health HTTP 200 reported.
+- Exchange write protection verified active.
+- No REAL activation.
+- Live ordinary drawing test recorded no HLM preview requests.
+- Horizontal-line move persistence and click reselection
+  remain unresolved or incompletely verified.
+- Full independent acceptance remains pending.
+
+
+## CHART_DRAWING_MANAGEMENT_V1 — P10
+
+Recorded retrospectively UTC: 2026-12-28T16:10:10Z
+
+Status: ROOT_CAUSE_CONFIRMED
+
+- Identical trendline anchors returned by backend for
+  5m, 15m, 1h and 4h.
+- Trendline visibility and timeframe scope preserved.
+- Fractional logical indices passed directly to
+  Lightweight Charts logicalToCoordinate returned numeric zero.
+- Both trendline endpoints could collapse to the left edge.
+- Defect localized to chart.js function xOf().
+- Persistence, API and trading changes not required.
+
+
+## CHART_DRAWING_MANAGEMENT_V1 — P11
+
+Recorded UTC: 2026-12-28T16:10:10Z
+
+Status: TARGETED_VERIFICATION_COMPLETE / QA_PENDING
+
+Mode: CONTROLLED / MANUAL_CLI / DEV_ONLY.
+
+Approved correction:
+- Interpolate fractional logical indices between integer
+  chart coordinates inside existing xOf().
+- Preserve exact time and price anchors.
+- Preserve existing null handling and fallback path.
+- No new modules, synchronization or trading logic.
+
+Original chart SHA256:
+00b86049b6a551e90dc96acc766cfab808e978da447b8cfd6558ec1486cbf87b
+
+Candidate chart SHA256:
+824b08ce004c17165628db3d0460d415abac1a8fb37d3ce3d6d65cf02e73c992
+
+Patch SHA256:
+fbf08a2109b0823c58e62ddb3c78d91e61cb37ac36589ec81ce2b2336f428f96
+
+Verification:
+- Mathematical checks reported: 26 passed, 0 failed.
+- Offline browser checks: 100 passed, 0 failed.
+- Actual Lightweight Charts version: 4.2.3.
+- Tested timeframes: 5m, 15m, 1h and 4h.
+- Integer coordinate parity preserved.
+- Fractional coordinate defect reproduced and corrected.
+- Synthetic LONG/SHORT TP/SL price coordinates unchanged.
+- No production changes or exchange access.
+
+Recovery:
+/home/telgenbuescher/backups/hlm-trendline-p11-QnwYeMt3
+
+Permanent browser evidence:
+/home/telgenbuescher/backups/hlm-trendline-p11-QnwYeMt3/p12-recovery-HXfVxOD3
+
+Limitations:
+- Synthetic candle data and extracted xOf() function.
+- Full productive overlay integration not yet accepted.
+- Complete LONG/SHORT lifecycle regression pending.
+- Independent final acceptance pending.
+- Operator visual acceptance pending.
+
+Governance deviation:
+- Required pre-development remote recovery tag was not
+  demonstrated before P11 candidate creation.
+- Exact original source was locally archived before patching.
+- Subsequent recovery publication does not retroactively
+  satisfy the pre-development tag requirement.
+
+
+## CHART_DRAWING_MANAGEMENT_V1 — P12
+
+Recorded UTC: 2026-12-28T16:10:10Z
+
+Status: RECOVERY_PUBLICATION_AUTHORIZED / QA_PENDING
+
+Operator authorized isolated recovery commit, tag, push
+and remote verification.
+
+Recovery parent:
+251f0baa523ae764a02956a46265c5d2b241693e
+
+Authorized remote:
+git@github.com:telge1/100_50_hedge_bot.git
+
+Recovery branch:
+dev/chart-drawing-management-p11-20261228
+
+Recovery tag:
+HLM_CHART_DRAWING_P11_QA_PENDING_20261228
+
+Scope:
+- P11 chart.js candidate.
+- Previously deployed P9 frontend and API source.
+- Append-only change journal.
+
+This entry records publication authorization, not a claim
+that remote publication has already succeeded.
+
+Production deployment requires separate approval.
+REAL activation is not authorized.

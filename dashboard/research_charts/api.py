@@ -2899,6 +2899,7 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
 
                 if (
                     not hlm_dev.dev_mode_enabled()
+                    and body.get("entry_price") is not None
                     and drawing_drag_triggers_entry_sync(body)
                     and not drawing_blocks_mlb_exchange_sync(body)
                 ):

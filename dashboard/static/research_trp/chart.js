@@ -2427,8 +2427,13 @@
     if (logical != null) {
       try {
         if (chart.timeScale().logicalToCoordinate) {
-          coord = chart.timeScale().logicalToCoordinate(logical);
-          if (coord != null) return coord;
+          const lower = Math.floor(logical);
+          const upper = Math.ceil(logical);
+          const lowerX = chart.timeScale().logicalToCoordinate(lower);
+          const upperX = chart.timeScale().logicalToCoordinate(upper);
+          if (lowerX != null && upperX != null) {
+            return lowerX + (upperX - lowerX) * (logical - lower);
+          }
         }
       } catch (err) {
         /* ignore */
