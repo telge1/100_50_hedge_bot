@@ -597,3 +597,61 @@ Expected restored HEAD: 4734a8a3b1af1c1bfed18751dbecd703be16a604
 
 Verify HEAD, source checksums and isolated QA before use.
 Production restoration requires separate operator approval.
+
+---
+
+## HLM Master Operating Protocol V5.7 Recovery
+
+Recorded UTC: 2026-12-28T17:31:52Z
+
+Status: PROTOCOL_REMOTE_CONTENT_VERIFIED
+
+Global Master Development Protocol: V1.0.5
+HLM Master Operating Protocol: V5.7
+
+Recovery commit:
+918312782c9b4a6108308553816f2dae2751f847
+
+Recovery branch:
+docs/hlm-recovery-register-20261227
+
+Recovery tag:
+Not created; documentation checkpoint identified by full commit.
+
+Repository:
+telge1/100_50_hedge_bot
+
+Protocol path:
+src/hlm/Master_Prompt.md
+
+Active protocol SHA256:
+ae1779ed829245453ce3e49fcec30281be2196a33a440cdffcf9b881c14d84d5
+
+Previous V5.6 SHA256:
+32f10ce35c6d38cedb59b3c281e1273fefff9f499000eea9b5bafe76435c7d37
+
+Local recovery and verification evidence:
+/home/telgenbuescher/backups/hlm-protocol-v57-oY3VQmzt
+
+Scope:
+- Mandatory central recovery registration, Section 26.9.
+- Historical V5.5 and V5.6 rules preserved.
+- Local V5.7 activation verified.
+- GitHub commit and remote protocol content verified.
+- Existing recovery register preserved.
+- 1768 existing remote tag references preserved.
+- No functional source or production changes.
+- No restart, exchange access or REAL activation.
+
+Restoration:
+- Retrieve src/hlm/Master_Prompt.md from the exact recovery commit.
+- Verify the V5.7 SHA256 recorded above.
+- Alternatively use the verified local V5.7 recovery copy.
+- Preserve the currently active protocol before replacement.
+- Protocol restoration requires operator authorization.
+
+Limitations:
+- Documentation recovery only.
+- No functional or runtime acceptance inferred.
+- No independent functional QA required for this documentation change.
+- SIM predevelopment ancestry and restoration audit remains pending.
