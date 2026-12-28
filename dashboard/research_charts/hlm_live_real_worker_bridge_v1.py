@@ -271,6 +271,55 @@ def _persist_owned_session_field_delta(
                 selected["execution_accounting_pending"] = {
                     **(doc.get("execution_accounting_pending") or {}), **added
                 }
+        else:
+            # The submit path can persist its own confirmed binding
+            # before the worker commits the associated state transition.
+            old_lc = before.get("hedge_lifecycle_p1hfg") or {}
+            disk_lc = doc.get("hedge_lifecycle_p1hfg") or {}
+            new_lc = after.get("hedge_lifecycle_p1hfg") or {}
+
+            oid = new_lc.get("hedge_order_id")
+            link = new_lc.get("hedge_order_link_id")
+
+            old_map = before.get("order_map") or {}
+            disk_map = doc.get("order_map") or {}
+
+            added_refs = set(disk_map) - set(old_map)
+
+            expected_lc = dict(old_lc)
+            expected_lc.update(
+                hedge_order_id=oid,
+                hedge_order_link_id=link,
+            )
+
+            if (
+                oid and link
+                and after.get("trade_generation") is not None
+                and doc.get("trade_generation") == after.get("trade_generation")
+                and old_lc.get("hedge_state") == "HEDGE_PREPARED"
+                and new_lc.get("hedge_state") == "HEDGE_PENDING_TRIGGER"
+                and disk_lc == expected_lc
+                and not old_lc.get("hedge_order_id")
+                and not old_lc.get("hedge_order_link_id")
+                and len(added_refs) == 1
+                and all(disk_map.get(k) == v for k, v in old_map.items())
+                and all(
+                    doc.get(k) == before.get(k)
+                    for k in binding_keys
+                    if k not in ("order_map", "hedge_lifecycle_p1hfg")
+                )
+            ):
+                row = disk_map[next(iter(added_refs))]
+                if (
+                    isinstance(row, dict)
+                    and row.get("hedge_action") == "hedge_open_50"
+                    and row.get("order_id") == oid
+                    and row.get("order_link_id") == link
+                ):
+                    selected["hedge_lifecycle_p1hfg"] = {
+                        **disk_lc,
+                        "hedge_state": "HEDGE_PENDING_TRIGGER",
+                    }
         merge_session_doc_patch(doc, selected)
 
     mutate_real_session(symbol, live_setup_id, apply_delta)
