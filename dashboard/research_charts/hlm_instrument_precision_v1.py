@@ -115,6 +115,10 @@ def round_trade_price(symbol: str, price: Decimal | float | str) -> Decimal:
         raise ValueError("instrument_meta_missing")
     tick = Decimal(str(meta["tick_size"]))
     px = Decimal(str(price))
+    if px.is_nan():
+        raise ValueError("invalid_price")
+    if px.is_infinite():
+        raise OverflowError("invalid_price")
     if tick <= 0:
         return Decimal(str(round(float(px), 6)))
     stepped = (
@@ -128,14 +132,19 @@ def round_trade_price(symbol: str, price: Decimal | float | str) -> Decimal:
 def format_trade_price(symbol: str, price: Decimal | float | str | None) -> str | None:
     if price is None or price == "":
         return None
-    pxt = _price_tick()
     meta = get_instrument_meta(symbol)
     if not meta:
         raise ValueError("instrument_meta_missing")
-    tick = float(meta["tick_size"])
-    dec = pxt.tick_decimal_places(tick)
-    n = float(price)
-    return format(n, f".{dec}f")
+    tick = Decimal(str(meta["tick_size"]))
+    try:
+        px = Decimal(str(price))
+    except ArithmeticError as exc:
+        raise ValueError("invalid_price") from exc
+    if tick <= 0 or not px.is_finite():
+        dec = _price_tick().tick_decimal_places(float(tick))
+        return format(float(price), f".{dec}f")
+    dec = max(0, -tick.normalize().as_tuple().exponent)
+    return format(px, f".{dec}f")
 
 
 def format_be_display_price(symbol: str, price: Decimal | float | str | None) -> str | None:
