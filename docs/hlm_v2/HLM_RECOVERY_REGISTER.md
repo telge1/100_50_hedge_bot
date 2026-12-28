@@ -252,3 +252,348 @@ trading session state are not included.
 
 SHORT development paused by operator decision.
 Production restoration requires separate approval.
+
+
+## TG103 - Shared LONG/SHORT dynamic BE development recovery
+
+Date: 2026-12-27
+
+Status: DEV_RECOVERY_VERIFIED / ACCEPTANCE_PENDING
+
+Recovery commit:
+1823193a9e5952a1c4a890d8ea09f22e18ba958d
+
+Recovery tag:
+HLM_V2_TG103_DEV_RECOVERY_20261227
+
+Parent recovery:
+527f65172edf6a6b2e83bb8dd7ec968ce8ad44cb
+
+Correction:
+- Shared direction-aware dynamic BE exit price authority.
+- Removed stale LONG TP price fallback.
+- Manual overrides remain independent.
+- Confirmed fills reset automatic exits to current BE.
+- No new modules, guards or synchronization mechanisms.
+
+Verification:
+- Targeted baseline: 9 passed, 5 failed.
+- Targeted candidate: 14 passed, 0 failed.
+- Existing baseline: 120 passed, 10 failed.
+- Existing candidate: 120 passed, 10 failed.
+- New regressions: 0.
+- GitHub commit, recovery tag, push and remote verification: PASS.
+
+Local recovery package:
+~/backups/hlm-tg103-shared-be-KjNU9p4z/github-recovery-GVuS2C
+
+Restore development checkpoint:
+
+git clone --branch HLM_V2_TG103_DEV_RECOVERY_20261227 --single-branch git@github.com:telge1/100_50_hedge_bot.git hlm-tg103-dev-restored
+
+Expected restored HEAD:
+1823193a9e5952a1c4a890d8ea09f22e18ba958d
+
+Outstanding:
+- Ten existing regression failures.
+- Historical TG28B test collection error.
+- Independent acceptance.
+- Actual exchange execution verification.
+
+Production deployment: NOT PERFORMED.
+Production source remains unchanged.
+TG60, TG81 and TG100 recovery checkpoints remain preserved.
+TG103 does not supersede the deployed TG100 recovery.
+Production deployment and REAL validation require separate approval.
+
+---
+
+## TG104 DEV Recovery — 2026-12-28
+
+Status: DEV_RECOVERY_VERIFIED / ACCEPTANCE_PENDING
+
+Recovery commit:
+82f14607f85fd3bda348038affbba336a9c07d41
+
+Recovery tag:
+HLM_V2_TG104_DEV_RECOVERY_20261228
+
+Parent recovery:
+527f65172edf6a6b2e83bb8dd7ec968ce8ad44cb
+
+Local recovery package:
+/home/telgenbuescher/backups/hlm-tg104-flexible-entry-l0FIyT19/github-recovery-rSLLCJYe
+
+Scope:
+- Flexible LONG/SHORT entry validation.
+- Market/Limit entry without mandatory prepared hedge lines.
+- Subsequent LIVE hedge assignment.
+- Two functional modules changed.
+- Existing execution architecture preserved.
+- TG103 excluded and separately preserved.
+
+Verification:
+- Targeted tests: 18/18 passed.
+- Mock dispatch: 2/2 passed.
+- Lifecycle baseline and candidate: 31 passed, 10 failed.
+- New regressions: 0 in completed comparisons.
+- Remote recovery tag verification: PASS.
+
+Outstanding:
+- Existing regression failures and safety classification.
+- Full coordinator-authorized LIVE assignment execution.
+- Actual entry and exchange confirmation.
+- Independent acceptance.
+
+Restore development checkpoint:
+
+git clone --branch HLM_V2_TG104_DEV_RECOVERY_20261228 --single-branch git@github.com:telge1/100_50_hedge_bot.git hlm-tg104-dev-restored
+
+Expected restored HEAD:
+82f14607f85fd3bda348038affbba336a9c07d41
+
+Production deployment: NOT PERFORMED.
+REAL validation: NOT AUTHORIZED.
+
+## TG106 DEV Recovery
+
+Recorded UTC: 2026-12-28T11:17:40Z
+
+Status: DEV_RECOVERY_VERIFIED / ACCEPTANCE_PENDING
+
+Recovery commit: 763a912ae1258d5584bed97eec04f213d7f5e539
+Recovery tag: HLM_V2_TG106_DEV_RECOVERY_20261228
+Parent: 82f14607f85fd3bda348038affbba336a9c07d41
+Local recovery: /home/telgenbuescher/backups/hlm-tg106-persistence-FNUJT6Eq/implementation-EgQYLrrv/github-recovery-zgpu43g1
+
+- LONG/SHORT integration: 2 passed.
+- Targeted persistence safety: 4 passed.
+- Test formatting corrected without semantic changes.
+- Remote recovery tag verified.
+- TG104 included; TG103 excluded.
+- TG106 not deployed.
+- Exchange write protection remains active.
+- Independent final safety acceptance pending.
+
+
+---
+
+## Recovery register reconciliation
+
+Recorded UTC: 2026-12-28T17:15:12Z
+
+Scope: six previously unregistered remote recovery tags.
+Existing register entries preserved unchanged.
+Remote tag identity verified during reconciliation.
+No new functional acceptance is inferred.
+
+---
+
+## TG107 / TG108 DEV Recovery
+
+Recovery commit: f0c975aaba2e099c7ee96fe7838b4046496cab19
+
+Recovery tag: HLM_V2_TG107_TG108_DEV_RECOVERY_20261228
+
+Remote tag verification: PASS
+
+Local recovery packages:
+
+- /home/telgenbuescher/backups/hlm-tg107-be-rounding-ao8Q3dGI
+- /home/telgenbuescher/backups/hlm-tg108-decimal-precision-RiFr2u2t
+- /home/telgenbuescher/backups/hlm-tg108-decimal-precision-RiFr2u2t/github-recovery-of7EzPSl
+
+Status and scope:
+
+- BE rounding and decimal precision development checkpoint.
+- Remote recovery identity verified.
+- Full functional acceptance not established by this register audit.
+
+Restore into a new isolated directory only:
+
+```bash
+git clone --branch HLM_V2_TG107_TG108_DEV_RECOVERY_20261228 --single-branch git@github.com:telge1/100_50_hedge_bot.git hlm-restored-f0c975aa
+```
+
+Expected restored HEAD: f0c975aaba2e099c7ee96fe7838b4046496cab19
+
+Verify HEAD, source checksums and isolated QA before use.
+Production restoration requires separate operator approval.
+
+---
+
+## TG107 / TG108 / TG109 DEV Recovery
+
+Recovery commit: d06252c23e2ce3dac6940ea1d38009d919af51d1
+
+Recovery tag: HLM_V2_TG107_TG108_TG109_DEV_RECOVERY_20261228
+
+Remote tag verification: PASS
+
+Local recovery packages:
+
+- /home/telgenbuescher/backups/hlm-tg109-price-format-WvUm5ynl
+- /home/telgenbuescher/backups/hlm-tg109-price-format-WvUm5ynl/tg109-a-bI7FQwH3/github-recovery-cTneqMMq
+
+Status and scope:
+
+- Cumulative rounding, precision and price-format recovery.
+- Remote recovery identity verified.
+- Full functional acceptance not established by this register audit.
+
+Restore into a new isolated directory only:
+
+```bash
+git clone --branch HLM_V2_TG107_TG108_TG109_DEV_RECOVERY_20261228 --single-branch git@github.com:telge1/100_50_hedge_bot.git hlm-restored-d06252c2
+```
+
+Expected restored HEAD: d06252c23e2ce3dac6940ea1d38009d919af51d1
+
+Verify HEAD, source checksums and isolated QA before use.
+Production restoration requires separate operator approval.
+
+---
+
+## Chart Full Orderbook Toggle
+
+Recovery commit: 251f0baa523ae764a02956a46265c5d2b241693e
+
+Recovery tag: HLM_CHART_FULL_ORDERBOOK_TOGGLE_V1_QA_RECOVERY_20261228
+
+Remote tag verification: PASS
+
+Local recovery packages:
+
+- /home/telgenbuescher/backups/hlm-full-ob-toggle-Y0m4bXV6
+- /home/telgenbuescher/backups/hlm-ob-final-qa-mcZDAHKc
+- /home/telgenbuescher/backups/hlm-ob-github-recovery-II40udU1
+- /home/telgenbuescher/backups/hlm-ob-production-deploy-ZNxWsQr2
+
+Status and scope:
+
+- Full orderbook collapse and expand functionality.
+- Remote recovery identity verified.
+- Deployment recovery package preserved.
+- Complete operator acceptance not established.
+
+Restore into a new isolated directory only:
+
+```bash
+git clone --branch HLM_CHART_FULL_ORDERBOOK_TOGGLE_V1_QA_RECOVERY_20261228 --single-branch git@github.com:telge1/100_50_hedge_bot.git hlm-restored-251f0baa
+```
+
+Expected restored HEAD: 251f0baa523ae764a02956a46265c5d2b241693e
+
+Verify HEAD, source checksums and isolated QA before use.
+Production restoration requires separate operator approval.
+
+---
+
+## Chart Drawing Management P11 QA
+
+Recovery commit: 54e0335fc11e4a9e90992b83df025922e976ff96
+
+Recovery tag: HLM_CHART_DRAWING_P11_QA_PENDING_20261228
+
+Remote tag verification: PASS
+
+Local recovery packages:
+
+- /home/telgenbuescher/backups/hlm-drawing-routing-p8-060pqViv
+- /home/telgenbuescher/backups/hlm-trendline-p11-QnwYeMt3
+- /home/telgenbuescher/backups/hlm-trendline-p11-QnwYeMt3/github-recovery-kOu9pbj9
+
+Status and scope:
+
+- Chart drawing and trendline development recovery.
+- QA_PENDING checkpoint.
+- Not a complete HLM functional acceptance baseline.
+
+Restore into a new isolated directory only:
+
+```bash
+git clone --branch HLM_CHART_DRAWING_P11_QA_PENDING_20261228 --single-branch git@github.com:telge1/100_50_hedge_bot.git hlm-restored-54e0335f
+```
+
+Expected restored HEAD: 54e0335fc11e4a9e90992b83df025922e976ff96
+
+Verify HEAD, source checksums and isolated QA before use.
+Production restoration requires separate operator approval.
+
+---
+
+## Chart Drawing P15 Operator Acceptance
+
+Recovery commit: 5e4ed333763ac14ea07ab1b2755aa96eb8c8143c
+
+Recovery tag: HLM_CHART_DRAWING_P11_OPERATOR_ACCEPTED_20261228
+
+Remote tag verification: PASS
+
+Local recovery packages:
+
+- /home/telgenbuescher/backups/hlm-trendline-p11-QnwYeMt3
+- /home/telgenbuescher/backups/hlm-trendline-p11-QnwYeMt3/pre-deployment-tpxdGtHl
+- /home/telgenbuescher/backups/hlm-trendline-p11-QnwYeMt3/p15-finalization-7Ihw3EnG
+
+Status and scope:
+
+- Trendline timeframe visibility accepted by operator.
+- Overall HLM QA remains pending.
+- Does not establish full drawing lifecycle acceptance.
+- Earlier QA_PENDING checkpoint remains preserved.
+
+Restore into a new isolated directory only:
+
+```bash
+git clone --branch HLM_CHART_DRAWING_P11_OPERATOR_ACCEPTED_20261228 --single-branch git@github.com:telge1/100_50_hedge_bot.git hlm-restored-5e4ed333
+```
+
+Expected restored HEAD: 5e4ed333763ac14ea07ab1b2755aa96eb8c8143c
+
+Verify HEAD, source checksums and isolated QA before use.
+Production restoration requires separate operator approval.
+
+---
+
+## SIM / REAL Separation Predevelopment Recovery
+
+Recovery commit: 4734a8a3b1af1c1bfed18751dbecd703be16a604
+
+Recovery tag: HLM_SIM_REAL_SEPARATION_PREDEV_RECOVERY_20261228
+
+Remote tag verification: PASS
+
+Local recovery packages:
+
+- /home/telgenbuescher/backups/hlm-sim-separation-xUB4meMq
+- /home/telgenbuescher/backups/hlm-sim-separation-xUB4meMq/source-supplement-gNtiLQkF
+- /home/telgenbuescher/backups/hlm-sim-separation-xUB4meMq/publication-review-dSkE9E
+- /home/telgenbuescher/backups/hlm-sim-separation-xUB4meMq/github-recovery-i7nwe8
+
+Status and scope:
+
+- Status: PREDEV_RECOVERY_REMOTE_VERIFIED.
+- Production base: 46825f1f9b30b2e0727204eea9c79bc0ff81683f.
+- Branch: dev/hlm-sim-real-separation-20261228.
+- Annotated tag object: b859f43bf24237d14b98a800d0f2a5cc4aa92f81.
+- 153 selected changed/new files verified byte-for-byte.
+- 109 tracked changes and 44 new HLM files.
+- Local state recovery preserved separately.
+- Local state snapshot is not an atomic runtime backup.
+- Functional acceptance pending.
+- SIM baseline: 40 passed, 2 failed.
+- SIM/REAL separation implementation not started.
+- Production source and Git state unchanged.
+- No restart, exchange access or REAL activation.
+
+Restore into a new isolated directory only:
+
+```bash
+git clone --branch HLM_SIM_REAL_SEPARATION_PREDEV_RECOVERY_20261228 --single-branch git@github.com:telge1/100_50_hedge_bot.git hlm-restored-4734a8a3
+```
+
+Expected restored HEAD: 4734a8a3b1af1c1bfed18751dbecd703be16a604
+
+Verify HEAD, source checksums and isolated QA before use.
+Production restoration requires separate operator approval.
