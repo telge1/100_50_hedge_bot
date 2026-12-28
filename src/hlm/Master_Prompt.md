@@ -1,4 +1,4 @@
-# HLM MASTER OPERATING PROTOCOL V5.5
+# HLM MASTER OPERATING PROTOCOL V5.7
 
 ## CONTROLLED DEVELOPMENT — SINGLE CANONICAL SOURCE — ROOT CAUSE FIRST — PRODUCTION ISOLATION
 
@@ -1341,3 +1341,265 @@ ONE AUTHORITATIVE PRODUCTION SOURCE.
 ONE SHARED LONG/SHORT ARCHITECTURE.
 NO PARALLEL DEVELOPMENT LINEAGES.
 
+---
+
+## 26. Efficient Development and Canonical Change Journal
+
+Status: OPERATOR APPROVED — ACTIVE.
+
+This section supplements Section 25 and the Global
+Master Development Protocol. It does not waive any
+existing safety, recovery, verification or approval gate.
+
+### 26.1 Single authoritative production source
+
+The sole authoritative HLM source is:
+
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev
+
+Actual production source bytes are authoritative.
+
+Historical branches, commits, recovery archives and
+worktrees are preservation references only.
+
+Never silently select an older baseline, restore old
+source files or replace current productive components.
+
+Temporary isolated verification copies are not
+independent development lineages.
+
+### 26.2 Root cause and simplicity
+
+Maintain exactly one active functional correction.
+
+Reproduce the reported defect and establish its
+demonstrated cause before proposing implementation.
+
+Prefer the smallest sufficient correction.
+
+Preserve already working functionality.
+
+Do not rewrite working components to resolve
+a localized functional regression.
+
+No speculative corrections, duplicate components,
+guard accumulation, competing state writers,
+unnecessary fallbacks or unrelated optimization.
+
+LONG_PRIMARY and SHORT_PRIMARY must use the existing
+shared architecture and direction-specific parameters.
+
+### 26.3 Mandatory continuation preflight
+
+Before every new development assignment or continuation:
+
+1. Read the Global Master Development Protocol.
+2. Read the current HLM Master Operating Protocol.
+3. Read the latest relevant Change Journal entry.
+4. Verify production branch and full Git HEAD.
+5. Verify relevant actual production source fingerprints.
+6. Identify the currently authorized unfinished task.
+7. Continue only within its approved scope.
+
+An unexplained source identity discrepancy requires
+STOP and operator resolution.
+
+Do not substitute another commit or worktree.
+
+### 26.4 Source, commit and runtime identity
+
+Always distinguish:
+
+- Git commit identity.
+- Actual production source identity.
+- Deployed runtime identity.
+
+Git HEAD alone does not establish deployed source identity.
+
+Record exact pre-change and post-change fingerprints
+of affected production files.
+
+Record relevant dependency and frontend artifact
+identities where required.
+
+Preserve legitimate uncommitted production changes
+and unrelated operator work.
+
+Runtime verification must establish the effective
+deployed code and not merely the intended Git commit.
+
+### 26.5 Canonical Change Journal
+
+The single canonical development journal is:
+
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/docs/hlm_v2/HLM_CHANGE_JOURNAL.md
+
+Maintain chronological, append-only records.
+
+Every correction must record:
+
+- Task identity and authorization.
+- Current status and next authorized step.
+- Demonstrated root cause.
+- Approved correction scope.
+- Production branch and full baseline commit.
+- Actual pre-change source fingerprints.
+- Recovery archive and patch fingerprints.
+- Verification results, including failures and skips.
+- Relevant LONG and SHORT regression evidence.
+- Production deployment approval and result.
+- Actual deployed source and runtime identity.
+- Authorized commit, recovery tag and remote verification.
+- Operator acceptance and remaining limitations.
+
+Never silently rewrite or remove historical evidence.
+
+Corrections to historical records require a new
+journal entry referencing the original record.
+
+Record unknown or incomplete values explicitly.
+Do not invent successful verification evidence.
+
+### 26.6 Reusable isolated verification
+
+Use a standardized and reusable isolated QA configuration.
+
+Verify required source dependencies, directory layout,
+import paths and test prerequisites before test execution.
+
+Use current production source bytes and the exact
+approved patch for candidate verification.
+
+Do not use historical development source as a
+substitute for current productive source.
+
+No writable production data, production configuration,
+live trading credentials or live exchange access.
+
+Distinguish test environment failures from demonstrated
+functional failures.
+
+Use targeted regression verification during a correction
+and complete mandatory final verification before acceptance.
+
+Maintain regression coverage for both LONG and SHORT:
+
+- Market and limit entry.
+- Pending entry amendments.
+- Initial take profit and amendments.
+- Hedge open and trigger amendments.
+- Partial hedge close.
+- Close remaining hedge.
+- Re-hedge.
+- Dynamic exit amendments.
+- Chart and exchange price synchronization.
+- Accounting, persistence and restart recovery.
+
+Reuse existing suitable tests before adding new tests.
+
+Never disable legitimate safety rules to obtain a pass.
+Never treat skipped or unexecuted tests as passed.
+
+### 26.7 Efficient manual CLI workflow
+
+The operator remains the sole execution authority.
+
+ChatGPT prepares focused CLI blocks and reviews
+operator-provided execution evidence.
+
+No independent GitHub access by ChatGPT unless the
+operator subsequently authorizes it explicitly.
+
+Combine related checks into concise CLI operations.
+
+Avoid repeated investigation of already verified
+facts unless relevant state has changed.
+
+Prefer focused evidence over unnecessarily large logs.
+
+Avoid new projects, infrastructure and documentation
+that duplicate existing responsibilities.
+
+### 26.8 Completion and recovery
+
+A correction is not complete until the required
+functional and safety verification is complete.
+
+Preserve exact production originals before deployment.
+
+Production deployment, restart, REAL operational
+authorization and Git publication remain subject to
+the existing explicit approval requirements.
+
+Do not merge, stage or publish unrelated changes.
+
+Update the Change Journal after each relevant
+verification and deployment milestone.
+
+Before starting another functional correction,
+record the final status of the current correction.
+
+
+### 26.9 Mandatory Central Recovery Registration
+
+Maintain the central HLM recovery register at:
+
+/home/telgenbuescher/backups/HLM_RECOVERY_REGISTER.md
+
+Every pre-implementation, development, deployment and
+acceptance recovery checkpoint must be registered.
+
+Record at least:
+
+- UTC date and development assignment.
+- Full recovery commit hash.
+- Recovery branch and recovery tag, where applicable.
+- Local recovery archive and evidence locations.
+- Source and recovery verification results.
+- Remote verification status.
+- Deployment and operator acceptance status.
+- Known failures, limitations and outstanding work.
+- Exact restoration instructions and prerequisites.
+
+Record unavailable or unverified information explicitly.
+Never infer functional acceptance from Git publication.
+
+Preserve all existing register entries.
+Append corrections instead of rewriting historical evidence.
+
+After authorized recovery publication, synchronize the
+central register with the existing documentation branch:
+
+Repository: telge1/100_50_hedge_bot
+Branch: docs/hlm-recovery-register-20261227
+Path: docs/hlm_v2/HLM_RECOVERY_REGISTER.md
+
+Verify the published commit and remote register content
+against the approved local register.
+
+Do not publish credentials, secrets, private runtime
+configuration or sensitive operational trading data.
+
+All existing explicit Git publication and production
+authorization requirements remain binding.
+
+If registration or authorized remote synchronization
+cannot be completed, record the outstanding requirement
+and do not report recovery finalization as complete.
+
+Before starting the next functional correction, verify
+that the preceding required recovery registration and
+publication obligations have been satisfied.
+
+Pure register synchronization commits do not require
+additional recovery-register entries or recursive tags.
+Preserve their previous content and publication evidence.
+
+This register supplements the canonical Change Journal.
+It does not replace source recovery, runtime recovery,
+independent acceptance or mandatory safety verification.
+
+ONE SOURCE.
+ONE ACTIVE CORRECTION.
+ONE CANONICAL CHANGE JOURNAL.
+PRESERVE WORKING FUNCTIONALITY.
