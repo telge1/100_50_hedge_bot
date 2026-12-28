@@ -655,3 +655,38 @@ Limitations:
 - No functional or runtime acceptance inferred.
 - No independent functional QA required for this documentation change.
 - SIM predevelopment ancestry and restoration audit remains pending.
+
+
+## SIM Predevelopment Recovery — Verification Supplement
+
+Recorded UTC: 2026-12-28T17:50:33Z
+
+Status: INDEPENDENT_SOURCE_RESTORE_VERIFIED
+
+Recovery commit:
+4734a8a3b1af1c1bfed18751dbecd703be16a604
+
+Recovery tag:
+HLM_SIM_REAL_SEPARATION_PREDEV_RECOVERY_20261228
+
+Verification results:
+- Remote recovery tag and commit verified.
+- Independent non-shallow GitHub recovery fetch completed.
+- Git object integrity PASS.
+- Recovery parent already contained in chart history.
+- Exactly one additional commit relative to two historical references.
+- Published source files: 153/153 byte-exact.
+- Supplementary source files: 7/7 checksum PASS.
+- Local source and state recovery checksums PASS.
+- Final audit evidence checksums PASS.
+
+Limitations:
+- No complete runtime restoration performed.
+- No functional or operational acceptance inferred.
+- Retrospective ancestry verification does not erase
+  the original pre-push verification deviation.
+- P10 implementation approved but not yet performed.
+- REAL activation remains unauthorized.
+
+Audit evidence:
+/home/telgenbuescher/backups/hlm-sim-separation-xUB4meMq/recovery-audit-rwjWMLVL
