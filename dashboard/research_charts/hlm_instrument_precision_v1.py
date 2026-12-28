@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sys
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_EVEN
 from pathlib import Path
 from typing import Any
 
@@ -115,11 +115,14 @@ def round_trade_price(symbol: str, price: Decimal | float | str) -> Decimal:
         raise ValueError("instrument_meta_missing")
     tick = Decimal(str(meta["tick_size"]))
     px = Decimal(str(price))
-    pxt = _price_tick()
-    stepped = pxt.round_price_to_tick(float(px), float(tick))
-    if stepped is None:
-        raise ValueError("invalid_price")
-    return Decimal(str(stepped))
+    if tick <= 0:
+        return Decimal(str(round(float(px), 6)))
+    stepped = (
+        (px / tick).to_integral_value(
+            rounding=ROUND_HALF_EVEN
+        ) * tick
+    )
+    return stepped
 
 
 def format_trade_price(symbol: str, price: Decimal | float | str | None) -> str | None:
