@@ -2068,6 +2068,8 @@ def process_real_worker_tick(
             preview=preview_doc,
         )
         exit_sync_for_obs: dict[str, Any] | None = None
+        be_legs_before_obs = None
+        be_legs_after_obs = None
         if (
             be_auth.get("authorized")
             and not dependent_position_writes_blocked(sess_doc)
@@ -2076,6 +2078,18 @@ def process_real_worker_tick(
             from .hlm_live_real_exit_lifecycle_v1 import plan_real_dynamic_exit_sync
 
             legs = _exit_legs_from_session(sym, live_setup_id)
+            be_legs_before_obs = {
+                key: {field: row.get(field) for field in (
+                    "requested_normalized_price",
+                    "exchange_confirmed_price",
+                    "confirmed_price",
+                    "confirmation_status",
+                    "applied_exit_revision",
+                )}
+                for key, row in legs.items()
+                if key in ("long_tp", "short_sl", "short_tp", "long_sl")
+                and isinstance(row, dict)
+            }
             prep = plan_real_dynamic_exit_sync(
                 symbol=sym,
                 setup_id=base,
@@ -2197,6 +2211,21 @@ def process_real_worker_tick(
         try:
             from .hlm_productive_component_obs_v1 import obs_dynamic_be_exit_sync
 
+            if be_legs_before_obs is not None and not (
+                (exit_sync_for_obs or {}).get("skipped")
+            ):
+                be_legs_after_obs = {
+                    key: {field: row.get(field) for field in (
+                        "requested_normalized_price",
+                        "exchange_confirmed_price",
+                        "confirmed_price",
+                        "confirmation_status",
+                        "applied_exit_revision",
+                    )}
+                    for key, row in legs.items()
+                    if key in ("long_tp", "short_sl", "short_tp", "long_sl")
+                    and isinstance(row, dict)
+                }
             obs_dynamic_be_exit_sync(
                 symbol=sym,
                 live_setup_id=live_setup_id,
@@ -2208,6 +2237,9 @@ def process_real_worker_tick(
                 skipped=bool((exit_sync_for_obs or {}).get("skipped")) if exit_sync_for_obs else None,
                 skip_reason=(exit_sync_for_obs or {}).get("skip_reason") or (exit_sync_for_obs or {}).get("reason"),
                 combined_be=be.to_dict() if be else None,
+                exit_legs_before=be_legs_before_obs
+                    if be_legs_after_obs is not None else None,
+                exit_legs_after=be_legs_after_obs,
             )
         except Exception:
             pass
