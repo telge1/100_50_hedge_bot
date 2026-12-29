@@ -154,11 +154,7 @@ def _normalize_dynamic_exit_levels_payload(
     sl_key = profile.dynamic_exit_price_key_for_leg(sl_leg)
     if profile.is_long_primary():
         long_tp = overrides.get("long_tp") or payload.get("long_tp_price")
-        if long_tp is None and state and state.long_tp_price is not None:
-            long_tp = format(state.long_tp_price, "f")
         short_sl = overrides.get("short_sl") or payload.get("short_sl_price")
-        if short_sl is None and state and state.short_sl_price is not None:
-            short_sl = format(state.short_sl_price, "f")
         return {
             **payload,
             "exit_phase": "dynamic",
