@@ -3274,7 +3274,7 @@ class BybitOrderManager:
             logger.error(f"[FETCH-ORDERS-DIRECT] ❌ Fehler beim Abrufen der Orders: {e}", exc_info=True)
             return {'ok': False, 'rows': []} if include_metadata else []
 
-    def fetch_positions_direct(self, symbol=None, timeout=5, settle_coin=None, *, include_metadata=False):
+    def fetch_positions_direct(self, symbol=None, timeout=5, settle_coin=None, *, include_metadata=False, cursor=None):
         """
         Holt Positionen direkt über Bybit API v5 mit explizitem Timeout.
         Dies ist schneller und zuverlässiger als CCXT.
@@ -3310,6 +3310,9 @@ class BybitOrderManager:
                 # Dies ermöglicht das Abrufen aller Positionen
                 params['settleCoin'] = 'USDT'
             
+            if cursor:
+                params['cursor'] = cursor
+
             # Erstelle Query-String für Signatur (sortiert, URL-encoded)
             sorted_params = sorted(params.items())
             query_parts = []
@@ -3340,7 +3343,7 @@ class BybitOrderManager:
             response = self._session.get(
                 url, 
                 headers=headers, 
-                params=params, 
+                params=query_string if cursor else params, 
                 timeout=(2, timeout)  # (connect_timeout=2s, read_timeout=5s)
             )
             

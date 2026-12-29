@@ -106,31 +106,77 @@ def _normalize_position_row(raw: dict[str, Any]) -> dict[str, Any]:
 
 def fetch_positions(symbol: str) -> dict[str, Any]:
     om = _load_order_manager()
-    result = om.fetch_positions_direct(
-        symbol=symbol.strip().upper(), include_metadata=True
-    )
-    if not result.get("ok") or result.get("next_page_cursor"):
-        return {"ok": False, "reason": "positions_read_incomplete"}
-    raw = result["rows"]
+    sym = symbol.strip().upper()
+    cursor = None
+    seen_cursors = set()
+    exchange_times = []
+    positions = {}
+
+    while True:
+        kwargs = {"symbol": sym, "include_metadata": True}
+        if cursor:
+            kwargs["cursor"] = cursor
+
+        result = om.fetch_positions_direct(**kwargs)
+
+        if not result.get("ok"):
+            return {"ok": False, "reason": "positions_read_incomplete"}
+
+        exchange_times.append(result.get("exchange_time_ms"))
+
+        for row in result["rows"]:
+            info = row.get("info") or row
+            norm = _normalize_position_row(
+                info if isinstance(info, dict) else row
+            )
+            key = (norm["symbol"], norm["positionIdx"])
+            previous = positions.get(key)
+
+            if previous is not None:
+                if (
+                    Decimal(previous["size"]) != Decimal(norm["size"])
+                    or previous["side"] != norm["side"]
+                ):
+                    return {
+                        "ok": False,
+                        "reason": "positions_changed_during_pagination",
+                    }
+                continue
+
+            positions[key] = norm
+
+        cursor = result.get("next_page_cursor")
+
+        if not cursor:
+            break
+
+        if cursor in seen_cursors:
+            return {
+                "ok": False,
+                "reason": "positions_read_incomplete",
+            }
+
+        seen_cursors.add(cursor)
+
     long_rows = []
     short_rows = []
-    for row in raw or []:
-        info = row.get("info") or row
-        norm = _normalize_position_row(info if isinstance(info, dict) else row)
-        idx = int(norm["positionIdx"])
-        if idx == 1:
+
+    for norm in positions.values():
+        if norm["positionIdx"] == 1:
             long_rows.append(norm)
-        elif idx == 2:
+        elif norm["positionIdx"] == 2:
             short_rows.append(norm)
+
     return {
         "ok": True,
-        "symbol": symbol.strip().upper(),
+        "symbol": sym,
         "long": long_rows,
         "short": short_rows,
         "source": "bybit_position_list",
-        "exchange_time_ms": result.get("exchange_time_ms"),
+        "exchange_time_ms": earliest_exchange_ms(exchange_times),
         "order_writes_disabled": True,
     }
+
 
 
 def fetch_open_orders(symbol: str) -> dict[str, Any]:
