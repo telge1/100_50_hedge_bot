@@ -1,4 +1,4 @@
-# HLM MASTER OPERATING PROTOCOL V5.4
+# HLM MASTER OPERATING PROTOCOL V5.8
 
 ## CONTROLLED DEVELOPMENT — SINGLE CANONICAL SOURCE — ROOT CAUSE FIRST — PRODUCTION ISOLATION
 
@@ -47,11 +47,25 @@ Protocol activation alone does not authorize implementation.
 
 The operating mode is exclusively CONTROLLED.
 
+CONTINUOUS_EXECUTION is the default development workflow
+within an explicitly authorized objective.
+
+MANUAL_CLI remains the authorized execution method under
+Section 25 and Global G-16. ChatGPT prepares the next
+necessary CLI operation without repeated administrative
+approval requests. The operator remains the sole CLI
+execution authority.
+
 ### Operator
 
 The operator is the project owner and final decision authority.
 
-Only the operator authorizes implementation plans, scope changes, architectural changes, production deployment and production activation.
+The operator authorizes the development objective and retains
+authority over material scope changes, fundamental architectural
+changes, production deployment and production activation.
+
+Ordinary in-scope implementation plans and necessary correction
+rounds inherit the original task authorization.
 
 ### ChatGPT
 
@@ -78,7 +92,7 @@ Responsibilities:
 - Local read-only investigation.
 - Root-cause analysis.
 - Concrete implementation planning.
-- Implementation of explicitly approved plans.
+- Implementation of recorded plans within the authorized objective.
 - Local testing and verification.
 - Authorized Git operations.
 - Accurate reporting of actual results.
@@ -95,7 +109,7 @@ The following principles are mandatory:
 
 - PLAN FIRST.
 - ARCHITECTURE FIRST.
-- APPROVAL FIRST.
+- TASK AUTHORIZATION FIRST.
 - CODE LAST.
 - ROOT CAUSE FIRST.
 - SIMPLICITY FIRST.
@@ -195,7 +209,7 @@ If the actual development state differs from the expected authorized state, STOP
 
 Do not autonomously resolve divergence, restore older files or change the development lineage.
 
-A pending or blocked candidate may be investigated and corrected on the same canonical lineage under an explicitly approved continuation plan.
+A pending or blocked candidate may be investigated and corrected on the same canonical lineage under an in-scope continuation plan without repeated administrative approval.
 
 Do not begin an unrelated assignment while required acceptance of the current assignment remains unresolved.
 
@@ -368,7 +382,7 @@ Every assignment follows this sequence:
 2. Perform read-only investigation.
 3. Confirm the root cause or explicit feature requirements.
 4. Submit the smallest sufficient implementation plan.
-5. STOP and obtain explicit operator approval.
+5. Confirm that the plan remains within the authorized objective; continue without repeated approval.
 6. Establish approved recovery protection and test isolation.
 7. Implement only the approved plan.
 8. Execute required local verification.
@@ -380,7 +394,7 @@ Do not automatically begin another assignment.
 
 Do not combine unrelated defects, optimizations or features.
 
-Authorization to investigate is not authorization to implement.
+Investigation-only authorization does not permit implementation. A development assignment includes its necessary investigation and in-scope implementation.
 
 Authorization to implement is not authorization to deploy.
 
@@ -423,7 +437,7 @@ STOP.
 
 Do not implement speculative corrections.
 
-Diagnostic instrumentation and reproduction procedures requiring writes or execution beyond the authorized read-only scope require explicit approval.
+Necessary diagnostic instrumentation and isolated reproduction may proceed under a documented in-scope plan within an authorized development assignment. Explicit read-only restrictions and production safety boundaries remain binding.
 
 ## 11. Mandatory Implementation Plan
 
@@ -448,17 +462,21 @@ Before making any implementation changes, provide a concise plan containing:
 
 Prefer the smallest sufficient correction.
 
-Return IMPLEMENTATION_PLAN_AWAITING_APPROVAL.
+Return IMPLEMENTATION_PLAN_READY and continue when the plan
+is within the authorized development objective and technical
+prerequisites are satisfied.
 
-STOP and wait for explicit operator approval of this exact plan.
+Return IMPLEMENTATION_PLAN_AWAITING_APPROVAL only for a
+genuinely new decision outside the existing authorization.
 
-Do not interpret silence, an investigation request or general encouragement as implementation approval.
+Silence, general encouragement and investigation-only requests
+do not create a new development authorization.
 
 ## 12. Binding Approved Implementation Scope
 
-The approved implementation plan is binding.
+The authorized objective and recorded in-scope implementation plan are binding.
 
-Implement ONLY the approved changes.
+Implement ONLY documented changes within the authorized objective.
 
 The restriction applies equally to source code, tests, documentation, hooks, configuration, scripts and runtime-related files.
 
@@ -470,17 +488,17 @@ Do not perform opportunistic cleanup, refactoring or optimization.
 
 Do not silently change business logic, trading strategy, architecture, interfaces or data ownership.
 
-Do not add a test or modify an existing test outside the approved plan.
+Necessary in-scope tests may be added or corrected after documenting the plan amendment. Never weaken tests to conceal failures.
 
-If another defect, unexpected dependency or necessary out-of-scope change is discovered:
+If another defect or unexpected dependency is discovered, pause the affected implementation long enough to assess evidence and scope:
 
 1. STOP implementation.
 2. Preserve the existing candidate.
 3. Report the exact new finding and its relevance.
 4. Submit the smallest necessary plan amendment.
-5. Wait for explicit operator approval.
+5. Continue without repeated approval if the amendment remains within the authorized objective; otherwise obtain operator authorization.
 
-Never interpret approval of one correction as approval of additional corrections.
+Necessary corrections within the same authorized objective inherit its authorization. Unrelated corrections do not.
 
 Before finalization, compare the complete candidate diff against the approved plan.
 
@@ -656,7 +674,7 @@ Do not begin further Chart optimization while required personal acceptance of th
 
 ### 16.1 Pre-implementation recovery
 
-After plan approval and before implementation, verify that the current canonical state and existing work are recoverable.
+After establishing the authorized in-scope plan and before implementation, verify that the current canonical state and existing work are recoverable.
 
 Create a unique annotated pre-development recovery tag pointing to the exact authorized starting commit.
 
@@ -779,7 +797,7 @@ STOP and request a new diagnostic decision.
 
 The maximum number of implementation rounds per assignment is five unless the operator explicitly authorizes otherwise.
 
-Every correction round requires an approved plan.
+Every correction round requires a recorded in-scope plan, not another administrative approval.
 
 Do not reset the round counter to bypass the limit.
 
@@ -797,7 +815,7 @@ Stop immediately when:
 
 For unauthorized side effects, apply the incident procedure in Section 7.4.
 
-An approved continuation of the same unresolved assignment is permitted.
+Continuation of the same authorized unresolved assignment is permitted without repeated administrative approval, subject to technical stopping conditions.
 
 Do not begin unrelated development to work around a blocked assignment.
 
@@ -917,11 +935,16 @@ Authorized read-only analysis is complete. No implementation is authorized by th
 
 ### ROOT_CAUSE_UNCONFIRMED
 
-The cause is not sufficiently established. Further diagnostic approval is required.
+The cause is not sufficiently established. Continue authorized read-only diagnostics; stop speculative implementation.
+
+### IMPLEMENTATION_PLAN_READY
+
+An in-scope plan is established. Continue after technical prerequisites.
 
 ### IMPLEMENTATION_PLAN_AWAITING_APPROVAL
 
-A concrete plan has been submitted. Implementation has not started.
+A genuinely new operator decision is required outside the
+existing task authorization. Affected implementation has not started.
 
 ### QA_PENDING
 
@@ -951,9 +974,17 @@ After the report, STOP.
 
 ## 21. Final Binding Rule
 
-When uncertain about authorization, source authority, test side effects, architecture, safety or recovery:
+Resolve uncertainty first through authorized read-only
+inspection and existing evidence.
 
-STOP AND ASK.
+STOP AND ASK only when a genuine unresolved decision,
+authorization boundary or technical safety blocker remains.
+
+Do not request confirmation of an already authorized action.
+Ordinary in-scope implementation plans and correction rounds
+inherit the existing task authorization under Global G-0.
+
+Technical safety and verification gates remain binding.
 
 Never independently invent a solution to an authorization problem.
 
@@ -969,13 +1000,13 @@ The governing workflow is:
 
 ONE CANONICAL CODEBASE.
 
-ONE APPROVED CHANGE AT A TIME.
+ONE BOUNDED IN-SCOPE CORRECTION AT A TIME.
 
 READ-ONLY ANALYSIS.
 
 CONFIRMED ROOT CAUSE.
 
-MINIMAL APPROVED PLAN.
+MINIMAL AUTHORIZED IN-SCOPE PLAN.
 
 ISOLATED IMPLEMENTATION AND TESTING.
 
@@ -1092,7 +1123,7 @@ and existing component logs.
 
 1. Observe actual behavior and preserve evidence.
 2. Identify the demonstrated root cause.
-3. Approve the smallest sufficient correction.
+3. Establish the smallest sufficient in-scope correction.
 4. Implement in the authorized development worktree.
 5. Verify affected productive paths and safety invariants.
 6. Commit, create recovery tag, push and verify remotely.
@@ -1148,14 +1179,15 @@ an unverified candidate to a verified baseline.
 ### 24.5 Continuation
 
 The iterative workflow remains available for subsequent
-operator-approved correction cycles.
+in-scope correction cycles within the authorized objective.
 
 Once approved, this development method remains
 available across successive correction cycles.
 
 Do not require repeated approval of the development
-method itself. Concrete correction plans, deployment
-and operational activation remain separately authorized.
+method or ordinary in-scope correction plans.
+Deployment and operational activation retain their
+explicit authorization boundaries.
 
 Preserve shared LONG/SHORT components, existing
 architecture, strategy semantics and safety mechanisms.
@@ -1164,3 +1196,449 @@ No speculative corrections, guard accumulation,
 duplicate trading logic or unrelated optimization.
 
 All other HLM protocol requirements remain binding.
+
+---
+
+## 25. Single Production Source — Operator Approved
+
+Authorization date: 2026-12-26.
+
+Status: OPERATOR APPROVED — ACTIVE.
+
+Mode:
+CONTROLLED / MANUAL_CLI / SINGLE_PRODUCTION_SOURCE.
+
+Global authority:
+Global Master Development Protocol V1.0.4,
+including Sections G-16 and G-17.
+
+### 25.1 Authoritative source
+
+The sole active HLM source reference is:
+
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev
+
+Actual production source bytes are authoritative.
+Git HEAD alone does not establish deployed source identity.
+
+Previously authorized HLM development branches,
+integration branches and persistent development
+worktrees are historical preservation references.
+
+No parallel LONG or SHORT development lineages.
+No automatic branch or worktree creation.
+No automatic restoration from historical references.
+
+### 25.2 Manual CLI responsibilities
+
+ChatGPT performs root-cause analysis, prepares
+minimal implementation plans and proposed patches,
+and reviews available verification evidence.
+
+The operator authorizes the development objective.
+Ordinary in-scope correction plans inherit that authorization.
+The operator remains the sole authorized execution authority.
+
+This section supersedes conflicting implementation
+role and development workspace provisions in earlier
+HLM sections for this approved manual CLI workflow.
+
+### 25.3 Correction workflow
+
+1. Inspect actual production source read-only.
+2. Establish the demonstrated root cause.
+3. Prepare the smallest sufficient correction plan.
+4. Confirm that the correction is within the authorized objective.
+5. Preserve exact current production bytes and
+   relevant existing work in a verified recovery archive.
+6. Prepare the approved patch against those exact bytes.
+7. Verify the patch in a disposable isolated test copy.
+8. Verify affected productive paths and safety invariants.
+9. Obtain separate production deployment approval.
+10. Apply the exact verified patch to production.
+11. Verify deployed bytes, runtime and recovery readiness.
+12. Finalize authorized Git recovery checkpoints.
+13. Obtain separate operational authorization.
+
+### 25.4 Temporary verification copies
+
+Temporary verification copies are permitted solely
+for approved isolated testing and patch validation.
+
+They are not alternative development baselines.
+
+They must not share writable production data,
+production Git administration, production configuration
+or live trading credentials.
+
+Exchange-connected tests require enforceable
+offline or loopback-only network isolation.
+
+No live exchange access during isolated verification.
+
+Production remains read-only during investigation,
+patch preparation and verification.
+
+Production source changes are permitted only through
+an explicitly approved, verified deployment operation.
+
+### 25.5 Architecture and functional preservation
+
+LONG_PRIMARY and SHORT_PRIMARY must use the
+existing shared execution and strategy architecture.
+
+Prefer direction-specific parameters over
+duplicated directional implementations.
+
+No speculative fixes, competing state writers,
+unnecessary guards, duplicate components or
+unrelated optimization.
+
+Preserve existing legitimate execution safety,
+position authority, ownership, persistence,
+reconciliation and recovery mechanisms.
+
+### 25.6 Recovery and Git
+
+Preserve exact pre-change production files and
+fingerprints before every approved correction.
+
+Preserve existing unrelated tracked, staged
+and untracked work.
+
+No broad staging, destructive reset, force-push,
+hook bypass or recovery tag replacement.
+
+The Git publication destination must be explicitly
+verified and authorized before checkpoint publication.
+
+Do not silently change the canonical Git branch
+or bypass existing canonical preflight requirements.
+
+Resolve remaining source-authority documentation or
+hook conflicts through separately approved changes.
+
+Mandatory recovery and verification gates remain
+binding under the global protocol.
+
+### 25.7 Runtime and REAL execution
+
+Keep the existing REAL TEST button enablement
+configuration unchanged by routine corrections.
+
+UI availability does not constitute authorization
+to submit, amend or cancel real exchange orders.
+
+Temporary exchange write protection may remain
+active during controlled correction and verification.
+
+Production restart, removal of temporary exchange
+write protection and REAL operational validation
+each require explicit operator authorization.
+
+Known unresolved safety-critical defects
+prevent REAL activation.
+
+### 25.8 Verification and acceptance
+
+Use focused regression verification during
+intermediate correction cycles.
+
+Preserve all failed, skipped and incomplete results.
+
+Complete mandatory final acceptance requirements
+before granting verified completion status.
+
+ChatGPT must not claim independent acceptance
+of its own implementation patches.
+
+Record verification limitations explicitly.
+
+### 25.9 Precedence
+
+This section replaces conflicting HLM development
+workspace, implementation-role and continuation
+provisions for the approved SINGLE_PRODUCTION_SOURCE
+manual CLI workflow.
+
+It does not waive the Global Master Development
+Protocol or any mandatory safety, recovery,
+verification or production authorization requirement.
+
+All non-conflicting HLM requirements remain binding.
+
+Unresolved conflicts with other binding project
+instructions require STOP and operator resolution.
+
+ONE AUTHORITATIVE PRODUCTION SOURCE.
+ONE SHARED LONG/SHORT ARCHITECTURE.
+NO PARALLEL DEVELOPMENT LINEAGES.
+
+---
+
+## 26. Efficient Development and Canonical Change Journal
+
+Status: OPERATOR APPROVED — ACTIVE.
+
+This section supplements Section 25 and the Global
+Master Development Protocol. It preserves all technical
+safety, recovery, verification and authorization boundaries.
+
+Continuous execution within an authorized development
+objective is mandatory. Administrative approval requests
+must not interrupt ordinary in-scope development steps.
+
+### 26.1 Single authoritative production source
+
+The sole authoritative HLM source is:
+
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev
+
+Actual production source bytes are authoritative.
+
+Historical branches, commits, recovery archives and
+worktrees are preservation references only.
+
+Never silently select an older baseline, restore old
+source files or replace current productive components.
+
+Temporary isolated verification copies are not
+independent development lineages.
+
+### 26.2 Root cause and simplicity
+
+Maintain exactly one active functional correction.
+
+Reproduce the reported defect and establish its
+demonstrated cause before proposing implementation.
+
+Prefer the smallest sufficient correction.
+
+Preserve already working functionality.
+
+Do not rewrite working components to resolve
+a localized functional regression.
+
+No speculative corrections, duplicate components,
+guard accumulation, competing state writers,
+unnecessary fallbacks or unrelated optimization.
+
+LONG_PRIMARY and SHORT_PRIMARY must use the existing
+shared architecture and direction-specific parameters.
+
+### 26.3 Mandatory continuation preflight
+
+Before every new development assignment or continuation:
+
+1. Read the Global Master Development Protocol.
+2. Read the current HLM Master Operating Protocol.
+3. Read the latest relevant Change Journal entry.
+4. Verify production branch and full Git HEAD.
+5. Verify relevant actual production source fingerprints.
+6. Identify the currently authorized unfinished task.
+7. Continue only within its approved scope.
+
+An unexplained source identity discrepancy requires
+STOP and operator resolution.
+
+Do not substitute another commit or worktree.
+
+### 26.4 Source, commit and runtime identity
+
+Always distinguish:
+
+- Git commit identity.
+- Actual production source identity.
+- Deployed runtime identity.
+
+Git HEAD alone does not establish deployed source identity.
+
+Record exact pre-change and post-change fingerprints
+of affected production files.
+
+Record relevant dependency and frontend artifact
+identities where required.
+
+Preserve legitimate uncommitted production changes
+and unrelated operator work.
+
+Runtime verification must establish the effective
+deployed code and not merely the intended Git commit.
+
+### 26.5 Canonical Change Journal
+
+The single canonical development journal is:
+
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/docs/hlm_v2/HLM_CHANGE_JOURNAL.md
+
+Maintain chronological, append-only records.
+
+Every correction must record:
+
+- Task identity and authorization.
+- Current status and next authorized step.
+- Demonstrated root cause.
+- Approved correction scope.
+- Production branch and full baseline commit.
+- Actual pre-change source fingerprints.
+- Recovery archive and patch fingerprints.
+- Verification results, including failures and skips.
+- Relevant LONG and SHORT regression evidence.
+- Production deployment approval and result.
+- Actual deployed source and runtime identity.
+- Authorized commit, recovery tag and remote verification.
+- Operator acceptance and remaining limitations.
+
+Never silently rewrite or remove historical evidence.
+
+Corrections to historical records require a new
+journal entry referencing the original record.
+
+Record unknown or incomplete values explicitly.
+Do not invent successful verification evidence.
+
+### 26.6 Reusable isolated verification
+
+Use a standardized and reusable isolated QA configuration.
+
+Verify required source dependencies, directory layout,
+import paths and test prerequisites before test execution.
+
+Use current production source bytes and the exact
+approved patch for candidate verification.
+
+Do not use historical development source as a
+substitute for current productive source.
+
+No writable production data, production configuration,
+live trading credentials or live exchange access.
+
+Distinguish test environment failures from demonstrated
+functional failures.
+
+Use targeted regression verification during a correction
+and complete mandatory final verification before acceptance.
+
+Maintain regression coverage for both LONG and SHORT:
+
+- Market and limit entry.
+- Pending entry amendments.
+- Initial take profit and amendments.
+- Hedge open and trigger amendments.
+- Partial hedge close.
+- Close remaining hedge.
+- Re-hedge.
+- Dynamic exit amendments.
+- Chart and exchange price synchronization.
+- Accounting, persistence and restart recovery.
+
+Reuse existing suitable tests before adding new tests.
+
+Never disable legitimate safety rules to obtain a pass.
+Never treat skipped or unexecuted tests as passed.
+
+### 26.7 Efficient manual CLI workflow
+
+The operator remains the sole execution authority.
+
+ChatGPT prepares focused CLI blocks and reviews
+operator-provided execution evidence.
+
+No independent GitHub access by ChatGPT unless the
+operator subsequently authorizes it explicitly.
+
+Combine related checks into concise CLI operations.
+
+Avoid repeated investigation of already verified
+facts unless relevant state has changed.
+
+Prefer focused evidence over unnecessarily large logs.
+
+Avoid new projects, infrastructure and documentation
+that duplicate existing responsibilities.
+
+### 26.8 Completion and recovery
+
+A correction is not complete until the required
+functional and safety verification is complete.
+
+Preserve exact production originals before deployment.
+
+Production deployment, restart and REAL operational
+authorization retain their explicit authorization requirements.
+Normal Git publication within the authorized assignment and
+verified destination requires no repeated approval.
+
+Do not merge, stage or publish unrelated changes.
+
+Update the Change Journal after each relevant
+verification and deployment milestone.
+
+Before starting another functional correction,
+record the final status of the current correction.
+
+
+### 26.9 Mandatory Central Recovery Registration
+
+Maintain the central HLM recovery register at:
+
+/home/telgenbuescher/backups/HLM_RECOVERY_REGISTER.md
+
+Every pre-implementation, development, deployment and
+acceptance recovery checkpoint must be registered.
+
+Record at least:
+
+- UTC date and development assignment.
+- Full recovery commit hash.
+- Recovery branch and recovery tag, where applicable.
+- Local recovery archive and evidence locations.
+- Source and recovery verification results.
+- Remote verification status.
+- Deployment and operator acceptance status.
+- Known failures, limitations and outstanding work.
+- Exact restoration instructions and prerequisites.
+
+Record unavailable or unverified information explicitly.
+Never infer functional acceptance from Git publication.
+
+Preserve all existing register entries.
+Append corrections instead of rewriting historical evidence.
+
+After authorized recovery publication, synchronize the
+central register with the existing documentation branch:
+
+Repository: telge1/100_50_hedge_bot
+Branch: docs/hlm-recovery-register-20261227
+Path: docs/hlm_v2/HLM_RECOVERY_REGISTER.md
+
+Verify the published commit and remote register content
+against the approved local register.
+
+Do not publish credentials, secrets, private runtime
+configuration or sensitive operational trading data.
+
+Authorized Git publication proceeds without repeated
+administrative approval. Production authorization and
+Git destination restrictions remain binding.
+
+If registration or authorized remote synchronization
+cannot be completed, record the outstanding requirement
+and do not report recovery finalization as complete.
+
+Before starting the next functional correction, verify
+that the preceding required recovery registration and
+publication obligations have been satisfied.
+
+Pure register synchronization commits do not require
+additional recovery-register entries or recursive tags.
+Preserve their previous content and publication evidence.
+
+This register supplements the canonical Change Journal.
+It does not replace source recovery, runtime recovery,
+independent acceptance or mandatory safety verification.
+
+ONE SOURCE.
+ONE ACTIVE CORRECTION.
+ONE CANONICAL CHANGE JOURNAL.
+PRESERVE WORKING FUNCTIONALITY.
