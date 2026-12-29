@@ -1,4 +1,4 @@
-# HLM MASTER OPERATING PROTOCOL V5.8
+# HLM MASTER OPERATING PROTOCOL V5.9
 
 ## CONTROLLED DEVELOPMENT — SINGLE CANONICAL SOURCE — ROOT CAUSE FIRST — PRODUCTION ISOLATION
 
@@ -69,7 +69,7 @@ rounds inherit the original task authorization.
 
 ### ChatGPT
 
-ChatGPT is the external project manager and independent quality reviewer.
+ChatGPT is the external project manager and technical quality reviewer.
 
 Responsibilities:
 
@@ -77,7 +77,7 @@ Responsibilities:
 - Review of root-cause evidence.
 - Review of implementation plans.
 - Review of available source code and actual diffs.
-- Independent verification where technically possible.
+- Mandatory technical verification based on actual evidence.
 - Evaluation of acceptance evidence.
 - Recommendation of the next development step.
 
@@ -184,7 +184,7 @@ Before implementation:
 1. Verify repository, branch and worktree identity.
 2. Verify local HEAD and the exact remote branch SHA.
 3. Inspect staged, tracked and relevant untracked changes.
-4. Identify the latest independently verified functional checkpoint.
+4. Identify the latest technically verified functional checkpoint.
 5. Identify any current QA_PENDING or blocked candidate.
 6. Confirm that previous approved corrections remain present.
 7. Confirm that existing work is recoverable.
@@ -192,7 +192,7 @@ Before implementation:
 Distinguish these states:
 
 - Current canonical development HEAD.
-- Last independently verified development checkpoint.
+- Last technically verified development checkpoint.
 - Current unverified development candidate.
 - Last personally verified production baseline.
 - Actual deployed production file versions.
@@ -387,7 +387,7 @@ Every assignment follows this sequence:
 7. Implement only the approved plan.
 8. Execute required local verification.
 9. Inspect the complete final candidate and report the evidence.
-10. Complete the authorized checkpoint and independent acceptance procedure under Section 16.
+10. Complete the authorized checkpoint and technical acceptance procedure under Section 16.
 11. Return the final status and STOP.
 
 Do not automatically begin another assignment.
@@ -566,7 +566,7 @@ Preserve legitimate risk-reducing protective actions without allowing them to by
 
 A passing test does not authorize changing the established trading strategy.
 
-## 15. Verification and Independent Acceptance
+## 15. Verification and Technical Acceptance
 
 ### 15.1 Local verification
 
@@ -632,11 +632,11 @@ Known pre-existing failures must remain visible.
 
 Do not declare mandatory gates passed when they fail, even if the failure predates the current correction.
 
-### 15.2 Independent acceptance
+### 15.2 Technical acceptance
 
 Composer performs local tests and supplies actual evidence.
 
-ChatGPT independently reviews available source, diffs, Git checkpoints and verification evidence.
+ChatGPT reviews available source, diffs, Git checkpoints and verification evidence.
 
 Distinguish:
 
@@ -648,11 +648,11 @@ Distinguish:
 
 A Composer report is not proof of independent execution.
 
-Required independent execution must not be replaced by an unsupported assertion.
+Required technical execution must not be replaced by an unsupported assertion. The same development process may implement and verify the candidate.
 
-If mandatory independent verification is unavailable, report the limitation and retain QA_PENDING or BLOCKED_UNVERIFIED as applicable.
+Independent review and separate reviewers are optional unless explicitly requested by the operator. If mandatory technical verification is unavailable, report the limitation and retain QA_PENDING or BLOCKED_UNVERIFIED as applicable.
 
-Do not issue an unqualified DEV_VERIFIED verdict.
+Do not issue DEV_VERIFIED while mandatory technical gates remain incomplete.
 
 ### 15.3 Chart and operator acceptance
 
@@ -711,7 +711,7 @@ Do not use broad staging commands when unrelated files exist.
 
 ### 16.3 Verified checkpoint
 
-If all mandatory local and independent acceptance requirements are satisfied, Cursor must:
+If all mandatory technical acceptance requirements are satisfied, Cursor must:
 
 1. Create a descriptive commit.
 2. Record its exact SHA.
@@ -720,7 +720,7 @@ If all mandatory local and independent acceptance requirements are satisfied, Cu
 5. Push the commit to the authorized canonical branch.
 6. Push the recovery tag.
 7. Verify the exact remote branch SHA and peeled tag target.
-8. Provide the evidence for independent remote checkpoint verification.
+8. Provide the evidence for remote checkpoint verification.
 
 Do not modify source during checkpoint finalization.
 
@@ -728,15 +728,15 @@ If hooks or finalization operations change the candidate, repeat affected verifi
 
 ### 16.4 QA_PENDING checkpoint
 
-If local acceptance gates pass but independent acceptance requires remote access to the candidate, Cursor may create and push a QA_PENDING checkpoint on the canonical branch only when that branch is authorized for unverified review candidates.
+If local acceptance gates pass but technical acceptance requires remote access to the candidate, Cursor may create and push a QA_PENDING checkpoint on the canonical branch only when that branch is authorized for unverified review candidates.
 
 Use a unique annotated QA_PENDING recovery tag.
 
 A QA_PENDING checkpoint is not a verified functional baseline.
 
-Do not create a DEV_VERIFIED tag before mandatory independent acceptance is complete.
+Do not create a DEV_VERIFIED tag before mandatory technical acceptance is complete.
 
-After independent acceptance, create a new verified recovery tag pointing to the exact accepted commit and verify it remotely.
+After technical acceptance, create a new verified recovery tag pointing to the exact accepted commit and verify it remotely.
 
 Never move or overwrite the QA_PENDING tag.
 
@@ -919,7 +919,7 @@ Return one concise report containing:
 - Actual changed files and functions.
 - Actual tests executed, results and exit codes.
 - Regression and safety verification.
-- Independent acceptance status.
+- Technical acceptance status.
 - Final branch and commit SHA.
 - Recovery tag and remote verification result.
 - Remaining defects, risks and limitations.
@@ -948,11 +948,11 @@ existing task authorization. Affected implementation has not started.
 
 ### QA_PENDING
 
-Required local gates passed, but independent acceptance or another required acceptance step remains pending.
+Required local gates passed, but technical acceptance or another required acceptance step remains pending.
 
 ### DEV_VERIFIED
 
-All mandatory DEV acceptance requirements passed, independent verification is complete, and the final commit and recovery tag are remotely verified.
+All mandatory DEV acceptance requirements passed, technical verification is complete, and the final commit and recovery tag are remotely verified.
 
 This status applies only to the explicitly authorized objective. It does not establish production acceptance or verify unrelated subsystem functionality.
 
@@ -1010,7 +1010,7 @@ MINIMAL AUTHORIZED IN-SCOPE PLAN.
 
 ISOLATED IMPLEMENTATION AND TESTING.
 
-INDEPENDENT ACCEPTANCE.
+TECHNICAL ACCEPTANCE.
 
 VERIFIED COMMIT, RECOVERY TAG AND REMOTE CHECKPOINT.
 
@@ -1092,7 +1092,7 @@ e5f64877dbf90d978b2195d5f5a4b4a5681ba8d7
 - This authorization does not replace the canonical HLM
   source authority.
 - This authorization does not waive any mandatory safety,
-  regression, recovery or independent acceptance requirements.
+  regression, recovery or technical acceptance requirements.
 - No production deployment, activation or live exchange
   operation is authorized.
 - All other protocol requirements remain binding.
@@ -1349,8 +1349,8 @@ Preserve all failed, skipped and incomplete results.
 Complete mandatory final acceptance requirements
 before granting verified completion status.
 
-ChatGPT must not claim independent acceptance
-of its own implementation patches.
+ChatGPT may technically verify its own implementation patches.
+Do not misrepresent self-verification as independent review.
 
 Record verification limitations explicitly.
 
@@ -1636,7 +1636,7 @@ Preserve their previous content and publication evidence.
 
 This register supplements the canonical Change Journal.
 It does not replace source recovery, runtime recovery,
-independent acceptance or mandatory safety verification.
+technical acceptance or mandatory safety verification.
 
 ONE SOURCE.
 ONE ACTIVE CORRECTION.
