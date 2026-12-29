@@ -80,8 +80,8 @@ def _base_fake() -> FakeBybitRestTransport:
     return FakeBybitRestTransport(
         instruments={"DOGEUSDT": TransportEnvelope(ok=True, payload={"retCode": 0, "result": {"list": [item]}})},
         tickers={"DOGEUSDT": TransportEnvelope(ok=True, payload={"lastPrice": "0.10100"})},
-        positions={"DOGEUSDT": TransportEnvelope(ok=True, payload=rows)},
-        open_orders={"DOGEUSDT": TransportEnvelope(ok=True, payload=open_payload)},
+        positions={"DOGEUSDT": TransportEnvelope(ok=True, payload=rows, extra={"exchange_time_ms": 1798560007000})},
+        open_orders={"DOGEUSDT": TransportEnvelope(ok=True, payload=open_payload, extra={"exchange_time_ms": 1798560007000})},
     )
 
 
@@ -89,7 +89,7 @@ def _order_fill_ws_line(*, idx: int = 2, updated_ms: int = 6_000) -> str:
     payload = {
         "id": "ws-order-1",
         "topic": "order.linear",
-        "creationTime": 5_500,
+        "creationTime": 1798560000000 + 5_500,
         "data": [
             {
                 "category": "linear",
@@ -105,8 +105,8 @@ def _order_fill_ws_line(*, idx: int = 2, updated_ms: int = 6_000) -> str:
                 "leavesQty": "0",
                 "avgPrice": "0.1",
                 "price": "0",
-                "createdTime": "5000",
-                "updatedTime": str(updated_ms),
+                "createdTime": "1798560005000",
+                "updatedTime": str(1798560000000 + updated_ms),
             }
         ],
     }
@@ -132,8 +132,8 @@ def _open_orders_with_filled(updated_ms: int = 6_000) -> TransportEnvelope:
                             "qty": "250",
                             "cumExecQty": "250",
                             "leavesQty": "0",
-                            "updatedTime": str(updated_ms),
-                            "createTime": "5000",
+                            "updatedTime": str(1798560000000 + updated_ms),
+                            "createTime": "1798560005000",
                             "price": "0.1",
                             "triggerPrice": "",
                             "reduceOnly": False,
@@ -149,7 +149,7 @@ def _open_orders_with_filled(updated_ms: int = 6_000) -> TransportEnvelope:
             },
         ]
     }
-    return TransportEnvelope(ok=True, payload=body)
+    return TransportEnvelope(ok=True, payload=body, extra={"exchange_time_ms": 1798560000000 + updated_ms})
 
 
 def _handshake_transport(*extra: str) -> FakePrivateWebSocketTransport:
@@ -267,8 +267,8 @@ def test_rest_lag_retries_until_fresh_observation() -> None:
         base = _base_fake()
         stale_body = _open_orders_with_filled(updated_ms=4_000).payload
         fresh_body = _open_orders_with_filled(updated_ms=6_500).payload
-        stale = TransportEnvelope(ok=True, payload=stale_body)
-        fresh = TransportEnvelope(ok=True, payload=fresh_body)
+        stale = TransportEnvelope(ok=True, payload=stale_body, extra={"exchange_time_ms": 1798560004000})
+        fresh = TransportEnvelope(ok=True, payload=fresh_body, extra={"exchange_time_ms": 1798560006500})
         recovery = SnapshotComposeRestRecoveryPort(transport=_SeqTransport(base, [stale, fresh]))  # type: ignore[arg-type]
         norm = normalize_private_ws_message(
             json.loads(_order_fill_ws_line()),

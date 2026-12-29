@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from hlm.core.timebase import earliest_exchange_ms
+
 import hashlib
 import hmac
 import logging
@@ -104,7 +106,12 @@ def _normalize_position_row(raw: dict[str, Any]) -> dict[str, Any]:
 
 def fetch_positions(symbol: str) -> dict[str, Any]:
     om = _load_order_manager()
-    raw = om.fetch_positions_direct(symbol=symbol.strip().upper())
+    result = om.fetch_positions_direct(
+        symbol=symbol.strip().upper(), include_metadata=True
+    )
+    if not result.get("ok") or result.get("next_page_cursor"):
+        return {"ok": False, "reason": "positions_read_incomplete"}
+    raw = result["rows"]
     long_rows = []
     short_rows = []
     for row in raw or []:
@@ -121,6 +128,7 @@ def fetch_positions(symbol: str) -> dict[str, Any]:
         "long": long_rows,
         "short": short_rows,
         "source": "bybit_position_list",
+        "exchange_time_ms": result.get("exchange_time_ms"),
         "order_writes_disabled": True,
     }
 
@@ -130,9 +138,16 @@ def fetch_open_orders(symbol: str) -> dict[str, Any]:
     sym = symbol.strip().upper()
     rows: list[Any] = []
     seen_ids: set[str] = set()
+    exchange_times = []
     if hasattr(om, "fetch_open_orders_direct"):
         for order_filter in ("Order", "StopOrder"):
-            part = om.fetch_open_orders_direct(sym, order_filter=order_filter) or []
+            result = om.fetch_open_orders_direct(
+                sym, order_filter=order_filter, include_metadata=True
+            )
+            if not result.get("ok") or result.get("next_page_cursor"):
+                return {"ok": False, "reason": "open_orders_read_incomplete"}
+            exchange_times.append(result.get("exchange_time_ms"))
+            part = result["rows"]
             for item in part:
                 info = item.get("info") if isinstance(item, dict) and item.get("info") else item
                 if not isinstance(info, dict):
@@ -168,7 +183,18 @@ def fetch_open_orders(symbol: str) -> dict[str, Any]:
                 "stopOrderType": str(info.get("stopOrderType") or ""),
             }
         )
-    return {"ok": True, "symbol": sym, "orders": orders, "order_writes_disabled": True}
+    exchange_ms = (
+        earliest_exchange_ms(exchange_times)
+        if len(exchange_times) == 2
+        else None
+    )
+    return {
+        "ok": True,
+        "symbol": sym,
+        "orders": orders,
+        "exchange_time_ms": exchange_ms,
+        "order_writes_disabled": True,
+    }
 
 
 def fetch_order_history_readonly(

@@ -76,6 +76,7 @@ class LegacyReadonlyBybitTransport:
             ok=True,
             payload={"long": raw.get("long") or [], "short": raw.get("short") or [], "source": raw.get("source")},
             source=str(raw.get("source") or "bybit_position_list"),
+            extra={"exchange_time_ms": raw.get("exchange_time_ms")},
         )
 
     def fetch_open_orders(self, symbol: str) -> TransportEnvelope:
@@ -84,7 +85,12 @@ class LegacyReadonlyBybitTransport:
         payload = _split_open_orders_to_pages(raw)
         if payload.get("ok") is False:
             return TransportEnvelope(ok=False, message=str(payload.get("reason")), source="legacy_readonly")
-        return TransportEnvelope(ok=True, payload=payload, source="bybit_open_orders")
+        return TransportEnvelope(
+            ok=True,
+            payload=payload,
+            source="bybit_open_orders",
+            extra={"exchange_time_ms": raw.get("exchange_time_ms")},
+        )
 
     def fetch_open_orders_page(self, scope_key: str) -> TransportEnvelope:
         if self._deps.fetch_open_orders_page is not None:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from hlm.core.timebase import parse_exchange_ms, earliest_exchange_ms
+
 import time
 from dataclasses import replace
 from decimal import Decimal
@@ -42,6 +44,11 @@ from .pagination import (
     paginate_cursor_pages,
 )
 from .transport import FakeBybitRestTransport, ReadonlyBybitRestTransport, TransportEnvelope
+
+
+
+def _response_exchange_ms(env):
+    return parse_exchange_ms(env.extra.get("exchange_time_ms"))
 
 
 def _mono() -> float:
@@ -477,6 +484,7 @@ def _parse_positions_envelope(
             source=str(payload.get("source") or "bybit_position_list"),
             transport_status="success",
             data_validity="valid",
+            exchange_time_ms=_response_exchange_ms(env),
         )
     if isinstance(payload, list):
         long_legs, short_legs, invalid = split_position_rows_with_integrity(payload, symbol=sym)
@@ -502,6 +510,7 @@ def _parse_positions_envelope(
             source=env.source or "bybit_position_list",
             transport_status="success",
             data_validity="valid",
+            exchange_time_ms=_response_exchange_ms(env),
         )
     return PositionsReadResult(
         outcome=ExchangeReadOutcome.INVALID_PAYLOAD,
@@ -597,6 +606,7 @@ def _read_open_orders_paginated(
     filter_pages: list[tuple[str, list[Any]]] = []
     filters_complete: list[str] = []
     total_pages = 0
+    exchange_times: list[int | None] = []
     raw_rows = 0
     pagination_complete = True
     term_reason = None
@@ -607,6 +617,7 @@ def _read_open_orders_paginated(
             ),
             max_pages=max_pages,
         )
+        exchange_times.append(agg.exchange_time_ms)
         total_pages += agg.page_count
         raw_rows += agg.raw_row_count
         if not agg.pagination_complete:
@@ -662,6 +673,7 @@ def _read_open_orders_paginated(
         pagination_complete=True,
         scope=scope,
         stats=replace(stats, normalized_row_count=len(orders)),
+        exchange_time_ms=earliest_exchange_ms(exchange_times),
     )
 
 
@@ -1003,6 +1015,7 @@ def _parse_open_orders_envelope(
                 request_started_monotonic=fetched_at,
                 request_completed_monotonic=completed_at,
             ),
+            exchange_time_ms=_response_exchange_ms(env),
         )
     return OpenOrdersReadResult(
         outcome=ExchangeReadOutcome.INVALID_PAYLOAD,

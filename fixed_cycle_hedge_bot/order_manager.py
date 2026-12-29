@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from hlm.core.timebase import parse_exchange_ms, exchange_ms_to_seconds
+
 import hashlib
 import hmac
 import json
@@ -1043,8 +1045,12 @@ class BybitOrderManager:
         elif settle_coin:
             params["settleCoin"] = settle_coin.upper()
         path = "/v5/position/list"
-        recv = time.time()
         data, outcome = self._get_with_outcome(path, params)
+        recv = time.time()
+        exchange_ms = parse_exchange_ms(
+            data.get("time") if isinstance(data, Mapping) else None
+        )
+        observation_ts = exchange_ms_to_seconds(exchange_ms)
         self.last_get_outcome = outcome
         if outcome.get("path") and outcome.get("path") != path:
             return {
@@ -1057,7 +1063,7 @@ class BybitOrderManager:
                 "ret_code": outcome.get("ret_code"),
                 "message": outcome.get("message"),
                 "received_timestamp": recv,
-                "observation_timestamp": recv,
+                "observation_timestamp": None,
             }
         if not data:
             kind = str(outcome.get("error_kind") or "read_failed")
@@ -1071,7 +1077,7 @@ class BybitOrderManager:
                 "ret_code": outcome.get("ret_code"),
                 "message": outcome.get("message"),
                 "received_timestamp": recv,
-                "observation_timestamp": recv,
+                "observation_timestamp": None,
             }
         result = data.get("result") if isinstance(data, Mapping) else {}
         if not isinstance(result, Mapping):
@@ -1085,7 +1091,7 @@ class BybitOrderManager:
                 "ret_code": outcome.get("ret_code"),
                 "message": "result_not_object",
                 "received_timestamp": recv,
-                "observation_timestamp": recv,
+                "observation_timestamp": None,
             }
         if "list" not in result:
             return {
@@ -1098,7 +1104,7 @@ class BybitOrderManager:
                 "ret_code": outcome.get("ret_code"),
                 "message": None,
                 "received_timestamp": recv,
-                "observation_timestamp": recv,
+                "observation_timestamp": None,
             }
         raw_list = result.get("list")
         if raw_list is None:
@@ -1112,7 +1118,7 @@ class BybitOrderManager:
                 "ret_code": outcome.get("ret_code"),
                 "message": None,
                 "received_timestamp": recv,
-                "observation_timestamp": recv,
+                "observation_timestamp": None,
             }
         if isinstance(raw_list, (str, dict, Mapping)) or not isinstance(raw_list, list):
             return {
@@ -1125,7 +1131,7 @@ class BybitOrderManager:
                 "ret_code": outcome.get("ret_code"),
                 "message": None,
                 "received_timestamp": recv,
-                "observation_timestamp": recv,
+                "observation_timestamp": None,
             }
         validity = "valid"
         reason: str | None = None
@@ -1172,7 +1178,7 @@ class BybitOrderManager:
                 "ret_code": outcome.get("ret_code"),
                 "message": None,
                 "received_timestamp": recv,
-                "observation_timestamp": recv,
+                "observation_timestamp": None,
             }
         return {
             "ok": True,
@@ -1184,7 +1190,8 @@ class BybitOrderManager:
             "ret_code": outcome.get("ret_code"),
             "message": None,
             "received_timestamp": recv,
-            "observation_timestamp": recv,
+            "observation_timestamp": observation_ts,
+            "exchange_time_ms": exchange_ms,
         }
 
     def fetch_instrument_info(self, symbol: str, category: str = "linear") -> Mapping[str, Any] | None:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from hlm.core.timebase import exchange_ms_to_seconds
+
 import asyncio
 import time
 from dataclasses import dataclass
@@ -125,6 +127,7 @@ class DashboardReadonlyRestTransport:
             ok=True,
             payload={"long": long_rows, "short": short_rows, "source": source},
             source=source,
+            extra={"exchange_time_ms": bundle.get("exchange_time_ms")},
         )
 
     def fetch_open_orders(self, symbol: str) -> TransportEnvelope:
@@ -161,6 +164,7 @@ class DashboardReadonlyRestTransport:
                 ]
             },
             source="readonly_open_orders",
+            extra={"exchange_time_ms": bundle.get("exchange_time_ms")},
         )
 
     def fetch_open_orders_page(self, scope_key: str) -> TransportEnvelope:
@@ -189,7 +193,9 @@ def reconcile_bundle_from_positions_read(positions: Any) -> dict[str, Any]:
             "ok": bool(positions.ok),
             "transport_status": positions.transport_status or "ok",
             "data_validity": positions.data_validity or "valid",
-            "observation_timestamp": time.time(),
+            "observation_timestamp": exchange_ms_to_seconds(
+                positions.exchange_time_ms
+            ),
             "received_timestamp": time.time(),
         },
     }

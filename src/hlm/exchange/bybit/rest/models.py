@@ -143,6 +143,7 @@ class PositionsReadResult:
     source: str | None = None
     transport_status: str | None = None
     data_validity: str | None = None
+    exchange_time_ms: int | None = None
 
     @property
     def ok(self) -> bool:
@@ -283,6 +284,7 @@ class OpenOrdersReadResult:
     pagination_complete: bool = False
     scope: OpenOrdersQueryScope | None = None
     stats: PaginatedReadStats | None = None
+    exchange_time_ms: int | None = None
 
     @property
     def ok(self) -> bool:

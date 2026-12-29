@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from hlm.core.timebase import exchange_ms_to_seconds
+
 import copy
 import time as _time
 from decimal import Decimal
@@ -134,13 +136,7 @@ def ws_position_hint_from_normalized_row(
         received_timestamp = _time.time()
     obs_ts = observation_timestamp
     if obs_ts is None:
-        ms = int(row.get("updated_time_ms") or 0)
-        if ms > 1_000_000_000_000:
-            obs_ts = ms / 1000.0
-        elif ms > 1_000_000_000:
-            obs_ts = float(ms)
-        else:
-            obs_ts = float(received_timestamp or _time.time())
+        obs_ts = exchange_ms_to_seconds(row.get("updated_time_ms"))
     return ws_position_leg_hint(
         leg=leg,
         qty=qty if qty is not None and qty > 0 else None,
