@@ -5728,7 +5728,6 @@
     drawOrderbookProfile();
     // Throttle OB level canvas wipe; coalesced layout already limits calls per frame.
     scheduleDrawOrderbookLevels();
-    ensureHlmExitPricesInView();
   }
 
   function layoutOverlays() {
