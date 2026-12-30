@@ -3783,7 +3783,8 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
             with http_request_timing_scope(
                 endpoint="POST /api/research/hlm/live/start", correlation_id=corr
             ) as http_t:
-                out = trace_api_roundtrip(
+                out = await asyncio.to_thread(
+                    trace_api_roundtrip,
                     endpoint="POST /api/research/hlm/live/start",
                     body=body,
                     fn=lambda: live_start(body),
