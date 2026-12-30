@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from hlm.core.timebase import parse_exchange_ms, earliest_exchange_ms
+
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -24,6 +26,7 @@ class CursorPaginationResult:
     next_page_cursor: str | None = None
     last_error: str | None = None
     saw_success_page: bool = False
+    exchange_time_ms: int | None = None
 
 
 def _cursor_token(cursor: str | None) -> str:
@@ -77,6 +80,7 @@ def paginate_cursor_pages(
     aggregate = CursorPaginationResult()
     cursor: str | None = initial_cursor
     seen_cursors: set[str] = set()
+    exchange_times: list[int | None] = []
 
     for _ in range(max_pages):
         token = _cursor_token(cursor)
@@ -115,6 +119,10 @@ def paginate_cursor_pages(
             aggregate.pagination_complete = False
             return aggregate
 
+        exchange_times.append(
+            parse_exchange_ms(env.extra.get("exchange_time_ms"))
+        )
+        aggregate.exchange_time_ms = earliest_exchange_ms(exchange_times)
         aggregate.saw_success_page = True
         page_rows, next_cursor, page_complete = _extract_list_page(payload)
         aggregate.rows.extend(page_rows)

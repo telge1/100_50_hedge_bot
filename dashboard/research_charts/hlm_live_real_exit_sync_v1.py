@@ -70,9 +70,11 @@ def sync_dynamic_exits_to_real_exchange(
     levels = exit_levels or {}
     phase_initial = str(levels.get("exit_phase") or "") == "initial"
     if sync_plan is None and phase_initial:
-        from .hlm_exit_sync_v1 import plan_initial_long_tp_exit_sync
+        from .hlm_exit_sync_v1 import plan_initial_primary_tp_exit_sync
+        from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
 
-        sync = plan_initial_long_tp_exit_sync(
+        profile = direction_profile_for_real(session_doc or {}, preview)
+        sync = plan_initial_primary_tp_exit_sync(
             symbol=symbol,
             setup_id=setup_id,
             accounting=accounting,
@@ -80,8 +82,12 @@ def sync_dynamic_exits_to_real_exchange(
             existing_legs=existing_legs or {},
             manual_drag_leg=manual_drag_leg,
             manual_drag_price=manual_drag_price,
+            profile=profile,
         )
     elif sync_plan is None:
+        from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+
+        _dyn_profile = direction_profile_for_real(session_doc or {}, preview)
         sync = plan_dynamic_be_exit_sync(
             symbol=symbol,
             setup_id=setup_id,
@@ -92,6 +98,7 @@ def sync_dynamic_exits_to_real_exchange(
             existing_legs=existing_legs or {},
             manual_drag_leg=manual_drag_leg,
             manual_drag_price=manual_drag_price,
+            profile=_dyn_profile,
         )
     else:
         sync = sync_plan
@@ -160,14 +167,22 @@ def sync_dynamic_exits_to_real_exchange(
     ex = executor or HlmLiveRealExecutor()
     legs_plan = sync.get("legs") or {}
 
-    if accounting.short_qty <= 0 and (existing_legs or {}).get("short_sl"):
-        out["legs"]["short_sl"] = {"cancel_obsolete": True}
+    from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+
+    _profile = direction_profile_for_real(session_doc or {}, preview)
+    _hedge_sl_leg = _profile.dynamic_hedge_sl_exit_leg_key
+    _hedge_flat = accounting.short_qty <= 0 if _hedge_sl_leg == "short_sl" else accounting.long_qty <= 0
+    if _hedge_flat and (existing_legs or {}).get(_hedge_sl_leg):
+        out["legs"][_hedge_sl_leg] = {"cancel_obsolete": True}
         if real_execution_armed():
-            cancel = ex.clear_obsolete_short_sl(symbol=symbol)
-            out["legs"]["short_sl"]["cancel"] = cancel
+            if _hedge_sl_leg == "short_sl":
+                cancel = ex.clear_obsolete_short_sl(symbol=symbol)
+            else:
+                cancel = ex.clear_obsolete_long_sl(symbol=symbol)
+            out["legs"][_hedge_sl_leg]["cancel"] = cancel
             out["actual_exchange_writes"] += int(cancel.get("actual_exchange_writes") or 0)
         else:
-            out["legs"]["short_sl"]["cancel"] = {"ok": True, "prepare_only": True}
+            out["legs"][_hedge_sl_leg]["cancel"] = {"ok": True, "prepare_only": True}
 
     coordinator_intent_staged = False
     staged_action_id: str | None = None
@@ -183,9 +198,56 @@ def sync_dynamic_exits_to_real_exchange(
                 continue
             if leg == "short_sl" and (accounting.short_qty <= 0 or phase_initial):
                 continue
+            if leg == "long_sl" and (accounting.long_qty <= 0 or phase_initial):
+                continue
             if leg == "long_tp" and accounting.long_qty <= 0:
                 continue
+            if leg == "short_tp" and accounting.short_qty <= 0:
+                continue
             want = _leg_target_price(sync, leg, levels)
+            if manual_drag_leg != leg and want:
+                from .hlm_live_real_exit_lifecycle_v1 import manual_override_map
+                from .hlm_live_real_store_v1 import load_real_session
+
+                fresh_doc: dict[str, Any] | None
+                try:
+                    loaded = load_real_session(symbol.upper(), live_setup_id)
+                    fresh_doc = dict(loaded) if loaded else None
+                except Exception:
+                    fresh_doc = None
+                if not fresh_doc:
+                    out["legs"][leg] = {
+                        "skipped_stale_override": True,
+                        "reason": "fresh_session_read_failed",
+                    }
+                    _trace(
+                        "real_be_exit_sync_skipped",
+                        {
+                            "skip_reason": "fresh_session_read_failed",
+                            "leg": leg,
+                            "planned_target": want,
+                        },
+                        symbol=symbol.upper(),
+                    )
+                    continue
+                fresh_price = manual_override_map(fresh_doc).get(leg)
+                if fresh_price is not None and str(fresh_price) != str(want):
+                    out["legs"][leg] = {
+                        "skipped_stale_override": True,
+                        "fresh_override_price": fresh_price,
+                        "stale_plan_target": want,
+                    }
+                    _trace(
+                        "real_be_exit_sync_skipped",
+                        {
+                            "skip_reason": "stale_manual_override_superseded",
+                            "leg": leg,
+                            "planned_target": want,
+                            "fresh_override_price": fresh_price,
+                        },
+                        symbol=symbol.upper(),
+                    )
+                    continue
             prev = (existing_legs or {}).get(leg) or {}
             pend = str(prev.get("confirmation_status") or "")
             if (
@@ -274,7 +336,7 @@ def sync_dynamic_exits_to_real_exchange(
                 merge_exit_leg_into_store(out["legs"], leg, leg_row)
                 if (
                     session_doc is not None
-                    and leg in ("long_tp", "short_sl")
+                    and leg in ("long_tp", "short_sl", "short_tp", "long_sl")
                     and isinstance(leg_row, dict)
                 ):
                     sess_legs = dict(session_doc.get("exit_legs") or {})

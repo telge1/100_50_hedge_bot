@@ -160,7 +160,9 @@ def prepare_live_preview(
         imm = direction_change_forbidden(existing, body, session_doc=exec_doc)
         if imm:
             raise HlmHedgeValidationError(imm)
-    primary_side, dir_errors = parse_requested_primary_side(body, existing=existing)
+    primary_side, dir_errors = parse_requested_primary_side(
+        body, existing=existing, allow_pre_start_change=True
+    )
     if dir_errors:
         raise HlmHedgeValidationError(dir_errors[0])
 
@@ -207,6 +209,7 @@ def prepare_live_preview(
 
     readiness = build_readiness(
         symbol=sym,
+        primary_side=primary_side,
         planned_long_qty=planned_qty,
         variant=str(body.get("readiness_variant") or "A"),
     )

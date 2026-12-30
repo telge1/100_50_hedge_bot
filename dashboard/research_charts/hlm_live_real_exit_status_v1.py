@@ -8,12 +8,12 @@ from .hlm_live_real_be_exit_overlay_v1 import combined_be_for_real_session, conf
 from .hlm_live_real_exit_leg_v1 import leg_is_exchange_confirmed
 
 
-def _initial_long_tp_sim_drawing_id_from_preview(preview: dict[str, Any] | None) -> str | None:
+def _initial_long_tp_sim_drawing_id_from_preview(preview: dict[str, Any] | None, hedge_action: str = "initial_long_tp") -> str | None:
     """Last persisted initial_long_tp drag identity when workspace chart scan is unavailable."""
     if not preview:
         return None
     clu = preview.get("chart_line_unified") or {}
-    if str(clu.get("hedge_action") or "") != "initial_long_tp":
+    if str(clu.get("hedge_action") or "") != hedge_action:
         return None
     did = str(clu.get("drawing_id") or "").strip()
     return did or None
@@ -33,13 +33,18 @@ def map_initial_long_tp_cancel_replace_plan(cr_plan: dict[str, Any]) -> dict[str
     }
 
 
-def build_initial_long_tp_chart_binding(session: dict[str, Any]) -> dict[str, Any]:
+def build_initial_long_tp_chart_binding(session: dict[str, Any], *, preview: dict[str, Any] | None = None) -> dict[str, Any]:
     """Chart binding for blue initial_long_tp hedge line vs canonical exit overlays."""
     dynamic = bool(session.get("dynamic_exits_armed"))
-    leg = dict((session.get("exit_legs") or {}).get("long_tp") or {})
+    from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+
+    profile = direction_profile_for_real(session, preview)
+    leg = dict((session.get("exit_legs") or {}).get(profile.initial_tp_exit_leg_key) or {})
     phase = "dynamic" if dynamic else "initial"
     base: dict[str, Any] = {
         "phase": phase,
+        "initial_tp_hedge_action": profile.initial_tp_hedge_action,
+        "initial_tp_exit_leg_key": profile.initial_tp_exit_leg_key,
         "suppress_canonical_long_tp_overlay": not dynamic,
         "real_session_active": bool(session.get("real_session_active")),
     }
@@ -77,7 +82,10 @@ def project_initial_long_tp_chart_for_real_state(
     preview: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Light/full REAL state projection: chart binding + session identity + drawing id."""
-    bind = build_initial_long_tp_chart_binding(session)
+    from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
+
+    profile = direction_profile_for_real(session, preview)
+    bind = build_initial_long_tp_chart_binding(session, preview=preview)
     sym = str(symbol or "").strip().upper()
     sid = str(live_setup_id or "").strip()
     bind["symbol"] = sym
@@ -86,24 +94,27 @@ def project_initial_long_tp_chart_for_real_state(
     if tg is not None:
         bind["trade_generation"] = tg
     if workspace_session is not None and sym:
-        from .hlm_live_initial_long_tp_authority_v1 import resolve_initial_long_tp_from_chart
+        from .hlm_live_initial_long_tp_authority_v1 import resolve_initial_tp_from_chart
 
         base_setup = sid.replace("-live", "")
-        resolved = resolve_initial_long_tp_from_chart(
+        resolved = resolve_initial_tp_from_chart(
             workspace_session,
+            profile=profile,
             symbol=sym,
             hedge_setup_id=base_setup or None,
+            preview=preview,
+            session_doc=session,
         )
         if resolved.get("ok") and resolved.get("drawing_id"):
             bind["authoritative_sim_drawing_id"] = str(resolved["drawing_id"])
-        if resolved.get("error") == "ambiguous_initial_long_tp_drawings":
+        if resolved.get("error") == f"ambiguous_{profile.initial_tp_hedge_action}_drawings":
             bind["drawing_identity_ambiguous"] = True
     if (
         bind.get("blue_line_exchange_draggable") is True
         and not bind.get("authoritative_sim_drawing_id")
         and not bind.get("drawing_identity_ambiguous")
     ):
-        prev_did = _initial_long_tp_sim_drawing_id_from_preview(preview)
+        prev_did = _initial_long_tp_sim_drawing_id_from_preview(preview, profile.initial_tp_hedge_action)
         if prev_did:
             bind["authoritative_sim_drawing_id"] = prev_did
             bind["authoritative_sim_drawing_id_source"] = "preview_chart_line_unified"

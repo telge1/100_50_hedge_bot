@@ -194,18 +194,24 @@ def real_execution_overlay_terminal(overlay: dict[str, Any], session: dict[str, 
     return False
 
 
-def initial_long_tp_drawing_retired(session: dict[str, Any]) -> bool:
+def initial_long_tp_drawing_retired(
+    session: dict[str, Any], *, profile: Any | None = None
+) -> bool:
     """Authoritative cancellation or confirmed dynamic replacement — not armed flag alone."""
-    long_tp = dict((session.get("exit_legs") or {}).get("long_tp") or {})
-    if leg_is_exchange_confirmed(long_tp) and str(long_tp.get("exit_phase_owner") or "") == "dynamic":
+    if profile is None:
+        from hlm.core.direction.profile import LONG_PRIMARY_PROFILE
+
+        profile = LONG_PRIMARY_PROFILE
+    tp = dict((session.get("exit_legs") or {}).get(profile.initial_tp_exit_leg_key) or {})
+    if leg_is_exchange_confirmed(tp) and str(tp.get("exit_phase_owner") or "") == "dynamic":
         return True
-    status = str(long_tp.get("confirmation_status") or long_tp.get("sync_status") or "").lower()
+    status = str(tp.get("confirmation_status") or tp.get("sync_status") or "").lower()
     if status in ("cancelled", "canceled", "exchange_cancelled", "obsolete_cancelled"):
         return True
     for row in (session.get("order_map") or {}).values():
         if not isinstance(row, dict):
             continue
-        if str(row.get("hedge_action") or "") != "initial_long_tp":
+        if str(row.get("hedge_action") or "") != profile.initial_tp_hedge_action:
             continue
         row_st = str(row.get("confirmation_status") or row.get("order_status") or "").lower()
         if row_st in ("cancelled", "canceled", "deactivated"):

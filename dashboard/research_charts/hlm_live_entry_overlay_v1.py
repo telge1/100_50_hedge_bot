@@ -50,6 +50,8 @@ def build_real_market_entry_fill_overlay(
 
     proj = build_canonical_real_projection(session, symbol=symbol, preview=preview)
     primary = proj.get("primary_entry") or {}
+    if str(primary.get("position_idx")) == "2":
+        return None
     qty = primary.get("quantity") if primary.get("resolution") == "confirmed" else None
     if qty in (None, ""):
         qty = strat.get("planned_long_qty") or "0"

@@ -70,7 +70,7 @@ def build_position_hints_bundle(
         hint_src = str(hint.get("source") or "").strip()
         ws_qty_trusted = hint_src in _WS_PHYSICAL_QTY_SOURCES
         recv_ts = float(hint.get("received_timestamp") or hint.get("timestamp") or hint.get("ts") or now)
-        obs_ts = float(hint.get("observation_timestamp") or hint.get("timestamp") or hint.get("ts") or recv_ts)
+        obs_ts = float(hint.get("observation_timestamp") or hint.get("timestamp") or hint.get("ts") or 0)
         age_ref = recv_ts if hint.get("received_timestamp") is not None else obs_ts
         if age_ref and (now - age_ref) > max_ws_age_sec:
             evidence.append("ws_position_hint_stale_ignored")
@@ -94,7 +94,7 @@ def build_position_hints_bundle(
                         if explicit:
                             evidence.append("ws_position_observation")
                             current_long = qty
-                            long_ws_obs_ts = obs_ts
+                            long_ws_obs_ts = obs_ts or long_ws_obs_ts
                 elif update_leg == "short":
                     leg_seq = hint.get("short_seq")
                     prev_seq = prev_bundle.get("short_ws_seq") if prev_bundle else None
@@ -110,17 +110,17 @@ def build_position_hints_bundle(
                         if explicit:
                             evidence.append("ws_position_observation")
                             current_short = qty
-                            short_ws_obs_ts = obs_ts
+                            short_ws_obs_ts = obs_ts or short_ws_obs_ts
             else:
                 evidence.append("ws_position_observation")
                 if "long_qty" in hint:
                     qty, _ = _leg_qty_from_hint(hint, "long")
                     current_long = qty
-                    long_ws_obs_ts = obs_ts
+                    long_ws_obs_ts = obs_ts or long_ws_obs_ts
                 if "short_qty" in hint:
                     qty, _ = _leg_qty_from_hint(hint, "short")
                     current_short = qty
-                    short_ws_obs_ts = obs_ts
+                    short_ws_obs_ts = obs_ts or short_ws_obs_ts
 
     if rest_confirmed_bundle(prev_bundle) and not ws_qty_trusted:
         lc_long = qty_decimal(prev_bundle.get("last_confirmed_long_qty"))

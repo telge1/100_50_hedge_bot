@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from hlm.core.timebase import earliest_exchange_ms
+
 import hashlib
 import hmac
 import logging
@@ -104,25 +106,77 @@ def _normalize_position_row(raw: dict[str, Any]) -> dict[str, Any]:
 
 def fetch_positions(symbol: str) -> dict[str, Any]:
     om = _load_order_manager()
-    raw = om.fetch_positions_direct(symbol=symbol.strip().upper())
+    sym = symbol.strip().upper()
+    cursor = None
+    seen_cursors = set()
+    exchange_times = []
+    positions = {}
+
+    while True:
+        kwargs = {"symbol": sym, "include_metadata": True}
+        if cursor:
+            kwargs["cursor"] = cursor
+
+        result = om.fetch_positions_direct(**kwargs)
+
+        if not result.get("ok"):
+            return {"ok": False, "reason": "positions_read_incomplete"}
+
+        exchange_times.append(result.get("exchange_time_ms"))
+
+        for row in result["rows"]:
+            info = row.get("info") or row
+            norm = _normalize_position_row(
+                info if isinstance(info, dict) else row
+            )
+            key = (norm["symbol"], norm["positionIdx"])
+            previous = positions.get(key)
+
+            if previous is not None:
+                if (
+                    Decimal(previous["size"]) != Decimal(norm["size"])
+                    or previous["side"] != norm["side"]
+                ):
+                    return {
+                        "ok": False,
+                        "reason": "positions_changed_during_pagination",
+                    }
+                continue
+
+            positions[key] = norm
+
+        cursor = result.get("next_page_cursor")
+
+        if not cursor:
+            break
+
+        if cursor in seen_cursors:
+            return {
+                "ok": False,
+                "reason": "positions_read_incomplete",
+            }
+
+        seen_cursors.add(cursor)
+
     long_rows = []
     short_rows = []
-    for row in raw or []:
-        info = row.get("info") or row
-        norm = _normalize_position_row(info if isinstance(info, dict) else row)
-        idx = int(norm["positionIdx"])
-        if idx == 1:
+
+    for norm in positions.values():
+        if norm["positionIdx"] == 1:
             long_rows.append(norm)
-        elif idx == 2:
+        elif norm["positionIdx"] == 2:
             short_rows.append(norm)
+
     return {
         "ok": True,
-        "symbol": symbol.strip().upper(),
+        "symbol": sym,
         "long": long_rows,
         "short": short_rows,
         "source": "bybit_position_list",
+        "exchange_time_ms": earliest_exchange_ms(exchange_times),
         "order_writes_disabled": True,
     }
+
 
 
 def fetch_open_orders(symbol: str) -> dict[str, Any]:
@@ -130,19 +184,59 @@ def fetch_open_orders(symbol: str) -> dict[str, Any]:
     sym = symbol.strip().upper()
     rows: list[Any] = []
     seen_ids: set[str] = set()
+    exchange_times = []
     if hasattr(om, "fetch_open_orders_direct"):
         for order_filter in ("Order", "StopOrder"):
-            part = om.fetch_open_orders_direct(sym, order_filter=order_filter) or []
-            for item in part:
-                info = item.get("info") if isinstance(item, dict) and item.get("info") else item
-                if not isinstance(info, dict):
-                    continue
-                oid = str(info.get("orderId") or "")
-                if oid and oid in seen_ids:
-                    continue
-                if oid:
-                    seen_ids.add(oid)
-                rows.append(item)
+            cursor = None
+            seen_cursors: set[str] = set()
+            while True:
+                result = om.fetch_open_orders_direct(
+                    sym,
+                    order_filter=order_filter,
+                    include_metadata=True,
+                    cursor=cursor,
+                )
+                if not result.get("ok"):
+                    logger.warning(
+                        "hlm_open_orders_read_incomplete "
+                        "symbol=%s filter=%s transport_ok=False",
+                        sym,
+                        order_filter,
+                    )
+                    return {
+                        "ok": False,
+                        "reason": "open_orders_read_incomplete",
+                    }
+                exchange_times.append(result.get("exchange_time_ms"))
+                for item in result["rows"]:
+                    info = item.get("info") if isinstance(item, dict) and item.get("info") else item
+                    if not isinstance(info, dict):
+                        continue
+                    oid = str(info.get("orderId") or "")
+                    if oid and oid in seen_ids:
+                        continue
+                    if oid:
+                        seen_ids.add(oid)
+                    rows.append(item)
+
+                next_cursor = result.get("next_page_cursor")
+                if not next_cursor:
+                    break
+
+                if next_cursor in seen_cursors:
+                    logger.warning(
+                        "hlm_open_orders_cursor_repeated "
+                        "symbol=%s filter=%s",
+                        sym,
+                        order_filter,
+                    )
+                    return {
+                        "ok": False,
+                        "reason": "open_orders_read_incomplete",
+                    }
+
+                seen_cursors.add(next_cursor)
+                cursor = next_cursor
     orders = []
     for item in rows:
         info = item.get("info") if isinstance(item, dict) and item.get("info") else item
@@ -168,7 +262,18 @@ def fetch_open_orders(symbol: str) -> dict[str, Any]:
                 "stopOrderType": str(info.get("stopOrderType") or ""),
             }
         )
-    return {"ok": True, "symbol": sym, "orders": orders, "order_writes_disabled": True}
+    exchange_ms = (
+        earliest_exchange_ms(exchange_times)
+        if len(exchange_times) >= 2
+        else None
+    )
+    return {
+        "ok": True,
+        "symbol": sym,
+        "orders": orders,
+        "exchange_time_ms": exchange_ms,
+        "order_writes_disabled": True,
+    }
 
 
 def fetch_order_history_readonly(

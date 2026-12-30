@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from hlm.core.timebase import parse_exchange_ms, exchange_ms_to_seconds
+
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -53,10 +55,8 @@ class IsolatedPositionConsumerView:
 def _positions_observation_ms(evidence: WsRestConfirmationEvidence) -> int | None:
     for section, obs_ms in evidence.section_observation_exchange_ms:
         if section == RestRecoveryScope.POSITIONS.value:
-            return obs_ms
-    if evidence.section_observation_exchange_ms:
-        return max(ms for _, ms in evidence.section_observation_exchange_ms)
-    return evidence.ws_exchange_time_ms
+            return parse_exchange_ms(obs_ms)
+    return None
 
 
 def find_compose_snapshot_for_evidence(
@@ -122,9 +122,9 @@ def ingest_ws_rest_confirmation_evidence(
 
     obs_ms = _positions_observation_ms(evidence)
     obs_ts = observation_revision_override
-    if obs_ts is None and obs_ms is not None:
-        obs_ts = obs_ms / 1000.0
-    recv_ts = evidence.rest_completed_at_mono or time.time()
+    if obs_ts is None:
+        obs_ts = exchange_ms_to_seconds(obs_ms)
+    recv_ts = time.time()
 
     if positions is None or not positions.ok:
         reason = evidence.rejection_reason or "positions_section_missing"

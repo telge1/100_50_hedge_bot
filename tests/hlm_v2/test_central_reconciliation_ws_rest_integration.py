@@ -66,8 +66,8 @@ def _open_orders_for_idx(idx: int, *, link: str | None = None, updated_ms: int =
                             "qty": "250",
                             "cumExecQty": "250",
                             "leavesQty": "0",
-                            "updatedTime": str(updated_ms),
-                            "createTime": "5000",
+                            "updatedTime": str(1798560000000 + updated_ms),
+                            "createTime": "1798560005000",
                             "price": "0.1",
                             "triggerPrice": "",
                             "reduceOnly": False,
@@ -79,7 +79,7 @@ def _open_orders_for_idx(idx: int, *, link: str | None = None, updated_ms: int =
             {"order_filter": "StopOrder", "pagination_complete": True, "rows": []},
         ]
     }
-    return TransportEnvelope(ok=True, payload=body)
+    return TransportEnvelope(ok=True, payload=body, extra={"exchange_time_ms": 1798560000000 + updated_ms})
 
 
 def _open_orders_empty() -> TransportEnvelope:
@@ -89,7 +89,7 @@ def _open_orders_empty() -> TransportEnvelope:
             {"order_filter": "StopOrder", "pagination_complete": True, "rows": []},
         ]
     }
-    return TransportEnvelope(ok=True, payload=body)
+    return TransportEnvelope(ok=True, payload=body, extra={"exchange_time_ms": 1798560007000})
 
 
 def _hist_envelope(*, order_id: str = _ORDER_ID, link: str = _LINK_HEDGE, status: str = "Filled", cum: str = "250") -> TransportEnvelope:
@@ -105,8 +105,8 @@ def _hist_envelope(*, order_id: str = _ORDER_ID, link: str = _LINK_HEDGE, status
         "cumExecQty": cum,
         "leavesQty": "0" if status.lower() == "filled" else cum,
         "avgPrice": "0.1",
-        "updatedTime": "6000",
-        "createTime": "5000",
+        "updatedTime": "1798560006000",
+        "createTime": "1798560005000",
     }
     return TransportEnvelope(
         ok=True,
@@ -255,7 +255,7 @@ def test_multi_execution_preserves_per_fill_fields(
                 "execQty": "100",
                 "execFee": "0.01",
                 "feeCurrency": "USDT",
-                "execTime": "5001",
+                "execTime": "1798560005001",
             },
             {
                 "execId": "e101",
@@ -267,7 +267,7 @@ def test_multi_execution_preserves_per_fill_fields(
                 "execQty": "100",
                 "execFee": "0.02",
                 "feeCurrency": "USDT",
-                "execTime": "5002",
+                "execTime": "1798560005002",
             },
             {
                 "execId": "e102",
@@ -279,7 +279,7 @@ def test_multi_execution_preserves_per_fill_fields(
                 "execQty": "50",
                 "execFee": "0.005",
                 "feeCurrency": "USDT",
-                "execTime": "5003",
+                "execTime": "1798560005003",
             },
         ]
         inner = _fake_positions("500", "250")

@@ -472,20 +472,22 @@ def prepare_long_hedge_sell_stop_close(
         return {"ok": False, "prepare_only": True, "error": "qty_zero", "action": hedge_action}
     trig_dir = _bybit_trigger_direction(trigger_direction)
     link = hedge_line_order_link_id(live_setup_id, live_line_ref, hedge_action=hedge_action)
-    body = build_short_stop_market_conditional(
+    from order_engine.payload_builders import long_close_sell_stop_market_conditional
+
+    body = long_close_sell_stop_market_conditional(
         symbol=sym,
-        qty=qty,
-        trigger_price=Decimal(px),
+        qty=float(qty),
+        trigger_price=float(Decimal(px)),
         trigger_direction=trig_dir,
         trigger_by="LastPrice",
         order_link_id=link,
         position_idx=1,
     )
-    body["side"] = "Sell"
-    body["reduceOnly"] = True
     body["qty"] = format(qty, "f")
     body["triggerPrice"] = px
-    meta = central_engine_metadata()
+    meta = dict(central_engine_metadata())
+    meta["canonical_op"] = "operations_v1.long_close_sell_stop_market_conditional"
+    meta.pop("verified_lab_action", None)
     return {
         "ok": True,
         "prepare_only": True,

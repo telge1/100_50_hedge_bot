@@ -62,7 +62,7 @@ def resolve_order_ownership(
                 continue
             if link and str(mapped.get("order_link_id") or "") == link:
                 live_line_ref = ref
-                action = action or canonical_action_from_session_row(live_line_ref=str(ref), row=mapped)
+                action = action or canonical_action_from_session_row(live_line_ref=str(ref), row=mapped, session_doc=session_doc)
                 break
     native_exit_binding = False
     if oid:
@@ -81,9 +81,9 @@ def resolve_order_ownership(
     link_gen = _link_generation_suffix(link)
     if link_gen is not None and entry_link_gen is not None:
         try:
-            if int(entry_link_gen) != int(link_gen) and action in (None, "MAIN_LONG_OPEN"):
+            if int(entry_link_gen) != int(link_gen) and action in (None, "MAIN_LONG_OPEN", "MAIN_SHORT_OPEN"):
                 tag = resolve_tag_for_order_link(base, link)
-                if tag in ("main-long-open", "live-entry"):
+                if tag in ("main-long-open", "main-short-open", "live-entry"):
                     return {
                         "ownership": _FOREIGN,
                         "reason": "entry_link_generation_mismatch",
@@ -158,7 +158,7 @@ def apply_owned_order_to_session(
             if str(mapped.get("order_link_id") or "") == link:
                 ref = candidate_ref
                 break
-        if not ref and ownership.get("action") == "MAIN_LONG_OPEN":
+        if not ref and ownership.get("action") in ("MAIN_LONG_OPEN", "MAIN_SHORT_OPEN"):
             ref = LIVE_ENTRY_REF
     amended = False
     if ref:

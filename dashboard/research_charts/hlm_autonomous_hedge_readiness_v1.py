@@ -15,15 +15,20 @@ def compute_hedge_readiness_observe(
     preview: dict[str, Any] | None,
     long_qty: Decimal,
     symbol: str,
+    primary_side: str = "long",
 ) -> dict[str, Any]:
     """Diagnostic only — would hedge execution be allowed and at what size?"""
     sym = symbol.upper()
+    is_short = primary_side == "short"
+    primary_qty = long_qty
+    actual_long_qty = Decimal("0") if is_short else primary_qty
+    actual_short_qty = primary_qty if is_short else Decimal("0")
     from .hlm_hedge_execution_gate_v1 import hedge_execution_status
 
     out: dict[str, Any] = {
         "observe_only": True,
         "symbol": sym,
-        "confirmed_long_qty": format(long_qty, "f"),
+        ("confirmed_short_qty" if is_short else "confirmed_long_qty"): format(primary_qty, "f"),
         "hedge_execution_would_run": False,
         "hedge_auto_placement_allowed": False,
         "hedge_execution_gate": hedge_execution_status(),
@@ -50,23 +55,28 @@ def compute_hedge_readiness_observe(
     if not auto_ok:
         out["blockers"].append("hedge_not_configured")
         return out
-    if long_qty <= 0:
-        out["blockers"].append("no_confirmed_long")
+    if primary_qty <= 0:
+        out["blockers"].append("no_confirmed_short" if is_short else "no_confirmed_long")
         return out
     planned = Decimal(str((preview.get("strategy") or {}).get("planned_long_qty") or "0"))
     snap = LiveExchangeSnapshot(
         symbol=sym,
         data_source="AUTONOMOUS_OBSERVE",
         variant="A",
-        long_qty=long_qty,
-        short_qty=Decimal("0"),
+        long_qty=actual_long_qty,
+        short_qty=actual_short_qty,
         long_avg=None,
         short_avg=None,
         planned_q0=planned,
         open_orders=[],
         adopt_existing_long=False,
     )
-    qty_res = resolve_action_qty(hedge_action="hedge_open_50", trigger_direction="down", snap=snap)
+    qty_res = resolve_action_qty(
+        hedge_action="hedge_open_50",
+        trigger_direction="up" if is_short else "down",
+        snap=snap,
+        primary_side=primary_side,
+    )
     step = qty_step(sym)
     out["instrument"] = {"qty_step": format(step, "f") if step else None}
     out["target_hedge_open_50_qty"] = format(qty_res.qty, "f") if qty_res.ok else None
@@ -81,7 +91,7 @@ def compute_hedge_readiness_observe(
             break
     if hedge_line:
         out["prepared_stop_market"] = {
-            "kind": "conditional_sell_stop_market",
+            "kind": "conditional_buy_stop_market" if is_short else "conditional_sell_stop_market",
             "live_line_ref": hedge_line.get("live_line_ref"),
             "observe_only": True,
             "would_use_existing_prepare_api": True,
@@ -92,6 +102,6 @@ def compute_hedge_readiness_observe(
         out["blockers"].append("hedge_execution_gate_off")
     from .hlm_hedge_execution_v1 import plan_p1hfg_hedge_open
 
-    out["p1hfg_plan"] = plan_p1hfg_hedge_open(preview=preview, long_qty=long_qty, short_qty=Decimal("0"))
+    out["p1hfg_plan"] = plan_p1hfg_hedge_open(preview=preview, long_qty=actual_long_qty, short_qty=actual_short_qty)
     out["hedge_execution_would_run"] = not out["blockers"] and auto_ok and qty_res.ok and gate_open
     return out

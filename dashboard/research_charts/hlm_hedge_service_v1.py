@@ -85,29 +85,34 @@ def assign_hedge_action(
     t_persist.__enter__()
     session.persist_drawings()
     t_persist.__exit__(None, None, None)
-    if hedge_action == "initial_long_tp":
+    if hedge_action in ("initial_long_tp", "initial_short_tp"):
+        from hlm.core.direction.profile import profile_for_side
+
         sym_u = str(drawing.symbol or "").upper()
+        side = "long" if hedge_action == "initial_long_tp" else "short"
+        prof = profile_for_side(side)
         for other in session.drawings.get_drawings(sym_u, include_hidden=True):
             if other.drawing_id == drawing_id or other.drawing_type != "hline":
                 continue
             om = dict(other.metadata or {})
-            if om.get("hedge_action") == "initial_long_tp":
+            if om.get("hedge_action") == hedge_action:
                 clear_hedge_action(session, drawing_id=other.drawing_id)
-        from .hlm_exit_phase_v1 import persist_initial_long_tp
+        from .hlm_exit_phase_v1 import persist_initial_tp_for_profile
 
-        persist_initial_long_tp(
+        persist_initial_tp_for_profile(
             hedge_setup_id=setup_id,
             symbol=sym_u,
             price=Decimal(str(drawing.price or "0")),
+            profile=prof,
         )
         try:
-            from .hlm_live_initial_long_tp_authority_v1 import apply_authoritative_initial_long_tp_to_preview
+            from .hlm_live_initial_long_tp_authority_v1 import apply_authoritative_initial_tp_to_preview
             from .hlm_live_store_v1 import load_preview, resolve_live_preview_dir, live_setup_id_from_hedge
 
             sid = live_setup_id_from_hedge(setup_id)
             prev = load_preview(sym_u, sid, root=resolve_live_preview_dir())
             if prev:
-                apply_authoritative_initial_long_tp_to_preview(session, prev, symbol=sym_u)
+                apply_authoritative_initial_tp_to_preview(session, prev, symbol=sym_u, profile=prof)
                 from .hlm_live_store_v1 import save_preview
 
                 save_preview(prev, root=resolve_live_preview_dir())
@@ -144,12 +149,17 @@ def clear_hedge_action(session: Any, *, drawing_id: str) -> dict[str, Any]:
     updated = dc_replace(drawing, metadata=meta, style=style)
     session.drawings.update_drawing(updated)
     session.persist_drawings()
-    if cleared_action == "initial_long_tp":
+    if cleared_action in ("initial_long_tp", "initial_short_tp"):
         sym_u = str(drawing.symbol or "").upper()
         setup_id = get_or_create_setup_id(sym_u)
-        from .hlm_exit_phase_v1 import clear_initial_long_tp_exit_state
+        if cleared_action == "initial_long_tp":
+            from .hlm_exit_phase_v1 import clear_initial_long_tp_exit_state
 
-        clear_initial_long_tp_exit_state(hedge_setup_id=setup_id, symbol=sym_u)
+            clear_initial_long_tp_exit_state(hedge_setup_id=setup_id, symbol=sym_u)
+        else:
+            from .hlm_exit_phase_v1 import clear_initial_short_tp_exit_state
+
+            clear_initial_short_tp_exit_state(hedge_setup_id=setup_id, symbol=sym_u)
     snap = session.snapshot()
     snap["hlm"] = hlm_status(session, symbol=drawing.symbol)
     return snap
@@ -197,6 +207,7 @@ _SAFE_RESET_SETUP_ACTIONS = frozenset(
         "re_hedge_50",
         "hedge_close_rest",
         "initial_long_tp",
+        "initial_short_tp",
         "combined_tp",
         "emergency_exit",
     }

@@ -55,7 +55,7 @@ def _fake_positions(long_size: str, short_size: str = "0") -> FakeBybitRestTrans
     if Decimal(short_size) > 0:
         rows.append(_leg_row(2, short_size))
     fake = _base_fake()
-    fake.positions[_SYM] = TransportEnvelope(ok=True, payload=rows)
+    fake.positions[_SYM] = TransportEnvelope(ok=True, payload=rows, extra={"exchange_time_ms": 1798560007000})
     return fake
 
 

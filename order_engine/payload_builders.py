@@ -111,6 +111,36 @@ def short_close_buy_stop_market_conditional(
     return body
 
 
+def long_close_sell_stop_market_conditional(
+    *,
+    symbol: str,
+    qty: float,
+    trigger_price: float,
+    position_idx: int = 1,
+    trigger_direction: int = 2,
+    trigger_by: str = "LastPrice",
+    order_link_id: str | None = None,
+) -> dict[str, Any]:
+    """Sell stop market — reduce-only close of long hedge (falling trigger)."""
+    p = OrderPayload(
+        category="linear",
+        symbol=symbol.upper(),
+        side="Sell",
+        order_type="Market",
+        qty=qty,
+        position_idx=position_idx,
+        trigger_price=trigger_price,
+        trigger_direction=trigger_direction,
+        trigger_by=trigger_by,
+        order_link_id=order_link_id,
+        reduce_only=True,
+        close_on_trigger=True,
+    )
+    body = json.loads(p.to_json())
+    body["timeInForce"] = "IOC"
+    return body
+
+
 def short_stop_market_conditional(
     *,
     symbol: str,

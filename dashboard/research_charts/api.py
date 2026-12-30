@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, Body, Depends, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 
 from .boundary import (
     INDICATOR_CONTRACTS,
@@ -2899,6 +2899,7 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
 
                 if (
                     not hlm_dev.dev_mode_enabled()
+                    and body.get("entry_price") is not None
                     and drawing_drag_triggers_entry_sync(body)
                     and not drawing_blocks_mlb_exchange_sync(body)
                 ):
@@ -3114,7 +3115,7 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         return {"success": True, **instrument_for_status(sym)}
 
     @router.get("/api/research/hlm/worker/status")
-    async def api_hlm_worker_status(user: dict = Depends(require_auth)):
+    def api_hlm_worker_status(user: dict = Depends(require_auth)):
         from .hlm_worker_status_v1 import load_worker_status
 
         out = load_worker_status()
@@ -3677,6 +3678,28 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
         except HlmLivePreviewDisabled as exc:
             return _error(403, "hlm_live_preview_disabled", str(exc))
 
+    @router.get("/api/research/hlm/state-events/stream")
+    async def api_hlm_dashboard_state_events_stream(
+        request: Request,
+        user: dict = Depends(require_auth),
+    ):
+        from .hlm_dashboard_state_events_v1 import (
+            iter_dashboard_state_sse,
+            register_dashboard_state_events_client,
+            unregister_dashboard_state_events_client,
+        )
+
+        client_queue = register_dashboard_state_events_client()
+
+        async def event_gen():
+            try:
+                async for chunk in iter_dashboard_state_sse(request, client_queue):
+                    yield chunk
+            finally:
+                unregister_dashboard_state_events_client(client_queue)
+
+        return StreamingResponse(event_gen(), media_type="text/event-stream")
+
     @router.post("/api/research/hlm/entry/drag/frontend-audit")
     async def api_hlm_entry_drag_frontend_audit(
         user: dict = Depends(require_auth),
@@ -3760,7 +3783,8 @@ def build_router(*, require_auth: Callable, render_template: Callable) -> APIRou
             with http_request_timing_scope(
                 endpoint="POST /api/research/hlm/live/start", correlation_id=corr
             ) as http_t:
-                out = trace_api_roundtrip(
+                out = await asyncio.to_thread(
+                    trace_api_roundtrip,
                     endpoint="POST /api/research/hlm/live/start",
                     body=body,
                     fn=lambda: live_start(body),

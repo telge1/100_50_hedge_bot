@@ -8,14 +8,93 @@ from typing import Any
 from .hlm_combined_be_v1 import compute_combined_be
 from .hlm_emergency_v1 import plan_emergency_hedge
 from .hlm_exit_cancel_replace_v1 import CancelReplaceContext, run_cancel_replace_prepare
-from .hlm_exit_decisions_v1 import dl007_be_tick_exit_prices, plan_dl006_profitable_full_close
-from .hlm_exit_trading_stop_v1 import build_e1_full_long_tp_trading_stop, build_e2_full_short_sl_trading_stop
+from .hlm_exit_decisions_v1 import (
+    dl007_be_tick_exit_prices,
+    dl007_profile_exit_level_prices,
+    plan_dl006_profitable_full_close,
+)
+from hlm.core.direction.profile import DirectionProfile, LONG_PRIMARY_PROFILE
+
+from .hlm_exit_trading_stop_v1 import (
+    build_dynamic_hedge_sl_trading_stop,
+    build_dynamic_primary_tp_trading_stop,
+    build_e2_full_short_sl_trading_stop,
+    build_full_primary_tp_trading_stop,
+)
 from .hlm_position_model_v1 import HlmPositionSnapshot
 from .hlm_setup_ledger_v1 import HlmAccountingState
 
 
 def _dec(x: Any) -> Decimal:
     return Decimal(str(x or "0"))
+
+
+def _prepare_dynamic_exit_leg(
+    *,
+    leg: str,
+    default: Decimal,
+    sym: str,
+    setup_id: str,
+    long_q: Decimal,
+    short_q: Decimal,
+    profile: DirectionProfile,
+    exit_levels: dict[str, Any] | None,
+    legs_store: dict[str, Any],
+    manual_drag_leg: str | None,
+    manual_drag_price: Decimal | None,
+) -> dict[str, Any]:
+    price_key = profile.dynamic_exit_price_key_for_leg(leg)
+
+    def _target() -> Decimal:
+        if manual_drag_leg == leg and manual_drag_price is not None:
+            return manual_drag_price
+        ex = (exit_levels or {}).get(price_key)
+        if ex is not None and str(ex) != "":
+            return Decimal(str(ex))
+        return default
+
+    tp_price = _target()
+    prev = legs_store.get(leg) or {}
+    oid = prev.get("order_id")
+    if oid and prev.get("confirmed_price") == format(tp_price, "f"):
+        if leg == profile.dynamic_primary_tp_exit_leg_key:
+            return build_dynamic_primary_tp_trading_stop(
+                symbol=sym, setup_id=setup_id, take_profit=tp_price, profile=profile
+            )
+        return build_dynamic_hedge_sl_trading_stop(
+            symbol=sym,
+            setup_id=setup_id,
+            stop_loss=tp_price,
+            profile=profile,
+            long_qty=long_q,
+            short_qty=short_q,
+        )
+    if oid:
+        ctx = CancelReplaceContext(
+            leg=leg,  # type: ignore[arg-type]
+            symbol=sym,
+            setup_id=setup_id,
+            target_price=tp_price,
+            long_qty=long_q,
+            short_qty=short_q,
+            existing_order_id=str(oid),
+            order_link_id=prev.get("order_link_id"),
+            order_status=prev.get("sync_status"),
+            ws_confirmed=bool(prev.get("ws_confirmed")) if leg != "short_sl" else False,
+        )
+        return run_cancel_replace_prepare(ctx)
+    if leg == profile.dynamic_primary_tp_exit_leg_key:
+        return build_dynamic_primary_tp_trading_stop(
+            symbol=sym, setup_id=setup_id, take_profit=tp_price, profile=profile
+        )
+    return build_dynamic_hedge_sl_trading_stop(
+        symbol=sym,
+        setup_id=setup_id,
+        stop_loss=tp_price,
+        profile=profile,
+        long_qty=long_q,
+        short_qty=short_q,
+    )
 
 
 def plan_dynamic_be_exit_sync(
@@ -29,8 +108,10 @@ def plan_dynamic_be_exit_sync(
     existing_legs: dict[str, Any] | None,
     manual_drag_leg: str | None = None,
     manual_drag_price: Decimal | None = None,
+    profile: DirectionProfile | None = None,
 ) -> dict[str, Any]:
     """Worker/dashboard unified E4 prepare — no exchange submit."""
+    prof = profile or LONG_PRIMARY_PROFILE
     sym = symbol.upper()
     out: dict[str, Any] = {
         "symbol": sym,
@@ -88,83 +169,148 @@ def plan_dynamic_be_exit_sync(
         out["legs"] = {}
         return out
 
-    default_long_tp = Decimal(str(dl007["long_tp_price"]))
-    default_short_sl = Decimal(str(dl007["short_sl_price"]))
+    profile_prices = dl007_profile_exit_level_prices(dl007, prof)
+    default_tp = Decimal(str(dl007["long_tp_price"]))
+    default_sl = Decimal(str(dl007["short_sl_price"]))
+    tp_leg = prof.dynamic_primary_tp_exit_leg_key
+    sl_leg = prof.dynamic_hedge_sl_exit_leg_key
+    primary_q = short_q if prof.is_short_primary() else long_q
+    hedge_q = long_q if prof.is_short_primary() else short_q
 
     legs: dict[str, Any] = {}
     legs_store = existing_legs or {}
 
-    def _target(leg: str, default: Decimal) -> Decimal:
-        if manual_drag_leg == leg and manual_drag_price is not None:
-            return manual_drag_price
-        ex = (exit_levels or {}).get("long_tp_price" if leg == "long_tp" else "short_sl_price")
-        if ex is not None:
-            return Decimal(str(ex))
-        return default
+    if primary_q > 0:
+        legs[tp_leg] = _prepare_dynamic_exit_leg(
+            leg=tp_leg,
+            default=default_tp,
+            sym=sym,
+            setup_id=setup_id,
+            long_q=long_q,
+            short_q=short_q,
+            profile=prof,
+            exit_levels=exit_levels,
+            legs_store=legs_store,
+            manual_drag_leg=manual_drag_leg,
+            manual_drag_price=manual_drag_price,
+        )
 
-    if long_q > 0:
-        tp_price = _target("long_tp", default_long_tp)
-        prev = legs_store.get("long_tp") or {}
-        oid = prev.get("order_id")
-        if oid and prev.get("confirmed_price") == format(tp_price, "f"):
-            legs["long_tp"] = build_e1_full_long_tp_trading_stop(
-                symbol=sym, setup_id=setup_id, take_profit=tp_price
-            )
-        elif oid:
-            ctx = CancelReplaceContext(
-                leg="long_tp",
-                symbol=sym,
-                setup_id=setup_id,
-                target_price=tp_price,
-                long_qty=long_q,
-                short_qty=short_q,
-                existing_order_id=str(oid),
-                order_link_id=prev.get("order_link_id"),
-                order_status=prev.get("sync_status"),
-                ws_confirmed=bool(prev.get("ws_confirmed")),
-            )
-            legs["long_tp"] = run_cancel_replace_prepare(ctx)
-        else:
-            legs["long_tp"] = build_e1_full_long_tp_trading_stop(
-                symbol=sym, setup_id=setup_id, take_profit=tp_price
-            )
-
-    if short_q > 0:
-        sl_price = _target("short_sl", default_short_sl)
-        prev = legs_store.get("short_sl") or {}
-        oid = prev.get("order_id")
-        if oid and prev.get("confirmed_price") == format(sl_price, "f"):
-            legs["short_sl"] = build_e2_full_short_sl_trading_stop(
-                symbol=sym, setup_id=setup_id, short_qty=short_q, stop_loss=sl_price
-            )
-        elif oid:
-            ctx = CancelReplaceContext(
-                leg="short_sl",
-                symbol=sym,
-                setup_id=setup_id,
-                target_price=sl_price,
-                long_qty=long_q,
-                short_qty=short_q,
-                existing_order_id=str(oid),
-                order_link_id=prev.get("order_link_id"),
-                order_status=prev.get("sync_status"),
-                ws_confirmed=False,
-            )
-            legs["short_sl"] = run_cancel_replace_prepare(ctx)
-        else:
-            legs["short_sl"] = build_e2_full_short_sl_trading_stop(
-                symbol=sym, setup_id=setup_id, short_qty=short_q, stop_loss=sl_price
-            )
-    else:
+    if hedge_q > 0:
+        legs[sl_leg] = _prepare_dynamic_exit_leg(
+            leg=sl_leg,
+            default=default_sl,
+            sym=sym,
+            setup_id=setup_id,
+            long_q=long_q,
+            short_q=short_q,
+            profile=prof,
+            exit_levels=exit_levels,
+            legs_store=legs_store,
+            manual_drag_leg=manual_drag_leg,
+            manual_drag_price=manual_drag_price,
+        )
+    elif sl_leg == "short_sl":
         legs["short_sl"] = build_e2_full_short_sl_trading_stop(
             symbol=sym, setup_id=setup_id, short_qty=Decimal("0"), stop_loss=tradeable
         )
 
     out["status"] = "PREPARED"
     out["tradeable_be_price"] = format(tradeable, "f")
-    out["long_tp_price"] = dl007["long_tp_price"]
-    out["short_sl_price"] = dl007["short_sl_price"]
+    out.update(profile_prices)
+    if prof.is_long_primary():
+        out["long_tp_price"] = profile_prices.get("long_tp_price")
+        out["short_sl_price"] = profile_prices.get("short_sl_price")
+    else:
+        out["short_tp_price"] = profile_prices.get("short_tp_price")
+        out["long_sl_price"] = profile_prices.get("long_sl_price")
+        out["long_tp_price"] = None
+        out["short_sl_price"] = None
     out["legs"] = legs
+    return out
+
+
+def _initial_primary_tp_exit_price_key(profile: DirectionProfile) -> str:
+    leg = profile.initial_tp_exit_leg_key
+    return "long_tp_price" if leg == "long_tp" else "short_tp_price"
+
+
+def plan_initial_primary_tp_exit_sync(
+    *,
+    symbol: str,
+    setup_id: str,
+    accounting: HlmAccountingState | None,
+    exit_levels: dict[str, Any] | None,
+    existing_legs: dict[str, Any] | None,
+    manual_drag_leg: str | None = None,
+    manual_drag_price: Decimal | None = None,
+    profile: DirectionProfile,
+) -> dict[str, Any]:
+    """Pre-hedge initial Full primary TP — no Combined BE gate."""
+    sym = symbol.upper()
+    leg_key = profile.initial_tp_exit_leg_key
+    exit_price_key = _initial_primary_tp_exit_price_key(profile)
+    out: dict[str, Any] = {
+        "symbol": sym,
+        "setup_id": setup_id,
+        "order_execution_disabled": True,
+        "exchange_verification": "EXCHANGE_VERIFICATION_PENDING",
+    }
+    if accounting is None or (accounting.short_qty if profile.is_short_primary() else accounting.long_qty) <= 0:
+        out["status"] = "BLOCKED"
+        out["reason"] = "no_short_position" if profile.is_short_primary() else "no_long_position"
+        return out
+    primary_qty = accounting.short_qty if profile.is_short_primary() else accounting.long_qty
+    hedge_qty = accounting.long_qty if profile.is_short_primary() else accounting.short_qty
+    if hedge_qty > 0:
+        out["status"] = "BLOCKED"
+        out["reason"] = "hedge_already_filled"
+        return out
+    raw_tp = (exit_levels or {}).get(exit_price_key)
+    if raw_tp in (None, ""):
+        out["status"] = "BLOCKED"
+        out["reason"] = (
+            "missing_initial_short_tp_price" if profile.is_short_primary() else "missing_initial_long_tp_price"
+        )
+        return out
+    if manual_drag_leg == leg_key and manual_drag_price is not None:
+        tp_price = manual_drag_price
+    else:
+        tp_price = Decimal(str(raw_tp))
+    legs: dict[str, Any] = {}
+    prev = (existing_legs or {}).get(leg_key) or {}
+    oid = prev.get("order_id")
+    if oid and prev.get("confirmed_price") == format(tp_price, "f"):
+        legs[leg_key] = build_full_primary_tp_trading_stop(
+            symbol=sym, setup_id=setup_id, take_profit=tp_price, profile=profile
+        )
+    elif oid:
+        ctx = CancelReplaceContext(
+            leg=leg_key,
+            symbol=sym,
+            setup_id=setup_id,
+            target_price=tp_price,
+            long_qty=accounting.long_qty,
+            short_qty=accounting.short_qty,
+            existing_order_id=str(oid),
+            order_link_id=prev.get("order_link_id"),
+            order_status=prev.get("sync_status"),
+            ws_confirmed=bool(prev.get("ws_confirmed")),
+        )
+        legs[leg_key] = run_cancel_replace_prepare(ctx)
+    else:
+        legs[leg_key] = build_full_primary_tp_trading_stop(
+            symbol=sym, setup_id=setup_id, take_profit=tp_price, profile=profile
+        )
+    out["status"] = "PREPARED"
+    if profile.is_long_primary():
+        out["long_tp_price"] = format(tp_price, "f")
+        out["short_sl_price"] = None
+    else:
+        out["short_tp_price"] = format(tp_price, "f")
+        out["long_tp_price"] = None
+        out["short_sl_price"] = None
+    out["legs"] = legs
+    out["exit_phase"] = "initial"
     return out
 
 
@@ -179,57 +325,16 @@ def plan_initial_long_tp_exit_sync(
     manual_drag_price: Decimal | None = None,
 ) -> dict[str, Any]:
     """Pre-hedge initial Full Long TP — no Combined BE gate."""
-    sym = symbol.upper()
-    out: dict[str, Any] = {
-        "symbol": sym,
-        "setup_id": setup_id,
-        "order_execution_disabled": True,
-        "exchange_verification": "EXCHANGE_VERIFICATION_PENDING",
-    }
-    if accounting is None or accounting.long_qty <= 0:
-        out["status"] = "BLOCKED"
-        out["reason"] = "no_long_position"
-        return out
-    if accounting.short_qty > 0:
-        out["status"] = "BLOCKED"
-        out["reason"] = "hedge_already_filled"
-        return out
-    raw_tp = (exit_levels or {}).get("long_tp_price")
-    if raw_tp in (None, ""):
-        out["status"] = "BLOCKED"
-        out["reason"] = "missing_initial_long_tp_price"
-        return out
-    if manual_drag_leg == "long_tp" and manual_drag_price is not None:
-        tp_price = manual_drag_price
-    else:
-        tp_price = Decimal(str(raw_tp))
-    legs: dict[str, Any] = {}
-    prev = (existing_legs or {}).get("long_tp") or {}
-    oid = prev.get("order_id")
-    if oid and prev.get("confirmed_price") == format(tp_price, "f"):
-        legs["long_tp"] = build_e1_full_long_tp_trading_stop(symbol=sym, setup_id=setup_id, take_profit=tp_price)
-    elif oid:
-        ctx = CancelReplaceContext(
-            leg="long_tp",
-            symbol=sym,
-            setup_id=setup_id,
-            target_price=tp_price,
-            long_qty=accounting.long_qty,
-            short_qty=accounting.short_qty,
-            existing_order_id=str(oid),
-            order_link_id=prev.get("order_link_id"),
-            order_status=prev.get("sync_status"),
-            ws_confirmed=bool(prev.get("ws_confirmed")),
-        )
-        legs["long_tp"] = run_cancel_replace_prepare(ctx)
-    else:
-        legs["long_tp"] = build_e1_full_long_tp_trading_stop(symbol=sym, setup_id=setup_id, take_profit=tp_price)
-    out["status"] = "PREPARED"
-    out["long_tp_price"] = format(tp_price, "f")
-    out["short_sl_price"] = None
-    out["legs"] = legs
-    out["exit_phase"] = "initial"
-    return out
+    return plan_initial_primary_tp_exit_sync(
+        symbol=symbol,
+        setup_id=setup_id,
+        accounting=accounting,
+        exit_levels=exit_levels,
+        existing_legs=existing_legs,
+        manual_drag_leg=manual_drag_leg,
+        manual_drag_price=manual_drag_price,
+        profile=LONG_PRIMARY_PROFILE,
+    )
 
 
 def plan_worker_exit_sync_from_state(

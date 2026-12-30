@@ -221,10 +221,16 @@ class HlmWorkerWsClient:
         task = self._heartbeat_task
         if task is None:
             return
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
         self._heartbeat_task = None
+        task.cancel()
+        result = (await asyncio.gather(
+            task, return_exceptions=True
+        ))[0]
+        if isinstance(result, Exception):
+            import logging
+            logging.getLogger(__name__).warning(
+                "Heartbeat task ended during cleanup: %s", result
+            )
 
     def _begin_epoch_heartbeat(self, epoch: int) -> None:
         self._hb.reset_for_epoch(epoch)
@@ -646,11 +652,7 @@ class HlmWorkerWsClient:
                 )
                 await asyncio.sleep(min(5 * self.reconnect_count, 60))
             finally:
-                if hb_task:
-                    hb_task.cancel()
-                    with contextlib.suppress(asyncio.CancelledError):
-                        await hb_task
-                self._heartbeat_task = None
+                await self._cancel_heartbeat_task()
 
     def _handle_topic_message(self, data: dict[str, Any]) -> None:
         topic = str(data.get("topic") or "")

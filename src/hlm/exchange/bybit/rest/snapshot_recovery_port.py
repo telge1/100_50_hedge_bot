@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from hlm.core.timebase import parse_exchange_ms
+
 import time
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -37,15 +39,6 @@ def _scope_to_section(scope: RestRecoveryScope) -> SnapshotSection | None:
     }.get(scope)
 
 
-def _parse_exchange_ms(value: object | None) -> int | None:
-    if value is None:
-        return None
-    try:
-        return int(str(value))
-    except (TypeError, ValueError):
-        return None
-
-
 def _observation_ms_from_compose(snap: object) -> tuple[tuple[str, int], ...]:
     from .models import ComposedExchangeSnapshot
 
@@ -53,15 +46,15 @@ def _observation_ms_from_compose(snap: object) -> tuple[tuple[str, int], ...]:
         return ()
     obs: list[tuple[str, int]] = []
     if snap.positions and snap.positions.ok:
-        obs.append((RestRecoveryScope.POSITIONS.value, int(snap.completed_monotonic * 1000)))
+        obs.append((
+            RestRecoveryScope.POSITIONS.value,
+            snap.positions.exchange_time_ms or 0,
+        ))
     if snap.open_orders and snap.open_orders.ok:
-        max_ms = 0
-        for order in snap.open_orders.orders:
-            oms = _parse_exchange_ms(order.updated_time) or 0
-            max_ms = max(max_ms, oms)
-        if not snap.open_orders.orders and snap.open_orders.fetched_at_monotonic:
-            max_ms = int(snap.open_orders.fetched_at_monotonic * 1000)
-        obs.append((RestRecoveryScope.OPEN_ORDERS.value, max_ms))
+        obs.append((
+            RestRecoveryScope.OPEN_ORDERS.value,
+            snap.open_orders.exchange_time_ms or 0,
+        ))
     return tuple(obs)
 
 
@@ -152,7 +145,12 @@ class SnapshotComposeRestRecoveryPort:
 
         completed = time.monotonic()
         obs_tuple = tuple(observation_parts)
-        fresh = bool(obs_tuple) and not incomplete and semantic_ok is not False
+        fresh = (
+            bool(obs_tuple)
+            and all(parse_exchange_ms(ms) is not None for _, ms in obs_tuple)
+            and not incomplete
+            and semantic_ok is not False
+        )
         return RestRecoveryResult(
             ok=all_ok and not incomplete,
             complete=not incomplete and semantic_ok is not False,

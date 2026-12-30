@@ -76,6 +76,8 @@ def timestamps_from_reconcile(
     obs = observation_timestamp
     if obs is None and isinstance(read_meta, dict):
         obs = read_meta.get("observation_timestamp")
+    if obs is None and isinstance(read_meta, dict) and "observation_timestamp" in read_meta:
+        return 0.0, recv_ts
     if obs is None and snapshot_timestamp is not None:
         obs = snapshot_timestamp
     obs_ts = float(obs if obs is not None else recv_ts)
@@ -236,7 +238,7 @@ def apply_rest_reconcile_ingest(
             "short_exit_authoritative": False,
         }
 
-    if not transport_ok or not data_valid:
+    if not transport_ok or not data_valid or obs_ts <= 0:
         return bundle_to_public(_failed_bundle(retain_prev=bool(prev)))
 
     if last_conf_ts and obs_ts < last_conf_ts:

@@ -134,6 +134,8 @@ def obs_dynamic_be_exit_sync(
     skip_reason: str | None = None,
     combined_be: Mapping[str, Any] | None = None,
     source_path: str = "worker_dynamic_be",
+    exit_legs_before: Mapping[str, Any] | None = None,
+    exit_legs_after: Mapping[str, Any] | None = None,
 ) -> None:
     _emit(
         ComponentId.STRATEGY_BREAK_EVEN,
@@ -152,6 +154,9 @@ def obs_dynamic_be_exit_sync(
             "skipped": skipped,
             "skip_reason": skip_reason,
             "combined_be": dict(combined_be or {}),
+            **({"exit_legs_before": dict(exit_legs_before),
+                "exit_legs_after": dict(exit_legs_after or {})}
+               if exit_legs_before is not None else {}),
         },
     )
 

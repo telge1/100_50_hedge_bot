@@ -413,6 +413,10 @@ class WsRestConfirmationCoordinator:
             },
             result={
                 "rejection_reason": ev.rejection_reason,
+                "semantic_ok": ev.semantic_ok,
+                "semantic_rejection": ev.semantic_rejection,
+                "rest_compose_call_count": ev.rest_compose_call_count,
+                "trading_authorized": ev.trading_authorized,
                 "duration_sec": round(duration_sec, 6),
                 "section_observation_exchange_ms": list(ev.section_observation_exchange_ms),
                 "rest_requested_at_mono": ev.rest_requested_at_mono,

@@ -3114,7 +3114,7 @@ class BybitOrderManager:
             logger.error(f"[FETCH-TICKER-DIRECT] ❌ Fehler beim Abrufen des Tickers für {symbol}: {e}", exc_info=True)
             return None
 
-    def fetch_open_orders_direct(self, symbol, timeout=5, order_filter=None):
+    def fetch_open_orders_direct(self, symbol, timeout=5, order_filter=None, *, include_metadata=False, cursor=None):
         """
         Holt offene Orders direkt über Bybit API v5 mit explizitem Timeout.
         Dies ist schneller und zuverlässiger als CCXT, besonders für ReadOnly-Checks.
@@ -3150,6 +3150,9 @@ class BybitOrderManager:
             
             # Erstelle Query-String für Signatur (sortiert, URL-encoded)
             # WICHTIG: Parameter müssen sortiert sein für korrekte Signatur
+            if cursor:
+                params['cursor'] = cursor
+
             sorted_params = sorted(params.items())
             query_parts = []
             for key, value in sorted_params:
@@ -3201,6 +3204,10 @@ class BybitOrderManager:
             if response.status_code == 200:
                 response_json = response.json()
                 if response_json.get("retCode") == 0:
+                    if include_metadata:
+                        result = response_json.get("result")
+                        if not isinstance(result, dict) or not isinstance(result.get("list"), list):
+                            return {"ok": False, "rows": []}
                     orders = response_json.get("result", {}).get("list", [])
                     
                     # Konvertiere Bybit-Format zu CCXT-Format für Kompatibilität
@@ -3242,30 +3249,35 @@ class BybitOrderManager:
                         ccxt_orders.append(ccxt_order)
                     
                     logger.debug(f"[FETCH-ORDERS-DIRECT] {len(ccxt_orders)} Orders gefunden für {symbol}")
-                    return ccxt_orders
+                    return {
+                        'ok': True,
+                        'rows': ccxt_orders,
+                        'exchange_time_ms': response_json.get('time'),
+                        'next_page_cursor': response_json.get('result', {}).get('nextPageCursor'),
+                    } if include_metadata else ccxt_orders
                 else:
                     ret_code = response_json.get("retCode")
                     ret_msg = response_json.get("retMsg", "Unknown error")
                     logger.warning(f"[FETCH-ORDERS-DIRECT] Bybit API Fehler (retCode={ret_code}): {ret_msg}")
-                    return []
+                    return {'ok': False, 'rows': []} if include_metadata else []
             else:
                 logger.error(f"[FETCH-ORDERS-DIRECT] HTTP-Fehler: {response.status_code} - {response.text[:200]}")
-                return []
+                return {'ok': False, 'rows': []} if include_metadata else []
                 
         except requests.exceptions.ConnectTimeout:
             logger.error(f"[FETCH-ORDERS-DIRECT] ⏱️ Connect-Timeout nach 2s für {symbol}")
-            return []
+            return {'ok': False, 'rows': []} if include_metadata else []
         except requests.exceptions.ReadTimeout:
             logger.error(f"[FETCH-ORDERS-DIRECT] ⏱️ Read-Timeout nach {timeout}s für {symbol}")
-            return []
+            return {'ok': False, 'rows': []} if include_metadata else []
         except requests.exceptions.Timeout:
             logger.error(f"[FETCH-ORDERS-DIRECT] ⏱️ Timeout nach {timeout}s für {symbol}")
-            return []
+            return {'ok': False, 'rows': []} if include_metadata else []
         except Exception as e:
             logger.error(f"[FETCH-ORDERS-DIRECT] ❌ Fehler beim Abrufen der Orders: {e}", exc_info=True)
-            return []
+            return {'ok': False, 'rows': []} if include_metadata else []
 
-    def fetch_positions_direct(self, symbol=None, timeout=5, settle_coin=None):
+    def fetch_positions_direct(self, symbol=None, timeout=5, settle_coin=None, *, include_metadata=False, cursor=None):
         """
         Holt Positionen direkt über Bybit API v5 mit explizitem Timeout.
         Dies ist schneller und zuverlässiger als CCXT.
@@ -3301,6 +3313,9 @@ class BybitOrderManager:
                 # Dies ermöglicht das Abrufen aller Positionen
                 params['settleCoin'] = 'USDT'
             
+            if cursor:
+                params['cursor'] = cursor
+
             # Erstelle Query-String für Signatur (sortiert, URL-encoded)
             sorted_params = sorted(params.items())
             query_parts = []
@@ -3331,7 +3346,7 @@ class BybitOrderManager:
             response = self._session.get(
                 url, 
                 headers=headers, 
-                params=params, 
+                params=query_string if cursor else params, 
                 timeout=(2, timeout)  # (connect_timeout=2s, read_timeout=5s)
             )
             
@@ -3346,6 +3361,10 @@ class BybitOrderManager:
             if response.status_code == 200:
                 response_json = response.json()
                 if response_json.get("retCode") == 0:
+                    if include_metadata:
+                        result = response_json.get("result")
+                        if not isinstance(result, dict) or not isinstance(result.get("list"), list):
+                            return {"ok": False, "rows": []}
                     positions = response_json.get("result", {}).get("list", [])
                     if not positions and symbol:
                         logger.info(f"[FETCH-POSITIONS-DIRECT] Bybit liefert 0 Positionen für symbol={symbol} (Account könnte keine offene Position haben)")
@@ -3381,28 +3400,33 @@ class BybitOrderManager:
                         ccxt_positions.append(ccxt_position)
                     
                     logger.debug(f"[FETCH-POSITIONS-DIRECT] {len(ccxt_positions)} Positionen gefunden")
-                    return ccxt_positions
+                    return {
+                        'ok': True,
+                        'rows': ccxt_positions,
+                        'exchange_time_ms': response_json.get('time'),
+                        'next_page_cursor': response_json.get('result', {}).get('nextPageCursor'),
+                    } if include_metadata else ccxt_positions
                 else:
                     ret_code = response_json.get("retCode")
                     ret_msg = response_json.get("retMsg", "Unknown error")
                     logger.warning(f"[FETCH-POSITIONS-DIRECT] Bybit API Fehler (retCode={ret_code}): {ret_msg}")
-                    return []
+                    return {'ok': False, 'rows': []} if include_metadata else []
             else:
                 logger.error(f"[FETCH-POSITIONS-DIRECT] HTTP-Fehler: {response.status_code} - {response.text[:200]}")
-                return []
+                return {'ok': False, 'rows': []} if include_metadata else []
                 
         except requests.exceptions.ConnectTimeout:
             logger.error(f"[FETCH-POSITIONS-DIRECT] ⏱️ Connect-Timeout nach 2s")
-            return []
+            return {'ok': False, 'rows': []} if include_metadata else []
         except requests.exceptions.ReadTimeout:
             logger.error(f"[FETCH-POSITIONS-DIRECT] ⏱️ Read-Timeout nach {timeout}s")
-            return []
+            return {'ok': False, 'rows': []} if include_metadata else []
         except requests.exceptions.Timeout:
             logger.error(f"[FETCH-POSITIONS-DIRECT] ⏱️ Timeout nach {timeout}s")
-            return []
+            return {'ok': False, 'rows': []} if include_metadata else []
         except Exception as e:
             logger.error(f"[FETCH-POSITIONS-DIRECT] ❌ Fehler beim Abrufen der Positionen: {e}", exc_info=True)
-            return []
+            return {'ok': False, 'rows': []} if include_metadata else []
 
     def get_all_open_positions(self):
         """
