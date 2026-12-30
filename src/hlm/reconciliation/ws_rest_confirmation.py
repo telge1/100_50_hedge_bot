@@ -45,6 +45,7 @@ class WsRestConfirmationPolicy:
     max_attempts: int = 3
     retry_delay_sec: float = 0.0
     coalesce_window_sec: float = 0.0
+    initial_delay_sec: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,6 +123,34 @@ class WsRestConfirmationCoordinator:
         return self._profile
 
     async def confirm_notification(self, notification: PrivateWsNotification) -> WsRestConfirmationEvidence:
+        try:
+            from hlm.observability import ComponentId, log_decision
+            log_decision(
+                ComponentId.RECONCILIATION,
+                event_name='ws_rest_notification_received',
+                message='ws rest notification received',
+                decision="received",
+                inputs={
+            "notification_correlation_id": notification.correlation_id,
+            "exchange_message_id": notification.exchange_message_id,
+            "connection_instance_id": notification.connection_instance_id,
+            "connection_generation": notification.connection_generation,
+            "topic": notification.topic,
+            "symbols": list(notification.symbols),
+            "ws_exchange_time_ms": notification.exchange_creation_time_ms,
+            "received_at_mono": notification.received_at_mono,
+            "primary_side": self._session.primary_side,
+        },
+                result={
+                "scopes": sorted(s.value for s in notification.confirmation_scopes),
+                "normalization_outcome": notification.normalization_outcome.value,
+                "buffer_overflow": notification.buffer_overflow_at_delivery,
+                "authoritative_exchange_evidence":
+                    notification.authoritative_exchange_evidence,
+            },
+            )
+        except Exception:
+            pass
         async with self._lock:
             return await self._confirm_locked(notification)
 
@@ -191,6 +220,57 @@ class WsRestConfirmationCoordinator:
         last_result: RestRecoveryResult | None = None
         confirmation_corr: str | None = None
 
+        if self._policy.initial_delay_sec > 0:
+            try:
+                from hlm.observability import ComponentId, log_decision
+                log_decision(
+                    ComponentId.RECONCILIATION,
+                    event_name='ws_rest_initial_delay',
+                    message='ws rest initial delay',
+                    decision="scheduled",
+                    inputs={
+                "notification_correlation_id": notification.correlation_id,
+                "exchange_message_id": notification.exchange_message_id,
+                "connection_instance_id": notification.connection_instance_id,
+                "connection_generation": notification.connection_generation,
+                "topic": notification.topic,
+                "symbols": list(notification.symbols),
+                "ws_exchange_time_ms": notification.exchange_creation_time_ms,
+                "received_at_mono": notification.received_at_mono,
+                "primary_side": self._session.primary_side,
+            },
+                    result={
+                    "initial_delay_sec": self._policy.initial_delay_sec,
+                    "retry_delay_sec": self._policy.retry_delay_sec,
+                    "max_attempts": self._policy.max_attempts,
+                },
+                )
+            except Exception:
+                pass
+            await self._async_sleep(self._policy.initial_delay_sec)
+            try:
+                from hlm.observability import ComponentId, log_decision
+                log_decision(
+                    ComponentId.RECONCILIATION,
+                    event_name='ws_rest_initial_delay_completed',
+                    message='ws rest initial delay completed',
+                    decision="completed",
+                    inputs={
+                "notification_correlation_id": notification.correlation_id,
+                "exchange_message_id": notification.exchange_message_id,
+                "connection_instance_id": notification.connection_instance_id,
+                "connection_generation": notification.connection_generation,
+                "topic": notification.topic,
+                "symbols": list(notification.symbols),
+                "ws_exchange_time_ms": notification.exchange_creation_time_ms,
+                "received_at_mono": notification.received_at_mono,
+                "primary_side": self._session.primary_side,
+            },
+                    result={"delay_sec": self._policy.initial_delay_sec},
+                )
+            except Exception:
+                pass
+
         while attempts < self._policy.max_attempts:
             attempts += 1
             confirmation_corr = new_recovery_correlation_id()
@@ -205,9 +285,84 @@ class WsRestConfirmationCoordinator:
                 triggered_by=f"ws_notification:{notification.topic or 'unknown'}",
                 semantic=notification.semantic_hint,
             )
+            try:
+                from hlm.observability import ComponentId, log_decision
+                log_decision(
+                    ComponentId.RECONCILIATION,
+                    event_name='ws_rest_attempt_dispatched',
+                    message='ws rest attempt dispatched',
+                    decision="dispatched",
+                    inputs={
+                "notification_correlation_id": notification.correlation_id,
+                "exchange_message_id": notification.exchange_message_id,
+                "connection_instance_id": notification.connection_instance_id,
+                "connection_generation": notification.connection_generation,
+                "topic": notification.topic,
+                "symbols": list(notification.symbols),
+                "ws_exchange_time_ms": notification.exchange_creation_time_ms,
+                "received_at_mono": notification.received_at_mono,
+                "primary_side": self._session.primary_side,
+            },
+                    result={
+                    "confirmation_correlation_id": confirmation_corr,
+                    "attempt": attempts,
+                    "max_attempts": self._policy.max_attempts,
+                    "requested_at_mono": started,
+                    "force_fresh": req.force_fresh,
+                    "scopes": sorted(s.value for s in scopes),
+                },
+                )
+            except Exception:
+                pass
             result = await self._recovery_port.run_recovery(req)
             last_result = result
             duration = self._mono() - started
+            try:
+                from hlm.observability import ComponentId, log_decision
+                log_decision(
+                    ComponentId.RECONCILIATION,
+                    event_name='ws_rest_attempt_observed',
+                    message='ws rest attempt observed',
+                    decision="observed",
+                    inputs={
+                "notification_correlation_id": notification.correlation_id,
+                "exchange_message_id": notification.exchange_message_id,
+                "connection_instance_id": notification.connection_instance_id,
+                "connection_generation": notification.connection_generation,
+                "topic": notification.topic,
+                "symbols": list(notification.symbols),
+                "ws_exchange_time_ms": notification.exchange_creation_time_ms,
+                "received_at_mono": notification.received_at_mono,
+                "primary_side": self._session.primary_side,
+            },
+                    result={
+                    "confirmation_correlation_id": confirmation_corr,
+                    "attempt": attempts,
+                    "duration_sec": duration,
+                    "ok": result.ok,
+                    "complete": result.complete,
+                    "evidence_fresh": result.evidence_fresh,
+                    "stale_cache_rejected": result.stale_cache_rejected,
+                    "incomplete_sections": [
+                        str(x) for x in (result.incomplete_sections or ())
+                    ],
+                    "conflicting_sections": [
+                        str(x) for x in (result.conflicting_sections or ())
+                    ],
+                    "section_observation_exchange_ms": list(
+                        result.section_observation_exchange_ms or ()
+                    ),
+                    "semantic_ok": result.semantic_ok,
+                    "semantic_rejection": result.semantic_rejection,
+                    "result_generation": result.connection_generation,
+                    "trading_authorized": result.trading_authorized,
+                    "rest_requested_at_mono": result.requested_at_mono,
+                    "rest_completed_at_mono": result.completed_at_mono,
+                    "rest_compose_call_count": result.compose_call_count,
+                },
+                )
+            except Exception:
+                pass
 
             if result.connection_generation != self._session.active_connection_generation:
                 ev = self._evidence(
@@ -301,7 +456,60 @@ class WsRestConfirmationCoordinator:
                 last_reason = "rest_not_complete"
 
             if attempts < self._policy.max_attempts and self._policy.retry_delay_sec > 0:
+                try:
+                    from hlm.observability import ComponentId, log_decision
+                    log_decision(
+                        ComponentId.RECONCILIATION,
+                        event_name='ws_rest_retry_delay',
+                        message='ws rest retry delay',
+                        decision="scheduled",
+                        inputs={
+                    "notification_correlation_id": notification.correlation_id,
+                    "exchange_message_id": notification.exchange_message_id,
+                    "connection_instance_id": notification.connection_instance_id,
+                    "connection_generation": notification.connection_generation,
+                    "topic": notification.topic,
+                    "symbols": list(notification.symbols),
+                    "ws_exchange_time_ms": notification.exchange_creation_time_ms,
+                    "received_at_mono": notification.received_at_mono,
+                    "primary_side": self._session.primary_side,
+                },
+                        result={
+                        "attempt": attempts,
+                        "next_attempt": attempts + 1,
+                        "reason": last_reason,
+                        "retry_delay_sec": self._policy.retry_delay_sec,
+                    },
+                    )
+                except Exception:
+                    pass
                 await self._async_sleep(self._policy.retry_delay_sec)
+                try:
+                    from hlm.observability import ComponentId, log_decision
+                    log_decision(
+                        ComponentId.RECONCILIATION,
+                        event_name='ws_rest_retry_delay_completed',
+                        message='ws rest retry delay completed',
+                        decision="completed",
+                        inputs={
+                    "notification_correlation_id": notification.correlation_id,
+                    "exchange_message_id": notification.exchange_message_id,
+                    "connection_instance_id": notification.connection_instance_id,
+                    "connection_generation": notification.connection_generation,
+                    "topic": notification.topic,
+                    "symbols": list(notification.symbols),
+                    "ws_exchange_time_ms": notification.exchange_creation_time_ms,
+                    "received_at_mono": notification.received_at_mono,
+                    "primary_side": self._session.primary_side,
+                },
+                        result={
+                        "attempt": attempts,
+                        "next_attempt": attempts + 1,
+                        "retry_delay_sec": self._policy.retry_delay_sec,
+                    },
+                    )
+                except Exception:
+                    pass
 
         ev = self._evidence(
             status=WsRestConfirmationStatus.PENDING,

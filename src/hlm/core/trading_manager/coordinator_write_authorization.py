@@ -61,6 +61,23 @@ def _log_coordinator_write_authorization(
                 "symbol": symbol.upper(),
                 "live_setup_id": live_setup_id,
                 "trade_generation": session_doc.get("trade_generation"),
+                "primary_side": session_doc.get("primary_side"),
+                "open_orders_snapshot_ok": session_doc.get("open_orders_snapshot_ok"),
+                "confirmed_position_status": (
+                    session_doc.get("confirmed_position_snapshot") or {}
+                ).get("status"),
+                "confirmed_long_qty": (
+                    session_doc.get("confirmed_position_snapshot") or {}
+                ).get("long_qty"),
+                "confirmed_short_qty": (
+                    session_doc.get("confirmed_position_snapshot") or {}
+                ).get("short_qty"),
+                "position_authority_status": (
+                    session_doc.get("position_authority") or {}
+                ).get("status"),
+                "primary_next_action_reason": coord.get("primary_next_action_reason"),
+                "setup_completed": session_doc.get("setup_completed"),
+                "dynamic_exits_armed": session_doc.get("dynamic_exits_armed"),
                 "action_id": action_id,
                 "main_state": coord.get("main_state"),
                 "primary_next_action": coord.get("primary_next_action"),

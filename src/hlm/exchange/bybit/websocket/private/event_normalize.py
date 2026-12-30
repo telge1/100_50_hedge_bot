@@ -63,6 +63,42 @@ def normalize_private_ws_message(
     received_at_utc_iso: str,
     allowed_topics: frozenset[str] | None = None,
 ) -> PrivateWsNormalizedMessage:
+    try:
+        from hlm.observability import ComponentId, log_decision
+        log_decision(
+            ComponentId.WEBSOCKET_PRIVATE,
+            event_name='ws_private_payload_observed',
+            message='ws private payload observed',
+            decision="received",
+            inputs={
+            "topic": payload.get("topic"),
+            "message_id": payload.get("id"),
+            "exchange_creation_time_ms": payload.get("creationTime"),
+            "connection_instance_id": connection_instance_id,
+            "connection_generation": connection_generation,
+            "active_connection_generation": active_connection_generation,
+            "received_at_mono": received_at_mono,
+            "received_at_utc_iso": received_at_utc_iso,
+        },
+            result={
+            "rows": [
+                {
+                    key: row.get(key)
+                    for key in (
+                        "symbol", "positionIdx", "side", "size",
+                        "avgPrice", "entryPrice", "orderId", "orderLinkId",
+                        "orderStatus", "qty", "leavesQty", "cumExecQty",
+                        "price", "triggerPrice", "updatedTime", "seq",
+                        "reduceOnly", "takeProfit", "stopLoss",
+                    )
+                    if key in row
+                }
+                for row in _coerce_data_rows(payload)
+            ]
+        },
+        )
+    except Exception:
+        pass
     allowed = allowed_topics or frozenset(V2_HLM_SUBSCRIPTION_TOPICS)
     base_kwargs = {
         "connection_instance_id": connection_instance_id,

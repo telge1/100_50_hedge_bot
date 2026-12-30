@@ -118,6 +118,34 @@ def fetch_positions(symbol: str) -> dict[str, Any]:
             kwargs["cursor"] = cursor
 
         result = om.fetch_positions_direct(**kwargs)
+        try:
+            from hlm.observability import ComponentId, log_decision
+            log_decision(
+                ComponentId.RECONCILIATION,
+                event_name='rest_position_page_observed',
+                message='rest position page observed',
+                decision="observed",
+                inputs={"symbol": sym, "cursor_present": bool(cursor)},
+                result={
+                "ok": result.get("ok"),
+                "exchange_time_ms": result.get("exchange_time_ms"),
+                "next_cursor_present": bool(result.get("next_page_cursor")),
+                "rows": [
+                    {
+                        key: (row.get("info") or row).get(key)
+                        for key in (
+                            "symbol", "positionIdx", "side", "size",
+                            "avgPrice", "entryPrice", "updatedTime",
+                            "takeProfit", "stopLoss",
+                        )
+                    }
+                    for row in (result.get("rows") or [])
+                    if isinstance(row, dict)
+                ],
+            },
+            )
+        except Exception:
+            pass
 
         if not result.get("ok"):
             return {"ok": False, "reason": "positions_read_incomplete"}

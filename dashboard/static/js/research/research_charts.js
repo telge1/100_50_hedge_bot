@@ -12541,6 +12541,24 @@
         setStatus("REAL Hedge Stop Amend …", "info");
       }
       if (exitKind === "hedge_close_25_real") {
+
+        try {
+          if (window.HlmExecutionTrace &&
+              typeof window.HlmExecutionTrace.note === "function") {
+            window.HlmExecutionTrace.note(
+              "hlm_real_partial_tp_drag_dispatch",
+              {
+                symbol: data.symbol,
+                overlay_id: data.overlay_id,
+                overlay_kind: exitKind,
+                requested_price: data.price,
+                client_dispatch_mono_ms: data.client_dispatch_mono_ms,
+                order_id: meta.order_id || meta.exchange_order_id || null,
+                live_line_ref: meta.live_line_ref || null
+              }
+            );
+          }
+        } catch (_) {}
         setStatus("REAL Partial TP Amend …", "info");
       }
       if (exitKind === "hedge_close_rest_real") {

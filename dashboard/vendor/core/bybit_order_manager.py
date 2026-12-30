@@ -3366,6 +3366,35 @@ class BybitOrderManager:
                         if not isinstance(result, dict) or not isinstance(result.get("list"), list):
                             return {"ok": False, "rows": []}
                     positions = response_json.get("result", {}).get("list", [])
+                    try:
+                        logger.info(
+                            "[HLM_WS_REST_DIAGNOSTICS_V2] "
+                            "positions_rest_response symbol=%s status=%s retCode=%s "
+                            "exchange_time_ms=%s duration_sec=%s cursor_present=%s "
+                            "next_cursor_present=%s rows=%s",
+                            symbol,
+                            response.status_code,
+                            response_json.get("retCode"),
+                            response_json.get("time"),
+                            elapsed,
+                            bool(cursor),
+                            bool(response_json.get("result", {}).get("nextPageCursor")),
+                            [
+                                {
+                                    key: pos.get(key)
+                                    for key in (
+                                        "symbol", "positionIdx", "side", "size",
+                                        "avgPrice", "entryPrice", "updatedTime",
+                                        "takeProfit", "stopLoss", "seq",
+                                    )
+                                    if key in pos
+                                }
+                                for pos in positions
+                                if isinstance(pos, dict)
+                            ],
+                        )
+                    except Exception:
+                        pass
                     if not positions and symbol:
                         logger.info(f"[FETCH-POSITIONS-DIRECT] Bybit liefert 0 Positionen für symbol={symbol} (Account könnte keine offene Position haben)")
                     

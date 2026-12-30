@@ -33,24 +33,288 @@ def build_real_market_entry_fill_overlay(
     preview: dict[str, Any] | None,
 ) -> dict[str, Any] | None:
     if not session or not session.get("real_session_active"):
+        try:
+            from hlm.observability import ComponentId, log_decision
+            log_decision(
+                ComponentId.CHART,
+                event_name='real_entry_overlay_decision',
+                message='real entry overlay decision',
+                decision="suppressed",
+                inputs={
+                            "symbol": symbol,
+                            "live_setup_id": setup_id,
+                            "overlay_kind": 'long_market',
+                            "trade_generation":
+                                (session or {}).get("trade_generation"),
+                            "primary_side":
+                                (session or {}).get("primary_side"),
+                        },
+                result={
+                            "branch": "if: not session or not session.get('real_session_active')",
+                            "real_session_active":
+                                (session or {}).get("real_session_active"),
+                            "entry_submit_status":
+                                (session or {}).get("entry_submit_status"),
+                            "confirmed_position_status":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("status"),
+                            "confirmed_long_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("long_qty"),
+                            "confirmed_short_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("short_qty"),
+                            "resolved_price": str(locals().get("px")),
+                            "resolved_quantity": str(locals().get("qty")),
+                            "draggable": locals().get("draggable"),
+                            "order_id": locals().get("oid"),
+                            "pending": locals().get("pending"),
+                            "order_open": locals().get("order_open"),
+                        },
+            )
+        except Exception:
+            pass
         return None
     strat = (preview or {}).get("strategy") or {}
     if str(strat.get("entry_type") or "Market").lower() != "market":
+        try:
+            from hlm.observability import ComponentId, log_decision
+            log_decision(
+                ComponentId.CHART,
+                event_name='real_entry_overlay_decision',
+                message='real entry overlay decision',
+                decision="suppressed",
+                inputs={
+                            "symbol": symbol,
+                            "live_setup_id": setup_id,
+                            "overlay_kind": 'long_market',
+                            "trade_generation":
+                                (session or {}).get("trade_generation"),
+                            "primary_side":
+                                (session or {}).get("primary_side"),
+                        },
+                result={
+                            "branch": "if: str(strat.get('entry_type') or 'Market').lower() != 'market'",
+                            "real_session_active":
+                                (session or {}).get("real_session_active"),
+                            "entry_submit_status":
+                                (session or {}).get("entry_submit_status"),
+                            "confirmed_position_status":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("status"),
+                            "confirmed_long_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("long_qty"),
+                            "confirmed_short_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("short_qty"),
+                            "resolved_price": str(locals().get("px")),
+                            "resolved_quantity": str(locals().get("qty")),
+                            "draggable": locals().get("draggable"),
+                            "order_id": locals().get("oid"),
+                            "pending": locals().get("pending"),
+                            "order_open": locals().get("order_open"),
+                        },
+            )
+        except Exception:
+            pass
         return None
     px = _entry_fill_price_from_session(session)
     if not px:
+        try:
+            from hlm.observability import ComponentId, log_decision
+            log_decision(
+                ComponentId.CHART,
+                event_name='real_entry_overlay_decision',
+                message='real entry overlay decision',
+                decision="suppressed",
+                inputs={
+                            "symbol": symbol,
+                            "live_setup_id": setup_id,
+                            "overlay_kind": 'long_market',
+                            "trade_generation":
+                                (session or {}).get("trade_generation"),
+                            "primary_side":
+                                (session or {}).get("primary_side"),
+                        },
+                result={
+                            "branch": 'if: not px',
+                            "real_session_active":
+                                (session or {}).get("real_session_active"),
+                            "entry_submit_status":
+                                (session or {}).get("entry_submit_status"),
+                            "confirmed_position_status":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("status"),
+                            "confirmed_long_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("long_qty"),
+                            "confirmed_short_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("short_qty"),
+                            "resolved_price": str(locals().get("px")),
+                            "resolved_quantity": str(locals().get("qty")),
+                            "draggable": locals().get("draggable"),
+                            "order_id": locals().get("oid"),
+                            "pending": locals().get("pending"),
+                            "order_open": locals().get("order_open"),
+                        },
+            )
+        except Exception:
+            pass
         return None
     try:
         lpx = float(px)
     except (TypeError, ValueError):
+        try:
+            from hlm.observability import ComponentId, log_decision
+            log_decision(
+                ComponentId.CHART,
+                event_name='real_entry_overlay_decision',
+                message='real entry overlay decision',
+                decision="suppressed",
+                inputs={
+                            "symbol": symbol,
+                            "live_setup_id": setup_id,
+                            "overlay_kind": 'long_market',
+                            "trade_generation":
+                                (session or {}).get("trade_generation"),
+                            "primary_side":
+                                (session or {}).get("primary_side"),
+                        },
+                result={
+                            "branch": 'exception_handler',
+                            "real_session_active":
+                                (session or {}).get("real_session_active"),
+                            "entry_submit_status":
+                                (session or {}).get("entry_submit_status"),
+                            "confirmed_position_status":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("status"),
+                            "confirmed_long_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("long_qty"),
+                            "confirmed_short_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("short_qty"),
+                            "resolved_price": str(locals().get("px")),
+                            "resolved_quantity": str(locals().get("qty")),
+                            "draggable": locals().get("draggable"),
+                            "order_id": locals().get("oid"),
+                            "pending": locals().get("pending"),
+                            "order_open": locals().get("order_open"),
+                        },
+            )
+        except Exception:
+            pass
         return None
     if lpx <= 0:
+        try:
+            from hlm.observability import ComponentId, log_decision
+            log_decision(
+                ComponentId.CHART,
+                event_name='real_entry_overlay_decision',
+                message='real entry overlay decision',
+                decision="suppressed",
+                inputs={
+                            "symbol": symbol,
+                            "live_setup_id": setup_id,
+                            "overlay_kind": 'long_market',
+                            "trade_generation":
+                                (session or {}).get("trade_generation"),
+                            "primary_side":
+                                (session or {}).get("primary_side"),
+                        },
+                result={
+                            "branch": 'if: lpx <= 0',
+                            "real_session_active":
+                                (session or {}).get("real_session_active"),
+                            "entry_submit_status":
+                                (session or {}).get("entry_submit_status"),
+                            "confirmed_position_status":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("status"),
+                            "confirmed_long_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("long_qty"),
+                            "confirmed_short_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("short_qty"),
+                            "resolved_price": str(locals().get("px")),
+                            "resolved_quantity": str(locals().get("qty")),
+                            "draggable": locals().get("draggable"),
+                            "order_id": locals().get("oid"),
+                            "pending": locals().get("pending"),
+                            "order_open": locals().get("order_open"),
+                        },
+            )
+        except Exception:
+            pass
         return None
     from .hlm_live_real_projection_v1 import build_canonical_real_projection
 
     proj = build_canonical_real_projection(session, symbol=symbol, preview=preview)
     primary = proj.get("primary_entry") or {}
     if str(primary.get("position_idx")) == "2":
+        try:
+            from hlm.observability import ComponentId, log_decision
+            log_decision(
+                ComponentId.CHART,
+                event_name='real_entry_overlay_decision',
+                message='real entry overlay decision',
+                decision="suppressed",
+                inputs={
+                            "symbol": symbol,
+                            "live_setup_id": setup_id,
+                            "overlay_kind": 'long_market',
+                            "trade_generation":
+                                (session or {}).get("trade_generation"),
+                            "primary_side":
+                                (session or {}).get("primary_side"),
+                        },
+                result={
+                            "branch": "if: str(primary.get('position_idx')) == '2'",
+                            "real_session_active":
+                                (session or {}).get("real_session_active"),
+                            "entry_submit_status":
+                                (session or {}).get("entry_submit_status"),
+                            "confirmed_position_status":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("status"),
+                            "confirmed_long_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("long_qty"),
+                            "confirmed_short_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("short_qty"),
+                            "resolved_price": str(locals().get("px")),
+                            "resolved_quantity": str(locals().get("qty")),
+                            "draggable": locals().get("draggable"),
+                            "order_id": locals().get("oid"),
+                            "pending": locals().get("pending"),
+                            "order_open": locals().get("order_open"),
+                        },
+            )
+        except Exception:
+            pass
         return None
     qty = primary.get("quantity") if primary.get("resolution") == "confirmed" else None
     if qty in (None, ""):
@@ -102,6 +366,50 @@ def build_real_market_entry_fill_overlay(
         )
     except Exception:
         pass
+    try:
+        from hlm.observability import ComponentId, log_decision
+        log_decision(
+            ComponentId.CHART,
+            event_name='real_entry_overlay_decision',
+            message='real entry overlay decision',
+            decision="rendered",
+            inputs={
+                        "symbol": symbol,
+                        "live_setup_id": setup_id,
+                        "overlay_kind": 'long_market',
+                        "trade_generation":
+                            (session or {}).get("trade_generation"),
+                        "primary_side":
+                            (session or {}).get("primary_side"),
+                    },
+            result={
+                        "branch": 'function_return',
+                        "real_session_active":
+                            (session or {}).get("real_session_active"),
+                        "entry_submit_status":
+                            (session or {}).get("entry_submit_status"),
+                        "confirmed_position_status":
+                            ((session or {}).get(
+                                "confirmed_position_snapshot"
+                            ) or {}).get("status"),
+                        "confirmed_long_qty":
+                            ((session or {}).get(
+                                "confirmed_position_snapshot"
+                            ) or {}).get("long_qty"),
+                        "confirmed_short_qty":
+                            ((session or {}).get(
+                                "confirmed_position_snapshot"
+                            ) or {}).get("short_qty"),
+                        "resolved_price": str(locals().get("px")),
+                        "resolved_quantity": str(locals().get("qty")),
+                        "draggable": locals().get("draggable"),
+                        "order_id": locals().get("oid"),
+                        "pending": locals().get("pending"),
+                        "order_open": locals().get("order_open"),
+                    },
+        )
+    except Exception:
+        pass
     return row
 
 
@@ -114,19 +422,195 @@ def build_real_limit_entry_overlay(
     preview: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     if not session or session.get("entry_cancelled"):
+        try:
+            from hlm.observability import ComponentId, log_decision
+            log_decision(
+                ComponentId.CHART,
+                event_name='real_entry_overlay_decision',
+                message='real entry overlay decision',
+                decision="suppressed",
+                inputs={
+                            "symbol": symbol,
+                            "live_setup_id": setup_id,
+                            "overlay_kind": 'long_limit',
+                            "trade_generation":
+                                (session or {}).get("trade_generation"),
+                            "primary_side":
+                                (session or {}).get("primary_side"),
+                        },
+                result={
+                            "branch": "if: not session or session.get('entry_cancelled')",
+                            "real_session_active":
+                                (session or {}).get("real_session_active"),
+                            "entry_submit_status":
+                                (session or {}).get("entry_submit_status"),
+                            "confirmed_position_status":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("status"),
+                            "confirmed_long_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("long_qty"),
+                            "confirmed_short_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("short_qty"),
+                            "resolved_price": str(locals().get("px")),
+                            "resolved_quantity": str(locals().get("qty")),
+                            "draggable": locals().get("draggable"),
+                            "order_id": locals().get("oid"),
+                            "pending": locals().get("pending"),
+                            "order_open": locals().get("order_open"),
+                        },
+            )
+        except Exception:
+            pass
         return None
     strat = (preview or {}).get("strategy") or {}
     if str(strat.get("entry_type") or "Market").lower() != "limit":
+        try:
+            from hlm.observability import ComponentId, log_decision
+            log_decision(
+                ComponentId.CHART,
+                event_name='real_entry_overlay_decision',
+                message='real entry overlay decision',
+                decision="suppressed",
+                inputs={
+                            "symbol": symbol,
+                            "live_setup_id": setup_id,
+                            "overlay_kind": 'long_limit',
+                            "trade_generation":
+                                (session or {}).get("trade_generation"),
+                            "primary_side":
+                                (session or {}).get("primary_side"),
+                        },
+                result={
+                            "branch": "if: str(strat.get('entry_type') or 'Market').lower() != 'limit'",
+                            "real_session_active":
+                                (session or {}).get("real_session_active"),
+                            "entry_submit_status":
+                                (session or {}).get("entry_submit_status"),
+                            "confirmed_position_status":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("status"),
+                            "confirmed_long_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("long_qty"),
+                            "confirmed_short_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("short_qty"),
+                            "resolved_price": str(locals().get("px")),
+                            "resolved_quantity": str(locals().get("qty")),
+                            "draggable": locals().get("draggable"),
+                            "order_id": locals().get("oid"),
+                            "pending": locals().get("pending"),
+                            "order_open": locals().get("order_open"),
+                        },
+            )
+        except Exception:
+            pass
         return None
     pending = pending_entry_session_active(session)
     has_map = bool((session.get("order_map") or {}).get(LIVE_ENTRY_REF))
     if not pending and not has_map:
+        try:
+            from hlm.observability import ComponentId, log_decision
+            log_decision(
+                ComponentId.CHART,
+                event_name='real_entry_overlay_decision',
+                message='real entry overlay decision',
+                decision="suppressed",
+                inputs={
+                            "symbol": symbol,
+                            "live_setup_id": setup_id,
+                            "overlay_kind": 'long_limit',
+                            "trade_generation":
+                                (session or {}).get("trade_generation"),
+                            "primary_side":
+                                (session or {}).get("primary_side"),
+                        },
+                result={
+                            "branch": 'if: not pending and (not has_map)',
+                            "real_session_active":
+                                (session or {}).get("real_session_active"),
+                            "entry_submit_status":
+                                (session or {}).get("entry_submit_status"),
+                            "confirmed_position_status":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("status"),
+                            "confirmed_long_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("long_qty"),
+                            "confirmed_short_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("short_qty"),
+                            "resolved_price": str(locals().get("px")),
+                            "resolved_quantity": str(locals().get("qty")),
+                            "draggable": locals().get("draggable"),
+                            "order_id": locals().get("oid"),
+                            "pending": locals().get("pending"),
+                            "order_open": locals().get("order_open"),
+                        },
+            )
+        except Exception:
+            pass
         return None
 
     open_row = resolve_entry_open_order(
         symbol=symbol, setup_id=setup_id, session=session, open_orders=open_orders
     )
     if session.get("entry_submit_status") == "ORDER_CONFIRMED" and not open_row:
+        try:
+            from hlm.observability import ComponentId, log_decision
+            log_decision(
+                ComponentId.CHART,
+                event_name='real_entry_overlay_decision',
+                message='real entry overlay decision',
+                decision="suppressed",
+                inputs={
+                            "symbol": symbol,
+                            "live_setup_id": setup_id,
+                            "overlay_kind": 'long_limit',
+                            "trade_generation":
+                                (session or {}).get("trade_generation"),
+                            "primary_side":
+                                (session or {}).get("primary_side"),
+                        },
+                result={
+                            "branch": "if: session.get('entry_submit_status') == 'ORDER_CONFIRMED' and (not open_row)",
+                            "real_session_active":
+                                (session or {}).get("real_session_active"),
+                            "entry_submit_status":
+                                (session or {}).get("entry_submit_status"),
+                            "confirmed_position_status":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("status"),
+                            "confirmed_long_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("long_qty"),
+                            "confirmed_short_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("short_qty"),
+                            "resolved_price": str(locals().get("px")),
+                            "resolved_quantity": str(locals().get("qty")),
+                            "draggable": locals().get("draggable"),
+                            "order_id": locals().get("oid"),
+                            "pending": locals().get("pending"),
+                            "order_open": locals().get("order_open"),
+                        },
+            )
+        except Exception:
+            pass
         return None
 
     px = None
@@ -141,12 +625,144 @@ def build_real_limit_entry_overlay(
     if px is None and pending:
         px = strat.get("limit_price")
     if not px:
+        try:
+            from hlm.observability import ComponentId, log_decision
+            log_decision(
+                ComponentId.CHART,
+                event_name='real_entry_overlay_decision',
+                message='real entry overlay decision',
+                decision="suppressed",
+                inputs={
+                            "symbol": symbol,
+                            "live_setup_id": setup_id,
+                            "overlay_kind": 'long_limit',
+                            "trade_generation":
+                                (session or {}).get("trade_generation"),
+                            "primary_side":
+                                (session or {}).get("primary_side"),
+                        },
+                result={
+                            "branch": 'if: not px',
+                            "real_session_active":
+                                (session or {}).get("real_session_active"),
+                            "entry_submit_status":
+                                (session or {}).get("entry_submit_status"),
+                            "confirmed_position_status":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("status"),
+                            "confirmed_long_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("long_qty"),
+                            "confirmed_short_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("short_qty"),
+                            "resolved_price": str(locals().get("px")),
+                            "resolved_quantity": str(locals().get("qty")),
+                            "draggable": locals().get("draggable"),
+                            "order_id": locals().get("oid"),
+                            "pending": locals().get("pending"),
+                            "order_open": locals().get("order_open"),
+                        },
+            )
+        except Exception:
+            pass
         return None
     try:
         lpx = float(px)
     except (TypeError, ValueError):
+        try:
+            from hlm.observability import ComponentId, log_decision
+            log_decision(
+                ComponentId.CHART,
+                event_name='real_entry_overlay_decision',
+                message='real entry overlay decision',
+                decision="suppressed",
+                inputs={
+                            "symbol": symbol,
+                            "live_setup_id": setup_id,
+                            "overlay_kind": 'long_limit',
+                            "trade_generation":
+                                (session or {}).get("trade_generation"),
+                            "primary_side":
+                                (session or {}).get("primary_side"),
+                        },
+                result={
+                            "branch": 'exception_handler',
+                            "real_session_active":
+                                (session or {}).get("real_session_active"),
+                            "entry_submit_status":
+                                (session or {}).get("entry_submit_status"),
+                            "confirmed_position_status":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("status"),
+                            "confirmed_long_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("long_qty"),
+                            "confirmed_short_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("short_qty"),
+                            "resolved_price": str(locals().get("px")),
+                            "resolved_quantity": str(locals().get("qty")),
+                            "draggable": locals().get("draggable"),
+                            "order_id": locals().get("oid"),
+                            "pending": locals().get("pending"),
+                            "order_open": locals().get("order_open"),
+                        },
+            )
+        except Exception:
+            pass
         return None
     if lpx <= 0:
+        try:
+            from hlm.observability import ComponentId, log_decision
+            log_decision(
+                ComponentId.CHART,
+                event_name='real_entry_overlay_decision',
+                message='real entry overlay decision',
+                decision="suppressed",
+                inputs={
+                            "symbol": symbol,
+                            "live_setup_id": setup_id,
+                            "overlay_kind": 'long_limit',
+                            "trade_generation":
+                                (session or {}).get("trade_generation"),
+                            "primary_side":
+                                (session or {}).get("primary_side"),
+                        },
+                result={
+                            "branch": 'if: lpx <= 0',
+                            "real_session_active":
+                                (session or {}).get("real_session_active"),
+                            "entry_submit_status":
+                                (session or {}).get("entry_submit_status"),
+                            "confirmed_position_status":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("status"),
+                            "confirmed_long_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("long_qty"),
+                            "confirmed_short_qty":
+                                ((session or {}).get(
+                                    "confirmed_position_snapshot"
+                                ) or {}).get("short_qty"),
+                            "resolved_price": str(locals().get("px")),
+                            "resolved_quantity": str(locals().get("qty")),
+                            "draggable": locals().get("draggable"),
+                            "order_id": locals().get("oid"),
+                            "pending": locals().get("pending"),
+                            "order_open": locals().get("order_open"),
+                        },
+            )
+        except Exception:
+            pass
         return None
 
     sid = setup_id.replace("-live", "")
@@ -179,6 +795,50 @@ def build_real_limit_entry_overlay(
     if session.get("entry_submit_inflight") and not open_row:
         draggable = False
         amend_state = "SUBMITTING"
+    try:
+        from hlm.observability import ComponentId, log_decision
+        log_decision(
+            ComponentId.CHART,
+            event_name='real_entry_overlay_decision',
+            message='real entry overlay decision',
+            decision="rendered",
+            inputs={
+                        "symbol": symbol,
+                        "live_setup_id": setup_id,
+                        "overlay_kind": 'long_limit',
+                        "trade_generation":
+                            (session or {}).get("trade_generation"),
+                        "primary_side":
+                            (session or {}).get("primary_side"),
+                    },
+            result={
+                        "branch": 'function_return',
+                        "real_session_active":
+                            (session or {}).get("real_session_active"),
+                        "entry_submit_status":
+                            (session or {}).get("entry_submit_status"),
+                        "confirmed_position_status":
+                            ((session or {}).get(
+                                "confirmed_position_snapshot"
+                            ) or {}).get("status"),
+                        "confirmed_long_qty":
+                            ((session or {}).get(
+                                "confirmed_position_snapshot"
+                            ) or {}).get("long_qty"),
+                        "confirmed_short_qty":
+                            ((session or {}).get(
+                                "confirmed_position_snapshot"
+                            ) or {}).get("short_qty"),
+                        "resolved_price": str(locals().get("px")),
+                        "resolved_quantity": str(locals().get("qty")),
+                        "draggable": locals().get("draggable"),
+                        "order_id": locals().get("oid"),
+                        "pending": locals().get("pending"),
+                        "order_open": locals().get("order_open"),
+                    },
+        )
+    except Exception:
+        pass
     return {
         "id": overlay_id(sid, "long_limit_real"),
         "type": "line",

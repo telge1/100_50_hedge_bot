@@ -93,6 +93,38 @@ class DashboardReadonlyRestTransport:
             try:
                 bundle = self.executor.fetch_positions(sym)
             except Exception as exc:
+                try:
+                    from hlm.observability import ComponentId, log_decision
+                    log_decision(
+                        ComponentId.RECONCILIATION,
+                        event_name='dashboard_position_transport_outcome',
+                        message='dashboard position transport outcome',
+                        decision="observed",
+                        inputs={"symbol": sym},
+                        result={
+                                "branch": 'exception_handler',
+                                "bundle_ok": (
+                                    bundle.get("ok")
+                                    if isinstance(bundle, dict) else None
+                                ),
+                                "source": (
+                                    bundle.get("source")
+                                    if isinstance(bundle, dict) else None
+                                ),
+                                "exchange_time_ms": (
+                                    bundle.get("exchange_time_ms")
+                                    if isinstance(bundle, dict) else None
+                                ),
+                                "normalized_ok": (
+                                    (locals().get("norm") or {}).get("ok")
+                                ),
+                                "normalization_reason": (
+                                    (locals().get("norm") or {}).get("reason")
+                                ),
+                            },
+                    )
+                except Exception:
+                    pass
                 return TransportEnvelope(ok=False, message=f"executor_positions:{exc!s}"[:120])
         if bundle is None:
             try:
@@ -100,8 +132,72 @@ class DashboardReadonlyRestTransport:
 
                 bundle = fetch_positions(sym)
             except Exception as exc:
+                try:
+                    from hlm.observability import ComponentId, log_decision
+                    log_decision(
+                        ComponentId.RECONCILIATION,
+                        event_name='dashboard_position_transport_outcome',
+                        message='dashboard position transport outcome',
+                        decision="observed",
+                        inputs={"symbol": sym},
+                        result={
+                                "branch": 'exception_handler',
+                                "bundle_ok": (
+                                    bundle.get("ok")
+                                    if isinstance(bundle, dict) else None
+                                ),
+                                "source": (
+                                    bundle.get("source")
+                                    if isinstance(bundle, dict) else None
+                                ),
+                                "exchange_time_ms": (
+                                    bundle.get("exchange_time_ms")
+                                    if isinstance(bundle, dict) else None
+                                ),
+                                "normalized_ok": (
+                                    (locals().get("norm") or {}).get("ok")
+                                ),
+                                "normalization_reason": (
+                                    (locals().get("norm") or {}).get("reason")
+                                ),
+                            },
+                    )
+                except Exception:
+                    pass
                 return TransportEnvelope(ok=False, message=f"readonly_positions:{exc!s}"[:120])
         if not isinstance(bundle, dict) or not bundle.get("ok"):
+            try:
+                from hlm.observability import ComponentId, log_decision
+                log_decision(
+                    ComponentId.RECONCILIATION,
+                    event_name='dashboard_position_transport_outcome',
+                    message='dashboard position transport outcome',
+                    decision="observed",
+                    inputs={"symbol": sym},
+                    result={
+                            "branch": "if: not isinstance(bundle, dict) or not bundle.get('ok')",
+                            "bundle_ok": (
+                                bundle.get("ok")
+                                if isinstance(bundle, dict) else None
+                            ),
+                            "source": (
+                                bundle.get("source")
+                                if isinstance(bundle, dict) else None
+                            ),
+                            "exchange_time_ms": (
+                                bundle.get("exchange_time_ms")
+                                if isinstance(bundle, dict) else None
+                            ),
+                            "normalized_ok": (
+                                (locals().get("norm") or {}).get("ok")
+                            ),
+                            "normalization_reason": (
+                                (locals().get("norm") or {}).get("reason")
+                            ),
+                        },
+                )
+            except Exception:
+                pass
             return TransportEnvelope(
                 ok=False,
                 message=str((bundle or {}).get("error") or "positions_not_ok")[:120],
@@ -119,10 +215,74 @@ class DashboardReadonlyRestTransport:
         )
         if not norm.get("ok"):
             reason = str(norm.get("reason") or "positions_bundle_invalid")
+            try:
+                from hlm.observability import ComponentId, log_decision
+                log_decision(
+                    ComponentId.RECONCILIATION,
+                    event_name='dashboard_position_transport_outcome',
+                    message='dashboard position transport outcome',
+                    decision="observed",
+                    inputs={"symbol": sym},
+                    result={
+                            "branch": "if: not norm.get('ok')",
+                            "bundle_ok": (
+                                bundle.get("ok")
+                                if isinstance(bundle, dict) else None
+                            ),
+                            "source": (
+                                bundle.get("source")
+                                if isinstance(bundle, dict) else None
+                            ),
+                            "exchange_time_ms": (
+                                bundle.get("exchange_time_ms")
+                                if isinstance(bundle, dict) else None
+                            ),
+                            "normalized_ok": (
+                                (locals().get("norm") or {}).get("ok")
+                            ),
+                            "normalization_reason": (
+                                (locals().get("norm") or {}).get("reason")
+                            ),
+                        },
+                )
+            except Exception:
+                pass
             return TransportEnvelope(ok=False, message=reason[:120])
         source = str(bundle.get("source") or "dashboard_readonly_positions")
         long_rows = [dict(leg) for leg in list(norm.get("long_rows") or [])]
         short_rows = [dict(leg) for leg in list(norm.get("short_rows") or [])]
+        try:
+            from hlm.observability import ComponentId, log_decision
+            log_decision(
+                ComponentId.RECONCILIATION,
+                event_name='dashboard_position_transport_outcome',
+                message='dashboard position transport outcome',
+                decision="observed",
+                inputs={"symbol": sym},
+                result={
+                        "branch": 'function_return',
+                        "bundle_ok": (
+                            bundle.get("ok")
+                            if isinstance(bundle, dict) else None
+                        ),
+                        "source": (
+                            bundle.get("source")
+                            if isinstance(bundle, dict) else None
+                        ),
+                        "exchange_time_ms": (
+                            bundle.get("exchange_time_ms")
+                            if isinstance(bundle, dict) else None
+                        ),
+                        "normalized_ok": (
+                            (locals().get("norm") or {}).get("ok")
+                        ),
+                        "normalization_reason": (
+                            (locals().get("norm") or {}).get("reason")
+                        ),
+                    },
+            )
+        except Exception:
+            pass
         return TransportEnvelope(
             ok=True,
             payload={"long": long_rows, "short": short_rows, "source": source},
@@ -205,7 +365,12 @@ async def _confirm_messages_async(
     coord = WsRestConfirmationCoordinator(
         recovery_port=recovery,
         session=session,
-        policy=WsRestConfirmationPolicy(max_attempts=2, retry_delay_sec=0.0, coalesce_window_sec=0.0),
+        policy=WsRestConfirmationPolicy(
+            max_attempts=2,
+            retry_delay_sec=1.0,
+            coalesce_window_sec=0.0,
+            initial_delay_sec=1.0,
+        ),
     )
     port = WsRestConfirmationNotificationPort(coordinator=coord, evidence_sink=evidence_sink)
     received_mono = time.monotonic()
@@ -278,6 +443,47 @@ def apply_productive_ws_rest_tick(
     if snap is not None and snap.open_orders is not None and snap.open_orders.ok:
         open_rows = [order.to_legacy_dict() for order in snap.open_orders.orders]
         open_snapshot = WorkerOpenOrdersSnapshot(ok=True, orders=tuple(open_rows), source="ws_rest_confirmed_compose")
+    try:
+        from hlm.observability import ComponentId, log_decision
+        log_decision(
+            ComponentId.RECONCILIATION,
+            event_name='ws_rest_confirmed_snapshot',
+            message='ws rest confirmed snapshot',
+            decision="confirmed",
+            inputs={
+            "symbol": sym,
+            "live_setup_id": live_setup_id,
+            "primary_side": primary_side,
+            "trade_generation": session_doc.get("trade_generation"),
+            "notification_correlation_id":
+                evidence.notification_correlation_id,
+            "confirmation_correlation_id":
+                evidence.confirmation_correlation_id,
+        },
+            result={
+            "snapshot_present": snap is not None,
+            "positions_ok": bool(
+                snap is not None and snap.positions is not None
+                and snap.positions.ok
+            ),
+            "open_orders_ok": open_snapshot is not None,
+            "open_orders": [
+                {
+                    key: row.get(key)
+                    for key in (
+                        "symbol", "orderId", "orderLinkId", "positionIdx",
+                        "side", "orderStatus", "qty", "leavesQty",
+                        "cumExecQty", "price", "triggerPrice", "reduceOnly",
+                    )
+                    if key in row
+                }
+                for row in (open_rows or [])
+                if isinstance(row, dict)
+            ],
+        },
+        )
+    except Exception:
+        pass
     pa_updated = False
     if snap is not None and snap.positions is not None and snap.positions.ok:
         from .hlm_position_authority_integration_v1 import (
@@ -299,6 +505,52 @@ def apply_productive_ws_rest_tick(
             reconcile=reconcile,
             accounting=acct_hint,
         )
+        try:
+            from hlm.observability import ComponentId, log_decision
+            log_decision(
+                ComponentId.RECONCILIATION,
+                event_name='ws_rest_position_authority_observation',
+                message='ws rest position authority observation',
+                decision="observed",
+                inputs={
+                "symbol": sym,
+                "live_setup_id": live_setup_id,
+                "trade_generation": session_doc.get("trade_generation"),
+                "primary_side": primary_side,
+                "confirmation_correlation_id":
+                    evidence.confirmation_correlation_id,
+            },
+                result={
+                "normalization_ok": norm.get("ok"),
+                "normalization_reason": norm.get("reason"),
+                "position_read": reconcile.get("positions_read"),
+                "position_rows": {
+                    leg: [
+                        {
+                            key: row.get(key)
+                            for key in (
+                                "symbol", "positionIdx", "side", "size",
+                                "qty", "avgPrice", "entryPrice",
+                            )
+                            if key in row
+                        }
+                        for row in (
+                            (reconcile.get("positions") or {}).get(leg) or []
+                        )
+                        if isinstance(row, dict)
+                    ]
+                    for leg in ("long", "short")
+                },
+                "accounting_long_qty": str(
+                    getattr(accounting, "long_qty", None)
+                ),
+                "accounting_short_qty": str(
+                    getattr(accounting, "short_qty", None)
+                ),
+            },
+            )
+        except Exception:
+            pass
         if norm.get("ok"):
             session_doc["position_authority"] = bundle
             pa_updated = True
@@ -309,6 +561,29 @@ def apply_productive_ws_rest_tick(
         central_state = build_central_state_snapshot(session_doc, open_orders=open_rows)
         session_doc["central_state_snapshot"] = central_state
         session_doc["hlm_main_state"] = central_state.get("main_state")
+        try:
+            from hlm.observability import ComponentId, log_decision
+            log_decision(
+                ComponentId.RECONCILIATION,
+                event_name='ws_rest_central_state_applied',
+                message='ws rest central state applied',
+                decision="applied",
+                inputs={
+                "symbol": sym,
+                "live_setup_id": live_setup_id,
+                "trade_generation": session_doc.get("trade_generation"),
+                "confirmation_correlation_id":
+                    evidence.confirmation_correlation_id,
+            },
+                result={
+                "main_state": central_state.get("main_state"),
+                "position_authority_updated": pa_updated,
+                "open_orders_count": len(open_rows or []),
+                "trading_authorized": evidence.trading_authorized,
+            },
+            )
+        except Exception:
+            pass
     return ProductiveWsRestTickOutcome(
         enabled=True,
         used_confirmation_path=True,

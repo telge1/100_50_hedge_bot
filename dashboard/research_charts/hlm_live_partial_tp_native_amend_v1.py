@@ -28,6 +28,46 @@ def execute_partial_tp_native_trigger_amend(
     from .hlm_setup_cooperative_yield_v1 import personal_amend_lock
 
     if not real_execution_armed():
+        try:
+            from hlm.observability import ComponentId, log_decision
+            log_decision(
+                ComponentId.CHART,
+                event_name='partial_tp_native_amend_outcome',
+                message='partial tp native amend outcome',
+                decision="returning",
+                inputs={
+                        "symbol": sym,
+                        "live_setup_id": sess.live_setup_id,
+                        "live_line_ref": ref,
+                        "requested_trigger": str(new_trigger),
+                        "order_id": locals().get("oid"),
+                    },
+                result={
+                        "branch": 'if: not real_execution_armed()',
+                        "preflight_ok":
+                            (locals().get("pre") or {}).get("ok"),
+                        "preflight_reason":
+                            (locals().get("pre") or {}).get("reason"),
+                        "old_trigger": str(locals().get("old_tr")),
+                        "rounded_trigger": str(locals().get("rounded")),
+                        "authorized":
+                            (locals().get("gate") or {}).get("authorized"),
+                        "authorization_reason":
+                            (locals().get("gate") or {}).get("reason"),
+                        "actual_exchange_writes": locals().get("writes", 0),
+                        "confirmed":
+                            (locals().get("confirm") or {}).get("confirmed"),
+                        "confirmation_reason":
+                            (locals().get("confirm") or {}).get("reason"),
+                        "confirmed_price": str(locals().get("confirmed_px")),
+                        "terminal_fill_during_amend":
+                            (locals().get("confirm") or {}).get(
+                                "amend_superseded_by_terminal_fill"
+                            ),
+                    },
+            )
+        except Exception:
+            pass
         return {"ok": False, "blocked": True, "reason": "real_execution_locked", "actual_exchange_writes": 0}
 
     sym = sess.symbol
@@ -41,6 +81,46 @@ def execute_partial_tp_native_trigger_amend(
         short_qty=short_qty,
     )
     if not pre.get("ok"):
+        try:
+            from hlm.observability import ComponentId, log_decision
+            log_decision(
+                ComponentId.CHART,
+                event_name='partial_tp_native_amend_outcome',
+                message='partial tp native amend outcome',
+                decision="returning",
+                inputs={
+                        "symbol": sym,
+                        "live_setup_id": sess.live_setup_id,
+                        "live_line_ref": ref,
+                        "requested_trigger": str(new_trigger),
+                        "order_id": locals().get("oid"),
+                    },
+                result={
+                        "branch": "if: not pre.get('ok')",
+                        "preflight_ok":
+                            (locals().get("pre") or {}).get("ok"),
+                        "preflight_reason":
+                            (locals().get("pre") or {}).get("reason"),
+                        "old_trigger": str(locals().get("old_tr")),
+                        "rounded_trigger": str(locals().get("rounded")),
+                        "authorized":
+                            (locals().get("gate") or {}).get("authorized"),
+                        "authorization_reason":
+                            (locals().get("gate") or {}).get("reason"),
+                        "actual_exchange_writes": locals().get("writes", 0),
+                        "confirmed":
+                            (locals().get("confirm") or {}).get("confirmed"),
+                        "confirmation_reason":
+                            (locals().get("confirm") or {}).get("reason"),
+                        "confirmed_price": str(locals().get("confirmed_px")),
+                        "terminal_fill_during_amend":
+                            (locals().get("confirm") or {}).get(
+                                "amend_superseded_by_terminal_fill"
+                            ),
+                    },
+            )
+        except Exception:
+            pass
         return {**pre, "actual_exchange_writes": 0, "adapter": "native_partial_tp_trigger_amend"}
 
     oid = str(mapped_order_id or pre.get("mapped_order_id") or "").strip()
@@ -48,6 +128,46 @@ def execute_partial_tp_native_trigger_amend(
 
     with personal_amend_lock(sym, sess.live_setup_id, kind="partial_tp_native_trigger") as _amend_req:
         if not _amend_req.acquired:
+            try:
+                from hlm.observability import ComponentId, log_decision
+                log_decision(
+                    ComponentId.CHART,
+                    event_name='partial_tp_native_amend_outcome',
+                    message='partial tp native amend outcome',
+                    decision="returning",
+                    inputs={
+                            "symbol": sym,
+                            "live_setup_id": sess.live_setup_id,
+                            "live_line_ref": ref,
+                            "requested_trigger": str(new_trigger),
+                            "order_id": locals().get("oid"),
+                        },
+                    result={
+                            "branch": 'if: not _amend_req.acquired',
+                            "preflight_ok":
+                                (locals().get("pre") or {}).get("ok"),
+                            "preflight_reason":
+                                (locals().get("pre") or {}).get("reason"),
+                            "old_trigger": str(locals().get("old_tr")),
+                            "rounded_trigger": str(locals().get("rounded")),
+                            "authorized":
+                                (locals().get("gate") or {}).get("authorized"),
+                            "authorization_reason":
+                                (locals().get("gate") or {}).get("reason"),
+                            "actual_exchange_writes": locals().get("writes", 0),
+                            "confirmed":
+                                (locals().get("confirm") or {}).get("confirmed"),
+                            "confirmation_reason":
+                                (locals().get("confirm") or {}).get("reason"),
+                            "confirmed_price": str(locals().get("confirmed_px")),
+                            "terminal_fill_during_amend":
+                                (locals().get("confirm") or {}).get(
+                                    "amend_superseded_by_terminal_fill"
+                                ),
+                        },
+                )
+            except Exception:
+                pass
             return {
                 "ok": False,
                 "blocked": True,
@@ -59,6 +179,46 @@ def execute_partial_tp_native_trigger_amend(
         mapped = (doc.get("order_map") or {}).get(ref) or {}
         old_tr = mapped.get("confirmed_trigger_price") or line.get("trigger_price_exchange")
         if old_tr and str(old_tr) == str(rounded):
+            try:
+                from hlm.observability import ComponentId, log_decision
+                log_decision(
+                    ComponentId.CHART,
+                    event_name='partial_tp_native_amend_outcome',
+                    message='partial tp native amend outcome',
+                    decision="returning",
+                    inputs={
+                            "symbol": sym,
+                            "live_setup_id": sess.live_setup_id,
+                            "live_line_ref": ref,
+                            "requested_trigger": str(new_trigger),
+                            "order_id": locals().get("oid"),
+                        },
+                    result={
+                            "branch": 'if: old_tr and str(old_tr) == str(rounded)',
+                            "preflight_ok":
+                                (locals().get("pre") or {}).get("ok"),
+                            "preflight_reason":
+                                (locals().get("pre") or {}).get("reason"),
+                            "old_trigger": str(locals().get("old_tr")),
+                            "rounded_trigger": str(locals().get("rounded")),
+                            "authorized":
+                                (locals().get("gate") or {}).get("authorized"),
+                            "authorization_reason":
+                                (locals().get("gate") or {}).get("reason"),
+                            "actual_exchange_writes": locals().get("writes", 0),
+                            "confirmed":
+                                (locals().get("confirm") or {}).get("confirmed"),
+                            "confirmation_reason":
+                                (locals().get("confirm") or {}).get("reason"),
+                            "confirmed_price": str(locals().get("confirmed_px")),
+                            "terminal_fill_during_amend":
+                                (locals().get("confirm") or {}).get(
+                                    "amend_superseded_by_terminal_fill"
+                                ),
+                        },
+                )
+            except Exception:
+                pass
             return {
                 "ok": True,
                 "skipped": "trigger_unchanged",
@@ -84,6 +244,46 @@ def execute_partial_tp_native_trigger_amend(
             source_path="native_partial_tp_trigger_amend",
         )
         if not gate.get("authorized"):
+            try:
+                from hlm.observability import ComponentId, log_decision
+                log_decision(
+                    ComponentId.CHART,
+                    event_name='partial_tp_native_amend_outcome',
+                    message='partial tp native amend outcome',
+                    decision="returning",
+                    inputs={
+                            "symbol": sym,
+                            "live_setup_id": sess.live_setup_id,
+                            "live_line_ref": ref,
+                            "requested_trigger": str(new_trigger),
+                            "order_id": locals().get("oid"),
+                        },
+                    result={
+                            "branch": "if: not gate.get('authorized')",
+                            "preflight_ok":
+                                (locals().get("pre") or {}).get("ok"),
+                            "preflight_reason":
+                                (locals().get("pre") or {}).get("reason"),
+                            "old_trigger": str(locals().get("old_tr")),
+                            "rounded_trigger": str(locals().get("rounded")),
+                            "authorized":
+                                (locals().get("gate") or {}).get("authorized"),
+                            "authorization_reason":
+                                (locals().get("gate") or {}).get("reason"),
+                            "actual_exchange_writes": locals().get("writes", 0),
+                            "confirmed":
+                                (locals().get("confirm") or {}).get("confirmed"),
+                            "confirmation_reason":
+                                (locals().get("confirm") or {}).get("reason"),
+                            "confirmed_price": str(locals().get("confirmed_px")),
+                            "terminal_fill_during_amend":
+                                (locals().get("confirm") or {}).get(
+                                    "amend_superseded_by_terminal_fill"
+                                ),
+                        },
+                )
+            except Exception:
+                pass
             return {
                 "ok": False,
                 "blocked": True,
@@ -94,6 +294,28 @@ def execute_partial_tp_native_trigger_amend(
             }
 
         fill_evidence = terminal_fill_evidence_provider(doc, order_id=oid)
+        try:
+            from hlm.observability import ComponentId, log_decision
+            log_decision(
+                ComponentId.CHART,
+                event_name='partial_tp_native_amend_dispatched',
+                message='partial tp native amend dispatched',
+                decision="dispatched",
+                inputs={
+                "symbol": sym,
+                "live_setup_id": sess.live_setup_id,
+                "live_line_ref": ref,
+                "order_id": oid,
+                "requested_trigger": str(new_trigger),
+                "rounded_trigger": str(rounded),
+                "old_trigger": str(old_tr),
+                "action_id": gate.get("action_id"),
+                "trade_generation": doc.get("trade_generation"),
+            },
+                result={},
+            )
+        except Exception:
+            pass
         amend_out = sess.executor.submit_hedge_conditional_trigger_amend(
             symbol=sym,
             order_id=oid,
@@ -111,6 +333,46 @@ def execute_partial_tp_native_trigger_amend(
             action_id=pending_intent_action_id(doc, ACTION_ORDER_TRIGGER_AMEND) or gate.get("action_id"),
         )
         if writes <= 0:
+            try:
+                from hlm.observability import ComponentId, log_decision
+                log_decision(
+                    ComponentId.CHART,
+                    event_name='partial_tp_native_amend_outcome',
+                    message='partial tp native amend outcome',
+                    decision="returning",
+                    inputs={
+                            "symbol": sym,
+                            "live_setup_id": sess.live_setup_id,
+                            "live_line_ref": ref,
+                            "requested_trigger": str(new_trigger),
+                            "order_id": locals().get("oid"),
+                        },
+                    result={
+                            "branch": 'if: writes <= 0',
+                            "preflight_ok":
+                                (locals().get("pre") or {}).get("ok"),
+                            "preflight_reason":
+                                (locals().get("pre") or {}).get("reason"),
+                            "old_trigger": str(locals().get("old_tr")),
+                            "rounded_trigger": str(locals().get("rounded")),
+                            "authorized":
+                                (locals().get("gate") or {}).get("authorized"),
+                            "authorization_reason":
+                                (locals().get("gate") or {}).get("reason"),
+                            "actual_exchange_writes": locals().get("writes", 0),
+                            "confirmed":
+                                (locals().get("confirm") or {}).get("confirmed"),
+                            "confirmation_reason":
+                                (locals().get("confirm") or {}).get("reason"),
+                            "confirmed_price": str(locals().get("confirmed_px")),
+                            "terminal_fill_during_amend":
+                                (locals().get("confirm") or {}).get(
+                                    "amend_superseded_by_terminal_fill"
+                                ),
+                        },
+                )
+            except Exception:
+                pass
             return {
                 **amend_out,
                 "adapter": "native_partial_tp_trigger_amend",
@@ -161,6 +423,46 @@ def execute_partial_tp_native_trigger_amend(
 
             doc = mutate_real_session(sym, sess.live_setup_id, _apply_terminal_fill, root=sess.exec_root)
             sess._order_map = dict(doc.get("order_map") or {})
+            try:
+                from hlm.observability import ComponentId, log_decision
+                log_decision(
+                    ComponentId.CHART,
+                    event_name='partial_tp_native_amend_outcome',
+                    message='partial tp native amend outcome',
+                    decision="returning",
+                    inputs={
+                            "symbol": sym,
+                            "live_setup_id": sess.live_setup_id,
+                            "live_line_ref": ref,
+                            "requested_trigger": str(new_trigger),
+                            "order_id": locals().get("oid"),
+                        },
+                    result={
+                            "branch": "if: confirm.get('amend_superseded_by_terminal_fill')",
+                            "preflight_ok":
+                                (locals().get("pre") or {}).get("ok"),
+                            "preflight_reason":
+                                (locals().get("pre") or {}).get("reason"),
+                            "old_trigger": str(locals().get("old_tr")),
+                            "rounded_trigger": str(locals().get("rounded")),
+                            "authorized":
+                                (locals().get("gate") or {}).get("authorized"),
+                            "authorization_reason":
+                                (locals().get("gate") or {}).get("reason"),
+                            "actual_exchange_writes": locals().get("writes", 0),
+                            "confirmed":
+                                (locals().get("confirm") or {}).get("confirmed"),
+                            "confirmation_reason":
+                                (locals().get("confirm") or {}).get("reason"),
+                            "confirmed_price": str(locals().get("confirmed_px")),
+                            "terminal_fill_during_amend":
+                                (locals().get("confirm") or {}).get(
+                                    "amend_superseded_by_terminal_fill"
+                                ),
+                        },
+                )
+            except Exception:
+                pass
             return {
                 "ok": True,
                 "terminal_fill_during_amend_confirm": True,
@@ -173,6 +475,46 @@ def execute_partial_tp_native_trigger_amend(
             }
 
         if not confirm.get("confirmed"):
+            try:
+                from hlm.observability import ComponentId, log_decision
+                log_decision(
+                    ComponentId.CHART,
+                    event_name='partial_tp_native_amend_outcome',
+                    message='partial tp native amend outcome',
+                    decision="returning",
+                    inputs={
+                            "symbol": sym,
+                            "live_setup_id": sess.live_setup_id,
+                            "live_line_ref": ref,
+                            "requested_trigger": str(new_trigger),
+                            "order_id": locals().get("oid"),
+                        },
+                    result={
+                            "branch": "if: not confirm.get('confirmed')",
+                            "preflight_ok":
+                                (locals().get("pre") or {}).get("ok"),
+                            "preflight_reason":
+                                (locals().get("pre") or {}).get("reason"),
+                            "old_trigger": str(locals().get("old_tr")),
+                            "rounded_trigger": str(locals().get("rounded")),
+                            "authorized":
+                                (locals().get("gate") or {}).get("authorized"),
+                            "authorization_reason":
+                                (locals().get("gate") or {}).get("reason"),
+                            "actual_exchange_writes": locals().get("writes", 0),
+                            "confirmed":
+                                (locals().get("confirm") or {}).get("confirmed"),
+                            "confirmation_reason":
+                                (locals().get("confirm") or {}).get("reason"),
+                            "confirmed_price": str(locals().get("confirmed_px")),
+                            "terminal_fill_during_amend":
+                                (locals().get("confirm") or {}).get(
+                                    "amend_superseded_by_terminal_fill"
+                                ),
+                        },
+                )
+            except Exception:
+                pass
             return {
                 "ok": False,
                 "blocked": True,
@@ -201,6 +543,46 @@ def execute_partial_tp_native_trigger_amend(
         doc = mutate_real_session(sym, sess.live_setup_id, _apply_confirm, root=sess.exec_root)
         line["trigger_price_exchange"] = confirmed_px
         sess._order_map = dict(doc.get("order_map") or {})
+        try:
+            from hlm.observability import ComponentId, log_decision
+            log_decision(
+                ComponentId.CHART,
+                event_name='partial_tp_native_amend_outcome',
+                message='partial tp native amend outcome',
+                decision="returning",
+                inputs={
+                        "symbol": sym,
+                        "live_setup_id": sess.live_setup_id,
+                        "live_line_ref": ref,
+                        "requested_trigger": str(new_trigger),
+                        "order_id": locals().get("oid"),
+                    },
+                result={
+                        "branch": 'function_return',
+                        "preflight_ok":
+                            (locals().get("pre") or {}).get("ok"),
+                        "preflight_reason":
+                            (locals().get("pre") or {}).get("reason"),
+                        "old_trigger": str(locals().get("old_tr")),
+                        "rounded_trigger": str(locals().get("rounded")),
+                        "authorized":
+                            (locals().get("gate") or {}).get("authorized"),
+                        "authorization_reason":
+                            (locals().get("gate") or {}).get("reason"),
+                        "actual_exchange_writes": locals().get("writes", 0),
+                        "confirmed":
+                            (locals().get("confirm") or {}).get("confirmed"),
+                        "confirmation_reason":
+                            (locals().get("confirm") or {}).get("reason"),
+                        "confirmed_price": str(locals().get("confirmed_px")),
+                        "terminal_fill_during_amend":
+                            (locals().get("confirm") or {}).get(
+                                "amend_superseded_by_terminal_fill"
+                            ),
+                    },
+            )
+        except Exception:
+            pass
         return {
             "ok": True,
             "new_trigger": confirmed_px,
