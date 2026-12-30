@@ -173,6 +173,36 @@ def fetch_positions(symbol: str) -> dict[str, Any]:
 
             positions[key] = norm
 
+        # A complete symbol-scoped hedge position pair needs no next page.
+        if cursor is None and set(positions) == {(sym, 1), (sym, 2)}:
+            page_rows = [row.get("info") or row for row in result["rows"]]
+            if len(page_rows) == 2 and all(
+                isinstance(row, dict)
+                and str(row.get("symbol") or "").upper() == sym
+                and str(row.get("positionIdx")) in ("1", "2")
+                for row in page_rows
+            ):
+                try:
+                    page_sizes = [
+                        Decimal(str(row["size"])) for row in page_rows
+                    ]
+                except (KeyError, ArithmeticError, TypeError, ValueError):
+                    pass
+                else:
+                    if all(
+                        size.is_finite()
+                        and size >= 0
+                        and (
+                            size == 0
+                            or row.get("side") == (
+                                "Buy" if str(row["positionIdx"]) == "1"
+                                else "Sell"
+                            )
+                        )
+                        for row, size in zip(page_rows, page_sizes)
+                    ):
+                        break
+
         cursor = result.get("next_page_cursor")
 
         if not cursor:
