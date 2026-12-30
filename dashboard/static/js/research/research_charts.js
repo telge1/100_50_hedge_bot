@@ -4178,6 +4178,108 @@
     return true;
   }
 
+  /* HLM_TP_DIAG_BEGIN HOST_HELPER */
+  function hlmTpDiagHostDecision(
+    data, sym, livePreviewDrag, initialTpExchangeAmendDrag
+  ) {
+    try {
+      const trace = window.HlmExecutionTrace;
+
+      if (!trace || !trace.isActive || !trace.isActive()) return;
+
+      const meta = (data && data.metadata) || {};
+      const action = String(meta.hedge_action || "");
+      const binding = window.__HLM_INITIAL_LONG_TP_CHART || {};
+      const identity = window.__HLM_REAL_SESSION_IDENTITY || {};
+      const editable = window.__HLM_PREVIEW_STRATEGY_EDITABLE || {};
+
+      const did = String(
+        meta.drawing_id || meta.sim_drawing_id || ""
+      );
+
+      const authDid = String(
+        binding.authoritative_sim_drawing_id || ""
+      );
+
+      const initialAction =
+        action === "initial_long_tp" ||
+        action === "initial_short_tp";
+
+      if (!data || data.type !== "drag") return;
+
+      if (!initialAction && !(did && did === authDid)) return;
+
+      trace.emit(
+        "chart",
+        "hlm_initial_tp_host_authorization",
+        {
+          symbol: String(sym || "").toUpperCase(),
+          overlay_id: data.overlay_id || null,
+          drawing_id: did,
+          hedge_action: action,
+          requested_price: data.price,
+          live_preview_drag: !!livePreviewDrag,
+
+          real_session_active:
+            window.__HLM_REAL_SESSION_ACTIVE === true,
+
+          dynamic_exits_armed:
+            window.__HLM_DYNAMIC_EXITS_ARMED === true,
+
+          real_session_identity_matches:
+            realSessionIdentityMatchesDrag(sym),
+
+          shared_initial_tp_editable:
+            window.__HLM_INITIAL_LONG_TP_PREVIEW_STRATEGY_EDITABLE
+              === true,
+
+          editable_initial_long_tp:
+            editable.initial_long_tp === true,
+
+          editable_initial_short_tp:
+            editable.initial_short_tp === true,
+
+          binding_blue_line_draggable:
+            binding.blue_line_exchange_draggable === true,
+
+          binding_action:
+            binding.initial_tp_hedge_action || null,
+
+          binding_action_matches:
+            String(binding.initial_tp_hedge_action || "") === action,
+
+          binding_drawing_id: authDid,
+
+          binding_drawing_matches:
+            !!authDid && did === authDid,
+
+          binding_confirmation_status:
+            binding.confirmation_status || null,
+
+          binding_exchange_confirmed:
+            binding.exchange_confirmed === true,
+
+          binding_phase:
+            binding.phase || null,
+
+          binding_generation:
+            binding.trade_generation,
+
+          session_generation:
+            identity.trade_generation,
+
+          live_setup_id:
+            identity.live_setup_id || null,
+
+          initial_tp_exchange_amend_drag:
+            !!initialTpExchangeAmendDrag
+        }
+      );
+    } catch (_) {
+      /* Passive diagnostics only. */
+    }
+  }
+  /* HLM_TP_DIAG_END HOST_HELPER */
   function previewStrategyPreSubmitEditable(hedgeAction, sym, dragMeta) {
     if (window.__HLM_REAL_SESSION_ACTIVE !== true) return false;
     if (!realSessionIdentityMatchesDrag(sym)) return false;
@@ -12612,6 +12714,11 @@
       window.__HLM_DYNAMIC_EXITS_ARMED !== true &&
       realSessionIdentityMatchesDrag(symEarly) &&
       previewStrategyPreSubmitEditable(hedgeActionPreview, symEarly, dragMetaEarly);
+    /* HLM_TP_DIAG_BEGIN HOST_DECISION */
+    hlmTpDiagHostDecision(
+      data, symEarly, livePreviewDrag, initialTpExchangeAmendDrag
+    );
+    /* HLM_TP_DIAG_END HOST_DECISION */
     const rehedgePreSubmitDrag =
       livePreviewDrag &&
       previewStrategyPreSubmitEditable("re_hedge_50", symEarly, dragMetaEarly);

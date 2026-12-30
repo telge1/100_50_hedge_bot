@@ -3091,6 +3091,153 @@
     );
   }
 
+  /* HLM_TP_DIAG_BEGIN CHART_HELPERS */
+  function hlmTpDiagTraceActive() {
+    try {
+      const top = window.parent;
+      return !!(
+        top &&
+        top.HlmExecutionTrace &&
+        top.HlmExecutionTrace.isActive &&
+        top.HlmExecutionTrace.isActive()
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function hlmTpDiagAction(p) {
+    const action = String(
+      (p && p.metadata && p.metadata.hedge_action) || ""
+    );
+    return action === "initial_long_tp" ||
+           action === "initial_short_tp" ? action : "";
+  }
+
+  function hlmTpDiagOverlay(p, id) {
+    if (!p) return null;
+
+    const m = p.metadata || {};
+
+    return {
+      overlay_id: id || p.id || null,
+      drawing_id: m.drawing_id || m.sim_drawing_id || null,
+      hedge_action: m.hedge_action || null,
+      hlm_exit_kind: m.hlm_exit_kind || null,
+      visible_price: p.price,
+      owner: m.owner || null,
+      ownership: m.ownership || null,
+      locked: m.locked == null ? null : m.locked,
+      draggable: m.draggable == null ? null : m.draggable,
+      execution_status: m.execution_status || null,
+      is_user_drawing: isUserDrawing(p),
+      is_hlm_exit_overlay: isHlmExitOverlay(p)
+    };
+  }
+
+  function hlmTpDiagPointerDecision(xy, hit) {
+    try {
+      if (!hlmTpDiagTraceActive()) return;
+
+      const candidates = [];
+
+      overlayRegistry.forEach(function (rec, id) {
+        const p = rec && rec.payload;
+
+        if (!hlmTpDiagAction(p)) return;
+
+        const row = hlmTpDiagOverlay(p, id);
+        const py = yOf(p.price);
+
+        row.line_y = py;
+        row.pointer_distance_y = py == null
+          ? null
+          : Math.abs(py - xy.y);
+
+        candidates.push(row);
+      });
+
+      if (!candidates.length) return;
+
+      const selected = hit ? overlayRegistry.get(hit) : null;
+
+      hlmIframePointerTrace(
+        "hlm_initial_tp_pointer_decision",
+        {
+          pointer_x: xy.x,
+          pointer_y: xy.y,
+          interaction_mode: interactionMode,
+          selected_overlay_id: hit || null,
+          selected_overlay: selected
+            ? hlmTpDiagOverlay(selected.payload, hit)
+            : null,
+          initial_tp_candidates: candidates
+        }
+      );
+    } catch (_) {
+      /* Passive diagnostics only. */
+    }
+  }
+
+  function hlmTpDiagDragStart(p, hit, xy, role, mode) {
+    try {
+      if (!hlmTpDiagTraceActive() || !hlmTpDiagAction(p)) return;
+
+      hlmIframePointerTrace(
+        "hlm_initial_tp_drag_started",
+        {
+          overlay: hlmTpDiagOverlay(p, hit),
+          pointer_x: xy.x,
+          pointer_y: xy.y,
+          drag_role: role || null,
+          drag_mode: mode || null,
+          active_drag_overlay: dragState
+            ? dragState.overlayId
+            : null
+        }
+      );
+    } catch (_) {
+      /* Passive diagnostics only. */
+    }
+  }
+
+  function hlmTpDiagDragRelease(data) {
+    try {
+      if (!hlmTpDiagTraceActive() ||
+          !data ||
+          data.type !== "drag") return;
+
+      const meta = data.metadata || {};
+      const id = String(data.overlay_id || "");
+
+      const rec = id ? overlayRegistry.get(id) : null;
+
+      const action = hlmTpDiagAction(data) ||
+        hlmTpDiagAction(rec && rec.payload);
+
+      if (!action) return;
+
+      hlmIframePointerTrace(
+        "hlm_initial_tp_drag_emitted",
+        {
+          overlay_id: id,
+          drawing_id: meta.drawing_id ||
+            meta.sim_drawing_id || null,
+          hedge_action: action,
+          emitted_hedge_action: meta.hedge_action || null,
+          requested_price: data.price,
+          symbol: data.symbol || null,
+          ownership: meta.ownership || null,
+          locked: meta.locked == null ? null : meta.locked,
+          draggable: meta.draggable == null
+            ? null : meta.draggable
+        }
+      );
+    } catch (_) {
+      /* Passive diagnostics only. */
+    }
+  }
+  /* HLM_TP_DIAG_END CHART_HELPERS */
   function hlmPointerRelevantPayload(p) {
     if (!p) return false;
     if (isHlmExitOverlay(p)) return true;
@@ -3098,6 +3245,10 @@
     return !!(
       m &&
       (m === "hedge_open_50" ||
+        /* HLM_TP_DIAG_BEGIN TRACE_RELEVANCE */
+        m === "initial_long_tp" ||
+        m === "initial_short_tp" ||
+        /* HLM_TP_DIAG_END TRACE_RELEVANCE */
         m === "hedge_close_25" ||
         m === "hedge_close_rest" ||
         m === "re_hedge_50")
@@ -5899,6 +6050,9 @@
   }
 
   function emitDrawing(obj) {
+    /* HLM_TP_DIAG_BEGIN DRAG_RELEASE */
+    hlmTpDiagDragRelease(obj);
+    /* HLM_TP_DIAG_END DRAG_RELEASE */
     if (!window.bridge || !window.bridge.on_drawing_event) return;
     window.bridge.on_drawing_event(JSON.stringify(obj));
   }
@@ -7639,6 +7793,9 @@
     }
     if (interactionMode !== "select") return;
     const hit = hitTestXY(xy.x, xy.y);
+    /* HLM_TP_DIAG_BEGIN POINTER_DECISION */
+    hlmTpDiagPointerDecision(xy, hit);
+    /* HLM_TP_DIAG_END POINTER_DECISION */
     if (!hit) return;
     const rec = overlayRegistry.get(hit);
     if (!rec || !rec.payload || !rec.payload.metadata) return;
@@ -7832,6 +7989,9 @@
       orig: snapshotGeometry(p),
     };
     const tradingDragRole = hlmTradingDragRoleFromPayload(p);
+    /* HLM_TP_DIAG_BEGIN DRAG_START */
+    hlmTpDiagDragStart(p, hit, xy, tradingDragRole, mode);
+    /* HLM_TP_DIAG_END DRAG_START */
     if (tradingDragRole) {
       hlmIframePointerTrace(
         "hlm_pointer_drag_start",
