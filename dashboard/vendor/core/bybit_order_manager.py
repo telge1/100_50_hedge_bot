@@ -3114,7 +3114,7 @@ class BybitOrderManager:
             logger.error(f"[FETCH-TICKER-DIRECT] ❌ Fehler beim Abrufen des Tickers für {symbol}: {e}", exc_info=True)
             return None
 
-    def fetch_open_orders_direct(self, symbol, timeout=5, order_filter=None, *, include_metadata=False):
+    def fetch_open_orders_direct(self, symbol, timeout=5, order_filter=None, *, include_metadata=False, cursor=None):
         """
         Holt offene Orders direkt über Bybit API v5 mit explizitem Timeout.
         Dies ist schneller und zuverlässiger als CCXT, besonders für ReadOnly-Checks.
@@ -3150,6 +3150,9 @@ class BybitOrderManager:
             
             # Erstelle Query-String für Signatur (sortiert, URL-encoded)
             # WICHTIG: Parameter müssen sortiert sein für korrekte Signatur
+            if cursor:
+                params['cursor'] = cursor
+
             sorted_params = sorted(params.items())
             query_parts = []
             for key, value in sorted_params:

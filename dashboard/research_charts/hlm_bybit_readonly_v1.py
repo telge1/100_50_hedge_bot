@@ -187,32 +187,56 @@ def fetch_open_orders(symbol: str) -> dict[str, Any]:
     exchange_times = []
     if hasattr(om, "fetch_open_orders_direct"):
         for order_filter in ("Order", "StopOrder"):
-            result = om.fetch_open_orders_direct(
-                sym, order_filter=order_filter, include_metadata=True
-            )
-            if not result.get("ok") or result.get("next_page_cursor"):
-                logger.warning(
-                    "hlm_open_orders_read_incomplete symbol=%s filter=%s "
-                    "transport_ok=%s cursor_present=%s exchange_time_ms=%s",
+            cursor = None
+            seen_cursors: set[str] = set()
+            while True:
+                result = om.fetch_open_orders_direct(
                     sym,
-                    order_filter,
-                    bool(result.get("ok")),
-                    bool(result.get("next_page_cursor")),
-                    result.get("exchange_time_ms"),
+                    order_filter=order_filter,
+                    include_metadata=True,
+                    cursor=cursor,
                 )
-                return {"ok": False, "reason": "open_orders_read_incomplete"}
-            exchange_times.append(result.get("exchange_time_ms"))
-            part = result["rows"]
-            for item in part:
-                info = item.get("info") if isinstance(item, dict) and item.get("info") else item
-                if not isinstance(info, dict):
-                    continue
-                oid = str(info.get("orderId") or "")
-                if oid and oid in seen_ids:
-                    continue
-                if oid:
-                    seen_ids.add(oid)
-                rows.append(item)
+                if not result.get("ok"):
+                    logger.warning(
+                        "hlm_open_orders_read_incomplete "
+                        "symbol=%s filter=%s transport_ok=False",
+                        sym,
+                        order_filter,
+                    )
+                    return {
+                        "ok": False,
+                        "reason": "open_orders_read_incomplete",
+                    }
+                exchange_times.append(result.get("exchange_time_ms"))
+                for item in result["rows"]:
+                    info = item.get("info") if isinstance(item, dict) and item.get("info") else item
+                    if not isinstance(info, dict):
+                        continue
+                    oid = str(info.get("orderId") or "")
+                    if oid and oid in seen_ids:
+                        continue
+                    if oid:
+                        seen_ids.add(oid)
+                    rows.append(item)
+
+                next_cursor = result.get("next_page_cursor")
+                if not next_cursor:
+                    break
+
+                if next_cursor in seen_cursors:
+                    logger.warning(
+                        "hlm_open_orders_cursor_repeated "
+                        "symbol=%s filter=%s",
+                        sym,
+                        order_filter,
+                    )
+                    return {
+                        "ok": False,
+                        "reason": "open_orders_read_incomplete",
+                    }
+
+                seen_cursors.add(next_cursor)
+                cursor = next_cursor
     orders = []
     for item in rows:
         info = item.get("info") if isinstance(item, dict) and item.get("info") else item
@@ -240,7 +264,7 @@ def fetch_open_orders(symbol: str) -> dict[str, Any]:
         )
     exchange_ms = (
         earliest_exchange_ms(exchange_times)
-        if len(exchange_times) == 2
+        if len(exchange_times) >= 2
         else None
     )
     return {
