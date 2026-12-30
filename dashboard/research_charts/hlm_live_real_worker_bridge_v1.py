@@ -551,6 +551,7 @@ def _persist_pending_lifecycle_outcomes(
     outcomes: list[dict[str, Any]],
     confirmations_before: dict[str, Any],
     session_after: dict[str, Any],
+    worker_state: Any | None = None,
 ) -> bool:
     """Targeted pending removal inside the existing mutate_real_session transaction.
 
@@ -663,9 +664,17 @@ def _persist_pending_lifecycle_outcomes(
             doc["hedge_lifecycle_p1hfg"] = cur_lc
         if cur_omap:
             doc["order_map"] = cur_omap
-        if pending or "execution_accounting_recovery_recommended" in session_after:
-            doc["execution_accounting_recovery_recommended"] = bool(
-                any(pending.values()) or session_after.get("execution_accounting_recovery_recommended")
+        if any(pending.values()) or session_after.get("execution_accounting_recovery_recommended"):
+            doc["execution_accounting_recovery_recommended"] = True
+        else:
+            from .hlm_execution_accounting_gate_convergence_v1 import (
+                reconcile_execution_accounting_recovery_gate,
+            )
+
+            reconcile_execution_accounting_recovery_gate(
+                doc,
+                worker_state=worker_state,
+                symbol=symbol,
             )
 
     current = mutate_real_session(symbol, live_setup_id, _mut)
@@ -1256,6 +1265,7 @@ def process_real_worker_tick(
                         outcomes=lifecycle_outcomes,
                         confirmations_before=confirmations_before,
                         session_after=sess_doc,
+                        worker_state=st,
                     )
                 _persist_owned_session_field_delta(
                     sym,

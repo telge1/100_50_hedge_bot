@@ -292,6 +292,7 @@ def test_tg26_worker_rehedge_accounting_persisted_and_be_amendments(tg26_gate_en
         loaded = load_real_session(_SYM, _LIVE) or loaded
         legs = dict(loaded.get("exit_legs") or {})
         loaded["manual_exit_overrides"] = {"long_tp": long_tp, "short_sl": short_sl}
+        save_real_session(loaded)
         plan = plan_real_dynamic_exit_sync(
             symbol=_SYM,
             setup_id=_BASE,
