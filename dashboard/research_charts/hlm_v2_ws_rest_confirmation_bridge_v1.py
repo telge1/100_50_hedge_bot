@@ -131,41 +131,14 @@ class DashboardReadonlyRestTransport:
         )
 
     def fetch_open_orders(self, symbol: str) -> TransportEnvelope:
-        sym = self._sym(symbol)
-        if self.executor is not None and hasattr(self.executor, "fetch_open_orders"):
-            try:
-                raw_rows = self.executor.fetch_open_orders(sym, category="linear")
-                orders = [dict(r) for r in list(raw_rows or []) if isinstance(r, dict)]
-                return TransportEnvelope(
-                    ok=True,
-                    payload={"pages": [{"order_filter": "Order", "pagination_complete": True, "rows": [{"info": o} for o in orders]}]},
-                    source="executor_open_orders",
-                )
-            except Exception as exc:
-                return TransportEnvelope(ok=False, message=f"executor_orders:{exc!s}"[:120])
-        try:
-            from .hlm_bybit_readonly_v1 import fetch_open_orders
-
-            bundle = fetch_open_orders(sym)
-        except Exception as exc:
-            return TransportEnvelope(ok=False, message=f"readonly_orders:{exc!s}"[:120])
-        if not isinstance(bundle, dict) or not bundle.get("ok"):
-            return TransportEnvelope(ok=False, message=str(bundle.get("error") or "open_orders_not_ok")[:120])
-        orders = list(bundle.get("orders") or [])
-        return TransportEnvelope(
-            ok=True,
-            payload={
-                "pages": [
-                    {
-                        "order_filter": "Order",
-                        "pagination_complete": True,
-                        "rows": [{"info": dict(o)} for o in orders if isinstance(o, dict)],
-                    }
-                ]
-            },
-            source="readonly_open_orders",
-            extra={"exchange_time_ms": bundle.get("exchange_time_ms")},
+        from .hlm_v2_bybit_legacy_read_transport_v1 import (
+            LegacyReadonlyBybitTransport,
+            default_legacy_readonly_deps,
         )
+
+        return LegacyReadonlyBybitTransport(
+            default_legacy_readonly_deps()
+        ).fetch_open_orders(self._sym(symbol))
 
     def fetch_open_orders_page(self, scope_key: str) -> TransportEnvelope:
         return TransportEnvelope(ok=False, message="paged_open_orders_not_configured")
