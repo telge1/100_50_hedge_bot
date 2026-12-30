@@ -266,6 +266,31 @@ def _session_discrepancy_from_bundle(
         c in conflicts for c in ("accounting_long_mismatch", "accounting_short_mismatch")
     ):
         return None
+    import logging
+    logging.getLogger(__name__).warning(
+        "hlm_accounting_position_discrepancy "
+        "symbol=%s setup=%s generation=%s source=%s freshness=%s "
+        "exchange_long=%s exchange_short=%s "
+        "accounting_long=%s accounting_short=%s "
+        "rest_long=%s rest_short=%s "
+        "last_confirmed_long=%s last_confirmed_short=%s "
+        "snapshot_timestamp=%s conflicts=%s",
+        bundle.get("symbol"),
+        bundle.get("live_setup_id"),
+        bundle.get("trade_generation"),
+        bundle.get("source"),
+        bundle.get("freshness"),
+        ex_long,
+        ex_short,
+        acct_long,
+        acct_short,
+        bundle.get("observed_rest_long_qty"),
+        bundle.get("observed_rest_short_qty"),
+        bundle.get("last_confirmed_long_qty"),
+        bundle.get("last_confirmed_short_qty"),
+        bundle.get("snapshot_timestamp"),
+        conflicts,
+    )
     return {
         "exchange_long_qty": str(ex_long) if ex_long is not None else None,
         "exchange_short_qty": str(ex_short) if ex_short is not None else None,

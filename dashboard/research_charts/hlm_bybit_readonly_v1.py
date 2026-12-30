@@ -191,6 +191,15 @@ def fetch_open_orders(symbol: str) -> dict[str, Any]:
                 sym, order_filter=order_filter, include_metadata=True
             )
             if not result.get("ok") or result.get("next_page_cursor"):
+                logger.warning(
+                    "hlm_open_orders_read_incomplete symbol=%s filter=%s "
+                    "transport_ok=%s cursor_present=%s exchange_time_ms=%s",
+                    sym,
+                    order_filter,
+                    bool(result.get("ok")),
+                    bool(result.get("next_page_cursor")),
+                    result.get("exchange_time_ms"),
+                )
                 return {"ok": False, "reason": "open_orders_read_incomplete"}
             exchange_times.append(result.get("exchange_time_ms"))
             part = result["rows"]
