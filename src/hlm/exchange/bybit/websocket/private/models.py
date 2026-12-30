@@ -18,9 +18,8 @@ V2_HLM_SUBSCRIPTION_TOPICS: tuple[str, ...] = (
     REQUIRED_ORDER_TOPIC,
 )
 
-# Legacy production worker default (`hlm_worker_ws_v1.hlm_ws_topics`) — unchanged in production.
+# Production worker default: order notifications and accounting executions.
 LEGACY_PRODUCTION_WS_TOPICS: tuple[str, ...] = (
-    REQUIRED_POSITION_TOPIC,
     REQUIRED_ORDER_TOPIC,
     EXEC_FULL_TOPIC,
 )

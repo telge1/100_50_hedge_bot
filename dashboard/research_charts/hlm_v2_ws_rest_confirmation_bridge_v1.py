@@ -6,7 +6,7 @@ from hlm.core.timebase import exchange_ms_to_seconds
 
 import asyncio
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from hlm.exchange.bybit.rest.snapshot_recovery_port import SnapshotComposeRestRecoveryPort
@@ -30,7 +30,7 @@ from hlm.reconciliation.ws_rest_confirmation import (
 from .hlm_hedge_worker_snapshot_v1 import WorkerOpenOrdersSnapshot
 from .hlm_worker_status_v1 import load_worker_status, utc_now
 
-CONFIRMATION_WS_TOPICS = frozenset({"order.linear", "position.linear"})
+CONFIRMATION_WS_TOPICS = frozenset({"order.linear"})
 
 
 def productive_ws_rest_bridge_enabled() -> bool:
@@ -384,7 +384,9 @@ async def _confirm_messages_async(
             received_at_mono=received_mono,
             received_at_utc_iso=received_iso,
         )
-        await port.deliver(notification_from_normalized(norm))
+        notification = notification_from_normalized(norm)
+        # WS signals a fresh REST observation, not a historical state constraint.
+        await port.deliver(replace(notification, semantic_hint=None))
     if not evidence_sink:
         return None, recovery
     return evidence_sink[-1], recovery

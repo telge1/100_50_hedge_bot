@@ -413,7 +413,6 @@ def ensure_private_ws(
                             break
                         if (
                             pr.get("authenticated")
-                            and pr.get("position_subscribed")
                             and pr.get("order_subscribed")
                             and pr.get("heartbeat_ok")
                         ):

@@ -170,7 +170,6 @@ def _compute_overall(r: dict[str, Any]) -> OverallStatus:
     required = (
         r.get("connected")
         and r.get("authenticated")
-        and r.get("position_subscribed")
         and r.get("order_subscribed")
         and heartbeat_is_valid(r)
         and r.get("exchange_synced")
@@ -190,8 +189,6 @@ def readiness_blockers(r: dict[str, Any] | None = None) -> list[str]:
         blockers.append("not_connected")
     if not snap.get("authenticated"):
         blockers.append("not_authenticated")
-    if not snap.get("position_subscribed"):
-        blockers.append("position_not_subscribed")
     if not snap.get("order_subscribed"):
         blockers.append("order_not_subscribed")
     if not heartbeat_is_valid(snap):

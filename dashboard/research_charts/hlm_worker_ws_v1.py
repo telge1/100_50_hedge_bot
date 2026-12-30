@@ -39,8 +39,8 @@ BYBIT_DOCUMENTED_PONG_EXAMPLE = {
 }
 
 def hlm_ws_topics() -> tuple[str, ...]:
-    """Target three-topic architecture; fast execution opt-in for legacy verification."""
-    core = ("position.linear", "order.linear", "execution.linear")
+    """Order signals and accounting execution stream."""
+    core = ("order.linear", "execution.linear")
     if os.environ.get("HLM_WS_FAST_EXECUTION_ENABLED", "0").strip() == "1":
         return ("execution.fast.linear",) + core
     return core
@@ -567,7 +567,7 @@ class HlmWorkerWsClient:
                                 "streams": {
                                     "fast_execution": "online",
                                     "full_execution": "online",
-                                    "position": "online",
+                                    "position": "offline",
                                     "order": "online",
                                 },
                                 "verification": {
@@ -591,7 +591,7 @@ class HlmWorkerWsClient:
                             emit_ws_connection_event(
                                 "ws_topics_ready",
                                 payload={
-                                    "required": [REQUIRED_POSITION_TOPIC, REQUIRED_ORDER_TOPIC, EXEC_FULL_TOPIC],
+                                    "required": [REQUIRED_ORDER_TOPIC, EXEC_FULL_TOPIC],
                                     "subscribed": list(HLM_WS_TOPICS),
                                     "connection_epoch": epoch,
                                 },
