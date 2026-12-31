@@ -3714,7 +3714,9 @@
       if (window.__HLM_SUPPRESS_CANONICAL_INITIAL_LONG_TP === true) {
         const meta = (o && o.metadata) || {};
         const kind = String(meta.hlm_exit_kind || "");
-        if (kind === "long_tp") return false;
+        const binding = window.__HLM_INITIAL_LONG_TP_CHART || {};
+        const initialTpLeg = binding.initial_tp_exit_leg_key || "long_tp";
+        if (kind === initialTpLeg) return false;
       }
       return true;
     });
@@ -3733,6 +3735,8 @@
       else if (oid.indexOf("re_hedge_real") >= 0) exitKind = "re_hedge_real";
       else if (oid.indexOf(":long_tp") >= 0) exitKind = "long_tp";
       else if (oid.indexOf(":short_sl") >= 0) exitKind = "short_sl";
+      else if (oid.indexOf(":short_tp") >= 0) exitKind = "short_tp";
+      else if (oid.indexOf(":long_sl") >= 0) exitKind = "long_sl";
     }
     const pseudo = {
       metadata: Object.assign({}, meta, exitKind ? { hlm_exit_kind: exitKind } : {}),
@@ -4021,13 +4025,30 @@
     if (!red) return false;
     const sym = data.symbol || (pane && paneSymbol(pane));
     const leg = String(red.leg || (data.metadata && data.metadata.hlm_exit_kind) || "");
-    const role = leg === "short_sl" ? "short_sl" : leg === "long_tp" ? "long_tp" : null;
+    const role =
+      leg === "short_sl"
+        ? "short_sl"
+        : leg === "long_tp"
+          ? "long_tp"
+          : leg === "short_tp"
+            ? "short_tp"
+            : leg === "long_sl"
+              ? "long_sl"
+              : null;
     if (role) {
       hlmNotifyNativeAmendOutcome(red, { symbol: sym, role: role });
     }
     const uncertain = red.needs_reconcile === true && red.ok !== true;
     const label =
-      leg === "long_tp" ? "REAL LONG TP" : leg === "short_sl" ? "REAL SHORT SL" : "REAL Exit";
+      leg === "long_tp"
+        ? "REAL LONG TP"
+        : leg === "short_sl"
+          ? "REAL SHORT SL"
+          : leg === "short_tp"
+            ? "REAL SHORT TP"
+            : leg === "long_sl"
+              ? "REAL LONG SL"
+              : "REAL Exit";
     setStatus(
       red.ok
         ? label + " aktualisiert (writes: " + (red.actual_exchange_writes || 0) + ")"
@@ -4157,16 +4178,119 @@
     return true;
   }
 
+  /* HLM_TP_DIAG_BEGIN HOST_HELPER */
+  function hlmTpDiagHostDecision(
+    data, sym, livePreviewDrag, initialTpExchangeAmendDrag
+  ) {
+    try {
+      const trace = window.HlmExecutionTrace;
+
+      if (!trace || !trace.isActive || !trace.isActive()) return;
+
+      const meta = (data && data.metadata) || {};
+      const action = String(meta.hedge_action || "");
+      const binding = window.__HLM_INITIAL_LONG_TP_CHART || {};
+      const identity = window.__HLM_REAL_SESSION_IDENTITY || {};
+      const editable = window.__HLM_PREVIEW_STRATEGY_EDITABLE || {};
+
+      const did = String(
+        meta.drawing_id || meta.sim_drawing_id || ""
+      );
+
+      const authDid = String(
+        binding.authoritative_sim_drawing_id || ""
+      );
+
+      const initialAction =
+        action === "initial_long_tp" ||
+        action === "initial_short_tp";
+
+      if (!data || data.type !== "drag") return;
+
+      if (!initialAction && !(did && did === authDid)) return;
+
+      trace.emit(
+        "chart",
+        "hlm_initial_tp_host_authorization",
+        {
+          symbol: String(sym || "").toUpperCase(),
+          overlay_id: data.overlay_id || null,
+          drawing_id: did,
+          hedge_action: action,
+          requested_price: data.price,
+          live_preview_drag: !!livePreviewDrag,
+
+          real_session_active:
+            window.__HLM_REAL_SESSION_ACTIVE === true,
+
+          dynamic_exits_armed:
+            window.__HLM_DYNAMIC_EXITS_ARMED === true,
+
+          real_session_identity_matches:
+            realSessionIdentityMatchesDrag(sym),
+
+          shared_initial_tp_editable:
+            window.__HLM_INITIAL_LONG_TP_PREVIEW_STRATEGY_EDITABLE
+              === true,
+
+          editable_initial_long_tp:
+            editable.initial_long_tp === true,
+
+          editable_initial_short_tp:
+            editable.initial_short_tp === true,
+
+          binding_blue_line_draggable:
+            binding.blue_line_exchange_draggable === true,
+
+          binding_action:
+            binding.initial_tp_hedge_action || null,
+
+          binding_action_matches:
+            String(binding.initial_tp_hedge_action || "") === action,
+
+          binding_drawing_id: authDid,
+
+          binding_drawing_matches:
+            !!authDid && did === authDid,
+
+          binding_confirmation_status:
+            binding.confirmation_status || null,
+
+          binding_exchange_confirmed:
+            binding.exchange_confirmed === true,
+
+          binding_phase:
+            binding.phase || null,
+
+          binding_generation:
+            binding.trade_generation,
+
+          session_generation:
+            identity.trade_generation,
+
+          live_setup_id:
+            identity.live_setup_id || null,
+
+          initial_tp_exchange_amend_drag:
+            !!initialTpExchangeAmendDrag
+        }
+      );
+    } catch (_) {
+      /* Passive diagnostics only. */
+    }
+  }
+  /* HLM_TP_DIAG_END HOST_HELPER */
   function previewStrategyPreSubmitEditable(hedgeAction, sym, dragMeta) {
     if (window.__HLM_REAL_SESSION_ACTIVE !== true) return false;
     if (!realSessionIdentityMatchesDrag(sym)) return false;
     const did = String((dragMeta && (dragMeta.drawing_id || dragMeta.sim_drawing_id)) || "");
     const prev = window.__HLM_LIVE_LAST_PREVIEW;
-    if (hedgeAction === "initial_long_tp") {
+    if (hedgeAction === "initial_long_tp" || hedgeAction === "initial_short_tp") {
       if (window.__HLM_INITIAL_LONG_TP_PREVIEW_STRATEGY_EDITABLE !== true) return false;
-      const clu = (prev && prev.chart_line_unified) || {};
-      const authDid = String(clu.drawing_id || "");
-      if (!authDid || String(clu.hedge_action || "") !== "initial_long_tp") return false;
+      const binding = window.__HLM_INITIAL_LONG_TP_CHART || {};
+      const authDid = String(binding.authoritative_sim_drawing_id || "");
+      if (binding.blue_line_exchange_draggable !== true ||
+          !authDid || String(binding.initial_tp_hedge_action || "") !== hedgeAction) return false;
       return did === authDid;
     }
     const line = (prev && prev.action_lines || []).find(function (l) {
@@ -12471,7 +12595,11 @@
                       ? "long_tp"
                       : String(data.overlay_id || "").indexOf(":short_sl") >= 0
                         ? "short_sl"
-                        : "");
+                        : String(data.overlay_id || "").indexOf(":short_tp") >= 0
+                          ? "short_tp"
+                          : String(data.overlay_id || "").indexOf(":long_sl") >= 0
+                            ? "long_sl"
+                            : "");
       const pendingReal =
         window.__HLM_PENDING_ENTRY_SESSION === true ||
         window.__HLM_REAL_SESSION_ACTIVE === true ||
@@ -12515,6 +12643,24 @@
         setStatus("REAL Hedge Stop Amend …", "info");
       }
       if (exitKind === "hedge_close_25_real") {
+
+        try {
+          if (window.HlmExecutionTrace &&
+              typeof window.HlmExecutionTrace.note === "function") {
+            window.HlmExecutionTrace.note(
+              "hlm_real_partial_tp_drag_dispatch",
+              {
+                symbol: data.symbol,
+                overlay_id: data.overlay_id,
+                overlay_kind: exitKind,
+                requested_price: data.price,
+                client_dispatch_mono_ms: data.client_dispatch_mono_ms,
+                order_id: meta.order_id || meta.exchange_order_id || null,
+                live_line_ref: meta.live_line_ref || null
+              }
+            );
+          }
+        } catch (_) {}
         setStatus("REAL Partial TP Amend …", "info");
       }
       if (exitKind === "hedge_close_rest_real") {
@@ -12525,6 +12671,12 @@
       }
       if (exitKind === "short_sl") {
         setStatus("REAL SHORT SL …", "info");
+      }
+      if (exitKind === "short_tp") {
+        setStatus("REAL SHORT TP …", "info");
+      }
+      if (exitKind === "long_sl") {
+        setStatus("REAL LONG SL …", "info");
       }
       hlmExitDragCommandRef = {
         symbol: data.symbol,
@@ -12556,22 +12708,54 @@
     const dragMetaEarly = data.metadata || {};
     const initialTpExchangeAmendDrag =
       livePreviewDrag &&
-      hedgeActionPreview === "initial_long_tp" &&
+      (hedgeActionPreview === "initial_long_tp" ||
+        hedgeActionPreview === "initial_short_tp") &&
       window.__HLM_REAL_SESSION_ACTIVE === true &&
       window.__HLM_DYNAMIC_EXITS_ARMED !== true &&
       realSessionIdentityMatchesDrag(symEarly) &&
-      previewStrategyPreSubmitEditable("initial_long_tp", symEarly, dragMetaEarly);
+      previewStrategyPreSubmitEditable(hedgeActionPreview, symEarly, dragMetaEarly);
+    /* HLM_TP_DIAG_BEGIN HOST_DECISION */
+    hlmTpDiagHostDecision(
+      data, symEarly, livePreviewDrag, initialTpExchangeAmendDrag
+    );
+    /* HLM_TP_DIAG_END HOST_DECISION */
     const rehedgePreSubmitDrag =
       livePreviewDrag &&
       previewStrategyPreSubmitEditable("re_hedge_50", symEarly, dragMetaEarly);
     const partialTpPreSubmitDrag =
       livePreviewDrag &&
       previewStrategyPreSubmitEditable("hedge_close_25", symEarly, dragMetaEarly);
+    const preview = window.__HLM_LIVE_LAST_PREVIEW;
+    const did = String(dragMetaEarly.drawing_id || dragMetaEarly.sim_drawing_id || "");
+    const oid = String(data.overlay_id || "");
+    const matchesPreviewDrawing = function (id) {
+      const ref = String(id || "");
+      return !!ref && (did ? did === ref : oid === ref || oid === ref + ":line");
+    };
+    const liveRef = String(dragMetaEarly.live_line_ref || "");
+    const assignedPreviewDrawing =
+      livePreviewDrag && preview &&
+      String(preview.symbol || "").toUpperCase() === String(symEarly || "").toUpperCase() &&
+      ((preview.action_lines || []).some(function (line) {
+        return line && (matchesPreviewDrawing(line.sim_drawing_id) ||
+          (liveRef && liveRef === String(line.live_line_ref || "")));
+      }) ||
+        matchesPreviewDrawing((window.__HLM_INITIAL_LONG_TP_CHART || {}).authoritative_sim_drawing_id));
+    const owner = String(dragMetaEarly.owner || "");
+    const hlmOwnedDrawing =
+      owner === "HLM_SIM" || owner === "HLM_LIVE_PREVIEW" ||
+      owner === "HLM_LIVE_REAL" || owner === "HLM_REAL" ||
+      dragMetaEarly.ownership === "HLM_LIVE_PREVIEW" ||
+      String(dragMetaEarly.source || "").toUpperCase() === "HLM" ||
+      Boolean(dragMetaEarly.hlm_exit_kind);
+    const genericPreviewDrag =
+      livePreviewDrag && !hasRealHedgeOrderBound() &&
+      (Boolean(hedgeActionPreview) || Boolean(assignedPreviewDrawing) || hlmOwnedDrawing);
   if (
       initialTpExchangeAmendDrag ||
       rehedgePreSubmitDrag ||
       partialTpPreSubmitDrag ||
-      (livePreviewDrag && !hasRealHedgeOrderBound())
+      genericPreviewDrag
     ) {
       const sym = symEarly;
       const dragMeta = dragMetaEarly;
@@ -12586,7 +12770,7 @@
           initial_tp_route: initialTpExchangeAmendDrag,
           rehedge_pre_submit: rehedgePreSubmitDrag,
           partial_tp_pre_submit: partialTpPreSubmitDrag,
-          generic_preview: livePreviewDrag && !hasRealHedgeOrderBound(),
+          generic_preview: genericPreviewDrag,
           resolved_drawing_id: dragMeta.drawing_id || dragMeta.sim_drawing_id || null,
           block_reason:
             livePreviewDrag && hasRealHedgeOrderBound() && !initialTpExchangeAmendDrag &&

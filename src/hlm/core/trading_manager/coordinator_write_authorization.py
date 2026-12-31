@@ -61,6 +61,23 @@ def _log_coordinator_write_authorization(
                 "symbol": symbol.upper(),
                 "live_setup_id": live_setup_id,
                 "trade_generation": session_doc.get("trade_generation"),
+                "primary_side": session_doc.get("primary_side"),
+                "open_orders_snapshot_ok": session_doc.get("open_orders_snapshot_ok"),
+                "confirmed_position_status": (
+                    session_doc.get("confirmed_position_snapshot") or {}
+                ).get("status"),
+                "confirmed_long_qty": (
+                    session_doc.get("confirmed_position_snapshot") or {}
+                ).get("long_qty"),
+                "confirmed_short_qty": (
+                    session_doc.get("confirmed_position_snapshot") or {}
+                ).get("short_qty"),
+                "position_authority_status": (
+                    session_doc.get("position_authority") or {}
+                ).get("status"),
+                "primary_next_action_reason": coord.get("primary_next_action_reason"),
+                "setup_completed": session_doc.get("setup_completed"),
+                "dynamic_exits_armed": session_doc.get("dynamic_exits_armed"),
                 "action_id": action_id,
                 "main_state": coord.get("main_state"),
                 "primary_next_action": coord.get("primary_next_action"),
@@ -94,6 +111,7 @@ def require_coordinator_write_authorization(
     preview: dict[str, Any] | None = None,
     source_path: str = "enforcement_gate",
     stage_pending: bool = True,
+    requested_partial_tp_ref: str | None = None,
 ) -> dict[str, Any]:
     sym_u = symbol.upper()
     sid_s = str(live_setup_id or "")
@@ -149,6 +167,11 @@ def require_coordinator_write_authorization(
         open_orders_snapshot_ok=open_orders_snapshot_ok,
         preview=preview,
         source_path=source_path,
+        **(
+            {"requested_partial_tp_ref": requested_partial_tp_ref}
+            if requested_partial_tp_ref is not None
+            else {}
+        ),
     )
     row = _allowed_action_entry(coord, action)
     if row is None:
@@ -228,6 +251,11 @@ def require_coordinator_write_authorization(
                 live_setup_id=live_setup_id,
                 action=action,
                 action_id=action_id,
+                **(
+                    {"live_line_ref": requested_partial_tp_ref}
+                    if requested_partial_tp_ref is not None
+                    else {}
+                ),
             )
         except (HlmPendingIntentPersistError, HlmPendingIntentConflictError) as exc:
             _trace_coordinator_gate(

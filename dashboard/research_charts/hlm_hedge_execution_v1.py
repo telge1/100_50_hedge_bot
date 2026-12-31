@@ -93,6 +93,7 @@ def _coordinator_exchange_gate(
     open_orders_snapshot_ok: bool,
     preview: dict[str, Any] | None,
     source_path: str,
+    requested_partial_tp_ref: str | None = None,
 ) -> dict[str, Any] | None:
     from .hlm_trade_coordinator_v1 import require_coordinator_write_authorization
 
@@ -107,6 +108,11 @@ def _coordinator_exchange_gate(
         open_orders_snapshot_ok=open_orders_snapshot_ok,
         preview=preview,
         source_path=source_path,
+        **(
+            {"requested_partial_tp_ref": requested_partial_tp_ref}
+            if requested_partial_tp_ref is not None
+            else {}
+        ),
     )
     if gate.get("authorized"):
         return None
@@ -211,6 +217,7 @@ def process_p1hfg_tick(
     close_rest_fill_confirmed: bool = False,
     hedge_final_close_fill_confirmed: bool = False,
     filled_partial_tp_order_id: str | None = None,
+    filled_partial_tp_order_ids: list[str] | None = None,
     submit_close_rest_fn: Any | None = None,
     submit_rehedge_fn: Any | None = None,
     submit_rehedge_qty_amend_fn: Any | None = None,
@@ -1015,45 +1022,72 @@ def process_p1hfg_tick(
                                 apply_central_state_snapshot_dual_write(session_doc)
                             except Exception:
                                 pass
-                            try:
-                                from types import SimpleNamespace
-
-                                from .hlm_live_rehedge_execution_v1 import process_automatic_rehedge_v1
-
-                                rh_accounting = accounting
-                                if short_primary:
-                                    if short_qty > 0:
-                                        rh_accounting = SimpleNamespace(
-                                            long_qty=long_qty if long_qty > 0 else accounting_long,
-                                            short_qty=short_qty,
-                                        )
-                                elif long_qty > 0:
-                                    rh_accounting = SimpleNamespace(
-                                        long_qty=long_qty,
-                                        short_qty=short_qty if short_qty > 0 else accounting_short,
-                                    )
-                                rehedge_out = process_automatic_rehedge_v1(
-                                    symbol=sym,
-                                    live_setup_id=live_setup_id,
-                                    session_doc=session_doc,
-                                    preview=preview,
-                                    accounting=rh_accounting,
-                                    executor=executor,
-                                    chart_session=chart_session,
-                                    submit_rehedge_fn=submit_rehedge_fn,
-                                    last_price=snap.last_price if snap else None,
-                                    mark_price=snap.mark_price if snap else None,
-                                )
-                                if rehedge_out and not rehedge_out.get("skipped"):
-                                    writes += int(rehedge_out.get("actual_exchange_writes") or 0)
-                                    tp_events.append(rehedge_out)
-                                    lifecycle = merge_lifecycle(session_doc)
-                            except Exception:
-                                pass
                     elif tp_out.get("exchange_status_unknown"):
                         lifecycle["tp_state"] = TP_UNKNOWN
                     else:
                         lifecycle["tp_state"] = TP_REJECTED
+
+    if not position_reconcile_blocked and executor is not None and close_line:
+        try:
+            from types import SimpleNamespace
+
+            from .hlm_live_rehedge_execution_v1 import process_automatic_rehedge_v1
+
+            rh_accounting = accounting
+            if short_primary:
+                if short_qty > 0:
+                    rh_accounting = SimpleNamespace(
+                        long_qty=long_qty if long_qty > 0 else accounting_long,
+                        short_qty=short_qty,
+                    )
+            elif long_qty > 0:
+                rh_accounting = SimpleNamespace(
+                    long_qty=long_qty,
+                    short_qty=short_qty if short_qty > 0 else accounting_short,
+                )
+            rehedge_out = process_automatic_rehedge_v1(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                session_doc=session_doc,
+                preview=preview,
+                accounting=rh_accounting,
+                executor=executor,
+                chart_session=chart_session,
+                submit_rehedge_fn=submit_rehedge_fn,
+                last_price=snap.last_price if snap else None,
+                mark_price=snap.mark_price if snap else None,
+            )
+            if rehedge_out and not rehedge_out.get("skipped"):
+                writes += int(rehedge_out.get("actual_exchange_writes") or 0)
+                tp_events.append(rehedge_out)
+                lifecycle = merge_lifecycle(session_doc)
+        except Exception:
+            pass
+
+    if not position_reconcile_blocked:
+        secondary_tp_out = _process_secondary_manual_partial_tp(
+            symbol=sym,
+            live_setup_id=live_setup_id,
+            session_doc=session_doc,
+            preview=preview,
+            long_qty=long_qty,
+            short_qty=short_qty,
+            cum_hedge=cum_hedge,
+            step=step,
+            short_primary=short_primary,
+            executor=executor,
+            chart_session=chart_session,
+            submit_tp_fn=submit_tp_fn,
+            book_rows=book_rows if book_confirmed else None,
+            book_confirmed=book_confirmed,
+        )
+
+        if secondary_tp_out is not None:
+            writes += int(
+                secondary_tp_out.get("actual_exchange_writes") or 0
+            )
+            tp_events.append(secondary_tp_out)
+            lifecycle = merge_lifecycle(session_doc)
 
     exit_coord_out = None
     if partial_tp_fill_confirmed:
@@ -1103,7 +1137,9 @@ def process_p1hfg_tick(
     except Exception:
         close_rest_out = {"ok": False, "error": "close_rest_tick_failed"}
 
-    coord_partial_tp_fill = bool(partial_tp_fill_confirmed)
+    coord_partial_tp_fill = bool(
+        partial_tp_fill_confirmed or filled_partial_tp_order_ids
+    )
     if (
         not coord_partial_tp_fill
         and close_rest_out
@@ -1128,6 +1164,7 @@ def process_p1hfg_tick(
                 close_rest_fill_confirmed=close_rest_fill_confirmed,
                 hedge_final_close_fill_confirmed=hedge_final_close_fill_confirmed,
                 filled_partial_tp_order_id=filled_partial_tp_order_id,
+                filled_partial_tp_order_ids=filled_partial_tp_order_ids,
                 cancel_close_rest_fn=cancel_close_rest_fn,
                 cancel_partial_tp_fn=cancel_partial_tp_fn,
                 submit_rehedge_qty_amend_fn=submit_rehedge_qty_amend_fn,
@@ -1218,6 +1255,189 @@ def process_p1hfg_tick(
         preview=preview,
         out=out,
     )
+
+
+def _process_secondary_manual_partial_tp(
+    *,
+    symbol: str,
+    live_setup_id: str,
+    session_doc: dict[str, Any],
+    preview: dict[str, Any] | None,
+    long_qty: Decimal,
+    short_qty: Decimal,
+    cum_hedge: Decimal,
+    step: Decimal | None,
+    short_primary: bool,
+    executor: Any | None,
+    chart_session: Any | None,
+    submit_tp_fn: Any | None,
+    book_rows: list[dict[str, Any]] | None,
+    book_confirmed: bool,
+) -> dict[str, Any] | None:
+    """Submit only an independently assigned additional partial TP."""
+    from hlm.core.trading_manager.partial_tp_reuse import (
+        secondary_partial_tp_assignment_eligible,
+    )
+    from .hlm_hedge_lifecycle_v1 import second_hedge_partial_tp_qty
+    from .hlm_live_partial_tp_bind_v1 import bind_partial_tp_after_create
+    from .hlm_trade_coordinator_v1 import ACTION_HEDGE_CLOSE_25
+
+    if (
+        executor is None
+        or submit_tp_fn is None
+        or preview is None
+        or book_rows is None
+        or not book_confirmed
+    ):
+        return None
+
+    hedge_qty = long_qty if short_primary else short_qty
+
+    candidates = [
+        row
+        for row in preview.get("action_lines") or []
+        if isinstance(row, dict)
+        and row.get("hedge_action") == "hedge_close_25"
+        and secondary_partial_tp_assignment_eligible(
+            session_doc=session_doc,
+            preview=preview,
+            live_line_ref=str(row.get("live_line_ref") or ""),
+            hedge_qty=hedge_qty,
+        )
+    ]
+
+    if len(candidates) != 1:
+        return None
+
+    line = candidates[0]
+    ref = str(line["live_line_ref"])
+
+    qty = second_hedge_partial_tp_qty(
+        confirmed_hedge_qty=hedge_qty,
+        filled_initial_hedge_qty=cum_hedge,
+        step=step,
+        order_map=session_doc.get("order_map") or {},
+        open_orders=book_rows,
+        open_orders_snapshot_ok=book_confirmed,
+    )
+
+    if qty <= 0:
+        return None
+
+    trigger = _authoritative_trigger_for_line(
+        symbol=symbol,
+        line=line,
+        chart_session=chart_session,
+    )
+
+    if trigger is None:
+        trigger = Decimal(str(
+            line.get("trigger_price_exchange") or "0"
+        ))
+
+    if not trigger.is_finite() or trigger <= 0:
+        return None
+
+    prepare = (
+        _first_partial_long_tp_prep
+        if short_primary
+        else _first_partial_tp_prep
+    )
+
+    prep = prepare(
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+        live_line_ref=ref,
+        trigger_price=trigger,
+        qty=qty,
+    )
+
+    if not prep.get("ok"):
+        return {
+            "ok": False,
+            "skipped": True,
+            "reason": prep.get("error") or "secondary_tp_prepare_failed",
+            "actual_exchange_writes": 0,
+            "live_line_ref": ref,
+        }
+
+    denied = _coordinator_exchange_gate(
+        action=ACTION_HEDGE_CLOSE_25,
+        session_doc=session_doc,
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+        accounting_long=long_qty,
+        accounting_short=short_qty,
+        open_orders=book_rows,
+        open_orders_snapshot_ok=book_confirmed,
+        preview=preview,
+        source_path="p1hfg_secondary_manual_partial_tp_submit",
+        requested_partial_tp_ref=ref,
+    )
+
+    if denied:
+        return {
+            "ok": False,
+            "skipped": True,
+            "reason": "coordinator_denied_secondary_partial_tp",
+            "trade_coordinator_enforcement": denied,
+            "actual_exchange_writes": 0,
+            "live_line_ref": ref,
+        }
+
+    try:
+        result = submit_tp_fn(prep=prep)
+
+        if not isinstance(result, dict):
+            result = {
+                "ok": False,
+                "exchange_status_unknown": True,
+                "reason": "secondary_tp_submit_response_invalid",
+            }
+
+    except Exception as exc:
+        result = {
+            "ok": False,
+            "exchange_status_unknown": True,
+            "reason": "secondary_tp_submit_exception",
+            "error": type(exc).__name__,
+        }
+
+    result["live_line_ref"] = ref
+    result["partial_tp_primary"] = False
+
+    if result.get("ok"):
+        try:
+            result["partial_tp_bind"] = bind_partial_tp_after_create(
+                session_doc=session_doc,
+                preview=preview,
+                live_line_ref=ref,
+                line=line,
+                expected_qty=qty,
+                expected_trigger=trigger,
+                executor=executor,
+                symbol=symbol,
+                open_orders_before=book_rows,
+                submit_prep=prep,
+                primary_tp=False,
+            )
+
+        except Exception as exc:
+            result["partial_tp_bind"] = {
+                "bound": False,
+                "reason": "secondary_tp_binding_exception",
+                "error": type(exc).__name__,
+            }
+
+    _coordinator_finalize_submit(
+        action=ACTION_HEDGE_CLOSE_25,
+        session_doc=session_doc,
+        symbol=symbol,
+        live_setup_id=live_setup_id,
+        submit_out=result,
+    )
+
+    return result
 
 
 def _first_partial_tp_prep(

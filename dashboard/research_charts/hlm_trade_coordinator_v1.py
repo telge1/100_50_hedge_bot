@@ -62,6 +62,7 @@ def evaluate_trade_coordinator(
     open_orders_snapshot_ok: bool = True,
     preview: dict[str, Any] | None = None,
     source_path: str = "coordinator",
+    requested_partial_tp_ref: str | None = None,
 ) -> dict[str, Any]:
     result = evaluate_trade_coordinator_canonical(
         session_doc=session_doc,
@@ -73,6 +74,11 @@ def evaluate_trade_coordinator(
         open_orders_snapshot_ok=open_orders_snapshot_ok,
         preview=preview,
         source_path=source_path,
+        **(
+            {"requested_partial_tp_ref": requested_partial_tp_ref}
+            if requested_partial_tp_ref is not None
+            else {}
+        ),
     )
     try:
         from .hlm_execution_trace_obs_v1 import emit_coordinator_evaluation

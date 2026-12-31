@@ -76,6 +76,30 @@ def resolve_chart_binding_candidate(
     if kind != "partial_tp":
         return None, None
 
+    partial_lines = _partial_tp_lines(preview)
+
+    if len(partial_lines) > 1:
+        if not hint:
+            return None, None
+
+        matches = [
+            line for ref, line in partial_lines
+            if ref == hint
+        ]
+
+        if len(matches) != 1:
+            return None, None
+
+        line = matches[0]
+
+        if line.get("hedge_fill_demoted") or line.get("hedge_cancel_demoted"):
+            return None, None
+
+        if is_archived_partial_tp_order_map_row(omap.get(hint)):
+            return None, None
+
+        return hint, line
+
     candidates: list[tuple[str, dict[str, Any]]] = []
     if hint:
         row = omap.get(hint)

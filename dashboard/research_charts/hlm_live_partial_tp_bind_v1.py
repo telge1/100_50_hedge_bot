@@ -38,10 +38,41 @@ _PARTIAL_TP_LC_PERSIST_KEYS = (
 )
 
 
+def _expected_partial_tp_exchange_leg(
+    *,
+    preview: dict[str, Any] | None,
+    session_doc: dict[str, Any] | None,
+    expected_side: str | None = None,
+    expected_position_idx: int | None = None,
+    submit_prep: dict[str, Any] | None = None,
+) -> tuple[str, int]:
+    if expected_side is not None and expected_position_idx is not None:
+        return str(expected_side), int(expected_position_idx)
+    prep_body = submit_prep.get("body") if isinstance((submit_prep or {}).get("body"), dict) else {}
+    if isinstance(submit_prep, dict) and prep_body.get("positionIdx") is not None:
+        return str(prep_body.get("side") or "Buy"), int(prep_body["positionIdx"])
+    leg = str((submit_prep or {}).get("leg") or "")
+    if leg == "long_partial_tp":
+        return "Sell", 1
+    if leg == "short_partial_tp":
+        return "Buy", 2
+    from .hlm_direction_config_v1 import primary_side_from_preview
+
+    merged: dict[str, Any] = {}
+    if session_doc:
+        merged.update(session_doc)
+    if preview:
+        merged.update(preview)
+    if primary_side_from_preview(merged) == "short":
+        return "Sell", 1
+    return "Buy", 2
+
+
 def _persist_authoritative_partial_tp_binding(
     session_doc: dict[str, Any],
     *,
     live_line_ref: str,
+    primary_tp: bool = True,
 ) -> dict[str, Any]:
     """Durable order_map + partial-TP lifecycle fields after confirmed bind (read-modify-write)."""
     sym = str(session_doc.get("symbol") or "").upper()
@@ -65,7 +96,7 @@ def _persist_authoritative_partial_tp_binding(
         from .hlm_live_real_store_v1 import merge_session_doc_patch
 
         merge_session_doc_patch(doc, {"order_map": {ref: row_snapshot}})
-        if lc_patch:
+        if primary_tp and lc_patch:
             existing_lc = dict(doc.get("hedge_lifecycle_p1hfg") or {})
             existing_lc.update(lc_patch)
             doc["hedge_lifecycle_p1hfg"] = existing_lc
@@ -103,6 +134,7 @@ def _apply_partial_tp_bind(
     line: dict[str, Any],
     resolved: dict[str, Any],
     workspace: Any | None = None,
+    primary_tp: bool = True,
 ) -> dict[str, Any]:
     from .hlm_live_chart_binding_candidate_v1 import resolve_chart_binding_candidate
     from .hlm_live_partial_tp_order_resolve_v1 import partial_tp_resolve_rejected_order_ids
@@ -146,22 +178,26 @@ def _apply_partial_tp_bind(
         "generation": gen,
         "chart_kind": KIND_HEDGE_CLOSE_PARTIAL_TP,
         "partial_tp_qty": resolved.get("qty"),
+        "partial_tp_primary": primary_tp,
+        "trade_generation": session_doc.get("trade_generation"),
+        "live_setup_id": session_doc.get("live_setup_id"),
     }
     session_doc["order_map"] = omap
-    lc = dict(session_doc.get("hedge_lifecycle_p1hfg") or {})
-    lc["tp_order_id"] = oid
-    if resolved.get("order_link_id"):
-        lc["tp_order_link_id"] = resolved["order_link_id"]
-    from .hlm_hedge_lifecycle_v1 import TP_ACTIVE
+    if primary_tp:
+        lc = dict(session_doc.get("hedge_lifecycle_p1hfg") or {})
+        lc["tp_order_id"] = oid
+        if resolved.get("order_link_id"):
+            lc["tp_order_link_id"] = resolved["order_link_id"]
+        from .hlm_hedge_lifecycle_v1 import TP_ACTIVE
 
-    lc["tp_state"] = TP_ACTIVE
-    lc["tp_ack"] = True
-    if not lc.get("first_tp_done"):
-        lc["first_tp_done"] = True
-    lc.pop("partial_tp_order_unresolved", None)
-    blockers = [str(x) for x in (lc.get("blockers") or []) if str(x) != "partial_tp_order_not_found"]
-    lc["blockers"] = blockers
-    session_doc["hedge_lifecycle_p1hfg"] = lc
+        lc["tp_state"] = TP_ACTIVE
+        lc["tp_ack"] = True
+        if not lc.get("first_tp_done"):
+            lc["first_tp_done"] = True
+        lc.pop("partial_tp_order_unresolved", None)
+        blockers = [str(x) for x in (lc.get("blockers") or []) if str(x) != "partial_tp_order_not_found"]
+        lc["blockers"] = blockers
+        session_doc["hedge_lifecycle_p1hfg"] = lc
     drawing_sync: dict[str, Any] = {"ok": False, "skipped": "no_preview_line"}
     dup_purge: dict[str, Any] = {"ok": False, "skipped": "no_workspace"}
     demote: dict[str, Any] = {"ok": False, "skipped": "not_called"}
@@ -186,12 +222,28 @@ def _apply_partial_tp_bind(
             from .hlm_live_real_chart_order_adapter_v1 import resolve_chart_workspace
 
             ws_dup = resolve_chart_workspace()
-        dup_purge = remove_duplicate_draft_hedge_drawings(
-            ws_dup,
-            symbol=sym,
-            bound_drawing_id=sim_id,
-            hedge_action=str(line.get("hedge_action") or "hedge_close_25"),
-        )
+        assigned_tp_refs = {
+            str(row.get("live_line_ref"))
+            for row in (preview.get("action_lines") or [])
+            if isinstance(row, dict)
+            and row.get("hedge_action") == "hedge_close_25"
+            and row.get("live_line_ref")
+            and not row.get("hedge_fill_demoted")
+            and not row.get("hedge_cancel_demoted")
+        }
+
+        if primary_tp and len(assigned_tp_refs) <= 1:
+            dup_purge = remove_duplicate_draft_hedge_drawings(
+                ws_dup,
+                symbol=sym,
+                bound_drawing_id=sim_id,
+                hedge_action=str(line.get("hedge_action") or "hedge_close_25"),
+            )
+        else:
+            dup_purge = {
+                "ok": True,
+                "skipped": "independent_partial_tp_lines",
+            }
         demote = demote_filled_hedge_open_chart_binding(
             session_doc=session_doc,
             preview=preview,
@@ -206,7 +258,11 @@ def _apply_partial_tp_bind(
                 save_preview(preview, root=resolve_live_preview_dir())
         except Exception:
             pass
-    persist_out = _persist_authoritative_partial_tp_binding(session_doc, live_line_ref=live_line_ref)
+    persist_out = _persist_authoritative_partial_tp_binding(
+        session_doc,
+        live_line_ref=live_line_ref,
+        primary_tp=primary_tp,
+    )
     return {
         **resolved,
         "bound": True,
@@ -222,18 +278,22 @@ def _resolve_partial_tp_with_optional_poll(
     *,
     executor: Any | None,
     symbol: str,
-    open_orders_before: list[dict[str, Any]],
+    open_orders_before: list[dict[str, Any]] | None,
     expected_qty: Decimal,
     expected_trigger: Decimal,
+    expected_side: str,
+    expected_position_idx: int,
     poll_for_delayed_row: bool,
     session_doc: dict[str, Any] | None = None,
+    live_line_ref: str | None = None,
 ) -> dict[str, Any]:
     from .hlm_live_partial_tp_order_resolve_v1 import resolve_new_partial_tp_order
 
     sym = symbol.upper()
-    before = list(open_orders_before or [])
-    if not before and executor is not None:
-        before = fetch_open_order_rows(executor, symbol=sym)
+    if open_orders_before is None:
+        before = fetch_open_order_rows(executor, symbol=sym) if executor is not None else []
+    else:
+        before = list(open_orders_before)
 
     def _attempt() -> dict[str, Any]:
         after = fetch_open_order_rows(executor, symbol=sym) if executor is not None else []
@@ -243,7 +303,10 @@ def _resolve_partial_tp_with_optional_poll(
             open_orders_after=after,
             expected_qty=expected_qty,
             expected_trigger=expected_trigger,
+            expected_side=expected_side,
+            expected_position_idx=expected_position_idx,
             session_doc=session_doc,
+            live_line_ref=live_line_ref,
         )
 
     resolved = _attempt()
@@ -271,16 +334,33 @@ def bind_partial_tp_after_create(
     symbol: str,
     open_orders_before: list[dict[str, Any]] | None = None,
     workspace: Any | None = None,
+    expected_side: str | None = None,
+    expected_position_idx: int | None = None,
+    submit_prep: dict[str, Any] | None = None,
+    primary_tp: bool = True,
 ) -> dict[str, Any]:
+    exp_side, exp_idx = _expected_partial_tp_exchange_leg(
+        preview=preview,
+        session_doc=session_doc,
+        expected_side=expected_side,
+        expected_position_idx=expected_position_idx,
+        submit_prep=submit_prep,
+    )
     resolved = _resolve_partial_tp_with_optional_poll(
         executor=executor,
         symbol=symbol,
-        open_orders_before=list(open_orders_before or []),
+        open_orders_before=open_orders_before,
         expected_qty=expected_qty,
         expected_trigger=expected_trigger,
+        expected_side=exp_side,
+        expected_position_idx=exp_idx,
         poll_for_delayed_row=True,
         session_doc=session_doc,
+        live_line_ref=live_line_ref,
     )
+    if not resolved.get("ok") and not primary_tp:
+        return {**resolved, "bound": False}
+
     if not resolved.get("ok"):
         from .hlm_live_partial_tp_order_resolve_v1 import resolve_partial_tp_singleton_relaxed
 
@@ -289,7 +369,10 @@ def bind_partial_tp_after_create(
             symbol=symbol,
             open_orders_after=after,
             expected_qty=expected_qty,
+            expected_side=exp_side,
+            expected_position_idx=exp_idx,
             session_doc=session_doc,
+            live_line_ref=live_line_ref,
         )
         if relaxed.get("ok"):
             resolved = relaxed
@@ -316,6 +399,7 @@ def bind_partial_tp_after_create(
         line=line,
         resolved=resolved,
         workspace=ws,
+        primary_tp=primary_tp,
     )
 
 
@@ -405,7 +489,26 @@ def sync_bound_partial_tp_trigger_from_exchange(
     omap = dict(session_doc.get("order_map") or {})
     mapped = dict(omap.get(ref) or {})
     lc = dict(session_doc.get("hedge_lifecycle_p1hfg") or {})
-    oid = str(mapped.get("order_id") or lc.get("tp_order_id") or "").strip()
+    partial_refs = {
+        str(row.get("live_line_ref"))
+        for row in (preview or {}).get("action_lines") or []
+        if isinstance(row, dict)
+        and row.get("hedge_action") == "hedge_close_25"
+        and row.get("live_line_ref")
+    }
+
+    owned_sibling = any(
+        str(other_ref) != ref
+        and isinstance(other_row, dict)
+        and other_row.get("hedge_action") == "hedge_close_25"
+        and other_row.get("order_id")
+        for other_ref, other_row in omap.items()
+    )
+
+    oid = str(mapped.get("order_id") or "").strip()
+
+    if not oid and len(partial_refs) <= 1 and not owned_sibling:
+        oid = str(lc.get("tp_order_id") or "").strip()
     if not oid or executor is None:
         return {"ok": False, "skipped": "no_bound_partial_tp"}
     for row in fetch_open_order_rows(executor, symbol=sym):

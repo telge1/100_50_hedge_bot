@@ -80,8 +80,6 @@ def active_partial_tp_rows(
     session_doc: dict[str, Any],
     lifecycle: dict[str, Any],
 ) -> list[dict[str, Any]]:
-    if not partial_tp_in_flight(lifecycle) and not lifecycle.get("tp_ack"):
-        return []
     out: list[dict[str, Any]] = []
     omap = session_doc.get("order_map") or {}
     for ref, row in omap.items():
@@ -90,7 +88,13 @@ def active_partial_tp_rows(
         if str(row.get("hedge_action") or "") != HEDGE_CLOSE_25_ACTION:
             continue
         oid = str(row.get("order_id") or "").strip()
+
         if not oid:
+            continue
+
+        if str(row.get("exchange_status") or "").upper() in (
+            "FILLED", "CANCELLED", "CANCELED", "REJECTED", "DEACTIVATED"
+        ):
             continue
         out.append(
             {
@@ -102,7 +106,19 @@ def active_partial_tp_rows(
             }
         )
     tp_oid = str(lifecycle.get("tp_order_id") or "").strip()
-    if tp_oid and not any(r["order_id"] == tp_oid for r in out):
+    if (
+        tp_oid
+        and (partial_tp_in_flight(lifecycle) or lifecycle.get("tp_ack"))
+        and not any(r["order_id"] == tp_oid for r in out)
+        and not any(
+            isinstance(row, dict)
+            and str(row.get("order_id") or "") == tp_oid
+            and str(row.get("exchange_status") or "").upper() in (
+                "FILLED", "CANCELLED", "CANCELED", "REJECTED", "DEACTIVATED"
+            )
+            for row in omap.values()
+        )
+    ):
         out.append(
             {
                 "live_line_ref": "",
@@ -170,12 +186,28 @@ def _clear_partial_tp_binding(
         row["superseded_reason"] = reason
         omap[live_line_ref] = row
         session_doc["order_map"] = omap
-    if str(lifecycle.get("tp_order_id") or "") == order_id:
+    primary_oid = str(lifecycle.get("tp_order_id") or "")
+    row = omap.get(live_line_ref) or {}
+
+    primary_binding = (
+        primary_oid == order_id
+        or (
+            not primary_oid
+            and row.get("partial_tp_primary") is not False
+        )
+    )
+
+    if primary_binding:
         lifecycle.pop("tp_order_id", None)
         lifecycle.pop("tp_order_link_id", None)
-    if str(lifecycle.get("tp_state") or "") in (TP_ACTIVE, TP_SUBMITTING):
-        lifecycle["tp_state"] = None
-    lifecycle["tp_ack"] = False
+
+        if str(lifecycle.get("tp_state") or "") in (
+            TP_ACTIVE, TP_SUBMITTING
+        ):
+            lifecycle["tp_state"] = None
+
+        lifecycle["tp_ack"] = False
+
     lifecycle.pop("partial_tp_clear_pending", None)
 
 
@@ -320,12 +352,17 @@ def reconcile_active_close_rest_qty(
     long_qty: Decimal,
     submit_qty_amend_fn: Callable[[dict[str, Any]], dict[str, Any]] | None,
     open_orders: list[dict[str, Any]] | None,
+    preview: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    from .hlm_direction_config_v1 import is_short_primary_doc
+
     row = active_close_rest_row(session_doc, lifecycle)
-    if not row or short_qty <= 0:
+    short_primary = is_short_primary_doc({**(session_doc or {}), **(preview or {})})
+    hedge_qty = long_qty if short_primary else short_qty
+    if not row or hedge_qty <= 0:
         return {"ok": True, "skipped": True}
     step = qty_step(symbol.upper())
-    want = round_qty(short_qty, step=step)
+    want = round_qty(hedge_qty, step=step)
     if want <= 0:
         return {"ok": True, "skipped": True, "reason": "no_short_to_resize"}
     cur_s = str(row.get("submitted_qty") or "")
@@ -481,6 +518,7 @@ def process_exit_order_coordination_v1(
     close_rest_fill_confirmed: bool = False,
     hedge_final_close_fill_confirmed: bool = False,
     filled_partial_tp_order_id: str | None = None,
+    filled_partial_tp_order_ids: list[str] | None = None,
     cancel_close_rest_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
     cancel_partial_tp_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
     submit_qty_amend_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
@@ -536,6 +574,7 @@ def process_exit_order_coordination_v1(
             resize = reconcile_active_close_rest_qty(
                 symbol=symbol,
                 session_doc=session_doc,
+                preview=preview,
                 lifecycle=lifecycle,
                 short_qty=short_qty,
                 long_qty=long_qty,
@@ -547,14 +586,32 @@ def process_exit_order_coordination_v1(
             lifecycle = merge_lifecycle(session_doc)
 
         try:
-            arch = archive_filled_partial_tp_for_reuse(session_doc=session_doc, lifecycle=lifecycle)
-            out["partial_tp_archive"] = arch
-            if fill_oid:
-                hist = list(session_doc.get("partial_tp_fill_history") or [])
-                known = {str(h.get("order_id") or "").strip() for h in hist if h.get("order_id")}
-                if fill_oid not in known:
-                    hist.append({"order_id": fill_oid, "archived_at": "fill_event"})
-                    session_doc["partial_tp_fill_history"] = hist[-30:]
+            if filled_partial_tp_order_ids is not None:
+                archive_ids = list(dict.fromkeys(
+                    str(oid).strip()
+                    for oid in filled_partial_tp_order_ids
+                    if oid
+                ))
+            else:
+                archive_ids = [fill_oid or None]
+
+            archived_count = 0
+            archived_ids = []
+
+            for confirmed_oid in archive_ids:
+                arch = archive_filled_partial_tp_for_reuse(
+                    session_doc=session_doc,
+                    lifecycle=lifecycle,
+                    filled_order_id=confirmed_oid,
+                )
+
+                archived_count += int(arch.get("archived") or 0)
+                archived_ids.extend(arch.get("order_ids") or [])
+
+            out["partial_tp_archive"] = {
+                "archived": archived_count,
+                "order_ids": archived_ids,
+            }
         except Exception:
             pass
         lifecycle = merge_lifecycle(session_doc)
@@ -686,6 +743,7 @@ def process_exit_order_coordination_v1(
     resize = reconcile_active_close_rest_qty(
         symbol=symbol,
         session_doc=session_doc,
+        preview=preview,
         lifecycle=merge_lifecycle(session_doc),
         short_qty=short_qty,
         long_qty=long_qty,

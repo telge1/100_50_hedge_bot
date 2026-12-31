@@ -58,6 +58,145 @@ def first_hedge_partial_tp_qty(filled_hedge_qty: Decimal, *, step: Decimal | Non
     return round_qty(filled_hedge_qty * Decimal("0.5"), step=step)
 
 
+def second_hedge_partial_tp_qty(
+    *,
+    confirmed_hedge_qty: Decimal,
+    filled_initial_hedge_qty: Decimal,
+    step: Decimal | None,
+    order_map: dict[str, Any],
+    open_orders: list[dict[str, Any]] | None,
+    open_orders_snapshot_ok: bool,
+) -> Decimal:
+    """One additional manual partial TP, bounded by unreserved hedge exposure."""
+    zero = Decimal("0")
+
+    if (
+        not confirmed_hedge_qty.is_finite()
+        or confirmed_hedge_qty <= zero
+        or not open_orders_snapshot_ok
+        or open_orders is None
+    ):
+        return zero
+
+    nominal = first_hedge_partial_tp_qty(
+        filled_initial_hedge_qty,
+        step=step,
+    )
+
+    if nominal <= zero:
+        return zero
+
+    reserved = zero
+    seen = set()
+
+    for mapped in order_map.values():
+        if not isinstance(mapped, dict):
+            continue
+
+        if mapped.get("hedge_action") != "hedge_close_25":
+            continue
+
+        status = str(
+            mapped.get("exchange_status") or ""
+        ).upper()
+
+        if status in (
+            "FILLED",
+            "CANCELLED",
+            "CANCELED",
+            "REJECTED",
+            "DEACTIVATED",
+        ):
+            continue
+
+        oid = str(mapped.get("order_id") or "").strip()
+
+        if not oid:
+            if status:
+                return zero
+            continue
+
+        if oid in seen:
+            continue
+
+        seen.add(oid)
+
+        matches = [
+            row
+            for row in open_orders
+            if str(
+                row.get("orderId")
+                or row.get("order_id")
+                or ""
+            ) == oid
+        ]
+
+        if len(matches) != 1:
+            return zero
+
+        row = matches[0]
+
+        exchange_status = str(
+            row.get("orderStatus")
+            or row.get("status")
+            or ""
+        ).lower()
+
+        if exchange_status not in (
+            "new",
+            "untriggered",
+            "triggered",
+            "partiallyfilled",
+            "active",
+        ):
+            return zero
+
+        try:
+            leaves = row.get("leavesQty")
+
+            if leaves in (None, ""):
+                leaves = row.get("leaves_qty")
+
+            if leaves not in (None, ""):
+                remaining = Decimal(str(leaves))
+            else:
+                raw_qty = row.get("qty")
+                raw_cum = row.get("cumExecQty")
+
+                if raw_qty in (None, ""):
+                    return zero
+
+                if (
+                    exchange_status == "partiallyfilled"
+                    and raw_cum in (None, "")
+                ):
+                    return zero
+
+                remaining = (
+                    Decimal(str(raw_qty))
+                    - Decimal(str(raw_cum or "0"))
+                )
+
+            if not remaining.is_finite() or remaining < zero:
+                return zero
+
+        except (ValueError, ArithmeticError):
+            return zero
+
+        reserved += remaining
+
+    if len(seen) >= 2:
+        return zero
+
+    available = max(zero, confirmed_hedge_qty - reserved)
+
+    return round_qty(
+        min(nominal, available),
+        step=step,
+    )
+
+
+
 def _pending_hedge_open_qty_for_side(
     snap: LiveExchangeSnapshot,
     *,

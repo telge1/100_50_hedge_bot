@@ -19,6 +19,7 @@ from .coordinator_evaluate import (
     ACTION_DYNAMIC_BE_EXIT_SYNC,
     ACTION_ENTRY_LIMIT_AMEND,
     ACTION_HEDGE_OPEN_50,
+    ACTION_HEDGE_CLOSE_25,
     ACTION_MAIN_LONG_OPEN,
     ACTION_MAIN_SHORT_OPEN,
     ACTION_ORDER_TRIGGER_AMEND,
@@ -47,7 +48,13 @@ def _trace_pending_intent(**kwargs: Any) -> None:
         pass
 
 
-def _assert_no_conflicting_pending(doc: dict[str, Any], *, action: str, action_id: str) -> None:
+def _assert_no_conflicting_pending(
+    doc: dict[str, Any],
+    *,
+    action: str,
+    action_id: str,
+    live_line_ref: str | None = None,
+) -> None:
     existing = normalize_pending_intent(doc.get("pending_intent"))
     if not existing or not existing.get("action_id"):
         return
@@ -59,6 +66,53 @@ def _assert_no_conflicting_pending(doc: dict[str, Any], *, action: str, action_i
         return
     if status == "acked" and str(existing.get("action") or "") != action:
         return
+    if (
+        status == "acked"
+        and action == ACTION_HEDGE_CLOSE_25
+        and existing.get("action") == ACTION_HEDGE_CLOSE_25
+        and live_line_ref
+    ):
+        lifecycle = doc.get("hedge_lifecycle_p1hfg") or {}
+        primary_oid = str(lifecycle.get("tp_order_id") or "")
+        previous_ref = str(existing.get("live_line_ref") or "")
+        omap = doc.get("order_map") or {}
+
+        if previous_ref:
+            candidates = [omap.get(previous_ref) or {}]
+        else:
+            candidates = [
+                row
+                for row in omap.values()
+                if isinstance(row, dict)
+                and row.get("partial_tp_primary") is True
+                and str(row.get("order_id") or "") == primary_oid
+            ]
+
+        if len(candidates) == 1:
+            bound = candidates[0]
+            bound_oid = str(bound.get("order_id") or "")
+            expected_oid = str(existing.get("order_id") or "")
+            expected_link = str(existing.get("order_link_id") or "")
+
+            if (
+                bound.get("hedge_action") == "hedge_close_25"
+                and bound_oid
+                and doc.get("trade_generation") is not None
+                and str(bound.get("trade_generation")) == str(
+                    doc.get("trade_generation")
+                )
+                and bound.get("live_setup_id") == doc.get("live_setup_id")
+                and (not expected_oid or expected_oid == bound_oid)
+                and (
+                    not expected_link
+                    or expected_link == str(bound.get("order_link_id") or "")
+                )
+                and (previous_ref or lifecycle.get("tp_ack"))
+                and previous_ref != live_line_ref
+                and not (omap.get(live_line_ref) or {}).get("order_id")
+            ):
+                return
+
     if status == "unknown":
         _trace_pending_intent(
             transition="intent_conflict",
@@ -91,6 +145,7 @@ def stage_pending_intent_for_write(
     live_setup_id: str,
     action: str,
     action_id: str,
+    live_line_ref: str | None = None,
 ) -> dict[str, Any]:
     pi = normalize_pending_intent(
         {
@@ -102,6 +157,16 @@ def stage_pending_intent_for_write(
         }
     )
     assert pi is not None
+
+    if live_line_ref is not None:
+        if action != ACTION_HEDGE_CLOSE_25 or not str(live_line_ref).strip():
+            raise HlmPendingIntentConflictError(
+                "invalid_partial_tp_pending_identity"
+            )
+
+        pi["live_line_ref"] = str(live_line_ref).strip()
+        pi["trade_generation"] = session_doc.get("trade_generation")
+
     sym = symbol.upper()
     sid = str(live_setup_id or "")
     enforcement = trade_coordinator_enforcement_enabled()
@@ -110,7 +175,12 @@ def stage_pending_intent_for_write(
     stale_type = ports.session_revision_stale_error_type
 
     def mutator(doc: dict[str, Any]) -> None:
-        _assert_no_conflicting_pending(doc, action=action, action_id=action_id)
+        _assert_no_conflicting_pending(
+            doc,
+            action=action,
+            action_id=action_id,
+            live_line_ref=live_line_ref,
+        )
         doc["pending_intent"] = dict(pi)
 
     if mutate is None:
@@ -199,6 +269,41 @@ def finalize_pending_intent_from_submit_out(
     if unknown:
         pi["status"] = "unknown"
         pi["outcome"] = "unknown_reconciliation_required"
+    elif action == ACTION_HEDGE_CLOSE_25 and pi.get("live_line_ref"):
+        ref = str(pi["live_line_ref"])
+        bound = (session_doc.get("order_map") or {}).get(ref) or {}
+        bind_out = out.get("partial_tp_bind") or {}
+
+        oid = str(bound.get("order_id") or "")
+        persist_out = bind_out.get("authoritative_binding_persist") or {}
+
+        if (
+            out.get("ok")
+            and bind_out.get("bound")
+            and bind_out.get("live_line_ref") == ref
+            and oid
+            and oid == str(bind_out.get("order_id") or "")
+            and persist_out.get("persisted")
+            and bound.get("hedge_action") == "hedge_close_25"
+            and str(bound.get("trade_generation")) == str(tg_doc)
+            and bound.get("live_setup_id") == session_doc.get("live_setup_id")
+        ):
+            pi["order_id"] = oid
+
+            if bound.get("order_link_id"):
+                pi["order_link_id"] = bound["order_link_id"]
+
+            pi["status"] = "completed"
+            pi["outcome"] = "partial_tp_binding_confirmed"
+
+        elif out.get("ok") or out.get("actual_exchange_writes"):
+            pi["status"] = "unknown"
+            pi["outcome"] = "partial_tp_binding_unconfirmed"
+
+        else:
+            pi["status"] = "discarded"
+            pi["outcome"] = "rejected_or_skipped"
+
     elif action in _AMEND_WRITE_ACTIONS and _submit_out_amend_exchange_confirmed(action, out):
         pi["status"] = "completed"
         pi["outcome"] = "amend_confirmed"
@@ -328,6 +433,10 @@ def finalize_pending_intent_on_fill_confirmed(
     if pi.get("order_id") and order_id and str(pi.get("order_id")) != str(order_id):
         return pi
     if pi.get("order_link_id") and order_link_id and str(pi.get("order_link_id")) != str(order_link_id):
+        return pi
+
+    if action == ACTION_HEDGE_CLOSE_25 and pi.get("live_line_ref"):
+        # A fill alone must not finalize a different or unresolved submission.
         return pi
 
     action_id = str(pi.get("action_id") or "")
