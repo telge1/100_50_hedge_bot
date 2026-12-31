@@ -573,7 +573,7 @@ def _ledger_recovery_pairs_for_pending(
         if secondary_key:
             bound_oid = str(key).split(":", 1)[1]
 
-            if str(elc_row.get("order_id") or "") != bound_oid:
+            if elc_row and str(elc_row.get("order_id") or "") != bound_oid:
                 continue
 
             if _partial_tp_confirmation_key(
