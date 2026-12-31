@@ -690,3 +690,112 @@ Limitations:
 
 Audit evidence:
 /home/telgenbuescher/backups/hlm-sim-separation-xUB4meMq/recovery-audit-rwjWMLVL
+
+## HLM_DUAL_MANUAL_PARTIAL_TP — P25
+
+Recorded UTC: 2026-12-31T18:25:05Z
+
+Status: DEPLOYED_TECHNICAL_QA_PASS_REAL_QA_PENDING
+
+Mode: CONTROLLED / MANUAL_CLI.
+
+Protocol authority:
+GLOBAL V1.0.7 / HLM V5.9.
+
+Technical QA: 152/152 checks passed.
+Production deployment: PASS.
+Served JavaScript verification: PASS.
+Dashboard health: HTTP 200.
+Dashboard browser acceptance: OPERATOR_ACCEPTED.
+
+Production source:
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev
+
+Production branch: hlm-v2.
+Production HEAD:
+46825f1f9b30b2e0727204eea9c79bc0ff81683f
+
+Recovery repository:
+telge1/100_50_hedge_bot
+
+Recovery branch:
+dev/hlm-dual-manual-partial-tp-20261231
+
+Baseline commit:
+630727b70386c119c37e6c76bb8c94c4ecd2b719
+
+Correction commit:
+2538ea3603014506d741743d3797d9c0f4709de0
+
+Recovery tag:
+HLM_DUAL_MANUAL_PARTIAL_TP_DEPLOYED_20261231
+
+Remote branch and peeled tag verified against
+the exact correction commit.
+
+Approved correction:
+Two JavaScript files, 49 insertions, 4 deletions.
+
+Pre-existing production JavaScript changes were
+preserved in a separate baseline commit.
+
+The recovery branch is not a complete snapshot
+of the current production worktree.
+
+Local recovery package:
+/home/telgenbuescher/backups/hlm-partial-tp-p22a-8LVjzgj5/p23-final-recovery-LKZkSKUy
+
+Recovery archive:
+/home/telgenbuescher/backups/hlm-partial-tp-p22a-8LVjzgj5/p23-final-recovery-LKZkSKUy.tar.gz
+
+Archive SHA256:
+f2585ee8a28a9ecf2280aab438718649ea0a9101adc3a957a4082817ce3030b7
+
+Pre-deployment recovery:
+/home/telgenbuescher/backups/hlm-partial-tp-p22a-8LVjzgj5/p24-production-recovery-mYI2eFX8
+
+Runtime recovery:
+/home/telgenbuescher/backups/hlm-partial-tp-p22a-8LVjzgj5/p24-production-recovery-mYI2eFX8/runtime-final-nXgzyutJ
+
+Git recovery bundle:
+/home/telgenbuescher/backups/hlm-partial-tp-p22a-8LVjzgj5/p25-publication-OdGtvWDd/recovery.bundle
+
+Publication evidence:
+/home/telgenbuescher/backups/hlm-partial-tp-p22a-8LVjzgj5/p25-publication-OdGtvWDd/publication-evidence.txt
+
+Recovery instructions:
+Obtain separate operator approval for restoration.
+Verify authenticated exchange safety and resolve
+active or unresolved trading lifecycles.
+Stop dashboard.service and verify the affected
+dashboard process and listener have stopped.
+Verify source-before.sha256 in the recovery directory.
+Restore only the two approved JavaScript files
+from the before directory into:
+/home/telgenbuescher/projects/spread_recovery_hedge_short_dev/dashboard/static/js/research/
+Verify restored bytes and JavaScript syntax.
+Restart dashboard.service under approved write
+protection and verify health, runtime and browser.
+
+Runtime-state restoration requires separate approval
+and reconciliation against current exchange state.
+Do not restore historical runtime state automatically.
+
+Operational deviation:
+The initial dashboard stop reached its systemd
+shutdown timeout. The dashboard subsequently
+restarted successfully. The Orderbook collector
+was not modified.
+
+Historical pre-development recovery-tag deviation
+remains documented and unresolved.
+
+REAL writes remain disabled at this checkpoint.
+REAL reactivation after Git/recovery finalization
+has been explicitly approved by the operator.
+
+Practical LONG and SHORT acceptance remains pending.
+Overlapping workspace responses have not been
+fully verified in practical browser operation.
+
+No REAL test orders have been submitted.
