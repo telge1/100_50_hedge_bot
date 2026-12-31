@@ -1015,45 +1015,47 @@ def process_p1hfg_tick(
                                 apply_central_state_snapshot_dual_write(session_doc)
                             except Exception:
                                 pass
-                            try:
-                                from types import SimpleNamespace
-
-                                from .hlm_live_rehedge_execution_v1 import process_automatic_rehedge_v1
-
-                                rh_accounting = accounting
-                                if short_primary:
-                                    if short_qty > 0:
-                                        rh_accounting = SimpleNamespace(
-                                            long_qty=long_qty if long_qty > 0 else accounting_long,
-                                            short_qty=short_qty,
-                                        )
-                                elif long_qty > 0:
-                                    rh_accounting = SimpleNamespace(
-                                        long_qty=long_qty,
-                                        short_qty=short_qty if short_qty > 0 else accounting_short,
-                                    )
-                                rehedge_out = process_automatic_rehedge_v1(
-                                    symbol=sym,
-                                    live_setup_id=live_setup_id,
-                                    session_doc=session_doc,
-                                    preview=preview,
-                                    accounting=rh_accounting,
-                                    executor=executor,
-                                    chart_session=chart_session,
-                                    submit_rehedge_fn=submit_rehedge_fn,
-                                    last_price=snap.last_price if snap else None,
-                                    mark_price=snap.mark_price if snap else None,
-                                )
-                                if rehedge_out and not rehedge_out.get("skipped"):
-                                    writes += int(rehedge_out.get("actual_exchange_writes") or 0)
-                                    tp_events.append(rehedge_out)
-                                    lifecycle = merge_lifecycle(session_doc)
-                            except Exception:
-                                pass
                     elif tp_out.get("exchange_status_unknown"):
                         lifecycle["tp_state"] = TP_UNKNOWN
                     else:
                         lifecycle["tp_state"] = TP_REJECTED
+
+    if not position_reconcile_blocked and executor is not None and close_line:
+        try:
+            from types import SimpleNamespace
+
+            from .hlm_live_rehedge_execution_v1 import process_automatic_rehedge_v1
+
+            rh_accounting = accounting
+            if short_primary:
+                if short_qty > 0:
+                    rh_accounting = SimpleNamespace(
+                        long_qty=long_qty if long_qty > 0 else accounting_long,
+                        short_qty=short_qty,
+                    )
+            elif long_qty > 0:
+                rh_accounting = SimpleNamespace(
+                    long_qty=long_qty,
+                    short_qty=short_qty if short_qty > 0 else accounting_short,
+                )
+            rehedge_out = process_automatic_rehedge_v1(
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                session_doc=session_doc,
+                preview=preview,
+                accounting=rh_accounting,
+                executor=executor,
+                chart_session=chart_session,
+                submit_rehedge_fn=submit_rehedge_fn,
+                last_price=snap.last_price if snap else None,
+                mark_price=snap.mark_price if snap else None,
+            )
+            if rehedge_out and not rehedge_out.get("skipped"):
+                writes += int(rehedge_out.get("actual_exchange_writes") or 0)
+                tp_events.append(rehedge_out)
+                lifecycle = merge_lifecycle(session_doc)
+        except Exception:
+            pass
 
     exit_coord_out = None
     if partial_tp_fill_confirmed:
