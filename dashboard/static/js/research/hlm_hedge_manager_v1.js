@@ -1687,6 +1687,7 @@
       tradeGeneration: idn.trade_generation,
       liveSetupId: idn.live_setup_id,
       amendSeq: prevSeq + 1,
+      commandRef: meta.commandRef,
       requestedPrice: price,
       confirmedBaseline:
         _hlmDragLive.confirmedPrice != null && _hlmDragLive.confirmedPrice !== ""
@@ -1713,6 +1714,13 @@
     opts = opts || {};
     const g = _hlmDragLive.overlayGuard;
     if (!g) return null;
+    if (
+      g.role === "hedge_close_25" &&
+      g.commandRef !== undefined &&
+      g.commandRef !== opts.commandRef
+    ) {
+      return g;
+    }
     const symU = String(opts.symbol || g.sym || "").toUpperCase();
     if (symU && g.sym !== symU) return g;
     const ok = opts.ok === true;

@@ -3829,6 +3829,16 @@
     if (!o || !guard) return false;
     const meta = o.metadata || {};
     const oid = String(o.id || "");
+    if (
+      String(meta.hlm_exit_kind || "") === "hedge_close_25_real" ||
+      String(guard.exitKind || "") === "hedge_close_25_real"
+    ) {
+      if (guard.orderId) {
+        const mapped = String(meta.order_id || meta.exchange_order_id || "");
+        return mapped === String(guard.orderId);
+      }
+      return !!guard.overlayId && oid === String(guard.overlayId);
+    }
     if (guard.overlayId && (oid === guard.overlayId || oid.indexOf(guard.overlayId) >= 0)) {
       return true;
     }
@@ -3965,6 +3975,7 @@
       needs_reconcile: amendObj.needs_reconcile === true,
       uncertain: amendObj.needs_reconcile === true && amendObj.ok !== true,
       order_id: amendObj.order_id,
+      commandRef: opts.commandRef,
     });
   }
 
@@ -3985,7 +3996,11 @@
     const amend = wsBody && wsBody[amendKey];
     if (!amend) return false;
     const sym = data.symbol || (pane && paneSymbol(pane));
-    hlmNotifyNativeAmendOutcome(amend, { symbol: sym, role: role });
+    hlmNotifyNativeAmendOutcome(amend, {
+      symbol: sym,
+      role: role,
+      commandRef: role === "hedge_close_25" ? commandRef : undefined,
+    });
     const uncertain = amend.needs_reconcile === true && amend.ok !== true;
     const labels = {
       real_partial_tp_amend: "REAL PARTIAL TP",
@@ -5013,8 +5028,21 @@
     const meta = o.metadata || {};
     const kind = hlmOverlayExitKind(o);
     const oid = String(meta.order_id || meta.exchange_order_id || "");
+    const refs = Object.keys(omap || {});
+    if (kind === "hedge_close_25_real") {
+      const ref = String(meta.live_line_ref || "");
+      if (oid) {
+        const key = refs.find(function (key) {
+          const row = omap[key];
+          return row &&
+            String(row.order_id || "") === oid;
+        });
+        return key === undefined ? null : omap[key];
+      }
+      return ref && omap[ref] ? omap[ref] : null;
+    }
     let matched = null;
-    Object.keys(omap || {}).forEach(function (ref) {
+    refs.forEach(function (ref) {
       const row = omap[ref];
       if (!row || typeof row !== "object") return;
       const ck = String(row.chart_kind || "");
@@ -5236,14 +5264,23 @@
         const ck = String(row.chart_kind || "");
         if (!ck || ck.indexOf("_real") < 0) return;
         const exists = next.some(function (o) {
-          return hlmOverlayExitKind(o) === ck;
+          if (hlmOverlayExitKind(o) !== ck) return false;
+          if (ck !== "hedge_close_25_real") return true;
+          const meta = o.metadata || {};
+          const oid = String(meta.order_id || meta.exchange_order_id || "");
+          return oid
+            ? oid === String(row.order_id || "")
+            : String(meta.live_line_ref || "") === String(ref);
         });
         if (exists) return;
         const pxRaw = row.confirmed_trigger_price || row.trigger_price_exchange;
         if (pxRaw == null || String(pxRaw).trim() === "") return;
         const n = Number(pxRaw);
         if (!Number.isFinite(n)) return;
-        const overlayId = setupBase ? "hlm-exit:" + setupBase + ":" + ck : "hlm-push:" + ref;
+        const overlayId = setupBase
+          ? "hlm-exit:" + setupBase + ":" +
+            (ck === "hedge_close_25_real" ? ref + ":" : "") + ck
+          : "hlm-push:" + ref;
         const ha = String(row.hedge_action || "");
         next.push({
           id: overlayId,
