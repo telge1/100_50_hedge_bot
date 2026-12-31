@@ -204,7 +204,6 @@ def _apply_partial_tp_bind(
     if preview and line:
         from .hlm_live_real_chart_order_adapter_v1 import (
             demote_filled_hedge_open_chart_binding,
-            remove_duplicate_draft_hedge_drawings,
             sync_automatic_real_chart_binding,
         )
 
@@ -217,33 +216,10 @@ def _apply_partial_tp_bind(
         )
         sim_id = str(line.get("sim_drawing_id") or "")
         sym = str(session_doc.get("symbol") or line.get("symbol") or preview.get("symbol") or "").upper()
-        ws_dup = workspace
-        if ws_dup is None:
-            from .hlm_live_real_chart_order_adapter_v1 import resolve_chart_workspace
-
-            ws_dup = resolve_chart_workspace()
-        assigned_tp_refs = {
-            str(row.get("live_line_ref"))
-            for row in (preview.get("action_lines") or [])
-            if isinstance(row, dict)
-            and row.get("hedge_action") == "hedge_close_25"
-            and row.get("live_line_ref")
-            and not row.get("hedge_fill_demoted")
-            and not row.get("hedge_cancel_demoted")
+        dup_purge = {
+            "ok": True,
+            "skipped": "independent_partial_tp_lines",
         }
-
-        if primary_tp and len(assigned_tp_refs) <= 1:
-            dup_purge = remove_duplicate_draft_hedge_drawings(
-                ws_dup,
-                symbol=sym,
-                bound_drawing_id=sim_id,
-                hedge_action=str(line.get("hedge_action") or "hedge_close_25"),
-            )
-        else:
-            dup_purge = {
-                "ok": True,
-                "skipped": "independent_partial_tp_lines",
-            }
         demote = demote_filled_hedge_open_chart_binding(
             session_doc=session_doc,
             preview=preview,

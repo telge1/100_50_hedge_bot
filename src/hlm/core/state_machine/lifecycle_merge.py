@@ -76,6 +76,7 @@ def merge_lifecycle(session_doc: dict[str, Any] | None) -> dict[str, Any]:
                 or k
                 in (
                     "hedge_order_id",
+                    "tp_order_id",
                     "tp_ack",
                     "critical",
                     "close_rest_order_id",
