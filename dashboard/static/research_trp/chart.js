@@ -3325,7 +3325,7 @@
       const kind = hlmExitKind(p);
       const py = yOf(p.price);
       if (py == null) return;
-      const thresh = Math.max(16, hitThreshold(p) + 4);
+      const thresh = hlmTradingLineHitThreshold(p);
       if (Math.abs(py - y) > thresh) return;
       const frac =
         p.metadata && p.metadata.label_x_frac != null ? Number(p.metadata.label_x_frac) : 0.4;
@@ -6076,6 +6076,10 @@
     return Math.max(6, w + 4);
   }
 
+  function hlmTradingLineHitThreshold(p) {
+    return Math.max(16, hitThreshold(p) + 4);
+  }
+
   function isUserDrawing(p) {
     return !!(p && p.metadata && p.metadata.drawing_id);
   }
@@ -6183,7 +6187,12 @@
       const thresh = hitThreshold(p);
       if (p.type === "line" && p.kind === "horizontal") {
         const py = yOf(p.price);
-        hit = py != null && Math.abs(py - y) <= thresh && isPlotInteractionX(x);
+        const action = String(p.metadata.hedge_action || "");
+        const lineThresh =
+          action === "initial_long_tp" || action === "initial_short_tp"
+            ? hlmTradingLineHitThreshold(p)
+            : thresh;
+        hit = py != null && Math.abs(py - y) <= lineThresh && isPlotInteractionX(x);
       } else if (p.type === "line" && p.kind === "vertical") {
         const px = xOf(p.timestamp);
         hit = px != null && Math.abs(px - x) <= thresh && isPlotInteractionX(px);
