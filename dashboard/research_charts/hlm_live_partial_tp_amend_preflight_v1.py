@@ -26,22 +26,45 @@ def partial_tp_amend_preflight(
     if session.get("entry_cancel_inflight") or session.get("entry_amend_inflight"):
         return {"ok": False, "blocked": True, "reason": "entry_coordination_inflight"}
     lc = dict(session.get("hedge_lifecycle_p1hfg") or {})
-    tp_state = str(lc.get("tp_state") or "")
-    if tp_state in ("TP_FILLED", "TP_REJECTED", "TP_UNKNOWN"):
-        return {"ok": False, "blocked": True, "reason": "partial_tp_not_amendable", "tp_state": tp_state}
-    if not lc.get("tp_ack") and tp_state not in ("TP_ACTIVE", "TP_SUBMITTING"):
-        return {"ok": False, "blocked": True, "reason": "partial_tp_not_active"}
     mapped = (session.get("order_map") or {}).get(live_line_ref) or {}
-    oid = str(mapped.get("order_id") or lc.get("tp_order_id") or "").strip()
+    oid = str(mapped.get("order_id") or "").strip()
     if not oid:
-        return {"ok": False, "blocked": True, "reason": "partial_tp_order_unresolved"}
+        return {"ok": False, "blocked": True,
+                "reason": "partial_tp_order_unresolved"}
+    if (
+        mapped.get("hedge_action") != "hedge_close_25"
+        and mapped.get("chart_kind") != "hedge_close_25_real"
+    ):
+        return {"ok": False, "blocked": True,
+                "reason": "partial_tp_identity_mismatch"}
+    status = str(
+        mapped.get("exchange_status")
+        or mapped.get("order_status")
+        or ""
+    ).upper()
+    if status in (
+        "FILLED", "CANCELLED", "CANCELED",
+        "REJECTED", "DEACTIVATED",
+        "PARTIALLYFILLEDCANCELED",
+    ):
+        return {"ok": False, "blocked": True,
+                "reason": "partial_tp_not_amendable"}
+    if oid == str(lc.get("tp_order_id") or ""):
+        tp_state = str(lc.get("tp_state") or "")
+        if tp_state in ("TP_FILLED", "TP_REJECTED", "TP_UNKNOWN"):
+            return {"ok": False, "blocked": True,
+                    "reason": "partial_tp_not_amendable",
+                    "tp_state": tp_state}
+        if not lc.get("tp_ack") and tp_state not in (
+            "TP_ACTIVE", "TP_SUBMITTING"
+        ):
+            return {"ok": False, "blocked": True,
+                    "reason": "partial_tp_not_active"}
     sq = short_qty
     if sq is None:
         try:
             sq = Decimal(str(
-                mapped.get("partial_tp_qty")
-                or lc.get("tp_submitted_qty")
-                or "0"
+                mapped.get("partial_tp_qty") or "0"
             ))
         except Exception:
             sq = Decimal("0")
@@ -60,8 +83,8 @@ def partial_tp_amend_preflight(
         "new_trigger_exchange": format(px, "f"),
         "old_trigger_exchange": str(old) if old is not None else None,
         "mapped_order_id": oid,
-        "mapped_order_link_id": mapped.get("order_link_id") or lc.get("tp_order_link_id"),
-        "partial_tp_qty": mapped.get("partial_tp_qty") or lc.get("tp_submitted_qty"),
+        "mapped_order_link_id": mapped.get("order_link_id"),
+        "partial_tp_qty": mapped.get("partial_tp_qty"),
     }
 
 

@@ -194,6 +194,35 @@ def real_partial_tp_binding(
     }
 
 
+def real_partial_tp_bindings(session, preview):
+    if not session or not session.get("real_session_active"):
+        return []
+    bindings = []
+    for ref, mapped in (session.get("order_map") or {}).items():
+        if not isinstance(mapped, dict):
+            continue
+        if (
+            mapped.get("hedge_action") != "hedge_close_25"
+            and mapped.get("chart_kind") != _HEDGE_CLOSE_PARTIAL_TP_KIND
+        ):
+            continue
+        oid = str(mapped.get("order_id") or "")
+        if not oid:
+            continue
+        did = str(mapped.get("drawing_id") or "")
+        if not did:
+            for line in (preview or {}).get("action_lines") or []:
+                if str(line.get("live_line_ref") or "") == str(ref):
+                    did = str(line.get("sim_drawing_id") or "")
+                    break
+        bindings.append({
+            "live_line_ref": str(ref),
+            "order_id": oid,
+            "sim_drawing_id": did,
+        })
+    return bindings
+
+
 def real_rehedge_binding(
     session: dict[str, Any] | None,
     preview: dict[str, Any] | None,
@@ -275,14 +304,15 @@ def sim_hline_suppressed_for_canonical_real(
             return True
         if bind and str(bind.get("sim_drawing_id") or "") == did:
             return True
-    if action == "initial_long_tp":
+    if action in ("initial_long_tp", "initial_short_tp") and session:
+        from .hlm_live_real_exit_lifecycle_v1 import direction_profile_for_real
         from .hlm_live_terminal_order_chart_v1 import initial_long_tp_drawing_retired
 
-        if session and initial_long_tp_drawing_retired(session):
+        profile = direction_profile_for_real(session, preview)
+        if action == profile.initial_tp_hedge_action and initial_long_tp_drawing_retired(session, profile=profile):
             return True
     if action == "hedge_close_25":
-        tp_bind = real_partial_tp_binding(session, preview)
-        if tp_bind:
+        for tp_bind in real_partial_tp_bindings(session, preview):
             if str(tp_bind.get("sim_drawing_id") or "") == did:
                 return True
             tp_oid = str(tp_bind.get("order_id") or "")
@@ -316,15 +346,20 @@ def overlay_conflicts_with_real_partial_tp(
     meta = o.get("metadata") or {}
     kind = _exit_kind(meta)
     if kind == _HEDGE_CLOSE_PARTIAL_TP_KIND:
-        return bool(oid and oid != real_oid)
+        return False
     sim_did = str(bind.get("sim_drawing_id") or "")
     if sim_did:
         did = str(meta.get("drawing_id") or "")
         if did == sim_did or oid == f"{sim_did}:line" or oid == sim_did:
             return True
     if str(meta.get("hedge_action") or "") == "hedge_close_25" and not kind:
-        if sim_did:
-            return True
+        bound_oid = str(bind.get("order_id") or "")
+        ex_oid = str(
+            meta.get("exchange_order_id")
+            or meta.get("hlm_exchange_order_id")
+            or ""
+        )
+        return bool(bound_oid and ex_oid == bound_oid)
     return False
 
 
@@ -383,14 +418,19 @@ def strip_conflicting_partial_tp_drawing_overlays(
     session: dict[str, Any] | None = None,
     preview: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    bind = real_partial_tp_binding(session, preview)
-    if not bind:
+    bindings = real_partial_tp_bindings(session, preview)
+    if not bindings:
         return overlays
     return [
         o
         for o in overlays
         if isinstance(o, dict)
-        and not overlay_conflicts_with_real_partial_tp(o, hedge_setup_id=hedge_setup_id, bind=bind)
+        and not any(
+            overlay_conflicts_with_real_partial_tp(
+                o, hedge_setup_id=hedge_setup_id, bind=bind
+            )
+            for bind in bindings
+        )
     ]
 
 

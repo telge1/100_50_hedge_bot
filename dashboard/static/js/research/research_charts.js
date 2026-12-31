@@ -4077,47 +4077,34 @@
 
   function mergeHlmPartialTpOverlayExclusivity(serverMerged, sym) {
     const base = (serverMerged || []).slice();
-    const setup =
-      (window.__HLM_HEDGE_SETUP_ID && String(window.__HLM_HEDGE_SETUP_ID)) ||
-      (window.__researchHlmFocusSetupId && String(window.__researchHlmFocusSetupId())) ||
-      "";
-    const realSuffix = realPartialTpExitOverlayId(setup);
-    const hasRealTp = base.some(function (o) {
-      return hlmOverlayExitKind(o) === "hedge_close_25_real";
+    const canonical = base.filter(function (o) {
+      return o && hlmOverlayExitKind(o) === "hedge_close_25_real";
     });
-    const boundDid = window.__HLM_REAL_PARTIAL_TP_SIM_DRAWING_ID
-      ? String(window.__HLM_REAL_PARTIAL_TP_SIM_DRAWING_ID)
-      : null;
-    if (!hasRealTp && !boundDid && !hasRealPartialTpOrderBound()) {
-      return base;
-    }
-    var keptCanonical = false;
+    const boundDrawings = new Set();
+    canonical.forEach(function (o) {
+      const did = String((o.metadata || {}).drawing_id || "");
+      if (did) boundDrawings.add(did);
+    });
+    const seen = new Set();
     return base.filter(function (o) {
       if (!o) return false;
+      const meta = o.metadata || {};
       const kind = hlmOverlayExitKind(o);
       if (kind === "hedge_close_25_real") {
-        if (realSuffix && String(o.id || "") !== realSuffix && setup) {
-          return false;
-        }
-        if (keptCanonical) {
-          return false;
-        }
-        keptCanonical = true;
+        const id = String(o.id || "");
+        if (seen.has(id)) return false;
+        seen.add(id);
         return true;
       }
-      const meta = o.metadata || {};
       if (meta.hlm_exit_kind) return true;
-      const action = String(meta.hedge_action || "");
-      if (action !== "hedge_close_25") return true;
+      if (String(meta.hedge_action || "") !== "hedge_close_25") {
+        return true;
+      }
       const did = String(meta.drawing_id || "");
-      const oid = String(o.id || "");
-      if (boundDid && (did === boundDid || oid === boundDid + ":line" || oid === boundDid)) {
-        return false;
-      }
-      if (hasRealTp && !boundDid) {
-        return false;
-      }
-      return true;
+      const id = String(o.id || "");
+      return !Array.from(boundDrawings).some(function (bound) {
+        return did === bound || id === bound || id === bound + ":line";
+      });
     });
   }
 
@@ -4444,21 +4431,13 @@
     if (hasRealPartialTpOrderBound() && action === "hedge_close_25") {
       const isRealTp =
         oid.indexOf("hlm-exit:") === 0 &&
-        (meta.hlm_exit_kind === "hedge_close_25_real" || oid.indexOf(":hedge_close_25_real") >= 0);
+        (meta.hlm_exit_kind === "hedge_close_25_real" ||
+          oid.endsWith(":hedge_close_25_real"));
       if (isRealTp) return { ok: true };
-      const exitId = realPartialTpExitOverlayId(setupId);
-      if (!exitId) {
-        return { ok: false, error: "partial_tp_drag_missing_setup" };
-      }
-      data.overlay_id = exitId;
-      data.metadata = Object.assign({}, meta, {
-        hlm_exit_kind: "hedge_close_25_real",
-        hedge_action: "hedge_close_25",
-        live_line_ref: window.__HLM_REAL_PARTIAL_TP_LIVE_LINE_REF,
-        order_id: window.__HLM_REAL_PARTIAL_TP_ORDER_ID,
-        drag_handler: "hedge_close_25_real",
-      });
-      return { ok: true, coerced: true, routing: "hedge_close_25_real" };
+      return {
+        ok: false,
+        error: "partial_tp_use_canonical_real_line",
+      };
     }
     if (
       window.__HLM_REAL_SESSION_ACTIVE === true &&

@@ -186,6 +186,21 @@ def real_execution_overlay_terminal(overlay: dict[str, Any], session: dict[str, 
     if kind == "hedge_open_real" or action == "hedge_open_50":
         return not hedge_open_order_display_active(session, execution_status=exec_st)
     if kind == "hedge_close_25_real" or action == "hedge_close_25":
+        ref = str(meta.get("live_line_ref") or "")
+        oid = str(meta.get("order_id") or meta.get("exchange_order_id") or "")
+        if ref and oid:
+            mapped = (session.get("order_map") or {}).get(ref) or {}
+            if str(mapped.get("order_id") or "") != oid:
+                return True
+            status = str(
+                mapped.get("exchange_status")
+                or mapped.get("order_status")
+                or ""
+            ).upper()
+            return status in (
+                "FILLED", "CANCELLED", "CANCELED",
+                "REJECTED", "DEACTIVATED", "PARTIALLYFILLEDCANCELED",
+            )
         return not partial_tp_order_display_active(session)
     if kind == "re_hedge_real" or action == "re_hedge_50":
         return not rehedge_order_display_active(session)
@@ -194,18 +209,24 @@ def real_execution_overlay_terminal(overlay: dict[str, Any], session: dict[str, 
     return False
 
 
-def initial_long_tp_drawing_retired(session: dict[str, Any]) -> bool:
+def initial_long_tp_drawing_retired(
+    session: dict[str, Any], *, profile: Any | None = None
+) -> bool:
     """Authoritative cancellation or confirmed dynamic replacement — not armed flag alone."""
-    long_tp = dict((session.get("exit_legs") or {}).get("long_tp") or {})
-    if leg_is_exchange_confirmed(long_tp) and str(long_tp.get("exit_phase_owner") or "") == "dynamic":
+    if profile is None:
+        from hlm.core.direction.profile import LONG_PRIMARY_PROFILE
+
+        profile = LONG_PRIMARY_PROFILE
+    tp = dict((session.get("exit_legs") or {}).get(profile.initial_tp_exit_leg_key) or {})
+    if leg_is_exchange_confirmed(tp) and str(tp.get("exit_phase_owner") or "") == "dynamic":
         return True
-    status = str(long_tp.get("confirmation_status") or long_tp.get("sync_status") or "").lower()
+    status = str(tp.get("confirmation_status") or tp.get("sync_status") or "").lower()
     if status in ("cancelled", "canceled", "exchange_cancelled", "obsolete_cancelled"):
         return True
     for row in (session.get("order_map") or {}).values():
         if not isinstance(row, dict):
             continue
-        if str(row.get("hedge_action") or "") != "initial_long_tp":
+        if str(row.get("hedge_action") or "") != profile.initial_tp_hedge_action:
             continue
         row_st = str(row.get("confirmation_status") or row.get("order_status") or "").lower()
         if row_st in ("cancelled", "canceled", "deactivated"):

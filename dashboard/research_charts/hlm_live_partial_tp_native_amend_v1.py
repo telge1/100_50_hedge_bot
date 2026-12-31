@@ -123,7 +123,14 @@ def execute_partial_tp_native_trigger_amend(
             pass
         return {**pre, "actual_exchange_writes": 0, "adapter": "native_partial_tp_trigger_amend"}
 
-    oid = str(mapped_order_id or pre.get("mapped_order_id") or "").strip()
+    oid = str(pre.get("mapped_order_id") or "").strip()
+    if mapped_order_id and str(mapped_order_id) != oid:
+        return {
+            "ok": False,
+            "blocked": True,
+            "reason": "partial_tp_order_mismatch",
+            "actual_exchange_writes": 0,
+        }
     rounded = format_trade_price(sym, round_trade_price(sym, Decimal(str(new_trigger))))
 
     with personal_amend_lock(sym, sess.live_setup_id, kind="partial_tp_native_trigger") as _amend_req:
@@ -177,6 +184,23 @@ def execute_partial_tp_native_trigger_amend(
             }
         doc = load_real_session(sym, sess.live_setup_id, root=sess.exec_root) or {}
         mapped = (doc.get("order_map") or {}).get(ref) or {}
+        pre = partial_tp_amend_preflight(
+            symbol=sym,
+            session=doc,
+            line=line,
+            live_line_ref=ref,
+            new_trigger_raw=new_trigger,
+            short_qty=short_qty,
+        )
+        if not pre.get("ok"):
+            return {**pre, "actual_exchange_writes": 0}
+        if str(pre.get("mapped_order_id") or "") != oid:
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": "partial_tp_order_mismatch",
+                "actual_exchange_writes": 0,
+            }
         old_tr = mapped.get("confirmed_trigger_price") or line.get("trigger_price_exchange")
         if old_tr and str(old_tr) == str(rounded):
             try:
@@ -533,12 +557,22 @@ def execute_partial_tp_native_trigger_amend(
         def _apply_confirm(target: dict[str, Any]) -> None:
             omap = dict(target.get("order_map") or {})
             mapped_local = dict(omap.get(ref) or {})
+            if str(mapped_local.get("order_id") or "") != oid:
+                return
+            status = str(
+                mapped_local.get("exchange_status")
+                or mapped_local.get("order_status")
+                or ""
+            ).upper()
+            if status in (
+                "FILLED", "CANCELLED", "CANCELED",
+                "REJECTED", "DEACTIVATED",
+                "PARTIALLYFILLEDCANCELED",
+            ):
+                return
             mapped_local["confirmed_trigger_price"] = confirmed_px
             omap[ref] = mapped_local
             target["order_map"] = omap
-            lc = dict(target.get("hedge_lifecycle_p1hfg") or {})
-            lc["tp_order_id"] = oid
-            target["hedge_lifecycle_p1hfg"] = lc
 
         doc = mutate_real_session(sym, sess.live_setup_id, _apply_confirm, root=sess.exec_root)
         line["trigger_price_exchange"] = confirmed_px

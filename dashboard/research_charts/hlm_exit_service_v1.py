@@ -294,10 +294,14 @@ def _parse_exit_overlay_id(overlay_id: str) -> tuple[str, str] | None:
     if ":" not in rest:
         return None
     setup, kind = rest.rsplit(":", 1)
+    if kind == "hedge_close_25_real" and ":" in setup:
+        setup, _ = setup.rsplit(":", 1)
     if kind not in (
         "combined_be",
         "long_tp",
         "short_sl",
+        "short_tp",
+        "long_sl",
         "long_limit_real",
         "long_limit_prepared",
         "long_limit_prepared_real",
@@ -620,7 +624,6 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                 confirmed_partial_tp_trigger_revert,
                 partial_tp_amend_preflight,
             )
-            from .hlm_live_rehedge_validation_v1 import find_partial_tp_preview_line
             from .hlm_live_real_store_v1 import load_real_session
             from .hlm_live_service_v1 import live_real_partial_tp_amend
             from .hlm_live_store_v1 import live_setup_id_from_hedge, load_preview, resolve_live_preview_dir
@@ -629,16 +632,27 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
             doc = load_real_session(sym, sid) or {}
             preview = load_preview(sym, sid, root=resolve_live_preview_dir()) or {}
             meta = body.get("metadata") or {}
-            live_ref = str(meta.get("live_line_ref") or "")
-            sim_id = str(meta.get("drawing_id") or "") or drag_request_sim_drawing_id(body) or None
-            try:
-                line = resolve_preview_line(
-                    preview,
-                    live_line_ref=live_ref or None,
-                    sim_drawing_id=sim_id,
-                )
-            except HlmHedgeValidationError:
-                line = find_partial_tp_preview_line(preview) or {}
+            prefix = f"hlm-exit:{setup_id}:"
+            suffix = ":hedge_close_25_real"
+            live_ref = ""
+            if oid.startswith(prefix) and oid.endswith(suffix):
+                live_ref = oid[len(prefix):-len(suffix)]
+            if not live_ref:
+                raise HlmHedgeValidationError("partial_tp_identity_missing")
+            mapped = (doc.get("order_map") or {}).get(live_ref) or {}
+            if not mapped.get("order_id"):
+                raise HlmHedgeValidationError("partial_tp_order_unresolved")
+            if meta.get("live_line_ref") and str(meta["live_line_ref"]) != live_ref:
+                raise HlmHedgeValidationError("partial_tp_identity_mismatch")
+            if meta.get("order_id") and str(meta["order_id"]) != str(mapped["order_id"]):
+                raise HlmHedgeValidationError("partial_tp_order_mismatch")
+            line = resolve_preview_line(
+                preview,
+                live_line_ref=live_ref,
+                sim_drawing_id=None,
+            )
+            if str(line.get("live_line_ref") or "") != live_ref:
+                raise HlmHedgeValidationError("partial_tp_identity_mismatch")
             if not line:
                 tp_out = {"ok": False, "error": "partial_tp_preview_line_not_found"}
             if not live_ref and line:
@@ -665,7 +679,7 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                             "price": str(price),
                             "live_line_ref": live_ref,
                             "sim_drawing_id": line.get("sim_drawing_id"),
-                            "order_id": meta.get("order_id") or mapped.get("order_id"),
+                            "order_id": mapped.get("order_id"),
                             "overlay_id": oid,
                             "drag_id": oid,
                             "client_dispatch_mono_ms": body.get("client_dispatch_mono_ms"),
@@ -895,7 +909,7 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                 snap["revert_price"] = rh_out.get("revert_price") or old_confirmed
         return {"success": bool(rh_out and rh_out.get("ok")), **snap}
 
-    if kind == "drag" and exit_kind in ("long_tp", "short_sl"):
+    if kind == "drag" and exit_kind in ("long_tp", "short_sl", "short_tp", "long_sl"):
         from decimal import Decimal
 
         price = body.get("price")
@@ -943,6 +957,10 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                 format(old_state.long_tp_price, "f") if exit_kind == "long_tp" and old_state.long_tp_price else None
             ) or (
                 format(old_state.short_sl_price, "f") if exit_kind == "short_sl" and old_state.short_sl_price else None
+            ) or (
+                format(old_state.short_tp_price, "f") if exit_kind == "short_tp" and old_state.short_tp_price else None
+            ) or (
+                format(old_state.long_sl_price, "f") if exit_kind == "long_sl" and old_state.long_sl_price else None
             )
         if exit_kind == "long_tp":
             state = HlmExitLevelState(
@@ -953,7 +971,7 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                 applied_revision=state.applied_revision,
                 selected_exit="long_tp",
             )
-        else:
+        elif exit_kind == "short_sl":
             state = HlmExitLevelState(
                 hedge_setup_id=setup_id,
                 symbol=sym,
@@ -961,6 +979,38 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                 short_sl_price=px,
                 applied_revision=state.applied_revision,
                 selected_exit="short_sl",
+            )
+        elif exit_kind == "short_tp":
+            state = HlmExitLevelState(
+                hedge_setup_id=setup_id,
+                symbol=sym,
+                long_tp_price=state.long_tp_price,
+                short_sl_price=state.short_sl_price,
+                short_tp_price=px,
+                long_sl_price=state.long_sl_price,
+                applied_revision=state.applied_revision,
+                selected_exit="short_tp",
+                initial_long_tp_price=state.initial_long_tp_price,
+                initial_short_tp_price=state.initial_short_tp_price,
+                dynamic_exits_armed=state.dynamic_exits_armed,
+                setup_completed=state.setup_completed,
+                deferred_disabled=state.deferred_disabled,
+            )
+        else:
+            state = HlmExitLevelState(
+                hedge_setup_id=setup_id,
+                symbol=sym,
+                long_tp_price=state.long_tp_price,
+                short_sl_price=state.short_sl_price,
+                short_tp_price=state.short_tp_price,
+                long_sl_price=px,
+                applied_revision=state.applied_revision,
+                selected_exit="long_sl",
+                initial_long_tp_price=state.initial_long_tp_price,
+                initial_short_tp_price=state.initial_short_tp_price,
+                dynamic_exits_armed=state.dynamic_exits_armed,
+                setup_completed=state.setup_completed,
+                deferred_disabled=state.deferred_disabled,
             )
         save_exit_state(state)
         st = sync_exit_levels(hlm_status(workspace, symbol=sym))
@@ -1005,7 +1055,7 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                                 deferred_disabled=old_state.deferred_disabled,
                             )
                         )
-                    else:
+                    elif exit_kind == "short_sl":
                         save_exit_state(
                             HlmExitLevelState(
                                 hedge_setup_id=setup_id,
@@ -1015,6 +1065,42 @@ def handle_exit_chart_event(workspace: Any, body: dict[str, Any]) -> dict[str, A
                                 applied_revision=old_state.applied_revision,
                                 selected_exit=old_state.selected_exit,
                                 initial_long_tp_price=old_state.initial_long_tp_price,
+                                dynamic_exits_armed=old_state.dynamic_exits_armed,
+                                setup_completed=old_state.setup_completed,
+                                deferred_disabled=old_state.deferred_disabled,
+                            )
+                        )
+                    elif exit_kind == "short_tp":
+                        save_exit_state(
+                            HlmExitLevelState(
+                                hedge_setup_id=setup_id,
+                                symbol=sym,
+                                long_tp_price=old_state.long_tp_price,
+                                short_sl_price=old_state.short_sl_price,
+                                short_tp_price=revert_px,
+                                long_sl_price=old_state.long_sl_price,
+                                applied_revision=old_state.applied_revision,
+                                selected_exit=old_state.selected_exit,
+                                initial_long_tp_price=old_state.initial_long_tp_price,
+                                initial_short_tp_price=old_state.initial_short_tp_price,
+                                dynamic_exits_armed=old_state.dynamic_exits_armed,
+                                setup_completed=old_state.setup_completed,
+                                deferred_disabled=old_state.deferred_disabled,
+                            )
+                        )
+                    else:
+                        save_exit_state(
+                            HlmExitLevelState(
+                                hedge_setup_id=setup_id,
+                                symbol=sym,
+                                long_tp_price=old_state.long_tp_price,
+                                short_sl_price=old_state.short_sl_price,
+                                short_tp_price=old_state.short_tp_price,
+                                long_sl_price=revert_px,
+                                applied_revision=old_state.applied_revision,
+                                selected_exit=old_state.selected_exit,
+                                initial_long_tp_price=old_state.initial_long_tp_price,
+                                initial_short_tp_price=old_state.initial_short_tp_price,
                                 dynamic_exits_armed=old_state.dynamic_exits_armed,
                                 setup_completed=old_state.setup_completed,
                                 deferred_disabled=old_state.deferred_disabled,
