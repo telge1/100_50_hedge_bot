@@ -1182,3 +1182,26 @@ Remote activation register synchronization: pending
 - Trading source changes: NONE.
 - CLI test orders: NONE.
 - Operational acceptance: PENDING.
+
+## P30 — Individually bound partial TP terminal filtering — 2027-01-01
+
+- Protocol authority: GLOBAL V1.0.7 / HLM V5.9.
+- Mode: CONTROLLED / MANUAL_CLI / DEV_ONLY.
+- Incident: DOGEUSDT, trade generation 155. After the primary partial TP filled, the secondary exchange-active partial TP repeatedly disappeared from the chart.
+- Root cause: the final canonical chart filter applied a shared partial TP lifecycle retirement decision before the existing individual order terminal decision.
+- Evidence: recorded backend overlay rows, order bindings, REST observations and frontend HTTP/removal diagnostics; full session reconstructed with explicit lifecycle test preconditions.
+- Correction: refine one existing condition in `dashboard/research_charts/hlm_hedge_overlay_exclusivity_v1.py`, preserving individual terminal and order-binding verification for canonical REAL partial TP overlays.
+- Production baseline recovery commit: `34969082bee02bf058e641159c0d15022b0c4a8f`.
+- Functional correction commit: `6f2bfe48d82bdd60d908d1c75fb569721d42c49b`.
+- Recovery branch: `dev/hlm-partial-tp-diagnostics-20270101`.
+- Recovery tag: `HLM_PARTIAL_TP_TERMINAL_QA_PENDING_20270101`.
+- Original production SHA256: `f24ae2748b223bc49af33267da13ec319bf03c646c8d5984b80cdf2bc82fe26e`.
+- Verified candidate SHA256: `f4377d3c603b1dfcdc43428741fac3bb011af0fbaab40e090705cce4e026351d`.
+- Technical QA: original defect reproduced; corrected candidate passed 20 functional checks, including independent terminal states, preserved payload and updated price, terminal and invalid binding removal, shared direction filter, position and re-hedge preservation.
+- QA scope: isolated original functions; no exchange simulation, no REAL orders, no complete LONG/SHORT trading integration test.
+- Recovery publication: two-commit chain, incremental bundle and remote branch/tag verified.
+- Recovery directory: `/home/telgenbuescher/backups/hlm-partial-tp-p29.5b-FDh4dm5u/p306-terminal-correction-1CF9fXTU`.
+- Publication evidence: `p308c-publication-uYjfrC5x/publication-evidence.txt`.
+- Previous P29 correction preserved. Trading logic, state machine and frontend unchanged.
+- Production source unchanged. No service restart or exchange requests performed.
+- Status: TECHNICAL_QA_PASSED / RECOVERY_PUBLISHED / DEPLOYMENT_PENDING / REAL_ACCEPTANCE_PENDING.
