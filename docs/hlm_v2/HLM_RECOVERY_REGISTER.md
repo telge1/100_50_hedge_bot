@@ -1167,3 +1167,18 @@ Remote activation register synchronization: pending
 - Full browser and terminal lifecycle acceptance: PENDING.
 - REAL test: NONE.
 - Classification: QA_PENDING.
+
+## P29.8 REAL reactivation
+
+- UTC: 2027-01-01T11:20:41Z
+- Operator approval: granted.
+- Exchange FLAT: operator confirmed.
+- Recovery: /home/telgenbuescher/backups/hlm-partial-tp-p29.5b-FDh4dm5u/real-reactivation-p298-Cqrg8IWQ
+- Correction commit: 02aab749677d0f1d90db66d3abd052fc06d7667c
+- Dashboard PID: 2083730
+- Temporary write protection: removed.
+- REAL write configuration: enabled.
+- Dashboard health: PASS.
+- Trading source changes: NONE.
+- CLI test orders: NONE.
+- Operational acceptance: PENDING.
