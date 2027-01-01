@@ -49,8 +49,8 @@ def _expected_partial_tp_exchange_leg(
     if expected_side is not None and expected_position_idx is not None:
         return str(expected_side), int(expected_position_idx)
     prep_body = submit_prep.get("body") if isinstance((submit_prep or {}).get("body"), dict) else {}
-    if isinstance(submit_prep, dict) and prep_body.get("positionIdx") is not None:
-        return str(prep_body.get("side") or "Buy"), int(prep_body["positionIdx"])
+    if isinstance(submit_prep, dict) and prep_body.get("positionIdx") is not None and prep_body.get("side"):
+        return str(prep_body["side"]), int(prep_body["positionIdx"])
     leg = str((submit_prep or {}).get("leg") or "")
     if leg == "long_partial_tp":
         return "Sell", 1
