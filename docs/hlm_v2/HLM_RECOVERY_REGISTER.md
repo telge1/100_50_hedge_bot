@@ -1224,3 +1224,120 @@ Remote activation register synchronization: pending
 - Original production source, candidate, protection configuration and deployment evidence preserved and verified.
 - No trading logic, state machine or frontend changes. No exchange write requests during deployment verification.
 - Status: PRODUCTION_DEPLOYMENT_PASS / REAL_WRITE_PROTECTED / REAL_ACCEPTANCE_PENDING.
+
+## P31.3B — Isolated direction correction
+
+- UTC: 2027-01-01T13:13:36Z
+- Branch: hlm-v2
+- Baseline HEAD: 46825f1f9b30b2e0727204eea9c79bc0ff81683f
+- Recovery directory: /home/telgenbuescher/backups/hlm-p31-direction-06MLfGDj
+- Classification: QA_PENDING
+- Production source: unchanged
+- Direction regression: 8/8 PASS
+- Functional integration: pending
+- Remote publication: pending
+- Deployment: not authorized
+- Operator acceptance: pending
+- Recovery: verified original files under /home/telgenbuescher/backups/hlm-p31-direction-06MLfGDj/before; restoration requires separate authorization.
+
+## P31.4A — Direction correction QA checkpoint
+
+- UTC: 2027-01-01T13:37:10Z
+- Protocol: GLOBAL V1.0.7 / HLM V5.9.
+- Mode: CONTROLLED / MANUAL_CLI / ISOLATED_QA.
+- Branch: hlm-v2.
+- Canonical baseline HEAD: 46825f1f9b30b2e0727204eea9c79bc0ff81683f.
+- Root cause: missing submit body side defaulted to Buy,
+  incorrectly resolving SHORT-primary partial TP as Buy/1.
+- Correction: use explicit body direction only when side
+  is supplied; otherwise use the existing leg mapping.
+- Scope: dashboard/research_charts/hlm_live_partial_tp_bind_v1.py.
+- Original SHA256: e5777ca2bede190135f7a6ab6009e8474df9654f890ea0fa540828850d74a82a.
+- Candidate SHA256: b2a90459ac923d2dc4364af6f4ea8afafeacc0d78826c38d721023d714468c9d.
+- Direction checks: 8/8 PASS.
+- Resolver checks: 30/30 PASS.
+- Pending intent checks: 34/34 PASS.
+- Session persistence checks: 14/14 PASS.
+- Integrated binding and persistence: 24/24 PASS.
+- Additional chart checks: 6/6 PASS.
+- Total targeted checks: 116/116 PASS.
+- Existing regression suite: 18/20 PASS.
+- Same two failures on baseline and candidate.
+- New regressions: none observed.
+- Earlier QA fixture failures preserved in recovery evidence.
+- Chart workspace and exchange snapshots simulated.
+- Actual binding, resolver, persistence and finalizer used.
+- Independent external verification: pending.
+- Browser and REAL acceptance: pending.
+- Production source: unchanged.
+- Production deployment: not authorized.
+- Exchange requests during QA: none.
+- Service restart during QA: none.
+- Recovery root: /home/telgenbuescher/backups/hlm-p31-direction-06MLfGDj.
+- Final QA evidence: /home/telgenbuescher/backups/hlm-p31-direction-06MLfGDj/chart-binding-retry-a0uXs9Re.
+- Recovery checkpoint: /home/telgenbuescher/backups/hlm-p31-direction-06MLfGDj/deployment-ready-H5QLzl4I.
+- Commit/tag/remote publication: pending.
+- Restoration: verified original source preserved;
+  production restoration requires operator authorization.
+- Status: TECHNICAL_QA_PASS / DEPLOYMENT_APPROVAL_PENDING.
+
+
+## P31.5A — Verified protected production deployment
+
+- Verification UTC: 2027-01-01T13:48:31Z.
+- Protocol: GLOBAL V1.0.7 / HLM V5.9.
+- Mode: CONTROLLED / MANUAL_CLI.
+- Operator deployment approval: granted.
+- Canonical branch: hlm-v2.
+- Canonical HEAD: 46825f1f9b30b2e0727204eea9c79bc0ff81683f.
+- Installed file: dashboard/research_charts/hlm_live_partial_tp_bind_v1.py.
+- Original SHA256: e5777ca2bede190135f7a6ab6009e8474df9654f890ea0fa540828850d74a82a.
+- Installed SHA256: b2a90459ac923d2dc4364af6f4ea8afafeacc0d78826c38d721023d714468c9d.
+- Technical QA: 116 targeted checks passed.
+- Existing regression suite: 18/20; two unchanged baseline failures.
+- Previous dashboard shutdown: timeout; old process terminated by systemd.
+- Current dashboard PID: 2946716.
+- Direct health endpoint: 127.0.0.1:3000/api/health.
+- Health: healthy; API, cache and circuit breaker OK.
+- Port 8080 redirect was not an application failure.
+- Collector PID: 3688358; original start time verified.
+- DOGEUSDT positions flat and open orders zero.
+- Other symbols: operator confirmation only.
+- REAL_WRITES=0.
+- REAL_ARMED=0.
+- Coordinator enforcement=1.
+- Original source recovery: /home/telgenbuescher/backups/hlm-p31-direction-06MLfGDj/protected-deployment-HgsR0zng/source-before.py.
+- Deployment recovery: /home/telgenbuescher/backups/hlm-p31-direction-06MLfGDj/protected-deployment-HgsR0zng.
+- Verification evidence: /home/telgenbuescher/backups/hlm-p31-direction-06MLfGDj/finalization-ZK65pIE9.
+- Independent external verification: pending.
+- Commit, recovery tag and remote publication: pending.
+- REAL acceptance: pending.
+- Status: PRODUCTION_DEPLOYMENT_PASS / REAL_WRITE_PROTECTED.
+
+
+## P31.5B — Direction correction recovery publication
+
+- UTC: 2027-01-01T13:50:45Z.
+- Protocol: GLOBAL V1.0.7 / HLM V5.9.
+- Mode: CONTROLLED / MANUAL_CLI.
+- Canonical production HEAD: 46825f1f9b30b2e0727204eea9c79bc0ff81683f.
+- Canonical production branch: hlm-v2.
+- Recovery branch: dev/hlm-partial-tp-diagnostics-20270101.
+- Recovery parent: 6f2bfe48d82bdd60d908d1c75fb569721d42c49b.
+- Recovery commit: f8a60dd68ff3876bdbaaa9d3e3a85c743f1b3f49.
+- Recovery tag: HLM_PARTIAL_TP_DIRECTION_QA_PENDING_20270101.
+- Installed file: dashboard/research_charts/hlm_live_partial_tp_bind_v1.py.
+- Original SHA256: e5777ca2bede190135f7a6ab6009e8474df9654f890ea0fa540828850d74a82a.
+- Installed SHA256: b2a90459ac923d2dc4364af6f4ea8afafeacc0d78826c38d721023d714468c9d.
+- Commit scope: one verified application source file.
+- Remote branch and annotated tag verification: PASS.
+- Canonical worktree status preserved.
+- Production deployment: previously verified PASS.
+- Technical QA: 116 targeted checks passed.
+- Existing regression suite: 18/20; two unchanged baseline failures.
+- Independent external verification: pending.
+- Deployment recovery: /home/telgenbuescher/backups/hlm-p31-direction-06MLfGDj/protected-deployment-HgsR0zng.
+- Publication evidence: /home/telgenbuescher/backups/hlm-p31-direction-06MLfGDj/publication-OSDlOCAO.
+- Original source retained for authorized restoration.
+- Remote recovery register synchronization: pending.
+- REAL acceptance: pending.
