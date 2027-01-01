@@ -402,7 +402,239 @@ def cmd_dev(repo_root: Path) -> int:
     return 0 if result["ok"] else 1
 
 
+
+def cmd_recovery_publication(repo_root: Path) -> int:
+    """Validate an explicitly operator-authorized recovery-only commit."""
+    import hashlib
+    import json
+    import re
+
+    def require(condition: bool, reason: str) -> None:
+        if not condition:
+            raise ValueError(reason)
+
+    def git_bytes(*args: str) -> bytes:
+        proc = subprocess.run(
+            ["git", "-C", str(repo_root), *args],
+            capture_output=True,
+            check=False,
+        )
+        require(proc.returncode == 0, "RECOVERY_GIT_QUERY_FAILED")
+        return proc.stdout
+
+    def digest(blob: bytes) -> str:
+        return hashlib.sha256(blob).hexdigest()
+
+    try:
+        backup_root = (
+            CANONICAL_WORKTREE.parent.parent / "backups"
+        ).resolve()
+
+        root = repo_root.resolve()
+        plan_name = os.environ.get(
+            "HLM_RECOVERY_PUBLICATION_PLAN", ""
+        )
+        plan_sha = os.environ.get(
+            "HLM_RECOVERY_PUBLICATION_PLAN_SHA256", ""
+        )
+
+        require(bool(plan_name), "RECOVERY_PLAN_REQUIRED")
+        require(
+            re.fullmatch(r"[0-9a-f]{64}", plan_sha) is not None,
+            "RECOVERY_PLAN_SHA_REQUIRED",
+        )
+
+        require(root != CANONICAL_WORKTREE, "RECOVERY_NOT_PRODUCTION")
+        require(
+            root != backup_root and root.is_relative_to(backup_root),
+            "RECOVERY_ROOT_OUTSIDE_BACKUPS",
+        )
+
+        plan_path = Path(plan_name).resolve(strict=True)
+
+        require(
+            plan_path.is_file()
+            and plan_path.is_relative_to(backup_root)
+            and not plan_path.is_relative_to(root),
+            "RECOVERY_PLAN_LOCATION_INVALID",
+        )
+
+        info = plan_path.stat()
+        require(info.st_uid == os.getuid(), "RECOVERY_PLAN_OWNER_INVALID")
+        require(
+            info.st_mode & 0o077 == 0,
+            "RECOVERY_PLAN_PERMISSIONS_INVALID",
+        )
+        require(info.st_size <= 131072, "RECOVERY_PLAN_TOO_LARGE")
+
+        raw = plan_path.read_bytes()
+        require(digest(raw) == plan_sha, "RECOVERY_PLAN_SHA_MISMATCH")
+
+        plan = json.loads(raw)
+        require(isinstance(plan, dict), "RECOVERY_PLAN_INVALID")
+        require(plan.get("version") == 1, "RECOVERY_PLAN_VERSION_INVALID")
+        require(plan.get("root") == str(root), "RECOVERY_ROOT_MISMATCH")
+
+        identity = git_identity(root)
+        branch = plan.get("branch")
+        parent = plan.get("parent")
+
+        require(
+            isinstance(branch, str) and branch.startswith("dev/hlm-"),
+            "RECOVERY_BRANCH_NAMESPACE_INVALID",
+        )
+        require(
+            identity["branch"] == branch
+            and identity["detached"] == "0",
+            "RECOVERY_BRANCH_MISMATCH",
+        )
+        require(
+            isinstance(parent, str)
+            and re.fullmatch(r"[0-9a-f]{40}", parent) is not None
+            and identity["head"] == parent,
+            "RECOVERY_PARENT_MISMATCH",
+        )
+
+        require(
+            (root / ".git").is_dir()
+            and not (root / ".git").is_symlink(),
+            "RECOVERY_REPOSITORY_NOT_INDEPENDENT",
+        )
+
+        for option in ("--git-dir", "--git-common-dir"):
+            actual = Path(
+                git_bytes(
+                    "rev-parse", "--path-format=absolute", option
+                ).decode().strip()
+            ).resolve()
+            require(
+                actual == root / ".git",
+                "RECOVERY_SHARED_GIT_ADMINISTRATION",
+            )
+
+        require(
+            not (root / ".git/objects/info/alternates").exists(),
+            "RECOVERY_SHARED_OBJECT_STORE",
+        )
+
+        index = Path(
+            git_bytes(
+                "rev-parse", "--path-format=absolute",
+                "--git-path", "index"
+            ).decode().strip()
+        ).resolve()
+
+        require(index == root / ".git/index", "RECOVERY_INDEX_MISMATCH")
+
+        remote = git_bytes(
+            "config", "--local", "--get", "remote.origin.url"
+        ).decode().strip()
+
+        require(remote in {
+            "https://github.com/telge1/100_50_hedge_bot",
+            "https://github.com/telge1/100_50_hedge_bot.git",
+            "git@github.com:telge1/100_50_hedge_bot.git",
+            "ssh://git@github.com/telge1/100_50_hedge_bot.git",
+        }, "RECOVERY_REMOTE_MISMATCH")
+
+        require(
+            not override_active()[0],
+            "RECOVERY_DEVELOPMENT_OVERRIDE_FORBIDDEN",
+        )
+
+        files = plan.get("files")
+        require(
+            isinstance(files, dict) and bool(files),
+            "RECOVERY_FILES_REQUIRED",
+        )
+
+        raw_status = git_bytes(
+            "diff", "--cached", "--name-status",
+            "-z", "--no-renames", "HEAD", "--"
+        )
+
+        records = raw_status.split(b"\0")
+        require(records[-1] == b"", "RECOVERY_STATUS_INVALID")
+        records = records[:-1]
+        require(len(records) % 2 == 0, "RECOVERY_STATUS_INVALID")
+
+        staged = set()
+
+        for i in range(0, len(records), 2):
+            status = records[i]
+            path = records[i + 1].decode("utf-8")
+
+            require(status == b"M", "RECOVERY_ONLY_MODIFICATIONS_ALLOWED")
+            require(path in files, "RECOVERY_UNAPPROVED_STAGED_PATH")
+            staged.add(path)
+
+        require(bool(staged), "RECOVERY_NO_STAGED_FILES")
+
+        expected_changed = set()
+
+        for path, expected in files.items():
+            require(isinstance(path, str), "RECOVERY_PATH_INVALID")
+            require(
+                re.fullmatch(r"[A-Za-z0-9_./-]+", path) is not None
+                and not path.startswith("/")
+                and all(p not in ("", ".", "..") for p in path.split("/")),
+                "RECOVERY_PATH_INVALID",
+            )
+            require(
+                isinstance(expected, str)
+                and re.fullmatch(r"[0-9a-f]{64}", expected) is not None,
+                "RECOVERY_FILE_SHA_INVALID",
+            )
+
+            tree = git_bytes("ls-tree", "-z", "HEAD", "--", path)
+            index_row = git_bytes("ls-files", "--stage", "-z", "--", path)
+
+            require(
+                tree.count(b"\0") == 1
+                and index_row.count(b"\0") == 1,
+                "RECOVERY_FILE_IDENTITY_INVALID",
+            )
+
+            old_meta = tree.split(b"\t", 1)[0].split()
+            new_meta = index_row.split(b"\t", 1)[0].split()
+
+            require(
+                len(old_meta) == 3 and len(new_meta) == 3
+                and old_meta[1] == b"blob"
+                and old_meta[0] in (b"100644", b"100755")
+                and old_meta[0] == new_meta[0]
+                and new_meta[2] == b"0",
+                "RECOVERY_FILE_MODE_CHANGED",
+            )
+
+            old_blob = git_bytes("cat-file", "blob", f"HEAD:{path}")
+            new_blob = git_bytes("cat-file", "blob", f":{path}")
+
+            require(digest(new_blob) == expected, "RECOVERY_FILE_SHA_MISMATCH")
+
+            if old_blob != new_blob:
+                expected_changed.add(path)
+
+        require(
+            staged == expected_changed,
+            "RECOVERY_STAGED_INVENTORY_MISMATCH",
+        )
+
+    except (OSError, ValueError, RuntimeError, TypeError) as exc:
+        print(f"HLM recovery publication: BLOCKED ({exc})")
+        return 1
+
+    print("HLM recovery publication: PASS")
+    print(f"  branch: {branch}")
+    print(f"  parent: {parent}")
+    print(f"  exact staged files: {len(staged)}")
+    return 0
+
+
 def cmd_staged(repo_root: Path) -> int:
+    if (os.environ.get('HLM_RECOVERY_PUBLICATION_PLAN')
+            or os.environ.get('HLM_RECOVERY_PUBLICATION_PLAN_SHA256')):
+        return cmd_recovery_publication(repo_root)
     paths = staged_hlm_paths(repo_root)
     if not paths:
         return 0
