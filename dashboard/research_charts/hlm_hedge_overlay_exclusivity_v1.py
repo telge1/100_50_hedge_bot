@@ -471,7 +471,15 @@ def filter_canonical_suppressed_drawing_overlays(
             continue
         if _is_canonical_real_exit_overlay(o):
             meta_cr = dict(o.get("metadata") or {})
-            if str(meta_cr.get("hedge_action") or "") == "hedge_close_25":
+            if (
+                str(meta_cr.get("hedge_action") or "") == "hedge_close_25"
+                and not (
+                    str(o.get("id") or "").startswith("hlm-exit:")
+                    and _exit_kind(meta_cr) == _HEDGE_CLOSE_PARTIAL_TP_KIND
+                    and str(meta_cr.get("live_line_ref") or "")
+                    and str(meta_cr.get("order_id") or meta_cr.get("exchange_order_id") or "")
+                )
+            ):
                 from .hlm_live_terminal_order_chart_v1 import partial_tp_drawing_retired
 
                 if partial_tp_drawing_retired(session, meta=meta_cr, preview=preview):
