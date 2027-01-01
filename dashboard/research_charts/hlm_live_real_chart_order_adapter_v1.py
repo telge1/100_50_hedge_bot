@@ -531,6 +531,13 @@ def _sync_drawing_exchange_binding(
         from .hlm_hedge_schema_v1 import patch_hlm_overlay_payload
 
         d = workspace.drawings.get_drawing(sim_id)
+        # P283_BEGIN
+        try:
+            from .hlm_execution_trace_obs_v1 import emit_partial_tp_diagnostic
+            emit_partial_tp_diagnostic('drawing_before_real_binding', symbol=sym, rows=[{"id": sim_id + ":line", "price": d.price, "metadata": dict(d.metadata or {})}], binding_order_id=order_id, binding_live_line_ref=line.get("live_line_ref"), binding_trigger=trigger)
+        except Exception:
+            pass  # Passive diagnostics only.
+        # P283_END
         if trigger:
             chart_px = Decimal(str(d.price or "0"))
             exch_px = Decimal(str(trigger))
@@ -572,6 +579,13 @@ def _sync_drawing_exchange_binding(
         updated = trp["dc_replace"](d, metadata=meta)
         workspace.drawings.update_drawing(updated)
         workspace.persist_drawings()
+        # P283_BEGIN
+        try:
+            from .hlm_execution_trace_obs_v1 import emit_partial_tp_diagnostic
+            emit_partial_tp_diagnostic('drawing_real_binding_persist_returned', symbol=sym, rows=[{"id": sim_id + ":line", "price": updated.price, "metadata": meta}], binding_order_id=order_id, binding_live_line_ref=line.get("live_line_ref"), binding_trigger=trigger)
+        except Exception:
+            pass  # Passive diagnostics only.
+        # P283_END
         drawing_sync["metadata_updated"] = True
         return drawing_sync
     except Exception as exc:

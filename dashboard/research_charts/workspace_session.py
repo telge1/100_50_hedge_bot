@@ -4464,6 +4464,13 @@ class ResearchWorkspace:
             )
         )
         payloads = trp["serialize_overlays"](items)
+        # P283_BEGIN
+        try:
+            from .hlm_execution_trace_obs_v1 import emit_partial_tp_diagnostic
+            emit_partial_tp_diagnostic('workspace_serialized_input', symbol=symbol, rows=payloads, timeframe=timeframe, workspace_call=str(id(items)))
+        except Exception:
+            pass  # Passive diagnostics only.
+        # P283_END
         safe: list[dict] = []
         for payload in payloads:
             payload["namespace"] = overlay_namespace(payload)
@@ -4484,6 +4491,13 @@ class ResearchWorkspace:
 
                 cleaned = patch_hlm_overlay_payload(cleaned)
                 safe.append(cleaned)
+        # P283_BEGIN
+        try:
+            from .hlm_execution_trace_obs_v1 import emit_partial_tp_diagnostic
+            emit_partial_tp_diagnostic('workspace_drawing_payloads', symbol=symbol, rows=safe, timeframe=timeframe, workspace_call=str(id(items)))
+        except Exception:
+            pass  # Passive diagnostics only.
+        # P283_END
         try:
             from .hlm_exit_service_v1 import append_hlm_exit_overlays
 
@@ -4509,11 +4523,25 @@ class ResearchWorkspace:
         except Exception:
             pass
         try:
+            # P283_BEGIN
+            try:
+                from .hlm_execution_trace_obs_v1 import emit_partial_tp_diagnostic
+                emit_partial_tp_diagnostic('workspace_before_partial_tp', symbol=symbol, rows=safe, timeframe=timeframe, workspace_call=str(id(items)))
+            except Exception:
+                pass  # Passive diagnostics only.
+            # P283_END
             from .hlm_live_partial_tp_overlay_v1 import append_real_partial_tp_overlay
 
             safe = append_real_partial_tp_overlay(safe, symbol=str(symbol).upper())
         except Exception:
             pass
+        # P283_BEGIN
+        try:
+            from .hlm_execution_trace_obs_v1 import emit_partial_tp_diagnostic
+            emit_partial_tp_diagnostic('workspace_after_partial_tp', symbol=symbol, rows=safe, timeframe=timeframe, workspace_call=str(id(items)))
+        except Exception:
+            pass  # Passive diagnostics only.
+        # P283_END
         try:
             from .hlm_live_close_rest_overlay_v1 import append_real_close_rest_overlay
 
@@ -4538,6 +4566,13 @@ class ResearchWorkspace:
                 sid = live_setup_id_from_hedge(setup)
                 sess_doc = load_real_session(sym_u, sid)
                 preview_doc = load_preview(sym_u, sid, root=resolve_live_preview_dir())
+                # P283_BEGIN
+                try:
+                    from .hlm_execution_trace_obs_v1 import emit_partial_tp_diagnostic
+                    emit_partial_tp_diagnostic('workspace_before_final_filter', symbol=symbol, rows=safe, session=sess_doc, preview=preview_doc, timeframe=timeframe, workspace_call=str(id(items)))
+                except Exception:
+                    pass  # Passive diagnostics only.
+                # P283_END
                 safe = filter_canonical_suppressed_drawing_overlays(
                     safe,
                     symbol=sym_u,
@@ -4546,6 +4581,13 @@ class ResearchWorkspace:
                 )
         except Exception:
             pass
+        # P283_BEGIN
+        try:
+            from .hlm_execution_trace_obs_v1 import emit_partial_tp_diagnostic
+            emit_partial_tp_diagnostic('workspace_final_output', symbol=symbol, rows=safe, timeframe=timeframe, workspace_call=str(id(items)))
+        except Exception:
+            pass  # Passive diagnostics only.
+        # P283_END
         return safe
 
     def lld_objects(self, candles, config=None) -> tuple[list, dict, dict]:

@@ -1062,3 +1062,125 @@ def reset_obs_runtime_for_tests() -> None:
                 "ws_message_oldest_age_ms": None,
             }
         )
+
+# P283_BEGIN
+def emit_partial_tp_diagnostic(
+    stage, *, symbol=None, rows=None,
+    session=None, preview=None, force=False,
+    **identity
+):
+    """Observe existing state; never alter business objects."""
+    try:
+        from hlm.observability import ComponentId, log_decision
+
+        allowed = (
+            "drawing_id", "sim_drawing_id",
+            "hedge_action", "hlm_exit_kind", "chart_kind",
+            "hedge_setup_id", "live_setup_id",
+            "live_line_ref", "order_id", "exchange_order_id",
+            "hlm_exchange_order_id",
+            "confirmed_trigger_price",
+            "hlm_exchange_trigger_price", "trigger_price_exchange",
+            "execution_status", "exchange_status", "order_status",
+            "owner", "ownership", "locked", "draggable",
+            "trade_generation", "generation",
+            "partial_tp_primary", "revision",
+            "price", "visible", "armed"
+        )
+
+        selected = []
+        total = 0
+
+        for row in rows or ():
+            if not isinstance(row, dict):
+                continue
+
+            meta = row.get("metadata") or {}
+            if not isinstance(meta, dict):
+                continue
+
+            combined = {**row, **meta}
+
+            overlay = str(row.get("id") or "")
+            relevant = (
+                combined.get("hedge_action") == "hedge_close_25"
+                or combined.get("hlm_exit_kind") == "hedge_close_25_real"
+                or combined.get("chart_kind") == "hedge_close_25_real"
+                or "hedge_close_25_real" in overlay
+            )
+
+            if not relevant:
+                continue
+
+            total += 1
+            if len(selected) >= 64:
+                continue
+
+            out = {
+                k: combined[k] for k in allowed
+                if k in combined and isinstance(
+                    combined[k], (str, int, float, bool, type(None))
+                )
+            }
+
+            out["overlay_id"] = overlay or None
+            out["price"] = row.get("price")
+            selected.append(out)
+
+        session = session or {}
+        preview = preview or {}
+
+        bindings = []
+        binding_total = 0
+
+        for ref, row in (session.get("order_map") or {}).items():
+            if not isinstance(row, dict):
+                continue
+
+            if (
+                row.get("hedge_action") != "hedge_close_25"
+                and row.get("chart_kind") != "hedge_close_25_real"
+            ):
+                continue
+
+            binding_total += 1
+            if len(bindings) >= 64:
+                continue
+
+            bindings.append({
+                "live_line_ref": str(ref),
+                **{
+                    k: row[k] for k in allowed
+                    if k in row and isinstance(
+                        row[k], (str, int, float, bool, type(None))
+                    )
+                }
+            })
+
+        if not force and not total and not binding_total:
+            return
+
+        log_decision(
+            ComponentId.CHART,
+            event_name="partial_tp_e2e_diagnostic",
+            message="P28.3 partial TP observation",
+            decision="observed",
+            inputs={
+                "stage": stage,
+                "symbol": symbol,
+                "trade_generation": session.get("trade_generation"),
+                "live_setup_id": session.get("live_setup_id"),
+                "preview_revision": preview.get("revision"),
+                **identity,
+            },
+            result={
+                "overlay_count": total,
+                "overlays": selected,
+                "binding_count": binding_total,
+                "bindings": bindings,
+                "truncated": total > 64 or binding_total > 64,
+            },
+        )
+    except Exception:
+        pass  # Passive diagnostics must never stop trading.
+# P283_END

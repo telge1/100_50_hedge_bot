@@ -182,7 +182,21 @@ def _apply_partial_tp_bind(
         "trade_generation": session_doc.get("trade_generation"),
         "live_setup_id": session_doc.get("live_setup_id"),
     }
+    # P283_BEGIN
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_partial_tp_diagnostic
+        emit_partial_tp_diagnostic('real_binding_before_assignment', symbol=session_doc.get("symbol"), session=session_doc, preview=preview, force=True, binding_order_id=oid, binding_live_line_ref=live_line_ref, binding_drawing_id=line.get("sim_drawing_id"))
+    except Exception:
+        pass  # Passive diagnostics only.
+    # P283_END
     session_doc["order_map"] = omap
+    # P283_BEGIN
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_partial_tp_diagnostic
+        emit_partial_tp_diagnostic('real_binding_after_assignment', symbol=session_doc.get("symbol"), session=session_doc, preview=preview, force=True, binding_order_id=oid, binding_live_line_ref=live_line_ref)
+    except Exception:
+        pass  # Passive diagnostics only.
+    # P283_END
     if primary_tp:
         lc = dict(session_doc.get("hedge_lifecycle_p1hfg") or {})
         lc["tp_order_id"] = oid

@@ -3996,6 +3996,25 @@
     const amend = wsBody && wsBody[amendKey];
     if (!amend) return false;
     const sym = data.symbol || (pane && paneSymbol(pane));
+    /* P283_BEGIN */
+    try {
+      if (role === "hedge_close_25") {
+        p283PartialTpTrace("frontend_drag_response", [data], {
+          symbol: sym,
+          pane_id: pane && pane.id,
+          requested_price: data.price,
+          response_order_id: amend.order_id,
+          confirmed_price: amend.new_trigger ||
+            amend.confirmed_trigger_price || amend.confirmed_price,
+          revert_price: amend.revert_price,
+          response_ok: amend.ok,
+          needs_reconcile: amend.needs_reconcile,
+          rollback: wsBody.chart_rollback,
+          force: true
+        });
+      }
+    } catch (_) { /* passive */ }
+    /* P283_END */
     hlmNotifyNativeAmendOutcome(amend, {
       symbol: sym,
       role: role,
@@ -5728,6 +5747,17 @@
         )
       );
     }
+    /* P283_BEGIN */
+    try {
+      p283PartialTpTrace("frontend_sync_input", list, {
+        symbol: symDiag,
+        pane_id: paneIdDiag,
+        state_push_seq: pushMeta && pushMeta.state_push_seq,
+        state_revision: pushMeta && pushMeta.state_revision,
+        delivery: pushMeta && pushMeta.delivery
+      }, Object.values(pane.overlayPayloads || {}));
+    } catch (_) { /* passive */ }
+    /* P283_END */
     if (!chart) {
       return;
     }
@@ -5736,6 +5766,13 @@
       SC_HELPERS && SC_HELPERS.filterOverlaysForChartRender
         ? SC_HELPERS.filterOverlaysForChartRender(laneList, pane, chart)
         : laneList;
+    /* P283_BEGIN */
+    p283PartialTpTrace(
+      "frontend_render_selection", chartList,
+      {symbol: symDiag, pane_id: paneIdDiag},
+      list
+    );
+    /* P283_END */
     const wanted = {};
     chartList.forEach(function (p) {
       if (p && p.id) wanted[p.id] = p;
@@ -5758,6 +5795,11 @@
             })
           );
         }
+        /* P283_BEGIN */
+        p283PartialTpTrace("frontend_remove_requested", [prev[id]], {
+          symbol: symDiag, pane_id: paneIdDiag
+        });
+        /* P283_END */
         chart.removeOverlay(id);
       }
     });
@@ -5788,6 +5830,11 @@
             })
           );
         }
+        /* P283_BEGIN */
+        p283PartialTpTrace("frontend_add_requested", [wanted[id]], {
+          symbol: symDiag, pane_id: paneIdDiag
+        });
+        /* P283_END */
         chart.addOverlay(wanted[id]);
       } else if (overlayFingerprintForSync(prev[id]) !== overlayFingerprintForSync(wanted[id])) {
         if (wantedRows.length) {
@@ -5807,6 +5854,11 @@
             })
           );
         }
+        /* P283_BEGIN */
+        p283PartialTpTrace("frontend_update_requested", [wanted[id]], {
+          symbol: symDiag, pane_id: paneIdDiag
+        });
+        /* P283_END */
         chart.updateOverlay(wanted[id]);
       } else if (wantedRows.length) {
         hlmChartPriceDiagEmit(
@@ -14511,6 +14563,72 @@
 
   var _HLM_HLINE_PRICE_ACTIONS = { hedge_open_50: 1, hedge_close_25: 1, re_hedge_50: 1 };
 
+  /* P283_BEGIN */
+  function p283PartialTpTrace(stage, overlays, identity, previous) {
+    try {
+      if (!window.HlmExecutionTrace ||
+          !window.HlmExecutionTrace.isActive()) return;
+
+      function collect(items) {
+        const result = [];
+        (items || []).forEach(function (o) {
+          if (!o) return;
+          const m = o.metadata || {};
+          const oid = String(o.id || o.overlay_id || "");
+
+          if (m.hedge_action !== "hedge_close_25" &&
+              m.hlm_exit_kind !== "hedge_close_25_real" &&
+              oid.indexOf("hedge_close_25_real") < 0) return;
+
+          result.push({
+            overlay_id: oid,
+            symbol: o.symbol || null,
+            drawing_id: m.drawing_id || m.sim_drawing_id || null,
+            order_id: m.order_id || m.exchange_order_id ||
+                      m.hlm_exchange_order_id || null,
+            live_line_ref: m.live_line_ref || null,
+            hedge_setup_id: m.hedge_setup_id || null,
+            owner: m.owner || null,
+            hedge_action: m.hedge_action || null,
+            hlm_exit_kind: m.hlm_exit_kind || null,
+            execution_status: m.execution_status || null,
+            price: o.price,
+            locked: m.locked,
+            draggable: m.draggable,
+            visible: o.visible
+          });
+        });
+        return result;
+      }
+
+      const rows = collect(overlays);
+      const prior = collect(previous);
+
+      if (!rows.length && !prior.length &&
+          !(identity && identity.force)) return;
+
+      const idn = window.__HLM_REAL_SESSION_IDENTITY || {};
+
+      hlmOverlayDeliveryTrace(
+        "hlm_overlay_sync_operation",
+        Object.assign({
+          diagnostic: "P28.3",
+          p283_stage: stage,
+          trade_generation: idn.trade_generation,
+          live_setup_id: idn.live_setup_id,
+          observed_at_ms: Date.now(),
+          partial_tp_count: rows.length,
+          partial_tp_rows: rows.slice(0, 64),
+          previous_partial_tp_count: prior.length,
+          previous_partial_tp_rows: prior.slice(0, 64),
+          truncated: rows.length > 64 || prior.length > 64
+        }, identity || {})
+      );
+    } catch (_) {
+      /* Passive diagnostics only. */
+    }
+  }
+  /* P283_END */
   function hlmHlinePriceTraceRows(overlays, limit) {
     limit = limit == null ? 6 : limit;
     const rows = [];
@@ -14600,6 +14718,11 @@
       overlayFetchT0 != null
         ? Math.round((performance.now() - overlayFetchT0) * 1000) / 1000
         : null;
+    /* P283_BEGIN */
+    p283PartialTpTrace("frontend_http_response", body.overlays, {
+      symbol: sym, pane_id: paneId, fetch_generation: fetchGen
+    }, pane.pendingOverlays);
+    /* P283_END */
     const responseRows = hlmHlinePriceTraceRows(body.overlays || []);
     if (responseRows.length) {
       hlmOverlayDeliveryTrace("hlm_overlay_response_received", {
@@ -14652,7 +14775,17 @@
       sym
     );
     nextOverlays = mergeHlmHedgeOverlayExclusivity(nextOverlays, sym);
+    /* P283_BEGIN */
+    p283PartialTpTrace("frontend_partial_tp_merge_before", nextOverlays, {
+      symbol: sym, pane_id: paneId, fetch_generation: fetchGen
+    });
+    /* P283_END */
     nextOverlays = mergeHlmPartialTpOverlayExclusivity(nextOverlays, sym);
+    /* P283_BEGIN */
+    p283PartialTpTrace("frontend_partial_tp_merge_after", nextOverlays, {
+      symbol: sym, pane_id: paneId, fetch_generation: fetchGen
+    }, body.overlays);
+    /* P283_END */
     nextOverlays = mergeHlmNativeAmendOverlayAuthority(nextOverlays, sym, pane.pendingOverlays || []);
     hlmOverlayMergePriceDiag(sym, paneId, fetchGen, "after_client_merge", nextOverlays, pane.pendingOverlays);
     syncOverlays(pane, nextOverlays);

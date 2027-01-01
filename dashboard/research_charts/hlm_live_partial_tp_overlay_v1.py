@@ -353,12 +353,26 @@ def append_real_partial_tp_overlay(
     from .hlm_live_terminal_order_chart_v1 import strip_terminal_hedge_action_overlays
 
     base_setup = setup if not setup.endswith("-live") else setup.replace("-live", "")
+    # P283_BEGIN
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_partial_tp_diagnostic
+        emit_partial_tp_diagnostic('partial_tp_producer_input', symbol=sym, rows=overlays, session=sess, preview=preview)
+    except Exception:
+        pass  # Passive diagnostics only.
+    # P283_END
     rows = build_real_partial_tp_overlays(
         symbol=sym,
         setup_id=live_setup_id,
         session=sess,
         preview=preview,
     )
+    # P283_BEGIN
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_partial_tp_diagnostic
+        emit_partial_tp_diagnostic('partial_tp_producer_created', symbol=sym, rows=rows, session=sess, preview=preview, force=True)
+    except Exception:
+        pass  # Passive diagnostics only.
+    # P283_END
     if not rows:
         if partial_tp_preview_strategy_editable(sess, preview):
             return overlays
@@ -375,6 +389,13 @@ def append_real_partial_tp_overlay(
         session=sess,
         preview=preview,
     )
+    # P283_BEGIN
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_partial_tp_diagnostic
+        emit_partial_tp_diagnostic('after_existing_drawing_exclusivity', symbol=sym, rows=base, session=sess, preview=preview, force=True)
+    except Exception:
+        pass  # Passive diagnostics only.
+    # P283_END
     base = [
         o for o in base
         if not (
@@ -384,6 +405,13 @@ def append_real_partial_tp_overlay(
             == base_setup
         )
     ]
+    # P283_BEGIN
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_partial_tp_diagnostic
+        emit_partial_tp_diagnostic('after_existing_kind_filter', symbol=sym, rows=base, session=sess, preview=preview, force=True)
+    except Exception:
+        pass  # Passive diagnostics only.
+    # P283_END
     for row in rows:
         meta = row.get("metadata") or {}
         bind_did = str(meta.get("drawing_id") or "")
@@ -438,4 +466,25 @@ def append_real_partial_tp_overlay(
         except Exception:
             pass
         base.append(row)
+        # P283_BEGIN
+        try:
+            from .hlm_execution_trace_obs_v1 import emit_partial_tp_diagnostic
+            emit_partial_tp_diagnostic('partial_tp_canonical_append', symbol=sym, rows=base, session=sess, preview=preview, force=True, appended_overlay_id=rid, appended_drawing_id=bind_did)
+        except Exception:
+            pass  # Passive diagnostics only.
+        # P283_END
+    # P283_BEGIN
+    try:
+        from .hlm_execution_trace_obs_v1 import emit_partial_tp_diagnostic
+        emit_partial_tp_diagnostic(
+            "partial_tp_producer_output",
+            symbol=sym,
+            rows=base,
+            session=sess,
+            preview=preview,
+            force=True,
+        )
+    except Exception:
+        pass  # Passive diagnostics only.
+    # P283_END
     return base

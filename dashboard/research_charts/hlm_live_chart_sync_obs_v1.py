@@ -189,6 +189,91 @@ def mirror_chart_frontend_trace_event(
     trace_id: str | None = None,
 ) -> None:
     """Mirror allowlisted FULL trace chart events into chart.log (frontend observations only)."""
+    # P284C_BEGIN
+    if (
+        event_type == "hlm_overlay_sync_operation"
+        and isinstance(payload, Mapping)
+        and payload.get("diagnostic") == "P28.3"
+    ):
+        try:
+            pl = dict(payload)
+
+            fields = (
+                "p283_stage", "symbol", "pane_id",
+                "trade_generation", "live_setup_id",
+                "fetch_generation", "state_push_seq",
+                "state_revision", "delivery", "observed_at_ms",
+                "overlay_id", "drawing_id", "order_id",
+                "response_order_id", "live_line_ref",
+                "hedge_setup_id", "owner", "hedge_action",
+                "hlm_exit_kind", "execution_status", "price",
+                "requested_price", "confirmed_price",
+                "revert_price", "response_ok",
+                "needs_reconcile", "rollback",
+                "native_price_line_present",
+                "registry_contains_overlay",
+                "partial_tp_count",
+                "previous_partial_tp_count", "truncated",
+            )
+
+            row_fields = (
+                "overlay_id", "symbol", "drawing_id",
+                "order_id", "live_line_ref", "hedge_setup_id",
+                "owner", "hedge_action", "hlm_exit_kind",
+                "execution_status", "price", "locked",
+                "draggable", "visible",
+            )
+
+            def scalar(value):
+                if isinstance(value, str):
+                    return value[:256]
+                if isinstance(value, (int, float, bool, type(None))):
+                    return value
+                return None
+
+            inputs = {
+                key: scalar(pl[key])
+                for key in fields if key in pl
+            }
+
+            inputs.update({
+                "observation_authority": "frontend_observed",
+                "diagnostic": "P28.3",
+                "trace_id": scalar(trace_id),
+                "trace_symbol": scalar(symbol),
+                "trace_live_setup_id": scalar(live_setup_id),
+            })
+
+            result = {}
+
+            for key in (
+                "partial_tp_rows",
+                "previous_partial_tp_rows",
+            ):
+                raw = pl.get(key)
+                if isinstance(raw, list):
+                    result[key] = [
+                        {
+                            field: scalar(row[field])
+                            for field in row_fields
+                            if field in row
+                        }
+                        for row in raw[:64]
+                        if isinstance(row, dict)
+                    ]
+
+            _emit(
+                ComponentId.CHART,
+                event_name="partial_tp_e2e_frontend_diagnostic",
+                decision="observe",
+                message="P28.3 frontend partial TP observation",
+                inputs=inputs,
+                result=result,
+            )
+        except Exception:
+            pass  # Passive diagnostics only.
+        return
+    # P284C_END
     if event_type not in _CHART_FRONTEND_MIRROR_EVENT_TYPES:
         return
     pl = dict(payload or {})

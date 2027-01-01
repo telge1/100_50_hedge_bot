@@ -2990,10 +2990,49 @@
     });
   }
 
+  /* P283_BEGIN */
+  function p283IframeTrace(stage, p, rec) {
+    try {
+      if (!p) return;
+
+      const m = p.metadata || {};
+      const oid = String(p.id || p.overlay_id || "");
+
+      if (m.hedge_action !== "hedge_close_25" &&
+          m.hlm_exit_kind !== "hedge_close_25_real" &&
+          oid.indexOf("hedge_close_25_real") < 0) return;
+
+      hlmIframePointerTrace("hlm_overlay_sync_operation", {
+        diagnostic: "P28.3",
+        p283_stage: stage,
+        overlay_id: oid,
+        symbol: p.symbol || null,
+        drawing_id: m.drawing_id || m.sim_drawing_id || null,
+        order_id: m.order_id || m.exchange_order_id ||
+                  m.hlm_exchange_order_id || null,
+        live_line_ref: m.live_line_ref || null,
+        hedge_setup_id: m.hedge_setup_id || null,
+        owner: m.owner || null,
+        hedge_action: m.hedge_action || null,
+        hlm_exit_kind: m.hlm_exit_kind || null,
+        execution_status: m.execution_status || null,
+        price: p.price,
+        native_price_line_present: !!(rec && rec.priceLine),
+        registry_contains_overlay: overlayRegistry.has(oid),
+        observed_at_ms: Date.now()
+      });
+    } catch (_) {
+      /* Passive diagnostics only. */
+    }
+  }
+  /* P283_END */
   function destroyOverlayVisual(rec) {
     if (rec.priceLine && candleSeries) {
       try {
         candleSeries.removePriceLine(rec.priceLine);
+        /* P283_BEGIN */
+        p283IframeTrace("iframe_native_remove_returned", rec.payload, rec);
+        /* P283_END */
       } catch (e) {
         /* series may already be gone */
       }
@@ -3208,6 +3247,12 @@
           data.type !== "drag") return;
 
       const meta = data.metadata || {};
+      /* P283_BEGIN */
+      p283IframeTrace(
+        "iframe_drag_release", data,
+        overlayRegistry.get(String(data.overlay_id || ""))
+      );
+      /* P283_END */
       const id = String(data.overlay_id || "");
 
       const rec = id ? overlayRegistry.get(id) : null;
@@ -3460,6 +3505,9 @@
     };
     if (!rec.priceLine) {
       rec.priceLine = candleSeries.createPriceLine(opts);
+      /* P283_BEGIN */
+      p283IframeTrace("iframe_native_price_line_created", rec.payload, rec);
+      /* P283_END */
     } else {
       rec.priceLine.applyOptions(opts);
     }
@@ -5942,6 +5990,11 @@
 
   function addOverlay(payload) {
     if (!payload || !payload.id) return;
+    /* P283_BEGIN */
+    p283IframeTrace(
+      "iframe_add_received", payload, overlayRegistry.get(payload.id)
+    );
+    /* P283_END */
     if (dragState && dragState.overlayId === payload.id) {
       if (window.__HLM_EXIT_DRAG_DEBUG) {
         try {
@@ -5985,6 +6038,9 @@
       }
     }
     renderOneOverlay(rec);
+    /* P283_BEGIN */
+    p283IframeTrace("iframe_registry_after_render", payload, rec);
+    /* P283_END */
     if (isHlmExitOverlay(payload) && !dragState) {
       scheduleFitPriceScaleToCandles(true);
     }
@@ -5999,6 +6055,9 @@
     if (!rec || !rec.payload || price == null || Number.isNaN(Number(price))) return false;
     const p = rec.payload;
     p.price = Number(price);
+    /* P283_BEGIN */
+    p283IframeTrace("iframe_price_patch_applied", p, rec);
+    /* P283_END */
     if (p.end_price != null) p.end_price = Number(price);
     layoutOverlays();
     scheduleOverlayPaint(true);
@@ -6018,6 +6077,9 @@
     }
     destroyOverlayVisual(rec);
     overlayRegistry.delete(id);
+    /* P283_BEGIN */
+    p283IframeTrace("iframe_registry_removed", rec.payload, rec);
+    /* P283_END */
   }
 
   function clearOverlays() {
