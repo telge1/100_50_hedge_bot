@@ -131,11 +131,40 @@ def build_real_partial_tp_overlay(
     setup_id: str,
     session: dict[str, Any],
     preview: dict[str, Any] | None,
+    bound_ref: str | None = None,
 ) -> dict[str, Any] | None:
     lc = dict(session.get("hedge_lifecycle_p1hfg") or {})
-    if not lc.get("tp_ack") and str(lc.get("tp_state") or "") not in ("TP_ACTIVE", "TP_SUBMITTING"):
-        return None
-    close_line, mapped, close_ref = _close_line_and_bind(session, preview)
+    if bound_ref is None:
+        if not lc.get("tp_ack") and str(lc.get("tp_state") or "") not in ("TP_ACTIVE", "TP_SUBMITTING"):
+            return None
+        close_line, mapped, close_ref = _close_line_and_bind(session, preview)
+    else:
+        close_ref = bound_ref
+        mapped = dict((session.get("order_map") or {}).get(bound_ref) or {})
+        if not mapped.get("order_id"):
+            return None
+        if (
+            mapped.get("hedge_action") != "hedge_close_25"
+            and mapped.get("chart_kind") != KIND_HEDGE_CLOSE_PARTIAL_TP
+        ):
+            return None
+        close_line = next(
+            (
+                line for line in (preview or {}).get("action_lines", [])
+                if line.get("live_line_ref") == bound_ref
+            ),
+            {},
+        )
+        close_line = dict(close_line)
+        close_line.setdefault("live_line_ref", bound_ref)
+        close_line.setdefault(
+            "trigger_price_exchange",
+            mapped.get("confirmed_trigger_price"),
+        )
+        mapped.setdefault("chart_kind", KIND_HEDGE_CLOSE_PARTIAL_TP)
+        mapped["drawing_id"] = (
+            mapped.get("drawing_id") or close_line.get("sim_drawing_id")
+        )
     if not close_line or not close_ref:
         return None
     oid = str((mapped or {}).get("order_id") or lc.get("tp_order_id") or "")
@@ -146,8 +175,20 @@ def build_real_partial_tp_overlay(
     disp: dict[str, Any] | None = None
     if oid:
         disp = project_owned_order_display(session=session, symbol=symbol.upper(), order_id=oid, mapped=mapped or {})
-        if not partial_tp_order_display_active(session, order_display=disp):
-            return None
+        if bound_ref is None:
+            if not partial_tp_order_display_active(session, order_display=disp):
+                return None
+        else:
+            status = str(
+                disp.get("order_status")
+                or (mapped or {}).get("exchange_status")
+                or ""
+            ).upper()
+            if disp.get("is_terminal") or status in (
+                "FILLED", "CANCELLED", "CANCELED",
+                "REJECTED", "DEACTIVATED", "PARTIALLYFILLEDCANCELED",
+            ):
+                return None
         trig = disp.get("confirmed_trigger_price")
     elif not partial_tp_order_display_active(session, order_display=None):
         return None
@@ -170,7 +211,11 @@ def build_real_partial_tp_overlay(
     elif disp and disp.get("pending_order_qty") not in (None, ""):
         qty = str(disp["pending_order_qty"])
     else:
-        qty = str((mapped or {}).get("partial_tp_qty") or lc.get("tp_submitted_qty") or "—")
+        qty = str(
+            (mapped or {}).get("partial_tp_qty")
+            or (lc.get("tp_submitted_qty") if bound_ref is None else None)
+            or "—"
+        )
     exec_st = "ACTIVE"
     if disp:
         if disp.get("is_terminal"):
@@ -184,7 +229,10 @@ def build_real_partial_tp_overlay(
     label = f"REAL PARTIAL TP | {qty} {coin} @ {trig}"
 
     row = {
-        "id": overlay_id(sid, KIND_HEDGE_CLOSE_PARTIAL_TP),
+        "id": overlay_id(
+            f"{sid}:{close_ref}" if bound_ref is not None else sid,
+            KIND_HEDGE_CLOSE_PARTIAL_TP,
+        ),
         "type": "line",
         "kind": "horizontal",
         "symbol": symbol.upper(),
@@ -212,6 +260,46 @@ def build_real_partial_tp_overlay(
         "visible": True,
     }
     return _finalize_partial_tp_overlay_metadata(row, mapped=mapped, close_ref=close_ref)
+
+
+def build_real_partial_tp_overlays(
+    *,
+    symbol: str,
+    setup_id: str,
+    session: dict[str, Any],
+    preview: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    refs = [
+        str(ref)
+        for ref, mapped in (session.get("order_map") or {}).items()
+        if isinstance(mapped, dict)
+        and mapped.get("order_id")
+        and (
+            mapped.get("hedge_action") == "hedge_close_25"
+            or mapped.get("chart_kind") == KIND_HEDGE_CLOSE_PARTIAL_TP
+        )
+    ]
+    if not refs:
+        row = build_real_partial_tp_overlay(
+            symbol=symbol,
+            setup_id=setup_id,
+            session=session,
+            preview=preview,
+        )
+        return [row] if row else []
+
+    rows = []
+    for ref in refs:
+        row = build_real_partial_tp_overlay(
+            symbol=symbol,
+            setup_id=setup_id,
+            session=session,
+            preview=preview,
+            bound_ref=ref,
+        )
+        if row:
+            rows.append(row)
+    return rows
 
 
 def strip_sim_partial_tp_overlays(
@@ -265,13 +353,13 @@ def append_real_partial_tp_overlay(
     from .hlm_live_terminal_order_chart_v1 import strip_terminal_hedge_action_overlays
 
     base_setup = setup if not setup.endswith("-live") else setup.replace("-live", "")
-    row = build_real_partial_tp_overlay(
+    rows = build_real_partial_tp_overlays(
         symbol=sym,
         setup_id=live_setup_id,
         session=sess,
         preview=preview,
     )
-    if not row:
+    if not rows:
         if partial_tp_preview_strategy_editable(sess, preview):
             return overlays
         return strip_terminal_hedge_action_overlays(
@@ -279,64 +367,75 @@ def append_real_partial_tp_overlay(
             hedge_action="hedge_close_25",
             hedge_setup_id=base_setup,
         )
-    _, mapped, close_ref = _close_line_and_bind(sess, preview)
-    row = _finalize_partial_tp_overlay_metadata(row, mapped=mapped, close_ref=close_ref)
-    meta = row.get("metadata") or {}
-    bind_did = str(meta.get("drawing_id") or "")
     from .hlm_hedge_overlay_exclusivity_v1 import strip_conflicting_partial_tp_drawing_overlays
 
-    base = strip_sim_partial_tp_overlays(overlays, bound_drawing_id=bind_did or None)
     base = strip_conflicting_partial_tp_drawing_overlays(
-        base,
+        overlays,
         hedge_setup_id=base_setup,
         session=sess,
         preview=preview,
     )
-    rid = str(row.get("id") or "")
-    prior = sum(1 for o in base if str(o.get("id") or "") == rid)
-    base = [o for o in base if str(o.get("id") or "") != rid]
-    try:
-        from .hlm_execution_trace_v1 import trace_chart_line_canonical
+    base = [
+        o for o in base
+        if not (
+            (o.get("metadata") or {}).get("hlm_exit_kind")
+            == KIND_HEDGE_CLOSE_PARTIAL_TP
+            and (o.get("metadata") or {}).get("hedge_setup_id")
+            == base_setup
+        )
+    ]
+    for row in rows:
+        meta = row.get("metadata") or {}
+        bind_did = str(meta.get("drawing_id") or "")
+        rid = str(row.get("id") or "")
+        base = strip_sim_partial_tp_overlays(
+            base, bound_drawing_id=bind_did or None
+        )
+        prior = sum(1 for o in base if str(o.get("id") or "") == rid)
+        base = [o for o in base if str(o.get("id") or "") != rid]
+        try:
+            from .hlm_execution_trace_v1 import trace_chart_line_canonical
 
-        trace_chart_line_canonical(
-            decision="real_partial_tp_overlay",
-            drawing_id=bind_did or None,
-            order_id=str(meta.get("order_id") or "") or None,
-            hedge_action="hedge_close_25",
-            representation="hlm_exit_overlay",
-            duplicate_suppressed=bool(bind_did),
-            symbol=sym,
-            live_setup_id=live_setup_id,
-        )
-        trace_chart_line_canonical(
-            decision="real_partial_tp_overlay_bind",
-            drawing_id=bind_did or None,
-            order_id=str(meta.get("order_id") or "") or None,
-            hedge_action="hedge_close_25",
-            representation="hlm_exit_overlay",
-            binding_ok=bool(meta.get("order_id")),
-            binding_detail={
-                "draggable": meta.get("draggable"),
-                "locked": meta.get("locked"),
-                "live_line_ref": meta.get("live_line_ref"),
-                "prior_duplicate_canonical_count": prior,
-            },
-            symbol=sym,
-            live_setup_id=live_setup_id,
-        )
-        from .hlm_execution_trace_obs_v1 import emit_chart_projection
+            trace_chart_line_canonical(
+                decision="real_partial_tp_overlay",
+                drawing_id=bind_did or None,
+                order_id=str(meta.get("order_id") or "") or None,
+                hedge_action="hedge_close_25",
+                representation="hlm_exit_overlay",
+                duplicate_suppressed=bool(bind_did),
+                symbol=sym,
+                live_setup_id=live_setup_id,
+            )
+            trace_chart_line_canonical(
+                decision="real_partial_tp_overlay_bind",
+                drawing_id=bind_did or None,
+                order_id=str(meta.get("order_id") or "") or None,
+                hedge_action="hedge_close_25",
+                representation="hlm_exit_overlay",
+                binding_ok=bool(meta.get("order_id")),
+                binding_detail={
+                    "draggable": meta.get("draggable"),
+                    "locked": meta.get("locked"),
+                    "live_line_ref": meta.get("live_line_ref"),
+                    "prior_duplicate_canonical_count": prior,
+                },
+                symbol=sym,
+                live_setup_id=live_setup_id,
+            )
+            from .hlm_execution_trace_obs_v1 import emit_chart_projection
 
-        emit_chart_projection(
-            kind="overlay",
-            symbol=sym,
-            live_setup_id=live_setup_id,
-            payload={
-                "overlay_kind": "partial_tp",
-                "rendered_price": row.get("price"),
-                "order_id": str(meta.get("order_id") or "") or None,
-                "trade_generation": sess.get("trade_generation"),
-            },
-        )
-    except Exception:
-        pass
-    return base + [row]
+            emit_chart_projection(
+                kind="overlay",
+                symbol=sym,
+                live_setup_id=live_setup_id,
+                payload={
+                    "overlay_kind": "partial_tp",
+                    "rendered_price": row.get("price"),
+                    "order_id": str(meta.get("order_id") or "") or None,
+                    "trade_generation": sess.get("trade_generation"),
+                },
+            )
+        except Exception:
+            pass
+        base.append(row)
+    return base
