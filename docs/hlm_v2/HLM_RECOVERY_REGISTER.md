@@ -1205,3 +1205,22 @@ Remote activation register synchronization: pending
 - Previous P29 correction preserved. Trading logic, state machine and frontend unchanged.
 - Production source unchanged. No service restart or exchange requests performed.
 - Status: TECHNICAL_QA_PASSED / RECOVERY_PUBLISHED / DEPLOYMENT_PENDING / REAL_ACCEPTANCE_PENDING.
+
+## P30.10 — Protected production deployment — 2027-01-01
+
+- Protocol: GLOBAL V1.0.7 / HLM V5.9.
+- Deployment approval: operator granted.
+- Deployment timestamp: 2027-01-01T12:11:11Z.
+- Correction commit: `6f2bfe48d82bdd60d908d1c75fb569721d42c49b`.
+- Recovery tag: `HLM_PARTIAL_TP_TERMINAL_QA_PENDING_20270101`.
+- Installed file: `dashboard/research_charts/hlm_hedge_overlay_exclusivity_v1.py`.
+- Installed SHA256: `f4377d3c603b1dfcdc43428741fac3bb011af0fbaab40e090705cce4e026351d`.
+- Pre-deployment safety: fresh DOGEUSDT REST observations confirmed both positions flat and zero open orders. Other managed trades absent per operator confirmation.
+- Dashboard controlled stop/start: PID 2083730 replaced by PID 2373848.
+- Collector continuity verified: PID 3688358, original process start unchanged.
+- Dashboard health: HTTP 200.
+- Effective temporary protection: HLM_LIVE_REAL_WRITES=0 and HLM_LIVE_USER_REAL_ARMED=0.
+- Deployment recovery: `/home/telgenbuescher/backups/hlm-partial-tp-p29.5b-FDh4dm5u/p306-terminal-correction-1CF9fXTU/p3010d-deployment-8I1kQ9Ks`.
+- Original production source, candidate, protection configuration and deployment evidence preserved and verified.
+- No trading logic, state machine or frontend changes. No exchange write requests during deployment verification.
+- Status: PRODUCTION_DEPLOYMENT_PASS / REAL_WRITE_PROTECTED / REAL_ACCEPTANCE_PENDING.
