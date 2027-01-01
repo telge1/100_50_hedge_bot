@@ -691,6 +691,177 @@ Limitations:
 Audit evidence:
 /home/telgenbuescher/backups/hlm-sim-separation-xUB4meMq/recovery-audit-rwjWMLVL
 
+## 2026-12-30T09:56:34Z — HLM_WS_REST_DIAGNOSTICS_V2 — PRE_IMPLEMENTATION
+- Production baseline: `46825f1f9b30b2e0727204eea9c79bc0ff81683f`
+- Remote predecessor: `deadae76f916c1b4e58b71eed90f03e1740071c1`
+- Recovery: `/home/telgenbuescher/backups/hlm-ws-rest-diagnostics-v2-IpdhrKY7`
+- Sleep candidate: `/home/telgenbuescher/backups/hlm-ws-rest-delay-TXJDURuC`
+- Original source fingerprints: verified.
+- Production deployment: not authorized.
+
+## 2026-12-30T09:56:35Z — HLM_WS_REST_DIAGNOSTICS_V2 — VERIFICATION
+- Baseline: `46825f1f9b30b2e0727204eea9c79bc0ff81683f`
+- Remote predecessor: `deadae76f916c1b4e58b71eed90f03e1740071c1`
+- Recovery: `/home/telgenbuescher/backups/hlm-ws-rest-diagnostics-v2-IpdhrKY7`
+- Patch: `/home/telgenbuescher/backups/hlm-ws-rest-diagnostics-v2-IpdhrKY7/HLM_WS_REST_DIAGNOSTICS_V2.patch`
+- Sleep candidate: `/home/telgenbuescher/backups/hlm-ws-rest-delay-TXJDURuC`
+- Technical status: BLOCKED_UNVERIFIED
+- Pytest exit code: 4
+- Diagnostic audit exit code: 1
+- Diagnostic audit: `/home/telgenbuescher/backups/hlm-ws-rest-diagnostics-v2-IpdhrKY7/logs/diagnostic-event-coverage.json`
+- Node.js: v22.12.0, read-only isolated binary.
+- QA mount: /tmp/work.
+- QA tools: /tmp/qa-tools.
+- Production source fingerprints: unchanged.
+- Production log persistence: not verified.
+- Production deployment: not authorized.
+- Git publication: pending verified destination.
+- Recovery: verified before/after manifests; no deployed changes to restore.
+
+## 2026-12-30T09:59:30Z — HLM_WS_REST_DIAGNOSTICS_V2 — QA_RESUME
+- Baseline: `46825f1f9b30b2e0727204eea9c79bc0ff81683f`
+- Recovery: `/home/telgenbuescher/backups/hlm-ws-rest-diagnostics-v2-IpdhrKY7`
+- TRP dependency copy: `/home/telgenbuescher/backups/hlm-ws-rest-diagnostics-v2-IpdhrKY7/trp-dependency-8vLSp6QL`
+- Candidate: unchanged and hash-verified.
+- Technical status: BLOCKED_UNVERIFIED
+- Pytest exit code: 2
+- Diagnostic audit exit code: 2
+- QA log: `/home/telgenbuescher/backups/hlm-ws-rest-diagnostics-v2-IpdhrKY7/logs/technical-verification-trp-resume.log`
+- Production source: unchanged.
+- Production deployment: not authorized.
+- REAL test: not authorized.
+
+## 2026-12-30T10:01:06Z — HLM_WS_REST_DIAGNOSTICS_V2 — QA_DEPENDENCY_FIX
+- Baseline: `46825f1f9b30b2e0727204eea9c79bc0ff81683f`
+- Recovery: `/home/telgenbuescher/backups/hlm-ws-rest-diagnostics-v2-IpdhrKY7`
+- QA run: `/home/telgenbuescher/backups/hlm-ws-rest-diagnostics-v2-IpdhrKY7/qa-dependency-fix-KCqqBHXU`
+- Existing candidate: unchanged.
+- Missing QA dependencies: timebase, fixed_cycle_hedge_bot, order_engine.
+- Dependency sources: exact production bytes.
+- Untracked timebase.py: recovery preserved, Git publication pending.
+- Technical status: BLOCKED_UNVERIFIED
+- Pytest exit code: 2
+- Diagnostic audit exit code: 2
+- QA log: `/home/telgenbuescher/backups/hlm-ws-rest-diagnostics-v2-IpdhrKY7/qa-dependency-fix-KCqqBHXU/technical-verification.log`
+- Production deployment: not authorized.
+- REAL test: not authorized.
+
+## 2026-12-30T10:11:45Z — HLM_WS_REST_DIAGNOSTICS_V2 / QA_COMPLETE_SOURCE_FIX
+- Baseline: `46825f1f9b30b2e0727204eea9c79bc0ff81683f`
+- Recovery: `/home/telgenbuescher/backups/hlm-ws-rest-diagnostics-v2-IpdhrKY7`
+- QA run: `/home/telgenbuescher/backups/hlm-ws-rest-diagnostics-v2-IpdhrKY7/qa-complete-source-fix-30hZZ3po`
+- Status: BLOCKED_UNVERIFIED
+- Reason: REGRESSION_TEST_FAILURE
+- Module import status: 0
+- Collection status: 0
+- Regression status: 1
+- Diagnostic audit status: 2
+- Source integrity: PASS
+- Existing diagnostic implementation reused without reimplementation.
+- Sleep policy: initial=1.0s, retry=1.0s, attempts=2.
+- Dependency completion: isolated QA only.
+- Production deployment: not authorized or performed.
+- Git publication: pending separate verified finalization.
+
+## 2026-12-30T10:16:19Z — HLM_WS_REST_DIAGNOSTICS_V2 / QA_BASELINE_COMPARISON
+- Recovery: `/home/telgenbuescher/backups/hlm-ws-rest-diagnostics-v2-IpdhrKY7`
+- QA comparison: `/home/telgenbuescher/backups/hlm-ws-rest-diagnostics-v2-IpdhrKY7/qa-baseline-comparison-nmVMaUKT`
+- Status: BASELINE_FAILURES_REPRODUCED_COVERAGE_PENDING
+- Reason: NO_NEW_REGRESSIONS_IN_COMPARATIVE_TEST_SCOPE
+- Baseline pytest exit code: 1
+- Candidate pytest exit code: 1
+- Source integrity: PASS
+- Original implementation and test expectations unchanged.
+- Production deployment not performed.
+
+## 2026-12-30T10:27:41Z — HLM_WS_REST_DIAGNOSTICS_V2 / FINALIZE
+- Baseline: `46825f1f9b30b2e0727204eea9c79bc0ff81683f`
+- Recovery: `/home/telgenbuescher/backups/hlm-ws-rest-diagnostics-v2-IpdhrKY7`
+- Finalization: `/home/telgenbuescher/backups/hlm-ws-rest-diagnostics-v2-IpdhrKY7/finalize-kG7FdMJ6`
+- Status: TARGETED_QA_PASS_GIT_AUTHORITY_PENDING
+- Reason: EXISTING_RUNTIME_SOURCE_NOT_RECONCILED_WITH_GIT
+- Targeted tests: 0
+- Diagnostic audit: 0
+- Git authority: 2
+- Git status: BLOCKED_SOURCE_AUTHORITY
+- Commit: NOT_CREATED
+- Branch: NOT_CREATED
+- Recovery tag: NOT_CREATED
+- Deployment status: PACKAGE_PREPARED_SAFETY_PREFLIGHT_PENDING
+- Source integrity: PASS
+- Baseline comparison: 91 passed / 3 existing failures in both variants.
+- No new regressions observed in the compared test scope.
+- Close-Rest baseline failures remain unresolved.
+- No service restart or REAL activation performed.
+
+## 2026-12-30T10:35:54Z — HLM_WS_REST_DIAGNOSTICS_V2 / GIT_AUTHORITY_RECONCILIATION
+- Parent baseline: `46825f1f9b30b2e0727204eea9c79bc0ff81683f`
+- Recovery: `/home/telgenbuescher/backups/hlm-ws-rest-diagnostics-v2-IpdhrKY7`
+- Git reconciliation: `/home/telgenbuescher/backups/hlm-ws-rest-diagnostics-v2-IpdhrKY7/git-authority-reconciliation-plNFrmLV`
+- Status: GIT_RECONCILED_REMOTE_VERIFIED_DEPLOYMENT_PENDING
+- Reason: PRODUCTION_SAFETY_PREFLIGHT_REQUIRED
+- Reconciled baseline commit: 1e90962c494f8877123c005931733c05b4833b90
+- Diagnostics commit: 4025de694c663327884a2ac6b90f1f55408b62af
+- Baseline recovery tag: HLM_RUNTIME_BASELINE_RECOVERY_20261230T103507Z
+- Diagnostics recovery tag: HLM_WS_REST_DIAGNOSTICS_V2_QA_PENDING_20261230T103507Z
+- Development branch: dev/hlm-ws-rest-diagnostics-v2-reconciled-20261230T103507Z
+- Git publication status: REMOTE_BRANCH_AND_BOTH_TAGS_VERIFIED
+- Sleep tests: 6/6 verified.
+- Targeted event tests: 8/8 verified.
+- Combined diagnostic coverage: 18/18.
+- Existing baseline failures: 3.
+- Two Close-Rest failures remain unresolved.
+- No new regressions observed in compared scope.
+- Source integrity: PASS
+- No production deployment or REAL activation performed.
+
+## 2026-12-30T10:42:58Z — HLM_WS_REST_DIAGNOSTICS_V2 / CONTROLLED_DEPLOYMENT
+- Recovery: `/home/telgenbuescher/backups/hlm-ws-rest-diagnostics-v2-IpdhrKY7`
+- Preflight: `/home/telgenbuescher/backups/hlm-ws-rest-diagnostics-v2-IpdhrKY7/controlled-deployment-DcNyLp2t`
+- Baseline commit: `1e90962c494f8877123c005931733c05b4833b90`
+- Diagnostics commit: `4025de694c663327884a2ac6b90f1f55408b62af`
+- Status: BLOCKED_PREDEPLOYMENT_SAFETY
+- Reason: UNRESOLVED_CLOSE_REST_FAILURES_AND_LIVE_SAFETY_STATE_UNVERIFIED
+- Source integrity: PASS
+- Existing technical QA evidence preserved.
+- Production files not installed during blocked preflight.
+- No service restart or automatic REAL orders performed.
+
+## HLM_WS_REST_DIAGNOSTICS_V2 — 2026-12-30T14:04:03Z
+
+- Status: DEPLOYED_DISARMED
+- Diagnostics: `4025de694c663327884a2ac6b90f1f55408b62af`
+- Recovery: `/home/telgenbuescher/backups/hlm-ws-rest-diagnostics-v2-IpdhrKY7/deployment-final-oZuGRm3R`
+- Rollback: `/home/telgenbuescher/backups/hlm-ws-rest-diagnostics-v2-IpdhrKY7/deployment-final-oZuGRm3R/rollback`
+- REAL activation pending.
+
+## HLM_DUAL_MANUAL_PARTIAL_TP_P23
+
+Recorded UTC: 2026-12-31T17:57:13Z
+
+Status: TECHNICAL_QA_PASS_DEPLOYMENT_PENDING
+
+Production baseline: 46825f1f9b30b2e0727204eea9c79bc0ff81683f
+
+Recovery directory:
+/home/telgenbuescher/backups/hlm-partial-tp-p22a-8LVjzgj5/p23-final-recovery-LKZkSKUy
+
+Recovery archive:
+/home/telgenbuescher/backups/hlm-partial-tp-p22a-8LVjzgj5/p23-final-recovery-LKZkSKUy.tar.gz
+
+Archive SHA256:
+f2585ee8a28a9ecf2280aab438718649ea0a9101adc3a957a4082817ce3030b7
+
+Technical QA: 152 previously reported checks PASS.
+Candidate integrity: PASS.
+Patch applicability: PASS.
+Production integrity: PASS.
+
+Browser and practical LONG/SHORT acceptance pending.
+Production deployment requires separate approval.
+Git finalization and remote registration pending.
+
+
 ## HLM_DUAL_MANUAL_PARTIAL_TP — P25
 
 Recorded UTC: 2026-12-31T18:25:05Z
@@ -799,3 +970,147 @@ Overlapping workspace responses have not been
 fully verified in practical browser operation.
 
 No REAL test orders have been submitted.
+
+## P28.3A – Partial TP E2E diagnostic candidate
+
+UTC: 2027-01-01T09:42:15Z
+
+Status: QA_PENDING
+
+Production HEAD: 46825f1f9b30b2e0727204eea9c79bc0ff81683f
+
+Previous incomplete candidate: /home/telgenbuescher/backups/hlm-partial-tp-p28.3-MyyQY2fU
+
+Current recovery: /home/telgenbuescher/backups/hlm-partial-tp-p28.3a-YLiLUVnK
+
+Patch fingerprint: 8b10797bded728900748c2d05373022b2a794ac8f28fd7f3621afea099977e3d  /home/telgenbuescher/backups/hlm-partial-tp-p28.3a-YLiLUVnK/p28.3a-diagnostics.patch
+
+Original logic preservation, syntax and patch applicability verified.
+
+Trace persistence and operational verification pending.
+
+Production unchanged. No restart or exchange access.
+
+Remote recovery publication pending.
+
+Restoration requires separate approval; original bytes in before/.
+
+
+## P28.4D – Partial TP logging verification
+
+UTC: 2027-01-01T09:55:00Z
+
+Status: QA_PENDING
+
+Production HEAD: 46825f1f9b30b2e0727204eea9c79bc0ff81683f
+
+Recovery: /home/telgenbuescher/backups/hlm-partial-tp-p28.4c-JPNAmp2K
+
+QA evidence: /home/telgenbuescher/backups/hlm-partial-tp-p28.4c-JPNAmp2K/logging-qa-p284d-RfgzrPlz/verification.log
+
+Patch fingerprint: a39ddf76685f831d5f4b129cf11460e17e494e6fcebc646d7f51fdc9324d0492  /home/telgenbuescher/backups/hlm-partial-tp-p28.4c-JPNAmp2K/p28.4c-diagnostics.patch
+
+Isolated logging persistence verified in chart.log and hlm_app.log.
+
+Browser transport and operational acceptance pending.
+
+Production unchanged. No exchange access.
+
+Git publication and deployment pending.
+
+
+## P28.5 – Diagnostic deployment preparation
+
+UTC: 2027-01-01T09:57:11Z
+
+Status: QA_PENDING / DEPLOYMENT_PREPARED
+
+Production HEAD: 46825f1f9b30b2e0727204eea9c79bc0ff81683f
+
+Recovery directory: /home/telgenbuescher/backups/hlm-partial-tp-p28.5-YEwOR6et
+
+Recovery archive: /home/telgenbuescher/backups/hlm-partial-tp-p28.5-YEwOR6et/recovery.tar.gz
+
+Archive fingerprint: 4f42e209f5151f91d4d1f5b8e41af5f5cc23f58c0116a2a6c8caf01ae65c797c  /home/telgenbuescher/backups/hlm-partial-tp-p28.5-YEwOR6et/recovery.tar.gz
+
+Eight files; 521 diagnostic insertions; zero deletions.
+
+Exact patch application and archive restoration bytes verified.
+
+Isolated component and main log persistence verified.
+
+Browser delivery and operational validation pending.
+
+Git publication and remote verification pending.
+
+No deployment, restart or REAL operation performed.
+
+Restoration prerequisites: /home/telgenbuescher/backups/hlm-partial-tp-p28.5-YEwOR6et/RECOVERY_INSTRUCTIONS.txt
+
+
+## P28.8 Git recovery publication policy — pre-implementation
+
+UTC: 2027-01-01T10:21:20Z
+Classification: QA_PENDING
+Production HEAD: 46825f1f9b30b2e0727204eea9c79bc0ff81683f
+Local recovery: /home/telgenbuescher/backups/hlm-git-recovery-policy-p28.8-gWnSVzBD
+Source fingerprints: /home/telgenbuescher/backups/hlm-git-recovery-policy-p28.8-gWnSVzBD/source-before.sha256
+Archive verification: PASS
+New Git checkpoint: pending
+Remote verification: pending
+Deployment: not performed
+Restoration: exact affected files only from before/ after separate operator approval.
+
+
+## P28.8 Git recovery publication policy — pre-implementation
+
+UTC: 2027-01-01T10:22:32Z
+Classification: QA_PENDING
+Production HEAD: 46825f1f9b30b2e0727204eea9c79bc0ff81683f
+Local recovery: /home/telgenbuescher/backups/hlm-git-recovery-policy-p28.8-po4WLkaU
+Source fingerprints: /home/telgenbuescher/backups/hlm-git-recovery-policy-p28.8-po4WLkaU/source-before.sha256
+Archive verification: PASS
+New Git checkpoint: pending
+Remote verification: pending
+Deployment: not performed
+Restoration: exact affected files only from before/ after separate operator approval.
+
+
+## P28.8B Recovery publication policy candidate
+UTC: 2027-01-01T10:26:28Z
+Classification: QA_PENDING
+Candidate: /home/telgenbuescher/backups/hlm-git-recovery-policy-p28.8-po4WLkaU/after/hedge_line_manager_v1/tools/hlm_canonical_development_preflight_v1.py
+Patch: /home/telgenbuescher/backups/hlm-git-recovery-policy-p28.8-po4WLkaU/p28.8-recovery-policy.patch
+Fingerprints: /home/telgenbuescher/backups/hlm-git-recovery-policy-p28.8-po4WLkaU/candidate.sha256
+QA: /home/telgenbuescher/backups/hlm-git-recovery-policy-p28.8-po4WLkaU/qa-p288b-BHAU2eCR/verification.log
+Focused Git verification: 13/13 passed
+Production source unchanged
+Git publication and deployment pending
+
+
+## P28 partial TP diagnostics and recovery publication policy
+
+UTC: 2027-01-01T10:30:37Z
+Classification: QA_PENDING
+Production HEAD: 46825f1f9b30b2e0727204eea9c79bc0ff81683f
+Policy commit: bfeaa308210362b6ee54869857ed42f178d1952c
+Exact source baseline: ac8fe1ef38cb98c29ed4de410eb9fa11dea3d2dd
+Diagnostic recovery commit: d50ccd5efbd0be1cd53d6a097d311582e4618949
+Recovery branch: dev/hlm-partial-tp-diagnostics-20270101
+Recovery tag: HLM_PARTIAL_TP_DIAGNOSTICS_QA_PENDING_20270101
+Remote branch and peeled tag: verified
+Policy recovery: /home/telgenbuescher/backups/hlm-git-recovery-policy-p28.8-po4WLkaU
+Diagnostics recovery: /home/telgenbuescher/backups/hlm-partial-tp-p28.5-YEwOR6et
+Publication evidence: /home/telgenbuescher/backups/hlm-partial-tp-p28.5-YEwOR6et/publication-p288c-YDqWM5lw
+Incremental bundle prerequisite: 2538ea3603014506d741743d3797d9c0f4709de0
+Policy QA: 13/13 PASS
+Production diagnostic bytes: verified
+Dashboard PID: 1806930 unchanged
+REAL writes: disabled
+Browser and actual LONG/SHORT acceptance: pending
+Partial TP duplicate root cause: unconfirmed
+Remote recovery-register synchronization: pending
+Restoration: separate operator approval required.
+Restore only approved source paths from respective before directories.
+Runtime restoration requires current exchange reconciliation.
+
