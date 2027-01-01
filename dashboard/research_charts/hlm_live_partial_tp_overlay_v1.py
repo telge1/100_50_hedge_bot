@@ -318,7 +318,7 @@ def strip_sim_partial_tp_overlays(
             out.append(o)
             continue
         kind = str(meta.get("hlm_exit_kind") or "")
-        if kind == KIND_HEDGE_CLOSE_PARTIAL_TP:
+        if kind == KIND_HEDGE_CLOSE_PARTIAL_TP and str(o.get("id") or "").startswith("hlm-exit:"):
             out.append(o)
             continue
         odid = str(meta.get("drawing_id") or o.get("id") or "")
