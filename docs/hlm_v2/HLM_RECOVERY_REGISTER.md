@@ -1142,3 +1142,28 @@ Test orders submitted by CLI: none
 Practical acceptance: pending
 Remote activation register synchronization: pending
 
+
+## P29.7 Partial TP classification correction
+
+- UTC: 2027-01-01T11:17:47Z
+- Assignment: P29.5B / P29.6 / P29.7
+- Root cause: bound drawing misclassified as canonical REAL overlay.
+- Correction: one existing condition refined; one source file.
+- Source: dashboard/research_charts/hlm_live_partial_tp_overlay_v1.py
+- Deployed SHA256: e5be2c550fed4f9b7c9ec41a631e567cd0ac360e3a3371c047c102bd07e16658
+- Recovery directory: /home/telgenbuescher/backups/hlm-partial-tp-p29.5b-FDh4dm5u
+- Deployment recovery: /home/telgenbuescher/backups/hlm-partial-tp-p29.5b-FDh4dm5u/deployment-p296-vfEHIG2w
+- Publication directory: /home/telgenbuescher/backups/hlm-partial-tp-p29.5b-FDh4dm5u/publication-p297-Nkq2bUgz
+- Recovery branch: dev/hlm-partial-tp-diagnostics-20270101
+- Parent commit: d50ccd5efbd0be1cd53d6a097d311582e4618949
+- Correction commit: 02aab749677d0f1d90db66d3abd052fc06d7667c
+- Recovery tag: HLM_PARTIAL_TP_CLASSIFICATION_QA_PENDING_20270101
+- Remote verification: PASS
+- Focused offline regression verification: 18/18 PASS.
+- Original observed duplicate defect reproduced before correction.
+- Production deployment and dashboard health: PASS.
+- Trading logic and order-binding changes: NONE.
+- Temporary REAL write protection: ACTIVE.
+- Full browser and terminal lifecycle acceptance: PENDING.
+- REAL test: NONE.
+- Classification: QA_PENDING.
