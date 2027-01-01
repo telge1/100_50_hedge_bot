@@ -1114,3 +1114,31 @@ Restoration: separate operator approval required.
 Restore only approved source paths from respective before directories.
 Runtime restoration requires current exchange reconciliation.
 
+
+## P29.1 REAL reactivation — pre-activation recovery
+UTC: 2027-01-01T10:38:36Z
+Classification: QA_PENDING operational validation
+Recovery commit: d50ccd5efbd0be1cd53d6a097d311582e4618949
+Recovery tag: HLM_PARTIAL_TP_DIAGNOSTICS_QA_PENDING_20270101
+Remote recovery verification: PASS
+Activation and restart: operator authorized
+Exchange flat: operator confirmed
+Local activation recovery: /home/telgenbuescher/backups/hlm-partial-tp-p28.5-YEwOR6et/real-reactivation-p291-0UXgBC3q
+Runtime recovery verification: PASS
+Restoration: separately approved restoration of temporary protection and reconciliation of current exchange state.
+
+
+## P29.1 REAL reactivation
+UTC: 2027-01-01T10:38:37Z
+Activation approval: operator granted
+Dashboard PID: 1831463
+Dashboard health: HTTP 200
+Temporary write protection: removed
+REAL configuration: restored
+Trace initial environment: FULL
+Activation recovery: /home/telgenbuescher/backups/hlm-partial-tp-p28.5-YEwOR6et/real-reactivation-p291-0UXgBC3q
+Log baseline: /home/telgenbuescher/backups/hlm-partial-tp-p28.5-YEwOR6et/real-reactivation-p291-0UXgBC3q/log-baseline.txt
+Test orders submitted by CLI: none
+Practical acceptance: pending
+Remote activation register synchronization: pending
+
